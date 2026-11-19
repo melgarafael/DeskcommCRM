@@ -23,6 +23,7 @@ export type ToolRisk = "seguro" | "atencao" | "critico";
 export type ToolBundle =
   | "atender"
   | "vender"
+  | "agendar"
   | "reter"
   | "escalar"
   | "organizar"
@@ -53,32 +54,39 @@ export const PACOTES: ReadonlyArray<PacoteMeta> = [
     ordem: 2,
   },
   {
+    id: "agendar",
+    rotulo: "Marcar horário",
+    explicacao:
+      "O agente verifica o horário livre no calendário único da empresa e marca, remarca ou cancela um compromisso direto pela conversa.",
+    ordem: 3,
+  },
+  {
     id: "reter",
     rotulo: "Não perder o cliente",
     explicacao:
       "O agente agenda retornos e acompanha quem esfriou, para que nenhum interessado morra por falta de resposta.",
-    ordem: 3,
+    ordem: 4,
   },
   {
     id: "escalar",
     rotulo: "Passar para um humano",
     explicacao:
       "O agente reconhece quando não é o caso dele resolver, chama uma pessoa e entrega o resumo do que já aconteceu.",
-    ordem: 4,
+    ordem: 5,
   },
   {
     id: "organizar",
     rotulo: "Organizar a operação",
     explicacao:
       "O agente mantém a casa em ordem: marcadores, etapas do funil, avisos automáticos e distribuição de trabalho.",
-    ordem: 5,
+    ordem: 6,
   },
   {
     id: "evoluir",
     rotulo: "Aprender e evoluir",
     explicacao:
       "O agente consulta o que a empresa já sabe, aprende com os atendimentos e sugere melhorias para você aprovar.",
-    ordem: 6,
+    ordem: 7,
   },
 ] as const;
 

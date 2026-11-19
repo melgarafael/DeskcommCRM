@@ -18,6 +18,8 @@ export {
   Users,
   UsersThree,
   Storefront,
+  CalendarBlank,
+  CalendarCheck,
   Robot,
   Sparkle,
   ShieldCheck,

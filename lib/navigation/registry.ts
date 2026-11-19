@@ -6,6 +6,7 @@ import {
   BookOpen,
   Brain,
   Buildings,
+  CalendarBlank,
   ChartBar,
   ChartLineUp,
   ClipboardText,
@@ -352,6 +353,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "canais",
     // A página não filtra por papel, mas as Server Actions de conectar e
     // desconectar exigem admin — mostrar a um viewer seria oferecer botão morto.
+    minRole: "admin",
+    sidebar: true,
+  },
+  {
+    href: "/app/integrations/google-calendar",
+    label: "Google Calendar",
+    description: "Conecte o calendário único da organização para agendamentos via WhatsApp e CRM.",
+    icon: CalendarBlank,
+    group: "canais",
+    // Mesma lógica do Nuvemshop: conectar/desconectar exige admin.
     minRole: "admin",
     sidebar: true,
   },

@@ -144,6 +144,17 @@ const schema = z.object({
     .default("false")
     .transform((v) => v === "true"),
 
+  // Google Calendar — agendamento (opcional; degrada via getConfig()==null).
+  // Reaproveita a mesma NUVEMSHOP_OAUTH_ENCRYPTION_KEY/GUC para criptografar
+  // os tokens em tenant_integrations (fn_encrypt_oauth é genérica por design).
+  GOOGLE_CALENDAR_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_CALENDAR_CLIENT_SECRET: z.string().optional().default(""),
+  GOOGLE_CALENDAR_ENABLED: z
+    .enum(["true", "false"])
+    .optional()
+    .default("false")
+    .transform((v) => v === "true"),
+
   // App URLs
   NEXT_PUBLIC_APP_URL: z
     .string()
