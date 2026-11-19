@@ -27,6 +27,7 @@
  * duplicata); veto is_blocked cancela o job em definitivo (JobSettledError —
  * main.ts não completa nem re-tenta). PII nunca entra em log/erro de job.
  */
+import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { z } from 'zod';
 import { auxModelArgs, type AuxModelArgs } from './aux-model-args';
@@ -35,6 +36,14 @@ import type { ChannelAdapter, ChannelSendResult } from '../channel-adapter';
 import { withFields, type Logger } from '../obs/logger';
 import { getLeadContext, type LeadContext, type LeadContextResult } from '../edge/crm/get-lead-context';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
+import {
+  copyLibraryImage,
+  describeSendImage,
+  extensionOf,
+  imagemJaEnviada,
+  loadMediaLibrary,
+  MAX_IMAGENS_POR_TURNO,
+} from './media-library';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
 import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
 // applySendOutcome é disposição de FILA (cancel/reschedule + cache de opt-out), não
@@ -273,6 +282,14 @@ export const AGENT_TOOL_DEFS = {
         .record(z.string(), z.string())
         .describe('valor de cada parâmetro, na chave que a tela de templates mostra (ex.: "1", "2")'),
     }).passthrough(),
+  },
+  send_image: {
+    description:
+      'Envia UMA imagem padrão da empresa ao lead (a lista de imagens aparece na descrição real da ferramenta).',
+    inputSchema: z.object({
+      slug: z.string().min(1).describe('apelido da imagem, exatamente como na lista'),
+      caption: z.string().optional().describe('legenda curta opcional; sem ela vale a legenda padrão da imagem'),
+    }),
   },
 } as const;
 
@@ -1232,6 +1249,8 @@ export async function runAgentTurn(
    */
   const mcpToolIdsDoTurno: string[] = [];
 
+  const mediaLibrary = await loadMediaLibrary(pool, tenantId);
+  let imagesSentThisTurn = 0;
   const rawTools: ToolSet = {
     get_lead_context: tool({
       ...AGENT_TOOL_DEFS.get_lead_context,
@@ -1273,6 +1292,112 @@ export async function runAgentTurn(
             ok: false,
             error: { code: 'internal_error', message: 'erro interno ao ler o contexto — encerre o turno agora.' },
           };
+        }
+      },
+    }),
+    send_image: tool({
+      ...AGENT_TOOL_DEFS.send_image,
+      description: describeSendImage(mediaLibrary),
+      execute: async ({ slug, caption }) => {
+        try {
+          const item = mediaLibrary.find((m) => m.slug === slug);
+          if (!item) {
+            return {
+              ok: false,
+              error: { code: 'imagem_inexistente', message: `não existe a imagem "${slug}" — use um apelido da lista.` },
+            };
+          }
+          if (imagesSentThisTurn >= MAX_IMAGENS_POR_TURNO) {
+            return {
+              ok: false,
+              error: { code: 'limite_de_imagens', message: 'já enviei imagens suficientes neste turno — siga só com texto.' },
+            };
+          }
+          if (await imagemJaEnviada(pool, tenantId, input.conversationId, item.slug)) {
+            return {
+              ok: false,
+              error: { code: 'imagem_ja_enviada', message: 'essa imagem já foi enviada nesta conversa — não repita; responda com texto.' },
+            };
+          }
+          const legenda = (caption ?? item.default_caption ?? item.title).trim().slice(0, 900);
+          const destino = `${tenantId}/${input.conversationId}/${randomUUID()}.${extensionOf(item.mime)}`;
+          const copia = await copyLibraryImage(deps.crmCfg.supabase as never, item.storage_path, destino);
+          if (!copia.ok) {
+            runLog.warn('send_image: cópia da imagem falhou', { slug: item.slug, reason: copia.reason });
+            return {
+              ok: false,
+              error: { code: 'imagem_indisponivel', message: 'não consegui preparar a imagem agora — siga só com texto.' },
+            };
+          }
+          const hasOpenCase =
+            agentConfig?.casesEnabled === true
+              ? await hasOpenCaseForContact(pool, tenantId, input.conversationId)
+              : false;
+          const chain = await runBeforeSend({
+            pool,
+            log: runLog,
+            tenantId,
+            leadId,
+            jobId: job.id,
+            channelSessionId: input.channelSessionId,
+            body: legenda,
+            optedOutThisTurn,
+            crmDailyLimit: null,
+            now: clock(),
+            sleep: deps.sleep,
+            lgpd,
+            casesEnabled: agentConfig?.casesEnabled ?? false,
+            hasOpenCase,
+            openedCaseThisTurn,
+            enforceInternalVocabulary: caption !== undefined,
+            ...(deps.knobs.disclosureMode !== undefined ? { disclosureMode: deps.knobs.disclosureMode } : {}),
+            ...(semanticClassifier !== undefined ? { classifyPromiseSemantic: semanticClassifier } : {}),
+            send: (finalBody: string) => {
+              seq += 1;
+              return channel.send({
+                tenantId,
+                leadId,
+                jobId: job.id,
+                seq,
+                conversationId: input.conversationId,
+                body: finalBody,
+                media: {
+                  kind: 'image',
+                  storagePath: destino,
+                  mime: item.mime,
+                  sizeBytes: item.size_bytes,
+                  librarySlug: item.slug,
+                },
+              });
+            },
+          });
+          if (chain.status === 'vetoed') {
+            return { ok: false, error: { code: chain.code, message: chain.message } };
+          }
+          const outcome = chain.outcome;
+          outcomes.push(outcome);
+          switch (outcome.kind) {
+            case 'sent':
+            case 'already_sent':
+              imagesSentThisTurn += 1;
+              return { ok: true, status: 'imagem_enviada', message_id: outcome.messageId };
+            case 'queued':
+              imagesSentThisTurn += 1;
+              return { ok: true, status: 'aceita_aguardando_canal', message: 'o canal vai enviar quando a sessão voltar — não reenvie.' };
+            case 'blocked':
+              return {
+                ok: false,
+                error: { code: 'contato_bloqueado', message: 'o contato optou por não receber mensagens — não envie mais nada e encerre o turno.' },
+              };
+            case 'failed':
+              return { ok: false, error: { code: 'envio_falhou', message: 'o canal falhou ao enviar a imagem — siga só com texto.' } };
+            case 'unavailable':
+              noteRunError(new Error(`canal indisponível no envio de imagem (${outcome.reason}) — job re-tentado pela fila`));
+              return { ok: false, error: { code: 'envio_indisponivel', message: 'não consegui enviar agora — siga só com texto.' } };
+          }
+        } catch (err) {
+          noteRunError(err instanceof Error ? err : new Error(String(err)));
+          return { ok: false, error: { code: 'internal_error', message: 'erro interno ao enviar a imagem — siga só com texto.' } };
         }
       },
     }),
@@ -1925,6 +2050,10 @@ export async function runAgentTurn(
   // publicado tem KB ativa — def estática permanece no AGENT_TOOL_DEFS (prefixo).
   if (agentConfig?.activeKbVersionId == null) {
     delete rawTools.search_knowledge;
+  }
+  // Sem imagens ativas na biblioteca da organização a ferramenta nem aparece.
+  if (mediaLibrary.length === 0) {
+    delete rawTools.send_image;
   }
 
   // A ferramenta de template só entra em canal que EXIGE template fora da janela.

@@ -77,6 +77,11 @@ export interface SendMessageInput {
    * colidirem no ledger e o segundo virar `already_sent` sem ter saído.
    */
   template?: { name: string; language: string; values: Record<string, string> };
+  /**
+   * Presente = envio de IMAGEM da biblioteca da organização; `body` vira a legenda.
+   * `storagePath` já está na pasta da conversa (o handler só aceita `<org>/<conversa>/...`).
+   */
+  media?: { kind: 'image'; storagePath: string; mime: string; sizeBytes: number | null; librarySlug: string };
 }
 
 /** Fallback do ator ai_agent quando não há agente publicado (cfg.agentActorId). */
@@ -92,7 +97,9 @@ export async function sendTurnMessage(
   cfg: CrmEdgeConfig,
   input: SendMessageInput,
 ): Promise<SendOutcome> {
-  const bodyHash = createHash('sha256').update(input.body).digest('hex');
+  const bodyHash = createHash('sha256')
+    .update(input.media ? `${input.body}|img|${input.media.storagePath}` : input.body)
+    .digest('hex');
   const ledger = await claimLedgerRow(db, input, bodyHash);
   if (ledger.shortCircuit) {
     return ledger.shortCircuit;
@@ -132,9 +139,19 @@ export async function sendTurnMessage(
               template_language: input.template.language,
               template_values: input.template.values,
             }
-          : { type: 'text' as const }),
+          : input.media
+            ? {
+                type: 'image' as const,
+                media_storage_path: input.media.storagePath,
+                media_mime: input.media.mime,
+                ...(input.media.sizeBytes ? { media_size_bytes: input.media.sizeBytes } : {}),
+              }
+            : { type: 'text' as const }),
         body: input.body,
-        metadata: { idempotency_key: idempotencyKey },
+        metadata: {
+          idempotency_key: idempotencyKey,
+          ...(input.media ? { library_slug: input.media.librarySlug } : {}),
+        },
       },
     );
   } catch (err) {

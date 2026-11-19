@@ -36,6 +36,11 @@ export interface ChannelSendInput {
     /** Valor por slot, chaveado por `slotKey` — a mesma chave da tela. */
     values: Record<string, string>;
   };
+  /**
+   * Presente = envio de IMAGEM da biblioteca da organização; `body` vira a legenda.
+   * `storagePath` já está na pasta da conversa (o handler só aceita `<org>/<conversa>/...`).
+   */
+  media?: { kind: 'image'; storagePath: string; mime: string; sizeBytes: number | null; librarySlug: string };
 }
 
 /**
