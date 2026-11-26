@@ -4992,6 +4992,8 @@
   "Rede social que limita a resposta (como o TikTok): só sai o que ela aceita, dentro do prazo e do número de mensagens permitidos.": "A social network that limits replies (like TikTok): only what it accepts goes out, within the allowed time and number of messages.",
   "Quem impõe é a rede social, não nós. Desligar aqui não libera nada: a mensagem seria recusada lá.": "The social network enforces it, not us. Turning it off here frees nothing: the message would be refused there.",
   "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real": "depends on how many messages the conversation already got from the company and when the customer last wrote — the agent test is not a real conversation",
+  "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": "Could not check the portfolio: review the owner of the batch contacts.",
+  "contatos ficaram sem dono na carteira.": "contacts were left without an owner in the portfolio.",
   "primeira ligação recebida": "first call received",
   "cliente conhecido voltou a escrever": "a known customer wrote again",
   "Mudou de estágio": "Changed stage",

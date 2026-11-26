@@ -11351,6 +11351,8 @@ export const DICIONARIO: Traducoes = {
   "Quem impõe é a rede social, não nós. Desligar aqui não libera nada: a mensagem seria recusada lá.": { es: "Lo impone la red social, no nosotros. Desactivar aquí no libera nada: el mensaje sería rechazado allá." },
   "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real": { es: "depende de cuántos mensajes la conversación ya recibió de la empresa y de cuándo escribió el cliente por última vez — la prueba del agente no es una conversación real" },
   "primeira ligação recebida": { es: "primera llamada recibida" },
+  "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": { es: "No se pudo verificar la cartera: revise el dueño de los contactos del lote." },
+  "contatos ficaram sem dono na carteira.": { es: "contactos quedaron sin dueño en la cartera." },
   "cliente conhecido voltou a escrever": { es: "un cliente conocido volvió a escribir" },
   "Mudou de estágio": { es: "Cambió de etapa" },
   "Correção do que o assistente tinha feito": { es: "Corrección de lo que había hecho el asistente" },
