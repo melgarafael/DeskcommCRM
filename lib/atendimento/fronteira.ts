@@ -83,6 +83,49 @@ export function mesmaFronteira(a: ServiceBoundary | null, b: ServiceBoundary | n
     a.demanda_revision === b.demanda_revision
   );
 }
+/** Por que o retorno de um caso já não pode tocar o atendimento atual. */
+export type MotivoForaDoCaso =
+  | "sem_fronteira"
+  | "atendimento_encerrado"
+  | "demanda_fechada"
+  | "conversa_trocada"
+  | "atendimento_trocado"
+  | "demanda_trocada";
+
+/**
+ * A REFERÊNCIA ESTÁVEL DO CASO (#5336) — organização, contato, conversa,
+ * revisão do atendimento e ID da demanda. NÃO compara `demanda_revision`.
+ *
+ * `demandas.revision` sobe quando alguém edita `proximo_passo`,
+ * `proximo_passo_em`, `estado` ou `desfecho` (`fn_demanda_revision`, 0222). Essa
+ * edição é rotina de retaguarda e NÃO troca o atendimento: compará-la como
+ * snapshot invalidava o `case_reply_turn` que já estava na fila — o humano
+ * concluía o caso, o próximo passo era ajustado antes do envio e o texto morria
+ * sem chegar ao cliente e sem aviso a ninguém.
+ *
+ * O que continua vetando: conversa terminal, demanda fechada, troca de conversa,
+ * atendimento novo (`service_revision`) e TROCA de demanda — todos por ID, que é
+ * estável. Devolve o motivo (null = pode enviar) para quem recusa registrar
+ * na linha do tempo do caso em vez de sumir em silêncio.
+ */
+export function motivoDoCasoForaDaFronteira(
+  expected: ServiceBoundary | null,
+  current: CurrentServiceBoundary | null,
+): MotivoForaDoCaso | null {
+  if (!expected || !current) return "sem_fronteira";
+  if (["closed", "resolved", "archived"].includes(current.status)) return "atendimento_encerrado";
+  if (current.demanda_fechada_em) return "demanda_fechada";
+  if (
+    expected.organization_id !== current.organization_id ||
+    expected.contact_id !== current.contact_id ||
+    expected.conversation_id !== current.conversation_id
+  )
+    return "conversa_trocada";
+  if (expected.service_revision !== current.service_revision) return "atendimento_trocado";
+  if (expected.demanda_id !== null && expected.demanda_id !== current.demanda_id) return "demanda_trocada";
+  return null;
+}
+
 export function parseServiceBoundary(value: unknown): ServiceBoundary | null {
   if (!value || typeof value !== "object") return null;
   const b = value as Record<string, unknown>;

@@ -118,6 +118,8 @@ Quando o humano age na UI, um job `case_reply_turn` entra na `job_queue`. Handle
   - `need_lead_info`: *"Para resolver o caso #<id>, o responsável interno precisa que você obtenha do cliente: '<txt>'. Pergunte ao lead. Quando tiver a resposta, chame provide_case_update."*
   - `escalate`: não gera turno de IA — dispara handoff (§7).
 - Envio continua sendo **sempre** via `send_message` (texto direto é descartado, como hoje).
+- **Fronteira do atendimento = referência ESTÁVEL (#5336).** O turno de retorno compara organização, contato, conversa, `service_revision` e **ID** da demanda — nunca `demandas.revision`, que sobe a cada edição de próximo passo/prazo (`fn_demanda_revision`, 0222) e não troca o atendimento. Comparar a revisão como snapshot invalidava o job já enfileirado: o humano concluía o caso, o próximo passo era ajustado antes do envio e o texto morria sem chegar ao cliente e sem aviso.
+- **Recusa é registrada, nunca silenciosa.** Quando não dá para enviar (caso em outro status, conversa sem número, demanda/conversa trocada de verdade), o handler e o worker gravam `agent_case_events(kind='agent_noted', actor_kind='system')` com o motivo — a linha do tempo do caso é a superfície que o atendente lê. Prova: `tests/unit/caso-responde-mesmo-com-demanda-editada.test.ts`.
 
 `job_queue.kind` CHECK precisa ganhar `'case_reply_turn'` (§8, altera CHECK da migration 0050).
 
