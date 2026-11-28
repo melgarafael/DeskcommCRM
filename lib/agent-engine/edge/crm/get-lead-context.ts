@@ -259,8 +259,9 @@ interface HistoryRow {
   /** #2729: `group_sender` do ingest de grupo — a única fonte de quem falou. */
   metadata: Record<string, unknown> | null;
   /**
-   * #2474 — a bolha que esta mensagem CITA (o "responder" do WhatsApp, lido pelo
-   * ingest em `lib/waha/ingest.ts` e pela rota de envio). Sem isto o turno lê
+   * #2474 — a bolha que esta mensagem CITA (o "responder" do WhatsApp, gravado
+   * pelo ingest do canal e pela rota de envio, na seção de ingestão da doutrina
+   * de restrição de canal). Sem isto o turno lê
    * "esse" e não sabe a que "esse" se refere.
    */
   reply_to_message_id?: string | null;
