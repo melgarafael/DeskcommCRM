@@ -96,7 +96,9 @@ export function WaitForm({
     onChange(parsed.data);
   };
 
-  const base = { durationMin, minMin, maxMin, guidance, campoKey, offsetDias, horario };
+  // `mode` faz parte do base: `commit` o exige, e sem ele os cinco `onChange`
+  // que remontam a config por cima do base reprovavam no typecheck do build.
+  const base = { mode, durationMin, minMin, maxMin, guidance, campoKey, offsetDias, horario };
 
   return (
     <div className="space-y-3">
