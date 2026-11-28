@@ -703,8 +703,8 @@ export async function resolverCitacoes(
     porId = new Map(rows.map((r) => [r.id, corpoDaMensagem(r, verImagens)]));
   } catch (erro) {
     logger.warn(
-      { erro, tenantId, conversationId, citacoes: ids.length },
       'citacao_indisponivel: turno segue sem o texto da bolha citada',
+      { erro, tenantId, conversationId, citacoes: ids.length },
     );
     return;
   }
@@ -714,8 +714,8 @@ export async function resolverCitacoes(
     const texto = porId.get(id);
     if (texto === undefined) {
       logger.warn(
-        { tenantId, conversationId, citada: id },
         'citacao_nao_encontrada: id fora desta conversa/tenant ou mensagem apagada',
+        { tenantId, conversationId, citada: id },
       );
       continue;
     }
