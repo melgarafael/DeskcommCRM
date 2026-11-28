@@ -425,7 +425,11 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     const etapaGuardada = configDaEtapaParada(rule?.trigger_config);
     const tempoGuardado = silencioGuardado ?? etapaGuardada;
     setConfigDoTempo({
-      dias: tempoGuardado ? String(tempoGuardado.dias) : DIAS_PADRAO,
+      dias: tempoGuardado
+        ? tempoGuardado.dias === null
+          ? ""
+          : String(tempoGuardado.dias)
+        : DIAS_PADRAO,
       direcao: silencioGuardado ? silencioGuardado.direcao : "da_equipe",
       proteger_pela_agenda: tempoGuardado ? tempoGuardado.proteger_pela_agenda : false,
       // A tela agora MOSTRA o recorte gravado (#2483): `""` quando não há, que
