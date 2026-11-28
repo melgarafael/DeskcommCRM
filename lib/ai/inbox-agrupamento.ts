@@ -45,8 +45,14 @@ export type ItemDaCentral<T extends AvisoDaCentral = AvisoDaCentral> = T & {
 
 const PESO_DA_GRAVIDADE = { critical: 3, warn: 2, info: 1 } as const;
 
-/** O aviso que REPRESENTA o grupo: o mais grave e, entre iguais, o mais novo. */
-function maisGrave(a: AvisoDaCentral, b: AvisoDaCentral): AvisoDaCentral {
+/**
+ * O aviso que REPRESENTA o grupo: o mais grave e, entre iguais, o mais novo.
+ *
+ * Genérico porque o representante sai da MESMA lista das origens: devolver
+ * `AvisoDaCentral` cortaria os campos que o chamador já tipou (o reduce de
+ * `T[]` exige `T`), e o corte só aparece no typecheck do CI.
+ */
+function maisGrave<T extends AvisoDaCentral>(a: T, b: T): T {
   const peso = PESO_DA_GRAVIDADE[b.severity] - PESO_DA_GRAVIDADE[a.severity];
   if (peso !== 0) return peso > 0 ? b : a;
   return new Date(b.created_at).getTime() > new Date(a.created_at).getTime() ? b : a;

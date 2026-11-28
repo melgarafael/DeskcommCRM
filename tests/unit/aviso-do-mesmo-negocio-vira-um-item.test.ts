@@ -13,6 +13,13 @@ import { agruparAvisosPorNegocio } from "@/lib/ai/inbox-agrupamento";
 const NEGOCIO = "00000000-0000-4000-8000-0000000000a1";
 const OUTRO_NEGOCIO = "00000000-0000-4000-8000-0000000000a2";
 
+/** `noUncheckedIndexedAccess` está ligado: o item existe, e o teste diz isso. */
+function primeiro<T>(lista: readonly T[]): T {
+  const item = lista[0];
+  if (item === undefined) throw new Error("esperava ao menos um item na lista");
+  return item;
+}
+
 function aviso(over: Partial<{
   id: string;
   kind: string;
@@ -47,24 +54,24 @@ describe("Central agrupada por negócio", () => {
     const itens = agruparAvisosPorNegocio(fila);
 
     expect(itens).toHaveLength(1);
-    expect(itens[0].grupo?.lead_id).toBe(NEGOCIO);
-    expect(itens[0].grupo?.total).toBe(4);
+    expect(primeiro(itens).grupo?.lead_id).toBe(NEGOCIO);
+    expect(primeiro(itens).grupo?.total).toBe(4);
     // As origens NÃO são descartadas: as quatro continuam ali, inteiras.
-    expect(itens[0].grupo?.origens.map((o) => o.id)).toEqual([
+    expect(primeiro(itens).grupo?.origens.map((o) => o.id)).toEqual([
       "i-etapa",
       "i-tarefa",
       "i-followup",
       "i-espera",
     ]);
-    expect(itens[0].grupo?.origens.map((o) => o.kind)).toEqual([
+    expect(primeiro(itens).grupo?.origens.map((o) => o.kind)).toEqual([
       "lead_parado_na_etapa",
       "tarefa_lead_parado",
       "tarefa_de_followup",
       "esperando_resposta",
     ]);
     // A linha do grupo fala pela origem MAIS GRAVE, não pela primeira da fila.
-    expect(itens[0].severity).toBe("critical");
-    expect(itens[0].id).toBe("i-espera");
+    expect(primeiro(itens).severity).toBe("critical");
+    expect(primeiro(itens).id).toBe("i-espera");
   });
 
   it("negócios diferentes não se juntam", () => {
@@ -93,19 +100,19 @@ describe("Central agrupada por negócio", () => {
     const itens = agruparAvisosPorNegocio(fila);
 
     expect(itens).toHaveLength(3);
-    expect(itens[0].id).toBe("conversa");
-    expect(itens[1].id).toBe("sem-ref");
-    expect(itens[0].grupo).toBeUndefined();
-    expect(itens[1].grupo).toBeUndefined();
-    expect(itens[2].grupo?.total).toBe(2);
+    expect(primeiro(itens).id).toBe("conversa");
+    expect(primeiro(itens.slice(1)).id).toBe("sem-ref");
+    expect(primeiro(itens).grupo).toBeUndefined();
+    expect(primeiro(itens.slice(1)).grupo).toBeUndefined();
+    expect(primeiro(itens.slice(2)).grupo?.total).toBe(2);
   });
 
   it("um aviso só do negócio não vira grupo de um item", () => {
     const itens = agruparAvisosPorNegocio([aviso({ id: "so-um" })]);
 
     expect(itens).toHaveLength(1);
-    expect(itens[0].id).toBe("so-um");
-    expect(itens[0].grupo).toBeUndefined();
+    expect(primeiro(itens).id).toBe("so-um");
+    expect(primeiro(itens).grupo).toBeUndefined();
   });
 
   it("cada origem do grupo continua tratável: ids distintos, com o seu tipo e título", () => {
@@ -114,7 +121,7 @@ describe("Central agrupada por negócio", () => {
       aviso({ id: "i-2", kind: "esperando_resposta", title: "Espera" }),
     ];
 
-    const [grupo] = agruparAvisosPorNegocio(fila);
+    const grupo = primeiro(agruparAvisosPorNegocio(fila));
 
     expect(new Set(grupo.grupo?.origens.map((o) => o.id)).size).toBe(2);
     expect(grupo.grupo?.origens.map((o) => o.status)).toEqual(["open", "open"]);
