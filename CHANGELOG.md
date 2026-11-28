@@ -14,11 +14,15 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Agenda do Outlook bloqueia os horários ocupados** Cada pessoa pode conectar a própria conta do Outlook (empresa ou pessoal) na Agenda, e o horário ocupado lá deixa de ser oferecido no CRM. Vem desligado: quem instalou o sistema cadastra o aplicativo da Microsoft em Administração, na tela Agenda do Outlook. Nesta versão a leitura é só de ida: o conteúdo dos eventos não é guardado, nada é escrito no Outlook e ainda não há link do Teams. Nada a fazer na atualização.
 
+  Contribuição de @allisonwilliancandido (#5307).
+
 - **Envio por telefone aceita escolher de qual número a mensagem sai (channel_session_id opcional)** O `POST /api/v1/messages` com `phone_number` passa a aceitar um campo opcional `channel_session_id`: com mais de um número conectado, quem chama escolhe por qual sessão a mensagem sai. Sem o campo nada muda, nem no envio por telefone nem no envio por `conversation_id` — a escolha automática continua sendo a de sempre.
 
   A sessão pedida precisa ser da mesma organização que a autenticação resolveu (o corpo não traz organização) e precisa estar conectada. Quando ela não serve, a resposta é uma só: `422` `validation_error` com `details.campo` = `channel_session_id`, tanto para sessão inexistente quanto para sessão desligada ou fora do ar. A resposta não diz se a sessão existe em outra organização — é por isso que ela não é mais `404` nem `409` nesse caso; esses dois números continuam valendo quando nenhum canal foi escolhido.
 
   Com `conversation_id`, o canal já está fixado pela conversa: nesse caminho o campo é inerte e o envio é idêntico ao de sempre. (#5028)
+
+  Contribuição de @webtecnica (#5182).
 
 - **O webhook de saída leva a origem do anúncio do contato em um bloco attribution** Quando o contato tem origem de anúncio gravada, o `contact` do envelope de saída
   passa a trazer um bloco `attribution` com uma lista fechada de chaves: `platform`,
@@ -43,6 +47,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A dispensa fica registrada na auditoria da mensagem (`pausa_pulada: "prospeccao_sem_resposta_do_lead"`), para que "a IA continuou ligada" seja um fato explicado na trilha, e não um silêncio. Vale para o canal WhatsApp por QR (WAHA); os canais Meta Cloud e Zernio ficam como estão nesta versão. Referente à issue #5179.
 
+  Contribuição de @webtecnica (#5198).
+
 - **Cada número pode entrar direto numa fila de atendimento** Em Configurações › Distribuição de atendimento, cada número ganhou a opção **Setor de entrada**.
   Escolhido um setor, a conversa nova desse número já nasce nessa fila, e a distribuição escolhe
   entre quem atende nela. Vale também para o cliente que volta a escrever numa conversa encerrada
@@ -61,6 +67,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Mensagens institucionais por token e MCP sem efeitos colaterais no atendimento** Integrações via API REST (`POST /api/v1/messages`) e MCP (`crm_send_whatsapp_message`) podem classificar avisos operacionais, lembretes ou comunicados com `dispatch_mode: "institutional"` usando o escopo dedicado `messages:institutional`. A mensagem exige `conversation_id` explícito de uma conversa não encerrada, respeita janela, anti-ban, bloqueios, histórico (`sent_via = "system"`) e auditoria, sem alterar `last_outbound_at`, `awaiting_since`, `unread_count_for_assignee`, `bot_silenced_until`, prévia, `contacts.last_activity_at` ou atribuição.
 
+  Contribuição de @fcostamil-hub (#5284, entregue pelo #5362).
+
 - **Escolha na tela quem conduz cada consulta** Na Agenda, ao marcar uma consulta e no detalhe dela, o campo "Quem conduz" mostra o responsável principal e permite acrescentar até nove pessoas, que ficam com o horário ocupado. A consulta aparece na agenda de cada uma, no quadro por profissional e, nos blocos de uma hora ou mais, com a linha "Conduz com". Se alguém não estiver disponível no horário (outro compromisso, fora do expediente ou com "Disponível" desligado), o aviso diz o nome. Em sessão coletiva, a equipe é definida por quem abre a sessão. Quem não usa o campo continua como antes.
 
   Crédito: @paulolimajr77.
@@ -69,9 +77,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A lista do Inbox mostra até 4 etiquetas, juntando as do contato e as da conversa** Antes, a linha de cada conversa na lista exibia no máximo 2 etiquetas e só as do contato: a etiqueta dada à conversa não aparecia ali de jeito nenhum — era preciso abrir a conversa para vê-la. Agora as duas fontes entram juntas (as do contato primeiro, depois as da conversa, sem repetição) e o limite sobe para 4. O que não couber continua virando o "+N" do costume, e o aviso ao passar o mouse por cima lista exatamente quais etiquetas ficaram de fora. Nada a configurar: quem já usava vê mais etiquetas na mesma linha, sem ação nenhuma.
 
+  Contribuição de @webtecnica (#5214).
+
 ### Corrigido
 
 - **Os cabeçalhos Email, In-app e Push das preferências de Notificações acompanham o idioma da tela** Na tela de Configurações › Notificações, as colunas "Email", "In-app" e "Push" estavam escritas direto no código e só a coluna "Categoria" seguia o idioma: com a instalação em espanhol, a tabela misturava "Categoría" com os três títulos em português. Agora as três passam pela mesma tradução e aparecem como "Correo" e "En la app" em espanhol, sem mudança no português. Corrige a issue #4755.
+
+  Contribuição de @webtecnica (#5222).
 
 - **Com casos humanos ligados, o aviso da passagem para a equipe sai pelo sistema e deixa de abrir caso duplicado** Quando o agente tem casos humanos ligados, a ferramenta de passagem mandava o modelo avisar o cliente antes ("vou chamar alguém da equipe") — e o guardrail que impede prometer humano sem caso aberto vetava exatamente esse aviso. O modelo obedecia à ferramenta e era barrado; na segunda tentativa, o sistema abria um caso humano além da passagem, os dois para o mesmo atendimento.
 
@@ -92,11 +104,15 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   **1 negocio seleccionado**, e não "1 Negocio seleccionado". Em português a tela continua
   exatamente como era.
 
+  Contribuição de @webtecnica (#5235).
+
 - **O custo do Claude Haiku 5.5 deixa de cobrar 5× um turno que nunca passou de 100 mil por requisição** O **Claude Haiku 5.5** cobra 5× quando UMA requisição passa de 100 mil tokens de entrada. O custo gravado em **Uso e orçamento** somava os passos do turno antes de olhar esse limite: um turno de 3 requisições de 40 mil tokens (120 mil no total, nenhuma acima do limite) era gravado a 5×. Agora cada passo é avaliado pela própria entrada, então esse turno volta a 1×, e só um passo que realmente passe de 100 mil paga a faixa: 40 mil + 70 mil (110 mil no total) continua a 1×, e 40 mil + 100.001 cobra 5× apenas no passo maior. Um turno com um único passo continua igual, e os outros modelos não mudam. Nada a fazer na atualização.
 
   A partir da issue #5239 de @hudson-souza-mkt, resto do conserto da #5017.
 
 - **Os rótulos "Temperatura", "Máximo de tokens", "Trechos buscados" e "Limiar de semelhança" saem traduzidos no editor do agente de voz** No editor do agente de voz, os campos de temperatura, limite de tokens, quantidade de trechos buscados e limiar de semelhança do RAG apareciam em inglês tanto em português quanto em espanhol. Agora passam pelo dicionário de idiomas. Nada muda nos valores salvos.
+
+  Contribuição de @aplatogg (#5342).
 
 - **Enviar uma proposta não troca mais o valor de um negócio que já tem venda** Num negócio com venda registrada, o valor é a soma das vendas. Ao enviar uma proposta, o total dela era gravado por cima, e o card do negócio mostrava um número enquanto o painel de vendas mostrava outro, até a próxima mudança numa venda. Agora o envio mantém a soma das vendas, e a linha do tempo só registra "valor do negócio atualizado" quando o valor de fato mudou. Negócio sem venda continua recebendo o total da proposta, como antes.
 
@@ -104,13 +120,19 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A aba do chat no site em Conexões sai em espanhol na tela em espanhol** Em Conexões, com o perfil em espanhol, a aba do chat no site continuava com o nome "Chat no site". Agora aparece "Chat en el sitio". Em português nada muda. A partir da issue #5292.
 
+  Contribuição de @Aadithya-kl (#5353).
+
 - **O agente consegue avisar que cancelou o compromisso** Com a conferência de promessa ligada, a mensagem em que o agente avisava o cliente de um cancelamento feito pela agenda do sistema era barrada. Agora o cancelamento gera um comprovante conferido na própria agenda, e o aviso passa. O comprovante vale só para aquele cancelamento: não autoriza prometer outra data, reembolso ou isenção de taxa. Numa troca de horário, o cancelamento e a nova marcação são conferidos cada um por si. (#5308)
+
+  Contribuição de @paulolimajr77 (#5330).
 
 - **Reordenar um cartão dentro da mesma etapa não inicia mais o follow-up de entrada** Arrastar um cartão para outra posição na mesma etapa deixava de ser só reordenação: se a etapa tinha um follow-up de entrada ativo, o contato entrava nele como se o negócio tivesse acabado de chegar. Agora só a mudança de etapa inicia o follow-up. A reordenação continua aparecendo no histórico do negócio.
 
   Crédito: @franklinferre.
 
 - **A escolha recusada do motivo não fica mais marcada na caixa do ganho** Ao marcar um negócio como ganho, se a lista de motivos do funil muda antes da confirmação (outra pessoa edita o funil), o servidor recusa, a mensagem aparece e o quadro recarrega. Antes, a escolha antiga continuava marcada na caixa e "Confirmar ganho" seguia habilitado, reenviando o mesmo valor que acabou de ser recusado. Agora a escolha que saiu da lista é limpa e o botão só volta a habilitar quando a pessoa escolhe um motivo da lista atual. Funil sem lista de motivos continua exatamente como antes.
+
+  Contribuição de @webtecnica (#5384).
 
 - **Em Conversões › Google, os campos de uma regra ligada cabem no cartão em telas de celular** Em Configurações › Conversões › Google, a 375 px, com uma regra de etapa ligada, os campos Nome da conversão, Ação de conversão (ID), Categoria e Canal de entrada saíam cerca de 30 px para fora do cartão, porque o campo do ID e o botão "Criar no Google" ficavam presos na mesma linha. Agora, no celular, o botão desce para baixo do campo e ocupa a largura toda; a partir de 640 px os dois voltam a ficar lado a lado. Conserto de @Yshuro. Corrige a issue #5360.
 
