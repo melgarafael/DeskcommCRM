@@ -53,6 +53,13 @@ function db(options: { enabled?: boolean; result?: string; error?: boolean; jid?
     const builder: Record<string, unknown> = {};
     builder.select = () => builder;
     builder.eq = () => builder;
+    // A resolução do comando SEM id (#5377) consulta a entrega do aviso com
+    // filtro de destino e ordem por data: o duplo precisa da cadeia inteira,
+    // e devolve `null` fora da tabela de configuração — sem entrega não há
+    // caso a resolver, que é o comportamento real.
+    builder.in = () => builder;
+    builder.order = () => builder;
+    builder.limit = () => builder;
     builder.maybeSingle = async () => ({
       data: resolvedCfg,
       error: null,

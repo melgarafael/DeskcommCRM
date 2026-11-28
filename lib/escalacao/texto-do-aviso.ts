@@ -13,13 +13,14 @@
  *     O que o cliente precisa: 15% de desconto no plano anual
  *     Por que a IA travou: a política permite até 10%
  *
+ *     Caso: #0B1F
  *     Abrir: https://crm.exemplo.com.br/app/ai/cases?caso=<uuid>
  *
  *     Responder aqui não chega ao cliente — abra o link para responder.
  *
  * Com a opção «Responder casos por este WhatsApp» ligada, a última linha dá
- * lugar às instruções de `RESPONDER <uuid> <resposta ou decisão>` e
- * `PERGUNTAR <uuid> <pergunta ao cliente>` (ver `montarAvisoDeCaso`).
+ * lugar às instruções de resposta — CITAR a mensagem, ou `RESPONDER` e
+ * `PERGUNTAR` sem id (ver `montarAvisoDeCaso`).
  *
  * ## As decisões, cada uma com o motivo
  *
@@ -52,11 +53,15 @@
  * de propósito. Sem essa linha, a primeira resposta da equipe vai para o vazio
  * e ninguém descobre por quê.
  *
- * **Os comandos levam o id completo.** Com a opção ligada, uma resposta do
- * suporte precisa apontar para o caso exato, e uma pergunta adicional volta ao
- * cliente pelo agente.
+ * **O corpo não leva UUID (#5377).** Ninguém digita 36 caracteres à mão no
+ * celular sem errar — era essa a origem do comando errado. O texto identifica o
+ * caso pelo CÓDIGO CURTO (`codigoCurtoDoCaso`) e a resposta se resolve pela
+ * entrega do aviso que chegou naquele número (`comandoPeloUltimoAviso`): quem
+ * responde é o destinatário do aviso, e o caso é o do último aviso entregue a
+ * ele. O comando escrito à mão perde o id e ganha o atalho da citação.
  */
 import { tipoDeCasoLabel } from "@/lib/ai/case-copy";
+import { codigoCurtoDoCaso } from "./codigo-curto-do-caso";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
@@ -113,6 +118,11 @@ export function montarAvisoDeCaso(aviso: AvisoDeCaso): string {
 
   const linhas: string[] = [`🔔 ${aviso.marca}: ${t(aviso.atualizacao ? "atualização do caso esperando você" : "novo caso esperando você")}`, ""];
 
+  // O código curto é a única forma de o texto nomear o caso: o UUID fica de
+  // fora do corpo e continua sendo o que a entrega do aviso guarda.
+  const codigo = codigoCurtoDoCaso(aviso.caseId);
+  if (codigo) linhas.push(`${t("Caso")}: ${codigo}`);
+
   linhas.push(`${t("Tipo")}: ${t(tipoDeCasoLabel(aviso.kind ?? "outro"))}`);
 
   // No caso de fail-safe o `title` é fixo e genérico (o motor o escreve quando a
@@ -145,15 +155,15 @@ export function montarAvisoDeCaso(aviso: AvisoDeCaso): string {
     if (resposta) linhas.push(`${t("Nova informação do cliente")}: ${resposta}`);
   }
   linhas.push("", `${t("Abrir")}: ${aviso.link}`, "");
-  const ciclo = aviso.atualizacao ? `ATUALIZACAO ${aviso.atualizacao.eventId} ` : "";
   if (aviso.respostaWhatsappHabilitada) {
-    linhas.push(t("Para orientar a IA sem falar diretamente com o cliente, envie:"));
-    linhas.push(`RESPONDER ${aviso.caseId} ${ciclo}<resposta ou decisão>`);
-    linhas.push(t("Para pedir que a IA esclareça algo com o cliente, envie:"));
-    linhas.push(`PERGUNTAR ${aviso.caseId} ${ciclo}<pergunta ao cliente>`);
+    // Citar é o gesto que NÃO tem como errar: o caso vem da mensagem citada.
+    // O comando escrito à mão continua existindo para quem não consegue citar,
+    // e também sem id — a resolução é pela entrega do aviso neste número.
     if (aviso.citacaoHabilitada) {
-      linhas.push(t("Ou cite esta mensagem e escreva só a resposta; para perguntar ao cliente, comece com ?."));
+      linhas.push(t("Responda citando esta mensagem, só com a orientação."));
+      linhas.push(t("Para perguntar ao cliente, comece a resposta com ?."));
     }
+    linhas.push(t("Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente."));
     linhas.push(t("A IA usa sua orientação e o histórico para continuar o atendimento."));
   } else {
     linhas.push(t("Responder aqui não chega ao cliente — abra o link para responder."));

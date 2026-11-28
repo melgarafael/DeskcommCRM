@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -5,9 +6,28 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { avisoDeVazioDeCasos, lerLiberacaoDeCasos } from "@/lib/ai/cases/liberacao-de-casos";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { metadadosDoCaso } from "@/lib/escalacao/metadados-do-caso";
 import { CaseList } from "./_components/CaseList";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * A PRÉVIA DO LINK DO CASO (#5377).
+ *
+ * Sem esta função a rota herdava a `generateMetadata` de `app/layout.tsx` — a
+ * descrição de marketing do produto — e a prévia do link `?caso=<uuid>` abria
+ * com o anúncio do CRM em vez do caso. O título sai do MESMO código curto que
+ * a equipe leu no aviso, e a descrição é fixa: prévia é montada por terceiro,
+ * então nome de cliente e assunto não entram (`metadadosDoCaso`).
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const { caso } = await searchParams;
+  return metadadosDoCaso(typeof caso === "string" ? caso : null);
+}
 
 export default async function CasesPage() {
   const user = await requireAuth();
