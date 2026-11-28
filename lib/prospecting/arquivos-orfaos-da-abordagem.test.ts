@@ -358,3 +358,78 @@ describe("recusa do Storage na limpeza — #5331, item 3", () => {
     expect(r.recusados).toEqual([B]);
   });
 });
+
+describe("recusa do Storage no dreno — a trilha registra o que não saiu", () => {
+  const A = `${ORG}/prospecting/a.pdf`;
+  const B = `${ORG}/prospecting/b.pdf`;
+
+  function fonteCom(storage: ClienteDeStorageDaAbordagem): FonteDaProspeccao {
+    return {
+      async organizacoes() {
+        return [ORG];
+      },
+      async caminhosReferenciados() {
+        return [];
+      },
+      storageDaAbordagem() {
+        return storage;
+      },
+    };
+  }
+
+  it("recusa parcial vira falha nomeada e o que saiu continua contado", async () => {
+    const r = await drenarArquivosOrfaosDaAbordagem(
+      fonteCom({
+        async list() {
+          return { arquivos: [arquivo(A), arquivo(B)], erro: null };
+        },
+        async remove() {
+          return { removidos: [A], recusados: [B], erro: null };
+        },
+      }),
+      { agora: AGORA },
+    );
+
+    expect(r.removidos).toBe(1);
+    expect(r.caminhos).toEqual([{ caminho: A, bytes: 1_000 }]);
+    expect(r.falhas).toEqual([`organizacao ${ORG}: Storage recusou 1 caminho(s): ${B}`]);
+  });
+
+  it("recusa de caminho que a limpeza NÃO pediu não entra na trilha", async () => {
+    const alheio = `${OUTRA_ORG}/prospecting/x.pdf`;
+    const r = await limparArquivosOrfaosDaAbordagem({
+      organizationId: ORG,
+      referenciados: [],
+      storage: {
+        async list() {
+          return { arquivos: [arquivo(A)], erro: null };
+        },
+        async remove() {
+          return { removidos: [A], recusados: [alheio], erro: null };
+        },
+      },
+      agora: AGORA,
+    });
+
+    expect(r.removidos).toBe(1);
+    expect(r.recusados).toEqual([]);
+  });
+
+  it("falha do LOTE não conta nada como removido e é nomeada", async () => {
+    const r = await drenarArquivosOrfaosDaAbordagem(
+      fonteCom({
+        async list() {
+          return { arquivos: [arquivo(A)], erro: null };
+        },
+        async remove(caminhos) {
+          return { removidos: [], recusados: [...caminhos], erro: "storage fora" };
+        },
+      }),
+      { agora: AGORA },
+    );
+
+    expect(r.removidos).toBe(0);
+    expect(r.caminhos).toEqual([]);
+    expect(r.falhas).toEqual([`organizacao ${ORG}: storage fora`]);
+  });
+});

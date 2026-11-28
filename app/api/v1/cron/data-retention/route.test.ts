@@ -217,4 +217,14 @@ describe("o adaptador do Storage devolve o que o Storage APAGOU (#5331, item 3)"
     expect(r.removidos).toEqual([]);
     expect(r.recusados).toEqual([SADIO]);
   });
+
+  it("falha do LOTE: nada é removido, tudo é recusado e o erro sobe", async () => {
+    const { admin } = adminComRemove({ data: null, error: { message: "storage fora" } });
+    const storage = fonteDaProspeccaoDoAdmin(admin).storageDaAbordagem(ORG);
+    const r = await storage.remove([SADIO, RECUSADO]);
+
+    expect(r.removidos).toEqual([]);
+    expect(r.recusados).toEqual([SADIO, RECUSADO]);
+    expect(r.erro).toBe("storage fora");
+  });
 });
