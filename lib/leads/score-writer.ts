@@ -2,6 +2,7 @@ import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { protecaoAgendaPg } from "@/lib/agenda/protecao-followup";
 import { calculaScore, type SinaisDoLead } from "@/lib/leads/score-formula";
 import { classifyRisk, resolveStageWindow } from "@/lib/leads/risk-radar";
+import { moverLeadPelaNota } from "@/lib/leads/movimento-pela-nota";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 
 /**
@@ -21,6 +22,8 @@ export interface ResultadoDaEscrita {
   gravou: boolean;
   /** Quando não gravou, o porquê — para o log, nunca para a tela. */
   motivo?: string;
+  /** `true` quando o recálculo também ANDOU com o card (#5347, parte 1). */
+  moveu?: boolean;
 }
 
 export async function recalculaScoreDoLead(
@@ -32,6 +35,8 @@ export async function recalculaScoreDoLead(
   const { rows } = await db.query<{
     status: "open" | "won" | "lost";
     contact_id: string | null;
+    pipeline_id: string;
+    stage_id: string;
     last_activity_at: string | null;
     created_at: string;
     expected_duration_hours: number | null;
@@ -41,7 +46,7 @@ export async function recalculaScoreDoLead(
     objections: string[] | null;
     band_anterior: "frio" | "morno" | "quente" | null;
   }>(
-    `select l.status, l.contact_id, l.last_activity_at::text, l.created_at::text,
+    `select l.status, l.contact_id, l.pipeline_id, l.stage_id, l.last_activity_at::text, l.created_at::text,
             s.expected_duration_hours,
             ls.qualification,
             ck.id as checkpoint_id, ck.commitments, ck.objections,
@@ -139,5 +144,24 @@ export async function recalculaScoreDoLead(
       calculado.band,
     ],
   );
+  // A nota agora MOVE o card (issue #5347, parte 1). Só negócio ABERTO — um
+  // ganho/perdido nunca volta a se mexer por recálculo, a mesma régua do
+  // handoff — e a decisão é do módulo dedicado: faixa que mudou para quente
+  // anda para `interesse-real`, contatado sem resposta anda para
+  // `sem-resposta`, e o recálculo que não mudou nada não escreve. O funil sem
+  // as etapas declaradas segue intocado.
+  if (lead.status === "open") {
+    const movimento = await moverLeadPelaNota(db, organizationId, {
+      leadId,
+      contactId: lead.contact_id,
+      pipelineId: lead.pipeline_id,
+      stageId: lead.stage_id,
+      bandAnterior: lead.band_anterior,
+      bandNova: calculado.band,
+    });
+    if (movimento.moveu) {
+      return { leadId, gravou: true, moveu: true };
+    }
+  }
   return { leadId, gravou: true };
 }
