@@ -1546,14 +1546,14 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // da rede na 1ª mensagem.
       "tiktok.com",
       "tusitio.com",
-      // Mesma decisão escrita de `wa.me`, um degrau acima: é o destino do
-      // link de captura no computador (#5352). Quem abre é o navegador de
-      // quem clicou; o produto só responde o 302.
-      "web.whatsapp.com",
       // Exemplo de link do WhatsApp gerado pela tela de Conversões (#924). Está
       // aqui, e não em FORNECEDOR, porque o produto NÃO fala com esse host: quem
       // abre o link é o visitante do site. Crescimento escrito, como a regra pede.
       "wa.me",
+      // Mesma decisão escrita de `wa.me`, um degrau acima: é o destino do
+      // link de captura no computador (#5352). Quem abre é o navegador de
+      // quem clicou; o produto só responde o 302.
+      "web.whatsapp.com",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (WordPress.com gratuito) — nunca chamada, nunca exibida.
       "wordpress.com",
