@@ -89,6 +89,16 @@ O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a
 - **Fora de propósito:** o clique do Google Ads (o `gclid` vira conversão, e conversão não se manda por palpite) e o endereço de captura sem link rastreável.
 - Ligada, o caso comum — nenhum clique pendente — custa uma consulta por mensagem sem código; a chave é lida com memo de 30 s por organização.
 
+## O `fbclid` e o `fbc`
+
+Quando o anúncio da Meta leva à página, a URL chega com o `fbclid`. Ele é o **identificador do clique**, não um rótulo de campanha, e tem regra própria:
+
+- **Atravessa inteiro, até 512 caracteres, ou não atravessa.** O script do site (`public/rastreio/v1.js`) e o servidor (`normalizarUtm`) usam o mesmo teto dos identificadores do Google. Os rótulos (`utm_*`) continuam cortados em 200; o `fbclid` nunca é cortado, porque um pedaço dele parece válido e não casa com clique nenhum.
+- **O `fbc` é montado na estampa da origem**, no formato `fb.1.<instante em ms>.<fbclid>`, e gravado no `source_metadata` do contato ao lado do `fbclid`. O instante é o de quando o servidor viu o clique pela primeira vez: o `created_at` do clique, no caminho do `[ref:]`, ou a leitura do código, no `[dk1:]`. É esse `fbc` que a etapa e a venda levam à Meta como identidade de quem veio pela página, junto do telefone em hash.
+- **Contato estampado antes disso** tem só o `fbclid`. Na hora do envio o `fbc` é montado com `origem_capturada_em`. Um `fbclid` antigo com exatamente 200 caracteres pode ter sido cortado e fica sem `fbc`: segue só com o telefone.
+- **Origem deduzida pelo horário não ganha `fbc`.** O `fbclid` ali é de um clique que pode ser de outra pessoa.
+- O envio continua `system_generated` (decisão da #2317, em `lib/plataformas-de-anuncio/meta/conversions.ts`). O script não lê cookie (`_fbc`, `_fbp`) nem dispara evento de Pixel.
+
 ## Limites declarados
 
 - **A origem vale só na PRIMEIRA mensagem do contato, e não sobrescreve o primeiro toque.** Testar com um número que já é contato antigo não estampa nada — parece defeito, é a regra funcionando. Quem chegou de anúncio pago primeiro mantém o anúncio pago; quem chegou do site primeiro mantém o site.
@@ -96,7 +106,7 @@ O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a
 - **Um ref só é consumido uma vez.** O mesmo texto encaminhado adiante não vira atribuição de quem o recebeu.
 - **Posicionamento não existe no clique-para-WhatsApp.** A plataforma expõe *placement* só em breakdown de insights agregado, nunca por clique individual.
 - **Falha de captura nunca vira tela de erro.** Todo caminho ruim do endereço de captura devolve o WhatsApp — sem o código, se for o caso. Clique de anúncio é dinheiro gasto: perder a atribuição é aceitável, perder o lead não.
-- **O texto do cliente é entrada não confiável.** A lista de chaves aceitas é fechada (`CHAVES_DE_UTM`), com teto por valor; o que não é chave de campanha não atravessa, por construção.
+- **O texto do cliente é entrada não confiável.** A lista de chaves aceitas é fechada (`CHAVES_DE_UTM`), com teto por valor (200 nos rótulos; o `fbclid` inteiro até 512) e teto do código inteiro (`TAMANHO_MAXIMO_DO_CODIGO`, 3400); o que não é chave de campanha não atravessa, por construção.
 
 ## Onde isto mora no código
 
@@ -110,4 +120,5 @@ O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a
 | Endereço de captura de gclid | `app/api/v1/anuncios/google/[org]/route.ts` |
 | Consumo na ingestão | `lib/channels/pos-entrada.ts` (`guardarOrigemDaPagina`) |
 | Dedução pelo horário do clique | `lib/leads/origem-por-horario.ts` |
+| Regra do `fbclid` e montagem do `fbc` | `lib/plataformas-de-anuncio/meta/fbc.ts` |
 | Tela | `app/app/settings/conversoes/` |
