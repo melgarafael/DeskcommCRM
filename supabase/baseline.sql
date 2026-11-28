@@ -86196,7 +86196,7 @@ grant execute on function public.fn_set_channel_routing_with_sector(uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
--- ---- teto de vagas por dia do serviço (migration 9514) ----
+-- ---- teto de vagas por dia do serviço (migration 9516) ----
 -- Teto de vagas por dia do serviço (issue #5369).
 --
 -- Clínica que atende convênio tem uma cota DIÁRIA menor do que a capacidade do
