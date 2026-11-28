@@ -3,7 +3,7 @@
  *
  *  1. o toast de "levar para outro funil" dizia "1 levados para FUNIL" (plural
  *     com um negócio só); com dois ou mais, o plural continua;
- *  2. a confirmação de excluir em lote, em espanhol, saía "Eliminar 1 Negocio?"
+ *  2. a confirmação de excluir em lote, em espanhol, saía "Eliminar 1 negocio?"
  *     sem o "¿" de abertura — a frase é montada no catálogo, não no componente.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,13 @@ vi.mock("@/hooks/i18n/useT", async () => {
   const { traduzir } = await import("@/lib/i18n/dicionario");
   return { useT: () => (chave: string) => traduzir(chave, idioma.atual) };
 });
+// #5232: a barra lê `useIdioma` para baixar a inicial do substantivo no meio da
+// frase. Sem este mock o hook responde pt-BR enquanto o `t` acima responde
+// espanhol, e o título sai com "Negocio" maiúsculo — um texto que a tela nunca mostra.
+vi.mock("@/lib/i18n/IdiomaProvider", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  useIdioma: () => idioma.atual,
+}));
 vi.mock("@/hooks/kanban/useDestinosDeFunil", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   useDestinosDeFunil: () => ({
@@ -101,12 +108,12 @@ describe("#5368 — toast do lote concorda com a contagem", () => {
 });
 
 describe("#5368 — confirmação de excluir em lote em espanhol", () => {
-  it("o título começa com '¿' e nomeia o negócio no singular", async () => {
+  async function excluindo(selectedIds: string[]) {
     idioma.atual = "es";
     const user = userEvent.setup();
     render(
       <BulkActionBar
-        selectedIds={["lead-1"]}
+        selectedIds={selectedIds}
         stages={[] as never}
         pipelineId="p-1"
         tagsExistentes={[]}
@@ -116,8 +123,17 @@ describe("#5368 — confirmação de excluir em lote em espanhol", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Eliminar" }));
+  }
 
-    const titulo = await screen.findByText("¿Eliminar 1 Negocio?");
-    expect(titulo.textContent?.startsWith("¿")).toBe(true);
+  it("um negócio: '¿Eliminar 1 negocio?', com o substantivo em minúscula", async () => {
+    await excluindo(["lead-1"]);
+
+    expect(await screen.findByText("¿Eliminar 1 negocio?")).toBeTruthy();
+  });
+
+  it("dois negócios: '¿Eliminar 2 seleccionados?'", async () => {
+    await excluindo(["lead-1", "lead-2"]);
+
+    expect(await screen.findByText("¿Eliminar 2 seleccionados?")).toBeTruthy();
   });
 });
