@@ -156,6 +156,7 @@
       "POST /api/v1/ai/followups/enrollments/[id]/cancel",
       "POST /api/v1/ai/followups/enrollments/[id]/pause",
       "POST /api/v1/ai/followups/enrollments/[id]/snooze",
+      "POST /api/v1/ai/followups/enrollments/bulk",
       "POST /api/v1/ai/followups/promises/[id]/cancel",
       "POST /api/v1/ai/inbox/resolve-all",
       "POST /api/v1/ai/knowledge/busca",
@@ -808,6 +809,16 @@
           "nome": "bodySchema",
           "origem": "local",
           "hash": "73230f00a52c30ee"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/ai/followups/enrollments/bulk": {
+      "corpo": [
+        {
+          "nome": "inscricaoEmLoteSchema",
+          "origem": "local",
+          "hash": "2e2755afddf477b6"
         }
       ],
       "resposta": []
