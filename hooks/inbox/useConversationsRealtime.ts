@@ -3,7 +3,7 @@ import { hashKey, useInfiniteQuery, useQueryClient } from "@tanstack/react-query
 import { useCallback, useMemo } from "react";
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { useRefetchDeSeguranca } from "@/hooks/realtime/useRefetchDeSeguranca";
-import { agendarRecargaDasConversas } from "@/hooks/inbox/recargaDasConversas";
+import { agendarRecargaDasConversas, agendarAtualizacaoDasContagens } from "@/hooks/inbox/recargaDasConversas";
 import { aplicarAtualizacaoNaLista } from "@/lib/inbox/atualizacao-da-lista";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -287,6 +287,12 @@ export function useConversationsRealtime(
    */
   const onChange = useCallback(
     (payload: unknown) => {
+      // #4325 (terceira fatia): o MESMO evento que move a lista muda o badge —
+      // mensagem, dono, fila, status. A contagem é agendada para TODA entrega,
+      // inclusive a que só mescla a linha na tela (`return` logo abaixo), que
+      // antes não tocava o número: ele esperava o próximo tique de 30 s. O
+      // relógio do hook virou rede de segurança de 5 min; o motor é o evento.
+      agendarAtualizacaoDasContagens(qc);
       if (aplicarAtualizacaoNaLista(qc, queryKey, filters, payload)) return;
       agendarRecargaDasConversas(qc);
     },

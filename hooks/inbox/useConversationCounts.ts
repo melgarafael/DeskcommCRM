@@ -73,12 +73,28 @@ export interface FiltrosDaContagem {
 }
 
 /**
- * De quanto em quanto tempo o badge se refaz com a aba do navegador VISÍVEL.
+ * De quanto em quanto tempo o badge se refaz com a aba do navegador VISÍVEL —
+ * a REDE DE SEGURANÇA, não mais o motor da atualização.
  *
- * 30 s é a cadência que a tela já tinha. O que mudou (#4325) é o que acontece
- * quando ninguém está olhando: nada.
+ * ─── A terceira fatia do #4325 ─────────────────────────────────────────────
+ * As duas primeiras tiraram o `count: 'exact'` das pastas de histórico (#4451)
+ * e desarmaram o relógio com a aba oculta. O que restava era o motor: a cada
+ * 30 s, em toda tela do Inbox (o badge vive no shell), a rota refaz SEIS
+ * contagens sobre a organização inteira — com o operador parado ou não.
+ *
+ * A pergunta certa não é "de quanto em quanto tempo", é "quando o número
+ * muda": nunca no relógio, sempre num evento de `conversations` — mensagem
+ * nova, dono, fila, status. O canal realtime da lista já recebe exatamente
+ * esses eventos, e `recargaDasConversas` passou a invalidar a família
+ * `conversation-counts` junto com a lista, agrupado numa janela própria.
+ *
+ * Este intervalo continua armado, agora a 5 minutos, por um único motivo: o
+ * Realtime pode cair sem a pessoa saber (o `refetchDeSeguranca` da lista cobre
+ * a lista, não o badge). Ele é o piso de defasagem do número com o canal
+ * MORTO; com o canal vivo, quem atualiza é o evento. 30 s → 5 min corta em
+ * dez vezes o polling exato e não muda o que o operador vê numa tela viva.
  */
-export const INTERVALO_DAS_CONTAGENS_MS = 30_000;
+export const INTERVALO_DE_SEGURANCA_MS = 300_000;
 
 /**
  * "A aba do navegador está à vista?" — como ESTADO, não como leitura solta.
@@ -144,11 +160,13 @@ export function useConversationCounts(
     // voltaria a mentir, agora pelo cache. Seria o mesmo defeito por outra porta.
     queryKey: ["conversation-counts", orgId, sufixo],
     enabled: !!orgId,
-    // #4325: nada de refazer as cegas. Com o documento oculto o intervalo é
-    // `false` (desarmado), e a garantia não fica dependendo de default de
-    // biblioteca: `refetchIntervalInBackground: false` é declarado aqui.
+    // #4325 (terceira fatia): o relógio deixou de ser o motor do badge. O evento
+    // de `conversations` que a lista já recebe invalida esta família por
+    // prefixo (`recargaDasConversas`); aqui só fica a rede de segurança de 5
+    // min, para o caso de o canal realtime estar morto. Com o documento oculto
+    // o intervalo é `false` (desarmado) — segunda fatia, preservada.
     refetchIntervalInBackground: false,
-    refetchInterval: documentoVisivel ? INTERVALO_DAS_CONTAGENS_MS : false,
+    refetchInterval: documentoVisivel ? INTERVALO_DE_SEGURANCA_MS : false,
     queryFn: () =>
       apiClient
         .get<{ data: ConversationCounts }>(
