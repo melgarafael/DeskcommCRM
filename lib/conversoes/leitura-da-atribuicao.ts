@@ -75,6 +75,16 @@ export async function lerAtribuicao(
       ? (metadata as Record<string, unknown>)
       : {};
 
+  // Origem DEDUZIDA pelo horário do clique (`lib/leads/origem-por-horario.ts`)
+  // é palpite: serve para a ficha e para o relatório, nunca para conversão. A
+  // estampa dela grava `ad_platform: "site"` com as UTMs do clique, e sem esta
+  // guarda um `utm_source` da Meta mandaria a venda de quem talvez nem tenha
+  // visto o anúncio (#5190). É a mesma regra que deixa o clique do Google fora
+  // da dedução: conversão não se manda por palpite.
+  if (meta.origem_inferida_por === "horario") {
+    return { temAtribuicao: false, motivo: "sem_atribuicao" };
+  }
+
   const clique = typeof meta.ad_source_id === "string" ? meta.ad_source_id.trim() : "";
   const telefone = linha.phone_number ? linha.phone_number.replace(/\D/g, "") || null : null;
 
