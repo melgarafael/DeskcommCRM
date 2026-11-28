@@ -66,9 +66,9 @@ export function escolherConversaConectada(
  * NÚMERO MUDO (#5358)
  *
  * `WORKING` não quer dizer "entregando". No caso real de 27/11 a sessão ficou
- * em `WORKING` por quase sete horas, 21 follow-ups foram aceitos pelo WAHA e
- * ficaram com `ack 0` — gravados como `sent` e nunca entregues — e nada avisou
- * ninguém: o `/api/v1/health` respondia `waha: ok` e o circuito de saúde mede
+ * em `WORKING` por quase sete horas, 21 follow-ups foram aceitos pelo transporte
+ * e ficaram com `ack 0` — gravados como `sent` e nunca entregues — e nada avisou
+ * ninguém: o health do canal respondia ok e o circuito de saúde mede
  * block rate e response rate, que não enxergam envio preso.
  *
  * O sinal que já existe é o `ack` da mensagem: `0` (e nulo) é "o WhatsApp não
