@@ -199,3 +199,40 @@ describe("consulta por lugar", () => {
     ]);
   });
 });
+
+describe("o teto de vagas por dia na prévia do serviço (#5369)", () => {
+  // Terça 2026-12-01, faixa das 9h às 12h: três horários de uma hora.
+  const servicoTresVagas: DadosDoServico = {
+    ...servicoSemSalas,
+    schedule: [{ weekday: 2, timing_kind: "window", start_minute: 540, end_minute: 720, capacity_rule: "inherit" }],
+  };
+  const terca = {
+    de: new Date("2026-12-01T00:00:00-03:00"),
+    ate: new Date("2026-12-02T00:00:00-03:00"),
+    agora: new Date("2026-11-30T10:00:00.000Z"),
+  };
+  const tresLivres = [
+    { available: true, starts_at: "2026-12-01T12:00:00.000Z", reason: null },
+    { available: true, starts_at: "2026-12-01T13:00:00.000Z", reason: null },
+    { available: true, starts_at: "2026-12-01T14:00:00.000Z", reason: null },
+  ];
+
+  it("com cota 2 no dia, a prévia oferece DUAS vagas e barra a terceira", async () => {
+    vi.mocked(googleRpc).mockResolvedValue(tresLivres);
+
+    const r = await consultarServico({} as SupabaseClient, ORG, { ...servicoTresVagas, teto_de_vagas_por_dia: 2 }, terca);
+
+    expect(r.candidates).toHaveLength(3);
+    expect(r.availability.map((l) => l.available)).toEqual([true, true, false]);
+    expect(r.availability[2]?.reason).toBe("teto_de_vagas_por_dia");
+  });
+
+  it("controle: sem a coluna, as três vagas continuam sendo oferecidas", async () => {
+    // Sem isto, "duas disponíveis" poderia ser efeito da prévia, e não do teto.
+    vi.mocked(googleRpc).mockResolvedValue(tresLivres);
+
+    const r = await consultarServico({} as SupabaseClient, ORG, servicoTresVagas, terca);
+
+    expect(r.availability.map((l) => l.available)).toEqual([true, true, true]);
+  });
+});
