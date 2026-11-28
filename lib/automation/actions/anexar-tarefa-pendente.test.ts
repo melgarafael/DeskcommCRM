@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Db } from "@/lib/db";
+import type { Db, Parametros } from "@/lib/db";
 import type { ActionCtx } from "@/lib/automation/types";
 
 // O banco é injetado pela porta: o teste vê o SQL e os PARÂMETROS que a regra
@@ -69,7 +69,7 @@ class BancoFalso implements Db {
     return this.escritas.filter((e) => /^\s*select[\s\S]*from crm_tasks/im.test(e.sql));
   }
 
-  atividades(): readonly unknown[][] {
+  atividades(): readonly Parametros[] {
     return this.escritas
       .filter((e) => e.sql.includes("crm_lead_activities"))
       .map((e) => e.parametros);
