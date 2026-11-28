@@ -65,7 +65,7 @@ CRONS="
 */5 * * * *|25|api/v1/cron/storage-redaction?limit=50
 */5 * * * *|25|api/v1/cron/snooze-watcher
 */5 * * * *|60|api/v1/cron/handoff-devolucao
-# `nota-da-equipe`, de 10 em 10 minutos: a régua é o DEBOUNCE de 30 min dentro
+# nota-da-equipe, de 10 em 10 minutos: a régua é o DEBOUNCE de 30 min dentro
 # da própria varredura (#5348), não a cadência do tick — conversa da equipe sem
 # turno de IA não tem checkpoint nem nota, e nada mais no produto a lê.
 */10 * * * *|60|api/v1/cron/nota-da-equipe
