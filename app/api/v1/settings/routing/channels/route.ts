@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import type { NextRequest } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { extractBearer } from "@/lib/mcp/auth";
 import { requireRole } from "@/lib/auth/require-role";
 import { mfaEmDivida } from "@/lib/auth/server";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -9,14 +14,42 @@ import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
 import { audit } from "@/lib/audit";
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
+/**
+ * GET aceita sessão (como sempre) OU Bearer `dsk_…` (`config:read`, papel admin
+ * via `tokenRole`). A sessão segue IDÊNTICA: `allowPlatformAdmin: "leitura"` e a
+ * prova de MFA (`mfaEmDivida`). Só o ramo do token é novo, e a organização dele
+ * vem da linha do token, nunca da query. O PATCH fica só de sessão
+ * (`fn_set_channel_routing` exige `auth.uid()`).
+ */
+async function responder(
+  obterDb: () => Promise<SupabaseClient>,
+  organizationId: string,
+  requestId: string,
+): Promise<Response> {
+  try {
+    return ok(await loadChannelRoutingSettings(await obterDb(), organizationId), { requestId });
+  } catch { return fail("internal_error", "Não foi possível carregar os responsáveis. Tente novamente.", 500, { requestId }); }
+}
+
+export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
+  if (extractBearer(req.headers.get("authorization"))) {
+    const authz = await resolveAuthDual(req, {
+      requestId,
+      resource: "settings_routing",
+      role: "manager",
+      scope: "config:read",
+      tokenRole: "admin",
+    });
+    if (!authz.ok) return authz.response;
+    const teto = await tetoDeEscritaDoToken(authz, "settings.routing_channels", requestId);
+    if (teto) return teto;
+    return responder(async () => authz.supabase, authz.organizationId, requestId);
+  }
   const auth = await requireRole("manager", { requestId, resource: "settings_routing", allowPlatformAdmin: "leitura" });
   if (!auth.ok) return auth.response;
   if (await mfaEmDivida()) return fail("mfa_required", "Confirme a verificação em duas etapas.", 403, { requestId });
-  try {
-    return ok(await loadChannelRoutingSettings(await createClient(), auth.org.orgId), { requestId });
-  } catch { return fail("internal_error", "Não foi possível carregar os responsáveis. Tente novamente.", 500, { requestId }); }
+  return responder(() => createClient(), auth.org.orgId, requestId);
 }
 
 export async function PATCH(req: Request): Promise<Response> {
@@ -33,13 +66,27 @@ export async function PATCH(req: Request): Promise<Response> {
   // (herda a organização), que é o que a tela antiga fazia.
   const distribution_mode = parsed.data.distribution_mode ?? null;
   const default_assignee_user_id = parsed.data.default_assignee_user_id ?? null;
-  const { data, error } = await db.rpc("fn_set_channel_routing", {
+  const args = {
     p_org: auth.org.orgId, p_channel: parsed.data.channel_session_id,
-    p_users: parsed.data.user_ids, p_reset: parsed.data.reset,
+    p_users: parsed.data.user_ids,
     p_mode: distribution_mode, p_default_assignee: default_assignee_user_id,
-  });
+  };
+  // Fila de entrada do número (ADR-0008, D1): só viaja quando a tela manda o
+  // campo. Com o módulo `setores` desligado o campo não existe — 404, como em
+  // toda rota de setor. Quem pode gravá-lo (admin) e a fila sem atendente são
+  // recusados na própria RPC, na mesma transação da regra do número.
+  const sector_id = parsed.data.reset ? undefined : parsed.data.sector_id;
+  if (sector_id !== undefined) {
+    const desligado = await seSetoresDesligado(requestId);
+    if (desligado) return desligado;
+  }
+  const { data, error } = sector_id !== undefined
+    ? await db.rpc("fn_set_channel_routing_with_sector", { ...args, p_sector: sector_id })
+    : await db.rpc("fn_set_channel_routing", { ...args, p_reset: parsed.data.reset });
   if (error) {
     if (error.code === "P0002") return fail("not_found", "Canal não encontrado.", 404, { requestId });
+    if (error.code === "22023" && error.message === "routing_invalid_sector") return fail("validation_failed", "Selecione um setor desta organização.", 422, { requestId });
+    if (error.code === "22023" && error.message === "routing_sector_without_members") return fail("validation_failed", "Esta fila ainda não tem atendentes.", 422, { requestId });
     if (error.code === "22023") return fail("validation_failed", "A equipe mudou. Atualize a página e selecione novamente.", 422, { requestId });
     if (error.code === "42501") return fail("forbidden", "Esta sessão não pode alterar os responsáveis.", 403, { requestId });
     return fail("internal_error", "Não foi possível salvar. Tente novamente.", 500, { requestId });
@@ -64,6 +111,7 @@ export async function PATCH(req: Request): Promise<Response> {
     resourceType: "channel_session", resourceId: parsed.data.channel_session_id, requestId,
     metadata: { user_ids: parsed.data.user_ids, reset: parsed.data.reset,
       distribution_mode, default_assignee_user_id,
+      ...(sector_id !== undefined ? { sector_id } : {}),
       ...(ai_wait_minutes !== undefined ? { ai_wait_minutes } : {}) } });
   return ok(ai_wait_minutes !== undefined && data && typeof data === "object"
     ? { ...(data as Record<string, unknown>), ai_wait_minutes } : data, { requestId });
