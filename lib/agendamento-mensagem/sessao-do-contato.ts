@@ -14,6 +14,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
+
 export interface ConversaDoContato {
   id: string;
   channel_session_id: string;
@@ -160,10 +164,14 @@ export function textoDoNumeroMudo(
   diagnostico: DiagnosticoDoNumero,
   telefone: string | null,
   agora: Date = new Date(),
+  idioma: Idioma = IDIOMA_PADRAO,
 ): { title: string; body: string } {
   const numero = telefone?.trim() ? telefone : "um dos números";
+  // O aviso é gravado já no idioma de quem vai lê-lo (`organizations.locale`);
+  // a hora segue esse idioma, e não um "pt-BR" escrito à mão.
+  const etiqueta = tagDeIdioma(idioma);
   const hora = diagnostico.desde
-    ? new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(diagnostico.desde))
+    ? new Intl.DateTimeFormat(etiqueta, { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(diagnostico.desde))
     : null;
   const title = `O número ${numero} parece conectado, mas as mensagens não estão saindo`;
   const body = [
@@ -172,7 +180,7 @@ export function textoDoNumeroMudo(
       : `A sessão está WORKING, mas ${diagnostico.presos} envios seguem sem confirmação do WhatsApp (ack 0).`,
     "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.",
     "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.",
-    `Verificado em ${new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(agora)}.`,
+    `Verificado em ${new Intl.DateTimeFormat(etiqueta, { hour: "2-digit", minute: "2-digit", hour12: false }).format(agora)}.`,
   ].join("\n");
   return { title, body };
 }
@@ -239,7 +247,12 @@ export async function avaliarSaudeDoNumero(
   const acao = decidirAvisoDoNumero({ diagnostico, avisoAberto: Boolean(aberto) });
 
   if (acao === "abrir") {
-    const texto = textoDoNumeroMudo(diagnostico, (sessao as SessaoParaSaude).phone_number ?? null, agora);
+    const texto = textoDoNumeroMudo(
+      diagnostico,
+      (sessao as SessaoParaSaude).phone_number ?? null,
+      agora,
+      await idiomaDoAviso(admin, organizationId),
+    );
     await admin.from("agent_inbox_items").insert({
       organization_id: organizationId,
       kind: "other",
@@ -311,3 +324,4 @@ export async function resolverConversaConectada(
     sessaoOriginalId,
   );
 }
+
