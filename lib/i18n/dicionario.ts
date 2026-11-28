@@ -14738,6 +14738,23 @@ export const DICIONARIO: Traducoes = {
   },
   "Funil das datas": { es: "Embudo de las fechas" },
   "Campo de data do negócio": { es: "Campo de fecha del negocio" },
+  // ─── Espera até a data de um campo do negócio (#5346) ─────────────────────
+  // Os rótulos do formulário da espera e do resumo do card. `"retomar_em"` é o
+  // NOME do campo do funil (chave de `crm_leads.custom_fields`), não prosa: o
+  // exemplo é o mesmo em qualquer idioma, porque o cliente nomeia o campo.
+  "retomar_em": { es: "retomar_em" },
+  "A espera termina no dia desse campo no card. A publish exige campo de data existente no funil.":
+    {
+      es: "La espera termina el día de ese campo en la tarjeta. La publicación exige un campo de fecha que exista en el embudo.",
+    },
+  "Dias antes da data (negativo = depois)": {
+    es: "Días antes de la fecha (negativo = después)",
+  },
+  "(campo não escolhido)": { es: "(campo sin elegir)" },
+  // Sufixos do resumo do card: entram colados ao número ("5 d antes").
+  "d antes": { es: " d antes" },
+  "d depois": { es: " d después" },
+  " · até a data": { es: " · hasta la fecha" },
   "Escolha o campo de data": { es: "Elige el campo de fecha" },
   "Segundo campo de data": { es: "Segundo campo de fecha" },
   "Sem segundo campo": { es: "Sin segundo campo" },
