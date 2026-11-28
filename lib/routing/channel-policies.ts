@@ -44,8 +44,10 @@ export async function loadChannelRoutingSettings(db: SupabaseClient, org: string
       // (#5381) A linha que sobrou do reset do gestor guarda só o que é de admin
       // (`ai_wait_minutes`, `sector_id`): ela não é regra de ninguém, e o número
       // voltou a usar a organização. `!== false` mantém a leitura de sempre para
-      // quem instalou antes da coluna existir.
-      const temRegraDoGestor = (policy as { has_manager_rule?: boolean } | undefined)?.has_manager_rule !== false;
+      // quem instalou antes da coluna existir. Sem linha nenhuma também não há
+      // regra de gestor — é o estado de fábrica, `legacy_unconfigured`.
+      const temRegraDoGestor =
+        !!policy && (policy as { has_manager_rule?: boolean }).has_manager_rule !== false;
       return { id: c.id, display_name: c.display_name, phone_number: c.phone_number, user_ids,
         mode: !temRegraDoGestor ? "legacy_unconfigured" : user_ids.length ? "restricted" : "restricted_empty",
         distribution_mode, default_assignee_user_id,
