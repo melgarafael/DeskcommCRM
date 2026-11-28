@@ -121,18 +121,42 @@ export async function listarContasDeConversao(admin: SupabaseClient, orgId: stri
   return { ok: true as const, contas };
 }
 
+/** Os VALORES da recusa: quem foi recusado, por qual conta o envio sai e sob qual MCC. */
+export interface CamposDaRecusaDeConta {
+  conta: string;
+  /** Conta de envio da conexão. `null` quando não há autorização de envio utilizável. */
+  envio: string | null;
+  /** MCC da conexão. `null` no acesso direto. */
+  mcc: string | null;
+}
+
+/**
+ * A recusa em VALORES, para a tela montar a frase no idioma do operador.
+ *
+ * Texto pronto do servidor não atravessa `t()`: chave montada em runtime não
+ * está em dicionário nenhum e o espanhol cai no português. A tela tem os
+ * literais em pt e es e só interpola estes valores.
+ */
+export function camposDaRecusaDeConta(
+  conta: string,
+  autorizacao: AutorizacaoDeConversao,
+): CamposDaRecusaDeConta {
+  return { conta, envio: autorizacao.customerId, mcc: autorizacao.loginCustomerId };
+}
+
 /** A recusa com o nome da conta e o motivo — o texto que o operador lê. */
 export function recusaDeConta(conta: string, autorizacao: AutorizacaoDeConversao): string {
-  if (!autorizacao.customerId) {
+  const { envio, mcc } = camposDaRecusaDeConta(conta, autorizacao);
+  if (!envio) {
     return (
       `A conta ${conta} não pode ser gravada: não há autorização de envio de conversões ` +
       "conectada. Conectar uma conta para relatórios não autoriza o envio."
     );
   }
-  const mcc = autorizacao.loginCustomerId ? ` e pelo MCC ${autorizacao.loginCustomerId}` : "";
+  const sufixoDoMcc = mcc ? ` e pelo MCC ${mcc}` : "";
   return (
     `A conta ${conta} não é alcançada pela autorização de envio de conversões — ela envia ` +
-    `pela conta ${autorizacao.customerId}${mcc}. Conectar uma conta para relatórios não ` +
+    `pela conta ${envio}${sufixoDoMcc}. Conectar uma conta para relatórios não ` +
     "autoriza o envio; use a conta da conexão ou uma conta sob o MCC dela."
   );
 }

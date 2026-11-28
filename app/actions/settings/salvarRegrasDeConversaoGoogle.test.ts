@@ -286,6 +286,13 @@ describe("a conta de destino tem de ser da autorização de ENVIO (#5359)", () =
     expect(mensagem).toContain("1112223333");
     expect(mensagem).toContain("1234567890");
     expect(mensagem).toContain("não é alcançada pela autorização de envio");
+    // A tela não traduz o texto pronto: recebe os VALORES e monta a frase
+    // literal em pt/es, com o nome da conta entrando por interpolação (#5393).
+    expect((resultado as { details?: { recusa?: unknown } }).details?.recusa).toEqual({
+      conta: "1112223333",
+      envio: "1234567890",
+      mcc: null,
+    });
     expect(mocks.upsert).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();

@@ -24,6 +24,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { eventoDaEtapa, VALORES_DE_CATEGORIA } from "@/lib/conversoes/regras-google";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 import {
+  camposDaRecusaDeConta,
   contaAlcancadaPelaAutorizacao,
   lerAutorizacaoDeConversao,
   recusaDeConta,
@@ -143,7 +144,10 @@ export async function salvarRegrasDeConversaoGoogle(
       return {
         ok: false,
         error: "conta_fora_da_autorizacao",
-        details: { message: recusaDeConta(fora.google_customer_id, daConexao) },
+        details: {
+          message: recusaDeConta(fora.google_customer_id, daConexao),
+          recusa: camposDaRecusaDeConta(fora.google_customer_id, daConexao),
+        },
       };
     }
   }
