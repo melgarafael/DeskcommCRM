@@ -35,9 +35,9 @@ export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desk
       <Button
         key={tipo}
         type="button"
-        variant="secondary"
+        variant="outline"
         size="sm"
-        className="h-auto min-h-9 justify-start gap-2 py-1.5 text-left"
+        className="h-auto min-h-9 justify-start gap-2 bg-surface py-1.5 text-left shadow-xs"
         draggable={!travado}
         disabled={!!travado}
         title={travado ?? titulo}
@@ -58,8 +58,8 @@ export function PaletaDaAutomacao({ evento, temCondicoes, onAdd, variant = "desk
   return (
     <aside
       className={cn(
-        "flex flex-col gap-1.5 overflow-y-auto p-3",
-        mobile ? "h-full w-full" : "hidden w-56 shrink-0 border-r border-border bg-surface lg:flex",
+        "flex flex-col gap-1.5",
+        mobile ? "h-full w-full overflow-y-auto p-3" : "hidden w-56 overflow-visible lg:flex",
       )}
       data-testid="paleta-da-automacao"
     >

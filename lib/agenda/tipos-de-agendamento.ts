@@ -393,6 +393,7 @@ export async function alterarTipoDeAgendamento(
   admin: SupabaseClient,
   ator: AtorDoTipoDeAgendamento,
   entrada: z.infer<typeof alterarSchema>,
+  condicao?: "ativo_sem_responsavel",
 ): Promise<{ ok: true; data: { id: string } } | RecusaDoTipoDeAgendamento> {
   const t = ator.t ?? ((texto: string) => texto);
   const { organizationId, actor, apiTokenId } = ator;
@@ -414,13 +415,15 @@ export async function alterarTipoDeAgendamento(
   const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
   if (recusaDoModelo) return recusaDoModelo;
 
-  const { data, error } = await admin
+  let atualizacao = admin
     .from("calendar_event_types")
     .update(campos)
     .eq("id", id)
-    .eq("organization_id", organizationId)
-    .select("id")
-    .maybeSingle();
+    .eq("organization_id", organizationId);
+  if (condicao === "ativo_sem_responsavel") {
+    atualizacao = atualizacao.eq("is_active", true).eq("service_enabled", false).is("default_owner_user_id", null);
+  }
+  const { data, error } = await atualizacao.select("id").maybeSingle();
 
   // Sem `t()`: é a mensagem crua do banco, como hoje.
   if (error) {

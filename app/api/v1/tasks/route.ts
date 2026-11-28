@@ -113,6 +113,7 @@ const criacaoSchema = z.object({
 const listaSchema = z.object({
   status: z.enum(SITUACOES_DA_TAREFA).optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
+  id: z.uuid().optional(),
   lead_id: z.string().uuid().optional(),
   contact_id: z.string().uuid().optional(),
   /** As tarefas de UMA demanda — a seção "Tarefas desta demanda" do inbox. */
@@ -232,6 +233,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   if (filtros.status) query = query.eq("status", filtros.status);
   if (filtros.priority) query = query.eq("priority", filtros.priority);
+  if (filtros.id) query = query.eq("id", filtros.id);
   if (filtros.lead_id) query = query.eq("lead_id", filtros.lead_id);
   if (filtros.contact_id) query = query.eq("contact_id", filtros.contact_id);
   if (filtros.demanda_id) query = query.eq("demanda_id", filtros.demanda_id);

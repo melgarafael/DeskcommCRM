@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Background,
   ConnectionLineType,
   Controls,
   ReactFlow,
@@ -19,11 +17,19 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { AssistenteCanvasDecoracao } from "@/components/assistente-gerencial/AssistenteCanvasDecoracao";
+import { PainelDoCanvas } from "@/components/visual/PainelDoCanvas";
+import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
+import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
+import { proximoEstiloConexao, visualDaConexao, type EstiloConexao } from "@/lib/visual/estilo-conexao";
+import { AssistenteDaAutomacao } from "@/components/assistente-gerencial/AssistenteDaAutomacao";
+import { useJanelaAssistenteCanvas } from "@/components/assistente-gerencial/useJanelaAssistenteCanvas";
+import { barraCanvasPosicao, ladoDoPainelCanvas, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NomeCanvas } from "@/components/visual/NomeCanvas";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -36,7 +42,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CaretLeft, Plus, Trash, TreeStructure, X } from "@/lib/ui/icons";
+import { Plus, Trash, TreeStructure } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import {
   useCreateAutomationRule,
@@ -116,6 +122,12 @@ interface Props {
 }
 
 export function CanvasDaAutomacao({ regra }: Props) {
+  const janelaAssistente = useJanelaAssistenteCanvas();
+  // Este canvas vive fora de `/app/assistente`, portanto não pertence à sessão
+  // do mapa do Studio. A própria janela do assistente da automação é a fonte
+  // de verdade para reservar espaço lateral nesta superfície.
+  const janelaADireita = janelaAssistente.aberta && janelaAssistente.lado === "direita";
+  const ladoPainel = ladoDoPainelCanvas(janelaADireita, "direita");
   const t = useT();
   const router = useRouter();
   const qc = useQueryClient();
@@ -132,11 +144,15 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const [nome, setNome] = useState(regra?.name ?? "");
   const [salvo, setSalvo] = useState(() => retrato(regra?.name ?? "", inicial));
   const [ativo, setAtivo] = useState(regra?.is_active ?? false);
+  const [versaoSalva, setVersaoSalva] = useState(regra?.updated_at);
   const [noSelecionado, setNoSelecionado] = useState<string | null>(null);
   const [ligacaoSelecionada, setLigacaoSelecionada] = useState<string | null>(null);
   const [problemasGerais, setProblemasGerais] = useState<ProblemaDoDesenho[]>([]);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [paletaAberta, setPaletaAberta] = useState(false);
+  const [resumoAberto, setResumoAberto] = useState(false);
+  // Preferência visual da sessão: o contrato de automações não persiste aparência das ligações.
+  const [estiloConexao, setEstiloConexao] = useState<EstiloConexao>("angular");
   const criar = useCreateAutomationRule();
   const atualizar = useUpdateAutomationRule();
   const salvando = criar.isPending || atualizar.isPending;
@@ -179,12 +195,12 @@ export function CanvasDaAutomacao({ regra }: Props) {
         const origem = nos.find((n) => n.id === l.source);
         return {
           ...l,
-          type: "smoothstep" as const,
+          ...visualDaConexao(estiloConexao),
           label: origem?.data.kind === "condicoes" ? t("se atender") : undefined,
           selected: l.id === ligacaoSelecionada,
         };
       }),
-    [ligacoes, nos, ligacaoSelecionada, t],
+    [ligacoes, nos, ligacaoSelecionada, t, estiloConexao],
   );
 
   /** Troca o desenho inteiro, mantendo o que o React Flow já mediu de cada caixa. */
@@ -295,7 +311,8 @@ export function CanvasDaAutomacao({ regra }: Props) {
     }
     try {
       if (regra) {
-        await atualizar.mutateAsync({ id: regra.id, ...resultado.corpo });
+        const resposta = await atualizar.mutateAsync({ id: regra.id, versao: versaoSalva, ...resultado.corpo });
+        setVersaoSalva(resposta.data.updated_at);
         setSalvo(retrato(nome, desenho));
         toast.success(t("Automação atualizada."));
       } else {
@@ -312,21 +329,21 @@ export function CanvasDaAutomacao({ regra }: Props) {
     } catch {
       /* showApiError já mostrou o toast */
     }
-  }, [nome, desenho, regraGravada, regra, atualizar, criar, router, qc, setNos, t]);
+  }, [nome, desenho, regraGravada, regra, versaoSalva, atualizar, criar, router, qc, setNos, t]);
 
   const alternarAtivo = useCallback(
     (ligar: boolean) => {
       if (!regra) return;
       setAtivo(ligar);
       atualizar.mutate(
-        { id: regra.id, is_active: ligar },
+        { id: regra.id, versao: versaoSalva, is_active: ligar },
         {
-          onSuccess: () => toast.success(ligar ? t("Automação ligada.") : t("Automação pausada.")),
+          onSuccess: ({ data }) => { setVersaoSalva(data.updated_at); toast.success(ligar ? t("Automação ligada.") : t("Automação pausada.")); },
           onError: () => setAtivo(!ligar),
         },
       );
     },
-    [regra, atualizar, t],
+    [regra, versaoSalva, atualizar, t],
   );
 
   const onNodeClick = useCallback<NodeMouseHandler<NoDaAutomacao>>((_, no) => {
@@ -340,6 +357,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const onPaneClick = useCallback(() => {
     setNoSelecionado(null);
     setLigacaoSelecionada(null);
+    setResumoAberto(false);
   }, []);
 
   const onDrop = useCallback(
@@ -413,7 +431,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
 
   return (
     <div
-      className="flex h-full min-h-[600px] w-full flex-col"
+      className="relative h-full min-h-0 w-full overflow-hidden"
       onKeyDown={(e) => {
         const alvo = e.target as HTMLElement;
         const digitando = /INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable;
@@ -423,21 +441,10 @@ export function CanvasDaAutomacao({ regra }: Props) {
         }
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button type="button" variant="ghost" size="icon" asChild>
-            <Link href={VOLTAR} aria-label={t("Voltar para as automações")}>
-              <CaretLeft size={16} aria-hidden />
-            </Link>
-          </Button>
-          <Input
-            value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            placeholder={t("Boas-vindas a contato novo")}
-            maxLength={120}
-            aria-label={t("Nome da automação")}
-            className="h-8 w-64 max-w-full"
-          />
+      <div className={`pointer-events-none z-30 flex flex-wrap items-center justify-between gap-3 ${barraCanvasPosicao}`}>
+        <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
+          <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Boas-vindas a contato novo")}
+            descricao={t("Nome da automação")} voltarPara={VOLTAR} />
           <Badge variant={regra && ativo ? "success" : "neutral"}>
             {!regra ? t("Ainda não criada") : ativo ? t("Ativa") : t("Pausada")}
           </Badge>
@@ -447,7 +454,17 @@ export function CanvasDaAutomacao({ regra }: Props) {
             </Badge>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+          <Controls position="top-right" orientation="horizontal" showInteractive
+            className="!static !m-0 !shadow-xs" aria-label={t("Controles do canvas")} />
+          <BotaoEstiloConexao estilo={estiloConexao} onClick={() => setEstiloConexao(proximoEstiloConexao)} />
+          <Button type="button" variant="outline" size="sm" onClick={() => {
+            setNoSelecionado(null);
+            setLigacaoSelecionada(null);
+            setResumoAberto((aberto) => !aberto);
+          }} aria-expanded={resumoAberto}>
+            {t("Resumo")}
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => reorganizar(desenho)}>
             <TreeStructure size={14} aria-hidden className="mr-1" />
             {t("Organizar")}
@@ -483,19 +500,23 @@ export function CanvasDaAutomacao({ regra }: Props) {
       </div>
 
       {preservadas ? (
-        <div role="note" className="border-b border-border bg-muted px-4 py-2 text-xs text-text-muted">
+        <div role="note" className="absolute inset-x-4 top-20 z-30 rounded-md border border-border bg-muted px-4 py-2 text-xs text-text-muted">
           {t(
             "Esta automação combina as condições por um grupo (qualquer uma, ou um grupo dentro de outro). Este desenho não edita esse grupo: ele é gravado como está.",
           )}
         </div>
       ) : null}
 
-      <div className="flex flex-1 overflow-hidden">
-        <PaletaDaAutomacao
+      <div className="relative h-full w-full overflow-hidden">
+        <div className={`pointer-events-none z-20 hidden lg:block ${paletaCanvasPosicao}`}>
+          <div className="pointer-events-auto">
+          <PaletaDaAutomacao
           evento={evento}
           temCondicoes={desenho.caixas.some((c) => c.data.kind === "condicoes")}
           onAdd={(tipo) => adicionar(tipo)}
         />
+          </div>
+        </div>
         <Sheet open={paletaAberta} onOpenChange={setPaletaAberta}>
           <SheetContent side="left" className="w-72 max-w-[85vw] gap-0 p-0 lg:hidden">
             <SheetTitle className="sr-only">{t("Adicionar caixa")}</SheetTitle>
@@ -512,7 +533,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
         </Sheet>
 
         <div
-          className="relative min-h-0 flex-1 self-stretch"
+          className="relative h-full w-full"
           data-testid="designer-canvas"
           onDragOver={(e) => {
             e.preventDefault();
@@ -521,6 +542,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
           onDrop={onDrop}
         >
           <ReactFlow
+            className="canvas-conexoes-compartilhadas"
             nodes={nosNaTela}
             edges={ligacoesNaTela}
             nodeTypes={nodeTypes}
@@ -534,53 +556,40 @@ export function CanvasDaAutomacao({ regra }: Props) {
             deleteKeyCode={null}
             defaultEdgeOptions={{ type: "smoothstep" }}
             connectionLineType={ConnectionLineType.SmoothStep}
+            connectionLineComponent={(props) => <LinhaConexaoCanvas {...props} estilo={estiloConexao} />}
             fitView
             fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
           >
-            <Background />
-            <Controls />
+            <AssistenteCanvasDecoracao mostrarControles={false} />
           </ReactFlow>
+          <AssistenteDaAutomacao regraId={regra?.id ?? null} estado={{ nome, desenho }} janela={janelaAssistente}
+            onAplicar={(novo, esperado) => {
+              if (JSON.stringify({ nome, desenho }) !== JSON.stringify(esperado)) return false;
+              setNome(novo.nome);
+              aplicar(novo.desenho);
+              setNoSelecionado(null);
+              setLigacaoSelecionada(null);
+              return true;
+            }} />
           <Button
             type="button"
             variant="secondary"
             size="sm"
-            className="absolute bottom-4 left-4 z-10 shadow-md lg:hidden"
+            className="absolute left-4 top-28 z-10 bg-surface shadow-xs lg:hidden"
             onClick={() => setPaletaAberta(true)}
           >
             <Plus size={14} aria-hidden /> {t("Adicionar caixa")}
           </Button>
         </div>
 
-        {/* No desktop o painel fica sempre aberto (com o resumo quando nada está
-            selecionado); abaixo de `lg` ele vira folha de baixo e só aparece com seleção,
-            o mesmo arranjo do construtor de follow-up. */}
-        <aside
-          className={
-            painel
-              ? "fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] flex-col overflow-hidden rounded-t-lg border-t border-border bg-surface shadow-lg lg:static lg:z-auto lg:h-full lg:w-96 lg:max-h-none lg:shrink-0 lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none"
-              : "hidden lg:flex lg:h-full lg:w-96 lg:shrink-0 lg:flex-col lg:border-l lg:border-border lg:bg-surface"
-          }
-          data-testid="designer-painel"
-        >
-          {painel ? (
-            <div className="flex shrink-0 justify-end p-2 lg:hidden">
-              <Button type="button" variant="ghost" size="icon" onClick={onPaneClick} aria-label={t("Fechar")}>
-                <X size={16} aria-hidden />
-              </Button>
-            </div>
-          ) : null}
-          <div className="flex-1 overflow-y-auto p-4 pt-0 lg:pt-4">
-            {painel ?? (
-              <ResumoDaAutomacao
-                percurso={percurso}
-                evento={evento}
-                problemasGerais={problemasGerais}
-                nova={!regra}
-                tituloDaAcao={tituloDaAcao}
-              />
-            )}
-          </div>
-        </aside>
+        {/* Painel sobre o canvas, como no editor de follow-up. O resumo continua
+            disponível quando não há seleção, sem reduzir a área do fluxo. */}
+        <PainelDoCanvas data-testid="designer-painel" lado={ladoPainel} aberto={Boolean(painel || resumoAberto)}
+          classeConteudo="flex-1 overflow-y-auto p-4 pt-0 lg:pt-4"
+          aoFechar={() => { onPaneClick(); setResumoAberto(false); }}>
+            {painel ?? (resumoAberto ? <ResumoDaAutomacao percurso={percurso} evento={evento}
+              problemasGerais={problemasGerais} nova={!regra} tituloDaAcao={tituloDaAcao} /> : null)}
+        </PainelDoCanvas>
       </div>
 
       <AlertDialog open={confirmarExclusao} onOpenChange={setConfirmarExclusao}>

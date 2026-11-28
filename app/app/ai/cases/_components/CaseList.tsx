@@ -111,7 +111,7 @@ export function CaseList({
           )}
         </div>
 
-        <div data-testid="case-detail" role="region" aria-label={t("Detalhes do caso")} className={cn("min-h-0 min-w-0 flex-1 flex-col gap-3", selectedId === null ? "hidden md:flex" : "flex")}>
+        <div data-caso-selecionado={selectedId ?? undefined} data-testid="case-detail" role="region" aria-label={t("Detalhes do caso")} className={cn("min-h-0 min-w-0 flex-1 flex-col gap-3", selectedId === null ? "hidden md:flex" : "flex")}>
           {selectedId !== null ? (
             <Button ref={backRef} variant="ghost" className="h-11 shrink-0 self-start md:hidden" onClick={() => setSelectedId(null)}>
               <CaretLeft size={18} aria-hidden />

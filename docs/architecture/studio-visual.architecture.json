@@ -1,0 +1,334 @@
+{
+  "schema_version": 1,
+  "diagram_type": "fluxo",
+  "meta": {
+    "titulo": "Noden Workspace — Studio visual, editores e assistente do CRM",
+    "pergunta": "Como blocos funcionais usam dados reais sem criar outra IA ou outro motor de automação?",
+    "resumo": "O assistente consulta as lições do curso e o catálogo de telas desta versão para explicar procedimentos. Os exemplos do curso não descrevem a organização. Para diagnosticar a operação, ele consulta agenda, conexões, indicadores, agentes, follow-ups e automações na organização da sessão. Os editores validam as propostas no rascunho. A consulta às conexões exige administrador. A criação de tarefa passa pela revisão no formulário e pela API de tarefas, que autoriza e audita a gravação. O Studio é opcional; os espaços são salvos explicitamente e o histórico por recurso expira em 24h."
+  },
+  "lanes": [
+    {
+      "id": "pessoa",
+      "label": "Pessoa e IA"
+    },
+    {
+      "id": "canvas",
+      "label": "Canvas temporário"
+    },
+    {
+      "id": "api",
+      "label": "APIs autenticadas"
+    },
+    {
+      "id": "dados",
+      "label": "Dados existentes"
+    }
+  ],
+  "mainPath": ["modulo", "navegacao", "biblioteca", "sessao", "bloco", "studio", "crm"],
+  "nodes": [
+    {
+      "id": "responsavelAgenda",
+      "lane": "api",
+      "col": 3,
+      "type": "api",
+      "label": "Definir responsável pela conversa",
+      "sublabel": "sessão de gestor, membro ativo, alteração condicional auditada e releitura"
+    },
+    {
+      "id": "quadroInicial",
+      "lane": "pessoa",
+      "col": 1,
+      "type": "frontend",
+      "label": "Funil no primeiro acesso",
+      "sublabel": "Pedido e esclarecimentos pelo compositor do CRM; revisão das colunas no editor de onboarding"
+    },
+    {
+      "id": "funilDaEmpresa",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "crm_pipelines e crm_stages",
+      "sublabel": "Quadro aplicado pelo onboarding depois da confirmação"
+    },
+    {
+      "id": "modulo",
+      "lane": "api",
+      "col": 0,
+      "type": "regra",
+      "label": "Módulo nativo studio",
+      "sublabel": "ADR-0002; provisiona tabela e libera as portas"
+    },
+    {
+      "id": "navegacao",
+      "lane": "pessoa",
+      "col": 0,
+      "type": "frontend",
+      "label": "/app/assistente",
+      "sublabel": "Studio visual no catálogo; manager+"
+    },
+    {
+      "id": "biblioteca",
+      "lane": "canvas",
+      "col": 1,
+      "type": "frontend",
+      "label": "Biblioteca e painel compacto",
+      "sublabel": "tipos e configurações do catálogo Studio"
+    },
+    {
+      "id": "sessao",
+      "lane": "canvas",
+      "col": 2,
+      "type": "frontend",
+      "label": "MapaSessaoProvider",
+      "sublabel": "grafo em memória; revisão síncrona e desfazer/refazer"
+    },
+    {
+      "id": "bloco",
+      "lane": "canvas",
+      "col": 3,
+      "type": "frontend",
+      "label": "BlocosStudio",
+      "sublabel": "estado de leitura, erro e ligação visual"
+    },
+    {
+      "id": "ia",
+      "lane": "pessoa",
+      "col": 1,
+      "type": "frontend",
+      "label": "AssistenteChat",
+      "sublabel": "mesma conversa da página e janela"
+    },
+    {
+      "id": "edicao",
+      "lane": "api",
+      "col": 2,
+      "type": "api",
+      "label": "conversa + editar_mapa",
+      "sublabel": "schema estrito, limite de operações e confirmação no editor"
+    },
+    {
+      "id": "studio",
+      "lane": "api",
+      "col": 4,
+      "type": "api",
+      "label": "GET assistente-gerencial/studio",
+      "sublabel": "manager+ · organização da sessão · leitura limitada"
+    },
+    {
+      "id": "crm",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "crm_leads",
+      "sublabel": "RLS + organization_id; 4 contagens ou até 8 linhas"
+    },
+    {
+      "id": "meta",
+      "lane": "api",
+      "col": 4,
+      "type": "api",
+      "label": "ads/meta/accounts + campaigns",
+      "sublabel": "rotas originais de leitura; consulta sob demanda"
+    },
+    {
+      "id": "google",
+      "lane": "dados",
+      "col": 5,
+      "type": "regra",
+      "label": "Google Ads",
+      "sublabel": "conversões existem, análise de campanhas indisponível"
+    },
+    {
+      "id": "espacos",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "studio_spaces",
+      "sublabel": "salvar explicitamente; RLS manager+"
+    },
+    {
+      "id": "historico",
+      "lane": "dados",
+      "col": 5,
+      "type": "tabela",
+      "label": "canvas_ai_histories",
+      "sublabel": "24h fixas; operação atômica; manager+"
+    },
+    {
+      "id": "launcher-crm",
+      "lane": "pessoa",
+      "col": 0,
+      "type": "frontend",
+      "label": "Assistente do CRM",
+      "sublabel": "launcher global para manager+; separado do Studio"
+    },
+    {
+      "id": "contexto-tela",
+      "lane": "api",
+      "col": 1,
+      "type": "regra",
+      "label": "resolverTelaSegura",
+      "sublabel": "reduz pathname não confiável a telas conhecidas"
+    },
+    {
+      "id": "diagnostico-agente",
+      "lane": "api",
+      "col": 2,
+      "type": "api",
+      "label": "diagnóstico do agente",
+      "sublabel": "somente leitura; falha parcial permanece explícita"
+    },
+    {
+      "id": "config-agente",
+      "lane": "dados",
+      "col": 3,
+      "type": "tabela",
+      "label": "configuração e execuções",
+      "sublabel": "agent, versão, agenda, canal e runs sob organization_id"
+    }
+  ],
+  "edges": [
+    {
+      "id": "agendaConfirmada",
+      "from": "ia",
+      "to": "responsavelAgenda",
+      "label": "pessoa escolhe o responsável, confirma e recebe o resultado da releitura"
+    },
+    {
+      "id": "proporQuadroInicial",
+      "from": "ia",
+      "to": "quadroInicial",
+      "label": "entrega uma pergunta ou proposta validada com a credencial da organização"
+    },
+    {
+      "id": "aplicarQuadroInicial",
+      "from": "quadroInicial",
+      "to": "funilDaEmpresa",
+      "label": "Usar este quadro confirma o funil por aplicarQuadro, com auditoria"
+    },
+    {
+      "id": "e0",
+      "from": "modulo",
+      "to": "navegacao",
+      "label": "somente instalado; ausente responde 404"
+    },
+    {
+      "id": "e1",
+      "from": "navegacao",
+      "to": "biblioteca",
+      "label": "entrada da pessoa"
+    },
+    {
+      "id": "e2",
+      "from": "biblioteca",
+      "to": "sessao",
+      "label": "cria ou configura bloco sem persistir"
+    },
+    {
+      "id": "e3",
+      "from": "sessao",
+      "to": "bloco",
+      "label": "grafo renderiza bloco no React Flow"
+    },
+    {
+      "id": "e4",
+      "from": "bloco",
+      "to": "studio",
+      "label": "consulta manual de CRM"
+    },
+    {
+      "id": "e5",
+      "from": "studio",
+      "to": "crm",
+      "label": "leitura tenant-scoped sob RLS"
+    },
+    {
+      "id": "e6",
+      "from": "crm",
+      "to": "bloco",
+      "label": "resultado ou falha explícita"
+    },
+    {
+      "id": "e7",
+      "from": "bloco",
+      "to": "meta",
+      "label": "consulta manual da integração já existente"
+    },
+    {
+      "id": "e8",
+      "from": "meta",
+      "to": "bloco",
+      "label": "campanhas reais ou erro de conexão/cota"
+    },
+    {
+      "id": "e9",
+      "from": "ia",
+      "to": "edicao",
+      "label": "propõe operações tipadas"
+    },
+    {
+      "id": "e10",
+      "from": "edicao",
+      "to": "sessao",
+      "label": "aplica somente se a revisão do canvas não mudou"
+    },
+    {
+      "id": "e11",
+      "from": "google",
+      "to": "bloco",
+      "label": "limitação mostrada, sem números simulados"
+    },
+    {
+      "id": "e12",
+      "from": "sessao",
+      "to": "espacos",
+      "label": "salvamento explícito pela API autenticada e auditada"
+    },
+    {
+      "id": "e13",
+      "from": "ia",
+      "to": "historico",
+      "label": "histórico do recurso pela API autenticada"
+    },
+    {
+      "id": "e14",
+      "from": "espacos",
+      "to": "sessao",
+      "label": "reabrir espaço validado"
+    },
+    {
+      "id": "e15",
+      "from": "launcher-crm",
+      "to": "contexto-tela",
+      "label": "envia somente o pathname atual"
+    },
+    {
+      "id": "e16",
+      "from": "contexto-tela",
+      "to": "diagnostico-agente",
+      "label": "libera diagnóstico apenas para recurso reconhecido"
+    },
+    {
+      "id": "e17",
+      "from": "diagnostico-agente",
+      "to": "config-agente",
+      "label": "consulta com organização da sessão e RLS"
+    },
+    {
+      "id": "e18",
+      "from": "diagnostico-agente",
+      "to": "launcher-crm",
+      "label": "devolve achados, lacunas e links seguros"
+    }
+  ],
+  "cards": [
+    {
+      "titulo": "Sem automação implícita",
+      "texto": "As conexões são visuais. Salvar o espaço não publica fluxo, não ativa automação e não envia mensagens."
+    },
+    {
+      "titulo": "Laço de retorno",
+      "texto": "Erro de leitura aparece no próprio bloco e permite nova consulta manual; edição concorrente da IA é recusada e pede novo envio com o estado atual."
+    }
+  ]
+}

@@ -56,7 +56,7 @@ export function destinoDaDemandaSemPasso(demanda: {
 
 export function RiskRadarList() {
   const t = useT();
-  const { data, isLoading } = useAtRiskLeads();
+  const { data, isLoading, isError, refetch } = useAtRiskLeads();
 
   if (isLoading) {
     return (
@@ -68,6 +68,15 @@ export function RiskRadarList() {
     );
   }
 
+  if (isError || !data) {
+    return (
+      <div role="alert" className="space-y-2 py-12 text-center">
+        <p>{t("Não consegui consultar os registros do Radar.")}</p>
+        <Button variant="outline" onClick={() => void refetch()}>{t("Tentar novamente")}</Button>
+      </div>
+    );
+  }
+
   // O vazio só é vazio se as TRÊS listas estiverem vazias. Sem esta condição,
   // uma organização com proposta vencida sem retomada e nenhum lead frio
   // veria "Nenhuma demanda em risco" — escondendo exatamente o vazamento que
@@ -75,7 +84,7 @@ export function RiskRadarList() {
   const semPasso = data?.sem_proximo_passo ?? [];
   const vencidas = data?.propostas_vencidas_sem_retomada ?? [];
   const esperandoRevisao = data?.propostas_esperando_revisao ?? [];
-  if (!data || (data.total === 0 && semPasso.length === 0 && vencidas.length === 0 && esperandoRevisao.length === 0)) {
+  if (data.total === 0 && semPasso.length === 0 && vencidas.length === 0 && esperandoRevisao.length === 0) {
     return (
       <div
         className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center"

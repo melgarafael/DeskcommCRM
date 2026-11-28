@@ -56,6 +56,10 @@ function adminFake(linhas: Linha[], canais: Linha[] = []) {
           campos = c;
           return api;
         },
+        is(k: string, v: null) {
+          filtros[k] = v;
+          return api;
+        },
         eq(k: string, v: unknown) {
           filtros[k] = v;
           return api;
@@ -94,6 +98,16 @@ beforeEach(() => {
 });
 
 describe("alterarTipoDeAgendamento", () => {
+  it("preenche somente um tipo ativo convencional ainda sem responsável e preserva a primeira escolha", async () => {
+    const linha: Linha = { id: TIPO, organization_id: ORG, is_active: true, service_enabled: false, default_owner_user_id: null };
+    const { db } = adminFake([linha]);
+    const atribuir = (pessoa: string) => alterarTipoDeAgendamento(db as never, ator(),
+      alterarSchema.parse({ id: TIPO, default_owner_user_id: pessoa }), "ativo_sem_responsavel");
+    expect((await atribuir(CANAL)).ok).toBe(true);
+    expect((await atribuir(OUTRA_ORG)).ok).toBe(false);
+    expect(linha.default_owner_user_id).toBe(CANAL);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
   it("grava os campos e audita com a lista deles", async () => {
     const linha: Linha = { id: TIPO, organization_id: ORG, reminder_enabled: false };
     const { db } = adminFake([linha]);

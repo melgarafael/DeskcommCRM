@@ -243,6 +243,16 @@
   --agenda-pessoa-8: #cc77b1; /* framboesa */
 }
 
+.react-flow.canvas-conexoes-compartilhadas {
+  --xy-edge-stroke-width: 1.5px;
+  --xy-connectionline-stroke-width: 1.5px;
+}
+
+.react-flow.canvas-conexoes-compartilhadas .react-flow__handle {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Espelho do tema claro para SUBÁRVORE.
 

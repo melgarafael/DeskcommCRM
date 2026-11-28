@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { estiloConexaoSchema } from '@/lib/visual/estilo-conexao';
 import { variaveisDoModeloSchema } from '@/lib/channels/meta/variaveis-do-fluxo';
 
 import { PRIORIDADES_DA_TAREFA } from '@/lib/tarefas/tipos';
@@ -731,6 +732,7 @@ export type FlowNode = z.infer<typeof flowNodeSchema>;
  * `nodeBranches()`.
  */
 export const flowEdgeSchema = z.strictObject({
+  visual_style: estiloConexaoSchema.optional(),
   id: z.string(),
   source: z.string(),
   target: z.string(),

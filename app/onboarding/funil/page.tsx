@@ -2,8 +2,9 @@ import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { dadosDoPasso } from "@/app/actions/onboarding/montarQuadro";
-import { QuadroClient } from "./_client";
+import { QuadroComAssistente } from "@/components/assistente-gerencial/AssistenteDoFunilInicial";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { roleAtLeast } from "@/lib/auth/types";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,13 @@ export default async function FunilPage() {
           )}
         </p>
       </header>
-      <QuadroClient atual={atual} sugestao={sugestao} />
+      <QuadroComAssistente
+        key={activeOrg.orgId}
+        atual={atual}
+        sugestao={sugestao}
+        organizacaoDaAba={activeOrg.orgId}
+        podeUsarAssistente={roleAtLeast(activeOrg.role, "manager")}
+      />
     </div>
   );
 }

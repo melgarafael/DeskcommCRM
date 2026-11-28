@@ -46,11 +46,31 @@ import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
 import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
+import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "O rascunho mudou em outra sessão. Abra outra aba para comparar antes de salvar.": { es: "El borrador cambió en otra sesión. Abre otra pestaña para comparar antes de guardar." },
+  "O espaço foi alterado ou removido. Abra outra aba para comparar antes de salvar.": { es: "El espacio cambió o se eliminó. Abre otra pestaña para comparar antes de guardar." },
+  "A lista de espera está ligada.": { es: "La lista de espera está activada." },
+  "A lista de espera está desligada.": { es: "La lista de espera está desactivada." },
+  "O tipo já tem responsável.": { es: "El tipo ya tiene responsable." },
+  "Este tipo não permite definir um responsável por aqui.": { es: "Este tipo no permite asignar un responsable desde aquí." },
+  "Não consegui confirmar as vagas. Confira o tipo e o período na Agenda.": { es: "No pude confirmar los horarios. Revisa el tipo y el período en la Agenda." },
+  "A disponibilidade externa está incompleta. Confira a sincronização antes de oferecer uma vaga.": { es: "La disponibilidad externa está incompleta. Revisa la sincronización antes de ofrecer un horario." },
+  "Vagas no período: {total}.": { es: "Horarios disponibles en el período: {total}." },
+  "Inícios em {fuso}: {horarios}.": { es: "Inicios en {fuso}: {horarios}." },
+  "Foi usado o fuso padrão da agenda.": { es: "Se utilizó la zona horaria predeterminada de la agenda." },
+  "A consulta de avisos exige acesso administrativo.": { es: "La consulta de avisos requiere acceso administrativo." },
+  "Não consegui conferir essa configuração da Agenda.": { es: "No pude verificar esa configuración de la Agenda." },
+  "A lista de espera está indisponível nesta organização.": { es: "La lista de espera está deshabilitada o no disponible en esta organización." },
+  "Lista de espera: {aguardando} aguardando e {ofertas} com oferta.": { es: "Lista de espera: {aguardando} en espera y {ofertas} con oferta." },
+  "Os avisos estão ligados.": { es: "Los avisos están activados." },
+  "Os avisos estão desligados.": { es: "Los avisos están desactivados." },
+  "Último registro: {estado} em {data}.": { es: "Último registro: {estado} el {data}." },
+  "Nenhuma entrega registrada.": { es: "Ninguna entrega registrada." },
   "Saldo insuficiente para o atendimento automático": { es: "Saldo insuficiente para la atención automática" },
   "Saldo insuficiente em uma etapa da IA": { es: "Saldo insuficiente en una etapa de la IA" },
   "Enquanto isso, responda pelo Inbox.": { es: "Mientras tanto, responde desde la bandeja de entrada." },
@@ -269,6 +289,7 @@ export const DICIONARIO: Traducoes = {
   "Custo AI / dia (US$)": { es: "Costo IA / día (US$)" },
   "chamadas sem preço": { es: "llamadas sin precio" },
   "A empresa ativa mudou. Recarregue a página antes de continuar.": { es: "La empresa activa cambió. Recarga la página antes de continuar." },
+  ...TEXTOS_ASSISTENTES_CANVAS,
   // Servidores MCP por agente e OAuth por contato (migration 9095).
   "O link de autorização é automático: enquanto o cliente não autorizar, o agente recebe sozinho a ferramenta que gera o link. Não é preciso marcá-la aqui.": { es: "El enlace de autorización es automático: mientras el cliente no autorice, el agente recibe por sí solo la herramienta que genera el enlace. No hace falta marcarla aquí." },
   "0 = o acesso é revogado assim que a conversa é encerrada.": { es: "0 = el acceso se revoca en cuanto se cierra la conversación." },
@@ -2076,6 +2097,18 @@ export const DICIONARIO: Traducoes = {
   },
   "Preparando sugestão…": { es: "Preparando sugerencia…" },
   "Sugestão para revisar": { es: "Sugerencia para revisar" },
+  "Definir responsável": { es: "Asignar responsable" },
+  "Selecione uma pessoa": { es: "Selecciona una persona" },
+  "Carregando equipe…": { es: "Cargando el equipo…" },
+  "Não foi possível carregar a equipe.": { es: "No se pudo cargar el equipo." },
+  "Consulte a agenda novamente.": { es: "Vuelve a consultar la agenda." },
+  "Responsável salvo e conferido.": { es: "Responsable guardado y verificado." },
+  "A organização mudou. Consulte a agenda novamente.": { es: "La organización cambió. Vuelve a consultar la agenda." },
+  "Não foi possível conferir a equipe.": { es: "No se pudo verificar el equipo." },
+  "Escolha um membro ativo da organização.": { es: "Elige a un miembro activo de la organización." },
+  "O cadastro mudou. Consulte a agenda novamente.": { es: "El registro cambió. Vuelve a consultar la agenda." },
+  "Não foi possível salvar o responsável.": { es: "No se pudo guardar el responsable." },
+  "Alteração gravada. Consulte a agenda para conferir o responsável.": { es: "Cambio guardado. Consulta la agenda para verificar quién es responsable." },
   "Resposta aprovada: aguardando envio": { es: "Respuesta aprobada: esperando envío" },
   "Enviando resposta aprovada…": { es: "Enviando respuesta aprobada…" },
   "Resposta aprovada enviada": { es: "Respuesta aprobada enviada" },
@@ -2581,6 +2614,7 @@ export const DICIONARIO: Traducoes = {
   Lembrar: { es: "Recordar" },
   Fechar: { es: "Cerrar" },
   "Devolver ao automático": { es: "Devolver al automático" },
+  "Entrada conferida: {instante}": { es: "Entrada comprobada: {instante}" },
 
   // ─── Inbox: caixa bloqueada até assumir (#3012) ───
   "Assuma esta conversa para responder.": { es: "Asume esta conversación para responder." },
@@ -3740,7 +3774,7 @@ export const DICIONARIO: Traducoes = {
   // ─── Agentes de IA: execuções e trace ───
   Execução: { es: "Ejecución" },
   Iniciado: { es: "Iniciado" },
-  Concluído: { es: "Concluido" },
+  Concluído: { es: "Completado" },
   "Tokens (in/out)": { es: "Tokens (entrada/salida)" },
   Custo: { es: "Costo" },
   Latência: { es: "Latencia" },
@@ -15445,6 +15479,20 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Tarefas (extraídas do PR #418) ───
   "Tarefas": { es: "Tareas" },
+  "O banco desta instalação ainda não tem a coluna {coluna} usada pelo Radar.": { es: "La base de datos de esta instalación aún no tiene la columna {coluna} que usa el Radar." },
+  "Contato conferido após salvar.": { es: "Contacto verificado después de guardar." },
+  "Contato gravado. Confira a ficha.": { es: "Contacto guardado. Comprueba la ficha." },
+  "Negócio conferido após salvar.": { es: "Oportunidad verificada después de guardar." },
+  "Negócio gravado. Confira o funil.": { es: "Oportunidad guardada. Comprueba el embudo." },
+  "Vínculo da tarefa": { es: "Vínculo de la tarea" },
+  "Não foi possível carregar o funil.": { es: "No se pudo cargar el embudo." },
+  "Sem permissão para consultar o Radar.": { es: "Sin permiso para consultar el Radar." },
+  "Não consegui consultar os registros do Radar.": { es: "No pude consultar los registros del Radar." },
+  "Demandas sem próximo passo no Radar: {total}.": { es: "Demandas sin próximo paso en el Radar: {total}." },
+  "Oportunidades no Radar: {total}.": { es: "Oportunidades en el Radar: {total}." },
+  "Tarefa conferida após salvar.": { es: "Tarea verificada después de guardar." },
+  "Tarefa gravada. Confira os dados na lista de tarefas.": { es: "Tarea guardada. Comprueba los datos en la lista de tareas." },
+  "Tarefa criada.": { es: "Tarea creada." },
   "Tarefas desta demanda": { es: "Tareas de esta demanda" },
   // #4630 — tarefas do contato e o atalho "Criar tarefa" no menu da conversa.
   "Tarefas do contato": { es: "Tareas del contacto" },

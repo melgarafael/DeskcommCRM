@@ -365,7 +365,7 @@
     {
       "id": "ajustar-um-tipo",
       "titulo": "Quem atende, preço e lembrete",
-      "objetivo": "Editar um tipo: escolher quem atende, pôr um preço padrão e ligar os lembretes pelo WhatsApp.",
+      "objetivo": "Editar um tipo de agendamento existente: alterar a duração, escolher quem atende, pôr um preço padrão e ligar os lembretes pelo WhatsApp.",
       "papel": "admin",
       "busca": [
         "editar tipo de agendamento",
@@ -373,13 +373,15 @@
         "avisar cliente antes da consulta",
         "preço padrão do serviço",
         "sem responsável na agenda",
-        "mudar duração"
+        "mudar duração",
+        "alterar a duração de um tipo de agendamento existente",
+        "editar duração da consulta"
       ],
       "passos": [
         {
           "id": "p1",
           "titulo": "Resolver o aviso amarelo",
-          "texto": "A \"Avaliação odontológica\" está sem ninguém para atender, então nenhum horário dela aparece para marcar. Clique no aviso \"sem responsável — definir quem atende\". O botão \"Editar\" da linha abre o mesmo ajuste.",
+          "texto": "Na linha do tipo desejado, clique em \"Editar\". Para mudar quanto tempo a consulta ocupa, altere o campo \"Duração\" em minutos e clique em \"Salvar\". Para conferir, veja a duração na linha desse tipo. No exemplo do curso, a \"Avaliação odontológica\" também está sem ninguém para atender: o aviso \"sem responsável — definir quem atende\" abre o mesmo ajuste.",
           "rota": "/app/settings/tenant/agenda",
           "antes": [],
           "destaques": [

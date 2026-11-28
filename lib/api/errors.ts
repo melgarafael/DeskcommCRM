@@ -8,6 +8,18 @@
  */
 
 export const ApiErrorCodes = {
+  invalid_graph: "invalid_graph",
+  ai_multiple_edits: "ai_multiple_edits",
+  ai_empty_response: "ai_empty_response",
+  ai_invalid_response: "ai_invalid_response",
+  ai_invalid_graph: "ai_invalid_graph",
+  ai_not_configured: "ai_not_configured",
+  metrics_unavailable: "metrics_unavailable",
+  studio_unavailable: "studio_unavailable",
+  studio_save_failed: "studio_save_failed",
+  studio_delete_failed: "studio_delete_failed",
+  history_unavailable: "history_unavailable",
+  studio_data_unavailable: "studio_data_unavailable",
   // 400 — body / params
   invalid_request: "invalid_request",
   numero_sem_whatsapp: "numero_sem_whatsapp", // 422: todas as grafias consultadas não têm conta

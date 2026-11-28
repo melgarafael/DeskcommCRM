@@ -192,6 +192,9 @@ export async function aplicarQuadro(formData: FormData): Promise<ResultadoDoQuad
   let ctx;
   try {
     ctx = await requireOnboardingCtx();
+    const orgDaAba = formData.get("organizacao_da_aba");
+    if (orgDaAba !== null && orgDaAba !== ctx.orgId)
+      return { ok: false, erro: "Reabra o passo do funil na organização atual." };
   } catch (err) {
     if (err instanceof OnboardingError) return { ok: false, erro: "Sua sessão expirou. Entre de novo." };
     throw err;

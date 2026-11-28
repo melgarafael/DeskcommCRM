@@ -1,6 +1,7 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { HEADER_VERSAO_RASCUNHO } from "@/lib/visual/versao-do-rascunho";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type {
   CreateAutomationRuleInput,
@@ -54,8 +55,8 @@ export function useCreateAutomationRule() {
 export function useUpdateAutomationRule() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...input }: UpdateAutomationRuleInput & { id: string }) =>
-      apiClient.patch<{ data: AutomationRuleRow }>(`/api/v1/automation-rules/${id}`, input),
+    mutationFn: async ({ id, versao, ...input }: UpdateAutomationRuleInput & { id: string; versao?: string }) =>
+      apiClient.patch<{ data: AutomationRuleRow }>(`/api/v1/automation-rules/${id}`, input, versao ? { headers: { [HEADER_VERSAO_RASCUNHO]: versao } } : undefined),
     onError: showApiError,
     onSuccess: () => qc.invalidateQueries({ queryKey: RULES_KEY }),
   });

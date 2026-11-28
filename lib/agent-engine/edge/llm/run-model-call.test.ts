@@ -26,12 +26,13 @@
  */
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { generateText, streamText, type ModelMessage } from "ai";
 
 import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { LlmNotConfiguredError } from "@/lib/agent-engine/edge/llm/credentials";
 import { toolPartsAsText } from "@/lib/agent-engine/agent/prune-tool-results";
 import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -149,13 +150,13 @@ function streamDuble() {
   } as never);
 }
 
-async function rodarPelaAssinatura() {
+async function rodarPelaAssinatura(overrides: Partial<Parameters<typeof runModelCall>[2]> = {}) {
   streamDuble();
   const { pool, inserts } = poolDaAssinatura();
   const resultado = await runModelCall(
     pool,
     { anthropicApiKey: "chave-ant-de-teste", openaiApiKey: "chave-openai-de-teste", cacheTtl: "1h" },
-    { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "que horas abrem?" }] },
+    { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "que horas abrem?" }], ...overrides },
     { registry },
   );
   return { resultado, inserts };
@@ -207,6 +208,49 @@ describe("o ramo da assinatura (#2657): o modelo responde E o turno fecha", () =
     const { resultado } = await rodarPelaAssinatura();
     const chamada = resultado.result.toolCalls?.find((c) => c.toolName === "propor_mudancas");
     expect(chamada?.input).toEqual({ campo: "valor" });
+  });
+});
+
+describe("seleção explícita dos assistentes gerenciais", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("recusa a seleção fora dos três propósitos gerenciais", async () => {
+    await expect(rodarPelaAssinatura({
+      llmOverride: { provider: "openai-assinatura" },
+      model: "gpt-5.6-luna",
+      selecaoExplicitaDoUsuario: true,
+    })).rejects.toThrow("seleção explícita só é permitida aos assistentes gerenciais");
+    expect(streamText).not.toHaveBeenCalled();
+  });
+
+  it("não cai para a chave global quando a credencial da organização foi revogada", async () => {
+    generateTextDuble([], 0);
+    const { pool } = poolDaAnthropic();
+    await expect(runModelCall(
+      pool,
+      { anthropicApiKey: "chave-global-que-nao-pode-ser-usada", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "gerencial_chat",
+        messages: [{ role: "user", content: "oi" }],
+        llmOverride: { provider: "anthropic", credentialId: "credencial-revogada" },
+        model: "claude-sonnet-5",
+        selecaoExplicitaDoUsuario: true,
+      },
+      { registry: registryDaAnthropic },
+    )).rejects.toBeInstanceOf(LlmNotConfiguredError);
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
+  it("aceita a seleção no propósito gerencial sem alterar a configuração persistida", async () => {
+    const { resultado } = await rodarPelaAssinatura({
+      purpose: "gerencial_automacao",
+      llmOverride: { provider: "openai-assinatura" },
+      model: "gpt-5.6-luna",
+      selecaoExplicitaDoUsuario: true,
+    });
+    expect(resultado.provider).toBe("openai-assinatura");
+    expect(streamText).toHaveBeenCalledTimes(1);
   });
 });
 

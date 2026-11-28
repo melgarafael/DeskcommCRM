@@ -23,6 +23,10 @@ import { ORDEM_DA_ESPERA, ehAFila, comPreFiltroDoComando } from "@/lib/inbox/com
 import { aplicarMarcadores } from "@/lib/inbox/marcador-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
 import { TETO_DE_PESSOAIS, podeVerPessoal } from "@/lib/inbox/pessoal";
+import {
+  idsDeContatosPessoais as carregarIdsDeContatosPessoais,
+  idsQueCabemNaURL,
+} from "@/lib/inbox/contatos-pessoais";
 
 // O escape da gramática do `or=` mora na régua única (`lib/inbox/termo-de-busca`);
 // continua exportado daqui porque é daqui que os testes o leem desde a #3918.
@@ -37,43 +41,6 @@ type SB = SupabaseClient;
  * (`contact_id.in.(<uuid>,<uuid>,…)`), e requisição GET tem teto no gateway.
  */
 const TETO_DE_CONTATOS_NA_BUSCA = 120;
-
-/**
- * O orçamento de bytes que a lista de ids pode ocupar na URL.
- *
- * O muro real é 8.192 B na linha de requisição (Kong e nginx, ambos no default),
- * e a URL leva mais coisa além dos ids: caminho, `select` com todas as
- * `SELECT_COLS`, o filtro de organização, o `order`, o `limit` e o próprio
- * `ilike` do termo. Medido neste arquivo, com 1 id a URL já tem 892 B — então o
- * que sobra para os ids é o resto, e 5.000 B deixa folga confortável para o
- * termo de busca crescer sem que ninguém precise voltar aqui.
- *
- * Cortar por BYTES e não por quantidade é o que faz esta guarda sobreviver a
- * uma coluna nova em `SELECT_COLS` ou a um formato de id diferente.
- */
-const ORCAMENTO_DE_IDS_NA_URL = 5_000;
-
-/**
- * Corta a lista de ids no que cabe no orçamento da URL.
- *
- * Devolver menos contatos torna a busca INCOMPLETA — o que é ruim — mas devolver
- * todos torna a tela QUEBRADA, com `414` virando `500` na cara do operador. Entre
- * uma lista pobre e uma tela que não abre, a lista pobre ganha; e a diferença
- * aparece porque a busca por conteúdo (`last_message_preview`) continua rodando
- * ao lado, sem depender desta lista.
- */
-function idsQueCabemNaURL(ids: string[]): string[] {
-  const cabem: string[] = [];
-  let bytes = 0;
-  for (const id of ids) {
-    // +1 pela vírgula que separa; o último sobra do lado seguro.
-    const custo = id.length + 1;
-    if (bytes + custo > ORCAMENTO_DE_IDS_NA_URL) break;
-    cabem.push(id);
-    bytes += custo;
-  }
-  return cabem;
-}
 
 const SELECT_COLS = `
   id, organization_id, contact_id, channel_session_id, channel, status,
@@ -106,14 +73,7 @@ export async function idsDeContatosPessoais(
   supabase: SB,
   organizationId: string,
 ): Promise<string[]> {
-  const { data } = await supabase
-    .from("contacts")
-    // Service role bypassa RLS: o filtro de organização é manual e obrigatório.
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("is_personal", true)
-    .limit(500);
-  return idsQueCabemNaURL((data ?? []).map((c) => (c as { id: string }).id));
+  return carregarIdsDeContatosPessoais(supabase, organizationId);
 }
 
 /**
@@ -166,7 +126,6 @@ export async function idsDeContatosPessoaisVisiveis(
 // Reexportada daqui porque é deste módulo que os testes e os chamadores a leem
 // desde a spec 21; uma segunda cópia divergiria na primeira condição nova.
 export { podeVerPessoal };
-
 interface CursorPayload {
   sort: string | null;
   id: string;

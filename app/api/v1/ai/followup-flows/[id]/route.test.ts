@@ -38,6 +38,18 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/v1/ai/followup-flows/[id]", () => {
+  it("preserva o rascunho quando a versão carregada pelo editor ficou antiga", async () => {
+    const escrita = { eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null, error: null }) };
+    const leitura = { eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: { id: ID }, error: null }), update: () => escrita };
+    deps.client.mockResolvedValue({ from: () => leitura });
+    const versao = "2026-11-01T00:00:00Z";
+    const req = new NextRequest("http://localhost/api/v1/ai/followup-flows/" + ID, {
+      method: "PATCH", headers: { "X-Draft-Version": versao }, body: JSON.stringify({ name: "Rascunho revisado" }),
+    });
+    expect((await PATCH(req, { params: Promise.resolve({ id: ID }) })).status).toBe(409);
+    expect(escrita.eq).toHaveBeenCalledWith("updated_at", versao);
+    expect(deps.audit).not.toHaveBeenCalled();
+  });
   it("gatilho de relógio num roteiro: o 23514 do banco vira 422 legível", async () => {
     deps.client.mockResolvedValue(clientQueRecusa("23514"));
     const res = await PATCH(

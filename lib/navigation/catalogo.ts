@@ -162,6 +162,16 @@ export function sobeAoMenuLateral(
 export const NAV_CATALOG = [
   { href: "/app/settings/organizacoes", label: "Organizações clientes", description: "Crie e administre os clientes da sua agência.", icon: "Buildings", group: "organizacao", section: "Empresa", minRole: "admin", agenciaOnly: true },
   {
+    href: "/app/assistente",
+    label: "Studio visual",
+    description: "Organizar ideias e revisar rascunhos com IA.",
+    icon: "Robot",
+    group: "analise",
+    section: "Consultar o negócio",
+    minRole: "manager",
+    modulo: "studio",
+  },
+  {
     // SEM `sidebar: true`, e a razão não tem nada a ver com a qualidade desta
     // tela: o menu lateral está no limite medido. Com ela, seriam 20 portas, e
     // `tests/e2e/navegacao.spec.ts` reprova ("em 900px o menu inteiro tem de
@@ -398,7 +408,8 @@ export const NAV_CATALOG = [
     // Fila de ligações sobre um funil próprio. A régua está em lib/cold-call/regras.ts.
     href: "/app/cold-call",
     label: "Cold Call",
-    description: "Ligue para uma lista de leads, um por vez, com roteiro e resultado de cada ligação.",
+    description:
+      "Ligue para uma lista de leads, um por vez, com roteiro e resultado de cada ligação.",
     icon: "Phone",
     // No CRM, e não em Atendimento: porta de módulo mora em grupo com hub ("Ver tudo em CRM"),
     // que é o que dá a ela um caminho sem depender de quem personalizou o menu.
@@ -501,7 +512,8 @@ export const NAV_CATALOG = [
     // busca não dizem qual é qual.
     href: "/app/agenda/avisos",
     label: "Aviso de agendamento",
-    description: "Receber no WhatsApp cada horário marcado, remarcado ou cancelado, e o resumo das 7h.",
+    description:
+      "Receber no WhatsApp cada horário marcado, remarcado ou cancelado, e o resumo das 7h.",
     icon: "PaperPlaneTilt",
     group: "organizacao",
     section: "Sua empresa",
@@ -526,7 +538,8 @@ export const NAV_CATALOG = [
   {
     href: "/app/settings/tenant/proposals/modelos",
     label: "Modelos de proposta",
-    description: "Personalize os modelos da plataforma ou crie os da sua empresa, inclusive a partir de uma proposta que você já usa.",
+    description:
+      "Personalize os modelos da plataforma ou crie os da sua empresa, inclusive a partir de uma proposta que você já usa.",
     icon: "FileText",
     group: "organizacao",
     section: "Sua empresa",
@@ -643,7 +656,8 @@ export const NAV_CATALOG = [
     // e na busca, e quem usa pode pô-la no menu dela.
     href: "/app/ai/atendimento",
     label: "Fluxos de atendimento",
-    description: "Perguntas que a IA conduz durante a conversa, com as respostas guardadas na ficha do cliente.",
+    description:
+      "Perguntas que a IA conduz durante a conversa, com as respostas guardadas na ficha do cliente.",
     icon: "ListChecks",
     group: "ia",
     section: "Montar o agente",
@@ -685,7 +699,8 @@ export const NAV_CATALOG = [
     label: "Provedores",
     // O "Jev" vem cedo: o ⌘K mostra só o começo da descrição, e a versão
     // longa cortava antes do nome — quem procurava "jev" achava, mas não via por quê.
-    description: "Ligue o Jev para decisões rápidas e escolha qual inteligência atende cada parte do sistema.",
+    description:
+      "Ligue o Jev para decisões rápidas e escolha qual inteligência atende cada parte do sistema.",
     icon: "Plugs",
     group: "ia",
     section: "Montar o agente",
@@ -1185,7 +1200,8 @@ export const NAV_CATALOG = [
     // configuração tem superfície" (docs/doctrine/restricao-de-canal.md).
     href: "/app/settings/automacoes",
     label: "Automações",
-    description: "O freio único do passo em que a IA escolhe entre as opções de uma regra, para a empresa inteira.",
+    description:
+      "O freio único do passo em que a IA escolhe entre as opções de uma regra, para a empresa inteira.",
     icon: "FlowArrow",
     group: "organizacao",
     section: "Sua empresa",
