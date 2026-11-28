@@ -19,7 +19,10 @@
 import { z } from 'zod';
 import type pg from 'pg';
 
+import { StaleServiceBoundaryError } from '@/lib/atendimento/fronteira';
+
 import { withFields } from '../obs/logger';
+import { registrarRetornoNaoEnviado } from './human-cases';
 import type { JobRow } from '../queue/queue';
 import type { LeadContext } from '../edge/crm/get-lead-context';
 import { ritualBlocks, runAgentTurn, type InboundTurnDeps, type LeadCheckpointRow } from './inbound-turn';
@@ -63,24 +66,24 @@ const EXPECTED_STATUS_FOR_ACTION: Record<ReentryAction, string> = {
   need_lead_info: 'awaiting_lead',
 };
 
-interface CaseConversationRow {
-  conversationId: string;
-  channelSessionId: string;
-}
+type CasoDaConversa =
+  | { ok: true; conversationId: string; channelSessionId: string }
+  | { ok: false; motivo: string };
 
 /**
  * Resolve a conversa DO CASO (não a mais recente do contato — o followup_turn
- * faz isso, mas um caso já sabe qual é a sua conversa). Retorna null quando o
- * caso não existe, está num status diferente do esperado pra esta `action`
- * (ver `EXPECTED_STATUS_FOR_ACTION`) ou a conversa não tem número associado —
- * todos os casos são NO-OP, nunca crash.
+ * faz isso, mas um caso já sabe qual é a sua conversa). Devolve o MOTIVO, não
+ * `null`, quando o retorno não pode sair: caso inexistente, status diferente do
+ * esperado pra esta `action` (ver `EXPECTED_STATUS_FOR_ACTION`) ou conversa sem
+ * número. No-op, nunca crash — e o motivo vai para a timeline do caso (#5336),
+ * porque "respondeu" na tela com o cliente calado é o defeito, não o desfecho.
  */
 async function resolveCaseConversation(
   pool: pg.Pool,
   tenantId: string,
   caseId: string,
   action: ReentryAction,
-): Promise<CaseConversationRow | null> {
+): Promise<CasoDaConversa> {
   const { rows } = await pool.query<{ status: string; conversation_id: string; channel_session_id: string | null }>(
     `select ac.status, ac.conversation_id, conv.channel_session_id
        from agent_cases ac
@@ -90,13 +93,20 @@ async function resolveCaseConversation(
     [tenantId, caseId],
   );
   const row = rows[0];
+  const casoCurto = caseId.slice(0, 8);
   if (row === undefined) {
-    return null;
+    return { ok: false, motivo: `o caso #${casoCurto} não existe mais` };
   }
-  if (row.status !== EXPECTED_STATUS_FOR_ACTION[action] || row.channel_session_id === null) {
-    return null;
+  if (row.status !== EXPECTED_STATUS_FOR_ACTION[action]) {
+    return {
+      ok: false,
+      motivo: `o caso #${casoCurto} está em "${row.status}" e a ação "${action}" espera "${EXPECTED_STATUS_FOR_ACTION[action]}"`,
+    };
   }
-  return { conversationId: row.conversation_id, channelSessionId: row.channel_session_id };
+  if (row.channel_session_id === null) {
+    return { ok: false, motivo: `a conversa do caso #${casoCurto} não tem número associado` };
+  }
+  return { ok: true, conversationId: row.conversation_id, channelSessionId: row.channel_session_id };
 }
 
 /**
@@ -159,18 +169,38 @@ export function createCaseReplyTurnHandler(deps: InboundTurnDeps) {
     const action: ReentryAction = payload.action;
 
     const caseConversation = await resolveCaseConversation(pool, tenantId, payload.case_id, action);
-    if (caseConversation === null) {
-      runLog.info('case_reply_turn no-op — caso inexistente, terminal ou sem número associado', {
+    if (!caseConversation.ok) {
+      await registrarRetornoNaoEnviado(pool, tenantId, payload.case_id, caseConversation.motivo);
+      runLog.info('case_reply_turn no-op — retorno não enviado; motivo registrado na timeline do caso', {
         action: payload.action,
+        motivo: caseConversation.motivo,
       });
       return;
     }
 
-    await runAgentTurn(deps, job, pool, ctx, {
-      channelSessionId: caseConversation.channelSessionId,
-      conversationId: caseConversation.conversationId,
-      buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
-        buildCaseReplyOpeningMessage(action, payload.case_id, payload.body, previous, leadState, context, notesIndexBlock, projeta),
-    });
+    try {
+      await runAgentTurn(deps, job, pool, ctx, {
+        channelSessionId: caseConversation.channelSessionId,
+        conversationId: caseConversation.conversationId,
+        buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
+          buildCaseReplyOpeningMessage(action, payload.case_id, payload.body, previous, leadState, context, notesIndexBlock, projeta),
+      });
+    } catch (error) {
+      // O atendimento trocou de verdade (demanda trocada, conversa encerrada) no
+      // meio do turno: o envio é recusado pelo guard — mas a recusa vira registro
+      // no caso. Antes, o job morria aqui e a equipe nunca sabia. Editar próximo
+      // passo/prazo da MESMA demanda não cai neste ramo (referência estável, ver
+      // `motivoDoCasoForaDaFronteira`).
+      if (!(error instanceof StaleServiceBoundaryError)) throw error;
+      await registrarRetornoNaoEnviado(
+        pool,
+        tenantId,
+        payload.case_id,
+        'o atendimento mudou antes do envio (fronteira do atendimento vencida)',
+      );
+      runLog.info('case_reply_turn no-op — atendimento mudou antes do envio; motivo registrado na timeline do caso', {
+        action: payload.action,
+      });
+    }
   };
 }

@@ -5,6 +5,7 @@ import { createMeetDeliveryHandler } from "@/lib/agent-engine/agent/meet-deliver
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
 import { withServiceJob } from "@/lib/atendimento/fronteira-server";
+import { registrarRetornoNaoEnviado } from "@/lib/agent-engine/agent/human-cases";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 /**
  * Worker 24/7 do agent-engine (fusão Vendaval → DeskcommCRM) — o processo
@@ -451,7 +452,25 @@ export async function startWorker(
         });
         return;
       }
-      await withServiceJob(pool, job, () => handler(job, pool, { workerId }));
+      await withServiceJob(pool, job, () => handler(job, pool, { workerId })).catch(async (err: unknown) => {
+        // #5336 — o retorno humano que não pode sair não pode sumir. A fronteira
+        // recusou o job ANTES do handler (demanda/conversa trocada de verdade):
+        // registrar o motivo na timeline do caso e encerrar em vez de deixar o
+        // cliente calado e a equipe achando que respondeu. Editar próximo
+        // passo/prazo da MESMA demanda não chega aqui (regra estável do caso).
+        const caseId = job.kind === "case_reply_turn" ? job.payload.case_id : undefined;
+        if (!(err instanceof StaleServiceBoundaryError) || typeof caseId !== "string") throw err;
+        await registrarRetornoNaoEnviado(
+          pool,
+          job.organization_id,
+          caseId,
+          "o atendimento mudou antes do envio (fronteira do atendimento vencida)",
+        );
+        log.info("case_reply_turn encerrado: atendimento mudou antes do envio (motivo no caso)", {
+          job_id: job.id,
+          case_id: caseId,
+        });
+      });
       await completeJob(pool, job.id, workerId, undefined, claimOfJob(job)?.acquired_at);
       log.info("job concluído", { job_id: job.id, kind: job.kind });
       if (esperouPorSaldo(job)) {
