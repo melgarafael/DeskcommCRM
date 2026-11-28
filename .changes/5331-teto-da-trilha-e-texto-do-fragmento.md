@@ -8,4 +8,4 @@ A rodada diária de retenção que varre a pasta de arquivos da abordagem (#5139
 
 Agora a trilha é uma amostra declarada de até 50 caminhos por rodada. O total real continua no campo de contagem (`arquivos_orfaos_da_abordagem_removidos`), o que não coube na amostra aparece contado em `arquivos_orfaos_da_abordagem_caminhos_omitidos`, e a soma dos dois fecha com o total — nada é truncado em silêncio. Nenhuma poda mudou: o que sai do Storage é o mesmo, e a contagem e os bytes removidos continuam os mesmos.
 
-O texto da entrada de 1.128.0 sobre o mesmo assunto foi corrigido: campanha não se apaga, só se arquiva, e a campanha arquivada continua apontando para o arquivo — o órfão nasce de quem troca de arquivo ou desiste **antes** de salvar. A partir da issue #5331.
+O texto da entrada de 1.128.0 sobre o mesmo assunto foi corrigido: campanha não se apaga, só se arquiva, e a campanha arquivada continua apontando para o arquivo — o órfão nasce de quem troca de arquivo ou desiste **antes** de salvar. Contribuição de @webtecnica, a partir da issue #5331.
