@@ -331,3 +331,30 @@ describe("drenarArquivosOrfaosDaAbordagem — a instalação inteira", () => {
     expect(storages.get(OUTRA_ORG)!.restante()).toEqual([]);
   });
 });
+
+describe("recusa do Storage na limpeza — #5331, item 3", () => {
+  it("só conta o confirmado e devolve o recusado em `recusados`", async () => {
+    const A = `${ORG}/prospecting/a.pdf`;
+    const B = `${ORG}/prospecting/b.pdf`;
+    const storage: ClienteDeStorageDaAbordagem = {
+      async list() {
+        return { arquivos: [arquivo(A), arquivo(B)], erro: null };
+      },
+      async remove(caminhos) {
+        // O Storage apagou A e recusou B — o adaptador já faz a correlação.
+        return { removidos: [A], recusados: caminhos.filter((c) => c !== A), erro: null };
+      },
+    };
+    const r = await limparArquivosOrfaosDaAbordagem({
+      organizationId: ORG,
+      referenciados: [],
+      storage,
+      agora: AGORA,
+    });
+
+    expect(r.removidos).toBe(1);
+    expect(r.caminhos_removidos).toEqual([{ caminho: A, bytes: 1_000 }]);
+    // A recusa não some: ela é a diferença entre "apagou tudo" e "apagou parte".
+    expect(r.recusados).toEqual([B]);
+  });
+});

@@ -943,7 +943,7 @@ const TAMANHO_DO_LOTE_DE_LISTAGEM = 100;
 /** Teto de páginas por organização (5 000 arquivos). O cron é diário e repete. */
 const MAX_PAGINAS_DE_LISTAGEM = 50;
 
-function fonteDaProspeccaoDoAdmin(
+export function fonteDaProspeccaoDoAdmin(
   admin: ReturnType<typeof createAdminClient>,
 ): FonteDaProspeccao {
   return {
@@ -1027,11 +1027,36 @@ function fonteDaProspeccaoDoAdmin(
           return { arquivos, erro: null };
         },
         async remove(caminhos) {
-          const { error } = await bucket.remove([...caminhos]);
-          if (error) return { removidos: [], erro: error.message };
-          // O `remove` do Storage é uma chamada só; sem erro, os caminhos
-          // pedidos (que acabaram de ser listados) saíram.
-          return { removidos: [...caminhos], erro: null };
+          const pedidos = [...caminhos];
+          if (pedidos.length === 0) return { removidos: [], recusados: [], erro: null };
+          const { data, error } = await bucket.remove(pedidos);
+          // Falha por LOTE: nada foi confirmado. A limpeza inteira falha (o
+          // `erro` sobe) e os pedidos saem como recusados, nunca como feitos.
+          if (error) return { removidos: [], recusados: pedidos, erro: error.message };
+
+          // O `deleteObjects` do Storage devolve UM objeto por arquivo APAGADO
+          // (`name` = caminho completo). O que não voltou NÃO foi apagado: até a
+          // #5331 esta função devolvia a lista PEDIDA, e o contador de retenção
+          // registrava apagamento que o Storage tinha recusado. `path`/`error`
+          // cobrem o formato por-item; item com `error` nunca conta.
+          const confirmados = new Set<string>();
+          for (const item of (data ?? []) as Array<{
+            name?: string | null;
+            path?: string | null;
+            error?: string | null;
+          }>) {
+            if (item.error) continue;
+            const caminho =
+              typeof item.name === "string" && item.name.length > 0
+                ? item.name
+                : typeof item.path === "string" && item.path.length > 0
+                  ? item.path
+                  : null;
+            if (caminho) confirmados.add(caminho);
+          }
+          const removidos = pedidos.filter((caminho) => confirmados.has(caminho));
+          const recusados = pedidos.filter((caminho) => !confirmados.has(caminho));
+          return { removidos, recusados, erro: null };
         },
       };
       return cliente;

@@ -96,10 +96,15 @@ export interface ClienteDeStorageDaAbordagem {
    * O adaptador devolve o caminho COMPLETO (`{org}/prospecting/<uuid>.<ext>`).
    */
   list(prefixo: string): Promise<{ arquivos: ArquivoDaAbordagemNoBucket[]; erro?: string | null }>;
-  /** Remove os caminhos pedidos. `removidos` é o que o Storage confirmou. */
+  /**
+   * Remove os caminhos pedidos. `removidos` é o que o Storage CONFIRMOU — não
+   * a lista pedida. Caminho que o Storage recusou (não voltou na resposta, ou
+   * voltou com `error`) não entra em `removidos`: sai em `recusados`, para a
+   * trilha registrar a recusa em vez de sumir com ela (#5331, item 3).
+   */
   remove(
     caminhos: readonly string[],
-  ): Promise<{ removidos: string[]; erro?: string | null }>;
+  ): Promise<{ removidos: string[]; recusados?: string[]; erro?: string | null }>;
 }
 
 /** O que sobrou de uma passada numa organização — contagens para a trilha. */
@@ -111,6 +116,12 @@ export interface ResultadoDaLimpezaDaAbordagem {
   bytes_removidos: number;
   /** Caminho + bytes de cada removido — a trilha de auditoria. */
   caminhos_removidos: Array<{ caminho: string; bytes: number | null }>;
+  /**
+   * Caminhos que foram PEDIDOS ao Storage e ele não confirmou. Sobem para
+   * `falhas` do dreno (nomeadas por organização): apagamento recusado em
+   * silêncio faria o relatório de retenção mentir para menos.
+   */
+  recusados: string[];
   /** Preservados porque ALGUMA campanha da organização os referencia. */
   preservados_por_referencia: number;
   /** Preservados porque ainda estão dentro da carência. */
@@ -155,6 +166,7 @@ function vazio(organizationId: string, erro: string | null = null): ResultadoDaL
     removidos: 0,
     bytes_removidos: 0,
     caminhos_removidos: [],
+    recusados: [],
     preservados_por_referencia: 0,
     preservados_pela_carencia: 0,
     preservados_sem_idade: 0,
@@ -228,6 +240,11 @@ export async function limparArquivosOrfaosDaAbordagem(args: {
   // adaptador que devolvesse caminho de outro dono não entra na trilha.
   const permitidos = new Map(aRemover.map((a) => [a.caminho, a.bytes]));
   const removidos = remocao.removidos.filter((caminho) => permitidos.has(caminho));
+  // Mesma cerca para a recusa: só interessa caminho que ESTA limpeza pediu —
+  // um adaptador que devolvesse caminho de outro dono não entra na trilha.
+  resultado.recusados.push(
+    ...(remocao.recusados ?? []).filter((caminho) => permitidos.has(caminho)),
+  );
 
   let bytes = 0;
   for (const caminho of removidos) {
@@ -322,6 +339,17 @@ export async function drenarArquivosOrfaosDaAbordagem(
       resultado.caminhos_omitidos += limpeza.caminhos_removidos.length - guardados.length;
       if (limpeza.erro) {
         resultado.falhas.push(`organizacao ${organizationId}: ${limpeza.erro}`.slice(0, 300));
+      }
+      // Recusa PARCIAL do Storage não é silêncio: vira falha nomeada da rodada
+      // (o arquivo continua no bucket e a próxima rodada tenta de novo), sem
+      // apagar o número do que de fato saiu.
+      if (limpeza.recusados.length > 0) {
+        resultado.falhas.push(
+          `organizacao ${organizationId}: Storage recusou ${limpeza.recusados.length} caminho(s): ${limpeza.recusados.slice(0, 3).join(", ")}`.slice(
+            0,
+            300,
+          ),
+        );
       }
     } catch (err) {
       const detalhe = err instanceof Error ? err.message : String(err);

@@ -14,10 +14,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  fonteDaProspeccaoDoAdmin,
   houveEfeito,
   podarHistorico,
   type PodaDb,
 } from "@/app/api/v1/cron/data-retention/route";
+import type { createAdminClient } from "@/lib/supabase/admin";
 import type { ResultadoDoDrenoDaAbordagem } from "@/lib/prospecting/arquivos-orfaos-da-abordagem";
 
 vi.mock("@/lib/env", () => ({
@@ -148,5 +150,71 @@ describe("o dreno devolve o formato que o relatório espera", () => {
       caminhos_omitidos: 0,
       falhas: [],
     });
+  });
+});
+
+/**
+ * O ADAPTADOR DO CRON DEVOLVE O QUE O STORAGE APAGOU — #5331, item 3.
+ *
+ * Até aqui o `remove` devolvia `[...caminhos]`, a lista PEDIDA. Quando o Storage
+ * recusava um caminho, o contador `removidos` da retenção registrava sucesso de
+ * um apagamento que não aconteceu. O dublê abaixo devolve dois pedidos, um
+ * confirmado e um recusado, e prova os dois lados: `removidos` só com o sadio,
+ * `recusados` com o outro (nada some em silêncio).
+ */
+describe("o adaptador do Storage devolve o que o Storage APAGOU (#5331, item 3)", () => {
+  const SADIO = `${ORG}/prospecting/sadio.png`;
+  const RECUSADO = `${ORG}/prospecting/recusado.png`;
+
+  function adminComRemove(resposta: { data: unknown; error: { message: string } | null }) {
+    const pedidos: string[][] = [];
+    const admin = {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: [], error: null }),
+          remove: async (caminhos: string[]) => {
+            pedidos.push([...caminhos]);
+            return resposta;
+          },
+        }),
+      },
+    } as unknown as ReturnType<typeof createAdminClient>;
+    return { admin, pedidos };
+  }
+
+  it("um caminho recusado entre dois: `removidos` só o confirmado, `recusados` com o outro", async () => {
+    const { admin, pedidos } = adminComRemove({
+      data: [{ name: SADIO }, { name: RECUSADO, error: "Object not found" }],
+      error: null,
+    });
+    const storage = fonteDaProspeccaoDoAdmin(admin).storageDaAbordagem(ORG);
+    const r = await storage.remove([SADIO, RECUSADO]);
+
+    // O pedido saiu inteiro: a correlação é feita no retorno, não encolhendo a chamada.
+    expect(pedidos).toEqual([[SADIO, RECUSADO]]);
+    expect(r.removidos).toEqual([SADIO]);
+    expect(r.recusados).toEqual([RECUSADO]);
+    expect(r.erro).toBeNull();
+  });
+
+  it("caminho que o Storage não citou é recusa, não sucesso", async () => {
+    const { admin } = adminComRemove({ data: [{ name: SADIO }], error: null });
+    const storage = fonteDaProspeccaoDoAdmin(admin).storageDaAbordagem(ORG);
+    const r = await storage.remove([SADIO, RECUSADO]);
+
+    expect(r.removidos).toEqual([SADIO]);
+    expect(r.recusados).toEqual([RECUSADO]);
+  });
+
+  it("caminho confirmado que NÃO foi pedido não entra em `removidos`", async () => {
+    const { admin } = adminComRemove({
+      data: [{ name: `${ORG}/prospecting/alheio.png` }],
+      error: null,
+    });
+    const storage = fonteDaProspeccaoDoAdmin(admin).storageDaAbordagem(ORG);
+    const r = await storage.remove([SADIO]);
+
+    expect(r.removidos).toEqual([]);
+    expect(r.recusados).toEqual([SADIO]);
   });
 });
