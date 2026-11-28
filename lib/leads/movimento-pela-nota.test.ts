@@ -80,17 +80,17 @@ function bancoFake(opts: {
             },
           ],
           rowCount: 1,
-        } as { rows: R[] };
+        } as unknown as { rows: R[] };
       }
       // As leituras do score-writer que não interessam ao movimento: agenda,
       // idioma, gravação da nota.
-      if (sql.includes("calendar_appointments")) return { rows: [], rowCount: 0 } as { rows: R[] };
+      if (sql.includes("calendar_appointments")) return { rows: [], rowCount: 0 } as unknown as { rows: R[] };
       if (sql.includes("from organizations")) {
-        return { rows: [{ settings: {}, locale: "pt-BR" }], rowCount: 1 } as { rows: R[] };
+        return { rows: [{ settings: {}, locale: "pt-BR" }], rowCount: 1 } as unknown as { rows: R[] };
       }
       if (sql.startsWith("insert into crm_lead_scores")) {
         estado.bandGravada = (v[5] as ScoreBand | null) ?? null;
-        return { rows: [], rowCount: 1 } as { rows: R[] };
+        return { rows: [], rowCount: 1 } as unknown as { rows: R[] };
       }
       // As do módulo de movimento:
       if (sql.startsWith("select id, slug from crm_stages")) {
@@ -112,13 +112,13 @@ function bancoFake(opts: {
       if (sql.startsWith("update crm_leads")) {
         const [, stageEsperado, novoStage] = v as [string, string, string];
         // A trava otimista real: só casa se o card AINDA está na origem.
-        if (estado.stageId !== stageEsperado) return { rows: [], rowCount: 0 } as { rows: R[] };
+        if (estado.stageId !== stageEsperado) return { rows: [], rowCount: 0 } as unknown as { rows: R[] };
         estado.stageId = novoStage;
         estado.updateDeStage += 1;
-        return { rows: [{ id: LEAD }], rowCount: 1 } as { rows: R[] };
+        return { rows: [{ id: LEAD }], rowCount: 1 } as unknown as { rows: R[] };
       }
       if (sql.startsWith("select name from crm_stages")) {
-        return { rows: [{ name: "Etapa" }], rowCount: 1 } as { rows: R[] };
+        return { rows: [{ name: "Etapa" }], rowCount: 1 } as unknown as { rows: R[] };
       }
       if (sql.startsWith("insert into crm_lead_activities")) {
         estado.atividades.push({
@@ -126,7 +126,7 @@ function bancoFake(opts: {
           reason: v[9] as string,
           actor_kind: v[6] as string,
         });
-        return { rows: [], rowCount: 1 } as { rows: R[] };
+        return { rows: [], rowCount: 1 } as unknown as { rows: R[] };
       }
       throw new Error(`SQL inesperado no fake: ${sql.slice(0, 80)}`);
     },
@@ -137,6 +137,18 @@ function bancoFake(opts: {
   }, get updateDeStage() {
     return estado.updateDeStage;
   }, atividades: estado.atividades } as FakeBanco;
+}
+
+/**
+ * O primeiro item, com a guarda que o `noUncheckedIndexedAccess` exige: sem
+ * ela `atividades[0]` é `T | undefined` e o typecheck fica vermelho (TS2532).
+ * Guarda de verdade, não `!`: lista vazia estoura aqui, alto e claro, em vez de
+ * virar `undefined` silencioso dentro da asserção.
+ */
+function primeiro<T>(itens: readonly T[]): T {
+  const item = itens[0];
+  if (item === undefined) throw new Error("esperava ao menos um item na lista");
+  return item;
 }
 
 const ETAPAS_TENANT = {
@@ -161,7 +173,7 @@ describe("movimento do card pela nota (#5347 parte 1)", () => {
     expect(b.stageId).toBe(INTERESSE);
     expect(b.updateDeStage).toBe(1);
     expect(b.atividades).toHaveLength(1);
-    expect(b.atividades[0].actor_kind).toBe("system");
+    expect(primeiro(b.atividades).actor_kind).toBe("system");
 
     // Recálculo 2 (a mesma passada de score-writer no turno seguinte): faixa
     // QUENTE que continua quente e já está na etapa de destino → nada.
@@ -247,7 +259,7 @@ describe("movimento do card pela nota (#5347 parte 1)", () => {
     expect(res).toEqual({ leadId: LEAD, gravou: true, moveu: true });
     expect(b.stageId).toBe(INTERESSE);
     expect(b.updateDeStage).toBe(1);
-    expect(b.atividades[0].actor_kind).toBe("system");
+    expect(primeiro(b.atividades).actor_kind).toBe("system");
   });
 
   it("a decisão pura: histerese de destino — quente vence sem-resposta, e já-está-la cancela as duas", () => {
