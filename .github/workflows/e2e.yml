@@ -1532,12 +1532,20 @@ jobs:
       # conversa `projeto` pelo service role, gera o relatório pela tela e
       # apaga tudo no fim. Não fala com WAHA nem com o Graph. PREVISÃO, não
       # medida no CI: ~60 s de caso (quatro logins).
+      # `editar-horario-cabe-na-caixa` entrou em 2026-11-28 (PR da #5230): mede
+      # por geometria o botão «Editar horário» da tabela de Equipe a 1280 px
+      # (scrollWidth contra clientWidth, ícone e rótulo dentro das bordas da
+      # caixa) e, a 375 px, que a tela não rola para o lado e o botão continua
+      # abrindo o editor. Só usa o seed de credenciais (`admin`, `manager`,
+      # `agent`, `viewer`, `dono`): não fala com WAHA, Redis nem Resend.
+      # PREVISÃO, não medida no CI: ~1 min de caso (dois logins).
       SPECS_PARTE_7: >-
         celular-toque-nos-controles.spec.ts
         agente-novo-e-uso.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
         capacidades-do-agente.spec.ts
         equipe-no-celular.spec.ts
+        editar-horario-cabe-na-caixa.spec.ts
         extensoes-versao.spec.ts
         ia-no-celular.spec.ts
         inbox-mensagem-por-modelo.spec.ts
