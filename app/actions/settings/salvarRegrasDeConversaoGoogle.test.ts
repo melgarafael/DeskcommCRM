@@ -289,7 +289,9 @@ describe("a conta de destino tem de ser da autorização de ENVIO (#5359)", () =
     expect(mocks.upsert).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
-    expect(consultas.map((c) => c.tabela)).toEqual(["ad_platform_connections"]);
+    // A etapa é conferida antes (guarda de escopo da organização); o que importa
+    // é que a recusa não toca a autorização de RELATÓRIOS nem grava nada.
+    expect(consultas.map((c) => c.tabela)).toEqual(["crm_stages", "ad_platform_connections"]);
   });
 
   it("recusa a conta filha sem o MCC da autorização", async () => {

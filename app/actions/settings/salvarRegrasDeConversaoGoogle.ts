@@ -132,7 +132,13 @@ export async function salvarRegrasDeConversaoGoogle(
     }
     const daConexao = leitura.autorizacao;
     autorizacao = daConexao;
-    const fora = explicitasLigadas.find((r) => !contaAlcancadaPelaAutorizacao(daConexao, r));
+    const fora = explicitasLigadas.find(
+      (r) =>
+        !contaAlcancadaPelaAutorizacao(daConexao, {
+          customerId: r.google_customer_id,
+          loginCustomerId: r.google_login_customer_id,
+        }),
+    );
     if (fora?.google_customer_id) {
       return {
         ok: false,
