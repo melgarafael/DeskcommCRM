@@ -68,6 +68,8 @@ describe("data-retention × limpeza de arquivos órfãos da abordagem (#5139)", 
         { caminho: `${ORG}/prospecting/a.pdf`, bytes: 1_024 },
         { caminho: `${ORG}/prospecting/b.mp4`, bytes: 2_048 },
       ],
+      // #5331: dois caminhos caem na trilha inteira; nenhum fica fora do teto.
+      caminhos_omitidos: 0,
       falhas: [],
     }));
 
@@ -87,6 +89,7 @@ describe("data-retention × limpeza de arquivos órfãos da abordagem (#5139)", 
       removidos: 1,
       bytes_removidos: 1_024,
       caminhos: [{ caminho: `${ORG}/prospecting/a.pdf`, bytes: 1_024 }],
+      caminhos_omitidos: 0,
       falhas: [],
     }));
 
@@ -121,6 +124,7 @@ describe("data-retention × limpeza de arquivos órfãos da abordagem (#5139)", 
       removidos: 1,
       bytes_removidos: 512,
       caminhos: [{ caminho: `${ORG}/prospecting/a.pdf`, bytes: 512 }],
+      caminhos_omitidos: 0,
       falhas: [`organizacao outra-org: sem permissão`],
     }));
 
