@@ -88,16 +88,19 @@ describe("alvoDaEsperaPorData — a meia-noite do dia-alvo no fuso", () => {
     expect(alvo.toISOString()).toBe("2026-12-02T03:00:00.000Z");
   });
 
-  it("aceita a data à brasileira e o ISO com timestamp", () => {
-    expect(alvoDaEsperaPorData("02/12/2026", FUSO)!.toISOString()).toBe("2026-12-02T03:00:00.000Z");
+  it("aceita o ISO com hora; a data à brasileira NÃO é lida (doutrina do módulo)", () => {
     expect(alvoDaEsperaPorData("2026-12-02T21:00:00Z", FUSO)!.toISOString()).toBe("2026-12-02T03:00:00.000Z");
+    // `diaDoValor` só lê `YYYY-MM-DD` — a mesma régua da condição por data,
+    // cuja doutrina é ausência/lixo não autorizarem nada. O `02/12/2026` do CSV
+    // sai pela `sem_data` (comportamento declarado), nunca como 02/12.
+    expect(alvoDaEsperaPorData("02/12/2026", FUSO)).toBeNull();
   });
 
   it("o offset é assinado como o gatilho de data: positivo = ANTES", () => {
     // "retomar 5 dias antes do casamento em 02/12" acorda em 27/11.
-    expect(alvoDaEsperaPorData("2026-12-02", FUSO, 5)!.toISOString()).toBe("2026-11-27T02:00:00.000Z");
-    // "cobrar 60 dias DEPOIS" acorda em 31/01 (GMT-2 em janeiro? não: 03:00).
-    expect(alvoDaEsperaPorData("2026-12-02", FUSO, -60)!.toISOString()).toBe("2027-01-31T02:00:00.000Z");
+    expect(alvoDaEsperaPorData("2026-12-02", FUSO, 5)!.toISOString()).toBe("2026-11-27T03:00:00.000Z");
+    // "cobrar 60 dias DEPOIS" acorda em 31/01 do ano seguinte.
+    expect(alvoDaEsperaPorData("2026-12-02", FUSO, -60)!.toISOString()).toBe("2027-01-31T03:00:00.000Z");
   });
 
   it("data impossível ou texto que não é data devolve null", () => {
