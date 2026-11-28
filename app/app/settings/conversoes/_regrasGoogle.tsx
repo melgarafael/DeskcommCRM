@@ -61,6 +61,8 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   forbidden_role: "Só um administrador da organização pode mudar estas regras.",
   mfa_required: "Confirme o segundo fator para salvar esta mudança.",
   etapa_invalida: "Uma das etapas não existe mais ou foi fechada. Atualize a página.",
+  conta_fora_da_autorizacao:
+    "A conta de destino não é alcançada pela autorização de envio de conversões.",
   erro_ao_gravar: "Não consegui gravar agora. Tente de novo em instantes.",
 };
 
@@ -241,7 +243,14 @@ export function RegrasDeConversaoGoogle({
         router.refresh();
         return;
       }
-      toast.error(t(ERRO_EM_PORTUGUES[resultado.error] ?? "Não consegui salvar agora."));
+      // A recusa de conta carrega o motivo pronto (nomeia a conta e a razão):
+      // é o texto do servidor que o operador precisa ler, não o genérico.
+      const detalhe = (resultado.details as { message?: unknown } | undefined)?.message;
+      toast.error(
+        typeof detalhe === "string"
+          ? t(detalhe)
+          : t(ERRO_EM_PORTUGUES[resultado.error] ?? "Não consegui salvar agora."),
+      );
     });
   }
 

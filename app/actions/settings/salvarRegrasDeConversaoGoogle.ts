@@ -23,6 +23,12 @@ import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { eventoDaEtapa, VALORES_DE_CATEGORIA } from "@/lib/conversoes/regras-google";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
+import {
+  contaAlcancadaPelaAutorizacao,
+  lerAutorizacaoDeConversao,
+  recusaDeConta,
+  type AutorizacaoDeConversao,
+} from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 const idOpcional = z
   .union([idDaContaGoogle, z.literal("")])
@@ -42,6 +48,7 @@ export type SalvarRegrasResult =
         | "forbidden_role"
         | "mfa_required"
         | "etapa_invalida"
+        | "conta_fora_da_autorizacao"
         | "erro_ao_gravar";
       details?: unknown;
     };
@@ -112,6 +119,29 @@ export async function salvarRegrasDeConversaoGoogle(
     if (ligadas.some((id) => !validas.has(id))) return { ok: false, error: "etapa_invalida" };
   }
 
+  // A conta de destino tem de ser alcançável pela autorização de ENVIO — a
+  // mesma que a tela usa para montar a lista. Só o formato dos 10 dígitos não
+  // basta: uma conta de outra autorização (a de relatórios) gravaria uma regra
+  // que só falha no primeiro envio (#5359).
+  const explicitasLigadas = regras.filter((r) => r.enabled && r.google_customer_id !== null);
+  let autorizacao: AutorizacaoDeConversao | null = null;
+  if (explicitasLigadas.length > 0) {
+    const leitura = await lerAutorizacaoDeConversao(admin, orgId);
+    if (!leitura.ok) {
+      return { ok: false, error: "erro_ao_gravar", details: { message: leitura.detalhe } };
+    }
+    const daConexao = leitura.autorizacao;
+    autorizacao = daConexao;
+    const fora = explicitasLigadas.find((r) => !contaAlcancadaPelaAutorizacao(daConexao, r));
+    if (fora?.google_customer_id) {
+      return {
+        ok: false,
+        error: "conta_fora_da_autorizacao",
+        details: { message: recusaDeConta(fora.google_customer_id, daConexao) },
+      };
+    }
+  }
+
   // A chave física distingue null (global) de uma conta explícita. Só nesta
   // combinação precisamos resolver o ID global para impedir dois destinos
   // efetivamente iguais, sem ler token ou exigir acesso à API do Google.
@@ -122,14 +152,9 @@ export async function salvarRegrasDeConversaoGoogle(
     (r) => r.enabled && r.google_customer_id !== null && etapasComGlobal.has(r.stage_id),
   );
   if (explicitasComGlobal.length > 0) {
-    const { data: conexao, error } = await admin
-      .from("ad_platform_connections")
-      .select("google_customer_id")
-      .eq("organization_id", orgId)
-      .eq("platform", "google_ads")
-      .maybeSingle();
-    if (error) return { ok: false, error: "erro_ao_gravar" };
-    const padrao = idDaContaGoogle.safeParse(conexao?.google_customer_id?.replace(/\D/g, "")).data;
+    // Mesma leitura da conferência acima: a conta padrão do envio é a que a
+    // credencial usa quando a regra não nomeia destino.
+    const padrao = autorizacao?.customerId ?? null;
     if (padrao && explicitasComGlobal.some((r) => r.google_customer_id === padrao)) {
       return {
         ok: false,
