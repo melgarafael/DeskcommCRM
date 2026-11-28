@@ -144,10 +144,10 @@ describe("stream de eventos do chat no site: push com fallback medido", () => {
 
     const texto = await new Response(fluxo).text();
 
-    expect(idsEntregues(texto)).toEqual([SAIDA.id]);
     expect(texto).toContain(": modo=push");
     // UMA leitura: a recuperação da conexão. Nenhuma leitura periódica no caminho quente.
     expect(duble.leituras).toBe(1);
+    expect(idsEntregues(texto)).toEqual([SAIDA.id]);
     expect(duble.entregues.length).toBe(1);
     expect(estado.cancelou).toBe(true);
   });
