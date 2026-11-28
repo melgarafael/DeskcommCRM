@@ -14,7 +14,7 @@ import { NextRequest } from "next/server";
 const estado = vi.hoisted(() => ({
   organizacao: { id: "org-a" } as { id: string } | null,
   config: {
-    whatsapp_e164: "+551****9999",
+    whatsapp_e164: "+55 11 98888-7777",
     message_template: "Olá! Vim pelo site. [ref:{token}]",
     enabled: true,
   } as { whatsapp_e164: string; message_template: string; enabled: boolean } | null,
@@ -73,7 +73,7 @@ const CLIQUE = "?gclid=Cj0KCQjw-click-de-teste&utm_campaign=pesquisa-marca";
 beforeEach(() => {
   estado.organizacao = { id: "org-a" };
   estado.config = {
-    whatsapp_e164: "+551****9999",
+    whatsapp_e164: "+55 11 98888-7777",
     message_template: "Olá! Vim pelo site. [ref:{token}]",
     enabled: true,
   };
@@ -88,7 +88,7 @@ describe("GET /api/v1/anuncios/google/[org] por aparelho", () => {
     const destino = new URL(resposta.headers.get("location") ?? "");
     expect(destino.origin).toBe("https://web.whatsapp.com");
     expect(destino.pathname).toBe("/send");
-    expect(destino.searchParams.get("phone")).toBe("5511999999999");
+    expect(destino.searchParams.get("phone")).toBe("5511988887777");
     // O [ref:...] não pode se perder na troca de destino: é ele que casa o
     // clique do anúncio com a conversa que chega no CRM.
     const token = estado.inserts[0]?.token as string;
@@ -113,7 +113,7 @@ describe("GET /api/v1/anuncios/google/[org] por aparelho", () => {
       expect(resposta.status).toBe(302);
       const destino = new URL(resposta.headers.get("location") ?? "");
       expect(destino.origin).toBe("https://wa.me");
-      expect(destino.pathname).toBe("/5511999999999");
+      expect(destino.pathname).toBe("/5511988887777");
       const token = estado.inserts[0]?.token as string;
       expect(destino.searchParams.get("text")).toBe(`Olá! Vim pelo site. [ref:${token}]`);
     }
