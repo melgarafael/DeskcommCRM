@@ -1,6 +1,6 @@
 /**
- * Ler o clique que identifica a conversão. A etapa Google usa o retrato
- * capturado no nascimento do negócio; as demais conversões usam o primeiro toque do contato.
+ * Ler o clique que identifica a conversão. O Google usa o retrato capturado
+ * no nascimento do negócio; a Meta conserva o primeiro toque do contato.
  *
  * A 0164 (`lib/leads/atribuicao-de-anuncio.ts`) ESTAMPA a atribuição no contato,
  * com guarda de primeiro toque e merge atômico no banco. Este arquivo é o
@@ -40,11 +40,30 @@ export interface AtribuicaoParaEnvio {
   identificadoresGoogle?: IdentificadoresGoogle;
   /** Customer ID estampado junto com o clique que será enviado. */
   contaGoogleDoClique?: string;
+  /** Compatibilidade anterior ao snapshot; o consumidor ainda precisa provar uma única conta. */
+  googleDoContatoLegado?: true;
 }
 
 export type LeituraDeAtribuicao =
   | { temAtribuicao: true; atribuicao: AtribuicaoParaEnvio }
-  | { temAtribuicao: false; motivo: "sem_contato" | "sem_atribuicao" | "plataforma_desconhecida" };
+  | {
+      temAtribuicao: false;
+      motivo:
+        | "sem_contato"
+        | "sem_atribuicao"
+        | "plataforma_desconhecida"
+        | "origem_google_do_negocio_ausente";
+    };
+
+/** Purchase conserva o contrato Meta, mas não atribui uma recompra Google ao primeiro toque do contato. */
+export async function lerAtribuicaoDaVenda(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactId: string | null,
+  negocio: { source_metadata?: unknown },
+): Promise<LeituraDeAtribuicao> {
+  return lerAtribuicao(admin, organizationId, contactId, negocio, true);
+}
 
 /**
  * ⚠️ FILTRA `organization_id` MESMO TENDO O ID DO CONTATO. O chamador é um
@@ -58,21 +77,41 @@ export async function lerAtribuicao(
   organizationId: string,
   contactId: string | null,
   negocioDaEtapaGoogle?: { source_metadata?: unknown },
+  venda = false,
 ): Promise<LeituraDeAtribuicao> {
   if (!contactId) return { temAtribuicao: false, motivo: "sem_contato" };
 
   const { data: linha, error } = await admin
     .from("contacts")
-    .select(negocioDaEtapaGoogle ? "phone_number" : "phone_number, source_metadata")
+    .select(negocioDaEtapaGoogle && !venda ? "phone_number" : "phone_number, source_metadata")
     .eq("id", contactId)
     .eq("organization_id", organizationId)
     .maybeSingle<{ phone_number: string | null; source_metadata?: unknown }>();
 
   if (error) throw new Error("Não foi possível ler a origem do contato.");
   if (!linha) return { temAtribuicao: false, motivo: "sem_contato" };
-  const metadata = negocioDaEtapaGoogle
+  let metadata = negocioDaEtapaGoogle
     ? negocioDaEtapaGoogle.source_metadata
     : linha.source_metadata;
+  let googleDoContatoLegado = false;
+  if (venda) {
+    const origemDoNegocio = registroDeMetadata(metadata);
+    const origemDoContato = registroDeMetadata(linha.source_metadata);
+    if (origemDoNegocio.ad_platform !== "google_ads") {
+      if (origemDoContato.ad_platform === "google_ads") {
+        // Este JSON também guarda dados operacionais (canal, movimentação de
+        // funil). Só um carimbo de origem impede a compatibilidade legada.
+        if (
+          ["ad_platform", "ad_source_id", "utm_source", "google_customer_id"].some((chave) =>
+            Object.hasOwn(origemDoNegocio, chave),
+          )
+        )
+          return { temAtribuicao: false, motivo: "origem_google_do_negocio_ausente" };
+        googleDoContatoLegado = true;
+      }
+      metadata = linha.source_metadata;
+    }
+  }
   const meta =
     metadata && typeof metadata === "object" && !Array.isArray(metadata)
       ? (metadata as Record<string, unknown>)
@@ -168,6 +207,7 @@ export async function lerAtribuicao(
       plataforma: meta.ad_platform,
       ...(ids ? { identificadoresGoogle: ids } : {}),
       ...(conta ? { contaGoogleDoClique: conta } : {}),
+      ...(googleDoContatoLegado ? { googleDoContatoLegado: true as const } : {}),
       cliqueDeOrigem: clique,
       // Só dígitos: a plataforma exige E.164 sem `+` nem separadores ANTES do
       // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
@@ -190,8 +230,16 @@ export async function motivoDeContaDaEtapaGoogle(
   if (destinoExplicito)
     return contaDoClique ? "conta_google_do_clique_divergente" : "conta_google_do_clique_ausente";
 
-  // A credencial de conversões já conta como uma conta. Basta uma conta de
-  // relatório diferente dela; a PK da tabela é (organization_id, customer_id).
+  if (!(await haOutraContaGoogle(admin, organizationId, destino))) return null;
+  return contaDoClique ? "conta_google_do_clique_divergente" : "conta_google_do_clique_ausente";
+}
+
+/** Todas as contas configuradas contam, inclusive destinos pausados. */
+export async function haOutraContaGoogle(
+  admin: SupabaseClient,
+  organizationId: string,
+  destino: string,
+): Promise<boolean> {
   const { data: outraConta, error } = await admin
     .from("google_ads_reporting_accounts")
     .select("customer_id")
@@ -200,20 +248,28 @@ export async function motivoDeContaDaEtapaGoogle(
     .limit(1)
     .maybeSingle();
   if (error) throw new Error("Não foi possível verificar as contas de relatório do Google Ads.");
-  if (!outraConta) {
-    // Destinos cadastrados também contam, inclusive pausados: pausar uma
-    // conta não pode tornar seus cliques elegíveis para a regra global.
-    const { data: outraRegra, error: erroRegra } = await admin
-      .from("google_ads_conversion_rules")
+  if (outraConta) return true;
+  for (const tabela of [
+    "google_ads_conversion_rules",
+    "google_ads_purchase_destinations",
+  ] as const) {
+    const { data, error: erroDestino } = await admin
+      .from(tabela)
       .select("google_customer_id")
       .eq("organization_id", organizationId)
       .neq("google_customer_id", destino)
       .limit(1)
       .maybeSingle();
-    if (erroRegra) throw new Error("Não foi possível verificar os destinos do Google Ads.");
-    if (!outraRegra) return null;
+    if (erroDestino) throw new Error("Não foi possível verificar os destinos do Google Ads.");
+    if (data) return true;
   }
-  return contaDoClique ? "conta_google_do_clique_divergente" : "conta_google_do_clique_ausente";
+  return false;
+}
+
+function registroDeMetadata(metadata: unknown): Record<string, unknown> {
+  return metadata && typeof metadata === "object" && !Array.isArray(metadata)
+    ? (metadata as Record<string, unknown>)
+    : {};
 }
 
 /**
