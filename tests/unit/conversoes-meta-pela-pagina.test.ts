@@ -141,6 +141,50 @@ describe("quem veio da página com UTM da Meta conta como anúncio", () => {
   );
 });
 
+describe("origem deduzida pelo horário do clique não vira conversão (#5190)", () => {
+  const contatoDeduzido = (utm_source: string) => {
+    const base = contatoDaPagina(utm_source);
+    return {
+      ...base,
+      source_metadata: {
+        ...base.source_metadata,
+        origem_inferida_por: "horario",
+        origem_inferida_source_anterior: "importacao",
+      },
+    };
+  };
+
+  it.each(["meta", "ig", "fb"])(
+    "utm_source=%s deduzido pelo horário fica sem atribuição",
+    async (utm) => {
+      const r = await lerAtribuicao(
+        fakeAdmin({ contacts: contatoDeduzido(utm) }) as never,
+        ORG,
+        CONTATO,
+      );
+      expect(r).toEqual({ temAtribuicao: false, motivo: "sem_atribuicao" });
+    },
+  );
+
+  it("venda de contato com origem deduzida não chama a Meta nem lê a conversa", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        crm_leads: leadGanhoSemValor,
+        contacts: contatoDeduzido("meta"),
+        ad_platform_connections: conexaoAtiva,
+      }) as never,
+    );
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const r = await conversaoDeVendaHandler.handle(evento("lead.won"));
+
+    expect(r.detail).toBe("sem_atribuicao");
+    expect(lerValorDaConversa).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+    expect(upserts).toHaveLength(0);
+  });
+});
+
 describe("o envio sem clique", () => {
   const conversao = (extra: Partial<ConversaoOffline> = {}): ConversaoOffline => ({
     organizationId: ORG,
