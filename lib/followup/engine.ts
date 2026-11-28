@@ -1,4 +1,5 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import type { FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaPuladoError } from "@/lib/agenda/escolha-no-envio";
@@ -182,6 +183,13 @@ export interface AdminClient {
      * CONTATO, porque a campanha de prospecção só grava a do contato.
      */
     tags: string[];
+    /**
+     * A nota de chance de compra e a faixa (`crm_lead_scores`, pelo `lead_id`).
+     * Opcionais no adaptador para não quebrar quem já implementa: ausente é
+     * "lead sem nota", e a condição responde `false` (`condicao-por-nota.ts`).
+     */
+    ai_probability?: number | null;
+    ai_probability_band?: FaixaDaNota | null;
     contact_name?: string | null;
     custom_fields?: Record<string, unknown>;
   }>;
@@ -1171,6 +1179,8 @@ async function processEnrollment(
     // Preenchido LOGO ABAIXO, depois que os eventos forem lidos: o desfecho do
     // passo anterior é dado que mora nos eventos, não na linha do lead.
     last_outcome: null,
+    ai_probability: leadRow.ai_probability ?? null,
+    ai_probability_band: leadRow.ai_probability_band ?? null,
     contact_name: leadRow.contact_name ?? null,
     custom_fields: leadRow.custom_fields,
   };

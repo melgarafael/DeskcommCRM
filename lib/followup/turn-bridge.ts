@@ -17,6 +17,7 @@ import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-serve
  * rota de cron).
  */
 import type pg from "pg";
+import { normalizarNota } from "@/lib/leads/score-writer";
 
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
@@ -395,9 +396,18 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
         stage_id: string | null;
         tags: string[];
         custom_fields: Record<string, unknown> | null;
+        ai_probability: number | null;
+        ai_probability_band: string | null;
       }>(
-        `select stage_id, tags, custom_fields from crm_leads where organization_id = $1 and contact_id = $2
-         order by updated_at desc limit 1`,
+        // A nota vem no MESMO select: `crm_lead_scores` é 1:1 com o lead
+        // (`lead_id`), e uma segunda ida ao banco por tick só para ler dois
+        // campos seria custo sem motivo.
+        `select l.stage_id, l.tags, l.custom_fields, sc.ai_probability, sc.ai_probability_band
+           from crm_leads l
+           left join crm_lead_scores sc
+                  on sc.lead_id = l.id and sc.organization_id = l.organization_id
+          where l.organization_id = $1 and l.contact_id = $2
+          order by l.updated_at desc limit 1`,
         [orgId, contactId],
       );
       const { rows: contacts } = await pool.query<{ name: string | null; tags: string[] | null }>(
@@ -413,6 +423,7 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
         tags: etiquetasDoLead(lead?.tags, contacts[0]?.tags),
         contact_name: contacts[0]?.name ?? null,
         custom_fields: lead?.custom_fields ?? {},
+        ...normalizarNota(lead),
       };
     },
     /** #2528 — contexto do render das mensagens de follow-up (o MESMO par de leituras de `loadLeadFacts`, com as linhas inteiras). */

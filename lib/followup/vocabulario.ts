@@ -89,7 +89,7 @@ export function opcoes<K extends string>(mapa: Record<K, string>): ReadonlyArray
  * `stage_id` (um UUID, veja `engine.ts` → `loadLeadFacts`), então um campo de
  * texto livre pede ao dono da clínica que digite um identificador interno.
  */
-export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias";
+export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa";
 
 export interface CampoDeCondicao {
   rotulo: string;
@@ -105,6 +105,20 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // do negócio (`key`), e o que a tela pede é "quantos dias". Ver
   // `condicao-por-data.ts`.
   lead_date: { rotulo: "Data de um campo do negócio", tipoDeValor: "dias" },
+  // A nota de chance de compra (0 a 100) e a faixa em que ela cai. Ver
+  // `condicao-por-nota.ts`: sem nota, a regra responde `false`.
+  ai_probability: { rotulo: "Nota de chance de compra", tipoDeValor: "numero" },
+  ai_probability_band: { rotulo: "Faixa da nota de compra", tipoDeValor: "faixa" },
+};
+
+/**
+ * Os rótulos das três faixas, para a frase da regra e para o seletor. A palavra
+ * gravada é a minúscula (`quente`) — a capitalizada é só leitura.
+ */
+export const FAIXAS_DA_NOTA: Record<"frio" | "morno" | "quente", string> = {
+  frio: "Frio",
+  morno: "Morno",
+  quente: "Quente",
 };
 
 // ─── condição: o par (campo, operador) ───────────────────────────────────
@@ -174,6 +188,8 @@ function diasEmPalavras(valor: string | number): string {
   return Number.isFinite(n) && Math.abs(n) === 1 ? `${valor} dia` : `${valor} dias`;
 }
 
+const AVISO_FAIXA_E_IGUALDADE =
+  "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».";
 const AVISO_SO_DATA =
   "«já passou há» e «falta» existem só para a regra de data de um campo do negócio.";
 
@@ -392,6 +408,92 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
       frase: (v) => `A data do campo é no máximo ${aspas(v)}`,
       oferecido: false,
       aviso: AVISO_DATA_PEDE_PRAZO,
+    },
+  },
+  // ─── nota de chance de compra ──────────────────────────────────────────
+  // O número é lido de `crm_lead_scores.ai_probability`; a AUSÊNCIA de nota
+  // responde `false` para todo operador, inclusive `neq` — ver
+  // `condicao-por-nota.ts`.
+  ai_probability: {
+    gte: {
+      rotulo: "é pelo menos",
+      frase: (v) => `A nota de chance de compra é ${aspas(v)} ou mais`,
+      oferecido: true,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: (v) => `A nota de chance de compra é ${aspas(v)} ou menos`,
+      oferecido: true,
+    },
+    eq: {
+      rotulo: "é igual a",
+      frase: (v) => `A nota de chance de compra é ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "é diferente de",
+      frase: (v) => `A nota de chance de compra não é ${aspas(v)}`,
+      oferecido: true,
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `A nota de chance de compra contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_TEXTO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "A nota de chance de compra — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "A nota de chance de compra — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
+  ai_probability_band: {
+    eq: {
+      rotulo: "é a faixa",
+      frase: (v) => `A faixa da nota é ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "não é a faixa",
+      frase: (v) => `A faixa da nota não é ${aspas(v)}`,
+      oferecido: true,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: (v) => `A faixa da nota é pelo menos ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_FAIXA_E_IGUALDADE,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: (v) => `A faixa da nota é no máximo ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_FAIXA_E_IGUALDADE,
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `A faixa da nota contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_FAIXA_E_IGUALDADE,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "A faixa da nota — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "A faixa da nota — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
     },
   },
 };

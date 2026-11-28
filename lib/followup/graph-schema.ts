@@ -3,6 +3,7 @@ import { variaveisDoModeloSchema } from '@/lib/channels/meta/variaveis-do-fluxo'
 
 import { PRIORIDADES_DA_TAREFA } from '@/lib/tarefas/tipos';
 import { ehOpDeData, OPS_DE_DATA } from './condicao-por-data';
+import { CAMPOS_DA_NOTA, ehCampoDeNota, ehOpDoCampoDeNota } from './condicao-por-nota';
 
 /**
  * Flow graph schema for the follow-up automation system.
@@ -402,6 +403,10 @@ export const conditionCheckSchema = z
       // `condicao-por-data.ts`. É o que permite perguntar "o período de teste
       // terminou?", que nenhum dos quatro campos acima alcança.
       'lead_date',
+      // A nota de chance de compra e a faixa — ver `condicao-por-nota.ts`.
+      // Sem elas a regra "só para quem está morno ou quente" disparava igual
+      // para o lead frio.
+      ...CAMPOS_DA_NOTA,
     ]),
     op: z.enum(['eq', 'neq', 'gte', 'lte', 'contains', ...OPS_DE_DATA]),
     value: z.union([z.string(), z.number()]),
@@ -433,6 +438,13 @@ export const conditionCheckSchema = z
   })
   .refine((c) => c.field === 'lead_date' || !ehOpDeData(c.op), {
     message: 'passou_ha e falta_para existem só para regra de data',
+    path: ['op'],
+  })
+  // A nota aceita só os operadores que dizem algo: número compara ordem,
+  // faixa compara igualdade. `contains`/data num campo de nota publicariam uma
+  // regra que nunca é verdadeira com cara de pronta.
+  .refine((c) => !ehCampoDeNota(c.field) || ehOpDoCampoDeNota(c.field, c.op), {
+    message: 'a nota compara com igualdade e, no número, também maior/menor',
     path: ['op'],
   });
 

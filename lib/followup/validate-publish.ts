@@ -923,6 +923,13 @@ function conferirTags(
  * Vale nos DOIS modos do nó: nenhuma destas formas funciona em fluxo antigo
  * também, então recusá-las não reprova nada que esteja decidindo de verdade.
  */
+/**
+ * As faixas que existem no banco (`crm_lead_scores.ai_probability_band`). O
+ * código de erro é o mesmo de "valor não numérico" de propósito: para quem lê o
+ * publish, o que importa é que a regra não decide — não uma taxonomia nova.
+ */
+const FAIXAS_PUBLICAVEIS = new Set(['frio', 'morno', 'quente']);
+
 function conferirRegras(
   node: Extract<FlowNode, { type: 'condition' }>,
   contexto: ContextoDoPublish,
@@ -974,6 +981,27 @@ function conferirRegras(
         ...ancora,
         code: 'check_value_not_number',
         message: `${regra}: “${valor}” não é um número de passos.`,
+      });
+      return;
+    }
+    // A nota é 0..100 no banco (`condicao-por-nota.ts` responde `false` fora
+    // disso): publicar "sessenta" daria uma regra que nunca é verdadeira.
+    if (check.field === 'ai_probability') {
+      const nota = Number(valor);
+      if (!Number.isFinite(nota) || nota < 0 || nota > 100) {
+        errors.push({
+          ...ancora,
+          code: 'check_value_not_number',
+          message: `${regra}: a nota de chance de compra é um número de 0 a 100.`,
+        });
+        return;
+      }
+    }
+    if (check.field === 'ai_probability_band' && !FAIXAS_PUBLICAVEIS.has(valor)) {
+      errors.push({
+        ...ancora,
+        code: 'check_value_not_number',
+        message: `${regra}: escolha a faixa (frio, morno ou quente).`,
       });
       return;
     }

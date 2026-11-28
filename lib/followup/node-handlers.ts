@@ -7,6 +7,8 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, nodeBranches } from "./graph-schema";
 import type { FlowEdge, FlowNode, ReplySaveTo } from "./graph-schema";
 import { avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { avaliarNota, ehCampoDeNota, type CampoDaNota } from "./condicao-por-nota";
+import type { FaixaDaNota } from "@/lib/leads/score-writer";
 import { parseReplyCount } from "./parse-count";
 import { janelaDaEspera, primeiroInstanteNoHorario } from "./espera-no-horario";
 import { clampEspera, esperaPlanejadaDe, type EsperaAdaptativa } from "./timing-plan";
@@ -114,6 +116,13 @@ export interface LeadFacts {
    * ainda não classificou nada; e `null` NÃO satisfaz `neq` (ver `evaluateCheck`).
    */
   last_outcome: string | null;
+  /**
+   * A nota de chance de compra (`crm_lead_scores.ai_probability`, 0..100) e a
+   * faixa em que ela cai. Ausentes quando o lead nunca foi pontuado — e, como
+   * `last_outcome` nulo, ausência NÃO satisfaz `neq` (ver `evaluateCheck`).
+   */
+  ai_probability?: number | null;
+  ai_probability_band?: FaixaDaNota | null;
   contact_name?: string | null;
   custom_fields?: Record<string, unknown>;
 }
@@ -492,7 +501,7 @@ export function ultimoDesfechoDe(events: EnrollmentEventRef[]): string | null {
 
 function evaluateCheck(
   check: {
-    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date";
+    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date" | CampoDaNota;
     op: "eq" | "neq" | "gte" | "lte" | "contains" | OpDeData;
     value: string | number;
     key?: string;
@@ -511,6 +520,17 @@ function evaluateCheck(
       dias: check.value,
       agora,
       fuso: lead.fuso,
+    });
+  }
+  // A nota também sai antes do `switch`: ela não vem de `crm_leads` como os
+  // campos acima, e o lead sem nota tem de responder `false` em TODO operador
+  // — inclusive `neq` —, não cair num ramo por acidente.
+  if (ehCampoDeNota(check.field)) {
+    return avaliarNota({
+      campo: check.field,
+      valorAtual: check.field === "ai_probability" ? lead.ai_probability : lead.ai_probability_band,
+      op: check.op,
+      esperado: check.value,
     });
   }
   // Operador de data em campo que não é de data: o schema recusa no publish, e
