@@ -138,21 +138,38 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
           </p>
         ) : null}
         <ul className="divide-y divide-border rounded-lg border border-border">
-          {data.items.map((item) => (
-            <InboxRow
-              key={item.id}
-              item={item}
-              canResolve={canResolve}
-              pending={update.isPending}
-              onToggle={(status) => update.mutate({ id: item.id, status })}
-              onDisparar={
-                podeDisparar && item.ref_kind === ("automation_rule_run" satisfies typeof REF_DO_AVISO_DE_PARADA) && item.ref_id && item.status !== "resolved"
-                  ? () => disparar.mutate(item.ref_id!)
-                  : undefined
-              }
-              disparando={disparar.isPending}
-            />
-          ))}
+          {data.items.map((item) =>
+            item.grupo ? (
+              <InboxGrupo
+                key={`grupo-${item.grupo.lead_id}`}
+                item={item}
+                grupo={item.grupo}
+                canResolve={canResolve}
+                pending={update.isPending}
+                onToggle={(id, status) => update.mutate({ id, status })}
+                onDisparar={
+                  podeDisparar && item.ref_kind === ("automation_rule_run" satisfies typeof REF_DO_AVISO_DE_PARADA) && item.ref_id && item.status !== "resolved"
+                    ? () => disparar.mutate(item.ref_id!)
+                    : undefined
+                }
+                disparando={disparar.isPending}
+              />
+            ) : (
+              <InboxRow
+                key={item.id}
+                item={item}
+                canResolve={canResolve}
+                pending={update.isPending}
+                onToggle={(status) => update.mutate({ id: item.id, status })}
+                onDisparar={
+                  podeDisparar && item.ref_kind === ("automation_rule_run" satisfies typeof REF_DO_AVISO_DE_PARADA) && item.ref_id && item.status !== "resolved"
+                    ? () => disparar.mutate(item.ref_id!)
+                    : undefined
+                }
+                disparando={disparar.isPending}
+              />
+            ),
+          )}
         </ul>
         </>
       )}
@@ -232,6 +249,74 @@ function InboxRow({
             {t("Marcar resolvido")}
           </Button>
         )
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Um NEGÓCIO com mais de um aviso aberto (issue #5351).
+ *
+ * A linha do grupo é a MAIS GRAVE das origens, e o detalhe de cada uma continua
+ * a um clique: abrir o grupo devolve cada aviso inteiro, com o seu botão de
+ * resolver. Agrupar não é descartar — resolver uma origem não toca nas outras.
+ */
+function InboxGrupo({
+  item,
+  grupo,
+  canResolve,
+  pending,
+  onToggle,
+  onDisparar,
+  disparando = false,
+}: {
+  item: AgentInboxItem;
+  grupo: NonNullable<AgentInboxItem["grupo"]>;
+  canResolve: boolean;
+  pending: boolean;
+  onToggle: (id: string, status: "open" | "resolved") => void;
+  onDisparar?: () => void;
+  disparando?: boolean;
+}) {
+  const localeDaData = useLocaleDeData();
+  const t = useT();
+  const [aberto, setAberto] = useState(false);
+  const when = formatDistanceToNowStrict(new Date(item.created_at), {
+    addSuffix: true,
+    locale: localeDaData,
+  });
+  return (
+    <li className="px-4 py-3" data-testid="inbox-grupo">
+      <div className="flex flex-wrap items-start gap-3">
+        <Badge variant={SEVERITY_VARIANT[item.severity]} className="mt-0.5 shrink-0">
+          {t(SEVERITY_LABEL[item.severity])}
+        </Badge>
+        <div className="min-w-0 flex-1 basis-48 break-words">
+          <p className="text-sm font-medium">{item.title}</p>
+          <p className="text-xs text-muted-foreground">
+            {grupo.total} {t("avisos deste negócio")} · {when}
+          </p>
+        </div>
+        <Button size="sm" variant="outline" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
+          {aberto ? t("Ocultar os avisos") : t("Ver os avisos")}
+        </Button>
+      </div>
+      {aberto ? (
+        <ul className="mt-3 divide-y divide-border rounded-lg border border-border">
+          {grupo.origens.map((origem) => (
+            <InboxRow
+              key={origem.id}
+              item={origem}
+              canResolve={canResolve}
+              pending={pending}
+              onToggle={(status) => onToggle(origem.id, status)}
+              onDisparar={
+                onDisparar && origem.id === item.id && origem.status !== "resolved" ? onDisparar : undefined
+              }
+              disparando={disparando}
+            />
+          ))}
+        </ul>
       ) : null}
     </li>
   );

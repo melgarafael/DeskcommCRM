@@ -18,6 +18,12 @@ export interface AgentInboxItem {
   destination: DestinoDoAviso;
   /** Só nos avisos da cobrança, e só para quem administra: o link que paga em um clique. */
   link_de_pagamento?: string | null;
+  /**
+   * Presente quando o item representa um NEGÓCIO com mais de um aviso aberto
+   * (issue #5351). `origens` traz cada aviso inteiro — a tela abre o grupo e
+   * resolve um por vez; o grupo some quando sobra uma origem só.
+   */
+  grupo?: { lead_id: string; total: number; origens: AgentInboxItem[] };
 }
 
 export interface AgentInboxData {
