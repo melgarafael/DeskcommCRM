@@ -111,7 +111,9 @@ beforeEach(() => {
 });
 
 describe("quem veio da página com UTM da Meta conta como anúncio", () => {
-  it.each(["meta", "facebook", "fb", "instagram", "ig", " Meta "])(
+  // `an`, `th` e `msg` são os valores de `{{site_source_name}}` para Audience
+  // Network, Threads e Messenger (#5190).
+  it.each(["meta", "facebook", "fb", "instagram", "ig", " Meta ", "an", "th", "msg", " AN "])(
     "utm_source=%s vira atribuição da Meta, identificada pelo telefone",
     async (utm) => {
       const r = await lerAtribuicao(
@@ -126,7 +128,7 @@ describe("quem veio da página com UTM da Meta conta como anúncio", () => {
     },
   );
 
-  it.each(["google", "facebook_organico", "newsletter", ""])(
+  it.each(["google", "facebook_organico", "newsletter", "", "anuncio", "threads", "msg_organico"])(
     "utm_source=%s NÃO vai para a Meta — venda orgânica fica fora",
     async (utm) => {
       const r = await lerAtribuicao(
