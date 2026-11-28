@@ -182,6 +182,13 @@ export interface AdminClient {
      * CONTATO, porque a campanha de prospecção só grava a do contato.
      */
     tags: string[];
+    /**
+     * #5350 — o motivo da perda do negócio (`crm_leads.lost_reason`), para a
+     * condição «Motivo da perda». `null` = aberto ou perdido sem motivo.
+     * Opcional no adaptador de teste: ausente é ausência, e o motor responde
+     * `false` em vez de inventar motivo.
+     */
+    lost_reason?: string | null;
     contact_name?: string | null;
     custom_fields?: Record<string, unknown>;
   }>;
@@ -1166,6 +1173,8 @@ async function processEnrollment(
   const lead: LeadFacts = {
     fuso: fusoDaOrg,
     lead_stage: leadRow.lead_stage,
+    // #5350 — só a LINHA do negócio, nunca o histórico: motivo é dado do card.
+    lost_reason: leadRow.lost_reason ?? null,
     tags: leadRow.tags,
     steps_taken: enrollment.steps_taken,
     // Preenchido LOGO ABAIXO, depois que os eventos forem lidos: o desfecho do
@@ -1493,7 +1502,7 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // contato, quem decide não pode ser quem mudou por último.
       const doContato = admin
         .from("crm_leads")
-        .select("stage_id, tags, custom_fields")
+        .select("stage_id, tags, custom_fields, lost_reason")
         .eq("organization_id", orgId)
         .eq("contact_id", contactId);
       const [{ data: lead, error: leadErr }, { data: contact, error: contactErr }] = await Promise.all([
@@ -1511,6 +1520,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
           : {};
       return {
         lead_stage: lead?.stage_id ?? null,
+        // #5350 — o motivo da perda vem da MESMA linha do negócio que a etapa:
+        // duas leituras do card poderiam devolver dois cards diferentes.
+        lost_reason: lead?.lost_reason ?? null,
         // #4586 — as duas caixas. A campanha de prospecção grava a etiqueta do
         // nicho no CONTATO; o #4606 passou a copiá-la para o card, mas só no
         // nascimento (card antigo, e etiqueta posta no Inbox/ficha, ficam sem).
