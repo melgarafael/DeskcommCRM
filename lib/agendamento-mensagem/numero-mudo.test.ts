@@ -186,9 +186,11 @@ describe("avaliarSaudeDoNumero", () => {
     expect(r.diagnostico.mudo).toBe(true);
     expect(r.aviso).toBe("abrir");
     expect(e.inseridos).toHaveLength(1);
-    expect(e.inseridos[0].ref_kind).toBe(NUMERO_MUDO_REF_KIND);
-    expect(e.inseridos[0].ref_id).toBe("sessao-1");
-    expect(e.inseridos[0].severity).toBe("warn");
+    const inserido = e.inseridos[0];
+    if (!inserido) throw new Error("esperava o item da Central inserido (nada foi gravado)");
+    expect(inserido.ref_kind).toBe(NUMERO_MUDO_REF_KIND);
+    expect(inserido.ref_id).toBe("sessao-1");
+    expect(inserido.severity).toBe("warn");
   });
 
   it("rodada seguinte não repete o aviso (um por episódio)", async () => {
