@@ -192,6 +192,13 @@ export async function motivoDeContaDaEtapaGoogle(
  * Os `utm_source` que significam "anúncio da Meta". Lista fechada e explícita:
  * quem monta o link escolhe o texto, e casar por "contém face" pegaria
  * `facebook_organico` e mandaria venda orgânica para a conta de anúncios.
+ *
+ * `an`, `th` e `msg` são o que a Meta escreve quando o link do anúncio usa
+ * `utm_source={{site_source_name}}` e a entrega sai pela Audience Network, pelo
+ * Threads ou pelo Messenger (`fb` e `ig` são os outros dois valores da mesma
+ * macro). Sem eles, o lead da página que clicou num anúncio entregue nessas
+ * posições caía em `sem_atribuicao` (#5190). Continuam sendo valores exatos,
+ * nunca prefixo.
  */
 export const UTM_SOURCES_DA_META: ReadonlySet<string> = new Set([
   "meta",
@@ -199,6 +206,9 @@ export const UTM_SOURCES_DA_META: ReadonlySet<string> = new Set([
   "fb",
   "instagram",
   "ig",
+  "an",
+  "th",
+  "msg",
 ]);
 
 function utmDaMeta(valor: unknown): boolean {
