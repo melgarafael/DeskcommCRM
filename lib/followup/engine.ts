@@ -245,9 +245,22 @@ export interface AdminClient {
     organization_id: string;
     contact_id: string;
     enrollment_id: string;
+    /**
+     * O nó `internal_task` que criou a tarefa (#5345). Vai para
+     * `source_ref` junto da inscrição: é a chave que a condição `task_status`
+     * consulta para saber se A TAREFA DESTE NÓ foi concluída.
+     */
+    node_id: string;
     /** O config do nó, já validado pelo `flowGraphSchema.parse`. */
     config: Extract<FlowNode, { type: "internal_task" }>["config"];
   }): Promise<void>;
+  /**
+   * Os status das tarefas que ESTE fluxo criou, por id do nó `internal_task`
+   * (#5345). Opcional, como os demais avisos deste adaptador: sem ele a
+   * condição `task_status` responde FALSO (não medido não autoriza envio), e o
+   * tick roda igual. Só é chamado quando o grafo pergunta.
+   */
+  loadTarefasDoFluxo?(orgId: string, enrollmentId: string): Promise<Record<string, string>>;
   /**
    * Nó `move_lead` (#2065): move o card para outra etapa. Mesma razão de
    * `criarTarefaInterna` — opcional, o tick nunca trava; omitida, o nó AVANÇA
@@ -746,6 +759,7 @@ async function applyResult(
         organization_id: enrollment.organization_id,
         contact_id: enrollment.contact_id,
         enrollment_id: enrollment.id,
+        node_id: node.id,
         config: node.config,
       });
     } catch (err) {
@@ -1163,6 +1177,18 @@ async function processEnrollment(
       ? await db.loadFusoDaOrganizacao(enrollment.organization_id)
       : null;
 
+  // A condição «a tarefa deste fluxo foi concluída?» (#5345) pergunta ao BANCO,
+  // não ao evento: o status muda por FORA do fluxo (alguém conclui a tarefa na
+  // tela) e é justamente durante a espera que isso acontece. Lido só quando o
+  // grafo pergunta, como o funil e o fuso.
+  const temRegraDeTarefa = graph.nodes.some(
+    (n) => n.type === "condition" && n.config.checks.some((c) => c.field === "task_status"),
+  );
+  const tarefasDoFluxo =
+    temRegraDeTarefa && db.loadTarefasDoFluxo
+      ? await db.loadTarefasDoFluxo(enrollment.organization_id, enrollment.id)
+      : null;
+
   const lead: LeadFacts = {
     fuso: fusoDaOrg,
     lead_stage: leadRow.lead_stage,
@@ -1173,6 +1199,7 @@ async function processEnrollment(
     last_outcome: null,
     contact_name: leadRow.contact_name ?? null,
     custom_fields: leadRow.custom_fields,
+    tarefas_do_fluxo: tarefasDoFluxo,
   };
 
   let waitElapsed: boolean | undefined;
@@ -1627,6 +1654,25 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       });
       if (error) throw new Error(error.message);
     },
+    async loadTarefasDoFluxo(orgId, enrollmentId) {
+      // SQL pela porta, como `criarTarefaInterna` logo abaixo: as colunas
+      // nasceram agora (#5345) e o tipo gerado do Supabase ainda não as conhece.
+      const linhas = await portaDaAplicacao().query<{ source_ref: string | null; status: string }>(
+        `select source_ref, status
+           from crm_tasks
+          where organization_id = $1
+            and source_kind = 'followup'
+            and source_ref like $2`,
+        [orgId, `${enrollmentId}:%`],
+      );
+      const porNo: Record<string, string> = {};
+      for (const linha of linhas) {
+        // `source_ref` é `<enrollment_id>:<node_id>`; o prefixo já foi filtrado no SQL.
+        const no = linha.source_ref?.slice(enrollmentId.length + 1);
+        if (no) porNo[no] = linha.status;
+      }
+      return porNo;
+    },
     async criarTarefaInterna(item) {
       // O negócio NÃO vem na inscrição (migration 0054 guarda o contato), então
       // ele é resolvido aqui do mesmo jeito que `loadLeadFacts` resolve: o
@@ -1653,6 +1699,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         contactId: item.contact_id,
         descricao: null,
         origem: `followup:${item.enrollment_id}`,
+        // O vínculo que a condição `task_status` consulta (#5345).
+        sourceKind: "followup",
+        sourceRef: `${item.enrollment_id}:${item.node_id}`,
       });
       if (!resultado.ok) {
         logger.warn("followup_internal_task_skipped", {

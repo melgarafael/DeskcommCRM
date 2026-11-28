@@ -962,6 +962,27 @@ function conferirRegras(
       return;
     }
 
+    // A tarefa do fluxo (#5345): `key` é o nó `internal_task` que criou a
+    // tarefa, e sem ele a regra não tem QUAL tarefa perguntar — ela publicaria
+    // sempre falsa, e o envio que ela deveria barrar sairia calado.
+    if (check.field === 'task_status') {
+      if ((check.key ?? '').trim() === '') {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: escolha qual tarefa do fluxo esta regra consulta.`,
+        });
+        return;
+      }
+      if (valor !== 'sim' && valor !== 'nao') {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: a tarefa do fluxo se responde com “sim” ou “não”.`,
+        });
+      }
+    }
+
     if (valor === '') {
       errors.push({ ...ancora, code: 'empty_check_value', message: `${regra} sem valor: preencha ou remova a regra.` });
       return;

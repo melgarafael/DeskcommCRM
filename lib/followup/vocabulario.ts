@@ -105,6 +105,9 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // do negócio (`key`), e o que a tela pede é "quantos dias". Ver
   // `condicao-por-data.ts`.
   lead_date: { rotulo: "Data de um campo do negócio", tipoDeValor: "dias" },
+  // O VALOR é o status da tarefa (`done`/`pending`/`cancelled`) e a `key` é o nó
+  // `internal_task` que a criou (#5345).
+  task_status: { rotulo: "Tarefa criada por este fluxo (foi concluída?)", tipoDeValor: "texto" },
 };
 
 // ─── condição: o par (campo, operador) ───────────────────────────────────
@@ -342,6 +345,49 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
     falta_para: {
       rotulo: "falta",
       frase: () => "O desfecho do passo anterior — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
+  task_status: {
+    eq: {
+      rotulo: "foi concluída",
+      frase: (v) => `A tarefa criada por este fluxo foi concluída: ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "é diferente de",
+      frase: (v) => `A tarefa criada por este fluxo — foi concluída — é diferente de ${aspas(v)}`,
+      oferecido: false,
+      aviso: "Esta condição se responde com sim ou não.",
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `O status da tarefa do fluxo contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_TEXTO,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: () => "O status da tarefa do fluxo — comparação de ordem não se aplica a status",
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: () => "O status da tarefa do fluxo — comparação de ordem não se aplica a status",
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "O status da tarefa do fluxo — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "O status da tarefa do fluxo — regra de data aplicada a campo que não é data",
       oferecido: false,
       aviso: AVISO_SO_DATA,
     },

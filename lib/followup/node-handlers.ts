@@ -116,6 +116,16 @@ export interface LeadFacts {
   last_outcome: string | null;
   contact_name?: string | null;
   custom_fields?: Record<string, unknown>;
+  /**
+   * As tarefas que ESTE fluxo criou, por id do nó `internal_task`, com o status
+   * de agora (#5345) — `pending` | `in_progress` | `done` | `cancelled`.
+   *
+   * Ausente/`null` = não medido, e não medido responde FALSO na condição: é a
+   * mesma doutrina de `last_outcome` nulo, e aqui ela decide se uma mensagem
+   * SAI. Tarefa que não existe (nó que nunca rodou, tarefa apagada) também não
+   * está no mapa — "sem tarefa" não autoriza envio.
+   */
+  tarefas_do_fluxo?: Record<string, string> | null;
 }
 
 /** Reference to a `followup_enrollment_events` row — only what `resolveWaitPhase` needs. */
@@ -492,7 +502,7 @@ export function ultimoDesfechoDe(events: EnrollmentEventRef[]): string | null {
 
 function evaluateCheck(
   check: {
-    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date";
+    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date" | "task_status";
     op: "eq" | "neq" | "gte" | "lte" | "contains" | OpDeData;
     value: string | number;
     key?: string;
@@ -516,6 +526,28 @@ function evaluateCheck(
   // Operador de data em campo que não é de data: o schema recusa no publish, e
   // aqui responde `false` em vez de cair num `switch` que não o conhece.
   if (ehOpDeData(check.op)) return false;
+
+  // A TAREFA QUE ESTE FLUXO CRIOU (#5345): o status mora em `crm_tasks` e chega
+  // pronto em `tarefas_do_fluxo`, por id do nó `internal_task` (`key`).
+  //
+  // Sem tarefa — o nó nunca rodou, a tarefa foi apagada — ou sem medição, a
+  // resposta é FALSO, inclusive em `neq`: ausência não prova a negativa nem
+  // autoriza envio. É a mesma régua de `last_outcome` nulo, e aqui ela é a
+  // diferença entre mandar a cobrança do dia 6 e ficar quieto.
+  if (check.field === "task_status") {
+    if (check.op !== "eq") return false;
+    const no = (check.key ?? "").trim();
+    if (no === "") return false;
+    const status = lead.tarefas_do_fluxo?.[no];
+    if (status === undefined || status === null) return false;
+    // "sim" = a tarefa foi CONCLUÍDA (`done`). "nao" = ela existe e ainda não
+    // foi concluída — pendente ou cancelada, as duas significam que a ligação
+    // não aconteceu. Valor fora do par não é pergunta que o motor entenda.
+    const resposta = String(check.value).trim().toLowerCase();
+    if (resposta === "sim") return status === "done";
+    if (resposta === "nao") return status !== "done";
+    return false;
+  }
 
   const actual: string | number | null | string[] =
     check.field === "lead_stage" ? lead.lead_stage
