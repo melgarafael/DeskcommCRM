@@ -116,6 +116,30 @@ describe("setor de entrada do número", () => {
     expect(await conversaNova()).toBe(recepcao);
   });
 
+  it("9592: salvar a fila leva a conversa JÁ ABERTA e sem fila para ela", async () => {
+    // O caso real: a conversa nasceu antes de a fila existir. No modo "próprias +
+    // setor", sem esta passagem ela fica invisível ao atendente do setor.
+    expect(await conversaNova()).toBeNull();
+    const estoque = await setor(org, "Estoque 9592");
+    const r = await gravarSetor(estoque);
+    expect(r.rows[0].result).toMatchObject({ sector_id: estoque, conversas_na_fila: 1 });
+    expect(await setorDaConversa()).toBe(estoque);
+  });
+
+  it("9592: conversa aberta que já tem fila, e conversa encerrada, não mudam", async () => {
+    const pedagogia = await setor(org, "Pedagogia 9592");
+    expect(await conversaNova(pedagogia)).toBe(pedagogia);
+    const secretaria = await setor(org, "Secretaria 9592");
+    expect((await gravarSetor(secretaria)).rows[0].result).toMatchObject({ conversas_na_fila: 0 });
+    expect(await setorDaConversa()).toBe(pedagogia);
+
+    await query("delete from conversations where id=$1", [CONVERSA]);
+    await query("delete from channel_routing_policies where organization_id=$1", [org]);
+    expect(await conversaNova(null, "closed")).toBeNull();
+    await gravarSetor(secretaria);
+    expect(await setorDaConversa()).toBeNull();
+  });
+
   it("a conversa que já chega com setor fica com o dela", async () => {
     const recepcao = await setor(org, "Recepção B 5374");
     const financeiro = await setor(org, "Financeiro 5374");
