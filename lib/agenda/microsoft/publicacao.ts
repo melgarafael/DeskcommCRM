@@ -266,18 +266,18 @@ export async function publicarNoOutlook(
       base_text_hash: hashes.texto,
       base_guest_hash: hashes.convidados,
       state: "synced",
-      conflict: null,
+      conflict_details: null,
       resolution: null,
       last_error: null,
       synced_at: agora.toISOString(),
     });
-    const encerrado = { state: "removed", conflict: null, resolution: null, last_error: null };
+    const encerrado = { state: "removed", conflict_details: null, resolution: null, last_error: null };
     const emConflito = async (motivo: string): Promise<Desfecho> => {
       await soltar({
         state: "conflict",
         resolution: null,
         last_error: null,
-        conflict: { motivo, crm: { inicio: crm.inicio, fim: crm.fim, situacao: crm.situacao }, outlook },
+        conflict_details: { motivo, crm: { inicio: crm.inicio, fim: crm.fim, situacao: crm.situacao }, outlook },
       });
       // Já estava em conflito: não é efeito novo.
       return vinculo.state === "conflict" ? "inalterado" : "conflito";

@@ -19,7 +19,7 @@ interface CatalogoDoOutlook {
   conflicts: Array<{
     appointment_id: string;
     resolution: "crm" | "outlook" | null;
-    conflict: {
+    conflict_details: {
       crm: { inicio: string; situacao: string };
       outlook: { inicio: string } | null;
     } | null;
@@ -80,13 +80,13 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
           <p className="font-medium">
             {t("Este compromisso mudou no CRM e no Outlook:")} {c.calendar_appointments?.title}
           </p>
-          {c.conflict && (
+          {c.conflict_details && (
             <p className="text-muted-foreground">
               {t("No CRM:")}{" "}
-              {c.conflict.crm.situacao === "cancelled" ? t("cancelado") : quando(c.conflict.crm.inicio)}
+              {c.conflict_details.crm.situacao === "cancelled" ? t("cancelado") : quando(c.conflict_details.crm.inicio)}
               {" · "}
               {t("No Outlook:")}{" "}
-              {c.conflict.outlook ? quando(c.conflict.outlook.inicio) : t("excluído")}
+              {c.conflict_details.outlook ? quando(c.conflict_details.outlook.inicio) : t("excluído")}
             </p>
           )}
           {c.resolution ? (

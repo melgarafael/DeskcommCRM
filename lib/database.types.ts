@@ -3436,7 +3436,7 @@ export type Database = {
           base_starts_at: string | null;
           base_text_hash: string | null;
           claim_until: string | null;
-          conflict: Json | null;
+          conflict_details: Json | null;
           connection_id: string;
           created_at: string;
           event_id: string | null;
@@ -3459,7 +3459,7 @@ export type Database = {
           base_starts_at?: string | null;
           base_text_hash?: string | null;
           claim_until?: string | null;
-          conflict?: Json | null;
+          conflict_details?: Json | null;
           connection_id: string;
           created_at?: string;
           event_id?: string | null;
@@ -3481,7 +3481,7 @@ export type Database = {
           base_starts_at?: string | null;
           base_text_hash?: string | null;
           claim_until?: string | null;
-          conflict?: Json | null;
+          conflict_details?: Json | null;
           connection_id?: string;
           created_at?: string;
           event_id?: string | null;

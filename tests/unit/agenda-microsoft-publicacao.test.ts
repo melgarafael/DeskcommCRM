@@ -188,7 +188,7 @@ describe("publicarNoOutlook", () => {
     rpc.mockResolvedValueOnce({ data: { overlap: true } as never, error: null });
     const buscar = vi.fn(async () => http(200, evento("2026-11-30T15:00:00", "2026-11-30T16:00:00")));
     await expect(rodar(buscar)).resolves.toBe("conflito");
-    expect(ultimoVinculo()).toMatchObject({ state: "conflict", conflict: { motivo: "horario_ocupado" } });
+    expect(ultimoVinculo()).toMatchObject({ state: "conflict", conflict_details: { motivo: "horario_ocupado" } });
     expect(emitir).not.toHaveBeenCalled();
   });
 

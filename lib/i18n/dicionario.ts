@@ -23772,6 +23772,7 @@ export const DICIONARIO: Traducoes = {
   "Agenda do Outlook que recebe seus compromissos": { es: "Calendario de Outlook que recibe sus citas" },
   "Nenhuma (só ler)": { es: "Ninguno (solo leer)" },
   "Vale para o que for marcado ou alterado daqui para a frente. O convite sai pela Microsoft.": { es: "Se aplica a lo que se agende o cambie a partir de ahora. La invitación la envía Microsoft." },
+  "Outlook": { es: "Outlook" },
   "Suas agendas do Outlook": { es: "Sus agendas de Outlook" },
   "Marque as agendas cujo horário ocupado deve ser descontado. A leitura é atualizada a cada poucos minutos, e o conteúdo dos eventos não é guardado.": { es: "Marque las agendas cuyo horario ocupado debe descontarse. La lectura se actualiza cada pocos minutos y el contenido de los eventos no se guarda." },
   "Conectar outra conta do Outlook": { es: "Conectar otra cuenta de Outlook" },

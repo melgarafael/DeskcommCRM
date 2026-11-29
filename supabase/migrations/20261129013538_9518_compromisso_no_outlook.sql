@@ -5,6 +5,10 @@ alter table public.calendar_connection_calendars
   add column if not exists outlook_destination boolean not null default false,
   add column if not exists outlook_destination_since timestamptz;
 
+-- Alvo da chave composta abaixo (`id` já é único: não há dado a corrigir antes).
+create unique index if not exists calendar_connections_org_id_key
+  on public.calendar_connections (organization_id, id);
+
 create table if not exists public.calendar_appointment_outlook (
   organization_id uuid not null references public.organizations(id) on delete cascade,
   appointment_id uuid not null,
@@ -20,7 +24,7 @@ create table if not exists public.calendar_appointment_outlook (
   base_guest_hash text,
   state text not null default 'pending',
   -- Só horários e o motivo: nenhum texto do evento.
-  conflict jsonb,
+  conflict_details jsonb,
   -- Escolha da pessoa diante do conflito, consumida na rodada seguinte.
   resolution text,
   last_error text,

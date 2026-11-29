@@ -48,7 +48,7 @@ export async function GET() {
   if (erroDasAgendas) return falha();
   const { data: vinculos, error: erroDosVinculos } = await db
     .from("calendar_appointment_outlook")
-    .select("appointment_id,conflict,resolution,calendar_appointments(title)")
+    .select("appointment_id,conflict_details,resolution,calendar_appointments(title)")
     .eq("organization_id", org)
     .eq("state", "conflict")
     .in("connection_id", connections.map((c) => c.id))
@@ -99,13 +99,13 @@ export async function PATCH(req: Request) {
   const ids = (minhas ?? []).map((c) => c.id);
   if (!ids.length) return fail("not_found", t("Agenda não encontrada."), 404, { requestId });
 
-  const registrar = (resourceType: string, resourceId: string, metadata: Record<string, unknown>) =>
+  const registrar = (resourceType: string, alvo: { id: string }, metadata: Record<string, unknown>) =>
     void audit({
       action: "agenda.microsoft.selecao_atualizada",
       organizationId: org,
       actorUserId: auth.user.id,
       resourceType,
-      resourceId,
+      resourceId: alvo.id,
       requestId,
       metadata,
     });
@@ -127,7 +127,7 @@ export async function PATCH(req: Request) {
     if (recusa?.message.includes("microsoft_calendar_unavailable") || recusa?.message.includes("microsoft_destination_unavailable"))
       return fail("not_found", t("Essa agenda não pode receber compromissos. Reconecte a conta e tente de novo."), 404, { requestId });
     if (recusa) return fail("internal_error", t("Não foi possível salvar."), 500, { requestId });
-    registrar("calendar_connection_calendars", destino ?? ids[0]!, { destino });
+    registrar("calendar_connection_calendars", { id: destino ?? ids[0]! }, { destino });
     return ok({ saved: true }, { requestId });
   }
 
@@ -143,7 +143,7 @@ export async function PATCH(req: Request) {
       .maybeSingle();
     if (erroAoResolver) return fail("internal_error", t("Não foi possível salvar."), 500, { requestId });
     if (!resolvido) return fail("not_found", t("Esse conflito não existe mais."), 404, { requestId });
-    registrar("calendar_appointments", resolvido.appointment_id, { escolha: lido.data.resolution });
+    registrar("calendar_appointments", { id: resolvido.appointment_id }, { escolha: lido.data.resolution });
     return ok({ saved: true }, { requestId });
   }
 
@@ -164,7 +164,7 @@ export async function PATCH(req: Request) {
   if (erroAoGravar) return fail("internal_error", t("Não foi possível salvar."), 500, { requestId });
   if (!alterada) return fail("not_found", t("Agenda não encontrada."), 404, { requestId });
 
-  registrar("calendar_connection_calendars", alterada.id, {
+  registrar("calendar_connection_calendars", alterada, {
     counts_for_conflicts: lido.data.counts_for_conflicts,
   });
   return ok({ saved: true }, { requestId });

@@ -12,6 +12,7 @@ import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { logger } from "@/lib/logger";
+import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,13 @@ async function publicarPendentes(db: SupabaseClient, app: AppDaMicrosoft): Promi
     logger.error("[agenda.microsoft.publicacao] fila indisponível", { code: error.code });
     return 0;
   }
-  const itens = await apenasDeMembrosAtivos(db, (data ?? []) as unknown as ItemDaFila[]);
+  if (!data?.length) return 0;
+  // Organização parada não manda convite a ninguém.
+  const paradas = new Set(await idsDeOrgsParadas(db));
+  const itens = await apenasDeMembrosAtivos(
+    db,
+    (data as unknown as ItemDaFila[]).filter((i) => !paradas.has(i.organization_id)),
+  );
   const efeitos = new Map<string, { processados: number; conflitos: number; falhas: number }>();
   for (const item of itens) {
     const desfecho = await publicarNoOutlook(db, app, item).catch(() => "falha" as const);
