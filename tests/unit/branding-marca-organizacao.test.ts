@@ -278,3 +278,37 @@ describe("o teto do cache de derivação", () => {
     expect(derivadaDe("#fedcba", regua)).toBe(recente);
   });
 });
+
+/**
+ * O ESTILO NEUTRO: a organização escolhe na tela de Marca que os botões fiquem em
+ * preto e branco e a cor dela fique só como identidade (logo, e-mail). Grava
+ * `accent_papel: "marca"`; sem a chave, nada muda para quem já tinha cor.
+ */
+describe("accent_papel — cor que pinta e cor que é só identidade", () => {
+  it("com papel `marca`, a cor da organização vence mas NÃO pinta a interface", () => {
+    const r = resolverMarcaDaOrganizacao(
+      { branding: { accent_hex: "#fbb03b", accent_papel: "marca" } },
+      INSTALACAO,
+      AMBIENTE,
+    );
+    expect(r.cor?.semente).toBe("#fbb03b");
+    expect(r.cor?.papel).toBe("marca");
+    expect(r.cor?.derivada).toBeNull();
+  });
+
+  it("sem a chave, o comportamento é o de antes: a cor pinta", () => {
+    const r = resolverMarcaDaOrganizacao({ branding: { accent_hex: "#fbb03b" } }, INSTALACAO, AMBIENTE);
+    expect(r.cor?.papel).toBe("accent");
+    expect(r.cor?.derivada).not.toBeNull();
+  });
+
+  it("papel desconhecido não deixa ninguém sem cor: pinta como antes", () => {
+    const camada = camadaDaOrganizacao({ accent_hex: "#fbb03b", accent_papel: "outra-coisa" });
+    expect(camada.cor?.papel_da_semente).toBe("accent");
+  });
+
+  it("a leitura do settings só aceita o papel quando é texto", () => {
+    expect(marcaDaOrganizacaoDeSettings({ branding: { accent_hex: "#fbb03b", accent_papel: "marca" } })?.accent_papel).toBe("marca");
+    expect(marcaDaOrganizacaoDeSettings({ branding: { accent_hex: "#fbb03b", accent_papel: 7 } })).not.toHaveProperty("accent_papel");
+  });
+});

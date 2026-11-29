@@ -6018,6 +6018,13 @@ export const DICIONARIO: Traducoes = {
     es: "Déjalo en blanco para volver al nombre predeterminado. Este nombre ya aparece en el título de la pestaña del navegador, en la pantalla de inicio de sesión, en los menús laterales, en los correos que envía el sistema (para las empresas que no definieron un nombre propio), en la app de verificación en dos pasos y en el archivo de códigos de recuperación que descarga el usuario. Todavía NO llega a las pantallas de registro ni a las de configuración inicial: esas siguen con el nombre escrito en el archivo de instalación del servidor hasta la próxima actualización del stack.",
   },
   "Cor da marca": { es: "Color de la marca" },
+  "Botões e destaques": { es: "Botones y destacados" },
+  "Neutro": { es: "Neutro" },
+  "Preto e branco, como o tema. A cor da marca fica só no logo e nos e-mails.": { es: "Blanco y negro, como el tema. El color de la marca queda solo en el logo y en los correos." },
+  "Botões, contadores e destaques na cor da sua empresa.": { es: "Botones, contadores y destacados en el color de tu empresa." },
+  "Cor da sua marca (logo e e-mails)": { es: "Color de tu marca (logo y correos)" },
+  "ex.: #2563eb": { es: "ej.: #2563eb" },
+  "Use um código de cor como #2563eb.": { es: "Usa un código de color como #2563eb." },
   "Escolher a cor visualmente": { es: "Elegir el color visualmente" },
   "Use um código de cor como #7a5cd6.": { es: "Usa un código de color como #7a5cd6." },
   "Deixe em branco para voltar à cor padrão do sistema.": {

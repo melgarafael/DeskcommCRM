@@ -630,6 +630,13 @@ export type MarcaDaOrganizacao = {
   readonly app_name?: string | null;
   readonly accent_hex?: string | null;
   /**
+   * O PAPEL da cor desta organização: `accent` pinta botões e destaques;
+   * `marca` guarda a cor só como identidade (logo, e-mail) e deixa a interface
+   * no tema da instalação — no tema neutro, preto e branco. Ausente = `accent`,
+   * que é o comportamento de antes (quem já tinha cor continua igual).
+   */
+  readonly accent_papel?: string | null;
+  /**
    * O logo DESTA organização — caminho dentro de `brand-logos`, sob o prefixo do
    * próprio `organization_id`. Sem `logo_url` par: aqui não há herança de `.env`
    * a preservar (a chave `APP_LOGO_URL` é da instalação), então uma URL colada
@@ -689,6 +696,11 @@ export type MarcaDaOrganizacao = {
  * `camadaDaInstalacao` e `camadaDoAmbiente`, e é o que permite testar a
  * precedência sem banco. Quem lê o jsonb é `lib/branding/organizacao.ts`.
  */
+/** Papel desconhecido ou ausente pinta, como antes; só `marca` explícito deixa neutro. */
+function papelDaOrganizacao(papel: string | null | undefined): "accent" | "marca" {
+  return papel === "marca" ? "marca" : "accent";
+}
+
 export function camadaDaOrganizacao(marca: MarcaDaOrganizacao | null): CamadaDeMarca {
   if (!marca) return { origem: "organizacao" };
   const hex = (marca.accent_hex ?? "").trim();
@@ -707,7 +719,9 @@ export function camadaDaOrganizacao(marca: MarcaDaOrganizacao | null): CamadaDeM
     nome: marca.app_name,
     logoUrl,
     ...(logoDarkUrl ? { logoDarkUrl } : {}),
-    cor: envelopeDeSemente(hex),
-    ...(hexEscuro.length > 0 ? { corEscura: envelopeDeSemente(hexEscuro) } : {}),
+    cor: envelopeDeSemente(hex, papelDaOrganizacao(marca.accent_papel)),
+    ...(hexEscuro.length > 0
+      ? { corEscura: envelopeDeSemente(hexEscuro, papelDaOrganizacao(marca.accent_papel)) }
+      : {}),
   };
 }

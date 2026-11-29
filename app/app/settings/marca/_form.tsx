@@ -64,6 +64,7 @@ interface Props {
     readonly accent_hex: string | null;
     /** A cor do TEMA ESCURO (#2482) — o par; `null` = só a cor acima pinta. */
     readonly accent_dark_hex: string | null;
+    readonly accent_papel?: string | null;
     readonly logo_path: string | null;
     /**
      * O remetente do e-mail de AUTOMAÇÃO (#3287, fatia 1) — nome de exibição e
@@ -150,6 +151,12 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
   const [nome, setNome] = useState(gravada.app_name ?? "");
   const [hex, setHex] = useState(gravada.accent_hex ?? "");
   const [hexEscuro, setHexEscuro] = useState(gravada.accent_dark_hex ?? "");
+  // Neutro = botões em preto e branco (a cor fica só no logo e nos e-mails).
+  // Sem cor gravada, ou com o papel "marca", a tela abre no neutro.
+  const [estilo, setEstilo] = useState<"neutro" | "cor">(
+    !gravada.accent_hex || gravada.accent_papel === "marca" ? "neutro" : "cor",
+  );
+  const papel = estilo === "neutro" ? "marca" : "accent";
   // O remetente do e-mail de AUTOMAÇÃO (#3287, fatia 1). Fora da pilha de marca
   // de propósito: ele não pinta tela nenhuma, então não entra no `resolverMarca`
   // nem na prévia — só no `Salvar`.
@@ -192,6 +199,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             // organização sem cor do escuro não herda a do revendedor, assim
             // como não herda o logo dele quando define o próprio.
             accent_dark_hex: hexEscuroLimpo.length > 0 ? hexEscuroLimpo : null,
+            accent_papel: papel,
             // GRAVADO, não digitado: o logo não é campo deste formulário — ele
             // já está no banco quando esta tela renderiza. Entra na prévia para
             // que o bloco "de onde vem cada coisa" possa responder sobre ele.
@@ -201,7 +209,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
         ],
         REGUA_DO_PRODUTO,
       ),
-    [nomeLimpo, hexLimpo, hexEscuroLimpo, gravada.logo_path, abaixo],
+    [nomeLimpo, hexLimpo, hexEscuroLimpo, papel, gravada.logo_path, abaixo],
   );
 
   // A MESMA serialização, com o MESMO escopo, que o layout de `/app` roda no
@@ -278,7 +286,9 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
     const lido = marcaDaOrganizacaoSchema.safeParse({
       app_name: nomeLimpo.length > 0 ? nomeLimpo : null,
       accent_hex: hexLimpo.length > 0 ? hexLimpo : null,
-      accent_dark_hex: hexEscuroLimpo.length > 0 ? hexEscuroLimpo : null,
+      // No neutro a cor do escuro não pinta nada: não guardar evita confusão.
+      accent_dark_hex: estilo === "cor" && hexEscuroLimpo.length > 0 ? hexEscuroLimpo : null,
+      accent_papel: papel,
       // O remetente da automação (#3287, fatia 1). Vão SEMPRE, mesmo quando a
       // pessoa só mexeu na cor: o `Save` da marca substitui o objeto `branding`
       // inteiro (só o `logo_path` é preservado no banco), então omitir um campo
@@ -335,8 +345,65 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
           </p>
         </div>
 
+        <div className="space-y-3">
+          <Label>{t("Botões e destaques")}</Label>
+          <div role="radiogroup" aria-label={t("Botões e destaques")} className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                {
+                  valor: "neutro" as const,
+                  titulo: t("Neutro"),
+                  texto: t("Preto e branco, como o tema. A cor da marca fica só no logo e nos e-mails."),
+                  amostra: ["#18181b", "#fafafa"],
+                },
+                {
+                  valor: "cor" as const,
+                  titulo: t("Cor da marca"),
+                  texto: t("Botões, contadores e destaques na cor da sua empresa."),
+                  amostra: [ehHexValido(hexLimpo) ? normalizarHex(hexLimpo) : "#a1a1aa", "#fafafa"],
+                },
+              ]
+            ).map((opcao) => {
+              const marcada = estilo === opcao.valor;
+              return (
+                <button
+                  key={opcao.valor}
+                  type="button"
+                  role="radio"
+                  aria-checked={marcada}
+                  onClick={() => setEstilo(opcao.valor)}
+                  className={`flex items-start gap-3 rounded-md border p-3 text-left transition-colors ${
+                    marcada ? "border-text bg-surface-elevated" : "border-border hover:bg-surface-elevated"
+                  }`}
+                >
+                  <span
+                    aria-hidden
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      marcada ? "border-text" : "border-border"
+                    }`}
+                  >
+                    {marcada ? <span className="h-2 w-2 rounded-full bg-text" /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-sm font-medium text-text">
+                      {opcao.titulo}
+                      <span className="flex overflow-hidden rounded-sm border border-border">
+                        <span className="h-3 w-3" style={{ backgroundColor: opcao.amostra[0] }} />
+                        <span className="h-3 w-3" style={{ backgroundColor: opcao.amostra[1] }} />
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-xs text-text-muted">{opcao.texto}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="space-y-2">
-          <Label htmlFor="org_accent_hex">{t("Cor da sua marca")}</Label>
+          <Label htmlFor="org_accent_hex">
+            {estilo === "neutro" ? t("Cor da sua marca (logo e e-mails)") : t("Cor da sua marca")}
+          </Label>
           <div className="flex items-center gap-3">
             {/* Atalho, nunca o controle principal: o seletor do navegador escolhe
                 UM pixel e não mostra o que o sistema faz com ele. Quem ensina é a
@@ -361,7 +428,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
               id="org_accent_hex"
               value={hex}
               onChange={(e) => setHex(e.target.value)}
-              placeholder="#7a5cd6"
+              placeholder={t("ex.: #2563eb")}
               spellCheck={false}
               autoComplete="off"
               aria-invalid={!hexValido}
@@ -370,7 +437,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             />
             {hexLimpo.length > 0 && !hexValido ? (
               <span className="text-sm text-error-fg">
-                {t("Use um código de cor como #7a5cd6.")}
+                {t("Use um código de cor como #2563eb.")}
               </span>
             ) : null}
           </div>
@@ -383,6 +450,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
           O PAR da cor (#2482), mesmo desenho do campo de cima e do par de
           logo: só muda para qual tema a semente vale.
         */}
+        {estilo === "cor" ? (
         <div className="space-y-2">
           <Label htmlFor="org_accent_dark_hex">
             {t("Cor da sua marca no tema escuro (opcional)")}
@@ -412,7 +480,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
               id="org_accent_dark_hex"
               value={hexEscuro}
               onChange={(e) => setHexEscuro(e.target.value)}
-              placeholder="#7a5cd6"
+              placeholder={t("ex.: #2563eb")}
               spellCheck={false}
               autoComplete="off"
               aria-invalid={!hexEscuroValido}
@@ -421,7 +489,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             />
             {hexEscuroLimpo.length > 0 && !hexEscuroValido ? (
               <span className="text-sm text-error-fg">
-                {t("Use um código de cor como #7a5cd6.")}
+                {t("Use um código de cor como #2563eb.")}
               </span>
             ) : null}
           </div>
@@ -429,6 +497,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             {t("Deixe em branco para os dois modos usarem a cor acima.")}
           </p>
         </div>
+        ) : null}
 
         {derivada ? (
           <div className="space-y-2">

@@ -568,6 +568,12 @@ export const marcaDaOrganizacaoSchema = z.object({
     .trim()
     .refine(ehHexValido, { message: "Use uma cor no formato #rrggbb" })
     .nullable(),
+  /**
+   * O papel da cor: `accent` pinta botões e destaques; `marca` deixa a
+   * interface neutra e guarda a cor só para logo e e-mail. Opcional: quem chama
+   * sem ele (versão anterior da tela) grava como antes.
+   */
+  accent_papel: z.enum(["accent", "marca"]).nullable().optional(),
   /** A cor do TEMA ESCURO (#2482) — o par de `accent_hex`, mesma validação. */
   accent_dark_hex: z
     .string()

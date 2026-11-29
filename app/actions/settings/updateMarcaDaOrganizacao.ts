@@ -144,6 +144,8 @@ export async function updateMarcaDaOrganizacao(
           parsed.data.accent_dark_hex === null
             ? null
             : normalizarHex(parsed.data.accent_dark_hex),
+        // Só grava o papel quando há cor: sem cor não há o que pintar.
+        accent_papel: parsed.data.accent_hex === null ? null : (parsed.data.accent_papel ?? "accent"),
         // O remetente da automação (#3287, fatia 1). Texto livre: a função SQL
         // não os valida (só `accent_hex`), então quem garantiu a forma foi o
         // `marcaDaOrganizacaoSchema` acima — o endereço de resposta, inclusive.
