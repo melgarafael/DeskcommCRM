@@ -5,7 +5,7 @@ import { PUT } from "./[id]/route";
 const m = vi.hoisted(() => ({ from: vi.fn(), audit: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: async () => ({ ok: true, org: { orgId: "empresa" }, user: { id: "gestor" } }) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
-vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({ studioInstalado: async () => true }));
+vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({ assistenteHabilitado: async () => true }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: m.from }) }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit }));
 

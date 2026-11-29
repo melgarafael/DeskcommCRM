@@ -1,3 +1,4 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 import { ferramentaDoManual } from "@/lib/assistente-gerencial/manual-do-crm";
 import { instrucaoDeIdioma, textoDoAssistente } from "@/lib/assistente-gerencial/textos";
 import { falhaDoAssistente } from "@/lib/assistente-gerencial/falha";
@@ -6,7 +7,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { limiteDeMensagens } from "@/lib/assistente-gerencial/limite";
 import { ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { escolhaPermitida } from "@/lib/assistente-gerencial/escolha";
@@ -67,11 +68,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const authz = await requireRole("manager", { requestId, resource: "automation_rules" });
   if (!authz.ok) return authz.response;
   const fail = falhaDoAssistente(authz.user.idioma);
-  const limite = await checkRateLimit(
-    `assistente:automacao:${authz.org.orgId}:${authz.user.id}`,
-    4,
-    60,
-  );
+  if (!(await assistenteHabilitado(authz.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
+  const limite = await limiteDeMensagens(authz.org.orgId, authz.user.id, "automacao");
   if (!limite.allowed)
     return fail("rate_limited", "Muitas solicitações. Tente novamente em instantes.", 429, {
       requestId,

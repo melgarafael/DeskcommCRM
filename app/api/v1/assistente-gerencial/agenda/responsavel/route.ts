@@ -1,3 +1,4 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { alterarSchema, alterarTipoDeAgendamento } from "@/lib/agenda/tipos-de-agendamento";
@@ -23,6 +24,8 @@ export async function POST(req: Request) {
   const authz = await requireRole("manager", { requestId, resource: "calendar_event_types" });
   if (!authz.ok) return authz.response;
   const fail = falhaDoAssistente(authz.user.idioma);
+  if (!(await assistenteHabilitado(authz.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const orgId = authz.org.orgId;
   const { tipo_id, responsavel_id } = entrada.data;
   if (entrada.data.organizacao_da_proposta !== orgId)

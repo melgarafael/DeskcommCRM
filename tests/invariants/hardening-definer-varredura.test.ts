@@ -66,6 +66,7 @@ const ANON_PERMITIDO: readonly Excecao[] = [];
  * chamada com o client de sessão do usuário, nunca com o de service role.
  */
 const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
+  { fn: "fn_salvar_historico_canvas(uuid,text,uuid,jsonb)", razao: "PUT app/api/v1/assistente-gerencial/historico/[surface]/[id]/route.ts chama a função com createClient da sessão. A função exige vínculo e papel de gestão e confere o recurso na organização antes de gravar. O relógio de expiração é do banco e a tabela não concede INSERT ou UPDATE à sessão." },
   {
     fn: "encrypt_cpf(text)",
     razao:

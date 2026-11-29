@@ -23,6 +23,7 @@ import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
 import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
 import { proximoEstiloConexao, visualDaConexao, type EstiloConexao } from "@/lib/visual/estilo-conexao";
 import { AssistenteDaAutomacao } from "@/components/assistente-gerencial/AssistenteDaAutomacao";
+import { useCapacidadesLigadas } from "@/hooks/auth/AuthProvider";
 import { useJanelaAssistenteCanvas } from "@/components/assistente-gerencial/useJanelaAssistenteCanvas";
 import { barraCanvasPosicao, ladoDoPainelCanvas, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { toast } from "sonner";
@@ -122,11 +123,12 @@ interface Props {
 }
 
 export function CanvasDaAutomacao({ regra }: Props) {
+  const comAssistente = useCapacidadesLigadas().includes("assistente_do_crm");
   const janelaAssistente = useJanelaAssistenteCanvas();
   // Este canvas vive fora de `/app/assistente`, portanto não pertence à sessão
   // do mapa do Studio. A própria janela do assistente da automação é a fonte
   // de verdade para reservar espaço lateral nesta superfície.
-  const janelaADireita = janelaAssistente.aberta && janelaAssistente.lado === "direita";
+  const janelaADireita = comAssistente && janelaAssistente.aberta && janelaAssistente.lado === "direita";
   const ladoPainel = ladoDoPainelCanvas(janelaADireita, "direita");
   const t = useT();
   const router = useRouter();
@@ -562,7 +564,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
           >
             <AssistenteCanvasDecoracao mostrarControles={false} />
           </ReactFlow>
-          <AssistenteDaAutomacao regraId={regra?.id ?? null} estado={{ nome, desenho }} janela={janelaAssistente}
+          {comAssistente && <AssistenteDaAutomacao regraId={regra?.id ?? null} estado={{ nome, desenho }} janela={janelaAssistente}
             onAplicar={(novo, esperado) => {
               if (JSON.stringify({ nome, desenho }) !== JSON.stringify(esperado)) return false;
               setNome(novo.nome);
@@ -570,7 +572,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
               setNoSelecionado(null);
               setLigacaoSelecionada(null);
               return true;
-            }} />
+            }} />}
           <Button
             type="button"
             variant="secondary"

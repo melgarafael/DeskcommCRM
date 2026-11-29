@@ -67,6 +67,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           Promise.resolve({ data: [], error: null, count: 0 }).then(r),
       };
       const apagando: Record<string, unknown> = {
+        lte: () => apagando,
         lt: () => apagando,
         select: () => apagando,
         order: () => apagando,

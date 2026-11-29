@@ -1,3 +1,4 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -13,6 +14,7 @@ export default async function EspacoPage({ params }: { params: Promise<{ id: str
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org || !roleAtLeast(org.role, "manager")) redirect("/403");
+  if (!(await assistenteHabilitado(org.orgId))) notFound();
   const db = await createClient();
   const { data } = await db
     .from("studio_spaces")

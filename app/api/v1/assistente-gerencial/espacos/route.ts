@@ -7,15 +7,15 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { espacoStudioSchema } from "@/lib/assistente-gerencial/studio/espaco-salvo";
-import { studioInstalado } from "@/lib/assistente-gerencial/studio/modulo";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 
 export async function GET() {
   const requestId = randomUUID();
   const auth = await requireRole("manager", { requestId, resource: "metrics" });
   if (!auth.ok) return auth.response;
   const fail = falhaDoAssistente(auth.user.idioma);
-  if (!(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
+  if (!(await assistenteHabilitado(auth.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const db = await createClient();
   const { data, error } = await db
     .from("studio_spaces")
@@ -34,8 +34,8 @@ export async function POST(req: NextRequest) {
   const auth = await requireRole("manager", { requestId, resource: "metrics" });
   if (!auth.ok) return auth.response;
   const fail = falhaDoAssistente(auth.user.idioma);
-  if (!(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
+  if (!(await assistenteHabilitado(auth.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const parsed = espacoStudioSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("validation_failed", "Espaço inválido.", 422, { requestId });
   const db = await createClient();

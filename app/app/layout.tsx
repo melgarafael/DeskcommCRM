@@ -32,7 +32,9 @@ import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 import { modulosNaTela } from "@/lib/extensions/modulos-na-tela";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
 import { ehOperante } from "@/lib/organizacao/operante";
-import { ImpersonateBanner } from "@/components/app/ImpersonateBanner";
+import {
+  ImpersonateBanner,
+} from "@/components/app/ImpersonateBanner";
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
 import { SaldoDaIaBanner } from "@/components/app/SaldoDaIaBanner";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
@@ -236,7 +238,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }
     // G4-02: expõe visibility_mode ao client (inbox decide visões visíveis).
     // Fonte confiável (admin client, org do cookie validado) — nunca do body.
-    const mode = (orgRow?.settings as { visibility_mode?: VisibilityMode } | null)?.visibility_mode;
+    const mode = (orgRow?.settings as { visibility_mode?: VisibilityMode } | null)
+      ?.visibility_mode;
     activeOrg = {
       ...activeOrg,
       visibility_mode: mode ?? DEFAULT_VISIBILITY_MODE,
@@ -259,9 +262,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (modulos.includes("cobranca")) {
       const { data, error } = await admin
         .from("cobranca_assinaturas")
-        .select(
-          "estado, trial_ate, vencida_desde, cancela_no_fim, proximo_vencimento, link_de_pagamento, provedor",
-        )
+        .select("estado, trial_ate, vencida_desde, cancela_no_fim, proximo_vencimento, link_de_pagamento, provedor")
         .eq("organization_id", activeOrg.orgId)
         .maybeSingle();
       if (error) {
@@ -366,7 +367,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AppShell
           sidebarCollapsed={collapsed}
           podeAtender={Boolean(activeOrg && roleAtLeast(activeOrg.role, "agent"))}
-          podeGerenciar={Boolean(activeOrg && roleAtLeast(activeOrg.role, "manager"))}
+          podeGerenciar={Boolean(activeOrg?.capacidades_ligadas?.includes("assistente_do_crm") && roleAtLeast(activeOrg.role, "manager"))}
           organizacaoId={activeOrg?.orgId ?? null}
         >
           {children}
@@ -380,8 +381,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // pergunta quem está logado. Ver `lib/i18n/IdiomaProvider`: foi o
     // acoplamento com a autenticação que derrubou 32 casos.
     <IdiomaProvider locale={user.idioma}>
-      <AuthProvider user={user} activeOrg={activeOrg}>
-        {/*
+    <AuthProvider user={user} activeOrg={activeOrg}>
+      {/*
         A COR DA ETIQUETA, uma leitura por tela.
 
         O chip aparece em LISTA — uma fila de duzentas conversas desenha quatro
@@ -393,9 +394,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         do `AppShell` porque o gate de MFA substitui a casca: o mapa precisa
         sobreviver ao portão, e não ser relido quando ele sai.
       */}
-        <ProvedorDeCoresDasEtiquetas>
-          <InterfaceRefresh userId={user.id} org={activeOrg} support={!!user.support} />
-          {/*
+      <ProvedorDeCoresDasEtiquetas>
+      <InterfaceRefresh userId={user.id} org={activeOrg} support={!!user.support} />
+      {/*
         O MARCADOR da marca da organização — o elemento cuja existência define o
         escopo `body:has([data-marca-org])` (lib/branding/css.ts).
 

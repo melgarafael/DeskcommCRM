@@ -8,7 +8,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { historicoTemporarioCanvas, mensagensDoAssistenteSchema } from "@/lib/assistente-gerencial/mensagens";
-import { studioInstalado } from "@/lib/assistente-gerencial/studio/modulo";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 
 const surfaceSchema = z.enum(["studio", "followup", "automation"]);
 const mensagensSchema = z.array(mensagensDoAssistenteSchema.element).max(48);
@@ -34,8 +34,8 @@ async function contexto(_req: NextRequest, params: Context["params"]): Promise<H
   const kind = surfaceSchema.safeParse(surface);
   if (!kind.success || !z.uuid().safeParse(id).success)
     return { response: fail("validation_failed", "Histórico inválido.", 422, { requestId }) };
-  if (kind.data === "studio" && !(await studioInstalado()))
-    return { response: fail("not_found", "Studio visual não está instalado.", 404, { requestId }) };
+  if (!(await assistenteHabilitado(auth.org.orgId)))
+    return { response: fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId }) };
   const db = await createClient();
   const tabela =
     kind.data === "studio"

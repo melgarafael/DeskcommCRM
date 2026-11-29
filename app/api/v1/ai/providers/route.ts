@@ -1,3 +1,5 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
+import { pontoDoAssistente } from "@/lib/assistente-gerencial/custo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import {
   MENSAGEM_PROVEDOR_DESLIGADO,
@@ -207,7 +209,8 @@ export async function GET(): Promise<Response> {
     },
   });
 
-  const pontos = PONTOS_DE_IA.map((ponto) => {
+  const habilitado = await assistenteHabilitado(org.orgId);
+  const pontos = PONTOS_DE_IA.filter((p) => habilitado || !pontoDoAssistente(p.id)).map((ponto) => {
     const decisao = decidirBinding({
       pontoId: ponto.id,
       binding: bindings.get(ponto.id) ?? null,
@@ -377,6 +380,8 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const desligado = await provedorDesligado(corpo.provider);
   if (desligado) return desligado;
 
+  if (pontoDoAssistente(corpo.purpose) && !(await assistenteHabilitado(org.orgId)))
+    return fail("not_found", t("O assistente está desligado nesta empresa."), 404);
   const ponto = PONTO_POR_ID.get(corpo.purpose);
   if (!ponto) return fail("ponto_desconhecido", `"${corpo.purpose}" não é um ponto do sistema`, 404);
 

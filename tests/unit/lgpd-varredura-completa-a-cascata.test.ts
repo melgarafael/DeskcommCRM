@@ -65,6 +65,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     // aqui, sem passar por `bancoDoCron.cliente` (a que o caso faz explodir).
     const rascunhosVazios = () => {
       const q: Record<string, unknown> = {
+        lte: () => q,
         lt: () => q,
         select: () => q,
         order: () => q,
@@ -89,7 +90,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       // Poda sem nada a fazer: o que este arquivo mede é a varredura.
       rpc: async () => ({ data: 0, error: null }),
       from: (t: string) =>
-        t === "conversation_drafts"
+        t === "conversation_drafts" || t === "canvas_ai_histories"
           ? rascunhosVazios()
           : t === "organizations" || t === "prospecting_campaigns"
             ? listaVazia()

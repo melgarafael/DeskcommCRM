@@ -38,6 +38,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
   "telefonia",
   "cadencias",
+  "assistente_do_crm",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
 ] as const;
@@ -58,12 +59,17 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   propostas: "propostas",
   telefonia: null,
   cadencias: "cadencias",
+  assistente_do_crm: "studio",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
 };
 
 function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+export function empresaHabilitouAssistente(settings: unknown): boolean {
+  return objeto(objeto(settings)?.assistente_do_crm)?.enabled === true;
 }
 
 /**
@@ -93,6 +99,9 @@ export function capacidadesLigadas(
   // também não funciona — mas esse estado o app não enxerga, e fingir que
   // enxerga seria pior que o defeito.
   if (telefoniaEmUsoDaOrganizacao) daEmpresa.push("telefonia");
+  if (empresaHabilitouAssistente(settings) && modulos.includes("studio")) {
+    daEmpresa.push("assistente_do_crm");
+  }
   const cadencias = objeto(objeto(settings)?.cadencias);
   const moduloDeCadencias = MODULO_DA_CAPACIDADE.cadencias;
   if (cadencias?.enabled === true && moduloDeCadencias && modulos.includes(moduloDeCadencias)) {

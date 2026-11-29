@@ -399,7 +399,7 @@ export function AssistenteComposer({
             maxLength={maxLength}
             disabled={disabled}
             placeholder={placeholder}
-            className="block max-h-32 min-h-[46px] w-full resize-none border-0 bg-transparent px-1 py-1 text-base leading-relaxed text-text outline-none placeholder:text-text-muted focus:border-0 focus:ring-0 focus:outline-none focus-visible:ring-0 disabled:opacity-55 md:text-sm"
+            className="block max-h-32 min-h-[46px] w-full resize-none border-0 bg-transparent px-1 py-1 text-base leading-relaxed text-text outline-hidden placeholder:text-text-muted focus:border-0 focus:ring-0 focus:outline-hidden focus-visible:ring-0 disabled:opacity-55 md:text-sm"
           />
           <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">

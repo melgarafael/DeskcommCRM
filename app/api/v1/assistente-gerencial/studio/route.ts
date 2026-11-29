@@ -7,7 +7,7 @@ import { ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { resumoDeOportunidades } from "@/lib/assistente-gerencial/metricas";
 import { idsDeContatosPessoais } from "@/lib/inbox/contatos-pessoais";
-import { studioInstalado } from "@/lib/assistente-gerencial/studio/modulo";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 
 export const dynamic = "force-dynamic";
 const querySchema = z.strictObject({
@@ -28,8 +28,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const authz = await requireRole("manager", { requestId, resource: "crm_leads" });
   if (!authz.ok) return authz.response;
   const fail = falhaDoAssistente(authz.user.idioma);
-  if (!(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
+  if (!(await assistenteHabilitado(authz.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const parsed = querySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
   if (!parsed.success)
     return fail("validation_failed", "Filtros inválidos para o Studio.", 422, { requestId });

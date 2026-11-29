@@ -28,7 +28,7 @@ export function DefinirResponsavelDaAgenda(props: Props & { aoConcluir?: (relato
   if (resultado)
     return (
       <p role="status">
-        {props.nome} · {t(resultado)}
+        {props.nome} · {resultado}
       </p>
     );
   return (
@@ -53,10 +53,10 @@ export function DefinirResponsavelDaAgenda(props: Props & { aoConcluir?: (relato
               cancelar={() => abrir(false)}
               concluir={(confirmado) => {
                 const relato = confirmado
-                    ? "Responsável salvo e conferido."
-                    : "Alteração gravada. Consulte a agenda para conferir o responsável.";
+                    ? t("Responsável salvo e conferido.")
+                    : t("Alteração gravada. Consulte a agenda para conferir o responsável.");
                 concluir(relato);
-                props.aoConcluir?.(`${props.nome} · ${t(relato)}`);
+                props.aoConcluir?.(`${props.nome} · ${relato}`);
                 abrir(false);
                 router.refresh();
               }}

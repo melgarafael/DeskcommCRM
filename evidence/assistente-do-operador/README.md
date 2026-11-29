@@ -2,9 +2,7 @@
 
 Rafael, desenvolvemos o Noden Workspace sobre o DeskcommCRM. A ideia surgiu nos editores de follow-up e automação. Quando o operador pergunta “por que isso não funcionou?”, ele precisa que a IA consulte o registro da empresa e mostre onde a execução parou. Quando pede uma alteração, precisa saber qual registro vai mudar e conseguir conferir o que foi salvo.
 
-**Nossa sugestão é oferecer a IA como um módulo para baixar e instalar à parte.** Quem administra a instalação decide se quer o recurso e quais empresas podem usá-lo. Quem instala o CRM básico continua com a experiência habitual. O Studio desta contribuição já tem ativação opcional. A conversa geral e os painéis dos editores ainda estão integrados ao aplicativo. O empacotamento do conjunto para download é uma proposta para avaliação.
-
-A referência técnica mais próxima no projeto é a [Spec 33 de módulos conectados](../../docs/specs/33-spec-modulo-conectado.md). Ela prevê um serviço separado, consentimento da organização por área e acesso limitado pelo papel da pessoa. Para distribuir o conjunto assim, precisamos validar quais consultas e escritas já passam por esse contrato e definir como encaixar os painéis nos editores. O [registro de idiomas](../../lib/i18n/registro.ts) classifica o inglês como tradução em construção nesta revisão.
+**Ativação por empresa.** O módulo usa o catálogo nativo de instalação. Depois de instalado, um administrador de cada empresa decide em Configurações › Organização se deseja oferecer a conversa geral, os painéis, o Studio e a ajuda no funil. A empresa começa com a chave desligada. O CRM continua oferecendo os controles manuais dos editores.
 
 ## O que dá para experimentar
 
@@ -35,3 +33,15 @@ Outro pedido partiu do Radar. A confirmação abaixo é da tarefa avulsa. Naquel
 - A conversa geral está disponível para gestor ou papel superior. As leituras usam a organização e o acesso da sessão. O agente que atende clientes preserva seu comportamento.
 
 O [inventário de operações](../../docs/architecture/assistente-do-crm.md#inventário-de-operações-e-evidências) detalha o que cada área explica, consulta e executa, junto com a prova disponível.
+
+## Prova da ativação por empresa
+
+Em uma empresa temporária no Supabase de teste, a chave nasceu desligada. Na automação e no follow-up, o operador usou o controle de estilo sem o painel de conversa. No follow-up, adicionou três etapas, abriu uma delas e salvou. Ao reabrir, estavam as três etapas. A chamada à API de conversa retornou 404 no estado desligado. Depois de ativar em Configurações › Organização e recarregar, apareceram o robô e os dois painéis. Ao desligar novamente, a API voltou a responder 404.
+
+| Tela | Empresa com IA desligada | Empresa com IA ligada |
+| --- | --- | --- |
+| Automação | [Editor manual](automacao-sem-ia.jpg) | [Editor com o painel](automacao-com-ia.jpg) |
+| Follow-up | [Rascunho reaberto](followup-sem-ia.jpg) | [Mesmo fluxo com o painel](followup-com-ia.jpg) |
+| Primeiro acesso | [Formulário nativo](funil-nativo.jpg) | [Formulário com a ajuda do assistente](funil-com-ia.jpg) |
+
+Na [tela de provedores](custo-provedores.jpg), duas chamadas fictícias registradas para a empresa produziram US$ 0,12 de custo conhecido e uma chamada sem preço. Os valores são uma prova da soma exibida. O custo de uma conversa típica com provedor real ainda precisa ser medido. A empresa e a conta temporárias foram removidas.

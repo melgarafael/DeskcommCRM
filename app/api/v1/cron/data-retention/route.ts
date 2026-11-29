@@ -1158,9 +1158,14 @@ async function handle(req: NextRequest): Promise<Response> {
   if (podaOAuth.error) resultado.falhas.push(`fn_mcp_oauth_podar: ${podaOAuth.error.message}`.slice(0, 300));
 
   // Histórico temporário dos canvases: a leitura oculta o vencido; o cron remove.
-  const { error: erroHistoricoCanvas, count: historicosCanvasApagados } = await admin.from("canvas_ai_histories").delete({ count: "exact" }).lte("expires_at", new Date().toISOString());
-  resultado.historicos_canvas_apagados = historicosCanvasApagados ?? 0;
-  if (erroHistoricoCanvas) resultado.falhas.push("Não foi possível remover o histórico visual vencido.");
+  try {
+    const { error, count } = await admin.from("canvas_ai_histories")
+      .delete({ count: "exact" }).lte("expires_at", new Date().toISOString());
+    if (error) resultado.falhas.push("Não foi possível remover o histórico visual vencido.");
+    resultado.historicos_canvas_apagados = count ?? 0;
+  } catch {
+    resultado.falhas.push("Não foi possível remover o histórico visual vencido.");
+  }
 
   // ── A cascata de anonimização que ficou pela metade ──────────────────
   //

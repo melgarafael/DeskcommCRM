@@ -127,7 +127,7 @@ function BlocoCrm({ bloco }: Conteudo) {
             {dados.map((lead) => (
               <li key={lead.id}>
                 <Link
-                  className="text-accent-fg underline"
+                  className="text-accent underline"
                   href={`/app/leads/${lead.id}`}
                   onClick={(e) => e.stopPropagation()}
                 >

@@ -8,7 +8,7 @@ const conversa = readFileSync("app/api/v1/assistente-gerencial/conversa/route.ts
 describe("assistente contextual na casca do aplicativo", () => {
   it("desce papel e organização resolvidos no servidor para a casca", () => {
     expect(layout).toContain(
-      'podeGerenciar={Boolean(activeOrg && roleAtLeast(activeOrg.role, "manager"))}',
+      'podeGerenciar={Boolean(activeOrg?.capacidades_ligadas?.includes("assistente_do_crm") && roleAtLeast(activeOrg.role, "manager"))}',
     );
     expect(layout).toContain("organizacaoId={activeOrg?.orgId ?? null}");
   });

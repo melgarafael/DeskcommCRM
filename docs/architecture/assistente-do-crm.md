@@ -112,3 +112,18 @@ A primeira entrega do inventário cobre as capacidades já usadas nos editores, 
 Para aprovar uma operação, aplicar a mesma pergunta pela conversa e diretamente à ferramenta no ambiente de teste, depois conferir a tela ou o motor. Incluir os casos que mudam a decisão: nomes repetidos, ausência de dados, papel insuficiente, outra organização, alteração concorrente, cancelamento ou falha parcial. Para alterações, conferir também a auditoria e a repetição do pedido. A implantação por conversa pode reunir as operações aprovadas quando conseguir interromper e retomar sem duplicar recursos.
 
 Após atendimento e canais, a sequência é operação comercial, configuração da IA, análise, organização e integrações e primeiro acesso, com as jornadas da tabela principal. O primeiro teste que cruza essas áreas será configurar uma empresa de teste, interromper a implantação no ponto que exige intervenção humana e voltar à mesma conversa para conferir o que foi concluído e executar o que restou.
+
+## Proposta de entregas para revisão
+
+Cada linha descreve a mudança avaliável e o percurso para aceitá-la. As fatias funcionais se apoiam somente na base que já tiver entrado na principal.
+
+| Entrega | Prova de aceite em tela |
+| --- | --- |
+| Base de execução e observação | Usar um ponto de IA já existente e conferir a mesma escolha de provedor e o registro do uso. Verificar retenção, auditoria e limites em testes de servidor. |
+| Visual manual de follow-up e automação, proposto para todos | Em uma empresa com IA desligada, organizar o desenho, trocar o estilo das conexões e editar uma etapa. Salvar e reabrir pelo fluxo nativo. A adoção geral do visual fica para decisão do mantenedor. |
+| Módulo e conversa geral | Com o pacote instalado, uma empresa nova começa sem a conversa. Ligar pela tela, pedir uma tarefa, revisar, salvar e reler. Conferir o custo em IA › Provedores. Outra empresa continua desligada. |
+| Painéis nos dois editores | Comparar o mesmo canvas com e sem IA. Com a chave ligada, pedir uma alteração, revisar e salvar. Conferir execução do follow-up e condição da automação no motor de teste. |
+| Studio e espaços persistentes | Criar, salvar e reabrir um mapa. Testar edição concorrente, desligar a empresa e verificar a recusa de acesso. Ao reativar, reabrir o mesmo mapa. |
+| Ajuda no primeiro acesso | Abrir o funil com a chave desligada e percorrer o formulário nativo. Com a chave ligada, pedir uma proposta e revisar no mesmo formulário antes de confirmar. |
+
+O assistente soma até oito solicitações por pessoa e empresa em um minuto. Cada editor mantém seu teto mais baixo de quatro. O motor também verifica o orçamento mensal configurado pela organização. Propomos medir uso concorrente e custo observado antes de definir outro teto por empresa. O painel soma o custo conhecido das três finalidades do operador nos últimos 30 dias e conta chamadas sem preço separadamente. Uma chamada ao modelo e uma conversa inteira são unidades diferentes.

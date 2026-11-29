@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/require-role";
-import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { limiteDeMensagens } from "@/lib/assistente-gerencial/limite";
 import { ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { escolhaPermitida } from "@/lib/assistente-gerencial/escolha";
@@ -29,7 +29,7 @@ import { tool } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { chamadasDeEdicaoDoMapa } from "@/lib/assistente-gerencial/mapa/chamadas-ia";
 import { chamadasDaFerramenta } from "@/lib/assistente-gerencial/chamadas-ia";
 import { tarefaProposta } from "@/lib/assistente-gerencial/tarefa-proposta";
-import { studioInstalado } from "@/lib/assistente-gerencial/studio/modulo";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 import { roleAtLeast } from "@/lib/auth/types";
 import {
   contextoDaTelaRecebidoSchema,
@@ -64,11 +64,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const authz = await requireRole("manager", { requestId, resource: "metrics" });
   if (!authz.ok) return authz.response;
   const fail = falhaDoAssistente(authz.user.idioma);
-  const limite = await checkRateLimit(
-    `assistente:conversa:${authz.org.orgId}:${authz.user.id}`,
-    8,
-    60,
-  );
+  if (!(await assistenteHabilitado(authz.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
+  const limite = await limiteDeMensagens(authz.org.orgId, authz.user.id, "conversa");
   if (!limite.allowed)
     return fail(
       "rate_limited",
@@ -140,8 +138,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   const db = await createClient();
   const tela = resolverTelaSegura(parsed.data.contexto?.pathname ?? "/app");
-  if ((parsed.data.mapa || tela.id === "studio") && !(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
   let diagnostico: DiagnosticoDaTela | null = null;
   const podeConsultarConexoes = roleAtLeast(authz.org.role, "admin");
   if (tela.pode_diagnosticar && (tela.caminho !== "/app/connections" || podeConsultarConexoes)) {

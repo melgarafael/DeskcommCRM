@@ -321,7 +321,7 @@ const Topico = memo(function Topico({ id, data, selected }: NodeProps<TopicoMent
           <input
             autoFocus
             aria-label={t("Título do tópico")}
-            className="nodrag nowheel w-full min-w-28 bg-transparent text-center text-base text-text ring-0 outline-none md:text-sm"
+            className="nodrag nowheel w-full min-w-28 bg-transparent text-center text-base text-text ring-0 outline-hidden md:text-sm"
             maxLength={140}
             value={texto}
             onChange={(event) => setTexto(event.target.value)}

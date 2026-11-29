@@ -4,7 +4,7 @@ Esta contribuição acrescenta apresentação compartilhada aos editores existen
 
 ## Assistente contextual do CRM
 
-O botão flutuante fora dos canvases é o **Assistente do CRM**, não o Studio visual. Ele aparece para manager ou superior e recebe somente um identificador de tela allowlisted. A organização e o papel continuam vindo da sessão.
+O botão flutuante fora dos canvases é o **Assistente do CRM**, não o Studio visual. Ele aparece para manager ou superior quando a empresa ativa o módulo e recebe somente um identificador de tela allowlisted. A organização e o papel continuam vindo da sessão.
 
 Na configuração de um agente, o servidor produz um retrato somente de leitura: estado do agente, existência de versão publicada, ferramentas de agenda, quantidade de tipos de agendamento ativos, estado do canal e códigos das execuções recentes. Follow-up, automação, Studio, conexões e agenda também possuem retratos mínimos próprios. Cada consulta usa a organização da sessão e não envia ao modelo prompts, grafos, mensagens, contatos, chaves, números ou tokens. Falha de leitura aparece como “não verificado”; não é convertida em diagnóstico positivo.
 
@@ -26,15 +26,15 @@ O compositor possui uma porta de apresentação para uma entrada adicional. Ela 
 
 ## Dados e retenção
 
-Os assistentes dos editores de follow-up e automação pertencem ao núcleo. Por isso, `canvas_ai_histories` existe em toda instalação e guarda somente a conversa temporária desses editores e do Studio. O histórico é separado por organização, superfície e recurso. Seu prazo é fixado no banco na primeira mensagem e não é renovado pelas seguintes. GET não produz escrita; o cron de retenção remove o vencido. Os registros de auditoria guardam ator, recurso e ação, sem conteúdo das conversas.
+Os painéis de IA dos editores exigem ativação por empresa. A tabela de retenção `canvas_ai_histories` guarda somente a conversa temporária desses editores e do Studio. O histórico é separado por organização, superfície e recurso. Seu prazo é fixado no banco na primeira mensagem e não é renovado pelas seguintes. GET não produz escrita; o cron de retenção remove o vencido. Os registros de auditoria guardam ator, recurso e ação, sem conteúdo das conversas.
 
-O Studio é um módulo nativo opcional, provisionado pelo mecanismo ADR-0002. A tabela `studio_spaces`, suas políticas e seu gatilho só são criados por `fn_studio_provisionar()`. Sem o módulo instalado, a navegação não oferece a porta, o layout responde como recurso ausente e as APIs do Studio devolvem 404. Quando instalado, o espaço salva grafo, enquadramento e estilo das ligações apenas por ação explícita. Excluir um espaço limpa seu histórico na mesma transação.
+O Studio é um módulo nativo opcional, provisionado pelo mecanismo ADR-0002. A tabela `studio_spaces`, suas políticas e seu gatilho só são criados por `fn_studio_provisionar()`. Sem o módulo instalado, a navegação não oferece a porta, as páginas respondem como recurso ausente e as APIs do Studio devolvem 404. Quando instalado, o espaço salva grafo, enquadramento e estilo das ligações apenas por ação explícita. Excluir um espaço limpa seu histórico na mesma transação.
 
 O mapa visual está em [architecture/studio-visual.architecture.json](architecture/studio-visual.architecture.json). A documentação antiga das etapas da instalação personalizada não é a fonte desta implementação.
 
 ## Divisão para revisão
 
-Os componentes e ajustes dos editores existentes permanecem no núcleo. O Studio usa o contrato oficial de módulo nativo opcional porque precisa de UI, rotas e tabela próprias — capacidades que uma extensão declarativa não oferece. Isso não presume aprovação do produto pelo mantenedor; apenas evita impor a tabela e a navegação do Studio a instalações que não escolheram o módulo.
+A apresentação manual dos editores pode ser avaliada de forma independente. Os painéis de IA, a conversa flutuante, o Studio e a ajuda no funil exigem o módulo instalado e adesão da organização. Um administrador liga a chave em Configurações › Organização. Desligar preserva os recursos salvos e restitui o formulário nativo do primeiro acesso.
 
 ## Living System Checklist
 

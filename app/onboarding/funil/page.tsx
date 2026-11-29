@@ -1,3 +1,5 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
+import { QuadroClient } from "./_client";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -28,6 +30,8 @@ export default async function FunilPage() {
 
   const { atual, sugestao } = await dadosDoPasso(activeOrg.orgId, activeOrg.name);
 
+  const comAssistente = roleAtLeast(activeOrg.role, "manager") && await assistenteHabilitado(activeOrg.orgId);
+
   return (
     <div className="space-y-6">
       <header>
@@ -41,13 +45,13 @@ export default async function FunilPage() {
           )}
         </p>
       </header>
-      <QuadroComAssistente
+      {comAssistente ? <QuadroComAssistente
         key={activeOrg.orgId}
         atual={atual}
         sugestao={sugestao}
         organizacaoDaAba={activeOrg.orgId}
-        podeUsarAssistente={roleAtLeast(activeOrg.role, "manager")}
-      />
+        podeUsarAssistente
+      /> : <QuadroClient atual={atual} sugestao={sugestao} />}
     </div>
   );
 }

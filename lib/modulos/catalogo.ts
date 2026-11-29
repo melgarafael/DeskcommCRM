@@ -80,10 +80,8 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
   },
   {
     slug: "studio",
-    nome: "Studio visual",
-    descricao:
-      "Espaços visuais persistentes para organizar ideias e consultar dados do CRM com assistência de IA. " +
-      "Os assistentes dos editores existentes continuam disponíveis sem este módulo.",
+    nome: "Assistente do CRM e Studio visual",
+    descricao: "Conversa do operador, painéis dos editores, ajuda no primeiro acesso e espaços visuais. Cada empresa ativa o assistente em Configurações da organização.",
   },
 ];
 

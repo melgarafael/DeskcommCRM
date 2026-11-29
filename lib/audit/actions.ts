@@ -35,6 +35,7 @@ export const AUDIT_ACTIONS = [
   "amigo.operation",
   "amigo.patient_linked",
   "amigo.synced",
+  "assistant.enabled_changed",
   "studio.space_created",
   "studio.space_updated",
   "studio.space_deleted",

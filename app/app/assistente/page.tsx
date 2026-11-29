@@ -1,6 +1,7 @@
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { roleAtLeast } from "@/lib/auth/types";
 import Link from "next/link";
@@ -20,6 +21,7 @@ export default async function AssistenteGerencialPage() {
   const t = (texto: string) => traduzir(texto, user.idioma);
   const org = await resolveActiveOrg(user);
   if (!org || !roleAtLeast(org.role, "manager")) redirect("/403");
+  if (!(await assistenteHabilitado(org.orgId))) notFound();
   const db = await createClient();
   const { data: espacos, error } = await db
     .from("studio_spaces")

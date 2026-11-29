@@ -1,3 +1,4 @@
+vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({ assistenteHabilitado: async () => true }));
 import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PACOTE_PADRAO } from "@/lib/onboarding/pacotes-de-funil";

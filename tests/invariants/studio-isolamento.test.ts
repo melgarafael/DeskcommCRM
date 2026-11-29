@@ -68,6 +68,13 @@ describe("Studio visual — isolamento e prazo", () => {
       ),
     ).toThrow(/permission denied/i);
   });
+  it("manager lê o histórico da própria empresa e não vê o da vizinha", () => {
+    sql(`insert into public.canvas_ai_histories(organization_id,surface,resource_id)
+      values ('${GOV_ORG}','studio','${SPACE}'), ('${OTHER_ORG}','studio','${OTHER_SPACE}') on conflict do nothing;`);
+    expect(countAs(GOV_MANAGER, `select count(*) from public.canvas_ai_histories where resource_id='${SPACE}'`)).toBe(1);
+    expect(countAs(GOV_MANAGER, `select count(*) from public.canvas_ai_histories where resource_id='${OTHER_SPACE}'`)).toBe(0);
+    expect(writeCountAs(GOV_MANAGER, `delete from public.canvas_ai_histories where resource_id='${OTHER_SPACE}'`)).toBe(0);
+  });
   it("o RPC não escreve no recurso de outra organização", () => {
     expect(() =>
       sql(

@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { GET } from "./route";
 import { idsDeContatosPessoais } from "@/lib/inbox/contatos-pessoais";
-import { studioInstalado } from "@/lib/assistente-gerencial/studio/modulo";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -12,7 +12,7 @@ vi.mock("@/lib/inbox/contatos-pessoais", () => ({
   idsDeContatosPessoais: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({
-  studioInstalado: vi.fn().mockResolvedValue(true),
+  assistenteHabilitado: vi.fn().mockResolvedValue(true),
 }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -29,7 +29,7 @@ describe("GET Studio visual", () => {
       user: { id: "user" },
     } as never);
     vi.mocked(idsDeContatosPessoais).mockResolvedValue([]);
-    vi.mocked(studioInstalado).mockResolvedValue(true);
+    vi.mocked(assistenteHabilitado).mockResolvedValue(true);
   });
 
   it("recusa acesso sem papel antes de abrir o banco", async () => {
@@ -42,7 +42,7 @@ describe("GET Studio visual", () => {
   });
 
   it("não expõe a API quando o módulo Studio não está instalado", async () => {
-    vi.mocked(studioInstalado).mockResolvedValue(false);
+    vi.mocked(assistenteHabilitado).mockResolvedValue(false);
     expect((await GET(req("tipo=oportunidades&periodo=30"))).status).toBe(404);
     expect(createClient).not.toHaveBeenCalled();
   });

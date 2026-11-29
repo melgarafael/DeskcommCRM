@@ -50,6 +50,7 @@ import { NodePalette } from "./NodePalette";
 import { PublishBar } from "./PublishBar";
 import { useSobreposicaoDoFollowup } from "@/components/assistente-gerencial/useSobreposicaoDoFollowup";
 import { AssistenteDoFollowup } from "@/components/assistente-gerencial/AssistenteDoFollowup";
+import { useCapacidadesLigadas } from "@/hooks/auth/AuthProvider";
 import { useJanelaAssistenteCanvas } from "@/components/assistente-gerencial/useJanelaAssistenteCanvas";
 import { AssistenteCanvasDecoracao } from "@/components/assistente-gerencial/AssistenteCanvasDecoracao";
 import { PainelDoCanvas } from "@/components/visual/PainelDoCanvas";
@@ -105,8 +106,9 @@ interface Props {
 }
 
 function FlowCanvasInner({ flowId, initialData }: Props) {
+  const comAssistente = useCapacidadesLigadas().includes("assistente_do_crm");
   const janelaAssistente = useJanelaAssistenteCanvas();
-  const ladoPainel = ladoDoPainelCanvas(janelaAssistente.aberta, janelaAssistente.lado);
+  const ladoPainel = ladoDoPainelCanvas(comAssistente && (initialData.surface ?? "followup") === "followup" && janelaAssistente.aberta, janelaAssistente.lado);
   const t = useT();
   const { nomes } = useEtapasDoFluxo();
   const { data: flow } = useFollowupFlow(flowId, { initialData });
@@ -280,10 +282,19 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
 
   const onPaletteAdd = useCallback(
     (type: NodeType) => {
+      const area = canvasRef.current;
+      if (!area) return;
+      const bounds = area.getBoundingClientRect();
+      const palette = area.querySelector("[data-paleta-do-canvas]")?.getBoundingClientRect();
+      const left = palette?.width ? palette.right + 24 : bounds.left + 24;
+      const columns = Math.max(1, Math.floor((bounds.right - left) / 220));
       const index = nodes.length;
-      addNodeAt(type, { x: 80 + (index % 4) * 220, y: 80 + Math.floor(index / 4) * 150 });
+      addNodeAt(type, screenToFlowPosition({
+        x: left + (index % columns) * 220,
+        y: bounds.top + 120 + Math.floor(index / columns) * 150,
+      }));
     },
-    [nodes.length, addNodeAt],
+    [nodes.length, addNodeAt, canvasRef, screenToFlowPosition],
   );
 
   const deleteNode = useCallback(
@@ -387,7 +398,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
       </Sheet>
 
       <div ref={canvasRef} className="relative h-full w-full" data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
-        <div className={`pointer-events-none z-20 hidden lg:block ${paletaCanvasPosicao}`}>
+        <div data-paleta-do-canvas className={`pointer-events-none z-20 hidden lg:block ${paletaCanvasPosicao}`}>
           <div className="pointer-events-auto">
             <NodePalette onAdd={onPaletteAdd} surface={surface} />
           </div>
@@ -418,7 +429,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
         >
           <AssistenteCanvasDecoracao controlesInterativos />
         </ReactFlow>
-        {surface === "followup" && <AssistenteDoFollowup flowId={flowId} grafo={liveGraph} canvasLivre={canvasLivre} janela={janelaAssistente}
+        {comAssistente && surface === "followup" && <AssistenteDoFollowup flowId={flowId} grafo={liveGraph} canvasLivre={canvasLivre} janela={janelaAssistente}
           sinalCanvas={sinalCanvas} onRetomarConversa={retomarConversa} onAplicar={(graph, esperado) => {
           // O usuário pode editar manualmente enquanto a IA prepara uma resposta.
           // Só aplicar se o canvas ainda corresponder à versão que ela leu.

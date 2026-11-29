@@ -25,8 +25,9 @@ vi.mock("@/lib/assistente-gerencial/modelo", () => ({ responderComIaDaEmpresa: m
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: m.ler }) }));
 vi.mock("@/lib/leads/radar-de-risco", () => ({ carregaRadarDeRisco: m.radar, RADAR_MIN_HOURS_PADRAO: 24 }));
 import { POST } from "./route";
-vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({ studioInstalado: async () => false }));
+vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({ assistenteHabilitado: async (orgId: string) => orgId !== "empresa-desligada" }));
 it("recusa o acesso direto ao diagnóstico do Studio desativado", async () => {
+  m.org = "empresa-desligada";
   const resposta = await perguntar("/app/assistente/cccccccc-1111-4000-8000-000000000002");
   expect(resposta.status).toBe(404);
   expect(m.ler).not.toHaveBeenCalled();
@@ -56,6 +57,7 @@ it("pede a conversa na Inbox, mesmo se o modelo terminar sem texto", async () =>
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  m.org = "org-a";
   m.bloqueio = false;
   m.papel = "manager";
 });
@@ -325,5 +327,12 @@ it("prepara a tarefa na organização da sessão e aguarda o formulário para gr
     tarefa,
     organizacao_da_proposta: m.org,
   });
+  expect(m.ler).not.toHaveBeenCalled();
+});
+
+it("a empresa desligada não inicia conversa nem fora do Studio", async () => {
+  m.org = "empresa-desligada";
+  expect((await perguntar("/app/inbox")).status).toBe(404);
+  expect(m.modelo).not.toHaveBeenCalled();
   expect(m.ler).not.toHaveBeenCalled();
 });

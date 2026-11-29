@@ -8,13 +8,13 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   rpc: vi.fn(),
   remove: vi.fn(),
-  studioInstalado: vi.fn(),
+  assistenteHabilitado: vi.fn(),
 }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.role }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: mocks.support }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/assistente-gerencial/studio/modulo", () => ({
-  studioInstalado: mocks.studioInstalado,
+  assistenteHabilitado: mocks.assistenteHabilitado,
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: mocks.from, rpc: mocks.rpc }),
@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.role.mockResolvedValue({ ok: true, org: { orgId: org }, user: { id } });
   mocks.support.mockResolvedValue(null);
-  mocks.studioInstalado.mockResolvedValue(true);
+  mocks.assistenteHabilitado.mockResolvedValue(true);
   mocks.rpc.mockResolvedValue({ data: "2030-01-01T00:00:00Z", error: null });
   mocks.from.mockImplementation((table: string) => {
     const query = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(), delete: mocks.remove };
@@ -75,7 +75,7 @@ describe("histórico autenticado dos canvases", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
   it("não expõe histórico de Studio quando o módulo não está instalado", async () => {
-    mocks.studioInstalado.mockResolvedValue(false);
+    mocks.assistenteHabilitado.mockResolvedValue(false);
     expect((await GET(req(), context())).status).toBe(404);
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();

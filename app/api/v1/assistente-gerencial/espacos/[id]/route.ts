@@ -8,7 +8,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { espacoStudioSchema } from "@/lib/assistente-gerencial/studio/espaco-salvo";
-import { studioInstalado } from "@/lib/assistente-gerencial/studio/modulo";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
 import { proximaVersaoDoRascunho } from "@/lib/visual/versao-do-rascunho";
 
 type Context = { params: Promise<{ id: string }> };
@@ -17,8 +17,8 @@ export async function GET(_req: NextRequest, { params }: Context) {
   const auth = await requireRole("manager", { requestId, resource: "metrics" });
   if (!auth.ok) return auth.response;
   const fail = falhaDoAssistente(auth.user.idioma);
-  if (!(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
+  if (!(await assistenteHabilitado(auth.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const { id } = await params;
   if (!z.uuid().safeParse(id).success)
     return fail("validation_failed", "ID inválido.", 422, { requestId });
@@ -43,8 +43,8 @@ export async function PUT(req: NextRequest, { params }: Context) {
   const auth = await requireRole("manager", { requestId, resource: "metrics" });
   if (!auth.ok) return auth.response;
   const fail = falhaDoAssistente(auth.user.idioma);
-  if (!(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
+  if (!(await assistenteHabilitado(auth.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const { id } = await params;
   if (!z.uuid().safeParse(id).success)
     return fail("validation_failed", "ID inválido.", 422, { requestId });
@@ -85,8 +85,8 @@ export async function DELETE(_req: NextRequest, { params }: Context) {
   const auth = await requireRole("manager", { requestId, resource: "metrics" });
   if (!auth.ok) return auth.response;
   const fail = falhaDoAssistente(auth.user.idioma);
-  if (!(await studioInstalado()))
-    return fail("not_found", "Studio visual não está instalado.", 404, { requestId });
+  if (!(await assistenteHabilitado(auth.org.orgId)))
+    return fail("not_found", "O assistente está desligado nesta empresa.", 404, { requestId });
   const { id } = await params;
   if (!z.uuid().safeParse(id).success)
     return fail("validation_failed", "ID inválido.", 422, { requestId });
