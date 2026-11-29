@@ -35,6 +35,7 @@ import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
+import { MotivosDeEncerramento } from "./_motivosDeEncerramento";
 import {
   fecharPedidosVencidos,
   lerOpcaoDaSatisfacao,
@@ -132,6 +133,7 @@ export default async function AtendimentoSettingsPage() {
         setoresLigado={setoresLigado}
       />
       <ChannelRoutingForm initial={channels} setores={setores?.data ?? undefined} />
+      <MotivosDeEncerramento />
       <AssinaturaForm initial={assinaturaInicial} />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
       <TelefoneDeFichaVazia

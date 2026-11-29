@@ -38,6 +38,7 @@ import {
   useCloseConversation,
   useReopenConversation,
 } from "@/hooks/inbox/useCloseConversation";
+import { useMotivosDeEncerramento } from "@/hooks/inbox/useMotivosDeEncerramento";
 import { useResumeAiAttendance } from "@/hooks/inbox/useResumeAiAttendance";
 import { usePauseAiAttendance } from "@/hooks/inbox/usePauseAiAttendance";
 import { useIaComDono } from "@/hooks/inbox/useIaComDono";
@@ -145,6 +146,17 @@ export function ConversationHeader({
    * conversa anterior não deve ver a escolha já virada na seguinte).
    */
   const [devolverAoFechar, setDevolverAoFechar] = useState(true);
+  /**
+   * O MOTIVO DO ENCERRAMENTO (migration 9591). Só é perguntado quando a
+   * organização tem motivo ativo — e aí é obrigatório, como no Umbler. Sem
+   * motivo cadastrado o diálogo é o de sempre. Lido só com o diálogo aberto.
+   */
+  const [motivoAoFechar, setMotivoAoFechar] = useState("");
+  const { data: respostaDosMotivos } = useMotivosDeEncerramento({
+    soAtivos: true,
+    ligado: confirmFecharOpen,
+  });
+  const motivosAtivos = respostaDosMotivos?.data ?? [];
   const [confirmArquivarOpen, setConfirmArquivarOpen] = useState(false);
   const [confirmPessoalOpen, setConfirmPessoalOpen] = useState(false);
   // O diálogo do convite é do CABEÇALHO, não do item do menu (#3003): um
@@ -987,7 +999,13 @@ export function ConversationHeader({
           onAbertoChange={setReservaAberta}
         />
       )}
-      <AlertDialog open={confirmFecharOpen} onOpenChange={setConfirmFecharOpen}>
+      <AlertDialog
+        open={confirmFecharOpen}
+        onOpenChange={(v) => {
+          if (!v) setMotivoAoFechar("");
+          setConfirmFecharOpen(v);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("Fechar esta conversa?")}</AlertDialogTitle>
@@ -995,6 +1013,27 @@ export function ConversationHeader({
               {t("O atendimento é encerrado. Se o cliente escrever de novo, você pode reabrir.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {motivosAtivos.length > 0 && (
+            <div className="space-y-1.5">
+              <label htmlFor="motivo-ao-fechar" className="block text-sm font-medium">
+                {t("Motivo do encerramento")}
+              </label>
+              <select
+                id="motivo-ao-fechar"
+                data-testid="motivo-ao-fechar"
+                className="w-full rounded-md border bg-background p-2 text-sm"
+                value={motivoAoFechar}
+                onChange={(e) => setMotivoAoFechar(e.target.value)}
+              >
+                <option value="">{t("Escolha o motivo")}</option>
+                {motivosAtivos.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {/* A PERGUNTA QUE FALTAVA (#3313, item 1). A trava de humano fica no
               CONTATO: fechar a conversa não a solta, e a equipe descobria isso
               dias depois, com o cliente sem resposta. Só aparece com a trava
@@ -1052,6 +1091,8 @@ export function ConversationHeader({
           <AlertDialogFooter>
             <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
             <AlertDialogAction
+              data-testid="confirmar-fechar"
+              disabled={motivosAtivos.length > 0 && !motivoAoFechar}
               onClick={() => {
                 // A chave só entra no corpo quando a escolha existe: sem contato
                 // travado a tela não pergunta nada, e o fechamento é o de sempre.
@@ -1059,6 +1100,7 @@ export function ConversationHeader({
                   conversation_id: string;
                   expected_revision?: number;
                   devolver_ao_automatico?: boolean;
+                  close_reason_id?: string;
                 } = {
                   conversation_id: conversation.id,
                   expected_revision: conversation.service_revision,
@@ -1066,7 +1108,9 @@ export function ConversationHeader({
                 if (contatoTravadoComEquipe) {
                   escolha.devolver_ao_automatico = devolverAoFechar;
                 }
+                if (motivoAoFechar) escolha.close_reason_id = motivoAoFechar;
                 close.mutate(escolha);
+                setMotivoAoFechar("");
               }}
             >
               {t("Fechar")}

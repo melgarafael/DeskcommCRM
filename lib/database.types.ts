@@ -6678,6 +6678,65 @@ export type Database = {
           },
         ];
       };
+      conversation_close_reasons: {
+        Row: {
+          created_at: string;
+          id: string;
+          is_active: boolean;
+          name: string;
+          organization_id: string;
+          sort_order: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          organization_id: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          organization_id?: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      conversation_close_records: {
+        Row: {
+          closed_by_user_id: string | null;
+          conversation_id: string;
+          created_at: string;
+          organization_id: string;
+          reason_id: string;
+          service_revision: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          closed_by_user_id?: string | null;
+          conversation_id: string;
+          created_at?: string;
+          organization_id: string;
+          reason_id: string;
+          service_revision: number;
+        };
+        Update: {
+          closed_by_user_id?: string | null;
+          conversation_id?: string;
+          created_at?: string;
+          organization_id?: string;
+          reason_id?: string;
+          service_revision?: number;
+        };
+        Relationships: [];
+      };
       conversation_drafts: {
         Row: {
           body: string;

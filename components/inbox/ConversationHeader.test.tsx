@@ -30,6 +30,10 @@ vi.mock("@/hooks/inbox/useClaimConversation", () => ({
 vi.mock("@/hooks/inbox/useReleaseConversation", () => ({
   useReleaseConversation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
+// Motivos de encerramento (migration 9591): sem motivo ativo, o diálogo é o de sempre.
+vi.mock("@/hooks/inbox/useMotivosDeEncerramento", () => ({
+  useMotivosDeEncerramento: () => ({ data: { data: [] }, isLoading: false }),
+}));
 vi.mock("@/hooks/inbox/useCloseConversation", () => ({
   useCloseConversation: () => ({ mutate: closeMutate, isPending: false }),
   useReopenConversation: () => ({ mutate: vi.fn(), isPending: false }),

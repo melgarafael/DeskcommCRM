@@ -23092,6 +23092,31 @@ export const DICIONARIO: Traducoes = {
   "Treinamento": { es: "Capacitación" },
   "Ex.: Consulta médica": { es: "Ej.: Cita médica" },
   "{n} online": { es: "{n} en línea" },
+  // Motivo de encerramento (migration 9591).
+  "Motivos de encerramento": { es: "Motivos de cierre" },
+  "Ao encerrar uma conversa, a equipe escolhe um destes motivos.": {
+    es: "Al cerrar una conversación, el equipo elige uno de estos motivos.",
+  },
+  "Nenhum motivo ativo: encerrar continua sem perguntar o motivo. Cadastre o primeiro para passar a pedir.": {
+    es: "Ningún motivo activo: cerrar sigue sin preguntar el motivo. Registra el primero para empezar a pedirlo.",
+  },
+  "Não foi possível carregar os motivos.": { es: "No fue posible cargar los motivos." },
+  "Novo motivo": { es: "Nuevo motivo" },
+  "Ex.: Venda concluída": { es: "Ej.: Venta concluida" },
+  "Motivo do encerramento": { es: "Motivo del cierre" },
+  "Informe o nome do motivo (até 60 caracteres).": {
+    es: "Indica el nombre del motivo (hasta 60 caracteres).",
+  },
+  "Já existe um motivo com este nome.": { es: "Ya existe un motivo con este nombre." },
+  "Motivo não encontrado.": { es: "Motivo no encontrado." },
+  "Dados do motivo inválidos.": { es: "Datos del motivo no válidos." },
+  "Este motivo já foi usado em encerramentos. Desative-o em vez de apagar.": {
+    es: "Este motivo ya se usó en cierres. Desactívalo en lugar de borrarlo.",
+  },
+  "Motivo de encerramento inválido ou desativado.": {
+    es: "Motivo de cierre no válido o desactivado.",
+  },
+  "Escolha o motivo do encerramento.": { es: "Elige el motivo del cierre." },
   "Não foi possível mover a conversa de fila.": {
     es: "No se pudo mover la conversación de fila.",
   },
