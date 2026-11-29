@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 
-const mocks = vi.hoisted(() => ({ admin: vi.fn(), enviar: vi.fn(), consultar: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  admin: vi.fn(),
+  enviar: vi.fn(),
+  consultar: vi.fn(),
+  transporte: vi.fn(),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.admin }));
 vi.mock("@/lib/webhooks/secrets", () => ({ decryptWebhookSecret: async () => "token-teste" }));
 vi.mock("@/lib/plataformas-de-anuncio/meta/identidade", () => ({
@@ -10,7 +15,7 @@ vi.mock("@/lib/plataformas-de-anuncio/meta/identidade", () => ({
 }));
 vi.mock("@/lib/plataformas-de-anuncio/registry", () => ({
   ehPlataformaConhecida: (p: string) => ["google_ads", "meta_ads"].includes(p),
-  transporteDe: () => ({ enviar: mocks.enviar, consultar: mocks.consultar }),
+  transporteDe: mocks.transporte,
 }));
 
 const A = "1111111111";
@@ -99,6 +104,7 @@ beforeEach(() => {
   competingSnapshot = null;
   mocks.enviar.mockResolvedValue({ tipo: "ok" });
   mocks.consultar.mockResolvedValue({ tipo: "ok" });
+  mocks.transporte.mockReturnValue({ enviar: mocks.enviar, consultar: mocks.consultar });
   mocks.admin.mockReturnValue({
     from(table: string) {
       const filters: Record<string, unknown> = {};
@@ -230,6 +236,29 @@ describe("venda Google por conta", () => {
     expect(queries.every((query) => query.filters.organization_id === ORG)).toBe(true);
   });
 
+  it("envia ao Google do negócio mesmo quando o primeiro toque do contato é Meta", async () => {
+    contact.source_metadata = {
+      ad_platform: "meta_ads",
+      ad_source_id: "clique-meta-do-contato",
+    };
+
+    expect((await conversaoDeVendaHandler.handle(row)).status).toBe("ok");
+    expect(mocks.transporte).toHaveBeenCalledOnce();
+    expect(mocks.transporte).toHaveBeenCalledWith("google_ads");
+    expect(mocks.enviar).toHaveBeenCalledOnce();
+    expect(mocks.enviar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        google: expect.objectContaining({ customerId: B, conversionActionId: "202" }),
+      }),
+      expect.objectContaining({
+        evento: "Purchase",
+        cliqueDeOrigem: "clique-do-negocio",
+      }),
+    );
+    expect(receipt).toMatchObject(salvo({ status: "sent" }));
+    expect(mocks.consultar).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, "3333333333"])(
     "duas contas recusam origem %s em vez de enviar ao padrão",
     async (account) => {
@@ -241,6 +270,29 @@ describe("venda Google por conta", () => {
       expect(mocks.enviar).not.toHaveBeenCalled();
     },
   );
+
+  it("registra conta ausente quando há outra conta só de relatório e nenhum destino explícito", async () => {
+    lead.source_metadata = origem(undefined);
+    destinations = [];
+    reporting = [{ organization_id: ORG, customer_id: B }];
+
+    expect(await conversaoDeVendaHandler.handle(row)).toMatchObject({
+      status: "skipped",
+      detail: "conta_google_do_clique_ausente",
+    });
+    expect(receipt).toMatchObject({
+      organization_id: ORG,
+      lead_id: "negocio",
+      event_name: "Purchase",
+      platform: "google_ads",
+      status: "skipped",
+      reason: "conta_google_do_clique_ausente",
+    });
+    expect(receipt).not.toHaveProperty("google_customer_id");
+    expect(receipt).not.toHaveProperty("google_action_id");
+    expect(mocks.enviar).not.toHaveBeenCalled();
+    expect(mocks.consultar).not.toHaveBeenCalled();
+  });
 
   it("destino pausado não cai na ação global da mesma conta", async () => {
     connection.google_customer_id = B;
@@ -334,6 +386,25 @@ describe("venda Google por conta", () => {
       expect(mocks.enviar).not.toHaveBeenCalled();
     },
   );
+
+  it("não envia a venda Meta do negócio usando o primeiro toque Google do contato", async () => {
+    lead.source_metadata = {
+      ad_platform: "meta_ads",
+      ad_source_id: "clique-meta-do-negocio",
+    };
+    destinations = [];
+
+    expect(await conversaoDeVendaHandler.handle(row)).toMatchObject({
+      status: "skipped",
+      detail: "origem_google_do_negocio_ausente",
+    });
+    expect(receipt).toMatchObject({
+      status: "skipped",
+      reason: "origem_google_do_negocio_ausente",
+    });
+    expect(mocks.enviar).not.toHaveBeenCalled();
+    expect(mocks.consultar).not.toHaveBeenCalled();
+  });
 
   it.each([undefined, B])(
     "uma conta global preserva compatibilidade legada com clique %s",

@@ -81,6 +81,8 @@ somente de relatórios não substituem essa autorização.
 - Sem destino explícito correspondente, a configuração de venda da conta padrão
   permanece como alternativa, sujeita à guarda de conta existente. Com várias
   contas, ID ausente ou diferente impede o envio e aparece no histórico.
+  Uma segunda conta conectada apenas para relatórios já ativa essa proteção,
+  mesmo sem destinos explícitos de venda cadastrados.
 - A ação padrão pode ficar vazia quando o destino explícito tem sua própria
   ação. Valor e opção de telefone seguem as configurações existentes. Não há
   nova autorização OAuth nem ampliação do envio de dados pessoais.
@@ -92,7 +94,12 @@ somente de relatórios não substituem essa autorização.
 - Conta, MCC, ação, API e horário são registrados antes do envio. Alterar a
   configuração depois não muda o destino de uma venda já preparada. Se houver
   protocolo do Google, o reprocessamento consulta esse protocolo, sem nova ingestão.
-- O clique do negócio tem precedência sobre a ficha mutável do contato. O caminho
+- O clique Google do negócio tem precedência sobre a ficha mutável do contato,
+  inclusive quando o primeiro toque do contato era Meta. Se o negócio registra
+  outra origem e o contato era Google, a venda fica no Histórico com
+  `origem_google_do_negocio_ausente`, sem envio ao Google ou redirecionamento para
+  a Meta. O caminho Meta continua usando a atribuição do contato; a mudança de
+  precedência deste PR se limita ao Google. O caminho
   legado pelo contato só permanece quando o negócio não tem origem própria,
   existe uma única conta comprovada e não há destinos explícitos de venda. Em
   instalações com várias contas, origem ausente fica visível no histórico; o CRM

@@ -85589,8 +85589,9 @@ revoke execute on function public.fn_expurgar_chaves_de_idempotencia_vencidas(in
 grant execute on function public.fn_expurgar_chaves_de_idempotencia_vencidas(int, int) to service_role;
 
 
--- Últimas definições de fn_preservar_conversao_enviada e
--- fn_marcar_configuracao_regra_google; não há outra depois deste bloco.
+-- Definições de fn_preservar_conversao_enviada e
+-- fn_marcar_configuracao_regra_google usadas pelos destinos por regra.
+-- A migration 9518 abaixo amplia fn_preservar_conversao_enviada.
 -- Antes da janela 9243, comparada integralmente com sua migration, e da
 -- VARREDURA anon: as dependências de conversão já existem desde 0436.
 -- ---- Destino Google por regra (migration 9509) ----

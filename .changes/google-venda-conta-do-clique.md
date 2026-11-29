@@ -1,5 +1,5 @@
 ---
-impacto: nada_mudou
+impacto: capacidade_nova
 secao: adicionado
 titulo: Negócio ganho pode informar a venda à conta Google Ads do anúncio
 ---
@@ -15,6 +15,18 @@ enviar a venda para outra conta. Destinos pausados não usam a conta padrão
 como substituta. O destino original de uma venda já preparada é preservado
 nas novas tentativas, evitando informar a mesma venda a contas diferentes.
 
-Não muda lances, orçamentos, captura dos sites nem as regras de etapa. Salvar um
-destino não percorre negócios antigos. Confira a origem do clique e configure
-uma ação de venda de cada conta antes de ligar os novos destinos.
+A proteção de múltiplas contas passa a valer também para negócios ganhos, além
+das conversões de etapa. Uma segunda conta conectada só para relatórios já impede
+enviar à conta padrão uma venda Google cujo clique não identifica a conta. A
+pendência fica no Histórico, mesmo sem destinos explícitos de venda cadastrados.
+
+A origem Google registrada no negócio prevalece sobre o primeiro toque do
+contato, inclusive quando esse primeiro toque era Meta. Se o negócio registra
+outra origem, um primeiro toque Google antigo não recebe a venda: ela fica no
+Histórico, sem redirecionamento automático para a Meta. O caminho Meta continua
+usando a atribuição do contato. O uso legado do contato para uma venda Google sem
+origem própria só permanece com uma conta e sem destinos explícitos de venda.
+
+Não muda lances, orçamentos nem a captura dos sites. Salvar um destino não percorre
+negócios antigos. Confira a origem do clique e configure uma ação de venda de
+cada conta antes de ligar os novos destinos.
