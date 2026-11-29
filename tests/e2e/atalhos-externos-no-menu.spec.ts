@@ -33,7 +33,7 @@ import * as path from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 
-import { test, expect, type Browser, type Page } from "./helpers/test";
+import { esperarARevelacaoNasCargas, test, expect, type Browser, type Page } from "./helpers/test";
 import { lerCreds, loginComoDono } from "./helpers/login-admin";
 import { afirmarDonoDoServidor } from "./utils/precondicao";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
@@ -84,6 +84,7 @@ test.beforeAll(async () => {
 test.afterAll(async ({ browser }) => {
   // Pela tela: a ação invalida a memória do layout (o banco por fora não).
   const ctx = await browser.newContext();
+  ctx.on("page", esperarARevelacaoNasCargas);
   const page = await ctx.newPage();
   await abrirAtalhosDoAdmin(page);
   await gravarAtalhos(page, []);
@@ -125,6 +126,7 @@ async function entrarComoViewer(page: Page): Promise<void> {
 
 async function contextoDoViewer(browser: Browser, opcoes: Parameters<Browser["newContext"]>[0] = {}) {
   const ctx = await browser.newContext(opcoes);
+  ctx.on("page", esperarARevelacaoNasCargas);
   // O destino nunca é tocado de verdade: o popup é atendido aqui.
   await ctx.route("https://*.exemplo.test/**", (rota) =>
     rota.fulfill({ status: 200, contentType: "text/html", body: "<title>destino</title><p>destino</p>" }),
@@ -138,6 +140,7 @@ const navegacao = (page: Page) => page.getByRole("navigation", { name: "Navegaç
 
 test("C7 (sem atalho): o menu não tem nenhum [data-atalho-externo]", async ({ browser }) => {
   const admin = await browser.newPage();
+  esperarARevelacaoNasCargas(admin);
   await abrirAtalhosDoAdmin(admin);
   await gravarAtalhos(admin, []);
   await admin.close();
@@ -151,6 +154,7 @@ test("C7 (sem atalho): o menu não tem nenhum [data-atalho-externo]", async ({ b
 test("C1 + C2: o dono cadastra, e um viewer de outra organização vê e abre o atalho", async ({ browser }) => {
   // ── O dono do servidor cadastra pela tela ──────────────────────────────────
   const admin = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  esperarARevelacaoNasCargas(admin);
   await abrirAtalhosDoAdmin(admin);
   await gravarAtalhos(admin, [AJUDA]);
   await expect(secaoDosAtalhos(admin).getByTestId("atalho-0-host")).toHaveText("ajuda.exemplo.test");
@@ -204,6 +208,7 @@ test("C1 + C2: o dono cadastra, e um viewer de outra organização vê e abre o 
 
 test("C7 (com 3 atalhos a 1280×900): o rodapé fixo segue inteiro e os atalhos são alcançados rolando a nav", async ({ browser }) => {
   const admin = await browser.newPage();
+  esperarARevelacaoNasCargas(admin);
   await abrirAtalhosDoAdmin(admin);
   await gravarAtalhos(admin, [AJUDA, FATURAS, STATUS]);
   await admin.close();

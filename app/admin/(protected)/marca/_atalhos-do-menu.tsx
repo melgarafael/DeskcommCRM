@@ -77,8 +77,10 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
         <ol className="space-y-4">
           {linhas.map((linha, i) => {
             const host = hostDoAtalho(linha.url.trim());
-            const erroNome = erros[`atalhos.${i}.nome`];
-            const erroUrl = erros[`atalhos.${i}.url`];
+            const chaveNome = `atalhos.${i}.nome`;
+            const chaveUrl = `atalhos.${i}.url`;
+            const erroNome = erros[chaveNome];
+            const erroUrl = erros[chaveUrl];
             return (
               <li key={i} className="space-y-2 rounded-md border p-3" data-testid={`atalho-${i}`}>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
@@ -95,7 +97,7 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
                     />
                     {erroNome && (
                       <p id={`atalho-${i}-nome-erro`} className="text-xs text-destructive">
-                        {t(erroNome)}
+                        {t(erros[chaveNome]!)}
                       </p>
                     )}
                   </div>
@@ -123,7 +125,7 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
                         </span>
                       )}
                     </p>
-                    {erroUrl && <p className="text-xs text-destructive">{t(erroUrl)}</p>}
+                    {erroUrl && <p className="text-xs text-destructive">{t(erros[chaveUrl]!)}</p>}
                   </div>
                 </div>
                 <div className="flex justify-end">

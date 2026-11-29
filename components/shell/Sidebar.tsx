@@ -520,7 +520,7 @@ export function SidebarContent({
  * e três linhas a mais ali o empurrariam para fora da dobra. Aqui, quem tem
  * atalhos rola até eles; quem não tem não ganha um pixel.
  *
- * ── Por que `<a>`, e não `<Link>` ────────────────────────────────────────────
+ * ── Por que `<a>`, e não o Link do Next ──────────────────────────────────────
  *
  * O destino é outro sistema: nada de prefetch (a cerca
  * `menu-prefetch-so-por-intencao` continua valendo para os destinos internos),
@@ -573,7 +573,7 @@ function AtalhosExternos({
                 aria-label={rotulo}
                 onClick={onNavigate}
                 className={cn(
-                  "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   collapsed && "justify-center px-2",
                 )}
               >
