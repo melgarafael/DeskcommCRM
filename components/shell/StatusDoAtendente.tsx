@@ -155,6 +155,13 @@ export function DialogoDeAusencia({
     );
   }
 
+  // Um literal por motivo: o dicionário só conhece texto escrito na chamada de t().
+  const rotuloDoMotivo: Record<(typeof MOTIVOS_SUGERIDOS)[number], string> = {
+    Almoço: t("Almoço"),
+    Intervalo: t("Intervalo"),
+    Reunião: t("Reunião"),
+    Treinamento: t("Treinamento"),
+  };
   return (
     <Dialog open={open} onOpenChange={fechar}>
       <DialogContent className="sm:max-w-sm">
@@ -172,10 +179,10 @@ export function DialogoDeAusencia({
               variant="outline"
               size="sm"
               disabled={definir.isPending}
-              onClick={() => confirmar(t(m))}
+              onClick={() => confirmar(rotuloDoMotivo[m])}
               data-testid={`motivo-${m}`}
             >
-              {t(m)}
+              {rotuloDoMotivo[m]}
             </Button>
           ))}
         </div>
