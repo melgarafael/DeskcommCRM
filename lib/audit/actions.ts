@@ -1625,6 +1625,12 @@ export const AUDIT_ACTIONS = [
   "attendant.sector_updated",
   "attendant.sector_deleted",
   "attendant.sector_assigned",
+  // Motivos de encerramento (migration 9591): o catálogo da organização, feito
+  // por manager+ em Configurações › Atendimento. O motivo de CADA encerramento
+  // vai no metadata de `conversation.closed`.
+  "conversation.close_reason_created",
+  "conversation.close_reason_updated",
+  "conversation.close_reason_deleted",
   // Materiais do acervo (criar, enviar arquivo, editar, arquivar, reindexar).
   // O metadata leva só ids e contagens: o texto do material nunca entra — a
   // tabela é append-only e a cascata de LGPD não a alcança. Criar e enviar

@@ -48,6 +48,10 @@ import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Conversation } from "@/lib/types/messaging";
 import {
+  registrarMotivoDoEncerramento,
+  resolverMotivoDoEncerramento,
+} from "@/lib/atendimento/motivos-de-encerramento";
+import {
   fecharConversaComSeguranca,
   usaEncerramentoSeguro,
   type OpcoesEncerramentoSeguro,
@@ -426,13 +430,40 @@ export async function fecharConversaHandler(
   supabase: SupabaseClient,
   ctx: CtxDoComando,
   conversationId: string,
-  opcoes: OpcoesEncerramentoSeguro & { devolverAoAutomatico?: boolean } = {},
+  opcoes: OpcoesEncerramentoSeguro & {
+    devolverAoAutomatico?: boolean;
+    /** Motivo do encerramento (migration 9591). */
+    closeReasonId?: string | null;
+    /** Pessoa encerrando pela tela: com motivo ativo cadastrado, ele é obrigatório. */
+    cobrarMotivo?: boolean;
+  } = {},
 ): Promise<ResultadoDoFechamento> {
   const conv = await lerConversa(supabase, ctx, conversationId);
 
   // O convite amplia leitura e resposta, não a autoridade sobre o atendimento.
   // Para token/agente a função é no-op (não são "user").
   await exigirControleDaConversa(supabase, ctx, conv);
+
+  // O MOTIVO É CONFERIDO ANTES DE FECHAR: falta de motivo obrigatório ou motivo
+  // de outra organização recusa o gesto inteiro, em vez de fechar e depois
+  // descobrir que não havia o que gravar.
+  const motivoId = await resolverMotivoDoEncerramento(createAdminClient(), {
+    organizationId: conv.organization_id,
+    reasonId: opcoes.closeReasonId,
+    cobrarObrigatorio: opcoes.cobrarMotivo === true,
+    requestId: ctx.requestId,
+  });
+  const gravarMotivo = async (fechada: Conversation) => {
+    const revisao = fechada.service_revision ?? conv.service_revision;
+    if (!motivoId || revisao === undefined) return;
+    await registrarMotivoDoEncerramento(createAdminClient(), {
+      organizationId: conv.organization_id,
+      conversationId,
+      serviceRevision: revisao,
+      reasonId: motivoId,
+      closedByUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+    });
+  };
 
   const modoSeguro = usaEncerramentoSeguro(opcoes);
 
@@ -474,8 +505,10 @@ export async function fecharConversaHandler(
       metadata: {
         safe_close: true,
         ...(opcoes.idempotencyKey ? { idempotency_key: opcoes.idempotencyKey } : {}),
+        ...(motivoId ? { close_reason_id: motivoId } : {}),
       },
     });
+    await gravarMotivo(resultado.conversation);
 
     const pesquisa = await pedirSatisfacaoAoEncerrar(createAdminClient(), {
       organizationId: conv.organization_id,
@@ -590,7 +623,9 @@ export async function fecharConversaHandler(
     resourceType: "conversation",
     resourceId: conversationId,
     requestId: ctx.requestId,
+    ...(motivoId ? { metadata: { close_reason_id: motivoId } } : {}),
   });
+  await gravarMotivo(fechada);
 
   // ── #4023 no caminho do token: o MESMO efeito da tela ─────────────────────
   //

@@ -45,6 +45,9 @@ const disponibilidade: AttendantAvailability = {
   last_heartbeat_at: null,
   present: false,
   sector_ids: [],
+  pause_reason: null,
+  paused_at: null,
+  status: "offline",
 };
 
 function noIdioma(locale: "pt-BR" | "es", children: React.ReactElement) {

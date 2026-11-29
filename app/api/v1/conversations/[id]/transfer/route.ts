@@ -27,6 +27,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Conversation } from "@/lib/types/messaging";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
+import { setorDoDestinoDaTransferencia } from "@/lib/atendimento/setor-acompanha-transferencia";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -115,6 +119,41 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const conv = row as unknown as Conversation;
 
+  // O setor acompanha a transferência (modelo do Umbler): destino fora do setor
+  // da conversa leva a conversa para o setor dele. A troca de dono já aconteceu;
+  // falhar aqui não a desfaz — fica no log, e a conversa segue com o novo dono.
+  let setorNovo: string | null = null;
+  if (isServiceRoleConfigured()) {
+    const admin = createAdminClient();
+    if (conv.sector_id && (await moduloLigado(admin, "setores"))) {
+      const destinoDoSetor = await setorDoDestinoDaTransferencia(admin, {
+        organizationId: orgId,
+        setorAtual: conv.sector_id,
+        toUserId: input.to_user_id,
+      });
+      if (destinoDoSetor) {
+        const r = await definirSetorDaConversa({
+          db: supabase,
+          admin,
+          organizationId: orgId,
+          conversationId: conv.id,
+          sectorId: destinoDoSetor,
+          origem: "manual",
+          sobrescreverSetorManual: true,
+          ator: { tipo: "user", userId: user.id },
+          requestId,
+          moduloJaConferido: true,
+        });
+        if (r.ok) {
+          setorNovo = destinoDoSetor;
+          conv.sector_id = destinoDoSetor;
+        } else {
+          logger.error("[conversation.transfer] setor não acompanhou", { motivo: r.motivo, conversationId: conv.id });
+        }
+      }
+    }
+  }
+
   // #4019: o negócio ABERTO do contato já acompanhou o dono novo DENTRO da
   // `fn_conversation_assign`, na mesma transação da troca da conversa (migration
   // 9208), dentro da permissão de quem clicou. A régua não mora mais nesta rota:
@@ -129,6 +168,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     metadata: {
       to_user_id: input.to_user_id,
       ...(input.reason ? { note: input.reason } : {}),
+      ...(setorNovo ? { setor_novo: setorNovo } : {}),
       // O número segue o vendedor (#3642): o antigo e o novo, iguais quando a
       // conversa ficou onde estava.
       ...(numeroAnterior !== undefined

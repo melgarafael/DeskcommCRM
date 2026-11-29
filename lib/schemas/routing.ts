@@ -281,10 +281,20 @@ export const availabilityPatchSchema = z
     is_available: z.boolean(),
     capacity: z.number().int().min(1).max(1000),
     schedule: availabilityScheduleSchema,
+    /**
+     * Ausência com motivo (migration 9590). Texto = ficar AUSENTE (o banco
+     * desliga o plantão); `null` = encerrar a ausência. Ligar `is_available`
+     * também encerra, sem precisar mandar este campo.
+     */
+    pause_reason: z.string().trim().min(1).max(80).nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, {
-    message: "Informe ao menos um campo (is_available, capacity ou schedule).",
+    message: "Informe ao menos um campo (is_available, capacity, schedule ou pause_reason).",
+  })
+  .refine((v) => !(v.pause_reason && v.is_available === true), {
+    message: "Não dá para ficar ausente e de plantão ao mesmo tempo.",
+    path: ["pause_reason"],
   });
 export type AvailabilityPatch = z.infer<typeof availabilityPatchSchema>;
 

@@ -8,6 +8,10 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
+import {
+  registrarMotivoDoEncerramento,
+  resolverMotivoDoEncerramento,
+} from "@/lib/atendimento/motivos-de-encerramento";
 import { POST } from "./route";
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
@@ -15,6 +19,11 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/escalacao/retomada", () => ({ devolverAtendimentoAoAgente: vi.fn() }));
+// O motivo de encerramento tem teste próprio (lib/atendimento/motivos-de-encerramento.test.ts).
+vi.mock("@/lib/atendimento/motivos-de-encerramento", () => ({
+  resolverMotivoDoEncerramento: vi.fn(async (_c: unknown, p: { reasonId?: string | null }) => p.reasonId ?? null),
+  registrarMotivoDoEncerramento: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -253,5 +262,39 @@ describe("close — devolver ao fechar segue a regra de dono do botão", () => {
     expect(corpo.data.devolucao).toEqual({ ok: true });
     const [, input] = vi.mocked(devolverAtendimentoAoAgente).mock.calls[0]!;
     expect(input).toEqual({ conversationId: CONVERSA, expectedAssignee: COLEGA, limparClassificacaoDaIa: true });
+  });
+});
+
+describe("close — motivo de encerramento (migration 9591)", () => {
+  const MOTIVO = "44444444-4444-4444-8444-444444444444";
+
+  it("a pessoa na tela é cobrada, e o motivo enviado vai conferido e gravado no episódio", async () => {
+    const res = await chamar({ expected_revision: 7, close_reason_id: MOTIVO });
+    expect(res.status).toBe(200);
+    expect(resolverMotivoDoEncerramento).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ organizationId: ORG, reasonId: MOTIVO, cobrarObrigatorio: true }),
+    );
+    expect(registrarMotivoDoEncerramento).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: CONVERSA, serviceRevision: 7, reasonId: MOTIVO }),
+    );
+  });
+
+  it("motivo obrigatório ausente recusa ANTES de fechar: o banco não é tocado", async () => {
+    const rpc = vi.fn(async () => ({ data: CONVERSA_FECHADA, error: null }));
+    vi.mocked(createAdminClient).mockReturnValue({ rpc } as unknown as ReturnType<typeof createAdminClient>);
+    const { ApiError } = await import("@/lib/api/types");
+    vi.mocked(resolverMotivoDoEncerramento).mockRejectedValueOnce(
+      new ApiError(422, "close_reason_required", undefined, "r", "Escolha o motivo do encerramento."),
+    );
+    const res = await chamar({ expected_revision: 7 });
+    expect(res.status).toBe(422);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("id que não é uuid é recusado na borda", async () => {
+    const res = await chamar({ expected_revision: 7, close_reason_id: "abc" });
+    expect(res.status).toBe(422);
   });
 });

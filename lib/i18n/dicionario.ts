@@ -23056,9 +23056,7 @@ export const DICIONARIO: Traducoes = {
   // itens no menu.
 
   // ─── filas visíveis e transferíveis (#3876) ────────────────────────────────
-  "Filtrar por fila": { es: "Filtrar por fila" },
-  "Todas as filas": { es: "Todas las filas" },
-  "Fila removida": { es: "Fila eliminada" },
+  "Setor removido": { es: "Sector eliminado" },
   "Mover para fila": { es: "Mover a la fila" },
   "Classifica esta conversa em outra fila de atendimento.": {
     es: "Clasifica esta conversación en otra fila de atención.",
@@ -23067,9 +23065,57 @@ export const DICIONARIO: Traducoes = {
     es: "Elige la fila a la que va esta conversación. Si está sin dueño, vuelve a la distribución.",
   },
   "Fila atual": { es: "Fila actual" },
+  "Transferir para a fila": { es: "Transferir a la fila" },
+  "A conversa foi para a fila, mas o responsável atual não pôde ser liberado.": {
+    es: "La conversación pasó a la fila, pero no se pudo liberar al responsable actual.",
+  },
+  "Escolha a fila": { es: "Elige la fila" },
+  "{n} atendentes": { es: "{n} agentes" },
+  "Soltar o responsável atual": { es: "Liberar al responsable actual" },
+  "A conversa fica com a fila e qualquer pessoa dela pode assumir. Desligado, quem já está nela continua responsável e o histórico registra a troca de fila.": {
+    es: "La conversación queda con la fila y cualquier persona de ella puede asumirla. Desactivado, quien ya está en ella sigue como responsable y el historial registra el cambio de fila.",
+  },
   "Nenhuma fila cadastrada.": { es: "Ninguna fila registrada." },
   "Movendo…": { es: "Moviendo…" },
   "Conversa movida para a fila.": { es: "Conversación movida a la fila." },
+  // Status do atendente: online / ausente com motivo / offline (migration 9590).
+  "Offline": { es: "Desconectado" },
+  "Meu status": { es: "Mi estado" },
+  "Ficar ausente": { es: "Ausentarme" },
+  "Enquanto estiver ausente, você não recebe conversas novas. Para voltar, escolha Online.": {
+    es: "Mientras estés ausente, no recibes conversaciones nuevas. Para volver, elige En línea.",
+  },
+  "Almoço": { es: "Almuerzo" },
+  "Intervalo": { es: "Descanso" },
+  "Treinamento": { es: "Capacitación" },
+  "Ex.: Consulta médica": { es: "Ej.: Cita médica" },
+  "{n} online": { es: "{n} en línea" },
+  "muda de setor": { es: "cambia de sector" },
+  // Motivo de encerramento (migration 9591).
+  "Motivos de encerramento": { es: "Motivos de cierre" },
+  "Ao encerrar uma conversa, a equipe escolhe um destes motivos.": {
+    es: "Al cerrar una conversación, el equipo elige uno de estos motivos.",
+  },
+  "Nenhum motivo ativo: encerrar continua sem perguntar o motivo. Cadastre o primeiro para passar a pedir.": {
+    es: "Ningún motivo activo: cerrar sigue sin preguntar el motivo. Registra el primero para empezar a pedirlo.",
+  },
+  "Não foi possível carregar os motivos.": { es: "No fue posible cargar los motivos." },
+  "Novo motivo": { es: "Nuevo motivo" },
+  "Ex.: Venda concluída": { es: "Ej.: Venta concluida" },
+  "Motivo do encerramento": { es: "Motivo del cierre" },
+  "Informe o nome do motivo (até 60 caracteres).": {
+    es: "Indica el nombre del motivo (hasta 60 caracteres).",
+  },
+  "Já existe um motivo com este nome.": { es: "Ya existe un motivo con este nombre." },
+  "Motivo não encontrado.": { es: "Motivo no encontrado." },
+  "Dados do motivo inválidos.": { es: "Datos del motivo no válidos." },
+  "Este motivo já foi usado em encerramentos. Desative-o em vez de apagar.": {
+    es: "Este motivo ya se usó en cierres. Desactívalo en lugar de borrarlo.",
+  },
+  "Motivo de encerramento inválido ou desativado.": {
+    es: "Motivo de cierre no válido o desactivado.",
+  },
+  "Escolha o motivo do encerramento.": { es: "Elige el motivo del cierre." },
   "Não foi possível mover a conversa de fila.": {
     es: "No se pudo mover la conversación de fila.",
   },

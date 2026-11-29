@@ -30,14 +30,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { estaPresente } from "@/lib/atendimento/presenca";
+import { statusDoAtendente } from "@/lib/atendimento/status-do-atendente";
 import { isServiceRoleConfigured } from "@/lib/audit";
 import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
+import type { AvailabilitySchedule } from "@/lib/schemas/routing";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 const SELECT_COLS =
-  "user_id, is_available, capacity, schedule, updated_at, last_heartbeat_at";
+  "user_id, is_available, capacity, schedule, updated_at, last_heartbeat_at, pause_reason, paused_at";
 
 interface AvailabilityRow {
   user_id: string;
@@ -46,6 +48,8 @@ interface AvailabilityRow {
   schedule: unknown;
   updated_at: string | null;
   last_heartbeat_at: string | null;
+  pause_reason: string | null;
+  paused_at: string | null;
 }
 
 /**
@@ -120,6 +124,15 @@ export async function GET(req: NextRequest): Promise<Response> {
         // sozinha passaria a discordar do servidor no dia em que o prazo
         // mudasse — a doença que o #720 curou entre a tela e o roteador.
         present: estaPresente(r.last_heartbeat_at, agora),
+        status: statusDoAtendente(
+          {
+            isAvailable: r.is_available,
+            schedule: r.schedule as AvailabilitySchedule | null,
+            pauseReason: r.pause_reason,
+            presente: estaPresente(r.last_heartbeat_at, agora),
+          },
+          agora,
+        ),
       })),
       { requestId },
     );
@@ -177,6 +190,11 @@ export async function GET(req: NextRequest): Promise<Response> {
     // confundi-las (o selo de Status lê o plantão; a linha de presença lê isto).
     last_heartbeat_at: m.ultimoSinalEm,
     present: m.presente,
+    // Ausência com motivo e o status derivado (migration 9590): o mesmo
+    // `statusDoAtendente` da outra metade desta rota e da tela.
+    pause_reason: m.motivoDaAusencia,
+    paused_at: m.ausenteDesde,
+    status: m.status,
   }));
 
   return ok(rows, { requestId });
