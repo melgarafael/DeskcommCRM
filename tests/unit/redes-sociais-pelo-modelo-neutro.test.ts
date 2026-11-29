@@ -124,7 +124,7 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
     expect(SOCIAL_NETWORKS.filter((r) => r.inbox).map((r) => r.id)).toEqual([
       "instagram",
       "facebook",
-      "tiktok", // A21: o TikTok vira canal de conversa (migration 9476)
+      "tiktok", // A21: o TikTok vira canal de conversa (migration 9520)
     ]);
     // `googlebusiness` e `telegram` entram aqui de propósito: são as duas redes
     // que o produto nomeia sem ter transporte próprio, e o modelo não as toca.
