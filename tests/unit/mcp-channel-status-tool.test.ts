@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { allTools } from "@/lib/mcp/tools";
+import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { CHANNEL_STATUS_COLUMNS, crmGetChannelStatus } from "@/lib/mcp/tools/operacao";
 import { TOOL_CATALOG } from "@/lib/mcp/tools/catalog";
 import type { McpContext } from "@/lib/mcp/types";
@@ -17,17 +18,19 @@ interface Chamada {
   select: string | null;
   eqs: Array<[string, unknown]>;
   is: Array<[string, unknown]>;
+  ins: Array<[string, unknown[]]>;
 }
 
 function ctxCom(respostas: Array<{ data: unknown; error: unknown }>, chamadas: Chamada[]): McpContext {
   const from = (table: string) => {
-    const q: Chamada = { table, select: null, eqs: [], is: [] };
+    const q: Chamada = { table, select: null, eqs: [], is: [], ins: [] };
     chamadas.push(q);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
       select: (cols: string) => ((q.select = cols), chain),
       eq: (col: string, v: unknown) => (q.eqs.push([col, v]), chain),
       is: (col: string, v: unknown) => (q.is.push([col, v]), chain),
+      in: (col: string, v: unknown[]) => (q.ins.push([col, v]), chain),
       order: () => chain,
       then: (res: (v: unknown) => unknown) => Promise.resolve(respostas.shift()).then(res),
     };
@@ -98,5 +101,14 @@ describe("crm_get_channel_status", () => {
     expect(crmGetChannelStatus).toMatchObject({ category: "read", requiresScope: "mcp:read", requiresRole: "agent" });
     expect(allTools.map((t) => t.name)).toContain("crm_get_channel_status");
     expect(TOOL_CATALOG.find((t) => t.name === "crm_get_channel_status")).toMatchObject({ category: "read", risco: "seguro" });
+  });
+
+  it("lê só os canais de mensagem: a linha de chamada de voz (wacalls) não entra", async () => {
+    const chamadas: Chamada[] = [];
+    await crmGetChannelStatus.handler({}, ctxCom([{ data: [CANAL], error: null }], chamadas));
+    const recorte = chamadas[0]?.ins.find(([col]) => col === "provider");
+    expect(recorte, "sem o recorte de provider, a linha de voz entra com status parado").toBeDefined();
+    expect(recorte?.[1]).toEqual([...PROVIDERS_DE_MENSAGEM]);
+    expect(recorte?.[1]).not.toContain("wacalls");
   });
 });
