@@ -148,8 +148,8 @@ describe("#3876 — o seletor mostra a fila com a cor dela", () => {
       </QueryClientProvider>,
     );
     const gatilho = await screen.findByTestId("filtro-de-fila");
-    expect(gatilho.getAttribute("aria-label")).toBe("Filtrar por fila");
-    expect(gatilho.textContent).toContain("Todas as filas");
+    expect(gatilho.getAttribute("aria-label")).toBe("Filtrar por setor");
+    expect(gatilho.textContent).toContain("Todos os setores");
   });
 
   it("organização sem filas NÃO desenha o seletor (módulo Setores desligado ou sem fila)", async () => {

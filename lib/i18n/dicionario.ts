@@ -23056,9 +23056,7 @@ export const DICIONARIO: Traducoes = {
   // itens no menu.
 
   // ─── filas visíveis e transferíveis (#3876) ────────────────────────────────
-  "Filtrar por fila": { es: "Filtrar por fila" },
-  "Todas as filas": { es: "Todas las filas" },
-  "Fila removida": { es: "Fila eliminada" },
+  "Setor removido": { es: "Sector eliminado" },
   "Mover para fila": { es: "Mover a la fila" },
   "Classifica esta conversa em outra fila de atendimento.": {
     es: "Clasifica esta conversación en otra fila de atención.",

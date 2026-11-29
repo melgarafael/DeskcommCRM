@@ -877,18 +877,18 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   "h-8 min-w-0 flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
                   value.sector_id != null && "border-accent bg-accent-soft text-accent",
                 )}
-                aria-label={t("Filtrar por fila")}
+                aria-label={t("Filtrar por setor")}
               >
-                <SelectValue placeholder={t("Todas as filas")} />
+                <SelectValue placeholder={t("Todos os setores")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="todas">{t("Todas as filas")}</SelectItem>
+                <SelectItem value="todas">{t("Todos os setores")}</SelectItem>
                 {/* Fila apagada com o filtro ainda ligado: sem esta linha o
                     gatilho mostraria um resumo de filtro que não está mais na
                     lista, e não haveria como desligá-lo. A mesma válvula do
                     seletor de número (`Número removido`). */}
                 {filaForaDaLista && value.sector_id != null && (
-                  <SelectItem value={value.sector_id}>{t("Fila removida")}</SelectItem>
+                  <SelectItem value={value.sector_id}>{t("Setor removido")}</SelectItem>
                 )}
                 {filas.map((fila) => (
                   <SelectItem key={fila.id} value={fila.id}>
