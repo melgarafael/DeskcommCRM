@@ -35764,7 +35764,7 @@ do $x$
 begin
 alter table public.conversations drop constraint if exists conversations_channel_check;
 alter table public.conversations add constraint conversations_channel_check
-  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'webchat'));
+  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'webchat', 'tiktok'));
 end
 $x$;
 
@@ -86299,6 +86299,12 @@ grant execute on function public.fn_set_channel_routing_with_sector(uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
+-- ---- canal TikTok (migration 9520, A21) ----
+-- Espelho de supabase/migrations/20261129170142_9520_canal_tiktok.sql.
+-- `'tiktok'` foi somado ao bloco ÚNICO de `conversations_channel_check`, lá em cima
+-- (uma constraint, um bloco: `tests/unit/baseline-constraint-reconstruida.test.ts`);
+-- este bloco só registra a migration. Não há coluna, função nem índice novo.
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -92964,7 +92970,6 @@ begin
     on public.crm_leads (organization_id, pipeline_id, (source_metadata->'clonado_de'->>'lead_id'))
     where status = 'open' and source_metadata ? 'clonado_de';
 end $clone_aberto_unico$;
-
 
 notify pgrst, 'reload schema';
 
