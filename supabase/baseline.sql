@@ -86196,7 +86196,7 @@ grant execute on function public.fn_set_channel_routing_with_sector(uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
--- ---- compromisso no Outlook (migration 9518) ----
+-- ---- compromisso no Outlook (migration 9519) ----
 alter table public.calendar_connection_calendars
   add column if not exists outlook_editable boolean not null default false,
   add column if not exists outlook_destination boolean not null default false,
