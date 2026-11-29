@@ -23077,9 +23077,6 @@ export const DICIONARIO: Traducoes = {
   "A conversa fica com a fila e qualquer pessoa dela pode assumir. Desligado, quem já está nela continua responsável e o histórico registra a troca de fila.": {
     es: "La conversación queda con la fila y cualquier persona de ella puede asumirla. Desactivado, quien ya está en ella sigue como responsable y el historial registra el cambio de fila.",
   },
-  "Ex.: o responsável pediu para falar com a Pedagogia": {
-    es: "Ej.: el responsable pidió hablar con Pedagogía",
-  },
   "Nenhuma fila cadastrada.": { es: "Ninguna fila registrada." },
   "Movendo…": { es: "Moviendo…" },
   "Conversa movida para a fila.": { es: "Conversación movida a la fila." },
