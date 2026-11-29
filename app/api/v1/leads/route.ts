@@ -156,11 +156,13 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // ─── IDEMPOTÊNCIA DO POST (issue #5338) ────────────────────────────────────
   //
-  // O `apiClient` carimba `Idempotency-Key` em todo POST (`lib/api/client.ts`),
-  // então uma retentativa de rede ou um duplo clique chegam aqui com a MESMA
-  // chave. Até aqui esta rota não lia o cabeçalho e o INSERT era incondicional:
-  // as duas requisições criavam negócio, e o "Novo Lead" virava dois cartões
-  // para o mesmo contato no mesmo funil.
+  // Quem ganha com isto é a INTEGRAÇÃO que retenta com a mesma chave: até aqui
+  // esta rota não lia o cabeçalho e o INSERT era incondicional, então o
+  // reenvio com a MESMA `Idempotency-Key` criava um segundo negócio para o
+  // mesmo contato no mesmo funil. A tela não muda: o `apiClient` sorteia uma
+  // chave NOVA a cada chamada (`lib/api/client.ts`), então dois cliques são
+  // duas chaves e dois pedidos; e ele só repete escrita em 429/503, quando o
+  // servidor disse que não processou.
   //
   // O caminho é o do resto do repositório (`lib/api/idempotency.ts`): a chave é
   // por ORGANIZAÇÃO + endpoint (`ENDPOINT`), reservada ANTES do efeito, e a

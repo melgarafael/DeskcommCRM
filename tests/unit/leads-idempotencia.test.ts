@@ -4,10 +4,10 @@
  *
  * ─── A régua que este teste protege ──────────────────────────────────────────
  *
- * O `apiClient` carimba `Idempotency-Key` em todo POST (`lib/api/client.ts`),
- * então um duplo clique ou uma retentativa de rede chegam com a MESMA chave. A
- * rota não lia o cabeçalho e o INSERT era incondicional: dois cartões para o
- * mesmo contato no mesmo funil, e o efeito em produção era exatamente esse.
+ * Uma integração que retenta com a mesma `Idempotency-Key` chegava duas vezes
+ * com a MESMA chave, e a rota não lia o cabeçalho: o INSERT era incondicional e
+ * o reenvio abria um segundo negócio para o mesmo contato no mesmo funil. (A
+ * tela não é o caso: o `apiClient` sorteia uma chave nova a cada chamada.)
  *
  * O que se prova aqui é a CONTAGEM de criações, não a igualdade das respostas:
  * devolver o recibo E criar de novo passaria na igualdade. `comIdempotencia`
