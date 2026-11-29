@@ -23057,6 +23057,24 @@ export const DICIONARIO: Traducoes = {
 
   // ─── filas visíveis e transferíveis (#3876) ────────────────────────────────
   "Setor removido": { es: "Sector eliminado" },
+
+  // ─── modo simples do editor do agente ─────────────────────────────────────
+  "Abra as configurações avançadas para conferir.": { es: "Abre la configuración avanzada para revisarlo." },
+  "Abrir configurações avançadas": { es: "Abrir configuración avanzada" },
+  "Configuração simples": { es: "Configuración simple" },
+  "De onde tira as respostas": { es: "De dónde saca las respuestas" },
+  "Depois de criar o agente, você escolhe aqui as ferramentas do seu sistema (MCP) que ele pode consultar.": { es: "Después de crear el agente, eliges aquí las herramientas de tu sistema (MCP) que puede consultar." },
+  "Este agente tem ajustes avançados.": { es: "Este agente tiene ajustes avanzados." },
+  "Ferramentas do seu sistema": { es: "Herramientas de tu sistema" },
+  "Instruções": { es: "Instrucciones" },
+  "Instruções do agente": { es: "Instrucciones del agente" },
+  "Marque o que este agente pode consultar durante a conversa.": { es: "Marca lo que este agente puede consultar durante la conversación." },
+  "Permitir que o agente chame uma pessoa quando precisar": { es: "Permitir que el agente llame a una persona cuando lo necesite" },
+  "Pode alterar dados: marque pelas configurações avançadas.": { es: "Puede modificar datos: márcala en la configuración avanzada." },
+  "Usar modo simples": { es: "Usar modo simple" },
+  capacidades: { es: "capacidades" },
+  marcada: { es: "marcada" },
+  marcadas: { es: "marcadas" },
   "Mover para fila": { es: "Mover a la fila" },
   "Classifica esta conversa em outra fila de atendimento.": {
     es: "Clasifica esta conversación en otra fila de atención.",
