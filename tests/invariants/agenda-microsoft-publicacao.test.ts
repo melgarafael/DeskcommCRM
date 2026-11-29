@@ -5,6 +5,7 @@
  * 2. A fila só entrega o que foi marcado depois da escolha, e nunca com destino no Google.
  * 3. A mudança vinda do Outlook passa pelo núcleo e não sobrepõe outro compromisso.
  * 4. O evento criado pelo CRM não entra de novo como ocupação.
+ * 5. Duas organizações: cada membro enxerga só o próprio vínculo.
  */
 import { randomUUID } from "node:crypto";
 
@@ -20,7 +21,10 @@ const pool = new pg.Pool({
 
 const MICROSOFT = randomUUID();
 const AGENDA = randomUUID();
-const OUTRA_ORG = randomUUID();
+const SEM_VINCULO = randomUUID();
+const ORG_B = randomUUID();
+const MEMBRO_B = randomUUID();
+const MICROSOFT_B = randomUUID();
 const SERVICO = { role: "service_role" };
 
 async function como<T>(papel: string, claims: Record<string, unknown>, f: (c: pg.PoolClient) => Promise<T>) {
@@ -82,6 +86,20 @@ beforeAll(async () => {
      values ($1,$2,$3,'principal','Principal',true,'reader',true)`,
     [AGENDA, GOV_ORG, MICROSOFT],
   );
+  await pool.query("insert into auth.users(id, email) values ($1,$2)", [MEMBRO_B, `${MEMBRO_B}@invariant.test`]);
+  await pool.query("insert into organizations(id, slug, legal_name, display_name) values ($1,$2,'Org B','Org B')", [
+    ORG_B,
+    `outlook-b-${ORG_B}`,
+  ]);
+  await pool.query(
+    "insert into user_organizations(user_id, organization_id, role, accepted_at) values ($1,$2,'admin',now())",
+    [MEMBRO_B, ORG_B],
+  );
+  await pool.query(
+    `insert into calendar_connections(id, organization_id, user_id, provider, account_email, status)
+     values ($1,$2,$3,'microsoft_calendar','b@invariant.test','healthy')`,
+    [MICROSOFT_B, ORG_B, MEMBRO_B],
+  );
 });
 
 afterAll(() => pool.end());
@@ -109,13 +127,73 @@ describe("quem alcança o vínculo e as funções", () => {
       ]);
       expect((await c.query("select 1 from calendar_appointment_outlook where appointment_id=$1", [id])).rowCount).toBe(1);
       await c.query("select set_config('request.jwt.claims', $1, true)", [
-        JSON.stringify({ role: "authenticated", sub: OUTRA_ORG }),
+        JSON.stringify({ role: "authenticated", sub: SEM_VINCULO }),
       ]);
       expect((await c.query("select 1 from calendar_appointment_outlook where appointment_id=$1", [id])).rowCount).toBe(0);
       await expect(c.query("update calendar_appointment_outlook set state='removed'")).rejects.toMatchObject({
         code: "42501",
       });
     });
+  });
+});
+
+describe("isolamento entre duas organizações", () => {
+  it("cada membro lê só o vínculo da própria organização e não grava em nenhuma", async () => {
+    await como("postgres", SERVICO, async (c) => {
+      const doA = await marcar(c, "2030-05-07T10:00:00Z");
+      await vincular(c, doA, "ical-org-a");
+      const doB = randomUUID();
+      await c.query(
+        `insert into calendar_appointments(id, organization_id, owner_user_id, title, starts_at, ends_at, status)
+         values ($1,$2,$3,'Reunião B','2030-05-07T10:00:00Z','2030-05-07T11:00:00Z','confirmed')`,
+        [doB, ORG_B, MEMBRO_B],
+      );
+      await c.query(
+        `insert into calendar_appointment_outlook(organization_id, appointment_id, connection_id, external_calendar_id)
+         values ($1,$2,$3,'b')`,
+        [ORG_B, doB, MICROSOFT_B],
+      );
+
+      await c.query("set local role authenticated");
+      for (const [membro, propria] of [
+        [GOV_AGENT_A, GOV_ORG],
+        [MEMBRO_B, ORG_B],
+      ] as const) {
+        await c.query("select set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({ role: "authenticated", sub: membro }),
+        ]);
+        // Sem filtro: o que vier de outra organização aparece aqui.
+        const r = await c.query(
+          "select distinct organization_id from calendar_appointment_outlook where appointment_id = any($1::uuid[])",
+          [[doA, doB]],
+        );
+        expect(r.rows.map((l) => l.organization_id)).toEqual([propria]);
+      }
+
+      for (const escrita of [
+        `insert into calendar_appointment_outlook(organization_id, appointment_id, connection_id, external_calendar_id)
+         values ('${GOV_ORG}','${doA}','${MICROSOFT}','x')`,
+        "update calendar_appointment_outlook set state='removed'",
+        "delete from calendar_appointment_outlook",
+      ]) {
+        await c.query("savepoint s");
+        await expect(c.query(escrita)).rejects.toMatchObject({ code: "42501" });
+        await c.query("rollback to savepoint s");
+      }
+    });
+  });
+
+  it("o vínculo não aponta para conexão de outra organização", async () => {
+    await expect(
+      como("postgres", SERVICO, async (c) => {
+        const id = await marcar(c, "2030-05-08T10:00:00Z");
+        await c.query(
+          `insert into calendar_appointment_outlook(organization_id, appointment_id, connection_id, external_calendar_id)
+           values ($1,$2,$3,'x')`,
+          [GOV_ORG, id, MICROSOFT_B],
+        );
+      }),
+    ).rejects.toMatchObject({ code: "23503" });
   });
 });
 
