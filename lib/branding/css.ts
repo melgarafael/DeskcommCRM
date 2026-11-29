@@ -233,6 +233,34 @@ export const ESCOPO_DA_ORGANIZACAO = [
 
 export type EscopoDaMarca = typeof ESCOPO_DA_INSTALACAO | typeof ESCOPO_DA_ORGANIZACAO;
 
+/**
+ * O ESTILO NEUTRO da organização (tela Marca → "Botões e destaques: Neutro").
+ *
+ * A organização guarda a cor com papel `marca` (só identidade) e quer os botões
+ * em preto e branco. Não emitir nada não basta: a cor da INSTALAÇÃO continua
+ * pintando pela raiz (`:root:root`). Este bloco, no escopo da organização,
+ * devolve os tokens de ação aos valores do tema neutro do `globals.css` — a
+ * paleta zinc —, com a mesma especificidade que a cor da organização usaria.
+ * Valores fixos, todos `#rrggbb`: passam pela mesma régua de forma.
+ */
+const RAMPA_NEUTRA = ["#fafafa", "#f4f4f5", "#e4e4e7", "#d4d4d8", "#a1a1aa", "#71717a", "#52525b", "#3f3f46", "#27272a", "#18181b", "#09090b"] as const;
+const ACAO_NEUTRA = {
+  claro: { accent: "#18181b", fg: "#fafafa", hover: "#27272a", soft: "#f4f4f5" },
+  escuro: { accent: "#f2f2f2", fg: "#0b0b0c", hover: "#e4e4e7", soft: "#1a1a1e" },
+} as const;
+
+export function cssNeutroDaOrganizacao(): string {
+  return ESCOPO_DA_ORGANIZACAO.map(([seletor, tema]) => {
+    const a = ACAO_NEUTRA[tema];
+    const decls: Declaracao[] = GRAUS.map((grau, i): Declaracao => [`--color-accent-${grau}`, RAMPA_NEUTRA[i] ?? "#71717a"]);
+    decls.push(["--color-accent", a.accent], ["--color-accent-fg", a.fg], ["--color-accent-hover", a.hover], ["--color-accent-soft", a.soft]);
+    for (const [nome, valor] of decls) {
+      if (!ehNomeDeToken(nome) || !ehFormaDeValorPermitida(valor)) throw new Error("cssNeutroDaOrganizacao: token fora da régua");
+    }
+    return montarBloco(seletor, decls);
+  }).join("\n\n");
+}
+
 function montarBloco(seletor: string, decls: readonly Declaracao[]): string {
   const linhas = decls.map(([nome, valor]) => `  ${nome}: ${valor};`);
   return `${seletor} {\n${linhas.join("\n")}\n}`;

@@ -16,7 +16,7 @@ import { AppShell } from "./_components/AppShell";
 import { EstiloDaMarcaDaOrganizacao } from "./_components/EstiloDaMarcaDaOrganizacao";
 import { EstiloDoTemaDaExtensao } from "./_components/EstiloDoTemaDaExtensao";
 import { MfaEnrollGate } from "@/components/auth/MfaEnrollGate";
-import { cssDaMarca, ESCOPO_DA_ORGANIZACAO } from "@/lib/branding/css";
+import { cssDaMarca, cssNeutroDaOrganizacao, ESCOPO_DA_ORGANIZACAO } from "@/lib/branding/css";
 import { cssDaExtensaoDeTema, linhaBrutaDeTema, temaAplicavel } from "@/lib/extensions/tema";
 import { marcaDaInstalacao } from "@/lib/branding/instalacao";
 import { resolverMarcaDaOrganizacao } from "@/lib/branding/organizacao";
@@ -229,6 +229,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       // laço de retorno desta feature é a tela `/app/settings/marca`, que mostra
       // os motivos para quem pode consertá-los — o admin daquela organização.
       cssDaOrganizacao = cssDaMarca(marca.cor, ESCOPO_DA_ORGANIZACAO).css;
+      // Estilo NEUTRO (papel "marca"): a cor da organização é só identidade, e
+      // os botões voltam ao preto e branco do tema — por cima da cor da instalação.
+      if (marca.cor?.papel === "marca") {
+        cssDaOrganizacao = [cssDaOrganizacao, cssNeutroDaOrganizacao()].filter(Boolean).join("\n\n");
+      }
     }
 
     cssDoTemaDaExtensao = await temaDaExtensao;
