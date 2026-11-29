@@ -1,5 +1,11 @@
 "use client";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
+import {
+  DialogoDeAusencia,
+  ItensDeStatus,
+  PontoDeStatus,
+  useMeuStatus,
+} from "@/components/shell/StatusDoAtendente";
 import { useUser, useAuth } from "@/hooks/auth/AuthProvider";
 import {
   DropdownMenu,
@@ -31,6 +37,8 @@ export function UserMenu() {
   const { signOut } = useAuth();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const meuStatus = useMeuStatus();
+  const [ausenciaAberta, setAusenciaAberta] = useState(false);
 
   return (
     <div className="flex items-center gap-2">
@@ -54,11 +62,17 @@ export function UserMenu() {
       <ThemeToggle className="max-[359px]:hidden" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="rounded-full" aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>
+          <Button variant="ghost" size="icon" className="relative rounded-full" aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>
             <Avatar className="h-8 w-8">
               {user.avatar_url && <AvatarImage src={user.avatar_url} alt="" />}
               <AvatarFallback>{initials(user.full_name, user.email)}</AvatarFallback>
             </Avatar>
+            {meuStatus.podeAtender && meuStatus.carregado && (
+              <PontoDeStatus
+                status={meuStatus.status}
+                className="absolute bottom-1 right-1 size-2.5 ring-2 ring-background"
+              />
+            )}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-[220px]">
@@ -69,6 +83,12 @@ export function UserMenu() {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          {meuStatus.podeAtender && (
+            <>
+              <ItensDeStatus onAusente={() => setAusenciaAberta(true)} />
+              <DropdownMenuSeparator />
+            </>
+          )}
           {/*
             A PORTA DO MODO ADMINISTRADOR.
 
@@ -153,6 +173,9 @@ export function UserMenu() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {meuStatus.podeAtender && (
+        <DialogoDeAusencia open={ausenciaAberta} onOpenChange={setAusenciaAberta} />
+      )}
     </div>
   );
 }

@@ -93,6 +93,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     reject_human_assigned: z.literal(true).optional(),
     reject_open_pendencies: z.literal(true).optional(),
     idempotency_key: z.string().trim().min(1).max(200).optional(),
+    // Motivo do encerramento (migration 9591). Opcional no contrato; quem o
+    // torna obrigatório é a organização, ao cadastrar um motivo ativo.
+    close_reason_id: z.string().uuid().nullable().optional(),
   }).safeParse(body);
   if (!parsed.success) return fail("validation_failed", "Parâmetros de encerramento inválidos.", 422, { requestId });
 
@@ -157,6 +160,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           ? { expectedSectorId: parsed.data.expected_sector_id }
           : {}),
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        ...(parsed.data.close_reason_id !== undefined
+          ? { closeReasonId: parsed.data.close_reason_id }
+          : {}),
+        // Só a PESSOA na tela é cobrada: token, automação e integrações não têm
+        // diálogo para escolher, e travá-las por isso quebraria quem já integra.
+        cobrarMotivo: authz.via === "session" && authz.actor.type === "user",
       },
     );
 

@@ -46,6 +46,9 @@ function disponibilidade(windows: ScheduleWindow[]): AttendantAvailability {
     last_heartbeat_at: null,
     present: false,
     sector_ids: [],
+    pause_reason: null,
+    paused_at: null,
+    status: "offline",
   };
 }
 

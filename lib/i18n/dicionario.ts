@@ -2166,6 +2166,8 @@ export const DICIONARIO: Traducoes = {
   "Salvar responsáveis": { es: "Guardar responsables" },
   "Voltar ao padrão da organização": { es: "Volver al valor predeterminado de la organización" },
   "Responsáveis salvos.": { es: "Responsables guardados." },
+  "Setor de entrada": { es: "Sector de entrada" },
+  "Sem setor de entrada": { es: "Sin sector de entrada" },
   // ─── Regras de atendimento POR NÚMERO (#2331) ───
   "Como este número distribui": { es: "Cómo distribuye este número" },
   "Usar o padrão da organização": { es: "Usar el valor predeterminado de la organización" },
@@ -12423,6 +12425,11 @@ export const DICIONARIO: Traducoes = {
   "marcados como perdidos.": { es: "marcados como perdidos." },
   "selecionado": { es: "seleccionado" },
   "selecionados": { es: "seleccionados" },
+  // Confirmação de excluir em lote: a frase inteira mora aqui porque o "¿" de
+  // abertura do espanhol não existe no português — montada no componente com a
+  // palavra "Excluir" mais um "?" colado, a tela saía só com o fechamento.
+  "Excluir 1 {item}?": { es: "¿Eliminar 1 {item}?" },
+  "Excluir {n} selecionados?": { es: "¿Eliminar {n} seleccionados?" },
   "Mover para…": { es: "Mover a…" },
   "Atribuir a…": { es: "Asignar a…" },
   "Responsável…": { es: "Responsable…" },
@@ -23060,9 +23067,57 @@ export const DICIONARIO: Traducoes = {
     es: "Elige la fila a la que va esta conversación. Si está sin dueño, vuelve a la distribución.",
   },
   "Fila atual": { es: "Fila actual" },
+  "Transferir para a fila": { es: "Transferir a la fila" },
+  "A conversa foi para a fila, mas o responsável atual não pôde ser liberado.": {
+    es: "La conversación pasó a la fila, pero no se pudo liberar al responsable actual.",
+  },
+  "Escolha a fila": { es: "Elige la fila" },
+  "{n} atendentes": { es: "{n} agentes" },
+  "Soltar o responsável atual": { es: "Liberar al responsable actual" },
+  "A conversa fica com a fila e qualquer pessoa dela pode assumir. Desligado, quem já está nela continua responsável e o histórico registra a troca de fila.": {
+    es: "La conversación queda con la fila y cualquier persona de ella puede asumirla. Desactivado, quien ya está en ella sigue como responsable y el historial registra el cambio de fila.",
+  },
   "Nenhuma fila cadastrada.": { es: "Ninguna fila registrada." },
   "Movendo…": { es: "Moviendo…" },
   "Conversa movida para a fila.": { es: "Conversación movida a la fila." },
+  // Status do atendente: online / ausente com motivo / offline (migration 9590).
+  "Offline": { es: "Desconectado" },
+  "Meu status": { es: "Mi estado" },
+  "Ficar ausente": { es: "Ausentarme" },
+  "Enquanto estiver ausente, você não recebe conversas novas. Para voltar, escolha Online.": {
+    es: "Mientras estés ausente, no recibes conversaciones nuevas. Para volver, elige En línea.",
+  },
+  "Almoço": { es: "Almuerzo" },
+  "Intervalo": { es: "Descanso" },
+  "Treinamento": { es: "Capacitación" },
+  "Ex.: Consulta médica": { es: "Ej.: Cita médica" },
+  "{n} online": { es: "{n} en línea" },
+  "muda de setor": { es: "cambia de sector" },
+  // Motivo de encerramento (migration 9591).
+  "Motivos de encerramento": { es: "Motivos de cierre" },
+  "Ao encerrar uma conversa, a equipe escolhe um destes motivos.": {
+    es: "Al cerrar una conversación, el equipo elige uno de estos motivos.",
+  },
+  "Nenhum motivo ativo: encerrar continua sem perguntar o motivo. Cadastre o primeiro para passar a pedir.": {
+    es: "Ningún motivo activo: cerrar sigue sin preguntar el motivo. Registra el primero para empezar a pedirlo.",
+  },
+  "Não foi possível carregar os motivos.": { es: "No fue posible cargar los motivos." },
+  "Novo motivo": { es: "Nuevo motivo" },
+  "Ex.: Venda concluída": { es: "Ej.: Venta concluida" },
+  "Motivo do encerramento": { es: "Motivo del cierre" },
+  "Informe o nome do motivo (até 60 caracteres).": {
+    es: "Indica el nombre del motivo (hasta 60 caracteres).",
+  },
+  "Já existe um motivo com este nome.": { es: "Ya existe un motivo con este nombre." },
+  "Motivo não encontrado.": { es: "Motivo no encontrado." },
+  "Dados do motivo inválidos.": { es: "Datos del motivo no válidos." },
+  "Este motivo já foi usado em encerramentos. Desative-o em vez de apagar.": {
+    es: "Este motivo ya se usó en cierres. Desactívalo en lugar de borrarlo.",
+  },
+  "Motivo de encerramento inválido ou desativado.": {
+    es: "Motivo de cierre no válido o desactivado.",
+  },
+  "Escolha o motivo do encerramento.": { es: "Elige el motivo del cierre." },
   "Não foi possível mover a conversa de fila.": {
     es: "No se pudo mover la conversación de fila.",
   },
@@ -23612,6 +23667,9 @@ export const DICIONARIO: Traducoes = {
     es: "El negocio ya se creó en el embudo de destino. Revíselo antes de volver a intentarlo.",
   },
   "levados para": { es: "llevados a" },
+  // O verbo do toast no singular: a contagem sozinha não flexiona a palavra, e
+  // "1 levados para FUNIL" chegava à tela em todo lote de um negócio só.
+  "levado para": { es: "llevado a" },
   "Não foi possível levar este negócio.": { es: "No fue posible llevar este negocio." },
   "ficaram de fora pelo limite de 50 por vez. Selecione-os de novo para levar.": {
     es: "quedaron fuera por el límite de 50 por vez. Selecciónelos de nuevo para llevarlos.",

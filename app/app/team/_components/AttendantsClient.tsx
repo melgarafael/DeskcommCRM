@@ -220,6 +220,15 @@ function StatusBadge({ attendant, now }: { attendant: Attendant; now: Date }) {
   const t = useT();
   const a = attendant.availability;
   const ligado = !!a?.is_available;
+  // Ausente com motivo (migration 9590) vence: o plantão já está desligado no
+  // banco, e "Desligado" esconderia que a pessoa só saiu para o almoço.
+  if (a?.pause_reason) {
+    return (
+      <Badge variant="outline" className="border-warning text-warning" data-testid="selo-ausente">
+        {t("Ausente")} · {a.pause_reason}
+      </Badge>
+    );
+  }
   if (estaDePlantao({ isAvailable: ligado, schedule: a?.schedule }, now)) {
     return <Badge variant="default">{t("De plantão")}</Badge>;
   }

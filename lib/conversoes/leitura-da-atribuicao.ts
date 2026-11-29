@@ -17,6 +17,7 @@ import {
   type IdentificadoresGoogle,
 } from "@/lib/plataformas-de-anuncio/google/identificadores";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
+import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
@@ -31,7 +32,9 @@ export interface AtribuicaoParaEnvio {
    * Presente quando o clique foi capturado na PÁGINA (formulário): a identidade
    * que a plataforma casa é o `fbc`/`fbp` do navegador, e não o `ctwa_clid` da
    * conversa. Vem de `source_metadata` — `ad_click_source: "site"` marca a
-   * captura, e as duas chaves são o que o formulário mandou.
+   * captura, e as duas chaves são o que o formulário mandou. No lead que veio
+   * pelo link da página, o `fbc` é o que a estampa montou a partir do `fbclid`
+   * e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
    */
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
   identificadoresGoogle?: IdentificadoresGoogle;
@@ -75,10 +78,35 @@ export async function lerAtribuicao(
       ? (metadata as Record<string, unknown>)
       : {};
 
+  // Origem DEDUZIDA pelo horário do clique (`lib/leads/origem-por-horario.ts`)
+  // é palpite: serve para a ficha e para o relatório, nunca para conversão. A
+  // estampa dela grava `ad_platform: "site"` com as UTMs do clique, e sem esta
+  // guarda um `utm_source` da Meta mandaria a venda de quem talvez nem tenha
+  // visto o anúncio (#5190). É a mesma regra que deixa o clique do Google fora
+  // da dedução: conversão não se manda por palpite.
+  if (meta.origem_inferida_por === "horario") {
+    return { temAtribuicao: false, motivo: "sem_atribuicao" };
+  }
+
   const clique = typeof meta.ad_source_id === "string" ? meta.ad_source_id.trim() : "";
   const telefone = linha.phone_number ? linha.phone_number.replace(/\D/g, "") || null : null;
 
-  const fbc = typeof meta.fbc === "string" && meta.fbc.trim() !== "" ? meta.fbc.trim() : null;
+  const fbcGravado =
+    typeof meta.fbc === "string" && meta.fbc.trim() !== "" ? meta.fbc.trim() : null;
+  // A estampa da página grava o `fbc` junto do `fbclid` (`estamparOrigemDaPagina`).
+  // Quem foi estampado ANTES disso (#5190) tem só o `fbclid`: o `fbc` é montado
+  // aqui com `origem_capturada_em`, a hora em que a mensagem com o código foi
+  // lida, que é a mais próxima do clique que aquele contato guarda. Nunca com a
+  // hora da venda. `fbclid` que pode ter sido cortado em 200 e origem deduzida
+  // pelo horário ficam sem `fbc` e seguem só com o telefone.
+  const fbc =
+    fbcGravado ??
+    (meta.origem_inferida_por === "horario"
+      ? null
+      : fbcDoCliqueDaPagina(
+          meta.fbclid,
+          typeof meta.origem_capturada_em === "string" ? meta.origem_capturada_em : null,
+        ));
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
 
   // Quem chegou pela PÁGINA é reportado SEM clique — o `ctwa_clid` é o formato
@@ -192,6 +220,13 @@ export async function motivoDeContaDaEtapaGoogle(
  * Os `utm_source` que significam "anúncio da Meta". Lista fechada e explícita:
  * quem monta o link escolhe o texto, e casar por "contém face" pegaria
  * `facebook_organico` e mandaria venda orgânica para a conta de anúncios.
+ *
+ * `an`, `th` e `msg` são o que a Meta escreve quando o link do anúncio usa
+ * `utm_source={{site_source_name}}` e a entrega sai pela Audience Network, pelo
+ * Threads ou pelo Messenger (`fb` e `ig` são os outros dois valores da mesma
+ * macro). Sem eles, o lead da página que clicou num anúncio entregue nessas
+ * posições caía em `sem_atribuicao` (#5190). Continuam sendo valores exatos,
+ * nunca prefixo.
  */
 export const UTM_SOURCES_DA_META: ReadonlySet<string> = new Set([
   "meta",
@@ -199,6 +234,9 @@ export const UTM_SOURCES_DA_META: ReadonlySet<string> = new Set([
   "fb",
   "instagram",
   "ig",
+  "an",
+  "th",
+  "msg",
 ]);
 
 function utmDaMeta(valor: unknown): boolean {

@@ -86088,6 +86088,114 @@ grant execute on function public.fn_safe_close_conversation(
 
 notify pgrst, 'reload schema';
 
+-- ---- setor de entrada do canal: coluna e funções (migration 9513) ----
+-- Espelho da 9513, PRIMEIRA metade. Cria FUNÇÃO, então entra ANTES da VARREDURA
+-- anon. Os corpos são plpgsql: `attendant_sectors` e `conversations.sector_id`
+-- só nascem no apêndice da 0801/9062, mais abaixo, e plpgsql não os resolve na
+-- criação. A FK (que lê `attendant_sectors` na criação) e o gatilho estão no fim.
+alter table public.channel_routing_policies
+  add column if not exists sector_id uuid;
+
+create or replace function public.fn_conversation_apply_channel_sector()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- A guarda mora no corpo, não num WHEN do gatilho: um WHEN sobre
+  -- `new.sector_id` prende a coluna ao gatilho e o `drop column` da 9062
+  -- (fila-de-atendimento-destino.test.ts, upgrade) passa a ser recusado.
+  if new.sector_id is not null or new.channel_session_id is null then
+    return new;
+  end if;
+  -- A conversa é 1:1 por (organização, contato, número) e o contato que volta
+  -- tem a MESMA linha reaberta por UPDATE (fn_service_inbound). Só no INSERT,
+  -- quem já é cliente nunca entraria na fila. Na reabertura, a fila só é
+  -- aplicada quando a conversa está sem fila: uma transferência anterior fica.
+  if tg_op = 'UPDATE' and not (
+    old.status in ('closed', 'resolved', 'archived')
+    and new.status not in ('closed', 'resolved', 'archived')
+  ) then
+    return new;
+  end if;
+  -- Mesma leitura do claim (fn_channel_routing_claim): com o módulo desligado
+  -- a fila não manda, e gravá-la seria deixar uma fila sem tela que a mostre.
+  if not exists (
+    select 1 from public.platform_config pc
+     where pc.chave = 'MODULO_SETORES' and pc.valor = 'ligado'
+  ) then
+    return new;
+  end if;
+  select p.sector_id into new.sector_id
+    from public.channel_routing_policies p
+   where p.organization_id = new.organization_id
+     and p.channel_session_id = new.channel_session_id
+     and p.sector_id is not null;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_conversation_apply_channel_sector() from public, anon, authenticated;
+grant execute on function public.fn_conversation_apply_channel_sector() to service_role;
+
+create or replace function public.fn_set_channel_routing_with_sector(
+  p_org uuid, p_channel uuid, p_users uuid[], p_mode text,
+  p_default_assignee uuid, p_sector uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  result jsonb;
+begin
+  -- Definir a fila de entrada do número é gesto de admin (ADR-0008, "Quem
+  -- pode o quê"). As demais guardas (suporte de escrita, MFA, canal e membros
+  -- da organização) são as de fn_set_channel_routing, chamada logo abaixo.
+  if auth.uid() is null
+     or not (public.fn_role_at_least(p_org, 'admin') or public.fn_is_platform_admin_full()) then
+    raise exception 'routing_forbidden' using errcode = '42501';
+  end if;
+
+  result := public.fn_set_channel_routing(
+    p_org, p_channel, p_users, false, p_mode, p_default_assignee
+  );
+
+  if p_sector is not null then
+    if not exists (
+      select 1 from public.attendant_sectors
+       where organization_id = p_org and id = p_sector
+    ) then
+      raise exception 'routing_invalid_sector' using errcode = '22023';
+    end if;
+    -- Fila sem atendente ativo não recebe a entrada do número (ADR-0008,
+    -- risco "Fila sem membro"): toda conversa nova ficaria parada nela.
+    if not exists (
+      select 1 from public.attendant_sector_members m
+        join public.user_organizations u
+          on u.organization_id = m.organization_id and u.user_id = m.user_id
+       where m.organization_id = p_org and m.sector_id = p_sector
+         and u.revoked_at is null and u.role in ('agent', 'manager', 'admin')
+    ) then
+      raise exception 'routing_sector_without_members' using errcode = '22023';
+    end if;
+  end if;
+
+  update public.channel_routing_policies
+     set sector_id = p_sector
+   where organization_id = p_org and channel_session_id = p_channel;
+
+  return result || jsonb_build_object('sector_id', p_sector);
+end;
+$$;
+
+revoke all on function public.fn_set_channel_routing_with_sector(uuid, uuid, uuid[], text, uuid, uuid) from public, anon;
+grant execute on function public.fn_set_channel_routing_with_sector(uuid, uuid, uuid[], text, uuid, uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -86924,6 +87032,71 @@ revoke all on table public.storage_redaction_queue from authenticated;
 grant select on table public.storage_redaction_queue to authenticated;
 
 
+
+-- ---- ausência com motivo do atendente (migration 9590) ----
+-- Espelho idempotente da 9590. Cria FUNÇÃO, então entra ANTES da VARREDURA anon.
+alter table public.attendant_availability
+  add column if not exists pause_reason text,
+  add column if not exists paused_at timestamptz;
+
+-- Dado torto antes da constraint (auto-curativo): motivo em branco vira nulo.
+update public.attendant_availability
+   set pause_reason = null, paused_at = null
+ where pause_reason is not null and char_length(btrim(pause_reason)) = 0;
+
+alter table public.attendant_availability
+  drop constraint if exists attendant_availability_pause_reason_check;
+alter table public.attendant_availability
+  add constraint attendant_availability_pause_reason_check
+  check (pause_reason is null or char_length(btrim(pause_reason)) between 1 and 80);
+
+create or replace function public.fn_attendant_availability_pause_coherence()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  -- Regras, em ordem:
+  --   1. sem motivo → não há ausência (paused_at nulo);
+  --   2. o plantão foi LIGADO nesta escrita (false → true) → a pessoa voltou:
+  --      a ausência acaba, sem ela precisar limpar o motivo;
+  --   3. com motivo em qualquer outro caso → ausente: plantão desligado.
+  if new.pause_reason is null then
+    new.paused_at := null;
+    return new;
+  end if;
+  new.pause_reason := btrim(new.pause_reason);
+  if tg_op = 'UPDATE' and new.is_available and not old.is_available then
+    new.pause_reason := null;
+    new.paused_at := null;
+    return new;
+  end if;
+  -- Ausente com motivo: fora do plantão. O carimbo é de quando a ausência
+  -- começou — trocar só o motivo não reinicia o relógio.
+  new.is_available := false;
+  if tg_op = 'INSERT' or old.pause_reason is null then
+    new.paused_at := clock_timestamp();
+  else
+    new.paused_at := coalesce(old.paused_at, clock_timestamp());
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_attendant_availability_pause_coherence() from public, anon, authenticated;
+
+drop trigger if exists trg_attendant_availability_pause_coherence on public.attendant_availability;
+create trigger trg_attendant_availability_pause_coherence
+before insert or update on public.attendant_availability
+for each row
+execute function public.fn_attendant_availability_pause_coherence();
+
+comment on column public.attendant_availability.pause_reason is
+  'Motivo da ausência (migration 9590): não nulo = atendente AUSENTE, fora do plantão. Ligar is_available apaga o motivo (gatilho trg_attendant_availability_pause_coherence).';
+comment on column public.attendant_availability.paused_at is
+  'Quando a ausência atual começou (migration 9590). Nulo fora de ausência.';
+
+notify pgrst, 'reload schema';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -92757,11 +92930,10 @@ end $clone_aberto_unico$;
 
 notify pgrst, 'reload schema';
 
-
--- manifest: Registra o setor de entrada do canal e aplica o vínculo ao criar a conversa.
-alter table public.channel_routing_policies
-  add column if not exists sector_id uuid;
-
+-- ---- setor de entrada do canal: FK e gatilho (migration 9513) ----
+-- A SEGUNDA metade do espelho da 9513. Fica no fim porque a FK referencia
+-- `attendant_sectors`, que só nasce no apêndice da 0801/9062; o gatilho vem
+-- junto, depois da função da primeira metade. Não cria função: pode ficar aqui.
 do $$
 begin
   if not exists (
@@ -92778,62 +92950,204 @@ begin
 end;
 $$;
 
-create or replace function public.fn_conversation_apply_channel_sector()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  select p.sector_id into new.sector_id
-    from public.channel_routing_policies p
-   where p.organization_id = new.organization_id
-     and p.channel_session_id = new.channel_session_id
-     and p.sector_id is not null;
-  return new;
-end;
-$$;
-
-revoke execute on function public.fn_conversation_apply_channel_sector() from public, anon, authenticated;
-grant execute on function public.fn_conversation_apply_channel_sector() to service_role;
-
 drop trigger if exists trg_conversation_apply_channel_sector on public.conversations;
 create trigger trg_conversation_apply_channel_sector
-before insert on public.conversations
+before insert or update of status on public.conversations
 for each row
-when (new.sector_id is null and new.channel_session_id is not null)
 execute function public.fn_conversation_apply_channel_sector();
 
-create or replace function public.fn_set_channel_routing_with_sector(
-  p_org uuid, p_channel uuid, p_users uuid[], p_mode text,
-  p_default_assignee uuid, p_sector uuid
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  result jsonb;
-begin
-  result := public.fn_set_channel_routing(
-    p_org, p_channel, p_users, false, p_mode, p_default_assignee
+notify pgrst, 'reload schema';
+
+-- ---- auth.uid() uma vez por consulta nas 20 policies do lint auth_rls_initplan (migration 9517) ----
+-- Espelho da 9517. Fica no FIM de propósito: `alter policy` troca só a
+-- expressão, e as definições anteriores destas policies (corpo do dump e
+-- apêndices anteriores) as recriam com `auth.uid()` direto a cada update. A
+-- que vale é a última. Não cria função: pode ficar depois da VARREDURA anon.
+-- Gate: tests/invariants/rls-auth-uid-uma-vez-por-consulta.test.ts.
+alter policy attendant_availability_delete on public.attendant_availability
+  using (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy attendant_availability_insert on public.attendant_availability
+  with check (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy attendant_availability_update on public.attendant_availability
+  using (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))))
+  with check (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy calendar_availability_exceptions_write on public.calendar_availability_exceptions
+  using (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))))
+  with check (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy calendar_connection_calendars_select on public.calendar_connection_calendars
+  using (((select public.fn_is_platform_admin()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (EXISTS ( SELECT 1
+   FROM public.calendar_connections c
+  WHERE ((c.id = calendar_connection_calendars.connection_id) AND ((c.user_id = (select auth.uid())) OR public.fn_role_at_least(c.organization_id, 'manager'::text))))))));
+
+alter policy calendar_connections_dono_ou_manager_read on public.calendar_connections
+  using (((select public.fn_is_platform_admin()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy conversation_notes_delete on public.conversation_notes
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND ((created_by_user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))));
+
+alter policy conversation_notes_insert on public.conversation_notes
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND (created_by_user_id = (select auth.uid())) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))));
+
+alter policy conversation_notes_update on public.conversation_notes
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND ((created_by_user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))))
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND ((created_by_user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))));
+
+alter policy tenant_isolation_conversation_participants_select on public.conversation_participants
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND (user_id = (select auth.uid()))));
+
+alter policy conversations_select on public.conversations
+  using ((( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_conversation_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.org_wide_read)) OR ((assigned_to_user_id = (select auth.uid())) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_conversation_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((assigned_to_user_id IS NULL) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_conversation_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.sees_unassigned))) OR (EXISTS ( SELECT 1
+   FROM public.conversation_participants cp
+  WHERE ((cp.conversation_id = conversations.id) AND (cp.organization_id = conversations.organization_id) AND (cp.user_id = (select auth.uid())) AND (cp.left_at IS NULL) AND (NOT (EXISTS ( SELECT 1
+           FROM public.contacts pc
+          WHERE ((pc.id = conversations.contact_id) AND (pc.organization_id = conversations.organization_id) AND pc.is_personal))))))) OR ((sector_id IS NOT NULL) AND ((organization_id, sector_id) IN ( SELECT s.organization_id,
+    s.sector_id
+   FROM public.fn_conversation_sector_scope() s(organization_id, sector_id))) AND (NOT (EXISTS ( SELECT 1
+   FROM public.contacts pc
+  WHERE ((pc.id = conversations.contact_id) AND (pc.organization_id = conversations.organization_id) AND pc.is_personal)))))));
+
+alter policy crm_lead_activities_select on public.crm_lead_activities
+  using (((EXISTS ( SELECT 1
+   FROM public.crm_leads l
+  WHERE ((l.id = crm_lead_activities.lead_id) AND (( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.org_wide_read)) OR ((l.owner_user_id = (select auth.uid())) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((l.owner_user_id IS NULL) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.sees_unassigned))))))) OR ((lead_id IS NULL) AND (( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.org_wide_read))))));
+
+alter policy crm_lead_links_select on public.crm_lead_links
+  using ((EXISTS ( SELECT 1
+   FROM public.crm_leads l
+  WHERE ((l.id = crm_lead_links.lead_id) AND (( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.org_wide_read)) OR ((l.owner_user_id = (select auth.uid())) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((l.owner_user_id IS NULL) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.sees_unassigned))))))));
+
+alter policy crm_leads_select on public.crm_leads
+  using ((( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.org_wide_read)) OR ((owner_user_id = (select auth.uid())) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((owner_user_id IS NULL) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.sees_unassigned)))));
+
+alter policy message_templates_select on public.message_templates
+  using ((((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((owner_user_id IS NULL) OR (owner_user_id = (select auth.uid())))) OR (select public.fn_is_platform_admin())));
+
+alter policy message_templates_write on public.message_templates
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (((owner_user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'agent'::text)) OR ((owner_user_id IS NULL) AND public.fn_role_at_least(organization_id, 'manager'::text)))))
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (((owner_user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'agent'::text)) OR ((owner_user_id IS NULL) AND public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy message_participant_reply_is_not_history_update on public.messages
+  using ((((sent_by_user_id = (select auth.uid())) AND (direction = 'outbound'::text) AND (sent_via = ANY (ARRAY['user'::text, 'crm'::text]))) OR (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.id = messages.conversation_id) AND (c.organization_id = messages.organization_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))))
+  with check ((EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.id = messages.conversation_id) AND (c.organization_id = messages.organization_id) AND (public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id) OR ((messages.sent_by_user_id = (select auth.uid())) AND (messages.direction = 'outbound'::text) AND (messages.sent_via = ANY (ARRAY['user'::text, 'crm'::text]))))))));
+
+alter policy tenant_isolation_organization_extensions_select on public.organization_extensions
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((EXISTS ( SELECT 1
+   FROM public.user_organizations u
+  WHERE ((u.organization_id = organization_extensions.organization_id) AND (u.user_id = (select auth.uid())) AND (u.accepted_at IS NOT NULL) AND (u.revoked_at IS NULL)))) OR (EXISTS ( SELECT 1
+   FROM ( SELECT public.fn_support_context() AS s) c
+  WHERE (((c.s ->> 'status'::text) = 'active'::text) AND (((c.s ->> 'organization_id'::text))::uuid = organization_extensions.organization_id)))))));
+
+alter policy push_subscriptions_own on public.push_subscriptions
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'viewer'::text)))
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'viewer'::text)));
+
+alter policy user_orgs_select on public.user_organizations
+  using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
+
+notify pgrst, 'reload schema';
+
+-- ---- motivo de encerramento da conversa (migration 9591) ----
+-- Espelho idempotente da 9591. Sem função nova: pode ficar no fim.
+create table if not exists public.conversation_close_reasons (
+  id              uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name            text not null check (char_length(btrim(name)) between 1 and 60),
+  is_active       boolean not null default true,
+  sort_order      integer not null default 0,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (organization_id, id)
+);
+
+create unique index if not exists conversation_close_reasons_org_name_unique
+  on public.conversation_close_reasons (organization_id, lower(btrim(name)));
+
+create table if not exists public.conversation_close_records (
+  organization_id   uuid not null references public.organizations(id) on delete cascade,
+  conversation_id   uuid not null references public.conversations(id) on delete cascade,
+  service_revision  bigint not null,
+  reason_id         uuid not null,
+  closed_by_user_id uuid references auth.users(id) on delete set null,
+  created_at        timestamptz not null default now(),
+  primary key (organization_id, conversation_id, service_revision),
+  -- Motivo não se apaga: desativa. A FK sem cascata impede que o histórico
+  -- perca a explicação de um encerramento.
+  foreign key (organization_id, reason_id)
+    references public.conversation_close_reasons (organization_id, id)
+);
+
+create index if not exists conversation_close_records_reason
+  on public.conversation_close_records (organization_id, reason_id, created_at desc);
+
+alter table public.conversation_close_reasons enable row level security;
+alter table public.conversation_close_records enable row level security;
+
+revoke all on public.conversation_close_reasons, public.conversation_close_records
+  from public, anon, authenticated, service_role;
+grant select on public.conversation_close_reasons, public.conversation_close_records to authenticated;
+grant select, insert, update, delete
+  on public.conversation_close_reasons, public.conversation_close_records to service_role;
+
+drop policy if exists tenant_isolation_conversation_close_reasons_select on public.conversation_close_reasons;
+create policy tenant_isolation_conversation_close_reasons_select on public.conversation_close_reasons
+  for select to authenticated
+  using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+
+-- O registro só aparece a quem VÊ a conversa: o `exists` roda sob a RLS de
+-- `conversations`, então o modo de visibilidade da organização vale aqui também.
+drop policy if exists tenant_isolation_conversation_close_records_select on public.conversation_close_records;
+create policy tenant_isolation_conversation_close_records_select on public.conversation_close_records
+  for select to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and exists (
+      select 1 from public.conversations c
+       where c.id = conversation_close_records.conversation_id
+         and c.organization_id = conversation_close_records.organization_id
+    )
   );
 
-  if p_sector is not null and not exists (
-    select 1 from public.attendant_sectors
-     where organization_id = p_org and id = p_sector
-  ) then
-    raise exception 'routing_invalid_sector' using errcode = '22023';
-  end if;
+comment on table public.conversation_close_reasons is
+  'Motivos de encerramento da organização (migration 9591). Nome único por organização (lower/btrim). Escrita só pelas rotas /api/v1/settings/close-reasons (manager+). Com motivo ativo, encerrar pela tela exige escolher um.';
+comment on table public.conversation_close_records is
+  'O motivo de cada encerramento (migration 9591): um por episódio (organization_id, conversation_id, service_revision). Escrito pelo servidor depois do encerramento.';
 
-  update public.channel_routing_policies
-     set sector_id = p_sector
-   where organization_id = p_org and channel_session_id = p_channel;
-
-  return result || jsonb_build_object('sector_id', p_sector);
-end;
-$$;
-
-revoke all on function public.fn_set_channel_routing_with_sector(uuid, uuid, uuid[], text, uuid, uuid) from public, anon;
-grant execute on function public.fn_set_channel_routing_with_sector(uuid, uuid, uuid[], text, uuid, uuid) to authenticated;
+notify pgrst, 'reload schema';

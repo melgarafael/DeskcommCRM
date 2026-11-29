@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import type { AvailabilitySchedule, RoutingConfig } from "@/lib/schemas/routing";
+import type { StatusDoAtendente } from "@/lib/atendimento/status-do-atendente";
 
 export interface AttendantAvailability {
   user_id: string;
@@ -40,6 +41,11 @@ export interface AttendantAvailability {
    * ser o conjunto — e quem só quer saber "tem fila?" olha o tamanho.
    */
   sector_ids: string[];
+  /** Motivo da ausência (migration 9590); null = não está ausente. */
+  pause_reason: string | null;
+  paused_at: string | null;
+  /** online / ausente / offline, derivado no servidor (`statusDoAtendente`). */
+  status: StatusDoAtendente;
 }
 
 export const ATTENDANTS_KEY = ["team", "attendants"] as const;
@@ -66,6 +72,47 @@ export interface AvailabilityUpdate {
   is_available?: boolean;
   capacity?: number;
   schedule?: AvailabilitySchedule;
+  pause_reason?: string | null;
+}
+
+/**
+ * O gesto do seletor de status: online, ausente com motivo ou offline.
+ *
+ * Cada status vira UM patch, e é aqui que mora a tradução — a tela só escolhe.
+ * Ausente manda só o motivo: quem desliga o plantão é o gatilho do banco.
+ */
+export function patchDoStatus(
+  status: StatusDoAtendente,
+  motivo?: string,
+): AvailabilityUpdate {
+  if (status === "online") return { is_available: true, pause_reason: null };
+  if (status === "away") return { pause_reason: (motivo ?? "").trim() };
+  return { is_available: false, pause_reason: null };
+}
+
+export function useDefinirMeuStatus() {
+  const qc = useQueryClient();
+  const t = useT();
+  return useMutation({
+    mutationFn: async ({
+      userId,
+      status,
+      motivo,
+    }: {
+      userId: string;
+      status: StatusDoAtendente;
+      motivo?: string;
+    }) =>
+      apiClient.patch<{ data: AttendantAvailability }>(
+        `/api/v1/attendants/availability/${userId}`,
+        patchDoStatus(status, motivo),
+      ),
+    onError: (err) => showApiError(err),
+    onSuccess: () => {
+      toast.success(t("Status atualizado."));
+      qc.invalidateQueries({ queryKey: ATTENDANTS_KEY });
+    },
+  });
 }
 
 /** PATCH disponibilidade de um atendente (próprio OU manager+; a API enforça). */

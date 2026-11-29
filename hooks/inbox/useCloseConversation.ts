@@ -21,6 +21,11 @@ interface CloseArgs {
    * que ninguém fez.
    */
   devolver_ao_automatico?: boolean;
+  /**
+   * Motivo do encerramento (migration 9591). Ausente = nenhum; a rota recusa
+   * (422 `close_reason_required`) quando a organização tem motivo ativo.
+   */
+  close_reason_id?: string;
 }
 
 /**
@@ -41,12 +46,17 @@ export function useCloseConversation() {
 
   return useMutation({
     mutationFn: async (args: CloseArgs) => {
-      const corpo: { expected_revision?: number; devolver_ao_automatico?: boolean } = {
+      const corpo: {
+        expected_revision?: number;
+        devolver_ao_automatico?: boolean;
+        close_reason_id?: string;
+      } = {
         expected_revision: args.expected_revision,
       };
       if (args.devolver_ao_automatico !== undefined) {
         corpo.devolver_ao_automatico = args.devolver_ao_automatico;
       }
+      if (args.close_reason_id) corpo.close_reason_id = args.close_reason_id;
       return apiClient.post<RespostaDeFechamento>(
         `/api/v1/conversations/${args.conversation_id}/close`,
         corpo,
