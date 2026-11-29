@@ -1,6 +1,5 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
 import { useEffect, useState } from "react";
 
 import { copyToClipboard } from "@/lib/clipboard";
@@ -25,8 +24,8 @@ export default function GlobalError({
   }, []);
 
   useEffect(() => {
-    const id = Sentry.captureException(error);
-    setEventId(id);
+    // SDK sob demanda: a tela de erro é rara, e o pacote inicial não paga por ela.
+    void import("@sentry/nextjs").then((Sentry) => setEventId(Sentry.captureException(error)));
   }, [error]);
 
   const displayId = eventId ?? error.digest ?? "—";

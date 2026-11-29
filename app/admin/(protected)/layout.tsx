@@ -5,6 +5,8 @@ import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { instalacaoSemSmtp } from "@/lib/email/estado";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 export default async function ProtectedAdminLayout({ children }: { children: ReactNode }) {
   const { user } = await requirePlatformAdmin();
@@ -27,7 +29,7 @@ export default async function ProtectedAdminLayout({ children }: { children: Rea
     instalacaoSemSmtp(),
   ]);
   return (
-    <IdiomaProvider locale={locale}>
+    <IdiomaProvider locale={locale} traducoes={tabelaDoIdioma(normalizarIdioma(locale))}>
       <AdminShell userEmail={user.email ?? ""} modulosLigados={modulos} semSmtp={semSmtp}>
         {children}
       </AdminShell>

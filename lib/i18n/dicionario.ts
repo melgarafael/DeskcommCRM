@@ -18569,6 +18569,27 @@ export const DICIONARIO: Traducoes = {
  * português, que é exatamente o comportamento de antes desta feature. Uma
  * tradução parcial não pode deixar a tela PIOR do que estava.
  */
+const recortes: Partial<Record<Idioma, Readonly<Record<string, string>>>> = {};
+
+/**
+ * As frases de UM idioma, para o servidor entregar ao navegador (ver
+ * `traducoes-registradas.ts`). Português não tem recorte: é a chave.
+ * Memoizado por idioma — o dicionário não muda com o processo no ar.
+ */
+export function tabelaDoIdioma(idioma: Idioma): Readonly<Record<string, string>> | undefined {
+  if (idioma === "pt-BR") return undefined;
+  const pronto = recortes[idioma];
+  if (pronto) return pronto;
+  const chave = idioma as Exclude<Idioma, "pt-BR">;
+  const tabela: Record<string, string> = {};
+  for (const [texto, linha] of Object.entries(DICIONARIO)) {
+    const v = linha[chave];
+    if (v) tabela[texto] = v;
+  }
+  recortes[idioma] = tabela;
+  return tabela;
+}
+
 export function traduzir(texto: string, idioma: Idioma): string {
   if (idioma === "pt-BR") return texto;
   return DICIONARIO[texto]?.[idioma] ?? entradaDoCatalogo(idioma, texto) ?? texto;

@@ -1,7 +1,10 @@
 "use client";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
-import { traduzir } from "./dicionario";
+// No navegador este caminho aponta para `dicionario-navegador.ts` (alias do
+// next.config.ts): a tabela não entra no pacote, chega pelo prop `traducoes`.
+import { traduzir } from "@/lib/i18n/dicionario";
+import { registrarTraducoes, tabelaRegistrada } from "./traducoes-registradas";
 import { normalizarIdioma, IDIOMA_PADRAO, type Idioma } from "./idiomas";
 
 /**
@@ -37,9 +40,10 @@ import { normalizarIdioma, IDIOMA_PADRAO, type Idioma } from "./idiomas";
  * essa reconciliação o estado local venceria para sempre e uma gravação que
  * FALHOU continuaria parecendo aplicada.
  */
-const Ctx = createContext<{ idioma: Idioma; aplicar: (i: Idioma) => void }>({
+const Ctx = createContext<{ idioma: Idioma; aplicar: (i: Idioma) => void; versao: number }>({
   idioma: IDIOMA_PADRAO,
   aplicar: () => {},
+  versao: 0,
 });
 
 /**
@@ -60,13 +64,37 @@ export function idiomaAtual(): Idioma {
 
 export function IdiomaProvider({
   locale,
+  traducoes,
   children,
 }: {
   locale: string | null | undefined;
+  /**
+   * As frases do idioma do servidor, já recortadas (`tabelaDoIdioma`). Ausente
+   * em português. Registradas ANTES dos filhos renderizarem: a hidratação lê o
+   * mesmo texto que o servidor escreveu.
+   */
+  traducoes?: Readonly<Record<string, string>>;
   children: React.ReactNode;
 }) {
   const doServidor = normalizarIdioma(locale);
+  registrarTraducoes(doServidor, traducoes);
   const [idioma, setIdioma] = useState<Idioma>(doServidor);
+  const [versao, setVersao] = useState(0);
+
+  // Troca de idioma pelo seletor (ou idioma sem frases entregues): baixa o
+  // dicionário completo NESSA hora, num pedaço separado do pacote. Até chegar,
+  // a tela fica em português — a mesma degradação de uma frase sem tradução.
+  useEffect(() => {
+    if (idioma === "pt-BR" || tabelaRegistrada(idioma)) return;
+    let ativo = true;
+    void import("./dicionario").then((m) => {
+      registrarTraducoes(idioma, m.tabelaDoIdioma(idioma) ?? {});
+      if (ativo) setVersao((v) => v + 1);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [idioma]);
 
   useEffect(() => {
     setIdioma(doServidor);
@@ -84,16 +112,18 @@ export function IdiomaProvider({
     };
   }, [idioma]);
 
-  const valor = useMemo(() => ({ idioma, aplicar: setIdioma }), [idioma]);
+  const valor = useMemo(() => ({ idioma, aplicar: setIdioma, versao }), [idioma, versao]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 
 /** `t("Assumir")` → "Asumir" para quem escolheu espanhol. */
 export function useT(): (texto: string) => string {
-  const { idioma } = useContext(Ctx);
+  const { idioma, versao } = useContext(Ctx);
   // Identidade estável: sem isto, todo `useMemo`/`useEffect` que dependa de `t`
-  // reexecutaria a cada render.
-  return useMemo(() => (texto: string) => traduzir(texto, idioma), [idioma]);
+  // reexecutaria a cada render. `versao` muda quando as frases de um idioma
+  // acabam de chegar, e é o que faz a tela trocar para elas.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => (texto: string) => traduzir(texto, idioma), [idioma, versao]);
 }
 
 /** O idioma em vigor, para quem precisa do código e não da tradução. */

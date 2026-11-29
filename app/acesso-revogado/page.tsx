@@ -5,6 +5,7 @@ import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { signOut } from "@/app/actions/auth/signOut";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
 
 export const metadata = { title: "Acesso revogado" };
 
@@ -36,7 +37,7 @@ export default async function AcessoRevogadoPage() {
   );
 
   return (
-    <IdiomaProvider locale={idioma}>
+    <IdiomaProvider locale={idioma} traducoes={tabelaDoIdioma(normalizarIdioma(idioma))}>
       <main className="flex min-h-screen items-center justify-center p-8">
         <Card className="w-full max-w-md space-y-4 p-8 text-center">
           <h1 className="text-2xl font-semibold">{traduzir("Acesso revogado", idioma)}</h1>

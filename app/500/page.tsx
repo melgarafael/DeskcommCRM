@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
 
 /**
  * `/500` — irmã de `/403` e `/503`, e faltava.
@@ -31,7 +32,7 @@ export default async function InternalErrorPage() {
   );
 
   return (
-    <IdiomaProvider locale={idioma}>
+    <IdiomaProvider locale={idioma} traducoes={tabelaDoIdioma(normalizarIdioma(idioma))}>
       <main className="flex min-h-screen items-center justify-center p-8">
         <Card className="w-full max-w-md p-8 text-center">
           <h1 className="text-2xl font-semibold">{traduzir("500 — Erro interno", idioma)}</h1>

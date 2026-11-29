@@ -73,6 +73,16 @@ const nextConfig: NextConfig = {
     ],
   },
   reactStrictMode: true,
+  // O dicionário de traduções (milhares de linhas) era o maior arquivo de
+  // JavaScript do navegador, baixado até em português. No navegador, quem pede
+  // `@/lib/i18n/dicionario` recebe a versão sem tabela, que lê as frases que o
+  // servidor entrega ao IdiomaProvider (ver lib/i18n/traducoes-registradas.ts).
+  // Servidor, testes e scripts seguem com o arquivo completo.
+  turbopack: {
+    resolveAlias: {
+      "@/lib/i18n/dicionario": { browser: "./lib/i18n/dicionario-navegador.ts" },
+    },
+  },
   // Build local numa VPS pequena: a checagem de tipos do `next build` não cabe
   // em ~4 GB de RAM. Só pula com `DESKCOMM_BUILD_SEM_TIPOS=1` explícito; o CI
   // e a imagem oficial continuam checando (e `pnpm typecheck` segue no `verify`).

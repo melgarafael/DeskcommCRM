@@ -4,6 +4,8 @@ import { marcaDaSaida } from "@/lib/branding/saida";
 import { createClient } from "@/lib/supabase/server";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /**
  * A casca das telas de acesso — login, cadastro, recuperação, MFA, confirmar acesso.
@@ -58,7 +60,7 @@ export default async function PublicLayout({ children }: { children: React.React
   const locale = await idiomaDoVisitante((user?.user_metadata?.locale as string | undefined) ?? null);
 
   return (
-    <IdiomaProvider locale={locale}>
+    <IdiomaProvider locale={locale} traducoes={tabelaDoIdioma(normalizarIdioma(locale))}>
       <div className="flex min-h-screen items-center justify-center bg-background p-6">
         <div className="w-full max-w-sm space-y-6">
           {marca.logoUrl || marca.logoDarkUrl ? (

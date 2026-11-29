@@ -18,6 +18,8 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { ehOperante, tipoDaSuspensao } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 export const dynamic = "force-dynamic";
 
@@ -100,7 +102,7 @@ export default async function AccountSuspendedPage({
   const pedidoAberto = administra ? pedidoValido : undefined;
 
   return (
-    <IdiomaProvider locale={idioma}>
+    <IdiomaProvider locale={idioma} traducoes={tabelaDoIdioma(normalizarIdioma(idioma))}>
       <main className="flex min-h-screen flex-col items-center gap-8 p-4 sm:p-8">
         <Card className="w-full max-w-md space-y-4 p-8 text-center">
           <h1 className="text-2xl font-semibold">{t("Conta suspensa")}</h1>

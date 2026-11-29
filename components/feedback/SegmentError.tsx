@@ -1,6 +1,5 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
 import { useEffect, useState } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { Button } from "@/components/ui/button";
@@ -19,10 +18,14 @@ export function SegmentError({ error, reset, segment }: SegmentErrorProps) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const id = Sentry.captureException(error, {
-      tags: segment ? { segment } : undefined,
-    });
-    setEventId(id);
+    // SDK sob demanda: a tela de erro é rara, e o pacote inicial não paga por ela.
+    void import("@sentry/nextjs").then((Sentry) =>
+      setEventId(
+        Sentry.captureException(error, {
+          tags: segment ? { segment } : undefined,
+        }),
+      ),
+    );
   }, [error, segment]);
 
   const displayId = eventId ?? error.digest ?? "—";
