@@ -64,6 +64,11 @@ interface Props {
    */
   mostrarAutomatico?: boolean;
   /**
+   * O SETOR em que a conversa está, já resolvido pela lista. Ausente = conversa
+   * sem setor (ou módulo Setores desligado): nenhum badge.
+   */
+  setor?: { name: string; color: string | null };
+  /**
    * A org tem atendimento automático de pé? Vem por PROP e não por hook: um hook
    * por linha faria 50 assinaturas de query na mesma lista para responder a MESMA
    * pergunta org-wide. `undefined` = "não sei", e a função trata isso como "não
@@ -187,6 +192,7 @@ export function ConversationListItem({
   onAlternarSelecao,
   onAlternarExemplo,
   mencionado = false,
+  setor,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -512,6 +518,20 @@ export function ConversationListItem({
             ))}
             {overflow > 0 && (
               <span className="text-[10px] text-text-muted" title={hiddenTags.join(", ")}>+{overflow}</span>
+            )}
+            {setor && (
+              <Badge
+                variant="outline"
+                className="h-4 min-w-0 max-w-[9rem] gap-1 truncate px-1.5 text-[10px] font-normal text-text-muted"
+                title={`${t("Setor")}: ${setor.name}`}
+              >
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full bg-text-muted"
+                  style={setor.color ? { backgroundColor: setor.color } : undefined}
+                />
+                <span className="truncate">{setor.name}</span>
+              </Badge>
             )}
             {mostrarAtendente && comando.quem === "humano" && (
               <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} compacto />
