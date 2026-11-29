@@ -35,9 +35,9 @@ interface MembroDto {
  * Quem foi revogado sai da lista: o filtro por pessoa é para quem atende hoje, e
  * uma agenda com ex-funcionário na barra confunde sem informar.
  */
-export function usePessoasDaAgenda() {
+export function usePessoasDaAgenda(orgId?: string) {
   return useQuery({
-    queryKey: ["agenda", "pessoas"],
+    queryKey: orgId ? ["agenda", "pessoas", orgId] : ["agenda", "pessoas"],
     queryFn: async (): Promise<Pessoa[]> => {
       try {
         const r = await apiClient.get<{ data: MembroDto[] }>(ROTA_DA_LISTA_DE_PESSOAS);

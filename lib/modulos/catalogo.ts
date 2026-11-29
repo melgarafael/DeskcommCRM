@@ -78,6 +78,11 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "e a IA marca, remarca e cancela pelo Amigo. Cada empresa cadastra o próprio token. " +
       "Contribuição de @jadsonlsouza, PR #4227.",
   },
+  {
+    slug: "studio",
+    nome: "Assistente do CRM e Studio visual",
+    descricao: "Conversa do operador, painéis dos editores, ajuda no primeiro acesso e espaços visuais. Cada empresa ativa o assistente em Configurações da organização.",
+  },
 ];
 
 export function moduloDoCatalogo(slug: string): ModuloCatalogo | undefined {

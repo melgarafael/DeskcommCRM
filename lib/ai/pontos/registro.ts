@@ -306,6 +306,38 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
     registraEm: "llm_calls",
   },
   {
+    id: "gerencial_chat",
+    rotulo: "Consultar indicadores com assistente",
+    oQueFaz: "Explica oportunidades e números consultados na organização, sem alterar registros.",
+    papel: "melhorar",
+    exige: {},
+    emissor: "app/api/v1/assistente-gerencial/conversa/route.ts",
+    sintomaDeFalha: "O assistente avisa que não conseguiu consultar os indicadores da empresa.",
+    registraEm: "llm_calls",
+  },
+  {
+    id: "gerencial_followup",
+    rotulo: "Sugerir fluxo de follow-up com IA",
+    oQueFaz: "Transforma uma descrição em rascunho de follow-up para revisão humana.",
+    papel: "melhorar",
+    exige: { tools: true },
+    emissor: "app/api/v1/assistente-gerencial/fluxo/route.ts",
+    sintomaDeFalha: "O editor não recebe a sugestão; o rascunho existente permanece intacto.",
+    registraEm: "llm_calls",
+  },
+  {
+    id: "gerencial_automacao",
+    rotulo: "Sugerir automação com IA",
+    oQueFaz:
+      "Transforma uma instrução em alterações no rascunho de uma automação, sempre sujeitas à revisão humana.",
+    papel: "melhorar",
+    exige: { tools: true },
+    emissor: "app/api/v1/assistente-gerencial/automacao/route.ts",
+    sintomaDeFalha:
+      "O editor preserva o rascunho atual e informa que a sugestão não pôde ser preparada.",
+    registraEm: "llm_calls",
+  },
+  {
     id: "proposal_assistant",
     rotulo: "Ajustar proposta por instrução",
     oQueFaz:

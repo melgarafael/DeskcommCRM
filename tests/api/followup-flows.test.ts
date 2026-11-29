@@ -514,6 +514,16 @@ describe("PATCH /api/v1/ai/followup-flows/:id", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST /api/v1/ai/followup-flows/:id/publish", () => {
+  it("recusa publicar se outra sessão salvou desde a confirmação", async () => {
+    const id = "33333333-3333-4333-8333-333333333333";
+    const db = makeDb([{ id, organization_id: ORG_ID, status: "draft", draft_graph: null,
+      updated_at: "2026-11-01T00:00:01Z" }], []);
+    session("manager", db);
+    const request = req("POST");
+    request.headers.set("X-Draft-Version", "2026-11-01T00:00:00Z");
+    const { POST } = await import("@/app/api/v1/ai/followup-flows/[id]/publish/route");
+    expect((await POST(request, ctx(id))).status).toBe(409);
+  });
   it("draft_graph null → 422 validation_failed com details.errors", async () => {
     const db = makeDb(
       [{ id: "33333333-3333-4333-8333-333333333333", organization_id: ORG_ID, status: "draft", draft_graph: null }],

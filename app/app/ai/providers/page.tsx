@@ -1,3 +1,6 @@
+import { requireRole } from "@/lib/auth/require-role";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/studio/modulo";
+import { custoDoAssistente } from "@/lib/assistente-gerencial/custo";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -26,5 +29,8 @@ export default async function ProvedoresPage() {
   if (!activeOrg) redirect("/app");
   if (ROLE_RANK[activeOrg.role] < ROLE_RANK.manager) redirect("/403");
 
-  return <PainelDeProvedores />;
+  if (!(await assistenteHabilitado(activeOrg.orgId))) return <PainelDeProvedores />;
+  const acesso = await requireRole("manager", { resource: "ai_usage" });
+  if (!acesso.ok || acesso.org.orgId !== activeOrg.orgId) return <PainelDeProvedores />;
+  return <PainelDeProvedores custo={await custoDoAssistente(activeOrg.orgId)} />;
 }

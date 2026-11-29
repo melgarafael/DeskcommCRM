@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { AssistenteFlutuante } from "@/components/assistente-gerencial/AssistenteFlutuante";
+import { AssistenteHistoricoProvider } from "@/components/assistente-gerencial/AssistenteHistorico";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TopBar } from "@/components/shell/TopBar";
 import { BarraInferior } from "@/components/shell/BarraInferior";
@@ -25,10 +27,12 @@ interface AppShellProps {
    * 403 a cada minuto em nome de ninguém.
    */
   podeAtender: boolean;
+  podeGerenciar?: boolean;
+  organizacaoId?: string | null;
   children: ReactNode;
 }
 
-export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellProps) {
+export function AppShell({ sidebarCollapsed, podeAtender, podeGerenciar = false, organizacaoId, children }: AppShellProps) {
   useInboundMessageAlerts();
   useInboundCallAlerts();
   useCrmAlerts();
@@ -74,7 +78,11 @@ export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellPr
       topo ficam ACIMA da casca, e sem o desconto o documento media a tela
       mais a faixa — rolável justo quando o WhatsApp está desconectado.
     */
-    <div data-casca="raiz" className="flex min-h-[calc(100dvh-var(--faixas-de-cima,0px))] w-full overflow-x-clip bg-background">
+    <AssistenteHistoricoProvider key={organizacaoId ?? "sem-organizacao"}>
+      <div
+        data-casca="raiz"
+        className="flex min-h-[calc(100dvh-var(--faixas-de-cima,0px))] w-full overflow-x-clip bg-background"
+      >
       <BarraDeProgressoNavegacao />
       <div className="hidden md:block">
         <Sidebar collapsed={sidebarCollapsed} />
@@ -146,7 +154,9 @@ export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellPr
         Ela própria se esconde acima de `md` — o mesmo corte em que a barra
         lateral aparece, logo acima.
       */}
+      {podeGerenciar && <AssistenteFlutuante />}
       <BarraInferior />
-    </div>
+      </div>
+    </AssistenteHistoricoProvider>
   );
 }

@@ -24,6 +24,13 @@ const BASE = {
 describe("RiskRadarList — propostas vencidas sem retomada (N3)", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("mostra a falha de leitura em vez de afirmar que a fila está vazia", () => {
+    vi.mocked(useAtRiskLeads).mockReturnValue({ isError: true } as never);
+    render(<RiskRadarList />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Não consegui consultar");
+    expect(screen.queryByTestId("radar-empty")).not.toBeInTheDocument();
+  });
+
   it("lista populada: mostra a seção nova com link para a proposta", async () => {
     vi.mocked(useAtRiskLeads).mockReturnValue({
       data: {

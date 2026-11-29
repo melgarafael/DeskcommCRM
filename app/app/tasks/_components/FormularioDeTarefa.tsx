@@ -38,6 +38,7 @@ interface Props {
   aoMudarAbertura: (aberto: boolean) => void;
   /** `null` = criar. */
   tarefa?: Tarefa | null;
+  sugestao?: Pick<NovaTarefa, "title" | "description"> & { prazo_iso?: string; vinculo?: { rotulo: string } };
   /** `YYYY-MM-DD` vindo do clique numa célula do calendário. */
   prazoSugerido?: string;
   aoSalvar: (entrada: NovaTarefa) => Promise<unknown>;
@@ -121,6 +122,7 @@ export function FormularioDeTarefa({
   aberto,
   aoMudarAbertura,
   tarefa,
+  sugestao,
   prazoSugerido,
   aoSalvar,
   leadId,
@@ -141,11 +143,11 @@ export function FormularioDeTarefa({
   // pai passa: ela muda a cada abertura, então o componente REMONTA e o
   // inicializador roda de novo. Efeito para sincronizar props com estado é
   // render em cascata e uma janela em que a tela mostra a tarefa anterior.
-  const prazo = separaPrazo(tarefa?.due_date);
-  const [titulo, setTitulo] = useState(tarefa?.title ?? "");
-  const [descricao, setDescricao] = useState(tarefa?.description ?? "");
-  const [dia, setDia] = useState(tarefa?.due_date ? prazo.dia : (prazoSugerido ?? ""));
-  const [hora, setHora] = useState(tarefa?.due_date ? prazo.hora : "09:00");
+  const prazo = separaPrazo(tarefa?.due_date ?? sugestao?.prazo_iso);
+  const [titulo, setTitulo] = useState(tarefa?.title ?? sugestao?.title ?? "");
+  const [descricao, setDescricao] = useState(tarefa?.description ?? sugestao?.description ?? "");
+  const [dia, setDia] = useState(tarefa?.due_date || sugestao?.prazo_iso ? prazo.dia : (prazoSugerido ?? ""));
+  const [hora, setHora] = useState(tarefa?.due_date || sugestao?.prazo_iso ? prazo.hora : "09:00");
   const [prioridade, setPrioridade] = useState<PrioridadeDaTarefa>(tarefa?.priority ?? "medium");
   const [situacao, setSituacao] = useState<SituacaoDaTarefa>(tarefa?.status ?? "pending");
   const responsavelInicial = (editando ? tarefa?.assigned_to : responsavelPadrao) ?? NINGUEM;
@@ -250,6 +252,7 @@ export function FormularioDeTarefa({
         </DialogHeader>
 
         <form onSubmit={enviar} className="space-y-4">
+          {sugestao?.vinculo && <p>{t("Vínculo da tarefa")} · {sugestao.vinculo.rotulo}</p>}
           <div className="space-y-1.5">
             <Label htmlFor="tarefa-titulo">{t("O que precisa ser feito")}</Label>
             <Input

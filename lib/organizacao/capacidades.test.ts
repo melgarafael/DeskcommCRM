@@ -158,3 +158,12 @@ describe("capacidadesDaOrganizacao — o tronco entra pela mesma leitura (#1290)
     await expect(capacidadesDaOrganizacao(db, "org-1")).resolves.toEqual([]);
   });
 });
+
+it("o assistente exige o módulo instalado e a adesão explícita desta empresa", () => {
+  const ligada = { assistente_do_crm: { enabled: true } };
+  expect(capacidadesLigadas(ligada, ["studio"])).toContain("assistente_do_crm");
+  expect(capacidadesLigadas(ligada, [])).not.toContain("assistente_do_crm");
+  for (const settings of [{}, null, { assistente_do_crm: { enabled: false } }, { assistente_do_crm: { enabled: "true" } }]) {
+    expect(capacidadesLigadas(settings, ["studio"])).not.toContain("assistente_do_crm");
+  }
+});

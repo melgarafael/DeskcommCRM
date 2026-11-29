@@ -367,6 +367,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AppShell
           sidebarCollapsed={collapsed}
           podeAtender={Boolean(activeOrg && roleAtLeast(activeOrg.role, "agent"))}
+          podeGerenciar={Boolean(activeOrg?.capacidades_ligadas?.includes("assistente_do_crm") && roleAtLeast(activeOrg.role, "manager"))}
+          organizacaoId={activeOrg?.orgId ?? null}
         >
           {children}
         </AppShell>

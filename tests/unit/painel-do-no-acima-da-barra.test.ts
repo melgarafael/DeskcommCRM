@@ -13,15 +13,16 @@ import { describe, expect, it } from "vitest";
  * e o `bottom` não vale nada. A prova medida é `tests/e2e/ia-no-celular.spec.ts`.
  */
 const FONTE = readFileSync("app/app/ai/followups/[id]/_components/FlowCanvas.tsx", "utf8");
+const POSICIONAMENTO = readFileSync("lib/visual/painel-canvas.ts", "utf8");
+const PAINEL = readFileSync("components/visual/PainelDoCanvas.tsx", "utf8");
 
 describe("painéis do construtor acima da barra inferior", () => {
   it("as duas folhas sobem a altura que o rodapé ocupa", () => {
+    expect(POSICIONAMENTO).toContain("fixed inset-x-0 bottom-[var(--rodape-ocupado,0px)]");
+    expect(POSICIONAMENTO).not.toMatch(/fixed inset-x-0 bottom-0\b/);
     for (const testid of ["node-config-sheet", "edge-config-sheet"]) {
-      const fim = FONTE.indexOf(`data-testid="${testid}"`);
-      expect(fim, testid).toBeGreaterThan(-1);
-      const aside = FONTE.slice(FONTE.lastIndexOf("<aside", fim), fim);
-      expect(aside, testid).toContain("fixed inset-x-0 bottom-[var(--rodape-ocupado,0px)]");
-      expect(aside, testid).not.toMatch(/\bbottom-0\b/);
+      expect(FONTE).toMatch(new RegExp(`<PainelDoCanvas\\s+data-testid="${testid}"`));
     }
+    expect(PAINEL).toMatch(/<aside\s[^>]*painelCanvasFlutuante/);
   });
 });

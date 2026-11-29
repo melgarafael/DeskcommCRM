@@ -107,6 +107,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       // (400 PGRST109): tirar o `.order()` do handler reprova este arquivo.
       let ordenado = false;
       const apagando: Record<string, unknown> = {
+        lte: () => apagando,
         lt: () => apagando,
         select: () => apagando,
         order: () => {

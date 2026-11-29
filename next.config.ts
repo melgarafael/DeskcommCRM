@@ -51,6 +51,9 @@ const nextConfig: NextConfig = {
    * operador não tinha como saber que o problema era o build, não o arquivo.
    */
   outputFileTracingIncludes: {
+    "/api/v1/assistente-gerencial/conversa": ["./curso/licoes/*.json"],
+    "/api/v1/assistente-gerencial/fluxo": ["./curso/licoes/*.json"],
+    "/api/v1/assistente-gerencial/automacao": ["./curso/licoes/*.json"],
     "/**": [
       "./node_modules/.pnpm/@swc+helpers@*/node_modules/@swc/helpers/**",
       // Mesmo defeito do @swc/helpers acima: js-binding.js do @napi-rs/canvas

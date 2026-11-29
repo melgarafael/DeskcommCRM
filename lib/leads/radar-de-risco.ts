@@ -136,6 +136,8 @@ export interface OpcoesDoRadar {
   now?: Date;
   /** Apenas a rota humana passa o papel efetivo; as consultas usam seu client RLS. */
   humanRole?: Role;
+  /** Usado pelo assistente interno para restringir o resultado a contatos operacionais. */
+  somenteOperacionais?: boolean;
   /**
    * Só este contato — o escopo do turno do agente. Vai no WHERE de cada
    * consulta que carrega dado de cliente (negócios, demandas, propostas), antes
@@ -197,7 +199,19 @@ export async function carregaRadarDeRisco(
     .limit(SCAN_CAP);
   if (leadsErr) throw new Error(`radar_query_failed: ${leadsErr.message}`);
 
-  const rows = leads ?? [];
+  async function contatosOperacionais(ids: string[]) {
+    const contatos = await buscaEmLotes<{ id: string }>([...new Set(ids)], lote =>
+      admin.from("contacts").select("id").eq("organization_id", organizationId)
+        .eq("is_personal", false).in("id", lote));
+    if (contatos.error) throw new Error("radar_contatos_indisponiveis");
+    return new Set(contatos.data.map(contato => contato.id));
+  }
+
+  let rows = leads ?? [];
+  if (opts.somenteOperacionais) {
+    const permitidos = await contatosOperacionais(rows.flatMap(l => l.contact_id ? [l.contact_id] : []));
+    rows = rows.filter(l => !l.contact_id || permitidos.has(l.contact_id));
+  }
 
   // Dono AGENTE (0070). Sem isto, um lead que a IA trabalha há dezenas de turnos
   // aparece no radar como "Sem dono" e um humano vai resgatar o que já está sendo
@@ -425,6 +439,10 @@ export async function carregaRadarDeRisco(
       for (const l of deArquivado ?? []) fora.add(l.id as string);
     }
     demandasVisiveis = demandasVisiveis.filter((d) => !d.lead_id || !fora.has(d.lead_id as string));
+  }
+  if (opts.somenteOperacionais) {
+    const permitidos = await contatosOperacionais(demandasVisiveis.map(d => d.contact_id));
+    demandasVisiveis = demandasVisiveis.filter(d => permitidos.has(d.contact_id));
   }
   if (opts.humanRole === "agent" && demandasVisiveis.length) {
     // Demandas são org-flat. A visibilidade dos candidatos vem das relações sob

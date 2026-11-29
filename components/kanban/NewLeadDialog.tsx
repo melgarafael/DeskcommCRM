@@ -69,7 +69,8 @@ interface Props {
   /** Vincula o lead criado a este contato de origem (ex.: painel do Inbox). */
   contactId?: string | null;
   /** Depois do INSERT — o inbox relê o resumo para o lead novo aparecer no formulário. */
-  onCreated?: () => void;
+  onCreated?: (lead?: Lead) => void;
+  sugestao?: { titulo: string; contato: string; funil: string };
   /**
    * Negócios do funil, para a pergunta de duplicidade ANTES de criar (#1751).
    *
@@ -105,6 +106,7 @@ export function NewLeadDialog({
   leads,
   settings,
   onCreated,
+  sugestao,
 }: Props) {
   const t = useT();
   const org = useActiveOrg();
@@ -172,7 +174,7 @@ export function NewLeadDialog({
 
   const form = useForm<FormShape>({
     defaultValues: {
-      title: "",
+      title: sugestao?.titulo ?? "",
       description: "",
       stage_id: initialStage,
       valueReais: "",
@@ -400,7 +402,7 @@ export function NewLeadDialog({
         });
       }
       toast.success(t("Negócio criado"));
-      onCreated?.();
+      onCreated?.(resposta?.data);
       form.reset({
         title: "",
         description: "",
@@ -467,7 +469,7 @@ export function NewLeadDialog({
         <DialogHeader>
           <DialogTitle>{t("Novo negócio")}</DialogTitle>
           <DialogDescription>
-            {t("Abra um negócio para um contato neste funil.")}
+            {sugestao ? [sugestao.funil, sugestao.contato].join(" · ") : t("Abra um negócio para um contato neste funil.")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">

@@ -154,6 +154,10 @@ beforeAll(() => {
  * arquivo tem de EXISTIR: exceção que aponta para teste que sumiu não prova nada.
  */
 const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao: string }> = {
+  studio_spaces: {
+    arquivo: "tests/invariants/studio-isolamento.test.ts",
+    razao: "O gestor lê o espaço da própria empresa e não lê nem atualiza o da vizinha. Agente e leitor não leem ou apagam espaços.",
+  },
   amigo_connections: {
     arquivo: "tests/invariants/amigo-modulo.test.ts",
     razao:

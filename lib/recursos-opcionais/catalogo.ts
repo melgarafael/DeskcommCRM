@@ -151,6 +151,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Ouvidoria",
     oQueFaz: "Reclamações, denúncias, elogios e sugestões com protocolo próprio, lidas só por administradores e fora do funil.",
   },
+  studio: { nome: "Assistente do CRM e Studio visual", oQueFaz: "Conversa do operador, painéis dos editores, ajuda no primeiro acesso e espaços visuais." },
   cobranca: {
     nome: "Cobrança dos seus clientes",
     oQueFaz: "Você cria planos e cobra as empresas desta instalação, com teste grátis e suspensão de quem não paga.",
@@ -460,6 +461,7 @@ const DO_SERVIDOR: RecursoOpcional[] = [
 ];
 
 const DA_EMPRESA: RecursoOpcional[] = [
+  { id: "assistente_da_empresa", nome: "Assistente do CRM", oQueFaz: "Conversa do operador, painéis dos editores, ajuda no primeiro acesso e espaços visuais.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/tenant", modulo: "studio", capacidade: "assistente_do_crm", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("assistente_do_crm") ? "ligado" : "desligado" },
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
   {
     id: "conversa_fica_com_quem_atendeu",

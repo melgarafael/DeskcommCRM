@@ -86,6 +86,8 @@ interface Violacao {
  * padrão é o mesmo defeito de não decidir.
  */
 const ALLOWLIST: Record<string, string> = {
+  "studio.studio_spaces":
+    "name identifica um mapa de trabalho compartilhado da organização. Não há vínculo do mapa com contacts. A exclusão do usuário criador remove a referência e preserva o mapa, conforme studio-isolamento.test.ts.",
   "amigo.amigo_patient_links":
     "Vínculo contato ↔ paciente do Amigo (#4227): a linha inteira É o dado, e a seção declarada " +
     "só sabe anular coluna. Fica fora da seção porque a anonimização a APAGA: o gatilho " +

@@ -733,6 +733,7 @@ export function TiposDeAgendamentoClient({
         {tiposIniciais.map((tipo) => (
           <li
             key={tipo.id}
+            id={`tipo-${tipo.id}`}
             data-testid={`tipo-${tipo.id}`}
             className={`rounded-lg border border-border bg-surface p-3 ${tipo.is_active ? "" : "opacity-60"}`}
           >

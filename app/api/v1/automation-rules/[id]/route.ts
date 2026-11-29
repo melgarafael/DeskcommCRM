@@ -1,4 +1,5 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { CONFLITO_DO_RASCUNHO, lerVersaoDoRascunho, proximaVersaoDoRascunho } from "@/lib/visual/versao-do-rascunho";
 /**
  * PATCH  /api/v1/automation-rules/[id] — atualiza campos (inclui is_active — switch da UI).
  * DELETE /api/v1/automation-rules/[id] — remove a regra.
@@ -59,6 +60,8 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     raw = {};
   }
   const parsed = updateAutomationRuleSchema.safeParse(raw);
+  const versao = lerVersaoDoRascunho(req.headers);
+  if (!versao.success) return fail("invalid_request", t("Dados inválidos."), 422, { requestId });
   if (!parsed.success) {
     return fail("invalid_request", t("Dados inválidos."), 400, {
       requestId,
@@ -172,7 +175,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   // quem a ligou (migration 0101).
   const patch: Record<string, unknown> = {
     ...parsed.data,
-    updated_at: new Date().toISOString(),
+    updated_at: proximaVersaoDoRascunho(versao.data),
     ...autoriaDaMudanca({ type: "user", id: user.id, role: activeOrg.role }),
   };
   if (parsed.data.actions !== undefined) {
@@ -188,12 +191,15 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     patch.actions = safeActions;
   }
 
-  const { data: updated, error: updErr } = await supabase
+  let escrita = supabase
     .from("automation_rules")
     .update(patch)
     .eq("id", id)
-    .select("*")
-    .single();
+    .eq("organization_id", activeOrg.orgId);
+  if (versao.data) escrita = escrita.eq("updated_at", versao.data);
+  const retorno = escrita.select("*");
+  const { data: updated, error: updErr } = versao.data ? await retorno.maybeSingle() : await retorno.single();
+  if (versao.data && !updErr && !updated) return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
   if (updErr) return fail("internal_error", updErr.message, 500, { requestId });
 
   const { actions: _actionsWithSecrets, ...auditableRule } = parsed.data;

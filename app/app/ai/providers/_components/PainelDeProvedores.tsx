@@ -48,6 +48,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { normalizarVoiceId, problemaNoVoiceId } from "@/lib/ai/voz/voice-id";
 
 import { OndeOTextoEProcessado } from "../../_components/OndeOTextoEProcessado";
+import type { CustoDoAssistente } from "@/lib/assistente-gerencial/custo";
 import { CartaoDeMapas } from "./CartaoDeMapas";
 import { CartaoDoJev, jevNoPonto, useDadosDoJev, type DadosDoJev } from "./CartaoDoJev";
 
@@ -118,7 +119,7 @@ interface Dados {
   podeEditar: boolean;
 }
 
-export function PainelDeProvedores() {
+export function PainelDeProvedores({ custo }: { custo?: CustoDoAssistente | null } = {}) {
   const t = useT();
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -219,6 +220,20 @@ export function PainelDeProvedores() {
               {t("Cadastrar uma chave")}
             </Link>
           </p>
+        </Card>
+      )}
+
+      {custo !== undefined && (
+        <Card className="mb-6 space-y-2 p-4">
+          <h2 className="font-medium">{t("Custo do assistente nos últimos 30 dias")}</h2>
+          {custo === null ? <p>{t("Não foi possível consultar o custo.")}</p>
+            : custo.chamadas === 0 ? <p>{t("Nenhuma chamada no período.")}</p>
+            : <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                <div><dt>{t("Chamadas de IA")}</dt><dd>{custo.chamadas}</dd></div>
+                <div><dt>{t("Custo conhecido")}</dt><dd>{custo.custo_cents === null ? "—"
+                  : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(custo.custo_cents / 100)}</dd></div>
+                <div><dt>{t("Chamadas sem preço")}</dt><dd>{custo.sem_preco}</dd></div>
+              </dl>}
         </Card>
       )}
 

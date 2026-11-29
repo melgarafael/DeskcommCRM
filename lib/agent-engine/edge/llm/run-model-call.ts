@@ -44,9 +44,11 @@ import type { Logger } from '../../obs/logger';
 import { decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
 import type { DecisaoDeBinding } from '@/lib/ai/pontos/resolver';
 import {
+  LlmNotConfiguredError,
   resolveOrgLlmConfig,
   temChaveDeReserva,
   type LlmEdgeConfig,
+  type LlmResolveOverride,
   type OrcamentoDaOrg,
   type OrgLlmConfig,
   type OrigemDaChaveLlm,
@@ -391,7 +393,9 @@ export interface RunModelCallInput {
    * Override de provider/credencial vindo da versão PUBLICADA do agente (Fase
    * 2B) — resolvido no seam, nunca no call site. Sem ele, config da org.
    */
-  llmOverride?: import('./credentials').LlmResolveOverride;
+  llmOverride?: LlmResolveOverride;
+  /** Seleção do composer válida só nesta chamada; nunca altera binding persistido. */
+  selecaoExplicitaDoUsuario?: boolean;
   /**
    * Só o fechamento do turno: repete no modelo do agente depois de duas recusas
    * de formato no modelo do ponto (`fecharOTurno`, em `agent/abertura/checkpoint.ts`).
@@ -906,25 +910,53 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // como último degrau da precedência (o padrão, quando ninguém mais opinou).
   const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, input.llmOverride);
 
+  const purposesComSelecaoExplicita = new Set([
+    'gerencial_chat',
+    'gerencial_followup',
+    'gerencial_automacao',
+  ]);
+  if (
+    input.selecaoExplicitaDoUsuario &&
+    (!input.llmOverride?.provider || !input.model || !purposesComSelecaoExplicita.has(purpose))
+  ) {
+    throw new Error('seleção explícita só é permitida aos assistentes gerenciais');
+  }
+  // A credencial pode ser revogada entre a validação da rota e esta chamada.
+  // Nesse caso nunca caia para a chave global da instalação.
+  if (input.selecaoExplicitaDoUsuario && padrao.origemDaChave !== 'credencial_da_organizacao') {
+    throw new LlmNotConfiguredError();
+  }
+
   // O painel de provedores entra AQUI, e é o que faz `purpose` deixar de ser
   // só um rótulo de custo e virar decisão. Sem binding configurado, `decisao`
   // reproduz exatamente o comportamento anterior — a origem volta como
   // 'variavel_de_ambiente' ou 'padrao_da_organizacao'.
-  const decisao = input.reservaDeFormato ? decisaoDaReservaDeFormato(input, purpose, padrao) : await decidirParaOSeam(db, {
-    organizationId: input.tenantId,
-    purpose,
-    modeloDoCallSite: input.model,
-    overrideDoAgente:
-      input.llmOverride === undefined
-        ? null
-        : {
-            provider: input.llmOverride.provider ?? padrao.provider,
-            credentialId: input.llmOverride.credentialId ?? null,
-            model: input.model,
-          },
-    padraoDaOrganizacao: { provider: padrao.provider, defaultModel: padrao.defaultModel },
-    modelosHabilitados: padrao.enabledModels,
-  }, deps.log ? { log: deps.log } : {});
+  const decisao = input.selecaoExplicitaDoUsuario
+    ? {
+        provider: padrao.provider,
+        modelId: input.model!,
+        credentialId: input.llmOverride?.credentialId ?? null,
+        baseUrl: padrao.baseUrl,
+        origem: 'herdado_de_quem_chamou' as const,
+        avisos: [],
+      }
+    : input.reservaDeFormato
+      ? decisaoDaReservaDeFormato(input, purpose, padrao)
+      : await decidirParaOSeam(db, {
+          organizationId: input.tenantId,
+          purpose,
+          modeloDoCallSite: input.model,
+          overrideDoAgente:
+            input.llmOverride === undefined
+              ? null
+              : {
+                  provider: input.llmOverride.provider ?? padrao.provider,
+                  credentialId: input.llmOverride.credentialId ?? null,
+                  model: input.model,
+                },
+          padraoDaOrganizacao: { provider: padrao.provider, defaultModel: padrao.defaultModel },
+          modelosHabilitados: padrao.enabledModels,
+        }, deps.log ? { log: deps.log } : {});
 
   // Só re-resolve a credencial quando a decisão aponta para OUTRA que não a já
   // carregada — decifrar duas vezes a mesma chave é custo puro no caminho
@@ -1395,6 +1427,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
    * um erro novo inventado no lugar dele.
    */
   const reservaParaAFalha = async (falha: unknown): Promise<OrgLlmConfig | null> => {
+    // A escolha do composer pertence a este turno; uma falha não autoriza trocar
+    // para a credencial da instalação nem para outro provedor.
+    if (input.selecaoExplicitaDoUsuario) return null;
     // O freio do provedor está DENTRO de decidirQuedaDoProvedor: nativo que
     // falhou continua falhando como sempre. Aqui só evitamos a pergunta ao
     // banco quando ela não vai ser ouvida.

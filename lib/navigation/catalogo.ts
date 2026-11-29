@@ -162,6 +162,17 @@ export function sobeAoMenuLateral(
 export const NAV_CATALOG = [
   { href: "/app/settings/organizacoes", label: "Organizações clientes", description: "Crie e administre os clientes da sua agência.", icon: "Buildings", group: "organizacao", section: "Empresa", minRole: "admin", agenciaOnly: true },
   {
+    href: "/app/assistente",
+    label: "Studio visual",
+    description: "Organizar ideias e revisar rascunhos com IA.",
+    icon: "Robot",
+    group: "analise",
+    section: "Consultar o negócio",
+    minRole: "manager",
+    modulo: "studio",
+    capacidade: "assistente_do_crm",
+  },
+  {
     // SEM `sidebar: true`, e a razão não tem nada a ver com a qualidade desta
     // tela: o menu lateral está no limite medido. Com ela, seriam 20 portas, e
     // `tests/e2e/navegacao.spec.ts` reprova ("em 900px o menu inteiro tem de

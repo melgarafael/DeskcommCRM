@@ -145,6 +145,15 @@ describe("PATCH /api/v1/automation-rules/[id] — etapa de perda exige motivo (#
 
   const ctx = { params: Promise.resolve({ id: RULE_ID }) };
 
+  it("recusa alteração baseada em outra versão da regra", async () => {
+    authOk();
+    dbComRegra();
+    const { PATCH } = await import("./[id]/route");
+    const req = reqPatch({ name: "Edição antiga" });
+    req.headers.set("X-Draft-Version", "2026-11-01T00:00:00Z");
+    expect((await PATCH(req, ctx)).status).toBe(409);
+  });
+
   it("regravar as ações apontando para a perda sem motivo → 422 e NENHUMA escrita", async () => {
     authOk();
     const db = dbComRegra();

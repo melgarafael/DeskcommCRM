@@ -113,6 +113,20 @@ function montarAdmin(
   return { admin, chamadas };
 }
 
+it("conta apenas demandas de contatos operacionais confirmados para a IA interna", async () => {
+  const aberto = { aberta_em: "2026-01-01T12:00:00Z", origem: "manual", lead_id: null };
+  const { admin, chamadas } = montarAdmin([], [], {
+    demandas: [{ ...aberto, id: "visivel", contact_id: "operacional" }, { ...aberto, id: "oculto", contact_id: "pessoal" }],
+    contatos: [{ id: "operacional", name: "Teste", display_name: null }],
+  });
+  const r = await carregaRadarDeRisco(admin, { organizationId: ORG_ID, somenteOperacionais: true });
+  expect(r.total_sem_proximo_passo).toBe(1);
+  expect(r.sem_proximo_passo.map(d => d.id)).toEqual(["visivel"]);
+  expect(chamadas.find(c => c.tabela === "contacts")?.filtros).toEqual(expect.arrayContaining([
+    ["organization_id", ORG_ID], ["is_personal", false],
+  ]));
+});
+
 describe("carregaRadarDeRisco — propostas vencidas sem retomada (N3)", () => {
   beforeEach(() => vi.restoreAllMocks());
 
