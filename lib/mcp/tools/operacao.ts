@@ -580,7 +580,7 @@ export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> =
   name: "crm_get_channel_status",
   description:
     "Estado da conexão de cada número de WhatsApp da org: id, display_name, status (ex.: WORKING, STOPPED, " +
-    "FAILED, SCAN_QR_CODE), status_reason, last_status_change_at e last_health_check_at. Read-only. Não devolve " +
+    "FAILED, SCAN_QR_CODE), status_reason, last_status_change_at e last_health_check_at. Somente leitura. Não devolve " +
     "telefone, credencial, QR nem conversa.",
   inputSchema: channelStatusShape,
   category: "read",
