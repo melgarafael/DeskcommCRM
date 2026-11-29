@@ -301,3 +301,19 @@ describe("modo simples — erro em campo escondido", () => {
     expect(screen.getByText("Freios de segurança")).toBeInTheDocument();
   });
 });
+
+describe("criar a partir de um modelo", () => {
+  it("abre o formulário com nome, descrição e instruções do modelo", async () => {
+    const { modeloPorId } = await import("@/lib/ai/agents/modelos-de-agente");
+    const modelo = modeloPorId("responder-eventos")!;
+    window.localStorage.removeItem("agente-configuracao-avancada");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentForm mode="create" modelo={modelo} credentials={[]} channelSessions={[]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByDisplayValue("Eventos")).toBeInTheDocument();
+    expect(screen.getByLabelText("Instruções do agente")).toHaveValue(modelo.instrucoes);
+  });
+});

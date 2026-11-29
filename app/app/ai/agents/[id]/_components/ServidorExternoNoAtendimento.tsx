@@ -43,7 +43,7 @@
  * O interruptor continua sendo PATCH imediato (é `config` do agente, não da
  * versão) — comportamento de antes, com a mesma rota admin-only.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -66,6 +66,7 @@ import {
   remotasOrfas,
 } from "@/lib/mcp/servidor-externo/escolha-do-editor";
 import { escolhasRemotas, type MarcaRemota } from "@/lib/mcp/servidor-externo/ids";
+import { ferramentasSugeridas } from "@/lib/ai/agents/modelos-de-agente";
 import { rotuloLegivel } from "@/lib/mcp/servidor-externo/rotulo-legivel";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 
@@ -83,6 +84,8 @@ interface Props {
    * leitura; o resto fica para o modo avançado. Nunca liga escrita.
    */
   simples?: boolean;
+  /** Dicas do modelo de agente: pré-marcam Leitura uma vez, se nada estiver marcado. */
+  dicasDeFerramenta?: readonly string[];
 }
 
 /** A frase de cada recusa da action, em português (a chave é o texto). */
@@ -106,6 +109,7 @@ export function ServidorExternoNoAtendimento({
   onChangeToolIds,
   disabled,
   simples = false,
+  dicasDeFerramenta,
 }: Props) {
   const t = useT();
   const [ligado, setLigado] = useState<boolean>(inicial === true);
@@ -150,7 +154,24 @@ export function ServidorExternoNoAtendimento({
     if (ligado && ferramentas === null && !carregando && erro === null) void carregar();
   }, [ligado, ferramentas, carregando, erro, carregar]);
 
+  // Pré-marcação do modelo: uma vez, na primeira lista, só se nenhuma remota
+  // está marcada, só Leitura declarada, e respeitando o teto.
+  const preMarcou = useRef(false);
+  useEffect(() => {
+    if (preMarcou.current || !simples || !dicasDeFerramenta?.length || ferramentas === null) return;
+    preMarcou.current = true;
+    if (escolhasRemotas(toolIds).length > 0) return;
+    const leitura = ferramentas.filter((f) => f.declaradaLeitura).map((f) => f.nome);
+    let ids = [...toolIds];
+    for (const nome of ferramentasSugeridas(leitura, dicasDeFerramenta)) {
+      if (ids.length >= TETO_TOOLS_POR_AGENTE) break;
+      ids = marcarRemota(ids, nome, "leitura");
+    }
+    if (ids.length !== toolIds.length) onChangeToolIds(ids);
+  }, [ferramentas, simples, dicasDeFerramenta, toolIds, onChangeToolIds]);
+
   async function alternar(valor: boolean) {
+
     const anterior = ligado;
     setLigado(valor);
     setSalvando(true);

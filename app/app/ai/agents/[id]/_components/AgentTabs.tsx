@@ -54,6 +54,8 @@ interface Props {
   organizationTimezone?: string;
   /** Módulo opcional `mcp_por_agente` ligado — ver `AgentForm`. */
   mcpPorAgente?: boolean;
+  /** Dicas do modelo de onde o agente nasceu (`?modelo=`) — ver `AgentForm`. */
+  dicasDeFerramenta?: readonly string[];
 }
 
 export function AgentTabs(props: Props) {
@@ -100,6 +102,8 @@ export function AgentTabs(props: Props) {
           readOnly={props.readOnly}
           organizationTimezone={props.organizationTimezone}
           mcpPorAgente={props.mcpPorAgente}
+          dicasDeFerramenta={props.dicasDeFerramenta}
+
         />
       </TabsContent>
 

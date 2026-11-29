@@ -13,7 +13,7 @@
  * Só `admin` vê (as actions recusam o resto). Segredo nunca volta: a tela vê o
  * `last4` da chave e se há `client_secret`.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -38,6 +38,7 @@ import {
   marcarRemota,
 } from "@/lib/mcp/servidor-externo/escolha-do-editor";
 import { escolhasDoServidor, type MarcaRemota } from "@/lib/mcp/servidor-externo/ids";
+import { ferramentasSugeridas } from "@/lib/ai/agents/modelos-de-agente";
 import { rotuloLegivel } from "@/lib/mcp/servidor-externo/rotulo-legivel";
 import {
   PRAZO_DO_LINK_MINUTOS_MAXIMO,
@@ -57,6 +58,8 @@ interface Props {
   disabled?: boolean;
   /** Modo simples do editor: lista aberta, marcar = Leitura, sem seletor. Nunca liga escrita. */
   simples?: boolean;
+  /** Dicas do modelo de agente: pré-marcam Leitura uma vez, se nada estiver marcado. */
+  dicasDeFerramenta?: readonly string[];
 }
 
 const MENSAGEM_DO_ERRO: Record<ErroDaAcao, string> = {
@@ -140,7 +143,7 @@ interface Descoberta {
   redirectUri: string | null;
 }
 
-export function ServidoresMcpDoAgente({ agentId, toolIds, onChangeToolIds, disabled, simples = false }: Props) {
+export function ServidoresMcpDoAgente({ agentId, toolIds, onChangeToolIds, disabled, simples = false, dicasDeFerramenta }: Props) {
   const t = useT();
   const [servidores, setServidores] = useState<ServidorNaTela[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -292,6 +295,7 @@ export function ServidoresMcpDoAgente({ agentId, toolIds, onChangeToolIds, disab
               onChangeToolIds={onChangeToolIds}
               disabled={disabled || ocupado}
               simples={simples}
+              dicasDeFerramenta={dicasDeFerramenta}
               onEditar={() => abrir(s)}
               onRemover={() => void remover(s)}
             />
@@ -519,6 +523,7 @@ function ServidorNaLista({
   onChangeToolIds,
   disabled,
   simples = false,
+  dicasDeFerramenta,
   onEditar,
   onRemover,
 }: {
@@ -528,6 +533,7 @@ function ServidorNaLista({
   onChangeToolIds: (ids: string[]) => void;
   disabled?: boolean;
   simples?: boolean;
+  dicasDeFerramenta?: readonly string[];
   onEditar: () => void;
   onRemover: () => void;
 }) {
@@ -559,7 +565,24 @@ function ServidorNaLista({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem
   }, []);
 
+  // Pré-marcação do modelo (ver o cartão do servidor externo): uma vez, só
+  // Leitura, só se este servidor não tem nada marcado.
+  const preMarcou = useRef(false);
+  useEffect(() => {
+    if (preMarcou.current || !simples || !dicasDeFerramenta?.length || lista === null) return;
+    preMarcou.current = true;
+    if (escolhidas.length > 0) return;
+    const leitura = lista.filter((f) => f.somenteLeitura !== false).map((f) => f.name);
+    let ids = [...toolIds];
+    for (const nome of ferramentasSugeridas(leitura, dicasDeFerramenta)) {
+      if (ids.length >= TETO_TOOLS_POR_AGENTE) break;
+      ids = marcarRemota(ids, nome, "leitura", servidor.id);
+    }
+    if (ids.length !== toolIds.length) onChangeToolIds(ids);
+  }, [lista, simples, dicasDeFerramenta, toolIds, onChangeToolIds, escolhidas.length, servidor.id]);
+
   function alternar(nome: string, marcada: boolean, podeLer = false) {
+
     if (!marcada) return onChangeToolIds(desmarcarRemota(toolIds, nome, servidor.id));
     if (toolIds.length >= TETO_TOOLS_POR_AGENTE) {
       setErro(`${t("Você já ligou")} ${TETO_TOOLS_POR_AGENTE} ${t("capacidades. Desligue uma antes de ligar outra.")}`);

@@ -93,6 +93,7 @@ import {
   lerEscolhaNoEnvio,
 } from "@/components/agenda/EscolhaQuandoHaCompromisso";
 import type { EscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
+import type { ModeloDeAgente } from "@/lib/ai/agents/modelos-de-agente";
 
 /**
  * O canal oferecido no seletor é exatamente o que `listSelectableChannels`
@@ -164,6 +165,11 @@ interface BaseProps {
 interface EditProps extends BaseProps {
   mode: "edit";
   agent: AgentRow;
+  /**
+   * Pedaços de nome do modelo de onde o agente acabou de nascer (`?modelo=`):
+   * pré-marcam como Leitura as ferramentas do MCP que batem, uma vez só.
+   */
+  dicasDeFerramenta?: readonly string[];
   /** Rascunho VIGENTE (mais novo que a publicada) — `null` se não há. */
   draft: AgentVersionRow | null;
   published: AgentVersionRow | null;
@@ -178,6 +184,8 @@ interface EditProps extends BaseProps {
 
 interface CreateProps extends BaseProps {
   mode: "create";
+  /** O modelo escolhido no passo 0 — só preenche o estado inicial. */
+  modelo?: ModeloDeAgente;
 }
 
 type Props = (EditProps | CreateProps) & {
@@ -526,12 +534,21 @@ export function AgentForm(props: Props) {
       const ref = props.base ?? props.draft ?? props.published;
       return buildState({ agent: props.agent, version: ref, t });
     }
-    return buildState({
+    const vazio = buildState({
       version: null,
       t,
       provedorPadrao: props.provedorPadrao,
       provedoresOferecidos: props.provedoresOferecidos,
     });
+    const modelo = props.mode === "create" ? props.modelo : undefined;
+    if (!modelo) return vazio;
+    return {
+      ...vazio,
+      ...modelo.padroes,
+      name: t(modelo.nome),
+      description: t(modelo.descricao),
+      system_prompt: modelo.instrucoes,
+    };
   }, [isEdit, props, t]);
 
   const [form, setForm] = React.useState<FormState>(baseline);
@@ -896,7 +913,13 @@ export function AgentForm(props: Props) {
           return;
         }
         toast.success(t("Agente criado."));
-        router.push(`/app/ai/agents/${res.data!.agent_id}`);
+        // O modelo segue na URL só para a pré-marcação das ferramentas do MCP,
+        // que só existe depois de o agente existir.
+        const modeloCriado = props.mode === "create" ? props.modelo : undefined;
+        router.push(
+          `/app/ai/agents/${res.data!.agent_id}${modeloCriado ? `?modelo=${modeloCriado.id}` : ""}`,
+        );
+
       }
     } finally {
       setSaving(false);
@@ -1289,6 +1312,7 @@ export function AgentForm(props: Props) {
                     onChangeToolIds={(ids) => patch({ tool_ids: ids })}
                     disabled={disabled}
                     simples
+                    dicasDeFerramenta={props.mode === "edit" ? props.dicasDeFerramenta : undefined}
                   />
                 ) : null}
                 {isEdit && !readOnly && props.mcpPorAgente === true ? (
@@ -1298,6 +1322,7 @@ export function AgentForm(props: Props) {
                     onChangeToolIds={(ids) => patch({ tool_ids: ids })}
                     disabled={disabled}
                     simples
+                    dicasDeFerramenta={props.mode === "edit" ? props.dicasDeFerramenta : undefined}
                   />
                 ) : null}
                 {!isEdit ? (
