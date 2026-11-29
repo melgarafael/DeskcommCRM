@@ -20,6 +20,12 @@ import { logger } from "@/lib/logger";
 export interface ClickRefDaPaginaCasado {
   /** Só chaves de `CHAVES_DE_UTM`, como a rota as normalizou antes de gravar. */
   utm: Record<string, string>;
+  /**
+   * `created_at` do clique: quando o servidor viu aquelas UTMs (e o `fbclid`)
+   * pela primeira vez. É o instante que a estampa usa para montar o `fbc` —
+   * a mensagem pode chegar minutos depois, e a venda, dias.
+   */
+  criadoEm: string | null;
 }
 
 /**
@@ -73,7 +79,7 @@ export async function casarClickRef(
     .eq("organization_id", organizationId)
     .eq("token", token)
     .is("matched_at", null)
-    .select("utm")
+    .select("utm, created_at")
     .maybeSingle();
 
   if (error) {
@@ -86,10 +92,11 @@ export async function casarClickRef(
   }
   if (!data) return null;
 
-  const utm = (data as { utm: Record<string, string> | null }).utm;
+  const linha = data as { utm: Record<string, string> | null; created_at?: string | null };
+  const utm = linha.utm;
   // A coluna é `not null` com `check (utm <> '{}')`, então isto é defesa de
   // borda, não caso esperado: linha sem UTM não teria o que estampar.
   if (!utm || Object.keys(utm).length === 0) return null;
   if (deduzidoPara) await desfazerOrigemDeduzida(admin, organizationId, deduzidoPara);
-  return { utm };
+  return { utm, criadoEm: linha.created_at ?? null };
 }
