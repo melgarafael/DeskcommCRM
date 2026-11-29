@@ -19,7 +19,6 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { SeletorDeIdioma } from "@/components/shell/SeletorDeIdioma";
 import { AlertsBell } from "@/components/shell/AlertsBell";
 import { AvisoDePropostaEmDestaque } from "@/components/shell/AvisoDePropostaEmDestaque";
-import { VersionFooter } from "@/components/shell/VersionFooter";
 import { ShieldCheck, SignOut } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +54,10 @@ export function RodapeDoUsuario({
 
   return (
     <div className={cn("flex items-center gap-1", collapsed && "flex-col")}>
-      <DropdownMenu>
+      {/* `modal={false}`: o modo modal trava a rolagem do <body>; com a página
+          rolada, o <body> vira o contêiner de rolagem e a barra lateral, que é
+          `sticky`, perde a referência e "sobe". Sem a trava, nada se move. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
@@ -120,10 +122,6 @@ export function RodapeDoUsuario({
               </DropdownMenuItem>
             </>
           )}
-          <DropdownMenuSeparator />
-          <div className="px-1">
-            <VersionFooter collapsed={false} onNavigate={onNavigate} />
-          </div>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={saindo}

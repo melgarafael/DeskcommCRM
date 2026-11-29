@@ -88,7 +88,7 @@ export function NavHub({
   const secoes = hubSections(group, isPlatformAdmin, role, interfaceSettings, modulosLigados, capacidadesLigadas);
 
   return (
-    <div className="flex h-full flex-col gap-8 p-6">
+    <div className="flex h-full w-full max-w-6xl flex-col gap-8 p-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir(title, locale)}</h1>
         {subtitle && <p className="text-sm text-muted-foreground">{traduzir(subtitle, locale)}</p>}
@@ -102,32 +102,40 @@ export function NavHub({
         >
           <h2
             id={`hub-${group}-${slug(section)}`}
-            className="text-xs font-medium tracking-wider text-muted-foreground uppercase"
+            className="px-1 text-[13px] font-medium text-muted-foreground"
           >
             {traduzir(section, locale)}
           </h2>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {/* Lista agrupada (estilo ajustes do sistema): células coladas por uma
+              linha fina, em vez de cartões soltos com borda — menos ruído. */}
+          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border md:grid-cols-2 xl:grid-cols-3">
             {items.map((item) => {
               const Icon = item.icon;
               return (
-                <Link key={item.href} href={item.href} className="block">
-                  <Card className="flex h-full gap-3 p-4 transition-colors hover:border-border-strong">
-                    <Icon
-                      size={20}
-                      weight="regular"
-                      aria-hidden
-                      className="mt-0.5 shrink-0 text-muted-foreground"
-                    />
-                    <div>
-                      <h3 className="text-sm font-semibold">{traduzir(item.label, locale)}</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {traduzir(item.description, locale)}
-                      </p>
-                    </div>
-                  </Card>
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="group/hub flex items-center gap-3 bg-[var(--kv-surface,var(--color-surface))] px-4 py-3.5 transition-colors hover:bg-[var(--kv-hover)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--kv-surface-2)] text-muted-foreground transition-colors group-hover/hub:text-foreground">
+                    <Icon size={16} weight="regular" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{traduzir(item.label, locale)}</span>
+                    <span className="mt-0.5 line-clamp-1 block text-xs text-muted-foreground" title={traduzir(item.description, locale)}>
+                      {traduzir(item.description, locale)}
+                    </span>
+                  </span>
+                  <span aria-hidden className="shrink-0 text-muted-foreground/60 transition-transform group-hover/hub:translate-x-0.5">
+                    ›
+                  </span>
                 </Link>
               );
             })}
+            {/* Completa a última linha para a grade não mostrar o fundo da linha fina. */}
+            {Array.from({ length: (3 - (items.length % 3)) % 3 }).map((_, i) => (
+              <span key={`vazio-${i}`} aria-hidden className="hidden bg-[var(--kv-surface,var(--color-surface))] xl:block" />
+            ))}
           </div>
         </section>
       ))}

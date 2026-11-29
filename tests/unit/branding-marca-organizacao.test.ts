@@ -304,7 +304,7 @@ describe("accent_papel — cor que pinta e cor que é só identidade", () => {
 
   it("papel desconhecido não deixa ninguém sem cor: pinta como antes", () => {
     const camada = camadaDaOrganizacao({ accent_hex: "#fbb03b", accent_papel: "outra-coisa" });
-    expect(camada.cor?.papel_da_semente).toBe("accent");
+    expect((camada as { cor?: { papel_da_semente?: string } }).cor?.papel_da_semente).toBe("accent");
   });
 
   it("a leitura do settings só aceita o papel quando é texto", () => {

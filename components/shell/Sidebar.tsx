@@ -25,7 +25,7 @@ const CHAVE_SUBMENU_DO_INBOX = "kv-submenu-inbox";
 
 /** Rótulo de grupo do menu (redesign kvgroup, seção 4.2). */
 const ROTULO_DE_GRUPO =
-  "px-2.5 pb-1 text-[11px] font-semibold tracking-[0.06em] text-[var(--kv-text-faint)] uppercase";
+  "px-2.5 pb-1 text-[11.5px] font-medium text-[var(--kv-text-faint)]";
 
 interface SidebarContentProps {
   collapsed: boolean;
@@ -314,7 +314,7 @@ export function SidebarContent({
         o PR: cada linha custa 32px (28px de altura + 4px de `space-y-1`), e
         trocar N destinos do menu por um único link de hub devolve (N-1)×32px.
       */}
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3" aria-label={t("Navegação principal")}>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-3" aria-label={t("Navegação principal")}>
         {grupos.map(({ group, items }) => {
           const tituloId = `nav-grupo-${group.id}`;
           return (
@@ -347,7 +347,7 @@ export function SidebarContent({
               <ul
                 aria-labelledby={collapsed ? undefined : tituloId}
                 aria-label={collapsed ? t(group.label) : undefined}
-                className="space-y-0.5"
+                className="space-y-px"
               >
                 {items.map((item) => {
                   const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
@@ -363,14 +363,22 @@ export function SidebarContent({
                           aria-current={isActive ? "page" : undefined}
                           onClick={onNavigate}
                           className={cn(
-                            "relative flex h-[34px] min-w-0 flex-1 items-center gap-2.5 rounded-[7px] px-2.5 text-sm transition-colors",
+                            "group/item relative flex h-[32px] min-w-0 flex-1 items-center gap-2.5 rounded-[7px] px-2.5 text-[13.5px] transition-colors",
                             isActive
-                              ? "bg-[var(--kv-surface-selected)] font-semibold text-text"
+                              ? "bg-[var(--kv-surface-selected)] font-medium text-text"
                               : "text-text-muted hover:bg-[var(--kv-hover)] hover:text-text",
                             collapsed && "justify-center px-2",
                           )}
                         >
-                          <Icon size={16} weight={isActive ? "fill" : "regular"} aria-hidden />
+                          <Icon
+                            size={16}
+                            weight={isActive ? "fill" : "regular"}
+                            aria-hidden
+                            className={cn(
+                              "shrink-0 transition-colors",
+                              isActive ? "text-text" : "text-[var(--kv-text-faint)] group-hover/item:text-text",
+                            )}
+                          />
                           {!collapsed && <span className="truncate">{t(item.label)}</span>}
                           {item.healthDot && (
                             <ConnectionHealthDot

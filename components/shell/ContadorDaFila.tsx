@@ -29,8 +29,8 @@ export function ContadorDaFila({ compacto }: { compacto: boolean }) {
       aria-label={rotulo}
       title={rotulo}
       className={cn(
-        "rounded-full bg-red-600 text-[10px] font-semibold leading-none text-white tabular-nums",
-        compacto ? "absolute top-1 right-1 h-2 w-2" : "ml-auto px-1.5 py-0.5",
+        "rounded-full bg-[var(--kv-surface-2)] text-[10.5px] font-medium leading-none text-text tabular-nums",
+        compacto ? "absolute top-1 right-1 h-2 w-2 bg-text" : "ml-auto px-1.5 py-[3px]",
       )}
     >
       {compacto ? null : esperando}
