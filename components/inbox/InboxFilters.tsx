@@ -213,9 +213,15 @@ interface Props {
    * = o padrão, que é a faixa de hoje.
    */
   abasIniciais?: AbaDaPessoa[];
+  /**
+   * Os números que ESTA PESSOA alcança. Presente só para o atendente num modo
+   * restrito (ver `InboxLayout`): os outros números devolveriam vazio sempre.
+   * Ausente = todos os números da organização.
+   */
+  canaisPermitidos?: ReadonlySet<string>;
 }
 
-export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasIniciais }: Props) {
+export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasIniciais, canaisPermitidos }: Props) {
   const t = useT();
   const [abasDaPessoa, setAbasDaPessoa] = useState<AbaDaPessoa[]>(() => abasIniciais ?? abasPadrao());
   const [organizandoAbas, setOrganizandoAbas] = useState(false);
@@ -280,7 +286,14 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
       setSearchInput(value.search);
     }
   }, [value.search]);
-  const { data: channels } = useChannelSessions({ refetchInterval: 30_000 });
+  const { data: canaisDaOrganizacao } = useChannelSessions({ refetchInterval: 30_000 });
+  const channels = useMemo(
+    () =>
+      canaisPermitidos && canaisDaOrganizacao
+        ? canaisDaOrganizacao.filter((c) => canaisPermitidos.has(c.id))
+        : canaisDaOrganizacao,
+    [canaisDaOrganizacao, canaisPermitidos],
+  );
   const { activeOrg } = useAuth();
   /**
    * As opções são a UNIÃO das duas caixas — as mesmas que o filtro consulta

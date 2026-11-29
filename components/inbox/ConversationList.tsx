@@ -54,6 +54,8 @@ interface Props {
    */
   podeMarcarExemplo?: boolean;
   podeAgirNaLinha?: (id: string) => boolean;
+  /** Setores da organização por id — o badge de setor de cada linha. */
+  setoresPorId?: ReadonlyMap<string, { name: string; color: string | null }>;
 }
 
 export function ConversationList({
@@ -68,6 +70,7 @@ export function ConversationList({
   onSelecionarTodosVisiveis,
   podeMarcarExemplo = false,
   podeAgirNaLinha,
+  setoresPorId,
 }: Props) {
   const t = useT();
   /**
@@ -337,6 +340,7 @@ export function ConversationList({
             mostrarAtendente={mostrarAtendente}
             mostrarAutomatico={mostrarAutomatico}
             automaticoDaOrg={automaticoDaOrg.data}
+            setor={c.sector_id ? setoresPorId?.get(c.sector_id) : undefined}
             selecionado={selecionados?.has(c.id)}
             onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
             onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}

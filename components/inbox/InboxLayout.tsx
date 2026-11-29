@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
 import { useSectors } from "@/hooks/team/useSectors";
+import { useMeuEscopo } from "@/hooks/team/useMeuEscopo";
 import { roleAtLeast } from "@/lib/auth/types";
 import { useBulkConversations, type AcaoEmLote } from "@/hooks/inbox/useBulkConversations";
 import { useSelecaoEmLote } from "@/hooks/inbox/useSelecaoEmLote";
@@ -333,6 +334,30 @@ function InboxNoEscopo({
    */
   const setoresLigados = (activeOrg?.modulos_ligados ?? []).includes("setores");
   const { data: filasDaOrganizacao } = useSectors(setoresLigados);
+  /**
+   * O ATENDENTE NUM MODO RESTRITO só vê conversas dos setores dele (e as dele).
+   * Os seletores de fila e de número oferecem só o que ele alcança: os outros
+   * devolveriam vazio sempre. Mesma régua cosmética da aba "Todas"
+   * (`visibleInboxTabs`) — quem garante o escopo é a RLS.
+   */
+  const escopoRestrito =
+    activeOrg?.role === "agent" && (activeOrg?.visibility_mode ?? "all") !== "all";
+  const { data: meuEscopo } = useMeuEscopo(escopoRestrito);
+  const filasDoFiltro = useMemo(() => {
+    const todas = filasDaOrganizacao?.data ?? [];
+    if (!escopoRestrito) return todas;
+    if (!meuEscopo) return [];
+    const minhas = new Set(meuEscopo.sector_ids);
+    return todas.filter((f) => minhas.has(f.id));
+  }, [filasDaOrganizacao, escopoRestrito, meuEscopo]);
+  const canaisPermitidos = useMemo(
+    () => (escopoRestrito ? new Set(meuEscopo?.channel_session_ids ?? []) : undefined),
+    [escopoRestrito, meuEscopo],
+  );
+  const setoresPorId = useMemo(
+    () => new Map((filasDaOrganizacao?.data ?? []).map((f) => [f.id, f])),
+    [filasDaOrganizacao],
+  );
   const supportReadonly = user.support?.access_mode === "support_readonly";
   const orgId = activeOrg?.orgId ?? null;
 
@@ -1111,7 +1136,8 @@ function InboxNoEscopo({
         <InboxFilters
           value={filterValue}
           onChange={setFilterValue}
-          filas={filasDaOrganizacao?.data ?? []}
+          filas={filasDoFiltro}
+          canaisPermitidos={canaisPermitidos}
           abasIniciais={abasDaInbox}
         />
         {podeAgirEmLote && (
@@ -1182,6 +1208,7 @@ function InboxNoEscopo({
                 : undefined
             }
             podeMarcarExemplo={podeMarcarExemplo}
+            setoresPorId={setoresPorId}
           />
         </div>
       </div>
