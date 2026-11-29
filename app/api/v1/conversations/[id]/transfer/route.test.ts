@@ -8,6 +8,10 @@ import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
+import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
+import { setorDoDestinoDaTransferencia } from "@/lib/atendimento/setor-acompanha-transferencia";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+
 import { GET, POST } from "./route";
 
 /**
@@ -152,6 +156,14 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({
   registrarTrocaDeComando: vi.fn(async () => {}),
+}));
+
+vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => true) }));
+vi.mock("@/lib/atendimento/setor-acompanha-transferencia", () => ({
+  setorDoDestinoDaTransferencia: vi.fn(async () => null),
+}));
+vi.mock("@/lib/atendimento/setor-da-conversa", () => ({
+  definirSetorDaConversa: vi.fn(async () => ({ ok: true })),
 }));
 
 let estado: Estado;
@@ -420,5 +432,44 @@ describe("#3732 — o número que mudou entra na linha do tempo", () => {
 
     expect(atividadeDaTroca().motivo).not.toContain("Continua pelo número de");
     expect(atividadeDaTroca().payload).not.toHaveProperty("numero_novo");
+  });
+});
+
+describe("o setor acompanha a transferência (modelo do Umbler)", () => {
+  const SETOR_A = "aaaaaaaa-5555-4000-8000-000000000001";
+  const SETOR_B = "aaaaaaaa-5555-4000-8000-000000000002";
+
+  it("destino de outro setor leva a conversa para o setor dele, e a auditoria diz qual", async () => {
+    estado.conversas = [conversa({ sector_id: SETOR_A })];
+    vi.mocked(setorDoDestinoDaTransferencia).mockResolvedValueOnce(SETOR_B);
+    const res = await transferir();
+    expect(res.status).toBe(200);
+    expect(vi.mocked(definirSetorDaConversa)).toHaveBeenCalledWith(
+      expect.objectContaining({ sectorId: SETOR_B, origem: "manual", organizationId: ORG_A }),
+    );
+    expect(metadataDaTransferencia()).toMatchObject({ setor_novo: SETOR_B });
+  });
+
+  it("CONTROLE: destino do mesmo setor não mexe no setor", async () => {
+    estado.conversas = [conversa({ sector_id: SETOR_A })];
+    await transferir();
+    expect(vi.mocked(definirSetorDaConversa)).not.toHaveBeenCalled();
+    expect(metadataDaTransferencia()).not.toHaveProperty("setor_novo");
+  });
+
+  it("CONTROLE: módulo Setores desligado não consulta setor nenhum", async () => {
+    estado.conversas = [conversa({ sector_id: SETOR_A })];
+    vi.mocked(moduloLigado).mockResolvedValueOnce(false);
+    await transferir();
+    expect(vi.mocked(setorDoDestinoDaTransferencia)).not.toHaveBeenCalled();
+  });
+
+  it("falha ao gravar o setor não desfaz a transferência", async () => {
+    estado.conversas = [conversa({ sector_id: SETOR_A })];
+    vi.mocked(setorDoDestinoDaTransferencia).mockResolvedValueOnce(SETOR_B);
+    vi.mocked(definirSetorDaConversa).mockResolvedValueOnce({ ok: false, motivo: "falha_ao_gravar", mensagem: "x" } as never);
+    const res = await transferir();
+    expect(res.status).toBe(200);
+    expect(metadataDaTransferencia()).not.toHaveProperty("setor_novo");
   });
 });

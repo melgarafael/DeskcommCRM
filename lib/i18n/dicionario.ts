@@ -23092,6 +23092,7 @@ export const DICIONARIO: Traducoes = {
   "Treinamento": { es: "Capacitación" },
   "Ex.: Consulta médica": { es: "Ej.: Cita médica" },
   "{n} online": { es: "{n} en línea" },
+  "muda de setor": { es: "cambia de sector" },
   // Motivo de encerramento (migration 9591).
   "Motivos de encerramento": { es: "Motivos de cierre" },
   "Ao encerrar uma conversa, a equipe escolhe um destes motivos.": {

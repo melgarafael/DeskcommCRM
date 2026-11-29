@@ -133,6 +133,12 @@ export function ReassignDialog({
   // a MESMA leitura do menu do usuário (`status`, derivado no servidor).
   const { data: equipe } = useAttendants(open);
   const statusPorUsuario = new Map((equipe?.data ?? []).map((a) => [a.user_id, a] as const));
+  // O setor acompanha a transferência (rota `/transfer`): quem está em outros
+  // setores, e não no da conversa, leva a conversa junto. O aviso diz isso antes.
+  const mudaDeSetor = (userId: string) => {
+    const setores = statusPorUsuario.get(userId)?.sector_ids ?? [];
+    return !!filaAtual && setores.length > 0 && !setores.includes(filaAtual);
+  };
   const onlinePorFila = new Map<string, number>();
   for (const a of equipe?.data ?? []) {
     if (a.status !== "online") continue;
@@ -422,6 +428,9 @@ export function ReassignDialog({
                             ? ` (${statusPorUsuario.get(m.user_id)?.pause_reason})`
                             : ""
                         }`}
+                      {mudaDeSetor(m.user_id) && (
+                        <span data-testid={`muda-de-setor-${m.user_id}`}> · {t("muda de setor")}</span>
+                      )}
                     </span>
                   </SelectItem>
                 ))}
