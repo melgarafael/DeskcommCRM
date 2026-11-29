@@ -91,6 +91,14 @@ vi.mock("./AlertsBell", () => ({
   ),
 }));
 vi.mock("./AvisoDePropostaEmDestaque", () => ({ AvisoDePropostaEmDestaque: () => null }));
+// O status do atendente mora DENTRO do avatar (não ocupa largura no topo) e lê
+// `useQuery`; esta medição é de largura, então ele entra mockado.
+vi.mock("@/components/shell/StatusDoAtendente", () => ({
+  useMeuStatus: () => ({ podeAtender: false, carregado: false, status: "offline", motivo: null, userId: "u" }),
+  ItensDeStatus: () => null,
+  DialogoDeAusencia: () => null,
+  PontoDeStatus: () => null,
+}));
 vi.mock("@/components/modulo/PainelDoModulo", () => ({
   PainelDoModuloProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   BotaoDoPainelDoModulo: () => null,

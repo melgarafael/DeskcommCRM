@@ -31,6 +31,8 @@ import { useReleaseConversation } from "@/hooks/inbox/useReleaseConversation";
 import { useTransferConversation } from "@/hooks/inbox/useTransferConversation";
 import { useDefinirFilaDaConversa } from "@/hooks/inbox/useDefinirFilaDaConversa";
 import { type Sector, useSectors } from "@/hooks/team/useSectors";
+import { useAttendants } from "@/hooks/team/useAttendants";
+import { PontoDeStatus } from "@/components/shell/StatusDoAtendente";
 import { nomeDoCanal } from "@/lib/channels/estado";
 import { outrosNumerosDoContato } from "@/lib/inbox/outros-numeros";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
@@ -127,6 +129,15 @@ export function ReassignDialog({
   const liberarResponsavel = useReleaseConversation();
   const { data: respostaDasFilas } = useSectors(open && podeTransferirParaFila);
   const filas: Sector[] = respostaDasFilas?.data ?? [];
+  // Status de cada pessoa e quantos estão online por fila (modelo do Umbler):
+  // a MESMA leitura do menu do usuário (`status`, derivado no servidor).
+  const { data: equipe } = useAttendants(open);
+  const statusPorUsuario = new Map((equipe?.data ?? []).map((a) => [a.user_id, a] as const));
+  const onlinePorFila = new Map<string, number>();
+  for (const a of equipe?.data ?? []) {
+    if (a.status !== "online") continue;
+    for (const s of a.sector_ids ?? []) onlinePorFila.set(s, (onlinePorFila.get(s) ?? 0) + 1);
+  }
   const { data: sessoes } = useChannelSessions({ enabled: open && numero != null });
   const [toUserId, setToUserId] = useState<string>("");
   const [reason, setReason] = useState("");
@@ -296,6 +307,10 @@ export function ReassignDialog({
                       {f.name}
                       <span className="ml-1 text-muted-foreground">
                         · {t("{n} atendentes").replace("{n}", String(f.member_count))}
+                        {" · "}
+                        <span data-testid={`online-na-fila-${f.id}`}>
+                          {t("{n} online").replace("{n}", String(onlinePorFila.get(f.id) ?? 0))}
+                        </span>
                       </span>
                       {f.id === filaAtual && (
                         <span className="ml-1 text-[10px] text-text-subtle">{t("Fila atual")}</span>
@@ -392,9 +407,21 @@ export function ReassignDialog({
                       dígitos do `user_id`, que não identificam ninguém para
                       quem transfere e vazam identificador interno para a tela.
                     */}
+                    {statusPorUsuario.has(m.user_id) && (
+                      <PontoDeStatus
+                        status={statusPorUsuario.get(m.user_id)!.status}
+                        className="mr-1.5"
+                      />
+                    )}
                     {rotuloDoMembro(m, t)}
                     <span className="ml-1 text-muted-foreground">
                       · {t(ROLE_LABEL[m.role] ?? m.role)}
+                      {statusPorUsuario.get(m.user_id)?.status === "away" &&
+                        ` · ${t("Ausente")}${
+                          statusPorUsuario.get(m.user_id)?.pause_reason
+                            ? ` (${statusPorUsuario.get(m.user_id)?.pause_reason})`
+                            : ""
+                        }`}
                     </span>
                   </SelectItem>
                 ))}

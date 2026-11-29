@@ -54,6 +54,10 @@ vi.mock("@/hooks/inbox/useDefinirFilaDaConversa", () => ({
 vi.mock("@/hooks/inbox/useReleaseConversation", () => ({
   useReleaseConversation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+// O status de cada pessoa (migration 9590) também é `useQuery`.
+vi.mock("@/hooks/team/useAttendants", () => ({
+  useAttendants: () => ({ data: { data: [] }, isLoading: false }),
+}));
 
 // O Select do Radix não abre em jsdom (pointer capture). O teste mira a regra —
 // que opção existe, qual está desabilitada, o que sai ao escolher —, não o

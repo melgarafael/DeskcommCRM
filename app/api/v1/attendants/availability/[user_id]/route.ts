@@ -32,7 +32,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 
 const SELECT_COLS =
-  "user_id, is_available, capacity, schedule, updated_at";
+  "user_id, is_available, capacity, schedule, updated_at, pause_reason, paused_at";
 
 export async function PATCH(
   req: NextRequest,
@@ -98,6 +98,10 @@ export async function PATCH(
   if (input.is_available !== undefined) patch.is_available = input.is_available;
   if (input.capacity !== undefined) patch.capacity = input.capacity;
   if (input.schedule !== undefined) patch.schedule = input.schedule;
+  // Ausência (migration 9590): a coerência com o plantão é do GATILHO no banco
+  // (motivo desliga `is_available`; ligá-lo apaga o motivo), não desta rota —
+  // assim nenhum outro escritor de `attendant_availability` a contorna.
+  if (input.pause_reason !== undefined) patch.pause_reason = input.pause_reason;
   // ⚠️ AQUI ESCREVIA-SE `last_heartbeat_at = now`, e a coluna ficou.
   //
   // Ela se chama "último sinal de vida" e registrava, na verdade, o CLIQUE na
@@ -130,6 +134,8 @@ export async function PATCH(
       changed_by_self: isSelf,
       fields_changed: Object.keys(input),
       is_available: input.is_available ?? null,
+      // O motivo é texto curto escolhido pela pessoa, não dado do cliente.
+      pause_reason: input.pause_reason ?? null,
     },
   });
 

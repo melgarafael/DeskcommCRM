@@ -23080,6 +23080,18 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma fila cadastrada.": { es: "Ninguna fila registrada." },
   "Movendo…": { es: "Moviendo…" },
   "Conversa movida para a fila.": { es: "Conversación movida a la fila." },
+  // Status do atendente: online / ausente com motivo / offline (migration 9590).
+  "Offline": { es: "Desconectado" },
+  "Meu status": { es: "Mi estado" },
+  "Ficar ausente": { es: "Ausentarme" },
+  "Enquanto estiver ausente, você não recebe conversas novas. Para voltar, escolha Online.": {
+    es: "Mientras estés ausente, no recibes conversaciones nuevas. Para volver, elige En línea.",
+  },
+  "Almoço": { es: "Almuerzo" },
+  "Intervalo": { es: "Descanso" },
+  "Treinamento": { es: "Capacitación" },
+  "Ex.: Consulta médica": { es: "Ej.: Cita médica" },
+  "{n} online": { es: "{n} en línea" },
   "Não foi possível mover a conversa de fila.": {
     es: "No se pudo mover la conversación de fila.",
   },

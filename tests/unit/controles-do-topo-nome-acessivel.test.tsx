@@ -15,6 +15,13 @@ const { user } = vi.hoisted(() => ({
 
 // Só a identidade e os efeitos externos são substituídos. Os botões, o
 // AvatarFallback, os menus Radix e a tradução permanecem reais.
+// O status do atendente (migration 9590) lê `useQuery`; este teste é do menu, não do status.
+vi.mock("@/components/shell/StatusDoAtendente", () => ({
+  useMeuStatus: () => ({ podeAtender: false, carregado: false, status: "offline", motivo: null, userId: "u" }),
+  ItensDeStatus: () => null,
+  DialogoDeAusencia: () => null,
+  PontoDeStatus: () => null,
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useUser: () => user,
   useAuth: () => ({ signOut: vi.fn() }),

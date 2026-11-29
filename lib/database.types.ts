@@ -2645,6 +2645,8 @@ export type Database = {
           is_available: boolean;
           last_heartbeat_at: string | null;
           organization_id: string;
+          pause_reason: string | null;
+          paused_at: string | null;
           schedule: NonNullable<Json>;
           updated_at: string;
           user_id: string;
@@ -2656,6 +2658,8 @@ export type Database = {
           is_available?: boolean;
           last_heartbeat_at?: string | null;
           organization_id: string;
+          pause_reason?: string | null;
+          paused_at?: string | null;
           schedule?: NonNullable<Json>;
           updated_at?: string;
           user_id: string;
@@ -2666,6 +2670,8 @@ export type Database = {
           is_available?: boolean;
           last_heartbeat_at?: string | null;
           organization_id?: string;
+          pause_reason?: string | null;
+          paused_at?: string | null;
           schedule?: NonNullable<Json>;
           updated_at?: string;
           user_id?: string;
