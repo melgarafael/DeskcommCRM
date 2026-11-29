@@ -140,13 +140,13 @@ describe("os elos que somem sem barulho", () => {
     // fazem `vi.mock` daquele módulo, e um RÓTULO passou a depender de quem
     // sabe permissão. Traduzir é apresentação.
     const layout = readFileSync("app/app/layout.tsx", "utf8");
-    expect(layout).toMatch(/<IdiomaProvider locale=\{user\.idioma\}>/);
+    expect(layout).toMatch(/<IdiomaProvider locale=\{user\.idioma\}[\s>]/);
     // E nenhuma outra tela com sessão pula a cadeia: onboarding e get-started
     // passavam `user.locale` (só a preferência) ao provider enquanto o texto do
     // servidor da mesma tela usava `user.idioma` — metade da tela em cada língua.
     for (const tela of ["app/onboarding/layout.tsx", "app/get-started/page.tsx"]) {
       expect(readFileSync(tela, "utf8"), `${tela} passa a preferência crua ao provider`).not.toMatch(
-        /<IdiomaProvider locale=\{user\.locale\}>/,
+        /<IdiomaProvider locale=\{user\.locale\}[\s>]/,
       );
     }
     // O IMPORT, não a palavra: o cabeçalho do arquivo EXPLICA por que não

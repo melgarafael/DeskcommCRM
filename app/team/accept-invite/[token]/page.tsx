@@ -18,6 +18,8 @@ import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 export const dynamic = "force-dynamic";
 
@@ -148,7 +150,7 @@ export default async function AcceptInvitePage({ params }: PageProps) {
 // `lang="pt-BR"`, na primeira tela que o convidado vê.
 function Shell({ idioma, children }: { idioma: Idioma; children: React.ReactNode }) {
   return (
-    <IdiomaProvider locale={idioma}>
+    <IdiomaProvider locale={idioma} traducoes={tabelaDoIdioma(normalizarIdioma(idioma))}>
       <div className="flex min-h-screen items-center justify-center p-6">
         <div className="w-full max-w-md rounded-lg border bg-card p-8 shadow-sm">{children}</div>
       </div>

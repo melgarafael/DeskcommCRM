@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /**
  * Container de leitura longa.
@@ -30,7 +32,7 @@ export default async function LegalLayout({ children }: { children: React.ReactN
   );
 
   return (
-    <IdiomaProvider locale={idioma}>
+    <IdiomaProvider locale={idioma} traducoes={tabelaDoIdioma(normalizarIdioma(idioma))}>
       <div className="min-h-screen bg-muted/40">
         <header className="border-b bg-background">
           <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-6 py-4">

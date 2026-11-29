@@ -10,6 +10,8 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { lerCadastroNaTela, planoInicialDoSeletor } from "@/lib/cobranca/cadastro";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { tabelaDoIdioma } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /**
  * A saída do beco: quem confirmou o e-mail e ficou sem organização termina o
@@ -68,7 +70,7 @@ export default async function GetStartedPage() {
     : planoInicialDoSeletor(planos, cadastro?.padraoId ?? null);
 
   return (
-    <IdiomaProvider locale={user.idioma}>
+    <IdiomaProvider locale={user.idioma} traducoes={tabelaDoIdioma(normalizarIdioma(user.idioma))}>
       <main className="bg-muted/40 flex min-h-screen items-center justify-center px-4 py-10">
         <div className="w-full max-w-md space-y-6 rounded-lg border bg-background p-6 shadow-sm">
           <div className="space-y-2">
