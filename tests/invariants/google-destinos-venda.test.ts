@@ -5,7 +5,7 @@ import { GOV_ADMIN, GOV_LEAD, GOV_ORG, seedGov, sql } from "./gov-helpers";
 beforeAll(seedGov);
 
 const migration = readFileSync(
-  "supabase/migrations/20261128233128_9517_destinos_venda_google.sql",
+  "supabase/migrations/20261129025218_9518_destinos_venda_google.sql",
   "utf8",
 );
 const outraOrg = "99999999-9999-4999-8999-999999999997";

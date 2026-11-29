@@ -86088,10 +86088,10 @@ grant execute on function public.fn_safe_close_conversation(
 
 notify pgrst, 'reload schema';
 
--- ---- destinos de venda Google por conta (migration 9517) ----
+-- ---- destinos de venda Google por conta (migration 9518) ----
 -- Espelho integral da migration; antes da cascata da 9243 e da VARREDURA anon.
 -- manifest: Direciona negócios ganhos à ação de venda da conta Google do clique, mantendo a conexão global e uma única conversão Purchase por negócio.
--- 9517 — destinos explícitos da venda. A configuração global existente continua
+-- 9518 — destinos explícitos da venda. A configuração global existente continua
 -- sendo a alternativa legada; nenhuma linha é copiada ou ativada na atualização.
 -- IDs do Google são identidades externas: autorizar relatório não autoriza envio.
 
@@ -92992,5 +92992,131 @@ create trigger trg_conversation_apply_channel_sector
 before insert or update of status on public.conversations
 for each row
 execute function public.fn_conversation_apply_channel_sector();
+
+notify pgrst, 'reload schema';
+
+-- ---- auth.uid() uma vez por consulta nas 20 policies do lint auth_rls_initplan (migration 9517) ----
+-- Espelho da 9517. Fica no FIM de propósito: `alter policy` troca só a
+-- expressão, e as definições anteriores destas policies (corpo do dump e
+-- apêndices anteriores) as recriam com `auth.uid()` direto a cada update. A
+-- que vale é a última. Não cria função: pode ficar depois da VARREDURA anon.
+-- Gate: tests/invariants/rls-auth-uid-uma-vez-por-consulta.test.ts.
+alter policy attendant_availability_delete on public.attendant_availability
+  using (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy attendant_availability_insert on public.attendant_availability
+  with check (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy attendant_availability_update on public.attendant_availability
+  using (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))))
+  with check (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy calendar_availability_exceptions_write on public.calendar_availability_exceptions
+  using (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))))
+  with check (((select public.fn_is_platform_admin_full()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy calendar_connection_calendars_select on public.calendar_connection_calendars
+  using (((select public.fn_is_platform_admin()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (EXISTS ( SELECT 1
+   FROM public.calendar_connections c
+  WHERE ((c.id = calendar_connection_calendars.connection_id) AND ((c.user_id = (select auth.uid())) OR public.fn_role_at_least(c.organization_id, 'manager'::text))))))));
+
+alter policy calendar_connections_dono_ou_manager_read on public.calendar_connections
+  using (((select public.fn_is_platform_admin()) OR ((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy conversation_notes_delete on public.conversation_notes
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND ((created_by_user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))));
+
+alter policy conversation_notes_insert on public.conversation_notes
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND (created_by_user_id = (select auth.uid())) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))));
+
+alter policy conversation_notes_update on public.conversation_notes
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND ((created_by_user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))))
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND ((created_by_user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text)) AND (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.organization_id = conversation_notes.organization_id) AND (c.id = conversation_notes.conversation_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))));
+
+alter policy tenant_isolation_conversation_participants_select on public.conversation_participants
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND public.fn_role_at_least(organization_id, 'agent'::text) AND (user_id = (select auth.uid()))));
+
+alter policy conversations_select on public.conversations
+  using ((( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_conversation_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.org_wide_read)) OR ((assigned_to_user_id = (select auth.uid())) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_conversation_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((assigned_to_user_id IS NULL) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_conversation_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.sees_unassigned))) OR (EXISTS ( SELECT 1
+   FROM public.conversation_participants cp
+  WHERE ((cp.conversation_id = conversations.id) AND (cp.organization_id = conversations.organization_id) AND (cp.user_id = (select auth.uid())) AND (cp.left_at IS NULL) AND (NOT (EXISTS ( SELECT 1
+           FROM public.contacts pc
+          WHERE ((pc.id = conversations.contact_id) AND (pc.organization_id = conversations.organization_id) AND pc.is_personal))))))) OR ((sector_id IS NOT NULL) AND ((organization_id, sector_id) IN ( SELECT s.organization_id,
+    s.sector_id
+   FROM public.fn_conversation_sector_scope() s(organization_id, sector_id))) AND (NOT (EXISTS ( SELECT 1
+   FROM public.contacts pc
+  WHERE ((pc.id = conversations.contact_id) AND (pc.organization_id = conversations.organization_id) AND pc.is_personal)))))));
+
+alter policy crm_lead_activities_select on public.crm_lead_activities
+  using (((EXISTS ( SELECT 1
+   FROM public.crm_leads l
+  WHERE ((l.id = crm_lead_activities.lead_id) AND (( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.org_wide_read)) OR ((l.owner_user_id = (select auth.uid())) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((l.owner_user_id IS NULL) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.sees_unassigned))))))) OR ((lead_id IS NULL) AND (( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.org_wide_read))))));
+
+alter policy crm_lead_links_select on public.crm_lead_links
+  using ((EXISTS ( SELECT 1
+   FROM public.crm_leads l
+  WHERE ((l.id = crm_lead_links.lead_id) AND (( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.org_wide_read)) OR ((l.owner_user_id = (select auth.uid())) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((l.owner_user_id IS NULL) AND (l.organization_id IN ( SELECT s.organization_id
+           FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+          WHERE s.sees_unassigned))))))));
+
+alter policy crm_leads_select on public.crm_leads
+  using ((( SELECT public.fn_is_platform_admin() AS fn_is_platform_admin) OR (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.org_wide_read)) OR ((owner_user_id = (select auth.uid())) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)))) OR ((owner_user_id IS NULL) AND (organization_id IN ( SELECT s.organization_id
+   FROM public.fn_lead_scope() s(organization_id, org_wide_read, sees_unassigned)
+  WHERE s.sees_unassigned)))));
+
+alter policy message_templates_select on public.message_templates
+  using ((((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((owner_user_id IS NULL) OR (owner_user_id = (select auth.uid())))) OR (select public.fn_is_platform_admin())));
+
+alter policy message_templates_write on public.message_templates
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (((owner_user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'agent'::text)) OR ((owner_user_id IS NULL) AND public.fn_role_at_least(organization_id, 'manager'::text)))))
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (((owner_user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'agent'::text)) OR ((owner_user_id IS NULL) AND public.fn_role_at_least(organization_id, 'manager'::text)))));
+
+alter policy message_participant_reply_is_not_history_update on public.messages
+  using ((((sent_by_user_id = (select auth.uid())) AND (direction = 'outbound'::text) AND (sent_via = ANY (ARRAY['user'::text, 'crm'::text]))) OR (EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.id = messages.conversation_id) AND (c.organization_id = messages.organization_id) AND public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id))))))
+  with check ((EXISTS ( SELECT 1
+   FROM public.conversations c
+  WHERE ((c.id = messages.conversation_id) AND (c.organization_id = messages.organization_id) AND (public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id) OR ((messages.sent_by_user_id = (select auth.uid())) AND (messages.direction = 'outbound'::text) AND (messages.sent_via = ANY (ARRAY['user'::text, 'crm'::text]))))))));
+
+alter policy tenant_isolation_organization_extensions_select on public.organization_extensions
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND ((EXISTS ( SELECT 1
+   FROM public.user_organizations u
+  WHERE ((u.organization_id = organization_extensions.organization_id) AND (u.user_id = (select auth.uid())) AND (u.accepted_at IS NOT NULL) AND (u.revoked_at IS NULL)))) OR (EXISTS ( SELECT 1
+   FROM ( SELECT public.fn_support_context() AS s) c
+  WHERE (((c.s ->> 'status'::text) = 'active'::text) AND (((c.s ->> 'organization_id'::text))::uuid = organization_extensions.organization_id)))))));
+
+alter policy push_subscriptions_own on public.push_subscriptions
+  using (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'viewer'::text)))
+  with check (((organization_id IN ( SELECT public.fn_user_org_ids() AS fn_user_org_ids)) AND (user_id = (select auth.uid())) AND public.fn_role_at_least(organization_id, 'viewer'::text)));
+
+alter policy user_orgs_select on public.user_organizations
+  using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
 notify pgrst, 'reload schema';

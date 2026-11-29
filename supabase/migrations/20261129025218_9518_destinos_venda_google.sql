@@ -1,5 +1,5 @@
 -- manifest: Direciona negócios ganhos à ação de venda da conta Google do clique, mantendo a conexão global e uma única conversão Purchase por negócio.
--- 9517 — destinos explícitos da venda. A configuração global existente continua
+-- 9518 — destinos explícitos da venda. A configuração global existente continua
 -- sendo a alternativa legada; nenhuma linha é copiada ou ativada na atualização.
 -- IDs do Google são identidades externas: autorizar relatório não autoriza envio.
 
