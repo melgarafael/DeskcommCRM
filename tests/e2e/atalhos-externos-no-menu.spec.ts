@@ -35,6 +35,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { test, expect, type Browser, type Page } from "./helpers/test";
 import { lerCreds, loginComoDono } from "./helpers/login-admin";
+import { afirmarDonoDoServidor } from "./utils/precondicao";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 
 const EVIDENCIA = path.join(process.cwd(), "evidence", "atalhos-externos");
@@ -57,6 +58,8 @@ let creds = lerCreds();
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 test.beforeAll(async () => {
+  // Só o dono do servidor alcança /admin/marca (quem promove é seed-e2e-system-update).
+  await afirmarDonoDoServidor(creds.users.dono!.email);
   const { data, error } = await db.auth.admin.createUser({ email: viewer.email, password: senha, email_confirm: true });
   if (error || !data.user) throw error ?? new Error("usuário não criado");
   viewer.id = data.user.id;

@@ -586,8 +586,9 @@ function AtalhosExternos({
                   </span>
                 ) : (
                   <>
+                    {/* Na coluna dos ícones dos outros itens: o nome alinha com o deles. */}
+                    <ArrowSquareOut size={18} className="shrink-0" aria-hidden />
                     <span className="truncate">{atalho.nome}</span>
-                    <ArrowSquareOut size={14} className="ml-auto shrink-0" aria-hidden />
                   </>
                 )}
               </a>
