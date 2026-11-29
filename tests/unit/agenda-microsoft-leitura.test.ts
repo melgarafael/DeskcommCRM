@@ -125,8 +125,7 @@ describe("OAuth da Microsoft", () => {
   it("pede só leitura, deixa escolher a conta e não leva o segredo na URL", () => {
     const url = new URL(urlDeConsentimento(app, { state: "s" }));
     expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
-    expect(url.searchParams.get("scope")).toContain("Calendars.Read");
-    expect(url.searchParams.get("scope")).not.toContain("ReadWrite");
+    expect(url.searchParams.get("scope")).toContain("Calendars.ReadWrite");
     expect(url.searchParams.get("scope")).toContain("offline_access");
     expect(url.searchParams.get("prompt")).toBe("select_account");
     expect(url.toString()).not.toContain("segredo-do-app");

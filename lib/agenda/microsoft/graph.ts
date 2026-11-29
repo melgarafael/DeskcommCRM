@@ -1,6 +1,6 @@
 /**
- * As três leituras que fazemos no Microsoft Graph: quem é a conta, quais agendas
- * ela tem e o que ocupa cada uma numa janela.
+ * O que falamos com o Microsoft Graph: quem é a conta, quais agendas ela tem, o
+ * que ocupa cada uma numa janela, e a escrita do evento que nasceu no CRM.
  */
 const RAIZ = "https://graph.microsoft.com/v1.0";
 const PRAZO_MS = 15_000;
@@ -18,7 +18,20 @@ export interface AgendaDaMicrosoft {
   id: string;
   nome: string;
   principal: boolean;
+  /** `false` em agenda que a pessoa só assina (feriados, agenda alheia). */
+  editavel: boolean;
 }
+
+/** O que lemos de volta de um evento que o CRM criou. Sem corpo nem convidados. */
+export interface EventoPublicado {
+  id: string;
+  iCalUId?: string | null;
+  isCancelled?: boolean;
+  start?: { dateTime?: string; timeZone?: string };
+  end?: { dateTime?: string; timeZone?: string };
+}
+
+const CAMPOS_DO_PUBLICADO = "id,iCalUId,start,end,isCancelled";
 
 export interface EventoDaMicrosoft {
   id?: string;
@@ -31,20 +44,46 @@ export interface EventoDaMicrosoft {
 }
 
 export function graphDaMicrosoft(accessToken: string, buscar: typeof fetch = fetch) {
-  async function ler(url: string): Promise<Record<string, unknown>> {
+  async function pedir(
+    url: string,
+    opcoes: { metodo?: string; corpo?: unknown; preferencia: string },
+  ): Promise<Response> {
     // O token só viaja para o Graph: `@odata.nextLink` vem de fora.
     if (!url.startsWith(`${RAIZ}/`)) throw new ErroDoGraph(502);
-    const resposta = await buscar(url, {
+    return buscar(url, {
+      method: opcoes.metodo ?? "GET",
       headers: {
         authorization: `Bearer ${accessToken}`,
-        prefer: 'outlook.timezone="UTC", odata.maxpagesize=250',
+        prefer: opcoes.preferencia,
+        ...(opcoes.corpo === undefined ? {} : { "content-type": "application/json" }),
       },
+      ...(opcoes.corpo === undefined ? {} : { body: JSON.stringify(opcoes.corpo) }),
       signal: AbortSignal.timeout(PRAZO_MS),
       cache: "no-store",
       redirect: "error",
     });
+  }
+
+  async function ler(url: string): Promise<Record<string, unknown>> {
+    const resposta = await pedir(url, {
+      preferencia: 'outlook.timezone="UTC", odata.maxpagesize=250',
+    });
     if (!resposta.ok) throw new ErroDoGraph(resposta.status);
     return (await resposta.json()) as Record<string, unknown>;
+  }
+
+  /**
+   * Id IMUTÁVEL nos eventos que escrevemos: o id comum muda quando o evento é
+   * movido de pasta, e um 404 por mudança de id cancelaria o compromisso.
+   */
+  const DO_PUBLICADO = 'outlook.timezone="UTC", IdType="ImmutableId"';
+  const enderecoDoEvento = (id: string) => `${RAIZ}/me/events/${encodeURIComponent(id)}`;
+
+  async function publicado(resposta: Response): Promise<EventoPublicado> {
+    if (!resposta.ok) throw new ErroDoGraph(resposta.status);
+    const evento = (await resposta.json()) as EventoPublicado;
+    if (!evento?.id) throw new ErroDoGraph(502);
+    return evento;
   }
 
   async function paginas<T>(primeira: string): Promise<T[]> {
@@ -68,11 +107,23 @@ export function graphDaMicrosoft(accessToken: string, buscar: typeof fetch = fet
       return typeof email === "string" && email ? email.toLowerCase() : null;
     },
     async agendas(): Promise<AgendaDaMicrosoft[]> {
-      const itens = await paginas<{ id?: string; name?: string; isDefaultCalendar?: boolean }>(
-        `${RAIZ}/me/calendars?$select=id,name,isDefaultCalendar&$top=100`,
-      );
+      const itens = await paginas<{
+        id?: string;
+        name?: string;
+        isDefaultCalendar?: boolean;
+        canEdit?: boolean;
+      }>(`${RAIZ}/me/calendars?$select=id,name,isDefaultCalendar,canEdit&$top=100`);
       return itens.flatMap((a) =>
-        a.id ? [{ id: a.id, nome: a.name || a.id, principal: a.isDefaultCalendar === true }] : [],
+        a.id
+          ? [
+              {
+                id: a.id,
+                nome: a.name || a.id,
+                principal: a.isDefaultCalendar === true,
+                editavel: a.canEdit === true,
+              },
+            ]
+          : [],
       );
     },
     ocupacao(agendaId: string, de: string, ate: string): Promise<EventoDaMicrosoft[]> {
@@ -86,6 +137,44 @@ export function graphDaMicrosoft(accessToken: string, buscar: typeof fetch = fet
       return paginas<EventoDaMicrosoft>(
         `${RAIZ}/me/calendars/${encodeURIComponent(agendaId)}/calendarView?${q}`,
       );
+    },
+    /**
+     * O corpo leva `transactionId`: repetir o pedido depois de uma resposta
+     * perdida devolve erro de duplicado em vez de criar o segundo evento.
+     */
+    async criarEvento(agendaId: string, corpo: object): Promise<EventoPublicado> {
+      return publicado(
+        await pedir(`${RAIZ}/me/calendars/${encodeURIComponent(agendaId)}/events`, {
+          metodo: "POST",
+          corpo,
+          preferencia: DO_PUBLICADO,
+        }),
+      );
+    },
+    async atualizarEvento(eventoId: string, mudanca: object): Promise<EventoPublicado> {
+      return publicado(
+        await pedir(enderecoDoEvento(eventoId), {
+          metodo: "PATCH",
+          corpo: mudanca,
+          preferencia: DO_PUBLICADO,
+        }),
+      );
+    },
+    /** Já não existir é o resultado pedido, não uma falha. */
+    async excluirEvento(eventoId: string): Promise<void> {
+      const resposta = await pedir(enderecoDoEvento(eventoId), {
+        metodo: "DELETE",
+        preferencia: DO_PUBLICADO,
+      });
+      if (!resposta.ok && resposta.status !== 404) throw new ErroDoGraph(resposta.status);
+    },
+    /** `null` SÓ no 404. Qualquer outra recusa lança: dúvida não cancela nada. */
+    async lerEvento(eventoId: string): Promise<EventoPublicado | null> {
+      const resposta = await pedir(`${enderecoDoEvento(eventoId)}?$select=${CAMPOS_DO_PUBLICADO}`, {
+        preferencia: DO_PUBLICADO,
+      });
+      if (resposta.status === 404) return null;
+      return publicado(resposta);
     },
   };
 }
