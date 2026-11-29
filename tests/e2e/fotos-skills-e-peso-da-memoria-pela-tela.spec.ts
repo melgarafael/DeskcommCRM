@@ -175,7 +175,8 @@ test.describe("Ver as fotos que o cliente envia, por agente", () => {
       await foto(page, "fotos-02-desligada-depois-de-recarregar");
 
       // A comparação de versões: v2 publicada, v1 substituída.
-      await page.getByRole("tab", { name: "Histórico" }).click();
+      // O Histórico de versões mora dentro da aba Desempenho.
+      await page.getByRole("tab", { name: "Desempenho" }).click();
       const linhaV2 = page.locator("li").filter({ has: page.locator("span.font-mono", { hasText: /^v2$/ }) });
       await linhaV2.getByRole("button", { name: "Diff" }).click();
       const dialogo = page.getByRole("dialog");
@@ -191,10 +192,10 @@ test.describe("Ver as fotos que o cliente envia, por agente", () => {
       // A 375 px a chave e a ajuda cabem sem rolagem horizontal.
       await page.setViewportSize(CELULAR);
       await page.reload();
-      // A 375 px a fila de seis abas transborda. Ir ao Histórico e voltar prova
+      // A 375 px a fila de abas pode transbordar. Ir à última aba e voltar prova
       // que a PRIMEIRA aba continua alcançável (centralizada, ela ficava em
       // left = -80 px, fora da rolagem — components/ui/tabs.tsx).
-      await page.getByRole("tab", { name: "Histórico" }).click();
+      await page.getByRole("tab", { name: "Desempenho" }).click();
       const abaConfig = page.getByRole("tab", { name: "Configuração" });
       await abaConfig.click({ timeout: 15_000 });
       await expect(abaConfig).toHaveAttribute("aria-selected", "true");
