@@ -59,7 +59,7 @@ interface Props {
 export function AgentTabs(props: Props) {
   const t = useT();
   const [tab, setTab] = React.useState<
-    "configuration" | "test" | "capacidades" | "runs" | "history" | "proposals"
+    "configuration" | "test" | "capacidades" | "desempenho"
   >("configuration");
   const hasVersion = !!(props.draft || props.published);
 
@@ -75,9 +75,7 @@ export function AgentTabs(props: Props) {
           {t("Teste")}
         </TabsTrigger>
         <TabsTrigger value="capacidades">{t("Capacidades")}</TabsTrigger>
-        <TabsTrigger value="runs">{t("Execuções")}</TabsTrigger>
-        <TabsTrigger value="history">{t("Histórico")}</TabsTrigger>
-        <TabsTrigger value="proposals">{t("Propostas")}</TabsTrigger>
+        <TabsTrigger value="desempenho">{t("Desempenho")}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="configuration" className="m-0">
@@ -119,24 +117,19 @@ export function AgentTabs(props: Props) {
         <UsoDasCapacidades agentId={props.agent.id} active={tab === "capacidades"} />
       </TabsContent>
 
-      <TabsContent value="runs" className="m-0">
-        <RunsTable agentId={props.agent.id} active={tab === "runs"} />
-      </TabsContent>
-
-      <TabsContent value="proposals" className="m-0">
-        <ProposalsPanel
-          agentId={props.agent.id}
-          active={tab === "proposals"}
-          readOnly={props.readOnly}
-        />
-      </TabsContent>
-
-      <TabsContent value="history" className="m-0">
-        <VersionHistory
-          agentId={props.agent.id}
-          versions={props.versions}
-          readOnly={props.readOnly}
-        />
+      <TabsContent value="desempenho" className="m-0 space-y-4">
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("Execuções")}</h3>
+          <RunsTable agentId={props.agent.id} active={tab === "desempenho"} />
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("Histórico de versões")}</h3>
+          <VersionHistory agentId={props.agent.id} versions={props.versions} readOnly={props.readOnly} />
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("Propostas")}</h3>
+          <ProposalsPanel agentId={props.agent.id} active={tab === "desempenho"} readOnly={props.readOnly} />
+        </section>
       </TabsContent>
     </Tabs>
   );
