@@ -11647,4 +11647,76 @@ alter table public.webhook_events_log
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio'
   ));
 
+-- ---- contato nasce com tag, não com conjunto vazio (migration 0155) ----
+-- `tags` (text[] not null default '{}') nascia vazio em toda inserção de
+-- `fn_upsert_wa_contact` — medido: 651 de 2123 contatos vivos em produção sem
+-- nenhuma tag, nenhum com sinal de ser cliente/aluno (client_tag_by_system,
+-- first_service_at, client_recognized_at todos nulos nos 651). `novocontato`
+-- já é o rótulo que a própria operação usa à mão para essa coorte (644
+-- contatos, aplicado manualmente — nunca por código); esta migration passa a
+-- aplicá-lo na criação em vez de deixar o contato nascer sem tag nenhuma.
+-- Mesma assinatura de 6 parâmetros da 0122 — só o literal de `tags` no INSERT
+-- muda.
+create or replace function public.fn_upsert_wa_contact(
+  p_org uuid, p_kind text, p_phone text, p_lid text, p_chat_id text, p_notify text
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_conflito text;
+  v_lid text := nullif(regexp_replace(coalesce(p_lid, ''), '@.*$', ''), '');
+  v_phone text := nullif(p_phone, '');
+begin
+  if v_lid is not null then
+    select id into v_id from public.contacts
+     where organization_id = p_org and wa_lid = v_lid and is_merged_into is null
+     limit 1;
+  end if;
+
+  if v_id is null and v_phone is not null then
+    select id into v_id from public.contacts
+     where organization_id = p_org and phone_number = v_phone and is_merged_into is null
+     limit 1;
+  end if;
+
+  if v_id is not null and v_phone is not null and exists (
+    select 1 from public.contacts
+     where organization_id = p_org and phone_number = v_phone
+       and is_merged_into is null and id <> v_id
+  ) then
+    v_conflito := v_phone;
+    v_phone := null;
+  end if;
+
+  if v_id is not null then
+    update public.contacts set
+      phone_number = coalesce(phone_number, v_phone),
+      display_name = coalesce(display_name, nullif(p_notify, '')),
+      source_metadata = source_metadata
+        || case when v_lid is not null then jsonb_build_object('waha_lid', v_lid) else '{}'::jsonb end
+        || case when p_chat_id is not null then jsonb_build_object('waha_chat_id', p_chat_id) else '{}'::jsonb end
+        || case when nullif(p_notify, '') is not null then jsonb_build_object('notify_name', p_notify) else '{}'::jsonb end
+        || case when v_conflito is not null then jsonb_build_object('telefone_em_conflito', v_conflito) else '{}'::jsonb end,
+      updated_at = now()
+    where id = v_id;
+    return v_id;
+  end if;
+
+  insert into public.contacts (organization_id, phone_number, source, consent, tags, source_metadata, display_name)
+  values (p_org, v_phone, 'whatsapp', '{}'::jsonb, array['novocontato']::text[],
+    case when v_lid is not null
+      then jsonb_build_object('waha_lid', v_lid, 'waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, ''))
+      else jsonb_build_object('waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, '')) end,
+    nullif(p_notify, ''))
+  returning id into v_id;
+  return v_id;
+end; $$;
+
+-- Backfill: só contato vivo e NÃO anonimizado (regra L-04, sem exceção —
+-- mesma guarda da 0122) ganha a tag retroativa.
+update public.contacts
+   set tags = array['novocontato']::text[], updated_at = now()
+ where tags = '{}'::text[]
+   and is_merged_into is null
+   and is_anonymized = false;
+
 notify pgrst, 'reload schema';
