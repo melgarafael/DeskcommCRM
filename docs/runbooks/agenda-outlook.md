@@ -6,12 +6,28 @@ O horário ocupado no Outlook de cada pessoa deixa de ser oferecido no CRM. Vem 
 
 | Faz | Não faz (ainda) |
 |---|---|
-| cada pessoa conecta a própria conta | escrever compromisso no Outlook |
+| cada pessoa conecta a própria conta | publicar serviço com vagas ou bloqueio de serviço |
 | lê o ocupado das agendas marcadas, de ontem a 90 dias | link do Teams |
 | relê cada agenda a cada 5 minutos | aviso imediato de mudança (webhook do Graph) |
 | desconectar apaga tokens, agendas e ocupação lida | agendas compartilhadas por outra pessoa |
+| leva à agenda escolhida o que se marca no CRM, com convite | publicar em duas agendas (Google e Outlook) |
 
 O assunto, o corpo e os convidados dos eventos não são lidos nem guardados.
+
+## Compromissos do CRM no Outlook
+
+Cada pessoa escolhe em Configurações › Agenda › **Agenda do Outlook que recebe seus compromissos**.
+Vale para o que for marcado ou alterado depois da escolha. A rodada de um minuto
+(`agenda-microsoft-sync`) leva a mudança; o que muda no Outlook é percebido em cerca de 5 minutos.
+
+| Situação | O que acontece |
+|---|---|
+| marcado, remarcado ou cancelado no CRM | o evento é criado, alterado ou excluído |
+| remarcado ou excluído no Outlook | o compromisso é remarcado ou cancelado |
+| os dois mudaram, ou o novo horário já está ocupado | conflito na tela; a pessoa escolhe qual vale |
+| trocou o responsável | o evento sai da agenda antiga e vai para a do novo, se ele tiver escolhido uma |
+| desconectou | os eventos já criados ficam no Outlook; o CRM para de acompanhá-los |
+| contato anonimizado | o CRM para de escrever; o evento já criado precisa ser apagado à mão no Outlook |
 
 ## Ligar (quem administra a instalação, uma vez)
 
@@ -19,7 +35,7 @@ O assunto, o corpo e os convidados dos eventos não são lidos nem guardados.
 2. Tipos de conta: "qualquer diretório organizacional e contas pessoais" (ou só o seu diretório).
 3. Autenticação › adicionar plataforma **Web** com o endereço mostrado em **Administração › Agenda do Outlook**
    (`https://SEU-DOMINIO/api/v1/agenda/microsoft/callback`).
-4. Permissões de API › Microsoft Graph › delegadas: `User.Read`, `Calendars.Read`, `offline_access`.
+4. Permissões de API › Microsoft Graph › delegadas: `User.Read`, `Calendars.ReadWrite`, `offline_access`.
 5. Certificados e segredos › novo segredo do cliente. Copie o **Valor** (não o ID do segredo).
 6. Na tela do CRM, cole o ID do aplicativo, o valor do segredo e, se o app for de um diretório só,
    o ID do diretório.
@@ -33,6 +49,8 @@ as outras se marcam em Configurações › Agenda › Contas e calendários do O
 
 | Sintoma | Causa provável |
 |---|---|
+| a agenda não aparece como destino | conta conectada antes da escrita (reconecte) ou agenda sem permissão de edição |
+| compromisso não chegou | já existia antes da escolha, a pessoa tem destino no Google, ou é um serviço |
 | "o administrador de TI aprove o aplicativo" | o diretório da empresa bloqueia consentimento do usuário. A TI precisa conceder |
 | pessoas de **outras** empresas não conseguem autorizar | app multilocatário sem verificação de editor |
 | `redirect_uri` recusado | o endereço registrado difere do mostrado na tela, byte a byte |

@@ -9,7 +9,22 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 
 interface CatalogoDoOutlook {
-  connections: Array<{ id: string; account_email: string; status: string; last_sync_error: string | null }>;
+  connections: Array<{
+    id: string;
+    account_email: string;
+    status: string;
+    last_sync_error: string | null;
+    pode_escrever: boolean;
+  }>;
+  conflicts: Array<{
+    appointment_id: string;
+    resolution: "crm" | "outlook" | null;
+    conflict: {
+      crm: { inicio: string; situacao: string };
+      outlook: { inicio: string } | null;
+    } | null;
+    calendar_appointments: { title: string } | null;
+  }>;
   calendars: Array<{
     id: string;
     connection_id: string;
@@ -17,6 +32,8 @@ interface CatalogoDoOutlook {
     counts_for_conflicts: boolean;
     last_sync_at: string | null;
     sync_error: string | null;
+    outlook_editable: boolean;
+    outlook_destination: boolean;
   }>;
 }
 
@@ -37,13 +54,91 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
         {t("Não foi possível carregar suas agendas.")}
       </p>
     );
-  const { connections, calendars } = query.data;
+  const { connections, calendars, conflicts } = query.data;
+  const destino = calendars.find((c) => c.outlook_destination)?.id ?? "";
+  const podemReceber = calendars.filter(
+    (c) => c.outlook_editable && connections.some((x) => x.id === c.connection_id && x.pode_escrever),
+  );
+  const salvar = (chave: string, corpo: Record<string, unknown>) => {
+    setSalvando(chave);
+    void apiClient
+      .patch("/api/v1/agenda/microsoft/calendarios", corpo)
+      .then(() => query.refetch())
+      .catch(showApiError)
+      .finally(() => setSalvando(null));
+  };
+  const quando = (instante: string) =>
+    new Date(instante).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 
   return (
     <section className="space-y-3" aria-label={t("Suas agendas do Outlook")}>
       <p className="text-sm text-muted-foreground">
         {t("Marque as agendas cujo horário ocupado deve ser descontado. A leitura é atualizada a cada poucos minutos, e o conteúdo dos eventos não é guardado.")}
       </p>
+      {conflicts.map((c) => (
+        <div key={c.appointment_id} role="alert" className="space-y-2 rounded-md border border-warning p-3 text-sm">
+          <p className="font-medium">
+            {t("Este compromisso mudou no CRM e no Outlook:")} {c.calendar_appointments?.title}
+          </p>
+          {c.conflict && (
+            <p className="text-muted-foreground">
+              {t("No CRM:")}{" "}
+              {c.conflict.crm.situacao === "cancelled" ? t("cancelado") : quando(c.conflict.crm.inicio)}
+              {" · "}
+              {t("No Outlook:")}{" "}
+              {c.conflict.outlook ? quando(c.conflict.outlook.inicio) : t("excluído")}
+            </p>
+          )}
+          {c.resolution ? (
+            <p role="status">{t("Escolha registrada. A sincronização aplica em instantes.")}</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={salvando !== null}
+                onClick={() => salvar(c.appointment_id, { appointment_id: c.appointment_id, resolution: "crm" })}
+              >
+                {t("Manter o do CRM")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={salvando !== null}
+                onClick={() => salvar(c.appointment_id, { appointment_id: c.appointment_id, resolution: "outlook" })}
+              >
+                {t("Manter o do Outlook")}
+              </Button>
+            </div>
+          )}
+        </div>
+      ))}
+      {connections.some((c) => !c.pode_escrever) && (
+        <p role="status" className="text-sm text-warning">
+          {t("Reconecte o Outlook para o CRM poder escrever na sua agenda.")}
+        </p>
+      )}
+      {podemReceber.length > 0 && (
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">{t("Agenda do Outlook que recebe seus compromissos")}</span>
+          <select
+            className="block w-full rounded-md border border-border bg-surface p-2"
+            value={destino}
+            disabled={salvando !== null}
+            onChange={(e) => salvar("destino", { destination_calendar_id: e.target.value || null })}
+          >
+            <option value="">{t("Nenhuma (só ler)")}</option>
+            {podemReceber.map((c) => (
+              <option key={c.id} value={c.id}>
+                {connections.find((x) => x.id === c.connection_id)?.account_email} · {c.name}
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            {t("Vale para o que for marcado ou alterado daqui para a frente. O convite sai pela Microsoft.")}
+          </span>
+        </label>
+      )}
       {connections.map((conexao) => (
         <fieldset key={conexao.id} className="space-y-2 rounded-md border p-3">
           <legend className="px-1 text-sm font-medium">{conexao.account_email}</legend>
@@ -59,17 +154,12 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
                   className="mt-1"
                   checked={agenda.counts_for_conflicts}
                   disabled={salvando !== null}
-                  onChange={(e) => {
-                    setSalvando(agenda.id);
-                    void apiClient
-                      .patch("/api/v1/agenda/microsoft/calendarios", {
-                        calendar_id: agenda.id,
-                        counts_for_conflicts: e.target.checked,
-                      })
-                      .then(() => query.refetch())
-                      .catch(showApiError)
-                      .finally(() => setSalvando(null));
-                  }}
+                  onChange={(e) =>
+                    salvar(agenda.id, {
+                      calendar_id: agenda.id,
+                      counts_for_conflicts: e.target.checked,
+                    })
+                  }
                 />
                 <span>
                   {agenda.name}

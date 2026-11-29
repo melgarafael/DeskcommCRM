@@ -1,14 +1,17 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
 
 import { apenasDeMembrosAtivos } from "@/lib/agenda/google/membros";
 import { janelaDaRodada, LOTE_DE_CONEXOES } from "@/lib/agenda/google/rodizio-de-conexoes";
-import { configuracaoDaMicrosoft } from "@/lib/agenda/microsoft/config";
+import { configuracaoDaMicrosoft, type AppDaMicrosoft } from "@/lib/agenda/microsoft/config";
+import { publicarNoOutlook, type ItemDaFila } from "@/lib/agenda/microsoft/publicacao";
 import { COLUNAS_DA_CONEXAO, sincronizarConexao, type ConexaoDaMicrosoft } from "@/lib/agenda/microsoft/sync";
 import { PROVEDOR_MICROSOFT } from "@/lib/agenda/tipos";
 import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +24,7 @@ const PASSOS_DEPOIS_DO_PORTAO = [
   "const app",
   "if (!app)",
   "const db",
+  "const publicados",
   "const {count}",
   "const elegiveis",
   "const janela",
@@ -34,6 +38,43 @@ const PASSOS_DEPOIS_DO_PORTAO = [
 ] as const;
 void PASSOS_DEPOIS_DO_PORTAO;
 
+/** Teto da rodada: o resto fica para o minuto seguinte, na ordem da fila. */
+const LOTE_DA_IDA = 25;
+
+async function publicarPendentes(db: SupabaseClient, app: AppDaMicrosoft): Promise<number> {
+  const { data, error } = await db
+    .from("calendar_outlook_push_queue")
+    .select("organization_id,appointment_id,user_id,connection_id,external_calendar_id")
+    .lte("next_attempt_at", new Date().toISOString())
+    .order("next_attempt_at")
+    .limit(LOTE_DA_IDA);
+  // Falha na fila não pode parar a leitura da ocupação.
+  if (error) {
+    logger.error("[agenda.microsoft.publicacao] fila indisponível", { code: error.code });
+    return 0;
+  }
+  const itens = await apenasDeMembrosAtivos(db, (data ?? []) as unknown as ItemDaFila[]);
+  const efeitos = new Map<string, { processados: number; conflitos: number; falhas: number }>();
+  for (const item of itens) {
+    const desfecho = await publicarNoOutlook(db, app, item).catch(() => "falha" as const);
+    if (desfecho === "inalterado" || desfecho === "ocupado") continue;
+    const total = efeitos.get(item.organization_id) ?? { processados: 0, conflitos: 0, falhas: 0 };
+    if (desfecho === "processado") total.processados += 1;
+    else if (desfecho === "conflito") total.conflitos += 1;
+    else total.falhas += 1;
+    efeitos.set(item.organization_id, total);
+  }
+  for (const [organizationId, efeito] of efeitos) {
+    if (efeito.processados > 0 || efeito.conflitos > 0 || efeito.falhas > 0)
+      await audit({
+        action: "agenda.microsoft.sync_executado",
+        organizationId,
+        metadata: { direcao: "ida", ...efeito },
+      });
+  }
+  return efeitos.size;
+}
+
 async function executar(req: NextRequest) {
   if (!autorizaCron(req))
     return comIdDaRequisicao(fail("unauthenticated", "cron secret inválido", 401), req);
@@ -43,6 +84,8 @@ async function executar(req: NextRequest) {
   if (!app) return ok({ pulado: "sem_aplicativo" });
 
   const db = createAdminClient();
+  // A IDA primeiro: o que sair agora já fica fora do espelho lido logo abaixo.
+  const publicados = await publicarPendentes(db, app);
   const { count } = await db
     .from("calendar_connections")
     .select("id", { count: "exact", head: true })
@@ -78,7 +121,7 @@ async function executar(req: NextRequest) {
     if (efeito.calendarios > 0 || efeito.falhas > 0)
       await audit({ action: "agenda.microsoft.sync_executado", organizationId, metadata: efeito });
   }
-  return ok({ conexoes: conexoes.length, organizacoes: efeitos.size });
+  return ok({ conexoes: conexoes.length, organizacoes: efeitos.size, publicados });
 }
 
 export const GET = executar;
