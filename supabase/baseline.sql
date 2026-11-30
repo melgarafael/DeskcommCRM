@@ -16198,17 +16198,10 @@ create policy calendar_event_types_select on public.calendar_event_types
     (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
   );
 drop policy if exists calendar_event_types_write on public.calendar_event_types;
-create policy calendar_event_types_write on public.calendar_event_types
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  );
+-- A policy de escrita `calendar_event_types_write` não nasce aqui: ela é por comando desde a 9523
+-- (bloco no apêndice, junto da 0752). Criar aqui a versão `for all` seria
+-- redefinição intermediária com dano de acesso até o bloco final chegar.
+
 revoke all on public.calendar_event_types from anon;
 
 -- ─── os compromissos: a operação do dia ───────────────────────────────────
@@ -16228,17 +16221,10 @@ create policy calendar_availability_exceptions_select on public.calendar_availab
     (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
   );
 drop policy if exists calendar_availability_exceptions_write on public.calendar_availability_exceptions;
-create policy calendar_availability_exceptions_write on public.calendar_availability_exceptions
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and (user_id = auth.uid() or public.fn_role_at_least(organization_id, 'manager')))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and (user_id = auth.uid() or public.fn_role_at_least(organization_id, 'manager')))
-  );
+-- A policy de escrita `calendar_availability_exceptions_write` não nasce aqui: ela é por comando desde a 9523
+-- (bloco no apêndice, junto da 0752). Criar aqui a versão `for all` seria
+-- redefinição intermediária com dano de acesso até o bloco final chegar.
+
 revoke all on public.calendar_availability_exceptions from anon;
 
 -- ─── os calendários da conexão: herdam o escopo do pai ────────────────────
@@ -55572,23 +55558,10 @@ create policy calendar_appointments_select on public.calendar_appointments
   );
 
 drop policy if exists calendar_appointments_write on public.calendar_appointments;
-create policy calendar_appointments_write on public.calendar_appointments
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'agent')
-        and (public.fn_role_at_least(organization_id, 'manager')
-             or public.fn_can_view_appointment(organization_id, owner_user_id)
-             or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'agent')
-        and (public.fn_role_at_least(organization_id, 'manager')
-             or public.fn_can_view_appointment(organization_id, owner_user_id)
-             or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
-  );
+-- A policy de escrita `calendar_appointments_write` não nasce aqui: ela é por comando desde a 9523
+-- (bloco no apêndice, junto da 0752). Criar aqui a versão `for all` seria
+-- redefinição intermediária com dano de acesso até o bloco final chegar.
+
 
 -- ─── crm_tasks: leitura e escrita pelo responsável (e por quem criou) ───────
 
