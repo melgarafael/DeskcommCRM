@@ -247,6 +247,15 @@ export interface ResultadoDaRetencao {
   arquivos_orfaos_da_abordagem_removidos: number;
   arquivos_orfaos_da_abordagem_bytes: number;
   arquivos_orfaos_da_abordagem_trilha: Array<{ caminho: string; bytes: number | null }>;
+  /**
+   * Os caminhos removidos que NÃO couberam na trilha por causa do teto (#5331).
+   *
+   * A trilha é amostra; o total é `arquivos_orfaos_da_abordagem_removidos`. Sem
+   * este campo, a rodada que removesse 3.000 arquivos mostraria 50 caminhos e
+   * ninguém saberia se foram 50 ou 3.000 — a diferença entre uma amostra
+   * declarada e uma trilha truncada em silêncio.
+   */
+  arquivos_orfaos_da_abordagem_caminhos_omitidos: number;
   /** Avisos de configuração — nunca ausentes em silêncio quando existem. */
   avisos: string[];
   /**
@@ -715,8 +724,9 @@ export async function podarHistorico(
 
   // A DÉCIMA SÉTIMA etapa não é poda de banco: é a limpeza do Storage que a
   // #5139 pediu. O arquivo da primeira abordagem sobe para `{org}/prospecting/`
-  // assim que é escolhido, e trocar de arquivo/desistir/apagar a campanha deixa
-  // o anterior no bucket para sempre. `fn_enfileirar_midia_vencida` não o vê
+  // assim que é escolhido, e trocar de arquivo/desistir ANTES de salvar a
+  // campanha deixa o anterior no bucket para sempre (campanha só se arquiva, e
+  // a arquivada ainda referencia o arquivo). `fn_enfileirar_midia_vencida` não o vê
   // porque ela só enxerga linhas de banco — o órfão não tem linha. Mesmo desenho
   // das irmãs: nome próprio, falha vira linha em `falhas`, a rodada SEGUE.
   //
@@ -733,9 +743,10 @@ export async function podarHistorico(
         removidos: 0,
         bytes_removidos: 0,
         caminhos: [],
+        caminhos_omitidos: 0,
         falhas: [],
       })),
-    { organizacoes: 0, removidos: 0, bytes_removidos: 0, caminhos: [], falhas: [] },
+    { organizacoes: 0, removidos: 0, bytes_removidos: 0, caminhos: [], caminhos_omitidos: 0, falhas: [] },
   );
   for (const falhaDaOrganizacao of arquivosOrfaos.falhas) {
     falhas.push(`prospecting_arquivos_orfaos: ${falhaDaOrganizacao}`.slice(0, 300));
@@ -809,6 +820,7 @@ export async function podarHistorico(
     arquivos_orfaos_da_abordagem_removidos: arquivosOrfaos.removidos,
     arquivos_orfaos_da_abordagem_bytes: arquivosOrfaos.bytes_removidos,
     arquivos_orfaos_da_abordagem_trilha: arquivosOrfaos.caminhos,
+    arquivos_orfaos_da_abordagem_caminhos_omitidos: arquivosOrfaos.caminhos_omitidos,
     retencao_fila_dias: fila.dias,
     retencao_auditoria_dias: auditoria.dias,
     retencao_espelho_dias: espelho.dias,
@@ -931,7 +943,7 @@ const TAMANHO_DO_LOTE_DE_LISTAGEM = 100;
 /** Teto de páginas por organização (5 000 arquivos). O cron é diário e repete. */
 const MAX_PAGINAS_DE_LISTAGEM = 50;
 
-function fonteDaProspeccaoDoAdmin(
+export function fonteDaProspeccaoDoAdmin(
   admin: ReturnType<typeof createAdminClient>,
 ): FonteDaProspeccao {
   return {
@@ -1015,11 +1027,36 @@ function fonteDaProspeccaoDoAdmin(
           return { arquivos, erro: null };
         },
         async remove(caminhos) {
-          const { error } = await bucket.remove([...caminhos]);
-          if (error) return { removidos: [], erro: error.message };
-          // O `remove` do Storage é uma chamada só; sem erro, os caminhos
-          // pedidos (que acabaram de ser listados) saíram.
-          return { removidos: [...caminhos], erro: null };
+          const pedidos = [...caminhos];
+          if (pedidos.length === 0) return { removidos: [], recusados: [], erro: null };
+          const { data, error } = await bucket.remove(pedidos);
+          // Falha por LOTE: nada foi confirmado. A limpeza inteira falha (o
+          // `erro` sobe) e os pedidos saem como recusados, nunca como feitos.
+          if (error) return { removidos: [], recusados: pedidos, erro: error.message };
+
+          // O `deleteObjects` do Storage devolve UM objeto por arquivo APAGADO
+          // (`name` = caminho completo). O que não voltou NÃO foi apagado: até a
+          // #5331 esta função devolvia a lista PEDIDA, e o contador de retenção
+          // registrava apagamento que o Storage tinha recusado. `path`/`error`
+          // cobrem o formato por-item; item com `error` nunca conta.
+          const confirmados = new Set<string>();
+          for (const item of (data ?? []) as Array<{
+            name?: string | null;
+            path?: string | null;
+            error?: string | null;
+          }>) {
+            if (item.error) continue;
+            const caminho =
+              typeof item.name === "string" && item.name.length > 0
+                ? item.name
+                : typeof item.path === "string" && item.path.length > 0
+                  ? item.path
+                  : null;
+            if (caminho) confirmados.add(caminho);
+          }
+          const removidos = pedidos.filter((caminho) => confirmados.has(caminho));
+          const recusados = pedidos.filter((caminho) => !confirmados.has(caminho));
+          return { removidos, recusados, erro: null };
         },
       };
       return cliente;
