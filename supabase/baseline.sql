@@ -81005,7 +81005,7 @@ update storage.buckets
    ]
  where id = 'crm-materiais';
 
--- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9596) ----
+-- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9597) ----
 -- A 9222/9356 deixaram o bucket `crm-materiais` com documento, imagem e XML.
 -- Sem MIME de vídeo o upload de MP4 morre no Storage, antes do código rodar —
 -- o material da empresa (#5326) precisa do depoimento em vídeo como ARQUIVO.
