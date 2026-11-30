@@ -7,6 +7,9 @@ import { useT } from "@/hooks/i18n/useT";
 import { dataEHoraCompletas, horaCurta } from "@/lib/i18n/hora-curta";
 import { ChatCircle } from "@/lib/ui/icons";
 import type { Lead } from "@/lib/types/leads";
+import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
+import { useCoresDosCanais } from "@/hooks/channels/useCoresDosCanais";
+import { channelLabel } from "@/hooks/channels/useChannelSessions";
 import { cn } from "@/lib/utils";
 import { AbrirConversaDoLead, temAlvoParaAbrir } from "./AbrirConversaDoLead";
 
@@ -63,6 +66,19 @@ export function ConversaSlot({
 
   const preview = conversa.preview?.trim();
   const temNaoLidas = conversa.unread > 0;
+  // ─── POR ONDE A CONVERSA ENTROU, NO CARD DO FUNIL (issue #5469) ───────────
+  //
+  // O card não tinha rótulo de canal nenhum (medido na issue: só Inbox e
+  // cabeçalho). Com dois números e o cliente falando com os dois, o vendedor
+  // olhava a prévia sem saber de qual WhatsApp ela veio. A regra é a MESMA da
+  // Inbox: só aparece com mais de um número — com um só, seria a mesma palavra
+  // em todo card. Sem cor (provider ausente, lista ainda carregando) o rótulo
+  // continua o cinza de antes; a cor é reforço, o nome do número é a informação.
+  const cores = useCoresDosCanais();
+  const canalId = conversa.channel_session_id ?? null;
+  const canalDoCard =
+    canalId && cores ? (cores.canais.find((c) => c.id === canalId) ?? null) : null;
+
   // ─── A HORA DA ÚLTIMA MENSAGEM (fatia 1 do #3945) ─────────────────────────
   //
   // O `last_message_at` já vinha no payload do quadro desde a #1993 e o card o
@@ -78,6 +94,17 @@ export function ConversaSlot({
   const horaCompleta = dataEHoraCompletas(conversa.last_message_at, locale);
 
   return (
+    <>
+      {canalDoCard && (cores?.canais.length ?? 0) > 1 && (
+        <div className="mt-1">
+          <RotuloDoCanal
+            canalId={canalId}
+            nome={channelLabel(canalDoCard)}
+            testid="canal-do-card"
+            title={`${t("Entrou por")} ${channelLabel(canalDoCard)}`}
+          />
+        </div>
+      )}
     <Link
       href={`/app/inbox?id=${conversa.id}`}
       // O card inteiro é arrastável e clicável (abre o dossiê). Sem parar a
@@ -124,5 +151,6 @@ export function ConversaSlot({
         </span>
       )}
     </Link>
+    </>
   );
 }
