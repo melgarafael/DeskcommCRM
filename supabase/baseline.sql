@@ -86299,13 +86299,13 @@ grant execute on function public.fn_set_channel_routing_with_sector(uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
--- ---- reset do gestor preserva a regra de admin (migration 9514) ----
--- Espelho de supabase/migrations/20261128160500_9514_reset_do_gestor_preserva_a_regra_de_admin.sql.
+-- ---- reset do gestor preserva a regra de admin (migration 9593) ----
+-- Espelho de supabase/migrations/20261130045847_9593_reset_do_gestor_preserva_a_regra_de_admin.sql.
 -- Fica ANTES da janela da 9243 — que o invariante LGPD compara INTEIRA com a migration
 -- (tests/invariants/lgpd-alcanca-fichas-fundidas.test.ts) — e antes da VARREDURA anon, que é
 -- o último bloco e não admite `create function` depois dela. É o mesmo lugar da 9509.
 -- Dentro da janela da 9243 este bloco virava +130 linhas de diff no invariante LGPD.
--- (#5381) reset do gestor preserva a regra de admin — espelho da migration 9514
+-- (#5381) reset do gestor preserva a regra de admin — espelho da migration 9593
 alter table public.channel_routing_policies
   add column if not exists has_manager_rule boolean not null default true;
 
