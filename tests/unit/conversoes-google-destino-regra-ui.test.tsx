@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RegrasDeConversaoGoogle } from "@/app/app/settings/conversoes/_regrasGoogle";
 import { HistoricoDeEnvios } from "@/app/app/settings/conversoes/_historico";
 import type { RegraDeConversaoGoogle } from "@/lib/conversoes/regras-google";
+import { identificadoresPadrao } from "@/lib/conversoes/identificadores-da-conversao";
 import { lerFiltros, type LinhaDoHistorico } from "@/lib/conversoes/historico";
 
 const mock = vi.hoisted(() => ({ salvar: vi.fn(), criar: vi.fn() }));
@@ -33,6 +34,7 @@ const regra = (id: string, customerId: string | null, enabled = true): RegraDeCo
   includedInConversions: true,
   channel: "todos",
   enabled,
+  identificadores: identificadoresPadrao("google"),
   configuredAt: "2026-11-25T12:00:00Z",
 });
 function abrir(regras: RegraDeConversaoGoogle[] = []) {

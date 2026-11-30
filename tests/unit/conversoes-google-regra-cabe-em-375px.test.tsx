@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RegrasDeConversaoGoogle } from "@/app/app/settings/conversoes/_regrasGoogle";
 import type { RegraDeConversaoGoogle } from "@/lib/conversoes/regras-google";
+import { identificadoresPadrao } from "@/lib/conversoes/identificadores-da-conversao";
 
 vi.mock("@/app/actions/settings/salvarRegrasDeConversaoGoogle", () => ({
   salvarRegrasDeConversaoGoogle: vi.fn(),
@@ -47,6 +48,7 @@ const REGRA: RegraDeConversaoGoogle = {
   includedInConversions: true,
   channel: "todos",
   enabled: true,
+  identificadores: identificadoresPadrao("google"),
   configuredAt: "2026-11-25T12:00:00Z",
 };
 

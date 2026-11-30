@@ -53,6 +53,7 @@ import {
   type EventoDaMeta,
   type RegraDeConversaoMeta,
 } from "@/lib/conversoes/regras-meta";
+import { identificadoresPadrao } from "@/lib/conversoes/identificadores-da-conversao";
 
 const ETAPA: EtapaAberta = {
   id: "et1",
@@ -78,6 +79,7 @@ const regra = (metaEvent: EventoDaMeta, enabled = true): RegraDeConversaoMeta =>
   eventName: `MetaEtapa:${ETAPA.id}`,
   metaEvent,
   enabled,
+  identificadores: identificadoresPadrao("meta"),
   configuredAt: "2026-01-01T00:00:00Z",
 });
 
