@@ -311,9 +311,15 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         ) : (
           <div className="divide-y divide-border">
             {linhas.map((d) => (
-              <div key={d.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              // Em tela estreita a linha empilha: lado a lado, o status (com o motivo
+              // de até 320 px) passava da largura do cartão em 375 px e cortava a
+              // instrução e o link de Conexões (prova do #5440).
+              <div
+                key={d.id}
+                className="flex flex-col gap-1 py-2 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+              >
                 <span className="min-w-0 truncate">{rotuloDoContato(d.contacts, t)}</span>
-                <span className="shrink-0 text-right text-muted-foreground">
+                <span className="min-w-0 text-muted-foreground sm:shrink-0 sm:text-right">
                   {d.eligibility_status === "excluded"
                     ? t(d.legenda_da_exclusao ?? rotuloDoMotivo(d.exclusion_reason))
                     : t(ROTULO_DO_DESTINATARIO[d.status] ?? d.status)}
@@ -324,7 +330,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                     // A frase diz o número, a regra e o caminho; o link leva à
                     // conexão da campanha.
                     <span
-                      className="block max-w-xs text-xs whitespace-normal text-warning-fg"
+                      className="block text-xs whitespace-normal text-warning-fg sm:max-w-xs"
                       data-testid="motivo-da-falha"
                     >
                       {t(
@@ -339,7 +345,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                   ) : (
                     d.motivo_da_falha && (
                       <span
-                        className="block max-w-xs text-xs whitespace-normal text-warning-fg"
+                        className="block text-xs whitespace-normal text-warning-fg sm:max-w-xs"
                         data-testid="motivo-da-falha"
                       >
                         {t(d.motivo_da_falha)}
