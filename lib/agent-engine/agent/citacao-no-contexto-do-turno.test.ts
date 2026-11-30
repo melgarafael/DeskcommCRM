@@ -14,7 +14,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { getLeadContext } from '../edge/crm/get-lead-context';
+import { getLeadContext, textoDoClienteNaUltimaMensagem } from '../edge/crm/get-lead-context';
+import { INICIO_DA_MOLDURA_DE_MIDIA } from '../edge/crm/moldura-de-midia';
+import { chegouNaJanelaDaSaudacaoAutomatica } from './human-handoff';
 import {
   LIMITE_DA_CITACAO,
   MARCADOR_DA_CITACAO,
@@ -186,5 +188,51 @@ describe('#2474 — a bolha citada chega ao contexto do turno', () => {
     expect(corpoComACitacao('oi', null)).toBe('oi');
     expect(corpoComACitacao('oi', '   ')).toBe('oi');
     expect(semACitacao('oi')).toBe('oi');
+  });
+});
+
+/**
+ * Quem compara o corpo com o que o cliente DIGITOU tem de tirar a citação antes —
+ * com ela na frente, a comparação nunca casa (ou casa a coisa errada).
+ */
+describe('#2474 — leitores do corpo ignoram a citação', () => {
+  // Mídia já removida (anonimização zera a mídia, não o derivado): o corpo é a
+  // moldura de mídia, que é derivado do sistema, não texto digitado.
+  const midiaRemovida = (over: Record<string, unknown> = {}) =>
+    linha({ id: 'e1', type: 'audio', body: null, media_derived_text: 'LAUDO derivado', ...over });
+
+  it('controle: mídia removida SEM citação não passa por texto digitado', async () => {
+    const { mensagens } = await contextoDe({ historico: [midiaRemovida()] });
+    expect(mensagens[0]!.body.startsWith(INICIO_DA_MOLDURA_DE_MIDIA)).toBe(true);
+    expect(textoDoClienteNaUltimaMensagem(mensagens)).toBe('');
+  });
+
+  it('mídia removida que CITA uma bolha também não passa por texto digitado', async () => {
+    const { mensagens } = await contextoDe({
+      historico: [midiaRemovida({ reply_to_message_id: BOLHA_DO_HORARIO })],
+      citadas: [{
+        id: BOLHA_DO_HORARIO, direction: 'outbound', type: 'text', body: 'Hoje, 15:30',
+        media_url: null, media_storage_path: null, media_mime: null, media_derived_text: null,
+      }],
+    });
+    expect(mensagens[0]!.body.startsWith(MARCADOR_DA_CITACAO)).toBe(true);
+    expect(textoDoClienteNaUltimaMensagem(mensagens)).toBe('');
+  });
+
+  const corpo = 'quero falar com atendente';
+  const abertura = { direction: 'outbound' as const, body: 'Olá! 1-vendas 2-suporte', sent_at: '2026-11-27T15:00:00Z' };
+
+  it('controle: a janela da saudação automática casa a resposta sem citação', () => {
+    expect(chegouNaJanelaDaSaudacaoAutomatica(corpo, [
+      abertura,
+      { direction: 'inbound', body: corpo, sent_at: '2026-11-27T15:00:05Z' },
+    ])).toBe(true);
+  });
+
+  it('a janela da saudação automática casa a resposta que cita a abertura', () => {
+    expect(chegouNaJanelaDaSaudacaoAutomatica(corpo, [
+      abertura,
+      { direction: 'inbound', body: corpoComACitacao(corpo, abertura.body), sent_at: '2026-11-27T15:00:05Z' },
+    ])).toBe(true);
   });
 });

@@ -805,10 +805,12 @@ export { frameMediaBody, MARCADOR_IMAGEM_NAO_VISTA };
  */
 export function textoDoClienteNaUltimaMensagem(messages: readonly LeadContextMessage[]): string {
   const ultima = messages.findLast((m) => m.direction === 'inbound');
-  if (!ultima || ultima.type !== undefined || ultima.body.startsWith(INICIO_DA_MOLDURA_DE_MIDIA)) return '';
+  if (!ultima || ultima.type !== undefined) return '';
   // #2474: a citação entra no corpo que o MODELO lê; o que o cliente digitou é o
-  // corpo sem ela — esta função promete exatamente isso no cabeçalho acima.
-  return semACitacao(ultima.body);
+  // corpo sem ela. A moldura se confere DEPOIS de tirar a citação: com ela na
+  // frente, o derivado de uma mídia já removida passaria por texto digitado.
+  const corpo = semACitacao(ultima.body);
+  return corpo.startsWith(INICIO_DA_MOLDURA_DE_MIDIA) ? '' : corpo;
 }
 
 /** @internal exposto p/ teste — não usar fora de testes. */
