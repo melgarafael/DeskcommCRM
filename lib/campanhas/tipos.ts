@@ -130,9 +130,57 @@ export const TEXTO_DA_EXCLUSAO: Record<MotivoDeExclusao, string> = {
   // e-mail o que se repete é o e-mail (#3441).
   duplicado: "Mesmo endereço de outro contato da lista",
   variavel_ausente: "Falta um dado que a mensagem usa",
-  ja_em_campanha: "Já está em outra campanha ainda não concluída",
+  // "Pausada também conta": o operador que duplica a campanha precisa saber POR
+  // QUE o contato não entra. Sem isso ele conclui que o sistema está travado —
+  // foi o que aconteceu na #5421, com os 8 contatos presos na campanha pausada.
+  ja_em_campanha: "Já está em outra campanha ainda não concluída (pausada também conta)",
   suprimido: "Está na lista de exclusão de campanhas",
   contato_pessoal: "Contato marcado como pessoal",
   sem_email: "Sem e-mail no cadastro",
   email_invalido: "E-mail fora do formato de envio",
 };
+
+/**
+ * O nome do estado da campanha como o operador lê. Fica aqui (e não em cada
+ * tela) porque a legenda de `ja_em_campanha` precisa dizer em QUE estado está a
+ * campanha que prende o contato, e essa frase nasce no servidor, na rota que lê
+ * os destinatários.
+ */
+export const ROTULO_DO_ESTADO_DA_CAMPANHA: Record<StatusDaCampanha, string> = {
+  draft: "Rascunho",
+  preparing: "Preparando",
+  ready: "Pronta",
+  scheduled: "Agendada",
+  running: "Enviando",
+  paused: "Pausada",
+  completed: "Concluída",
+  cancelled: "Cancelada",
+  failed: "Falhou",
+};
+
+/** A campanha viva que prende um contato — o que a legenda precisa nomear. */
+export interface CampanhaQuePrende {
+  id: string;
+  nome: string;
+  status: StatusDaCampanha;
+}
+
+/**
+ * A legenda de `ja_em_campanha` COM o nome de quem prende.
+ *
+ * "Já está em outra campanha" manda o operador procurar à mão em qual campanha
+ * o contato ficou — e a resposta óbvia dele é duplicar de novo. Nomear a
+ * campanha (e dizer que pausada conta) encerra a dúvida no lugar onde ela
+ * aparece: a linha do destinatário, na tela da campanha.
+ *
+ * Recebe o tradutor de fora, como `channelLabel`: a frase tem pedaços fixos e um
+ * nome próprio no meio, e traduzir o conjunto nunca acharia a chave.
+ */
+export function legendaDaCampanhaQuePrende(
+  prende: CampanhaQuePrende,
+  t: (texto: string) => string = (texto) => texto,
+): string {
+  const estado = ROTULO_DO_ESTADO_DA_CAMPANHA[prende.status];
+  const onde = `“${prende.nome}”${estado ? ` (${t(estado).toLowerCase()})` : ""}`;
+  return `${t("Já está na campanha")} ${onde} — ${t("conclua ou cancele essa campanha para liberar o contato")}`;
+}
