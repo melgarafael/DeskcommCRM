@@ -11655,5 +11655,6 @@
   "Agenda do Outlook": "Outlook takvimi",
   "Aplicativo da Microsoft: cliente e segredo para a agenda": "Microsoft uygulaması: takvim için istemci ve gizli dizi",
   "Cada pessoa conecta a própria agenda do Outlook, e o horário ocupado lá não é oferecido aqui.": "Herkes kendi Outlook takvimini bağlar ve oradaki dolu saatler burada önerilmez.",
-  "Cadastre o aplicativo da Microsoft na tela Agenda do Outlook.": "Microsoft uygulamasını Outlook takvimi ekranında kaydedin."
+  "Cadastre o aplicativo da Microsoft na tela Agenda do Outlook.": "Microsoft uygulamasını Outlook takvimi ekranında kaydedin.",
+  "A tela da OpenAI vem com o campo “Nome” preenchido com “{nome}”. Se esta instalação usa marca própria, dá para trocar esse nome no próprio campo antes de continuar.": "OpenAI ekranı “Ad” alanı “{nome}” ile doldurulmuş olarak gelir. Bu kurulum kendi markasını kullanıyorsa, devam etmeden önce bu adı alanın kendisinde değiştirebilirsiniz."
 }

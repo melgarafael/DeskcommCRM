@@ -10124,5 +10124,6 @@
   "Recarregue o saldo na conta do provedor.": "Top up the balance in the provider account.",
   "Avise quem administra o CRM.": "Let your CRM admin know.",
   "Ver provedores de IA": "View AI providers",
-  "Não foi possível consultar o saldo da IA.": "Could not check the AI balance."
+  "Não foi possível consultar o saldo da IA.": "Could not check the AI balance.",
+  "A tela da OpenAI vem com o campo “Nome” preenchido com “{nome}”. Se esta instalação usa marca própria, dá para trocar esse nome no próprio campo antes de continuar.": "The OpenAI screen comes with the “Name” field filled in with “{nome}”. If this installation uses its own brand, you can change that name in the field itself before continuing."
 }

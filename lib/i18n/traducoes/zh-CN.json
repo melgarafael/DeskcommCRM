@@ -6155,5 +6155,6 @@
   "Agenda do Outlook": "Outlook 日历",
   "Aplicativo da Microsoft: cliente e segredo para a agenda": "Microsoft 应用：日历使用的客户端和密码",
   "Cada pessoa conecta a própria agenda do Outlook, e o horário ocupado lá não é oferecido aqui.": "每个人连接自己的 Outlook 日历，那里忙碌的时间不会在此提供。",
-  "Cadastre o aplicativo da Microsoft na tela Agenda do Outlook.": "在“Outlook 日历”页面登记 Microsoft 应用。"
+  "Cadastre o aplicativo da Microsoft na tela Agenda do Outlook.": "在“Outlook 日历”页面登记 Microsoft 应用。",
+  "A tela da OpenAI vem com o campo “Nome” preenchido com “{nome}”. Se esta instalação usa marca própria, dá para trocar esse nome no próprio campo antes de continuar.": "OpenAI 页面的“名称”字段已预先填入“{nome}”。如果此安装使用自有品牌，可以在继续之前直接在该字段中修改这个名称。"
 }
