@@ -71,6 +71,7 @@ import {
   MOTIVO_EXIGIDOS_AUSENTES,
   identificadoresQueFaltam,
   rotuloDoIdentificador,
+  valoresDosIdentificadores,
   type PlataformaDeConversao,
 } from "./identificadores-da-conversao";
 import { lerRegistro, registraEnvio } from "./registro-de-envio";
@@ -281,35 +282,11 @@ export async function processarConversao(
       solicitadoEm,
     });
 
-  // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
-  //
-  // A regra da etapa pode dizer o que o evento PRECISA levar para sair. Sem
-  // esta trava, o evento saía como `sent` carregando só o telefone: a Meta
-  // recebia, não casava o contato e o livro-razão mostrava sucesso — o defeito
-  // que a issue aponta. `[]` (o padrão da coluna) não barra nada.
-  //
-  // O que se compara é o que o evento carrega DE FATO hoje: `ph` quando há
-  // telefone e `fbc`/`fbp` do clique de página. O transporte desta fatia ainda
-  // não manda e-mail/nome/cidade (fatia 2 da issue); exigir um deles aqui barra
-  // o evento COM MOTIVO em vez de marcá-lo enviado — quando a fatia 2 chegar,
-  // é esta mesma lista que cresce.
-  const exigidos = qualificacao?.identificadoresExigidos ?? [];
-  if (exigidos.length > 0) {
-    const disponiveis = [
-      ...(telefone ? ["ph"] : []),
-      ...(identidadeDoNavegador?.fbc ? ["fbc"] : []),
-      ...(identidadeDoNavegador?.fbp ? ["fbp"] : []),
-    ];
-    const faltando = identificadoresQueFaltam(exigidos, disponiveis);
-    if (faltando.length > 0) {
-      const vocabulario: PlataformaDeConversao = plataforma === "google_ads" ? "google" : "meta";
-      const detalhe = `Falta no evento: ${faltando
-        .map((valor) => rotuloDoIdentificador(vocabulario, valor))
-        .join(", ")}.`;
-      await registra("skipped", MOTIVO_EXIGIDOS_AUSENTES, detalhe);
-      return ok("skipped", MOTIVO_EXIGIDOS_AUSENTES);
-    }
-  }
+  // ─── O MÍNIMO DA ETAPA (#5391) fica DEPOIS da montagem da conversão: a
+  // conferência pergunta ao transporte o que ele vai de fato mandar, e para
+  // isso precisa do mesmo objeto (`ConversaoOffline`) e da credencial já
+  // resolvida que ele recebe no envio. Ver o bloco antes do `transporte.enviar`.
+
 
   if (vendaGoogle && !registro?.remote_request_id) {
     const destinos = await listarDestinosVendaGoogle(admin, row.organization_id);
@@ -674,6 +651,40 @@ export async function processarConversao(
       ? (registro?.meta_event_name ?? qualificacao.eventoMeta)
       : null,
   };
+
+  // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
+  //
+  // A regra da etapa pode dizer o que o evento PRECISA levar para sair. Sem
+  // esta trava, o evento saía como `sent` carregando só o telefone: a Meta
+  // recebia, não casava o contato e o livro-razão mostrava sucesso — o defeito
+  // que a issue aponta. `[]` (o padrão da coluna) não barra nada.
+  //
+  // Quais identificadores o evento leva NÃO é decidido aqui (CR da #5391): a
+  // resposta vem de `transporte.identificadoresNoEvento`, que lê a MESMA
+  // montagem do payload (`user_data` na Meta, `userIdentifiers` no Google).
+  // Enquanto esta lista morava aqui, ela repetia `ph`/`fbc`/`fbp` à mão e
+  // dizia "presente" para um dado que o transporte ainda não manda — um e-mail
+  // torto contaria como mínimo cumprido e o evento sairia sem ele. Com a
+  // fonte no transporte, o campo que ele passar a mandar (ou deixar de mandar)
+  // muda a conferência no mesmo commit; o que ele não manda continua
+  // respondendo "ausente", e a etapa que exige esse dado pula COM MOTIVO em
+  // vez de marcar enviado.
+  const exigidos = qualificacao?.identificadoresExigidos ?? [];
+  if (exigidos.length > 0) {
+    const vocabulario: PlataformaDeConversao = plataforma === "google_ads" ? "google" : "meta";
+    const conhecidos = valoresDosIdentificadores(vocabulario);
+    const disponiveis = transporte
+      .identificadoresNoEvento(credencial.credencial, conversao)
+      .filter((campo) => conhecidos.includes(campo));
+    const faltando = identificadoresQueFaltam(exigidos, disponiveis);
+    if (faltando.length > 0) {
+      const detalhe = `Falta no evento: ${faltando
+        .map((valor) => rotuloDoIdentificador(vocabulario, valor))
+        .join(", ")}.`;
+      await registra("skipped", MOTIVO_EXIGIDOS_AUSENTES, detalhe);
+      return ok("skipped", MOTIVO_EXIGIDOS_AUSENTES);
+    }
+  }
 
   // Protocolo já recebido: consultar é a única operação permitida até concluir.
   const resultado =

@@ -53,7 +53,7 @@ import {
   type EventoDaMeta,
   type RegraDeConversaoMeta,
 } from "@/lib/conversoes/regras-meta";
-import { identificadoresPadrao } from "@/lib/conversoes/identificadores-da-conversao";
+import { regraDeConversaoMeta } from "@/tests/helpers/regra-de-conversao";
 
 const ETAPA: EtapaAberta = {
   id: "et1",
@@ -73,15 +73,8 @@ const NO_CANAL: EventoDaMeta = "InitiateCheckout";
 
 const ID_DO_AVISO = `aviso-evento-fora-do-canal-${ETAPA.id}`;
 
-const regra = (metaEvent: EventoDaMeta, enabled = true): RegraDeConversaoMeta => ({
-  id: "r1",
-  stageId: ETAPA.id,
-  eventName: `MetaEtapa:${ETAPA.id}`,
-  metaEvent,
-  enabled,
-  identificadores: identificadoresPadrao("meta"),
-  configuredAt: "2026-01-01T00:00:00Z",
-});
+const regra = (metaEvent: EventoDaMeta, enabled = true): RegraDeConversaoMeta =>
+  regraDeConversaoMeta({ id: "r1", stageId: ETAPA.id, metaEvent, enabled });
 
 function abrir(metaEvent: EventoDaMeta, conexaoDireta: boolean, enabled = true) {
   return render(
