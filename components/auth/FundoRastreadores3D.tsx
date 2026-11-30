@@ -198,7 +198,14 @@ export function FundoRastreadores3D({ className }: { className?: string }) {
       ctx.restore();
     };
 
-    const desenharTag = (sx: number, sy: number, tam: number, giro: number, t: number, alfa: number) => {
+    const desenharTag = (
+      sx: number,
+      sy: number,
+      tam: number,
+      giro: number,
+      t: number,
+      alfa: number,
+    ) => {
       const achatado = 0.35 + 0.65 * Math.abs(Math.cos(giro));
       ctx.save();
       ctx.translate(sx, sy);
@@ -291,7 +298,8 @@ export function FundoRastreadores3D({ className }: { className?: string }) {
         const s = Math.sin(t * pin.vel + pin.fase);
         const y = Math.abs(s) * pin.alt + 0.05;
         const tocou = Math.abs(s) < 0.06;
-        if (tocou && !pin.noChao && !movimentoReduzido) pulsos.push({ x: pin.x, z: pin.z, nasceu: t });
+        if (tocou && !pin.noChao && !movimentoReduzido)
+          pulsos.push({ x: pin.x, z: pin.z, nasceu: t });
         pin.noChao = tocou;
         const amassado = Math.max(0, 1 - Math.abs(s) * 6);
         return { pin, y, amassado };
@@ -314,7 +322,11 @@ export function FundoRastreadores3D({ className }: { className?: string }) {
         ctx.beginPath();
         for (let a = 0; a <= 32; a++) {
           const ang = (a / 32) * Math.PI * 2;
-          const p = projetar({ x: pulso.x + Math.cos(ang) * raio, y: 0, z: pulso.z + Math.sin(ang) * raio });
+          const p = projetar({
+            x: pulso.x + Math.cos(ang) * raio,
+            y: 0,
+            z: pulso.z + Math.sin(ang) * raio,
+          });
           if (a === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
@@ -328,7 +340,15 @@ export function FundoRastreadores3D({ className }: { className?: string }) {
         ctx.globalAlpha = 0.28 * enc * nevoa(p.z);
         ctx.fillStyle = "#000000";
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y, p.k * 0.45 * enc * pin.escala, p.k * 0.16 * enc * pin.escala, 0, 0, Math.PI * 2);
+        ctx.ellipse(
+          p.x,
+          p.y,
+          p.k * 0.45 * enc * pin.escala,
+          p.k * 0.16 * enc * pin.escala,
+          0,
+          0,
+          Math.PI * 2,
+        );
         ctx.fill();
       }
 
@@ -364,12 +384,26 @@ export function FundoRastreadores3D({ className }: { className?: string }) {
       const cena: { z: number; d: () => void }[] = [];
       for (const { pin, y, amassado } of posPins) {
         const p = projetar({ x: pin.x, y, z: pin.z });
-        cena.push({ z: p.z, d: () => desenharPin(p.x, p.y, p.k * 0.32 * pin.escala, amassado, nevoa(p.z)) });
+        cena.push({
+          z: p.z,
+          d: () => desenharPin(p.x, p.y, p.k * 0.32 * pin.escala, amassado, nevoa(p.z)),
+        });
       }
       for (const tag of tags) {
         const ty = tag.y + Math.sin(t * 1.1 + tag.fase) * 0.5;
         const p = projetar({ x: tag.x, y: ty, z: tag.z });
-        cena.push({ z: p.z, d: () => desenharTag(p.x, p.y, p.k * 0.38, t * tag.giro + tag.fase, t + tag.fase, nevoa(p.z) * 0.95) });
+        cena.push({
+          z: p.z,
+          d: () =>
+            desenharTag(
+              p.x,
+              p.y,
+              p.k * 0.38,
+              t * tag.giro + tag.fase,
+              t + tag.fase,
+              nevoa(p.z) * 0.95,
+            ),
+        });
       }
       cena.sort((a, b) => b.z - a.z).forEach((c) => c.d());
       ctx.globalAlpha = 1;
@@ -401,7 +435,10 @@ export function FundoRastreadores3D({ className }: { className?: string }) {
       cores = lerCores(canvas);
       if (movimentoReduzido) desenhar(4);
     });
-    observadorTema.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    observadorTema.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class", "style"],
+    });
 
     redimensionar();
     if (movimentoReduzido) {
