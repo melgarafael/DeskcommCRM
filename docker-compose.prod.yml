@@ -12,6 +12,16 @@ x-logging: &default-logging
 
 services:
   app:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use; caddy/asterisk ficam de fora
+    # porque precisam de NET_BIND_SERVICE para as portas 80/443 e 5060.
+    cap_drop:
+      - ALL
     # Teto de memória — 335 MiB de pico MEDIDO nesta VPS.
     #
     # Sem ele o contêiner é ilimitado, e numa VPS de 3,8 GB isso não é teoria:
@@ -116,6 +126,16 @@ services:
 
   # Worker 24/7 do agent-engine (fusão Vendaval) — cérebro do agente SDR.
   worker:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use; caddy/asterisk ficam de fora
+    # porque precisam de NET_BIND_SERVICE para as portas 80/443 e 5060.
+    cap_drop:
+      - ALL
     # Teto de memória — 230 MiB de pico MEDIDO nesta VPS.
     #
     # Sem ele o contêiner é ilimitado, e numa VPS de 3,8 GB isso não é teoria:
@@ -228,6 +248,11 @@ services:
       retries: 3
       start_period: 20s
   waha:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # Teto de memória — 893 MiB de pico MEDIDO nesta VPS.
     #
     # Sem ele o contêiner é ilimitado, e numa VPS de 3,8 GB isso não é teoria:
@@ -306,6 +331,11 @@ services:
     networks: [internal]
 
   redis:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # Teto de memória — 12 MiB de memory.peak MEDIDO (evidence/2026-10-07-
     # coolify-consumo/64-resumo-sem-swap.txt). Os dados são efêmeros e com TTL
     # (rate limit, debounce); 256m deixa mais de 20x de folga e só existe para
@@ -324,6 +354,11 @@ services:
     networks: [internal]
 
   srh:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # serverless-redis-http: fala o REST do Upstash sobre o redis normal, mantendo
     # o SDK @upstash/redis sem tocar código.
     #
@@ -352,6 +387,16 @@ services:
     networks: [internal]
 
   scheduler:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use; caddy/asterisk ficam de fora
+    # porque precisam de NET_BIND_SERVICE para as portas 80/443 e 5060.
+    cap_drop:
+      - ALL
     # Cron sem docker.sock: crond interno batendo curl na rede interna.
     # Resolução de 1 min — o menor passo que o crond tem, e o piso de latência
     # de tudo que depende de cron (a lista tem rotas de minuto em minuto).
@@ -439,6 +484,11 @@ services:
   # A API do WaCalls fica só na rede interna, alcançável pelo app e pelo worker.
   # `tests/unit/portas-do-compose.test.ts` reprova quem publicar porta aqui.
   wacalls:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     profiles: ["voz"]
     mem_limit: 256m
     cpus: ${WACALLS_CPUS:-0}
@@ -510,6 +560,11 @@ services:
   # é o da `20-alpine` = `20.20.1_alpine-3.24-e9d725f` (16/09), multi-arch
   # (amd64 + arm64). `pull_policy: missing` porque o digest é imutável.
   asterisk:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     profiles: ["telefonia"]
     mem_limit: 256m
     cpus: ${ASTERISK_CPUS:-0}
@@ -548,6 +603,16 @@ services:
   # nunca build-only (doutrina de packaging, invariante 1). `build:` fica ao
   # lado só como escape.
   voice-agent:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use; caddy/asterisk ficam de fora
+    # porque precisam de NET_BIND_SERVICE para as portas 80/443 e 5060.
+    cap_drop:
+      - ALL
     profiles: ["telefonia"]
     mem_limit: 512m
     cpus: ${VOICE_AGENT_CPUS:-0}
@@ -581,6 +646,11 @@ services:
     networks: [internal]
 
   caddy:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # Teto de memória — sem medida no repositório; 512m é folgado para um
     # proxy reverso com TLS (o proxy do Coolify, Traefik, mediu 123 MiB de
     # memory.peak na mesma evidência do redis). Sobe pelo `.env`.
