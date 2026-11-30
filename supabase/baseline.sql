@@ -14852,7 +14852,13 @@ alter table public.webhook_events_log
     -- (migration 9342, #3486) o robô do Telegram. Sem ele aqui, todo update do
     -- robô logava "não consegui abrir a linha" e o corpo cru não era guardado
     -- (medido na prova de tela). O corpo do update não carrega o token.
-    'telegram'
+    'telegram',
+    -- (migration 5315, #5315) a Loja Integrada entra como provedor próprio. O
+    -- aviso recebido grava a trilha com provider = 'loja_integrada'; sem o valor
+    -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 5315 no
+    -- fim do arquivo NÃO recria esta constraint: o vocabulário final mora neste
+    -- bloco único (regra da #159).
+    'loja_integrada'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -93268,12 +93274,11 @@ alter table public.tenant_integrations
     'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
   ));
 
-alter table public.webhook_events_log
-  drop constraint if exists webhook_events_log_provider_check;
-alter table public.webhook_events_log
-  add constraint webhook_events_log_provider_check check (provider in (
-    'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy', 'stripe', 'asaas', 'efi',
-    'telegram', 'loja_integrada'
-  ));
+-- `webhook_events_log_provider_check` NÃO é recriada aqui: ela tem UM bloco só,
+-- o da 0151 (procurado por "o arquivo do webhook aceita os canais novos"), que
+-- já carrega 'loja_integrada'. Dois blocos com o mesmo `drop`+`add` fazem o
+-- `update.sh` de um clone com dados falhar no primeiro e deixar a tabela sem
+-- constraint entre o drop e o add que funciona (regra da #159). A fatia da 5315
+-- só alarga o vocabulário lá, no bloco único.
 
 notify pgrst, 'reload schema';

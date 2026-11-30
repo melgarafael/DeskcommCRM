@@ -1793,6 +1793,17 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_paused",
   // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
   "google_ads_purchase_destinations.updated",
+  /**
+   * #5315 — a Loja Integrada entra no molde da Nuvemshop. O recebedor do
+   * webhook autentica pelo segredo combinado no header e registra na trilha
+   * cada desfecho que NÃO é sucesso (sem segredo, segredo ilegível, assinatura
+   * errada) mais o aviso aceito. Ações próprias, e não `channel.updated`, para
+   * que quem audita filtre pela plataforma sem ler metadata.
+   */
+  "loja_integrada.webhook_sem_segredo",
+  "loja_integrada.webhook_segredo_ilegivel",
+  "loja_integrada.webhook_invalid_signature",
+  "loja_integrada.webhook_received",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
