@@ -11,8 +11,11 @@
  * ─── As regras que não são opinião ──────────────────────────────────────────
  *
  * 1. Dado pessoal vai em SHA-256 hexadecimal minúsculo, DEPOIS de normalizado:
- *    e-mail minúsculo e sem espaços nas pontas; telefone só dígitos com DDI;
- *    nome e sobrenome minúsculos e sem pontuação; nascimento `YYYYMMDD`;
+ *    e-mail minúsculo, sem espaços nas pontas e SÓ com forma de e-mail (o
+ *    torto devolve ausente e o campo não vai); telefone só dígitos com DDI;
+ *    nome e sobrenome minúsculos, sem pontuação, com o ACENTO preservado e um
+ *    espaço só entre as palavras (a régua da fatia 1, `normalizarNome`);
+ *    nascimento `YYYYMMDD`;
  *    cidade/estado minúsculos e SÓ letras (o acento fica, como a fatia 1);
  *    CEP minúsculo e só letras/dígitos (`01.310-100` vira `01310100`); país
  *    ISO-2 minúsculo.
@@ -126,14 +129,45 @@ export function hashDoValor(valor: string): string {
 
 const hash = hashDoValor;
 
-/** Minúsculo, sem acento, sem pontuação e sem espaço — a régua de `fn`/`ln`. */
-function semPontuacao(valor: string): string {
-  return valor
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+/**
+ * Nome ou sobrenome (`fn`/`ln`): minúsculas, sem pontuação, com UM espaço só
+ * entre as palavras. Os acentos FICAM — a página da Meta pede UTF-8, não a-z.
+ * `José de Souza Lima` → `josé` + `de souza lima`.
+ *
+ * Semântica EXATA de `normalizarNome` em `lib/plataformas-de-anuncio/
+ * identificadores.ts` (#5495, fatia 1, lida no head `515e69ed4`, :110-118 com
+ * o `texto()` NFC+aparado de :40-43): NFC + aparar, minúsculas, tira
+ * `\p{P}`/`\p{S}`, colapsa espaço, null quando não sobra nada. A cópia existe
+ * porque o módulo do #5495 ainda não está na
+ * `main`, e a régua errada (tirar acento e espaço) produz hash que não casa
+ * com o que a Meta calculou para o mesmo contato. Quando o #5495 entrar, esta
+ * função vira `import` do módulo dele — declaração no corpo do PR — para não
+ * haver duas réguas no repo.
+ */
+export function normalizarNomeDaMeta(bruto: unknown): string | null {
+  if (typeof bruto !== "string") return null;
+  const valor = bruto
+    .normalize("NFC")
+    .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "")
+    .replace(/[\p{P}\p{S}]/gu, "")
+    .replace(/\s+/g, " ")
     .trim();
+  return valor || null;
+}
+
+/**
+ * E-mail (`em`): sem espaços nas pontas, minúsculas, e SÓ com forma de e-mail.
+ * O torto (`maria@maria`, `nao-tem-@`) devolve `null` — não vira hash e não
+ * conta como presente no mínimo da etapa. `identificadorEmHash("em")` do #5495
+ * devolve `null` exatamente assim (`normalizarEmail`, :94-96: NFC + aparar +
+ * minúsculas + `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`). Copiado aqui pelo mesmo motivo
+ * do nome: a régua vira import quando o #5495 entrar na `main`.
+ */
+export function normalizarEmailDaMeta(bruto: unknown): string | null {
+  if (typeof bruto !== "string") return null;
+  const valor = bruto.normalize("NFC").trim().toLowerCase();
+  return valor && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor) ? valor : null;
 }
 
 /**
@@ -224,15 +258,18 @@ export function montarUserDataDaMeta(
         normalizado = digitosDoTelefone(d.telefone);
         break;
       case "em":
-        normalizado = d.email?.trim().toLowerCase() || null;
+        normalizado = normalizarEmailDaMeta(d.email);
         break;
       case "fn":
-        normalizado = d.nome ? semPontuacao(d.nome.split(/\s+/)[0] ?? "") : null;
+        normalizado = (() => {
+          const { fn } = nomes(d);
+          return fn ? normalizarNomeDaMeta(fn) : null;
+        })();
         break;
       case "ln":
         normalizado = (() => {
           const { ln } = nomes(d);
-          return ln ? semPontuacao(ln) : null;
+          return ln ? normalizarNomeDaMeta(ln) : null;
         })();
         break;
       case "db":
@@ -282,18 +319,24 @@ export function montarUserIdentifiersDoGoogle(
       continue;
     }
     if (id === "em") {
-      const email = d.email?.trim().toLowerCase();
+      const email = normalizarEmailDaMeta(d.email);
       if (email) identificador.hashedEmail = hash(email);
       continue;
     }
     if (id === "fn") {
-      const primeiro = d.nome?.trim().split(/\s+/)[0];
-      if (primeiro) identificador.hashedFirstName = hash(semPontuacao(primeiro));
+      const { fn } = nomes(d);
+      if (fn) {
+        const nome = normalizarNomeDaMeta(fn);
+        if (nome) identificador.hashedFirstName = hash(nome);
+      }
       continue;
     }
     if (id === "ln") {
       const { ln } = nomes(d);
-      if (ln) identificador.hashedLastName = hash(semPontuacao(ln));
+      if (ln) {
+        const sobrenome = normalizarNomeDaMeta(ln);
+        if (sobrenome) identificador.hashedLastName = hash(sobrenome);
+      }
     }
   }
   return Object.keys(identificador).length > 0 ? [identificador] : [];

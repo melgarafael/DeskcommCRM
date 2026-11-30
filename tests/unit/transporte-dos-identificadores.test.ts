@@ -258,6 +258,78 @@ describe("o vocabulário do transporte", () => {
   });
 });
 
+describe("nome e e-mail com a régua da Meta (#5391, fatia 2)", () => {
+  // A `main` não envia `em`/`fn`/`ln` por nenhum transporte, então não havia
+  // valor anterior a preservar: a régua do `identificadorEmHash` do #5495 entra
+  // direto neste transporte. Nome com acento e sobrenome composto são os casos
+  // que a régua antiga (`semPontuacao`: NFD sem acento, sem espaço) quebrava —
+  // `José` virava `jose` e `de Souza Lima` virava `desouzalima`, hashes que não
+  // casam com o que a Meta calculou do mesmo contato.
+  const NOME_COMPOSTO: DadosDoContato = {
+    nome: "José  de Souza Lima",
+    email: "maria@maria",
+  };
+
+  it("nome com acento e sobrenome composto saem no fio com acento e espaço", async () => {
+    const userData = await userDataNoFio({
+      identificadores: ["fn", "ln", "em"],
+      dadosDoContato: NOME_COMPOSTO,
+    });
+
+    expect(userData.fn).toEqual([
+      "d994e1d001886fe5b45b1267bd1fa2b752ac50742579bd3dad7b2a2aa0ed6866",
+    ]); // sha256("josé")
+    expect(userData.ln).toEqual([
+      "e62fb6ac8faced33b88bfcf2b6c63f37d2898c345c9a24c033506509471a53bf",
+    ]); // sha256("de souza lima")
+    // Os hashes da régua antiga ficam proibidos explicitamente: foram eles que
+    // o autor do #5495 apontou no comentário de 19:15 do #5494.
+    expect(JSON.stringify(userData)).not.toContain(
+      "1ec4ed037766aa181d8840ad04b9fc6e195fd37dedc04c98a5767a67d3758ece",
+    ); // sha256("jose")
+    expect(JSON.stringify(userData)).not.toContain(
+      "cbe25204ac8701b37bb6c32dde5905023310d0c22a08a8659a95d949f81cc612",
+    ); // sha256("desouzalima")
+  });
+
+  it("e-mail torto devolve ausente: o campo NÃO vai no payload da Meta", async () => {
+    // `maria@maria` não tem forma de e-mail. Com a régua antiga ele virava
+    // hash e contava como identificador presente no mínimo do #5484. Com a
+    // régua do `identificadorEmHash("em")` do #5495, o torto é `null` — e o
+    // campo simplesmente não entra no `user_data`.
+    expect(
+      await userDataNoFio({ identificadores: ["em"], dadosDoContato: NOME_COMPOSTO }),
+    ).toEqual({});
+  });
+
+  it("e-mail com forma de e-mail continua indo, aparado e em minúsculas", async () => {
+    const contatoValido = await userDataNoFio({
+      identificadores: ["em"],
+      dadosDoContato: { ...NOME_COMPOSTO, email: "  Maria.Souza@Exemplo.com " },
+    });
+    expect(contatoValido.em).toEqual([sha("maria.souza@exemplo.com")]);
+  });
+
+  it("no Google: acento e espaço preservados, e-mail torto fora do upload", () => {
+    const comAcento = montarUserIdentifiersDoGoogle(
+      normalizarEscolhidos(["fn", "ln", "em"], IDENTIFICADORES_DO_GOOGLE, ["ph"]),
+      NOME_COMPOSTO,
+      null,
+    );
+    // O e-mail torto não entra; o nome entra com a régua nova, sem o hash
+    // antigo de `jose`.
+    expect(comAcento).toEqual([
+      {
+        hashedFirstName: "d994e1d001886fe5b45b1267bd1fa2b752ac50742579bd3dad7b2a2aa0ed6866",
+        hashedLastName: "e62fb6ac8faced33b88bfcf2b6c63f37d2898c345c9a24c033506509471a53bf",
+      },
+    ]);
+    expect(JSON.stringify(comAcento)).not.toContain(
+      "5589c2f9491b75ebeee977e3e5e2f9a6692eea91b60e165f57fbb16fce9b061c",
+    ); // sha256("maria@maria") — o que a régua antiga mandava
+  });
+});
+
 describe("o `ph` do LeadSubmitted: mudança DELIBERADA de vetor", () => {
   // A `main` hasheia o telefone COMO ELE CHEGA. No LeadSubmitted ele chega com
   // `+` (`lib/conversoes/nascimento-meta.handler.ts` lê `contacts.phone_number`,
