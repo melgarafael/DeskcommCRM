@@ -1,23 +1,24 @@
 ---
 impacto: capacidade_nova
 secao: adicionado
-titulo: Integração por token pode criar, editar, concluir e excluir tarefas da equipe
+titulo: Criar tarefa pela API aceita chave de idempotência, e o agente pode apagar tarefa com papel de gerente
 ---
 
-Quem integra o CRM por token não conseguia mexer nas tarefas: as rotas só
-aceitavam sessão de navegador, e o token recebia 401 antes de qualquer regra de
-negócio rodar. Na prática, uma integração que abria uma pendência a partir de
-uma ligação tinha de pedir para alguém abrir a tela e digitar.
+Quem integra o CRM por token e cria tarefas em `POST /api/v1/tasks` agora pode
+mandar o cabeçalho `Idempotency-Key`. Repetir a chamada com a mesma chave
+devolve a mesma tarefa em vez de criar outra, o que resolve a pendência em
+dobro quando a integração tenta de novo depois de uma falha de rede.
 
-Agora a porta existe, com escopo próprio concedido por quem emite o token na
-tela de Tokens de API: `tasks:read` para listar e `tasks:write` para criar,
-editar, concluir e excluir. Os escopos são separados do `mcp:write` de
-propósito — apagar tarefa some da rotina de alguém; quem emite o token decide se
-a integração tem esse poder.
+A regra das tarefas passou a morar num lugar só. A tela, o token e o agente
+chamam a mesma função para listar, criar, editar e apagar. O isolamento por
+organização, a auditoria e o registro na linha do tempo do negócio são os
+mesmos nos três caminhos, e o log de auditoria marca qual token agiu.
 
-A regra é a mesma da tela, não uma segunda: a rota e a ferramenta do agente
-chamam a mesma função do handler. Isso mantém o isolamento por organização em
-toda consulta e faz a criação aceitar chave de idempotência — repetir a chamada
-com a mesma chave devolve a mesma tarefa em vez de criar outra. Tarefa criada
-por token não tem autor humano (`created_by` fica nulo), e o log de auditoria
-passa a registrar qual token agiu (#4516).
+O agente e as integrações por MCP ganham `crm_delete_task`, para apagar uma
+tarefa. Ela exige o mesmo papel que a rota de apagar: um token de integração
+precisa ser de gerente. Para encerrar o trabalho sem apagar o registro, o
+caminho continua sendo `crm_update_task` com a situação de feita. Os escopos
+continuam os de sempre (`mcp:read` e `mcp:write`), e nenhum token já emitido
+precisa ser trocado.
+
+Contribuição de @webtecnica, a partir da issue #4516.
