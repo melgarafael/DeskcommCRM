@@ -1791,6 +1791,10 @@ async function fecharOLaco(
     return;
   }
 
+  // `ignoreDuplicates` (on conflict do nothing): o vínculo nasce na marcação e as
+  // transições seguintes não o reescrevem, preservando `created_by_user_id` de quem o
+  // criou e sem depender de policy de UPDATE. `contatos-relacionados` sobrescreve de
+  // propósito, porque lá o segundo POST é "dar papel".
   const { error: linkErr } = await supabase.from("crm_lead_links").upsert(
     {
       organization_id: ctx.organization_id,
