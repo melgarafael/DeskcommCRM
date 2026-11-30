@@ -42,6 +42,7 @@ import { ArrowBendUpLeft } from "@/lib/ui/icons";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
 
+import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
 import {
   VelocidadeDaCampanha,
@@ -167,6 +168,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         </div>
       </header>
 
+      {/* O aviso do modo de teste fica ao lado dos botões, não depois do clique:
+          quem vai apertar "Iniciar envio" precisa saber ANTES que a fila inteira
+          vai falhar por causa do número (#5386, saída 2). */}
+      {c.modo_de_teste && <AvisoDeModoDeTeste numero={nomeDoNumero} vaoFalhar={c.modo_de_teste.vaoFalhar} />}
+
       {confirmando && (
         <Card className="space-y-3 border-warning-fg p-4">
           <p className="text-sm">
@@ -204,6 +210,8 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       {testando && (
         <TesteDaCampanha
+          numero={nomeDoNumero}
+          vaoFalhar={c.modo_de_teste?.vaoFalhar ?? 0}
           onCancelar={() => setTestando(false)}
           onEnviar={(contactId) => {
             acao.mutate({ acao: "testar", corpo: { contact_id: contactId } });
@@ -364,10 +372,16 @@ export function DetalheDaCampanha({ id }: { id: string }) {
  * contato do CRM. Número digitado à mão criaria cadastro fantasma a cada teste.
  */
 function TesteDaCampanha({
+  numero,
+  vaoFalhar,
   onCancelar,
   onEnviar,
   enviando,
 }: {
+  /** O nome do número da campanha, para o aviso do modo de teste (#5386). */
+  numero: string;
+  /** Quantos destinatários da fila vão falhar; `0` = sem aviso. */
+  vaoFalhar: number;
   onCancelar: () => void;
   onEnviar: (contactId: string) => void;
   enviando: boolean;
@@ -385,6 +399,10 @@ function TesteDaCampanha({
           "Sai pelo mesmo número e com o mesmo texto do envio real — inclusive o horário da saudação. Não entra nos números da campanha.",
         )}
       </p>
+      {/* "Enviar teste" também passa pela trava: com o número em modo de teste, o
+          teste falha do mesmo jeito — e o aviso diz quantos da fila vão falhar
+          quando a campanha começar (#5386, saída 2). */}
+      <AvisoDeModoDeTeste numero={numero} vaoFalhar={vaoFalhar} />
       <Input
         value={busca}
         onChange={(e) => setBusca(e.target.value)}

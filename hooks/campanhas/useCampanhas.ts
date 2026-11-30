@@ -66,6 +66,13 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   provider_broadcast_id?: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
   split_messages?: boolean;
+  /**
+   * O modo de teste do número, ANTES de iniciar (#5386, saída 2): quantos
+   * destinatários ainda na fila a trava vai recusar. `null` = nada a avisar
+   * (número fora do modo de teste, ou fila toda dentro dele). Vem só quando a
+   * campanha está `ready`, que é onde "Iniciar envio" e "Enviar teste" existem.
+   */
+  modo_de_teste?: { vaoFalhar: number } | null;
 }
 
 export interface Destinatario {
