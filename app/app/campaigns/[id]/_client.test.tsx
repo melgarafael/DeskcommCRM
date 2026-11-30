@@ -1,0 +1,195 @@
+// app/app/campaigns/[id]/_client.test.tsx
+/**
+ * O ASSUNTO NO DETALHE DA CAMPANHA DE E-MAIL (#5451) — da rota até a tela.
+ *
+ * A tela sempre soube desenhar o assunto (`c.email_subject` no card Mensagem) e
+ * o tipo `CampanhaDetalhada` sempre o declarou. O que faltava era o dado: a
+ * lista `COLUNAS` do `GET /api/v1/campaigns/:id` não pedia `email_subject`, o
+ * PostgREST devolvia o objeto sem a chave e o cartão caía no `{c.email_subject && …}`.
+ *
+ * Por isso este teste NÃO mocka `useCampanha` com um objeto pronto — era
+ * exatamente esse mock que escondia o defeito. Ele chama o handler GET de
+ * verdade (com o transporte PostgREST em memória, que só devolve as colunas do
+ * `select`) e entrega a resposta da rota à tela. Sem `email_subject` em
+ * `COLUNAS`, o assunto some e o teste reprova.
+ */
+import { createClient as criarSupabase } from "@supabase/supabase-js";
+import { render, screen } from "@testing-library/react";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const deps = vi.hoisted(() => ({
+  auth: vi.fn(),
+  admin: vi.fn(),
+  campanha: {
+    data: undefined as Record<string, unknown> | undefined,
+    isLoading: false,
+    isError: false,
+  },
+}));
+
+vi.mock("@/lib/api/auth-dual", () => ({
+  resolveAuthDual: deps.auth,
+  tetoDeEscritaDoToken: vi.fn(async () => null),
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: deps.admin }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
+vi.mock("@/hooks/campanhas/useCampanhas", () => ({
+  useCampanha: () => deps.campanha,
+  useMetricasDaCampanha: () => ({
+    data: {
+      contagem: {
+        total: 1,
+        elegiveis: 1,
+        excluidos: 0,
+        pendentes: 1,
+        naFila: 0,
+        enviando: 0,
+        enviados: 0,
+        entregues: 0,
+        lidos: 0,
+        responderam: 0,
+        falharam: 0,
+        cancelados: 0,
+        optOut: 0,
+      },
+      progresso: 0,
+      parcial: false,
+      taxas: {},
+    },
+  }),
+  useDestinatarios: () => ({ data: { pages: [{ data: [] }] } }),
+  useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
+  useEditarCampanha: () => ({ mutate: vi.fn(), isPending: false }),
+  useModelosDaCampanha: () => ({
+    data: { modo: "text", modelos: [], transmissao: false },
+    isLoading: false,
+  }),
+}));
+vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
+  useFunis: () => ({ data: [] }),
+  useEtapas: () => ({ data: [] }),
+  useAgentesPublicados: () => ({ data: [] }),
+}));
+vi.mock("@/hooks/channels/useChannelSessions", () => ({
+  useChannelSessions: () => ({ data: [], isLoading: false }),
+  channelLabel: () => "Número",
+}));
+vi.mock("@/hooks/contacts/useContactList", () => ({
+  useContactList: () => ({ data: [], isLoading: false }),
+}));
+
+import { GET } from "@/app/api/v1/campaigns/[id]/route";
+
+import { DetalheDaCampanha } from "./_client";
+
+const ORG = "22222222-2222-4222-8222-222222222222";
+const CAMPANHA = "33333333-3333-4333-8333-333333333333";
+const ASSUNTO = "Novidades de outubro";
+
+const LINHA = {
+  id: CAMPANHA,
+  organization_id: ORG,
+  name: "Reativação de clientes parados",
+  description: null as string | null,
+  status: "draft",
+  channel_session_id: null as string | null,
+  message_body: "Olá! Passando para contar as novidades.",
+  email_subject: ASSUNTO as string | null,
+  base_legal: "consent",
+  lia_ref: null as string | null,
+  audience_filter: {},
+  audience_version: 1,
+  content_version: 1,
+  snapshot_total: 1,
+  snapshot_eligible: 1,
+  snapshot_excluded: 0,
+  scheduled_at: null,
+  prepared_at: null,
+  started_at: null,
+  paused_at: null,
+  completed_at: null,
+  cancelled_at: null,
+  failure_code: null as string | null,
+  failure_detail: null as string | null,
+  intervalo_segundos: null,
+  janela_inicio_hora: null,
+  janela_fim_hora: null,
+  teto_diario: null,
+  teto_horario: null,
+  pipeline_id: null,
+  stage_id: null,
+  agent_id: null,
+  created_at: "2026-11-30T12:00:00.000Z",
+  created_by: null,
+  message_mode: "email",
+  provider_template_name: null,
+  provider_template_language: null,
+  provider_template_variables: {},
+  velocidade: "gradual",
+  provider_broadcast_id: null,
+  split_messages: false,
+};
+
+/** Carrega a campanha pela rota REAL e deixa o corpo pronto para a tela. */
+async function carregarPelaRota() {
+  const transporte: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    const tabela = url.pathname.split("/").at(-1);
+    let dados: Array<Record<string, unknown>> = tabela === "campaigns" ? [LINHA] : [];
+    for (const [coluna, filtro] of url.searchParams) {
+      if (filtro.startsWith("eq.")) dados = dados.filter((l) => l[coluna] === filtro.slice(3));
+    }
+    // Só as colunas pedidas, como o PostgREST: é o que torna o teste vermelho
+    // quando `email_subject` sai do `select`.
+    const colunas = String(url.searchParams.get("select") ?? "id")
+      .split(",")
+      .map((c) => c.trim());
+    return Response.json(dados.map((l) => Object.fromEntries(colunas.map((c) => [c, l[c]]))));
+  };
+  const client = criarSupabase("http://postgrest.invalid", "chave-sintetica", {
+    global: { fetch: transporte },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  deps.auth.mockResolvedValue({
+    ok: true,
+    supabase: client,
+    organizationId: ORG,
+    idioma: "pt-BR",
+    actor: { type: "user", id: "11111111-1111-4111-8111-111111111111" },
+  });
+  deps.admin.mockReturnValue(client);
+  const res = await GET(new NextRequest(`http://localhost/api/v1/campaigns/${CAMPANHA}`), {
+    params: Promise.resolve({ id: CAMPANHA }),
+  });
+  expect(res.status).toBe(200);
+  const json = (await res.json()) as { data: Record<string, unknown> };
+  deps.campanha.data = json.data;
+}
+
+describe("detalhe da campanha de e-mail: o assunto na tela", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    deps.campanha.data = undefined;
+  });
+
+  it("mostra 'Assunto: <email_subject>' com o dado que a rota devolve", async () => {
+    await carregarPelaRota();
+    render(<DetalheDaCampanha id={CAMPANHA} />);
+    const assunto = await screen.findByText(new RegExp(ASSUNTO));
+    expect(assunto.textContent).toBe(`Assunto: ${ASSUNTO}`);
+    // O corpo continua ao lado: assunto não substitui mensagem.
+    expect(screen.getByText(/Passando para contar as novidades/)).toBeTruthy();
+  });
+
+  it("campanha de WhatsApp não inventa assunto na tela", async () => {
+    LINHA.email_subject = null;
+    LINHA.message_mode = "text";
+    await carregarPelaRota();
+    render(<DetalheDaCampanha id={CAMPANHA} />);
+    await screen.findByText(/Passando para contar as novidades/);
+    expect(screen.queryByText(/^Assunto/)).toBeNull();
+    LINHA.email_subject = ASSUNTO;
+    LINHA.message_mode = "email";
+  });
+});
