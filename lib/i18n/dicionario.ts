@@ -51,6 +51,18 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Venda": { es: "Venta" },
+  "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },
+  "Destino de venda salvo.": { es: "Destino de venta guardado." },
+  "Não foi possível ler os destinos de venda. Atualize a página para tentar novamente.": { es: "No se pudieron leer los destinos de venta. Actualiza la página para intentarlo de nuevo." },
+  "Cada venda vai uma única vez para a conta registrada no clique do negócio. Um destino específico substitui a ação padrão dessa conta, inclusive quando pausado. Com mais de uma conta, negócios sem conta de origem ficam nas pendências, sem envio.": { es: "Cada venta se envía una sola vez a la cuenta registrada en el clic del negocio. Un destino específico sustituye la acción predeterminada de esa cuenta, incluso si está pausado. Con más de una cuenta, los negocios sin cuenta de origen quedan pendientes, sin envío." },
+  "O valor, a categoria e o envio de telefone seguem a configuração acima. Todas as contas usam a mesma autorização de envio do Google, que precisa ter acesso a cada destino.": { es: "El valor, la categoría y el envío del teléfono siguen la configuración de arriba. Todas las cuentas usan la misma autorización de envío de Google, que debe tener acceso a cada destino." },
+  "Enviar vendas para esta conta": { es: "Enviar ventas a esta cuenta" },
+  "Esta conta já tem um destino de venda. Edite o registro existente.": { es: "Esta cuenta ya tiene un destino de venta. Edita el registro existente." },
+  "Salve para aplicar a alteração. Para trocar de conta, pause este destino e adicione outro.": { es: "Guarda para aplicar el cambio. Para cambiar de cuenta, pausa este destino y añade otro." },
+  "Salvar destino": { es: "Guardar destino" },
+  "Adicionar conta para vendas": { es: "Añadir cuenta para ventas" },
+  "Ação padrão para a conta acima. Um destino de venda específico substitui esta ação para essa conta. Deixe vazio se usar apenas destinos específicos ou etapas do funil.": { es: "Acción predeterminada para la cuenta de arriba. Un destino de venta específico sustituye esta acción para esa cuenta. Déjalo vacío si usas solo destinos específicos o etapas del embudo." },
   "Saldo insuficiente para o atendimento automático": { es: "Saldo insuficiente para la atención automática" },
   "Saldo insuficiente em uma etapa da IA": { es: "Saldo insuficiente en una etapa de la IA" },
   "Enquanto isso, responda pelo Inbox.": { es: "Mientras tanto, responde desde la bandeja de entrada." },
@@ -2166,6 +2178,8 @@ export const DICIONARIO: Traducoes = {
   "Salvar responsáveis": { es: "Guardar responsables" },
   "Voltar ao padrão da organização": { es: "Volver al valor predeterminado de la organización" },
   "Responsáveis salvos.": { es: "Responsables guardados." },
+  "Setor de entrada": { es: "Sector de entrada" },
+  "Sem setor de entrada": { es: "Sin sector de entrada" },
   // ─── Regras de atendimento POR NÚMERO (#2331) ───
   "Como este número distribui": { es: "Cómo distribuye este número" },
   "Usar o padrão da organização": { es: "Usar el valor predeterminado de la organización" },
@@ -11246,6 +11260,7 @@ export const DICIONARIO: Traducoes = {
   "Disparar mensagens sem espaçar o envio": { es: "Enviar mensajes sin espaciar el envío" },
   "Furar a janela de 24 horas do WhatsApp": { es: "Saltarse la ventana de 24 horas de WhatsApp" },
   "Responder sem parar a conversa que virou pingue-pongue": { es: "Responder sin parar en la conversación que se volvió un ping-pong" },
+  "Responder fora da janela e do limite de mensagens que a rede impõe": { es: "Responder fuera de la ventana y del límite de mensajes que impone la red" },
   "Repetir o texto idêntico para todo mundo": { es: "Repetir el mismo texto para todos" },
   "Prometer preço ou prazo por conta própria": { es: "Prometer precio o plazo por cuenta propia" },
   "Confirmar condição que só o cliente citou": { es: "Confirmar una condición que solo citó el cliente" },
@@ -11334,6 +11349,11 @@ export const DICIONARIO: Traducoes = {
   "primeira mensagem recebida no Instagram": { es: "primer mensaje recibido en Instagram" },
   "primeira mensagem recebida no Facebook": { es: "primer mensaje recibido en Facebook" },
   "primeira mensagem recebida no chat da OLX": { es: "primer mensaje recibido en el chat de OLX" },
+  "primeira mensagem recebida no TikTok": { es: "primer mensaje recibido en TikTok" },
+  "Respeitar o limite de resposta da rede social": { es: "Respetar el límite de respuesta de la red social" },
+  "Rede social que limita a resposta (como o TikTok): só sai o que ela aceita, dentro do prazo e do número de mensagens permitidos.": { es: "Red social que limita la respuesta (como TikTok): solo sale lo que ella acepta, dentro del plazo y del número de mensajes permitidos." },
+  "Quem impõe é a rede social, não nós. Desligar aqui não libera nada: a mensagem seria recusada lá.": { es: "Lo impone la red social, no nosotros. Desactivar aquí no libera nada: el mensaje sería rechazado allá." },
+  "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real": { es: "depende de cuántos mensajes la conversación ya recibió de la empresa y de cuándo escribió el cliente por última vez — la prueba del agente no es una conversación real" },
   "primeira ligação recebida": { es: "primera llamada recibida" },
   "cliente conhecido voltou a escrever": { es: "un cliente conocido volvió a escribir" },
   "Mudou de estágio": { es: "Cambió de etapa" },
@@ -12427,6 +12447,11 @@ export const DICIONARIO: Traducoes = {
   "marcados como perdidos.": { es: "marcados como perdidos." },
   "selecionado": { es: "seleccionado" },
   "selecionados": { es: "seleccionados" },
+  // Confirmação de excluir em lote: a frase inteira mora aqui porque o "¿" de
+  // abertura do espanhol não existe no português — montada no componente com a
+  // palavra "Excluir" mais um "?" colado, a tela saía só com o fechamento.
+  "Excluir 1 {item}?": { es: "¿Eliminar 1 {item}?" },
+  "Excluir {n} selecionados?": { es: "¿Eliminar {n} seleccionados?" },
   "Mover para…": { es: "Mover a…" },
   "Atribuir a…": { es: "Asignar a…" },
   "Responsável…": { es: "Responsable…" },
@@ -23616,6 +23641,9 @@ export const DICIONARIO: Traducoes = {
     es: "El negocio ya se creó en el embudo de destino. Revíselo antes de volver a intentarlo.",
   },
   "levados para": { es: "llevados a" },
+  // O verbo do toast no singular: a contagem sozinha não flexiona a palavra, e
+  // "1 levados para FUNIL" chegava à tela em todo lote de um negócio só.
+  "levado para": { es: "llevado a" },
   "Não foi possível levar este negócio.": { es: "No fue posible llevar este negocio." },
   "ficaram de fora pelo limite de 50 por vez. Selecione-os de novo para levar.": {
     es: "quedaron fuera por el límite de 50 por vez. Selecciónelos de nuevo para llevarlos.",

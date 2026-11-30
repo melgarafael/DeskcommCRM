@@ -135,7 +135,9 @@ beforeEach(() => {
           return q;
         },
         limit: () =>
-          tabela === "google_ads_reporting_accounts" || tabela === "google_ads_conversion_rules"
+          tabela === "google_ads_reporting_accounts" ||
+          tabela === "google_ads_conversion_rules" ||
+          tabela === "google_ads_purchase_destinations"
             ? q
             : { data: tabela === "crm_lead_links" ? links : [], error: null },
         then: (resolve: (v: unknown) => unknown) =>
@@ -145,6 +147,7 @@ beforeEach(() => {
           }).then(resolve),
         maybeSingle: async () => {
           if (erroLeitura) return { data: null, error: { message: "offline" } };
+          if (tabela === "google_ads_purchase_destinations") return { data: null, error: null };
           if (tabela === "google_ads_reporting_accounts") {
             if (erroLeituraContas) return { data: null, error: { message: "offline" } };
             const data = contasDeRelatorio.find(

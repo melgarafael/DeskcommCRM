@@ -124,6 +124,7 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
     expect(SOCIAL_NETWORKS.filter((r) => r.inbox).map((r) => r.id)).toEqual([
       "instagram",
       "facebook",
+      "tiktok", // A21: o TikTok vira canal de conversa (migration 9520)
     ]);
     // `googlebusiness` e `telegram` entram aqui de propósito: são as duas redes
     // que o produto nomeia sem ter transporte próprio, e o modelo não as toca.
@@ -134,10 +135,18 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
   it("o vocabulário de canal da conversa não mudou", () => {
     // `telegram` entrou pelo #3440 (o bot do @BotFather é canal de conversa,
     // diferente do Telegram do catálogo social, que segue `inbox: false`): é a
-    // mudança que o PR faz de propósito, e a fotografia acompanha.
-    // `olx` entrou com o chat da OLX (#2927): canal próprio, fora do catálogo social.
-    // `webchat` é o chat no site (Spec 36): canal de conversa sem rede social por trás.
-    expect([...CANAIS_DE_CONVERSA]).toEqual(["whatsapp", "telegram", "olx", "webchat", "instagram", "facebook"]);
+    // mudança que o PR faz de propósito, e a fotografia acompanha. `olx` entrou
+    // com o chat da OLX (#2927); `webchat` é o chat no site (Spec 36); `tiktok`
+    // entrou com o canal de conversa do TikTok (9520).
+    expect([...CANAIS_DE_CONVERSA]).toEqual([
+      "whatsapp",
+      "telegram",
+      "olx",
+      "webchat",
+      "instagram",
+      "facebook",
+      "tiktok",
+    ]);
   });
 
   it("a matriz de capabilities segue respondendo por todos os canais de mensagem", () => {
