@@ -87,7 +87,7 @@ begin
 end $$;
 
 comment on function public.fn_colunas_do_lote_sao_do_sistema() is
-  'BEFORE UPDATE em import_batches: a sessão não muda organization_id, created_by, filename, kind nem created_at do lote (9431).';
+  'BEFORE UPDATE em import_batches: a sessão não muda organization_id, created_by, filename, kind nem created_at do lote (9595).';
 
 drop trigger if exists trg_import_batches_colunas_do_sistema on public.import_batches;
 create trigger trg_import_batches_colunas_do_sistema
@@ -165,7 +165,7 @@ begin
         from public.contacts c
        where c.id = p_contact
          and c.organization_id = p_org;
-      -- 9431 (A23, #4888): a IMPORTAÇÃO própria. Quem importa a planilha cria o
+      -- 9595 (A23, #4888): a IMPORTAÇÃO própria. Quem importa a planilha cria o
       -- contato e o recebe na carteira: contato SEM dono, criado por ele nesta
       -- importação (`source = 'import_csv'`, `created_by_user_id` = ele) e dono
       -- pedido = ele mesmo, com a origem `importacao`. Nada mais passa por aqui:

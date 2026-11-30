@@ -144,7 +144,7 @@ describe("escrita por papel no banco (RLS por operação)", () => {
     expect(writeCountAs(GOV_AGENT_A, editar)).toBe(1);
   });
 
-  it("viewer não escreve no importador; agent (A23 parte 2, migration 9431) e manager escrevem", () => {
+  it("viewer não escreve no importador; agent (A23 parte 2, migration 9595) e manager escrevem", () => {
     // O lote nasce com o PRÓPRIO autor em `created_by` (a rota sempre grava assim; a policy de
     // INSERT recusa autor de outra pessoa ou nulo na sessão — ver importacao-dono-e-atendente).
     const lote = (autor: string) =>
