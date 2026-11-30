@@ -1145,6 +1145,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "o encurtador de link do próprio WhatsApp, num exemplo de link GERADO pela tela de Conversões (issue #924): é o formato que quem opera vai colar no botão da landing page. Não é destino de chamada — o produto nunca fala com `wa.me`; quem abre o link é o visitante do site, no navegador dele. E não é marca nossa que um revendedor troque: o endereço é da Meta, e trocá-lo faria o link não abrir conversa nenhuma. Fica AMOSTRA porque chega à TELA, que é a razão de a régua exigir declaração em vez de silêncio.",
   },
+  "web.whatsapp.com": {
+    categoria: "AMOSTRA",
+    motivo:
+      "destino do link de captura do Google Ads quando quem clicou está no computador (#5352): o CRM monta o endereço e responde 302, mas quem abre é o navegador do visitante — o produto nunca fala com este host. É o mesmo caso do `wa.me` ao lado, que atende o celular: o endereço é da Meta, e trocá-lo faria o link não abrir conversa nenhuma.",
+  },
   "meusistema.com": {
     categoria: "AMOSTRA",
     motivo:
@@ -1545,6 +1550,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // aqui, e não em FORNECEDOR, porque o produto NÃO fala com esse host: quem
       // abre o link é o visitante do site. Crescimento escrito, como a regra pede.
       "wa.me",
+      // Mesma decisão escrita de `wa.me`, um degrau acima: é o destino do
+      // link de captura no computador (#5352). Quem abre é o navegador de
+      // quem clicou; o produto só responde o 302.
+      "web.whatsapp.com",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (WordPress.com gratuito) — nunca chamada, nunca exibida.
       "wordpress.com",
