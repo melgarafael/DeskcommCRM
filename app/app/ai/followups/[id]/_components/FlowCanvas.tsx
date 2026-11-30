@@ -19,6 +19,8 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { estimateNodeSize, layoutFlowGraph, LAYOUT_NODE_WIDTH } from "@/lib/followup/auto-layout";
+// #5464 — onde o primeiro nó nasce e até quanto o enquadramento pode ampliá-lo.
+import { MAX_ZOOM_DO_ENQUADRAMENTO, posicaoInicialDoNo } from "@/lib/followup/posicao-inicial-do-no";
 import { semAresta, semArestasDoNo, semNo } from "@/lib/followup/excluir-do-grafo";
 import {
   toReactFlow,
@@ -126,6 +128,10 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // O canvas em px, para o nó nascer dentro do que a pessoa vê (#5464). Um
+  // `ref` e não `useState`: a medida só é lida quando alguém cria um nó, e
+  // re-renderizar o canvas a cada `resize` mexeria no viewport do XYFlow.
+  const canvasRef = useRef<HTMLDivElement | null>(null);
 
   const liveGraph = useMemo(() => {
     const base = fromReactFlow(nodes, edges);
@@ -261,8 +267,18 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
 
   const onPaletteAdd = useCallback(
     (type: NodeType) => {
-      const index = nodes.length;
-      addNodeAt(type, { x: 80 + (index % 4) * 220, y: 80 + Math.floor(index / 4) * 150 });
+      const caixa = canvasRef.current;
+      // #5464: a posição sai da tela MEDIDA. Num celular o canto inferior
+      // esquerdo é do painel de zoom e do botão «Adicionar nó»; nascer em
+      // (80, 80) num canvas curto punha o cartão embaixo do painel, e o toque
+      // abria o painel em vez do nó.
+      addNodeAt(
+        type,
+        posicaoInicialDoNo(nodes.length, {
+          largura: caixa?.clientWidth ?? 0,
+          altura: caixa?.clientHeight ?? 0,
+        }),
+      );
     },
     [nodes.length, addNodeAt],
   );
@@ -307,7 +323,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
       }),
     );
     window.setTimeout(() => {
-      void fitView({ padding: 0.2, duration: 200 });
+      void fitView({ padding: 0.2, duration: 200, maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO });
     }, 0);
   }, [nodes, liveGraph, setNodes, fitView]);
 
@@ -362,7 +378,13 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
           </SheetContent>
         </Sheet>
 
-        <div className="relative h-full flex-1" data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
+        <div
+          className="relative h-full flex-1"
+          data-testid="flow-canvas"
+          ref={canvasRef}
+          onDragOver={onDragOver}
+          onDrop={onDrop}
+        >
           <ReactFlow
             nodes={nodes}
             edges={edgesForRender}
@@ -382,6 +404,11 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
             // nós seguintes nascendo fora da vista (medido no trace do e2e
             // followup-cartoes: scale 1 → 2 logo após o primeiro clique).
             fitView={initial.nodes.length > 0}
+            // #5464 — o mesmo enquadramento difere a conta para o primeiro nó
+            // medido; com o teto em 1:1 ele aparece no tamanho real, centrado,
+            // e não cobre a coluna do painel de zoom no canto inferior esquerdo
+            // (o painel fica em z-index 5 e engolia o toque no cartão).
+            fitViewOptions={{ padding: 0.2, maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO }}
           >
             <Background />
             <Controls />
