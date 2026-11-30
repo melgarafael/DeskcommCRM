@@ -1,3 +1,4 @@
+import { FundoRastreadores3D } from "@/components/auth/FundoRastreadores3D";
 import { LogotipoDoProduto } from "@/components/branding/MarcaDoProduto";
 import { marcaEhADoProduto } from "@/lib/branding";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -59,8 +60,18 @@ export default async function PublicLayout({ children }: { children: React.React
 
   return (
     <IdiomaProvider locale={locale}>
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
-        <div className="w-full max-w-sm space-y-6">
+      {/*
+        `isolate` cria o contexto de empilhamento: o canvas (-z-10) fica acima do
+        `bg-background` e abaixo do cartão. O cartão translúcido com desfoque é o
+        que mantém o formulário legível sobre a animação, em qualquer marca/tema.
+      */}
+      <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-background p-6">
+        <FundoRastreadores3D />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,transparent_0%,var(--background)_85%)] opacity-70"
+        />
+        <div className="w-full max-w-sm space-y-6 rounded-2xl border border-border/60 bg-background/75 p-6 shadow-2xl backdrop-blur-md sm:max-w-[26rem] sm:p-8">
           {marca.logoUrl || marca.logoDarkUrl ? (
             <div className="flex justify-center">
               {/*
