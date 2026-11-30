@@ -3,6 +3,7 @@ import Link from "next/link";
 import { EntrarComGoogle } from "@/components/auth/EntrarComGoogle";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
+import { entradaComGoogleVisivel, estadoDoProvedorGoogle } from "@/lib/auth/provedor-google";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { createClient } from "@/lib/supabase/server";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
@@ -24,7 +25,13 @@ export default async function LoginPage({
   // servidor (o cliente já tem o seu, montado em `app/(public)/layout.tsx`).
   // Quase nunca há sessão aqui (é a própria tela de entrar), mas resolve do
   // mesmo jeito por segurança — `user` opcional.
-  const supabase = await createClient();
+  // A leitura das settings do GoTrue corre JUNTO com a da sessão: ela não
+  // depende de nada daqui e, em série, um GoTrue mudo atrasaria a primeira
+  // pintura duas vezes (#5504). A função tem prazo próprio e nunca lança.
+  const [supabase, estadoGoogle] = await Promise.all([
+    createClient(),
+    estadoDoProvedorGoogle(),
+  ]);
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -33,6 +40,7 @@ export default async function LoginPage({
   );
   const t = (texto: string) => traduzir(texto, idioma);
   const marca = await marcaDaSaida(null);
+  const googleVisivel = entradaComGoogleVisivel(estadoGoogle);
 
   return (
     <div className="space-y-6">
@@ -145,7 +153,11 @@ export default async function LoginPage({
         </div>
       )}
       <LoginForm next={next} email={convite?.email} />
-      <EntrarComGoogle next={next} />
+      {/* #5504: `desligado` é o único estado que PROVA a recusa do GoTrue
+          (`external.google: false`) — com ele o convite some, porque clicar
+          só levaria à página de JSON cru. `ligado` e `desconhecido` seguem
+          mostrando, como antes. */}
+      {googleVisivel && <EntrarComGoogle next={next} />}
       <div className="space-y-2 text-center text-sm">
         <p>
           <Link

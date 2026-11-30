@@ -35,6 +35,20 @@ import { urlDoSupabaseNoServidor } from "@/lib/supabase/url-do-servidor";
 export type EstadoDoProvedorGoogle = "ligado" | "desligado" | "desconhecido";
 
 /**
+ * A tela deve OFERECER a entrada com Google? (#5504)
+ *
+ * Só o `desligado` esconde o botão — e `desligado` só existe quando as settings
+ * disseram `external.google: false`. `ligado` mostra; `desconhecido` mantém o
+ * comportamento de sempre, pela mesma razão documentada acima: falha de leitura
+ * não prova provedor desligado, e esconder o botão negaria uma entrada que a
+ * instalação tem. A decisão mora aqui, pura, para as duas telas usarem a mesma
+ * regra e para o teste poder cobrir os três estados sem tocar na rede.
+ */
+export function entradaComGoogleVisivel(estado: EstadoDoProvedorGoogle): boolean {
+  return estado !== "desligado";
+}
+
+/**
  * Prazo da leitura, que acontece DENTRO do clique de login: um GoTrue mudo não
  * pode deixar a pessoa esperando para sempre num botão — melhor cair no
  * `desconhecido` e tentar o redirect do que travar a tela.

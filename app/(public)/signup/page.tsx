@@ -5,6 +5,7 @@ import { SignupForm } from "@/components/auth/SignupForm";
 import { Button } from "@/components/ui/button";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
+import { entradaComGoogleVisivel, estadoDoProvedorGoogle } from "@/lib/auth/provedor-google";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { createClient } from "@/lib/supabase/server";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
@@ -49,7 +50,13 @@ export default async function SignupPage({
   const convite = invite && payload ? { token: invite, email: payload.email } : undefined;
   const conviteExpirado = Boolean(invite) && !payload;
 
-  const supabase = await createClient();
+  // A leitura das settings do GoTrue corre JUNTO com a da sessão — não depende
+  // de nada daqui e, em série, um GoTrue mudo atrasaria a primeira pintura duas
+  // vezes (#5504). A função tem prazo próprio e nunca lança.
+  const [supabase, estadoGoogle] = await Promise.all([
+    createClient(),
+    estadoDoProvedorGoogle(),
+  ]);
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -79,6 +86,7 @@ export default async function SignupPage({
   // O Google atual cria no padrão; um link que escolheu um plano oferecido não
   // pode perdê-la. Link inválido ou instalação sem plano seguem a regra de sempre.
   const googleSemPlano = (cadastro?.exigeEscolha ?? false) || selecao.linkEscolheuPlano;
+  const googleVisivel = entradaComGoogleVisivel(estadoGoogle);
 
   // Convite VÁLIDO passa em qualquer modo — é o ponto inteiro do convite.
   const modo = convite ? null : await modoDeCadastro();
@@ -145,14 +153,14 @@ export default async function SignupPage({
           convidado e cria a conta com Google ganharia uma empresa própria. */}
       {googleSemPlano ? (
         <p className="text-center text-xs text-muted-foreground">{t("Para garantir que o plano selecionado seja contratado, conclua o cadastro com e-mail e senha.")}</p>
-      ) : (
+      ) : googleVisivel ? (
         <>
           <EntrarComGoogle convite={convite?.token} />
           {planos.length > 0 && (
             <p className="text-center text-xs text-muted-foreground">{t("Com o Google, a empresa começa no plano padrão. Para escolher outro, use e-mail e senha.")}</p>
           )}
         </>
-      )}
+      ) : null}
 
       <p className="text-center text-sm text-muted-foreground">
         {t("Já tem conta?")}{" "}
