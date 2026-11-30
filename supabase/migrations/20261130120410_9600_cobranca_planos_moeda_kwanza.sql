@@ -1,6 +1,8 @@
 -- manifest: O plano de cobrança do revendedor aceita Kwanza (AOA), a moeda de Angola (#5429). O CHECK de `cobranca_planos.moeda` (nomeado na 9332) passa de `BRL`, `USD` e `EUR` para incluir `AOA`; nenhuma moeda que já valia sai. O preço é cadastrado e exibido em kwanza (`lib/money.ts` já serve AOA desde a moeda da organização), e o MEIO de pagamento angolano — Multicaixa Express, Referência Multicaixa, transferência — ainda não tem adaptador em `lib/cobranca/provedores/`, então fica declarado na issue, não inventado aqui. Aditiva: só troca o CHECK por um mais largo; toda linha existente (BRL, USD ou EUR) já cumpre o novo.
 -- ============================================================================
--- 9594 — PLANO EM KWANZA (AOA) NA COBRANÇA DO REVENDEDOR (#5429).
+-- 9600 — PLANO EM KWANZA (AOA) NA COBRANÇA DO REVENDEDOR (#5429).
+--
+-- Renumerada de 9594: esse número já pertence ao PR #5265 (aberto antes).
 --
 -- A coluna `moeda` nasceu na 0583 com CHECK só `BRL`, e a 9332 a abriu para
 -- `USD` e `EUR`. Quem revende o DeskcommCRM em Angola anuncia o preço em

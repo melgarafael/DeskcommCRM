@@ -77921,12 +77921,12 @@ comment on column public.ai_agent_versions.voz_quando is
   'recebendo texto). Decidido em lib/agent-engine/agent/voz-do-turno.ts, com a '
   'leitura do turno em lib/agent-engine/agent/pedido-de-audio.ts.';
 
--- ---- cobrança do revendedor: plano em real, dólar, euro ou kwanza (migrations 9332 e 9594) ----
+-- ---- cobrança do revendedor: plano em real, dólar, euro ou kwanza (migrations 9332 e 9600) ----
 -- Troca o CHECK de `cobranca_planos.moeda` (nascido sem nome na 0583, só BRL)
 -- por um que aceita BRL, USD, EUR e AOA. Idempotente: derruba e recria o mesmo nome.
 -- Num bloco só: o update.sh aplica sem ON_ERROR_STOP e em autocommit, e um add
 -- que falhasse depois do drop solto deixaria a coluna sem CHECK nenhum.
--- O bloco é ÚNICO de propósito: a 9594 (#5429) ampliou o vocabulário AQUI, em vez
+-- O bloco é ÚNICO de propósito: a 9600 (#5429) ampliou o vocabulário AQUI, em vez
 -- de reconstruir a constraint noutro bloco (tests/unit/baseline-constraint-reconstruida.test.ts).
 do $moeda_do_plano$
 begin
