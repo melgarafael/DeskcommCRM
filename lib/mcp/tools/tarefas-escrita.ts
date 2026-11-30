@@ -7,12 +7,16 @@
  * rotas: a leitura do estado anterior, o audit e a organização vêm de
  * `app/api/v1/tasks/_handler.ts`, não de uma segunda regra.
  *
- * O escopo é o `mcp:write` de toda escrita por MCP (doc 376, 1A).
+ * O escopo é o `mcp:write` de toda escrita por MCP (doc 376, 1A). O papel segue
+ * o `DELETE /api/v1/tasks/[id]`: token externo precisa de `manager`; o agente da
+ * casa (sem `tokenScopes`, ver `lib/mcp/escopo-do-token.ts`) segue com o piso do
+ * `requiresRole`.
  */
 import { z } from "zod";
 
 import { excluirTarefaHandler } from "@/app/api/v1/tasks/_handler";
 import { ApiError } from "@/lib/api/types";
+import { ensureRole } from "@/lib/mcp/auth";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
 /** O ensinamento por código de recusa — o mesmo tom das tools de agenda. */
@@ -74,6 +78,8 @@ export const crmDeleteTask: McpToolDefinition<typeof exclusaoShape> = {
   requiresScope: "mcp:write",
   handler: async (input, ctx) =>
     comRecusa("deleted", async () => {
+      // O mesmo papel que o `DELETE /api/v1/tasks/[id]` cobra do token.
+      if (ctx.tokenScopes !== undefined) ensureRole(ctx.role, "manager");
       const r = await excluirTarefaHandler(ctx.supabase, ctxDoHandler(ctx), { id: input.task_id });
       return { deleted: r.deleted };
     }),
