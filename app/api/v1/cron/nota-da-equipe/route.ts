@@ -26,6 +26,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { logger } from "@/lib/logger";
 import { autorizaCron } from "@/lib/auth/cron-auth";
+import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
 import { varreConversasDaEquipe, type ResumoDaVarredura } from "@/lib/leads/nota-da-mao-da-equipe";
@@ -54,9 +55,18 @@ async function handle(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Failed to list organizations.", 500, { requestId });
   }
 
+  // Organização parada não consome modelo: esta varredura lê conversa e roda o
+  // pipeline de checkpoint para cada negócio aberto. O filtro vem ANTES do corte
+  // do ORG_LIMIT — parada que entra na lista gasta cota da passada e empurra as
+  // operantes para a próxima. A cerca que olha isto é
+  // `tests/unit/cron-respeita-org-operante.test.ts`.
+  const paradas = new Set(await idsDeOrgsParadas(admin));
+
   const orgs = [
     ...new Set(((rows ?? []) as Array<{ organization_id: string }>).map((r) => r.organization_id)),
-  ].slice(0, ORG_LIMIT);
+  ]
+    .filter((org) => !paradas.has(org))
+    .slice(0, ORG_LIMIT);
 
   const pool = getRequestPool();
   const deps = requestTurnDeps();
