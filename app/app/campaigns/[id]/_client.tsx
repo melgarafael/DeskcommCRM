@@ -531,7 +531,14 @@ function OQueSeguraOEnvio({
 }) {
   const t = useT();
   const canais = useChannelSessions();
-  const ids = [campanha.channel_session_id, ...(campanha.channel_session_ids ?? [])];
+  // O pool são só os ids que existem: campanha de e-mail tem
+  // `channel_session_id` NULO (#5440, `campaigns_numero_ou_email_check`) e não
+  // tem número nenhum. "Número sem id" não é número — entrando na lista, ele
+  // virava um item sem rótulo (o `.slice` abaixo estourava no nulo) e diria
+  // "nenhum número conectado" para uma campanha que não usa número.
+  const ids = [campanha.channel_session_id, ...(campanha.channel_session_ids ?? [])].filter(
+    (id): id is string => id !== null,
+  );
   const numeros = ids.map((id) => {
     const canal = (canais.data ?? []).find((x) => x.id === id);
     return {

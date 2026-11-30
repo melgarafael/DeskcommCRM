@@ -20,7 +20,14 @@
  * o caso "número caído" é testável sem browser e sem banco.
  */
 
-/** O número do pool como a tela o conhece (o que `channel-sessions` devolve). */
+/**
+ * O número do pool como a tela o conhece (o que `channel-sessions` devolve).
+ *
+ * `id` é sempre string porque "número sem id" não existe: o pool nasce dos ids
+ * de `channel_sessions` (`campaigns.channel_session_id` + `channel_session_ids`),
+ * e o nulo que aparece ali é a campanha de E-MAIL, que não tem número. Quem
+ * monta a lista descarta o nulo — o tipo não abre espaço para ele.
+ */
 export interface NumeroDaCampanhaParaDiagnostico {
   id: string;
   /** Já resolvido por `channelLabel` — a função não sabe de onde veio o nome. */
