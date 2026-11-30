@@ -51,6 +51,18 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Venda": { es: "Venta" },
+  "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },
+  "Destino de venda salvo.": { es: "Destino de venta guardado." },
+  "Não foi possível ler os destinos de venda. Atualize a página para tentar novamente.": { es: "No se pudieron leer los destinos de venta. Actualiza la página para intentarlo de nuevo." },
+  "Cada venda vai uma única vez para a conta registrada no clique do negócio. Um destino específico substitui a ação padrão dessa conta, inclusive quando pausado. Com mais de uma conta, negócios sem conta de origem ficam nas pendências, sem envio.": { es: "Cada venta se envía una sola vez a la cuenta registrada en el clic del negocio. Un destino específico sustituye la acción predeterminada de esa cuenta, incluso si está pausado. Con más de una cuenta, los negocios sin cuenta de origen quedan pendientes, sin envío." },
+  "O valor, a categoria e o envio de telefone seguem a configuração acima. Todas as contas usam a mesma autorização de envio do Google, que precisa ter acesso a cada destino.": { es: "El valor, la categoría y el envío del teléfono siguen la configuración de arriba. Todas las cuentas usan la misma autorización de envío de Google, que debe tener acceso a cada destino." },
+  "Enviar vendas para esta conta": { es: "Enviar ventas a esta cuenta" },
+  "Esta conta já tem um destino de venda. Edite o registro existente.": { es: "Esta cuenta ya tiene un destino de venta. Edita el registro existente." },
+  "Salve para aplicar a alteração. Para trocar de conta, pause este destino e adicione outro.": { es: "Guarda para aplicar el cambio. Para cambiar de cuenta, pausa este destino y añade otro." },
+  "Salvar destino": { es: "Guardar destino" },
+  "Adicionar conta para vendas": { es: "Añadir cuenta para ventas" },
+  "Ação padrão para a conta acima. Um destino de venda específico substitui esta ação para essa conta. Deixe vazio se usar apenas destinos específicos ou etapas do funil.": { es: "Acción predeterminada para la cuenta de arriba. Un destino de venta específico sustituye esta acción para esa cuenta. Déjalo vacío si usas solo destinos específicos o etapas del embudo." },
   "Saldo insuficiente para o atendimento automático": { es: "Saldo insuficiente para la atención automática" },
   "Saldo insuficiente em uma etapa da IA": { es: "Saldo insuficiente en una etapa de la IA" },
   "Enquanto isso, responda pelo Inbox.": { es: "Mientras tanto, responde desde la bandeja de entrada." },
@@ -5517,6 +5529,9 @@ export const DICIONARIO: Traducoes = {
   "Linha do tempo do aprendizado": { es: "Línea de tiempo del aprendizaje" },
   "Marcar resolvido": { es: "Marcar resuelto" },
   "Marcar todos resolvidos": { es: "Marcar todos como resueltos" },
+  "avisos deste negócio": { es: "avisos de este negocio" },
+  "Ocultar os avisos": { es: "Ocultar los avisos" },
+  "Ver os avisos": { es: "Ver los avisos" },
   "Os mais graves primeiro; entre iguais, os mais recentes.": { es: "Los más graves primero; entre iguales, los más recientes." },
   "Não foi possível resolver todos os avisos. Confira a lista e tente novamente.": {
     es: "No se pudieron resolver todos los avisos. Revisa la lista e inténtalo de nuevo.",
@@ -11245,6 +11260,7 @@ export const DICIONARIO: Traducoes = {
   "Disparar mensagens sem espaçar o envio": { es: "Enviar mensajes sin espaciar el envío" },
   "Furar a janela de 24 horas do WhatsApp": { es: "Saltarse la ventana de 24 horas de WhatsApp" },
   "Responder sem parar a conversa que virou pingue-pongue": { es: "Responder sin parar en la conversación que se volvió un ping-pong" },
+  "Responder fora da janela e do limite de mensagens que a rede impõe": { es: "Responder fuera de la ventana y del límite de mensajes que impone la red" },
   "Repetir o texto idêntico para todo mundo": { es: "Repetir el mismo texto para todos" },
   "Prometer preço ou prazo por conta própria": { es: "Prometer precio o plazo por cuenta propia" },
   "Confirmar condição que só o cliente citou": { es: "Confirmar una condición que solo citó el cliente" },
@@ -11332,6 +11348,11 @@ export const DICIONARIO: Traducoes = {
   "primeira mensagem enviada pelo celular": { es: "primer mensaje enviado desde el celular" },
   "primeira mensagem recebida no Instagram": { es: "primer mensaje recibido en Instagram" },
   "primeira mensagem recebida no Facebook": { es: "primer mensaje recibido en Facebook" },
+  "primeira mensagem recebida no TikTok": { es: "primer mensaje recibido en TikTok" },
+  "Respeitar o limite de resposta da rede social": { es: "Respetar el límite de respuesta de la red social" },
+  "Rede social que limita a resposta (como o TikTok): só sai o que ela aceita, dentro do prazo e do número de mensagens permitidos.": { es: "Red social que limita la respuesta (como TikTok): solo sale lo que ella acepta, dentro del plazo y del número de mensajes permitidos." },
+  "Quem impõe é a rede social, não nós. Desligar aqui não libera nada: a mensagem seria recusada lá.": { es: "Lo impone la red social, no nosotros. Desactivar aquí no libera nada: el mensaje sería rechazado allá." },
+  "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real": { es: "depende de cuántos mensajes la conversación ya recibió de la empresa y de cuándo escribió el cliente por última vez — la prueba del agente no es una conversación real" },
   "primeira ligação recebida": { es: "primera llamada recibida" },
   "cliente conhecido voltou a escrever": { es: "un cliente conocido volvió a escribir" },
   "Mudou de estágio": { es: "Cambió de etapa" },
@@ -19094,6 +19115,18 @@ export const DICIONARIO: Traducoes = {
   "Ex.: Reativação de clientes parados": { es: "Ej.: Reactivación de clientes inactivos" },
   "falharam": { es: "fallaron" },
   "Falharam": { es: "Fallaron" },
+  "O número {numero} desta campanha está em modo de teste: só os números da lista de teste recebem. Libere em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "El número {numero} de esta campaña está en modo de prueba: solo los números de la lista de prueba reciben. Libéralo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
+  "Não foi possível verificar o acesso do número {numero}: nenhuma mensagem foi enviada. Confira em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "No se pudo verificar el acceso del número {numero}: no se envió ningún mensaje. Revísalo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
+  "O número {numero} está em modo de teste: {n} destinatários desta campanha vão falhar. Libere em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "El número {numero} está en modo de prueba: {n} destinatarios de esta campaña van a fallar. Libéralo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
+  "O número {numero} está em modo de teste: 1 destinatário desta campanha vai falhar. Libere em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "El número {numero} está en modo de prueba: 1 destinatario de esta campaña va a fallar. Libéralo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
   "ficam de fora": { es: "quedan fuera" },
   "Filtrar destinatários": { es: "Filtrar destinatarios" },
   "fora": { es: "fuera" },
@@ -21266,6 +21299,14 @@ export const DICIONARIO: Traducoes = {
   // traduzível, o dado do tenant não é.
   "O valor não é uma das opções cadastradas neste campo.": {
     es: "El valor no es una de las opciones registradas en este campo.",
+  },
+  // #5328 — a recusa de número/booleano diz o TIPO recebido, para o agente não
+  // ler `valor "4"` e concluir que a opção "4" não existe.
+  "O valor veio como número; as opções deste campo são texto.": {
+    es: "El valor llegó como número; las opciones de este campo son texto.",
+  },
+  "O valor veio como booleano; as opções deste campo são texto.": {
+    es: "El valor llegó como booleano; las opciones de este campo son texto.",
   },
   // ─── Alarme de SLA ao encarregado (lib/lgpd/sla-alarm.ts, issue #2347) ─────
   // O e-mail fala a LÍNGUA de quem recebe, que vem do PAÍS (`PerfilDoPais.idioma`):

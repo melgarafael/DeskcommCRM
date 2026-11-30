@@ -1,4 +1,5 @@
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
+import { chaveDoMotivoDePerda } from "@/lib/leads/motivo-da-perda";
 /**
  * Node handlers for the follow-up flow engine (Task 4.1) — PURE, no DB access.
  * `engine.ts` owns the tick/DB orchestration; this file only decides "given
@@ -114,6 +115,14 @@ export interface LeadFacts {
    * ainda não classificou nada; e `null` NÃO satisfaz `neq` (ver `evaluateCheck`).
    */
   last_outcome: string | null;
+  /**
+   * O motivo da perda gravado no negócio (`crm_leads.lost_reason`), cru — a
+   * chave canônica (`price`) ou o rótulo do funil. `null` = negócio aberto ou
+   * perdido sem motivo (a CHECK do banco exige motivo na perda, mas o dado é
+   * antigo em alguns funis). Quem compara é `chaveDoMotivoDePerda`, nunca a
+   * string como veio — ver `lib/leads/motivo-da-perda.ts`.
+   */
+  lost_reason?: string | null;
   contact_name?: string | null;
   custom_fields?: Record<string, unknown>;
 }
@@ -492,7 +501,13 @@ export function ultimoDesfechoDe(events: EnrollmentEventRef[]): string | null {
 
 function evaluateCheck(
   check: {
-    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date";
+    field:
+      | "lead_stage"
+      | "tag"
+      | "steps_taken"
+      | "last_outcome"
+      | "lead_date"
+      | "lost_reason";
     op: "eq" | "neq" | "gte" | "lte" | "contains" | OpDeData;
     value: string | number;
     key?: string;
@@ -516,6 +531,31 @@ function evaluateCheck(
   // Operador de data em campo que não é de data: o schema recusa no publish, e
   // aqui responde `false` em vez de cair num `switch` que não o conhece.
   if (ehOpDeData(check.op)) return false;
+
+  // ─── MOTIVO DA PERDA (#5350) ──────────────────────────────────────────────
+  //
+  // A comparação é pela CHAVE do motivo, não pelo texto como veio: o banco
+  // aceita a chave canônica (`price`) e o rótulo do funil («Comprou com outro
+  // corretor») no mesmo campo, e texto cru fazia «Preço» não casar com `price`.
+  //
+  // MOTIVO AUSENTE RESPONDE `false` PARA TODO OPERADOR — inclusive `neq`. É a
+  // mesma doutrina de `last_outcome` nulo logo abaixo: ausência não prova a
+  // negativa. Negócio aberto, ou perdido sem motivo gravado, não é um negócio
+  // «que não foi por preço»: é um negócio sobre o qual o fluxo não sabe nada, e
+  // não saber tem de IMPEDIR o envio, nunca autorizá-lo por suposição. Quem
+  // monta a Repescagem com «motivo ≠ comprou com outro corretor» não recebe o
+  // card sem motivo — ele fica quieto até alguém dizer por que perdemos.
+  //
+  // Regra em branco (valor vazio) também responde `false`: o publish já a
+  // recusa (`empty_check_value`), e no rascunho ela não pode valer para todos.
+  if (check.field === "lost_reason") {
+    const motivo = chaveDoMotivoDePerda(lead.lost_reason);
+    const alvo = chaveDoMotivoDePerda(String(check.value));
+    if (motivo === null || alvo === null) return false;
+    if (check.op === "eq" || check.op === "contains") return motivo === alvo;
+    if (check.op === "neq") return motivo !== alvo;
+    return false;
+  }
 
   const actual: string | number | null | string[] =
     check.field === "lead_stage" ? lead.lead_stage
