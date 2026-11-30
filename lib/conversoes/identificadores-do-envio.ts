@@ -13,7 +13,9 @@
  * 1. Dado pessoal vai em SHA-256 hexadecimal minúsculo, DEPOIS de normalizado:
  *    e-mail minúsculo e sem espaços nas pontas; telefone só dígitos com DDI;
  *    nome e sobrenome minúsculos e sem pontuação; nascimento `YYYYMMDD`;
- *    cidade/estado/CEP minúsculos e sem espaço nem traço; país ISO-2 minúsculo.
+ *    cidade/estado minúsculos e SÓ letras (o acento fica, como a fatia 1);
+ *    CEP minúsculo e só letras/dígitos (`01.310-100` vira `01310100`); país
+ *    ISO-2 minúsculo.
  *    A Meta e o Google casam pelo hash do valor normalizado — normalizar depois
  *    (ou nunca) produz hash diferente do que o pixel/navegador gravou, e o
  *    evento sai aceito e sem correspondência.
@@ -60,8 +62,9 @@ export type IdentificadorDaMeta = (typeof IDENTIFICADORES_DA_META)[number];
 
 /**
  * Os identificadores que o upload de clique do Google aceita como
- * `userIdentifiers`. Endereço fica de fora: o CRM não tem coluna de cidade,
- * estado, CEP nem país (medido no baseline), então não há o que enviar.
+ * `userIdentifiers`. Endereço fica de fora: o `userIdentifiers` do upload de
+ * clique não tem campo de cidade, estado nem CEP — o contato pode ter os três
+ * na base, mas aqui não há para onde ir.
  */
 export const IDENTIFICADORES_DO_GOOGLE = ["ph", "em", "fn", "ln"] as const;
 
@@ -133,6 +136,41 @@ function semPontuacao(valor: string): string {
     .trim();
 }
 
+/**
+ * Cidade e estado (`ct`/`st`): minúsculas e SÓ letras — sem espaço, número nem
+ * pontuação. O acento FICA: `São Paulo` vira `sãopaulo`, e não `saopaulo`.
+ *
+ * É a régua da fatia 1 (`normalizarLocal` em `lib/plataformas-de-anuncio/
+ * identificadores.ts`), que vira a implementação única quando entrar na `main`.
+ * Divergir dela aqui daria hash diferente do que a página calculou para o mesmo
+ * contato — evento aceito, sem correspondência.
+ */
+function localSoLetras(valor: string): string | null {
+  const letras = valor
+    .normalize("NFC")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}]/gu, "");
+  return letras || null;
+}
+
+/**
+ * CEP (`zp`): minúsculo e só letras/dígitos. `01310-100` e `01.310-100` viram
+ * `01310100` — a página pede sem espaço e sem traço, e o ponto da escrita
+ * brasileira sairia no hash e não casaria com nada.
+ *
+ * Mesma régua da fatia 1 (`normalizarCep`), sem o corte dos cinco dígitos: aqui
+ * o contato não tem país, e o caso comum é o CEP brasileiro inteiro.
+ */
+function cepCompacto(valor: string): string | null {
+  const compacto = valor
+    .normalize("NFC")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+  return compacto.length >= 2 ? compacto : null;
+}
+
 /** Só dígitos, com DDI. Número curto/longo demais não é identificador. */
 function digitosDoTelefone(valor: string | null | undefined): string | null {
   const digitos = (valor ?? "").replace(/\D/g, "");
@@ -201,13 +239,13 @@ export function montarUserDataDaMeta(
         normalizado = nascimentoCompacto(d.nascimento);
         break;
       case "ct":
-        normalizado = d.cidade ? semPontuacao(d.cidade) : null;
+        normalizado = d.cidade ? localSoLetras(d.cidade) : null;
         break;
       case "st":
-        normalizado = d.estado ? semPontuacao(d.estado) : null;
+        normalizado = d.estado ? localSoLetras(d.estado) : null;
         break;
       case "zp":
-        normalizado = d.cep ? d.cep.replace(/[\s-]/g, "").toLowerCase() || null : null;
+        normalizado = d.cep ? cepCompacto(d.cep) : null;
         break;
       case "country":
         normalizado = d.pais?.trim().toLowerCase() || null;

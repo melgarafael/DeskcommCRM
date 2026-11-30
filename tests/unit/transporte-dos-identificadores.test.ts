@@ -23,6 +23,7 @@ import {
   normalizarEscolhidos,
   type DadosDoContato,
 } from "@/lib/conversoes/identificadores-do-envio";
+import { lerAtribuicao } from "@/lib/conversoes/leitura-da-atribuicao";
 import { transporteMeta } from "@/lib/plataformas-de-anuncio/meta/conversions";
 import type { ConversaoOffline, CredencialDeConversao } from "@/lib/plataformas-de-anuncio/types";
 
@@ -243,14 +244,127 @@ describe("o vocabulário do transporte", () => {
     const comEndereco = montarUserDataDaMeta(["ct", "st", "zp", "country"], {
       cidade: "São Paulo",
       estado: "SP",
-      cep: "01310-100",
+      cep: "01.310-100",
       pais: "BR",
     });
+    // Cidade e estado: só letras, acento FICA (`sãopaulo`) — a régua da fatia 1.
+    // CEP: só letras/dígitos, o ponto e o traço saem (`01.310-100` → `01310100`).
     expect(comEndereco).toEqual({
-      ct: [sha("saopaulo")],
+      ct: [sha("sãopaulo")],
       st: [sha("sp")],
       zp: [sha("01310100")],
       country: [sha("br")],
     });
+  });
+});
+
+describe("o `ph` do LeadSubmitted: mudança DELIBERADA de vetor", () => {
+  // A `main` hasheia o telefone COMO ELE CHEGA. No LeadSubmitted ele chega com
+  // `+` (`lib/conversoes/nascimento-meta.handler.ts` lê `contacts.phone_number`,
+  // que é E.164), então o hash de hoje é o de `+55 (11) 98888-7777`:
+  //
+  //   0385b8568246d41d6bff25864c095f6cebb52c7e273ee7f88e5ff1b2c426e169
+  //
+  // A Meta compara com o hash do número que ELA tem do usuário: só dígitos, sem
+  // `+`. Este transporte passa o telefone por `digitosDoTelefone` antes do hash
+  // (`identificadores-do-envio.ts`), então o LeadSubmitted passa a sair com:
+  //
+  //   fde042094c292fe26c1752aa7760e8090d8dbc01a0f464054c0da6b72d18e8ad
+  //
+  // É mudança de PROPÓSITO, não efeito colateral: a correspondência é o que se
+  // ganha. O teste do #5495 (`phNoFio("LeadSubmitted", "+55…")`) trava o valor
+  // ANTIGO (`META_PH_COM_MAIS = 0385b8…`) e vai reprovar de propósito quando
+  // este ramo entrar na `main` — o vetor novo é o de baixo.
+  const TELEFONE_COM_MAIS = "+55 (11) 98888-7777";
+
+  it("sai de número só-dígitos: fde042…, e não o 0385b8… de hoje", async () => {
+    const userData = await userDataNoFio({
+      telefone: TELEFONE_COM_MAIS,
+      eventoNaPlataforma: "LeadSubmitted",
+    });
+
+    expect(userData.ph).toEqual([
+      "fde042094c292fe26c1752aa7760e8090d8dbc01a0f464054c0da6b72d18e8ad",
+    ]);
+    expect(JSON.stringify(userData)).not.toContain(
+      "0385b8568246d41d6bff25864c095f6cebb52c7e273ee7f88e5ff1b2c426e169",
+    );
+  });
+});
+
+describe("o endereço do contato chega ao fio pelo caminho de leitura (#5391)", () => {
+  const ORG = "11111111-1111-4111-8111-111111111111";
+  const ID = "33333333-3333-4333-8333-333333333333";
+
+  const CONTATO_COM_ENDERECO = {
+    phone_number: "+55 (11) 98888-7777",
+    name: "Maria Silva",
+    email: null,
+    birthdate: null,
+    zip_code: "01.310-100",
+    city: "São Paulo",
+    state: "SP",
+    is_anonymized: false,
+    is_blocked: false,
+    consent: null,
+    source_metadata: { ad_platform: "site", ad_source_id: null, utm_source: "instagram" },
+  };
+
+  /** O `contacts` que o worker leria; guarda a lista de colunas pedida. */
+  function adminDeContato(contato: Record<string, unknown>) {
+    const selects: string[] = [];
+    const construtor = {
+      select: (colunas: string) => {
+        selects.push(colunas);
+        return construtor;
+      },
+      eq: () => construtor,
+      maybeSingle: async () => ({ data: contato, error: null }),
+    };
+    return { cliente: { from: () => construtor }, selects };
+  }
+
+  it("zp/ct/st vêm de zip_code/city/state e saem no formato da Meta", async () => {
+    const { cliente, selects } = adminDeContato(CONTATO_COM_ENDERECO);
+
+    const leitura = await lerAtribuicao(cliente as never, ORG, ID);
+    expect(leitura.temAtribuicao).toBe(true);
+    if (!leitura.temAtribuicao) return;
+
+    // Sem estas colunas no `select` o banco não devolve o dado, e o campo nunca
+    // sai — é o defeito que este teste vigia.
+    expect(selects[0]).toContain("zip_code");
+    expect(selects[0]).toContain("city");
+    expect(selects[0]).toContain("state");
+
+    const userData = await userDataNoFio({
+      identificadores: ["ct", "st", "zp"],
+      dadosDoContato: leitura.atribuicao.dadosDoContato,
+    });
+
+    expect(userData).toEqual({
+      ct: [sha("sãopaulo")],
+      st: [sha("sp")],
+      zp: [sha("01310100")],
+    });
+  });
+
+  it("contato restringido continua sem o endereço — só o telefone de hoje", async () => {
+    const { cliente } = adminDeContato({ ...CONTATO_COM_ENDERECO, is_anonymized: true });
+
+    const leitura = await lerAtribuicao(cliente as never, ORG, ID);
+    expect(leitura.temAtribuicao).toBe(true);
+    if (!leitura.temAtribuicao) return;
+
+    expect(leitura.atribuicao.dadosDoContato?.cep).toBeUndefined();
+    expect(leitura.atribuicao.dadosDoContato?.cidade).toBeUndefined();
+
+    const userData = await userDataNoFio({
+      identificadores: ["ph", "ct", "st", "zp"],
+      dadosDoContato: leitura.atribuicao.dadosDoContato,
+    });
+    expect(userData.ph).toEqual([sha("5511988887777")]);
+    expect(userData).not.toHaveProperty("ct");
+    expect(userData).not.toHaveProperty("zp");
   });
 });

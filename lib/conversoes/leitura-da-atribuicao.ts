@@ -96,8 +96,8 @@ export async function lerAtribuicao(
     .from("contacts")
     .select(
       negocioDaEtapaGoogle && !venda
-        ? "phone_number, name, email, birthdate, is_anonymized, is_blocked, consent"
-        : "phone_number, name, email, birthdate, is_anonymized, is_blocked, consent, source_metadata",
+        ? "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, consent"
+        : "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, consent, source_metadata",
     )
     .eq("id", contactId)
     .eq("organization_id", organizationId)
@@ -106,6 +106,9 @@ export async function lerAtribuicao(
       name?: string | null;
       email?: string | null;
       birthdate?: string | null;
+      zip_code?: string | null;
+      city?: string | null;
+      state?: string | null;
       is_anonymized?: boolean;
       is_blocked?: boolean;
       consent?: unknown;
@@ -184,6 +187,11 @@ export async function lerAtribuicao(
         email: linha.email ?? null,
         nome: linha.name ?? null,
         nascimento: linha.birthdate ?? null,
+        // Endereço do contato (#5391): o `zp`/`ct`/`st` da Meta só existe se a
+        // leitura trouxer estas três colunas — sem elas o campo nunca sai.
+        cep: linha.zip_code ?? null,
+        cidade: linha.city ?? null,
+        estado: linha.state ?? null,
         idContato: contactId,
         ip: texto(meta.client_ip_address),
         userAgent: texto(meta.client_user_agent),
