@@ -127,6 +127,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_render_message_template": { tokens: 597, motivo: BASE },
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
+  "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
   "crm_list_automation_runs": { tokens: 229, motivo: BASE },
   "crm_list_team_members": { tokens: 154, motivo: BASE },
@@ -290,7 +291,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +459 em `crm_close_conversation` com as pré-condições de encerramento seguro condicional
 // (#5311, @fcostamil-hub). MEDIDO no merge com a main de 2026-11-27 (`795f5f2379`, que tinha
 // 48071): 48530 = 48071 + 459, não somado à mão.
-const TETO_TOTAL = 48530;
+// +94 da `crm_get_channel_status` nova (#5427, @diogoamorim2). MEDIDO neste head sobre a main
+// de 2026-11-29 (`860e379dc5`, que tinha 48530): 48624 = 48530 + 94, não somado à mão.
+const TETO_TOTAL = 48624;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
