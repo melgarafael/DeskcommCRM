@@ -30,6 +30,7 @@ import { type NextRequest } from "next/server";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import type { Actor } from "@/lib/api/handlers/types";
 import { fail } from "@/lib/api/wrappers";
+import { registrarAtribuicaoDoModulo } from "@/lib/audit/atribuicao-do-modulo";
 import { autorizarModulo, MENSAGEM_DA_RECUSA_DO_MODULO } from "@/lib/auth/modulo-autorizado";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Role } from "@/lib/auth/types";
@@ -222,14 +223,23 @@ export async function resolveAuthDual(
       throw err;
     }
 
+    // CERCA (#5306): a escrita de módulo — a única identidade que atravessa dezenas de rotas —
+    // deixa aqui a atribuição (token, módulo e pessoa do JWT) para o audit da MESMA requisição.
+    // Assim a rota que não espalha `metadataDoModulo` também grava quem agiu, e a cerca em
+    // `lib/audit/cerca-de-metadata-do-modulo-nas-rotas.test.ts` varre as portas reais.
+    const ator =
+      auth.actor.type === "module" && pessoaDoModulo
+        ? { ...auth.actor, pessoaId: pessoaDoModulo }
+        : auth.actor;
+    if (ator.type === "module" && !METODOS_SEGUROS.has(req.method.toUpperCase())) {
+      registrarAtribuicaoDoModulo(requestId, ator);
+    }
+
     // organization_id vem do TOKEN (fonte confiável), nunca do cliente.
     return {
       ok: true,
       organizationId: auth.organizationId,
-      actor:
-        auth.actor.type === "module" && pessoaDoModulo
-          ? { ...auth.actor, pessoaId: pessoaDoModulo }
-          : auth.actor,
+      actor: ator,
       supabase: createAdminClient(),
       via: "token",
       scopes: auth.scopes,
