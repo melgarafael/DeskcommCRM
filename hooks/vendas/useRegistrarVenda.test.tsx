@@ -65,7 +65,8 @@ describe("useRegistrarVenda", () => {
   });
 
   it("outro valor é outra venda: chave diferente, mesmo sem confirmação da anterior", async () => {
-    vi.mocked(apiClient.post).mockRejectedValue(new Error("rede caiu"));
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("rede caiu"));
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("rede caiu"));
     const { result } = montar();
 
     await act(() => result.current.mutateAsync({ ...VENDA, valor_cents: 100 }).catch(() => undefined));
@@ -75,7 +76,7 @@ describe("useRegistrarVenda", () => {
   });
 
   it("no erro a lista é relida: a venda pode ter sido gravada", async () => {
-    vi.mocked(apiClient.post).mockRejectedValue(new Error("rede caiu"));
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("rede caiu"));
     const { qc, result } = montar();
     const relida = vi.spyOn(qc, "invalidateQueries");
 
