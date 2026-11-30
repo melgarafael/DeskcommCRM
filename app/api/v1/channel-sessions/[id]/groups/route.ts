@@ -10,7 +10,7 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireRole } from "@/lib/auth/require-role";
-import { alternarGrupo, criarDepsDeGrupos, definirIaDoGrupo, GrupoError, listarGruposDoNumero } from "@/lib/grupos/servico";
+import { alternarGrupo, criarDepsDeGrupos, definirIaDoGrupo, GrupoError, listarGruposComCausa } from "@/lib/grupos/servico";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -101,11 +101,15 @@ async function listarGrupos(
   const id = idSchema.safeParse(channelSessionId);
   if (!id.success) return fail("validation_error", "id inválido", 400, { requestId });
   try {
-    const grupos = await listarGruposDoNumero(criarDepsDeGrupos(db), {
+    const { grupos, causa } = await listarGruposComCausa(criarDepsDeGrupos(db), {
       organizationId,
       channelSessionId: id.data,
     });
-    return ok(grupos, { requestId });
+    // #5365 — lista vazia não é conclusão: quando a sessão declara o motivo
+    // (`ignore.groups` ligado), ele vai junto em `meta.causa` para a tela
+    // parar de culpar o número. Ausente = causa não medida, e aí nada se
+    // afirma além do que o WAHA devolveu.
+    return ok(grupos, { requestId, ...(causa ? { meta: { causa } } : {}) });
   } catch (err) {
     return falhaDeGrupo(err, requestId);
   }

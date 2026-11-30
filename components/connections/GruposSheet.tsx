@@ -47,6 +47,18 @@ interface Grupo {
   iaResponde?: boolean;
 }
 
+/**
+ * #5365 — por que a lista pode vir vazia sem que o número esteja fora de grupo
+ * nenhum. Vem do SERVIDOR (`meta.causa`), que leu o filtro da sessão no WAHA;
+ * a tela não deduz causa nem inventa lista. Ausente = causa não medida.
+ */
+interface CausaDoVazio {
+  codigo: "ignore_groups_ligado";
+  mensagem: string;
+  passos: string[];
+  doc: string;
+}
+
 const AVISO_DE_VOLUME =
   "A partir de agora, o WhatsApp deste número passa a enviar mensagens de todos os grupos para o sistema. Só os grupos ligados aparecem no chat; os outros são descartados.";
 
@@ -100,6 +112,7 @@ export function GruposSheet({
 }) {
   const t = useT();
   const [grupos, setGrupos] = useState<Grupo[] | null>(null);
+  const [causa, setCausa] = useState<CausaDoVazio | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, setPendente] = useState<Grupo | null>(null);
   const [salvando, setSalvando] = useState<string | null>(null);
@@ -118,7 +131,9 @@ export function GruposSheet({
   const carregar = useCallback(async () => {
     setErro(null);
     const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`);
-    const j = (await res.json().catch(() => null)) as { data?: Grupo[] } | null;
+    const j = (await res.json().catch(() => null)) as
+      | { data?: Grupo[]; meta?: { causa?: CausaDoVazio } }
+      | null;
     if (!res.ok || !j?.data) {
       setErro(
         res.status === 502
@@ -128,6 +143,7 @@ export function GruposSheet({
       return;
     }
     setGrupos(j.data);
+    setCausa(j.meta?.causa ?? null);
   }, [channelId, t]);
 
   useEffect(() => {
@@ -434,8 +450,32 @@ export function GruposSheet({
               </li>
             ))}
           </ul>
-          {grupos !== null && filtrados.length === 0 && (
+          {grupos !== null && filtrados.length === 0 && causa === null && (
             <p className="text-sm text-muted-foreground">{t("Nenhum grupo encontrado")}</p>
+          )}
+          {/* #5365 — o vazio com causa declarada diz QUAL é a causa e o
+              conserto; "Nenhum grupo encontrado" sozinho lia como "o número
+              não está em grupo nenhum", que é justamente o que não se mediu. */}
+          {grupos !== null && grupos.length === 0 && causa !== null && (
+            <div
+              role="status"
+              className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm"
+            >
+              <p>{t(causa.mensagem)}</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
+                {causa.passos.map((passo) => (
+                  <li key={passo}>{t(passo)}</li>
+                ))}
+              </ol>
+              <a
+                className="mt-2 inline-block text-xs underline"
+                href={causa.doc}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("Como consertar (passo a passo)")}
+              </a>
+            </div>
           )}
         </div>
       </SheetContent>

@@ -11,6 +11,8 @@ const resposta = (data: unknown, status = 200) =>
   Promise.resolve(
     new Response(JSON.stringify(status < 400 ? { data } : { error: data }), { status }),
   );
+const respostaComMeta = (data: unknown, meta: unknown) =>
+  Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }));
 
 describe("GruposSheet", () => {
   it("lista os grupos com o estado de cada um", async () => {
@@ -105,10 +107,36 @@ describe("GruposSheet", () => {
     expect(await screen.findByText("Nenhum grupo encontrado")).toBeInTheDocument();
   });
 
-  it("mostra 'Nenhum grupo encontrado' quando a lista do WhatsApp vem vazia", async () => {
+  it("lista vazia sem causa declarada mostra 'Nenhum grupo encontrado'", async () => {
     fetchMock.mockReturnValueOnce(resposta([]));
     render(<GruposSheet channelId="s1" onClose={() => {}} />);
     expect(await screen.findByText("Nenhum grupo encontrado")).toBeInTheDocument();
+  });
+
+  it("#5365: lista vazia com causa declarada diz que ignore.groups está ligado e como consertar", async () => {
+    fetchMock.mockReturnValueOnce(
+      respostaComMeta([], {
+        causa: {
+          codigo: "ignore_groups_ligado",
+          mensagem:
+            "A sessão deste número está com ignore.groups ligado no WAHA: os grupos não são lidos. Não é que o número não esteja em grupo nenhum.",
+          passos: [
+            'No WAHA, abra a sessão deste número e desligue "ignorar grupos" (ignore.groups = false).',
+            "Reinicie a sessão para o WAHA reler a configuração.",
+            'Volte aqui e clique em "Atualizar lista".',
+          ],
+          doc: "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md",
+        },
+      }),
+    );
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    expect(await screen.findByText(/ignore\.groups ligado/)).toBeInTheDocument();
+    // Não pode voltar a culpar o número quando a causa é conhecida.
+    expect(screen.queryByText("Nenhum grupo encontrado")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Como consertar/ })).toHaveAttribute(
+      "href",
+      "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md",
+    );
   });
 
   it("mostra o contador de grupos ligados", async () => {

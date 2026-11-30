@@ -7,13 +7,13 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) })
 vi.mock("@/lib/grupos/servico", async (orig) => ({
   ...(await orig<typeof import("@/lib/grupos/servico")>()),
   criarDepsDeGrupos: vi.fn(() => ({})),
-  listarGruposDoNumero: vi.fn(),
+  listarGruposComCausa: vi.fn(),
   alternarGrupo: vi.fn(),
   definirIaDoGrupo: vi.fn(),
 }));
 
 import { requireRole } from "@/lib/auth/require-role";
-import { alternarGrupo, definirIaDoGrupo, GrupoError, listarGruposDoNumero } from "@/lib/grupos/servico";
+import { alternarGrupo, definirIaDoGrupo, GrupoError, listarGruposComCausa } from "@/lib/grupos/servico";
 import { GET, PUT } from "./route";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -34,10 +34,32 @@ describe("grupos do número", () => {
   });
   it("lista os grupos com a organização da sessão, nunca do body", async () => {
     autorizado();
-    vi.mocked(listarGruposDoNumero).mockResolvedValue([{ chatId: "1@g.us", subject: "A", enabled: false, enabledAt: null, presente: true, iaResponde: false }]);
+    vi.mocked(listarGruposComCausa).mockResolvedValue({
+      grupos: [{ chatId: "1@g.us", subject: "A", enabled: false, enabledAt: null, presente: true, iaResponde: false }],
+      causa: null,
+    });
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(200);
-    expect(listarGruposDoNumero).toHaveBeenCalledWith(expect.anything(), { organizationId: ORG, channelSessionId: SESS });
+    const corpo = (await res.json()) as { meta?: unknown };
+    expect(corpo.meta).toBeUndefined();
+    expect(listarGruposComCausa).toHaveBeenCalledWith(expect.anything(), { organizationId: ORG, channelSessionId: SESS });
+  });
+  it("#5365: lista vazia com ignore.groups ligado devolve a CAUSA em meta, sem culpar o número", async () => {
+    autorizado();
+    vi.mocked(listarGruposComCausa).mockResolvedValue({
+      grupos: [],
+      causa: {
+        codigo: "ignore_groups_ligado",
+        mensagem: "A sessão deste número está com ignore.groups ligado no WAHA: os grupos não são lidos.",
+        passos: ["desligue", "reinicie"],
+        doc: "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md",
+      },
+    });
+    const res = await GET(new NextRequest("http://x"), ctx);
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: unknown[]; meta: { causa: { codigo: string } } };
+    expect(corpo.data).toEqual([]);
+    expect(corpo.meta.causa.codigo).toBe("ignore_groups_ligado");
   });
   it("liga um grupo", async () => {
     autorizado();
@@ -54,7 +76,7 @@ describe("grupos do número", () => {
   });
   it("WhatsApp fora do ar na listagem vira 502 com envelope de erro, não 500 cru", async () => {
     autorizado();
-    vi.mocked(listarGruposDoNumero).mockRejectedValue(new Error("groups_422"));
+    vi.mocked(listarGruposComCausa).mockRejectedValue(new Error("groups_422"));
     const res = await GET(new NextRequest("http://x"), ctx);
     expect(res.status).toBe(502);
     const corpo = (await res.json()) as { error: { code: string; message: string } };
