@@ -19098,6 +19098,18 @@ export const DICIONARIO: Traducoes = {
   "Ex.: Reativação de clientes parados": { es: "Ej.: Reactivación de clientes inactivos" },
   "falharam": { es: "fallaron" },
   "Falharam": { es: "Fallaron" },
+  "O número {numero} desta campanha está em modo de teste: só os números da lista de teste recebem. Libere em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "El número {numero} de esta campaña está en modo de prueba: solo los números de la lista de prueba reciben. Libéralo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
+  "Não foi possível verificar o acesso do número {numero}: nenhuma mensagem foi enviada. Confira em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "No se pudo verificar el acceso del número {numero}: no se envió ningún mensaje. Revísalo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
+  "O número {numero} está em modo de teste: {n} destinatários desta campanha vão falhar. Libere em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "El número {numero} está en modo de prueba: {n} destinatarios de esta campaña van a fallar. Libéralo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
+  "O número {numero} está em modo de teste: 1 destinatário desta campanha vai falhar. Libere em Conexões › esse número › “Configurar acesso da IA”.": {
+    es: "El número {numero} está en modo de prueba: 1 destinatario de esta campaña va a fallar. Libéralo en Conexiones › ese número › «Configurar acceso de la IA».",
+  },
   "ficam de fora": { es: "quedan fuera" },
   "Filtrar destinatários": { es: "Filtrar destinatarios" },
   "fora": { es: "fuera" },
