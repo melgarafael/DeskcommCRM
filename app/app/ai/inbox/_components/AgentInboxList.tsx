@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 
@@ -17,6 +17,7 @@ import {
   type AgentInboxItem,
 } from "@/hooks/ai/useAgentInbox";
 import { kindLabel, SEVERITY_LABEL, type AgentInboxSeverity } from "@/lib/ai/agent-inbox-copy";
+import { agruparAvisosPorNegocio, type GrupoDeAvisos } from "@/lib/ai/inbox-agrupamento";
 import { linkDePagamentoSeguro } from "@/lib/cobranca/link";
 // Só o TIPO: o módulo é do servidor (logger); o literal abaixo é conferido contra ele.
 import type { REF_DO_AVISO_DE_PARADA } from "@/lib/automation/parada-no-assistido";
@@ -43,6 +44,11 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
   const update = useUpdateInboxItem();
   const resolveAll = useResolveAllInboxItems();
   const disparar = useDispararAcoesParadas();
+  // Issue #5351: agrupar é coisa da TELA. A rota segue 1:1 com
+  // agent_inbox_items porque o sino (useSonsDaCentral) e o cartão de proposta
+  // leem a mesma resposta: com o grupo montado lá, o aviso de etapa (`info`)
+  // sumia atrás de um `warn` do mesmo negócio e o som de venda não tocava.
+  const itens = useMemo(() => agruparAvisosPorNegocio(data?.items ?? []), [data]);
 
   /*
    * QUEM NÃO ALCANÇA A CENTRAL NÃO LÊ "NENHUM AVISO EM ABERTO" (issue #3147).
@@ -138,7 +144,7 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
           </p>
         ) : null}
         <ul className="divide-y divide-border rounded-lg border border-border">
-          {data.items.map((item) =>
+          {itens.map((item) =>
             item.grupo ? (
               <InboxGrupo
                 key={`grupo-${item.grupo.lead_id}`}
@@ -147,12 +153,6 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
                 canResolve={canResolve}
                 pending={update.isPending}
                 onToggle={(id, status) => update.mutate({ id, status })}
-                onDisparar={
-                  podeDisparar && item.ref_kind === ("automation_rule_run" satisfies typeof REF_DO_AVISO_DE_PARADA) && item.ref_id && item.status !== "resolved"
-                    ? () => disparar.mutate(item.ref_id!)
-                    : undefined
-                }
-                disparando={disparar.isPending}
               />
             ) : (
               <InboxRow
@@ -267,16 +267,12 @@ function InboxGrupo({
   canResolve,
   pending,
   onToggle,
-  onDisparar,
-  disparando = false,
 }: {
   item: AgentInboxItem;
-  grupo: NonNullable<AgentInboxItem["grupo"]>;
+  grupo: GrupoDeAvisos<AgentInboxItem>;
   canResolve: boolean;
   pending: boolean;
   onToggle: (id: string, status: "open" | "resolved") => void;
-  onDisparar?: () => void;
-  disparando?: boolean;
 }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -310,10 +306,6 @@ function InboxGrupo({
               canResolve={canResolve}
               pending={pending}
               onToggle={(status) => onToggle(origem.id, status)}
-              onDisparar={
-                onDisparar && origem.id === item.id && origem.status !== "resolved" ? onDisparar : undefined
-              }
-              disparando={disparando}
             />
           ))}
         </ul>
