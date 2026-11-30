@@ -22,6 +22,7 @@ import {
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
+import { colunasDaMidia } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
 import { ehVelocidadeDaCampanha } from "@/lib/campanhas/tipos";
@@ -39,7 +40,7 @@ const COLUNAS =
   "cancelled_at, failure_code, failure_detail, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
-  "provider_broadcast_id, split_messages";
+  "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 export async function GET(
   req: NextRequest,
@@ -211,6 +212,7 @@ export async function PATCH(
       "provider_template_name",
       "provider_template_language",
       "provider_template_variables",
+      "midia",
     ] as const
   ).some((campo) => entrada[campo] !== undefined);
   if (tocaConteudo) {
@@ -235,6 +237,10 @@ export async function PATCH(
       modoDoCanal: canal.modo,
       pedido: {
         message_mode: entrada.message_mode,
+        // A legenda com mídia é conferida contra o corpo que a campanha VAI ter,
+        // não contra o que ela tinha: editar texto e mídia juntos é um ato só.
+        message_body: entrada.message_body !== undefined ? entrada.message_body : campanha.message_body,
+        midia: entrada.midia !== undefined ? entrada.midia : null,
         email_subject: antigo(entrada.email_subject, campanha.email_subject),
         provider_template_name: antigo(entrada.provider_template_name, campanha.provider_template_name),
         provider_template_language: antigo(entrada.provider_template_language, campanha.provider_template_language),
@@ -247,6 +253,14 @@ export async function PATCH(
       return fail(decisao.codigo, t(decisao.mensagem), decisao.status, { requestId });
     }
     Object.assign(mudanca, decisao.colunas);
+    // A mídia só muda quando o pedido a toca; trocar para modelo/limpar pedido
+    // grava o estado novo (o CHECK do banco recusaria mídia em `template`).
+    if (entrada.midia !== undefined || decisao.modo !== "text") {
+      Object.assign(mudanca, colunasDaMidia(decisao.modo === "text" ? decisao.midia : null));
+      if (entrada.midia !== undefined) {
+        mudanca.content_version = campanha.content_version + 1;
+      }
+    }
     if (decisao.modo === "template") mudanca.message_body = null;
     // No e-mail, o corpo gravado é o que a conferência aparou — a mesma função
     // que a tela usa (`conferirConteudoDeEmail`).

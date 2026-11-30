@@ -4705,6 +4705,9 @@ export type Database = {
           lia_ref: string | null;
           message_body: string | null;
           message_mode: string;
+          midia_media_mime: string | null;
+          midia_media_size_bytes: number | null;
+          midia_storage_path: string | null;
           name: string;
           organization_id: string;
           paused_at: string | null;
@@ -4751,6 +4754,9 @@ export type Database = {
           lia_ref?: string | null;
           message_body?: string | null;
           message_mode?: string;
+          midia_media_mime?: string | null;
+          midia_media_size_bytes?: number | null;
+          midia_storage_path?: string | null;
           name: string;
           organization_id: string;
           paused_at?: string | null;
@@ -4796,6 +4802,9 @@ export type Database = {
           lia_ref?: string | null;
           message_body?: string | null;
           message_mode?: string;
+          midia_media_mime?: string | null;
+          midia_media_size_bytes?: number | null;
+          midia_storage_path?: string | null;
           name?: string;
           organization_id?: string;
           paused_at?: string | null;

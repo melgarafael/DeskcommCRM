@@ -31,8 +31,10 @@ import {
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
+import { ArquivoDaCampanha } from "@/components/campaigns/ArquivoDaCampanha";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
+import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
 import {
   ModeloDaCampanha,
@@ -62,6 +64,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
+  /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
+  const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
   const [intervalo, setIntervalo] = useState("");
   const [janelaInicio, setJanelaInicio] = useState("");
   const [janelaFim, setJanelaFim] = useState("");
@@ -138,7 +142,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const podeSalvar =
     nome.trim() !== "" &&
     (canalDeEmail ? assunto.trim() !== "" && texto.trim() !== "" : canal !== "") &&
-    (ehOficial ? modeloPronto : texto.trim() !== "") &&
+    // Com mídia, o texto vira legenda: a campanha pode sair sem legenda nenhuma.
+    (ehOficial ? modeloPronto : texto.trim() !== "" || midia !== undefined) &&
     !broadcastTravado &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
@@ -166,7 +171,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
                   provider_template_language: modelo.language,
                   provider_template_variables: modelo.variables,
                 }
-              : { message_body: texto.trim() }),
+              : { message_body: texto.trim(), ...(midia ? { midia } : {}) }),
             channel_session_ids: ehOficial ? [] : extras,
           }),
       base_legal: baseLegal,
@@ -529,6 +534,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
               }
               aria-label={canalDeEmail ? t("Corpo do e-mail (texto puro)") : t("Texto da mensagem")}
             />
+            {!canalDeEmail && <ArquivoDaCampanha valor={midia} onChange={setMidia} />}
             <PreviaComValores texto={texto} fonte="campanha" />
             <div className="space-y-1 text-sm text-muted-foreground">
               <div className="flex items-center gap-2">

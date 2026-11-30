@@ -90946,6 +90946,37 @@ alter table public.campaigns
 comment on column public.campaigns.velocidade is
   'gradual = uma mensagem por número a cada rodada (uma por minuto); rapida = rajada de várias por segundo, só com modelo aprovado (número oficial). Migration 0711.';
 
+-- ---- #5310: mídia da campanha por QR (migration 9595) ----
+-- Espelho do bloco da 9595: referência no Storage sob `{org}/campaigns/`, e a
+-- mídia só existe no modo `text` — o número oficial continua no modelo.
+alter table public.campaigns
+  add column if not exists midia_storage_path text,
+  add column if not exists midia_media_mime text,
+  add column if not exists midia_media_size_bytes bigint;
+
+alter table public.campaigns
+  drop constraint if exists campaigns_midia_so_no_texto_check;
+alter table public.campaigns
+  add constraint campaigns_midia_so_no_texto_check check (
+    (midia_storage_path is null and midia_media_mime is null and midia_media_size_bytes is null)
+    or (
+      midia_storage_path is not null
+      and midia_media_mime is not null
+      and midia_media_size_bytes is not null
+      and midia_media_size_bytes > 0
+      and message_mode = 'text'
+      and midia_storage_path like organization_id::text || '/campaigns/%'
+      and position('..' in midia_storage_path) = 0
+    )
+  );
+
+comment on column public.campaigns.midia_storage_path is
+  'Referência da mídia da campanha por QR no bucket whatsapp-media, sob {org}/campaigns/. NULL = campanha só de texto (#5310).';
+comment on column public.campaigns.midia_media_mime is
+  'MIME farejado dos bytes pela rota de upload; a régua de tipo e tamanho é a da Prospecção (#5310).';
+comment on column public.campaigns.midia_media_size_bytes is
+  'Tamanho do arquivo gravado pela rota de upload, conferido contra o teto do tipo (#5310).';
+
 -- ---- #3202: channel_sessions — a regra de escrita deixa de valer para a leitura (migration 0752) ----
 -- `for all` também vale para SELECT: fn_role_at_least (~4 ms) rodava por linha em todo embed de channel_sessions.
 drop policy if exists channel_sessions_tenant_write on public.channel_sessions;
