@@ -54,7 +54,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 const container = process.env.TEST_DB_CONTAINER;
 if (!container) {
-  throw new Error("TEST_DB_CONTAINER not set — rode esta suíte via `pnpm test:db` (scripts/test-db.sh)");
+  throw new Error(
+    "TEST_DB_CONTAINER not set — rode esta suíte via `pnpm test:db` (scripts/test-db.sh)",
+  );
 }
 const containerName: string = container;
 
@@ -62,13 +64,31 @@ const containerName: string = container;
 function dados(script: string): string[] {
   return execFileSync(
     "docker",
-    ["exec", "-i", containerName, "psql", "-U", "postgres", "-d", "postgres",
-      "-v", "ON_ERROR_STOP=1", "-tA", "-f", "-"],
+    [
+      "exec",
+      "-i",
+      containerName,
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      "postgres",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-tA",
+      "-f",
+      "-",
+    ],
     { input: script, encoding: "utf8" },
   )
     .split("\n")
     .map((l) => l.trimEnd())
-    .filter((l) => l !== "" && !/^(SET|RESET|BEGIN|COMMIT|ROLLBACK|DO|INSERT 0 \d+|UPDATE \d+|DELETE \d+)$/.test(l) && !l.startsWith('{"sub"'));
+    .filter(
+      (l) =>
+        l !== "" &&
+        !/^(SET|RESET|BEGIN|COMMIT|ROLLBACK|DO|INSERT 0 \d+|UPDATE \d+|DELETE \d+)$/.test(l) &&
+        !l.startsWith('{"sub"'),
+    );
 }
 
 function comoUsuario(userId: string, script: string): string[] {
@@ -197,10 +217,16 @@ const LEITURA_ANTIGA: Record<string, string> = {
 const FATIA: ReadonlyArray<{
   tabela: string;
   nomes: { update: string; insert: string; delete: string };
-}> = [
-  ["nuvemshop_products", "nuvemshop_products_tenant"],
-  ["incidents", "incidents_admin"],
-].map(([tabela, base]) => ({
+}> = // `as const` nas DUAS pontas de propósito: sem ele o literal é `string[][]`,
+// e desestruturar índice de `string[]` com `noUncheckedIndexedAccess` dá
+// `string | undefined` — que não cabe em `tabela: string`. Tupla fixa não
+// tem índice "talvez ausente", então a desestruturação continua `string`.
+(
+  [
+    ["nuvemshop_products", "nuvemshop_products_tenant"],
+    ["incidents", "incidents_admin"],
+  ] as const
+).map(([tabela, base]) => ({
   tabela,
   nomes: { update: `${base}_write`, insert: `${base}_insert`, delete: `${base}_delete` },
 }));
@@ -242,7 +268,11 @@ function divergenciasDeAlcance(): string[] {
     for (const linha of linhas) {
       const [usuario, id, lv, la, i2, ia, u2, ua, d2, da] = linha.split("|");
       if (lv !== la) ruins.push(`${tabela} ${usuario} ${id}: SELECT vê ${lv}, antes via ${la}`);
-      for (const [cmd, valor, antes] of [["INSERT", i2, ia], ["UPDATE", u2, ua], ["DELETE", d2, da]] as const) {
+      for (const [cmd, valor, antes] of [
+        ["INSERT", i2, ia],
+        ["UPDATE", u2, ua],
+        ["DELETE", d2, da],
+      ] as const) {
         if (valor !== antes) ruins.push(`${tabela} ${usuario} ${id} ${cmd}: ${valor} != ${antes}`);
       }
     }
@@ -251,7 +281,11 @@ function divergenciasDeAlcance(): string[] {
 }
 
 /** Chamadas a um helper contadas pelo coletor — sem relógio no meio. */
-function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_is_platform_admin_full"): number {
+function chamadasAposRodar(
+  userId: string,
+  consulta: string,
+  funcao = "fn_is_platform_admin_full",
+): number {
   dados(`
     set track_functions = 'all';
     select pg_stat_reset_single_function_counters(p.oid)
@@ -265,7 +299,11 @@ function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_is_pla
   for (let i = 0; i < 10; i++) {
     maior = Math.max(
       maior,
-      Number(noBanco(`select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = '${funcao}';`)),
+      Number(
+        noBanco(
+          `select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = '${funcao}';`,
+        ),
+      ),
     );
     if (maior > 0) break;
   }
@@ -277,7 +315,11 @@ describe("9528 — a leitura da vitrine e do incidente não paga a regra de escr
     const ruins: string[] = [];
     for (const { tabela, nomes } of FATIA) {
       if (policiesVivas(tabela).ALL) ruins.push(`${tabela}: ALL`);
-      for (const [cmd, nome] of [["INSERT", nomes.insert], ["UPDATE", nomes.update], ["DELETE", nomes.delete]] as const) {
+      for (const [cmd, nome] of [
+        ["INSERT", nomes.insert],
+        ["UPDATE", nomes.update],
+        ["DELETE", nomes.delete],
+      ] as const) {
         const n = noBanco(
           `select count(*) from pg_policies where schemaname = 'public' and tablename = '${tabela}'
              and policyname = '${nome}' and cmd = '${cmd}';`,
@@ -297,8 +339,12 @@ describe("9528 — a leitura da vitrine e do incidente não paga a regra de escr
         ADMIN_B,
         `explain (costs off, verbose) select count(*) from public.${tabela} where organization_id = '${ORG_A}';`,
       ).join("\n");
-      expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toMatch(/fn_user_org_ids|fn_is_platform_admin/);
-      expect(plano, `${tabela}: a leitura ainda paga o _full da escrita`).not.toContain("fn_is_platform_admin_full");
+      expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toMatch(
+        /fn_user_org_ids|fn_is_platform_admin/,
+      );
+      expect(plano, `${tabela}: a leitura ainda paga o _full da escrita`).not.toContain(
+        "fn_is_platform_admin_full",
+      );
     }
   });
 
@@ -311,7 +357,10 @@ describe("9528 — a leitura da vitrine e do incidente não paga a regra de escr
     // de escrita é quem lê de FORA — a policy de leitura já disse não e o `for all`
     // ainda obriga a avaliar a regra de escrita, linha a linha, para 0 resultados.
     expect(
-      chamadasAposRodar(ADMIN_B, `select count(*) from public.nuvemshop_products where organization_id = '${ORG_A}';`),
+      chamadasAposRodar(
+        ADMIN_B,
+        `select count(*) from public.nuvemshop_products where organization_id = '${ORG_A}';`,
+      ),
     ).toBe(0);
   });
 
@@ -350,7 +399,11 @@ describe("9528 — a leitura da vitrine e do incidente não paga a regra de escr
     for (let i = 0; i < 10; i++) {
       coletor = Math.max(
         coletor,
-        Number(noBanco(`select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = 'fn_is_platform_admin_full';`)),
+        Number(
+          noBanco(
+            `select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = 'fn_is_platform_admin_full';`,
+          ),
+        ),
       );
       if (coletor > 0) break;
     }
