@@ -49,7 +49,7 @@ interface Grupo {
 
 /**
  * #5365 — por que a lista pode vir vazia sem que o número esteja fora de grupo
- * nenhum. Vem do SERVIDOR (`meta.causa`), que leu o filtro da sessão no WAHA;
+ * nenhum. Vem do SERVIDOR (`meta.causa`), que leu o filtro da sessão no canal;
  * a tela não deduz causa nem inventa lista. Ausente = causa não medida.
  */
 interface CausaDoVazio {
@@ -465,7 +465,7 @@ export function GruposSheet({
               <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
                 {causa.passos.map((passo) => (
                   // O passo vem do SERVIDOR: é dado, não chave de dicionário —
-                  // passar por `t()` trocaria o texto que o WAHA/CRM descreveu.
+                  // passar por `t()` trocaria o texto que o canal/CRM descreveu.
                   <li key={passo}>{passo}</li>
                 ))}
               </ol>

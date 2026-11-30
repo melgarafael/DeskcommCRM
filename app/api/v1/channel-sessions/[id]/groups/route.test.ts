@@ -50,7 +50,7 @@ describe("grupos do número", () => {
       grupos: [],
       causa: {
         codigo: "ignore_groups_ligado",
-        mensagem: "A sessão deste número está com ignore.groups ligado no WAHA: os grupos não são lidos.",
+        mensagem: "A sessão deste número está com ignore.groups ligado no canal: os grupos não são lidos.",
         passos: ["desligue", "reinicie"],
         doc: "docs/grupos-vazio-ignore-groups.md",
       },

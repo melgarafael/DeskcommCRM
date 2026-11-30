@@ -108,7 +108,7 @@ async function listarGrupos(
     // #5365 — lista vazia não é conclusão: quando a sessão declara o motivo
     // (`ignore.groups` ligado), ele vai junto em `meta.causa` para a tela
     // parar de culpar o número. Ausente = causa não medida, e aí nada se
-    // afirma além do que o WAHA devolveu.
+    // afirma além do que o canal devolveu.
     return ok(grupos, { requestId, ...(causa ? { meta: { causa } } : {}) });
   } catch (err) {
     return falhaDeGrupo(err, requestId);

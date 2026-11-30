@@ -119,10 +119,10 @@ describe("GruposSheet", () => {
         causa: {
           codigo: "ignore_groups_ligado",
           mensagem:
-            "A sessão deste número está com ignore.groups ligado no WAHA: os grupos não são lidos. Não é que o número não esteja em grupo nenhum.",
+            "A sessão deste número está com ignore.groups ligado no canal: os grupos não são lidos. Não é que o número não esteja em grupo nenhum.",
           passos: [
-            'No WAHA, abra a sessão deste número e desligue "ignorar grupos" (ignore.groups = false).',
-            "Reinicie a sessão para o WAHA reler a configuração.",
+            'No painel do canal, abra a sessão deste número e desligue "ignorar grupos" (ignore.groups = false).',
+            "Reinicie a sessão para o canal reler a configuração.",
             'Volte aqui e clique em "Atualizar lista".',
           ],
           doc: "docs/grupos-vazio-ignore-groups.md",
