@@ -27,6 +27,8 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { ApiError } from "@/lib/api/types";
+import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import {
   arquivarEtapa,
   atualizarEtapa,
@@ -558,5 +560,61 @@ export const crmListTeamMembers: McpToolDefinition<typeof listTeamShape> = {
       time.map((p) => p.user_id),
     );
     return { time: time.map((p) => ({ ...p, nome: nomes.get(p.user_id) ?? null })) };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// estado da conexão de cada número de WhatsApp (channel_sessions)
+// ---------------------------------------------------------------------------
+
+/**
+ * Só o que um vigia de fora precisa para avisar "o número caiu": estado, motivo e quando mudou.
+ * Fica de fora o que é segredo ou dado de conversa: telefone, nome da sessão no transporte, QR, credenciais,
+ * mensagens e contatos. Mesmo recorte de leitura da rota GET /api/v1/channel-sessions: só canais de
+ * mensagem (sem a linha de voz) e sem os arquivados. O papel exigido aqui é `agent`, mais restrito que a
+ * rota, que aceita qualquer membro da org.
+ */
+export const CHANNEL_STATUS_COLUMNS = "id, display_name, status, status_reason, last_status_change_at, last_health_check_at";
+
+const channelStatusShape = {};
+
+export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> = {
+  name: "crm_get_channel_status",
+  description:
+    "Estado da conexão de cada número de WhatsApp da org: id, display_name, status (ex.: WORKING, STOPPED, " +
+    "FAILED, SCAN_QR_CODE), status_reason, last_status_change_at e last_health_check_at. Somente leitura. Não devolve " +
+    "telefone, credencial, QR nem conversa.",
+  inputSchema: channelStatusShape,
+  category: "read",
+  requiresRole: "agent",
+  requiresScope: "mcp:read",
+  handler: async (_input, ctx) => {
+    const base = () =>
+      ctx.supabase
+        .from("channel_sessions")
+        .select(CHANNEL_STATUS_COLUMNS)
+        .eq("organization_id", ctx.organizationId)
+        // A linha de chamada de voz (spec 18) mora na mesma tabela e o cron de saúde não a
+        // vigia: o `status` dela envelhece parado. Sem este recorte, um monitor de fora veria
+        // um "número caído" permanente — o mesmo recorte da rota GET /api/v1/channel-sessions
+        // e de `listarConexoesCaidas` (lib/channels/health.ts).
+        .in("provider", [...PROVIDERS_DE_MENSAGEM]);
+    const { data, error, schemaOutdated } = await queryTolerantToMissingArchived(
+      () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
+      () => base().order("created_at", { ascending: true }),
+    );
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+
+    return {
+      canais: (data ?? []).map((c: Record<string, unknown>) => ({
+        id: c.id,
+        display_name: c.display_name ?? null,
+        status: c.status ?? null,
+        status_reason: c.status_reason ?? null,
+        last_status_change_at: c.last_status_change_at ?? null,
+        last_health_check_at: c.last_health_check_at ?? null,
+      })),
+      ...(schemaOutdated ? { schema_outdated: true } : {}),
+    };
   },
 };

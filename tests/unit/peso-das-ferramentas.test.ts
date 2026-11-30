@@ -127,6 +127,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_render_message_template": { tokens: 597, motivo: BASE },
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
+  "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
   "crm_list_automation_runs": { tokens: 229, motivo: BASE },
   "crm_list_team_members": { tokens: 154, motivo: BASE },
@@ -307,9 +308,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // (#5311, @fcostamil-hub). MEDIDO no merge com a main de 2026-11-27 (`795f5f2379`, que tinha
 // 48071): 48530 = 48071 + 459, não somado à mão.
 // +431 das DUAS ferramentas de tarefa do #4516 (`crm_complete_task`/`crm_delete_task`), que a
-// main ainda não tem. MEDIDO no merge com a main de 2026-11-28 (`2cffb7ed9`, que tinha 48530):
-// 48961 = 48530 + 431, não somado à mão (o teste imprime a tabela com a soma medida).
-const TETO_TOTAL = 48961;
+// main ainda não tem; e +94 da `crm_get_channel_status` nova (#5427, @diogoamorim2). MEDIDO na
+// árvore mesclada com a main de 2026-11-29 (`57fcf8d0e`, que tinha 48530), não somado à mão
+// (o teste imprime a tabela com a soma medida): 49055 = 48530 + 431 + 94.
+const TETO_TOTAL = 49055;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

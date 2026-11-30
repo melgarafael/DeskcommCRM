@@ -1407,11 +1407,11 @@ async function guardarOrigemDaPagina(
       return;
     }
 
-    const utm = achada
-      ? achada.utm
-      : ref
-        ? (await casarClickRef(admin, entrada.organizationId, ref, entrada.contactId))?.utm
-        : undefined;
+    const casado =
+      !achada && ref
+        ? await casarClickRef(admin, entrada.organizationId, ref, entrada.contactId)
+        : null;
+    const utm = achada ? achada.utm : casado?.utm;
     if (!utm) {
       // Ref que não casa é sinal NOSSO que não fechou: já consumido, de outra
       // organização, ou de um clique que nunca foi gravado. Não é tráfego
@@ -1423,7 +1423,13 @@ async function guardarOrigemDaPagina(
       return;
     }
 
-    const origem = { utm, capturadaEm: new Date().toISOString() };
+    // `cliqueEm` é a hora do clique gravado pelo link (só no caminho do ref):
+    // é ela, e não a hora desta mensagem, que entra no `fbc`.
+    const origem = {
+      utm,
+      capturadaEm: new Date().toISOString(),
+      cliqueEm: casado?.criadoEm ?? null,
+    };
 
     const gravou = await estamparOrigemDaPagina(admin, entrada.organizationId, entrada.contactId, origem);
     if (!gravou) {
