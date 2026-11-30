@@ -15547,6 +15547,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Prazo": { es: "Plazo" },
   "Situação": { es: "Estado" },
+  // #5465 — a gaveta de filtros do Inbox no celular.
+  "Filtros": { es: "Filtros" },
+  "Fechar filtros": { es: "Cerrar filtros" },
   "Em andamento": { es: "En curso" },
   // ─── Visão em QUADRO (#4028) ───
   "Sem situação": { es: "Sin estado" },

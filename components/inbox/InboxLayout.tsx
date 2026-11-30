@@ -1103,7 +1103,10 @@ function InboxNoEscopo({
       <div
         ref={listaRef}
         className={cn(
-          "h-full min-h-0 flex-col border-r border-border md:flex",
+          /* `max-md:pb-16`: o botão flutuante "Nova conversa" (#5465) mora
+             sobre o rodapé da lista; sem esta reserva o último cartão ficava
+             embaixo dele e o toque abria conversa em vez de conversa nova. */
+          "h-full min-h-0 flex-col border-r border-border max-md:pb-16 md:flex",
           colunas.lista,
         )}
       >
