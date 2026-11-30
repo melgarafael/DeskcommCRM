@@ -1,0 +1,274 @@
+/**
+ * Consome `loja_integrada.order_created` e GRAVA o pedido em `orders`.
+ *
+ * Mesmo molde do consumidor da Nuvemshop (`workers/nuvemshop-order-worker.ts`,
+ * #5439): o webhook só registra o aviso e emite o evento; a tradução para a
+ * linha de `orders` acontece aqui, fora do ciclo da requisição.
+ *
+ * O que muda em relação à Nuvemshop:
+ *   - o corpo do webhook da Loja Integrada JÁ traz o pedido inteiro (a
+ *     Nuvemshop manda só `store_id`/`event`/`id`), então não há busca na API;
+ *   - o status vem no objeto `situacao` (`codigo`, `nome`, `aprovado`,
+ *     `cancelado`), não num `status` plano;
+ *   - o total vem em `valor_total`;
+ *   - a origem em `orders` é `external` (doutrina da #2442) com
+ *     `payload.platform = "loja_integrada"` e `external_id` prefixado — a
+ *     lista de provedores nativos da tabela não cresce.
+ *
+ * Idempotência pela chave natural (`organization_id, external_provider,
+ * external_id`): duas entregas do mesmo pedido = uma linha. O prefixo
+ * `loja_integrada:` garante que o id numérico da Loja Integrada não colida com
+ * o de outra plataforma gravando como `external`.
+ *
+ * Falha de banco NÃO vira log silencioso: o handler devolve `status: "error"`
+ * com a mensagem, o dreno mantém o evento para reentrega, e o reenvio grava
+ * (lição do CR #5376).
+ */
+import type { Json } from "@/lib/database.types";
+import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
+import { idExternoDoPedido } from "@/lib/loja-integrada/config";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const LOJA_INTEGRADA_ORDER_CONSUMER_KEY = "loja-integrada-order.v1";
+export const EVENTO_DO_PEDIDO = "loja_integrada.order_created";
+
+/** Doutrina da #2442: plataforma que não é conector nativo grava como `external`. */
+const PROVEDOR_GENERICO = "external";
+const CHAVE_NATURAL = "organization_id,external_provider,external_id";
+
+/** Status aceitos pelo CHECK de `orders.status`. */
+type StatusDoPedido =
+  | "pending"
+  | "paid"
+  | "cancelled"
+  | "fulfilled"
+  | "shipped"
+  | "delivered"
+  | "refunded";
+
+/**
+ * Quanto mais adiante no fluxo, maior o posto — uma entrega ATRASADA de
+ * `order_created` não rebaixa um pedido que já foi pago/enviado. A fila não
+ * promete ordem.
+ */
+const POSTO_DO_STATUS: Record<StatusDoPedido, number> = {
+  pending: 0,
+  paid: 1,
+  fulfilled: 2,
+  shipped: 3,
+  delivered: 4,
+  // Terminais: não voltam atrás por um `created` atrasado.
+  cancelled: 5,
+  refunded: 5,
+};
+
+export interface PedidoGravavel {
+  externalId: string;
+  customerExternalId: string | null;
+  status: StatusDoPedido;
+  totalCents: number;
+  currency: string;
+  paymentMethod: string | null;
+  fulfillmentStatus: string | null;
+  orderedAt: string;
+  updatedAtRemote: string | null;
+  payload: Json;
+}
+
+function objeto(valor: unknown): Record<string, unknown> | null {
+  return valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? (valor as Record<string, unknown>)
+    : null;
+}
+
+function texto(valor: unknown): string | null {
+  if (typeof valor === "string") {
+    const limpo = valor.trim();
+    return limpo.length > 0 ? limpo : null;
+  }
+  if (typeof valor === "number" && Number.isFinite(valor)) return String(valor);
+  return null;
+}
+
+/**
+ * O corpo cru da Loja Integrada é o pedido no topo. Aceitamos também os
+ * envelopes `{ data }` e `{ pedido }` para não depender de qual formato a
+ * configuração da loja entrega.
+ */
+function corpoDoPedido(payload: Record<string, unknown>): Record<string, unknown> {
+  return objeto(payload.data) ?? objeto(payload.pedido) ?? payload;
+}
+
+/** `valor_total` vem número (às vezes string); guardamos em centavos. */
+function centavos(valor: unknown): number {
+  const bruto = typeof valor === "number" ? valor : Number.parseFloat(String(valor ?? ""));
+  if (!Number.isFinite(bruto) || bruto < 0) return 0;
+  return Math.round(bruto * 100);
+}
+
+function dataIso(valor: unknown, padrao: string): string {
+  const bruto = texto(valor);
+  if (!bruto) return padrao;
+  const data = new Date(bruto);
+  return Number.isNaN(data.getTime()) ? padrao : data.toISOString();
+}
+
+/**
+ * `situacao` da Loja Integrada é um objeto (`{ id, codigo, nome, aprovado,
+ * cancelado, final }`). Os booleanos são o sinal forte; `codigo`/`nome` cobrem
+ * as situações que a loja criou por conta própria ("Pedido separado",
+ * "Entregue"…), que não têm código fixo.
+ */
+function statusDoPedido(corpo: Record<string, unknown>): StatusDoPedido {
+  const situacao = objeto(corpo.situacao);
+  const sinal = [
+    texto(situacao?.codigo),
+    texto(situacao?.nome),
+    texto(corpo.situacao_codigo),
+    texto(corpo.situacao_nome),
+    texto(corpo.status),
+  ]
+    .filter((v): v is string => Boolean(v))
+    .join(" ")
+    .toLowerCase();
+
+  if (situacao?.cancelado === true || sinal.includes("cancelad")) return "cancelled";
+  if (/reembols|estorn|devolvid/.test(sinal)) return "refunded";
+  if (/entregue|concluid|finalizad/.test(sinal)) return "delivered";
+  if (/enviad|despachad|em_transporte|em_transito/.test(sinal)) return "shipped";
+  if (/separac|prepar|faturad|em_producao/.test(sinal)) return "fulfilled";
+  if (situacao?.aprovado === true || /aprovad|pago|recebid/.test(sinal)) return "paid";
+  return "pending";
+}
+
+function situacaoDeEntrega(corpo: Record<string, unknown>): string | null {
+  const situacao = objeto(corpo.situacao);
+  const sinal = `${texto(situacao?.codigo) ?? ""} ${texto(situacao?.nome) ?? ""}`.toLowerCase();
+  if (/entregue|concluid/.test(sinal)) return "delivered";
+  if (/enviad|despachad|transporte|transito/.test(sinal)) return "shipped";
+  if (/separac|prepar|faturad/.test(sinal)) return "packed";
+  return null;
+}
+
+function formaDePagamento(corpo: Record<string, unknown>): string | null {
+  const pagamentos = Array.isArray(corpo.pagamentos) ? corpo.pagamentos : [];
+  const primeiro = objeto(pagamentos[0]);
+  const forma = objeto(primeiro?.forma_pagamento);
+  return (
+    texto(forma?.nome) ??
+    texto(primeiro?.forma_pagamento) ??
+    texto(corpo.forma_pagamento) ??
+    null
+  );
+}
+
+function clienteExterno(corpo: Record<string, unknown>): string | null {
+  const cliente = objeto(corpo.cliente);
+  return texto(cliente?.id) ?? texto(corpo.cliente_id) ?? texto(corpo.contact_id) ?? null;
+}
+
+/**
+ * Traduz o payload do evento para a linha de `orders`. Devolve `null` quando
+ * não há id: sem ele não existe chave natural, e gravar criaria uma linha
+ * órfã a cada reentrega.
+ */
+export function pedidoDoEvento(row: EventRow): PedidoGravavel | null {
+  const corpo = corpoDoPedido(row.payload ?? {});
+  const brutoId = texto(corpo.id) ?? texto(corpo.pedido_id) ?? texto(corpo.numero);
+  if (!brutoId) return null;
+
+  const emitidoEm =
+    typeof row.created_at === "string" && row.created_at
+      ? dataIso(row.created_at, new Date().toISOString())
+      : new Date().toISOString();
+  const moeda = texto(corpo.moeda)?.toUpperCase();
+
+  return {
+    externalId: idExternoDoPedido(brutoId),
+    customerExternalId: clienteExterno(corpo),
+    status: statusDoPedido(corpo),
+    totalCents: centavos(corpo.valor_total ?? corpo.total_price ?? corpo.total),
+    currency: moeda && moeda.length === 3 ? moeda : "BRL",
+    paymentMethod: formaDePagamento(corpo),
+    fulfillmentStatus: situacaoDeEntrega(corpo),
+    orderedAt: dataIso(corpo.data_criacao ?? corpo.created_at, emitidoEm),
+    updatedAtRemote: texto(corpo.data_modificacao ?? corpo.updated_at)
+      ? dataIso(corpo.data_modificacao ?? corpo.updated_at, emitidoEm)
+      : null,
+    // A plataforma vai no payload (doutrina da #2442) sem perder o corpo cru.
+    payload: { ...corpo, platform: "loja_integrada" } as unknown as Json,
+  };
+}
+
+/**
+ * O status que vai para a linha: o do payload, exceto quando ele REBAIXARIA um
+ * pedido que já está mais adiante no fluxo.
+ */
+function statusSemVoltar(existente: string | null, novo: StatusDoPedido): StatusDoPedido {
+  const atual = existente as StatusDoPedido | null;
+  if (!atual || !(atual in POSTO_DO_STATUS)) return novo;
+  return POSTO_DO_STATUS[novo] >= POSTO_DO_STATUS[atual] ? novo : atual;
+}
+
+export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<HandlerResult> {
+  const consumer_key = LOJA_INTEGRADA_ORDER_CONSUMER_KEY;
+  if (row.event_type !== EVENTO_DO_PEDIDO) {
+    return { consumer_key, status: "skipped", detail: "evento_nao_consumido" };
+  }
+
+  const pedido = pedidoDoEvento(row);
+  if (!pedido) {
+    // Lacuna declarada: sem `id` não há chave natural. Melhor não ter pedido
+    // do que ter dois.
+    return { consumer_key, status: "skipped", detail: "pedido_sem_id_externo" };
+  }
+
+  const admin = createAdminClient();
+
+  // Leitura do que já existe SÓ para preservar `contact_id` e não rebaixar
+  // status. A escrita continua sendo um único upsert pela chave natural.
+  const { data: existente, error: erroLeitura } = await admin
+    .from("orders")
+    .select("id, contact_id, status")
+    .eq("organization_id", row.organization_id)
+    .eq("external_provider", PROVEDOR_GENERICO)
+    .eq("external_id", pedido.externalId)
+    .maybeSingle();
+
+  if (erroLeitura) {
+    // Falha de banco é ERRO do handler, não log: o evento volta na reentrega.
+    return { consumer_key, status: "error", detail: erroLeitura.message };
+  }
+
+  const anterior = (existente ?? null) as { contact_id: string | null; status: string } | null;
+
+  const { error } = await admin.from("orders").upsert(
+    {
+      organization_id: row.organization_id,
+      external_id: pedido.externalId,
+      external_provider: PROVEDOR_GENERICO,
+      customer_external_id: pedido.customerExternalId,
+      contact_id: anterior?.contact_id ?? null,
+      status: statusSemVoltar(anterior?.status ?? null, pedido.status),
+      total_cents: pedido.totalCents,
+      currency: pedido.currency,
+      payment_method: pedido.paymentMethod,
+      fulfillment_status: pedido.fulfillmentStatus,
+      payload: pedido.payload,
+      ordered_at: pedido.orderedAt,
+      updated_at_remote: pedido.updatedAtRemote,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: CHAVE_NATURAL },
+  );
+
+  if (error) {
+    return { consumer_key, status: "error", detail: error.message };
+  }
+
+  return {
+    consumer_key,
+    status: "ok",
+    detail: anterior ? "pedido_atualizado" : "pedido_gravado",
+  };
+}

@@ -59,6 +59,7 @@ import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { mediaDeriveHandler } from "@/workers/media-derive-worker.handler";
 import { mediaPersistHandler } from "@/workers/media-persist-worker.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
+import { lojaIntegradaOrderHandler } from "@/workers/loja-integrada-order.handler";
 
 const RODA: EventHandler[] = [
   followupReactivityHandler,
@@ -77,6 +78,10 @@ const RODA: EventHandler[] = [
   // e o lado SEGURO de uma organização parada (toque armado voltaria em rajada
   // na reativação, fora de contexto).
   followupSaidaDaEtapaHandler,
+  // #5315 — pedido da Loja Integrada: escrita interna de uma linha em
+  // `orders`, sem rede. Organização parada continua recebendo pedido, e a
+  // linha precisa existir quando ela voltar.
+  lojaIntegradaOrderHandler,
 ];
 
 const PULA: EventHandler[] = [

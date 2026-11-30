@@ -93257,4 +93257,23 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
+-- ---- a Loja Integrada entra como provedor próprio (migration 5315) ----
+-- Duas listas fechadas: a integração do tenant e a trilha do webhook recebido.
+-- `orders` fica de fora de propósito (doutrina da #2442): o pedido grava como
+-- 'external', com `payload.platform` e `external_id` prefixado.
+alter table public.tenant_integrations
+  drop constraint if exists tenant_integrations_provider_check;
+alter table public.tenant_integrations
+  add constraint tenant_integrations_provider_check check (provider in (
+    'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
+  ));
+
+alter table public.webhook_events_log
+  drop constraint if exists webhook_events_log_provider_check;
+alter table public.webhook_events_log
+  add constraint webhook_events_log_provider_check check (provider in (
+    'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy', 'stripe', 'asaas', 'efi',
+    'telegram', 'loja_integrada'
+  ));
+
 notify pgrst, 'reload schema';
