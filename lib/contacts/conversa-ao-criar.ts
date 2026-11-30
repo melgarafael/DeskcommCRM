@@ -80,7 +80,7 @@
  * (`numeroTemWhatsappNaSessao`). `false` = ficha salva, conversa não criada,
  * desfecho `sem_whatsapp` — que a rota devolve a quem cadastrou. `null` (rede,
  * transporte fora, canal que não confere número) segue como antes: abre. Falha
- * não é "não" — a mesma régua do envio (`lib/waha/resolve-contact-whatsapp-id.ts`).
+ * não é "não" — a mesma régua do check-exists do envio, no transporte do canal.
  * A consulta é UMA por requisição: quem já a fez passa a resposta em
  * `whatsappConfirmado` e a porta não pergunta de novo.
  */

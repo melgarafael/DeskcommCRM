@@ -11,13 +11,13 @@
  *
  * ─── Por que a resposta é `boolean | null`, e não `boolean` ────────────────
  *
- * A mesma régua do `check-exists` do envio (`lib/waha/resolve-contact-whatsapp-id.ts`,
- * `numeroTemContaNoWhatsapp`): `false` só quando o transporte RESPONDEU que não
+ * A mesma régua do `check-exists` do envio (o `numeroTemConta` do adapter do
+ * canal): `false` só quando o transporte RESPONDEU que não
  * existe. Falha de rede, transporte não configurado, canal que não confere
  * número ou linha ilegível respondem `null` = "não deu para saber", e quem
  * chama decide — aqui, abrir como antes. Tratar falha como "não tem" trocaria
- * uma conversa vazia por um cadastro que nunca abre conversa quando o WAHA
- * pisca.
+ * uma conversa vazia por um cadastro que nunca abre conversa quando o
+ * transporte pisca.
  *
  * ─── Por que não é uma chamada de rede a mais por cadastro ─────────────────
  *
@@ -51,7 +51,7 @@ export async function numeroTemWhatsappNaSessao(
   try {
     const { data, error } = await supabase
       .from("channel_sessions")
-      .select(`id, provider, ${CHANNEL_SESSION_REF_COLUMNS}`)
+      .select(`id, ${CHANNEL_SESSION_REF_COLUMNS}`)
       .eq("organization_id", p.organizationId)
       .eq("id", p.sessionId)
       .maybeSingle();

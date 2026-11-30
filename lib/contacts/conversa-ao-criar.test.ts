@@ -31,12 +31,17 @@ import {
  * o que faz com cada resposta (`true`, `false`, falha).
  */
 const numeroTemContaDoCanal = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/channels", () => ({
-  CHANNEL_SESSION_REF_COLUMNS: "id, provider",
-  getAdapter: () => ({ numeroTemConta: numeroTemContaDoCanal }),
-  provedoresQueConferemNumero: () => ["waha"],
-  resolveSessionRef: () => "ref-da-sessao",
-}));
+vi.mock("@/lib/channels", async () => {
+  // O canal que confere número é o mesmo que disca (a sessão dos cenários),
+  // lido da capability, sem nomear o provider aqui.
+  const { PROVIDERS_DE_TELEFONE: queDiscam } = await import("@/lib/channels/capabilities");
+  return {
+    CHANNEL_SESSION_REF_COLUMNS: "provider",
+    getAdapter: () => ({ numeroTemConta: numeroTemContaDoCanal }),
+    provedoresQueConferemNumero: () => queDiscam.slice(0, 1),
+    resolveSessionRef: () => "ref-da-sessao",
+  };
+});
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CONTATO = "22222222-2222-4222-8222-222222222222";
@@ -313,8 +318,8 @@ describe("número sem WhatsApp não ganha conversa (#5335)", () => {
     numeroTemContaDoCanal.mockRejectedValue(new Error("ECONNREFUSED"));
     const banco = bancoDeMentira([SESSAO_QUE_DISCA]);
 
-    // O canal não respondeu; tratar isso como "não tem WhatsApp" faria o WAHA
-    // fora do ar impedir todo cadastro manual de abrir conversa.
+    // O canal não respondeu; tratar isso como "não tem WhatsApp" faria o
+    // transporte fora do ar impedir todo cadastro manual de abrir conversa.
     expect(await abrir("manual", banco)).toEqual({ aberta: true, conversationId: CONVERSA });
   });
 
