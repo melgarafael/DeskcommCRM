@@ -16,6 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 type SB = SupabaseClient;
 
@@ -31,24 +32,32 @@ export async function definirCarteiraDoLote(
   admin: SB,
   opts: { organizationId: string; batchId: string; atorId: string; donoId: string },
 ): Promise<ResultadoDaCarteiraDoLote> {
-  const { data, error } = await admin
-    .from("contacts")
-    .select("id")
-    .eq("organization_id", opts.organizationId)
-    .eq("source", "import_csv")
-    .eq("created_by_user_id", opts.atorId)
-    .eq("source_metadata->>import_batch_id", opts.batchId)
-    .is("carteira_user_id", null);
-  if (error) {
+  // O PostgREST corta toda resposta em `max_rows` (1000) SEM erro, e o lote vai até
+  // 2.000 linhas: sem paginar, o excedente ficava sem dono e o resultado dizia
+  // `falhas: 0`. A leitura inteira vem ANTES de qualquer escrita, ordenada por `id`,
+  // para que definir a carteira não desloque as páginas seguintes.
+  const lidos = await lerPaginado<{ id: string }>((inicio, fim, contar) =>
+    admin
+      .from("contacts")
+      .select("id", contar ? { count: "exact" } : undefined)
+      .eq("organization_id", opts.organizationId)
+      .eq("source", "import_csv")
+      .eq("created_by_user_id", opts.atorId)
+      .eq("source_metadata->>import_batch_id", opts.batchId)
+      .is("carteira_user_id", null)
+      .order("id", { ascending: true })
+      .range(inicio, fim),
+  );
+  if (lidos.erro || lidos.truncado) {
     logger.warn("importacao_b2b.carteira_leitura_falhou", {
       organization_id: opts.organizationId,
       batch_id: opts.batchId,
-      detail: error.message.slice(0, 160),
+      detail: lidos.erro ? lidos.erro.slice(0, 160) : "leitura truncada: o fim da lista não foi provado",
     });
     return { definidos: 0, falhas: -1 };
   }
 
-  const ids = ((data ?? []) as Array<{ id: string }>).map((c) => c.id);
+  const ids = lidos.linhas.map((c) => c.id);
   let definidos = 0;
   let falhas = 0;
   for (let i = 0; i < ids.length; i += PARALELO) {

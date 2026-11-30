@@ -13,23 +13,41 @@ const LOTE = "33333333-3333-4333-8333-333333333333";
 const ATOR = "11111111-1111-4111-8111-111111111111";
 const DONO = "44444444-4444-4444-8444-444444444444";
 
+/**
+ * Um `contacts` que se comporta como o PostgREST: `range` devolve no máximo
+ * `max_rows` (1000) linhas SEM erro, e `count: "exact"` devolve o total.
+ */
+const MAX_ROWS = 1000;
+
 function admin(opcoes: { ids?: string[]; erroDeLeitura?: boolean; recusas?: Set<string> } = {}) {
   const filtros: Array<[string, unknown]> = [];
   const rpcs: Array<{ nome: string; args: Record<string, unknown> }> = [];
+  const ids = opcoes.ids ?? [];
+  let contar = false;
   const consulta = {
-    select: () => consulta,
+    select: (_colunas?: string, op?: { count?: string }) => {
+      contar = op?.count === "exact";
+      return consulta;
+    },
     eq: (c: string, v: unknown) => {
       filtros.push([c, v]);
       return consulta;
     },
     is: (c: string, v: unknown) => {
       filtros.push([c, v]);
-      return Promise.resolve(
-        opcoes.erroDeLeitura
-          ? { data: null, error: { message: "falhou" } }
-          : { data: (opcoes.ids ?? []).map((id) => ({ id })), error: null },
-      );
+      return consulta;
     },
+    order: () => consulta,
+    range: (inicio: number, fim: number) =>
+      Promise.resolve(
+        opcoes.erroDeLeitura
+          ? { data: null, error: { message: "falhou" }, count: null }
+          : {
+              data: ids.slice(inicio, Math.min(fim + 1, inicio + MAX_ROWS)).map((id) => ({ id })),
+              error: null,
+              count: contar ? ids.length : null,
+            },
+      ),
   };
   const cliente = {
     from: () => consulta,
@@ -79,4 +97,20 @@ describe("definirCarteiraDoLote", () => {
     ).toEqual({ definidos: 0, falhas: -1 });
     expect(rpcs).toEqual([]);
   });
+
+  it.each([1500, 2000])(
+    "um lote de %i contatos define a carteira de TODOS, sem parar nos 1000 do max_rows",
+    async (n) => {
+      const ids = Array.from({ length: n }, (_, i) => `c${i}`);
+      const { cliente, rpcs } = admin({ ids });
+      const r = await definirCarteiraDoLote(cliente, {
+        organizationId: ORG,
+        batchId: LOTE,
+        atorId: ATOR,
+        donoId: DONO,
+      });
+      expect(r).toEqual({ definidos: n, falhas: 0 });
+      expect(new Set(rpcs.map((x) => x.args.p_contact)).size).toBe(n);
+    },
+  );
 });

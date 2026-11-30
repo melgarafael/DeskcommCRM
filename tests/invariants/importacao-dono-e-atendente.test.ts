@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lastLine, sql } from "./gov-helpers";
 
 const ORG = "ffffffff-0000-4000-8000-000000000001";
+const ORG_B = "ffffffff-0000-4000-8000-000000000002"; // outra organização: nada de A chega nela
 const ATENDENTE = "ffffffff-1111-4000-8000-000000000001";
 const COLEGA = "ffffffff-1111-4000-8000-000000000002";
 const GESTOR = "ffffffff-1111-4000-8000-000000000003";
@@ -29,6 +30,9 @@ const C_DE_OUTRO_ORIGEM = "ffffffff-3333-4000-8000-000000000002"; // criado por 
 const C_DE_OUTRO_AUTOR = "ffffffff-3333-4000-8000-000000000003"; // import_csv, criado pelo colega
 const C_COM_DONO = "ffffffff-3333-4000-8000-000000000004"; // import_csv dele, mas já na carteira do colega
 const C_DO_GESTOR = "ffffffff-3333-4000-8000-000000000005"; // import_csv do gestor, para o gestor escolher outro dono
+// De OUTRA organização, mas com tudo o mais "certo" (import_csv, criado pelo Atendente, sem dono):
+// a única diferença para `C_DA_IMPORTACAO` é a organização.
+const C_DA_OUTRA_ORG = "ffffffff-3333-4000-8000-000000000006";
 
 /** Grava como `authenticated` (claims do usuário) e devolve o stderr quando recusado. */
 function recusa(userId: string, dml: string): string {
@@ -84,6 +88,12 @@ describe("importação: o Atendente importa e é dono do que importa (9595)", ()
       on conflict (id) do nothing;
       update public.contacts set carteira_user_id = '${COLEGA}', carteira_origem = 'manual', carteira_definida_em = now()
         where id = '${C_COM_DONO}';
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_B}', 'importacao-9595-b', 'Importacao 9595 B', 'Importacao 9595 B')
+        on conflict (id) do nothing;
+      insert into public.contacts (id, organization_id, display_name, source, created_by_user_id)
+        values ('${C_DA_OUTRA_ORG}', '${ORG_B}', 'De outra organização', 'import_csv', '${ATENDENTE}')
+        on conflict (id) do nothing;
     `);
   });
 
@@ -91,9 +101,9 @@ describe("importação: o Atendente importa e é dono do que importa (9595)", ()
     sql(`
       delete from public.import_rows where organization_id = '${ORG}';
       delete from public.import_batches where organization_id = '${ORG}';
-      delete from public.contacts where organization_id = '${ORG}';
+      delete from public.contacts where organization_id in ('${ORG}', '${ORG_B}');
       delete from public.user_organizations where organization_id = '${ORG}';
-      delete from public.organizations where id = '${ORG}';
+      delete from public.organizations where id in ('${ORG}', '${ORG_B}');
       delete from auth.users where id in ('${ATENDENTE}', '${COLEGA}', '${GESTOR}', '${LEITOR}');
     `);
   });
@@ -235,6 +245,22 @@ describe("importação: o Atendente importa e é dono do que importa (9595)", ()
     it("o gerente escolhe qualquer membro ativo como dono", () => {
       expect(definir(GESTOR, COLEGA, C_DO_GESTOR)).toBe("");
       expect(donoDe(C_DO_GESTOR)).toBe(COLEGA);
+    });
+  });
+
+  describe("o isolamento entre organizações", () => {
+    it("o gerente da organização A não define a carteira de um contato da B", () => {
+      expect(definir(GESTOR, COLEGA, C_DA_OUTRA_ORG)).toMatch(/carteira_contato_de_outra_organizacao/);
+      expect(donoDe(C_DA_OUTRA_ORG)).toBe("NULL");
+    });
+
+    it("a exceção do Atendente também não atravessa: contato importado por ele, mas de outra organização, é recusado", () => {
+      // A regra de posse do Atendente recusa ANTES da guarda de organização; o que importa
+      // aqui é a recusa e o contato intocado, qualquer que seja das duas a que fala.
+      expect(definir(ATENDENTE, ATENDENTE, C_DA_OUTRA_ORG)).toMatch(
+        /carteira_(fora_da_posse|contato_de_outra_organizacao)/,
+      );
+      expect(donoDe(C_DA_OUTRA_ORG)).toBe("NULL");
     });
   });
 });
