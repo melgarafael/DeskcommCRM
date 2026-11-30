@@ -45,11 +45,11 @@ describe("loadChannelRoutingSettings (#5381)", () => {
     const r = await loadChannelRoutingSettings(banco({ ...base,
       channel_routing_policies: [{ id: "p1", channel_session_id: canal, has_manager_rule: true }],
       channel_routing_responsibles: [] }), org);
-    expect(r.channels[0].mode).toBe("restricted_empty");
+    expect(r.channels[0]?.mode).toBe("restricted_empty");
   });
 
   it("sem linha é o estado de fábrica", async () => {
     const r = await loadChannelRoutingSettings(banco({ ...base, channel_routing_policies: [], channel_routing_responsibles: [] }), org);
-    expect(r.channels[0].mode).toBe("legacy_unconfigured");
+    expect(r.channels[0]?.mode).toBe("legacy_unconfigured");
   });
 });
