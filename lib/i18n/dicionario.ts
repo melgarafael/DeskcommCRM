@@ -18198,6 +18198,42 @@ export const DICIONARIO: Traducoes = {
   "Atendentes podem mexer na agenda dos colegas": {
     es: "Los asesores pueden modificar la agenda de sus colegas",
   },
+  "Quem pode mexer na agenda dos colegas": {
+    es: "Quién puede modificar la agenda de sus colegas",
+  },
+  "Ninguém: cada atendente mexe só na própria agenda": {
+    es: "Nadie: cada asesor solo modifica su propia agenda",
+  },
+  "Só os setores escolhidos": {
+    es: "Solo los sectores elegidos",
+  },
+  "Setores que mexem na agenda de todos": {
+    es: "Sectores que modifican la agenda de todos",
+  },
+  "Nenhum setor cadastrado em Equipe → Atendimento.": {
+    es: "Ningún sector registrado en Equipo → Atención.",
+  },
+  "Escolha pelo menos um setor.": {
+    es: "Elige al menos un sector.",
+  },
+  "Quem está liberado vê, cancela e remarca o compromisso de qualquer colega, e vê e mexe nas tarefas da equipe. Gerentes e administradores mexem em tudo em qualquer posição.": {
+    es: "Quien está habilitado ve, cancela y reprograma las citas de cualquier colega, y ve y modifica las tareas del equipo. Los gerentes y administradores lo modifican todo en cualquier posición.",
+  },
+  "Todos: qualquer atendente mexe na agenda e nas tarefas de qualquer colega.": {
+    es: "Todos: cualquier asesor modifica la agenda y las tareas de cualquier colega.",
+  },
+  "Ninguém: cada atendente mexe só na própria agenda, e a agenda e as tarefas seguem o que ele enxerga. Gerentes e administradores continuam mexendo em tudo.": {
+    es: "Nadie: cada asesor solo modifica su propia agenda, y la agenda y las tareas siguen lo que él ve. Los gerentes y administradores siguen modificándolo todo.",
+  },
+  "Por setor: quem está num dos setores escolhidos mexe na agenda e nas tarefas de todos; quem está fora fica como em “Ninguém”. Gerentes e administradores continuam mexendo em tudo.": {
+    es: "Por sector: quien está en uno de los sectores elegidos modifica la agenda y las tareas de todos; quien está fuera queda como en “Nadie”. Los gerentes y administradores siguen modificándolo todo.",
+  },
+  "Por setor: escolha pelo menos um setor para a regra valer.": {
+    es: "Por sector: elige al menos un sector para que la regla valga.",
+  },
+  "Fora de “Todos”, a agenda e as tarefas também seguem “O que cada atendente enxerga”: em “Só os seus” ou “Os seus, mais os que ainda não têm dono”, a pessoa vê e mexe só nos próprios compromissos e nas próprias tarefas, mais as que ela criou (e, no segundo modo, o que ainda não tem dono). Em “Todos veem tudo”, ela continua vendo tudo.": {
+    es: "Fuera de “Todos”, la agenda y las tareas también siguen “Lo que ve cada asesor”: en “Solo los suyos” o “Los suyos, más los que aún no tienen dueño”, la persona ve y modifica solo sus propios compromisos y sus propias tareas, más las que ella creó (y, en el segundo modo, lo que aún no tiene dueño). En “Todos ven todo”, sigue viéndolo todo.",
+  },
   "Com isto ligado, qualquer atendente vê, cancela e remarca o compromisso de qualquer colega, e vê e mexe nas tarefas da equipe — é o comportamento de sempre. Desligado, cada atendente mexe só no compromisso de que é o responsável; gerentes e administradores seguem mexendo em tudo.": {
     es: "Con esta opción activada, cualquier asesor puede ver, cancelar y reprogramar las citas de cualquier colega, y ver y modificar las tareas del equipo, como siempre ha sido. Si la desactivas, cada asesor solo puede modificar las citas de las que es responsable. Los gerentes y administradores pueden seguir modificándolo todo.",
   },
