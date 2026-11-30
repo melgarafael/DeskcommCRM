@@ -1,0 +1,256 @@
+/**
+ * O TRANSPORTE dos identificadores escolhidos por etapa (#5391).
+ *
+ * Os dois lados que este arquivo vigia, e que se perdem juntos:
+ *  - o identificador ESCOLHIDO chega ao fio no formato que o provedor espera
+ *    (hash do valor normalizado; IP/navegador/`fbc`/`fbp` em claro);
+ *  - o identificador NÃO escolhido não chega — nem como string vazia hasheada,
+ *    nem como campo herdado do payload antigo.
+ *
+ * A prova de fio é feita no transporte de verdade (`transporteMeta.enviar`),
+ * com `fetch` dublado: o que se lê é o corpo que sairia para a Meta, não o
+ * objeto intermediário.
+ */
+import { createHash } from "node:crypto";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  IDENTIFICADORES_DA_META,
+  IDENTIFICADORES_DO_GOOGLE,
+  montarUserDataDaMeta,
+  montarUserIdentifiersDoGoogle,
+  normalizarEscolhidos,
+  type DadosDoContato,
+} from "@/lib/conversoes/identificadores-do-envio";
+import { transporteMeta } from "@/lib/plataformas-de-anuncio/meta/conversions";
+import type { ConversaoOffline, CredencialDeConversao } from "@/lib/plataformas-de-anuncio/types";
+
+const sha = (valor: string) => createHash("sha256").update(valor).digest("hex");
+
+const CREDENCIAL: CredencialDeConversao = {
+  datasetId: "123456789012345",
+  accessToken: "token-de-teste",
+  testEventCode: null,
+  meta: { pageId: null, whatsappBusinessAccountId: null },
+};
+
+const CONTATO: DadosDoContato = {
+  telefone: "55 (11) 98888-7777",
+  email: "  Maria.Silva@Exemplo.com ",
+  nome: "Maria Silva",
+  nascimento: "1990-02-03",
+  idContato: "33333333-3333-4333-8333-333333333333",
+  ip: "203.0.113.9",
+  userAgent: "Mozilla/5.0 (teste)",
+  fbc: "fb.1.1700000000000.abc",
+  fbp: "fb.1.1700000000000.def",
+};
+
+/** Conversão de ETAPA da Meta, vinda da página (sem clique). */
+function conversao(extra: Partial<ConversaoOffline> = {}): ConversaoOffline {
+  return {
+    organizationId: "11111111-1111-4111-8111-111111111111",
+    leadId: "22222222-2222-4222-8222-222222222222",
+    evento: "MetaEtapa:44444444-4444-4444-8444-444444444444",
+    eventoId: "22222222-2222-4222-8222-222222222222:MetaEtapa",
+    ocorridoEm: new Date(),
+    cliqueDeOrigem: "",
+    identidadeDoNavegador: { fbc: CONTATO.fbc!, fbp: CONTATO.fbp! },
+    telefone: CONTATO.telefone!,
+    valorCentavos: null,
+    moeda: "BRL",
+    eventoNaPlataforma: "InitiateCheckout",
+    ...extra,
+  };
+}
+
+function aceito() {
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+}
+
+/** O `user_data` que sairia para a Meta. */
+async function userDataNoFio(extra: Partial<ConversaoOffline>) {
+  const spy = aceito();
+  const resultado = await transporteMeta.enviar(CREDENCIAL, conversao(extra));
+  expect(resultado.tipo).toBe("ok");
+  const corpo = JSON.parse(String((spy.mock.calls[0]![1] as RequestInit).body)) as {
+    data: { user_data: Record<string, unknown> }[];
+  };
+  return corpo.data[0]!.user_data;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("o que a etapa escolheu chega ao fio, no formato da Meta", () => {
+  it("cada identificador pedido vira o campo do provedor, com hash do valor normalizado", async () => {
+    const userData = await userDataNoFio({
+      identificadores: [
+        "ph",
+        "em",
+        "fn",
+        "ln",
+        "db",
+        "external_id",
+        "client_ip_address",
+        "client_user_agent",
+      ],
+      dadosDoContato: CONTATO,
+    });
+
+    // Hashable em array; normalizado ANTES do hash (telefone sem máscara,
+    // e-mail sem espaços e minúsculo, nascimento YYYYMMDD).
+    expect(userData.ph).toEqual([sha("5511988887777")]);
+    expect(userData.em).toEqual([sha("maria.silva@exemplo.com")]);
+    expect(userData.fn).toEqual([sha("maria")]);
+    expect(userData.ln).toEqual([sha("silva")]);
+    expect(userData.db).toEqual([sha("19900203")]);
+    expect(userData.external_id).toEqual([sha(CONTATO.idContato!)]);
+    // Os técnicos NÃO vão em hash.
+    expect(userData.client_ip_address).toBe("203.0.113.9");
+    expect(userData.client_user_agent).toBe("Mozilla/5.0 (teste)");
+  });
+
+  it("o que não foi escolhido NÃO vai — mesmo estando no contato", async () => {
+    const userData = await userDataNoFio({
+      identificadores: ["em"],
+      dadosDoContato: CONTATO,
+    });
+
+    expect(userData.em).toEqual([sha("maria.silva@exemplo.com")]);
+    expect(userData).not.toHaveProperty("ph");
+    expect(userData).not.toHaveProperty("fn");
+    expect(userData).not.toHaveProperty("ln");
+    expect(userData).not.toHaveProperty("db");
+    expect(userData).not.toHaveProperty("external_id");
+    expect(userData).not.toHaveProperty("client_ip_address");
+    expect(userData).not.toHaveProperty("fbc");
+    expect(userData).not.toHaveProperty("fbp");
+  });
+
+  it("sem lista escolhida, o payload é o de hoje (telefone + identidade de página)", async () => {
+    const userData = await userDataNoFio({ dadosDoContato: CONTATO });
+
+    expect(userData.ph).toEqual([sha("5511988887777")]);
+    expect(userData.fbc).toBe(CONTATO.fbc);
+    expect(userData.fbp).toBe(CONTATO.fbp);
+    expect(userData).not.toHaveProperty("em");
+  });
+
+  it("nome fora do vocabulário não vira campo, e repetição vale uma", async () => {
+    const userData = await userDataNoFio({
+      identificadores: ["em", "em", "senha", "cartao"],
+      dadosDoContato: CONTATO,
+    });
+
+    expect(Object.keys(userData).sort()).toEqual(["em"]);
+  });
+
+  it("dado ausente não vira hash de string vazia", async () => {
+    const userData = await userDataNoFio({
+      identificadores: ["ph", "em", "fn", "db"],
+      dadosDoContato: { telefone: CONTATO.telefone },
+    });
+
+    expect(userData.ph).toEqual([sha("5511988887777")]);
+    expect(userData).not.toHaveProperty("em");
+    expect(userData).not.toHaveProperty("fn");
+    expect(userData).not.toHaveProperty("db");
+    expect(JSON.stringify(userData)).not.toContain(sha(""));
+  });
+
+  it("lista corrompida (não-array) cai no padrão, não em lista vazia", async () => {
+    const userData = await userDataNoFio({
+      identificadores: "ph,em" as unknown as readonly string[],
+      dadosDoContato: CONTATO,
+    });
+
+    expect(userData.ph).toEqual([sha("5511988887777")]);
+  });
+});
+
+describe("o envio ao Google obedece à mesma escolha", () => {
+  const hasheadoDoTelefone = sha("+5511988887777");
+
+  it("e-mail e nome escolhidos vão hasheados; telefone fora da lista", () => {
+    const identificadores = montarUserIdentifiersDoGoogle(
+      normalizarEscolhidos(["em", "fn", "ln"], IDENTIFICADORES_DO_GOOGLE, ["ph"]),
+      CONTATO,
+      hasheadoDoTelefone,
+    );
+
+    expect(identificadores).toEqual([
+      {
+        hashedEmail: sha("maria.silva@exemplo.com"),
+        hashedFirstName: sha("maria"),
+        hashedLastName: sha("silva"),
+      },
+    ]);
+  });
+
+  it("com só telefone escolhido, é o único identificador do upload", () => {
+    const identificadores = montarUserIdentifiersDoGoogle(
+      normalizarEscolhidos(["ph"], IDENTIFICADORES_DO_GOOGLE, ["ph"]),
+      CONTATO,
+      hasheadoDoTelefone,
+    );
+
+    expect(identificadores).toEqual([{ hashedPhoneNumber: hasheadoDoTelefone }]);
+  });
+
+  it("sem lista, o padrão é o telefone do opt-in — o payload de hoje", () => {
+    const identificadores = montarUserIdentifiersDoGoogle(
+      normalizarEscolhidos(undefined, IDENTIFICADORES_DO_GOOGLE, ["ph"]),
+      undefined,
+      hasheadoDoTelefone,
+    );
+
+    expect(identificadores).toEqual([{ hashedPhoneNumber: hasheadoDoTelefone }]);
+  });
+});
+
+describe("o vocabulário do transporte", () => {
+  it("a Meta tem os campos que a documentação lista; o Google não aceita endereço", () => {
+    expect([...IDENTIFICADORES_DA_META]).toEqual([
+      "ph",
+      "em",
+      "fn",
+      "ln",
+      "db",
+      "ct",
+      "st",
+      "zp",
+      "country",
+      "external_id",
+      "client_ip_address",
+      "client_user_agent",
+      "fbc",
+      "fbp",
+    ]);
+    expect([...IDENTIFICADORES_DO_GOOGLE]).toEqual(["ph", "em", "fn", "ln"]);
+  });
+
+  it("endereço só entra quando o contato tem o dado", () => {
+    const semEndereco = montarUserDataDaMeta(["ct", "st", "zp", "country"], {
+      telefone: CONTATO.telefone,
+    });
+    expect(semEndereco).toEqual({});
+
+    const comEndereco = montarUserDataDaMeta(["ct", "st", "zp", "country"], {
+      cidade: "São Paulo",
+      estado: "SP",
+      cep: "01310-100",
+      pais: "BR",
+    });
+    expect(comEndereco).toEqual({
+      ct: [sha("saopaulo")],
+      st: [sha("sp")],
+      zp: [sha("01310100")],
+      country: [sha("br")],
+    });
+  });
+});

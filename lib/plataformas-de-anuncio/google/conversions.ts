@@ -36,6 +36,11 @@ import { enviarDataManager, consultarDataManager } from "./data-manager";
 import { logger } from "@/lib/logger";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
+import {
+  IDENTIFICADORES_DO_GOOGLE,
+  montarUserIdentifiersDoGoogle,
+  normalizarEscolhidos,
+} from "@/lib/conversoes/identificadores-do-envio";
 import { telefoneCriptografado } from "./telefone";
 import { VERSAO_DA_API_DO_GOOGLE_ADS } from "./versao-da-api";
 import type {
@@ -205,6 +210,22 @@ async function enviar(
   const customerId = soDigitos(google.customerId);
   // Opt-in da organização (0436): o telefone vai criptografado, nunca em claro.
   const telefone = google.enviarTelefone ? telefoneCriptografado(conversao.telefone) : null;
+  // ─── O que a ETAPA pediu (#5391) ──────────────────────────────────────────
+  //
+  // `userIdentifiers` só com o que a regra escolheu. Sem lista, o padrão é o
+  // envio de hoje (telefone, ainda sob o opt-in acima). O telefone continua
+  // saindo do MESMO hash; e-mail e nome entram normalizados e hasheados, nunca
+  // em claro — o Google não aceita claro neste endpoint.
+  const escolhidos = normalizarEscolhidos(
+    conversao.identificadores,
+    IDENTIFICADORES_DO_GOOGLE,
+    ["ph"],
+  );
+  const userIdentifiers = montarUserIdentifiersDoGoogle(
+    escolhidos,
+    conversao.dadosDoContato,
+    telefone,
+  );
   const corpo = {
     conversions: [
       {
@@ -213,7 +234,7 @@ async function enviar(
               conversao.identificadoresGoogle ?? { gclid: conversao.cliqueDeOrigem },
             )
           : {}),
-        ...(telefone ? { userIdentifiers: [{ hashedPhoneNumber: telefone }] } : {}),
+        ...(userIdentifiers.length > 0 ? { userIdentifiers } : {}),
         conversionAction: `customers/${customerId}/conversionActions/${google.conversionActionId}`,
         conversionDateTime: formatarDataDeConversao(conversao.ocorridoEm),
         ...(conversao.valorCentavos !== null

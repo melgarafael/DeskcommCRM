@@ -58,8 +58,12 @@
  * deste caso por um motivo mais duro: ele exige `ctwa_clid`, e o formulário não
  * tem um — passar o `fbclid` ali seria entregar ao campo a string errada.
  */
-import { createHash } from "node:crypto";
-
+import {
+  hashDoValor,
+  IDENTIFICADORES_DA_META,
+  montarUserDataDaMeta,
+  normalizarEscolhidos,
+} from "@/lib/conversoes/identificadores-do-envio";
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
@@ -84,11 +88,6 @@ const VERSAO_DA_API = VERSAO_PADRAO_DA_GRAPH;
 const IDADE_MAXIMA_MS = 7 * 24 * 60 * 60 * 1000;
 
 const TEMPO_LIMITE_MS = 10_000;
-
-/** SHA-256 hex do valor normalizado, como a plataforma exige para dado pessoal. */
-function hash(valor: string): string {
-  return createHash("sha256").update(valor.trim().toLowerCase()).digest("hex");
-}
 
 /**
  * Um 4xx pode ser das duas naturezas, e a diferença decide retry vs. avisar o
@@ -172,11 +171,10 @@ async function enviar(
   // clique — quem tem `ctwa_clid` veio de uma conversa e não tem cookie de
   // página nosso. Sem estes dois campos o evento sai com o telefone e mais
   // nada, e o lead sem telefone saía recusado (a régua acima).
-  if (!comClique && identidadeDoNavegador) {
-    const { fbc, fbp } = identidadeDoNavegador;
-    if (fbc) userData.fbc = fbc;
-    if (fbp) userData.fbp = fbp;
-  }
+  // `fbc`/`fbp` e os demais dados do contato entram pelo MESMO seletor da
+  // regra (#5391), logo abaixo: a lista da etapa é quem decide. A identidade de
+  // página só é oferecida no ramo sem clique — quem tem `ctwa_clid` não tem
+  // cookie nosso, e mandá-lo ali seria campo com valor de outra origem.
   // ─── Página ou WABA, só no clique-para-WhatsApp (#2098) ────────────────────
   //
   // A Meta cobra UM dos dois apenas quando a origem é `business_messaging` +
@@ -201,9 +199,27 @@ async function enviar(
       });
   }
 
-  // Array de propósito: o formato aceita múltiplos valores por campo, e mandar
-  // string crua onde ele espera lista é aceito com aviso e ignorado no match.
-  if (conversao.telefone) userData.ph = [hash(conversao.telefone)];
+  // ─── O que o CRM sabe, e só o que a ETAPA pediu (#5391) ───────────────────
+  //
+  // A escolha da regra vem em `conversao.identificadores`. Sem ela, o padrão é
+  // o payload de hoje (`ph` + a identidade de página acima): este transporte
+  // entrou antes da tela, e ligar a lista não pode ser pré-requisito para o
+  // evento continuar saindo. Com ela, sai exatamente o que foi escolhido —
+  // identificador fora da lista não vira campo, e dado ausente não vira hash de
+  // string vazia (`identificadores-do-envio.ts`).
+  const escolhidos = normalizarEscolhidos(
+    conversao.identificadores,
+    IDENTIFICADORES_DA_META,
+    ["ph", "fbc", "fbp"],
+  );
+  Object.assign(
+    userData,
+    montarUserDataDaMeta(escolhidos, {
+      telefone: conversao.telefone,
+      ...(comClique ? {} : { fbc: identidadeDoNavegador?.fbc, fbp: identidadeDoNavegador?.fbp }),
+      ...conversao.dadosDoContato,
+    }),
+  );
 
   const customData: Record<string, unknown> = {};
   if (ehCompra && conversao.valorCentavos !== null) {
@@ -311,4 +327,9 @@ export const transporteMeta: TransporteDeConversao = {
 };
 
 /** Exportados para o teste poder vigiar as regras sem falar com a rede. */
-export const INTERNOS = { hash, classifica4xx, IDADE_MAXIMA_MS, VERSAO_DA_API } as const;
+export const INTERNOS = {
+  hash: hashDoValor,
+  classifica4xx,
+  IDADE_MAXIMA_MS,
+  VERSAO_DA_API,
+} as const;

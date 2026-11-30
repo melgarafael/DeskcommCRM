@@ -109,6 +109,28 @@ interface LinhaDaRegra {
 const COLUNAS =
   "id, stage_id, event_name, label, google_action_id, google_customer_id, google_login_customer_id, category, included_in_conversions, channel, enabled, configured_at";
 
+/**
+ * A lista de identificadores da etapa (#5391), ou `undefined`. Mesma leitura
+ * tolerante de `regras-meta.ts`: coluna ausente (fatia da configuração ainda
+ * aberta) = padrão de hoje, não erro.
+ */
+export async function lerIdentificadoresDaRegraGoogle(
+  admin: SupabaseClient,
+  organizationId: string,
+  stageId: string,
+): Promise<readonly string[] | undefined> {
+  const { data, error } = await admin
+    .from("google_ads_conversion_rules")
+    .select("identificadores")
+    .eq("organization_id", organizationId)
+    .eq("stage_id", stageId)
+    .maybeSingle();
+  if (error) return undefined;
+  const valor = (data as { identificadores?: unknown } | null)?.identificadores;
+  if (!Array.isArray(valor)) return undefined;
+  return valor.filter((item): item is string => typeof item === "string");
+}
+
 function paraRegra(l: LinhaDaRegra): RegraDeConversaoGoogle {
   return {
     id: l.id,

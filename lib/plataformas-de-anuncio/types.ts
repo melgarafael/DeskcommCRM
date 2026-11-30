@@ -1,3 +1,5 @@
+import type { DadosDoContato } from "@/lib/conversoes/identificadores-do-envio";
+
 import type { IdentificadoresGoogle } from "./google/identificadores";
 
 /**
@@ -102,6 +104,19 @@ export interface ConversaoOffline {
   identificadoresGoogle?: IdentificadoresGoogle;
   /** E.164 sem `+`, ainda EM CLARO: o hash é responsabilidade do transporte. */
   telefone: string | null;
+  /**
+   * Os identificadores que a REGRA DA ETAPA escolheu (#5391), no vocabulário
+   * de `lib/conversoes/identificadores-do-envio.ts`. Ausente = padrão de hoje,
+   * não lista vazia: é o que permite este transporte entrar antes da fatia da
+   * configuração sem mudar um único byte do que já sai.
+   */
+  identificadores?: readonly string[];
+  /**
+   * Os dados do contato que os identificadores escolhidos podem usar. Vem em
+   * claro do CRM; quem decide o FORMATO (hash, normalização, em claro) é o
+   * transporte de cada plataforma.
+   */
+  dadosDoContato?: DadosDoContato;
   valorCentavos: number | null;
   moeda: string;
   /**

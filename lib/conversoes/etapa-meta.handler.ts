@@ -22,7 +22,11 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarConversao } from "./envio.handler";
 import { lerRegistro } from "./registro-de-envio";
-import { ehEventoDeEtapaMeta, lerRegraMetaDaEtapa } from "./regras-meta";
+import {
+  ehEventoDeEtapaMeta,
+  lerIdentificadoresDaRegraMeta,
+  lerRegraMetaDaEtapa,
+} from "./regras-meta";
 
 const KEY = "conversoes.etapa_meta";
 const ignorar = (detail: string): HandlerResult => ({
@@ -36,8 +40,14 @@ async function enviar(
   evento: `MetaEtapa:${string}`,
   ocorridoEm: string,
   eventoMeta: string,
+  identificadores?: readonly string[],
 ): Promise<HandlerResult> {
-  const resultado = await processarConversao(row, { ocorridoEm, evento, eventoMeta });
+  const resultado = await processarConversao(row, {
+    ocorridoEm,
+    evento,
+    eventoMeta,
+    ...(identificadores ? { identificadores } : {}),
+  });
   return { ...resultado, consumer_key: KEY };
 }
 
@@ -88,7 +98,14 @@ async function handle(row: EventRow): Promise<HandlerResult> {
     if (erroEtapa) throw erroEtapa;
     if (!etapa) return ignorar("etapa_invalida");
 
-    return await enviar(row, regra.eventName, row.created_at, regra.metaEvent);
+    // A escolha da etapa viaja com o evento (#5391). Fica fora do reenvio: ele
+    // repete o que foi registrado, e a regra de agora pode ser outra.
+    const identificadores = await lerIdentificadoresDaRegraMeta(
+      admin,
+      row.organization_id,
+      etapaId.data,
+    );
+    return await enviar(row, regra.eventName, row.created_at, regra.metaEvent, identificadores);
   } catch {
     return {
       consumer_key: KEY,

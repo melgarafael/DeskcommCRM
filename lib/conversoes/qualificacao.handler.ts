@@ -29,6 +29,7 @@ import {
   canalAtende,
   canalDoLead,
   ehEventoDeEtapa,
+  lerIdentificadoresDaRegraGoogle,
   lerRegrasDaEtapa,
   selecionarRegraGoogle,
   type RegraDeConversaoGoogle,
@@ -47,11 +48,13 @@ async function enviar(
   ocorridoEm: string,
   googleActionId: string,
   regra?: RegraDeConversaoGoogle,
+  identificadores?: readonly string[],
 ): Promise<HandlerResult> {
   const resultado = await processarConversao(row, {
     ocorridoEm,
     googleActionId,
     evento: evento as NomeDoEvento,
+    ...(identificadores ? { identificadores } : {}),
     ...(regra
       ? {
           googleDestinationExplicit: regra.googleCustomerId != null,
@@ -177,7 +180,19 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       if (!canalAtende(regra.channel, canal)) return ignorar("canal_fora_da_regra");
     }
 
-    return await enviar(row, regra.eventName, row.created_at, regra.googleActionId, regra);
+    const identificadores = await lerIdentificadoresDaRegraGoogle(
+      admin,
+      row.organization_id,
+      etapaId.data,
+    );
+    return await enviar(
+      row,
+      regra.eventName,
+      row.created_at,
+      regra.googleActionId,
+      regra,
+      identificadores,
+    );
   } catch {
     return {
       consumer_key: KEY,

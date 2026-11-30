@@ -132,7 +132,7 @@ interface EventoEnviado {
   event_name: string;
   event_id: string;
   action_source: string;
-  user_data: { ctwa_clid?: string; ph?: string[] };
+  user_data: { ctwa_clid?: string; ph?: string[]; em?: string[]; fn?: string[] };
   custom_data?: unknown;
 }
 
@@ -199,6 +199,42 @@ describe("negócio de anúncio da Meta entra numa etapa com regra", () => {
 
     expect(r.detail).toBe("ja_enviada");
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("os identificadores que a etapa escolheu (#5391)", () => {
+  const comEmail = {
+    phone_number: "5511988887777",
+    name: "Maria Silva",
+    email: "maria@exemplo.com",
+    source_metadata: { ad_platform: "site", ad_source_id: null, utm_source: "instagram" },
+  };
+
+  it("a lista gravada na regra é a que sai no user_data", async () => {
+    base(comEmail);
+    tabelas.meta_ads_conversion_rules = regra({ identificadores: ["ph", "em", "fn"] });
+    const spy = aceito();
+
+    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    const [evento] = enviados(spy);
+    expect(evento?.user_data.ph).toHaveLength(1);
+    expect(evento?.user_data.em).toHaveLength(1);
+    expect(evento?.user_data.fn).toHaveLength(1);
+    // `ln` não foi escolhido, ainda que o contato tenha "Silva" no nome.
+    expect(evento?.user_data).not.toHaveProperty("ln");
+  });
+
+  it("contato anonimizado não leva o dado novo escolhido", async () => {
+    base({ ...comEmail, is_anonymized: true });
+    tabelas.meta_ads_conversion_rules = regra({ identificadores: ["ph", "em"] });
+    const spy = aceito();
+
+    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    const [evento] = enviados(spy);
+    expect(evento?.user_data.ph).toHaveLength(1);
+    expect(evento?.user_data).not.toHaveProperty("em");
   });
 });
 
