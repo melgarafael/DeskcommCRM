@@ -13542,8 +13542,8 @@ grant  execute on function public.fn_gasto_de_ia_do_mes(uuid)
 notify pgrst, 'reload schema';
 
 
--- ---- o teto de respostas do TikTok vira invariante do banco (migration 9480, A21) ----
--- Espelho de supabase/migrations/20261125170000_9480_limite_da_rede_na_insercao.sql.
+-- ---- o teto de respostas do TikTok vira invariante do banco (migration 9594, A21) ----
+-- Espelho de supabase/migrations/20261130120000_9594_limite_da_rede_na_insercao.sql.
 -- Cria função, por isso entra ANTES da VARREDURA anon (as duas são security invoker).
 create or replace function public.fn_respostas_na_janela(
   p_org uuid,
