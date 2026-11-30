@@ -118,14 +118,18 @@ export function normalizarLocal(bruto: unknown): string | null {
 /**
  * CEP (`zp`): minúsculas, sem espaço e sem traço. `01310-100` vira `01310100`.
  *
- * Divergência conhecida: o SDK da Meta corta no primeiro traço, o que é a
- * regra do ZIP+4 americano e deixaria um CEP brasileiro com cinco dígitos. A
- * página só pede os cinco primeiros para os Estados Unidos; para os outros
- * países, o código inteiro sem espaço nem traço.
+ * A página dá uma regra por país: nos Estados Unidos vão só os cinco primeiros
+ * dígitos (`90210-1234` vira `90210`); nos outros, o código inteiro. Por isso a
+ * função recebe o país. Sem país conhecido vai o código inteiro: é o caso comum
+ * aqui, e cortar um CEP brasileiro em cinco dígitos o estragaria.
+ *
+ * Divergência conhecida: o SDK da Meta corta no primeiro traço para qualquer
+ * país, o que deixaria `01310-100` como `01310`. Vale a página.
  */
-export function normalizarCep(bruto: unknown): string | null {
+export function normalizarCep(bruto: unknown, pais?: unknown): string | null {
   const valor = texto(bruto)?.toLowerCase().replace(/[\s-]/g, "");
-  return valor && valor.length >= 2 ? valor : null;
+  if (!valor || valor.length < 2) return null;
+  return normalizarPais(pais) === "us" ? valor.slice(0, 5) : valor;
 }
 
 /** País (`country`): as duas letras da ISO 3166-1, em minúsculas. `BR` vira `br`. */
@@ -183,29 +187,49 @@ export const IDENTIFICADORES_COM_HASH = [
 
 export type IdentificadorComHash = (typeof IDENTIFICADORES_COM_HASH)[number];
 
-const NORMALIZADORES: Record<IdentificadorComHash, (bruto: unknown) => string | null> = {
+/**
+ * O que uma regra pode precisar saber além do próprio valor. Hoje é só o país
+ * do contato, e só o CEP olha para ele.
+ */
+export interface ContextoDoIdentificador {
+  pais?: unknown;
+}
+
+type Normalizador = (bruto: unknown, contexto?: ContextoDoIdentificador) => string | null;
+
+// `db` e `zp` vão embrulhados de propósito: o segundo parâmetro de cada função
+// é outra coisa (o relógio, o país), e o contexto não pode cair nele por posição.
+const NORMALIZADORES: Record<IdentificadorComHash, Normalizador> = {
   ph: telefoneSoDigitos,
   em: normalizarEmail,
   fn: normalizarNome,
   ln: normalizarNome,
-  db: normalizarNascimento,
+  db: (bruto) => normalizarNascimento(bruto),
   ct: normalizarLocal,
   st: normalizarLocal,
-  zp: normalizarCep,
+  zp: (bruto, contexto) => normalizarCep(bruto, contexto?.pais),
   country: normalizarPais,
   external_id: normalizarIdExterno,
 };
 
 /** O valor preparado como a plataforma o espera ANTES do hash, ou `null`. */
-export function normalizarIdentificador(tipo: IdentificadorComHash, bruto: unknown): string | null {
-  return NORMALIZADORES[tipo](bruto);
+export function normalizarIdentificador(
+  tipo: IdentificadorComHash,
+  bruto: unknown,
+  contexto?: ContextoDoIdentificador,
+): string | null {
+  return NORMALIZADORES[tipo](bruto, contexto);
 }
 
 /**
  * O identificador pronto para o `user_data`: preparado e em SHA-256. `null`
  * quando não há dado utilizável — e aí o campo não vai.
  */
-export function identificadorEmHash(tipo: IdentificadorComHash, bruto: unknown): string | null {
-  const valor = normalizarIdentificador(tipo, bruto);
+export function identificadorEmHash(
+  tipo: IdentificadorComHash,
+  bruto: unknown,
+  contexto?: ContextoDoIdentificador,
+): string | null {
+  const valor = normalizarIdentificador(tipo, bruto, contexto);
   return valor === null ? null : sha256Hex(valor);
 }

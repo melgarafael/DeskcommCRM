@@ -208,9 +208,23 @@ describe("CEP", () => {
     expect(normalizarCep("SW1A 1AA")).toBe("sw1a1aa");
   });
 
+  it("nos Estados Unidos vão só os cinco primeiros dígitos, e é o país que decide", () => {
+    expect(normalizarCep("90210-1234", "US")).toBe("90210");
+    expect(normalizarCep("90210", " us ")).toBe("90210");
+    // O mesmo traço, em outro país, não corta nada.
+    expect(normalizarCep("01310-100", "BR")).toBe("01310100");
+  });
+
+  it("sem país conhecido o código vai inteiro: não se adivinha que é americano", () => {
+    expect(normalizarCep("90210-1234")).toBe("902101234");
+    expect(normalizarCep("90210-1234", null)).toBe("902101234");
+    expect(normalizarCep("90210-1234", "Estados Unidos")).toBe("902101234");
+  });
+
   it("curto demais não vira identificador", () => {
     expect(normalizarCep("1")).toBeNull();
     expect(normalizarCep("-")).toBeNull();
+    expect(normalizarCep("1", "US")).toBeNull();
   });
 });
 
@@ -291,6 +305,24 @@ describe("a porta única: identificador pelo nome que a plataforma usa", () => {
     expect(normalizarIdentificador("em", "A@B.co")).toBe("a@b.co");
     expect(normalizarIdentificador("zp", "01310-100")).toBe("01310100");
     expect(normalizarIdentificador("country", "br")).toBe("br");
+  });
+
+  it("o país do contato chega ao CEP, e só a ele", () => {
+    expect(normalizarIdentificador("zp", "90210-1234", { pais: "US" })).toBe("90210");
+    expect(identificadorEmHash("zp", "90210-1234", { pais: "US" })).toBe(
+      "b83c588da0c6931625f42e0948054a3ade722bfd02c27816305742ed7390ac6c",
+    );
+    expect(identificadorEmHash("zp", "01310-100", { pais: "BR" })).toBe(
+      "9a4a139dfbfcd2fc89a3cb4302dad65a35abd8d29a56c09a962b69c5cf3bca40",
+    );
+    // Quem não usa o país dá o mesmo hash com ele ou sem ele. O nascimento é o
+    // caso que importa: o segundo parâmetro dele é o relógio, não o contexto.
+    expect(identificadorEmHash("db", "1997-02-16", { pais: "US" })).toBe(
+      "01acdbf6ec7b4f478a225f1a246e5d6767eeab1a7ffa17f025265b5b94f40f0c",
+    );
+    expect(identificadorEmHash("ph", "+1 (650) 555-1212", { pais: "US" })).toBe(
+      "e323ec626319ca94ee8bff2e4c87cf613be6ea19919ed1364124e16807ab3176",
+    );
   });
 
   it.each(IDENTIFICADORES_COM_HASH)(
