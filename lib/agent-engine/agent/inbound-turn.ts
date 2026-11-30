@@ -71,6 +71,7 @@ import {
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
 import { esperarMidiaDerivavel } from './espera-da-midia';
+import { derivacaoPendenteDoGatilho, marcarRespostaSemTexto } from '@/lib/escalacao/handoff-tecnico';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
@@ -3578,6 +3579,35 @@ async function executarTurnoDoAgente(
     // turno a lia como `[audio]`, a resposta saía sem o conteúdo e o job dela se
     // calava: o cliente ficava sem a resposta ao áudio. Medido em
     // `tests/invariants/midia-tardia-depois-da-leitura.test.ts`.
+    // ─── O ÁUDIO QUE É O PRÓPRIO GATILHO E NÃO DERIVOU A TEMPO (#5309) ──────
+    //
+    // Estourar o teto deixava a resposta sair sem o texto ("recebi um áudio e
+    // por aqui eu não consigo ouvi-lo") e NADA acontecia quando a transcrição
+    // ficava pronta 14 minutos depois: a reação do worker só olhava a marca de
+    // handoff, e não houve handoff. A marca abaixo é o rastro que faltava —
+    // `message_id` do áudio e o job DESTE turno, que é o que a régua
+    // `ultimaInboundJaRespondida` precisa ignorar no turno tardio. Só quando a
+    // derivação do gatilho ainda está ABERTA: áudio já transcrito não deixa
+    // marca, e `failed`/`skipped` terminal também não (não há o que esperar).
+    if (
+      espera.desfecho === 'teto_da_espera' &&
+      liveJob().kind === 'inbound_turn' &&
+      input.inboundMessageId !== undefined
+    ) {
+      const pendenteDoGatilho = await derivacaoPendenteDoGatilho(
+        pool,
+        tenantId,
+        input.inboundMessageId,
+      );
+      if (pendenteDoGatilho) {
+        await marcarRespostaSemTexto(pool, {
+          organizationId: tenantId,
+          conversationId: input.conversationId,
+          messageId: pendenteDoGatilho.messageId,
+          jobId: liveJob().id,
+        });
+      }
+    }
     if (espera.desfecho === 'derivacao_concluida' && liveJob().kind === 'inbound_turn') {
       await anotarUltimaInboundVista(
         pool,
@@ -8831,7 +8861,13 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       conversationId: payload.conversation_id,
       jobId: job.id,
     };
-    if (await ultimaInboundJaRespondida(pool, alvo)) {
+    if (
+      await ultimaInboundJaRespondida(pool, alvo, {
+        ...(payload.inbound_message_id !== undefined && payload.inbound_message_id !== null
+          ? { inboundMessageId: payload.inbound_message_id }
+          : {}),
+      })
+    ) {
       deps.log.info('turno pulado — outro turno já viu e respondeu a última mensagem do cliente', {
         job_id: job.id,
         conversation_id: payload.conversation_id,

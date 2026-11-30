@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": false
+  },
+  "include": [
+    "next-env.d.ts",
+    "types/**/*.d.ts",
+    "lib/escalacao/handoff-tecnico.ts",
+    "lib/agent-engine/agent/turno-ja-respondido.ts",
+    "lib/agent-engine/agent/inbound-turn.ts",
+    "tests/unit/audio-tardio-ainda-e-respondido.test.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".next",
+    "dist",
+    "scripts/**"
+  ]
+}
