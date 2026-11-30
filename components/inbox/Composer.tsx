@@ -36,6 +36,7 @@ import { useSendMessage } from "@/hooks/inbox/useSendMessage";
 import { useUploadMedia, type DestinoDoUpload } from "@/hooks/inbox/useUploadMedia";
 import { useRascunhoAssistido } from "@/hooks/inbox/useRascunhoAssistido";
 import { imagemDoClipboard } from "@/lib/inbox/clipboard-image";
+import { MAX_MEDIA_MB, recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 import {
   interpolateTemplate,
   motivoDoCuringaLiteral,
@@ -487,6 +488,14 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
    */
   function escolherArquivos(files: File[]) {
     if (!files.length) return;
+    // O teto é conferido AQUI, antes de a fila existir: recusar depois do
+    // upload é a mentira que a #5305 pede para não existir (a barra anda, o
+    // arquivo sobe e só o envio falha). Mesma função do servidor, mesmo número.
+    const grande = files.find((file) => recusaDeAnexoGrande(file.size) !== null);
+    if (grande) {
+      toast.error(t(recusaDeAnexoGrande(grande.size) ?? `O arquivo excede o limite de ${MAX_MEDIA_MB} MB.`));
+      return;
+    }
     setPendingFiles(files);
     setLegendaInicial(null);
     setPendingEm(mode);

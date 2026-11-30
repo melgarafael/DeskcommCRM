@@ -7492,7 +7492,7 @@ create index if not exists idx_followup_enrollments_agent
   on followup_enrollments (agent_id);
 -- ---- bucket whatsapp-media (migration 0055) ----
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('whatsapp-media', 'whatsapp-media', false, 52428800)
+values ('whatsapp-media', 'whatsapp-media', false, 104857600)
 on conflict (id) do update set file_size_limit = excluded.file_size_limit;
 
 -- ---- media multimodal: derivado + flags (migration 0058) ----
@@ -40855,7 +40855,7 @@ grant execute on function public.fn_proposta_aloca_numero(uuid, int) to service_
 -- Bucket privado, URL sempre assinada — mesmo padrão de `lgpd-exports`
 -- (file_size_limit/allowed_mime_types inclusive; só PDF faz sentido aqui).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('propostas', 'propostas', false, 52428800, array['application/pdf'])
+values ('propostas', 'propostas', false, 104857600, array['application/pdf'])
 on conflict (id) do nothing;
 
 drop policy if exists "propostas: leitura por organizacao" on storage.objects;
@@ -43113,7 +43113,7 @@ comment on column public.conversation_notes.media_size_bytes is
   'Tamanho do arquivo gravado, em bytes — é o que o card mostra (formatBytes).';
 
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('internal-media', 'internal-media', false, 52428800)
+values ('internal-media', 'internal-media', false, 104857600)
 on conflict (id) do update set file_size_limit = excluded.file_size_limit;
 
 -- ---- bucket internal-media: sem policy, como o whatsapp-media da 0055 ----
@@ -71939,7 +71939,7 @@ create table if not exists public.crm_materiais (
   nome text not null check (length(btrim(nome)) between 1 and 200),
   storage_path text not null,
   mime text not null check (length(btrim(mime)) between 1 and 160),
-  tamanho bigint not null check (tamanho > 0 and tamanho <= 52428800),
+  tamanho bigint not null check (tamanho > 0 and tamanho <= 104857600),
   quando_enviar text not null default '',
   legenda text not null default '',
   ativo boolean not null default true,
@@ -72037,7 +72037,7 @@ values (
   'crm-materiais',
   'crm-materiais',
   false,
-  52428800,
+  104857600,
   array[
     'image/jpeg',
     'image/png',
