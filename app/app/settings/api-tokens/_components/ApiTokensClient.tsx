@@ -74,6 +74,11 @@ const SCOPES: { id: string; label: string }[] = [
   },
   { id: "contacts:read", label: "Ler contatos" },
   { id: "contacts:write", label: "Criar e editar contatos" },
+  // #4517 — pausar/retomar a IA e fechar/reabrir a conversa. Escopo separado de
+  // `contacts:write` de propósito: desligar o atendimento automático muda QUEM
+  // responde o cliente, não o cadastro. Sem esta linha, a permissão não existe
+  // para ser marcada e as quatro rotas nascem inalcançáveis em produção.
+  { id: "conversations:write", label: "Pausar e retomar a IA, encerrar e reabrir conversas" },
   { id: "leads:read", label: "Ler leads" },
   { id: "leads:write", label: "Criar e editar leads" },
   { id: "messages:read", label: "Ler mensagens" },
@@ -85,6 +90,10 @@ const SCOPES: { id: string; label: string }[] = [
   { id: "messages:write", label: "Enviar mensagens" },
   // #1613: sem esta linha o escopo existia na rota e ninguém conseguia concedê-lo.
   { id: "messages:on_behalf", label: "Integração pode enviar em nome de um atendente" },
+  {
+    id: "messages:institutional",
+    label: "Enviar avisos institucionais sem alterar a fila, SLA ou silenciar a IA",
+  },
   // #4515: registrar presença sempre foi decisão de gente, e o `mcp:write` não
   // distingue "marcar reunião" de "declarar quem faltou". Sem esta linha o
   // escopo existiria na rota e ninguém conseguiria concedê-lo — o mesmo defeito
