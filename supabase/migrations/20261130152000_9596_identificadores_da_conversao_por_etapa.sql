@@ -11,14 +11,20 @@
 -- linha de defesa, para um UPDATE manual ou uma versão futura não gravar nome
 -- que o transporte não conhece (que sairia sem erro e sem efeito).
 --
--- Padrões que preservam o comportamento de hoje:
---   * Meta: `["ph"]` — o telefone em hash que já sai. Todo dado novo começa
---     desligado.
---   * Google: `[]` — quem liga o telefone lá é `google_send_hashed_phone` na
---     conexão; a regra nova não muda aquele caminho.
+-- Padrões que preservam o comportamento de hoje, campo a campo:
+--   * Meta: `["ph","fbc","fbp"]` — o telefone em hash e os cookies do clique
+--     da PÁGINA que o lead já leva desde a #2317 (`montarUserData`). Dado que
+--     hoje NÃO sai (e-mail, nome, IP…) começa desligado.
+--   * Google: `["ph"]` — o telefone em hash que já sai quando a conexão tem
+--     `google_send_hashed_phone`; o padrão PEDIR não liga nada, quem liga é o
+--     opt-in (sem ele o payload não ganha campo nenhum).
+-- Um default mais pobre que o payload de hoje é regressão silenciosa: a regra
+-- pré-existente, que nunca escolheu nada, passa a ler o default como escolha
+-- e o campo some do evento — sai com 200, sem aviso. Preso por teste de
+-- paridade em `tests/unit/identificadores-da-conversao.test.ts`.
 
 alter table public.meta_ads_conversion_rules
-  add column if not exists identificadores jsonb not null default '["ph"]'::jsonb;
+  add column if not exists identificadores jsonb not null default '["ph","fbc","fbp"]'::jsonb;
 
 alter table public.meta_ads_conversion_rules
   drop constraint if exists meta_ads_conversion_rules_identificadores_conhecidos;
@@ -31,10 +37,10 @@ alter table public.meta_ads_conversion_rules
   );
 
 comment on column public.meta_ads_conversion_rules.identificadores is
-  'Identificadores do contato que esta etapa pede à Meta (#5391). Vocabulário em lib/conversoes/identificadores-da-conversao.ts. Default ["ph"] = o payload que já existia; dado novo nasce desligado.';
+  'Identificadores do contato que esta etapa pede à Meta (#5391). Vocabulário em lib/conversoes/identificadores-da-conversao.ts. Default ["ph","fbc","fbp"] = o payload que já existia (telefone + cookies do clique da página); dado que não sai hoje nasce desligado.';
 
 alter table public.google_ads_conversion_rules
-  add column if not exists identificadores jsonb not null default '[]'::jsonb;
+  add column if not exists identificadores jsonb not null default '["ph"]'::jsonb;
 
 alter table public.google_ads_conversion_rules
   drop constraint if exists google_ads_conversion_rules_identificadores_conhecidos;
@@ -47,7 +53,7 @@ alter table public.google_ads_conversion_rules
   );
 
 comment on column public.google_ads_conversion_rules.identificadores is
-  'Identificadores do contato que esta etapa pede ao Google Ads (#5391). Default [] = nada muda; o telefone continua dependendo de google_send_hashed_phone.';
+  'Identificadores do contato que esta etapa pede ao Google Ads (#5391). Default ["ph"] = o telefone que já sai hoje quando a conexão tem google_send_hashed_phone; sem o opt-in o padrão não acrescenta campo nenhum.';
 
 -- ─── O MÍNIMO PARA O EVENTO SAIR (#5391) ────────────────────────────────────
 --

@@ -7,8 +7,8 @@
  *    continuaria saindo só com o telefone, e ninguém saberia);
  *  - nome errado ser aceito calado (`email` em vez de `em`) — o evento sairia
  *    sem o dado, sem erro;
- *  - a regra que ninguém tocou perder o telefone: o padrão tem de continuar
- *    sendo `["ph"]`;
+ *  - a regra que ninguém tocou perder campo: o padrão tem de continuar sendo
+ *    o payload de hoje — `["ph","fbc","fbp"]` na Meta (CR do #5484);
  *  - a regra desligada apagar a escolha feita antes.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,14 +97,16 @@ describe("identificadores da conversão da Meta na gravação da regra", () => {
     );
   });
 
-  it("sem escolha, grava o payload de hoje (só o telefone) e preserva o que já estava", async () => {
+  it("sem escolha, grava o payload de hoje (telefone + cookies da página) e preserva o que já estava", async () => {
     await salvarRegrasDeConversaoMeta([regra, { ...regra, stage_id: outra }]);
     expect(mocks.upsert).toHaveBeenCalledWith(
       [
         // Já existia com ["ph","em"]: regra que ninguém tocou não perde a escolha.
         expect.objectContaining({ stage_id: stage, identificadores: ["ph", "em"] }),
-        // Nunca existiu: nasce no padrão.
-        expect.objectContaining({ stage_id: outra, identificadores: ["ph"] }),
+        // Nunca existiu: nasce no padrão = o payload de hoje (telefone +
+        // cookies da página). Default mais pobre que isso e a regra nova já
+        // nasce pedindo menos do que o transporte manda (CR do #5484).
+        expect.objectContaining({ stage_id: outra, identificadores: ["ph", "fbc", "fbp"] }),
       ],
       expect.anything(),
     );

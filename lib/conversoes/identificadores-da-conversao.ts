@@ -12,9 +12,14 @@
  *  1. Nome fora desta lista é RECUSADO, nunca ignorado: mandar `email` em vez
  *     de `em` seria um evento que a Meta descarta campo a campo, sem erro, e a
  *     pessoa acharia que estava enviando e-mail.
- *  2. O padrão de quem não mexer é o payload de HOJE — Meta: só `ph`; Google:
- *     nada (lá quem decide é `google_send_hashed_phone` na conexão). Dado novo
- *     nasce desligado, pelo mesmo princípio de `google_send_hashed_phone`.
+ *  2. O padrão de quem não mexer é o payload de HOJE, campo a campo — Meta:
+ *     `ph`, `fbc` e `fbp` (o telefone em hash e os cookies do clique da página,
+ *     que o lead já leva desde a #2317); Google: `ph` (ele só sai quando a
+ *     conexão tem `google_send_hashed_phone` — o padrão PEDIR não liga nada,
+ *     quem liga é o opt-in). Dado que hoje NÃO sai nasce desligado, pelo mesmo
+ *     princípio de `google_send_hashed_phone`. Um padrão mais pobre que o
+ *     payload de hoje é regressão silenciosa: a regra antiga passa a ler o
+ *     default como escolha e o campo some do evento com 200 no lugar.
  *  3. A lista é a fonte; o CHECK das tabelas repete os valores como segunda
  *     linha de defesa. Uma cópia só aqui evita tela, action e banco divergirem.
  *
@@ -31,8 +36,10 @@ export interface IdentificadorDaConversao {
   /** O que a pessoa lê na tela. É também a chave do dicionário de espanhol. */
   rotulo: string;
   /**
-   * Dado que hoje NÃO sai no evento. Todos nascem desligados: a regra que
-   * existia antes da #5391 continua mandando exatamente o que mandava.
+   * Dado que hoje NÃO sai no evento. Estes nascem desligados: a regra que
+   * existia antes da #5391 continua mandando exatamente o que mandava. O que
+   * JÁ sai hoje (`ph` nas duas; `fbc`/`fbp` no lead da página) é `false` e
+   * mora no padrão — deixar de fora é regressão silenciosa (CR do #5484).
    */
   dadoNovo: boolean;
 }
@@ -57,8 +64,10 @@ export const IDENTIFICADORES_DA_META: readonly IdentificadorDaConversao[] = [
   { valor: "external_id", rotulo: "Id do contato no CRM", dadoNovo: true },
   { valor: "client_ip_address", rotulo: "IP do clique", dadoNovo: true },
   { valor: "client_user_agent", rotulo: "Navegador do clique", dadoNovo: true },
-  { valor: "fbc", rotulo: "Cookie _fbc do clique", dadoNovo: true },
-  { valor: "fbp", rotulo: "Cookie _fbp do navegador", dadoNovo: true },
+  // Os cookies da PÁGINA já saem hoje (#2317, `montarUserData`): não são
+  // "dado novo", são o payload que o default tem de preservar (#5484 CR).
+  { valor: "fbc", rotulo: "Cookie _fbc do clique", dadoNovo: false },
+  { valor: "fbp", rotulo: "Cookie _fbp do navegador", dadoNovo: false },
 ] as const;
 
 /**
@@ -87,8 +96,13 @@ const POR_PLATAFORMA: Record<PlataformaDeConversao, readonly IdentificadorDaConv
 };
 
 const PADRAO: Record<PlataformaDeConversao, readonly string[]> = {
-  meta: ["ph"],
-  google: [],
+  // O payload de HOJE, não uma escolha nova: o lead que veio da página já leva
+  // `fbc`/`fbp` (montados em `montarUserData`), e o do Google já leva o
+  // telefone quando a conexão tem o opt-in. Default mais pobre que isso faz a
+  // regra pré-existente — que nunca escolheu nada — deixar de mandar o que
+  // sempre mandou, com 200 e sem aviso (era `["ph"]`/`[]` até o CR do #5484).
+  meta: ["ph", "fbc", "fbp"],
+  google: ["ph"],
 };
 
 export function identificadoresDaPlataforma(

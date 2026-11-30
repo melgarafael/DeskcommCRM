@@ -6,12 +6,15 @@
  *    escolher e-mail, nome, IP ou `fbc`);
  *  - um nome que ela NÃO conhece sendo aceito calado — o evento sairia sem o
  *    dado e ninguém veria o erro;
- *  - o padrão deixando de ser o payload de hoje (Meta só `ph`; Google nada) —
- *    ligar a issue não pode mudar quem não mexeu em nada;
+ *  - o padrão deixando de ser o payload de hoje (Meta: `ph` + os cookies da
+ *    página; Google: o `ph` que o opt-in já liga) — ligar a issue não pode
+ *    mudar quem não mexeu em nada, e um default mais pobre que o payload é a
+ *    regressão silenciosa que o CR do #5484 mediu;
  *  - o vocabulário e o banco divergindo (coluna ausente no espelho, CHECK que
  *    aceita valor fora da lista, migration repetindo número/timestamp);
  *  - rótulo novo sem espanhol no dicionário.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -34,6 +37,12 @@ import {
   valoresDosIdentificadores,
 } from "@/lib/conversoes/identificadores-da-conversao";
 import { MOTIVO_LEGIVEL } from "@/lib/conversoes/estado-da-conexao";
+import { montarUserData } from "@/lib/plataformas-de-anuncio/meta/conversions";
+import { telefoneDoEvento } from "@/lib/plataformas-de-anuncio/google/telefone";
+import type {
+  ConversaoOffline,
+  CredencialDeConversao,
+} from "@/lib/plataformas-de-anuncio/types";
 
 const RAIZ = join(__dirname, "..", "..");
 
@@ -123,19 +132,23 @@ describe("vocabulário dos identificadores da conversão", () => {
     });
   });
 
-  it("mantém o payload de hoje como padrão: Meta só o telefone, Google nada", () => {
-    expect(identificadoresPadrao("meta")).toEqual(["ph"]);
-    expect(identificadoresPadrao("google")).toEqual([]);
+  it("mantém o payload de hoje como padrão: Meta telefone + cookies da página, Google telefone", () => {
+    // O CR do #5484 mediu a regressão: com o default antigo (`["ph"]`/`[]`) a
+    // regra pré-existente passava a pedir MENOS do que o evento leva hoje —
+    // `fbc`/`fbp` sumiam do pedido na Meta e o `ph` sumia no Google. O padrão
+    // é o payload de HOJE, campo a campo.
+    expect(identificadoresPadrao("meta")).toEqual(["ph", "fbc", "fbp"]);
+    expect(identificadoresPadrao("google")).toEqual(["ph"]);
     expect(normalizarIdentificadores("meta", undefined)).toEqual({
       ok: true,
-      identificadores: ["ph"],
+      identificadores: ["ph", "fbc", "fbp"],
     });
     expect(normalizarIdentificadores("google", null)).toEqual({
       ok: true,
-      identificadores: [],
+      identificadores: ["ph"],
     });
-    // Nenhum dado novo entra no padrão: a regra que existia antes da #5391
-    // continua mandando exatamente o que mandava.
+    // Nenhum dado que HOJE não sai entra no padrão: a regra que existia antes
+    // da #5391 continua pedindo exatamente o que o transporte manda.
     for (const identificador of identificadoresDaPlataforma("meta")) {
       if (identificador.dadoNovo) expect(identificadoresPadrao("meta")).not.toContain(identificador.valor);
     }
@@ -149,8 +162,12 @@ describe("vocabulário dos identificadores da conversão", () => {
   });
 
   it("linha corrompida ou de versão futura cai no padrão em vez de derrubar a leitura", () => {
-    expect(identificadoresDaColuna("meta", ["em", "campo_que_nao_existe"])).toEqual(["ph"]);
-    expect(identificadoresDaColuna("meta", null)).toEqual(["ph"]);
+    expect(identificadoresDaColuna("meta", ["em", "campo_que_nao_existe"])).toEqual([
+      "ph",
+      "fbc",
+      "fbp",
+    ]);
+    expect(identificadoresDaColuna("meta", null)).toEqual(["ph", "fbc", "fbp"]);
     expect(identificadoresDaColuna("google", ["em"])).toEqual(["em"]);
   });
 
@@ -198,8 +215,9 @@ describe("o banco espelha o vocabulário", () => {
 
   it("o espelho não deixa a coluna nascer sem o CHECK nem com default diferente", () => {
     const espelho = readFileSync(join(RAIZ, "supabase", "baseline.sql"), "utf8");
+    expect(espelho).toContain(`identificadores jsonb not null default '["ph","fbc","fbp"]'::jsonb`);
     expect(espelho).toContain(`identificadores jsonb not null default '["ph"]'::jsonb`);
-    expect(espelho).toContain(`identificadores jsonb not null default '[]'::jsonb`);
+    expect(espelho).toContain(`identificadores_exigidos jsonb not null default '[]'::jsonb`);
   });
 });
 
@@ -332,3 +350,125 @@ describe("o banco guarda o mínimo como subconjunto do enviado", () => {
   });
 });
 
+/**
+ * A PARIDADE DO PADRÃO COM O PAYLOAD DE HOJE (CR do #5484).
+ *
+ * O efeito medido lendo os dois ramos: a migration dava às colunas os defaults
+ * `["ph"]` (Meta) e `[]` (Google), e `identificadoresDaColuna` devolve esse
+ * default para TODA regra pré-existente — a que nunca escolheu nada. Nessa
+ * leitura a regra antiga passava a DECLARAR menos do que o evento leva hoje:
+ * `fbc`/`fbp` sumiam do pedido na Meta (eles vão no lead vindo da página,
+ * #2317) e o telefone sumia no Google (ele vai quando a conexão tem o
+ * opt-in). O comentario da migration afirmava "Default [] = nada muda", que é
+ * falso nessa leitura: é a tela, a regravação preservante e o CHECK de
+ * subconjunto que consomem essa leitura.
+ *
+ * Este bloco compara o OBJETO, campo a campo: o payload que o transporte monta
+ * hoje versus o que a regra lida com coluna ausente declara. Com o default
+ * antigo ele reprova com o nome do campo que sumiu; com o novo (`["ph",
+ * "fbc","fbp"]` / `["ph"]`) fecha exato. A paridade vale nos dois estados do
+ * opt-in do Google — sem ele o payload de hoje não leva `ph` nenhum, e é o
+ * `telefoneDoEvento`, a mesma régua do envio, que diz isso.
+ */
+import { regraDeConversaoMeta, regraDeConversaoGoogle } from "../helpers/regra-de-conversao";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+
+const credencialDaMeta: CredencialDeConversao = {
+  datasetId: "123456789012345",
+  accessToken: "tok",
+  testEventCode: null,
+};
+
+const FBC = "fb.1.1700000000000.1234567890";
+const FBP = "fb.2.1700000000000.9876543210";
+const TELEFONE = "5511988887777";
+
+/** O lead que veio pela PÁGINA: sem `ctwa_clid`, com os cookies do pixel. */
+const conversaoDaPagina: ConversaoOffline = {
+  organizationId: ORG,
+  leadId: "22222222-2222-4222-8222-222222222222",
+  evento: "MetaEtapa:33333333-3333-4333-8333-333333333333",
+  eventoId: "22222222-2222-4222-8222-222222222222:MetaEtapa:33333333-3333-4333-8333-333333333333",
+  ocorridoEm: new Date("2026-11-30T12:00:00Z"),
+  cliqueDeOrigem: "",
+  identidadeDoNavegador: { fbc: FBC, fbp: FBP },
+  telefone: TELEFONE,
+  valorCentavos: null,
+  moeda: "BRL",
+};
+
+describe("a regra pré-existente declara exatamente o payload de hoje (CR do #5484)", () => {
+  it("META: coluna ausente lê o OBJETO do `user_data` de hoje, campo a campo", () => {
+    // A regra que existia antes da #5391 (a coluna vem `null` do banco).
+    const regra = regraDeConversaoMeta({
+      id: "44444444-4444-4444-8444-444444444444",
+      stageId: "33333333-3333-4333-8333-333333333333",
+      metaEvent: "QualifiedLead",
+      identificadores: null as unknown as string[],
+    });
+
+    // O payload de hoje é a montagem do transporte, não uma lista paralela.
+    const payloadDeHoje = montarUserData(credencialDaMeta, conversaoDaPagina);
+    const vocabulario = valoresDosIdentificadores("meta");
+    const camposHoje = Object.fromEntries(
+      Object.entries(payloadDeHoje).filter(([chave]) => vocabulario.includes(chave)),
+    );
+
+    // OBJETO contra OBJETO, campo a campo: nem campo a mais (o default virou
+    // escolha nova), nem a menos (o default não pode apagar o que já sai).
+    expect([...regra.identificadores].sort()).toEqual(Object.keys(camposHoje).sort());
+    expect(regra.identificadores).toContain("ph");
+    expect(payloadDeHoje.ph).toEqual([telefoneDoEventoHash(TELEFONE)]);
+    expect(payloadDeHoje.fbc, "o default antigo sumia com o fbc do lead da página").toBe(FBC);
+    expect(payloadDeHoje.fbp, "o default antigo sumia com o fbp do lead da página").toBe(FBP);
+  });
+
+  it("GOOGLE: coluna ausente lê o telefone que o opt-in já liga hoje, nos dois estados", () => {
+    const regraSemEscolha = () =>
+      regraDeConversaoGoogle({
+        id: "55555555-5555-5555-8555-555555555555",
+        stageId: "33333333-3333-4333-8333-333333333333",
+        identificadores: null as unknown as string[],
+      });
+
+    // Com o opt-in, o payload de HOJE leva o telefone em hash — com o default
+    // antigo (`[]`) a regra pré-existente declarava vazio e o campo sumia da
+    // leitura com 200 no lugar.
+    expect(telefoneDoEvento(true, TELEFONE)).toMatch(/^[0-9a-f]{64}$/);
+    expect(regraSemEscolha().identificadores).toEqual(["ph"]);
+    // Sem o opt-in o payload não leva `ph` nenhum, e a declaração não acrescenta
+    // nada que o transporte não mande: quem liga é a conexão, não a regra.
+    expect(telefoneDoEvento(false, TELEFONE)).toBeNull();
+    // O default pedir `ph` é inerte sem o opt-in: a paridade é do objeto que
+    // sai, e ele continua sem `userIdentifiers` quando `enviarTelefone` é falso.
+    expect(regraSemEscolha().identificadores).toEqual(["ph"]);
+    expect(regraSemEscolha().identificadoresExigidos).toEqual([]);
+  });
+
+  it("a migration e o espelho carregam o default novo e o comentário honesto", () => {
+    const daIssue = readdirSync(join(RAIZ, "supabase", "migrations"))
+      .filter((f) => f.includes("identificadores_da_conversao"));
+    expect(daIssue).toHaveLength(1);
+    const migracao = readFileSync(join(RAIZ, "supabase", "migrations", daIssue[0] ?? ""), "utf8");
+    const espelho = readFileSync(join(RAIZ, "supabase", "baseline.sql"), "utf8");
+    for (const texto of [migracao, espelho]) {
+      expect(texto).toContain(
+        `identificadores jsonb not null default '["ph","fbc","fbp"]'::jsonb`,
+      );
+      // A frase falsa que o CR pegou: `[]` no Google não era "nada muda" — era
+      // o telefone sumindo da leitura da regra pré-existente.
+      expect(texto, "o comentário da coluna não pode prometer o que o default não faz").not.toContain(
+        "= nada muda",
+      );
+    }
+    // O default do Google no espelho é `["ph"]`, e o `[]` que sobrou é só o do
+    // exigido (sem mínimo = o comportamento de hoje, esse sim é honesto).
+    expect(migracao.match(/identificadores jsonb not null default '\["ph"\]'::jsonb/g)).toHaveLength(1);
+  });
+});
+
+/** Mesma regra de `montarUserData`: normaliza e SHA-256 (a função é privada). */
+function telefoneDoEventoHash(telefone: string): string {
+  return createHash("sha256").update(telefone.trim().toLowerCase()).digest("hex");
+}
