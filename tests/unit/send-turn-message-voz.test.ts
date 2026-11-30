@@ -137,6 +137,9 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
     expect(payload.media_storage_path).toBe("org1/conv1/voz-agente-job1-1.mp3");
     expect(payload.media_mime).toBe("audio/mpeg");
     expect(ctx.aiVoiceDerivedText).toBe("Texto original 🎉");
+    // #5302 — o texto da nota de voz mora só na transcrição; com `body` ele
+    // aparecia duas vezes no balão do Inbox e no histórico do agente.
+    expect(payload.body).toBeUndefined();
 
     // sintetizouAgora:true — a chamada ao ElevenLabs de fato aconteceu agora,
     // então o custo precisa entrar no orçamento. `jobId` incluso: achado na

@@ -186,7 +186,12 @@ export function corpoDoEnvio(
             }
         : { type: 'text' as const }),
     // Foto sem legenda vai sem `body`: o schema do envio pede corpo não vazio.
-    ...(input.body !== '' || !input.media ? { body: input.body } : {}),
+    // Nota de voz também vai sem `body` (#5302): o texto dela já é gravado como
+    // transcrição (`aiVoiceDerivedText` → `media_derived_text`), e repeti-lo no
+    // corpo mostrava o texto duas vezes no balão e no histórico do agente. A
+    // régua é a voz RESOLVIDA: se a síntese falhou, `voz` vem undefined e a
+    // resposta sai como texto, com o corpo.
+    ...(!voz && (input.body !== '' || !input.media) ? { body: input.body } : {}),
     metadata: {
       idempotency_key: idempotencyKey,
       ...(input.materialId ? { material_id: input.materialId } : {}),

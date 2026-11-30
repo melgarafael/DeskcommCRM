@@ -24,6 +24,18 @@ import { VideoMedia } from "./VideoMedia";
 const TETO_AVISO_TRANSCREVENDO_MS = 10 * 60_000;
 
 /**
+ * O texto que o balão mostra como "Transcrição" do áudio, ou null. O
+ * MessageBubble usa a mesma régua para não repetir o `body` embaixo (#5302).
+ */
+export function transcricaoDoAudio(message: Message): string | null {
+  const transcricao = message.media_derived_text?.trim();
+  return message.type === "audio" && message.media_derived_status === "ready" &&
+    transcricao && transcricao !== MARCADOR_NAO_LIDA
+    ? transcricao
+    : null;
+}
+
+/**
  * Dispatcher de mídia por message.type (Onda 1). Tipo com mídia mas sem
  * renderer dedicado (location/contact futuros) cai no DocumentCard —
  * sempre dá pro atendente baixar o arquivo.
@@ -44,10 +56,7 @@ export function MediaRenderer({
     case "sticker":
       return <StickerMedia messageId={message.id} />;
     case "audio": {
-      const pronto = message.media_derived_status === "ready";
-      const transcricao = message.media_derived_text?.trim();
-      const texto =
-        pronto && transcricao && transcricao !== MARCADOR_NAO_LIDA ? transcricao : null;
+      const texto = transcricaoDoAudio(message);
       // O worker não grava "pending": a linha nasce com status null e só o
       // worker muda — terminou quando o status entra em DERIVACAO_TERMINADA
       // (ready/failed/skipped). Null portanto significa "ainda processando",
