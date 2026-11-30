@@ -7,26 +7,24 @@
  * se mede é a CONTAGEM de leituras, não o tempo.
  *
  * Os dois lados:
- *  - push: a saída sai pelo canal, e o banco é lido UMA vez (a recuperação da conexão);
+ *  - push: o canal só ACORDA o stream; a saída sai da leitura do banco que o sinal dispara (uma
+ *    na recuperação da conexão, mais uma por sinal, com rajadas agrupadas);
  *  - fallback: sem canal, a saída sai pela leitura periódica, e o stream avisa `: modo=fallback`.
+ *
+ * O que vai na tela vem SEMPRE do banco: um broadcast com texto no payload não vira mensagem.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { abrirFluxoDeEventos } from "@/lib/channels/webchat/eventos";
-import {
-  canalAoVivo,
-  publicarSaida,
-  topicoDoVisitante,
-  type SaidaAoVivo,
-} from "@/lib/channels/webchat/saidas-ao-vivo";
+import { canalAoVivo, publicarSaida, topicoDoVisitante } from "@/lib/channels/webchat/saidas-ao-vivo";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CS = "11111111-1111-4111-8111-111111111111";
 const VIS = "44444444-4444-4444-8444-444444444444";
 const CONV = "55555555-5555-4555-8555-555555555555";
 
-/** Saída `sent` que o dublê devolve na leitura por fallback. */
-const SAIDA: SaidaAoVivo = { id: "saida-1", texto: "oi", em: "2026-11-20T12:00:00.000Z" };
+/** Saída `sent` que o dublê devolve na leitura do banco. */
+const SAIDA = { id: "saida-1", texto: "oi", em: "2026-11-20T12:00:00.000Z" };
 
 interface Duble {
   leituras: number;
@@ -90,17 +88,17 @@ function adminDeTeste(d: Duble) {
   return cliente as never;
 }
 
-/** Canal de push de mentira: guarda quem assinou e entrega quando o teste manda. */
+/** Canal de push de mentira: guarda quem assinou e sinaliza quando o teste manda. */
 function canalDeTeste() {
-  const estado: { aoSaida: ((s: SaidaAoVivo) => void) | null; assinou: boolean; cancelou: boolean } = {
-    aoSaida: null,
+  const estado: { aoSinal: (() => void) | null; assinou: boolean; cancelou: boolean } = {
+    aoSinal: null,
     assinou: false,
     cancelou: false,
   };
   const canal = {
-    async assinar(p: { aoSaida: (s: SaidaAoVivo) => void }) {
+    async assinar(p: { aoSinal: () => void }) {
       estado.assinou = true;
-      estado.aoSaida = p.aoSaida;
+      estado.aoSinal = p.aoSinal;
       return {
         cancelar() {
           estado.cancelou = true;
@@ -111,7 +109,9 @@ function canalDeTeste() {
   return { canal, estado };
 }
 
-function abrir(duble: Duble, canal: ReturnType<typeof canalDeTeste>["canal"] | null, ms = 150) {
+type CanalDoTeste = NonNullable<Parameters<typeof abrirFluxoDeEventos>[0]["canal"]>;
+
+function abrir(duble: Duble, canal: CanalDoTeste | null, ms = 150, intervaloMinimoMs = 0) {
   return abrirFluxoDeEventos({
     admin: adminDeTeste(duble),
     organizationId: ORG,
@@ -121,6 +121,7 @@ function abrir(duble: Duble, canal: ReturnType<typeof canalDeTeste>["canal"] | n
     duracaoMs: ms,
     intervaloMs: 10,
     intervaloDeSegurancaMs: 10_000,
+    intervaloMinimoMs,
   });
 }
 
@@ -132,24 +133,85 @@ function idsEntregues(texto: string): string[] {
 }
 
 describe("stream de eventos do chat no site: push com fallback medido", () => {
-  it("com o canal de pé, a saída sai por push e o banco é lido uma vez só (a recuperação)", async () => {
-    // A recuperação da conexão vem vazia: quem entrega é o PUSH.
+  it("com o canal de pé, o sinal acorda UMA leitura e a saída sai do banco", async () => {
+    // A recuperação da conexão vem vazia: quem dispara a entrega é o SINAL.
     const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: 1 };
     const { canal, estado } = canalDeTeste();
     const fluxo = abrir(duble, canal);
 
-    // O push chega com o stream já aberto: é o caminho quente.
+    // O sinal chega com o stream já aberto: é o caminho quente.
     await new Promise((r) => setTimeout(r, 30));
-    estado.aoSaida?.(SAIDA);
+    estado.aoSinal?.();
 
     const texto = await new Response(fluxo).text();
 
     expect(texto).toContain(": modo=push");
-    // UMA leitura: a recuperação da conexão. Nenhuma leitura periódica no caminho quente.
-    expect(duble.leituras).toBe(1);
+    // A recuperação da conexão mais UMA leitura pelo sinal. Nenhuma leitura periódica.
+    expect(duble.leituras).toBe(2);
     expect(idsEntregues(texto)).toEqual([SAIDA.id]);
+    expect(texto).toContain(`"texto":"${SAIDA.texto}"`);
     expect(duble.entregues.length).toBe(1);
     expect(estado.cancelou).toBe(true);
+  });
+
+  it("broadcast com texto no payload não vira mensagem: o que sai na tela vem só do banco", async () => {
+    // O banco não tem nada `sent` para este visitante, em nenhuma leitura.
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: Number.POSITIVE_INFINITY };
+    let aoBroadcast: ((m: { payload?: unknown }) => void) | null = null;
+    const cliente = {
+      channel: () => {
+        const c = {
+          on: (_tipo: string, _filtro: unknown, cb: (m: { payload?: unknown }) => void) => {
+            aoBroadcast = cb;
+            return c;
+          },
+          subscribe: (cb: (estado: string) => void) => {
+            cb("SUBSCRIBED");
+            return c;
+          },
+        };
+        return c;
+      },
+      removeChannel: async () => "ok",
+    };
+    const fluxo = abrir(duble, canalAoVivo(cliente as never));
+
+    await new Promise((r) => setTimeout(r, 30));
+    (aoBroadcast as ((m: { payload?: unknown }) => void) | null)?.({
+      payload: { id: "forjada", texto: "mensagem que o banco não tem", em: SAIDA.em },
+    });
+
+    const texto = await new Response(fluxo).text();
+
+    expect(texto).toContain(": modo=push");
+    expect(idsEntregues(texto)).toEqual([]);
+    expect(texto).not.toContain("forjada");
+    expect(texto).not.toContain("mensagem que o banco não tem");
+    // O sinal ainda acordou a leitura: recuperação + 1.
+    expect(duble.leituras).toBe(2);
+  });
+
+  it("rajada de sinais vira poucas leituras: no máximo uma por intervalo mínimo", async () => {
+    const duble: Duble = { leituras: 0, entregues: [], vaziasAntesDaSaida: Number.POSITIVE_INFINITY };
+    const { canal, estado } = canalDeTeste();
+    const fluxo = abrir(duble, canal, 200, 60);
+
+    let sinais = 0;
+    const rajada = (async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 30; i++) {
+        estado.aoSinal?.();
+        sinais += 1;
+        await new Promise((r) => setTimeout(r, 4));
+      }
+    })();
+
+    await new Response(fluxo).text();
+    await rajada;
+
+    expect(sinais).toBe(30);
+    // 200 ms de janela com 60 ms entre leituras: a recuperação e no máximo 4 acordadas.
+    expect(duble.leituras).toBeLessThanOrEqual(5);
   });
 
   it("sem canal (não conectou), o fallback entrega pela leitura periódica e o stream avisa", async () => {
@@ -173,7 +235,7 @@ describe("stream de eventos do chat no site: push com fallback medido", () => {
 });
 
 describe("publicar a saída para o visitante", () => {
-  it("publica no tópico do VISITANTE (não da conversa) e fecha o canal", async () => {
+  it("publica um sinal VAZIO no tópico do VISITANTE (não da conversa) e fecha o canal", async () => {
     const enviados: Array<{ topico?: string; payload?: unknown }> = [];
     let removido = false;
     const cliente = {
@@ -201,11 +263,11 @@ describe("publicar a saída para o visitante", () => {
       organizationId: ORG,
       channelSessionId: CS,
       visitanteId: VIS,
-      saida: SAIDA,
     });
 
+    // O sinal não leva id nem texto: quem acorda lê do banco.
     expect(enviados).toEqual([
-      { topico: topicoDoVisitante({ organizationId: ORG, channelSessionId: CS, visitanteId: VIS }), payload: SAIDA },
+      { topico: topicoDoVisitante({ organizationId: ORG, channelSessionId: CS, visitanteId: VIS }), payload: {} },
     ]);
     expect(enviados[0]!.topico).toContain(VIS);
     expect(enviados[0]!.topico).not.toContain(CONV);
@@ -214,7 +276,7 @@ describe("publicar a saída para o visitante", () => {
 
   it("cliente sem realtime não lança: o envio nunca depende do push", async () => {
     await expect(
-      publicarSaida({} as never, { organizationId: ORG, channelSessionId: CS, visitanteId: VIS, saida: SAIDA }),
+      publicarSaida({} as never, { organizationId: ORG, channelSessionId: CS, visitanteId: VIS }),
     ).resolves.toBeUndefined();
   });
 
@@ -237,7 +299,7 @@ describe("publicar a saída para o visitante", () => {
       organizationId: ORG,
       channelSessionId: CS,
       visitanteId: VIS,
-      aoSaida: () => undefined,
+      aoSinal: () => undefined,
     });
     expect(assinatura).toBeNull();
   });

@@ -1850,20 +1850,14 @@ export async function sendMessageHandler(
         if (erroAoMarcar?.code === "23505") ({ data: updated } = await marcarEnviada(false));
       }
       if (updated) message = updated as unknown as Message;
-      // Chat no site: a resposta ficou `sent` e o visitante a recebe por PUSH, sem o stream
-      // reler o banco. Best-effort de propósito: se o broadcast se perder, o stream relê o
-      // banco na conexão seguinte e na varredura de segurança.
+      // Chat no site: a resposta ficou `sent`, e o stream do visitante é ACORDADO para lê-la do
+      // banco. O sinal não leva a mensagem. Best-effort de propósito: se o sinal se perder, o
+      // stream relê o banco na conexão seguinte e na varredura de segurança.
       if (updated && c.channel_sessions?.provider === "webchat" && c.channel_session_id && c.provider_conversation_id) {
-        const entregue = updated as unknown as Message;
         void publicarSaida(supabase, {
           organizationId: ctx.organization_id,
           channelSessionId: c.channel_session_id,
           visitanteId: c.provider_conversation_id,
-          saida: {
-            id: entregue.id,
-            texto: entregue.body ?? "",
-            em: entregue.created_at ?? new Date().toISOString(),
-          },
         });
       }
       }

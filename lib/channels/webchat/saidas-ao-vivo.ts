@@ -10,6 +10,10 @@
  * a primeira mensagem, quando a conversa ainda não existe. Com o tópico preso à conversa, esse
  * trecho continuaria lendo o banco de 2 em 2 s.
  *
+ * O canal leva só um SINAL, nunca a mensagem: ele acorda o stream, e o stream lê do banco o que
+ * está `sent` para este visitante. O banco segue sendo a única fonte do que é entregue — o
+ * payload do broadcast é ignorado de propósito.
+ *
  * O push é BEST-EFFORT por desenho: nada aqui pode segurar ou falhar o envio. Quando o canal não
  * conecta (realtime desligado, rede, tempo esgotado), `assinar` devolve `null` e o stream cai no
  * fallback de leitura periódica. E mesmo em push, o stream relê o banco de vez em quando
@@ -25,12 +29,6 @@ const EVENTO = "mensagem";
 /** Quanto esperar o canal ficar `SUBSCRIBED` antes de desistir e cair no fallback. */
 const ESPERA_DO_CANAL_MS = 3_000;
 
-export interface SaidaAoVivo {
-  id: string;
-  texto: string;
-  em: string;
-}
-
 export interface TopicoDoVisitante {
   organizationId: string;
   channelSessionId: string;
@@ -43,23 +41,16 @@ export interface AssinaturaAoVivo {
 
 export interface CanalAoVivo {
   /**
-   * Assina as saídas deste visitante. Resolve com a assinatura quando o canal CONECTOU, e com
-   * `null` quando não conectou (aí o stream usa o fallback). Nunca rejeita.
+   * Assina o sinal deste visitante. Resolve com a assinatura quando o canal CONECTOU, e com
+   * `null` quando não conectou (aí o stream usa o fallback). Nunca rejeita. `aoSinal` não recebe
+   * nada: quem acorda lê do banco.
    */
-  assinar(p: TopicoDoVisitante & { aoSaida: (saida: SaidaAoVivo) => void }): Promise<AssinaturaAoVivo | null>;
+  assinar(p: TopicoDoVisitante & { aoSinal: () => void }): Promise<AssinaturaAoVivo | null>;
 }
 
 /** O tópico do visitante: organização e conexão entram nele para não haver colisão entre elas. */
 export function topicoDoVisitante(p: TopicoDoVisitante): string {
   return `webchat-visitante:${p.organizationId}:${p.channelSessionId}:${p.visitanteId}`;
-}
-
-/** Só o que o stream sabe usar. Payload torto é descartado, e não vira linha na tela. */
-function saidaDoPayload(bruto: unknown): SaidaAoVivo | null {
-  if (!bruto || typeof bruto !== "object") return null;
-  const p = bruto as Record<string, unknown>;
-  if (typeof p.id !== "string" || typeof p.texto !== "string") return null;
-  return { id: p.id, texto: p.texto, em: typeof p.em === "string" ? p.em : new Date().toISOString() };
 }
 
 /**
@@ -76,10 +67,8 @@ export function canalAoVivo(admin: SupabaseClient): CanalAoVivo {
         config: { broadcast: { self: false } },
       });
 
-      canal.on("broadcast", { event: EVENTO }, (mensagem: { payload?: unknown }) => {
-        const saida = saidaDoPayload(mensagem?.payload);
-        if (saida) p.aoSaida(saida);
-      });
+      // O payload não é lido: o sinal só acorda, e o texto sai do banco.
+      canal.on("broadcast", { event: EVENTO }, () => p.aoSinal());
 
       const conectou = await esperarCanal(canal);
       if (!conectou) {
@@ -119,13 +108,14 @@ function esperarCanal(canal: RealtimeChannel): Promise<boolean> {
 }
 
 /**
- * Publica a saída para o visitante. Chamado depois de a mensagem ficar `sent`. Falha aqui é só
- * um push perdido: o stream relê o banco na conexão seguinte e na varredura de segurança, então
- * o visitante recebe a resposta de qualquer jeito. Por isso nada é lançado para o envio.
+ * Acorda o stream do visitante. Chamado depois de a mensagem ficar `sent`; o sinal vai vazio, e
+ * o stream lê a mensagem do banco. Falha aqui é só um sinal perdido: o stream relê o banco na
+ * conexão seguinte e na varredura de segurança, então o visitante recebe a resposta de qualquer
+ * jeito. Por isso nada é lançado para o envio.
  */
 export async function publicarSaida(
   admin: SupabaseClient | null | undefined,
-  p: TopicoDoVisitante & { saida: SaidaAoVivo },
+  p: TopicoDoVisitante,
 ): Promise<void> {
   const cliente = admin as SupabaseClient | undefined;
   if (!cliente || typeof cliente.channel !== "function") return;
@@ -136,7 +126,7 @@ export async function publicarSaida(
   try {
     const conectou = await esperarCanal(canal);
     if (!conectou) return;
-    await canal.send({ type: "broadcast", event: EVENTO, payload: p.saida });
+    await canal.send({ type: "broadcast", event: EVENTO, payload: {} });
   } catch {
     // Sem push, sem estrago: o fallback do stream cobre.
   } finally {
