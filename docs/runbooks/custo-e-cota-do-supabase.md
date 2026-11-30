@@ -78,6 +78,54 @@ tela lê a mesma frase, e a diferença só existe no log.
 devolve **413** com texto próprio (`app/api/v1/leads/[id]/attachments/route.ts:172`) — é recusa do
 objeto, não da cota, e não afeta o resto do sistema.
 
+### 0.2.1. O teto global do projeto — o que corta antes do bucket
+
+Bucket não é o último limite do caminho. O Supabase aplica **um teto de tamanho por arquivo ao
+projeto inteiro** — *Storage Settings → Global file size limit* — e o limite do bucket é **clampado**
+por ele: vale o menor dos dois. Subir o bucket, ou a rota do app, para 100 MB **não fura** esse teto.
+
+| onde o projeto roda | teto global | de onde vem |
+|---|---|---|
+| Supabase Cloud, plano **grátis** | **50 MB** por arquivo, e não dá para subir | teto do plano: 50 MB no Free, até 500 GB no Pro/Team ([doc do Supabase](https://supabase.com/docs/guides/storage/uploads/file-limits)) |
+| Supabase Cloud, Pro ou acima | o que estiver em *Storage Settings* | painel do projeto; o CRM não lê nem muda |
+| single-server do kit | **52 428 800 bytes (50 MiB)** | `FILE_SIZE_LIMIT: 52428800` fixo no serviço `storage` do compose oficial na ref de `SUPABASE_REF` (`hostgator-setup-kit/_common.sh:434`); o override do kit só reseta o `container_name` dele |
+| `supabase start` (desenvolvimento) | o do `config.toml` | `file_size_limit = "50MiB"` em `supabase/config.toml:52` |
+
+O mesmo 52 428 800 aparece nos buckets (`supabase/baseline.sql:7495`) — é o número que o repo
+declara dos dois lados; quando o bucket é maior que o global, quem manda é o global.
+
+Confira o valor **da instalação**, não o do arquivo: `dc_supabase exec storage printenv FILE_SIZE_LIMIT`.
+
+**Sintoma.** Arquivo acima do global morre no Storage API com **413** (payload too large), e a rota
+traduz para a frase genérica de falha de armazenamento
+(`app/api/v1/leads/[id]/attachments/route.ts:220-221`) — a mesma do §0.2. Nada no log diz "global"; a
+pista é o tamanho: abaixo do teto sobe, acima não, mesmo com o bucket maior.
+
+**O que fazer.**
+
+- **Cloud no grátis:** não há ajuste — o teto do plano é 50 MB por arquivo. Ou sobe para o Pro e
+  define o global ≥ **105 MB** em *Storage Settings*, ou aceita o limite (o app recusa na tela o que
+  passa do teto dele; o global só surpreende quando é menor que o bucket).
+- **Cloud no Pro ou acima:** *Storage Settings* → global ≥ 105 MB. Não há o que reiniciar; vale na
+  requisição seguinte.
+- **Single-server:** `FILE_SIZE_LIMIT: 104857600` no serviço `storage`
+  (`hostgator-setup-kit/supabase-single-server.override.yml`) e `client_max_body_size` ≥ 105 MB no
+  proxy (`docs/runbooks/waha-hostgator.md`); recrie **só** o storage:
+  `dc_supabase up -d --no-deps storage`. O número é lido no start do processo.
+- **Desenvolvimento (`supabase start`):** `supabase/config.toml:52` para `"100MiB"` e reinicie com
+  `supabase stop && supabase start`.
+
+**O que NÃO fazer.** O global não é cota de espaço e não se resolve apagando nada:
+
+- não apague bucket, objeto nem mexa em `.runtime/supabase/volumes/storage` — é onde estão todos os
+  anexos; apagar perde o acervo e não libera limite nenhum;
+- não rode `docker compose down -v` nem recrie o banco: o limite é variável de ambiente do storage,
+  não estado do Postgres;
+- não reinicie app, worker, scheduler nem o proxy inteiro — nenhum deles guarda o número, e derrubar
+  o resto troca um upload recusado por uma instalação fora do ar;
+- não trate como cota de storage (§0.2): aqui o projeto não está cheio, o arquivo é que é grande
+  demais para o teto do projeto.
+
 Meça em **Settings → Usage → Storage**. O que o repo já apaga sozinho está em §0.4.
 
 ### 0.3. Auth — 50k MAU

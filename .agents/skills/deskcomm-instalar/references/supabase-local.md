@@ -112,6 +112,23 @@ do Supabase e o Caddy volta ao `Caddyfile` sem as rotas do login — o site abre
 | instalador para na porta 8000 | outro serviço usa a porta | `API_GW_HTTP_PORT=8001 bash hostgator-setup-kit/install-single-server.sh --domain …` |
 | "esqueci a senha" não chega | SMTP do CRM não levado ao login | configurar `/admin/email` e rodar `update.sh` |
 | servidor lento depois de instalar | pouca memória (abaixo de 8 GB, sem swap) | `free -m`; `docker stats --no-stream` |
+| upload grande recusado com 413 mesmo com o bucket em 100 MB | teto **global** do projeto no Storage API (50 MiB de fábrica) | `dc_supabase exec storage printenv FILE_SIZE_LIMIT` |
+
+### Arquivo grande recusado: o teto global do Supabase
+
+O `file_size_limit` do bucket não é o último limite: o Storage API aplica um teto **global do
+projeto** e vale o **menor** dos dois. O compose oficial na ref fixada traz `FILE_SIZE_LIMIT:
+52428800` (50 MiB) no serviço `storage`, e o override do kit não muda o valor — por isso um anexo de
+100 MB é recusado com 413 mesmo com o bucket em 104857600. O mesmo número está declarado no repo em
+`supabase/config.toml:52` (`file_size_limit = "50MiB"`, que é o global do `supabase start`) e nos
+buckets (`supabase/baseline.sql:7495`).
+
+Para aceitar 100 MB: `FILE_SIZE_LIMIT: 104857600` no serviço `storage`
+(`hostgator-setup-kit/supabase-single-server.override.yml`) e `client_max_body_size` ≥ 105 MB no
+proxy de entrada; depois recrie **só** o storage — `dc_supabase up -d --no-deps storage` (o valor é
+lido no start do processo). Não apague bucket, objeto nem `.runtime/supabase/volumes/storage`, não
+rode `docker compose down -v` e não reinicie app, worker nem o proxy inteiro: o limite é variável de
+ambiente do storage, não estado do banco, e apagar o volume perde todos os anexos sem liberar nada.
 
 ## Migrar uma instalação que já usa o Supabase da nuvem
 
