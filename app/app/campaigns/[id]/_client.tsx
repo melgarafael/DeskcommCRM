@@ -85,6 +85,14 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const c = campanha.data;
   const m = metricas.data;
   const linhas = destinatarios.data?.pages.flatMap((p) => p.data) ?? [];
+  // O número que a campanha usa, pelo nome que a pessoa reconhece na Central de
+  // Conexões: a frase do modo de teste precisa apontar para AQUELE número, não
+  // para "um número qualquer" (issue #5386).
+  const canais = useChannelSessions();
+  const canalDaCampanha = (canais.data ?? []).find((x) => x.id === c.channel_session_id);
+  const nomeDoNumero = canalDaCampanha
+    ? channelLabel(canalDaCampanha, t)
+    : c.channel_session_id.slice(0, 8);
 
   // As ações que cabem NO ESTADO — a mesma tabela da máquina de estados do
   // servidor, que é quem recusa de verdade. Aqui é só para não oferecer o
@@ -296,13 +304,34 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                   {d.eligibility_status === "excluded"
                     ? t(d.legenda_da_exclusao ?? rotuloDoMotivo(d.exclusion_reason))
                     : t(ROTULO_DO_DESTINATARIO[d.status] ?? d.status)}
-                  {d.motivo_da_falha && (
+                  {d.codigo_da_falha === "pre_go_live" || d.codigo_da_falha === "pre_go_live_indisponivel" ? (
+                    // A falha do MODO DE TESTE DO CANAL não se explica sozinha: o
+                    // texto cru dizia "bloqueado pelo modo de teste" e deixava a
+                    // pessoa sem saber de quem é o modo nem onde liberar (#5386).
+                    // A frase diz o número, a regra e o caminho; o link leva à
+                    // conexão da campanha.
                     <span
                       className="block max-w-xs text-xs whitespace-normal text-warning-fg"
                       data-testid="motivo-da-falha"
                     >
-                      {t(d.motivo_da_falha)}
+                      {t(
+                        d.codigo_da_falha === "pre_go_live"
+                          ? "O número {numero} desta campanha está em modo de teste: só os números da lista de teste recebem. Libere em Conexões › esse número › “Configurar acesso da IA”."
+                          : "Não foi possível verificar o acesso do número {numero}: nenhuma mensagem foi enviada. Confira em Conexões › esse número › “Configurar acesso da IA”.",
+                      ).replace("{numero}", nomeDoNumero)}{" "}
+                      <Link href="/app/connections" className="underline">
+                        {t("Abrir Conexões")}
+                      </Link>
                     </span>
+                  ) : (
+                    d.motivo_da_falha && (
+                      <span
+                        className="block max-w-xs text-xs whitespace-normal text-warning-fg"
+                        data-testid="motivo-da-falha"
+                      >
+                        {t(d.motivo_da_falha)}
+                      </span>
+                    )
                   )}
                 </span>
               </div>

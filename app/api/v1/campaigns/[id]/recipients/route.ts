@@ -19,7 +19,11 @@ import {
   decodificarCursor,
   listarDestinatariosSchema,
 } from "@/lib/campanhas/schemas";
-import { codigoDaPlataforma, fraseDaFalha } from "@/lib/channels/erro-da-plataforma";
+import {
+  codigoDaFalhaDoDestinatario,
+  codigoDaPlataforma,
+  fraseDaFalha,
+} from "@/lib/channels/erro-da-plataforma";
 import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -104,6 +108,17 @@ export async function GET(
                 l.last_error_code as string | null,
                 l.last_error_detail as string | null,
               ),
+              l.last_error_detail as string | null,
+            )
+          : null,
+      // O código AO LADO da frase (aditivo, #5386): a tela da campanha decide o
+      // que oferecer — no modo de teste do canal, o caminho para liberar — sem
+      // reinterpretar o texto. `motivo_da_falha` segue com a mesma frase de
+      // antes para os outros consumidores do payload.
+      codigo_da_falha:
+        l.status === "failed"
+          ? codigoDaFalhaDoDestinatario(
+              l.last_error_code as string | null,
               l.last_error_detail as string | null,
             )
           : null,
