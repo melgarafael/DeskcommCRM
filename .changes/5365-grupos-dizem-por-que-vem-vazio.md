@@ -1,15 +1,14 @@
 ---
-tipo: fix
-issue: 5365
+impacto: nada_mudou
+secao: corrigido
+titulo: Conexões › Grupos: a lista vazia diz POR QUE vem vazia, em vez de culpar o número
 ---
-
-# Grupos vazios dizem POR QUE vêm vazios
 
 A aba **Conexões › Grupos** não conclui mais "o número não está em grupo
 nenhum" a partir de uma lista vazia. A rota lê `ignore.groups` da sessão no
 WAHA e, quando ele está ligado e a lista veio vazia, devolve `meta.causa`
 (código `ignore_groups_ligado`) com a mensagem e o passo a passo do conserto.
-A tela mostra a causa e o link do doc (`docs/grupos-vazio-ignore-groups.md`).
+A tela mostra a causa e o caminho do doc (`docs/grupos-vazio-ignore-groups.md`).
 
 - Lista vazia com o filtro **desligado** ou leitura do WAHA falhando: nada é
   declarado — "Nenhum grupo encontrado", sem causa inventada.

@@ -464,17 +464,28 @@ export function GruposSheet({
               <p>{t(causa.mensagem)}</p>
               <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
                 {causa.passos.map((passo) => (
-                  <li key={passo}>{t(passo)}</li>
+                  // O passo vem do SERVIDOR: é dado, não chave de dicionário —
+                  // passar por `t()` trocaria o texto que o WAHA/CRM descreveu.
+                  <li key={passo}>{passo}</li>
                 ))}
               </ol>
-              <a
-                className="mt-2 inline-block text-xs underline"
-                href={causa.doc}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("Como consertar (passo a passo)")}
-              </a>
+              {causa.doc !== "" &&
+                (URL.canParse(causa.doc) ? (
+                  <a
+                    className="mt-2 inline-block text-xs underline"
+                    href={causa.doc}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t("Como consertar (passo a passo)")}
+                  </a>
+                ) : (
+                  // Caminho do repositório: link relativo apontaria para a rota
+                  // da própria tela, então o caminho aparece como texto.
+                  <p className="mt-2 text-xs underline">
+                    {t("Como consertar (passo a passo)")}: <code>{causa.doc}</code>
+                  </p>
+                ))}
             </div>
           )}
         </div>

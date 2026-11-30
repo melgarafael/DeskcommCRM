@@ -52,7 +52,7 @@ describe("grupos do número", () => {
         codigo: "ignore_groups_ligado",
         mensagem: "A sessão deste número está com ignore.groups ligado no WAHA: os grupos não são lidos.",
         passos: ["desligue", "reinicie"],
-        doc: "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md",
+        doc: "docs/grupos-vazio-ignore-groups.md",
       },
     });
     const res = await GET(new NextRequest("http://x"), ctx);

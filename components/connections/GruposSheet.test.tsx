@@ -125,7 +125,7 @@ describe("GruposSheet", () => {
             "Reinicie a sessão para o WAHA reler a configuração.",
             'Volte aqui e clique em "Atualizar lista".',
           ],
-          doc: "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md",
+          doc: "docs/grupos-vazio-ignore-groups.md",
         },
       }),
     );
@@ -133,10 +133,11 @@ describe("GruposSheet", () => {
     expect(await screen.findByText(/ignore\.groups ligado/)).toBeInTheDocument();
     // Não pode voltar a culpar o número quando a causa é conhecida.
     expect(screen.queryByText("Nenhum grupo encontrado")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Como consertar/ })).toHaveAttribute(
-      "href",
-      "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md",
-    );
+    // O caminho do doc aparece como texto: link relativo apontaria para a rota
+    // da própria tela, e o host de quem hospeda o código não embarca (#266).
+    expect(
+      screen.getByText("docs/grupos-vazio-ignore-groups.md"),
+    ).toBeInTheDocument();
   });
 
   it("mostra o contador de grupos ligados", async () => {

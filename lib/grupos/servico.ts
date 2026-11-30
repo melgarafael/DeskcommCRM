@@ -143,9 +143,14 @@ export interface CausaDoVazioDeGrupos {
  * conta própria: esse filtro decide se o número recebe mensagem de grupo, e
  * mudá-lo sem ninguém pedir trocaria um vazio explicado por um fluxo de
  * mensagem que não foi autorizado. O passo a passo está no doc.
+ *
+ * O endereço é o CAMINHO dentro do repositório, não uma URL absoluta: o host
+ * de quem hospeda o código não viaja no bundle (catraca de host de terceiro,
+ * `tests/unit/branding.test.ts` — o #266 foi exatamente um endereço de fora
+ * que embarcou na imagem). Quem mostra o caminho é a tela; a instalação que
+ * publica o doc num endereço próprio pode mandar a URL em `doc` pelo `meta`.
  */
-export const DOC_DO_CONSERTO_DE_GRUPOS =
-  "https://github.com/melgarafael/DeskcommCRM/blob/main/docs/grupos-vazio-ignore-groups.md";
+export const DOC_DO_CONSERTO_DE_GRUPOS = "docs/grupos-vazio-ignore-groups.md";
 
 const CAUSA_IGNORE_GROUPS: CausaDoVazioDeGrupos = {
   codigo: "ignore_groups_ligado",
