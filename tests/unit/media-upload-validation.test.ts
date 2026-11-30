@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_MEDIA_BYTES, MAX_MEDIA_MB } from "@/lib/messaging/media/types";
 import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
 
 describe("validateOutboundMedia", () => {
@@ -19,8 +20,10 @@ describe("validateOutboundMedia", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("unsupported_media_type");
   });
-  it("rejeita acima de 50MB", () => {
-    const r = validateOutboundMedia("image/jpeg", 51 * 1024 * 1024);
+  // Mesmo defeito do teste do WAHA: `51 * 1024 * 1024` fixo passou a ser ACEITO
+  // quando o teto virou 100 MB e o teste invertia silenciosamente o contrato.
+  it(`rejeita acima do teto (${MAX_MEDIA_MB} MB)`, () => {
+    const r = validateOutboundMedia("image/jpeg", MAX_MEDIA_BYTES + 1);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("payload_too_large");
   });
