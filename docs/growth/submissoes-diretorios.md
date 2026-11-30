@@ -6,7 +6,9 @@ Não espere tráfego direto — não existe estudo público que quantifique visi
 
 ---
 
-## 1. awesome-selfhosted ⏳ bloqueado até 27/11/2026
+## 1. awesome-selfhosted 🟢 elegível desde 27/11/2026 (quem abre é o Rafael)
+
+> **Atualização de 30/11/2026:** a janela abriu em 27/11. O aviso "não submeta ainda" abaixo vale como histórico. Atenção à regra nova: o `CONTRIBUTING.md` do `awesome-selfhosted-data` (num comentário HTML no topo, que não aparece na página renderizada) proíbe que agente abra ou comente PR, escreva o YAML da entrada ou o texto do PR, sob pena de ban. Se a entrada pronta citada abaixo foi escrita com IA, ela não pode ser copiada: o Rafael escreve a dele, usando o template deles, e o arquivo daqui serve só como lista de fatos a conferir.
 
 **308,6 mil estrelas.** É o diretório de maior peso da categoria.
 
@@ -104,6 +106,50 @@ Registrado para ninguém revisitar:
 ## 6. Radar semanal
 
 Toda segunda: as 10 buscas-alvo, as menções novas e as listagens desatualizadas. Para cada listagem velha fica pronto o pedido de correção a quem a mantém. **Quem envia** depende do canal: issue no GitHub sai pela conta do robô; formulário, "claim" com conta ou e-mail vai ao Plane para o Rafael.
+
+### 2026-11-30 · main `28589fb`, release v1.129.0 (28/11), 5.616 estrelas
+
+**Origens do tráfego no GitHub (14 dias):** Google 2.577 · github.com 2.294 · youtube.com 1.293 · deskcomm.com.br 405 · Brave 71 · l.instagram.com 52 · Bing 45 · instagram.com 17 · web.whatsapp.com 16 · goodfirstissue.org 15. Continua **sem nenhum diretório**. A perplexity.ai saiu da lista; entra a goodfirstissue.org (lista de issues para iniciantes, não é diretório de software).
+
+**Site:** `www.deskcomm.com.br/sitemap.xml` e `/llms.txt` continuam **404**; a home ainda sai `noindex, nofollow` e sem JSON-LD. deskcomm-site#17 (sitemap), #18 (llms.txt) e #19 (JSON-LD) seguem abertos, esperando o Rafael aprovar o CI e o deploy de fork.
+
+**Buscas-alvo** (busca na web, 30/11):
+
+| Busca | O DeskcommCRM aparece? | Mudou desde 23/11? |
+|---|---|---|
+| CRM open source | não | não (itsfoss, monday, Bitrix24, Capterra, EspoCRM) |
+| CRM open source WhatsApp | **sim**, por terceiro: opensourcealternatives.to/item/deskcommcrm | **sim**: antes não aparecia |
+| alternativa Kommo | não | não (AlternativeTo, respond.io, G2, Capterra, SleekFlow) |
+| alternativa Octadesk | não | não (InvGate, Capterra, G2, b2bstack, SocialHub) |
+| CRM self-hosted | não | não (Bitrix24, NocoBase, Relaticle, Krayin, openalternative.co) |
+| CRM com agentes de IA | não | não (Salesforce, folk, Breakcold, rework, Creatio) |
+| open source CRM WhatsApp | **sim**, por terceiro: opensourcealternatives.to | **sim**: antes não aparecia |
+| Kommo alternative open source | não | não (AlternativeTo, respond.io, stackshare) |
+| self-hosted CRM AI agents | sim, pelo `README.en.md` (raw.githubusercontent.com) | não |
+| CRM para clínica WhatsApp | não | não (Kommo, Clint, SocialHub, respond.io) |
+
+Leitura: a listagem do opensourcealternatives.to já puxa o projeto para as duas buscas de WhatsApp. O site oficial segue fora de todas (404 no sitemap e `noindex`).
+
+**Menções e listagens** (conferidas em 30/11; nenhuma foi feita por nós):
+
+| Onde | O que diz | Estado | Pedido de correção |
+|---|---|---|---|
+| everydev.ai | campo "Version" agora mostra **v1.129.0**, mas o texto ainda diz "latest GitHub release listed is v1.80.0" | ⚠️ meio corrigida: a página se contradiz | Texto (A), trocando o pedido para "atualizar a frase da descrição para a release atual". Rafael, pelo contato do site. |
+| Railway, template de Youssef Siam | ainda fixado em v1.27.2; repositório sem push desde 15/09 | ❌ agora **118 releases** atrás (publicadas depois da v1.27.2 até a v1.129.0) | Issue (B) pronta, **não aberta** (falta o OK no Plane). Trocar no texto a release por "v1.129.0 (2026-11-28)", a contagem por "118" e as migrações por "554" (arquivos `.sql` novos em `supabase/migrations/` entre v1.27.2 e v1.129.0). |
+| zentor.ai/blog/deskcommcrm | v1.19.0 | ❌ sem mudança | Igual: baixa prioridade, sem contato editorial. |
+| opensourcealternatives.to | correta; agora aparece em duas buscas-alvo | ✅ | Nenhum. |
+| topai.tools, zekaiwork.com, ai-tldr.dev | 403 para robô em 30/11 | não reconferidas | (D) e (C) sem mudança. |
+| opentools.ai, productcool, provenlabs.ai, ai.miraheze.org | sem mudança desde 23/11 | igual | Igual. |
+
+Uma menção nova (um site comercial usando o nome do produto) foi levada ao mantenedor por canal privado, por envolver outra pessoa.
+
+**Diretórios (frente 4)**
+
+- **Glama:** continua não indexado (404 em 30/11). A decisão sobre o MCP embutido segue pendente.
+- **`punkpeye/awesome-mcp-servers`:** nenhum PR (busca por "deskcomm", 30/11). Espera o Glama.
+- **awesome-selfhosted:** **elegível desde 27/11** (v1.0.0 em 27/07, release atual v1.129.0, instalação do zero conferida pelo Guardião). Nenhum PR em `awesome-selfhosted-data` (busca por "deskcomm", 30/11). O `CONTRIBUTING.md` deles proíbe agente de escrever a entrada ou o texto do PR: quem escreve e abre é o Rafael.
+
+**Plane fora do ar**: o túnel continua recusando conexão (HTTP 000 em 30/11, a 7ª conferência seguida desde 11/11). Os pedidos desta seção e da anterior seguem prontos para criar quando ele voltar.
 
 ### 2026-11-23 · main `3fb7bc7`, release v1.124.0 (23/11), 5.526 estrelas
 
