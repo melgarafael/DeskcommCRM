@@ -82407,7 +82407,7 @@ create table if not exists public.mcp_oauth_concessoes (
   revogada_em timestamptz,
   created_at timestamptz not null default now(),
   constraint mcp_oauth_concessoes_escopos_check
-    check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write']::text[])
+    check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[])
 );
 
 create table if not exists public.mcp_oauth_codigos (
@@ -82427,7 +82427,7 @@ create table if not exists public.mcp_oauth_codigos (
   created_at timestamptz not null default now(),
   constraint mcp_oauth_codigos_challenge_check check (code_challenge ~ '^[A-Za-z0-9_-]{43}$'),
   constraint mcp_oauth_codigos_escopos_check
-    check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write']::text[])
+    check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[])
 );
 
 create index if not exists mcp_oauth_codigos_expira_idx on public.mcp_oauth_codigos (expira_em);
@@ -92998,6 +92998,24 @@ create trigger trg_conversation_apply_channel_sector
 before insert or update of status on public.conversations
 for each row
 execute function public.fn_conversation_apply_channel_sector();
+
+notify pgrst, 'reload schema';
+
+-- ---- escopos de escrita fina na conexão OAuth do MCP (migration 5313) ----
+-- manifest: Conexão OAuth do MCP pode receber `contacts:write` e `conversations:write` (#5313). As constraints de escopo das duas tabelas (`mcp_oauth_codigos_escopos_check` e `mcp_oauth_concessoes_escopos_check`) só admitiam `mcp:read`/`mcp:write`, então o insert do código com "Ler e alterar" marcado batia em `23514` e o consentimento respondia 500. O vocabulário passa a ser o de `ESCOPOS_CONHECIDOS` (`lib/mcp/oauth/config.ts`). Nada é concedido a mais: quem escolhe "Somente ler" continua `["mcp:read"]`. Espelho no baseline: bloco canônico das duas tabelas e apêndice no fim.
+alter table public.mcp_oauth_codigos
+  drop constraint if exists mcp_oauth_codigos_escopos_check;
+
+alter table public.mcp_oauth_codigos
+  add constraint mcp_oauth_codigos_escopos_check
+  check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
+
+alter table public.mcp_oauth_concessoes
+  drop constraint if exists mcp_oauth_concessoes_escopos_check;
+
+alter table public.mcp_oauth_concessoes
+  add constraint mcp_oauth_concessoes_escopos_check
+  check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
 
 notify pgrst, 'reload schema';
 
