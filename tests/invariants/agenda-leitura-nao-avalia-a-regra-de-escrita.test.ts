@@ -146,7 +146,8 @@ function policiesVivas(tabela: string): Record<string, { usando: string; check: 
      where schemaname = 'public' and tablename = '${tabela}' and permissive = 'PERMISSIVE';
   `)) {
     const [cmd, usando, check] = linha.split("\t");
-    mapa[cmd] = { usando, check };
+    if (!cmd) continue;
+    mapa[cmd] = { usando: usando ?? "", check: check ?? "" };
   }
   CATALOGO.set(tabela, mapa);
   return mapa;
