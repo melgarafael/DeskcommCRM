@@ -22,7 +22,6 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
-import { ESCOPO_TAREFAS_ESCRITA } from "@/lib/api/escopos-do-token";
 import type { Actor } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -84,8 +83,7 @@ export async function PATCH(req: NextRequest, ctx: Contexto): Promise<Response> 
     requestId,
     resource: "crm_tasks",
     role: "agent",
-    scope: ESCOPO_TAREFAS_ESCRITA,
-    scopeAlternativo: "mcp:write",
+    scope: "mcp:write",
     tokenRole: "agent",
   });
   if (!authz.ok) return authz.response;
@@ -136,8 +134,7 @@ export async function DELETE(req: NextRequest, ctx: Contexto): Promise<Response>
     requestId,
     resource: "crm_tasks",
     role: "agent",
-    scope: ESCOPO_TAREFAS_ESCRITA,
-    scopeAlternativo: "mcp:write",
+    scope: "mcp:write",
     tokenRole: "manager",
   });
   if (!authz.ok) return authz.response;

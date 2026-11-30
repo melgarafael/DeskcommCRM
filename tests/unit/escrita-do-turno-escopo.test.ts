@@ -158,7 +158,7 @@ const CASOS: Array<{ nome: string; args: (alvo: string) => Linha; doTurno: strin
   { nome: "crm_manage_tags", args: (a) => ({ target_kind: "lead", target_id: a }), doTurno: NEGOCIO_DO_TURNO, deB: NEGOCIO_DE_B },
   // #4516: a tarefa entra pela própria linha (`task_id`), e o dono dela é o
   // contato do turno — ver o `case "tarefa"` de `escopo-das-escritas.ts`.
-  { nome: "crm_complete_task", args: (a) => ({ task_id: a }), doTurno: TAREFA_DO_TURNO, deB: TAREFA_DE_B },
+  { nome: "crm_delete_task", args: (a) => ({ task_id: a }), doTurno: TAREFA_DO_TURNO, deB: TAREFA_DE_B },
 ];
 
 describe.each(CASOS)("$nome $args", ({ nome, args, doTurno, deB }) => {
@@ -185,12 +185,12 @@ describe.each(CASOS)("$nome $args", ({ nome, args, doTurno, deB }) => {
 
 describe("tarefa presa só ao NEGÓCIO (#4516)", () => {
   it("o dono é o contato do lead, porque o `contact_id` da tarefa é nulo", async () => {
-    const propria = await executar("crm_complete_task", { task_id: TAREFA_PELO_NEGOCIO }, DO_TURNO);
+    const propria = await executar("crm_delete_task", { task_id: TAREFA_PELO_NEGOCIO }, DO_TURNO);
     expect(propria.r).toEqual({ chegou_ao_handler: true });
   });
 
   it("a mesma tarefa, no turno de outro cliente, é recusada", async () => {
-    const alheia = await executar("crm_complete_task", { task_id: TAREFA_PELO_NEGOCIO }, DE_B);
+    const alheia = await executar("crm_delete_task", { task_id: TAREFA_PELO_NEGOCIO }, DE_B);
     expect(alheia.r).toMatchObject({ permitido: false, motivo: "fora_da_conversa" });
     expect(alheia.chamou).toBe(false);
   });

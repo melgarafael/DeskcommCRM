@@ -23,15 +23,12 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *     sucesso silencioso, com o dado indo para um lugar que nenhuma lista,
  *     índice ou policy alcança. A 0210 fechou a lacuna.
  *
- * ─── Sessão OU token (Spec 33, R2 — e a porta do #4516) ────────────────────
+ * ─── Sessão OU token (Spec 33, R2) ─────────────────────────────────────────
  *
  * As duas portas entram por `resolveAuthDual`: a sessão do navegador com o
- * mesmo papel de sempre (viewer lê, agent cria), ou o Bearer `dsk_…` — com
- * `tasks:read`/`tasks:write` (#4516) OU com o `mcp:read`/`mcp:write` que a
- * Spec 33 já entregou para estas rotas. Os dois vocabulários valem de propósito:
- * o escopo próprio é o que a tela de Tokens oferece a partir de agora, e o
- * `mcp:*` é o que os tokens JÁ EMITIDOS carregam — exigir só o novo daria 403
- * em integração que está no ar.
+ * mesmo papel de sempre (viewer lê, agent cria), ou o Bearer `dsk_…` com
+ * `mcp:read`/`mcp:write` — a régua do #4391, decidida pelo mantenedor no doc
+ * 376 (1A). Não há escopo próprio de tarefa.
  *
  * A organização sai da LINHA DO TOKEN, nunca de query ou corpo. O caminho está
  * em `lib/auth/public-paths.ts`; sem essa entrada o proxy responde 401 antes de
@@ -51,7 +48,6 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
-import { ESCOPO_TAREFAS_ESCRITA, ESCOPO_TAREFAS_LEITURA } from "@/lib/api/escopos-do-token";
 import type { Actor } from "@/lib/api/handlers/types";
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
@@ -160,8 +156,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     requestId,
     resource: "crm_tasks",
     role: "viewer",
-    scope: ESCOPO_TAREFAS_LEITURA,
-    scopeAlternativo: "mcp:read",
+    scope: "mcp:read",
     tokenRole: "viewer",
   });
   if (!authz.ok) return authz.response;
@@ -244,8 +239,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
     resource: "crm_tasks",
     role: "agent",
-    scope: ESCOPO_TAREFAS_ESCRITA,
-    scopeAlternativo: "mcp:write",
+    scope: "mcp:write",
     tokenRole: "agent",
   });
   if (!authz.ok) return authz.response;

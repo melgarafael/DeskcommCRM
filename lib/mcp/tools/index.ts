@@ -124,10 +124,8 @@ import {
   crmTestAiAgentVersion,
 } from "./agentes";
 import { crmSaveLeadDiagnosis } from "./diagnostico";
-// As DUAS ferramentas de tarefa que a main não tem (#4516). `./tarefas` é o
-// arquivo da main, intocado; a conclusão e a exclusão moram separadas para não
-// registrar o mesmo nome de wire duas vezes.
-import { crmCompleteTask, crmDeleteTask } from "./tarefas-escrita";
+// A exclusão de tarefa (#4516), a única que `./tarefas` não tem.
+import { crmDeleteTask } from "./tarefas-escrita";
 
 // Cast via `unknown` porque McpToolDefinition<TInput> nao e covariante
 // em TInput (handler usa TInput em posicao contravariante). Coletar
@@ -254,8 +252,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmRollbackAiAgent,
   crmCreateTask,
   crmUpdateTask,
-  // Concluir e apagar (#4516): as duas que o arquivo da main não traz.
-  crmCompleteTask,
+  // Apagar (#4516): a que o arquivo da main não traz.
   crmDeleteTask,
   // handoff (special)
   crmRequestHumanHandoff,

@@ -137,11 +137,11 @@ import { entraPorPacote, type ToolBundle, type ToolRisk } from "./pacotes";
  *
  * ═══ #4523: REMEDIDO NA ÁRVORE MESCLADA, E CONTINUA 31 ═══════════════════════
  *
- * Com as duas ferramentas de tarefa do #4523 (`crm_complete_task`,
- * `crm_delete_task`) no `escalar`, medido em 2026-11-23 contra `origin/main`
- * `03604fd978` com `vagasExigidasPeloPacote([], TOOL_CATALOG, pacote)`:
- * `atender` 31, `escalar` 23, `vender` 26, `reter` 27, `organizar` 27,
- * `evoluir` 5. O `organizar` não chega a 32; o teto continua 31.
+ * Com a ferramenta de tarefa do #4523 (`crm_delete_task`) no `escalar`,
+ * medido em 2026-11-30 sobre `origin/main` `57fcf8d0e6` com
+ * `vagasExigidasPeloPacote([], TOOL_CATALOG, pacote)`: `atender` 31,
+ * `escalar` 23, `vender` 26, `reter` 27, `organizar` 28, `evoluir` 5. Nenhum
+ * chega a 32; o teto continua 31.
  */
 export const TETO_TOOLS_POR_AGENTE = 31;
 

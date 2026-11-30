@@ -146,15 +146,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_cancel_appointment": { tokens: 275, motivo: BASE },
   "crm_confirm_appointment": { tokens: 318, motivo: BASE },
   "crm_set_appointment_outcome": { tokens: 263, motivo: BASE },
-  "crm_complete_task": {
-    tokens: 245,
-    motivo:
-      "ferramenta exclusiva do #4516 (a main nao tem esta): conclusao e reabertura pelo MCP, medida na criacao (2026-11-12)",
-  },
   "crm_delete_task": {
-    tokens: 186,
+    tokens: 194,
     motivo:
-      "ferramenta exclusiva do #4516 (a main nao tem esta): exclusao pelo MCP, medida na criacao (2026-11-12)",
+      "ferramenta exclusiva do #4516 (a main nao tem esta): exclusao pelo MCP, medida na criacao (2026-11-12); +8 quando a descricao passou a apontar para `crm_update_task` com status done, e nao para a `crm_complete_task` que saiu (2026-11-30)",
   },
   "crm_create_lead": { tokens: 1003, motivo: "referencia_externa (Spec 25 R5): +70 do item escolhido e do funil opcional; a forma é conferida por refine, sem padrão no esquema" },
   "crm_update_lead": {
@@ -311,7 +306,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // main ainda não tem; e +94 da `crm_get_channel_status` nova (#5427, @diogoamorim2). MEDIDO na
 // árvore mesclada com a main de 2026-11-29 (`57fcf8d0e`, que tinha 48530), não somado à mão
 // (o teste imprime a tabela com a soma medida): 49055 = 48530 + 431 + 94.
-const TETO_TOTAL = 49055;
+// −245 de `crm_complete_task`, que saiu (uma família de ferramentas de tarefa só:
+// concluir é `crm_update_task` com status), e +8 da descrição de `crm_delete_task`.
+// MEDIDO pelo próprio teste no head `fb76893fb4` + o conserto (2026-11-30), não
+// somado à mão: 48818.
+const TETO_TOTAL = 48818;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

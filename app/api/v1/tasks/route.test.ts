@@ -2,17 +2,14 @@
  * AS ROTAS DE TAREFA POR TOKEN (#4516), na BORDA.
  *
  * O que se prova aqui é o que o handler NÃO pode provar sozinho: a rota
- * identifica o token, cobra o ESCOPO PRÓPRIO e passa a organização da LINHA DO
+ * identifica o token, cobra o escopo `mcp:*` e passa a organização da LINHA DO
  * TOKEN para o handler. O resto (idempotência de verdade, isolamento por
  * organização) vive em `tests/unit/tarefas-por-token-4516.test.ts`, com o
  * `_handler` real.
  *
- * ⚠️ `tasks:read`/`tasks:write` são escopos PRÓPRIOS (#4516), e o `mcp:*` que a
- * Spec 33 já entregou para estas rotas continua valendo: os tokens emitidos com
- * aquele vocabulário estão no ar, e recusá-los seria 403 em produção no dia do
- * deploy. A régua é o PAR declarado na rota — `tasks:read` OU `mcp:read` para
- * ler, `tasks:write` OU `mcp:write` para escrever. O token sem nenhum dos dois
- * do par leva 403, e é isso que impede a porta de nascer sem gate.
+ * A régua é a do #4391, decidida pelo mantenedor no doc 376 (1A): `mcp:read`
+ * para ler, `mcp:write` para escrever. Não há escopo próprio de tarefa — um
+ * token só com `tasks:*` leva 403, como qualquer token sem o escopo da rota.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -101,8 +98,8 @@ beforeEach(() => {
   vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true } as never);
 });
 
-describe("#4516 — GET /api/v1/tasks aceita Bearer com `tasks:read`", () => {
-  it("token sem `tasks:read` e sem o `mcp:read` herdado → 403, handler não roda", async () => {
+describe("#4516 — GET /api/v1/tasks aceita Bearer com `mcp:read`", () => {
+  it("token sem `mcp:read` → 403, handler não roda", async () => {
     tokenOk(["mcp:write"]);
     const { GET } = await import("./route");
 
@@ -112,17 +109,18 @@ describe("#4516 — GET /api/v1/tasks aceita Bearer com `tasks:read`", () => {
     expect(listarTarefasHandler).not.toHaveBeenCalled();
   });
 
-  it("token com `mcp:read` (Spec 33, já emitido) continua lendo", async () => {
-    tokenOk(["mcp:read"]);
+  it("token só com `tasks:read` → 403: o escopo da rota é `mcp:read`", async () => {
+    tokenOk(["tasks:read"]);
     const { GET } = await import("./route");
 
     const res = await GET(req("GET", "/api/v1/tasks", undefined, { authorization: "Bearer dsk_a_b" }));
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    expect(listarTarefasHandler).not.toHaveBeenCalled();
   });
 
-  it("token com `tasks:read` → 200, e a organização vem do TOKEN", async () => {
-    tokenOk(["mcp:read", "tasks:read"]);
+  it("token com `mcp:read` → 200, e a organização vem do TOKEN", async () => {
+    tokenOk(["mcp:read"]);
     const { GET } = await import("./route");
 
     const res = await GET(
@@ -142,7 +140,7 @@ describe("#4516 — GET /api/v1/tasks aceita Bearer com `tasks:read`", () => {
   it("`assigned_to=me` por token → 422 nomeado, em vez de lista vazia silenciosa", async () => {
     // Não há pessoa na linha do token. Resolver `me` para o id do token
     // devolveria zero tarefas e o cliente acharia que a equipe não tem nada.
-    tokenOk(["tasks:read"]);
+    tokenOk(["mcp:read"]);
     const { GET } = await import("./route");
 
     const res = await GET(
@@ -168,10 +166,10 @@ describe("#4516 — GET /api/v1/tasks aceita Bearer com `tasks:read`", () => {
   });
 });
 
-describe("#4516 — POST /api/v1/tasks aceita Bearer com `tasks:write`", () => {
+describe("#4516 — POST /api/v1/tasks aceita Bearer com `mcp:write`", () => {
   const CORPO = { title: "Ligar de volta para a Ana" };
 
-  it("token com `mcp:read` e SEM `tasks:write`/`mcp:write` → 403, handler não roda", async () => {
+  it("token com `mcp:read` e SEM `mcp:write` → 403, handler não roda", async () => {
     tokenOk(["mcp:read"]);
     const { POST } = await import("./route");
 
@@ -181,17 +179,18 @@ describe("#4516 — POST /api/v1/tasks aceita Bearer com `tasks:write`", () => {
     expect(criarTarefaHandler).not.toHaveBeenCalled();
   });
 
-  it("token com `mcp:write` (Spec 33, já emitido) continua escrevendo", async () => {
-    tokenOk(["mcp:write"]);
+  it("token só com `tasks:write` → 403: o escopo da rota é `mcp:write`", async () => {
+    tokenOk(["tasks:write"]);
     const { POST } = await import("./route");
 
     const res = await POST(req("POST", "/api/v1/tasks", CORPO, { authorization: "Bearer dsk_a_b" }));
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(403);
+    expect(criarTarefaHandler).not.toHaveBeenCalled();
   });
 
-  it("token com `tasks:write` e Idempotency-Key → 201, chave e procedência chegam ao handler", async () => {
-    tokenOk(["mcp:write", "tasks:write"]);
+  it("token com `mcp:write` e Idempotency-Key → 201, chave e procedência chegam ao handler", async () => {
+    tokenOk(["mcp:write"]);
     const { POST } = await import("./route");
 
     const res = await POST(
@@ -210,7 +209,7 @@ describe("#4516 — POST /api/v1/tasks aceita Bearer com `tasks:write`", () => {
   });
 
   it("Idempotency-Key que não é UUID → 400, antes de qualquer escrita", async () => {
-    tokenOk(["tasks:write"]);
+    tokenOk(["mcp:write"]);
     const { POST } = await import("./route");
 
     const res = await POST(
@@ -269,11 +268,11 @@ describe("#4516 — DELETE /api/v1/tasks/[id] exige token `manager`", () => {
       role: role as never,
       actor: { type: "api_token", id: "tok-4516", role: role as never },
       apiTokenId: "tok-4516",
-      scopes: ["tasks:write"],
+      scopes: ["mcp:write"],
     });
   }
 
-  it("token `agent` com `tasks:write` → 403, e nada é apagado", async () => {
+  it("token `agent` com `mcp:write` → 403, e nada é apagado", async () => {
     tokenCom("agent");
     const { DELETE } = await import("./[id]/route");
 
@@ -286,7 +285,7 @@ describe("#4516 — DELETE /api/v1/tasks/[id] exige token `manager`", () => {
     expect(excluirTarefaHandler).not.toHaveBeenCalled();
   });
 
-  it("token `manager` com `tasks:write` → 200", async () => {
+  it("token `manager` com `mcp:write` → 200", async () => {
     tokenCom("manager");
     const { DELETE } = await import("./[id]/route");
 

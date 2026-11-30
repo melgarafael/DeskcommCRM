@@ -161,7 +161,7 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
   // palavras diferentes, e a união é a mais estrita: criar aceita contato,
   // negócio e demanda, e o `assigned_to` é CONFIGURAÇÃO (não é registro de
   // cliente). O `lead_id` ainda passa por `negocioDaEscritaDoTurno` em
-  // `tools.ts`. Editar/concluir/apagar recebem `task_id`: o dono é a própria
+  // `tools.ts`. Editar e apagar recebem `task_id`: o dono é a própria
   // tarefa, que pode estar presa ao contato OU só ao negócio dele (ver
   // `case "tarefa"`).
   crm_create_task: {
@@ -177,7 +177,6 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
     demanda_id: "demanda",
     assigned_to: "configuracao",
   },
-  crm_complete_task: { task_id: "tarefa" },
   crm_delete_task: { task_id: "tarefa" },
 
   // ---- sem registro de cliente ----
