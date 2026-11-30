@@ -12847,34 +12847,12 @@ create policy tenant_isolation_ai_agents_select on public.ai_agents
     organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
   );
 
-drop policy if exists tenant_isolation_ai_agents_write on public.ai_agents;
-create policy tenant_isolation_ai_agents_write on public.ai_agents
-  for all using (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  ) with check (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  );
-
 -- ---- versões de agente ----
 drop policy if exists tenant_isolation_ai_agent_versions_all on public.ai_agent_versions;
 
 drop policy if exists tenant_isolation_ai_agent_versions_select on public.ai_agent_versions;
 create policy tenant_isolation_ai_agent_versions_select on public.ai_agent_versions
   for select using (organization_id in (select public.fn_user_org_ids()));
-
-drop policy if exists tenant_isolation_ai_agent_versions_write on public.ai_agent_versions;
-create policy tenant_isolation_ai_agent_versions_write on public.ai_agent_versions
-  for all using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
 
 -- ---- orçamento de IA ----
 drop policy if exists tenant_isolation_ai_budgets_all on public.ai_budgets;
@@ -12885,18 +12863,6 @@ create policy tenant_isolation_ai_budgets_select on public.ai_budgets
     organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
   );
 
-drop policy if exists tenant_isolation_ai_budgets_write on public.ai_budgets;
-create policy tenant_isolation_ai_budgets_write on public.ai_budgets
-  for all using (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  ) with check (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  );
-
 -- ---- roteadores de IA ----
 drop policy if exists tenant_isolation_ai_routers_all on public.ai_routers;
 
@@ -12904,47 +12870,17 @@ drop policy if exists tenant_isolation_ai_routers_select on public.ai_routers;
 create policy tenant_isolation_ai_routers_select on public.ai_routers
   for select using (organization_id in (select public.fn_user_org_ids()));
 
-drop policy if exists tenant_isolation_ai_routers_write on public.ai_routers;
-create policy tenant_isolation_ai_routers_write on public.ai_routers
-  for all using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
-
 drop policy if exists tenant_isolation_ai_router_members_all on public.ai_router_members;
 
 drop policy if exists tenant_isolation_ai_router_members_select on public.ai_router_members;
 create policy tenant_isolation_ai_router_members_select on public.ai_router_members
   for select using (organization_id in (select public.fn_user_org_ids()));
 
-drop policy if exists tenant_isolation_ai_router_members_write on public.ai_router_members;
-create policy tenant_isolation_ai_router_members_write on public.ai_router_members
-  for all using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
-
 drop policy if exists tenant_isolation_ai_purpose_bindings_all on public.ai_purpose_bindings;
 
 drop policy if exists tenant_isolation_ai_purpose_bindings_select on public.ai_purpose_bindings;
 create policy tenant_isolation_ai_purpose_bindings_select on public.ai_purpose_bindings
   for select using (organization_id in (select public.fn_user_org_ids()));
-
-drop policy if exists tenant_isolation_ai_purpose_bindings_write on public.ai_purpose_bindings;
-create policy tenant_isolation_ai_purpose_bindings_write on public.ai_purpose_bindings
-  for all using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
 
 -- ---- credenciais de provedor de IA: remover a superfície, não negociá-la ----
 --
@@ -12961,16 +12897,6 @@ create policy tenant_isolation_ai_purpose_bindings_write on public.ai_purpose_bi
 -- DELETÁVEL, que é o dano real.)
 drop policy if exists tenant_isolation_ai_provider_credentials_select on public.ai_provider_credentials;
 drop policy if exists tenant_isolation_ai_provider_credentials_modify on public.ai_provider_credentials;
-
-drop policy if exists tenant_isolation_ai_provider_credentials_write on public.ai_provider_credentials;
-create policy tenant_isolation_ai_provider_credentials_write on public.ai_provider_credentials
-  for all using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
 
 -- O SELECT sai por COLUNA, não pela tabela inteira, e a razão é a view:
 -- `ai_provider_credentials_safe` é `security_invoker=true` — de propósito, para
@@ -17352,33 +17278,11 @@ create policy tenant_isolation_ai_knowledge_sources_select on public.ai_knowledg
     organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
   );
 
-drop policy if exists tenant_isolation_ai_knowledge_sources_write on public.ai_knowledge_sources;
-create policy tenant_isolation_ai_knowledge_sources_write on public.ai_knowledge_sources
-  for all using (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager'))
-    or public.fn_is_platform_admin_full()
-  ) with check (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager'))
-    or public.fn_is_platform_admin_full()
-  );
-
 drop policy if exists tenant_isolation_ai_faq_items_all on public.ai_faq_items;
 
 drop policy if exists tenant_isolation_ai_faq_items_select on public.ai_faq_items;
 create policy tenant_isolation_ai_faq_items_select on public.ai_faq_items
   for select using (organization_id in (select public.fn_user_org_ids()));
-
-drop policy if exists tenant_isolation_ai_faq_items_write on public.ai_faq_items;
-create policy tenant_isolation_ai_faq_items_write on public.ai_faq_items
-  for all using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-  );
 
 drop policy if exists tenant_isolation_ai_kbv_all on public.ai_knowledge_versions;
 
@@ -17388,36 +17292,12 @@ create policy tenant_isolation_ai_kbv_select on public.ai_knowledge_versions
     organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
   );
 
-drop policy if exists tenant_isolation_ai_kbv_write on public.ai_knowledge_versions;
-create policy tenant_isolation_ai_kbv_write on public.ai_knowledge_versions
-  for all using (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  ) with check (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  );
-
 drop policy if exists tenant_isolation_ai_chunks_all on public.ai_chunks;
 
 drop policy if exists tenant_isolation_ai_chunks_select on public.ai_chunks;
 create policy tenant_isolation_ai_chunks_select on public.ai_chunks
   for select using (
     organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
-  );
-
-drop policy if exists tenant_isolation_ai_chunks_write on public.ai_chunks;
-create policy tenant_isolation_ai_chunks_write on public.ai_chunks
-  for all using (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
-  ) with check (
-    (organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin'))
-    or public.fn_is_platform_admin_full()
   );
 
 -- Estas quatro nunca foram para o anon: a concessão que o dump trazia saiu
