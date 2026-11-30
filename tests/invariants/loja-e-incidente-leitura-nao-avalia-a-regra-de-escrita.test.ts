@@ -133,7 +133,7 @@ beforeAll(() => {
       ('${ORG_B}', '5422h-b1', 'Produto B1', 3000, now());
 
     -- O incidente: um da ORG_A, um da ORG_B e um SEM organização (a tabela é da
-    -- plataforma e `organization_id` é nulável — o ponto que só o admin lê).
+    -- plataforma e a coluna organization_id é nulável — o ponto que só o admin lê).
     delete from public.incidents where type like 'inv-5422h-%';
     insert into public.incidents (organization_id, type, severity) values
       ('${ORG_A}', 'inv-5422h-a', 'info'),
