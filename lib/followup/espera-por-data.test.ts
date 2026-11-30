@@ -140,7 +140,9 @@ describe("processNode — wait until_lead_date", () => {
     expect(r).toEqual({ kind: "advance", next_node_id: "a1", next_eval_at: new Date(AGORA) });
   });
 
-  it("no tick em que a espera vence a data é RELIDA — remarcar empurra, encurtar adianta", () => {
+  it("no tick em que a espera vence a data é RELIDA — remarcar para depois empurra", () => {
+    // Antecipar a data NÃO acorda o lead antes: o motor só relê no tick
+    // agendado, e nada acorda a espera quando o campo muda (limite conhecido).
     // O cliente pediu 02/12, o lead dormiu até lá, e no dia 01/12 a data virou
     // 20/12. O tick que ACORDARIA a espera não pode enviar: a data reavaliada
     // no instante da saída adia de novo. Este é o coração da issue.

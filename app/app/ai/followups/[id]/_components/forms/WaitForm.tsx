@@ -51,7 +51,7 @@ export function WaitForm({
   // sumia no primeiro clique: `immune_to_reply` (a espera imune, que o grafo
   // importado ou montado por modelo traz) virava espera comum ao mudar a
   // duração. Ela não tem controle nesta tela; continua viajando intacta.
-  const imune = config.mode === "fixed" && config.immune_to_reply === true;
+  const imune = config.mode !== "smart" && config.immune_to_reply === true;
 
   const commit = (next: {
     mode: ModoDeEspera;
@@ -85,6 +85,7 @@ export function WaitForm({
               // nome do campo ainda não o terminou. Quem exige é o publish.
               ...(next.campoKey.trim() ? { key: next.campoKey.trim() } : {}),
               ...(next.offsetDias !== 0 ? { offset_dias: next.offsetDias } : {}),
+              ...(imune ? { immune_to_reply: true } : {}),
               ...(next.horario ? { ate_o_horario: next.horario } : {}),
             };
     const parsed = waitConfigSchema.safeParse(candidate);
@@ -162,7 +163,7 @@ export function WaitForm({
             }}
           />
           <p className="text-xs text-muted-fg">
-            {t("A espera termina no dia desse campo no card. A publish exige campo de data existente no funil.")}
+            {t("A espera termina no dia desse campo no card. Para publicar, ele precisa ser um campo de data do funil.")}
           </p>
           <Label htmlFor="wait-lead-date-offset">{t("Dias antes da data (negativo = depois)")}</Label>
           <Input

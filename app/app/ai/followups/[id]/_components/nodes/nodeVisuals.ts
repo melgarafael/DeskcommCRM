@@ -237,7 +237,7 @@ export function describeNodeConfig(
       if (c.mode === "until_lead_date") {
         const campo = (c as { key?: string }).key?.trim() || t("(campo não escolhido)");
         const off = (c as { offset_dias?: number }).offset_dias ?? 0;
-        const desvio = off === 0 ? "" : off > 0 ? ` · ${off}${t("d antes")}` : ` ${-off}${t("d depois")}`;
+        const desvio = off === 0 ? "" : off > 0 ? ` · ${off}${t("d antes")}` : ` · ${-off}${t("d depois")}`;
         return `${campo}${desvio}${t(" · até a data")}`;
       }
       return c.mode === "fixed"

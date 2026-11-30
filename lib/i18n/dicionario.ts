@@ -14764,9 +14764,9 @@ export const DICIONARIO: Traducoes = {
   // NOME do campo do funil (chave de `crm_leads.custom_fields`), não prosa: o
   // exemplo é o mesmo em qualquer idioma, porque o cliente nomeia o campo.
   "retomar_em": { es: "retomar_em" },
-  "A espera termina no dia desse campo no card. A publish exige campo de data existente no funil.":
+  "A espera termina no dia desse campo no card. Para publicar, ele precisa ser um campo de data do funil.":
     {
-      es: "La espera termina el día de ese campo en la tarjeta. La publicación exige un campo de fecha que exista en el embudo.",
+      es: "La espera termina el día de ese campo en la tarjeta. Para publicar, debe ser un campo de fecha del embudo.",
     },
   "Dias antes da data (negativo = depois)": {
     es: "Días antes de la fecha (negativo = después)",
