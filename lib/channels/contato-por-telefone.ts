@@ -4,6 +4,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+
 import { canonicalPhoneBR, phoneLookupVariants } from "./phone-variants";
 
 /** O que toda busca por telefone precisa saber para escolher, e mais nada. */
@@ -120,21 +122,30 @@ export async function contatosDonosDosExtras(
   const canonicos = [...new Set(numeros.map((n) => canonicalPhoneBR(n)).filter((n) => n !== ""))];
   const achados = new Map<string, string>();
   if (canonicos.length === 0) return achados;
-  const { data: extras, error } = await admin
-    .from("contact_phones")
-    .select("phone_number, contact_id")
-    .eq("organization_id", orgId)
-    .in("phone_number", canonicos);
+  // EM LOTES: o PostgREST devolve a consulta inteira no header da resposta, e uma lista longa
+  // estoura o teto de URL do Kong (414, ~450 telefones) ou o de header do Node (431). Uma
+  // planilha de importação traz milhares de números de uma vez.
+  const { data: extras, error } = await buscaEmLotes<{ phone_number: string; contact_id: string }>(
+    canonicos,
+    (lote) =>
+      admin
+        .from("contact_phones")
+        .select("phone_number, contact_id")
+        .eq("organization_id", orgId)
+        .in("phone_number", lote),
+  );
   if (error) throw new Error(error.message);
   const linhas = extras ?? [];
   if (linhas.length === 0) return achados;
   const donas = [...new Set(linhas.map((r) => r.contact_id))];
-  const { data: vivas, error: erroVivas } = await admin
-    .from("contacts")
-    .select("id")
-    .eq("organization_id", orgId)
-    .in("id", donas)
-    .is("is_merged_into", null);
+  const { data: vivas, error: erroVivas } = await buscaEmLotes<{ id: string }>(donas, (lote) =>
+    admin
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", orgId)
+      .in("id", lote)
+      .is("is_merged_into", null),
+  );
   if (erroVivas) throw new Error(erroVivas.message);
   const idsVivos = new Set((vivas ?? []).map((r) => r.id));
   for (const r of linhas) {

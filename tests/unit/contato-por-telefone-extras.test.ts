@@ -258,6 +258,25 @@ describe("gêmeos e pilhas de números", () => {
     expect([...mapa.entries()]).toEqual([[COM_NONO, "viva"]]);
   });
 
+  it("contatosDonosDosExtras quebra a lista em lotes: uma planilha de 2.000 telefones não vira um `.in` gigante", async () => {
+    // O PostgREST devolve a consulta inteira no header da resposta: com ~450 telefones numa
+    // consulta só o Kong responde 414, e acima de 16 KB o Node recusa (na Nemity: 431).
+    const numeros = Array.from({ length: 2000 }, (_, i) => `+5516990${String(30000 + i).padStart(6, "0")}`);
+    const banco: Banco = {
+      contacts: [{ id: "viva", organization_id: ORG, phone_number: null, is_merged_into: null }],
+      // O extra de um número do FIM da lista tem de ser achado: prova que nenhum lote se perde.
+      contact_phones: [{ organization_id: ORG, contact_id: "viva", phone_number: numeros[1999]!.replace("+", "+") }],
+    };
+    const filtros: Filtro[] = [];
+
+    const mapa = await contatosDonosDosExtras(fakeAdmin(banco, filtros), ORG, numeros);
+
+    const tamanhos = filtros.filter((f) => f.op === "in" && f.coluna === "phone_number").map((f) => (f.valor as unknown[]).length);
+    expect(Math.max(...tamanhos)).toBeLessThanOrEqual(100);
+    expect(tamanhos.reduce((a, b) => a + b, 0)).toBe(2000);
+    expect([...mapa.values()]).toEqual(["viva"]);
+  });
+
   it("contatosDonosDosExtras com lista vazia não consulta nada", async () => {
     const filtros: Filtro[] = [];
     const mapa = await contatosDonosDosExtras(fakeAdmin(bancoComUmExtra(null), filtros), ORG, []);
