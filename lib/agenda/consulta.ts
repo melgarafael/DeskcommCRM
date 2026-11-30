@@ -1314,6 +1314,19 @@ export interface TipoDeAtendimento {
   lembreteDegrausSemLink: number[];
   /** Preço padrão em centavos, ou null quando o negócio digita na hora. */
   precoPadraoCents: number | null;
+  /**
+   * QUEM ATENDE ESTE TIPO (#5291) — `user_id`s de
+   * `calendar_service_professionals`, e vazio quando o tipo não é serviço ou
+   * ninguém foi habilitado.
+   *
+   * Nasceu porque a visão Quadro da agenda desenhava uma linha por membro da
+   * ORGANIZAÇÃO (`/api/v1/agenda/pessoas`) — vendedor, gerente e administrador
+   * incluídos — e não tinha como saber quem de fato atende o tipo escolhido em
+   * "Horários livres de". Lista vazia é AUSÊNCIA DE RESTRIÇÃO, não "ninguém
+   * atende": organização anterior ao serviço não tem linha nenhuma nesta tabela
+   * e continua vendo o quadro inteiro.
+   */
+  professionals: string[];
   servico?: { booking_mode: string; capacity: number | null; revision: number; publication_mode: string };
 }
 
@@ -1379,6 +1392,39 @@ export async function listaTiposDeAtendimento(
     };
   }
 
+  /**
+   * QUEM ATENDE CADA TIPO (#5291), numa leitura só para a organização.
+   *
+   * Tabela à parte porque a lista é 0..N por tipo e mora em
+   * `calendar_service_professionals` (migration 0716): um embed no select acima
+   * dependeria da FK composta resolver no PostgREST, e uma leitura lateral que
+   * falhasse derrubaria a lista INTEIRA de tipos — que é o que a IA usa para
+   * dizer o que a clínica atende. Aqui, erro é recusa nomeada, como nas outras
+   * duas leituras deste coletor.
+   */
+  const { data: habilitados, error: erroDosHabilitados } = await supabase
+    .from("calendar_service_professionals")
+    .select("event_type_id, user_id")
+    .eq("organization_id", organizationId);
+  if (erroDosHabilitados) {
+    return {
+      ok: false,
+      codigo: "erro_interno",
+      motivoParaOperador: erroDosHabilitados.message,
+      motivoParaCliente: `Não consegui ver o que a agenda oferece agora. ${NAO_OFERECA}`,
+    };
+  }
+  const profissionaisPorTipo = new Map<string, string[]>();
+  for (const linha of habilitados ?? []) {
+    const tipoId = String(linha.event_type_id);
+    const lista = profissionaisPorTipo.get(tipoId);
+    if (lista) lista.push(String(linha.user_id));
+    else profissionaisPorTipo.set(tipoId, [String(linha.user_id)]);
+  }
+  // Ordem estável (a mesma do RPC `fn_calendar_service_read`): sem o sort, o
+  // conteúdo seria igual e a string do wire mudaria a cada leitura.
+  for (const lista of profissionaisPorTipo.values()) lista.sort();
+
   return {
     ok: true,
     ...providerContext(autoridade),
@@ -1418,6 +1464,9 @@ export async function listaTiposDeAtendimento(
         t.default_price_cents === null || t.default_price_cents === undefined
           ? null
           : Number(t.default_price_cents),
+      // #5291: quem atende este tipo. É a lista que a visão Quadro usa para
+      // desenhar só as linhas de quem tem agenda de serviço.
+      professionals: profissionaisPorTipo.get(String(t.id)) ?? [],
       ...(t.service_enabled ? { servico: { booking_mode: String(t.booking_mode), capacity: t.service_capacity == null ? null : Number(t.service_capacity),
         revision: Number(t.service_revision), publication_mode: String(t.service_publication_mode) } } : {}),
     })),

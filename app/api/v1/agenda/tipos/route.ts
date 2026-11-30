@@ -152,6 +152,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       reminder_bodies: t.lembreteMensagens,
       reminder_sem_link_offsets_minutes: t.lembreteDegrausSemLink,
       default_price_cents: t.precoPadraoCents,
+      // #5291: quem está habilitado no tipo. A visão Quadro da agenda é a
+      // consumidora: sem esta lista, ela só conhece os membros da organização.
+      professionals: t.professionals,
       ...(t.servico ? { service_enabled: true, booking_mode: t.servico.booking_mode, service_capacity: t.servico.capacity,
         service_revision: t.servico.revision, service_publication_mode: t.servico.publication_mode } : {}),
     })),
