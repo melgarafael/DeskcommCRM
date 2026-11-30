@@ -37,12 +37,24 @@ arquitetura_suportada_pelo_kit() {
 
 # WAHA publica NOWEB em tags distintas por arquitetura. O instalador grava
 # essa referência no .env; `enter_project` também cobre um .env antigo sem a
-# variável. A tag é fixa e corresponde à mesma versão funcional em ambas.
-imagem_waha_padrao_para_host() {
-  case "$(uname -m 2>/dev/null || true)" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.7.2' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.7.2' ;;
+# variável. A tag é fixa e corresponde à mesma versão funcional em ambas, e o
+# digest (do índice que o upstream publica para a tag) impede que uma
+# republicação da mesma tag troque a imagem por baixo.
+#
+# 2026.10.1 e não 2026.7.2: a 2026.7.2 corre Node 24.11.1, vulnerável ao
+# CVE-2026-111497 (Node2Shell, RCE pelo descompressor Brotli). O WAHA baixa
+# mídia e fala com servidores externos, então o caminho é real. A 2026.10.1
+# traz o Node corrigido (changelog do upstream, #2324).
+WAHA_PADRAO_AMD64='devlikeapro/waha:latest-2026.10.1@sha256:2fc1787ddbd343ed2e7d59482846d1b22aa5ca134e29aa8d42d0e88c54e24779'
+WAHA_PADRAO_ARM64='devlikeapro/waha:noweb-arm-2026.10.1@sha256:fce6ae58ba819221521b2673704ef9e6d87f98571d67daec62eb737edd77c2c9'
+imagem_waha_padrao_para_arquitetura() {  # <aarch64|arm64|x86_64|...>
+  case "${1:-}" in
+    aarch64|arm64) printf '%s' "$WAHA_PADRAO_ARM64" ;;
+    *)             printf '%s' "$WAHA_PADRAO_AMD64" ;;
   esac
+}
+imagem_waha_padrao_para_host() {
+  imagem_waha_padrao_para_arquitetura "$(uname -m 2>/dev/null || true)"
 }
 
 # Quem já roda em ARM (#1266) tem no .env o WAHA que o install.sh antigo
@@ -53,7 +65,23 @@ imagem_waha_padrao_para_host() {
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|"$WAHA_PADRAO_AMD64") return 0 ;;
+  esac
+  return 1
+}
+
+# Pino ANTIGO do próprio produto, na arquitetura certa: o que o install.sh
+# gravou antes do bump para a 2026.10.1. O `.env` vence o default do compose,
+# então sem esta troca quem já instalou ficaria na 2026.7.2 (Node vulnerável)
+# para sempre — e a doutrina de packaging proíbe pedir edição do `.env` à mão.
+# Só estes valores exatos: WAHA Plus, outra tag ou outro digest escolhido pelo
+# operador ficam intactos. Pura nos argumentos.
+waha_pino_antigo_do_produto() {  # <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
+  case "${1:-}" in
+    aarch64|arm64)
+      case "${2:-}" in devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;; esac ;;
+    *)
+      case "${2:-}" in devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;; esac ;;
   esac
   return 1
 }
@@ -2751,8 +2779,9 @@ preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE
   fi
   versao="${tag#v}"
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
-  if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
-    waha='devlikeapro/waha:noweb-arm-2026.7.2'
+  local arq="${plataforma#linux/}"
+  if { [ "$arq" = arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; } || waha_pino_antigo_do_produto "$arq" "$waha"; then
+    waha="$(imagem_waha_padrao_para_arquitetura "$arq")"
   fi
   preflight_imagens_crm "$versao" "$plataforma" || return 1
   if ! manifesto_tem_plataforma "$waha" "$plataforma"; then
@@ -2933,13 +2962,22 @@ gravar_imagens() {
   # assim que a troca chega já na atualização que a traz. O export vale porque
   # o compose prefere a variável do ambiente (que o enter_project exportou com o
   # valor velho) à do .env.
-  local waha_atual
+  local waha_atual arq_host
   waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
-  if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual"; then
+  arq_host="$(uname -m 2>/dev/null || true)"
+  if waha_amd64_conhecido_em_arm "$arq_host" "$waha_atual"; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
     c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
+  elif waha_pino_antigo_do_produto "$arq_host" "$waha_atual"; then
+    # Mesmo lugar e mesmo motivo do bloco acima: é a função que o update.sh
+    # antigo chama, e o volume de sessões (waha-data) é o mesmo — a 2026.10.1
+    # lê as sessões gravadas pela 2026.7.2 (provado no PR que fez o bump).
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+    export WAHA_IMAGE
+    set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
+    c_ylw "$(t "  (WAHA atualizado para a versão fixada pelo produto: {1})" "$WAHA_IMAGE")"
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então

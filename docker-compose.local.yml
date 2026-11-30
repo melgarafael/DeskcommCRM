@@ -90,7 +90,7 @@ services:
         condition: service_healthy
 
   waha:
-    image: devlikeapro/waha:latest-2026.7.2
+    image: devlikeapro/waha:latest-2026.10.1@sha256:2fc1787ddbd343ed2e7d59482846d1b22aa5ca134e29aa8d42d0e88c54e24779
     # `platform` FIXADO por medição, não por hábito (#3032).
     #
     # O índice da tag acima publica UM arquivo só: `linux/amd64`. Medido em
