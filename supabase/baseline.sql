@@ -81005,6 +81005,43 @@ update storage.buckets
    ]
  where id = 'crm-materiais';
 
+-- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9596) ----
+-- A 9222/9356 deixaram o bucket `crm-materiais` com documento, imagem e XML.
+-- Sem MIME de vídeo o upload de MP4 morre no Storage, antes do código rodar —
+-- o material da empresa (#5326) precisa do depoimento em vídeo como ARQUIVO.
+-- O teto do vídeo é o do CANAL (16 MB, `MAX_VIDEO_BYTES`), não o do bucket: o
+-- CHECK é a última linha de defesa de quem grava a linha pelo PostgREST.
+-- Idempotente: reaplicar reescreve a mesma lista e recria a mesma constraint.
+update storage.buckets
+   set allowed_mime_types = array[
+     'image/jpeg',
+     'image/png',
+     'image/webp',
+     'image/gif',
+     'application/pdf',
+     'application/msword',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+     'application/vnd.ms-excel',
+     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     'application/vnd.ms-powerpoint',
+     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+     'text/plain',
+     'text/csv',
+     'application/zip',
+     'application/xml',
+     'text/xml',
+     'video/mp4',
+     'video/3gpp',
+     'video/quicktime'
+   ]
+ where id = 'crm-materiais';
+
+alter table public.crm_materiais
+  drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
+alter table public.crm_materiais
+  add constraint crm_materiais_video_no_teto_do_whatsapp
+  check (mime not like 'video/%' or tamanho <= 16777216);
+
 -- ---- tabela de valores de negociação: partida e limite por procedimento (migration 9386, #4612) ----
 -- Espelho de supabase/migrations/20261115043147_9386_tabela_de_valores_negociacao.sql.
 -- manifest: Tabela de valores de negociação — por organização, procedimento com código e descrição, valor em US e em reais com valor de PARTIDA e valor LIMITE (a faixa é conferida pelo próprio banco), mais o registro de cada importação por chave do arquivo, para a mesma planilha não gravar duas vezes.
