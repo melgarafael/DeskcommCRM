@@ -1210,6 +1210,14 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Activado, el valor de este campo puede llegar al asistente de IA: en el seguimiento escrito por IA y en la lectura que el agente hace del negocio. Desactivado, el valor queda solo en la tarjeta. Desactivado por defecto.",
     },
+  // ─── CAMPO DO CARD QUE A IA PREENCHE (issue #5317) ───
+  "A IA preenche este campo": { es: "La IA rellena este campo" },
+  "Quando e como preencher": { es: "Cuándo y cómo rellenar" },
+  "Ex.: quando o cliente disser o bairro da obra": { es: "Ej.: cuando el cliente diga el barrio de la obra" },
+  "Ligado, o assistente grava neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e não sobrescreve o que uma pessoa da equipe escreveu. Desligado por padrão.":
+    {
+      es: "Activado, el asistente guarda en este campo lo que el cliente cuente en la conversación. Ve la clave, el tipo, las opciones y el valor actual —incluso cuando el campo está vacío— y no sobrescribe lo que haya escrito una persona del equipo. Desactivado por defecto.",
+    },
   "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.": {
     es: "Este embudo exige algunos datos antes de mover el negocio. Completa lo que falta para continuar.",
   },

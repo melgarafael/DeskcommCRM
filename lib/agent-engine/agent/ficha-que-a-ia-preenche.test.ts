@@ -139,8 +139,12 @@ describe("#5317 — ligada: o campo alvo entra no conjunto e no prompt", () => {
 
     // LIGADA: existe e a descrição que o modelo lê nomeia a chave do funil
     const comOpcao = montar(campos);
-    expect(comOpcao[FERRAMENTA_DA_FICHA]).toBeDefined();
-    expect(comOpcao[FERRAMENTA_DA_FICHA].description).toContain('custom_fields["bairro_da_obra"]');
+    const ferramentaDaFicha = comOpcao[FERRAMENTA_DA_FICHA];
+    if (ferramentaDaFicha === undefined) {
+      throw new Error(`${FERRAMENTA_DA_FICHA} não entrou no conjunto com a opção ligada`);
+    }
+    expect(ferramentaDaFicha).toBeDefined();
+    expect(ferramentaDaFicha.description).toContain('custom_fields["bairro_da_obra"]');
   });
 });
 
@@ -163,7 +167,11 @@ describe("#5317 — as cercas da opção", () => {
       funil([{ ...BAIRRO, label: "Bairro (outro funil)", ia_preenche_quando: "outra regra" }]),
     ]);
     expect(campos).toHaveLength(1);
-    expect(campos[0].label).toBe("Bairro da obra");
+    const [primeiraDefinicao] = campos;
+    if (primeiraDefinicao === undefined) {
+      throw new Error("a mesma chave em dois funis sumiu: esperava a primeira definição");
+    }
+    expect(primeiraDefinicao.label).toBe("Bairro da obra");
   });
 
   it("`ia_preenche` liga a LEITURA junto (o modelo precisa ver o valor atual)", () => {

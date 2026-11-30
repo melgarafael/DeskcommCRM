@@ -2069,7 +2069,7 @@ function PipelineEditor({
                 </label>
                 {f.ia_preenche === true && (
                   <input
-                    className="w-full rounded border px-2 py-1 text-xs"
+                    className="w-full rounded-md border px-2 py-1 text-xs"
                     aria-label={`${t("Quando e como preencher")} — ${f.label || i + 1}`}
                     placeholder={t("Ex.: quando o cliente disser o bairro da obra")}
                     value={f.ia_preenche_quando ?? ""}
