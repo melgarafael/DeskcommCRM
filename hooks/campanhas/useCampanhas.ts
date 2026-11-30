@@ -18,7 +18,8 @@ export interface CampanhaDaLista {
   id: string;
   name: string;
   status: StatusDaCampanha;
-  channel_session_id: string;
+  /** Nulo em campanha de e-mail (baseline: `campaigns_numero_ou_email_check`). */
+  channel_session_id: string | null;
   snapshot_total: number;
   snapshot_eligible: number;
   snapshot_excluded: number;
@@ -72,7 +73,7 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
    * (número fora do modo de teste, ou fila toda dentro dele). Vem só quando a
    * campanha está `ready`, que é onde "Iniciar envio" e "Enviar teste" existem.
    */
-  modo_de_teste?: { vaoFalhar: number } | null;
+  modo_de_teste?: { vao_falhar: number } | null;
 }
 
 export interface Destinatario {

@@ -2,7 +2,7 @@
  * A CONTAGEM QUE A TELA MOSTRA ANTES DE "INICIAR ENVIO" (#5386, saída 2).
  *
  * O que se prova aqui é a conta, não o desenho: com o número em modo de teste,
- * `vaoFalhar` tem o tamanho da fila MENOS os testadores; sem o modo de teste,
+ * `vao_falhar` tem o tamanho da fila MENOS os testadores; sem o modo de teste,
  * não há aviso. A sabotagem correspondente é desligar a consulta do modo
  * (`preGoLiveAtivo`) dentro de `avisoDoModoDeTesteDoCanal`: o primeiro teste
  * passa a receber `null` e reprova.
@@ -54,7 +54,7 @@ function fila(quantos: number, testadores: number): Linha[] {
 describe("aviso do modo de teste antes do envio", () => {
   it("conta quem a trava vai recusar: a fila menos os testadores", async () => {
     const r = await avisoDoModoDeTesteDoCanal(banco({ canal: { metadata: PRE_GO_LIVE }, linhas: fila(3, 1) }), entrada);
-    expect(r).toEqual({ vaoFalhar: 2 });
+    expect(r).toEqual({ vao_falhar: 2 });
   });
 
   it("atravessa a página de 1.000 do PostgREST — a conta é da fila inteira, não da primeira página", async () => {
@@ -62,7 +62,7 @@ describe("aviso do modo de teste antes do envio", () => {
       banco({ canal: { metadata: PRE_GO_LIVE }, linhas: fila(1200, 200) }),
       entrada,
     );
-    expect(r).toEqual({ vaoFalhar: 1000 });
+    expect(r).toEqual({ vao_falhar: 1000 });
   });
 
   it("sem o modo de teste no canal, não há aviso", async () => {
@@ -85,7 +85,7 @@ describe("aviso do modo de teste antes do envio", () => {
       { recipient_address: "+5511977776666", contacts: { social_identity: null } },
     ];
     const r = await avisoDoModoDeTesteDoCanal(banco({ canal: { metadata: meta }, linhas }), entrada);
-    expect(r).toEqual({ vaoFalhar: 1 });
+    expect(r).toEqual({ vao_falhar: 1 });
   });
 
   it("canal inexistente, e-mail (sem sessão) ou leitura com erro: sem aviso, e sem derrubar a tela", async () => {

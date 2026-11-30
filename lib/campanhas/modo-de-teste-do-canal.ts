@@ -37,7 +37,7 @@ const PAGINA = 1000;
 
 export interface AvisoDoModoDeTeste {
   /** Destinatários ainda na fila que a trava vai recusar. Sempre maior que zero. */
-  vaoFalhar: number;
+  vao_falhar: number;
 }
 
 type LinhaDaFila = {
@@ -100,5 +100,5 @@ export async function avisoDoModoDeTesteDoCanal(
     if (linhas.length < PAGINA) break;
   }
 
-  return vaoFalhar > 0 ? { vaoFalhar } : null;
+  return vaoFalhar > 0 ? { vao_falhar: vaoFalhar } : null;
 }
