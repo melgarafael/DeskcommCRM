@@ -249,6 +249,11 @@ describe("a sétima cópia não nasce", () => {
       trecho: "display_name: data.display_name ?? null,",
       motivo: "o export de LGPD entrega as DUAS colunas do titular cruas; não decide nome",
     },
+    {
+      arquivo: "lib/mcp/tools/operacao.ts",
+      trecho: "display_name: c.display_name ?? null,",
+      motivo: "rótulo do CANAL (channel_sessions) entregue cru pela crm_get_channel_status (#5427); não é nome de contato",
+    },
   ];
 
   /**
