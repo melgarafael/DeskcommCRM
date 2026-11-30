@@ -10,7 +10,7 @@
  * de o cálculo vir para cá. Comparar hash com hash da mesma função passaria
  * verde com a função quebrada.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { telefoneCriptografado } from "./google/telefone";
 import {
@@ -28,7 +28,7 @@ import {
   telefoneE164,
   telefoneSoDigitos,
 } from "./identificadores";
-import { INTERNOS } from "./meta/conversions";
+import { INTERNOS, transporteMeta } from "./meta/conversions";
 
 describe("sha256Hex", () => {
   it("devolve o SHA-256 em hexadecimal minúsculo (vetor de teste do próprio algoritmo)", () => {
@@ -63,19 +63,36 @@ describe("nada muda no que já saía (os hashes que a main mandava)", () => {
   // Calculados com `createHash("sha256")` direto, antes de o cálculo vir para
   // este módulo. Se um destes mudar, o telefone de TODO contato passa a sair
   // com outro hash, e a plataforma deixa de reconhecer quem já reconhecia.
+  //
+  // O mesmo contato sai hoje para a Meta com DOIS hashes de telefone, conforme
+  // o caminho. O banco guarda `contacts.phone_number` sempre com `+`. Etapa e
+  // venda passam por `lerAtribuicao`, que tira o `+`; os dois `LeadSubmitted`
+  // (`clique-meta.handler.ts` e `nascimento-meta.handler.ts`) passam o valor
+  // cru. Os dois hashes ficam travados porque este PR não muda nenhum deles.
   const META_PH = "fde042094c292fe26c1752aa7760e8090d8dbc01a0f464054c0da6b72d18e8ad";
+  const META_PH_COM_MAIS = "0385b8568246d41d6bff25864c095f6cebb52c7e273ee7f88e5ff1b2c426e169";
   const GOOGLE_PH = "5df0490aaa3fc91a1c05363e24bd74e3e10c270ee7b5032ea7a24f505e58dbd5";
 
-  it("Meta: o `hash` do transporte dá o mesmo valor para o telefone em dígitos", () => {
+  it("Meta: etapa e venda mandam o hash do telefone só com dígitos", () => {
     expect(INTERNOS.hash("5511988887777")).toBe(META_PH);
+  });
+
+  it("Meta: o LeadSubmitted manda o telefone como o banco guarda, com o `+` dentro do hash", () => {
+    // Não é o que a página pede (só dígitos), e é defeito antigo. Fica travado
+    // para que a correção seja decisão com número medido, e não efeito
+    // colateral de quem ligar o normalizador ao envio.
+    expect(INTERNOS.hash("+5511988887777")).toBe(META_PH_COM_MAIS);
+    expect(META_PH_COM_MAIS).not.toBe(META_PH);
   });
 
   it("Meta: o `hash` do transporte continua aparando e pondo em minúsculas", () => {
     expect(INTERNOS.hash("  ABC ")).toBe(sha256Hex("abc"));
   });
 
-  it("Meta: o identificador `ph` novo chega ao mesmo hash a partir do telefone do contato", () => {
+  it("Meta: o identificador `ph` novo dá o hash de dígitos, com ou sem o `+` na entrada", () => {
+    expect(identificadorEmHash("ph", "+5511988887777")).toBe(META_PH);
     expect(identificadorEmHash("ph", "+55 (11) 98888-7777")).toBe(META_PH);
+    expect(identificadorEmHash("ph", "5511988887777")).toBe(META_PH);
   });
 
   it("Google: o telefone criptografado continua sendo o hash do E.164 com `+`", () => {
@@ -85,6 +102,46 @@ describe("nada muda no que já saía (os hashes que a main mandava)", () => {
 
   it("Meta e Google NÃO compartilham o hash do telefone: um vai sem `+`, o outro com", () => {
     expect(identificadorEmHash("ph", "5531999998888")).not.toBe(GOOGLE_PH);
+  });
+
+  describe("no fio: o `user_data.ph` que o transporte da Meta manda", () => {
+    // Travar só a função de hash não basta: quem normalizar o telefone ANTES de
+    // chamá-la muda o que sai sem tocar nela. Aqui a prova é o corpo do POST.
+    afterEach(() => vi.restoreAllMocks());
+
+    async function phNoFio(evento: "Purchase" | "LeadSubmitted", telefone: string) {
+      let corpo = "";
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        corpo = String((init as RequestInit).body);
+        return new Response('{"events_received":1}', { status: 200 });
+      });
+      await transporteMeta.enviar(
+        { datasetId: "1", accessToken: "t", testEventCode: null },
+        {
+          organizationId: "11111111-1111-4111-8111-111111111111",
+          leadId: null,
+          evento,
+          // Evento de etapa só sai com o nome que a Meta usa, como nos handlers.
+          ...(evento === "Purchase" ? {} : { eventoNaPlataforma: evento }),
+          eventoId: "x",
+          ocorridoEm: new Date(),
+          cliqueDeOrigem: "CLIQUE",
+          telefone,
+          valorCentavos: evento === "Purchase" ? 25_000 : null,
+          moeda: "BRL",
+        },
+      );
+      expect(corpo).not.toContain(telefone);
+      return JSON.parse(corpo).data[0].user_data.ph as unknown;
+    }
+
+    it("etapa e venda chegam só com dígitos, e sai o hash dos dígitos", async () => {
+      expect(await phNoFio("Purchase", "5511988887777")).toEqual([META_PH]);
+    });
+
+    it("o LeadSubmitted chega com o `+` do banco, e o `+` sai dentro do hash", async () => {
+      expect(await phNoFio("LeadSubmitted", "+5511988887777")).toEqual([META_PH_COM_MAIS]);
+    });
   });
 });
 
