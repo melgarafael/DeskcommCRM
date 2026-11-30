@@ -61234,9 +61234,33 @@ create policy tenant_isolation_crm_lead_attachments_select on public.crm_lead_at
   );
 
 drop policy if exists tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments;
--- A escrita do anexo NÃO nasce aqui: desde a 9527 ela é por comando (UPDATE com
--- `_insert`/`_delete` ao lado), no apêndice junto da 0752 — `for all` valeria
--- também para SELECT e faria toda leitura pagar `fn_role_at_least` e o `exists`.
+-- Desde a 9527 a escrita do anexo é por comando: `_write` (o nome que as cercas
+-- conferem por NOME) continua AQUI, como UPDATE com USING+WITH CHECK, porque
+-- esta é a cerca que reaplica ESTE bloco sozinho (`anexo-de-lead-caminho-e-
+-- escopo.test.ts`, "reaplicar o baseline"): deixá-la no apêndice fazia o bloco
+-- reaplicado derrubar a `_write` sem recriar, e a tabela ficava sem UPDATE. O
+-- `for all` saiu porque valia também para SELECT e faria toda leitura pagar
+-- `fn_role_at_least` e o `exists`; `_insert` e `_delete` nascem no apêndice
+-- junto da 0752, com a MESMA expressão.
+create policy tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_lead_attachments.lead_id
+           and l.organization_id = crm_lead_attachments.organization_id
+      )
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_lead_attachments.lead_id
+           and l.organization_id = crm_lead_attachments.organization_id
+      )
+  );
 
 -- O `alter default privileges` do baseline dá ALL a `anon` em tabela nova.
 revoke all on public.crm_lead_attachments from anon;
@@ -91086,26 +91110,9 @@ create policy crm_proposal_items_delete on public.crm_proposal_items
   );
 
 -- (crm_lead_attachments: o anexo do negócio; leitura: organização e o negócio na mesma organização; escrita: o mesmo com papel 'agent' — o `exists` em crm_leads roda sob a RLS dela)
-drop policy if exists tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments;
-create policy tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments
-  for update to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = crm_lead_attachments.lead_id
-           and l.organization_id = crm_lead_attachments.organization_id
-      )
-  ) with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = crm_lead_attachments.lead_id
-           and l.organization_id = crm_lead_attachments.organization_id
-      )
-  );
+-- A `_write` NÃO é redefinida aqui: ela nasce (como UPDATE) no bloco da 0731,
+-- junto da `_select`, porque a cerca daquele assunto reaplica o bloco sozinho.
+-- Aqui ficam só os dois comandos novos que o `for all` escondia.
 
 drop policy if exists tenant_isolation_crm_lead_attachments_insert on public.crm_lead_attachments;
 create policy tenant_isolation_crm_lead_attachments_insert on public.crm_lead_attachments

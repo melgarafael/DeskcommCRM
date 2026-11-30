@@ -244,16 +244,26 @@ const LEITURA_ANTIGA: Record<string, string> = {
     "organization_id in (select public.fn_user_org_ids()) and exists (select 1 from public.crm_leads l where l.id = crm_lead_attachments.lead_id and l.organization_id = crm_lead_attachments.organization_id)",
 };
 
-const FATIA: ReadonlyArray<{
-  tabela: string;
-  nomes: { update: string; insert: string; delete: string };
-}> = [
+/**
+ * Os cinco pares (tabela, base do nome) da fatia. `as const` é o conserto do
+ * vermelho do #5454: sem ele o literal é `string[][]`, e desestruturar índice
+ * de `string[]` com `noUncheckedIndexedAccess` dá `string | undefined` — que
+ * não cabe em `tabela: string`. Tupla de tamanho fixo não tem índice "talvez
+ * ausente", então a desestruturação continua `string`. O vitest não vê isto
+ * (não typecheca); quem viu foi o `pnpm typecheck` do verify-parte (9).
+ */
+const PARES_DA_FATIA = [
   ["crm_pipelines", "crm_pipelines_manager"],
   ["crm_stages", "crm_stages_manager"],
   ["crm_tasks", "crm_tasks"],
   ["crm_proposal_items", "crm_proposal_items"],
   ["crm_lead_attachments", "tenant_isolation_crm_lead_attachments"],
-].map(([tabela, base]) => ({
+] as const;
+
+const FATIA: ReadonlyArray<{
+  tabela: string;
+  nomes: { update: string; insert: string; delete: string };
+}> = PARES_DA_FATIA.map(([tabela, base]) => ({
   tabela,
   nomes: { update: `${base}_write`, insert: `${base}_insert`, delete: `${base}_delete` },
 }));
@@ -352,7 +362,11 @@ describe("9527 — a leitura do bloco do CRM não paga a regra de escrita", () =
       expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toMatch(/fn_user_org_ids|fn_role_at_least|fn_can_view_task/);
       // `crm_proposal_items` e `crm_lead_attachments` não têm `_full` na escrita
       // (nunca tiveram); nas outras três o termo de plataforma da escrita sai do plano.
-      if (ESCRITA_ANTIGA[tabela].includes("fn_is_platform_admin_full")) {
+      // Guarda explícita em vez de `!`: tabela sem a escrita de antes declarada é
+      // teste quebrado, não "não tem `_full`" — e o Record é indexado por string.
+      const escritaAntiga = ESCRITA_ANTIGA[tabela];
+      if (!escritaAntiga) throw new Error(`${tabela}: sem escrita de antes em ESCRITA_ANTIGA`);
+      if (escritaAntiga.includes("fn_is_platform_admin_full")) {
         expect(plano, `${tabela}: a leitura ainda paga o _full da escrita`).not.toContain("fn_is_platform_admin_full");
       }
     }
