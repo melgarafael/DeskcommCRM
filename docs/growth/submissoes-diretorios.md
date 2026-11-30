@@ -65,7 +65,7 @@ Nome da alternativa: `DeskcommCRM` · Repositório: `https://github.com/melgaraf
 
 ## 3. AlternativeTo 🟡 segurado
 
-> **Atualização de 16/11/2026:** a FAQ da AlternativeTo exige que o app "support the English language", e a interface em inglês ainda está `em_construcao` em `lib/i18n/registro.ts`. A decisão (esperar o inglês ou listar declarando PT/ES) está com o Rafael no Plane.
+> **Atualização de 16/11/2026:** a FAQ da AlternativeTo exige que o app "support the English language". A interface em inglês foi promovida às telas principais; frases sem cobertura ainda caem em português.
 
 Exige conta no site. Sem custo, sem trava de idade.
 

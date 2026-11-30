@@ -111,7 +111,10 @@ const CHAVES_QUE_MUDAM = new Set(
  * interface — e nenhum deles poderia acusar o defeito que ela procura.
  */
 function rotulosDeInterface(textos: string[]): string {
-  return textos.filter((t) => t in DICIONARIO).sort().join("\n");
+  return textos
+    .filter((t) => t in DICIONARIO)
+    .sort()
+    .join("\n");
 }
 
 /** Todo texto que a pessoa consegue LER nesta tela, normalizado. */
@@ -146,8 +149,8 @@ async function textosVisiveis(page: Page): Promise<string[]> {
  *
  * O botão mostra o código em vigor ("PT"/"ES"), então ele é a própria sonda.
  */
-async function porIdiomaEm(page: Page, codigo: "pt-BR" | "es"): Promise<void> {
-  const curto = codigo === "es" ? "ES" : "PT";
+async function porIdiomaEm(page: Page, codigo: "pt-BR" | "es" | "en"): Promise<void> {
+  const curto = codigo === "es" ? "ES" : codigo === "en" ? "EN" : "PT";
   const botao = page.getByTestId("seletor-de-idioma");
   if ((await botao.innerText()).trim() === curto) return;
 
@@ -301,7 +304,10 @@ test.describe("o idioma escolhido chega à tela", () => {
     await page.goto(TELAS[0]!);
     await page.waitForLoadState("networkidle", { timeout: PRAZO });
     await porIdiomaEm(page, "es");
-    await page.screenshot({ path: path.join(EVIDENCIA, "01-inbox-em-espanhol.png"), fullPage: true });
+    await page.screenshot({
+      path: path.join(EVIDENCIA, "01-inbox-em-espanhol.png"),
+      fullPage: true,
+    });
 
     // ── 3b. A DATA saiu do português? ──────────────────────────────────────
     //
@@ -343,9 +349,7 @@ test.describe("o idioma escolhido chega à tela", () => {
     for (const tela of TELAS) {
       await page.goto(tela);
       await page.waitForLoadState("networkidle", { timeout: PRAZO });
-      const emPortugues = (await textosVisiveis(page)).filter((txt) =>
-        DATA_EM_PORTUGUES.test(txt),
-      );
+      const emPortugues = (await textosVisiveis(page)).filter((txt) => DATA_EM_PORTUGUES.test(txt));
       expect(
         emPortugues,
         `${tela}: a data continua em português com a interface em espanhol — ` +
@@ -424,6 +428,33 @@ test.describe("o idioma escolhido chega à tela", () => {
         })
         .toBe(rotulosDeInterface(antes.get(tela)!));
     }
-    await page.screenshot({ path: path.join(EVIDENCIA, "02-inbox-de-volta-em-portugues.png"), fullPage: true });
+    await page.screenshot({
+      path: path.join(EVIDENCIA, "02-inbox-de-volta-em-portugues.png"),
+      fullPage: true,
+    });
+  });
+
+  test("inglês muda a interface e mantém fallback legível", async ({ page }) => {
+    await loginComoAdmin(page, creds);
+    await page.goto(TELAS[0]!);
+    await page.waitForLoadState("networkidle", { timeout: PRAZO });
+    await porIdiomaEm(page, "pt-BR");
+
+    const emPortugues = await textosVisiveis(page);
+    await porIdiomaEm(page, "en");
+    const emIngles = await textosVisiveis(page);
+    const rotulosPortugues = rotulosDeInterface(emPortugues);
+    const rotulosIngles = rotulosDeInterface(emIngles);
+
+    expect(rotulosIngles, "o seletor não aplicou inglês").not.toBe(rotulosPortugues);
+    expect(rotulosIngles).toContain("Language");
+    expect(rotulosIngles).toContain("Settings");
+    expect(rotulosIngles).toContain("Contacts");
+
+    await page.goto("/app/settings/profile");
+    await page.waitForLoadState("networkidle", { timeout: PRAZO });
+    await expect(page.getByLabel("Language")).toBeVisible();
+
+    await porIdiomaEm(page, "pt-BR");
   });
 });

@@ -84,16 +84,13 @@ describe("o registro de idiomas", () => {
     // esta lista.
     expect(nivelApareceParaQuemUsa("telas_principais")).toBe(true);
     expect(nivelApareceParaQuemUsa("em_construcao")).toBe(false);
-    // Nenhum idioma declara o nível hoje: o inglês do #4721 é a primeira
-    // promoção, e quem a autoriza é o gate da régua, não este arquivo. O nível
-    // é declarado como `NivelDeIdioma` para o filtro não ser estreitado a
-    // `never` enquanto nenhum idioma o usa — a lista vazia de hoje é o estado
-    // medido, não a única possibilidade do tipo.
+    // Inglês é a primeira promoção real: a régua de telas principais autoriza
+    // a visibilidade com fallback em português para frases ainda ausentes.
     const nivelDeTelasPrincipais: NivelDeIdioma = "telas_principais";
     const declarantes = REGISTRO_DE_IDIOMAS.filter(
       (idioma: IdiomaRegistrado) => idioma.nivel === nivelDeTelasPrincipais,
     );
-    expect(declarantes.map((idioma) => idioma.codigo)).toEqual([]);
+    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["en"]);
   });
 });
 

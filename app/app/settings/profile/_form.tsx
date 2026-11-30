@@ -98,9 +98,8 @@ export function ProfileForm({
                   {t("Seguir o idioma da empresa")}
                 </SelectItem>
                 {/* A lista vem do registro, e só com o que o nível deixa
-                    aparecer. Oferecer um idioma que não muda a tela é prometer
-                    o que ela não cumpre — `en-US` saiu por isso, e um idioma
-                    em construção fica fora pela mesma razão. */}
+                    aparecer. Idiomas em construção ficam fora até atenderem
+                    a régua de cobertura correspondente. */}
                 {IDIOMAS_VISIVEIS.map(({ codigo, nomeNativo }) => (
                   <SelectItem key={codigo} value={codigo}>
                     {nomeNativo}
