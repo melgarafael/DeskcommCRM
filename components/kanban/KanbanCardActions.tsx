@@ -292,7 +292,7 @@ export function KanbanCardActions({ lead, pipelineId, etapas, onMoverPara }: Kan
               `"?"` no componente deixava a tela em espanhol só com o
               fechamento. Mesma forma da confirmação do lote (#5385).
             */}
-            <AlertDialogTitle>{t('Excluir "{titulo}"?').replace("{titulo}", lead.title)}</AlertDialogTitle>
+            <AlertDialogTitle>{t('Excluir "{titulo}"?').replace("{titulo}", () => lead.title)}</AlertDialogTitle>
             <AlertDialogDescription>
               {t(
                 "O card sai do funil com o histórico de atividades. O contato e as conversas continuam. Esta ação não pode ser desfeita.",

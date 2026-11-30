@@ -9,7 +9,7 @@
  * falha pelo texto exato (falta o "¿"), e o português segue verde.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,22 +53,22 @@ const LEAD = {
   owner_agent_id: null,
 } as unknown as Lead;
 
-function renderMenu() {
+function renderMenu(lead: Lead = LEAD) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <KanbanCardActions lead={LEAD} pipelineId="p-1" />
+      <KanbanCardActions lead={lead} pipelineId="p-1" />
     </QueryClientProvider>,
   );
 }
 
-async function abrirConfirmacao() {
+async function abrirConfirmacao(lead: Lead = LEAD) {
   const user = userEvent.setup();
   // Em espanhol o próprio rótulo do menu é traduzido; buscar sempre em pt-BR
   // mediria outra tela e o caso do "¿" nem chegaria a abrir.
   const rotuloDoMenu = idioma.atual === "es" ? "Acciones del negocio" : "Ações do negócio";
   const itemExcluir = idioma.atual === "es" ? "Eliminar" : "Excluir";
-  renderMenu();
+  renderMenu(lead);
   await user.click(screen.getByRole("button", { name: rotuloDoMenu }));
   await user.click(await screen.findByRole("menuitem", { name: itemExcluir }));
 }
@@ -99,6 +99,21 @@ describe("confirmação de excluir o card avulso — a pergunta inteira no dicio
 
     const titulo = await screen.findByText('¿Eliminar "Proposta da ACME"?');
     expect(titulo).toBeTruthy();
+  });
+
+  it("o título entra literal: `$$` do usuário não vira padrão de String.replace", async () => {
+    // Com uma string como substituto, `.replace` lê `$$` como "um $" (e `$&`
+    // como o trecho casado). O título é do usuário: tem de sair como foi
+    // digitado, nos dois idiomas.
+    const comCifrao = { ...LEAD, title: "Pacote $$ ouro" } as Lead;
+
+    await abrirConfirmacao(comCifrao);
+    expect(await screen.findByText('Excluir "Pacote $$ ouro"?')).toBeTruthy();
+    cleanup();
+
+    idioma.atual = "es";
+    await abrirConfirmacao(comCifrao);
+    expect(await screen.findByText('¿Eliminar "Pacote $$ ouro"?')).toBeTruthy();
   });
 
   it("a chave é a frase inteira, nos dois idiomas, com o título no lugar", () => {
