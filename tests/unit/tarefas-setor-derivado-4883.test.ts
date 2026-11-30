@@ -135,3 +135,53 @@ describe("#4883 — o setor é derivado da conversa, não do responsável", () =
     expect(soSelo.tasks[0]?.setor).toBeUndefined();
   });
 });
+
+/**
+ * PELA TELA A LISTA VEM DO EMBED, E O EMBED TEM DE TRAZER O CONTATO DO NEGÓCIO.
+ *
+ * `lerFontesDoSetor` acha a conversa pelo `lead.contact_id` quando a tarefa só
+ * tem negócio. Pelo token o negócio é juntado à parte (`anexarNegocioDaTarefa`);
+ * pela sessão quem o traz é o `select` do `_handler`. Sem `contact_id` ali, o
+ * selo e o filtro por setor deixam de enxergar o contato do negócio só para quem
+ * entrou pela tela — e os dublês acima, com `COLUNAS_DA_TAREFA: "*"`, nunca
+ * veriam. Este caso lê o `select` que o handler manda, com e sem funil.
+ */
+describe("#4523 — a sessão pede o contato do negócio no embed", () => {
+  const ctxDaSessao = {
+    organization_id: ORG,
+    actor: { type: "user", id: TOKEN, organization_id: ORG },
+    requestId: "req-4523",
+    via: "session",
+  } as unknown as HandlerCtx;
+
+  function bancoQueGuardaOSelect(pedidos: string[]) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const elo: any = {};
+    for (const metodo of ["eq", "order", "limit", "is", "in", "gte", "lte"] as const) {
+      elo[metodo] = () => elo;
+    }
+    elo.select = (colunas: string) => {
+      pedidos.push(colunas);
+      return elo;
+    };
+    elo.then = (res: (v: unknown) => unknown) =>
+      Promise.resolve({ data: LINHAS, error: null }).then(res);
+    return { from: () => elo } as unknown as SupabaseClient;
+  }
+
+  function camposDoNegocio(select: string): string[] {
+    const embed = /lead:crm_leads(?:!inner)?\(([^)]*)\)/.exec(select);
+    return (embed?.[1] ?? "").split(",").map((c) => c.trim());
+  }
+
+  it.each([
+    ["sem funil", { com_setor: true }],
+    ["com funil", { com_setor: true, pipeline_id: "55555555-4523-4000-8000-00000000000c" }],
+  ])("%s: o embed de `crm_leads` traz `contact_id`", async (_caso, filtros) => {
+    const pedidos: string[] = [];
+    await listarTarefasHandler(bancoQueGuardaOSelect(pedidos), ctxDaSessao, filtros);
+
+    expect(pedidos).toHaveLength(1);
+    expect(camposDoNegocio(pedidos[0] ?? "")).toContain("contact_id");
+  });
+});
