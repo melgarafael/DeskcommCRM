@@ -38,6 +38,7 @@ import type { Logger } from '../../obs/logger';
 import type { CrmEdgeConfig } from './mcp-client';
 import type { PublishedAgentConfig } from '../../agent/agent-config';
 import type { EfeitoDasEscrituras } from '@/lib/ai/runtime/efeito-das-escritas';
+import type { CustomFieldDef } from '@/lib/schemas/settings';
 
 /**
  * Tools do catálogo que jamais entram num turno do engine (ver doc acima).
@@ -121,6 +122,12 @@ export async function buildMcpTurnTools(
     nativasDoTurno?: readonly string[];
     /** Ver `remotasSoLeitura` em `pickToolsFromMcp` (a mão do Operador no assistido). */
     remotasSoLeitura?: boolean;
+    /**
+     * Os campos que o dono do funil marcou "A IA preenche este campo" (#5317),
+     * já carregados pelo turno. Ausente = o turno carrega aqui, pelos funis que
+     * o agente opera; vazio = opção desligada e nada muda.
+     */
+    camposDaFicha?: readonly CustomFieldDef[];
   },
 ): Promise<McpTurnTools | null> {
   const callbackFiltered = filtrarToolsComCallbackDesabilitado(
@@ -252,6 +259,13 @@ export async function buildMcpTurnTools(
     // por isso TODA escrita de lead era recusada — com a capacidade ligada na
     // tela e o card parado. Quem passava era só o dispatcher antigo.
     pipelineIds: agentConfig.pipelineIds,
+    // #5317 — a OPÇÃO por funil. Carregada depois do escopo porque a leitura é
+    // por funil: campo marcado num funil que o agente NÃO opera não entra no
+    // conjunto nem no prompt.
+    // O chamador carrega com o `pool` dele (`carregarCamposDaFichaDoTurno`):
+    // esta borda só tem o client admin e não deve ganhar uma segunda régua de
+    // leitura. Ausente = opção desligada neste turno.
+    ...(options?.camposDaFicha ? { camposQueAIAPreenche: options.camposDaFicha } : {}),
     modulosLigados: await modulosLigados(cfg.supabase),
     capacidadesLigadas: await capacidadesDaOrganizacao(cfg.supabase, ids.organizationId),
     ...(ids.contactId ? { contatoDoTurno: ids.contactId } : {}),
