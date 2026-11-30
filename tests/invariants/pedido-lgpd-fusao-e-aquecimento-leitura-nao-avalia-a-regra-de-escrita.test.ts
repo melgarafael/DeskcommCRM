@@ -44,20 +44,40 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 const container = process.env.TEST_DB_CONTAINER;
 if (!container) {
-  throw new Error("TEST_DB_CONTAINER not set — rode esta suíte via `pnpm test:db` (scripts/test-db.sh)");
+  throw new Error(
+    "TEST_DB_CONTAINER not set — rode esta suíte via `pnpm test:db` (scripts/test-db.sh)",
+  );
 }
 const containerName: string = container;
 
 function dados(script: string): string[] {
   return execFileSync(
     "docker",
-    ["exec", "-i", containerName, "psql", "-U", "postgres", "-d", "postgres",
-      "-v", "ON_ERROR_STOP=1", "-tA", "-f", "-"],
+    [
+      "exec",
+      "-i",
+      containerName,
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      "postgres",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-tA",
+      "-f",
+      "-",
+    ],
     { input: script, encoding: "utf8" },
   )
     .split("\n")
     .map((l) => l.trimEnd())
-    .filter((l) => l !== "" && !/^(SET|RESET|BEGIN|COMMIT|ROLLBACK|DO|INSERT 0 \d+|UPDATE \d+|DELETE \d+)$/.test(l) && !l.startsWith('{"sub"'));
+    .filter(
+      (l) =>
+        l !== "" &&
+        !/^(SET|RESET|BEGIN|COMMIT|ROLLBACK|DO|INSERT 0 \d+|UPDATE \d+|DELETE \d+)$/.test(l) &&
+        !l.startsWith('{"sub"'),
+    );
 }
 
 function comoUsuario(userId: string, script: string): string[] {
@@ -168,6 +188,13 @@ function policiesDa(tabela: string): Policy[] {
   `);
   return saida.map((linha) => {
     const [nome, cmd, usando, check] = linha.split("\t");
+    // `noUncheckedIndexedAccess`: desestruturar índice de `string[]` dá `string |
+    // undefined`, e `Policy.nome`/`Policy.cmd` são `string`. O psql sempre devolve
+    // as duas colunas (são NOT NULL em `pg_policies`), então aqui não é para
+    // "consertar o tipo": é guarda explícita com erro próprio — linha sem nome ou
+    // sem cmd é instrumento quebrado, e a suíte tem de dizer isso, não comparar
+    // policy vazia.
+    if (!nome || !cmd) throw new Error(`pg_policies devolveu linha sem nome/cmd: ${linha}`);
     return { nome, cmd, usando: usando ?? "", check: check ?? "" };
   });
 }
@@ -210,15 +237,25 @@ const LEITURA_SELECT: Record<string, string> = {
   channel_session_warmup: "warmup_tenant_isolation_read",
 };
 
-const FATIA: ReadonlyArray<{
-  tabela: string;
-  nomes: { update: string; insert: string; delete: string };
-}> = [
+/**
+ * Os quatro pares (tabela, base do nome) da fatia. `as const` é o conserto do
+ * vermelho desta família — o mesmo do #5455: sem ele o literal é `string[][]`, e
+ * desestruturar índice de `string[]` com `noUncheckedIndexedAccess` dá `string |
+ * undefined`, que não cabe em `tabela: string`. Tupla de tamanho fixo não tem
+ * índice "talvez ausente", então a desestruturação continua `string`. O vitest
+ * não vê isto (não typecheca); quem viu foi o `typecheck` do verify-parte (9).
+ */
+const PARES_DA_FATIA = [
   ["orders", "orders_tenant"],
   ["lgpd_requests", "lgpd_requests_admin"],
   ["merge_queue", "merge_queue_manager"],
   ["channel_session_warmup", "warmup_tenant_isolation"],
-].map(([tabela, base]) => ({
+] as const;
+
+const FATIA: ReadonlyArray<{
+  tabela: string;
+  nomes: { update: string; insert: string; delete: string };
+}> = PARES_DA_FATIA.map(([tabela, base]) => ({
   tabela,
   nomes: { update: `${base}_write`, insert: `${base}_insert`, delete: `${base}_delete` },
 }));
@@ -261,8 +298,13 @@ function divergenciasDeAlcance(): string[] {
     for (const linha of linhas) {
       const [usuario, id, lv, la, i2, ia, u2, ua, d2, da] = linha.split("|");
       if (lv !== la) ruins.push(`${tabela} ${usuario} ${id}: SELECT vê ${lv}, antes via ${la}`);
-      for (const [cmd, valor, antesDe] of [["INSERT", i2, ia], ["UPDATE", u2, ua], ["DELETE", d2, da]] as const) {
-        if (valor !== antesDe) ruins.push(`${tabela} ${usuario} ${id} ${cmd}: ${valor} != ${antesDe}`);
+      for (const [cmd, valor, antesDe] of [
+        ["INSERT", i2, ia],
+        ["UPDATE", u2, ua],
+        ["DELETE", d2, da],
+      ] as const) {
+        if (valor !== antesDe)
+          ruins.push(`${tabela} ${usuario} ${id} ${cmd}: ${valor} != ${antesDe}`);
       }
     }
   }
@@ -270,7 +312,11 @@ function divergenciasDeAlcance(): string[] {
 }
 
 /** Chamadas a um helper contadas pelo coletor — sem relógio no meio. */
-function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_is_platform_admin_full"): number {
+function chamadasAposRodar(
+  userId: string,
+  consulta: string,
+  funcao = "fn_is_platform_admin_full",
+): number {
   dados(`
     set track_functions = 'all';
     select pg_stat_reset_single_function_counters(p.oid)
@@ -284,7 +330,11 @@ function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_is_pla
   for (let i = 0; i < 10; i++) {
     maior = Math.max(
       maior,
-      Number(noBanco(`select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = '${funcao}';`)),
+      Number(
+        noBanco(
+          `select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = '${funcao}';`,
+        ),
+      ),
     );
     if (maior > 0) break;
   }
@@ -297,12 +347,19 @@ describe("9529 — pedido, titular, fusão e aquecimento não pagam a regra de e
     for (const { tabela, nomes } of FATIA) {
       const ps = policiesDa(tabela);
       if (ps.some((p) => p.cmd === "ALL")) ruins.push(`${tabela}: ainda tem policy para ALL`);
-      for (const [cmd, nome] of [["INSERT", nomes.insert], ["UPDATE", nomes.update], ["DELETE", nomes.delete]] as const) {
+      for (const [cmd, nome] of [
+        ["INSERT", nomes.insert],
+        ["UPDATE", nomes.update],
+        ["DELETE", nomes.delete],
+      ] as const) {
         const n = ps.filter((p) => p.nome === nome && p.cmd === cmd).length;
         if (n !== 1) ruins.push(`${tabela}: ${nome} cmd=${cmd} -> ${n}`);
       }
-      const leitura = ps.filter((p) => p.nome === LEITURA_SELECT[tabela] && p.cmd === "SELECT").length;
-      if (leitura !== 1) ruins.push(`${tabela}: a policy de SELECT ${LEITURA_SELECT[tabela]} sumiu (${leitura})`);
+      const leitura = ps.filter(
+        (p) => p.nome === LEITURA_SELECT[tabela] && p.cmd === "SELECT",
+      ).length;
+      if (leitura !== 1)
+        ruins.push(`${tabela}: a policy de SELECT ${LEITURA_SELECT[tabela]} sumiu (${leitura})`);
       for (const cmd of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
         if (!ps.some((p) => p.cmd === cmd)) ruins.push(`${tabela}: sem policy de ${cmd}`);
       }
@@ -319,7 +376,10 @@ describe("9529 — pedido, titular, fusão e aquecimento não pagam a regra de e
     // termo de escrita é quem lê de FORA — a policy de leitura já disse não e a
     // `for all` ainda obrigava a avaliar a regra de escrita, linha a linha.
     expect(
-      chamadasAposRodar(ADMIN_B, `select count(*) from public.orders where organization_id = '${ORG_A}';`),
+      chamadasAposRodar(
+        ADMIN_B,
+        `select count(*) from public.orders where organization_id = '${ORG_A}';`,
+      ),
     ).toBe(0);
   });
 
@@ -357,7 +417,11 @@ describe("9529 — pedido, titular, fusão e aquecimento não pagam a regra de e
     for (let i = 0; i < 10; i++) {
       coletor = Math.max(
         coletor,
-        Number(noBanco(`select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = 'fn_is_platform_admin_full';`)),
+        Number(
+          noBanco(
+            `select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = 'fn_is_platform_admin_full';`,
+          ),
+        ),
       );
       if (coletor > 0) break;
     }
