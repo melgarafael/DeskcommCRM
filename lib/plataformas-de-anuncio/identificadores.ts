@@ -78,6 +78,11 @@ export function telefoneE164(telefone: string | null | undefined): string | null
  * E-mail (`em`): sem espaços nas pontas, em minúsculas. O que não tem forma de
  * e-mail não vira identificador — o SDK da Meta recusa com exceção; aqui é
  * `null`, porque um contato com e-mail torto não pode derrubar o envio.
+ *
+ * É a régua da Meta. A do Google pede um passo a mais, só para `gmail.com` e
+ * `googlemail.com`: tirar os pontos e o sufixo `+algo` do que vem antes do `@`.
+ * Esta função NÃO faz isso, porque mudaria o hash que a Meta espera. Quem levar
+ * e-mail ao Google aplica esse passo no caminho de lá.
  */
 export function normalizarEmail(bruto: unknown): string | null {
   const valor = texto(bruto)?.toLowerCase() ?? null;
@@ -116,20 +121,30 @@ export function normalizarLocal(bruto: unknown): string | null {
 }
 
 /**
- * CEP (`zp`): minúsculas, sem espaço e sem traço. `01310-100` vira `01310100`.
+ * CEP (`zp`): minúsculas, só letras e dígitos. `01310-100` vira `01310100`.
+ *
+ * A página pede "sem espaço e sem traço". O ponto e o resto da pontuação saem
+ * junto: `01.310-100` é escrita comum por aqui, e com o ponto dentro o hash não
+ * casaria com nada.
  *
  * A página dá uma regra por país: nos Estados Unidos vão só os cinco primeiros
  * dígitos (`90210-1234` vira `90210`); nos outros, o código inteiro. Por isso a
  * função recebe o país. Sem país conhecido vai o código inteiro: é o caso comum
- * aqui, e cortar um CEP brasileiro em cinco dígitos o estragaria.
+ * aqui, e cortar um CEP brasileiro em cinco dígitos o estragaria. Nos Estados
+ * Unidos, o que não começa por cinco dígitos não é ZIP e não vira identificador;
+ * nos outros países o tamanho não é conferido, porque há código postal de três
+ * dígitos.
  *
  * Divergência conhecida: o SDK da Meta corta no primeiro traço para qualquer
  * país, o que deixaria `01310-100` como `01310`. Vale a página.
  */
 export function normalizarCep(bruto: unknown, pais?: unknown): string | null {
-  const valor = texto(bruto)?.toLowerCase().replace(/[\s-]/g, "");
+  const valor = texto(bruto)
+    ?.toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
   if (!valor || valor.length < 2) return null;
-  return normalizarPais(pais) === "us" ? valor.slice(0, 5) : valor;
+  if (normalizarPais(pais) !== "us") return valor;
+  return /^\d{5}/.test(valor) ? valor.slice(0, 5) : null;
 }
 
 /** País (`country`): as duas letras da ISO 3166-1, em minúsculas. `BR` vira `br`. */
@@ -138,13 +153,21 @@ export function normalizarPais(bruto: unknown): string | null {
   return valor && /^[a-z]{2}$/.test(valor) ? valor : null;
 }
 
+/** UTC+14 (Kiritimati): o lugar onde o dia de hoje começa primeiro. */
+const FUSO_MAIS_ADIANTADO_MS = 14 * 60 * 60 * 1000;
+
 /**
  * Nascimento (`db`): `AAAAMMDD`.
  *
  * Aceita só o que não tem dupla leitura: a data do banco (`AAAA-MM-DD`, com ou
  * sem hora depois) e o próprio `AAAAMMDD`. `03/04/1990` não entra — pode ser 3
  * de abril ou 4 de março, e chutar gravaria o nascimento de outra pessoa. O dia
- * tem de existir no calendário e o ano fica entre 1900 e o ano corrente.
+ * tem de existir no calendário, o ano não pode ser anterior a 1900 e a data não
+ * pode estar no futuro.
+ *
+ * "Futuro" é medido no fuso mais adiantado do mundo (UTC+14): a data do banco
+ * não tem fuso, e sem essa folga quem nasceu hoje do outro lado da linha de
+ * data seria recusado.
  */
 export function normalizarNascimento(bruto: unknown, agora: Date = new Date()): string | null {
   const valor = texto(bruto);
@@ -156,10 +179,11 @@ export function normalizarNascimento(bruto: unknown, agora: Date = new Date()): 
   const ano = Number(a);
   const mes = Number(m);
   const dia = Number(d);
-  if (ano < 1900 || ano > agora.getUTCFullYear()) return null;
+  if (ano < 1900) return null;
   const data = new Date(Date.UTC(ano, mes - 1, dia));
   if (data.getUTCFullYear() !== ano || data.getUTCMonth() !== mes - 1 || data.getUTCDate() !== dia)
     return null;
+  if (data.getTime() > agora.getTime() + FUSO_MAIS_ADIANTADO_MS) return null;
   return `${a}${m}${d}`;
 }
 

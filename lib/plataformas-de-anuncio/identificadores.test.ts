@@ -124,6 +124,11 @@ describe("e-mail", () => {
     expect(normalizarEmail("  Maria.Souza@Exemplo.COM.br ")).toBe("maria.souza@exemplo.com.br");
   });
 
+  it("é a régua da Meta: os pontos e o `+` do Gmail ficam", () => {
+    // O Google pede tirá-los; a Meta não. Tirar aqui mudaria o hash que ela espera.
+    expect(normalizarEmail("Maria.Souza+Promo@Gmail.com")).toBe("maria.souza+promo@gmail.com");
+  });
+
   it.each([
     "sem-arroba.com",
     "a@b",
@@ -221,6 +226,21 @@ describe("CEP", () => {
     expect(normalizarCep("90210-1234", "Estados Unidos")).toBe("902101234");
   });
 
+  it("o ponto e o resto da pontuação saem junto com o traço", () => {
+    expect(normalizarCep("01.310-100")).toBe("01310100");
+    expect(normalizarCep("01310.100")).toBe("01310100");
+    expect(identificadorEmHash("zp", "01.310-100")).toBe(
+      "9a4a139dfbfcd2fc89a3cb4302dad65a35abd8d29a56c09a962b69c5cf3bca40",
+    );
+  });
+
+  it("ZIP americano que não começa por cinco dígitos não vira identificador", () => {
+    expect(normalizarCep("902", "US")).toBeNull();
+    expect(normalizarCep("9021A", "US")).toBeNull();
+    // Fora dos Estados Unidos o tamanho não é conferido: há código de três dígitos.
+    expect(normalizarCep("101", "IS")).toBe("101");
+  });
+
   it("curto demais não vira identificador", () => {
     expect(normalizarCep("1")).toBeNull();
     expect(normalizarCep("-")).toBeNull();
@@ -265,7 +285,18 @@ describe("nascimento", () => {
     expect(normalizarNascimento("2023-02-29", AGORA)).toBeNull();
   });
 
-  it("ano fora de 1900 até o ano corrente não entra", () => {
+  it("data no futuro não entra, mesmo dentro do ano corrente", () => {
+    expect(normalizarNascimento("2026-12-31", AGORA)).toBeNull();
+    expect(normalizarNascimento("2026-12-02", AGORA)).toBeNull();
+    expect(normalizarNascimento("2026-11-30", AGORA)).toBe("20261130");
+  });
+
+  it("quem nasceu hoje no fuso mais adiantado não é recusado", () => {
+    // AGORA é meio-dia de 30/11 em UTC; em UTC+14 já é 1º/12.
+    expect(normalizarNascimento("2026-12-01", AGORA)).toBe("20261201");
+  });
+
+  it("antes de 1900 ou depois de hoje não entra", () => {
     expect(normalizarNascimento("1899-12-31", AGORA)).toBeNull();
     expect(normalizarNascimento("2027-01-01", AGORA)).toBeNull();
     expect(normalizarNascimento("1900-01-01", AGORA)).toBe("19000101");
