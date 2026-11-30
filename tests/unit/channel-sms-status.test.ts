@@ -138,9 +138,15 @@ describe("o desfecho chega à mensagem", () => {
         ["eq", "channel_session_id", "sess-1"],
         ["eq", "external_id", SID],
         ["eq", "direction", "outbound"],
-        ["not", "status", "in", "(read,failed)"],
+        ["not", "status", "in", "(delivered,read,failed)"],
       ]),
     );
+  });
+
+  it("recusa atrasada não rebaixa delivered (achado 1 da revisão de 27/11)", async () => {
+    const { admin, updates } = adminQueRegistra();
+    await aplicarAvisoDeStatus(admin, { ...ENTRADA, aviso: aviso("failed", "30003") });
+    expect(updates[0]?.filtros).toContainEqual(["not", "status", "in", "(delivered,read,failed)"]);
   });
 
   it("entregue grava delivered e carimba delivered_at uma vez só", async () => {
@@ -151,6 +157,14 @@ describe("o desfecho chega à mensagem", () => {
     expect(updates[0]?.valores).not.toHaveProperty("error_code");
     expect(Object.keys(updates[1]?.valores ?? {})).toEqual(["delivered_at"]);
     expect(updates[1]?.filtros).toContainEqual(["is", "delivered_at", null]);
+    expect(updates[1]?.filtros).toContainEqual(["eq", "status", "delivered"]);
+  });
+
+  it("delivered que não alcançou a linha (ela já era failed) não carimba hora de entrega (achado 2 da revisão de 27/11)", async () => {
+    const { admin, updates } = adminQueRegistra(0);
+    await aplicarAvisoDeStatus(admin, { ...ENTRADA, aviso: aviso("delivered") });
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.valores).not.toHaveProperty("delivered_at");
   });
 
   it("sent atrasado não rebaixa delivered", async () => {

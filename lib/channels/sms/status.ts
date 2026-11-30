@@ -46,8 +46,9 @@ export async function aplicarAvisoDeStatus(
   }
 
   // O que cada desfecho pode sobrescrever. `failed` nunca é sobrescrito, e
-  // `delivered` não volta para `sent`.
-  const naoSobrescreve = aviso.desfecho === "sent" ? "(delivered,read,failed)" : "(read,failed)";
+  // `delivered` não volta atrás: nem um `sent` nem um `failed` atrasado o
+  // desfazem, porque o recibo de entrega é a palavra final da operadora.
+  const naoSobrescreve = aviso.desfecho === "delivered" ? "(read,failed)" : "(delivered,read,failed)";
 
   const { data, error } = await admin
     .from("messages")
@@ -60,7 +61,12 @@ export async function aplicarAvisoDeStatus(
     .select("id");
   if (error) throw new Error(`sms_status_update_failed: ${error.message}`);
 
-  if (aviso.desfecho === "delivered") {
+  const afetadas = (data ?? []).length;
+
+  // O carimbo só vem quando o aviso de fato pôs a linha em `delivered`, e só
+  // na linha que está `delivered`: uma mensagem `failed` (que o primeiro
+  // update não tocou) não ganha hora de entrega.
+  if (aviso.desfecho === "delivered" && afetadas > 0) {
     const { error: erroDoCarimbo } = await admin
       .from("messages")
       .update({ delivered_at: agora })
@@ -68,6 +74,7 @@ export async function aplicarAvisoDeStatus(
       .eq("channel_session_id", channelSessionId)
       .eq("external_id", aviso.externalId)
       .eq("direction", "outbound")
+      .eq("status", "delivered")
       .is("delivered_at", null);
     // Best-effort: o carimbo é métrica, o status já foi gravado.
     if (erroDoCarimbo) {
@@ -78,7 +85,7 @@ export async function aplicarAvisoDeStatus(
     }
   }
 
-  return (data ?? []).length > 0
+  return afetadas > 0
     ? { status: "ingested", reason: `status_${aviso.desfecho}` }
     : { status: "ignored", reason: "mensagem_desconhecida_ou_ja_resolvida" };
 }

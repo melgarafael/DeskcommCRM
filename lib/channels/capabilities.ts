@@ -253,8 +253,11 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
   // protegeriam nada. Horário comercial e fuso continuam armados (invariante 3:
   // cortesia não é anti-ban).
   //
-  // `costPerMessage: true`: cada parte de 160 caracteres (70 com emoji) é
-  // cobrada, nas duas direções.
+  // `costPerMessage: true` descreve o fornecedor: cada parte de 160
+  // caracteres (70 com emoji) é cobrada, nas duas direções. Nesta fatia o CRM
+  // NÃO mede isso: nenhuma mensagem grava em quantas partes saiu nem quanto
+  // custou. `partesDoSms` (`lib/channels/sms/twilio.ts`) faz a conta e fica
+  // para a fatia que registrar o custo.
   twilio: {
     freeformOutsideWindow: true,
     requiresTemplates: false,
