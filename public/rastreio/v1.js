@@ -61,6 +61,12 @@
       if (
         typeof value !== "string" || !value.trim() || /[{}<>]/.test(value)
       ) return;
+      // O fbclid é identificador de clique, como os do Google: vai inteiro (até 512) ou não vai.
+      // Cortado em 200 ele ainda parece válido, mas não casa com clique nenhum na Meta.
+      if (name === "fbclid") {
+        if (/^[A-Za-z0-9._~-]{1,512}$/.test(value.trim())) out[name] = value.trim();
+        return;
+      }
       if (googleOrigin && (
         value.trim().length > 200 || /[\u0000-\u001f\u007f]/.test(value) ||
         /(?:[a-z][a-z0-9+.-]*:\/\/|https?:|javascript:|data:|file:|mailto:|tel:|about:|www\.)/i.test(value)

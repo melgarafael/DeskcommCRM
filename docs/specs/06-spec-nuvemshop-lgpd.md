@@ -916,6 +916,8 @@ export async function processWebhook(req: NextRequest, expectedEvent: string) {
 
 ### 5.1 `POST /api/v1/webhooks/nuvemshop/order-created`
 
+> **⚠️ Correção de 30/11/2026 (#5435, #5439).** O pseudocódigo abaixo supõe que o corpo do webhook traz o pedido (`ev.payload.data` com `customer`, itens e total). **Não traz.** Pela documentação da Nuvemshop, todo webhook manda só `store_id` e `event`, e o de pedido acrescenta só `id` (o id do pedido); o receiver real (`app/api/v1/webhooks/nuvemshop/[event]/route.ts`) grava esse corpo cru em `event_log.payload`. O consumidor precisa **buscar o pedido na API da loja** a partir do `id` (como o catálogo já faz com `NuvemshopApiClient` em `workers/rag-indexer.ts`) antes de chamar `mapOrder`, e, se a API falhar, falhar o evento para nova tentativa — nunca consumi-lo. O mesmo vale para `order/paid`, `order/cancelled` e `order/fulfilled` (5.2–5.4). Medido no #5439: aplicar `mapOrder` ao corpo real gera um pedido de R$ 0,00, pendente e sem cliente.
+
 ```typescript
 export async function POST(req: NextRequest) {
   return processWebhook(req, 'order/created');
