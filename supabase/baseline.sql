@@ -90843,6 +90843,156 @@ create policy channel_sessions_tenant_delete on public.channel_sessions
       and public.fn_role_at_least(organization_id, 'admin'))
     or public.fn_is_platform_admin_full()
   );
+-- ---- #5422: a leitura das tabelas de campanha deixa de pagar a regra de escrita (migration 9522) ----
+-- `for all` também vale para SELECT: `fn_role_at_least(organization_id, 'manager')`
+-- (security definer, por linha) rodava em toda leitura destas 5 tabelas. A escrita
+-- vira insert/update/delete com a MESMA expressão — `_write` fica com o UPDATE, que é
+-- o nome que os invariantes conferem. Escrita ⊆ leitura nas 5, então o alcance não muda.
+drop policy if exists campaigns_write on public.campaigns;
+create policy campaigns_write on public.campaigns
+  for update using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaigns_insert on public.campaigns;
+create policy campaigns_insert on public.campaigns
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaigns_delete on public.campaigns;
+create policy campaigns_delete on public.campaigns
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_recipients_write on public.campaign_recipients;
+create policy campaign_recipients_write on public.campaign_recipients
+  for update using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_recipients_insert on public.campaign_recipients;
+create policy campaign_recipients_insert on public.campaign_recipients
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_recipients_delete on public.campaign_recipients;
+create policy campaign_recipients_delete on public.campaign_recipients
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_templates_write on public.campaign_templates;
+create policy campaign_templates_write on public.campaign_templates
+  for update using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_templates_insert on public.campaign_templates;
+create policy campaign_templates_insert on public.campaign_templates
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_templates_delete on public.campaign_templates;
+create policy campaign_templates_delete on public.campaign_templates
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_suppressions_write on public.campaign_suppressions;
+create policy campaign_suppressions_write on public.campaign_suppressions
+  for update using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_suppressions_insert on public.campaign_suppressions;
+create policy campaign_suppressions_insert on public.campaign_suppressions
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_suppressions_delete on public.campaign_suppressions;
+create policy campaign_suppressions_delete on public.campaign_suppressions
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_channel_sessions_write on public.campaign_channel_sessions;
+create policy campaign_channel_sessions_write on public.campaign_channel_sessions
+  for update using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_channel_sessions_insert on public.campaign_channel_sessions;
+create policy campaign_channel_sessions_insert on public.campaign_channel_sessions
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists campaign_channel_sessions_delete on public.campaign_channel_sessions;
+create policy campaign_channel_sessions_delete on public.campaign_channel_sessions
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
 -- ---- uma vez por contato no motor de automação (migration 0733, #2974) ----
 -- manifest: Execuções de automação ganham `contact_id` (uuid, FK para `contacts` com `on delete set null`) e o índice por regra e contato — é o que deixa a opção "no máximo uma vez por contato" (#2974) decidir pelo ESTADO PERSISTIDO, sobrevivendo a reinício do worker.
 --
