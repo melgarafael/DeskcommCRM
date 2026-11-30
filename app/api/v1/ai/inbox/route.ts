@@ -52,7 +52,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
     let query = admin
       .from("agent_inbox_items")
-      .select("id, kind, severity, title, body, ref_kind, ref_id, status, created_at")
+      .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
       .eq("organization_id", org.orgId)
       .or(visivel)
       .order("created_at", { ascending: false })

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { NegocioCitado } from "@/lib/ai/inbox-destino";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
@@ -113,17 +114,90 @@ interface PropostaVencida {
   crm_leads: { title: string; contact_id: string | null } | null;
 }
 
+/**
+ * O negócio como o aviso passa a nomeá-lo.
+ *
+ * `id` é o que o link precisa; `nome` e `etapa` são o que a pessoa lê para
+ * saber QUAL demanda esfriou. Sem a etapa, dois negócios homônimos do mesmo
+ * funil continuam indistinguíveis — e é justamente a comparação que a pessoa
+ * fazia à mão no Radar.
+ */
+export type NegocioDoAviso = NegocioCitado;
+
+/**
+ * Nome e etapa dos negócios citados pelo aviso.
+ *
+ * ⚠️ UMA consulta para o lote, nunca uma por negócio: o Radar já tem N alertas
+ * demais para a Central gastar N idas ao banco no caminho do vencimento.
+ * `crm_stages(name)` vem pelo FK `crm_leads_stage_id_fkey`, e o filtro de
+ * organização é o mesmo da leitura que trouxe as propostas — id de negócio de
+ * outro tenant não entra na lista.
+ */
+async function nomesDosNegocios(
+  admin: SupabaseClient,
+  organizationId: string,
+  ids: string[],
+  semNome: string,
+): Promise<Map<string, NegocioDoAviso>> {
+  const porId = new Map<string, NegocioDoAviso>();
+  const unicos = [...new Set(ids)];
+  if (unicos.length === 0) return porId;
+  const { data } = await admin
+    .from("crm_leads")
+    .select("id, title, crm_stages(name)")
+    .eq("organization_id", organizationId)
+    .in("id", unicos);
+  for (const linha of (data ?? []) as unknown as Array<{
+    id: string;
+    title: string | null;
+    crm_stages: { name: string | null } | null;
+  }>) {
+    porId.set(linha.id, {
+      id: linha.id,
+      nome: linha.title?.trim() || semNome,
+      etapa: linha.crm_stages?.name?.trim() || null,
+    });
+  }
+  return porId;
+}
+
+/** Lista já gravada no aviso — lida de forma defensiva porque veio do banco. */
+function listaGuardada(bruto: unknown): NegocioDoAviso[] {
+  if (!Array.isArray(bruto)) return [];
+  const lista: NegocioDoAviso[] = [];
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const { id, nome, etapa } = item as Record<string, unknown>;
+    if (typeof id !== "string" || id === "") continue;
+    lista.push({
+      id,
+      nome: typeof nome === "string" ? nome : "",
+      etapa: typeof etapa === "string" && etapa !== "" ? etapa : null,
+    });
+  }
+  return lista;
+}
+
 function montaTextoDoAviso(
   idioma: Awaited<ReturnType<typeof idiomaDoAviso>>,
-  total: number,
+  negocios: NegocioDoAviso[],
 ): { title: string; body: string } {
+  const total = negocios.length;
   const um = total === 1;
+  const primeiro = negocios[0];
   return {
+    // Um negócio só é NOMEADO no título: é o que a pessoa vê na fila e o que
+    // responde "qual demanda esfriou". Vários continuam por contagem no título,
+    // porque a lista completa mora logo abaixo, com nome e etapa de cada um.
     title: preencher(
       um
-        ? traduzir("Decida sobre {n} negócio parado — a sugestão de retomar venceu", idioma)
+        ? primeiro?.etapa
+          ? traduzir("Decida sobre «{negocio}» na etapa «{etapa}» — a sugestão de retomar venceu", idioma)
+          : traduzir("Decida sobre «{negocio}» — a sugestão de retomar venceu", idioma)
         : traduzir("Decida sobre {n} negócios parados — a sugestão de retomar venceu", idioma),
-      { n: total },
+      um
+        ? { negocio: primeiro?.nome ?? "", etapa: primeiro?.etapa ?? "" }
+        : { n: total },
     ),
     body: preencher(
       um
@@ -215,16 +289,26 @@ export async function venceReativacoes(
     // houver — item que se duplica ao reprocessar é a praga que ele evita.
     const { data: jaAberto } = await admin
       .from("agent_inbox_items")
-      .select("id, ref_kind, ref_id")
+      .select("id, ref_kind, ref_id, negocios")
       .eq("organization_id", organizationId)
       .eq("kind", "reactivation_expired")
       .eq("status", "open")
       .maybeSingle();
+    // A Central mostra o texto como foi gravado: o aviso nasce no idioma da organização.
+    const idioma = await idiomaDoAviso(admin, organizationId);
+    const semNome = traduzir("sem título", idioma);
+    const nomes = await nomesDosNegocios(admin, organizationId, expiradas.map((p) => p.lead_id), semNome);
+    const novos = expiradas.map<NegocioDoAviso>((p) =>
+      nomes.get(p.lead_id) ?? {
+        id: p.lead_id,
+        nome: p.crm_leads?.title?.trim() || semNome,
+        etapa: null,
+      },
+    );
+
     if (!jaAberto) {
-      // A Central mostra o texto como foi gravado: o aviso nasce no idioma da organização.
-      const idioma = await idiomaDoAviso(admin, organizationId);
-      const { title, body } = montaTextoDoAviso(idioma, r.vencidas);
-      const unico = expiradas.length === 1 ? expiradas[0] : undefined;
+      const { title, body } = montaTextoDoAviso(idioma, novos);
+      const unico = novos.length === 1 ? novos[0] : undefined;
       const { data: item } = await admin
         .from("agent_inbox_items")
         .insert({
@@ -233,27 +317,49 @@ export async function venceReativacoes(
           severity: "warn",
           title,
           body,
-          // Um único negócio leva direto a ele ("Abrir negócio"); vários mantêm
-          // o link para o Radar.
+          // Um único negócio leva direto a ele ("Abrir negócio"); vários listam
+          // nome e etapa de cada um e mantêm o link para o Radar. `negocios`
+          // guarda a lista nos dois casos — o aviso diz QUAL negócio o gerou.
           ref_kind: unico ? "lead" : "organization",
-          ref_id: unico ? unico.lead_id : organizationId,
+          ref_id: unico ? unico.id : organizationId,
+          negocios: novos,
         })
         .select("id")
         .maybeSingle();
       if (item) r.itensDeCaixa = 1;
     } else {
-      const aberto = jaAberto as { id: string; ref_kind: string | null; ref_id: string | null };
-      const outroNegocio = expiradas.some((p) => p.lead_id !== aberto.ref_id);
-      if (aberto.ref_kind === "lead" && outroNegocio) {
-        const idioma = await idiomaDoAviso(admin, organizationId);
-        const { title, body } = montaTextoDoAviso(idioma, 1 + r.vencidas);
+      const aberto = jaAberto as {
+        id: string;
+        ref_kind: string | null;
+        ref_id: string | null;
+        negocios?: unknown;
+      };
+      // O aviso aberto nasceu com um negócio só (formato antigo) ou com a lista
+      // gravada. Os dois entram na MESMA lista para o aviso reusado contar e
+      // nomear todos — trocar a identidade sem perder o que já estava lá.
+      const anteriores = listaGuardada(aberto.negocios);
+      const idsAnteriores =
+        anteriores.length > 0
+          ? anteriores.map((n) => n.id)
+          : aberto.ref_kind === "lead" && aberto.ref_id
+            ? [aberto.ref_id]
+            : [];
+      const ids = [...new Set([...idsAnteriores, ...novos.map((n) => n.id)])];
+      if (ids.length > idsAnteriores.length) {
+        const todos = await nomesDosNegocios(admin, organizationId, ids, semNome);
+        const lista = ids.map<NegocioDoAviso>(
+          (id) => todos.get(id) ?? { id, nome: semNome, etapa: null },
+        );
+        const { title, body } = montaTextoDoAviso(idioma, lista);
+        const unico = lista.length === 1 ? lista[0] : undefined;
         await admin
           .from("agent_inbox_items")
           .update({
-            ref_kind: "organization",
-            ref_id: organizationId,
+            ref_kind: unico ? "lead" : "organization",
+            ref_id: unico ? unico.id : organizationId,
             title,
             body,
+            negocios: lista,
           })
           .eq("id", aberto.id);
       }
