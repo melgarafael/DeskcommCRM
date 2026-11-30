@@ -1,6 +1,7 @@
 -- manifest: mídia opcional (imagem, vídeo ou PDF) na campanha do número por QR (#5310), por referência ao Storage da organização.
--- 9595 — a campanha por QR aceita UMA mídia (#5310)
--- Renumerada de 9594: o PR aberto #5478 reivindica esse número (cobrança/planos).
+-- 9601 — a campanha por QR aceita UMA mídia (#5310)
+-- Renumerada de 9595: esse número já pertence ao PR #4902 (aberto antes).
+-- Antes disso tinha vindo de 9594, que o #5478 reivindica.
 --
 -- Número por QR manda texto livre; o arquivo NÃO entra no corpo nem no código
 -- da campanha: ela guarda a referência `{org}/campaigns/<uuid>.<ext>` no bucket

@@ -90946,8 +90946,8 @@ alter table public.campaigns
 comment on column public.campaigns.velocidade is
   'gradual = uma mensagem por número a cada rodada (uma por minuto); rapida = rajada de várias por segundo, só com modelo aprovado (número oficial). Migration 0711.';
 
--- ---- #5310: mídia da campanha por QR (migration 9595) ----
--- Espelho do bloco da 9595: referência no Storage sob `{org}/campaigns/`, e a
+-- ---- #5310: mídia da campanha por QR (migration 9601) ----
+-- Espelho do bloco da 9601: referência no Storage sob `{org}/campaigns/`, e a
 -- mídia só existe no modo `text` — o número oficial continua no modelo.
 alter table public.campaigns
   add column if not exists midia_storage_path text,
