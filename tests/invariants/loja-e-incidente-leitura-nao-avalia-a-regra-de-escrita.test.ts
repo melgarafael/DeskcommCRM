@@ -214,19 +214,23 @@ const LEITURA_ANTIGA: Record<string, string> = {
   incidents: "(public.fn_is_platform_admin())",
 };
 
+/**
+ * Os dois pares (tabela, base do nome) da fatia. `as const` é o conserto do
+ * vermelho do #5455: sem ele o literal é `string[][]`, e desestruturar índice
+ * de `string[]` com `noUncheckedIndexedAccess` dá `string | undefined` — que
+ * não cabe em `tabela: string`. Tupla de tamanho fixo não tem índice "talvez
+ * ausente", então a desestruturação continua `string`. O vitest não vê isto
+ * (não typecheca); quem viu foi o `pnpm typecheck` do verify-parte (9).
+ */
+const PARES_DA_FATIA = [
+  ["nuvemshop_products", "nuvemshop_products_tenant"],
+  ["incidents", "incidents_admin"],
+] as const;
+
 const FATIA: ReadonlyArray<{
   tabela: string;
   nomes: { update: string; insert: string; delete: string };
-}> = // `as const` nas DUAS pontas de propósito: sem ele o literal é `string[][]`,
-// e desestruturar índice de `string[]` com `noUncheckedIndexedAccess` dá
-// `string | undefined` — que não cabe em `tabela: string`. Tupla fixa não
-// tem índice "talvez ausente", então a desestruturação continua `string`.
-(
-  [
-    ["nuvemshop_products", "nuvemshop_products_tenant"],
-    ["incidents", "incidents_admin"],
-  ] as const
-).map(([tabela, base]) => ({
+}> = PARES_DA_FATIA.map(([tabela, base]) => ({
   tabela,
   nomes: { update: `${base}_write`, insert: `${base}_insert`, delete: `${base}_delete` },
 }));
