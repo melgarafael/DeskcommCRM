@@ -159,9 +159,9 @@ const OUTRO = "99999999-9999-4999-8999-999999999999";
 
 /** `from` do dublê: só o lote — o papel agora vem de `papelDaSessao`, sem segunda consulta. */
 function bancoDoLote() {
-  h.from.mockImplementation(() => ({
-    insert: () => ({ select: () => ({ single: async () => ({ data: { id: "lote-1" }, error: null }) }) }),
-  }));
+  const insert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: { id: "lote-1" }, error: null }) }) }));
+  h.from.mockImplementation(() => ({ insert }));
+  return insert;
 }
 
 describe("POST /api/v1/imports sem previa", () => {
@@ -284,7 +284,7 @@ describe("POST /api/v1/imports: dono_user_id e token", () => {
 
   it("por token (sem pessoa) o lote grava, mas a carteira NÃO é definida, nem com dono_user_id no corpo", async () => {
     h.ator = { type: "token", id: "tok-1" };
-    bancoDoLote();
+    const insert = bancoDoLote();
 
     const res = await POST(pedido({ dono_user_id: OUTRO }) as never);
     const corpo = (await res.json()) as { data: { batch_id: string; carteira?: unknown } };
@@ -294,6 +294,7 @@ describe("POST /api/v1/imports: dono_user_id e token", () => {
     expect(corpo.data.carteira).toBeUndefined();
     expect(h.carteira).not.toHaveBeenCalled();
     // o ator da gravação segue nulo: o id do token não existe em auth.users
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ created_by: null }));
     expect(h.processar.mock.calls[0]?.[1]).toMatchObject({ userId: null });
   });
 });
