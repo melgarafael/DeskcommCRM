@@ -128,6 +128,17 @@ export function FormularioDeConsentimento({
               <span className="block text-muted-foreground">
                 {t("Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.")}
               </span>
+              {/*
+                A ELEVAÇÃO PRECISA APARECER (#5313): os dois escopos finos que
+                esta opção concede mudam o DESFECHO de duas ferramentas — a ficha
+                é gravada direto (não vira proposta) e a conversa pode ser
+                pausada, retomada, encerrada e reaberta. Escrito aqui porque a
+                pessoa tem de escolher sabendo; silencioso seria conceder poder
+                a mais sem dizer.
+              */}
+              <span className="block font-medium" data-testid="consentimento-escrita-nos-dados">
+                {t("Grava a ficha do cliente na hora, sem proposta para confirmar, e deixa pausar, retomar, encerrar e reabrir o atendimento das conversas.")}
+              </span>
               <span className="block font-medium" data-testid="consentimento-envio">
                 {t("E enviar mensagens de WhatsApp e materiais diretamente aos seus clientes, em nome da empresa.")}
               </span>

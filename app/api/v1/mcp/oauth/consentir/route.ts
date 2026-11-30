@@ -25,7 +25,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { buscarCliente } from "@/lib/mcp/oauth/clientes";
-import { enderecosOAuth, escoposPedidos, escritaOferecida, PRAZOS, recursoConfere, type EscopoMcp } from "@/lib/mcp/oauth/config";
+import { enderecosOAuth, escoposConcedidos, escoposPedidos, escritaOferecida, PRAZOS, recursoConfere } from "@/lib/mcp/oauth/config";
 import { consentimentoSchema } from "@/lib/mcp/oauth/esquemas";
 import { oauthMcpLimitado } from "@/lib/mcp/oauth/limites";
 import { urlDeVoltaComCodigo, urlDeVoltaComErro } from "@/lib/mcp/oauth/respostas";
@@ -93,7 +93,14 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (c.acesso === "leitura_e_escrita" && !escritaOferecida(pedidos)) {
     return fail("validation_failed", t("O aplicativo não pediu permissão para alterar dados."), 400, { requestId });
   }
-  const escopos: EscopoMcp[] = c.acesso === "leitura_e_escrita" ? ["mcp:read", "mcp:write"] : ["mcp:read"];
+  /**
+   * A ELEVAÇÃO EXPLÍCITA (#5313). "Ler e alterar" leva `contacts:write` e
+   * `conversations:write` junto de `mcp:read`/`mcp:write`: é o que faz
+   * `crm_update_contact` GRAVAR a ficha em vez de propor, e
+   * `crm_close_conversation` (pausar/retomar/reabrir) EXECUTAR em vez de recusar.
+   * "Somente ler" continua `["mcp:read"]`, sem nada a mais.
+   */
+  const escopos = escoposConcedidos(c.acesso);
 
   const codigo = novoCodigo();
   const { error } = await admin.from("mcp_oauth_codigos").insert({
