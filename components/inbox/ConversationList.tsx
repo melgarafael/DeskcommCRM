@@ -277,7 +277,7 @@ export function ConversationList({
           </Button>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto">
+      <div className="group/lista flex-1 overflow-y-auto">
         {/* Vazio por FILTRO: fica DENTRO do return, nunca como `return` precoce —
             e por isso o bloco do `hasNextPage` abaixo continua sendo alcancado. */}
         {items.length === 0 && filtrosAtivos.length > 0 && (
@@ -299,7 +299,13 @@ export function ConversationList({
             está na tela. Some com a lista vazia — oferecer "selecionar todas"
             quando não há nenhuma é botão de mentira. */}
         {onAlternarSelecao && items.length > 0 && (
-          <div className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5">
+          <div
+            // A linha fixa em cima de toda a lista era o segundo peso de
+            // formulário da coluna (#5472). Ela continua no DOM e ocupa o
+            // mesmo espaço; só aparece com o ponteiro sobre a lista, com o
+            // foco dentro dela, ou no toque (abaixo do `md`).
+            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 max-md:opacity-100"
+          >
             <button
               type="button"
               role="checkbox"

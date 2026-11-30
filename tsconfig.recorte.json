@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "types/**/*.d.ts",
+    "lib/inbox/**/*.ts",
+    "components/inbox/ColunaDaInbox.tsx",
+    "components/inbox/ColunaDaInbox.test.tsx",
+    "components/inbox/InboxLayout.tsx",
+    "components/inbox/ConversationListItem.tsx",
+    "components/inbox/ConversationList.tsx",
+    "components/inbox/PainelIniciarConversa.tsx"
+  ]
+}

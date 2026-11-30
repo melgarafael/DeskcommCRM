@@ -384,11 +384,19 @@ export function BotaoIniciarConversa() {
 
   return (
     <>
-      <div className="px-3 pt-3">
+      {/*
+        COMPACTO, e não faixa de largura toda (#5472). O botão ocupava a linha
+        inteira acima da busca e dos filtros, e com isso pesava mais que a
+        própria lista — a ação secundária virava o elemento mais visível da
+        coluna. `self-start` mantém o alvo de toque do tamanho do rótulo, sem
+        esticar; no celular ele continua no mesmo lugar, só menor.
+      */}
+      <div className="flex px-3 pt-2 pb-1">
         <Button
           type="button"
           variant="outline"
-          className="w-full justify-center gap-2"
+          size="sm"
+          className="gap-1.5"
           onClick={() => setAberto(true)}
         >
           <ChatCircle size={16} weight="regular" aria-hidden />
