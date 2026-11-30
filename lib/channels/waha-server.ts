@@ -14,6 +14,8 @@ export interface WahaServerCapabilities {
   multipleSessions: "supported" | "unsupported" | "unknown";
 }
 
+const VERSOES_MEDIDAS_COM_VARIAS_SESSOES = new Set(["2026.7.2", "2026.10.1"]);
+
 export function describeWahaServer(input: unknown): WahaServerCapabilities {
   const parsed = serverIdentity.safeParse(input);
   const facts = parsed.success ? parsed.data : {};
@@ -21,8 +23,9 @@ export function describeWahaServer(input: unknown): WahaServerCapabilities {
     version: facts.version ?? null,
     engine: facts.engine ?? null,
     tier: facts.tier ?? null,
-    // Prova local qa-waha-core: somente duas SCAN_QR_CODE, sem pairing/envio.
-    // Nenhuma combinação não medida recebe bloqueio por tier ou idade.
-    multipleSessions: facts.version === "2026.7.2" && facts.engine === "NOWEB" ? "supported" : "unknown",
+    // Prova local qa-waha-core: somente sessões simultâneas em SCAN_QR_CODE, sem
+    // pairing/envio. 2026.10.1 medida no bump do Node2Shell: três sessões CORE/NOWEB
+    // em SCAN_QR_CODE, x86 e ARM64. Nenhuma combinação não medida recebe bloqueio.
+    multipleSessions: VERSOES_MEDIDAS_COM_VARIAS_SESSOES.has(facts.version ?? "") && facts.engine === "NOWEB" ? "supported" : "unknown",
   };
 }
