@@ -25,7 +25,7 @@ export async function loadChannelRoutingSettings(db: SupabaseClient, org: string
   const results = await Promise.all([
     db.from("channel_sessions").select("id, display_name, phone_number").eq("organization_id", org).is("archived_at", null).in("provider", [...PROVIDERS_DE_MENSAGEM]).order("created_at"),
     db.from("user_organizations").select("user_id").eq("organization_id", org).is("revoked_at", null).in("role", ["agent", "manager", "admin"]),
-    db.from("channel_routing_policies").select("id, channel_session_id, distribution_mode, default_assignee_user_id, ai_wait_minutes, sector_id").eq("organization_id", org),
+    db.from("channel_routing_policies").select("id, channel_session_id, distribution_mode, default_assignee_user_id, ai_wait_minutes, sector_id, has_manager_rule").eq("organization_id", org),
     db.from("channel_routing_responsibles").select("policy_id, user_id").eq("organization_id", org),
   ]);
   for (const result of results) if (result.error) throw new Error(result.error.message);
