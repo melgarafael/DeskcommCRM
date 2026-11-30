@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   casarOrigemPorHorario,
+  cliquePrecedeOContato,
   escolherCliquePorHorario,
   esquecerChaveDaOrigemPorHorario,
   JANELA_DO_CLIQUE_MINUTOS,
@@ -82,6 +83,36 @@ describe("escolherCliquePorHorario — a decisão", () => {
   });
 });
 
+describe("cliquePrecedeOContato — quem já estava na base não nasceu do clique (#5190)", () => {
+  const CLIQUE = "2026-10-02T13:00:00.000Z";
+
+  it("contato criado depois do clique: pode ser quem clicou", () => {
+    expect(cliquePrecedeOContato(CLIQUE, "2026-10-02T13:01:30.000Z")).toBe(true);
+  });
+
+  it("contato criado no mesmo instante do clique conta como depois", () => {
+    expect(cliquePrecedeOContato(CLIQUE, CLIQUE)).toBe(true);
+  });
+
+  it("contato mais velho que o clique (importado, manual, API): não é dele", () => {
+    expect(cliquePrecedeOContato(CLIQUE, "2026-10-02T12:59:59.000Z")).toBe(false);
+    expect(cliquePrecedeOContato(CLIQUE, "2025-03-10T09:00:00.000Z")).toBe(false);
+  });
+
+  it("compara o instante, não o texto: fusos diferentes no mesmo momento", () => {
+    expect(cliquePrecedeOContato("2026-10-02T10:00:00-03:00", "2026-10-02T13:00:00+00:00")).toBe(
+      true,
+    );
+  });
+
+  it("data ausente ou ilegível: na dúvida não deduz", () => {
+    expect(cliquePrecedeOContato(CLIQUE, null)).toBe(false);
+    expect(cliquePrecedeOContato(CLIQUE, undefined)).toBe(false);
+    expect(cliquePrecedeOContato(CLIQUE, "ontem")).toBe(false);
+    expect(cliquePrecedeOContato("", "2026-10-02T13:01:30.000Z")).toBe(false);
+  });
+});
+
 // ─── O caminho com banco ─────────────────────────────────────────────────────
 
 interface Operacao {
@@ -97,6 +128,9 @@ let cliquesPendentes: Array<Record<string, unknown>> = [];
 let erroDosCliques: { message: string } | null = null;
 let primeiraMensagemId: string | null = "msg-1";
 let metadataDoContato: Record<string, unknown> | null = {};
+let sourceDoContato = "whatsapp";
+/** `null` = agora (a ingestão acabou de criar o contato). */
+let contatoCriadoEm: string | null = null;
 let numeroDaSessao: string | null = NUMERO;
 let reservaVolta: { id: string } | null = { id: "c-1" };
 let erroDaEstampa: { message: string } | null = null;
@@ -121,7 +155,13 @@ function construtor(tabela: string, tipo: Operacao["tipo"], payload?: Record<str
     if (tabela === "organizations") return { data: { settings: settingsDaEmpresa }, error: null };
     if (tabela === "contacts") {
       return {
-        data: metadataDoContato ? { source: "whatsapp", source_metadata: metadataDoContato } : null,
+        data: metadataDoContato
+          ? {
+              source: sourceDoContato,
+              source_metadata: metadataDoContato,
+              created_at: contatoCriadoEm ?? new Date().toISOString(),
+            }
+          : null,
         error: null,
       };
     }
@@ -182,6 +222,8 @@ beforeEach(() => {
   erroDosCliques = null;
   primeiraMensagemId = "msg-1";
   metadataDoContato = {};
+  sourceDoContato = "whatsapp";
+  contatoCriadoEm = null;
   numeroDaSessao = NUMERO;
   reservaVolta = { id: "c-1" };
   erroDaEstampa = null;
@@ -283,6 +325,42 @@ describe("casarOrigemPorHorario — com banco", () => {
 
     expect(updatesDeClique()).toHaveLength(0);
     expect(estampa()).toBeUndefined();
+  });
+
+  it("contato que já estava na base ANTES do clique (importado) mantém o `source` que tinha", async () => {
+    // Paciente importado há meses manda a primeira mensagem dois minutos depois
+    // de um clique órfão de outra pessoa: a mensagem é "a primeira", mas o
+    // contato não nasceu daquele clique.
+    sourceDoContato = "importacao";
+    contatoCriadoEm = new Date(Date.now() - 90 * 24 * 60 * 60_000).toISOString();
+    await casarOrigemPorHorario(admin, ENTRADA);
+
+    expect(updatesDeClique()).toHaveLength(0);
+    expect(estampa()).toBeUndefined();
+    // Sai antes de consultar link e sessão: não há o que casar.
+    expect(operacoes.map((o) => o.tabela)).not.toContain("ad_tracking_links");
+  });
+
+  it("clique que aconteceu DEPOIS de o contato nascer não é o clique dele; o anterior é", async () => {
+    // O contato nasceu há um minuto. Há um clique de dois minutos atrás (o dele)
+    // e outro de dez segundos atrás, de outro visitante que ainda não escreveu.
+    contatoCriadoEm = new Date(Date.now() - 60_000).toISOString();
+    cliquesPendentes = [
+      {
+        id: "c-depois",
+        utm: { utm_source: "site", utm_campaign: "Outra campanha" },
+        created_at: new Date(Date.now() - 10_000).toISOString(),
+        tracking_link_id: "link-1",
+      },
+      ...cliquesPendentes,
+    ];
+    await casarOrigemPorHorario(admin, ENTRADA);
+
+    const [reserva] = updatesDeClique();
+    expect(reserva?.filtros).toEqual(expect.arrayContaining([["eq", "id", "c-1"]]));
+    expect(estampa()?.args).toMatchObject({
+      p_metadata: { utm_campaign: "Landing · Verão", origem_inferida_por: "horario" },
+    });
   });
 
   it("fora da primeira mensagem, nada", async () => {

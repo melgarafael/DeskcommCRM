@@ -89,7 +89,7 @@ export function opcoes<K extends string>(mapa: Record<K, string>): ReadonlyArray
  * `stage_id` (um UUID, veja `engine.ts` → `loadLeadFacts`), então um campo de
  * texto livre pede ao dono da clínica que digite um identificador interno.
  */
-export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa";
+export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa" | "motivo";
 
 export interface CampoDeCondicao {
   rotulo: string;
@@ -109,6 +109,9 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // `condicao-por-nota.ts`: sem nota, a regra responde `false`.
   ai_probability: { rotulo: "Nota de chance de compra", tipoDeValor: "numero" },
   ai_probability_band: { rotulo: "Faixa da nota de compra", tipoDeValor: "faixa" },
+  // #5350 — o motivo da perda. O valor é o mesmo vocabulário do funil
+  // (`crm_pipelines.settings.lost_reasons`), comparado pela chave do motivo.
+  lost_reason: { rotulo: "Motivo da perda", tipoDeValor: "motivo" },
 };
 
 /**
@@ -192,6 +195,9 @@ const AVISO_FAIXA_E_IGUALDADE =
   "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».";
 const AVISO_SO_DATA =
   "«já passou há» e «falta» existem só para a regra de data de um campo do negócio.";
+/** O motivo é comparado pelo nome INTEIRO: «contém» prometeria busca de pedaço, que o motor não faz. */
+const AVISO_SO_MOTIVO =
+  "O motivo da perda é comparado pelo nome inteiro: use «é» ou «não é», como no card do negócio.";
 
 const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparador>> = {
   lead_stage: {
@@ -492,6 +498,59 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
     falta_para: {
       rotulo: "falta",
       frase: () => "A faixa da nota — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
+  /**
+   * #5350 — o MOTIVO DA PERDA. O valor sai do vocabulário do funil
+   * (`settings.lost_reasons`), não da cabeça de quem monta o fluxo: o motor
+   * compara pela chave do motivo e a lista do card é a mesma, então escolher
+   * da lista é o que impede o «não casou por causa de um acento».
+   *
+   * «não é» é o par da Repescagem («fale com todo mundo, menos com quem
+   * comprou com outro corretor»), e ele tem uma consequência declarada: negócio
+   * SEM motivo gravado não passa por ele — ausência não prova a negativa (ver
+   * `node-handlers.ts` → `evaluateCheck`).
+   */
+  lost_reason: {
+    eq: {
+      rotulo: "é",
+      frase: (v) => `O motivo da perda é ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "não é",
+      frase: (v) => `O motivo da perda não é ${aspas(v)}`,
+      oferecido: true,
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `O motivo da perda contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_MOTIVO,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: (v) => `O motivo da perda é pelo menos ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: (v) => `O motivo da perda é no máximo ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: (v) => `O motivo da perda já passou há ${diasEmPalavras(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: (v) => `Falta ${diasEmPalavras(v)} para o motivo da perda`,
       oferecido: false,
       aviso: AVISO_SO_DATA,
     },

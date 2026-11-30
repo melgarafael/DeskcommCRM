@@ -398,11 +398,14 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
         custom_fields: Record<string, unknown> | null;
         ai_probability: number | null;
         ai_probability_band: string | null;
+        /** #5350 — motivo da perda, para a condição «Motivo da perda». */
+        lost_reason: string | null;
       }>(
         // A nota vem no MESMO select: `crm_lead_scores` é 1:1 com o lead
         // (`lead_id`), e uma segunda ida ao banco por tick só para ler dois
         // campos seria custo sem motivo.
-        `select l.stage_id, l.tags, l.custom_fields, sc.ai_probability, sc.ai_probability_band
+        `select l.stage_id, l.tags, l.custom_fields, sc.ai_probability, sc.ai_probability_band,
+                l.lost_reason
            from crm_leads l
            left join crm_lead_scores sc
                   on sc.lead_id = l.id and sc.organization_id = l.organization_id
@@ -417,6 +420,8 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
       const lead = leads[0];
       return {
         lead_stage: lead?.stage_id ?? null,
+        // #5350 — motivo da perda do MESMO card que a etapa (ver `engine.ts`).
+        lost_reason: lead?.lost_reason ?? null,
         // #4586 — as duas caixas. A campanha de prospecção põe a etiqueta do
         // nicho no CONTATO (`marcarEtiquetasDaCampanha`); o #4606 copia para o
         // card, mas só no nascimento. Ver `etiquetas-do-lead.ts`.
