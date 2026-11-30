@@ -1,5 +1,5 @@
 ---
-impacto: patch
+impacto: nada_mudou
 secao: corrigido
 titulo: No celular, o primeiro nó de um fluxo novo de follow-up não nasce mais embaixo do painel de zoom
 ---
