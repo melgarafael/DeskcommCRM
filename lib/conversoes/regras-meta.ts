@@ -12,6 +12,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChannelConversionInput } from "@/lib/channels/types";
+import { identificadoresDaColuna } from "@/lib/conversoes/identificadores-da-conversao";
 
 /**
  * Os eventos padrão que a Meta aceita também em conversão de conversa
@@ -133,6 +134,8 @@ export interface RegraDeConversaoMeta {
   eventName: string;
   metaEvent: EventoDaMeta;
   enabled: boolean;
+  /** O que esta etapa pede do contato (#5391); nunca vazio por acidente: cai no padrão. */
+  identificadores: string[];
   configuredAt: string;
 }
 
@@ -142,10 +145,11 @@ interface LinhaDaRegra {
   event_name: string;
   meta_event: string;
   enabled: boolean;
+  identificadores: unknown;
   configured_at: string;
 }
 
-const COLUNAS = "id, stage_id, event_name, meta_event, enabled, configured_at";
+const COLUNAS = "id, stage_id, event_name, meta_event, enabled, identificadores, configured_at";
 
 /** Linha com evento fora da lista (versão futura, dado corrompido) não vira regra. */
 function paraRegra(l: LinhaDaRegra): RegraDeConversaoMeta | null {
@@ -156,6 +160,7 @@ function paraRegra(l: LinhaDaRegra): RegraDeConversaoMeta | null {
     eventName: l.event_name,
     metaEvent: l.meta_event,
     enabled: l.enabled,
+    identificadores: identificadoresDaColuna("meta", l.identificadores),
     configuredAt: l.configured_at,
   };
 }

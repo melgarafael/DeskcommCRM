@@ -19,6 +19,12 @@ import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { eventoDaEtapaMeta, VALORES_DE_EVENTO_DA_META } from "@/lib/conversoes/regras-meta";
+import {
+  ERRO_IDENTIFICADOR_DESCONHECIDO,
+  ERRO_IDENTIFICADORES_NAO_E_LISTA,
+  identificadoresDaColuna,
+  normalizarIdentificadores,
+} from "@/lib/conversoes/identificadores-da-conversao";
 
 export type SalvarRegrasMetaResult =
   | { ok: true }
@@ -31,6 +37,7 @@ export type SalvarRegrasMetaResult =
         | "forbidden_role"
         | "mfa_required"
         | "etapa_invalida"
+        | "identificador_invalido"
         | "erro_ao_gravar";
       details?: unknown;
     };
@@ -39,6 +46,9 @@ const regraSchema = z.object({
   stage_id: z.uuid(),
   enabled: z.boolean(),
   meta_event: z.enum(VALORES_DE_EVENTO_DA_META),
+  // #5391 — quais identificadores do contato esta etapa pede. Ausente é o
+  // padrão (`["ph"]`), que é exatamente o payload de antes da issue.
+  identificadores: z.unknown().optional(),
 });
 
 const entradaSchema = z
@@ -56,6 +66,30 @@ export async function salvarRegrasDeConversaoMeta(
   const parsed = entradaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: "validation_failed", details: parsed.error.flatten() };
+  }
+
+  // Nome fora do vocabulário é RECUSADO aqui, antes de qualquer escrita: deixar
+  // passar gravaria uma regra que o transporte não sabe montar e o evento
+  // sairia sem o dado, sem erro nenhum (#5391).
+  const identificadoresPorEtapa = new Map<string, string[]>();
+  for (const regra of parsed.data) {
+    const pedido = normalizarIdentificadores("meta", regra.identificadores);
+    if (!pedido.ok) {
+      return {
+        ok: false,
+        error: "identificador_invalido",
+        details: {
+          stage_id: regra.stage_id,
+          motivo: pedido.motivo,
+          invalidos: pedido.invalidos,
+          message:
+            pedido.motivo === "valor_desconhecido"
+              ? ERRO_IDENTIFICADOR_DESCONHECIDO
+              : ERRO_IDENTIFICADORES_NAO_E_LISTA,
+        },
+      };
+    }
+    identificadoresPorEtapa.set(regra.stage_id, pedido.identificadores);
   }
 
   const authUser = await loadAuthUser();
@@ -90,14 +124,17 @@ export async function salvarRegrasDeConversaoMeta(
 
   const { data: existentes, error: erroLeitura } = await admin
     .from("meta_ads_conversion_rules")
-    .select("stage_id, event_name")
+    .select("stage_id, event_name, identificadores")
     .eq("organization_id", orgId);
   if (erroLeitura) return { ok: false, error: "erro_ao_gravar" };
   const existentePorEtapa = new Map(
-    ((existentes ?? []) as Array<{ stage_id: string; event_name: string }>).map((r) => [
-      r.stage_id,
-      r,
-    ]),
+    (
+      (existentes ?? []) as Array<{
+        stage_id: string;
+        event_name: string;
+        identificadores: unknown;
+      }>
+    ).map((r) => [r.stage_id, r]),
   );
 
   // Regra desligada que nunca existiu não vira linha: não há nome a preservar.
@@ -109,6 +146,12 @@ export async function salvarRegrasDeConversaoMeta(
       event_name: existentePorEtapa.get(r.stage_id)?.event_name ?? eventoDaEtapaMeta(r.stage_id),
       meta_event: r.meta_event,
       enabled: r.enabled,
+      // Ausente na chamada = o que já estava gravado (regra desligada preserva),
+      // senão o padrão de hoje. `identificadoresPorEtapa` já normalizou.
+      identificadores:
+        r.identificadores === null || r.identificadores === undefined
+          ? identificadoresDaColuna("meta", existentePorEtapa.get(r.stage_id)?.identificadores)
+          : identificadoresPorEtapa.get(r.stage_id),
       updated_by: authUser.id,
     }));
 

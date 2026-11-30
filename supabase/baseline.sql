@@ -40301,6 +40301,7 @@ create table if not exists public.google_ads_conversion_rules (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   updated_by uuid,
+  identificadores jsonb not null default '[]'::jsonb,
   constraint google_ads_conversion_rules_action_numerica
     check (google_action_id ~ '^[0-9]{1,32}$'),
   constraint google_ads_conversion_rules_evento_conhecido
@@ -40316,7 +40317,13 @@ create table if not exists public.google_ads_conversion_rules (
       'QUALIFIED_LEAD', 'CONVERTED_LEAD'
     )),
   constraint google_ads_conversion_rules_label_curto
-    check (char_length(btrim(label)) between 1 and 100)
+    check (char_length(btrim(label)) between 1 and 100),
+  constraint google_ads_conversion_rules_identificadores_conhecidos
+    check (
+      jsonb_typeof(identificadores) = 'array'
+      and identificadores <@
+        '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
+    )
 );
 
 alter table public.google_ads_conversion_rules
@@ -46039,12 +46046,19 @@ create table if not exists public.meta_ads_conversion_rules (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   updated_by uuid,
+  identificadores jsonb not null default '["ph"]'::jsonb,
   constraint meta_ads_conversion_rules_evento_do_livro
     check (event_name ~ '^MetaEtapa:[0-9a-f-]{36}$'),
   constraint meta_ads_conversion_rules_evento_conhecido
     check (meta_event in (
       'LeadSubmitted', 'QualifiedLead', 'InitiateCheckout', 'AddToCart', 'ViewContent'
-    ))
+    )),
+  constraint meta_ads_conversion_rules_identificadores_conhecidos
+    check (
+      jsonb_typeof(identificadores) = 'array'
+      and identificadores <@
+        '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
+    )
 );
 
 alter table public.meta_ads_conversion_rules
@@ -46062,6 +46076,8 @@ create unique index if not exists meta_ads_conversion_rules_org_event_uk
 
 comment on table public.meta_ads_conversion_rules is
   'Qual evento padrão da Meta cada etapa do funil envia quando um negócio entra nela. event_name (MetaEtapa:<uuid>) é a chave do livro-razão ad_conversion_dispatches. Server-side only: RLS sem policy e grants revogados de anon/authenticated.';
+comment on column public.meta_ads_conversion_rules.identificadores is
+  'Identificadores do contato que esta etapa pede à Meta (#5391). Vocabulário em lib/conversoes/identificadores-da-conversao.ts. Default ["ph"] = o payload que já existia; dado novo nasce desligado.';
 comment on column public.meta_ads_conversion_rules.configured_at is
   'Trava de retroatividade: só movimentos de etapa posteriores enviam. Regravada pelo gatilho quando a etapa ou o evento mudam, ou quando a regra é religada.';
 
