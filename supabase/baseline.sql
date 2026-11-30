@@ -5064,7 +5064,10 @@ grant execute on function public.fn_mark_conversation_message(uuid, text, text, 
 
 drop policy if exists "tenant_isolation_crm_pipelines_all" on public.crm_pipelines;
 drop policy if exists "crm_pipelines_select" on public.crm_pipelines;
-drop policy if exists "crm_pipelines_manager_write" on public.crm_pipelines;
+-- `crm_pipelines_manager_write` NÃO nasce aqui: desde a 9527 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no apêndice junto da 0752. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 create policy "crm_pipelines_select" on public.crm_pipelines
   for select using (
@@ -5072,38 +5075,16 @@ create policy "crm_pipelines_select" on public.crm_pipelines
     or public.fn_is_platform_admin()
   );
 
-create policy "crm_pipelines_manager_write" on public.crm_pipelines
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  );
 
 drop policy if exists "tenant_isolation_crm_stages_all" on public.crm_stages;
 drop policy if exists "crm_stages_select" on public.crm_stages;
-drop policy if exists "crm_stages_manager_write" on public.crm_stages;
+-- `crm_stages_manager_write` NÃO nasce aqui: desde a 9527 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no apêndice junto da 0752.
 
 create policy "crm_stages_select" on public.crm_stages
   for select using (
     (organization_id in (select public.fn_user_org_ids()))
     or public.fn_is_platform_admin()
-  );
-
-create policy "crm_stages_manager_write" on public.crm_stages
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
   );
 
 drop policy if exists "conversations_tenant_isolation_all" on public.conversations;
@@ -40793,21 +40774,9 @@ create policy crm_proposal_items_select on public.crm_proposal_items
 -- Item só se escreve em RASCUNHO (POST/PATCH/assistente, todos `agent`): o
 -- item de uma proposta enviada é o que o cliente recebeu, e a v2 é clonada
 -- pelo servidor. O `delete` do rascunho leva os itens pela FK, sem RLS.
-drop policy if exists crm_proposal_items_write on public.crm_proposal_items;
-create policy crm_proposal_items_write on public.crm_proposal_items
-  for all
-  using (organization_id in (select public.fn_user_org_ids())
-         and public.fn_role_at_least(organization_id, 'agent')
-         and exists (select 1 from public.crm_proposals p
-                      where p.id = crm_proposal_items.proposal_id
-                        and p.organization_id = crm_proposal_items.organization_id
-                        and p.status = 'rascunho'))
-  with check (organization_id in (select public.fn_user_org_ids())
-              and public.fn_role_at_least(organization_id, 'agent')
-              and exists (select 1 from public.crm_proposals p
-                           where p.id = crm_proposal_items.proposal_id
-                             and p.organization_id = crm_proposal_items.organization_id
-                             and p.status = 'rascunho'));
+-- A escrita NÃO nasce aqui: desde a 9527 ela é por comando (UPDATE com
+-- `_insert`/`_delete` ao lado), no apêndice junto da 0752 — `for all` valeria
+-- também para SELECT e faria a leitura pagar `fn_role_at_least` + o `exists`.
 
 revoke all on public.crm_proposals from anon;
 revoke all on public.crm_proposal_items from anon;
@@ -55602,24 +55571,9 @@ create policy crm_tasks_select on public.crm_tasks
         and public.fn_colegas_podem_mexer_na_agenda(organization_id))
   );
 
-drop policy if exists crm_tasks_write on public.crm_tasks;
-create policy crm_tasks_write on public.crm_tasks
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'agent')
-        and (public.fn_role_at_least(organization_id, 'manager')
-             or public.fn_can_view_task(organization_id, assigned_to, created_by)
-             or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'agent')
-        and (public.fn_role_at_least(organization_id, 'manager')
-             or public.fn_can_view_task(organization_id, assigned_to, created_by)
-             or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
-  );
+-- `crm_tasks_write` NÃO nasce aqui: desde a 9527 a escrita é por comando (UPDATE
+-- com `_insert`/`_delete` ao lado), no apêndice junto da 0752. O nome que a cerca
+-- confere continua no UPDATE; `for all` valeria também para SELECT.
 
 -- ---- o add_tag junta no UPDATE, sob a trava da linha (migration 0682, #2888) ----
 -- DUAS execuções ao mesmo tempo sobre o mesmo negócio ou contato não se apagam.
@@ -61280,26 +61234,9 @@ create policy tenant_isolation_crm_lead_attachments_select on public.crm_lead_at
   );
 
 drop policy if exists tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments;
-create policy tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments
-  for all to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = crm_lead_attachments.lead_id
-           and l.organization_id = crm_lead_attachments.organization_id
-      )
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = crm_lead_attachments.lead_id
-           and l.organization_id = crm_lead_attachments.organization_id
-      )
-  );
+-- A escrita do anexo NÃO nasce aqui: desde a 9527 ela é por comando (UPDATE com
+-- `_insert`/`_delete` ao lado), no apêndice junto da 0752 — `for all` valeria
+-- também para SELECT e faria toda leitura pagar `fn_role_at_least` e o `exists`.
 
 -- O `alter default privileges` do baseline dá ALL a `anon` em tabela nova.
 revoke all on public.crm_lead_attachments from anon;
@@ -90945,6 +90882,256 @@ alter table public.campaigns
 
 comment on column public.campaigns.velocidade is
   'gradual = uma mensagem por número a cada rodada (uma por minuto); rapida = rajada de várias por segundo, só com modelo aprovado (número oficial). Migration 0711.';
+
+-- ---- #5422: a leitura do bloco do CRM não paga a regra de escrita (migration 9527) ----
+-- `for all` também vale para SELECT: os helpers de escrita (`fn_is_platform_admin_full()` e
+-- `fn_role_at_least()`, security definer, avaliados por linha) rodavam em toda leitura destas 5.
+-- A escrita vira insert/update/delete com a MESMA expressão e a MESMA divisão que o `for all`
+-- fazia: INSERT pelo WITH CHECK, UPDATE por USING+WITH CHECK, DELETE pelo USING; `*_write` fica
+-- com o UPDATE, o nome que as cercas conferem. Escrita ⊆ leitura nas 5, então o alcance não
+-- muda. Sonda de contagem: `crm_pipelines` (escrita `_full OR (org AND manager)`, leitura
+-- `org OR plataforma` — o `_full` sozinho, sem o par `A OR (A AND B)` que o planner absorve).
+
+-- 9527: a leitura do bloco do CRM não avalia a regra de escrita
+--
+-- ─── O defeito ───────────────────────────────────────────────────────────────
+--
+-- Policy sem `for` é `for all`, e `for all` inclui SELECT. Com duas permissivas
+-- valendo para a leitura, o plano soma as duas por OR e avalia os helpers de
+-- escrita por LINHA antes do primeiro filtro da tela. É o mesmo defeito que a
+-- 0553 consertou em `catalog_products_write` e que as 9521 a 9526 consertaram
+-- nas 11 tabelas de IA, nas 5 de campanha, nas 3 da agenda, na ficha do cliente,
+-- no financeiro e na administração do tenant.
+--
+-- ─── A fatia, e o critério dela ──────────────────────────────────────────────
+--
+-- Critério declarado do domínio: as tabelas com prefixo `crm_` que ainda pagam
+-- a regra de escrita na leitura nesta base (`origin/main` @ 6ae8201), medidas uma
+-- a uma. São exatamente 5 — o bloco que a tela do funil abre em sequência:
+--   crm_pipelines        (o funil: nome, vocabulário e configuração)
+--   crm_stages           (as etapas do funil)
+--   crm_tasks            (a tarefa da equipe, com o recorte por responsável)
+--   crm_proposal_items   (o item da proposta, só em rascunho)
+--   crm_lead_attachments (o anexo do negócio)
+-- Ficam de fora, com motivo medido:
+--   * `crm_leads`, `crm_lead_activities`, `crm_lead_links`, `crm_proposals`,
+--     `crm_metas`, `crm_materiais` — já são por comando nesta base;
+--   * `lead_field_proposals` — não tem o prefixo `crm_`, tem recorte próprio
+--     (o `exists` no negócio pai) e fica para a fatia que tratar as propostas
+--     de campo junto com `contact_field_proposals`;
+--   * as demais tabelas da #5422 — outros domínios (catálogo, mensagens, voz,
+--     loja/CRM legado, plataforma), listadas no corpo do PR.
+--
+-- ─── O que NÃO muda ─────────────────────────────────────────────────────────
+--
+-- A MESMA expressão de escrita vira três policies, com a MESMA divisão que o
+-- `for all` fazia: INSERT decide pelo WITH CHECK, UPDATE por USING **e** WITH
+-- CHECK, DELETE pelo USING. Nas cinco a escrita é subconjunto da leitura — nas
+-- do funil e da tarefa porque o termo de escrita inclui o de leitura; na
+-- proposta e no anexo porque a escrita é literalmente `leitura AND papel` —,
+-- então o alcance do SELECT é idêntico ao de antes e o de INSERT/UPDATE/DELETE
+-- também, comando a comando.
+--
+-- ─── Onde cada tabela escreve, e onde a leitura continua igual ───────────────
+--
+-- `crm_pipelines` e `crm_stages`: escrita `manager` na própria organização ou
+-- poder de plataforma `_full`; leitura org-wide (`fn_user_org_ids`) ou admin de
+-- plataforma. `crm_tasks`: escrita `agent` + (manager, dono/responsável da tarefa
+-- ou a chave da agenda), leitura pelo mesmo `fn_can_view_task` + a chave da
+-- agenda. `crm_proposal_items`: escrita `agent` e a proposta em `rascunho`;
+-- leitura org-wide. `crm_lead_attachments`: escrita `agent` + o negócio na mesma
+-- organização; leitura só o negócio na mesma organização. As policies de leitura
+-- NÃO são tocadas em nenhuma das cinco.
+
+-- ─── a fatia ────────────────────────────────────────────────────────────────
+
+-- (crm_pipelines: o funil da organização; leitura: organização ou admin de plataforma; escrita: o mesmo com poder `_full`, INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
+drop policy if exists crm_pipelines_manager_write on public.crm_pipelines;
+create policy crm_pipelines_manager_write on public.crm_pipelines
+  for update using (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists crm_pipelines_manager_insert on public.crm_pipelines;
+create policy crm_pipelines_manager_insert on public.crm_pipelines
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists crm_pipelines_manager_delete on public.crm_pipelines;
+create policy crm_pipelines_manager_delete on public.crm_pipelines
+  for delete using (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (crm_stages: as etapas do funil; leitura: organização ou admin de plataforma; escrita: o mesmo com poder `_full`, INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
+drop policy if exists crm_stages_manager_write on public.crm_stages;
+create policy crm_stages_manager_write on public.crm_stages
+  for update using (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists crm_stages_manager_insert on public.crm_stages;
+create policy crm_stages_manager_insert on public.crm_stages
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists crm_stages_manager_delete on public.crm_stages;
+create policy crm_stages_manager_delete on public.crm_stages
+  for delete using (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (crm_tasks: a tarefa da equipe, com o recorte por responsável da #2902; leitura: o dono/responsável ou a chave da agenda da organização; escrita: o mesmo, com papel 'agent' para cima, ou poder `_full`)
+drop policy if exists crm_tasks_write on public.crm_tasks;
+create policy crm_tasks_write on public.crm_tasks
+  for update using (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'agent')
+          and (public.fn_role_at_least(organization_id, 'manager')
+               or public.fn_can_view_task(organization_id, assigned_to, created_by)
+               or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'agent')
+          and (public.fn_role_at_least(organization_id, 'manager')
+               or public.fn_can_view_task(organization_id, assigned_to, created_by)
+               or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
+  );
+
+drop policy if exists crm_tasks_insert on public.crm_tasks;
+create policy crm_tasks_insert on public.crm_tasks
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'agent')
+          and (public.fn_role_at_least(organization_id, 'manager')
+               or public.fn_can_view_task(organization_id, assigned_to, created_by)
+               or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
+  );
+
+drop policy if exists crm_tasks_delete on public.crm_tasks;
+create policy crm_tasks_delete on public.crm_tasks
+  for delete using (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'agent')
+          and (public.fn_role_at_least(organization_id, 'manager')
+               or public.fn_can_view_task(organization_id, assigned_to, created_by)
+               or public.fn_colegas_podem_mexer_na_agenda(organization_id)))
+  );
+
+-- (crm_proposal_items: o item da proposta; leitura: organização ou admin de plataforma; escrita: organização, papel 'agent' e a proposta em 'rascunho' — item de proposta enviada não se edita)
+drop policy if exists crm_proposal_items_write on public.crm_proposal_items;
+create policy crm_proposal_items_write on public.crm_proposal_items
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (select 1 from public.crm_proposals p
+                   where p.id = crm_proposal_items.proposal_id
+                     and p.organization_id = crm_proposal_items.organization_id
+                     and p.status = 'rascunho')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (select 1 from public.crm_proposals p
+                   where p.id = crm_proposal_items.proposal_id
+                     and p.organization_id = crm_proposal_items.organization_id
+                     and p.status = 'rascunho')
+  );
+
+drop policy if exists crm_proposal_items_insert on public.crm_proposal_items;
+create policy crm_proposal_items_insert on public.crm_proposal_items
+  for insert with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (select 1 from public.crm_proposals p
+                   where p.id = crm_proposal_items.proposal_id
+                     and p.organization_id = crm_proposal_items.organization_id
+                     and p.status = 'rascunho')
+  );
+
+drop policy if exists crm_proposal_items_delete on public.crm_proposal_items;
+create policy crm_proposal_items_delete on public.crm_proposal_items
+  for delete using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (select 1 from public.crm_proposals p
+                   where p.id = crm_proposal_items.proposal_id
+                     and p.organization_id = crm_proposal_items.organization_id
+                     and p.status = 'rascunho')
+  );
+
+-- (crm_lead_attachments: o anexo do negócio; leitura: organização e o negócio na mesma organização; escrita: o mesmo com papel 'agent' — o `exists` em crm_leads roda sob a RLS dela)
+drop policy if exists tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments;
+create policy tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_lead_attachments.lead_id
+           and l.organization_id = crm_lead_attachments.organization_id
+      )
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_lead_attachments.lead_id
+           and l.organization_id = crm_lead_attachments.organization_id
+      )
+  );
+
+drop policy if exists tenant_isolation_crm_lead_attachments_insert on public.crm_lead_attachments;
+create policy tenant_isolation_crm_lead_attachments_insert on public.crm_lead_attachments
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_lead_attachments.lead_id
+           and l.organization_id = crm_lead_attachments.organization_id
+      )
+  );
+
+drop policy if exists tenant_isolation_crm_lead_attachments_delete on public.crm_lead_attachments;
+create policy tenant_isolation_crm_lead_attachments_delete on public.crm_lead_attachments
+  for delete to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = crm_lead_attachments.lead_id
+           and l.organization_id = crm_lead_attachments.organization_id
+      )
+  );
 
 -- ---- #3202: channel_sessions — a regra de escrita deixa de valer para a leitura (migration 0752) ----
 -- `for all` também vale para SELECT: fn_role_at_least (~4 ms) rodava por linha em todo embed de channel_sessions.
