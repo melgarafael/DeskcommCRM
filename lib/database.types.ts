@@ -9755,6 +9755,7 @@ export type Database = {
           id: string;
           included_in_conversions: boolean;
           identificadores: Json;
+          identificadores_exigidos: Json;
           label: string;
           organization_id: string;
           stage_id: string;
@@ -9775,6 +9776,7 @@ export type Database = {
           id?: string;
           included_in_conversions?: boolean;
           identificadores?: Json;
+          identificadores_exigidos?: Json;
           label: string;
           organization_id: string;
           stage_id: string;
@@ -9794,6 +9796,7 @@ export type Database = {
           id?: string;
           included_in_conversions?: boolean;
           identificadores?: Json;
+          identificadores_exigidos?: Json;
           label?: string;
           organization_id?: string;
           stage_id?: string;
@@ -11588,6 +11591,7 @@ export type Database = {
           event_name: string;
           id: string;
           identificadores: Json;
+          identificadores_exigidos: Json;
           meta_event: string;
           organization_id: string;
           stage_id: string;
@@ -11602,6 +11606,7 @@ export type Database = {
           event_name: string;
           id?: string;
           identificadores?: Json;
+          identificadores_exigidos?: Json;
           meta_event: string;
           organization_id: string;
           stage_id: string;

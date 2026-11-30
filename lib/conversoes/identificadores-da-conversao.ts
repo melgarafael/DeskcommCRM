@@ -166,6 +166,67 @@ export function identificadoresDaColuna(
 }
 
 /**
+ * O MÍNIMO da etapa (#5391): o subconjunto de `identificadores` que precisa
+ * estar NO EVENTO para ele sair. `[]` = sem mínimo = o comportamento de hoje.
+ *
+ * Exigir o que a regra não manda enviar seria uma regra impossível de cumprir:
+ * o evento nunca levaria o dado e a plataforma nunca casaria. Por isso o
+ * subconjunto é cobrado aqui (antes da escrita) e no banco (`<@`), e o motivo
+ * `exigido_nao_enviado` é próprio — quem lê o erro precisa saber que o problema
+ * é a COMBINAÇÃO das duas listas, não um nome inventado.
+ */
+export type ResultadoDosExigidos =
+  | { ok: true; exigidos: string[] }
+  | {
+      ok: false;
+      motivo: "nao_e_lista" | "valor_desconhecido" | "exigido_nao_enviado";
+      invalidos: string[];
+    };
+
+export function normalizarIdentificadoresExigidos(
+  plataforma: PlataformaDeConversao,
+  entrada: unknown,
+  enviados: readonly string[],
+): ResultadoDosExigidos {
+  // `null`/ausente NÃO herda o padrão da plataforma: o mínimo de quem não
+  // escolheu é nenhum, senão toda regra gravada antes desta coluna passaria a
+  // exigir `ph` — e a regra do Google, que hoje manda zero identificadores,
+  // pararia de enviar.
+  if (entrada === null || entrada === undefined) return { ok: true, exigidos: [] };
+  const vocabulario = normalizarIdentificadores(plataforma, entrada);
+  if (!vocabulario.ok)
+    return { ok: false, motivo: vocabulario.motivo, invalidos: vocabulario.invalidos };
+  const fora = vocabulario.identificadores.filter((valor) => !enviados.includes(valor));
+  if (fora.length > 0) return { ok: false, motivo: "exigido_nao_enviado", invalidos: fora };
+  return { ok: true, exigidos: vocabulario.identificadores };
+}
+
+/** Leitura da coluna: linha corrompida não derruba a tela — o mínimo vira nenhum. */
+export function identificadoresExigidosDaColuna(
+  plataforma: PlataformaDeConversao,
+  coluna: unknown,
+  enviados: readonly string[],
+): string[] {
+  const resultado = normalizarIdentificadoresExigidos(plataforma, coluna, enviados);
+  return resultado.ok ? resultado.exigidos : [];
+}
+
+/**
+ * O mínimo que FALTA para o evento sair, dado o que ele carrega DE FATO.
+ * Lista vazia = pode sair. Pura de propósito: quem decide o que fazer com a
+ * falta (pular com motivo, no livro-razão) é o envio, não esta regra.
+ */
+export function identificadoresQueFaltam(
+  exigidos: readonly string[],
+  disponiveis: readonly string[],
+): string[] {
+  return exigidos.filter((valor) => !disponiveis.includes(valor));
+}
+
+/** O slug do livro-razão para o evento que não atingiu o mínimo da etapa. */
+export const MOTIVO_EXIGIDOS_AUSENTES = "identificadores_exigidos_ausentes";
+
+/**
  * A mensagem de erro que a tela mostra quando o nome não existe. Uma frase
  * por motivo, porque a ação da pessoa é diferente: nome errado se conserta na
  * escolha; lista que não é lista é defeito de quem chamou.
@@ -173,3 +234,5 @@ export function identificadoresDaColuna(
 export const ERRO_IDENTIFICADOR_DESCONHECIDO = "Identificador de conversão desconhecido";
 export const ERRO_IDENTIFICADORES_NAO_E_LISTA =
   "A lista de identificadores da conversão precisa ser uma lista";
+export const ERRO_EXIGIDO_NAO_ENVIADO =
+  "O identificador exigido não está entre os que esta etapa envia";

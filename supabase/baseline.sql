@@ -40302,6 +40302,7 @@ create table if not exists public.google_ads_conversion_rules (
   updated_at timestamptz not null default now(),
   updated_by uuid,
   identificadores jsonb not null default '[]'::jsonb,
+  identificadores_exigidos jsonb not null default '[]'::jsonb,
   constraint google_ads_conversion_rules_action_numerica
     check (google_action_id ~ '^[0-9]{1,32}$'),
   constraint google_ads_conversion_rules_evento_conhecido
@@ -40323,7 +40324,15 @@ create table if not exists public.google_ads_conversion_rules (
       jsonb_typeof(identificadores) = 'array'
       and identificadores <@
         '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
-    )
+    ),
+  constraint google_ads_conversion_rules_identificadores_exigidos_conhecidos
+    check (
+      jsonb_typeof(identificadores_exigidos) = 'array'
+      and identificadores_exigidos <@
+        '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
+    ),
+  constraint google_ads_conversion_rules_identificadores_exigidos_subconjunto
+    check (identificadores_exigidos <@ identificadores)
 );
 
 alter table public.google_ads_conversion_rules
@@ -46047,6 +46056,7 @@ create table if not exists public.meta_ads_conversion_rules (
   updated_at timestamptz not null default now(),
   updated_by uuid,
   identificadores jsonb not null default '["ph"]'::jsonb,
+  identificadores_exigidos jsonb not null default '[]'::jsonb,
   constraint meta_ads_conversion_rules_evento_do_livro
     check (event_name ~ '^MetaEtapa:[0-9a-f-]{36}$'),
   constraint meta_ads_conversion_rules_evento_conhecido
@@ -46058,7 +46068,15 @@ create table if not exists public.meta_ads_conversion_rules (
       jsonb_typeof(identificadores) = 'array'
       and identificadores <@
         '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
-    )
+    ),
+  constraint meta_ads_conversion_rules_identificadores_exigidos_conhecidos
+    check (
+      jsonb_typeof(identificadores_exigidos) = 'array'
+      and identificadores_exigidos <@
+        '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
+    ),
+  constraint meta_ads_conversion_rules_identificadores_exigidos_subconjunto
+    check (identificadores_exigidos <@ identificadores)
 );
 
 alter table public.meta_ads_conversion_rules
@@ -46078,6 +46096,8 @@ comment on table public.meta_ads_conversion_rules is
   'Qual evento padrão da Meta cada etapa do funil envia quando um negócio entra nela. event_name (MetaEtapa:<uuid>) é a chave do livro-razão ad_conversion_dispatches. Server-side only: RLS sem policy e grants revogados de anon/authenticated.';
 comment on column public.meta_ads_conversion_rules.identificadores is
   'Identificadores do contato que esta etapa pede à Meta (#5391). Vocabulário em lib/conversoes/identificadores-da-conversao.ts. Default ["ph"] = o payload que já existia; dado novo nasce desligado.';
+comment on column public.meta_ads_conversion_rules.identificadores_exigidos is
+  'Mínimo para o evento desta etapa sair (#5391): subconjunto de `identificadores`. Default [] = sem mínimo, o comportamento anterior.';
 comment on column public.meta_ads_conversion_rules.configured_at is
   'Trava de retroatividade: só movimentos de etapa posteriores enviam. Regravada pelo gatilho quando a etapa ou o evento mudam, ou quando a regra é religada.';
 

@@ -23832,6 +23832,9 @@ export const DICIONARIO: Traducoes = {
   "A lista de identificadores da conversão precisa ser uma lista": {
     es: "La lista de identificadores de la conversión tiene que ser una lista",
   },
+  "O identificador exigido não está entre os que esta etapa envia": {
+    es: "El identificador exigido no está entre los que esta etapa envía",
+  },
 };
 
 /**

@@ -12,7 +12,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChannelConversionInput } from "@/lib/channels/types";
-import { identificadoresDaColuna } from "@/lib/conversoes/identificadores-da-conversao";
+import {
+  identificadoresDaColuna,
+  identificadoresExigidosDaColuna,
+} from "@/lib/conversoes/identificadores-da-conversao";
 
 /**
  * Os eventos padrão que a Meta aceita também em conversão de conversa
@@ -136,6 +139,11 @@ export interface RegraDeConversaoMeta {
   enabled: boolean;
   /** O que esta etapa pede do contato (#5391); nunca vazio por acidente: cai no padrão. */
   identificadores: string[];
+  /**
+   * O MÍNIMO para o evento sair (#5391): subconjunto de `identificadores`.
+   * Vazio = sem mínimo, que é o comportamento de antes desta coluna.
+   */
+  identificadoresExigidos: string[];
   configuredAt: string;
 }
 
@@ -146,21 +154,29 @@ interface LinhaDaRegra {
   meta_event: string;
   enabled: boolean;
   identificadores: unknown;
+  identificadores_exigidos: unknown;
   configured_at: string;
 }
 
-const COLUNAS = "id, stage_id, event_name, meta_event, enabled, identificadores, configured_at";
+const COLUNAS =
+  "id, stage_id, event_name, meta_event, enabled, identificadores, identificadores_exigidos, configured_at";
 
 /** Linha com evento fora da lista (versão futura, dado corrompido) não vira regra. */
 function paraRegra(l: LinhaDaRegra): RegraDeConversaoMeta | null {
   if (!ehEventoDaMeta(l.meta_event)) return null;
+  const identificadores = identificadoresDaColuna("meta", l.identificadores);
   return {
     id: l.id,
     stageId: l.stage_id,
     eventName: l.event_name,
     metaEvent: l.meta_event,
     enabled: l.enabled,
-    identificadores: identificadoresDaColuna("meta", l.identificadores),
+    identificadores,
+    identificadoresExigidos: identificadoresExigidosDaColuna(
+      "meta",
+      l.identificadores_exigidos,
+      identificadores,
+    ),
     configuredAt: l.configured_at,
   };
 }

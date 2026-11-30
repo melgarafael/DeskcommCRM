@@ -20,10 +20,14 @@ import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { eventoDaEtapaMeta, VALORES_DE_EVENTO_DA_META } from "@/lib/conversoes/regras-meta";
 import {
+  ERRO_EXIGIDO_NAO_ENVIADO,
   ERRO_IDENTIFICADOR_DESCONHECIDO,
   ERRO_IDENTIFICADORES_NAO_E_LISTA,
   identificadoresDaColuna,
+  identificadoresExigidosDaColuna,
   normalizarIdentificadores,
+  normalizarIdentificadoresExigidos,
+  valoresDosIdentificadores,
 } from "@/lib/conversoes/identificadores-da-conversao";
 
 export type SalvarRegrasMetaResult =
@@ -38,6 +42,7 @@ export type SalvarRegrasMetaResult =
         | "mfa_required"
         | "etapa_invalida"
         | "identificador_invalido"
+        | "identificador_exigido_invalido"
         | "erro_ao_gravar";
       details?: unknown;
     };
@@ -49,6 +54,9 @@ const regraSchema = z.object({
   // #5391 — quais identificadores do contato esta etapa pede. Ausente é o
   // padrão (`["ph"]`), que é exatamente o payload de antes da issue.
   identificadores: z.unknown().optional(),
+  // #5391 — o MÍNIMO para o evento sair: subconjunto de `identificadores`.
+  // Ausente preserva o que já estava gravado; `[]` = sem mínimo (hoje).
+  identificadores_exigidos: z.unknown().optional(),
 });
 
 const entradaSchema = z
@@ -92,6 +100,34 @@ export async function salvarRegrasDeConversaoMeta(
     identificadoresPorEtapa.set(regra.stage_id, pedido.identificadores);
   }
 
+  // O MÍNIMO da etapa (#5391): o vocabulário é conferido aqui, pelo mesmo
+  // caminho do `identificadores`; o SUBCONJUNTO só depois de saber o que a
+  // linha vai gravar de fato — a lista herdada da regra existente também vale.
+  const exigidosPorEtapa = new Map<string, string[]>();
+  for (const regra of parsed.data) {
+    const exigidos = normalizarIdentificadoresExigidos(
+      "meta",
+      regra.identificadores_exigidos,
+      valoresDosIdentificadores("meta"),
+    );
+    if (!exigidos.ok) {
+      return {
+        ok: false,
+        error: "identificador_exigido_invalido",
+        details: {
+          stage_id: regra.stage_id,
+          motivo: exigidos.motivo,
+          invalidos: exigidos.invalidos,
+          message:
+            exigidos.motivo === "valor_desconhecido"
+              ? ERRO_IDENTIFICADOR_DESCONHECIDO
+              : ERRO_IDENTIFICADORES_NAO_E_LISTA,
+        },
+      };
+    }
+    exigidosPorEtapa.set(regra.stage_id, exigidos.exigidos);
+  }
+
   const authUser = await loadAuthUser();
   if (!authUser) return { ok: false, error: "unauthenticated" };
   if (supportWriteError(authUser.support)) return { ok: false, error: "forbidden_role" };
@@ -124,7 +160,7 @@ export async function salvarRegrasDeConversaoMeta(
 
   const { data: existentes, error: erroLeitura } = await admin
     .from("meta_ads_conversion_rules")
-    .select("stage_id, event_name, identificadores")
+    .select("stage_id, event_name, identificadores, identificadores_exigidos")
     .eq("organization_id", orgId);
   if (erroLeitura) return { ok: false, error: "erro_ao_gravar" };
   const existentePorEtapa = new Map(
@@ -133,6 +169,7 @@ export async function salvarRegrasDeConversaoMeta(
         stage_id: string;
         event_name: string;
         identificadores: unknown;
+        identificadores_exigidos: unknown;
       }>
     ).map((r) => [r.stage_id, r]),
   );
@@ -140,20 +177,50 @@ export async function salvarRegrasDeConversaoMeta(
   // Regra desligada que nunca existiu não vira linha: não há nome a preservar.
   const linhas = regras
     .filter((r) => r.enabled || existentePorEtapa.has(r.stage_id))
-    .map((r) => ({
-      organization_id: orgId,
-      stage_id: r.stage_id,
-      event_name: existentePorEtapa.get(r.stage_id)?.event_name ?? eventoDaEtapaMeta(r.stage_id),
-      meta_event: r.meta_event,
-      enabled: r.enabled,
-      // Ausente na chamada = o que já estava gravado (regra desligada preserva),
-      // senão o padrão de hoje. `identificadoresPorEtapa` já normalizou.
-      identificadores:
+    .map((r) => {
+      const antes = existentePorEtapa.get(r.stage_id);
+      const identificadores =
         r.identificadores === null || r.identificadores === undefined
-          ? identificadoresDaColuna("meta", existentePorEtapa.get(r.stage_id)?.identificadores)
-          : identificadoresPorEtapa.get(r.stage_id),
-      updated_by: authUser.id,
-    }));
+          ? identificadoresDaColuna("meta", antes?.identificadores)
+          : identificadoresPorEtapa.get(r.stage_id);
+      return {
+        organization_id: orgId,
+        stage_id: r.stage_id,
+        event_name: antes?.event_name ?? eventoDaEtapaMeta(r.stage_id),
+        meta_event: r.meta_event,
+        enabled: r.enabled,
+        // Ausente na chamada = o que já estava gravado (regra desligada preserva),
+        // senão o padrão de hoje. `identificadoresPorEtapa` já normalizou.
+        identificadores,
+        identificadores_exigidos:
+          r.identificadores_exigidos === null || r.identificadores_exigidos === undefined
+            ? identificadoresExigidosDaColuna("meta", antes?.identificadores_exigidos, identificadores ?? [])
+            : exigidosPorEtapa.get(r.stage_id),
+        updated_by: authUser.id,
+      };
+    });
+
+  // Não dá para exigir o que a etapa não envia: o evento nunca levaria o dado e
+  // a plataforma nunca casaria a conversão — o CHECK do banco repete a regra.
+  const exigidoNaoEnviado = linhas.find((l) =>
+    (l.identificadores_exigidos ?? []).some(
+      (valor) => !(l.identificadores ?? []).includes(valor),
+    ),
+  );
+  if (exigidoNaoEnviado) {
+    return {
+      ok: false,
+      error: "identificador_exigido_invalido",
+      details: {
+        stage_id: exigidoNaoEnviado.stage_id,
+        motivo: "exigido_nao_enviado",
+        invalidos: (exigidoNaoEnviado.identificadores_exigidos ?? []).filter(
+          (valor) => !(exigidoNaoEnviado.identificadores ?? []).includes(valor),
+        ),
+        message: ERRO_EXIGIDO_NAO_ENVIADO,
+      },
+    };
+  }
 
   if (linhas.length > 0) {
     const { error } = await admin

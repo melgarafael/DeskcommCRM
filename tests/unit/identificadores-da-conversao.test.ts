@@ -19,15 +19,21 @@ import { describe, expect, it } from "vitest";
 
 import { DICIONARIO } from "@/lib/i18n/dicionario";
 import {
+  ERRO_EXIGIDO_NAO_ENVIADO,
   ERRO_IDENTIFICADOR_DESCONHECIDO,
   IDENTIFICADORES_DA_META,
   IDENTIFICADORES_DO_GOOGLE,
+  MOTIVO_EXIGIDOS_AUSENTES,
   identificadoresDaColuna,
   identificadoresDaPlataforma,
+  identificadoresExigidosDaColuna,
   identificadoresPadrao,
+  identificadoresQueFaltam,
   normalizarIdentificadores,
+  normalizarIdentificadoresExigidos,
   valoresDosIdentificadores,
 } from "@/lib/conversoes/identificadores-da-conversao";
+import { MOTIVO_LEGIVEL } from "@/lib/conversoes/estado-da-conexao";
 
 const RAIZ = join(__dirname, "..", "..");
 
@@ -196,3 +202,133 @@ describe("o banco espelha o vocabulário", () => {
     expect(espelho).toContain(`identificadores jsonb not null default '[]'::jsonb`);
   });
 });
+
+/**
+ * O MÍNIMO POR ETAPA (#5391) — a segunda escolha que o autor da issue apontou
+ * como faltando no PR #5484.
+ *
+ * O que este bloco vigia, um por um:
+ *  - `[]` não barra nada: é o comportamento de hoje, e nenhuma regra antiga
+ *    pode passar a exigir `ph` só por a coluna existir;
+ *  - exigir o que a etapa NÃO envia é a regra impossível — recusada aqui com o
+ *    nome à vista e, no banco, pelo CHECK de subconjunto (`<@`);
+ *  - o evento que não atinge o mínimo sai do livro-razão como `skipped` com
+ *    motivo PRÓPRIO, nunca como enviado;
+ *  - o mínimo atravessa os dois consumidores de etapa (Meta e Google).
+ */
+describe("o mínimo por etapa (#5391)", () => {
+  it("sem escolha não há mínimo: `[]`, e não o padrão da plataforma", () => {
+    // `null`/ausente NÃO herda `["ph"]`: a regra que existia antes desta coluna
+    // tem de continuar enviando exatamente o que enviava.
+    expect(normalizarIdentificadoresExigidos("meta", undefined, ["ph"])).toEqual({
+      ok: true,
+      exigidos: [],
+    });
+    expect(normalizarIdentificadoresExigidos("meta", null, ["ph"])).toEqual({
+      ok: true,
+      exigidos: [],
+    });
+    expect(normalizarIdentificadoresExigidos("google", [], [])).toEqual({
+      ok: true,
+      exigidos: [],
+    });
+    expect(identificadoresExigidosDaColuna("meta", null, ["ph"])).toEqual([]);
+  });
+
+  it("aceita o subconjunto do que a etapa envia, sem repetir", () => {
+    expect(normalizarIdentificadoresExigidos("meta", ["ph", "em", "ph"], ["ph", "em"])).toEqual({
+      ok: true,
+      exigidos: ["ph", "em"],
+    });
+    expect(normalizarIdentificadoresExigidos("google", ["em"], ["ph", "em"])).toEqual({
+      ok: true,
+      exigidos: ["em"],
+    });
+  });
+
+  it("recusa nome fora do vocabulário com o valor à vista", () => {
+    expect(normalizarIdentificadoresExigidos("meta", ["email"], ["ph"])).toEqual({
+      ok: false,
+      motivo: "valor_desconhecido",
+      invalidos: ["email"],
+    });
+    // `fbc` não é identificador de usuário do Google (#5391).
+    expect(normalizarIdentificadoresExigidos("google", ["fbc"], ["ph"])).toMatchObject({
+      ok: false,
+      motivo: "valor_desconhecido",
+      invalidos: ["fbc"],
+    });
+    expect(normalizarIdentificadoresExigidos("meta", "em", ["ph"])).toMatchObject({
+      ok: false,
+      motivo: "nao_e_lista",
+    });
+  });
+
+  it("recusa exigir o que a etapa não envia, com motivo próprio", () => {
+    // A regra impossível: o evento nunca levaria `em` e nunca casaria — e o
+    // motivo tem de dizer isso, não "nome desconhecido".
+    expect(normalizarIdentificadoresExigidos("meta", ["ph", "em"], ["ph"])).toEqual({
+      ok: false,
+      motivo: "exigido_nao_enviado",
+      invalidos: ["em"],
+    });
+    expect(ERRO_EXIGIDO_NAO_ENVIADO).toMatch(/não está entre os que esta etapa envia/);
+    // Linha corrompida (versão futura, UPDATE manual) não derruba a leitura:
+    // cai em "sem mínimo", que é o comportamento de hoje.
+    expect(identificadoresExigidosDaColuna("meta", ["em"], ["ph"])).toEqual([]);
+  });
+
+  it("diz o que falta no evento, e nada quando o mínimo é vazio", () => {
+    expect(identificadoresQueFaltam([], [])).toEqual([]);
+    expect(identificadoresQueFaltam(["ph"], ["ph", "em"])).toEqual([]);
+    expect(identificadoresQueFaltam(["ph", "em"], ["ph"])).toEqual(["em"]);
+  });
+
+  it("o evento pulado tem motivo próprio e texto para quem opera", () => {
+    expect(MOTIVO_EXIGIDOS_AUSENTES).toBe("identificadores_exigidos_ausentes");
+    expect(MOTIVO_LEGIVEL[MOTIVO_EXIGIDOS_AUSENTES]).toMatch(/não foi enviado/);
+    expect(DICIONARIO[ERRO_EXIGIDO_NAO_ENVIADO]?.es).toBeTruthy();
+
+    // O envio registra `skipped` com o motivo ANTES de qualquer transporte: um
+    // evento que não atinge o mínimo não pode terminar como `sent`.
+    const envio = readFileSync(join(RAIZ, "lib", "conversoes", "envio.handler.ts"), "utf8");
+    expect(envio).toContain('registra("skipped", MOTIVO_EXIGIDOS_AUSENTES');
+    expect(envio.indexOf("MOTIVO_EXIGIDOS_AUSENTES")).toBeLessThan(
+      envio.indexOf("transporteDe(plataforma)"),
+    );
+  });
+
+  it("os dois consumidores de etapa levam o mínimo da regra para o envio", () => {
+    const meta = readFileSync(join(RAIZ, "lib", "conversoes", "etapa-meta.handler.ts"), "utf8");
+    const google = readFileSync(
+      join(RAIZ, "lib", "conversoes", "qualificacao.handler.ts"),
+      "utf8",
+    );
+    expect(meta).toContain("regra.identificadoresExigidos");
+    expect(google).toContain("regra?.identificadoresExigidos");
+  });
+});
+
+describe("o banco guarda o mínimo como subconjunto do enviado", () => {
+  const migrations = readdirSync(join(RAIZ, "supabase", "migrations")).filter((f) => /^\d+_/.test(f));
+  const daIssue = migrations.filter((f) => f.includes("identificadores_da_conversao"));
+
+  it("a coluna nasce com `[]` e o CHECK de subconjunto nas duas tabelas", () => {
+    const migracao = readFileSync(join(RAIZ, "supabase", "migrations", daIssue[0] ?? ""), "utf8");
+    const espelho = readFileSync(join(RAIZ, "supabase", "baseline.sql"), "utf8");
+    for (const texto of [migracao, espelho]) {
+      expect(texto.match(/identificadores_exigidos jsonb not null default '\[\]'::jsonb/g)).toHaveLength(2);
+      expect(texto).toContain("meta_ads_conversion_rules_identificadores_exigidos_subconjunto");
+      expect(texto).toContain("google_ads_conversion_rules_identificadores_exigidos_subconjunto");
+      // O operador é o de contenção jsonb sobre arrays: exigido ⊆ enviado.
+      expect(texto.match(/identificadores_exigidos <@ identificadores/g)).toHaveLength(2);
+      expect(texto).toContain("meta_ads_conversion_rules_identificadores_exigidos_conhecidos");
+      expect(texto).toContain("google_ads_conversion_rules_identificadores_exigidos_conhecidos");
+    }
+    // O vocabulário do CHECK é o MESMO da aplicação, coluna nova inclusive.
+    for (const valor of valoresDosIdentificadores("meta")) {
+      expect(migracao, `meta/${valor}`).toContain(`"${valor}"`);
+    }
+  });
+});
+

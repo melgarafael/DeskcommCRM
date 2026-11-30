@@ -67,6 +67,12 @@ import {
   ehEventoDeEtapaMeta,
   rotuloDoEventoDaMeta,
 } from "./regras-meta";
+import {
+  MOTIVO_EXIGIDOS_AUSENTES,
+  identificadoresQueFaltam,
+  rotuloDoIdentificador,
+  type PlataformaDeConversao,
+} from "./identificadores-da-conversao";
 import { lerRegistro, registraEnvio } from "./registro-de-envio";
 import { listarDestinosVendaGoogle, selecionarDestinoVendaGoogle } from "./destinos-venda-google";
 
@@ -93,6 +99,11 @@ export interface EventoDeEtapa {
   eventoMeta?: string;
   destinoGoogle?: DestinoGoogle;
   googleDestinationExplicit?: boolean;
+  /**
+   * O MÍNIMO da etapa (#5391): o que o evento PRECISA carregar para sair.
+   * Vazio/ausente = sem mínimo, que é o comportamento de antes da coluna.
+   */
+  identificadoresExigidos?: string[];
 }
 
 export async function processarConversao(
@@ -269,6 +280,36 @@ export async function processarConversao(
       protocolo,
       solicitadoEm,
     });
+
+  // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
+  //
+  // A regra da etapa pode dizer o que o evento PRECISA levar para sair. Sem
+  // esta trava, o evento saía como `sent` carregando só o telefone: a Meta
+  // recebia, não casava o contato e o livro-razão mostrava sucesso — o defeito
+  // que a issue aponta. `[]` (o padrão da coluna) não barra nada.
+  //
+  // O que se compara é o que o evento carrega DE FATO hoje: `ph` quando há
+  // telefone e `fbc`/`fbp` do clique de página. O transporte desta fatia ainda
+  // não manda e-mail/nome/cidade (fatia 2 da issue); exigir um deles aqui barra
+  // o evento COM MOTIVO em vez de marcá-lo enviado — quando a fatia 2 chegar,
+  // é esta mesma lista que cresce.
+  const exigidos = qualificacao?.identificadoresExigidos ?? [];
+  if (exigidos.length > 0) {
+    const disponiveis = [
+      ...(telefone ? ["ph"] : []),
+      ...(identidadeDoNavegador?.fbc ? ["fbc"] : []),
+      ...(identidadeDoNavegador?.fbp ? ["fbp"] : []),
+    ];
+    const faltando = identificadoresQueFaltam(exigidos, disponiveis);
+    if (faltando.length > 0) {
+      const vocabulario: PlataformaDeConversao = plataforma === "google_ads" ? "google" : "meta";
+      const detalhe = `Falta no evento: ${faltando
+        .map((valor) => rotuloDoIdentificador(vocabulario, valor))
+        .join(", ")}.`;
+      await registra("skipped", MOTIVO_EXIGIDOS_AUSENTES, detalhe);
+      return ok("skipped", MOTIVO_EXIGIDOS_AUSENTES);
+    }
+  }
 
   if (vendaGoogle && !registro?.remote_request_id) {
     const destinos = await listarDestinosVendaGoogle(admin, row.organization_id);

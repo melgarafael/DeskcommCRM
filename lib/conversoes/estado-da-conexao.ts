@@ -171,6 +171,8 @@ export const MOTIVO_LEGIVEL: Record<string, string> = {
   anterior_a_configuracao:
     "O evento ocorreu antes da configuração ou reativação deste destino. Não foi enviado automaticamente; confira a origem antes de solicitar reprocessamento.",
   evento_fora_do_canal: `Este evento de etapa não sai pelo canal da conversa. Para esta etapa, escolha ${EVENTOS_QUE_O_CANAL_REPASSA}, ou configure a conexão direta da Meta no formulário acima.`,
+  identificadores_exigidos_ausentes:
+    "A etapa exige identificadores que este evento não leva. Complete o contato ou reduza o mínimo exigido na regra da etapa; o evento não foi enviado.",
   conexao_desabilitada: "A conexão existe mas está desligada. Ligue o envio no formulário acima.",
   credencial_incompleta:
     "Falta o identificador do destino ou o token. Complete o formulário acima.",
