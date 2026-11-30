@@ -1,22 +1,34 @@
 // app/app/campaigns/[id]/_client.test.tsx
 /**
- * O ASSUNTO NO DETALHE DA CAMPANHA DE E-MAIL (#5451) — da rota até a tela.
+ * Duas intenções convivem neste arquivo (resolução do conflito do #5479):
  *
- * A tela sempre soube desenhar o assunto (`c.email_subject` no card Mensagem) e
- * o tipo `CampanhaDetalhada` sempre o declarou. O que faltava era o dado: a
- * lista `COLUNAS` do `GET /api/v1/campaigns/:id` não pedia `email_subject`, o
- * PostgREST devolvia o objeto sem a chave e o cartão caía no `{c.email_subject && …}`.
+ * 1) #5440 — O DETALHE DE UMA CAMPANHA DE E-MAIL ABRE.
+ *    Campanha de e-mail não tem número: `campaigns.channel_session_id` é nulo
+ *    (baseline, `campaigns_numero_ou_email_check`). O nome do número da frase do
+ *    modo de teste (#5386) era calculado em toda pintura com `.slice` no id, e o
+ *    nulo derrubava a tela inteira com TypeError.
  *
- * Por isso este teste NÃO mocka `useCampanha` com um objeto pronto — era
- * exatamente esse mock que escondia o defeito. Ele chama o handler GET de
- * verdade (com o transporte PostgREST em memória, que só devolve as colunas do
- * `select`) e entrega a resposta da rota à tela. Sem `email_subject` em
- * `COLUNAS`, o assunto some e o teste reprova.
+ * 2) #5451 — O ASSUNTO NO DETALHE DA CAMPANHA DE E-MAIL, da rota até a tela.
+ *    A tela sempre soube desenhar o assunto (`c.email_subject` no card Mensagem)
+ *    e o tipo `CampanhaDetalhada` sempre o declarou. O que faltava era o dado: a
+ *    lista `COLUNAS` do `GET /api/v1/campaigns/:id` não pedia `email_subject`, o
+ *    PostgREST devolvia o objeto sem a chave e o cartão caía no
+ *    `{c.email_subject && …}`.
+ *
+ *    Por isso o teste do assunto NÃO mocka `useCampanha` com um objeto pronto —
+ *    era exatamente esse mock que escondia o defeito. Ele chama o handler GET de
+ *    verdade (com o transporte PostgREST em memória, que só devolve as colunas do
+ *    `select`) e entrega a resposta da rota à tela. Sem `email_subject` em
+ *    `COLUNAS`, o assunto some e o teste reprova.
  */
 import { createClient as criarSupabase } from "@supabase/supabase-js";
 import { render, screen } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { GET } from "@/app/api/v1/campaigns/[id]/route";
+
+import { DetalheDaCampanha } from "./_client";
 
 const deps = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -25,9 +37,13 @@ const deps = vi.hoisted(() => ({
     data: undefined as Record<string, unknown> | undefined,
     isLoading: false,
     isError: false,
+    refetch: vi.fn(),
   },
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: deps.auth,
   tetoDeEscritaDoToken: vi.fn(async () => null),
@@ -58,35 +74,71 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
       taxas: {},
     },
   }),
-  useDestinatarios: () => ({ data: { pages: [{ data: [] }] } }),
+  useDestinatarios: () => ({
+    data: { pages: [{ data: [] }] },
+    isLoading: false,
+    hasNextPage: false,
+  }),
   useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
-  useEditarCampanha: () => ({ mutate: vi.fn(), isPending: false }),
+  useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({
     data: { modo: "text", modelos: [], transmissao: false },
     isLoading: false,
   }),
 }));
 vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
-  useFunis: () => ({ data: [] }),
-  useEtapas: () => ({ data: [] }),
-  useAgentesPublicados: () => ({ data: [] }),
+  useFunis: () => ({ data: [], isLoading: false }),
+  useEtapas: () => ({ data: [], isLoading: false }),
+  useAgentesPublicados: () => ({ data: [], isLoading: false }),
 }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [], isLoading: false }),
-  channelLabel: () => "Número",
+  channelLabel: (c: { display_name?: string | null }) => c.display_name ?? "Número sem nome",
 }));
 vi.mock("@/hooks/contacts/useContactList", () => ({
-  useContactList: () => ({ data: [], isLoading: false }),
+  useContactList: () => ({ data: { pages: [] }, isLoading: false }),
 }));
-
-import { GET } from "@/app/api/v1/campaigns/[id]/route";
-
-import { DetalheDaCampanha } from "./_client";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CAMPANHA = "33333333-3333-4333-8333-333333333333";
 const ASSUNTO = "Novidades de outubro";
 
+/** #5440: campanha de e-mail sem número — o caso que derrubava a tela. */
+const CAMPANHA_SEM_NUMERO = {
+  id: "c1",
+  name: "Newsletter de novembro",
+  status: "ready",
+  channel_session_id: null as string | null,
+  channel_session_ids: [] as string[],
+  snapshot_total: 3,
+  snapshot_eligible: 3,
+  snapshot_excluded: 0,
+  scheduled_at: null,
+  started_at: null,
+  completed_at: null,
+  cancelled_at: null,
+  created_at: "2026-11-30T00:00:00Z",
+  created_by: null,
+  message_mode: "text",
+  description: null,
+  message_body: "Oi {{nome}}",
+  email_subject: "Novidades do mês",
+  base_legal: "consent",
+  lia_ref: null,
+  audience_filter: {},
+  content_version: 1,
+  prepared_at: null,
+  paused_at: null,
+  failure_code: null,
+  intervalo_segundos: null,
+  janela_inicio_hora: null,
+  janela_fim_hora: null,
+  teto_diario: null,
+  teto_horario: null,
+  modo_de_teste: null,
+};
+
+/** #5451: a linha que o PostgREST devolve quando `email_subject` está no select. */
 const LINHA = {
   id: CAMPANHA,
   organization_id: ORG,
@@ -166,6 +218,19 @@ async function carregarPelaRota() {
   const json = (await res.json()) as { data: Record<string, unknown> };
   deps.campanha.data = json.data;
 }
+
+describe("detalhe da campanha de e-mail (sem número)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    deps.campanha.data = CAMPANHA_SEM_NUMERO;
+  });
+
+  it("abre e mostra a campanha, sem derrubar a tela", () => {
+    render(<DetalheDaCampanha id="c1" />);
+    expect(screen.getByText("Newsletter de novembro")).toBeInTheDocument();
+    expect(screen.getByText(/Novidades do mês/)).toBeInTheDocument();
+  });
+});
 
 describe("detalhe da campanha de e-mail: o assunto na tela", () => {
   beforeEach(() => {
