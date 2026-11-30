@@ -75,15 +75,88 @@ waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WA
 # então sem esta troca quem já instalou ficaria na 2026.7.2 (Node vulnerável)
 # para sempre — e a doutrina de packaging proíbe pedir edição do `.env` à mão.
 # Só estes valores exatos: WAHA Plus, outra tag ou outro digest escolhido pelo
-# operador ficam intactos. Pura nos argumentos.
+# operador ficam intactos. Pura nos argumentos. Em x86, o `noweb-arm-2026.7.2`
+# (só linux/arm64) também troca: ali ele nem sobe, e deixá-lo seria deixar o
+# pino vulnerável que a verificação final de `migrar_waha_do_env` recusa.
 waha_pino_antigo_do_produto() {  # <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in
     aarch64|arm64)
       case "${2:-}" in devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;; esac ;;
     *)
-      case "${2:-}" in devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;; esac ;;
+      case "${2:-}" in devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;; esac ;;
   esac
   return 1
+}
+
+# Cópia do .env antes de qualquer troca do WAHA: `.env.bak-<AAAAMMDD-HHMMSS>`,
+# modo 600 desde o nascimento (umask), porque é uma cópia INTEIRA dos segredos.
+# O `.gitignore` (`.env*`) já a mantém fora do repositório. Nunca imprime o
+# conteúdo, só o nome do arquivo.
+backup_do_env() {  # <envfile> → imprime o caminho da cópia
+  local envfile="$1" bak n=1
+  bak="${envfile}.bak-$(date +%Y%m%d-%H%M%S)"
+  while [ -e "$bak" ]; do bak="${envfile}.bak-$(date +%Y%m%d-%H%M%S)-$n"; n=$((n + 1)); done
+  ( umask 077 && cp -- "$envfile" "$bak" ) || return 1
+  chmod 600 "$bak" || return 1
+  printf '%s' "$bak"
+}
+
+# Pino 2026.7.2 do PRODUTO que sobrou numa linha ativa do .env, em qualquer
+# formato (CRLF, aspas, `export`, espaços, comentário no fim). WAHA Plus
+# (`devlikeapro/waha-plus:…`) e qualquer outra imagem não casam. Imprime só a
+# referência da imagem, nunca a linha nem o resto do arquivo.
+pino_waha_vulneravel_no_env() {  # <envfile> → 0 = sobrou (e imprime qual)
+  local achado
+  achado="$(tr -d '\r' < "$1" 2>/dev/null \
+    | grep -vE '^[[:space:]]*#' \
+    | grep -E '^[[:space:]]*(export[[:space:]]+)?WAHA_IMAGE[[:space:]]*=' \
+    | grep -oE 'devlikeapro/waha:(latest|noweb-arm)-2026\.7\.2([^0-9.@]|$)' \
+    | head -1 | grep -oE 'devlikeapro/waha:[a-z-]+-2026\.7\.2')" || true
+  [ -n "$achado" ] || return 1
+  printf '%s' "$achado"
+}
+
+# A troca do WAHA no .env de quem já instalou (chamada por `gravar_imagens`).
+# Devolve != 0 quando, depois dela, ainda sobra um pino 2026.7.2 do produto:
+# o objetivo é nunca ficar no Node vulnerável (Node2Shell) sem que ninguém saiba.
+migrar_waha_do_env() {  # <envfile>
+  local envfile="$1" waha_atual arq_host destino="" aviso="" bak resto
+  [ -f "$envfile" ] || return 0
+  # `\r` fora: um .env salvo com CRLF (editor do Windows) deixava o valor com
+  # `\r` no fim, nada casava e o WAHA ficava na 2026.7.2 em silêncio. Só a
+  # LEITURA é normalizada; o `set_env_var` reescreve apenas a linha do WAHA.
+  waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'\r")"
+  arq_host="$(uname -m 2>/dev/null || true)"
+  if waha_amd64_conhecido_em_arm "$arq_host" "$waha_atual"; then
+    destino="$(imagem_waha_padrao_para_host)"
+    aviso=arm64
+  elif waha_pino_antigo_do_produto "$arq_host" "$waha_atual"; then
+    # O volume de sessões (waha-data) é o mesmo — a 2026.10.1 lê as sessões
+    # gravadas pela 2026.7.2 (provado no PR que fez o bump).
+    destino="$(imagem_waha_padrao_para_host)"
+    aviso=versao
+  fi
+  if [ -n "$destino" ]; then
+    bak="$(backup_do_env "$envfile")" || {
+      c_red "$(t "  ✖ Não consegui copiar o .env antes de trocar o WAHA; nada foi alterado.")" >&2
+      return 1
+    }
+    c_ylw "$(t "  (cópia do .env antes da troca do WAHA: {1})" "$bak")"
+    WAHA_IMAGE="$destino"
+    export WAHA_IMAGE
+    set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
+    if [ "$aviso" = arm64 ]; then
+      c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
+    else
+      c_ylw "$(t "  (WAHA atualizado para a versão fixada pelo produto: {1})" "$WAHA_IMAGE")"
+    fi
+  fi
+  if resto="$(pino_waha_vulneravel_no_env "$envfile")"; then
+    c_red "$(t "  ✖ O .env ainda aponta o WAHA para {1}, que corre um Node vulnerável (CVE-2026-111497, Node2Shell)." "$resto")" >&2
+    c_red "$(t "    A linha não está no formato WAHA_IMAGE=<imagem> que a atualização sabe trocar. Troque-a por {1} e rode a atualização de novo." "$(imagem_waha_padrao_para_host)")" >&2
+    return 1
+  fi
+  return 0
 }
 
 # ── JÁ EXISTE UMA INSTALAÇÃO REAL AQUI? (#1266, corrigido pelo #1778) ───────
@@ -2962,23 +3035,10 @@ gravar_imagens() {
   # assim que a troca chega já na atualização que a traz. O export vale porque
   # o compose prefere a variável do ambiente (que o enter_project exportou com o
   # valor velho) à do .env.
-  local waha_atual arq_host
-  waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
-  arq_host="$(uname -m 2>/dev/null || true)"
-  if waha_amd64_conhecido_em_arm "$arq_host" "$waha_atual"; then
-    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
-    export WAHA_IMAGE
-    set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
-  elif waha_pino_antigo_do_produto "$arq_host" "$waha_atual"; then
-    # Mesmo lugar e mesmo motivo do bloco acima: é a função que o update.sh
-    # antigo chama, e o volume de sessões (waha-data) é o mesmo — a 2026.10.1
-    # lê as sessões gravadas pela 2026.7.2 (provado no PR que fez o bump).
-    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
-    export WAHA_IMAGE
-    set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA atualizado para a versão fixada pelo produto: {1})" "$WAHA_IMAGE")"
-  fi
+  # Falha aqui derruba a atualização (set -e do update.sh), de propósito: sobrou
+  # um pino vulnerável que só o operador consegue trocar, e seguir em frente
+  # seria ficar no Node do Node2Shell sem ninguém saber.
+  migrar_waha_do_env "$envfile" || return 1
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
   # o par chega já na primeira atualização. E chega antes do pull e do `up -d`.
