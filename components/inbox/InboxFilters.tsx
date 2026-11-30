@@ -1149,6 +1149,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                          `text-[11px]` ao lado do rótulo, a linha lia como
                          "Automático12" — o mesmo peso visual do nome da aba.
                          O selo separa os dois sem mudar o texto. */
+                      data-testid="contador-da-aba"
                       className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-elevated px-1 text-[10px] font-semibold tabular-nums text-text-subtle"
                       title={
                         truncada
