@@ -19,8 +19,6 @@
 import { z } from 'zod';
 import type pg from 'pg';
 
-import { StaleServiceBoundaryError } from '@/lib/atendimento/fronteira';
-
 import { withFields } from '../obs/logger';
 import { registrarRetornoNaoEnviado } from './human-cases';
 import type { JobRow } from '../queue/queue';
@@ -178,29 +176,14 @@ export function createCaseReplyTurnHandler(deps: InboundTurnDeps) {
       return;
     }
 
-    try {
-      await runAgentTurn(deps, job, pool, ctx, {
-        channelSessionId: caseConversation.channelSessionId,
-        conversationId: caseConversation.conversationId,
-        buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
-          buildCaseReplyOpeningMessage(action, payload.case_id, payload.body, previous, leadState, context, notesIndexBlock, projeta),
-      });
-    } catch (error) {
-      // O atendimento trocou de verdade (demanda trocada, conversa encerrada) no
-      // meio do turno: o envio é recusado pelo guard — mas a recusa vira registro
-      // no caso. Antes, o job morria aqui e a equipe nunca sabia. Editar próximo
-      // passo/prazo da MESMA demanda não cai neste ramo (referência estável, ver
-      // `motivoDoCasoForaDaFronteira`).
-      if (!(error instanceof StaleServiceBoundaryError)) throw error;
-      await registrarRetornoNaoEnviado(
-        pool,
-        tenantId,
-        payload.case_id,
-        'o atendimento mudou antes do envio (fronteira do atendimento vencida)',
-      );
-      runLog.info('case_reply_turn no-op — atendimento mudou antes do envio; motivo registrado na timeline do caso', {
-        action: payload.action,
-      });
-    }
+    // Recusa da fronteira no meio do turno (StaleServiceBoundaryError) PROPAGA:
+    // `disporJobAposFalha` é a porta única — aviso na Central, nota no caso e
+    // cancelamento com o lease original (#5336).
+    await runAgentTurn(deps, job, pool, ctx, {
+      channelSessionId: caseConversation.channelSessionId,
+      conversationId: caseConversation.conversationId,
+      buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
+        buildCaseReplyOpeningMessage(action, payload.case_id, payload.body, previous, leadState, context, notesIndexBlock, projeta),
+    });
   };
 }
