@@ -140,29 +140,45 @@ export const TEXTO_DA_EXCLUSAO: Record<MotivoDeExclusao, string> = {
   email_invalido: "E-mail fora do formato de envio",
 };
 
-/**
- * O nome do estado da campanha como o operador lê. Fica aqui (e não em cada
- * tela) porque a legenda de `ja_em_campanha` precisa dizer em QUE estado está a
- * campanha que prende o contato, e essa frase nasce no servidor, na rota que lê
- * os destinatários.
- */
-export const ROTULO_DO_ESTADO_DA_CAMPANHA: Record<StatusDaCampanha, string> = {
-  draft: "Rascunho",
-  preparing: "Preparando",
-  ready: "Pronta",
-  scheduled: "Agendada",
-  running: "Enviando",
-  paused: "Pausada",
-  completed: "Concluída",
-  cancelled: "Cancelada",
-  failed: "Falhou",
-};
-
 /** A campanha viva que prende um contato — o que a legenda precisa nomear. */
 export interface CampanhaQuePrende {
   id: string;
   nome: string;
   status: StatusDaCampanha;
+}
+
+/**
+ * O estado da campanha como entra na legenda, já no idioma de quem lê.
+ *
+ * Cada ramo escreve o LITERAL. `t(estado)` sobre a variável monta uma chave que
+ * não está em dicionário nenhum — `traduzir()` devolve a própria frase em
+ * português —, e a cerca `i18n-espanhol-cobre-a-tela` reprova o sítio. O estado
+ * é um conjunto fechado de nove valores: nove ramos, nove chaves reais.
+ */
+function rotuloDoEstadoNaLegenda(
+  status: StatusDaCampanha,
+  t: (texto: string) => string,
+): string {
+  switch (status) {
+    case "draft":
+      return t("Rascunho");
+    case "preparing":
+      return t("Preparando");
+    case "ready":
+      return t("Pronta");
+    case "scheduled":
+      return t("Agendada");
+    case "running":
+      return t("Enviando");
+    case "paused":
+      return t("Pausada");
+    case "completed":
+      return t("Concluída");
+    case "cancelled":
+      return t("Cancelada");
+    case "failed":
+      return t("Falhou");
+  }
 }
 
 /**
@@ -173,14 +189,18 @@ export interface CampanhaQuePrende {
  * campanha (e dizer que pausada conta) encerra a dúvida no lugar onde ela
  * aparece: a linha do destinatário, na tela da campanha.
  *
- * Recebe o tradutor de fora, como `channelLabel`: a frase tem pedaços fixos e um
- * nome próprio no meio, e traduzir o conjunto nunca acharia a chave.
+ * A frase é UMA chave, com marcadores — não pedaços traduzidos colados em
+ * runtime. O nome da campanha (dado de quem opera) e o estado entram como
+ * argumento de `replace`, nunca como parte da chave: assim a versão em espanhol
+ * existe INTEIRA no dicionário, e não sobra português no meio dela.
  */
 export function legendaDaCampanhaQuePrende(
   prende: CampanhaQuePrende,
   t: (texto: string) => string = (texto) => texto,
 ): string {
-  const estado = ROTULO_DO_ESTADO_DA_CAMPANHA[prende.status];
-  const onde = `“${prende.nome}”${estado ? ` (${t(estado).toLowerCase()})` : ""}`;
-  return `${t("Já está na campanha")} ${onde} — ${t("conclua ou cancele essa campanha para liberar o contato")}`;
+  return t(
+    "Já está na campanha “{campanha}” ({estado}) — conclua ou cancele essa campanha para liberar o contato",
+  )
+    .replace("{campanha}", prende.nome)
+    .replace("{estado}", rotuloDoEstadoNaLegenda(prende.status, t).toLowerCase());
 }

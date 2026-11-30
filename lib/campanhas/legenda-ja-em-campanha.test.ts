@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { campanhasQuePrendem, contatosJaEmCampanha } from "./consulta-de-audiencia";
+import { traduzir } from "@/lib/i18n/dicionario";
 import {
   legendaDaCampanhaQuePrende,
   TEXTO_DA_EXCLUSAO,
@@ -131,5 +132,15 @@ describe("a legenda de ja_em_campanha", () => {
     );
     expect(texto).toContain("(en pausa)");
     expect(traduzidos).not.toContain("Promo");
+  });
+
+  it("a frase em espanhol existe INTEIRA: nome e estado entram como argumento", () => {
+    const texto = legendaDaCampanhaQuePrende(
+      { id: "c-antiga", nome: "Promo de novembro", status: "paused" },
+      (x) => traduzir(x, "es"),
+    );
+    expect(texto).toBe(
+      "Ya está en la campaña “Promo de novembro” (pausada) — concluya o cancele esa campaña para liberar el contacto",
+    );
   });
 });
