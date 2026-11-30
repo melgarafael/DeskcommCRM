@@ -1372,6 +1372,9 @@ export const AUDIT_ACTIONS = [
   "cobranca.plano_arquivado",
   "cobranca.plano_trocado",
   "cobranca.prazo_concedido",
+  // Pagamento recebido fora de provedor e confirmado À MÃO pelo dono (#5430):
+  // metadata leva valor, dia, referência, o estado anterior e até quando ativou.
+  "cobranca.pagamento_registrado",
   "cobranca.isencao_definida",
   "cobranca.modulo_desligado",
   // ── Cobrança do revendedor — provedor e régua (PR 3a, spec §13) ──────────
