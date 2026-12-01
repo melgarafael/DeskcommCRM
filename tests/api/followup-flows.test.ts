@@ -81,6 +81,14 @@ function makeDb(pointers: Row[], versions: Row[], stages: Row[] = [], conexoes: 
     // #3056). A linha leva `tabela` para cair na tabela que o motor lê.
     message_templates: modelos.filter((m) => m.tabela === "message_templates"),
     meta_templates: modelos.filter((m) => m.tabela === "meta_templates"),
+    // #5346 — o publish lê `crm_pipelines.settings` da org para saber quais
+    // campos de DATA existem no funil (a espera por data só publica apontando
+    // para campo real). A tabela entra aqui como VAZIA: sem `settings`, o
+    // publish trata como "não leu" e a régua que exige `key` continua valendo.
+    // Sem esta linha o fake devolvia `undefined` em `execute()` e estourava
+    // `Cannot read properties of undefined (reading 'filter')` — o cliente
+    // real responde lista vazia, o fake precisa responder o mesmo.
+    crm_pipelines: [],
   };
 
   function builder(table: string) {

@@ -251,10 +251,11 @@ services:
     #
     # Tag PINADA: `devlikeapro/waha` sem tag é `:latest`, e o `dc pull` do
     # update.sh entregaria ao cliente qualquer versão que o upstream tivesse
-    # publicado. O instalador grava `latest-2026.7.2` em x86 e
-    # `noweb-arm-2026.7.2` em ARM64; as duas tags fixam a versão NOWEB.
-    # Bumpar faz parte do release.
-    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.7.2}
+    # publicado. O instalador grava `latest-2026.10.1` em x86 e
+    # `noweb-arm-2026.10.1` em ARM64; as duas tags fixam a versão NOWEB.
+    # Bumpar faz parte do release, junto com `imagem_waha_padrao_para_arquitetura`
+    # (hostgator-setup-kit/_common.sh), que leva quem já instalou junto.
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.10.1}
     restart: unless-stopped
     environment:
       # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este
@@ -293,6 +294,18 @@ services:
       # fazia cair no default WEBJS, engine com browser que trava/corrompe a sessão
       # quando o WhatsApp Web atualiza; NOWEB é websocket direto, estável e leve).
       WHATSAPP_DEFAULT_ENGINE: ${WHATSAPP_DEFAULT_ENGINE:-NOWEB}
+      # A tag pinada traz EMBUTIDA uma versão do WhatsApp Web, e o WhatsApp para
+      # de aceitar versões antigas sem aviso: em 30/11/2026 recusou a do
+      # 2026.7.2, a 2.3000.1043857760 (sessões NOWEB caindo com "Connection
+      # Failure"/405 client_too_old logo depois do "logging in", e nem sessão
+      # nova pedia QR). `auto-web` faz o WAHA buscar
+      # a versão atual do WhatsApp Web ao ligar; se a busca falhar, ele segue
+      # com a embutida, e nunca usa uma MENOR que ela. Pin é para o código do
+      # WAHA, não para o protocolo do WhatsApp. Só 2026.8.1+ entende `auto-web`.
+      # Uma versão fixa (`2.3000.x`) também vale; `_FORCE=true` a usa mesmo
+      # menor que a embutida.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
       # Sem isto o container volta e as sessões ficam STOPPED: o número continua
       # pareado em /app/.sessions, mas nada entra nem sai até alguém clicar

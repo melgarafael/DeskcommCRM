@@ -5,9 +5,9 @@ import { chaveDoMotivoDePerda } from "@/lib/leads/motivo-da-perda";
  * `engine.ts` owns the tick/DB orchestration; this file only decides "given
  * this node + these facts, what happens next" so it's testable without Postgres.
  */
-import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, nodeBranches } from "./graph-schema";
+import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, SEM_DATA_BRANCH_ID, nodeBranches } from "./graph-schema";
 import type { FlowEdge, FlowNode, ReplySaveTo } from "./graph-schema";
-import { avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { alvoDaEsperaPorData, avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
 import { parseReplyCount } from "./parse-count";
 import { janelaDaEspera, primeiroInstanteNoHorario } from "./espera-no-horario";
 import { clampEspera, esperaPlanejadaDe, type EsperaAdaptativa } from "./timing-plan";
@@ -716,6 +716,55 @@ export function processNode(input: {
       // (`ate_o_horario`): ele segura o toque PROATIVO, não a resposta a quem
       // acabou de escrever.
       if (wokeEarly) {
+        const edge = selectEdge(edges, node.id, { type: "always" });
+        if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
+        return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
+      }
+      // #5346 — ESPERA POR DATA DE CAMPO DO NEGÓCIO. O alvo é lido do
+      // `custom_fields` A CADA TICK que passa por este nó, inclusive o tick em
+      // que a espera venceu: é a reavaliação no momento do envio que a issue
+      // pede, e ela vem de graça do relógio do motor — quem remarcou a data
+      // (`retomar_em` mudou de 02/12 para 10/12) é relido antes de qualquer
+      // avanço, e quem teve a data anulada sai pela `sem_data` em vez de
+      // travar. Ausência de data nunca segura inscrição: sem a aresta `sem_data`
+      // ligada, segue pela `always` imediatamente (regra 3 da issue).
+      if (node.config.mode === "until_lead_date") {
+        const alvo = alvoDaEsperaPorData(
+          node.config.key ? lead.custom_fields?.[node.config.key] : undefined,
+          lead.fuso,
+          node.config.offset_dias ?? 0,
+        );
+        if (alvo === null) {
+          const saida =
+            selectEdge(edges, node.id, { type: "branch", branch_id: SEM_DATA_BRANCH_ID }) ??
+            selectEdge(edges, node.id, { type: "always" });
+          if (!saida) {
+            return { kind: "fail", error: `wait node "${node.id}" has no outbound edge for a lead without date` };
+          }
+          return { kind: "advance", next_node_id: saida.target, next_eval_at: clock() };
+        }
+        const janela = janelaDaEspera(node.config.ate_o_horario, lead.fuso);
+        const agora = clock();
+        const imune = node.config.immune_to_reply === true;
+        if (alvo.getTime() > agora.getTime()) {
+          // Ainda falta: dorme até o dia-alvo, e só dentro do horário se houver.
+          return {
+            kind: "wait",
+            next_eval_at: primeiroInstanteNoHorario(alvo, janela),
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
+        // A data venceu (ou já tinha vencido — "se passou, segue na hora"). O
+        // horário comercial segura a SAÍDA como no `fixed`: "retomar dia 02/12"
+        // meia-noite não é 0h01 de madrugada, é a próxima abertura.
+        const abertura = primeiroInstanteNoHorario(agora, janela);
+        if (abertura.getTime() > agora.getTime()) {
+          return {
+            kind: "wait",
+            next_eval_at: abertura,
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };

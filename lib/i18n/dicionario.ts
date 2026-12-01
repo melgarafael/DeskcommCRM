@@ -14776,6 +14776,27 @@ export const DICIONARIO: Traducoes = {
   },
   "Funil das datas": { es: "Embudo de las fechas" },
   "Campo de data do negócio": { es: "Campo de fecha del negocio" },
+  // ─── Espera até a data de um campo do negócio (#5346) ─────────────────────
+  // Os rótulos do formulário da espera e do resumo do card. `"retomar_em"` é o
+  // NOME do campo do funil (chave de `crm_leads.custom_fields`), não prosa: o
+  // exemplo é o mesmo em qualquer idioma, porque o cliente nomeia o campo.
+  "retomar_em": { es: "retomar_em" },
+  "A espera termina no dia desse campo no card. Para publicar, ele precisa ser um campo de data do funil.":
+    {
+      es: "La espera termina el día de ese campo en la tarjeta. Para publicar, debe ser un campo de fecha del embudo.",
+    },
+  "Dias antes da data (negativo = depois)": {
+    es: "Días antes de la fecha (negativo = después)",
+  },
+  "(campo não escolhido)": { es: "(campo sin elegir)" },
+  // Sufixos do resumo do card: entram colados ao número ("5d antes"), igual nos dois idiomas.
+  "d antes": { es: "d antes" },
+  "d depois": { es: "d después" },
+  " · até a data": { es: " · hasta la fecha" },
+  // MODOS_DE_ESPERA.until_lead_date e o ramo SEM_DATA (`nodeBranches` e
+  // RAMOS_RESERVADOS): chegam à tela por t() de tabela, não de literal.
+  "Até a data de um campo do negócio": { es: "Hasta la fecha de un campo del negocio" },
+  "Sem data": { es: "Sin fecha" },
   "Escolha o campo de data": { es: "Elige el campo de fecha" },
   "Segundo campo de data": { es: "Segundo campo de fecha" },
   "Sem segundo campo": { es: "Sin segundo campo" },
@@ -19324,7 +19345,13 @@ export const DICIONARIO: Traducoes = {
   "Excluído à mão desta campanha": { es: "Excluido manualmente de esta campaña" },
   "Mesmo endereço de outro contato da lista": { es: "Misma dirección que otro contacto de la lista" },
   "Falta um dado que a mensagem usa": { es: "Falta un dato que usa el mensaje" },
-  "Já está em outra campanha ainda não concluída": { es: "Ya está en otra campaña que todavía no termina" },
+  "Já está em outra campanha ainda não concluída (pausada também conta)": { es: "Ya está en otra campaña que todavía no termina (una pausada también cuenta)" },
+  "Já está na campanha “{campanha}” ({estado}) — conclua ou cancele essa campanha para liberar o contato": { es: "Ya está en la campaña “{campanha}” ({estado}) — concluya o cancele esa campaña para liberar el contacto" },
+  "Preparando": { es: "Preparando" },
+  "Pronta": { es: "Lista" },
+  "Nenhum número desta campanha está conectado agora": { es: "Ningún número de esta campaña está conectado ahora" },
+  "Reconecte em Conexões: enquanto nenhum número estiver no ar, a fila não anda.": { es: "Reconecte en Conexiones: mientras ningún número esté en el aire, la fila no avanza." },
+  "Os números estão conectados, então o que segura é o ritmo: janela do número (padrão 7h–22h no fuso da conexão), aquecimento ou teto diário. Confira em Conexões › Proteção de envio.": { es: "Los números están conectados, así que lo que frena es el ritmo: ventana del número (por defecto 7h–22h en el huso de la conexión), calentamiento o tope diario. Revísalo en Conexiones › Protección de envío." },
   "Está na lista de exclusão de campanhas": { es: "Está en la lista de exclusión de campañas" },
   "Parar de enviar às (hora)": { es: "Dejar de enviar a las (hora)" },
   "Dividir a mensagem em balões, um por parágrafo": { es: "Dividir el mensaje en burbujas, una por párrafo" },

@@ -48,6 +48,10 @@ services:
       # WHATSAPP_DEFAULT_ENGINE — WAHA_DEFAULT_ENGINE NÃO existe no WAHA e caía
       # silenciosamente no default WEBJS (browser, trava a sessão).
       WHATSAPP_DEFAULT_ENGINE: NOWEB
+      # Versão do WhatsApp Web que a NOWEB anuncia (vazio = `auto-web`). Ver o
+      # comentário igual em docker-compose.prod.yml.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       # Storage de mídia: Supabase Storage via Backend (NÃO inline base64).
       WAHA_DASHBOARD_ENABLED: "true"
       # Sem isto o container volta (ou o Docker Desktop acorda) e as sessões
