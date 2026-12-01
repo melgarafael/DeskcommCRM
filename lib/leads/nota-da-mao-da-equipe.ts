@@ -47,6 +47,7 @@ import {
   parseResultadoDaAnaliseDoHistorico,
   qualificationPreenchida,
   type MensagemDoHistoricoParaAnalise,
+  type MotivoParaPularAnalise,
 } from "@/lib/channels/historico/analise";
 import { eFalaDaEquipe } from "@/lib/escalacao/fala-da-equipe";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
@@ -68,14 +69,11 @@ export const DEBOUNCE_MINUTOS = 30;
 /** Teto de conversas por organização e por passada — a próxima pega o resto. */
 export const TETO_DE_CONVERSAS_POR_RODADA = 20;
 
-/**
- * `purpose` próprio em `llm_calls`: o gasto desta leitura aparece separado do
- * turno ao vivo na tela de Uso de IA, que é como o dono vê quanto custa manter
- * a nota da equipe em dia (item 3 da issue).
- */
-export const PURPOSE_DA_NOTA_DA_EQUIPE = "nota_da_equipe";
-
 export type MotivoDePular =
+  // A régua do banco (`fn_historico_analise_motivo_para_pular`): quem recusou
+  // IA (opt-out, bloqueado, pessoal, anonimizado, fundido, recusa de
+  // atendimento automático ou de perfilamento) não é lido nem pontuado.
+  | MotivoParaPularAnalise
   | "sem_mensagem_nova"
   | "sem_fala_da_equipe"
   | "sem_resposta_do_cliente"
@@ -116,6 +114,24 @@ interface MensagemDaConversa extends MensagemDoHistoricoParaAnalise {
 
 interface CheckpointGravado {
   created_at: string;
+}
+
+/**
+ * A MESMA régua da leitura do histórico (`fn_historico_analise_motivo_para_pular`):
+ * `null` = pode ler. Sem importação, o ramo `estado_mais_novo` não se aplica
+ * (compara com a última mensagem DA importação, que aqui não existe) — sobra
+ * quem recusou IA e o contato inexistente.
+ */
+async function motivoParaPular(
+  db: Queryable,
+  organizationId: string,
+  contactId: string,
+): Promise<MotivoParaPularAnalise | null> {
+  const { rows } = await db.query<{ motivo: MotivoParaPularAnalise | null }>(
+    `select public.fn_historico_analise_motivo_para_pular($1, $2, null::uuid) as motivo`,
+    [organizationId, contactId],
+  );
+  return rows[0]?.motivo ?? null;
 }
 
 /** O último checkpoint do contato — a régua da deduplicação. */
@@ -203,6 +219,11 @@ export async function analisaConversaDaEquipe(
   const { organizationId, contactId } = entrada;
   const vazio = { contactId, analisou: false, gravouCheckpoint: false, recalculouNota: false };
 
+  // Antes de LER a conversa e de gastar a chamada de IA: quem recusou IA não
+  // tem a conversa enviada ao provedor nem ganha nota.
+  const motivoAntes = await motivoParaPular(pool, organizationId, contactId);
+  if (motivoAntes !== null) return { ...vazio, motivo: motivoAntes };
+
   const checkpoint = await ultimoCheckpoint(pool, organizationId, contactId);
   const todas = await mensagensDaConversa(pool, organizationId, contactId);
   // A janela já vem da mais nova para a mais antiga; a transcrição quer ordem
@@ -230,7 +251,11 @@ export async function analisaConversaDaEquipe(
       // nulo justamente para o custo desta leitura não se confundir com o de um
       // turno.
       jobId: null,
-      purpose: PURPOSE_DA_NOTA_DA_EQUIPE,
+      // Ponto próprio (`nota_da_equipe` em `lib/ai/pontos/registro.ts`): o gasto
+      // desta leitura aparece separado do turno ao vivo em IA › Provedores e no
+      // Uso de IA. Literal de propósito — `pontos-de-ia-completude` lê o
+      // `purpose` pelo AST e só reconhece texto literal.
+      purpose: "nota_da_equipe",
       system: SYSTEM_DA_ANALISE_DO_HISTORICO,
       messages: [{ role: "user", content: pedidoDaAnaliseDaConversa(fita.texto, fita.truncada) }],
       maxOutputTokens: 3_000,
@@ -248,6 +273,14 @@ export async function analisaConversaDaEquipe(
     await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `${organizationId}:${contactId}`,
     ]);
+
+    // A recusa de novo, DEPOIS da chamada de IA: o contato pode ter pedido para
+    // sair enquanto o modelo respondia — o resultado é descartado, não gravado.
+    const motivoNaEscrita = await motivoParaPular(client, organizationId, contactId);
+    if (motivoNaEscrita !== null) {
+      await client.query("rollback");
+      return { ...vazio, motivo: motivoNaEscrita };
+    }
 
     // A régua de novo, DEPOIS da chamada de IA: o turno do agente pode ter
     // fechado enquanto o modelo respondia.
@@ -347,6 +380,8 @@ async function conversasCandidatas(
                 where c.organization_id = $1 and c.contact_id = m.contact_id),
               '-infinity'::timestamptz)
         and max(m.created_at) <= now() - ($2::int * interval '1 minute')
+        -- Quem recusou IA sai da fila aqui, para não ocupar vaga do teto.
+        and public.fn_historico_analise_motivo_para_pular($1, m.contact_id, null::uuid) is null
       order by max(m.created_at) desc
       limit $3`,
     [organizationId, DEBOUNCE_MINUTOS, limite],

@@ -70,6 +70,10 @@ interface OpcoesDoBanco {
   checkpointNaCorrida?: { created_at: string } | null;
   candidatas?: Array<{ contact_id: string }>;
   leads?: Array<Record<string, unknown>>;
+  /** O que `fn_historico_analise_motivo_para_pular` responde antes da análise. */
+  motivoAntes?: string | null;
+  /** O que ela responde DENTRO da transação (o contato pediu para sair no meio). */
+  motivoNaEscrita?: string | null;
 }
 
 /**
@@ -93,7 +97,8 @@ function banco(opcoes: OpcoesDoBanco = {}) {
       },
     ],
   };
-  const responder = (sql: string) => {
+  const responder = (sql: string, motivo: string | null) => {
+    if (sql.includes("as motivo")) return { rows: [{ motivo }] };
     if (sql.includes("from messages m")) return { rows: estado.candidatas };
     if (sql.includes("from messages")) return { rows: estado.mensagens };
     if (sql.includes("from lead_checkpoints")) {
@@ -110,18 +115,18 @@ function banco(opcoes: OpcoesDoBanco = {}) {
         if (opcoes.checkpointNaCorrida) estado.checkpoints.push(opcoes.checkpointNaCorrida);
         return { rows: [] };
       }
-      return responder(sql);
+      return responder(sql, opcoes.motivoNaEscrita ?? null);
     }),
     release: vi.fn(),
   };
   const pool = {
     query: vi.fn(async (sql: string) => {
       if (sql === "begin" || sql === "commit" || sql === "rollback") return { rows: [] };
-      return responder(sql);
+      return responder(sql, opcoes.motivoAntes ?? null);
     }),
     connect: vi.fn(async () => client),
   };
-  return { pool: pool as unknown as pg.Pool, client, estado };
+  return { pool: pool as unknown as pg.Pool, consultas: pool.query, client, estado };
 }
 
 function dependencias() {
@@ -261,6 +266,50 @@ describe("nota da equipe nas conversas sem turno de IA (#5348)", () => {
     expect(mocks.recalculaScoreDoLead).not.toHaveBeenCalled();
     expect(client.query).toHaveBeenCalledWith("rollback");
     expect(client.query).not.toHaveBeenCalledWith("commit");
+  });
+
+  it("contato que recusou IA não é lido, não gasta modelo e não ganha nota", async () => {
+    const { pool } = banco({ motivoAntes: "recusou_ia" });
+
+    const r = await analisaConversaDaEquipe(pool, dependencias() as never, {
+      organizationId: ORG,
+      contactId: CONTATO,
+    });
+
+    expect(r).toMatchObject({ analisou: false, gravouCheckpoint: false, motivo: "recusou_ia" });
+    expect(pool.query).not.toHaveBeenCalledWith(expect.stringContaining("from messages"), expect.anything());
+    expect(mocks.runModelCall).not.toHaveBeenCalled();
+    expect(mocks.insertCheckpoint).not.toHaveBeenCalled();
+    expect(mocks.recalculaScoreDoLead).not.toHaveBeenCalled();
+  });
+
+  it("recusa que chega durante a análise descarta o resultado em vez de gravar", async () => {
+    const { pool, client } = banco({ motivoNaEscrita: "recusou_ia" });
+
+    const r = await analisaConversaDaEquipe(pool, dependencias() as never, {
+      organizationId: ORG,
+      contactId: CONTATO,
+    });
+
+    expect(r).toMatchObject({ analisou: false, gravouCheckpoint: false, motivo: "recusou_ia" });
+    // A guarda que pegou foi a de DENTRO da transação: o modelo já tinha lido.
+    expect(mocks.runModelCall).toHaveBeenCalledTimes(1);
+    expect(mocks.insertCheckpoint).not.toHaveBeenCalled();
+    expect(mocks.applyLeadStateUpdate).not.toHaveBeenCalled();
+    expect(mocks.recalculaScoreDoLead).not.toHaveBeenCalled();
+    expect(client.query).toHaveBeenCalledWith("rollback");
+    expect(client.query).not.toHaveBeenCalledWith("commit");
+  });
+
+  it("a lista de candidatas tira quem recusou IA antes do teto", async () => {
+    const { pool, consultas } = banco();
+
+    await varreConversasDaEquipe(pool, dependencias() as never, { organizationId: ORG });
+
+    const sqlDasCandidatas = consultas.mock.calls
+      .map(([sql]) => sql)
+      .find((sql) => sql.includes("from messages m"));
+    expect(sqlDasCandidatas).toMatch(/fn_historico_analise_motivo_para_pular\(\$1, m\.contact_id, null::uuid\) is null/);
   });
 
   it("a varredura conta a conversa que falhou em vez de sumir com ela", async () => {

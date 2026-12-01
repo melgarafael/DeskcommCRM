@@ -6105,6 +6105,15 @@ export const DICIONARIO: Traducoes = {
   "Cada retomada de conversa parece a primeira: o agente não sabe o que aconteceu antes.": {
     es: "Cada vez que se retoma una conversación parece la primera: el agente no sabe qué pasó antes.",
   },
+  "Dar nota às conversas da equipe": {
+    es: "Puntuar las conversaciones del equipo",
+  },
+  "Lê as conversas que a sua equipe conduz sem o agente e anota compromissos, objeções e a chance de compra do negócio.": {
+    es: "Lee las conversaciones que tu equipo lleva sin el agente y anota compromisos, objeciones y la probabilidad de compra del negocio.",
+  },
+  "As conversas que a equipe conduz ficam sem nota de chance de compra, e o Radar não as enxerga.": {
+    es: "Las conversaciones que lleva el equipo quedan sin puntuación de probabilidad de compra, y el Radar no las ve.",
+  },
   "Indexar o seu material": {
     es: "Indexar tu material",
   },

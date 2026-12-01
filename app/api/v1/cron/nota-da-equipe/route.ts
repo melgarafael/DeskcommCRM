@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
@@ -109,19 +110,30 @@ async function handle(req: NextRequest): Promise<Response> {
     });
   }
 
-  return ok(
-    {
-      organizations: orgs.length,
-      conversas: total.conversas,
-      analisadas: total.analisadas,
-      checkpoints: total.checkpoints,
-      notas: total.notas,
-      puladas: total.puladas,
-      conversas_com_erro: total.falhas,
-      organizations_com_erro: comErro.length,
-    },
-    { requestId },
-  );
+  const resumo = {
+    organizations: orgs.length,
+    conversas: total.conversas,
+    analisadas: total.analisadas,
+    checkpoints: total.checkpoints,
+    notas: total.notas,
+    puladas: total.puladas,
+    conversas_com_erro: total.falhas,
+    organizations_com_erro: comErro.length,
+  };
+
+  // A rodada que gravou nota ou falhou deixa linha na trilha; a vazia não
+  // (`tests/unit/cron-audita-so-quando-ha-efeito.test.ts`).
+  if (total.checkpoints > 0 || total.falhas > 0 || comErro.length > 0) {
+    void audit({
+      action: "lead.nota_da_equipe_run",
+      organizationId: null,
+      bypassedRls: true,
+      metadata: resumo,
+      requestId,
+    });
+  }
+
+  return ok(resumo, { requestId });
 }
 
 export async function GET(req: NextRequest): Promise<Response> {

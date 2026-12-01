@@ -14,6 +14,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { varreConversasDaEquipe } from "@/lib/leads/nota-da-mao-da-equipe";
 
@@ -21,6 +22,7 @@ vi.mock("@/lib/env", () => ({ env: { INTERNAL_SECRET: "dev-secret", INTERNAL_CRO
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
 vi.mock("@/lib/agent-engine/agent/request-deps", () => ({ requestTurnDeps: () => ({}) }));
 vi.mock("@/lib/leads/nota-da-mao-da-equipe", () => ({ varreConversasDaEquipe: vi.fn() }));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 
 const ORG_PARADA = "11111111-1111-4111-8111-111111111111";
 const ORG_ATIVA = "22222222-2222-4222-8222-222222222222";
@@ -60,6 +62,7 @@ function req(headers: Record<string, string> = {}): NextRequest {
 
 beforeEach(() => {
   varridas.length = 0;
+  vi.mocked(audit).mockClear();
   vi.mocked(varreConversasDaEquipe).mockImplementation(async (_pool, _deps, opts) => {
     varridas.push(opts.organizationId);
     return { conversas: 0, analisadas: 0, checkpoints: 0, notas: 0, puladas: 0, falhas: 0 };
@@ -109,5 +112,34 @@ describe("GET/POST /api/v1/cron/nota-da-equipe", () => {
     const res = await GET(req({ authorization: "Bearer dev-secret" }));
     expect(res.status).toBe(200);
     expect(varridas).toEqual(["33333333-3333-4333-8333-333333333333"]);
+  });
+
+  it("rodada sem efeito não deixa linha na trilha de auditoria", async () => {
+    const { GET } = await import("@/app/api/v1/cron/nota-da-equipe/route");
+    const res = await GET(req({ authorization: "Bearer dev-secret" }));
+    expect(res.status).toBe(200);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("rodada que gravou nota deixa UMA linha na trilha, com a contagem", async () => {
+    vi.mocked(varreConversasDaEquipe).mockResolvedValue({
+      conversas: 2,
+      analisadas: 1,
+      checkpoints: 1,
+      notas: 1,
+      puladas: 1,
+      falhas: 0,
+    });
+    const { GET } = await import("@/app/api/v1/cron/nota-da-equipe/route");
+    const res = await GET(req({ authorization: "Bearer dev-secret" }));
+    expect(res.status).toBe(200);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "lead.nota_da_equipe_run",
+        organizationId: null,
+        metadata: expect.objectContaining({ checkpoints: 1, notas: 1 }),
+      }),
+    );
   });
 });
