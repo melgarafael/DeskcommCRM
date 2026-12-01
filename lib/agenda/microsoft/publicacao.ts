@@ -33,6 +33,7 @@ import {
 const TRAVA_MS = 2 * 60_000;
 const INTERVALO_MS = 5 * 60_000;
 const RECUO_MS = 15 * 60_000;
+const DIA_MS = 24 * 60 * 60_000;
 
 export interface ItemDaFila {
   organization_id: string;
@@ -69,6 +70,7 @@ interface Compromisso {
   revision: number;
   owner_user_id: string | null;
   contact_id: string | null;
+  updated_at: string;
   guest_email: string | null;
   team_guest_user_ids: string[] | null;
   location_kind: string;
@@ -77,7 +79,7 @@ interface Compromisso {
 }
 
 const COLUNAS_DO_COMPROMISSO =
-  "id,title,description,starts_at,ends_at,time_zone,status,revision,owner_user_id,contact_id,guest_email,team_guest_user_ids,location_kind,location_details,meeting_url";
+  "id,title,description,starts_at,ends_at,time_zone,status,revision,owner_user_id,contact_id,guest_email,team_guest_user_ids,location_kind,location_details,meeting_url,updated_at";
 
 const instante = (texto: string) =>
   new Date(/(Z|[+-]\d{2}:\d{2})$/.test(texto) ? texto : `${texto}Z`).toISOString();
@@ -167,7 +169,14 @@ export async function publicarNoOutlook(
     },
     { onConflict: "organization_id,appointment_id", ignoreDuplicates: true },
   );
-  if (criado.error) return "falha";
+  const naoTravou = (code: string | undefined): Desfecho => {
+    logger.warn("[agenda.microsoft.publicacao] vínculo indisponível", {
+      appointment_id: item.appointment_id,
+      code,
+    });
+    return "falha";
+  };
+  if (criado.error) return naoTravou(criado.error.code);
 
   // A trava é um UPDATE condicional: duas rodadas não escrevem o mesmo evento.
   const travado = await noVinculo()
@@ -179,7 +188,7 @@ export async function publicarNoOutlook(
       "connection_id,external_calendar_id,transaction_id,event_id,ical_uid,base_starts_at,base_ends_at,base_text_hash,base_guest_hash,state,resolution",
     )
     .maybeSingle();
-  if (travado.error) return "falha";
+  if (travado.error) return naoTravou(travado.error.code);
   if (!travado.data) return "ocupado";
   const vinculo = travado.data as Vinculo;
 
@@ -188,6 +197,25 @@ export async function publicarNoOutlook(
       .update({ claim_until: null, next_attempt_at: daqui(INTERVALO_MS), ...valores })
       .eq("organization_id", org)
       .eq("appointment_id", item.appointment_id);
+    if (error) throw error;
+  };
+
+  /** Grava no vínculo sem soltar a trava. */
+  const anotar = async (valores: Record<string, unknown>) => {
+    const { error } = await noVinculo()
+      .update(valores)
+      .eq("organization_id", org)
+      .eq("appointment_id", item.appointment_id);
+    if (error) throw error;
+  };
+  /** Uma leitura pode ter espelhado o evento antes de o vínculo conhecê-lo. */
+  const tirarDoEspelho = async (icalUid: string | null | undefined) => {
+    if (!icalUid) return;
+    const { error } = await db
+      .from("calendar_external_events")
+      .delete()
+      .eq("organization_id", org)
+      .eq("ical_uid", icalUid);
     if (error) throw error;
   };
 
@@ -219,6 +247,26 @@ export async function publicarNoOutlook(
       return "falha";
     }
     const graph = graphDaMicrosoft(await acessoValido(db, app, conexao, deps), deps.buscar);
+
+    // Base sem evento = a criação foi pedida e a resposta não chegou. Se o evento
+    // existe lá, ele é adotado: repetir o pedido só devolveria "duplicado".
+    if (!vinculo.event_id && vinculo.base_starts_at && vinculo.base_ends_at) {
+      const de = Math.min(Date.parse(vinculo.base_starts_at), agora.getTime()) - 31 * DIA_MS;
+      const ate = Math.max(Date.parse(vinculo.base_ends_at), agora.getTime()) + 366 * DIA_MS;
+      const achado = (
+        await graph.publicadosNaJanela(
+          vinculo.external_calendar_id,
+          new Date(de).toISOString(),
+          new Date(ate).toISOString(),
+        )
+      ).find((e) => e.transactionId === vinculo.transaction_id);
+      if (achado) {
+        await anotar({ event_id: achado.id, ical_uid: achado.iCalUId ?? null });
+        await tirarDoEspelho(achado.iCalUId);
+        vinculo.event_id = achado.id;
+        vinculo.ical_uid = achado.iCalUId ?? null;
+      }
+    }
 
     // Trocou de responsável: o evento sai da agenda antiga; o vínculo é apagado
     // e a rodada seguinte cria na agenda de quem assumiu.
@@ -270,6 +318,7 @@ export async function publicarNoOutlook(
       resolution: null,
       last_error: null,
       synced_at: agora.toISOString(),
+      appointment_seen_at: a.updated_at,
     });
     const encerrado = { state: "removed", conflict_details: null, resolution: null, last_error: null };
     const emConflito = async (motivo: string): Promise<Desfecho> => {
@@ -277,6 +326,9 @@ export async function publicarNoOutlook(
         state: "conflict",
         resolution: null,
         last_error: null,
+        appointment_seen_at: a.updated_at,
+        // Quem espera a escolha de uma pessoa não precisa ser relido a cada 5 min.
+        next_attempt_at: daqui(RECUO_MS),
         conflict_details: { motivo, crm: { inicio: crm.inicio, fim: crm.fim, situacao: crm.situacao }, outlook },
       });
       // Já estava em conflito: não é efeito novo.
@@ -286,7 +338,19 @@ export async function publicarNoOutlook(
     switch (decisao.acao) {
       case "nada":
         // Cancelado antes de chegar a existir lá: sai da fila de vez.
-        await soltar(!vinculo.event_id && a.status === "cancelled" ? encerrado : {});
+        await soltar(
+          !vinculo.event_id && a.status === "cancelled"
+            ? encerrado
+            : {
+                appointment_seen_at: a.updated_at,
+                last_error: null,
+                synced_at: agora.toISOString(),
+                // Os dois lados voltaram a concordar: o conflito acabou.
+                ...(vinculo.state === "conflict"
+                  ? { state: "synced", conflict_details: null, resolution: null }
+                  : {}),
+              },
+        );
         return "inalterado";
       case "registrar":
         await soltar(sincronizado(crm));
@@ -303,6 +367,17 @@ export async function publicarNoOutlook(
       case "criar": {
         // Recriar depois de excluído lá pede chave nova: a antiga já foi gasta.
         const transacao = vinculo.event_id ? randomUUID() : vinculo.transaction_id;
+        // ANTES do pedido: se a resposta se perder, a rodada seguinte sabe o que
+        // foi enviado e com que chave.
+        await anotar({
+          transaction_id: transacao,
+          event_id: null,
+          ical_uid: null,
+          base_starts_at: crm.inicio,
+          base_ends_at: crm.fim,
+          base_text_hash: assinatura.texto,
+          base_guest_hash: assinatura.convidados,
+        });
         const evento = await graph.criarEvento(
           vinculo.external_calendar_id,
           corpoDoEventoNovo(paraOutlook!, transacao),
@@ -313,15 +388,7 @@ export async function publicarNoOutlook(
           event_id: evento.id,
           ical_uid: evento.iCalUId ?? null,
         });
-        // Uma leitura pode ter espelhado o evento antes deste vínculo existir.
-        if (evento.iCalUId) {
-          const { error } = await db
-            .from("calendar_external_events")
-            .delete()
-            .eq("organization_id", org)
-            .eq("ical_uid", evento.iCalUId);
-          if (error) throw error;
-        }
+        await tirarDoEspelho(evento.iCalUId);
         return "processado";
       }
       case "atualizar":

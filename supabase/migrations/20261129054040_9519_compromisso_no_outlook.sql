@@ -1,4 +1,4 @@
--- manifest: **O compromisso marcado no CRM vai para a agenda do Outlook e volta (#1754, entrega 1).** `calendar_connection_calendars` ganha `outlook_editable`, `outlook_destination` e `outlook_destination_since`; tabela nova `calendar_appointment_outlook` (vínculo compromisso x evento, leitura por membro, escrita só de service_role); view `calendar_outlook_push_queue` (a fila); funções `fn_microsoft_set_destination` e `fn_microsoft_appointment_apply` (service_role), a segunda aplicando a mudança vinda do Outlook pelo mesmo núcleo que a do Google; `fn_microsoft_calendar_save` deixa de espelhar como ocupação o evento que o próprio CRM criou; gatilho que devolve o vínculo à fila quando o compromisso muda. Aditiva, sem backfill: sem agenda de destino escolhida, nada muda. Espelho no apêndice do `supabase/baseline.sql`.
+-- manifest: **O compromisso marcado no CRM vai para a agenda do Outlook e volta (#1754, entrega 1).** `calendar_connection_calendars` ganha `outlook_editable`, `outlook_destination` e `outlook_destination_since`; tabela nova `calendar_appointment_outlook` (vínculo compromisso x evento, leitura por membro, escrita só de service_role); view `calendar_outlook_push_queue` (a fila); funções `fn_microsoft_set_destination` e `fn_microsoft_appointment_apply` (service_role), a segunda aplicando a mudança vinda do Outlook pelo mesmo núcleo que a do Google; `fn_microsoft_calendar_save` deixa de espelhar como ocupação o evento que o próprio CRM criou; gatilhos que devolvem o vínculo à fila quando o compromisso ou o e-mail e o nome do contato mudam. Aditiva, sem backfill: sem agenda de destino escolhida, nada muda. Espelho no apêndice do `supabase/baseline.sql`.
 
 alter table public.calendar_connection_calendars
   add column if not exists outlook_editable boolean not null default false,
@@ -31,6 +31,9 @@ create table if not exists public.calendar_appointment_outlook (
   next_attempt_at timestamptz not null default now(),
   claim_until timestamptz,
   synced_at timestamptz,
+  -- `updated_at` do compromisso no último acerto. Diferente do atual = há mudança
+  -- no CRM esperando, e ela passa à frente da releitura.
+  appointment_seen_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (organization_id, appointment_id),
@@ -67,7 +70,13 @@ create trigger trg_calendar_appointment_outlook_updated_at
 -- receber dois convites. Serviço com vagas e bloqueio de serviço também.
 create or replace view public.calendar_outlook_push_queue with (security_invoker=true) as
   select a.organization_id, a.id as appointment_id, c.user_id, c.id as connection_id,
-         k.external_calendar_id, coalesce(l.next_attempt_at, a.updated_at) as next_attempt_at
+         k.external_calendar_id, coalesce(l.next_attempt_at, a.updated_at) as next_attempt_at,
+         -- Duas filas: o que tem mudança a levar (urgente) e a releitura do que
+         -- já está em dia. Item com erro espera atrás dos que nunca falharam.
+         (l.appointment_id is null or l.appointment_seen_at is distinct from a.updated_at
+            or l.resolution is not null) as urgente,
+         (l.last_error is not null) as com_erro,
+         l.state, l.event_id, l.base_starts_at, l.base_ends_at, l.synced_at
     from public.calendar_appointments a
     left join public.calendar_appointment_outlook l
       on l.organization_id=a.organization_id and l.appointment_id=a.id
@@ -83,7 +92,12 @@ create or replace view public.calendar_outlook_push_queue with (security_invoker
       on k.organization_id=c.organization_id and k.connection_id=c.id and k.available and k.outlook_editable
      and case when l.appointment_id is null then k.outlook_destination
               else k.external_calendar_id=l.external_calendar_id end
-   where a.authority='local' and a.service_occurrence_id is null and not a.service_block
+    -- Organização parada e quem saiu dela ficam de fora AQUI, antes do limite da
+    -- rodada: filtrados depois, ocupariam as vagas para sempre.
+    join public.user_organizations m
+      on m.organization_id=c.organization_id and m.user_id=c.user_id and m.revoked_at is null
+   where public.fn_org_operante(a.organization_id)
+     and a.authority='local' and a.service_occurrence_id is null and not a.service_block
      and a.ends_at > now() - interval '1 day'
      and not exists(select 1 from public.contacts p where p.organization_id=a.organization_id and p.id=a.contact_id and p.is_anonymized)
      and case when l.appointment_id is null then
@@ -111,6 +125,24 @@ create trigger trg_outlook_appointment_changed
     guest_email, team_guest_user_ids, owner_user_id, contact_id
   on public.calendar_appointments
   for each row execute function public.fn_outlook_appointment_changed();
+
+-- O convite leva o e-mail e o nome do contato: corrigidos na ficha, os
+-- compromissos já enviados voltam à frente da fila.
+create or replace function public.fn_outlook_contact_changed()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  update public.calendar_appointment_outlook l set next_attempt_at=now(), appointment_seen_at=null
+    from public.calendar_appointments a
+   where a.organization_id=new.organization_id and a.contact_id=new.id and a.ends_at > now()
+     and l.organization_id=a.organization_id and l.appointment_id=a.id and l.state<>'removed';
+  return new;
+end $$;
+revoke execute on function public.fn_outlook_contact_changed() from public, anon, authenticated;
+drop trigger if exists trg_outlook_contact_changed on public.contacts;
+create trigger trg_outlook_contact_changed
+  after update of email, name on public.contacts
+  for each row when (old.email is distinct from new.email or old.name is distinct from new.name)
+  execute function public.fn_outlook_contact_changed();
 
 -- Uma agenda de destino por pessoa e organização. NULL desliga.
 create or replace function public.fn_microsoft_set_destination(p_org uuid, p_user uuid, p_calendar uuid)

@@ -20,11 +20,22 @@ Cada pessoa escolhe em Configurações › Agenda › **Agenda do Outlook que re
 Vale para o que for marcado ou alterado depois da escolha. A rodada de um minuto
 (`agenda-microsoft-sync`) leva a mudança; o que muda no Outlook é percebido em cerca de 5 minutos.
 
+A rodada tem duas filas. Compromisso novo, alterado no CRM ou com conflito já decidido vai
+primeiro (25 por rodada na instalação). O que está em dia é conferido em lote, uma leitura por
+agenda (até 500 compromissos por rodada), e só o que diferir é lido um a um (25 por rodada).
+Cada compromisso também é lido sozinho uma vez por dia. Organização parada e quem saiu dela
+não entram na fila.
+
+Se a resposta da Microsoft se perde na criação, a tentativa seguinte procura o evento pela chave
+enviada e o adota. A busca vai de 31 dias atrás a um ano à frente.
+
 | Situação | O que acontece |
 |---|---|
 | marcado, remarcado ou cancelado no CRM | o evento é criado, alterado ou excluído |
 | remarcado ou excluído no Outlook | o compromisso é remarcado ou cancelado |
 | os dois mudaram, ou o novo horário já está ocupado | conflito na tela; a pessoa escolhe qual vale |
+| cancelado no CRM e alterado no Outlook | a pessoa escolhe excluir o evento ou deixá-lo no Outlook; o compromisso continua cancelado |
+| evento excluído no Outlook e depois restaurado | o compromisso continua cancelado; o evento volta a contar como horário ocupado |
 | trocou o responsável | o evento sai da agenda antiga e vai para a do novo, se ele tiver escolhido uma |
 | desconectou | os eventos já criados ficam no Outlook; o CRM para de acompanhá-los |
 | contato anonimizado | o CRM para de escrever; o evento já criado precisa ser apagado à mão no Outlook |

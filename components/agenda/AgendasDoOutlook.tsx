@@ -20,6 +20,7 @@ interface CatalogoDoOutlook {
     appointment_id: string;
     resolution: "crm" | "outlook" | null;
     conflict_details: {
+      motivo: string;
       crm: { inicio: string; situacao: string };
       outlook: { inicio: string } | null;
     } | null;
@@ -75,7 +76,10 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
       <p className="text-sm text-muted-foreground">
         {t("Marque as agendas cujo horário ocupado deve ser descontado. A leitura é atualizada a cada poucos minutos, e o conteúdo dos eventos não é guardado.")}
       </p>
-      {conflicts.map((c) => (
+      {conflicts.map((c) => {
+        // Cancelado no CRM não volta: a escolha é só sobre o evento do Outlook.
+        const cancelado = c.conflict_details?.motivo === "cancelado_no_crm";
+        return (
         <div key={c.appointment_id} role="alert" className="space-y-2 rounded-md border border-warning p-3 text-sm">
           <p className="font-medium">
             {t("Este compromisso mudou no CRM e no Outlook:")} {c.calendar_appointments?.title}
@@ -89,6 +93,11 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
               {c.conflict_details.outlook ? quando(c.conflict_details.outlook.inicio) : t("excluído")}
             </p>
           )}
+          {cancelado && !c.resolution && (
+            <p className="text-muted-foreground">
+              {t("O compromisso continua cancelado no CRM. Escolha o que fazer com o evento do Outlook.")}
+            </p>
+          )}
           {c.resolution ? (
             <p role="status">{t("Escolha registrada. A sincronização aplica em instantes.")}</p>
           ) : (
@@ -99,7 +108,7 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
                 disabled={salvando !== null}
                 onClick={() => salvar(c.appointment_id, { appointment_id: c.appointment_id, resolution: "crm" })}
               >
-                {t("Manter o do CRM")}
+                {cancelado ? t("Excluir também no Outlook") : t("Manter o do CRM")}
               </Button>
               <Button
                 variant="outline"
@@ -107,12 +116,13 @@ export function AgendasDoOutlook({ configurado }: { configurado: boolean }) {
                 disabled={salvando !== null}
                 onClick={() => salvar(c.appointment_id, { appointment_id: c.appointment_id, resolution: "outlook" })}
               >
-                {t("Manter o do Outlook")}
+                {cancelado ? t("Deixar o evento no Outlook") : t("Manter o do Outlook")}
               </Button>
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
       {connections.some((c) => !c.pode_escrever) && (
         <p role="status" className="text-sm text-warning">
           {t("Reconecte o Outlook para o CRM poder escrever na sua agenda.")}

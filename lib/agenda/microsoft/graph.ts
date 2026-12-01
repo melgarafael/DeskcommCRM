@@ -33,6 +33,11 @@ export interface EventoPublicado {
 
 const CAMPOS_DO_PUBLICADO = "id,iCalUId,start,end,isCancelled";
 
+export interface EventoDaJanela extends EventoPublicado {
+  /** A chave que mandamos na criação. */
+  transactionId?: string | null;
+}
+
 export interface EventoDaMicrosoft {
   id?: string;
   iCalUId?: string | null;
@@ -64,10 +69,10 @@ export function graphDaMicrosoft(accessToken: string, buscar: typeof fetch = fet
     });
   }
 
-  async function ler(url: string): Promise<Record<string, unknown>> {
-    const resposta = await pedir(url, {
-      preferencia: 'outlook.timezone="UTC", odata.maxpagesize=250',
-    });
+  const DE_LEITURA = 'outlook.timezone="UTC", odata.maxpagesize=250';
+
+  async function ler(url: string, preferencia = DE_LEITURA): Promise<Record<string, unknown>> {
+    const resposta = await pedir(url, { preferencia });
     if (!resposta.ok) throw new ErroDoGraph(resposta.status);
     return (await resposta.json()) as Record<string, unknown>;
   }
@@ -86,12 +91,12 @@ export function graphDaMicrosoft(accessToken: string, buscar: typeof fetch = fet
     return evento;
   }
 
-  async function paginas<T>(primeira: string): Promise<T[]> {
+  async function paginas<T>(primeira: string, preferencia?: string): Promise<T[]> {
     const itens: T[] = [];
     let url: string | null = primeira;
     for (let n = 0; url; n += 1) {
       if (n >= TETO_DE_PAGINAS) throw new ErroDoGraph(413);
-      const pagina: Record<string, unknown> = await ler(url);
+      const pagina: Record<string, unknown> = await ler(url, preferencia);
       if (!Array.isArray(pagina.value)) throw new ErroDoGraph(502);
       itens.push(...(pagina.value as T[]));
       const proxima = pagina["@odata.nextLink"];
@@ -136,6 +141,22 @@ export function graphDaMicrosoft(accessToken: string, buscar: typeof fetch = fet
       });
       return paginas<EventoDaMicrosoft>(
         `${RAIZ}/me/calendars/${encodeURIComponent(agendaId)}/calendarView?${q}`,
+      );
+    },
+    /**
+     * Os eventos de uma janela com os ids IMUTÁVEIS, para conferir de uma vez o
+     * que o CRM publicou e achar o que foi criado sem a resposta chegar.
+     */
+    publicadosNaJanela(agendaId: string, de: string, ate: string): Promise<EventoDaJanela[]> {
+      const q = new URLSearchParams({
+        startDateTime: de,
+        endDateTime: ate,
+        $select: `${CAMPOS_DO_PUBLICADO},transactionId`,
+        $top: "250",
+      });
+      return paginas<EventoDaJanela>(
+        `${RAIZ}/me/calendars/${encodeURIComponent(agendaId)}/calendarView?${q}`,
+        `${DO_PUBLICADO}, odata.maxpagesize=250`,
       );
     },
     /**

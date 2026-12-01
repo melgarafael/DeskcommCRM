@@ -31,7 +31,8 @@ const compromisso = {
   starts_at: "2026-11-30T11:00:00Z",
   ends_at: "2026-11-30T12:00:00Z",
   time_zone: "America/Sao_Paulo",
-  status: "confirmed",
+  status: "confirmed" as string,
+  updated_at: "2026-11-30T08:00:00.123456+00:00",
   revision: 3,
   owner_user_id: "dono",
   contact_id: null,
@@ -145,6 +146,92 @@ describe("publicarNoOutlook", () => {
     expect(buscar).toHaveBeenCalledTimes(1);
     expect(ultimoVinculo()).toMatchObject({ event_id: "ev", ical_uid: "ical", state: "synced", claim_until: null });
     expect(escritas).toContainEqual(expect.objectContaining({ tabela: "calendar_external_events", operacao: "delete" }));
+  });
+
+  it("antes de pedir a criação, grava a chave e o que vai ser enviado", async () => {
+    const buscar = vi.fn(async () => {
+      expect(ultimoVinculo()).toMatchObject({
+        transaction_id: "tx",
+        event_id: null,
+        base_starts_at: compromisso.starts_at,
+        base_text_hash: assinatura.texto,
+      });
+      return http(503);
+    });
+    await expect(rodar(buscar)).resolves.toBe("falha");
+    expect(buscar).toHaveBeenCalledTimes(1);
+  });
+
+  const semResposta = { ...sincronizado, event_id: null, state: "pending" };
+  const naAgenda = {
+    value: [
+      { ...evento("2026-11-30T09:00:00", "2026-11-30T10:00:00"), id: "outro", transactionId: "alheia" },
+      { ...evento("2026-11-30T11:00:00", "2026-11-30T12:00:00"), transactionId: "tx" },
+    ],
+  };
+  const chamadas = (buscar: ReturnType<typeof vi.fn>) =>
+    buscar.mock.calls.map(([url, o]) => `${(o as RequestInit).method} ${String(url).split("?")[0]!.split("/v1.0")[1]}`);
+
+  it("resposta perdida: adota o evento que já existe, sem criar outro", async () => {
+    vinculo = { ...semResposta };
+    const buscar = vi.fn(async (url: string) =>
+      url.includes("calendarView")
+        ? http(200, naAgenda)
+        : http(200, evento("2026-11-30T11:00:00", "2026-11-30T12:00:00")),
+    );
+    await expect(rodar(buscar)).resolves.toBe("inalterado");
+    expect(chamadas(buscar)).toEqual(["GET /me/calendars/agenda/calendarView", "GET /me/events/ev"]);
+    expect(escritas).toContainEqual(
+      expect.objectContaining({ operacao: "update", valores: { event_id: "ev", ical_uid: "ical" } }),
+    );
+  });
+
+  it("cancelado no CRM depois da resposta perdida: o evento órfão é apagado", async () => {
+    vinculo = { ...semResposta };
+    compromisso.status = "cancelled";
+    try {
+      const buscar = vi.fn(async (url: string, o: RequestInit) =>
+        o.method === "DELETE"
+          ? http(204)
+          : url.includes("calendarView")
+            ? http(200, naAgenda)
+            : http(200, evento("2026-11-30T11:00:00", "2026-11-30T12:00:00")),
+      );
+      await expect(rodar(buscar)).resolves.toBe("processado");
+      expect(chamadas(buscar).at(-1)).toBe("DELETE /me/events/ev");
+      expect(ultimoVinculo()).toMatchObject({ state: "removed" });
+    } finally {
+      compromisso.status = "confirmed";
+    }
+  });
+
+  it("não achou o evento: pede de novo com a MESMA chave", async () => {
+    vinculo = { ...semResposta };
+    const buscar = vi.fn(async (_url: string, o: RequestInit) =>
+      o.method === "POST"
+        ? http(201, evento("2026-11-30T11:00:00", "2026-11-30T12:00:00"))
+        : http(200, { value: [] }),
+    );
+    await expect(rodar(buscar)).resolves.toBe("processado");
+    expect(JSON.parse(String(buscar.mock.calls[1]![1].body)).transactionId).toBe("tx");
+  });
+
+  it("a busca do órfão falhou: não cria às cegas", async () => {
+    vinculo = { ...semResposta };
+    const buscar = vi.fn(async () => http(500));
+    await expect(rodar(buscar)).resolves.toBe("falha");
+    expect(buscar).toHaveBeenCalledTimes(1);
+  });
+
+  it("os dois lados voltaram a concordar: o conflito se desfaz", async () => {
+    vinculo = { ...sincronizado, state: "conflict" };
+    const buscar = vi.fn(async () => http(200, evento("2026-11-30T11:00:00", "2026-11-30T12:00:00")));
+    await expect(rodar(buscar)).resolves.toBe("inalterado");
+    expect(ultimoVinculo()).toMatchObject({
+      state: "synced",
+      conflict_details: null,
+      appointment_seen_at: compromisso.updated_at,
+    });
   });
 
   it("sem permissão de escrita, nada vai à Microsoft", async () => {

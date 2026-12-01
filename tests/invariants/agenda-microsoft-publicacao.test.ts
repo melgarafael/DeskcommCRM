@@ -6,6 +6,8 @@
  * 3. A mudança vinda do Outlook passa pelo núcleo e não sobrepõe outro compromisso.
  * 4. O evento criado pelo CRM não entra de novo como ocupação.
  * 5. Duas organizações: cada membro enxerga só o próprio vínculo.
+ * 6. A fila separa o que tem mudança do que está em dia, e deixa de fora a
+ *    organização parada e quem saiu dela.
  */
 import { randomUUID } from "node:crypto";
 
@@ -230,6 +232,73 @@ describe("a fila da ida", () => {
         await escolher(c, AGENDA);
       }),
     ).rejects.toMatchObject({ message: expect.stringContaining("microsoft_google_destination_exists") });
+  });
+});
+
+describe("a ordem e os filtros da fila", () => {
+  const linha = async (c: pg.PoolClient, id: string) =>
+    (
+      await c.query(
+        "select urgente, com_erro from calendar_outlook_push_queue where organization_id=$1 and appointment_id=$2",
+        [GOV_ORG, id],
+      )
+    ).rows[0] as { urgente: boolean; com_erro: boolean } | undefined;
+  const emDia = (c: pg.PoolClient, id: string) =>
+    c.query(
+      `update calendar_appointment_outlook l set appointment_seen_at=a.updated_at, next_attempt_at=now()+interval '5 minutes'
+         from calendar_appointments a where a.id=$1 and l.appointment_id=a.id and l.organization_id=a.organization_id`,
+      [id],
+    );
+  const marcarEscolhido = async (c: pg.PoolClient, inicio: string) => {
+    await escolher(c, AGENDA);
+    return marcar(c, inicio);
+  };
+
+  it("novo é urgente; acertado deixa de ser; mudou no CRM, volta a ser", async () => {
+    await como("postgres", SERVICO, async (c) => {
+      const id = await marcarEscolhido(c, "2030-05-09T10:00:00Z");
+      expect(await linha(c, id)).toEqual({ urgente: true, com_erro: false });
+      await vincular(c, id, "ical-ordem");
+      await emDia(c, id);
+      expect(await linha(c, id)).toEqual({ urgente: false, com_erro: false });
+      // `now()` não anda na transação: o acerto recua para o gatilho poder diferir.
+      await c.query("update calendar_appointment_outlook set appointment_seen_at=appointment_seen_at - interval '1 second' where appointment_id=$1", [id]);
+      expect(await linha(c, id)).toMatchObject({ urgente: true });
+      await emDia(c, id);
+      await c.query("update calendar_appointment_outlook set resolution='crm', last_error='x' where appointment_id=$1", [id]);
+      expect(await linha(c, id)).toEqual({ urgente: true, com_erro: true });
+    });
+  });
+
+  it("e-mail corrigido na ficha devolve o compromisso à frente", async () => {
+    await como("postgres", SERVICO, async (c) => {
+      const id = await marcarEscolhido(c, "2030-05-10T10:00:00Z");
+      const contato = randomUUID();
+      await c.query("insert into contacts(id, organization_id, display_name) values ($1,$2,'Contato')", [contato, GOV_ORG]);
+      await c.query("update calendar_appointments set contact_id=$2 where id=$1", [id, contato]);
+      await vincular(c, id, "ical-contato");
+      await emDia(c, id);
+      await c.query("update contacts set email='novo@invariant.test' where id=$1", [contato]);
+      expect(await linha(c, id)).toMatchObject({ urgente: true });
+    });
+  });
+
+  it("organização parada sai da fila", async () => {
+    await como("postgres", SERVICO, async (c) => {
+      const id = await marcarEscolhido(c, "2030-05-11T10:00:00Z");
+      expect(await linha(c, id)).toBeDefined();
+      await c.query("update organizations set status='suspended' where id=$1", [GOV_ORG]);
+      expect(await linha(c, id)).toBeUndefined();
+    });
+  });
+
+  it("quem saiu da organização sai da fila", async () => {
+    await como("postgres", SERVICO, async (c) => {
+      const id = await marcarEscolhido(c, "2030-05-12T10:00:00Z");
+      expect(await linha(c, id)).toBeDefined();
+      await c.query("update user_organizations set revoked_at=now() where organization_id=$1 and user_id=$2", [GOV_ORG, GOV_AGENT_A]);
+      expect(await linha(c, id)).toBeUndefined();
+    });
   });
 });
 

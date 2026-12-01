@@ -122,7 +122,7 @@ describe("OAuth da Microsoft", () => {
     redirectUri: "https://crm.exemplo/api/v1/agenda/microsoft/callback",
   };
 
-  it("pede só leitura, deixa escolher a conta e não leva o segredo na URL", () => {
+  it("pede a permissão de escrita, deixa escolher a conta e não leva o segredo na URL", () => {
     const url = new URL(urlDeConsentimento(app, { state: "s" }));
     expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
     expect(url.searchParams.get("scope")).toContain("Calendars.ReadWrite");
