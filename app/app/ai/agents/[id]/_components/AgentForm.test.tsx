@@ -23,7 +23,7 @@
  * `.strict()`, recusaria (não ignoraria) a chave.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
@@ -104,7 +104,8 @@ function versao(followup: Record<string, unknown>) {
   };
 }
 
-function abrirEditor(followup: Record<string, unknown>) {
+function abrirEditor(followup: Record<string, unknown>, avancado = true) {
+  window.localStorage.setItem("agente-configuracao-avancada", String(avancado));
   const v = versao(followup);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -221,5 +222,82 @@ describe("follow-up do agente — quando o contato tiver horário marcado", () =
     expect(botaoAdiar()).toBeDisabled();
     expect(botaoEnviar()).toBeDisabled();
     expect(botaoNaoEnviar()).toBeDisabled();
+  });
+
+  it("abre no modo simples por padrão e mantém os controles avançados fora da tela", () => {
+    window.localStorage.removeItem("agente-configuracao-avancada");
+    const v = versao(FOLLOWUP_LIGADO);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentForm
+          mode="edit"
+          agent={AGENTE_ROW as never}
+          credentials={[]}
+          channelSessions={[]}
+          draft={v as never}
+          published={null}
+          base={v as never}
+          draftObsoleto={null}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("Configuração simples")).toBeInTheDocument();
+    expect(screen.getByLabelText("Instruções do agente")).toBeInTheDocument();
+    expect(screen.queryByText("Freios de segurança")).not.toBeInTheDocument();
+  });
+
+  it("mantém valores avançados no payload ao salvar pelo modo simples", async () => {
+    window.localStorage.removeItem("agente-configuracao-avancada");
+    const v = { ...versao(FOLLOWUP_LIGADO), max_steps: 17, tool_ids: ["crm_search_contacts"] };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentForm
+          mode="edit"
+          agent={AGENTE_ROW as never}
+          credentials={[]}
+          provedoresDaInstalacao={["anthropic"]}
+          channelSessions={[]}
+          draft={v as never}
+          published={null}
+          base={v as never}
+          draftObsoleto={null}
+        />
+      </QueryClientProvider>,
+    );
+    sujarOPrompt();
+    await salvarEVerPayload();
+    const enviado = acoes.salvar.mock.calls[0]?.[1] as { max_steps: number; tool_ids: string[] };
+    expect(enviado.max_steps).toBe(17);
+    expect(enviado.tool_ids).toEqual(["crm_search_contacts"]);
+  });
+});
+
+describe("modo simples — erro em campo escondido", () => {
+  it("mostra o motivo e a porta para o avançado em vez de só travar o Salvar", () => {
+    window.localStorage.removeItem("agente-configuracao-avancada");
+    const v = versao(FOLLOWUP_LIGADO);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Sem `provedoresDaInstalacao`, a chave da instalação não serve: erro em
+    // `credential_id`, campo que o modo simples não mostra.
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentForm
+          mode="edit"
+          agent={AGENTE_ROW as never}
+          credentials={[]}
+          channelSessions={[]}
+          draft={v as never}
+          published={null}
+          base={v as never}
+          draftObsoleto={null}
+        />
+      </QueryClientProvider>,
+    );
+    const aviso = screen.getByTestId("erro-em-campo-avancado");
+    fireEvent.click(within(aviso).getByRole("button", { name: /abrir configurações avançadas/i }));
+    expect(screen.getByText("Freios de segurança")).toBeInTheDocument();
   });
 });
