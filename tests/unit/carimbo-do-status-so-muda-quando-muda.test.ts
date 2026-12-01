@@ -30,7 +30,10 @@ import { dispatchWahaEvent, type WahaEnvelope } from "@/lib/waha/ingest";
  * `status` continua sendo gravado — o espelho não pode congelar.
  *
  * O evento entra por `dispatchWahaEvent`, o mesmo roteador que a rota do
- * webhook chama, e a sessão é relida do "banco" a cada evento, como a rota faz.
+ * webhook chama, e a sessão é relida do "banco" a cada evento — o que a rota faz
+ * quando a memória de 30 s (`lib/waha/sessao-do-webhook.ts`) expira. Aqui não há
+ * memória: o que se mede é o caminho com a linha fresca, o único que o teste
+ * consegue controlar — e a janela de 30 s só ATRASA o carimbo, não o esconde.
  */
 
 interface Escrita {
@@ -104,10 +107,8 @@ function envelope(status: string): WahaEnvelope {
 }
 
 async function despacha(status: string): Promise<void> {
-  const antes = linha.status;
-  await dispatchWahaEvent(admin, sessaoDaRota(), envelope(status), `req-${status}`);
   // O caminho de produção já gravou; o próximo evento lê esta linha atualizada.
-  void antes;
+  await dispatchWahaEvent(admin, sessaoDaRota(), envelope(status), `req-${status}`);
 }
 
 function updatesDeChannelSessions(): Array<Record<string, unknown>> {
