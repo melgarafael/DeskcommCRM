@@ -5669,6 +5669,13 @@ async function executarTurnoDoAgente(
             // vez de abrir caso ao lado da passagem. Lido do conjunto REAL, não da
             // coluna: o turno pode ter removido a ferramenta (`handoff_tool_enabled`).
             handoffDisponivel: rawTools.request_human_handoff !== undefined,
+            // #5525 — a PASSAGEM foi acionada nesta rodada? `passouParaAEquipe` é
+            // setado no `execute` de `request_human_handoff` (antes de a passagem
+            // concluir) e lido aqui na hora do envio, depois de as tools rodarem.
+            // O `casePromiseGate` usa o FATO da chamada para não vetar quem JÁ
+            // passou: com casos desligados, a promessa explícita de passagem saía
+            // sem a chamada que a cumpre e o cliente ficava esperando.
+            handoffFeitoNesteTurno: passouParaAEquipe,
             // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
             // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
             // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do

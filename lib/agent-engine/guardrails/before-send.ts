@@ -259,11 +259,13 @@ export interface GateContext {
   /**
    * Guardrail anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a invariante
    * sagrada é: o lead NUNCA recebe promessa-de-humano sem um caso aberto. `casesEnabled`
-   * false = feature off para a org → `casePromiseGate` no-op (default retrocompatível para
-   * TODOS os outros callers de `runBeforeSend`, que nem sabem desta camada). `hasOpenCase`
-   * (lido no turno via `hasOpenCaseForContact`) OU `openedCaseThisTurn` (a IA já chamou
-   * `open_human_case` neste turno) tornam o gate no-op também — só veta quando a candidata
-   * promete humano E não há caso nenhum.
+   * false = feature off para a org: não há CASO para exigir; mas a promessa explícita de
+   * PASSAGEM ainda é cobrada contra o fato da passagem no turno (#5525, ver
+   * `handoffFeitoNesteTurno`) — sem isso o cliente lia o aviso e ninguém acionava
+   * atendimento. `hasOpenCase` (lido no turno via `hasOpenCaseForContact`) OU
+   * `openedCaseThisTurn` (a IA já chamou `open_human_case` neste turno) tornam o gate
+   * no-op também — com casos ligados, só veta quando a candidata promete humano E não há
+   * caso nenhum.
    */
   casesEnabled: boolean;
   hasOpenCase: boolean;
@@ -281,6 +283,17 @@ export interface GateContext {
    * continua exigindo caso aberto, porque não existe passagem para onde ir.
    */
   handoffDisponivel?: boolean;
+  /**
+   * #5525 — a PASSAGEM (`request_human_handoff`) foi acionada NESTE turno? Com os
+   * casos DESLIGADOS não há caso para abrir, mas a promessa explícita de passagem
+   * (`detectHumanHandoffPromise`) precisa da chamada que a cumpre: sem este sinal,
+   * `casePromiseGate` liberava a promessa e o cliente esperava um atendente que
+   * ninguém acionou. O valor vem de `passouParaAEquipe` (`inbound-turn.ts`), setado
+   * no `execute` de `request_human_handoff` — é o FATO da chamada no turno, não a
+   * prova de que ela concluiu (ver a limitação declarada no PR #5525). Ausente/false
+   * = nenhuma passagem acionada neste turno.
+   */
+  handoffFeitoNesteTurno?: boolean;
   /**
    * Nome(s) próprio(s) que o PROMPT do tenant usa para a retaguarda humana (ex.:
    * "Fulano"), somados ao vocabulário genérico do `casePromiseGate`
@@ -687,7 +700,8 @@ export const casePromiseGate: Gate = {
     // a guarda liberava tudo na primeira linha e "Combinado, retomamos daqui a duas
     // horas" saía sem nada agendado, deixando o cliente esperando. Aqui o ramo roda
     // ANTES da guarda e o `!handoffExplicito` impede que ele roube a PASSAGEM para
-    // humano (que, sem casos, segue liberada de propósito: não há caso para abrir).
+    // humano (que, sem casos, tem o freio próprio logo abaixo: não há caso para abrir,
+    // mas há passagem a exigir — #5525).
     //
     // `!handoffExplicito` e NÃO `!lexicoHumano` (#3816): o veto de passagem do léxico
     // era o que deixava "Nossa equipe vai te responder em breve." — família do
@@ -725,7 +739,32 @@ export const casePromiseGate: Gate = {
         }
       }
     }
-    if (!ctx.casesEnabled) return { pass: true };
+    // ── (B) PASSAGEM explícita com os casos DESLIGADOS (#5525) ──
+    // Sem casos não há CASO para abrir — mas a promessa explícita de PASSAGEM
+    // ("vou passar para o atendimento humano") precisa da chamada que a cumpre.
+    // Até aqui ela saía liberada no `return` abaixo: o cliente lia o aviso e
+    // ninguém acionava atendimento (o defeito medido na issue). O par
+    // promessa→ação da passagem com casos LIGADOS (`case_promise_without_case`,
+    // mais abaixo) só roda adiante; este é o equivalente dos casos desligados, e
+    // usa a MESMA razão (`RAZAO_DE_PASSAGEM_SEM_CASO`) para gate e fail-safe não
+    // discordarem (#5191/#3816).
+    //
+    // `soRetornoDeHumano` NÃO cai aqui: ele é `lexicoHumano && !handoffExplicito`,
+    // logo `handoffExplicito` é falso para a família do RETORNO — ela segue no
+    // ramo do `followup` acima (`followup_promise_without_followup`, #3725/#3816).
+    if (!ctx.casesEnabled) {
+      if (handoffExplicito) {
+        // A passagem JÁ foi acionada neste turno: a promessa tem a ação que a
+        // cumpre, e o aviso pode sair.
+        if (ctx.handoffFeitoNesteTurno === true) return { pass: true };
+        return {
+          pass: false,
+          code: 'handoff_promise_without_handoff',
+          reason: RAZAO_DE_PASSAGEM_SEM_CASO,
+        };
+      }
+      return { pass: true };
+    }
     if (ctx.hasOpenCase || ctx.openedCaseThisTurn) return { pass: true };
     // Lê TRÊS sinais, em OU — e o OU é o ponto. Exigir todos faria o conserto
     // não consertar nada: o léxico de humano (`detectHumanPromise`) é o filtro
@@ -1605,6 +1644,8 @@ export interface RunBeforeSendArgs {
   openedCaseThisTurn?: boolean;
   /** Ver `GateContext.handoffDisponivel` (#5191). Ausente = passagem fora do turno. */
   handoffDisponivel?: boolean;
+  /** Ver `GateContext.handoffFeitoNesteTurno` (#5525). Ausente = nenhuma passagem no turno. */
+  handoffFeitoNesteTurno?: boolean;
   /** Ver `GateContext.humanPromiseExtraTargets`. Ausente = só cargos genéricos. */
   humanPromiseExtraTargets?: readonly string[];
   /**
@@ -2023,6 +2064,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       hasOpenCase: args.hasOpenCase ?? false,
       openedCaseThisTurn: args.openedCaseThisTurn ?? false,
       handoffDisponivel: args.handoffDisponivel ?? false,
+      handoffFeitoNesteTurno: args.handoffFeitoNesteTurno ?? false,
       ...(args.humanPromiseExtraTargets !== undefined
         ? { humanPromiseExtraTargets: args.humanPromiseExtraTargets }
         : {}),
