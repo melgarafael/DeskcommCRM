@@ -31,7 +31,11 @@ import {
 } from "@/lib/contacts/conflito-unico";
 import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
 import type { Contact } from "@/lib/types/contacts";
-import { abrirConversaDoContatoNovo, type PortaDaCriacao } from "@/lib/contacts/conversa-ao-criar";
+import {
+  abrirConversaDoContatoNovo,
+  type DesfechoDaConversa,
+  type PortaDaCriacao,
+} from "@/lib/contacts/conversa-ao-criar";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { listaLegivel } from "@/lib/leads/activity-vocabulary";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
@@ -642,6 +646,12 @@ async function erroDeConflitoUnico(
 export interface CreateContactResult {
   contact: Contact;
   action: "created";
+  /**
+   * O que aconteceu com a conversa da ficha manual (#5335): aberta, ou não — e
+   * por quê (`sem_whatsapp` quando o canal respondeu que o número não existe).
+   * A rota devolve isto a quem cadastrou; o `contact` continua sendo o mesmo.
+   */
+  conversa: DesfechoDaConversa;
 }
 
 export interface CreateContactOptions {
@@ -852,7 +862,7 @@ export async function createContactHandler(
       metadata: { ...a.metadataActor, from: { contact_id: null }, to: { contact_id: contact.id } },
     });
   }
-  return { contact, action: "created" };
+  return { contact, action: "created", conversa };
 }
 
 // ---------------------------------------------------------------------------
