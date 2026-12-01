@@ -1165,8 +1165,14 @@ async function processEnrollment(
   const temEsperaComHorario = graph.nodes.some(
     (n) => n.type === "wait" && n.config.mode === "fixed" && n.config.ate_o_horario !== undefined,
   );
+  // #5346 — a espera por data também pergunta pelo relógio da organização: o
+  // alvo é o dia de calendário do campo, e meia-noite em UTC acordaria o
+  // "retomar dia 02/12" três horas antes no fuso de Brasília.
+  const temEsperaPorData = graph.nodes.some(
+    (n) => n.type === "wait" && n.config.mode === "until_lead_date",
+  );
   const fusoDaOrg =
-    (temRegraDeData || temEsperaComHorario) && db.loadFusoDaOrganizacao
+    (temRegraDeData || temEsperaComHorario || temEsperaPorData) && db.loadFusoDaOrganizacao
       ? await db.loadFusoDaOrganizacao(enrollment.organization_id)
       : null;
 

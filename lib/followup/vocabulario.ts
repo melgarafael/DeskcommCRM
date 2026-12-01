@@ -49,6 +49,7 @@ import {
   NO_REPLY_BRANCH_ID,
   REPEAT_BODY_BRANCH_ID,
   REPEAT_DONE_BRANCH_ID,
+  SEM_DATA_BRANCH_ID,
   type RESERVED_BRANCH_IDS,
   type actionConfigSchema,
   type aiClassifyConfigSchema,
@@ -562,6 +563,8 @@ export const RAMOS_RESERVADOS_EM_FRASE: Record<RamoReservado, string> = {
   [CONDITION_FALSE_BRANCH_ID]: "quando a condição é falsa",
   [REPEAT_BODY_BRANCH_ID]: "quando ainda falta uma volta",
   [REPEAT_DONE_BRANCH_ID]: "quando as voltas acabaram",
+  // #5346 — a saída da espera por data quando o campo do negócio não tem data.
+  [SEM_DATA_BRANCH_ID]: "quando o campo não tem data",
 };
 
 /**
@@ -620,6 +623,9 @@ export const RAMOS_RESERVADOS: Record<RamoReservado, string> = {
   [CONDITION_FALSE_BRANCH_ID]: conditionLabel({ type: "cond_result", value: false }),
   [REPEAT_BODY_BRANCH_ID]: "Próxima volta",
   [REPEAT_DONE_BRANCH_ID]: "Acabou",
+  // #5346 — mesma saída do `nodeBranches` do wait por data, palavra por palavra:
+  // o teste de cobertura compara os dois lados e o chip do painel é este aqui.
+  [SEM_DATA_BRANCH_ID]: "Sem data",
 };
 
 // ─── classificação pela IA ───────────────────────────────────────────────
@@ -679,6 +685,8 @@ export const ALVOS_DA_CLASSIFICACAO: Record<AlvoDaClassificacao, string> = {
 export const MODOS_DE_ESPERA: Record<ModoDeEspera, string> = {
   fixed: "Tempo fixo",
   smart: "A IA escolhe a hora",
+  // #5346 — "me chama em 15 dias" deixa de exigir três peças sincronizadas.
+  until_lead_date: "Até a data de um campo do negócio",
 };
 
 export const MODOS_DA_ACAO: Record<ModoDaAcao, string> = {

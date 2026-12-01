@@ -265,6 +265,15 @@ services:
       # (app/api/v1/webhooks/waha/route.ts). Lido do .env, um endereço público
       # ali faria a entrega parar sem nenhum arquivo ter mudado.
       WHATSAPP_HOOK_URL: http://app:3000/api/v1/webhooks/waha
+      # Versão do WhatsApp Web que a engine NOWEB anuncia. Vazio = a embutida na imagem.
+      # Em 2026-12-01 o WhatsApp subiu a revisão mínima de cliente e passou a recusar a
+      # 2.3000.1043857760 embutida em `latest-2026.7.2` ("Connection Failure", 405
+      # client_too_old): nenhuma sessão conectava nem mostrava QR. O conserto é pelo
+      # `.env`, sem editar este arquivo: a `client_revision` atual de
+      # https://web.whatsapp.com/sw.js. A engine só a usa quando é MAIOR que a embutida,
+      # a menos que WAHA_NOWEB_WA_VERSION_FORCE=true.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       # `message` NÃO entra, e `message.any` sozinho não perde nada — medido.
       #
       # O WAHA emite os DOIS para a mesma mensagem, e `lib/waha/ingest.ts` já
