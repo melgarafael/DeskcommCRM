@@ -69,6 +69,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nesta versão a janela de 24 horas que o Deskcomm já aplica às redes sociais continua valendo no TikTok (a da rede é de 48 horas, então o Deskcomm é mais cauteloso que o necessário). O TikTok não informa entrega nem leitura, então o balão não mostra "entregue" nem "lido". Atualiza o banco sozinho (`conversations.channel` passa a aceitar `tiktok`); não há nada a fazer na atualização.
 
+  Contribuição de @xofrd (#5249).
+
 - **Negócio ganho pode informar a venda à conta Google Ads do anúncio** Em Configurações → Conversões, quem usa mais de uma conta pode cadastrar um
   destino de venda por conta, com a ação de conversão correspondente. O clique
   registrado no negócio escolhe um único destino, usando a autorização de envio
@@ -96,6 +98,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   negócios antigos. Confira a origem do clique e configure uma ação de venda de
   cada conta antes de ligar os novos destinos.
 
+  Contribuição de @SerusoNakamoto (#5425).
+
 ### Alterado
 
 - **Chat no site › a janela do visitante deixa de consultar o banco a cada 2 segundos** Cada janela aberta do chat no site consultava o banco de 2 em 2 segundos, com ou
@@ -116,6 +120,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   banco examina. Quem pode ver ou editar o quê continua exatamente igual: só muda quantas vezes a
   mesma pergunta é feita. O aviso `auth_rls_initplan` do painel de desempenho do Supabase deixa de
   aparecer para essas regras. Nada a fazer na atualização.
+
+  Contribuição de @lgdrews (#5423).
 
 ### Corrigido
 
