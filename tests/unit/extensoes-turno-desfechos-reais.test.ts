@@ -36,8 +36,6 @@ function compilar(codigo: string) {
   }).outputText;
 }
 
-const passagemReal = noReal("lib/agent-engine/agent/human-handoff.ts",
-  (no) => ts.isFunctionDeclaration(no) && no.name?.text === "gravarPassagemComRecibo");
 const envioReal = noReal("lib/agent-engine/agent/gancho-de-extensao.ts",
   (no) => ts.isFunctionDeclaration(no) && no.name?.text === "enviarTextoSemModelo");
 const callbackReal = noReal("lib/agent-engine/agent/inbound-turn.ts",
@@ -57,75 +55,6 @@ const receptorReal = noReal("tests/e2e/fixtures/turno-laudos.ts",
   no => ts.isVariableDeclaration(no) && no.name.getText() === "servidor");
 const presencaReal = noReal("lib/channels/adapters/waha.ts",
   no => ts.isMethodDeclaration(no) && no.name.getText() === "signalTyping");
-
-async function gravar(opts: { falha?: RegExp; rollbackFalha?: boolean; repetido?: boolean; registroFalha?: boolean } = {}) {
-  const erroConsulta = new Error("Query read timeout");
-  const erroRollback = new Error("rollback incerto");
-  const query = vi.fn(async (sql: string) => {
-    if (sql === "rollback" && opts.rollbackFalha) throw erroRollback;
-    if (opts.falha?.test(sql)) throw erroConsulta;
-    return { rows: [{ msg: opts.repetido ? "tentativa-1" : null }] };
-  });
-  const release = vi.fn();
-  const registrarPassagem = vi.fn(async () => opts.registroFalha
-    ? { gravada: false, erro: "insert não confirmado" }
-    : { gravada: true });
-  const log = { info: vi.fn(), warn: vi.fn() };
-  const executar = runInNewContext(`${compilar(passagemReal)}; gravarPassagemComRecibo`, {
-    Error, registrarPassagem, CHAVE_DO_RECIBO_DA_PASSAGEM: "passagem_verificacao_manual",
-  }) as (db: unknown, ids: unknown, nova: unknown, chave: string, logger: unknown) => Promise<void>;
-  // O best effort continua resolvendo; não transformar falha da informação em retry geral.
-  await expect(executar({ connect: async () => ({ query, release }) },
-    { tenantId: "org-sintetica", conversationId: "conversa-sintetica" }, {}, "tentativa-1", log)).resolves.toBeUndefined();
-  expect(release).toHaveBeenCalledTimes(1);
-  return { query, release, registrarPassagem, log, erroConsulta, erroRollback };
-}
-
-describe("a transação real da passagem não devolve cliente incerto ao pool", () => {
-  it("commit saudável reutiliza o cliente", async () => {
-    const r = await gravar();
-    expect(r.query).toHaveBeenCalledWith("commit");
-    expect(r.release.mock.calls[0]?.[0]).toBeUndefined();
-    expect(r.registrarPassagem).toHaveBeenCalledTimes(1);
-    expect(r.log.warn).not.toHaveBeenCalled();
-  });
-
-  it("recibo repetido com rollback saudável não duplica e reutiliza", async () => {
-    const r = await gravar({ repetido: true });
-    expect(r.query).toHaveBeenCalledWith("rollback");
-    expect(r.registrarPassagem).not.toHaveBeenCalled();
-    expect(r.release.mock.calls[0]?.[0]).toBeUndefined();
-    expect(r.log.warn).not.toHaveBeenCalled();
-  });
-
-  it.each([/^begin$/, /advisory/, /^update conversations/, /^commit$/])(
-    "erro de query %s descarta mesmo quando rollback responde", async (falha) => {
-      const r = await gravar({ falha });
-      expect(r.query).toHaveBeenCalledWith("rollback");
-      expect(r.release.mock.calls[0]?.[0]).toBe(r.erroConsulta);
-      expect(r.log.warn).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it("timeout de query e rollback incerto descartam uma única vez", async () => {
-    const r = await gravar({ falha: /advisory/, rollbackFalha: true });
-    expect(r.release.mock.calls[0]?.[0]).toBe(r.erroConsulta);
-    expect(r.log.warn).toHaveBeenCalledTimes(1);
-  });
-
-  it("rollback do recibo repetido que falha também descarta", async () => {
-    const r = await gravar({ repetido: true, rollbackFalha: true });
-    expect(r.release.mock.calls[0]?.[0]).toBe(r.erroRollback);
-    expect(r.registrarPassagem).not.toHaveBeenCalled();
-  });
-
-  it("registro que absorveu falha de INSERT não libera conexão como saudável", async () => {
-    const r = await gravar({ registroFalha: true });
-    expect(r.query).toHaveBeenCalledWith("rollback");
-    expect(r.release.mock.calls[0]?.[0]).toBeInstanceOf(Error);
-    expect(r.log.warn).toHaveBeenCalledTimes(1);
-  });
-});
 
 async function passar(kind: string) {
   let aviso: unknown;

@@ -4278,7 +4278,7 @@ async function executarTurnoDoAgente(
             // `(job_id, seq)`, e a IA não roda neste turno: não há colisão.
             seq: 1,
           })).aceito,
-        passarParaHumano: async ({ campos, aviso, idempotencia }) => {
+        passarParaHumano: async ({ campos, aviso }) => {
           // O aviso ao contato é do PACOTE e sai pela cadeia do núcleo. O
           // desfecho dele vira LINHA na passagem (c3): "gravado" não é
           // "avisado", e quem assume precisa saber qual dos dois aconteceu.
@@ -4309,7 +4309,6 @@ async function executarTurnoDoAgente(
               // O caminho (c3): os campos vão na PASSAGEM (lida sob
               // `fn_can_view_conversation`), nunca no corpo da Central.
               camposColetados: campos,
-              ...(idempotencia !== null ? { idempotenciaDaPassagem: idempotencia } : {}),
               avisoAoLead: envioDoAviso.aviso,
               log: runLog,
             },
