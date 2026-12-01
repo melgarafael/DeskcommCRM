@@ -361,6 +361,7 @@ export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
  * para que o que a pessoa vê seja exatamente o que ela resolve. `userId` vem do
  * JWT validado (`requireRole` → `getUser`), nunca do corpo.
  */
-export function avisoVisivelPara(userId: string): string {
-  return `para_user_id.is.null,para_user_id.eq.${userId}`;
+export function avisoVisivelPara(userId: string, papel: Role): string {
+  const destinatario = `para_user_id.is.null,para_user_id.eq.${userId}`;
+  return papel === "admin" ? destinatario : `and(somente_admin.eq.false,or(${destinatario}))`;
 }
