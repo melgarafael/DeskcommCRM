@@ -33,10 +33,11 @@
 -- `fn_is_platform_admin()` pura (mesma tabela, `scope = 'full'` é subconjunto
 -- dos não revogados). Logo escrita ⊆ leitura nas 5, e retirar a escrita do
 -- SELECT não tira linha nenhuma de ninguém. As três policies novas carregam a
--- expressão da antiga sem alteração — só muda o COMANDO a que ela se aplica.
+-- regra da antiga; a única mudança de forma é `fn_is_platform_admin_full()`,
+-- que não lê coluna e passa a `(select …)`, avaliada uma vez por consulta.
 --
 -- Idempotente: `drop policy if exists` antes de cada `create policy`.
--- Espelho: bloco idêntico no `supabase/baseline.sql`, junto do apêndice da 0752.
+-- Espelho: bloco idêntico no `supabase/baseline.sql`, logo depois do apêndice da 9602.
 
 drop policy if exists campaigns_write on public.campaigns;
 create policy campaigns_write on public.campaigns
