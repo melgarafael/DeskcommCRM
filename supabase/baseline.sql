@@ -94276,7 +94276,7 @@ notify pgrst, 'reload schema';
 -- as consolida com o número de hoje.
 --
 -- Idempotente: `create or replace`, `drop function if exists` da assinatura antiga, `add column if
--- not exists` e `drop/add constraint if exists`.
+-- not exists` e o par `drop constraint if exists` + `add constraint` do CHECK.
 
 -- ── 1. O conjunto fechado cresce de 30 para 33 nomes ───────────────────────────────────────────
 create or replace function public.fn_extensions_permissoes_validas(p_permissions jsonb)
