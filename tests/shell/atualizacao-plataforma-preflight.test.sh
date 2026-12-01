@@ -42,13 +42,13 @@ test "$WAHA_IMAGE" = devlikeapro/waha:latest-2026.7.2
 # migra na sonda AMD64, para a sonda medir a imagem que o update vai gravar.
 : > "$TMP/probes"
 ok 'pin antigo do kit migra só na sonda AMD64' preflight_plataforma_atualizacao v1.66.1 linux/amd64
-grep -q 'devlikeapro/waha:latest-2026.10.1 linux/amd64' "$TMP/probes"
+grep -q 'devlikeapro/waha:latest-2026.10.1 linux/amd64' "$TMP/probes" || { echo '✗ a sonda AMD64 não mediu o pin atual'; exit 1; }
 ! grep -q '2026.7.2' "$TMP/probes" || { echo '✗ a sonda AMD64 mediu o pin antigo'; exit 1; }
 test "$WAHA_IMAGE" = devlikeapro/waha:latest-2026.7.2
 WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2
 : > "$TMP/probes"
 ok 'pin ARM64 antigo do kit migra só na sonda ARM64' preflight_plataforma_atualizacao v1.66.1 linux/arm64
-grep -q 'devlikeapro/waha:noweb-arm-2026.10.1 linux/arm64' "$TMP/probes"
+grep -q 'devlikeapro/waha:noweb-arm-2026.10.1 linux/arm64' "$TMP/probes" || { echo '✗ a sonda ARM64 não mediu o pin ARM64 atual'; exit 1; }
 test "$WAHA_IMAGE" = devlikeapro/waha:noweb-arm-2026.7.2
 reject 'canal móvel não é update versionado' preflight_plataforma_atualizacao stable linux/arm64
 
