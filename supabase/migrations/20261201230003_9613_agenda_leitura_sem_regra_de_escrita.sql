@@ -51,7 +51,7 @@
 -- o COMANDO a que ela se aplica.
 --
 -- Idempotente: `drop policy if exists` antes de cada `create policy`.
--- Espelho: bloco idêntico no `supabase/baseline.sql`, junto do apêndice da 0752.
+-- Espelho: bloco idêntico no `supabase/baseline.sql`, logo depois do bloco da 9612.
 
 -- calendar_appointments (leitura: fn_can_view_appointment OR colegas)
 drop policy if exists calendar_appointments_write on public.calendar_appointments;
