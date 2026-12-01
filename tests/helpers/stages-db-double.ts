@@ -448,6 +448,32 @@ export function makeDb(opts: DbOpts = {}): Registro {
     const pertinencias: Array<[string, unknown[]]> = [];
     const negacoes: Array<[string, unknown]> = [];
     const disjuncoes: Clausula[][] = [];
+    /**
+     * As colunas de `.is(col, null)` — `IS NULL` de verdade, e não igualdade
+     * estrita.
+     *
+     * Até a #5137 o `.is(c, null)` caía no `filtros` e casava por `=== null`:
+     * uma coluna AUSENTE da linha (`undefined`) não casava, embora no banco ela
+     * seja NULL. Isso era invisível enquanto o único uso era uma coluna que
+     * sempre existia na linha; a posse do menu filtra uma chave de jsonb que
+     * NÃO existe na conversa nova, e o dublê recusaria a posse justamente no
+     * caso em que o banco a concede. Aqui a semântica é a do SQL.
+     *
+     * E, ao contrário do `eq`, aceita caminho jsonb (`metadata->chave`), pelo
+     * mesmo `valorDaColuna`.
+     */
+    const nulos: string[] = [];
+    /**
+     * Os `.lt(col, valor)` — `<` de verdade, e aceita caminho jsonb como o `.is`.
+     *
+     * A #5327 precisou dele: a posse do menu casa com o estado VENCIDO pela
+     * comparação do carimbo com o corte da validade. A comparação é de texto,
+     * porque `atualizado_em` é ISO-8601 em UTC e ISO ordena
+     * lexicograficamente — a mesma régua que o `gte`/`lte` da taxa por etapa já
+     * declara acima. Sem este operador a posse estourava no dublê e o caso
+     * media o dublê, não a leitura concordando com a gravação.
+     */
+    const anteriores: Array<{ coluna: string; valor: string }> = [];
     let patch: Record<string, unknown> | null = null;
     let nova: Record<string, unknown> | Record<string, unknown>[] | null = null;
     let colunas: string[] | null = null;
@@ -473,6 +499,14 @@ export function makeDb(opts: DbOpts = {}): Registro {
     const casam = () =>
       (tables[table] ?? [])
         .filter((r) => filtros.every(([c, v]) => valorDaColuna(r, c) === v))
+        .filter((r) => nulos.every((c) => valorDaColuna(r, c) === null || valorDaColuna(r, c) === undefined))
+        // `col < v` em SQL não é verdadeiro para NULL: chave ausente não casa.
+        .filter((r) =>
+          anteriores.every(({ coluna, valor }) => {
+            const v = valorDaColuna(r, coluna);
+            return v !== null && v !== undefined && String(v) < valor;
+          }),
+        )
         .filter((r) => pertinencias.every(([c, vs]) => vs.includes(r[c])))
         // `neq` em SQL exclui NULL (`NULL <> v` nao e verdadeiro) — o duble
         // segue o banco, nao o JavaScript.
@@ -560,7 +594,9 @@ export function makeDb(opts: DbOpts = {}): Registro {
         tipo,
         table,
         patch: corpo,
-        filtros: [...filtros],
+        // O `.is(col, null)` entra no registro como filtro: a escrita foi pedida
+        // com ele, e um teste que confere a consulta precisa vê-lo.
+        filtros: [...filtros, ...nulos.map((c) => [c, null] as [string, unknown])],
         ...(Object.keys(cabecalhos).length ? { cabecalhos: { ...cabecalhos } } : {}),
       });
       registro.eventos.push(`start:${table}:${i}`);
@@ -581,8 +617,16 @@ export function makeDb(opts: DbOpts = {}): Registro {
       // garantir é NUNCA chegar ao delete com dependente vivo, e é isso que os
       // testes medem: a escrita que não sai.
       if (apagar) {
-        const alvos = casam();
+        // ⚠️ O ALVO É RESOLVIDO NA HORA DE APLICAR, DEPOIS da folga — e não
+        // antes dela. No banco, o filtro e a escrita são a MESMA instrução, sob
+        // o lock da linha: é isso que faz um UPDATE condicional servir de trava
+        // para dois chamadores concorrentes (#5137). Resolvendo o alvo antes do
+        // `await`, os dois liam a linha ANTES de qualquer escrita e os dois
+        // "venciam" — o dublê provava o contrário do banco. Resolvido aqui, o
+        // primeiro que aplica muda a linha e o segundo já não casa o filtro.
+        let alvos: Linha[] = [];
         const r = await escreve("delete", {}, () => {
+          alvos = casam();
           const restantes = (tables[table] ?? []).filter((l) => !alvos.includes(l));
           tables[table] = restantes;
           registro.tabelas[table as keyof Registro["tabelas"]] = restantes;
@@ -590,8 +634,9 @@ export function makeDb(opts: DbOpts = {}): Registro {
         return r.error ? r : { ...r, data: alvos.map((l) => ({ ...l })) };
       }
       if (patch) {
-        const alvos = casam();
+        let alvos: Linha[] = [];
         const r = await escreve("update", patch, () => {
+          alvos = casam();
           for (const linha of alvos) Object.assign(linha, patch);
         });
         return r.error ? r : { ...r, data: alvos.map((l) => ({ ...l })) };
@@ -653,9 +698,18 @@ export function makeDb(opts: DbOpts = {}): Registro {
         filtros.push([c, v]);
         return b;
       },
-      /** `.is(col, null)` — o único uso real no repo é "convite não revogado". */
+      /**
+       * `.is(col, null)` — `col IS NULL` (inclui coluna/chave AUSENTE, como no
+       * SQL) e aceita caminho jsonb. `.is(col, outro)` continua igualdade.
+       */
       is: (c: string, v: unknown) => {
-        filtros.push([c, v]);
+        if (v === null) nulos.push(c);
+        else filtros.push([c, v]);
+        return b;
+      },
+      /** `.lt(col, v)` — estritamente menor, comparando texto (ver `anteriores`). */
+      lt: (c: string, v: string) => {
+        anteriores.push({ coluna: c, valor: v });
         return b;
       },
       /** `.in(col, [...])` vira um filtro de pertinência, não de igualdade. */

@@ -112,6 +112,17 @@ export type Actor =
     };
 
 export interface HandlerCtx {
+  /**
+   * POR ONDE a identidade entrou (`resolveAuthDual`): sessão de navegador ou
+   * Bearer. Opcional porque o MCP e os chamadores internos não têm `resolveAuthDual`.
+   *
+   * Existe porque `actor.type` NÃO responde isso sozinho: quando a integração
+   * chama com um ator que o runtime resolve como pessoa, a única diferença que
+   * resta é a PORTA — e é dela que dependem as escolhas de segurança do handler
+   * (o embed de `crm_leads` que a service role transforma em vazamento, por
+   * exemplo). Sem o campo, o handler cai na heurística de sempre.
+   */
+  via?: "session" | "token";
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
@@ -171,6 +182,11 @@ export interface HandlerCtx {
    * o ctx não — falha fechada, nunca grava por omissão.
    */
   onBehalfOf?: { userId: string; userName?: string | null; tokenName?: string | null };
+  /**
+   * Presente SOMENTE quando o ingresso (REST ou MCP) validou o escopo
+   * `messages:institutional` para envio sem efeitos colaterais no atendimento.
+   */
+  dispatchMode?: "institutional";
   requestId: string;
   /**
    * Idioma de quem chamou, só quando é um usuário humano de verdade — as

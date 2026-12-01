@@ -155,6 +155,16 @@ export const TOOLS_OPERACAO = declararTools([
     pacotes: ["organizar"],
   },
   {
+    name: "crm_get_channel_status",
+    category: "read",
+    rotulo: "Ver se o WhatsApp está conectado",
+    explicacao:
+      "Mostra se cada número de WhatsApp está conectado, o motivo quando caiu e desde quando, para avisar quem precisa reconectar com o celular.",
+    oQueToca: "Conexão do WhatsApp",
+    risco: "seguro",
+    pacotes: ["organizar"],
+  },
+  {
     name: "crm_create_webhook_source",
     category: "write",
     rotulo: "Criar uma entrada automática de contatos",

@@ -22,7 +22,7 @@ Eventos enviados com código de teste da Meta ficam como pendência de teste e n
 - Conexões existentes permanecem na Google Ads API. O token de desenvolvedor continua necessário para esse caminho.
 - Novas autorizações usam Data Manager. Use o mesmo aplicativo OAuth configurado na instalação, habilite a Data Manager API no projeto Google Cloud e autorize o escopo `https://www.googleapis.com/auth/datamanager`. Não precisa de developer token para essa API.
 - A tela oferece **Autorizar nova integração do Google** para migrar uma conexão anterior de forma explícita. Conta e ação continuam sendo informadas pela tela. A escolha da API faz parte do `state` assinado; o callback grava a API junto do refresh token cifrado.
-- A conexão deve ter permissão sobre a conta/ação escolhida. Se ela for alterada enquanto houver protocolo pendente, restaure o destino original para consultar esse protocolo. Não há reenvio automático para outra conta.
+- A conexão deve ter permissão sobre cada conta/ação escolhida. Novos envios de etapa e venda guardam a conta, a gerente (MCC), a API e a ação antes de chamar o Google. Retentativas e consultas de protocolo preservam esse destino, mesmo que a regra seja editada. Protocolos legados sem esse retrato continuam pela conexão anterior: se ela mudou, restaure o destino original para consultá-los. Não há reenvio automático para outra conta.
 
 Configuração de instalação já existente: `GOOGLE_ADS_OAUTH_CLIENT_ID` e `GOOGLE_ADS_OAUTH_CLIENT_SECRET`; `GOOGLE_ADS_DEVELOPER_TOKEN` é específico do caminho anterior. Não há variável nova obrigatória.
 
@@ -46,7 +46,7 @@ O painel dá preferência à autorização de leitura cadastrada para cada conta
 
 Correção e evolução da integração já distribuída no núcleo. Reutiliza contatos, funil, eventos e configuração por organização. Não cria outro CRM nem transforma o envio em requisito para o atendimento.
 
-A venda (`Purchase`) e as etapas da Meta (`MetaEtapa:<uuid>`, 0524) usam a origem capturada no contato. As etapas do Google (`QualifiedLead` e `Etapa:<uuid>`, 0436) usam o clique registrado no próprio negócio. Captura web completa para Meta, atribuição por nova jornada de cliente antigo, conversões otimizadas por dados pessoais e painéis de ROAS são evoluções separadas. Não são anunciados como implementados.
+As vendas e etapas da Meta (`MetaEtapa:<uuid>`, 0524) usam a origem capturada no contato. As vendas (`Purchase`) e etapas do Google (`QualifiedLead` e `Etapa:<uuid>`, 0436) dão preferência ao clique registrado no próprio negócio. A exceção de compatibilidade da venda Google sem origem própria está descrita em Destinos de venda por conta. Captura web completa para Meta, atribuição por nova jornada de cliente antigo, conversões otimizadas por dados pessoais e painéis de ROAS são evoluções separadas. Não são anunciados como implementados.
 
 ## Captura Google e qualificação por etapa
 
@@ -55,17 +55,70 @@ CONFIRMADO no código desta entrega:
 - **Captura de origem do Google Ads**, na mesma tela, configura WhatsApp, mensagem com `[ref:{token}]` e ativação do endereço. Funciona antes de conectar a API de conversões.
 - O botão do site deve repassar o identificador real do clique (`gclid`, `gbraid` ou `wbraid`). Se a organização tem mais de uma conta do Google Ads cadastrada, inclua também `google_customer_id` no modelo de rastreamento ou no sufixo de URL de cada conta e repasse o parâmetro pelo botão. Use os dez dígitos da conta que veiculou o anúncio. Com uma conta só, esse parâmetro é opcional. Copiar apenas a URL fixa não preserva os identificadores. Macros não resolvidas e identificadores inválidos não comprovam atribuição. O visitante ainda chega ao WhatsApp.
 - A captura persiste os tipos de identificadores e os parâmetros de campanha permitidos da query. O código curto é associado ao contato pela ingestão existente. Remover o código da mensagem impede essa associação.
-- Confira a origem no próprio negócio. O CRM conta os IDs distintos entre a conta de envio em **Configurações → Conversões → Google Ads** e as contas de leitura em **Google Ads → Desempenho no Google**. Com uma única conta cadastrada, o CRM envia para ela mesmo que o clique não informe a conta ou indique outra. Isso permite, por exemplo, enviar à conta de administrador que recebe as conversões de uma conta de cliente. Com várias contas cadastradas, o clique precisa identificar a conta de envio. Se o ID estiver ausente, for inválido ou indicar outra conta, o motivo aparece no histórico e o envio é ignorado. Alterar o rastreamento só identifica os próximos cliques. Em qualquer configuração, o negócio precisa ter seu próprio clique, mesmo que a ficha do contato já tenha uma origem no Google Ads.
-- Em **Google Ads → Lead qualificado (opcional)**, escolha uma etapa aberta e o ID de uma ação de conversão diferente da compra. A conta e a autorização são as mesmas da conexão. Configure a categoria da ação e a participação na otimização no Google Ads; o CRM não cria nem altera essas propriedades remotamente.
+- Confira a origem no próprio negócio. Para a regra que usa **Conta padrão**, o CRM conta os IDs distintos da conexão de envio, das contas de leitura em **Google Ads → Desempenho no Google** e dos destinos explícitos cadastrados nas regras, inclusive pausadas. Com uma única conta cadastrada, essa regra legada envia para ela mesmo que o clique não informe a conta ou indique outra; isso permite enviar à conta de administrador que recebe conversões de uma conta de cliente. Com várias contas, o clique precisa identificar a conta de envio. Regras com **Conta específica** sempre exigem correspondência exata, mesmo com uma única conta. Se faltar essa correspondência, o motivo aparece no histórico e o envio é ignorado. Alterar o rastreamento só identifica os próximos cliques. Em qualquer configuração, o negócio precisa ter seu próprio clique, mesmo que a ficha do contato já tenha uma origem no Google Ads.
+- Em **Configurações → Conversões → O que cada etapa do funil informa ao Google Ads**, escolha a ação de cada etapa aberta. A regra existente continua usando a conta padrão da conexão. Para informar a mesma etapa a contas diferentes, use **Adicionar conta nesta etapa** e informe a conta de destino e sua ação de conversão em cada regra. Informe a gerente (MCC) apenas se o acesso passar por ela. Uma regra com destino explícito exige que o ID da conta no clique do negócio corresponda exatamente ao destino; não envia quando esse ID falta ou diverge.
+- As regras de uma mesma etapa são alternativas, não uma lista de destinatários: o clique seleciona uma regra, e o CRM envia no máximo uma conversão por negócio e etapa. A mesma conta efetiva não pode ter duas regras ligadas para a mesma etapa. Pausar uma regra preserva seu histórico. Conta de destino não muda a captura do site nem a conta consultada pelo painel.
+- **A autorização de envio continua sendo a conexão nativa de conversões.** Ela precisa de permissão nas contas escolhidas. Conectar uma conta somente para relatórios não autoriza o envio por essa conta. Se o Google recusar o acesso, o diagnóstico orienta conferir o ID, a gerente e a autorização. O botão **Criar no Google**, quando disponível na instalação, usa o destino da própria regra; trocar o destino no formulário limpa o ID da ação para evitar reaproveitar uma ação de outra conta.
+- A escolha por regra cobre conversões de etapas abertas. Para negócio ganho, use **Destinos de venda por conta**, descrito abaixo. Nenhuma dessas configurações altera lances ou orçamentos.
 - A regra começa desligada. Salvar não percorre negócios antigos: apenas movimentos posteriores à configuração são elegíveis. Arrastar e mover em lote usam `lead.stage_changed`.
-- Qualificação envia uma vez por negócio, sem valor monetário; compra continua exigindo negócio ganho e valor positivo. Reentrada na etapa não gera uma segunda qualificação. Um novo negócio é outra conversão.
+- Qualificação envia uma vez por negócio, sem valor monetário; compra exige negócio ganho e respeita a configuração de valor da venda. Reentrada na etapa não gera uma segunda qualificação. Um novo negócio é outra conversão.
 - `QualifiedLead` é o nome interno do registro do Google, não um evento enviado à Meta. No Google, a ação escolhida define o resultado. A Meta tem regras de etapa próprias (seção seguinte).
+
+## Google: negócio ganho na conta do anúncio
+
+Em **Configurações → Conversões**, cadastre um destino de venda para cada conta em
+**Vendas por conta do Google Ads**. Informe a conta de anúncios, a gerente (MCC) somente
+se o acesso exigir, e a ação de venda dessa conta. Reutiliza-se a autorização de
+envio já conectada; ela precisa ter acesso às contas de destino. Autorizações
+somente de relatórios não substituem essa autorização.
+
+- O clique salvo no negócio escolhe um único destino. Um negócio ganho conserva
+  uma única identidade `Purchase`, mesmo com dois eventos de ganho ou
+  reprocessamento. Não há distribuição da mesma venda a todas as contas.
+- Um destino explícito exige correspondência exata do ID da conta. Pausá-lo
+  impede novos envios para ele, sem usar a conta padrão como substituta. Destinos
+  pausados também contam na identificação de múltiplas contas.
+- Sem destino explícito correspondente, a configuração de venda da conta padrão
+  permanece como alternativa, sujeita à guarda de conta existente. Com várias
+  contas, ID ausente ou diferente impede o envio e aparece no histórico.
+  Uma segunda conta conectada apenas para relatórios já ativa essa proteção,
+  mesmo sem destinos explícitos de venda cadastrados.
+- A ação padrão pode ficar vazia quando o destino explícito tem sua própria
+  ação. Valor e opção de telefone seguem as configurações existentes. Não há
+  nova autorização OAuth nem ampliação do envio de dados pessoais.
+- Salvar não percorre negócios antigos. O destino vale para ganhos posteriores
+  à configuração ou reativação. Para trocar a conta, pause o destino anterior e
+  adicione outro; o histórico permanece.
+  Uma pendência antiga pode ser reprocessada manualmente após conferir sua origem;
+  essa ação explícita conserva as verificações de conta e a identidade da venda.
+- Conta, MCC, ação, API e horário são registrados antes do envio. Alterar a
+  configuração depois não muda o destino de uma venda já preparada. Se houver
+  protocolo do Google, o reprocessamento consulta esse protocolo, sem nova ingestão.
+- O clique Google do negócio tem precedência sobre a ficha mutável do contato,
+  inclusive quando o primeiro toque do contato era Meta. Se o negócio registra
+  outra origem e o contato era Google, a venda fica no Histórico com
+  `origem_google_do_negocio_ausente`, sem envio ao Google ou redirecionamento para
+  a Meta. O caminho Meta continua usando a atribuição do contato; a mudança de
+  precedência deste PR se limita ao Google. O caminho
+  legado pelo contato só permanece quando o negócio não tem origem própria,
+  existe uma única conta comprovada e não há destinos explícitos de venda. Em
+  instalações com várias contas, origem ausente fica visível no histórico; o CRM
+  não adivinha a conta pelo WhatsApp ou pelo nome da unidade.
+
+Exemplo: um negócio do anúncio da conta A usa a ação de venda de A; um negócio da
+conta B usa a de B. Confira o processamento no Histórico e a atribuição à campanha
+no Google Ads. O rastreamento precisa preservar `google_customer_id` e um
+identificador de clique aceito pelo Google.
+
+Medir negócio ganho ajuda a avaliar quem fecha, mas não distingue sozinho primeira
+consulta de retorno e não muda automaticamente as metas das campanhas. Evite dois
+emissores informando a mesma venda durante uma migração de rastreador.
 
 ## Eventos por etapa para a Meta (0524)
 
 - Em **Configurações › Conversões**, com a conexão da Meta configurada, o cartão **O que cada etapa do funil informa à Meta** liga, por etapa aberta, um evento padrão: `LeadSubmitted`, `QualifiedLead`, `InitiateCheckout`, `AddToCart` ou `ViewContent` (lista em `lib/conversoes/regras-meta.ts`, repetida no CHECK da tabela). Ganho é a compra e perda não é conversão: nenhuma das duas aparece ali.
 - Sem conexão direta, com a chave **Enviar vendas pelo canal da conversa** ligada e a conversa num canal com a capacidade `reportConversion`, os cinco eventos saem pelo canal (`EVENTOS_DE_ETAPA_NO_CANAL` em `lib/conversoes/regras-meta.ts`). `QualifiedLead` e `ViewContent` entraram nessa lista em 27/10/2026, quando o provedor do canal passou a aceitá-los; antes ficavam na pendência `evento_fora_do_canal`. Para conferir o que o canal repassa hoje: `grep -A8 'EVENTOS_DE_ETAPA_NO_CANAL = \[' lib/conversoes/regras-meta.ts`.
-- O consumidor é `conversoes.etapa_meta` (`lib/conversoes/etapa-meta.handler.ts`), em `lead.stage_changed` e `ad_conversion.retry_requested`. Envia uma vez por negócio, sem valor, e só quando a atribuição do contato é da Meta (clique-para-WhatsApp, ou página com `utm_source` da Meta). Lead do Google ou orgânico sai como `etapa_sem_origem_meta`/`sem_atribuicao`, sem linha no livro-razão.
+- O consumidor é `conversoes.etapa_meta` (`lib/conversoes/etapa-meta.handler.ts`), em `lead.stage_changed` e `ad_conversion.retry_requested`. Envia uma vez por negócio, sem valor, e só quando a atribuição do contato é da Meta (clique-para-WhatsApp, ou página com `utm_source` da Meta). Lead do Google ou orgânico sai como `etapa_sem_origem_meta`/`sem_atribuicao`, sem linha no livro-razão. O mesmo vale para a origem de página **deduzida pelo horário do clique** (`origem_inferida_por: "horario"`): é palpite, aparece na ficha, e nunca vira etapa nem venda informada à Meta.
 - A chave no livro-razão é `MetaEtapa:<uuid da etapa>`; o nome que sai no fio fica em `ad_conversion_dispatches.meta_event_name`, e é ele que o reprocessamento usa — trocar o evento da etapa depois não rebatiza o que já foi registrado.
 - Trava de retroatividade: só movimentos depois de ligar a regra (ou de trocar etapa/evento, ou de religar) enviam. Código de evento de teste vale para estes eventos como para a compra.
 - O livro de envios guarda data e ação originais da qualificação. Alterar uma regra não muda a ação de qualificações já registradas. Pendências mostram evento e permitem reprocessá-lo individualmente.
@@ -94,7 +147,7 @@ Migration 0401 adiciona API da conexão e protocolo do envio, preserva RLS/grant
 4. Tela: `/app/settings/conversoes`, origem, pendência e próximo passo.
 5. Porta: navegação existente de Configurações → Conversões.
 6. Recuperação: retentativa transitória, consulta de protocolo e ação manual após 24 horas.
-7. Configuração: `_formGoogle` escolhe etapa/ação e `_formCapturaDeUtm` configura o destino; formulários existentes, escolha explícita da nova autorização e explicação quando faltam credenciais.
+7. Configuração: `_formGoogle` mantém a conexão e a compra; `_regrasGoogle` escolhe a conta e a ação de cada regra de etapa; `_formCapturaDeUtm` configura o WhatsApp de destino. Os formulários explicam a autorização necessária e apresentam falhas de configuração.
 8. Continuidade: ganho pelo humano ou pelas capacidades existentes alimenta o mesmo consumidor; falha de anúncios não interfere no atendimento.
 9. Retorno: resultado altera o registro e a pendência; pedido manual volta ao mesmo consumidor, com a mesma identidade de venda.
 10. Mapa: `docs/architecture/conversoes-de-anuncios.architecture.json`.

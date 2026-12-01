@@ -9,9 +9,16 @@
 import { z } from "zod";
 
 import { env } from "@/lib/env";
+import { TETO_ANONIMO_MAXIMO } from "../teto-do-anonimo";
 import { enderecoDaPropriaMaquina } from "@/lib/webhooks/url-publica";
 
 export const MAXIMO_DE_ORIGENS = 20;
+
+/** Formato padrão da janela do chat. */
+export const FORMATO_PADRAO = "bolha" as const;
+
+/** Posição padrão da janela do chat. */
+export const POSICAO_PADRAO = "direita" as const;
 
 /** Mesmo padrão de `fn_webchat_origens_validas`: https, host, porta opcional, sem caminho. */
 const ORIGEM_HTTPS =
@@ -53,10 +60,72 @@ export const configuracaoDoChatSchema = z
      * some (`conexaoPor` devolve `null`) e a organização continua vendo a conexão para retomar.
      */
     pausado: z.boolean().optional(),
+    /**
+     * Formato da janela do chat (F2-B). "bolha" (o que já existe), "painel"
+     * (mesma bolha, chat aberto vira painel colado na lateral, altura da tela),
+     * "embutido" (sem bolha: iframe dentro do elemento marcado por
+     * data-webchat-alvo) e "pagina" (bolha, clique abre /chat/<chave> numa
+     * nova aba). Ausente = "bolha".
+     */
+    formato: z.enum(["bolha", "painel", "embutido", "pagina"]).optional(),
+    /**
+     * Posição da janela (F2-B). "direita" ou "esquerda". Vale para "bolha",
+     * "painel" e "pagina". Ausente = "direita".
+     */
+    posicao: z.enum(["direita", "esquerda"]).optional(),
+    /**
+     * URL da imagem do avatar da janela (F2-B, Tarefa 10a). Somente https, no
+     * máximo 300 caracteres. Ausente ou "" = sem avatar.
+     */
+    avatar_url: z
+      .string()
+      .trim()
+      .max(300)
+      .refine((v) => {
+        if (v === "") return true; // "" = tirar o avatar (a aba manda em branco)
+        try {
+          return new URL(v).protocol === "https:";
+        } catch {
+          return false;
+        }
+      })
+      .optional(),
+    /**
+     * Abrir a janela sozinho após N segundos (F2-B, Tarefa 10a). 0 desliga.
+     * Intervalo 0 a 120.
+     */
+    auto_abrir_segundos: z.number().int().min(0).max(120).optional(),
+    /**
+     * Tocar som ao chegar uma resposta (F2-B, Tarefa 10a).
+     */
+    som: z.boolean().optional(),
+    /**
+     * Respostas rápidas do visitante (F2-B, Tarefa 10a). Até 5 strings, cada
+     * uma de 1 a 80 caracteres após trim.
+     */
+    respostas_rapidas: z.array(z.string().trim().min(1).max(80)).max(5).optional(),
+    /**
+     * Teto de respostas da IA para visitante anônimo (F4). Inteiro de 1 a 200; a entrada fora
+     * disso é recusada (422). Ausente = padrão 20, aplicado por `tetoDoAnonimoDoCanal`, que também
+     * trata um valor já gravado e inválido como 20: nunca "sem teto". Quem deixa telefone ou
+     * e-mail sai deste teto.
+     */
+    teto_anonimo: z
+      .number()
+      .int()
+      .min(1)
+      .max(TETO_ANONIMO_MAXIMO)
+      .optional(),
   })
   .strict();
 
 export type ConfiguracaoDoChat = z.infer<typeof configuracaoDoChatSchema>;
+
+/** Formato da janela do chat (F2-B). */
+export type FormatoDoChat = z.infer<typeof configuracaoDoChatSchema>["formato"];
+
+/** Posição da janela do chat (F2-B). */
+export type PosicaoDoChat = z.infer<typeof configuracaoDoChatSchema>["posicao"];
 
 /**
  * A lista de domínios que podem abrir o widget. Normaliza para minúsculas e tira duplicatas.
