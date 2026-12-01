@@ -23,10 +23,25 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
-import { ChatText, InstagramLogo, MessengerLogo, TelegramLogo, WhatsappLogo } from "@/lib/ui/icons";
+import {
+  ChatCircle,
+  ChatText,
+  InstagramLogo,
+  MessengerLogo,
+  TelegramLogo,
+  TiktokLogo,
+  WhatsappLogo,
+} from "@/lib/ui/icons";
 
 /** As redes que o produto sabe desenhar. Rede nova entra aqui E em `channelBrand`. */
-export type CanalConhecido = "whatsapp" | "instagram" | "messenger" | "telegram" | "sms";
+export type CanalConhecido =
+  | "whatsapp"
+  | "instagram"
+  | "messenger"
+  | "telegram"
+  | "tiktok"
+  | "webchat"
+  | "sms";
 
 export interface MarcaDeCanal {
   /** `unknown` é o fallback: sem ícone, cor neutra, rótulo genérico. */
@@ -37,6 +52,18 @@ export interface MarcaDeCanal {
   cor: string;
   Icone: PhosphorIcon | null;
 }
+
+/**
+ * A ordem em que a paleta aparece em Configurações › Notificações: as redes que
+ * mais chegam primeiro, o resto depois. A cor é a mesma da faixa do aviso — a
+ * tela que escolhe mostra o que vai ver.
+ */
+export const CANAIS_NA_PALETA: readonly CanalConhecido[] = [
+  "whatsapp",
+  "telegram",
+  "instagram",
+  "messenger",
+];
 
 const MARCAS: Record<CanalConhecido, MarcaDeCanal> = {
   whatsapp: {
@@ -62,6 +89,24 @@ const MARCAS: Record<CanalConhecido, MarcaDeCanal> = {
     rotulo: "Telegram",
     cor: "var(--color-canal-telegram)",
     Icone: TelegramLogo,
+  },
+  // TikTok (A21, fatia 1): a marca existe antes do atendimento — o canal segue
+  // `inbox: false` no catálogo, então nenhuma conversa chega com esta marca ainda.
+  // Fica FORA de `CANAIS_NA_PALETA` de propósito: a paleta de Configurações lista
+  // as redes que já geram aviso, e a do TikTok entra junto com o atendimento.
+  tiktok: {
+    id: "tiktok",
+    rotulo: "TikTok",
+    cor: "var(--color-canal-tiktok)",
+    Icone: TiktokLogo,
+  },
+  // Chat no site (Spec 36): não é rede social, então não tem logo de marca. O
+  // balão de conversa do mesmo pacote de ícones é o que a conversa do site é.
+  webchat: {
+    id: "webchat",
+    rotulo: "Chat no site",
+    cor: "var(--color-canal-webchat)",
+    Icone: ChatCircle,
   },
   // SMS (#4415): não é marca de ninguém — o ícone é o balão de texto genérico,
   // e o rótulo é igual em todo idioma.
@@ -103,4 +148,19 @@ export function rotuloAcessivelDoCanal(marca: MarcaDeCanal, idioma: Idioma): str
   const nome = traduzir(marca.rotulo, idioma);
   if (marca.id === "unknown") return nome;
   return `${traduzir("Canal", idioma)}: ${nome}`;
+}
+
+/**
+ * O corpo do aviso com o nome do canal na FRENTE ("WhatsApp · Foto").
+ *
+ * Cor não é o único sinal (WCAG 1.4.1): quem é daltônico, quem está no sol e
+ * quem ouve a tela precisa da mesma informação em palavra. O prefixo some
+ * quando o canal não é conhecido — "Canal · Foto" não informa nada e só
+ * empurraria a prévia para fora do toast.
+ */
+export function descricaoComCanal(body: string, canal: string | null | undefined, idioma: Idioma): string {
+  const marca = marcaDoCanal(canal);
+  if (marca.id === "unknown") return body;
+  const nome = traduzir(marca.rotulo, idioma);
+  return body ? `${nome} · ${body}` : nome;
 }

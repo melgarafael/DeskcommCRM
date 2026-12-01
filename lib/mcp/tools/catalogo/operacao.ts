@@ -81,7 +81,7 @@ export const TOOLS_OPERACAO = declararTools([
     category: "write",
     rotulo: "Renomear ou reordenar uma etapa",
     explicacao:
-      "Troca o nome de uma coluna do funil, muda o lugar dela na ordem, define em qual delas o negócio é dado como fechado ou perdido, ajusta a chance de fechamento que a previsão do funil usa e define há quanto tempo sem movimento a etapa é considerada esfriando.",
+      "Troca o nome de uma coluna do funil, muda o lugar dela na ordem, define em qual delas o negócio é dado como fechado ou perdido, ajusta a chance de fechamento que a previsão do funil usa, define há quanto tempo sem movimento a etapa é considerada esfriando e escreve o critério da etapa, o texto que diz quando um negócio entra nela.",
     oQueToca: "Funil de vendas",
     risco: "atencao",
     pacotes: ["organizar"],
@@ -151,6 +151,16 @@ export const TOOLS_OPERACAO = declararTools([
     explicacao:
       "Mostra os últimos contatos que entraram por uma origem e quais informações vieram, para descobrir por que algo não chegou como devia.",
     oQueToca: "Entrada automática de contatos",
+    risco: "seguro",
+    pacotes: ["organizar"],
+  },
+  {
+    name: "crm_get_channel_status",
+    category: "read",
+    rotulo: "Ver se o WhatsApp está conectado",
+    explicacao:
+      "Mostra se cada número de WhatsApp está conectado, o motivo quando caiu e desde quando, para avisar quem precisa reconectar com o celular.",
+    oQueToca: "Conexão do WhatsApp",
     risco: "seguro",
     pacotes: ["organizar"],
   },

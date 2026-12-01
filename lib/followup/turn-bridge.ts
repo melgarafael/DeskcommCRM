@@ -57,7 +57,7 @@ export type TurnResult =
    * turno já re-agendou o job para esse instante — o que falta é o enrollment
    * saber disso. Ver `EVENTO_ACAO_ADIADA` em node-handlers.ts.
    */
-  | { kind: "deferred"; until: Date; reason: string }
+  | { kind: "deferred"; until: Date; reason: string; janelaRegulatoria?: boolean }
   /** Plano de tempo do fluxo inteiro, proposto no acionamento — cru, antes do clamp. */
   | { kind: "planned"; propostas: PropostaDeEspera[]; modelo: string };
 
@@ -199,7 +199,15 @@ export async function completeTurnForEnrollment(
     const evento = {
       node_id: node.id,
       event_type: EVENTO_ACAO_ADIADA,
-      payload: { until: result.until.toISOString(), next_eval_at: voltaEm.toISOString(), reason: result.reason },
+      payload: {
+        until: result.until.toISOString(),
+        next_eval_at: voltaEm.toISOString(),
+        reason: result.reason,
+        // O ESCOPO vai junto com o motivo: é o que permite o dossiê não culpar
+        // a janela de 24 h numa conexão por QR. Quem sabe o provedor é o turno
+        // que adiou (ele já leu o canal); a ponte só transporta.
+        janela_regulatoria: result.janelaRegulatoria !== false,
+      },
       idempotency_key: `${node.id}:${enrollment.steps_taken}:adiado:${jobId ?? "inline"}:${result.reason}:${result.until.toISOString()}`,
     };
     await db.assertServiceBoundary?.(enrollment);
@@ -251,7 +259,7 @@ export async function completeTurnForEnrollment(
     if (!edge) throw new Error(`action node "${node.id}" sem aresta 'always' de saída`);
     await applyStep(
       "action_sent",
-      {},
+      jobId ? { job_id: jobId } : {},
       { current_node_id: edge.target, status: "active", next_eval_at: now.toISOString() },
     );
     return;
@@ -387,8 +395,10 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
         stage_id: string | null;
         tags: string[];
         custom_fields: Record<string, unknown> | null;
+        /** #5350 — motivo da perda, para a condição «Motivo da perda». */
+        lost_reason: string | null;
       }>(
-        `select stage_id, tags, custom_fields from crm_leads where organization_id = $1 and contact_id = $2
+        `select stage_id, tags, custom_fields, lost_reason from crm_leads where organization_id = $1 and contact_id = $2
          order by updated_at desc limit 1`,
         [orgId, contactId],
       );
@@ -399,6 +409,8 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
       const lead = leads[0];
       return {
         lead_stage: lead?.stage_id ?? null,
+        // #5350 — motivo da perda do MESMO card que a etapa (ver `engine.ts`).
+        lost_reason: lead?.lost_reason ?? null,
         // #4586 — as duas caixas. A campanha de prospecção põe a etiqueta do
         // nicho no CONTATO (`marcarEtiquetasDaCampanha`); o #4606 copia para o
         // card, mas só no nascimento. Ver `etiquetas-do-lead.ts`.

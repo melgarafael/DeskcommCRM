@@ -155,8 +155,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (salvo.error) {
     const limite = traduzirLimiteDoPlano(salvo.error, authz.user.idioma);
     if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
-    // O índice `channel_sessions_twilio_phone_number_sid_ativo_unique` (um
-    // número, uma conexão ativa): o mesmo número já está conectado noutra
+    // O índice único "um número, uma conexão ativa" (ou o de uma conexão de
+    // SMS por organização): o mesmo número já está conectado noutra
     // organização, ou um segundo clique gravou primeiro. O texto do Postgres
     // não vai para a tela.
     if (salvo.codigo === "23505") {

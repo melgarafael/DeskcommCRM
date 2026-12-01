@@ -5,6 +5,7 @@
 import { datafyAdapter } from "./adapters/datafy";
 import { metaCloudAdapter } from "./adapters/meta-cloud";
 import { telegramAdapter } from "./adapters/telegram";
+import { webchatAdapter } from "./adapters/webchat";
 import { wahaAdapter } from "./adapters/waha";
 import { socialAdapter } from "./social/adapter";
 import { twilioAdapter } from "./adapters/twilio";
@@ -23,6 +24,7 @@ const ADAPTERS: Record<ProviderDeMensagem, ChannelAdapter | null> = {
   datafy: datafyAdapter,
   telegram: telegramAdapter,
   twilio: twilioAdapter,
+  webchat: webchatAdapter,
 };
 
 /**

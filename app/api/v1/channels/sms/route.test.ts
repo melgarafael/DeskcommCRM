@@ -175,7 +175,7 @@ describe("reconectar com outro número (achado 1 da revisão de 26/11)", () => {
     h.ligado = true;
     h.existente = ANTIGA;
     h.erroAoGravar = {
-      error: 'duplicate key value violates unique constraint "channel_sessions_twilio_phone_number_sid_ativo_unique"',
+      error: 'duplicate key value violates unique constraint "um_numero_uma_conexao"',
       codigo: "23505",
     };
     const r = await conectar();

@@ -27,10 +27,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 import { audit } from "@/lib/audit";
 import { corpoDaLocalizacao } from "@/lib/messaging/localizacao";
+import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { emitirTelefoneGanho } from "@/lib/contacts/telefone-ganho";
+import {
+  ehCanalDeIdentidade,
+  normalizarIdentificador,
+  type CanalDeIdentidade,
+} from "@/lib/contacts/identidades";
 
 import { extrairAtribuicaoMeta } from "@/lib/channels/atribuicao-de-anuncio-oficial";
 import { estamparAtribuicaoDoContato, metadataDoAnuncio } from "@/lib/leads/atribuicao-de-anuncio";
@@ -198,6 +204,13 @@ export async function ingestZernioInbound(
     input.channelSessionId,
   );
   if (existente) {
+    if (
+      await ehEcoDeEnvioInstitucional(admin, input.organizationId, existente.id, msg, {
+        canalSocial: Boolean(input.socialMessage),
+      })
+    ) {
+      return { status: "duplicate", conversationId: existente.id };
+    }
     /** Preenchido quando a pausa da IA falhou — sobe no resultado (#534). */
     let pausaDaIANaoGravada: MotivoDaPausaNaoGravada | undefined;
     if (input.socialMessage) {
@@ -319,7 +332,7 @@ export async function ingestZernioInbound(
   }
 
   const contactId = input.socialMessage
-    ? await upsertSocialContact(admin, input.organizationId, identity, msg.identity.displayName)
+    ? await contatoDaRedeSocial(admin, input.organizationId, identity, msg.identity.displayName, input.socialMessage)
     : await upsertContact(admin, input.organizationId, msg, identity);
   if (!contactId) return { status: "ignored", reason: "contato_nao_resolvido" };
 
@@ -347,6 +360,14 @@ export async function ingestZernioInbound(
       .eq("organization_id", input.organizationId)
       .eq("id", conversationId);
     if (error) throw new Error("social_conversation_update_failed");
+  }
+
+  if (
+    await ehEcoDeEnvioInstitucional(admin, input.organizationId, conversationId, msg, {
+      canalSocial: Boolean(input.socialMessage),
+    })
+  ) {
+    return { status: "duplicate", conversationId };
   }
 
   const eco = await ecoDeTransmissao(admin, input.organizationId, msg, contactId);
@@ -939,6 +960,71 @@ function ehRespostaManual(msg: ZernioInboundMessage): boolean {
   return msg.direction === "outbound" && !ehDeTransmissao(msg) && msg.sentVia !== "api";
 }
 
+const JANELA_DO_ECO_INSTITUCIONAL_MS = 5 * 60_000;
+const STATUS_DE_ENVIO_INSTITUCIONAL = ["queued", "sending", "sent"];
+
+/**
+ * Reconhece o eco de uma mensagem institucional enviada pelo próprio CRM
+ * (`sent_via = "system"`, `metadata.dispatch_mode = "institutional"`) antes que
+ * o webhook grave uma segunda linha `external_device` ou carimbe
+ * `last_outbound_at`, `unread_count_for_assignee` e `awaiting_since`.
+ */
+async function ehEcoDeEnvioInstitucional(
+  admin: SupabaseClient,
+  organizationId: string,
+  conversationId: string,
+  msg: ZernioInboundMessage,
+  opts: { canalSocial: boolean },
+): Promise<boolean> {
+  if (msg.direction !== "outbound" || msg.kind !== "message" || ehDeTransmissao(msg)) {
+    return false;
+  }
+  const desde = new Date(Date.now() - JANELA_DO_ECO_INSTITUCIONAL_MS).toISOString();
+  const { data, error } = await admin
+    .from("messages")
+    .select("id, body, type, external_id, status, metadata, sent_via")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", conversationId)
+    .eq("direction", "outbound")
+    .eq("sent_via", "system")
+    .in("status", STATUS_DE_ENVIO_INSTITUCIONAL)
+    .gte("updated_at", desde)
+    .limit(20);
+
+  if (error || !Array.isArray(data)) return false;
+
+  const textoDoEco = (msg.text ?? "").trim();
+  const temMidiaOuPino = msg.attachments.length > 0 || msg.location != null;
+
+  for (const linha of data) {
+    const l = linha as {
+      body?: string | null;
+      type?: string | null;
+      external_id?: string | null;
+      metadata?: unknown;
+      sent_via?: string | null;
+    };
+    if (l.sent_via && l.sent_via !== "system") continue;
+    if (!ehMensagemInstitucional(l.metadata)) continue;
+    if (l.external_id != null && l.external_id === msg.externalId) return true;
+    if (l.external_id != null) continue;
+
+    // WhatsApp pelo Zernio marca `sentVia = "api"` para envios pela API; em
+    // redes sociais o parser não recebe `sentVia`.
+    if (!opts.canalSocial && msg.sentVia !== "api") continue;
+
+    if (l.type === "template") return true;
+    if (temMidiaOuPino) {
+      if ((l.type ?? "text") !== "text") return true;
+      continue;
+    }
+    const gravado = (l.body ?? "").trim();
+    if (textoDoEco.length > 0 && gravado === textoDoEco) return true;
+  }
+
+  return false;
+}
+
 /** A campanha e o destinatário do eco, quando ele é de uma transmissão de campanha. */
 async function ecoDeTransmissao(
   admin: SupabaseClient,
@@ -1027,6 +1113,82 @@ export async function aplicarEdicaoZernio(
     .select("id");
 
   return (data ?? []).length > 0 ? "aplicado" : "sem_alvo";
+}
+
+/** A identidade que a DM entrega, na forma que `contact_identities` grava. */
+function identidadeDaDm(
+  social: SocialMessage,
+): { canal: CanalDeIdentidade; identificador: string } | null {
+  if (!ehCanalDeIdentidade(social.platform)) return null;
+  const identificador = normalizarIdentificador(social.platform, social.participantId);
+  return identificador ? { canal: social.platform, identificador } : null;
+}
+
+/**
+ * A ficha de quem escreveu pela rede social (#3764, fatia 1).
+ *
+ * Procura PRIMEIRO em `contact_identities`, porque é lá que a fusão deixa a
+ * identidade da ficha absorvida: `fn_mesclar_contatos` reponta a linha para a
+ * vencedora, enquanto o `social_identity` da absorvida só é herdado quando a
+ * vencedora não tem o seu. Sem esta busca, a próxima conversa daquela pessoa
+ * não achava ficha viva e criava uma nova — a duplicata que a fusão desfez.
+ *
+ * Achada a ficha pelo `social_identity` (ou criada), grava a identidade, para
+ * que a próxima busca e a próxima fusão já a encontrem na tabela. As fichas de
+ * antes da migration 9419 entram pela carga inicial dela.
+ *
+ * O identificador é o id do participante, e não o `@`: o `@` vem nulo às vezes
+ * e a pessoa pode trocá-lo; o id é a âncora que `social_identity` já usa.
+ * ponytail: a chave não leva a conta conectada (o `social_identity` leva) —
+ * assume que a rede não repete o id de participante entre duas contas; se
+ * repetir, a tabela ganha a coluna da conta e o unique passa a incluí-la.
+ */
+async function contatoDaRedeSocial(
+  admin: SupabaseClient,
+  org: string,
+  identity: string,
+  name: string | null,
+  social: SocialMessage,
+): Promise<string> {
+  const perfil = identidadeDaDm(social);
+  if (perfil) {
+    const { data, error } = await admin
+      .from("contact_identities")
+      .select("contact_id, contacts!inner(id)")
+      .eq("organization_id", org)
+      .eq("canal", perfil.canal)
+      .eq("identificador", perfil.identificador)
+      // A fusão reponta a linha, mas a ficha MESCLADA continua não sendo alvo
+      // (o mesmo motivo de `upsertSocialContact` logo abaixo).
+      .is("contacts.is_merged_into", null)
+      .maybeSingle();
+    if (error) throw new Error("social_identity_lookup_failed");
+    const dono = (data as { contact_id?: unknown } | null)?.contact_id;
+    if (typeof dono === "string") return dono;
+  }
+
+  const contactId = await upsertSocialContact(admin, org, identity, name);
+  if (perfil) {
+    const { error } = await admin.from("contact_identities").insert({
+      organization_id: org,
+      contact_id: contactId,
+      canal: perfil.canal,
+      identificador: perfil.identificador,
+    });
+    // 23505: a primeira mensagem concorrente já gravou. Qualquer outra falha
+    // não derruba a ingestão — a ficha já está resolvida pelo `social_identity`
+    // e a próxima DM tenta gravar de novo —, mas fica no log.
+    if (error && error.code !== "23505") {
+      logger.error("zernio: identidade da rede social não gravada", {
+        organization_id: org,
+        contact_id: contactId,
+        canal: perfil.canal,
+        code: error.code,
+        detail: error.message,
+      });
+    }
+  }
+  return contactId;
 }
 
 /** Concurrent first messages share a database uniqueness constraint. */

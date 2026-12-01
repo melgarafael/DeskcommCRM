@@ -53,6 +53,9 @@ const FONTE: Record<ProviderDeMensagem, FonteDeTemplates | null> = {
   telegram: null,
   // SMS (#4415): texto livre a qualquer hora, sem definição aprovada a listar.
   twilio: null,
+  // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Não há
+  // definição aprovada a listar.
+  webchat: null,
 };
 
 /** `null` quando este canal não trabalha com definições aprovadas. */
