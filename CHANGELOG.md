@@ -34,7 +34,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   sempre. O WAHA só usa o valor se ele for mais novo que o embutido; `true` em
   `WAHA_NOWEB_WA_VERSION_FORCE` força o uso mesmo assim.
 
-  Contribuição de @lebaneseforas-byte.
+  Contribuição de @lebaneseforas-byte (#5529).
 
 ### Alterado
 
@@ -46,7 +46,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5443), a partir da issue #5422.
 
 ### Corrigido
 
@@ -54,7 +54,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   No card de Progresso, uma campanha enviando que ainda não mandou nenhuma mensagem passa a dizer o que segura a fila: se nenhum número dela está conectado, a tela nomeia os números e manda reconectar em Conexões; se os números estão no ar, aponta o ritmo (janela do número, aquecimento ou teto diário) e onde conferir. A campanha agendada só recebe o aviso de número desconectado, porque antes do horário quem segura é o agendamento.
 
-  Conserto de @webtecnica.
+  Conserto de @webtecnica (#5445).
 
 - **O instalador single-server avisa quando falta disco antes de baixar as imagens do Supabase** O modo single-server baixa cerca de 9 GB de imagens do Supabase. Sem espaço,
   a falta só aparecia no meio do download. Agora o instalador mede o disco livre
@@ -63,7 +63,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Contribuição de @webtecnica (#5467).
 
-- **O WhatsApp por QR Code volta a conectar depois que o WhatsApp recusou a versão antiga do WAHA** Desde 30/11/2026 o WhatsApp recusa a versão do WhatsApp Web que vinha dentro do WAHA 2026.7.2, a que o instalador fixava: os números conectados por QR Code caíam logo depois de "conectando" e nem um número novo conseguia gerar o QR. O WAHA padrão passa a ser o 2026.10.1, e ele agora busca sozinho, ao ligar, a versão atual do WhatsApp Web, para a próxima recusa do WhatsApp não derrubar a conexão de novo. Quem atualiza não precisa fazer nada: a atualização troca a imagem do WAHA que o próprio instalador tinha gravado no `.env` (em x86 e em ARM64) e avisa numa linha. Uma imagem do WAHA escolhida por você, WAHA Plus inclusive, fica como está: se ela for anterior à 2026.8.1, troque a tag por uma mais nova ou fixe a versão do WhatsApp Web como abaixo. Quem precisar fixar uma versão do WhatsApp Web põe `WAHA_NOWEB_WA_VERSION=2.3000.x` no `.env`. Conserto de @Jutaosorio.
+- **O WhatsApp por QR Code volta a conectar depois que o WhatsApp recusou a versão antiga do WAHA** Desde 30/11/2026 o WhatsApp recusa a versão do WhatsApp Web que vinha dentro do WAHA 2026.7.2, a que o instalador fixava: os números conectados por QR Code caíam logo depois de "conectando" e nem um número novo conseguia gerar o QR. O WAHA padrão passa a ser o 2026.10.1, e ele agora busca sozinho, ao ligar, a versão atual do WhatsApp Web, para a próxima recusa do WhatsApp não derrubar a conexão de novo. Quem atualiza não precisa fazer nada: a atualização troca a imagem do WAHA que o próprio instalador tinha gravado no `.env` (em x86 e em ARM64) e avisa numa linha. Uma imagem do WAHA escolhida por você, WAHA Plus inclusive, fica como está: se ela for anterior à 2026.8.1, troque a tag por uma mais nova ou fixe a versão do WhatsApp Web como abaixo. Quem precisar fixar uma versão do WhatsApp Web põe `WAHA_NOWEB_WA_VERSION=2.3000.x` no `.env`. Conserto de @Jutaosorio (#5549).
 
 ## [1.130.0] — 2026-12-01
 
