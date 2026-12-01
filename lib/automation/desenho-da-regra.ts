@@ -267,7 +267,10 @@ export function telaDoGatilho(config: unknown): TelaDoGatilho {
       ? { pipeline_id: data.pipeline_id, campo: data.campo, dias: String(data.dias) }
       : { pipeline_id: "", campo: "", dias: DIAS_PADRAO },
     tempo: {
-      dias: tempo ? String(tempo.dias) : DIAS_PADRAO,
+      // Janela em HORAS (#5356) não tem `dias`: o campo abre vazio, como o
+      // `repetirAposHoras` fora da régua — a tela não inventa um N que o motor
+      // não vai respeitar, e o editor não converte 12h em 1 dia ao salvar.
+      dias: tempo ? (tempo.dias === null ? "" : String(tempo.dias)) : DIAS_PADRAO,
       direcao: silencio ? silencio.direcao : "da_equipe",
       proteger_pela_agenda: tempo ? tempo.proteger_pela_agenda : false,
     },
