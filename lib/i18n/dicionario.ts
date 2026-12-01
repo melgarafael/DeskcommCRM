@@ -21930,6 +21930,12 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível falar com a conta de SMS agora. Tente de novo em instantes.": {
     es: "No fue posible comunicarse con la cuenta de SMS ahora. Inténtalo de nuevo en unos instantes.",
   },
+  "Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro.": {
+    es: "Este número ya está conectado al SMS. Actualiza la página; si está en otra cuenta del CRM, desconéctalo allí primero.",
+  },
+  "Não foi possível gravar a conexão de SMS agora. Tente de novo em instantes.": {
+    es: "No fue posible guardar la conexión de SMS ahora. Inténtalo de nuevo en unos instantes.",
+  },
   "SMS": { es: "SMS" },
   "Account SID": { es: "Account SID" },
   "Auth Token": { es: "Auth Token" },

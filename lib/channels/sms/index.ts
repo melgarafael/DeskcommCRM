@@ -14,6 +14,7 @@ export { ROTULO_DO_CANAL_SMS } from "./credentials";
 export { acharSessaoDeSms, salvarSessaoDeSms, type SessaoDeSms } from "./session";
 export {
   encerrarConexaoDeSms,
+  prepararSolturaDoNumeroAnterior,
   soltarNumeroAnterior,
   type EncerramentoDoSms,
   type SolturaDoNumeroAnterior,

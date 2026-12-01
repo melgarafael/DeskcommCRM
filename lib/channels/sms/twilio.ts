@@ -51,6 +51,11 @@ export type MotivoDaRecusa =
   | "credencial"
   /** Número de origem não registrado para envio comercial nos EUA (A2P 10DLC). */
   | "remetente_nao_registrado"
+  /**
+   * A conta do fornecedor foi suspensa entre o envio e a entrega, quase sempre
+   * por saldo. Reconectar não resolve: é recarregar a conta.
+   */
+  | "conta_suspensa"
   | "outro";
 
 /** Códigos documentados do fornecedor → categoria. O que não está aqui é `outro`. */
@@ -64,6 +69,7 @@ const CATEGORIA_DO_CODIGO: Record<number, MotivoDaRecusa> = {
   20003: "credencial",
   20005: "credencial",
   30034: "remetente_nao_registrado",
+  30002: "conta_suspensa",
 };
 
 export function motivoDaRecusa(codigo: number | null, httpStatus: number): MotivoDaRecusa {

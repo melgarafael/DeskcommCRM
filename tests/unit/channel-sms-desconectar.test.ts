@@ -5,7 +5,7 @@ vi.mock("@/lib/webhooks/secrets", () => ({
   decryptWebhookSecret: vi.fn(async (_admin: unknown, cifrado: string) => (cifrado === "ilegivel" ? null : "chave-da-conta")),
 }));
 
-import { encerrarConexaoDeSms, soltarNumeroAnterior } from "@/lib/channels/sms";
+import { encerrarConexaoDeSms, prepararSolturaDoNumeroAnterior, soltarNumeroAnterior } from "@/lib/channels/sms";
 
 // Montados em pedaços: o literal inteiro tem a forma de id real e o scanner
 // de segredos do GitHub recusa o push. São falsos.
@@ -97,5 +97,17 @@ describe("soltar o número anterior ao trocar de número", () => {
     expect(await soltarNumeroAnterior(adminComLinha(LINHA), { ...base, contaAnterior: CONTA, credenciaisNovas: NOVAS }, f)).toBe(
       "falhou",
     );
+  });
+
+  it("em dois tempos: preparar lê a chave e não chama o fornecedor; só a soltura chama", async () => {
+    const ANTIGA = "AC" + "9".repeat(32);
+    const f = vi.fn(async () => new Response("{}", { status: 200 }));
+    const admin = adminComLinha(LINHA) as unknown as { from: ReturnType<typeof vi.fn> };
+    const soltar = await prepararSolturaDoNumeroAnterior(admin as never, { ...base, contaAnterior: ANTIGA, credenciaisNovas: NOVAS }, f);
+    expect(admin.from).toHaveBeenCalledTimes(1);
+    expect(f).not.toHaveBeenCalled();
+    expect(await soltar()).toBe("desfeito");
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(admin.from).toHaveBeenCalledTimes(1);
   });
 });

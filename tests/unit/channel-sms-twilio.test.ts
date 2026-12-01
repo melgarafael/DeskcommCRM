@@ -157,6 +157,7 @@ describe("categoria da recusa", () => {
   it("usa o código quando conhece, e o status HTTP quando não", () => {
     expect(motivoDaRecusa(21610, 400)).toBe("destinatario_descadastrado");
     expect(motivoDaRecusa(30034, 400)).toBe("remetente_nao_registrado");
+    expect(motivoDaRecusa(30002, 0)).toBe("conta_suspensa");
     expect(motivoDaRecusa(null, 429)).toBe("desacelerar");
     expect(motivoDaRecusa(99999, 401)).toBe("credencial");
     expect(motivoDaRecusa(99999, 500)).toBe("outro");

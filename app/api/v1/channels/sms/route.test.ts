@@ -15,6 +15,9 @@ const h = vi.hoisted(() => ({
   existente: null as null | Record<string, unknown>,
   solturas: [] as Array<Record<string, unknown>>,
   nomeGravado: null as string | null,
+  /** A ordem dos efeitos: "prepara", "grava", "solta". */
+  passos: [] as string[],
+  erroAoGravar: null as null | { error: string; codigo: string | null },
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({
@@ -47,13 +50,19 @@ vi.mock("@/lib/channels/sms", () => ({
   },
   salvarSessaoDeSms: async (_db: unknown, input: { displayName: string }) => {
     h.gravacoes++;
+    h.passos.push("grava");
+    if (h.erroAoGravar) return { ...h.erroAoGravar, channelSessionId: null, webhookPathToken: null };
     h.nomeGravado = input.displayName;
-    return { error: null, channelSessionId: "s1", webhookPathToken: "tok" };
+    return { error: null, codigo: null, channelSessionId: "s1", webhookPathToken: "tok" };
   },
   apontarRecebimentoDoNumero: async () => ({ ok: true }),
-  soltarNumeroAnterior: async (_db: unknown, input: Record<string, unknown>) => {
-    h.solturas.push(input);
-    return "desfeito";
+  prepararSolturaDoNumeroAnterior: async (_db: unknown, input: Record<string, unknown>) => {
+    h.passos.push("prepara");
+    return async () => {
+      h.passos.push("solta");
+      h.solturas.push(input);
+      return "desfeito";
+    };
   },
 }));
 
@@ -81,6 +90,8 @@ beforeEach(() => {
   h.existente = null;
   h.solturas = [];
   h.nomeGravado = null;
+  h.passos = [];
+  h.erroAoGravar = null;
 });
 
 describe("/api/v1/channels/sms com o módulo desligado", () => {
@@ -131,7 +142,7 @@ describe("reconectar com outro número (achado 1 da revisão de 26/11)", () => {
     archivedAt: null,
   };
 
-  it("solta o número anterior ANTES de gravar o novo, com a conta antiga e a chave nova à mão", async () => {
+  it("lê a chave antes de gravar e só solta o número anterior DEPOIS de gravar o novo, com a conta antiga e a chave nova à mão", async () => {
     h.ligado = true;
     h.existente = ANTIGA;
     const r = await conectar();
@@ -146,6 +157,33 @@ describe("reconectar com outro número (achado 1 da revisão de 26/11)", () => {
       },
     ]);
     expect(h.gravacoes).toBe(1);
+    expect(h.passos).toEqual(["prepara", "grava", "solta"]);
+  });
+
+  it("a gravação falha: o número anterior NÃO é solto, e continua recebendo (bloqueador da revisão de 30/11)", async () => {
+    h.ligado = true;
+    h.existente = ANTIGA;
+    h.erroAoGravar = { error: "connection terminated", codigo: null };
+    const r = await conectar();
+    expect(r.status).toBe(500);
+    expect(h.passos).toEqual(["prepara", "grava"]);
+    expect(h.solturas).toEqual([]);
+    expect(JSON.stringify(await r.json())).not.toContain("connection terminated");
+  });
+
+  it("o número já tem conexão ativa (23505): 409 com frase para a pessoa, sem o texto do Postgres, e nada é solto", async () => {
+    h.ligado = true;
+    h.existente = ANTIGA;
+    h.erroAoGravar = {
+      error: 'duplicate key value violates unique constraint "channel_sessions_twilio_phone_number_sid_ativo_unique"',
+      codigo: "23505",
+    };
+    const r = await conectar();
+    expect(r.status).toBe(409);
+    const corpo = JSON.stringify(await r.json());
+    expect(corpo).toContain("já está conectado ao SMS");
+    expect(corpo).not.toContain("duplicate key");
+    expect(h.solturas).toEqual([]);
   });
 
   it("o rótulo da conexão nasce do número novo, e não fica com o do antigo", async () => {

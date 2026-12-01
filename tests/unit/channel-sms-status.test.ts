@@ -122,6 +122,14 @@ function aviso(estado: string, codigo = "") {
 }
 
 describe("o desfecho chega à mensagem", () => {
+  it("conta suspensa (30002) diz que é saldo, e que reconectar não resolve", async () => {
+    const { admin, updates } = adminQueRegistra();
+    await aplicarAvisoDeStatus(admin, { ...ENTRADA, aviso: aviso("undelivered", "30002") });
+    expect(updates[0]?.valores).toMatchObject({ status: "failed", error_code: "sms_conta_suspensa" });
+    expect(String(updates[0]?.valores.error_message)).toContain("falta de saldo");
+    expect(String(updates[0]?.valores.error_message)).toContain("código 30002");
+  });
+
   it("recusa da operadora vira failed com a categoria, só na mensagem outbound desta conexão, sem sobrescrever failed", async () => {
     const { admin, updates } = adminQueRegistra();
     const r = await aplicarAvisoDeStatus(admin, { ...ENTRADA, aviso: aviso("undelivered", "30003") });

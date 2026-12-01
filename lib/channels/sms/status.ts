@@ -40,9 +40,13 @@ export async function aplicarAvisoDeStatus(
   const update: Record<string, unknown> = { status: aviso.desfecho, updated_at: agora };
   if (aviso.desfecho === "failed") {
     update.error_code = codigoDaFalha(aviso);
-    update.error_message = `A operadora não entregou o SMS (${aviso.motivo ?? "outro"}${
-      aviso.codigo !== null ? `, código ${aviso.codigo}` : ""
-    }).`;
+    const codigo = aviso.codigo !== null ? `, código ${aviso.codigo}` : "";
+    // Conta suspensa pede uma ação que a categoria crua não diz: o operador
+    // olharia a conexão, e o que falta é saldo na conta do fornecedor.
+    update.error_message =
+      aviso.motivo === "conta_suspensa"
+        ? `A conta de SMS está suspensa, em geral por falta de saldo. Recarregue a conta no fornecedor; reconectar não resolve (conta_suspensa${codigo}).`
+        : `A operadora não entregou o SMS (${aviso.motivo ?? "outro"}${codigo}).`;
   }
 
   // O que cada desfecho pode sobrescrever. `failed` nunca é sobrescrito, e

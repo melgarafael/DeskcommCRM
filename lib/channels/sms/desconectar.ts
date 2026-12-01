@@ -62,8 +62,8 @@ export async function encerrarConexaoDeSms(
 export type SolturaDoNumeroAnterior = "desfeito" | "sem_credencial" | "falhou";
 
 /**
- * Reconectar com OUTRO número: devolve o recebimento do número ANTERIOR antes
- * de a conexão passar a ser do novo.
+ * Reconectar com OUTRO número: devolve o recebimento do número ANTERIOR quando
+ * a conexão passa a ser do novo.
  *
  * A conexão é uma linha só por organização, e reconectar reaproveita o mesmo
  * `webhook_path_token`. Sem isto, o número antigo continuava apontado para a
@@ -71,13 +71,16 @@ export type SolturaDoNumeroAnterior = "desfeito" | "sem_credencial" | "falhou";
  * `ignored` com 200 — o fornecedor dava por entregue e o SMS não entrava em
  * lugar nenhum.
  *
- * Chamado ANTES de gravar a conexão nova, porque a chave da conta antiga mora
- * na linha. Mesma conta: vale a chave nova, que quem chama acabou de conferir.
- * Conta diferente: a chave gravada, decifrada só para esta chamada.
+ * Em dois tempos, porque a chave da conta antiga mora na linha e a soltura não
+ * se desfaz: `prepararSolturaDoNumeroAnterior` lê a chave ANTES de gravar a
+ * conexão nova, e a soltura devolvida só roda DEPOIS de a gravação dar certo.
+ * Se a gravação falhar, o número antigo continua conectado e recebendo.
+ * Mesma conta: vale a chave nova, que quem chama acabou de conferir. Conta
+ * diferente: a chave gravada, decifrada só para esta chamada.
  * Best-effort, como a desconexão: falhar aqui não impede a troca, só fica no
  * log e na auditoria.
  */
-export async function soltarNumeroAnterior(
+export async function prepararSolturaDoNumeroAnterior(
   admin: SupabaseClient,
   input: {
     organizationId: string;
@@ -87,11 +90,10 @@ export async function soltarNumeroAnterior(
     credenciaisNovas: { accountSid: string; authToken: string };
   },
   fetchImpl: typeof fetch = fetch,
-): Promise<SolturaDoNumeroAnterior> {
+): Promise<() => Promise<SolturaDoNumeroAnterior>> {
   let creds = input.contaAnterior === input.credenciaisNovas.accountSid ? input.credenciaisNovas : null;
 
-  if (!creds) {
-    if (!input.contaAnterior) return "sem_credencial";
+  if (!creds && input.contaAnterior) {
     const { data } = await admin
       .from("channel_sessions")
       .select("webhook_secret_encrypted")
@@ -100,10 +102,22 @@ export async function soltarNumeroAnterior(
       .maybeSingle();
     const cifrada = (data as { webhook_secret_encrypted: unknown } | null)?.webhook_secret_encrypted;
     const chave = cifrada ? await decryptWebhookSecret(admin, cifrada as string) : null;
-    if (!chave) return "sem_credencial";
-    creds = { accountSid: input.contaAnterior, authToken: chave };
+    if (chave) creds = { accountSid: input.contaAnterior, authToken: chave };
   }
 
-  const r = await limparRecebimentoDoNumero(creds, input.numeroIdAnterior, fetchImpl);
-  return r.ok ? "desfeito" : "falhou";
+  const prontas = creds;
+  return async () => {
+    if (!prontas) return "sem_credencial";
+    const r = await limparRecebimentoDoNumero(prontas, input.numeroIdAnterior, fetchImpl);
+    return r.ok ? "desfeito" : "falhou";
+  };
+}
+
+/** Prepara e solta de uma vez. Para quem não grava nada entre os dois tempos. */
+export async function soltarNumeroAnterior(
+  admin: SupabaseClient,
+  input: Parameters<typeof prepararSolturaDoNumeroAnterior>[1],
+  fetchImpl: typeof fetch = fetch,
+): Promise<SolturaDoNumeroAnterior> {
+  return (await prepararSolturaDoNumeroAnterior(admin, input, fetchImpl))();
 }

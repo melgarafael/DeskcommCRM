@@ -70,7 +70,13 @@ export async function salvarSessaoDeSms(
     userId: string;
     requestId: string;
   },
-): Promise<{ error: string | null; channelSessionId: string | null; webhookPathToken: string | null }> {
+): Promise<{
+  error: string | null;
+  /** Código do Postgres quando há (`23505`: o número já tem uma conexão ativa, aqui ou noutra organização). */
+  codigo: string | null;
+  channelSessionId: string | null;
+  webhookPathToken: string | null;
+}> {
   const linha = {
     organization_id: input.organizationId,
     provider: CHANNEL_PROVIDER_TWILIO,
@@ -99,6 +105,7 @@ export async function salvarSessaoDeSms(
     );
     return {
       error: r.error?.message ?? null,
+      codigo: r.error?.code ?? null,
       channelSessionId: input.existente.id,
       webhookPathToken: input.existente.webhookPathToken,
     };
@@ -114,6 +121,7 @@ export async function salvarSessaoDeSms(
   const row = data as { id: string; webhook_path_token: string } | null;
   return {
     error: error?.message ?? null,
+    codigo: error?.code ?? null,
     channelSessionId: row?.id ?? null,
     webhookPathToken: row?.webhook_path_token ?? null,
   };

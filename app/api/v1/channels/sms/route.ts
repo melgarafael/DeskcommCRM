@@ -27,7 +27,7 @@ import {
   apontarRecebimentoDoNumero,
   ROTULO_DO_CANAL_SMS,
   salvarSessaoDeSms,
-  soltarNumeroAnterior,
+  prepararSolturaDoNumeroAnterior,
   type SolturaDoNumeroAnterior,
 } from "@/lib/channels/sms";
 import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
@@ -119,29 +119,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const existente = await acharSessaoDeSms(admin, orgId);
   const trocouDeNumero = Boolean(existente?.numeroId && existente.numeroId !== achado.numeroId);
 
-  // Outro número na mesma conexão: o anterior para de apontar para cá ANTES de
-  // a linha passar a ser do novo (a chave da conta antiga mora nela). Sem isso
-  // o SMS que ainda chega no número antigo é aceito com 200 e some. Conexão
+  // Outro número na mesma conexão: o anterior para de apontar para cá, para o
+  // SMS que ainda chega nele não ser aceito com 200 e sumir. A chave da conta
+  // antiga mora na linha, então ela é lida ANTES de gravar; a soltura no
+  // fornecedor, que não se desfaz, só roda DEPOIS de a gravação dar certo. Se
+  // a gravação falhar, o número antigo segue conectado e recebendo. Conexão
   // arquivada já devolveu o recebimento ao desconectar (e a chave dela virou
   // lixo aleatório), então não há o que soltar.
-  let numeroAnterior: SolturaDoNumeroAnterior | null = null;
-  if (existente && trocouDeNumero && !existente.archivedAt) {
-    numeroAnterior = await soltarNumeroAnterior(admin, {
-      organizationId: orgId,
-      channelSessionId: existente.id,
-      numeroIdAnterior: existente.numeroId as string,
-      contaAnterior: existente.contaId,
-      credenciaisNovas: creds,
-    });
-    if (numeroAnterior !== "desfeito") {
-      logger.warn("[sms] troca de número: o recebimento do número anterior não foi devolvido", {
-        organization_id: orgId,
-        channel_session_id: existente.id,
-        resultado: numeroAnterior,
-        request_id: requestId,
-      });
-    }
-  }
+  const soltarAnterior =
+    existente && trocouDeNumero && !existente.archivedAt
+      ? await prepararSolturaDoNumeroAnterior(admin, {
+          organizationId: orgId,
+          channelSessionId: existente.id,
+          numeroIdAnterior: existente.numeroId as string,
+          contaAnterior: existente.contaId,
+          credenciaisNovas: creds,
+        })
+      : null;
 
   // O nome gravado é o do número de antes ("SMS +1…" ou o apelido dele no
   // fornecedor): com outro número, o rótulo nasce de novo.
@@ -161,7 +155,36 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (salvo.error) {
     const limite = traduzirLimiteDoPlano(salvo.error, authz.user.idioma);
     if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
-    return fail("internal_error", salvo.error, 500, { requestId });
+    // O índice `channel_sessions_twilio_phone_number_sid_ativo_unique` (um
+    // número, uma conexão ativa): o mesmo número já está conectado noutra
+    // organização, ou um segundo clique gravou primeiro. O texto do Postgres
+    // não vai para a tela.
+    if (salvo.codigo === "23505") {
+      return fail(
+        "conflict",
+        t("Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro."),
+        409,
+        { requestId },
+      );
+    }
+    logger.error("[sms] a conexão não foi gravada", {
+      organization_id: orgId,
+      code: salvo.codigo,
+      request_id: requestId,
+    });
+    return fail("internal_error", t("Não foi possível gravar a conexão de SMS agora. Tente de novo em instantes."), 500, {
+      requestId,
+    });
+  }
+
+  const numeroAnterior: SolturaDoNumeroAnterior | null = soltarAnterior ? await soltarAnterior() : null;
+  if (numeroAnterior !== null && numeroAnterior !== "desfeito") {
+    logger.warn("[sms] troca de número: o recebimento do número anterior não foi devolvido", {
+      organization_id: orgId,
+      channel_session_id: existente?.id ?? null,
+      resultado: numeroAnterior,
+      request_id: requestId,
+    });
   }
 
   // O recebimento: apontar o número para cá. Falhar aqui não desfaz a
