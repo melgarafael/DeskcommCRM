@@ -1,31 +1,75 @@
 /**
- * Consome `nuvemshop.order_created` e GRAVA o pedido em `orders`.
+ * Consome `nuvemshop.order_*` e GRAVA o pedido em `orders`.
  *
  * A tabela `orders` era lida em quatro telas/rotas e não tinha escritor: o
  * webhook da Nuvemshop emitia o evento e ninguém o consumia (anti-pattern nº 3
  * do `CLAUDE.md`). Toda leitura de pedido devolvia vazio, mesmo com a loja
  * integrada e saudável.
  *
- * O que este consumidor grava é o que o webhook JÁ traz no payload. Campo que
- * a plataforma não manda fica nulo (ou no default da coluna) — nada é
- * inventado, e a lacuna está declarada no PR.
+ * ── O CORPO DO WEBHOOK NÃO TRAZ O PEDIDO ────────────────────────────────────
  *
- * Idempotência pela chave natural da tabela
- * (`organization_id, external_provider, external_id`): duas entregas do mesmo
- * pedido = uma linha. É o mesmo `on conflict` que a doutrina de ingestão pede
- * e que a spec 06 (§5.1) descreve.
+ * A primeira versão deste consumidor traduzia o `payload` do evento como se ele
+ * fosse o pedido. Não é: o webhook da Nuvemshop manda só `{ store_id, event,
+ * id }`, onde `id` é o id do pedido na loja (a documentação deles é explícita).
+ * O consumidor gravava, para todo pedido real, uma linha de R$ 0,00, pendente,
+ * sem cliente e sem vínculo — o pior modo de falha, porque o evento era marcado
+ * consumido e a linha errada ficava para sempre.
  *
- * O vínculo com `contacts` NÃO é resolvido aqui: quem casa identidade é outro
- * caminho. Por isso, no conflito, `contact_id` existente é preservado (nunca
- * sobrescrito por nulo) — um upsert cego apagaria o vínculo que a resolução de
- * contato tivesse acabado de fazer.
+ * Agora o `id` do evento é a CHAVE, e o pedido vem da API da loja
+ * (`GET /orders/{id}`), com `NuvemshopApiClient` e as mesmas credenciais que o
+ * catálogo usa (`lib/nuvemshop/credenciais.ts`). Se a API falhar — rede, 429,
+ * 5xx, loja desconectada — este handler devolve `status: "error"` e o dreno
+ * reagenda com backoff: o evento NÃO entra em `consumed_by`. Perder o pedido é
+ * pior do que processá-lo tarde.
+ *
+ * ── O VÍNCULO COM O CONTATO ─────────────────────────────────────────────────
+ *
+ * `customer_external_id` é o id do cliente NA LOJA; é por ele que a exportação
+ * de LGPD acha o pedido (`lib/lgpd/export-collector.ts`, `lib/lgpd/repository.ts`
+ * — ambos procuram `contacts.source_metadata->>'nuvemshop_customer_id'`).
+ *
+ * Com o pedido em mãos, o contato é procurado SÓ na mesma organização: pelo id
+ * do cliente na loja, depois por e-mail e depois por telefone (E.164). Sem
+ * correspondência, `contact_id` fica NULO e o pedido é gravado assim mesmo —
+ * este caminho NUNCA cria contato nem casa identidade entre organizações. Um
+ * vínculo já existente é preservado numa reentrega.
+ *
+ * ── IDEMPOTÊNCIA ────────────────────────────────────────────────────────────
+ *
+ * Chave natural da tabela (`organization_id, external_provider, external_id`):
+ * duas entregas do mesmo pedido = uma linha. A busca devolve o ESTADO ATUAL do
+ * pedido, então o mesmo handler serve `order/paid`, `order/cancelled` e
+ * `order/updated` — que já são assinados —, e o status nunca anda para trás.
+ *
+ * O backlog de `order_created` que já está pendente no `event_log` é consumido
+ * no primeiro ciclo do dreno depois do merge, um a um, com o intervalo mínimo
+ * por loja de `lib/nuvemshop/limite-de-requisicoes.ts`.
  */
 import type { Json } from "@/lib/database.types";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
+import { findContactByExternalId } from "@/lib/lgpd/repository";
+import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
+import { credenciaisDaLoja } from "@/lib/nuvemshop/credenciais";
+import { comLimiteDaLoja } from "@/lib/nuvemshop/limite-de-requisicoes";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const NUVEMSHOP_ORDER_CONSUMER_KEY = "nuvemshop-order.v1";
 export const EVENTO_DO_PEDIDO = "nuvemshop.order_created";
+
+/**
+ * `order/paid`, `order/cancelled` e `order/updated` são assinados no OAuth
+ * (`lib/nuvemshop/config.ts`) e não tinham consumidor: o pedido pago ou
+ * cancelado na loja continuava `pending` aqui. Como a busca devolve o estado
+ * atual, o mesmo handler os consome sem nenhuma consulta extra.
+ */
+export const EVENTOS_DO_PEDIDO = [
+  EVENTO_DO_PEDIDO,
+  "nuvemshop.order_paid",
+  "nuvemshop.order_cancelled",
+  "nuvemshop.order_updated",
+] as const;
+
+export type EventoDoPedido = (typeof EVENTOS_DO_PEDIDO)[number];
 
 const PROVEDOR = "nuvemshop";
 const CHAVE_NATURAL = "organization_id,external_provider,external_id";
@@ -59,6 +103,8 @@ const POSTO_DO_STATUS: Record<StatusDoPedido, number> = {
 export interface PedidoGravavel {
   externalId: string;
   customerExternalId: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
   status: StatusDoPedido;
   totalCents: number;
   currency: string;
@@ -82,16 +128,6 @@ function texto(valor: unknown): string | null {
   }
   if (typeof valor === "number" && Number.isFinite(valor)) return String(valor);
   return null;
-}
-
-/**
- * O corpo cru da Nuvemshop traz o pedido no topo (`id`, `status`, `total`…).
- * A spec 06 previa um envelope `{ data }`; aceitamos os dois para não depender
- * de qual dos formatos o receiver atual usa.
- */
-function corpoDoPedido(payload: Record<string, unknown>): Record<string, unknown> {
-  const envelope = objeto(payload.data);
-  return envelope ?? payload;
 }
 
 /** `total` vem como string ("259.90") na API da Nuvemshop. */
@@ -144,30 +180,43 @@ function formaDePagamento(corpo: Record<string, unknown>): string | null {
   );
 }
 
-function clienteExterno(corpo: Record<string, unknown>): string | null {
-  const cliente = objeto(corpo.customer);
-  return texto(corpo.contact_id) ?? texto(cliente?.id) ?? texto(corpo.customer_id) ?? null;
+/**
+ * Id do pedido que o webhook mandou. O corpo real é `{ store_id, event, id }`;
+ * o `data` do envelope antigo continua aceito porque há emissor em produção que
+ * não dá para reescrever de trás para frente.
+ */
+export function idDoPedidoNoEvento(row: EventRow): string | null {
+  const payload = objeto(row.payload) ?? {};
+  const envelope = objeto(payload.data);
+  return (
+    texto(payload.id) ??
+    texto(payload.order_id) ??
+    texto(envelope?.id) ??
+    texto(envelope?.order_id)
+  );
 }
 
 /**
- * Traduz o payload do evento para a linha de `orders`. Devolve `null` quando
- * não há id externo: sem ele não existe chave natural e gravar criaria uma
- * linha órfã a cada reentrega.
+ * Traduz o pedido da API da loja para a linha de `orders`. Devolve `null`
+ * quando a resposta não traz id: sem ele não existe chave natural e gravar
+ * criaria uma linha órfã a cada reentrega.
  */
-export function pedidoDoEvento(row: EventRow): PedidoGravavel | null {
-  const corpo = corpoDoPedido(row.payload ?? {});
+export function pedidoDaApi(corpo: Record<string, unknown>): PedidoGravavel | null {
   const externalId = texto(corpo.id) ?? texto(corpo.order_id);
   if (!externalId) return null;
 
-  const emitidoEm =
-    typeof row.created_at === "string" && row.created_at
-      ? dataIso(row.created_at, new Date().toISOString())
-      : new Date().toISOString();
+  const cliente = objeto(corpo.customer);
+  const emitidoEm = new Date().toISOString();
   const moeda = texto(corpo.currency)?.toUpperCase();
 
   return {
     externalId,
-    customerExternalId: clienteExterno(corpo),
+    // `customer.id` é o id do cliente na loja; `contact_id` do pedido é o
+    // mesmo número em parte das respostas. Nunca é o id interno de contato.
+    customerExternalId:
+      texto(cliente?.id) ?? texto(corpo.customer_id) ?? texto(corpo.contact_id),
+    customerEmail: texto(cliente?.email) ?? texto(corpo.contact_email),
+    customerPhone: texto(cliente?.phone) ?? texto(corpo.contact_phone),
     status: statusDoPedido(corpo),
     totalCents: centavos(corpo.total ?? corpo.total_price),
     currency: moeda && moeda.length === 3 ? moeda : "BRL",
@@ -180,7 +229,7 @@ export function pedidoDoEvento(row: EventRow): PedidoGravavel | null {
 }
 
 /**
- * O status que vai para a linha: o do payload, exceto quando ele REBAIXARIA um
+ * O status que vai para a linha: o do pedido, exceto quando ele REBAIXARIA um
  * pedido que já está mais adiante no fluxo.
  */
 function statusSemVoltar(existente: string | null, novo: StatusDoPedido): StatusDoPedido {
@@ -191,18 +240,60 @@ function statusSemVoltar(existente: string | null, novo: StatusDoPedido): Status
 
 export async function processNuvemshopOrderCreated(row: EventRow): Promise<HandlerResult> {
   const consumer_key = NUVEMSHOP_ORDER_CONSUMER_KEY;
-  if (row.event_type !== EVENTO_DO_PEDIDO) {
+  if (!(EVENTOS_DO_PEDIDO as readonly string[]).includes(row.event_type)) {
     return { consumer_key, status: "skipped", detail: "evento_nao_consumido" };
   }
 
-  const pedido = pedidoDoEvento(row);
-  if (!pedido) {
-    // Lacuna declarada: sem `id` no payload não há chave natural. Não grava
-    // nada (melhor não ter pedido do que ter dois).
+  const externalId = idDoPedidoNoEvento(row);
+  if (!externalId) {
+    // Lacuna declarada: sem o id do webhook não há o que buscar nem chave
+    // natural. Não grava nada (melhor não ter pedido do que ter dois).
     return { consumer_key, status: "skipped", detail: "pedido_sem_id_externo" };
   }
 
+  // A falha da credencial/da loja TAMBÉM não consome o evento: integração
+  // reconectada devolve o pedido no próximo ciclo em vez de perdê-lo.
+  const creds = await credenciaisDaLoja(row.organization_id);
+  if (!creds) {
+    return { consumer_key, status: "error", detail: "loja_sem_credencial" };
+  }
+
+  const client = new NuvemshopApiClient({
+    storeId: creds.storeId,
+    accessToken: creds.accessToken,
+  });
+
+  let corpo: Record<string, unknown>;
+  try {
+    corpo = await comLimiteDaLoja(creds.storeId, () =>
+      client.get<Record<string, unknown>>(`/orders/${encodeURIComponent(externalId)}`),
+    );
+  } catch (err) {
+    // Erro SOBE como `error` (não `skipped`): o dreno conta a tentativa,
+    // reagenda com backoff e o evento segue fora de `consumed_by`. Marcar como
+    // consumido aqui transformaria uma falha de rede num pedido que nunca
+    // existiu.
+    const detalhe =
+      err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { consumer_key, status: "error", detail: `busca_do_pedido_falhou: ${detalhe}` };
+  }
+
+  const pedido = pedidoDaApi(corpo ?? {});
+  if (!pedido) {
+    return { consumer_key, status: "error", detail: "pedido_sem_id_na_resposta_da_api" };
+  }
+
   const admin = createAdminClient();
+
+  // Contato que JÁ existe nesta organização, pelo id da loja, e-mail ou
+  // telefone. Sem correspondência o pedido é gravado com `contact_id` nulo —
+  // este caminho não cria contato.
+  const contato = await findContactByExternalId(
+    row.organization_id,
+    pedido.customerExternalId,
+    pedido.customerEmail,
+    pedido.customerPhone,
+  );
 
   // Leitura do que já existe SÓ para preservar `contact_id` e não rebaixar
   // status. A escrita continua sendo um único upsert pela chave natural.
@@ -226,7 +317,7 @@ export async function processNuvemshopOrderCreated(row: EventRow): Promise<Handl
       external_id: pedido.externalId,
       external_provider: PROVEDOR,
       customer_external_id: pedido.customerExternalId,
-      contact_id: anterior?.contact_id ?? null,
+      contact_id: contato?.id ?? anterior?.contact_id ?? null,
       status: statusSemVoltar(anterior?.status ?? null, pedido.status),
       total_cents: pedido.totalCents,
       currency: pedido.currency,
