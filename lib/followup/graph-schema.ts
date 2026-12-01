@@ -402,6 +402,12 @@ export const conditionCheckSchema = z
       // `condicao-por-data.ts`. É o que permite perguntar "o período de teste
       // terminou?", que nenhum dos quatro campos acima alcança.
       'lead_date',
+      // O motivo da PERDA do negócio (#5350) — ver `node-handlers.ts` →
+      // `evaluateCheck`. É o que deixa a Repescagem perguntar «por que
+      // perdemos?» antes de falar de novo com quem comprou com outro corretor,
+      // procurou locação ou nunca foi cliente. A comparação é pela chave do
+      // motivo (`lib/leads/motivo-da-perda.ts`), nunca pelo texto digitado.
+      'lost_reason',
     ]),
     op: z.enum(['eq', 'neq', 'gte', 'lte', 'contains', ...OPS_DE_DATA]),
     value: z.union([z.string(), z.number()]),

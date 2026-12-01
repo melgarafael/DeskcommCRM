@@ -65,6 +65,8 @@
  * Módulo puro, sem banco e sem rede: a decisão é função dos textos do cliente.
  */
 
+import { semACitacao } from "./citacao-da-bolha";
+
 /** O que o cliente pediu para o canal da RESPOSTA. */
 export type PedidoDeCanal = "audio" | "texto" | "nenhum";
 
@@ -267,7 +269,7 @@ export function textosDoClienteNoHistorico(
   for (let i = mensagens.length - 1; i >= 0 && textos.length < limite; i -= 1) {
     const m = mensagens[i];
     if (m === undefined || m.direction !== "inbound") continue;
-    const corpo = typeof m.body === "string" ? m.body.trim() : "";
+    const corpo = typeof m.body === "string" ? semACitacao(m.body).trim() : "";
     if (corpo !== "") textos.unshift(corpo);
   }
   const agora = typeof atual === "string" ? atual.trim() : "";
