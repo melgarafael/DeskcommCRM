@@ -43,10 +43,12 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // no tempo, quando foi rechecada há um minuto).
   //
   // `last_seen_at` desempata a favor de quem foi visto por último. `nullsFirst:
-  // false` mantém as linhas de base antiga, que ainda não têm a coluna, no FIM
-  // em vez de no topo (o `desc` do Postgres põe NULL primeiro por padrão); e o
-  // segundo `order` é o fallback declarado: entre as nulas — uma base que ainda
-  // não aplicou a migration tem TODAS nulas —, vale o `created_at` de sempre.
+  // false` mantém a linha nula no FIM em vez de no topo (o `desc` do Postgres
+  // põe NULL primeiro por padrão). Nulo só existe em linha que nenhum escritor
+  // desta versão tocou (implantação escalonada com o motor antigo); o segundo
+  // `order` é o fallback declarado: entre as nulos, vale o `created_at` de
+  // sempre — e uma base SEM a coluna não é "toda nula", é consulta recusada
+  // pelo PostgREST, por isso a migration tem de entrar antes do código.
   const { data, error } = await supabase
     .from("automation_rule_runs")
     .select("*")

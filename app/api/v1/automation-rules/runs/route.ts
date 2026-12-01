@@ -38,7 +38,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       .select("*, automation_rules(name)")
       .eq("organization_id", authz.organizationId)
       // #5278: a timeline ordena pelo BATIMENTO (ver o comentário da rota
-      // `[id]/runs`); `nullsFirst: false` + `created_at` cobrem a base antiga.
+      // `[id]/runs`); `nullsFirst: false` põe a linha nula no fim e o
+      // `created_at` desempata entre elas.
       .order("last_seen_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
       .limit(limit);
