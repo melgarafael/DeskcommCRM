@@ -1,5 +1,12 @@
 # Mapa de Jornadas & Testes E2E — Experiência do usuário em VPS fresca
 
+## Configuração simples do agente
+
+No editor de agentes, o modo simples concentra identidade, instruções, bases de conhecimento e
+encaminhamento para uma pessoa. A preferência entre modos é local ao navegador. Os campos avançados
+continuam no mesmo formulário e no mesmo salvamento. A cobertura unitária do formulário verifica
+que o modo simples é o padrão e que valores avançados são preservados ao salvar.
+
 > Fonte da verdade do QA de produto do DeskcommCRM open-source. Cada caso aqui é
 > exercitado **pelo frontend real** (Playwright), com contas de teste reais e
 > recursos reais (banco fresco do `baseline.sql`, WAHA local, receiver de webhook
