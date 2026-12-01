@@ -8,6 +8,63 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.131.0] — 2026-12-01
+
+### Adicionado
+
+- **Follow-up › espera «Até a data de um campo do negócio» para retomar no dia que o cliente pediu** O passo de espera do follow-up ganhou um terceiro modo: «Até a data de um campo do negócio». Você indica o campo de data do funil (por exemplo `retomar_em`) e, se quiser, quantos dias antes ou depois dessa data a conversa deve voltar. A espera termina à meia-noite do dia certo no fuso da organização, ou na abertura do horário comercial, se ele estiver ligado. Antes, isso pedia três peças combinadas e encerrava a cadência. Contribuição de @webtecnica (#5407, issue #5346 de @niluzz).
+
+  A data é lida de novo quando a espera vence: se o cliente remarcou para mais tarde, o fluxo espera a nova data. Data já passada segue na hora. Campo vazio ou que não é uma data sai pela nova saída «Sem data» do passo; se ela não estiver ligada, o fluxo segue em frente em vez de ficar parado. Para publicar, o campo precisa existir como campo de data num funil da conta.
+
+- **A versão do WhatsApp Web que o WAHA anuncia pode ser trocada pelo .env, sem editar o compose** Em 1º de dezembro de 2026 o WhatsApp passou a recusar a versão do WhatsApp Web
+  que vem embutida na imagem do WAHA usada pelo CRM. O sintoma é a conexão do
+  número parada em falha ("Connection Failure", 405 `client_too_old`), sem QR
+  para ler. A imagem do WAHA já aceitava uma versão mais nova por variável de
+  ambiente, mas o compose não a repassava, e o único jeito de consertar era
+  editar o arquivo na mão, coisa que a próxima atualização desfaz.
+
+  Agora o `.env` tem duas variáveis novas: `WAHA_NOWEB_WA_VERSION` e
+  `WAHA_NOWEB_WA_VERSION_FORCE`. Vazia, a primeira vale `auto-web`: o WAHA busca
+  sozinho a versão atual do WhatsApp Web ao ligar (ver a nota do WAHA 2026.10.1
+  nesta mesma versão). Quem usa uma imagem do WAHA anterior à 2026.8.1, que não
+  entende `auto-web`, pode fixar a versão: abra https://web.whatsapp.com/sw.js,
+  copie o número de `client_revision` e ponha
+  `WAHA_NOWEB_WA_VERSION=2.3000.<esse número>` no `.env`. Depois recrie só o
+  contêiner do WAHA, com os mesmos arquivos de compose que você usa no `up -d` de
+  sempre. O WAHA só usa o valor se ele for mais novo que o embutido; `true` em
+  `WAHA_NOWEB_WA_VERSION_FORCE` força o uso mesmo assim.
+
+  Contribuição de @lebaneseforas-byte (#5529).
+
+### Alterado
+
+- **Ler as configurações de IA deixa de conferir a regra de quem pode editá-las** As telas e o agente que leem agentes, versões, orçamento, acervo de conhecimento,
+  roteadores e credenciais de IA conferiam, linha por linha, a regra de quem pode
+  EDITAR esses dados, mesmo quando só liam. Numa organização com muitos registros,
+  isso tornava a leitura mais lenta do que precisava ser.
+
+  A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
+  edita continua exatamente o mesmo, papel por papel.
+
+  Contribuição de @webtecnica (#5443), a partir da issue #5422.
+
+### Corrigido
+
+- **A tela da campanha diz qual campanha prende o contato e o que segura o envio** Na lista de destinatários, o contato que fica de fora por já estar em outra campanha agora traz o nome dessa campanha e o estado dela, por exemplo `Já está na campanha “Black Friday” (pausada) — conclua ou cancele essa campanha para liberar o contato`. Antes a linha dizia só "Já está em outra campanha ainda não concluída", e quem duplicava uma campanha pausada não sabia por que os contatos não entravam.
+
+  No card de Progresso, uma campanha enviando que ainda não mandou nenhuma mensagem passa a dizer o que segura a fila: se nenhum número dela está conectado, a tela nomeia os números e manda reconectar em Conexões; se os números estão no ar, aponta o ritmo (janela do número, aquecimento ou teto diário) e onde conferir. A campanha agendada só recebe o aviso de número desconectado, porque antes do horário quem segura é o agendamento.
+
+  Conserto de @webtecnica (#5445).
+
+- **O instalador single-server avisa quando falta disco antes de baixar as imagens do Supabase** O modo single-server baixa cerca de 9 GB de imagens do Supabase. Sem espaço,
+  a falta só aparecia no meio do download. Agora o instalador mede o disco livre
+  antes de começar e avisa quando há menos de 40 GB, dizendo quanto a máquina tem.
+  É só um aviso: a instalação segue.
+
+  Contribuição de @webtecnica (#5467).
+
+- **O WhatsApp por QR Code volta a conectar depois que o WhatsApp recusou a versão antiga do WAHA** Desde 30/11/2026 o WhatsApp recusa a versão do WhatsApp Web que vinha dentro do WAHA 2026.7.2, a que o instalador fixava: os números conectados por QR Code caíam logo depois de "conectando" e nem um número novo conseguia gerar o QR. O WAHA padrão passa a ser o 2026.10.1, e ele agora busca sozinho, ao ligar, a versão atual do WhatsApp Web, para a próxima recusa do WhatsApp não derrubar a conexão de novo. Quem atualiza não precisa fazer nada: a atualização troca a imagem do WAHA que o próprio instalador tinha gravado no `.env` (em x86 e em ARM64) e avisa numa linha. Uma imagem do WAHA escolhida por você, WAHA Plus inclusive, fica como está: se ela for anterior à 2026.8.1, troque a tag por uma mais nova ou fixe a versão do WhatsApp Web como abaixo. Quem precisar fixar uma versão do WhatsApp Web põe `WAHA_NOWEB_WA_VERSION=2.3000.x` no `.env`. Conserto de @Jutaosorio (#5549).
+
 ## [1.130.0] — 2026-12-01
 
 ### Adicionado
@@ -19889,7 +19946,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.130.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.131.0...HEAD
+[1.131.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.130.0...v1.131.0
 [1.130.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.129.0...v1.130.0
 [1.129.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.128.0...v1.129.0
 [1.128.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.127.0...v1.128.0
