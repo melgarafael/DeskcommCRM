@@ -9,10 +9,10 @@ O `hono` não é dependência direta do CRM: ele entra por transitiva, preso pel
 versão cinco avisos (um deles baixo, os outros quatro moderados), todos corrigidos em **4.13.16**.
 O `@hono/node-server` ao lado resolvia **2.1.5**, com dois moderados corrigidos em **2.1.6**.
 
-Os avisos que importam para quem roda o CRM: `mount()` encaminhando caminho que atravessa middleware,
-`RegExpRouter` pulando middleware de wildcard em certos conjuntos de rota, `csrf()` não checando
-requisição de *hyperlink auditing*, `validator('form')` pulando validação em `multipart/form-data`, e o
-`@hono/node-server` tratando `\` no caminho como separador.
+O CRM não chama esse código: nenhum arquivo do repositório importa `hono` ou `@hono/node-server`, e a
+rota do MCP (`app/api/mcp/route.ts`) usa o transporte web padrão do SDK, que não passa por eles. Os
+avisos não alcançavam nenhum caminho que a instalação usa. O ganho é higiene: a versão antiga estava no
+disco da imagem do worker e aparecia nos relatórios de segurança de quem audita a instalação.
 
 Nada muda para quem opera: o lock sobe para **hono 4.13.23** e **@hono/node-server 2.1.11** (o range é
 `^`, então o resolvido é o mais novo da série 4.13.x), sem mudança de código, sem migração, sem reinício
