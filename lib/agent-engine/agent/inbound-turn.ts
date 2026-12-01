@@ -1969,6 +1969,13 @@ export interface InboundTurnDeps {
    * organização e o egress com allowlist (`lib/ai/decisao/ponto.ts`).
    */
   jev?: DependenciasDoPonto;
+  /**
+   * #5277 — assinador da mídia da Resposta rápida escolhida no passo do
+   * follow-up (imagem/áudio gravados em `message_templates.midias`). Injetável
+   * só para teste: o default assina pelo Storage com a service role no instante
+   * do envio (`lib/followup/midia-da-resposta-rapida.ts`).
+   */
+  assinadorDeMidiaDaResposta?: (caminho: string) => Promise<string | null>;
 }
 
 /** Checkpoint mais recente do lead — a memória que atravessa sessões. */

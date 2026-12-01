@@ -554,6 +554,11 @@ export function ActionForm({
           <p className="text-xs text-text-muted">
             {t("Depois de 24 horas sem resposta do cliente, só um modelo aprovado no WhatsApp chega até ele.")}
           </p>
+          {/* #5277 — a mídia da Resposta rápida vai junto: antes, só o texto saía
+              e a imagem/o áudio ficavam de fora sem aviso. */}
+          <p className="text-xs text-text-muted">
+            {t("Se o modelo escolhido for uma Resposta rápida com imagem ou áudio, o arquivo vai junto com o texto. Áudio sai como mensagem de voz e não leva legenda: o texto vai numa mensagem antes dele.")}
+          </p>
         </div>
       )}
       {error && <p className="text-xs text-error-fg">{error}</p>}
