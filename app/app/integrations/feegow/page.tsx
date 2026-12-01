@@ -121,7 +121,7 @@ export default async function FeegowPage({
               )}
               <ul className="space-y-2">
                 {recibos.data?.map((item) => (
-                  <li key={item.id} className="rounded border p-3">
+                  <li key={item.id} className="rounded-md border p-3">
                     <p>
                       {String(item.dia).split("-").reverse().join("/")} {t("às")}{" "}
                       {String(item.horario).slice(0, 5)}

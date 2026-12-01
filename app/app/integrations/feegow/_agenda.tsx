@@ -203,7 +203,7 @@ export function AgendaFeegow({
                 ) : (
                   <ul className="flex flex-wrap gap-2">
                     {consulta.dados.vagas.map((item) => (
-                      <li key={item.horario} className="rounded border px-2 py-1">
+                      <li key={item.horario} className="rounded-md border px-2 py-1">
                         {item.horario.slice(0, 5)}
                       </li>
                     ))}

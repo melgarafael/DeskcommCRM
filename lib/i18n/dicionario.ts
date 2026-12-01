@@ -23856,6 +23856,13 @@ export const DICIONARIO: Traducoes = {
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
   // Módulo opcional Feegow (#4783).
+  "Feegow": { es: "Feegow" },
+  "Consulta horários e marca consultas particulares na agenda Feegow.": {
+    es: "Consulta horarios y programa citas privadas en la agenda de Feegow.",
+  },
+  "Configure a agenda da clínica e confira as consultas solicitadas.": {
+    es: "Configura la agenda de la clínica y revisa las citas solicitadas.",
+  },
   "Pacientes, recursos da clínica e consultas particulares.": { es: "Pacientes, recursos de la clínica y consultas privadas." },
   "Agenda principal: Feegow": { es: "Agenda principal: Feegow" },
   "Conecte o Feegow para consultar pacientes e operar a agenda da sua clínica.": { es: "Conecta Feegow para consultar pacientes y gestionar la agenda de tu clínica." },

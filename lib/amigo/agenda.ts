@@ -7,7 +7,7 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { executeAmigo, type AmigoContext, type AmigoResult } from "./service";
 import { AmigoDomainError } from "./access";
 import type { AmigoOperation } from "./contracts";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { modulosLigados } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const FEEGOW_AGENDA_PATH = "/app/integrations/feegow?aba=agenda";
@@ -78,7 +78,8 @@ export async function agendaAuthority(
     return { provider: "local" };
   }
   const admin = createAdminClient();
-  if (await moduloLigado(admin, "feegow")) {
+  const modulos = await modulosLigados(admin);
+  if (modulos.includes("feegow")) {
     const { data, error } = await admin
       .from("feegow_conexoes")
       .select("id")
@@ -89,7 +90,7 @@ export async function agendaAuthority(
       throw new ApiError(503, "agenda_provider_unavailable", undefined, "agenda");
     if (data) return { provider: "feegow", connectionId: String(data.id) };
   }
-  if (!(await moduloLigado(admin, "amigo"))) return { provider: "local" };
+  if (!modulos.includes("amigo")) return { provider: "local" };
   const { data, error } = await admin
     .from("amigo_connections")
     .select("id,active,timezone,default_place_id")

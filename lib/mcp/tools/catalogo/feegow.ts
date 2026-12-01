@@ -1,5 +1,22 @@
 import { ferramentaCatalogoFeegow, permissoesFeegow } from "@/lib/feegow/permissoes";
+import type { ToolBundle } from "../pacotes";
 import { declararTools } from "./tipos";
+
+const PACOTE_DA_OPERACAO = {
+  unidades: "organizar",
+  locais: "escalar",
+  profissionais: "escalar",
+  especialidades: "vender",
+  procedimentos: "vender",
+  convenios: "organizar",
+  planos: "organizar",
+  buscar_paciente: "reter",
+  cadastro_paciente: "reter",
+  consultas_paciente: "reter",
+  medicos_paciente: "escalar",
+  profissionais_disponiveis: "escalar",
+  calendario: "escalar",
+} as const satisfies Record<(typeof permissoesFeegow)[number][0], ToolBundle>;
 
 export const TOOLS_FEEGOW = declararTools([
   ...permissoesFeegow.map(([operacao, rotulo]) => ({
@@ -9,7 +26,7 @@ export const TOOLS_FEEGOW = declararTools([
     explicacao: "Consulta informações autorizadas pela clínica.",
     oQueToca: "Feegow",
     risco: "seguro" as const,
-    pacotes: ["atender"] as const,
+    pacotes: [PACOTE_DA_OPERACAO[operacao]],
     modulo: "feegow" as const,
   })),
   {
@@ -19,7 +36,7 @@ export const TOOLS_FEEGOW = declararTools([
     explicacao: "Mostra horários livres para a consulta particular configurada.",
     oQueToca: "Agenda Feegow",
     risco: "seguro",
-    pacotes: ["atender"],
+    pacotes: ["vender"],
     modulo: "feegow",
   },
   {
