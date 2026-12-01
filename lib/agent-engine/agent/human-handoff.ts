@@ -54,6 +54,7 @@ import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
 import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 import { CONVERSATION_TERMINAL_STATUSES } from '@/lib/schemas';
 import { ehOptOutProvavel } from '@/lib/opt-out/deteccao';
+import { semACitacao } from './citacao-da-bolha';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 
 import type { DesfechoDoAviso } from './aviso-de-escalacao';
@@ -284,7 +285,7 @@ export function chegouNaJanelaDaSaudacaoAutomatica(
   let avaliada: MensagemDoHistorico | null = null;
   for (let i = historico.length - 1; i >= 0; i -= 1) {
     const m = historico[i];
-    if (m !== undefined && m.direction === 'inbound' && m.body.trim() === corpo) {
+    if (m !== undefined && m.direction === 'inbound' && semACitacao(m.body).trim() === corpo) {
       avaliada = m;
       break;
     }

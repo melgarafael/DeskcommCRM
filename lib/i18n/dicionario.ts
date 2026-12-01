@@ -12451,6 +12451,10 @@ export const DICIONARIO: Traducoes = {
   // palavra "Excluir" mais um "?" colado, a tela saía só com o fechamento.
   "Excluir 1 {item}?": { es: "¿Eliminar 1 {item}?" },
   "Excluir {n} selecionados?": { es: "¿Eliminar {n} seleccionados?" },
+  // A mesma frase do card avulso (#5397): com o título por parâmetro, o "¿" de
+  // abertura cabe no espanhol — montada no componente como `t("Excluir")` mais
+  // `"?"`, a tela saía sem ele.
+  'Excluir "{titulo}"?': { es: '¿Eliminar "{titulo}"?' },
   "Mover para…": { es: "Mover a…" },
   "Atribuir a…": { es: "Asignar a…" },
   "Responsável…": { es: "Responsable…" },
