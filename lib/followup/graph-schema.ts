@@ -65,8 +65,10 @@ export const CONDITION_FALSE_BRANCH_ID = 'false';
 export const REPEAT_BODY_BRANCH_ID = 'body';
 /** Saída do `repeat` quando o contador chegou a zero. */
 export const REPEAT_DONE_BRANCH_ID = 'done';
+/** #5346 — saída do `wait` em `until_lead_date` quando o campo não tem data legível. */
+export const SEM_DATA_BRANCH_ID = 'sem_data';
 
-/** Branch ids the contract owns — a user-declared branch may not claim one. */
+/** Ids de ramo que o contrato possui — um ramo declarado pelo usuário não pode reivindicar um. */
 export const RESERVED_BRANCH_IDS = [
   FALLBACK_BRANCH_ID,
   NO_REPLY_BRANCH_ID,
@@ -74,6 +76,7 @@ export const RESERVED_BRANCH_IDS = [
   CONDITION_FALSE_BRANCH_ID,
   REPEAT_BODY_BRANCH_ID,
   REPEAT_DONE_BRANCH_ID,
+  SEM_DATA_BRANCH_ID,
 ] as const;
 
 /** Id of a branch the user declared (a check, an AI class) — opaque, stable across renames. */
@@ -112,9 +115,16 @@ export const horarioDaEsperaSchema = z.strictObject({
 
 /**
  * Wait node configuration schema.
- * Supports two modes:
+ * Supports three modes:
  * - fixed: absolute wait duration in milliseconds (5 min to 90 days)
  * - smart: adaptive wait with min/max range and optional guidance
+ * - until_lead_date: #5346 — espera ancorada na DATA de um campo do negócio
+ *   (ex.: `retomar_em`), reavaliada a cada tick do relógio (inclusive no
+ *   instante do envio), então quem remarcou a data não fica preso à espera
+ *   antiga. `offset_dias` é ASSINADO como o `dias` do gatilho de data
+ *   (`lead.date_field_due`): positivo = ANTES da data, negativo = depois.
+ *   Campo vazio/ilegível sai pela aresta `sem_data`, ou segue pela `always`
+ *   se a aresta não foi ligada — nunca trava a inscrição por ausência.
  */
 export const waitConfigSchema = z
   .discriminatedUnion('mode', [
@@ -156,6 +166,32 @@ export const waitConfigSchema = z
       min_ms: z.number().int().min(300_000),
       max_ms: z.number().int().max(7_776_000_000),
       guidance: z.string().max(500).optional(),
+    }),
+    z.strictObject({
+      mode: z.literal('until_lead_date'),
+      /**
+       * A CHAVE do campo de data em `crm_leads.custom_fields` (ex.: `retomar_em`).
+       * Opcional no rascunho pela mesma razão de `lead_date.key` na condição: o
+       * painel grava a cada tecla, e quem escolhe o modo ainda não digitou o nome
+       * do campo. Quem exige é o publish (`campo_de_data_ausente`).
+       */
+      key: z.string().max(60, 'Nome do campo muito longo: máximo de 60 caracteres.').optional(),
+      /**
+       * Dias ATÉ a data, assinado como o `dias` do gatilho `lead.date_field_due`:
+       * 5 = retomar 5 dias ANTES; -2 = 2 dias DEPOIS; ausente/0 = no dia.
+       * Dez anos para cada lado é o teto do gatilho — dedo no teclado não vira
+       * espera milenar.
+       */
+      offset_dias: z.number().int().min(-3650).max(3650).optional(),
+      /** Vale como no `fixed` (item 5 da #5346): o retorno marcado não é resposta
+       *  que corte a cadência — a espera dorme (`dormente`) até o dia. */
+      immune_to_reply: z.boolean().optional(),
+      /**
+       * A espera só TERMINA dentro deste horário — o mesmo `ate_o_horario` da
+       * espera fixa (`espera-no-horario.ts`), reaproveitado: "retomar dia 02/12"
+       * às 2h da manhã é o toque cedo que a feature existe para evitar.
+       */
+      ate_o_horario: horarioDaEsperaSchema.optional(),
     }),
   ])
   .refine((c) => c.mode !== 'smart' || c.min_ms <= c.max_ms, {
@@ -1069,18 +1105,39 @@ export function nodeBranches(node: BranchableNode): FlowBranch[] {
           id: REPEAT_BODY_BRANCH_ID,
           label: 'Próxima volta',
           check: null,
-          kind: 'match',
-          condition: { type: 'branch', branch_id: REPEAT_BODY_BRANCH_ID },
+          kind: 'match' as const,
+          condition: { type: 'branch' as const, branch_id: REPEAT_BODY_BRANCH_ID },
         },
         {
           id: REPEAT_DONE_BRANCH_ID,
           label: 'Acabou',
           check: null,
-          kind: 'match',
-          condition: { type: 'branch', branch_id: REPEAT_DONE_BRANCH_ID },
+          kind: 'match' as const,
+          condition: { type: 'branch' as const, branch_id: REPEAT_DONE_BRANCH_ID },
         },
         fallbackBranch(FALLBACK_OTHERS_LABEL),
       ];
+
+    case 'wait': {
+      // #5346 — a espera por data tem saída própria para "não há data": o
+      // operador decide para onde vai o lead cujo campo está vazio, em vez de
+      // o motor escolher por ele. Nos outros modos é a saída única de sempre —
+      // `nodeBranches` também alimenta o painel, e um wait `fixed` ganhando
+      // ramificação inventaria uma bolinha que o handler nunca usa.
+      if (node.config.mode !== 'until_lead_date') {
+        return [fallbackBranch(FALLBACK_ALWAYS_LABEL)];
+      }
+      return [
+        {
+          id: SEM_DATA_BRANCH_ID,
+          label: 'Sem data',
+          check: null,
+          kind: 'match' as const,
+          condition: { type: 'branch' as const, branch_id: SEM_DATA_BRANCH_ID },
+        },
+        fallbackBranch(FALLBACK_ALWAYS_LABEL),
+      ];
+    }
 
     default:
       return [fallbackBranch(FALLBACK_ALWAYS_LABEL)];

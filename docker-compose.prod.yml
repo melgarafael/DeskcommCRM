@@ -296,8 +296,9 @@ services:
       WHATSAPP_DEFAULT_ENGINE: ${WHATSAPP_DEFAULT_ENGINE:-NOWEB}
       # A tag pinada traz EMBUTIDA uma versão do WhatsApp Web, e o WhatsApp para
       # de aceitar versões antigas sem aviso: em 30/11/2026 recusou a do
-      # 2026.7.2 (sessões NOWEB caindo com "Connection Failure" logo depois do
-      # "logging in", e nem sessão nova pedia QR). `auto-web` faz o WAHA buscar
+      # 2026.7.2, a 2.3000.1043857760 (sessões NOWEB caindo com "Connection
+      # Failure"/405 client_too_old logo depois do "logging in", e nem sessão
+      # nova pedia QR). `auto-web` faz o WAHA buscar
       # a versão atual do WhatsApp Web ao ligar; se a busca falhar, ele segue
       # com a embutida, e nunca usa uma MENOR que ela. Pin é para o código do
       # WAHA, não para o protocolo do WhatsApp. Só 2026.8.1+ entende `auto-web`.
