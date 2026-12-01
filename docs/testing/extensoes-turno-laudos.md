@@ -154,3 +154,31 @@ do host e prepara o SQLite temporário usando os helpers de entry/storage do CLI
 `init`, `export` e `serve` continuam reais, assim como digest, download e instalação.
 Não se afirma que essa escrita de fixture seja publicação oficial, nem se altera o
 CLI experimental ou o contrato de capacidades para obter uma prova verde.
+
+## Adaptação de 01/12/2026 — a fatia S1 com a main de hoje
+
+A branch `extensao/gancho-no-turno-3477-f90b15eba` parte do head do #3477
+(`f90b15eba`) e traz a `main` por merge. O que mudou em relação ao texto acima:
+
+- **Migration.** As propostas 0798/0800 (nunca aplicadas na `main`) viraram uma só,
+  `supabase/migrations/20261201120657_9602_extensoes_permissao_de_turno.sql`. O
+  vocabulário fechado tem **33 nomes** (as 8 de antes, as 22 `area.*` da spec 33 e
+  as 3 de turno), e `fn_extensions_configure` parte da última definição da `main`
+  (com a reserva e a revogação do token do módulo conectado, 9441). O espelho no
+  baseline fica depois do bloco da 9520.
+- **Aceite.** A `main` criou `lib/extensions/consentimento.ts` para o consentimento
+  por ÁREA do módulo conectado. A política do aceite de TURNO mora agora em
+  `lib/extensions/aceite-do-turno.ts` (antes `consentimento.ts` do #3477).
+- **API do host.** `HOST_API_VERSION = 3`, e o host continua lendo a 2
+  (`SUPPORTED_HOST_API_VERSIONS`): os três pacotes publicados 2–2 seguem na faixa.
+- **Recibo da passagem.** A transação própria (`gravarPassagemComRecibo`) saiu: é a
+  fatia S2, como parâmetro opcional de `registrarPassagem`. Os testes da transação
+  citados acima saíram com ela.
+- **Ponto de integração.** `tests/unit/gancho-de-extensao-no-turno.test.ts` roda
+  `runAgentTurn` real e fixa a ordem portas da main → gancho → modelo (achado C' de
+  27/11 no #3063). Passou localmente com 9 casos; tirar o filtro de opt-out, o
+  `return` do público (#3722) ou o `return` depois do gancho deixa 1, 1 e 4 casos
+  vermelhos.
+
+Continua sem prova aqui: o e2e TL01–TL07, os oito casos de banco e o replay do
+baseline. Esses rodam no CI do PR de adaptação.

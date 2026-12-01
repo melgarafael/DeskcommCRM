@@ -299,6 +299,35 @@ pela tela fica para o CI do PR ao mantenedor.
 | J74.11 | Horário do atendimento e conexão sem agente | Fora do horário do agente da conexão, a conversa mostra o aviso do agente ou o texto padrão com a hora da volta. Sem agente publicado, depois da primeira mensagem aceita aparece "Recebemos sua mensagem. Nossa equipe responde por aqui." O chat segue funcionando nos dois casos. Roteiro: `docs/testing/chat-no-site.md`, caso C9 |
 | J74.12 | Origem da página | Visitante chega por uma página com `utm_source=instagram` e `utm_campaign=natal` e manda a primeira mensagem: a ficha do contato mostra essa origem. Uma segunda mensagem, de outra página, não troca a origem. Roteiro: `docs/testing/chat-no-site.md`, caso C10 |
 
+## J76 — Extensão conduz uma coleta no turno do agente: Consulta de laudos `[P0]` (2026-12-01)
+
+Contexto do código: o gancho no turno (#3076, #3477, adaptado em `extensao/gancho-no-turno-3477-f90b15eba`)
+e o pacote declarativo `consulta-de-laudos` (`extensoes/pacotes/deskcomm/consulta-de-laudos-1.0.0.json`),
+que nasce do fluxo do @guptasp82-jpg (#3063, #3052). Ordem no turno: portas da main (público do agente,
+opt-out, filtro de palavra-chave, janela, intervalo) → gancho → roteiro → modelo. Zero extensões de
+turno ativas = o turno da main. Roteiro e estado da prova: `docs/testing/extensoes-turno-laudos.md`.
+
+Spec: `tests/e2e/extensoes-turno-laudos.spec.ts` (TL01–TL07), em `SPECS_PARTE_2` de
+`.github/workflows/e2e.yml`. Ponto de integração por unidade: `tests/unit/gancho-de-extensao-no-turno.test.ts`
+(`runAgentTurn` real). Banco: `tests/invariants/extensoes-turno-consentimento.test.ts` (`pnpm test:db`).
+
+Estado: **não executada nesta máquina.** O e2e só roda no CI do PR; o veredito é o run do PR de adaptação.
+
+| Caso | Nome | Prioridade | Prova prevista | Resultado |
+|---|---|---|---|---|
+| J76.1 | Instalar não autoriza (TL01) | P0 | Catálogo admitido, bytes exatos instalados, nenhum aceite de turno gravado; a IA responde como antes | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.2 | Aceite separado, só de quem administra (TL02) | P0 | Viewer recusado; aceite de envio/passagem separado da leitura opcional de contexto | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.3 | Coleta e passagem (TL03) | P0 | Biópsia e radiologia perguntam só o que falta; patologia passa direto para a equipe, com os campos na passagem | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.4 | Fora do gatilho, a IA responde (TL04) | P0 | Saudação não vira campo e devolve à IA, nos dois provedores | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.5 | Contexto só com aceite e da mesma conversa (TL05) | P0 | Leitura do contexto exige `turn.context` aceita, mesma organização e mesma conversa | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.6 | Outra organização não herda (TL06) | P0 | Org B não herda aceite, estado nem contexto da org A | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.7 | Reconfigurar, desligar e reativar encerram a coleta (TL07) | P0 | Respostas de uma revisão antiga não são reaproveitadas | **CI** (e2e) escrito; **NÃO EXECUTADO** |
+| J76.8 | O gancho fica atrás das portas da main | P0 | Público barrado (#3722) e opt-out: o gancho nem é chamado; desfecho do gancho decide se o modelo roda | **CI** (unit) escrito; passou localmente em 01/12 (9 casos), com mutação medida |
+
+**Não provado.** Mídia (o gancho decide por texto vazio, não pelo tipo da mensagem: fatia S3); o recibo
+por mensagem que deduplica a passagem num retry (fatia S2); concorrência real entre dois turnos da mesma
+conversa; os cinco idiomas pela tela.
+
 ## J5 — Time: convites e atuação de atendentes `[P0]` (convite) / `[P1]` (rotina)
 
 | # | Caso | Expectativa |
