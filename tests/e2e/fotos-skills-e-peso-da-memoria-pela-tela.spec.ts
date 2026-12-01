@@ -34,6 +34,7 @@ import * as path from "node:path";
 import { esperarARevelacaoNasCargas, test, expect, esperarARevelacao, type Locator, type Page } from "./helpers/test";
 
 import { loginComoAdmin, lerCreds, type CredsE2E } from "./helpers/login-admin";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 
 const CREDS_PATH = path.join(process.cwd(), ".e2e-creds.json");
 const EVIDENCIA =
@@ -139,6 +140,8 @@ test.describe("Ver as fotos que o cliente envia, por agente", () => {
   }) => {
     // O padrão de quem cria pela tela.
     await page.goto("/app/ai/agents/new");
+    // Agente novo abre no modo simples (doc 434); a chave de fotos é do avançado.
+    await abrirConfiguracoesAvancadas(page);
     await expect(page.locator("#image_vision_enabled")).toHaveAttribute("aria-checked", "true");
 
     const nome = `E2E Fotos ${Date.now()}`;
@@ -146,6 +149,7 @@ test.describe("Ver as fotos que o cliente envia, por agente", () => {
     try {
       await page.goto(`/app/ai/agents/${agentId}`);
       await expect(page.getByRole("heading", { name: nome })).toBeVisible();
+      await abrirConfiguracoesAvancadas(page);
 
       const chave = page.locator("#image_vision_enabled");
       // O padrão de quem nasce pela API: o default da coluna.
@@ -332,6 +336,7 @@ test.describe("Skills por agente", () => {
     try {
       await page.goto(`/app/ai/agents/${agentId}`);
       await expect(page.getByRole("heading", { name: nome })).toBeVisible();
+      await abrirConfiguracoesAvancadas(page);
 
       const secao = page.getByTestId("agente-skills");
       const todas = page.getByTestId("skills-todas");
