@@ -89,7 +89,14 @@ function respostaDaIa(body: string, sentAt: Date): MensagemDaAmostra {
  * (item 1) e a amostra do interlocutor (item 2) — e devolve `rows: []` para o
  * resto, que é a "instalação sem nada configurado" dos testes vizinhos.
  */
-function bancada(opcoes: { amostra?: MensagemDaAmostra[]; falharAmostra?: boolean } = {}) {
+function bancada(
+  opcoes: {
+    amostra?: MensagemDaAmostra[];
+    falharAmostra?: boolean;
+    /** Instante de "Devolver ao automático" — vira `conversations.metadata.ia_retomada`. */
+    retomadaEm?: Date;
+  } = {},
+) {
   const consultas: { sql: string; params: unknown[] }[] = [];
   const amostra = [...(opcoes.amostra ?? [])].sort(
     (a, b) => a.sentAt.getTime() - b.sentAt.getTime(),
@@ -132,6 +139,11 @@ function bancada(opcoes: { amostra?: MensagemDaAmostra[]; falharAmostra?: boolea
               body: m.body,
               sent_at: m.sentAt,
               sent_via: m.sentVia,
+              // `conversations.metadata` vem junto da amostra (o join da leitura).
+              metadata:
+                opcoes.retomadaEm === undefined
+                  ? {}
+                  : { ia_retomada: { em: opcoes.retomadaEm.toISOString(), por: "pessoa" } },
             })),
         };
       }
@@ -188,7 +200,10 @@ describe("menu repetido + respostas da IA no mesmo molde", () => {
     const b = bancada({
       amostra: [
         recebida(MENU, new Date(COMECO.getTime() - 60_000)),
-        // A MESMA mensagem outra vez, 15 s depois: repetição + menu.
+        // A MESMA mensagem outra vez, pela terceira: repetição + menu. É a cena
+        // que o mantenedor mediu (`menu` 3x → `veta=true`, sem precisar do
+        // `molde_da_ia`, que é sinal sobre a nossa resposta).
+        recebida(MENU, new Date(COMECO.getTime() - 52_000)),
         recebida(MENU, new Date(COMECO.getTime() - 45_000)),
         // A IA já respondeu no mesmo molde 3 vezes — o pingue-pongue instalado.
         respostaDaIa("Olá! Sou o assistente virtual e posso ajudar com o seu saldo agora", new Date(COMECO.getTime() - 40_000)),
@@ -212,7 +227,7 @@ describe("menu repetido + respostas da IA no mesmo molde", () => {
       gate: "interlocutor_automatico",
       verdict: "veto",
       code: CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
-      detail: { pistas: 3, familias: "menu,molde_da_ia", recebidas: 2 },
+      detail: { pistas: 4, familias: "repeticao,menu,molde_da_ia", recebidas: 3 },
     });
   });
 
@@ -220,6 +235,11 @@ describe("menu repetido + respostas da IA no mesmo molde", () => {
     expect(interlocutorEhAutomatico({ pistas: 3, familias: ["menu", "repeticao"] })).toBe(true);
     expect(interlocutorEhAutomatico({ pistas: 2, familias: ["menu", "repeticao"] })).toBe(false);
     expect(interlocutorEhAutomatico({ pistas: 5, familias: ["menu"] })).toBe(false);
+    // `molde_da_ia` fala da NOSSA resposta (abertura fixa do agente) e
+    // `cadencia` é relógio: nenhuma das duas completa a segunda família.
+    expect(interlocutorEhAutomatico({ pistas: 4, familias: ["repeticao", "molde_da_ia"] })).toBe(false);
+    expect(interlocutorEhAutomatico({ pistas: 4, familias: ["menu", "molde_da_ia"] })).toBe(false);
+    expect(interlocutorEhAutomatico({ pistas: 4, familias: ["repeticao", "cadencia"] })).toBe(false);
   });
 });
 
@@ -337,6 +357,7 @@ describe("cliente humano em rajada (#1044)", () => {
     const b = bancada({
       amostra: [
         recebida(MENU, new Date(COMECO.getTime() - 60_000)),
+        recebida(MENU, new Date(COMECO.getTime() - 52_000)),
         recebida(MENU, new Date(COMECO.getTime() - 45_000)),
         respostaDaIa("Olá! Sou o assistente virtual e posso ajudar com o seu saldo agora", new Date(COMECO.getTime() - 40_000)),
         respostaDaIa("Olá! Sou o assistente virtual e posso ajudar com o seu pedido hoje", new Date(COMECO.getTime() - 30_000)),
@@ -346,7 +367,9 @@ describe("cliente humano em rajada (#1044)", () => {
 
     const quadro = avaliarInterlocutor(b.amostra);
     expect(interlocutorEhAutomatico(quadro)).toBe(true);
-    expect(quadro.familias).toEqual(["menu", "molde_da_ia"]);
+    // Duas famílias do OUTRO lado: o menu e a repetição dele. O `molde_da_ia`
+    // está na amostra (e no veredito) mas não é o que fecha a conta.
+    expect(quadro.familias).toEqual(["repeticao", "menu", "molde_da_ia"]);
 
     const { resultado, send } = tentaEnviar(b, COMECO);
     const r = await resultado;
@@ -647,5 +670,113 @@ describe("a leitura é da conversa, com a amostra limitada", () => {
     expect(leitura?.sql).toMatch(/m\.conversation_id = \$2/);
     expect(leitura?.sql).toMatch(/limit \$3/);
     expect(leitura?.params[2]).toBe(AMOSTRA_DE_MENSAGENS);
+    // E a MESMA leitura traz a marca da devolução ao automático (#4714):
+    // `conversations.metadata.ia_retomada`, sem segunda consulta.
+    expect(leitura?.sql).toMatch(/c\.metadata/);
+    expect(leitura?.sql).toMatch(/join conversations c/);
+  });
+});
+
+describe("paciente humano com abertura fixa (#4714)", () => {
+  // A cena que o mantenedor mediu: o agente abre TODA resposta com a mesma
+  // abertura fixa da clínica, e o paciente repete a MESMA pergunta três vezes
+  // porque não foi respondido. Com `molde_da_ia` completando a segunda família,
+  // isso era `repeticao + molde_da_ia` (ou `+ cadencia`) → conversa silenciada
+  // no primeiro turno. UM sinal comum do cliente não pode calar ninguém.
+  const abertura = "Olá! Aqui é a Lia, assistente virtual da Clínica Sorriso. ";
+  const PERGUNTA = "qual o valor da limpeza com a dra ana?";
+  const em = (segundos: number) => new Date(COMECO.getTime() + segundos * 1000);
+
+  /** AI → pergunta → AI → pergunta → AI → pergunta, com `espera` entre elas. */
+  function cena(espera: number): MensagemDaAmostra[] {
+    const mensagens: MensagemDaAmostra[] = [
+      respostaDaIa(`${abertura}Em que posso ajudar?`, em(0)),
+    ];
+    let t = 0;
+    for (const resposta of [
+      `${abertura}A limpeza simples sai por 180 reais.`,
+      `${abertura}A limpeza profunda sai por 260 reais.`,
+    ]) {
+      t += espera;
+      mensagens.push(recebida(PERGUNTA, em(t)));
+      t += 40;
+      mensagens.push(respostaDaIa(resposta, em(t)));
+    }
+    mensagens.push(recebida(PERGUNTA, em(t + espera)));
+    return mensagens;
+  }
+
+  it("paciente humano, abertura fixa e a MESMA pergunta 3x NÃO veta — rápido nem devagar", async () => {
+    const ritmos = [
+      // 20 s: o ritmo de quem está com o celular na mão — `cadencia` dispara.
+      { espera: 20, familias: ["repeticao", "cadencia", "molde_da_ia"] as const },
+      // 5 min: o paciente leu, foi fazer outra coisa e voltou — sem `cadencia`.
+      { espera: 300, familias: ["repeticao", "molde_da_ia"] as const },
+    ];
+    for (const { espera, familias } of ritmos) {
+      const b = bancada({ amostra: cena(espera) });
+      const quadro = avaliarInterlocutor(b.amostra);
+
+      // O que a cena TEM: a pergunta repetida (uma família do cliente), a
+      // abertura fixa da NOSSA IA e, no ritmo rápido, a cadência. O que ela
+      // NÃO tem: menu nem molde do outro lado.
+      expect(quadro.familias).toEqual([...familias]);
+      // Duas famílias estruturais do OUTRO lado é o que falta — e não há.
+      expect(interlocutorEhAutomatico(quadro)).toBe(false);
+
+      const { resultado, send } = tentaEnviar(b, em(espera * 4));
+      const r = await resultado;
+      expect(r.status).toBe("sent");
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
+describe("volta ao automático (#4714)", () => {
+  // "Devolver ao automático" é uma pessoa dizendo que o outro lado NÃO era
+  // robô. Sem piso na amostra, as mensagens que causaram o primeiro silêncio
+  // continuavam entre as 12 lidas e o turno seguinte vetava DE NOVO com as
+  // mesmas pistas — o botão não valia nada para este gate.
+  const em = (segundos: number) => new Date(COMECO.getTime() + segundos * 1000);
+  const PRIMEIRO_SILENCIO: MensagemDaAmostra[] = [
+    recebida(MENU, em(0)),
+    recebida(MENU, em(15)),
+    recebida(MENU, em(30)),
+    respostaDaIa("Olá! Sou o assistente virtual e posso ajudar com o seu saldo agora", em(40)),
+    respostaDaIa("Olá! Sou o assistente virtual e posso ajudar com o seu pedido hoje", em(60)),
+    respostaDaIa("Olá! Sou o assistente virtual e posso ajudar com a sua conta aqui", em(80)),
+  ];
+
+  it('depois de "Devolver ao automático", as mensagens do primeiro silêncio NÃO silenciam de novo', async () => {
+    // (1) A cena silencia ANTES da devolução: é o primeiro silêncio de verdade.
+    const antes = bancada({ amostra: PRIMEIRO_SILENCIO });
+    const quadroAntes = avaliarInterlocutor(antes.amostra);
+    expect(interlocutorEhAutomatico(quadroAntes)).toBe(true);
+    expect((await tentaEnviar(antes, em(100)).resultado).status).toBe("vetoed");
+
+    // (2) Uma pessoa clica em "Devolver ao automático" em 200 s e o cliente
+    // escreve de novo em 240 s — nada de menu, nada de repetição.
+    const depois = bancada({
+      amostra: [
+        ...PRIMEIRO_SILENCIO,
+        recebida("oi, o atendente já me explicou tudo, obrigado", em(240)),
+      ],
+      retomadaEm: em(200),
+    });
+    const quadro = await carregarQuadroDoInterlocutor(depois.client as unknown as Queryable, {
+      organizationId: ORG,
+      conversationId: CONVERSA,
+    });
+    expect(quadro.naoConferido).toBe(false);
+    // A amostra começa na devolução: as seis mensagens que vetaram ficam FORA,
+    // e a única recebida que sobra é a nova.
+    expect(quadro.recebidas).toBe(1);
+    expect(quadro.pistas).toBe(0);
+    expect(quadro.familias).toEqual([]);
+
+    const { resultado, send } = tentaEnviar(depois, em(240));
+    const r = await resultado;
+    expect(r.status).toBe("sent");
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

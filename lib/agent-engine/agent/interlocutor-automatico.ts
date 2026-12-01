@@ -33,16 +33,30 @@
  * as DUAS condições ao mesmo tempo:
  *
  *  1. **pelo menos 3 pistas** na amostra — um menu sozinho nunca conta;
- *  2. **pelo menos 2 famílias ESTRUTURAIS distintas** de sinal (`menu`,
- *     `repeticao`, `molde`, `molde_da_ia`) — um menu repetido já é anormal, mas
- *     ainda pode ser reenvio de rede; exige-se outra família estrutural para
- *     afirmar que é um programa.
+ *  2. **pelo menos 2 famílias ESTRUTURAIS distintas** de sinal do OUTRO LADO
+ *     (`menu`, `repeticao`, `molde`) — um menu repetido já é anormal, mas ainda
+ *     pode ser reenvio de rede; exige-se outra família estrutural para afirmar
+ *     que é um programa.
  *
- * `cadencia` fica FORA da exigência de duas, de propósito: ela soma pistas e
- * aparece no veredito, mas não é família que afirma sozinha nem que completa a
- * segunda. O relógio não distingue robô de pessoa — quem está com o celular na
- * mão responde em 15 a 25 s, que é o mesmo tempo de uma URA. O que separa os
- * dois é a ESTRUTURA do texto (menu, repetição, molde); o tempo só corrobora.
+ * `cadencia` e `molde_da_ia` ficam FORA da exigência de duas, de propósito: as
+ * duas somam pistas e aparecem no veredito, mas nenhuma é família que afirma
+ * sozinha nem que completa a segunda.
+ *
+ *  - `cadencia` é relógio: não distingue robô de pessoa — quem está com o
+ *    celular na mão responde em 15 a 25 s, que é o mesmo tempo de uma URA;
+ *  - `molde_da_ia` é sinal sobre a NOSSA resposta. Um agente com abertura fixa
+ *    ("Olá! Aqui é a Lia, assistente virtual da Clínica Sorriso.") repete o
+ *    mesmo molde em toda conversa — isso é configuração nossa, não prova
+ *    nenhuma sobre quem está do outro lado. Quando ele entrava na conta, o
+ *    paciente que repetia a mesma pergunta três vezes (ou pedia uma lista de
+ *    três itens) era silenciado: `repeticao` + `molde_da_ia`, ou `menu` +
+ *    `molde_da_ia`, fechavam as duas famílias sem que o cliente tivesse feito
+ *    nada de robô.
+ *
+ * O que separa os dois lados é a ESTRUTURA do texto do CONTATO (menu,
+ * repetição, molde); o relógio e o molde da nossa resposta só corroboram. O
+ * incidente continua barrado sem depender disso: o menu do banco repetido três
+ * vezes já dá `repeticao` + `menu`.
  *
  * As cinco famílias, cada uma ancorada num sinal que o autor da issue mediu:
  *
@@ -61,7 +75,9 @@
  *    mesma cadência. **Não** é o intervalo entre duas mensagens recebidas —
  *    ver a nota abaixo, que é o defeito do #1044;
  *  - `molde_da_ia` — 3+ respostas da IA na mesma conversa com o mesmo molde: é
- *    o pingue-pongue já instalado, o retrato do incidente.
+ *    o pingue-pongue já instalado, o retrato do incidente. Corrobora pistas
+ *    (soma 1) e aparece no veredito, mas NÃO conta para as duas famílias —
+ *    ver a nota acima, que é o falso positivo do #4714.
  *
  * ## Cadência: a resposta à IA, nunca a rajada (#1044)
  *
@@ -93,6 +109,24 @@
  * `runBeforeSend`. Nada de coluna nova, tabela nova ou migration: `messages` já
  * guarda direção, corpo e carimbo, e é a fonte que o resto do motor lê.
  *
+ * ## A volta ao automático zera a amostra (#4714)
+ *
+ * "Devolver ao automático" é uma pessoa dizendo que o que estava ali NÃO era
+ * atendimento automático. A devolução grava `conversations.metadata.ia_retomada.em`
+ * (`lib/routing/retomada-da-ia.ts`) — e a amostra começa DEPOIS desse instante.
+ *
+ * Sem esse piso, o botão não valia nada para este gate: as mensagens que
+ * causaram o primeiro silêncio continuavam entre as 12 da amostra, e o turno
+ * seguinte — uma mensagem nova e inofensiva do cliente — vetava de novo com as
+ * MESMAS pistas. Medido pelo mantenedor no #4714: a cena que veta, mais uma
+ * resposta da IA e uma mensagem nova, seguia `veta=true`; com duas rodadas
+ * novas também.
+ *
+ * O piso é do que veio ANTES: mensagem recebida depois da devolução entra na
+ * conta como sempre, e o menu repetido de um robô que voltar a falar depois
+ * dela é pego igual. Sem a marca (conversa que nunca foi devolvida), a leitura
+ * é a de sempre.
+ *
  * ## Ao disparar
  *
  * O veto NÃO responde aquela mensagem; quem aplica os dois efeitos duráveis é o
@@ -105,6 +139,7 @@
  */
 import type pg from 'pg';
 
+import { lerMarcaDeRetomada } from '@/lib/routing/retomada-da-ia';
 import { instanteDoBanco } from '@/lib/tempo/agora';
 
 import { insertInboxItem } from '../db/repository';
@@ -426,9 +461,15 @@ export function interlocutorEhAutomatico(quadro: {
 }): boolean {
   // `cadencia` soma pistas mas NÃO conta para as duas famílias: o relógio não
   // separa robô de pessoa (cliente engajado responde em 15-25 s, igual a uma
-  // URA). Quem tem de estar em duas é a estrutura — menu, repetição, molde,
-  // molde da IA. Assim "cadência + um pedido em lista" não cala mais ninguém.
-  const estruturais = quadro.familias.filter((f) => f !== 'cadencia');
+  // URA). `molde_da_ia` idem, por outro motivo: ele fala da NOSSA resposta, e
+  // um agente com abertura fixa o produz em toda conversa — deixá-lo completar
+  // a segunda família silenciava paciente humano (#4714). Quem tem de estar em
+  // duas é a estrutura do texto do OUTRO lado — menu, repetição, molde. Assim
+  // "cadência + um pedido em lista" e "abertura fixa + a mesma pergunta 3x"
+  // não calam mais ninguém.
+  const estruturais = quadro.familias.filter(
+    (f) => f !== 'cadencia' && f !== 'molde_da_ia',
+  );
   return quadro.pistas >= MINIMO_DE_PISTAS && estruturais.length >= MINIMO_DE_FAMILIAS;
 }
 
@@ -450,9 +491,15 @@ export async function carregarQuadroDoInterlocutor(
       body: string | null;
       sent_at: Date | string;
       sent_via: string | null;
+      metadata: unknown;
     }>(
-      `select m.direction, m.body, m.sent_at, m.sent_via
+      // `c.metadata` vem junto (mesma linha da conversa, PK): é dele que sai a
+      // marca da última devolução ao automático. Uma leitura, não duas.
+      `select m.direction, m.body, m.sent_at, m.sent_via, c.metadata
          from messages m
+         join conversations c
+           on c.organization_id = m.organization_id
+          and c.id = m.conversation_id
         where m.organization_id = $1
           and m.conversation_id = $2
           and m.body is not null
@@ -461,6 +508,11 @@ export async function carregarQuadroDoInterlocutor(
         limit $3`,
       [input.organizationId, input.conversationId, AMOSTRA_DE_MENSAGENS],
     );
+    // O piso da devolução ao automático (#4714, item 2). `lerMarcaDeRetomada`
+    // valida a forma do jsonb (instante ISO + quem devolveu); marca ilegível é
+    // tratada como ausente — inventar um piso esconderia mensagens.
+    const marcaDaRetomada = rows.length > 0 ? lerMarcaDeRetomada(rows[0]?.metadata) : null;
+    const pisoDaRetomada = marcaDaRetomada === null ? null : Date.parse(marcaDaRetomada.em);
     // A consulta vem do mais novo para o mais velho (o índice que existe); a
     // régua lê em ordem cronológica — a cadência depende disso.
     //
@@ -475,6 +527,10 @@ export async function carregarQuadroDoInterlocutor(
     for (const r of rows) {
       const instante = instanteDoBanco(r.sent_at);
       if (instante === null) continue;
+      // Anterior (ou no instante) da devolução: é justamente o que a pessoa
+      // disse que não era robô. Fica FORA da amostra — ver o cabeçalho.
+      // `instanteDoBanco` devolve ISO (string): a comparação é por epoch.
+      if (pisoDaRetomada !== null && Date.parse(instante) <= pisoDaRetomada) continue;
       amostra.push({
         direction: r.direction === 'inbound' ? 'inbound' : 'outbound',
         body: r.body,
