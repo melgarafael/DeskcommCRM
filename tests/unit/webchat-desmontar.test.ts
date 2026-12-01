@@ -248,8 +248,18 @@ describe("desmontar o widget do chat (#5543)", () => {
       Object.defineProperty(window, "innerWidth", { value: larguraOriginal, configurable: true });
     }
 
-    // Nenhum handler de evento pendurado e nenhum timer pendurado.
-    expect(vi.getTimerCount()).toBe(0);
+    // Nenhum handler de evento pendurado e nenhum timer NOVO pendurado.
+    //
+    // O `getTimerCount()` ABSOLUTO não serve de asserção: ao montar o iframe o jsdom agenda
+    // tarefa própria (carregamento do quadro), e ela cai no relógio falso quando o runner está
+    // carregado — foi assim que o `verify-parte (5)` do #5553 viu 1 onde a máquina local via 0,
+    // com o arquivo verde rodando sozinho. A prova aqui é por EFEITO: a mensagem que agendaria
+    // o auto-abrir passa em branco, então o relógio não ganha timer nenhum. Quem prova que o
+    // timer do widget é cancelado é o caso seguinte (`remover cancela o auto-abrir agendado`),
+    // que o vê nascer (1) e sumir (0).
+    const pendentesAntes = vi.getTimerCount();
+    dispararMensagem({ tipo: "ajustes", autoAbrirSegundos: 5, som: true }, ORIGEM_CRM);
+    expect(vi.getTimerCount()).toBe(pendentesAntes);
   });
 
   it("remover cancela o auto-abrir agendado", () => {
