@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /**
- * A LEITURA DAS TABELAS DE IA NÃO AVALIA A REGRA DE ESCRITA (migration 9521, #5422).
+ * A LEITURA DAS TABELAS DE IA NÃO AVALIA A REGRA DE ESCRITA (migration 9602, #5422).
  *
  * As `tenant_isolation_ai_*_write` eram `for all`. `for all` vale também para
  * SELECT, e as permissivas somam por OR: todo `select` avaliava
@@ -54,7 +54,7 @@ function noBanco(script: string): string {
   return dados(`reset role;\n${script}`).at(-1) ?? "";
 }
 
-/** [tabela, prefixo das policies] — a fatia da 9521. */
+/** [tabela, prefixo das policies] — a fatia da 9602. */
 const FATIA: ReadonlyArray<readonly [string, string]> = [
   ["ai_agents", "tenant_isolation_ai_agents"],
   ["ai_agent_versions", "tenant_isolation_ai_agent_versions"],
@@ -69,7 +69,7 @@ const FATIA: ReadonlyArray<readonly [string, string]> = [
   ["ai_routers", "tenant_isolation_ai_routers"],
 ];
 
-/** O `USING` da LEITURA antes da 9521 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA antes da 9602 — a policy de leitura não foi tocada. */
 const LEITURA_ANTIGA: Record<string, string> = {
   ai_agents: "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()",
   ai_agent_versions: "organization_id in (select public.fn_user_org_ids())",
@@ -84,7 +84,7 @@ const LEITURA_ANTIGA: Record<string, string> = {
   ai_routers: "organization_id in (select public.fn_user_org_ids())",
 };
 
-/** O `USING`/`WITH CHECK` da escrita antes da 9521 — era UM, valendo para os quatro comandos. */
+/** O `USING`/`WITH CHECK` da escrita antes da 9602 — era UM, valendo para os quatro comandos. */
 const ESCRITA_ANTIGA: Record<string, string> = {
   ai_agents: "(organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, 'admin')) or public.fn_is_platform_admin_full()",
   ai_agent_versions: "(organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, 'admin'))",
@@ -242,7 +242,7 @@ function chamadasAposRodar(userId: string, consulta: string): number {
   return maior;
 }
 
-describe("9521 — a leitura das tabelas de IA não paga a regra de escrita", () => {
+describe("9602 — a leitura das tabelas de IA não paga a regra de escrita", () => {
   it("nenhuma das 11 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const [tabela, prefixo] of FATIA) {

@@ -1,6 +1,6 @@
 -- manifest: **A leitura das 11 tabelas de IA deixa de pagar a regra de ESCRITA (#5422, fatia 1).** As `tenant_isolation_ai_*_write` eram `for all`, e `for all` vale também para SELECT: o Postgres soma as permissivas por OR, então todo `select` nessas tabelas avaliava `fn_role_at_least(organization_id, 'admin'|'manager')` — `security definer`, que não se expande na consulta e depende da coluna, logo UMA CHAMADA POR LINHA — antes de qualquer filtro da tela. É o mesmo defeito que a 0553 consertou em `catalog_products_write`. O conserto é o molde dela: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`), então SELECT deixa de avaliá-la; as chamadas sem coluna viram `(select …)` (InitPlan, uma vez por consulta). Alcance provado igual, não por leitura: nas 11 o `USING` da escrita está CONTIDO no da leitura (`ids and papel` ⊆ `ids`; `_full` ⊆ `fn_is_platform_admin()`), então nenhuma linha que hoje é visível some — e o conjunto de linhas por comando é idêntico porque cada policy nova carrega a expressão da antiga sem alteração. Gate: `tests/invariants/ia-leitura-nao-avalia-a-regra-de-escrita.test.ts` (tabela-verdade de alcance por papel, plano da leitura e CONTAGEM de chamadas ao helper, não relógio).
 
--- 9521: a leitura das tabelas de IA não avalia a regra de escrita
+-- 9602: a leitura das tabelas de IA não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --

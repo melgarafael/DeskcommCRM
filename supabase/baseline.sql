@@ -90855,11 +90855,15 @@ create policy channel_sessions_tenant_delete on public.channel_sessions
       and public.fn_role_at_least(organization_id, 'admin'))
     or public.fn_is_platform_admin_full()
   );
--- ---- #5422: a leitura das tabelas de IA deixa de pagar a regra de escrita (migration 9521) ----
+-- ---- #5422: a leitura das tabelas de IA deixa de pagar a regra de escrita (migration 9602) ----
 -- `for all` também vale para SELECT: `fn_role_at_least` (security definer, por linha)
 -- rodava em toda leitura destas 11 tabelas. A escrita vira insert/update/delete com a
 -- MESMA expressão — `_write` fica com o UPDATE, que é o nome que os invariantes
 -- conferem. Escrita ⊆ leitura nas 11, então o alcance não muda.
+-- Num bloco só: o update.sh reaplica sem ON_ERROR_STOP e em autocommit, e um
+-- `create` que falhasse depois do `drop` deixaria a tabela sem regra de escrita
+-- até a próxima atualização. Dentro do `do`, ou entram as 33 policies ou nenhuma.
+do $p5422$ begin
 drop policy if exists tenant_isolation_ai_agents_write on public.ai_agents;
 create policy tenant_isolation_ai_agents_write on public.ai_agents
   for update using (
@@ -91143,6 +91147,7 @@ create policy tenant_isolation_ai_routers_delete on public.ai_routers
     organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'admin')
   );
+end $p5422$;
 
 -- ---- uma vez por contato no motor de automação (migration 0733, #2974) ----
 -- manifest: Execuções de automação ganham `contact_id` (uuid, FK para `contacts` com `on delete set null`) e o índice por regra e contato — é o que deixa a opção "no máximo uma vez por contato" (#2974) decidir pelo ESTADO PERSISTIDO, sobrevivendo a reinício do worker.
