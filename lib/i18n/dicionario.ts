@@ -4881,6 +4881,19 @@ export const DICIONARIO: Traducoes = {
   "Este endereço não respondeu em /models. Confira a base URL: ela deve apontar para a raiz de uma API compatível com a OpenAI.": {
     es: "Esta dirección no respondió en /models. Revisa la base URL: debe apuntar a la raíz de una API compatible con OpenAI.",
   },
+  // ─── Provedor personalizado: o modelo enxerga imagens? (#5523) ───
+  "Este modelo enxerga imagens": { es: "Este modelo ve imágenes" },
+  "Agora este modelo enxerga imagens.": { es: "Ahora este modelo ve imágenes." },
+  "Este modelo não enxerga imagens.": { es: "Este modelo no ve imágenes." },
+  "Marque só se o seu endpoint aceita imagens neste modelo. Desmarcado, fotos e comprovantes que o cliente enviar não são lidos.": {
+    es: "Márcalo solo si tu endpoint acepta imágenes en este modelo. Sin marcar, las fotos y comprobantes que envíe el cliente no se leen.",
+  },
+  "O modelo \"{modelo}\" não está configurado no provedor personalizado — escolha o modelo em um ponto ou no padrão antes de marcar a capacidade": {
+    es: "El modelo \"{modelo}\" no está configurado en el proveedor personalizado: elige el modelo en un punto o en el predeterminado antes de marcar la capacidad",
+  },
+  "só o provedor personalizado declara se o modelo enxerga imagens — nos demais provedores a capacidade vem do catálogo sincronizado": {
+    es: "solo el proveedor personalizado declara si el modelo ve imágenes: en los demás proveedores la capacidad viene del catálogo sincronizado",
+  },
   "Uma chave só para centenas de modelos de chat de vários fabricantes (OpenAI, Anthropic, Google, DeepSeek e outros), com cobrança por uso numa conta só. Bom para comparar modelos sem abrir conta em cada provedor.": {
     es: "Una sola clave para cientos de modelos de chat de varios fabricantes (OpenAI, Anthropic, Google, DeepSeek y otros), con cobro por uso en una sola cuenta. Útil para comparar modelos sin abrir una cuenta con cada proveedor.",
   },

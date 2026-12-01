@@ -662,6 +662,218 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   });
 }
 
+const PROVEDOR_PERSONALIZADO = "custom";
+
+const corpoDoPost = z.object({
+  // Só o provedor personalizado: nos demais, a capacidade vem do catálogo
+  // sincronizado e a tela não oferece o controle.
+  provider: z
+    .string()
+    .min(1)
+    .refine(ehProvedorSuportado, {
+      message:
+        "provedor não suportado por esta instalação — escolha um da lista em Agente de IA → Provedores",
+    }),
+  model_id: z.string().min(1),
+  supports_vision: z.boolean(),
+});
+
+/**
+ * Declara se UM modelo do provedor personalizado enxerga imagens.
+ *
+ * ═══ Por que esta porta existe ════════════════════════════════════════════════
+ *
+ * O provedor personalizado (`custom`) é tratado como ROTEADOR pelo motor
+ * (`lib/agent-engine/edge/llm/capabilities.ts`): o CRM não adivinha capacidade
+ * pelo nome de um modelo que ele nunca viu. Quem decide, nesse caso, é a linha
+ * de `ai_models` (`lib/ai/pontos/capacidade-em-vigor.ts`). E não havia NENHUM
+ * escritor dessa linha na tela — só o ajuste à mão no banco que a issue #5523
+ * relata. Sem a linha, toda foto do cliente vira "[o cliente enviou uma mídia
+ * que não consegui interpretar]".
+ *
+ * Esta rota grava o que só o operador sabe: o gateway que ele mesmo aponta
+ * aceita imagem naquele modelo? É o MESMO caminho que o motor já lê — nada
+ * muda em `enxergaImagem`, em `capabilities.ts` nem no sincronizador.
+ *
+ * ═══ Guardas ═════════════════════════════════════════════════════════════════
+ *
+ * `admin`, como o PUT e o PATCH: mudar a capacidade errada tem o mesmo custo
+ * de trocar o modelo de um ponto — a foto deixa de ser lida em silêncio.
+ * O `provider` é restrito a `custom`: nos demais a capacidade vem do catálogo
+ * do fabricante, e aceitar a marca daqui criaria uma segunda verdade sobre a
+ * mesma pergunta (o defeito que o #524 já consertou).
+ *
+ * ═══ Só modelo CONFIGURADO ═══════════════════════════════════════════════════
+ *
+ * Antes do upsert a rota confere que o `model_id` é um modelo que esta
+ * organização de fato usa no provedor personalizado — binding de algum ponto,
+ * padrão da organização, linha já existente no catálogo ou modelo anunciado
+ * pelo `/models` da credencial. Sem isso a porta viraria um cadastro livre de
+ * linhas no catálogo GLOBAL (`ai_models` não é por organização): um id
+ * inventado, ou digitado errado, ficaria valendo para todas as empresas da
+ * instalação.
+ *
+ * ═══ O que NÃO passa por aqui ════════════════════════════════════════════════
+ *
+ * `default_model` e binding continuam sendo escritos só pelo PATCH e pelo PUT.
+ * Esta rota mexe em uma coluna de catálogo, não na escolha de ninguém.
+ */
+export async function POST(req: NextRequest): Promise<Response> {
+  const supportDenied = await requireSupportWrite();
+  if (supportDenied) return supportDenied;
+
+  const authz = await requireRole("admin", { resource: "ai_providers" });
+  if (!authz.ok) return authz.response;
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const { user, org } = authz;
+
+  const parsed = corpoDoPost.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return fail("invalid_body", t("corpo inválido"), 422, { details: parsed.error.issues });
+  }
+  const corpo = parsed.data;
+
+  if (corpo.provider !== PROVEDOR_PERSONALIZADO) {
+    return fail(
+      "provedor_sem_capacidade_manual",
+      t(
+        "só o provedor personalizado declara se o modelo enxerga imagens — nos demais provedores a capacidade vem do catálogo sincronizado",
+      ),
+      422,
+    );
+  }
+  const desligado = await provedorDesligado(corpo.provider);
+  if (desligado) return desligado;
+
+  const admin = createAdminClient();
+
+  const configurado = await modeloConfiguradoNoPersonalizado(admin, org.orgId, corpo.model_id);
+  if (!configurado) {
+    return fail(
+      "modelo_nao_configurado",
+      // Placeholder em vez de template: `t()` com chave montada em runtime
+      // sairia sempre em português (a chave não existe no dicionário).
+      t(
+        "O modelo \"{modelo}\" não está configurado no provedor personalizado — escolha o modelo em um ponto ou no padrão antes de marcar a capacidade",
+      ).replace("{modelo}", corpo.model_id),
+      422,
+    );
+  }
+
+  // SERVICE ROLE, e não é atalho: `ai_models` não tem policy de escrita para
+  // `admin` de tenant (0023: "apenas service role/migration escreve"). Com o
+  // cliente de sessão o upsert casaria zero linhas e o PostgREST devolveria
+  // sucesso — a tela diria "salvo" sem nada ter sido gravado. O filtro de
+  // tenant não existe nesta tabela (é catálogo da instalação); o que protege
+  // a escrita é a conferência de modelo configurado acima e as guardas.
+  const { data: gravado, error } = await admin
+    .from("ai_models")
+    .upsert(
+      {
+        provider: PROVEDOR_PERSONALIZADO,
+        model_id: corpo.model_id,
+        display_name: corpo.model_id,
+        supports_vision: corpo.supports_vision,
+        // Linha do OPERADOR, nunca do sincronizador: `sincronizar.ts` só mexe
+        // nas linhas da própria origem, então esta sobrevive à atualização do
+        // catálogo — é o mesmo caminho que a issue usou à mão e que ficou.
+        source: "manual",
+      },
+      { onConflict: "provider,model_id" },
+    )
+    .select("id, provider, model_id, display_name, supports_vision, source")
+    .maybeSingle();
+
+  if (error) return fail("save_failed", error.message, 500);
+  if (!gravado) {
+    // Mesma armadilha do PUT/PATCH: upsert que casa zero linhas volta como
+    // sucesso no PostgREST.
+    return fail("save_failed", t("nada foi gravado — verifique as permissões da organização"), 500);
+  }
+
+  void audit({
+    action: "ai.model_vision_updated",
+    organizationId: org.orgId,
+    actorUserId: user.id,
+    resourceType: "ai_model",
+    // `api_audit_log.resource_id` é uuid: o id da LINHA, como no PUT — o
+    // `model_id` é texto e faria o INSERT falhar em silêncio.
+    resourceId: (gravado as { id?: string }).id ?? null,
+    metadata: {
+      provider: PROVEDOR_PERSONALIZADO,
+      model_id: corpo.model_id,
+      supports_vision: corpo.supports_vision,
+    },
+  });
+
+  // A resposta devolve a linha como ficou gravada. Quem traduz a coluna na
+  // capacidade que o motor usa é o GET (`enxergaImagem`), e é ele que a tela
+  // relê logo depois do POST — uma segunda régua otimista aqui só criaria um
+  // lugar a mais para divergir do que ficou no banco.
+  return ok({ modelo: gravado });
+}
+
+/**
+ * O `model_id` é um modelo que ESTA organização usa no provedor personalizado?
+ *
+ * A pergunta não é "existe no catálogo": o caso da issue é justamente um modelo
+ * de gateway próprio que catálogo nenhum conhece. Também não é "existe em
+ * qualquer lugar": `ai_models` é global, e aceitar um id inventado gravaria uma
+ * linha que vale para todas as empresas da instalação.
+ *
+ * Então as fontes são as que a tela consegue produzir para este provedor:
+ *
+ *  1. a linha já existente (inclusive a manual que o operador criou à mão);
+ *  2. um ponto desta organização que já grava o par `custom` + `model_id`;
+ *  3. o padrão da organização, quando ele é `custom`;
+ *  4. os modelos que o `/models` da credencial do gateway anunciou no teste.
+ *
+ * Qualquer uma basta; nenhuma delas é inventável pela tela sem que o operador
+ * tenha apontado o modelo em algum lugar antes.
+ */
+async function modeloConfiguradoNoPersonalizado(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  modelId: string,
+): Promise<boolean> {
+  const { data: noCatalogo } = await admin
+    .from("ai_models")
+    .select("model_id")
+    .eq("provider", PROVEDOR_PERSONALIZADO)
+    .eq("model_id", modelId)
+    .maybeSingle();
+  if (noCatalogo) return true;
+
+  const { data: noBinding } = await admin
+    .from("ai_purpose_bindings")
+    .select("purpose")
+    .eq("organization_id", orgId)
+    .eq("provider", PROVEDOR_PERSONALIZADO)
+    .eq("model_id", modelId)
+    .limit(1)
+    .maybeSingle();
+  if (noBinding) return true;
+
+  const { data: org } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", orgId)
+    .maybeSingle();
+  const llm = ((org?.settings as { llm?: { provider?: string; default_model?: string | null } } | null)
+    ?.llm ?? {}) as { provider?: string; default_model?: string | null };
+  if (llm.provider === PROVEDOR_PERSONALIZADO && llm.default_model === modelId) return true;
+
+  const { data: credenciais } = await admin
+    .from("ai_provider_credentials")
+    .select("models_available")
+    .eq("organization_id", orgId)
+    .eq("provider", PROVEDOR_PERSONALIZADO)
+    .eq("is_active", true);
+  return ((credenciais ?? []) as { models_available?: unknown }[]).some(
+    (c) => Array.isArray(c.models_available) && c.models_available.includes(modelId),
+  );
+}
+
 /**
  * O Zod já recusou o provedor que o sistema não conhece; aqui cai o que ele
  * conhece mas esta instalação desligou (a assinatura do ChatGPT, com o módulo
