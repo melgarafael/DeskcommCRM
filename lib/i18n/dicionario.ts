@@ -11274,6 +11274,7 @@ export const DICIONARIO: Traducoes = {
   "Disparar mensagens sem espaçar o envio": { es: "Enviar mensajes sin espaciar el envío" },
   "Furar a janela de 24 horas do WhatsApp": { es: "Saltarse la ventana de 24 horas de WhatsApp" },
   "Responder sem parar a conversa que virou pingue-pongue": { es: "Responder sin parar en la conversación que se volvió un ping-pong" },
+  "Conversar com robô como se fosse cliente": { es: "Conversar con un robot como si fuera un cliente" },
   "Responder fora da janela e do limite de mensagens que a rede impõe": { es: "Responder fuera de la ventana y del límite de mensajes que impone la red" },
   "Repetir o texto idêntico para todo mundo": { es: "Repetir el mismo texto para todos" },
   "Prometer preço ou prazo por conta própria": { es: "Prometer precio o plazo por cuenta propia" },
@@ -23887,6 +23888,20 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
+  // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
+  // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.
+  "Faixa": { es: "Rango" },
+  "Escolha a faixa": { es: "Elige el rango" },
+  // #5410 — os rótulos da condição pela nota, que o ConditionForm passa por t().
+  "Nota de chance de compra": { es: "Puntuación de probabilidad de compra" },
+  "Faixa da nota de compra": { es: "Rango de la puntuación de compra" },
+  "é a faixa": { es: "es el rango" },
+  "não é a faixa": { es: "no es el rango" },
+  "é diferente de": { es: "es distinto de" },
+  "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».": {
+    es: "El rango se compara por igualdad: elige «es el rango» o «no es el rango».",
+  },
 };
 
 /**
