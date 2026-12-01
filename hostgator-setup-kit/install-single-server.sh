@@ -30,6 +30,7 @@ SINGLE_SERVER_NETWORK="$(nome_do_projeto_atual)_supabase"
 usage() {
   cat <<'EOF'
 Uso: bash hostgator-setup-kit/install-single-server.sh [--domain DOMINIO]
+                                                    [--substituir-supabase-da-nuvem]
 
 Instala na mesma VPS:
   - Supabase self-hosted oficial (Postgres 17, Auth, REST, Realtime e Storage);
@@ -39,6 +40,12 @@ Instala na mesma VPS:
 Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
 configurada depois pela interface.
+
+Se o .env desta pasta ja aponta para um Supabase da nuvem (*.supabase.co), o
+instalador para: seguir ligaria o CRM a um banco novo e vazio nesta VPS. Para
+levar os dados, siga a migracao da issue #5433. Para descartar de proposito o
+Supabase da nuvem e comecar do zero, use --substituir-supabase-da-nuvem (ou
+SUBSTITUIR_SUPABASE_NUVEM=1).
 EOF
 }
 
@@ -56,13 +63,29 @@ ler_env() {
   printf '%s' "$linha"
 }
 
+# #5531: devolve 0 se o NEXT_PUBLIC_SUPABASE_URL do .env é um projeto da nuvem
+# (host *.supabase.co). Compara o HOST, não um pedaço da URL: um domínio próprio
+# como supabase.company.com.br não é nuvem.
+supabase_da_nuvem_no_env() {
+  local arquivo="$1" url host
+  [[ -f "$arquivo" ]] || return 1
+  url="$(ler_env "$arquivo" NEXT_PUBLIC_SUPABASE_URL)"
+  host="${url#*://}"; host="${host%%/*}"; host="${host%%:*}"
+  host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+  [[ "$host" == *.supabase.co ]]
+}
+
 domain="${DOMAIN:-}"
+substituir_nuvem="${SUBSTITUIR_SUPABASE_NUVEM:-0}"
 while (($#)); do
   case "$1" in
     --domain)
       shift
       (($#)) || die "--domain exige um dominio."
       domain="$1"
+      ;;
+    --substituir-supabase-da-nuvem)
+      substituir_nuvem=1
       ;;
     -h|--help)
       usage
@@ -72,6 +95,18 @@ while (($#)); do
   esac
   shift
 done
+
+# #5531 — ANTES de perguntar o domínio e de criar qualquer coisa (.runtime,
+# Supabase local, credenciais): numa pasta cujo .env usa o Supabase da nuvem, o
+# fim deste script troca NEXT_PUBLIC_SUPABASE_URL pelo Supabase local, que nasce
+# vazio — o CRM subiria sem nenhum dado. Só segue com a saída explícita.
+if [[ "$substituir_nuvem" != "1" ]] && supabase_da_nuvem_no_env "$ROOT_DIR/.env"; then
+  die "Esta instalação usa o Supabase da nuvem ($(ler_env "$ROOT_DIR/.env" NEXT_PUBLIC_SUPABASE_URL)): os seus dados estão lá.
+Seguir com o instalador single-server ligaria o CRM a um banco NOVO e VAZIO nesta VPS.
+Para trazer os dados para esta VPS, siga a migração: https://github.com/melgarafael/DeskcommCRM/issues/5433
+Para descartar o Supabase da nuvem e começar do zero, rode de novo com --substituir-supabase-da-nuvem (ou SUBSTITUIR_SUPABASE_NUVEM=1).
+Nada foi alterado."
+fi
 
 if [[ -z "$domain" ]]; then
   read -r -p "Dominio do CRM (ex: crm.suaempresa.com.br): " domain
