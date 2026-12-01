@@ -13,7 +13,7 @@
  * Só `admin` vê (as actions recusam o resto). Segredo nunca volta: a tela vê o
  * `last4` da chave e se há `client_secret`.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -38,6 +38,8 @@ import {
   marcarRemota,
 } from "@/lib/mcp/servidor-externo/escolha-do-editor";
 import { escolhasDoServidor, type MarcaRemota } from "@/lib/mcp/servidor-externo/ids";
+import { ferramentasSugeridas } from "@/lib/ai/agents/modelos-de-agente";
+import { rotuloLegivel } from "@/lib/mcp/servidor-externo/rotulo-legivel";
 import {
   PRAZO_DO_LINK_MINUTOS_MAXIMO,
   PRAZO_DO_LINK_MINUTOS_MINIMO,
@@ -54,6 +56,10 @@ interface Props {
   toolIds: readonly string[];
   onChangeToolIds: (ids: string[]) => void;
   disabled?: boolean;
+  /** Modo simples do editor: lista aberta, marcar = Leitura, sem seletor. Nunca liga escrita. */
+  simples?: boolean;
+  /** Dicas do modelo de agente: pré-marcam Leitura uma vez, se nada estiver marcado. */
+  dicasDeFerramenta?: readonly string[];
 }
 
 const MENSAGEM_DO_ERRO: Record<ErroDaAcao, string> = {
@@ -137,7 +143,7 @@ interface Descoberta {
   redirectUri: string | null;
 }
 
-export function ServidoresMcpDoAgente({ agentId, toolIds, onChangeToolIds, disabled }: Props) {
+export function ServidoresMcpDoAgente({ agentId, toolIds, onChangeToolIds, disabled, simples = false, dicasDeFerramenta }: Props) {
   const t = useT();
   const [servidores, setServidores] = useState<ServidorNaTela[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -288,6 +294,8 @@ export function ServidoresMcpDoAgente({ agentId, toolIds, onChangeToolIds, disab
               toolIds={toolIds}
               onChangeToolIds={onChangeToolIds}
               disabled={disabled || ocupado}
+              simples={simples}
+              dicasDeFerramenta={dicasDeFerramenta}
               onEditar={() => abrir(s)}
               onRemover={() => void remover(s)}
             />
@@ -514,6 +522,8 @@ function ServidorNaLista({
   toolIds,
   onChangeToolIds,
   disabled,
+  simples = false,
+  dicasDeFerramenta,
   onEditar,
   onRemover,
 }: {
@@ -522,11 +532,13 @@ function ServidorNaLista({
   toolIds: readonly string[];
   onChangeToolIds: (ids: string[]) => void;
   disabled?: boolean;
+  simples?: boolean;
+  dicasDeFerramenta?: readonly string[];
   onEditar: () => void;
   onRemover: () => void;
 }) {
   const t = useT();
-  const [aberto, setAberto] = useState(false);
+  const [aberto, setAberto] = useState(simples);
   const [lista, setLista] = useState<Array<{ name: string; description?: string; somenteLeitura?: boolean }> | null>(null);
   const [origem, setOrigem] = useState<"servidor" | "vistas_em_turnos" | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -547,11 +559,39 @@ function ServidorNaLista({
     setLista(r.data.ferramentas);
   }
 
-  function alternar(nome: string, marcada: boolean) {
+  // No simples a lista nasce aberta: carrega na montagem.
+  useEffect(() => {
+    if (simples) void carregar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem
+  }, []);
+
+  // Pré-marcação do modelo (ver o cartão do servidor externo): uma vez, só
+  // Leitura, só se este servidor não tem nada marcado.
+  const preMarcou = useRef(false);
+  useEffect(() => {
+    if (preMarcou.current || !simples || !dicasDeFerramenta?.length || lista === null) return;
+    preMarcou.current = true;
+    if (escolhidas.length > 0) return;
+    const leitura = lista.filter((f) => f.somenteLeitura !== false).map((f) => f.name);
+    let ids = [...toolIds];
+    for (const nome of ferramentasSugeridas(leitura, dicasDeFerramenta)) {
+      if (ids.length >= TETO_TOOLS_POR_AGENTE) break;
+      ids = marcarRemota(ids, nome, "leitura", servidor.id);
+    }
+    if (ids.length !== toolIds.length) onChangeToolIds(ids);
+  }, [lista, simples, dicasDeFerramenta, toolIds, onChangeToolIds, escolhidas.length, servidor.id]);
+
+  function alternar(nome: string, marcada: boolean, podeLer = false) {
+
     if (!marcada) return onChangeToolIds(desmarcarRemota(toolIds, nome, servidor.id));
     if (toolIds.length >= TETO_TOOLS_POR_AGENTE) {
       setErro(`${t("Você já ligou")} ${TETO_TOOLS_POR_AGENTE} ${t("capacidades. Desligue uma antes de ligar outra.")}`);
       return;
+    }
+    // Modo simples: o clique é a escolha de Leitura, só onde ela é oferecida.
+    if (simples) {
+      if (!podeLer) return;
+      return onChangeToolIds(marcarRemota(toolIds, nome, "leitura", servidor.id));
     }
     onChangeToolIds(marcarRemota(toolIds, nome, "escrita", servidor.id));
   }
@@ -614,6 +654,8 @@ function ServidorNaLista({
           <ul className="flex flex-col gap-1">
             {[...nomes.entries()].map(([nome, info]) => {
               const marca = marcaDaRemota(toolIds, nome, servidor.id);
+              const podeLer = info.somenteLeitura !== false;
+              const travada = simples && !podeLer && marca === null;
               return (
                 <li key={nome} className="flex flex-wrap items-start gap-3 rounded-md border border-border px-3 py-2" data-testid={`ferramenta-mcp-${servidor.slug}-${nome}`}>
                   {/* O label leva o toque do nome para a caixa: sozinha ela tem 16px. */}
@@ -622,18 +664,25 @@ function ServidorNaLista({
                       type="checkbox"
                       className="mt-1 h-4 w-4 shrink-0 accent-primary"
                       checked={marca !== null}
-                      onChange={(e) => alternar(nome, e.target.checked)}
-                      disabled={disabled}
+                      onChange={(e) => alternar(nome, e.target.checked, podeLer)}
+                      disabled={disabled || travada}
                       aria-label={nome}
                     />
                     <span className="flex-1 space-y-1">
-                      <code className="block font-medium">{`${servidor.slug}__${nome}`}</code>
+                      <span className="block text-sm font-medium">{rotuloLegivel(nome)}</span>
+                      <code className="block text-xs text-muted-foreground">{`${servidor.slug}__${nome}`}</code>
+                      {travada ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {t("Pode alterar dados: marque pelas configurações avançadas.")}
+                        </span>
+                      ) : null}
                       {info.description ? <span className="block text-xs text-muted-foreground">{info.description}</span> : null}
                     </span>
                   </label>
-                  {marca !== null ? (
+                  {marca !== null && !simples ? (
                     <select
                       aria-label={`${t("Marca desta ferramenta")}: ${nome}`}
+
                       value={marca}
                       onChange={(e) => onChangeToolIds(marcarRemota(toolIds, nome, e.target.value as MarcaRemota, servidor.id))}
                       disabled={disabled}
@@ -663,7 +712,7 @@ function ServidorNaLista({
                 // marcá-la como do servidor só gasta uma vaga do teto.
                 disabled={disabled || !/^[A-Za-z0-9_-]{1,64}$/.test(manual) || manual.startsWith("solicitar_acesso_")}
                 onClick={() => {
-                  alternar(manual, true);
+                  alternar(manual, true, true);
                   setManual("");
                 }}
               >

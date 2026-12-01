@@ -1,3 +1,4 @@
+import { modeloPorId } from "@/lib/ai/agents/modelos-de-agente";
 import { notFound, redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -51,8 +52,16 @@ function provedoresDaInstalacao(): string[] {
     .map(([id]) => id);
 }
 
-export default async function AgentEditorPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AgentEditorPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ modelo?: string }>;
+}) {
   const { id } = await params;
+  // Recém-criado a partir de um modelo: as dicas pré-marcam ferramentas do MCP.
+  const dicasDeFerramenta = modeloPorId((await searchParams).modelo)?.dicasDeFerramenta;
 
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
@@ -244,7 +253,9 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         />
       )}
       <AgentTabs
+        dicasDeFerramenta={dicasDeFerramenta}
         agent={agent}
+
         draft={draft}
         published={published}
         base={base}

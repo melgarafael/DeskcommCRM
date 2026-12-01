@@ -82,9 +82,13 @@ const FERRAMENTAS = [
 function Bancada({
   inicial = true,
   idsIniciais = ["crm_search_products"],
+  simples = false,
+  dicas,
 }: {
   inicial?: boolean;
   idsIniciais?: string[];
+  simples?: boolean;
+  dicas?: string[];
 }) {
   const [toolIds, setToolIds] = useState<string[]>(idsIniciais);
   return (
@@ -94,7 +98,11 @@ function Bancada({
         inicial={inicial}
         toolIds={toolIds}
         onChangeToolIds={setToolIds}
+        simples={simples}
+        dicasDeFerramenta={dicas}
+
       />
+
       <output data-testid="tool-ids">{JSON.stringify(toolIds)}</output>
     </>
   );
@@ -292,5 +300,86 @@ describe("editor do agente — ferramentas do servidor MCP externo (#3586)", () 
       "mcp_externo:leitura:buscar_carros",
       "mcp_externo:leitura:detalhes_carro",
     ]);
+  });
+});
+
+describe("modo simples do editor", () => {
+  beforeEach(() => {
+    listar.mockResolvedValue({
+      ok: true,
+      host: "erp.loja",
+      ferramentas: [
+        ...FERRAMENTAS,
+        {
+          nome: "cancelar_pedido",
+          descricao: null,
+          ids: ["mcp_externo:escrita:cancelar_pedido"],
+          declaradaLeitura: false,
+        },
+      ],
+    });
+  });
+
+  it("marcar grava LEITURA, sem seletor, e o contador acompanha", async () => {
+    render(<Bancada simples />);
+    await screen.findByTestId("ferramentas-do-servidor");
+    expect(screen.getByText("Buscar carros")).toBeTruthy();
+    marcar("buscar_carros");
+    marcar("detalhes_carro");
+    expect(idsNaTela()).toEqual([
+      "crm_search_products",
+      "mcp_externo:leitura:buscar_carros",
+      "mcp_externo:leitura:detalhes_carro",
+    ]);
+    expect(screen.queryByTestId("marca-buscar_carros")).toBeNull();
+    expect(screen.getByTestId("contador-ferramentas").textContent).toContain("2 marcadas");
+  });
+
+  it("nunca grava escrita: ferramenta sem leitura declarada fica travada", async () => {
+    render(<Bancada simples />);
+    await screen.findByTestId("ferramentas-do-servidor");
+    const caixa = screen.getByTestId("marcar-cancelar_pedido") as HTMLInputElement;
+    expect(caixa.disabled).toBe(true);
+    expect(screen.getByTestId("so-no-avancado-cancelar_pedido")).toBeTruthy();
+    fireEvent.click(caixa);
+    expect(idsNaTela().some((id) => id.includes("escrita"))).toBe(false);
+  });
+
+  it("uma escrita já salva continua desmarcável no simples", async () => {
+    render(<Bancada simples idsIniciais={["mcp_externo:escrita:cancelar_pedido"]} />);
+    await screen.findByTestId("ferramentas-do-servidor");
+    const caixa = screen.getByTestId("marcar-cancelar_pedido") as HTMLInputElement;
+    expect(caixa.disabled).toBe(false);
+    fireEvent.click(caixa);
+    expect(idsNaTela()).toEqual([]);
+  });
+});
+
+describe("pré-marcação pelo modelo de agente", () => {
+  beforeEach(() => {
+    listar.mockResolvedValue({
+      ok: true,
+      host: "erp.loja",
+      ferramentas: [
+        ...FERRAMENTAS,
+        { nome: "carros_cancelar", descricao: null, ids: ["mcp_externo:escrita:carros_cancelar"], declaradaLeitura: false },
+      ],
+    });
+  });
+
+  it("marca como Leitura só o que bate com a dica e é leitura declarada", async () => {
+    render(<Bancada simples idsIniciais={[]} dicas={["carro"]} />);
+    await waitFor(() =>
+      expect(idsNaTela()).toEqual([
+        "mcp_externo:leitura:buscar_carros",
+        "mcp_externo:leitura:detalhes_carro",
+      ]),
+    );
+  });
+
+  it("não mexe quando já há ferramenta remota marcada", async () => {
+    render(<Bancada simples idsIniciais={["mcp_externo:leitura:resumo_estoque"]} dicas={["carro"]} />);
+    await screen.findByTestId("ferramentas-do-servidor");
+    expect(idsNaTela()).toEqual(["mcp_externo:leitura:resumo_estoque"]);
   });
 });

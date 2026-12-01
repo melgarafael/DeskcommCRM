@@ -12,7 +12,10 @@ import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { skillsDisponiveis } from "@/lib/ai/skills/skills-do-agente";
 
+import { modeloPorId } from "@/lib/ai/agents/modelos-de-agente";
+
 import { AgentForm } from "../[id]/_components/AgentForm";
+import { EscolherModelo } from "./_components/EscolherModelo";
 
 export const dynamic = "force-dynamic";
 
@@ -34,13 +37,29 @@ function provedoresDaInstalacao(): string[] {
     .map(([id]) => id);
 }
 
-export default async function NewAgentPage() {
+export default async function NewAgentPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ modelo?: string }>;
+}) {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
   if (ROLE_RANK[activeOrg.role] < ROLE_RANK.admin) {
     redirect("/403");
   }
+
+  // Sem `?modelo=`, o passo 0 (escolher por onde começar). `em-branco` ou id
+  // desconhecido caem no formulário de sempre.
+  const { modelo: idDoModelo } = await searchParams;
+  if (!idDoModelo) {
+    return (
+      <div className="flex h-full flex-col gap-6 p-6">
+        <EscolherModelo />
+      </div>
+    );
+  }
+  const modelo = modeloPorId(idDoModelo);
 
   const supabase = await createClient();
   const [orgRes, credentialsRes, channelSessions] = await Promise.all([
@@ -64,6 +83,8 @@ export default async function NewAgentPage() {
     <div className="flex h-full flex-col gap-6 p-6">
       <AgentForm
         mode="create"
+        modelo={modelo ?? undefined}
+
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
