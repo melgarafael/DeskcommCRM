@@ -20,12 +20,15 @@
  *      dreno reagenda (perder o pedido é pior do que processá-lo tarde);
  *   5. duas entregas do mesmo pedido = UMA linha, e um `created` atrasado não
  *      rebaixa pedido pago nem solta o contato;
- *   6. o limite de 2 req/s por loja é respeitado pelo que o handler usa.
+ *   6. o limite de 2 req/s por loja é respeitado pelo que o handler usa;
+ *   7. `orders.payload` guarda só campos do pedido: nenhum dado pessoal do
+ *      cliente, que a anonimização de LGPD não alcançaria depois.
  *
  * Sabotagem que este arquivo pega (medida): voltar a traduzir o `payload` do
  * evento como pedido — sem a busca na API — deixa o pedido com total 0 e sem
  * `customer_external_id`, e o primeiro caso reprova. Remover o `onConflict` do
  * upsert duplica a linha na segunda entrega e o caso de idempotência reprova.
+ * Voltar a gravar o corpo inteiro da API em `payload` reprova o caso 7.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,6 +76,11 @@ const PEDIDO_DA_API = {
   customer: { id: 412, email: "Cliente@Exemplo.com", phone: "+55 (11) 99999-8888" },
   contact_email: "cliente@exemplo.com",
   contact_phone: "+55 11 99999-8888",
+  contact_name: "Maria Cliente",
+  contact_identification: "12345678909",
+  shipping_address: { name: "Maria Cliente", address: "Rua das Flores", number: "10" },
+  billing_address: "Rua das Flores",
+  note: "entregar para Maria",
   gateway_name: "Mercado Pago",
   created_at: "2026-11-28T14:03:05+0000",
   updated_at: "2026-11-28T14:05:00+0000",
@@ -243,6 +251,27 @@ describe("nuvemshop.order_created grava em orders", () => {
       "organization_id,external_provider,external_id",
     );
     expect(insertsDeContato).toHaveLength(0);
+  });
+
+  it("payload guarda só campos do pedido: nenhum dado pessoal do cliente", async () => {
+    await processNuvemshopOrderCreated(evento());
+
+    const payload = orders[0]?.payload as Record<string, unknown>;
+    expect(payload).toEqual({
+      id: 9001,
+      status: "open",
+      payment_status: "paid",
+      shipping_status: "unpacked",
+      total: "259.90",
+      currency: "BRL",
+      gateway_name: "Mercado Pago",
+      created_at: "2026-11-28T14:03:05+0000",
+      updated_at: "2026-11-28T14:05:00+0000",
+    });
+    const texto = JSON.stringify(payload).toLowerCase();
+    for (const pessoal of ["cliente@exemplo.com", "99999", "maria", "12345678909", "flores"]) {
+      expect(texto).not.toContain(pessoal);
+    }
   });
 
   it("sem contato correspondente: contact_id fica NULO e nenhum contato é criado", async () => {

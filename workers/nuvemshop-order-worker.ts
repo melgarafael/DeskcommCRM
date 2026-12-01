@@ -181,6 +181,46 @@ function formaDePagamento(corpo: Record<string, unknown>): string | null {
 }
 
 /**
+ * O que do pedido vai para `orders.payload`: só campos do PEDIDO, nunca da
+ * pessoa. Lista de PERMITIDOS, não de proibidos: a API da loja manda o cliente
+ * em vários lugares (`customer`, `contact_email`, `contact_phone`,
+ * `contact_name`, endereços, `note`...), e a anonimização de LGPD
+ * (`fn_lgpd_cascade_redact_contact`) só tira uma lista fixa de chaves — e só
+ * alcança pedido com `contact_id`. Dado pessoal que não entra não precisa ser
+ * apagado depois. Nenhuma tela lê `payload`; o que ela mostra vem das colunas.
+ */
+const CAMPOS_DO_PEDIDO_NO_PAYLOAD = [
+  "id",
+  "number",
+  "status",
+  "payment_status",
+  "shipping_status",
+  "total",
+  "subtotal",
+  "discount",
+  "currency",
+  "gateway",
+  "gateway_name",
+  "created_at",
+  "updated_at",
+  "paid_at",
+  "cancelled_at",
+  "closed_at",
+] as const;
+
+export function payloadSemDadoPessoal(corpo: Record<string, unknown>): Json {
+  const payload: Record<string, string | number | boolean> = {};
+  for (const campo of CAMPOS_DO_PEDIDO_NO_PAYLOAD) {
+    const valor = corpo[campo];
+    // Só valor escalar: um objeto aninhado poderia trazer a pessoa de volta.
+    if (typeof valor === "string" || typeof valor === "number" || typeof valor === "boolean") {
+      payload[campo] = valor;
+    }
+  }
+  return payload;
+}
+
+/**
  * Id do pedido que o webhook mandou. O corpo real é `{ store_id, event, id }`;
  * o `data` do envelope antigo continua aceito porque há emissor em produção que
  * não dá para reescrever de trás para frente.
@@ -224,7 +264,7 @@ export function pedidoDaApi(corpo: Record<string, unknown>): PedidoGravavel | nu
     fulfillmentStatus: situacaoDeEntrega(corpo),
     orderedAt: dataIso(corpo.created_at, emitidoEm),
     updatedAtRemote: texto(corpo.updated_at) ? dataIso(corpo.updated_at, emitidoEm) : null,
-    payload: corpo as unknown as Json,
+    payload: payloadSemDadoPessoal(corpo),
   };
 }
 
