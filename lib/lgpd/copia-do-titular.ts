@@ -96,6 +96,8 @@ export const O_QUE_FICA = {
   cadencias_inscricoes: "as sequências de e-mail nas quais foi inscrito, autorização de abertura e descadastro",
   cadencias_eventos: "os envios, aberturas e paradas registrados sobre ele, sem metadados internos do provedor",
   amigo_vinculos: "o vínculo dele com o cadastro de paciente no sistema da clínica (Amigo), sem o cadastro em si",
+  feegow_cadastros: "a referência do cadastro no Feegow",
+  feegow_recibos: "os registros de agendamento e respectivos protocolos no Feegow",
   lead_field_proposals:
     "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",

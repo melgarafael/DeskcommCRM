@@ -6,7 +6,7 @@ const deps = vi.hoisted(() => ({
   execute: vi.fn(),
   audit: vi.fn(),
   admin: { current: null as unknown },
-  ligado: vi.fn(async () => true),
+  ligado: vi.fn(async (_db: unknown, modulo: string) => modulo === "amigo"),
 }));
 vi.mock("./service", () => ({ executeAmigo: deps.execute }));
 // A autoridade e o vínculo da consulta são lidos pelo client de serviço, com a
@@ -58,6 +58,7 @@ const external = {
 function database(
   options: {
     active?: boolean;
+    feegowAtivo?: boolean;
     missing?: boolean;
     error?: string;
     membershipRole?: string | null;
@@ -78,6 +79,8 @@ function database(
   );
   const from = (table: string) => {
     const result = () => {
+      if (table === "feegow_conexoes")
+        return { data: options.feegowAtivo ? { id: "feegow" } : null, error: null };
       if (table === "amigo_connections")
         return {
           data: options.active === false || options.missing ? null : connection,
@@ -110,7 +113,7 @@ function database(
       return { data: null, error: null };
     };
     const q: Record<string, unknown> = {};
-    for (const method of ["select", "eq", "in", "order", "limit", "gt", "gte", "lt", "or", "is", "not", "insert", "update"])
+    for (const method of ["select", "eq", "contains", "in", "order", "limit", "gt", "gte", "lt", "or", "is", "not", "insert", "update"])
       q[method] = (...args: unknown[]) => {
         calls.push({ table, method, args });
         return q;
@@ -130,7 +133,7 @@ function database(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  deps.ligado.mockResolvedValue(true);
+  deps.ligado.mockImplementation(async (_db, modulo) => modulo === "amigo");
   deps.execute.mockResolvedValue({
     state: "confirmed",
     local_appointment_id: "appointment",
@@ -139,6 +142,14 @@ beforeEach(() => {
 });
 
 describe("agenda authority boundary", () => {
+  it("encaminha novas consultas ao Feegow quando ele é a agenda principal", async () => {
+    deps.ligado.mockResolvedValue(true);
+    const { db, calls } = database({ feegowAtivo: true });
+    expect(await agendaAuthority(db, "org")).toEqual({ provider: "feegow", connectionId: "feegow" });
+    expect(calls).toContainEqual({ table: "feegow_conexoes", method: "eq", args: ["organization_id", "org"] });
+    expect(await agendaAuthority(db, "org", local)).toEqual({ provider: "local" });
+  });
+
   it("uses org mode for new work and original authority for historical changes", async () => {
     const { db, calls } = database();
     expect((await agendaAuthority(db, "org")).provider).toBe("amigo");

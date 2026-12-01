@@ -10,6 +10,7 @@
  *  `apenasHumano` no catálogo — nunca alcançável pelo agente publicado).
  */
 import type { McpToolDefinition } from "../types";
+import { feegowTools } from "./feegow";
 import { amigoTools } from "./amigo";
 import { TOOL_CATALOG, VALID_TOOL_IDS } from "./catalog";
 import { crmSearchContacts, crmGetContact, crmProposeContactField, crmUpdateContact } from "./contacts";
@@ -135,6 +136,7 @@ import { crmDeleteTask } from "./tarefas-escrita";
 export const allTools: ReadonlyArray<McpToolDefinition> = [
   // módulo opcional `amigo` — fora do catálogo quando desligado (`deModuloDesligado`)
   ...amigoTools,
+  ...feegowTools,
   // read
   crmListEventTypes,
   crmFindFreeSlots,

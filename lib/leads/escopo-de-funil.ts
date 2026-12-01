@@ -139,6 +139,7 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_find_and_book_appointment: "funil_vem_do_contato",
   // Módulo `amigo` (#4227): toda escrita no Amigo pelo turno leva o `contact_id`
   // do atendimento (a ponte de escopo recusa sem ele), como o marcar da agenda.
+  crm_feegow_marcar_consulta: "funil_vem_do_contato",
   crm_amigo_patient_create: "funil_vem_do_contato",
   crm_amigo_patient_update: "funil_vem_do_contato",
   crm_amigo_link_patient: "funil_vem_do_contato",
