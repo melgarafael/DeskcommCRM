@@ -66,5 +66,8 @@ export function oQueSegura(entrada: {
   if (fora.length === entrada.numeros.length) {
     return { tipo: "sem_numero_conectado", numeros: fora.map((n) => n.rotulo) };
   }
-  return { tipo: "conectado_sem_envio" };
+  // Agendada com número no ar não está esperando o ritmo: está esperando o
+  // horário (`promoverAgendadas` só a põe em `running` com `scheduled_at <= agora`).
+  // O aviso de número caído acima vale para ela — avisa a tempo de reconectar.
+  return entrada.status === "running" ? { tipo: "conectado_sem_envio" } : null;
 }

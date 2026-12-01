@@ -45,6 +45,18 @@ describe("o que segura o envio da campanha", () => {
     expect(oQueSegura({ ...BASE, enviados: 1, numeros: [numero("a", "STOPPED")] })).toBeNull();
   });
 
+  it("agendada com número no ar não culpa o ritmo: quem segura é o horário do agendamento", () => {
+    expect(
+      oQueSegura({ ...BASE, status: "scheduled", numeros: [numero("a", "WORKING")] }),
+    ).toBeNull();
+  });
+
+  it("agendada com o número caído avisa a tempo de reconectar", () => {
+    expect(
+      oQueSegura({ ...BASE, status: "scheduled", numeros: [numero("a", "STOPPED")] }),
+    ).toEqual({ tipo: "sem_numero_conectado", numeros: ["Número a"] });
+  });
+
   it("pool ainda não carregado não vira 'nenhum número conectado'", () => {
     expect(oQueSegura({ ...BASE, numeros: [] })).toBeNull();
   });
