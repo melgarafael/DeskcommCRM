@@ -155,6 +155,13 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_confirm_appointment: "sem_funil",
   crm_set_appointment_outcome: "sem_funil",
 
+  // ---- tarefas: apagar (#4516) ----
+  // Recebe só `task_id`: nenhum `lead_id` chega, e classificá-la
+  // `funil_vem_do_lead` liberaria 100% das vezes com aparência de escopado.
+  // Quem a limita é a tabela de ESCRITA do turno (`escopo-das-escritas.ts`,
+  // dono `tarefa`) e o risco `critico`, que não entra por pacote.
+  crm_delete_task: "sem_funil",
+
   // ---- não têm funil, e isso é declarado ----
   crm_send_whatsapp_message: "sem_funil",
   // #4129 — envia o DOCUMENTO da empresa na conversa; não lê nem move negócio,

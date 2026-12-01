@@ -8,6 +8,298 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.130.0] — 2026-12-01
+
+### Adicionado
+
+- **Criar tarefa pela API aceita chave de idempotência, e o agente pode apagar tarefa com papel de gerente** Quem integra o CRM por token e cria tarefas em `POST /api/v1/tasks` agora pode
+  mandar o cabeçalho `Idempotency-Key`. Repetir a chamada com a mesma chave
+  devolve a mesma tarefa em vez de criar outra, o que resolve a pendência em
+  dobro quando a integração tenta de novo depois de uma falha de rede.
+
+  A regra das tarefas passou a morar num lugar só. A tela, o token e o agente
+  chamam a mesma função para listar, criar, editar e apagar. O isolamento por
+  organização, a auditoria e o registro na linha do tempo do negócio são os
+  mesmos nos três caminhos, e o log de auditoria marca qual token agiu.
+
+  O agente e as integrações por MCP ganham `crm_delete_task`, para apagar uma
+  tarefa. Ela exige o mesmo papel que a rota de apagar: um token de integração
+  precisa ser de gerente. Para encerrar o trabalho sem apagar o registro, o
+  caminho continua sendo `crm_update_task` com a situação de feita. Os escopos
+  continuam os de sempre (`mcp:read` e `mcp:write`), e nenhum token já emitido
+  precisa ser trocado.
+
+  Contribuição de @webtecnica, a partir da issue #4516.
+
+- **Central de avisos › os avisos abertos do mesmo negócio aparecem numa linha só** Um cliente parado chegava à Central como vários avisos de tipos diferentes (a
+  etapa, o lead parado, o follow-up, a espera de resposta), cada um numa linha, e
+  o aviso que pedia decisão se perdia no meio. Agora os avisos do mesmo negócio
+  viram uma linha só, que mostra o mais grave e diz quantos avisos o negócio tem.
+  "Ver os avisos" abre cada um, com o seu próprio "Marcar resolvido": resolver um
+  não fecha os outros.
+
+  A contagem da aba "Abertos", o sino e o som continuam contando aviso por aviso,
+  e a API `GET /api/v1/ai/inbox` segue devolvendo um item por aviso, como antes.
+
+  Contribuição de @webtecnica, a partir da issue #5351.
+
+- **Follow-up › condição «Motivo da perda» para a Repescagem falar só com quem deve** O editor de follow-up ganhou a condição «Motivo da perda», com «é» e «não é». Com ela, uma Repescagem fala com quem achou caro ou adiou a compra e deixa de fora quem fechou com a concorrência, sem depender de instrução de texto para a IA. A regra é conferida de novo no instante do envio, então um motivo gravado ou corrigido durante a espera passa a valer. Contribuição de @webtecnica (#5400, issue #5350).
+
+  O valor é digitado: escreva o motivo como ele aparece no card. Maiúsculas e espaços nas pontas não contam, e o motivo de fábrica vale pela chave ou pelo nome («Preço» e `price` são o mesmo). Negócio sem motivo gravado responde «não» nas duas formas, inclusive no «não é».
+
+- **MCP › nova ferramenta de leitura diz se cada canal de conversa está conectado** Até aqui, só a tela e o vigia interno da instalação sabiam que um número de
+  WhatsApp tinha caído. Um monitor de fora, conectado por token de API, não tinha
+  como perguntar, e a queda aparecia quando o cliente reclamava.
+
+  A nova ferramenta `crm_get_channel_status` devolve, para cada canal de conversa
+  da organização (os números de WhatsApp e os demais canais de mensagem), o estado da conexão (por exemplo `WORKING`, `STOPPED`, `FAILED` ou
+  `SCAN_QR_CODE`), o motivo quando caiu, quando o estado mudou e quando a conexão
+  foi conferida pela última vez. Ela pede o escopo `mcp:read` e o papel `agent` (a tela de canais aceita
+  qualquer membro; a ferramenta é mais restrita), e não mostra os canais
+  arquivados nem a linha de chamada de voz, cujo estado não é vigiado.
+
+  Ela não devolve telefone, nome interno da sessão, QR, credencial nem conversa.
+  Nada muda para quem não usa o MCP.
+
+  Contribuição de @diogoamorim2.
+
+- **As mensagens diretas do TikTok chegam ao Inbox e a equipe e a IA respondem por lá** A conta do TikTok conectada em **Redes sociais** passa a virar canal de atendimento, como o Instagram e o Facebook: as mensagens diretas chegam ao Inbox, criam ou acham o contato e a equipe responde pela própria tela. A IA nasce **pausada** no canal novo, e você a libera quando quiser. Só funciona com conta comercial do TikTok (fora do Espaço Econômico Europeu, da Suíça e do Reino Unido) que aceite mensagens, e a empresa só **responde**: o TikTok não deixa começar a conversa.
+
+  O TikTok limita a resposta, e o Deskcomm passou a dizer isso em português em vez de devolver o erro cru da rede: depois da última mensagem do cliente a empresa tem **48 horas e no máximo 10 mensagens**. A IA usa no máximo **8**; as 2 últimas ficam só para a equipe, e quando a IA para por isso a equipe é avisada na Central. No TikTok a IA manda **uma mensagem de texto por turno**, sem dividir em bolhas, e as fotos do catálogo (até 2) saem depois do texto, sem legenda. Cada mensagem é texto **ou** uma imagem JPG ou PNG: vídeo, áudio, arquivo e imagem com legenda são recusados com aviso, antes de sair. O TikTok só aceita imagem de até 3 MB; o Deskcomm não mede o tamanho antes, então acima disso quem recusa é a própria rede e a equipe vê o erro dela.
+
+  Nesta versão a janela de 24 horas que o Deskcomm já aplica às redes sociais continua valendo no TikTok (a da rede é de 48 horas, então o Deskcomm é mais cauteloso que o necessário). O TikTok não informa entrega nem leitura, então o balão não mostra "entregue" nem "lido". Atualiza o banco sozinho (`conversations.channel` passa a aceitar `tiktok`); não há nada a fazer na atualização.
+
+  Contribuição de @xofrd (#5249).
+
+- **Negócio ganho pode informar a venda à conta Google Ads do anúncio** Em Configurações → Conversões, quem usa mais de uma conta pode cadastrar um
+  destino de venda por conta, com a ação de conversão correspondente. O clique
+  registrado no negócio escolhe um único destino, usando a autorização de envio
+  já conectada. Essa autorização precisa ter acesso às contas escolhidas.
+
+  A configuração padrão continua disponível. Uma conta explícita exige ID
+  correspondente no clique; ID ausente ou incompatível fica no histórico, sem
+  enviar a venda para outra conta. Destinos pausados não usam a conta padrão
+  como substituta. O destino original de uma venda já preparada é preservado
+  nas novas tentativas, evitando informar a mesma venda a contas diferentes.
+
+  A proteção de múltiplas contas passa a valer também para negócios ganhos, além
+  das conversões de etapa. Uma segunda conta conectada só para relatórios já impede
+  enviar à conta padrão uma venda Google cujo clique não identifica a conta. A
+  pendência fica no Histórico, mesmo sem destinos explícitos de venda cadastrados.
+
+  A origem Google registrada no negócio prevalece sobre o primeiro toque do
+  contato, inclusive quando esse primeiro toque era Meta. Se o negócio registra
+  outra origem, um primeiro toque Google antigo não recebe a venda: ela fica no
+  Histórico, sem redirecionamento automático para a Meta. O caminho Meta continua
+  usando a atribuição do contato. O uso legado do contato para uma venda Google sem
+  origem própria só permanece com uma conta e sem destinos explícitos de venda.
+
+  Não muda lances, orçamentos nem a captura dos sites. Salvar um destino não percorre
+  negócios antigos. Confira a origem do clique e configure uma ação de venda de
+  cada conta antes de ligar os novos destinos.
+
+  Contribuição de @SerusoNakamoto (#5425).
+
+### Alterado
+
+- **Chat no site › a janela do visitante deixa de consultar o banco a cada 2 segundos** Cada janela aberta do chat no site consultava o banco de 2 em 2 segundos, com ou
+  sem resposta nova, e o custo crescia com o número de visitantes no site. Agora
+  a janela é avisada pelo Realtime quando há resposta e só então lê o banco. Com
+  o aviso de pé, ela ainda confere o banco a cada 30 segundos, para nenhuma
+  resposta ficar presa se um aviso se perder. Se o Realtime não conectar, a janela
+  volta à leitura de 2 em 2 segundos, como antes.
+
+  O visitante vê o mesmo chat, e as respostas continuam saindo do banco. Não há
+  nada a configurar na atualização.
+
+  Contribuição de @webtecnica, a partir da issue #5375.
+
+- **Regras de acesso do banco leem o usuário uma vez por consulta, não uma vez por linha** Vinte regras de acesso do banco (as de negócios, conversas, notas da conversa, modelos de
+  mensagem, disponibilidade de atendentes, agenda, avisos no navegador e membros da organização)
+  passaram a identificar o usuário logado **uma vez por consulta**, e não mais em cada linha que o
+  banco examina. Quem pode ver ou editar o quê continua exatamente igual: só muda quantas vezes a
+  mesma pergunta é feita. O aviso `auth_rls_initplan` do painel de desempenho do Supabase deixa de
+  aparecer para essas regras. Nada a fazer na atualização.
+
+  Contribuição de @lgdrews (#5423).
+
+### Corrigido
+
+- **O clique do anúncio da Meta que leva à página chega inteiro e vira identidade (fbc) nas conversões** Quem anuncia na Meta levando para o site, e do site para o WhatsApp, tinha um
+  problema que não aparecia em lugar nenhum: o identificador do clique (`fbclid`)
+  era cortado em 200 caracteres pelo script do site e de novo pelo servidor, e os
+  da Meta hoje passam disso. Além disso, a etapa e a venda desse lead saíam para a
+  Meta só com o telefone em hash, sem o `fbc`, que é o que a plataforma usa para
+  ligar a conversão ao clique.
+
+  Agora o `fbclid` atravessa inteiro, até 512 caracteres (o mesmo teto dos
+  identificadores do Google); acima disso é recusado, nunca cortado. Quando o lead
+  chega pelo link, o CRM monta o `fbc` com a hora em que o clique foi visto e o
+  grava no contato. A etapa e a venda levam esse `fbc` junto do telefone. O teto
+  do código `[dk1:]` subiu de 3000 para 3400 caracteres para caber o `fbclid`
+  inteiro.
+
+  Contatos que já tinham chegado pela página passam a enviar o `fbc` também,
+  montado com a hora em que a origem foi gravada. A exceção é o `fbclid` antigo
+  com exatamente 200 caracteres, que pode ter sido cortado: esse continua só com
+  o telefone. Origem deduzida pelo horário do clique não recebe `fbc`.
+
+  O envio segue `system_generated`, como antes, e o script do site continua sem
+  ler cookies e sem disparar Pixel. Quem instalou o script não precisa copiar o
+  trecho de novo: o arquivo é servido pelo próprio CRM e se atualiza junto.
+
+  Contribuição de @felipebarbosavasconcelos13-coder, a partir da issue #5190.
+
+- **A origem deduzida pelo horário do clique não troca mais a origem de contato importado nem vira conversão na Meta** Vale para quem ligou a opção "Deduzir a origem do site pelo horário do clique"
+  (Configurações › Conversões), que vem desligada.
+
+  Um contato que já estava na base (importado, cadastrado à mão ou criado pela
+  API) e mandava a primeira mensagem até 10 minutos depois de um clique sem dono
+  recebia a origem daquele clique: a origem "importação" virava "site", com a
+  campanha de outra pessoa. Agora só entra na dedução o contato criado depois do
+  clique, que é quem pode ter nascido dele. Quem chega com o código do link no
+  texto continua recebendo a origem, porque aí há prova.
+
+  Além disso, a origem deduzida deixou de contar como anúncio para as conversões.
+  Antes, se o clique tinha `utm_source` da Meta, a etapa e a venda desse contato
+  eram informadas à Meta como se ele tivesse vindo do anúncio. A dedução continua
+  aparecendo na ficha e nos relatórios, marcada como provável.
+
+  Contatos que já receberam a origem deduzida antes desta versão não são
+  alterados; eles só deixam de gerar conversão.
+
+  Contribuição de @felipebarbosavasconcelos13-coder, a partir da issue #5190.
+
+- **Lead da página que veio de anúncio na Audience Network, no Threads ou no Messenger passa a contar como anúncio da Meta** Quem monta o link do anúncio com `utm_source={{site_source_name}}` recebe da Meta
+  um valor por posição: `fb`, `ig`, `an` (Audience Network), `th` (Threads) e `msg`
+  (Messenger). O CRM só reconhecia os dois primeiros. O lead que chegava pela
+  página com `an`, `th` ou `msg` ficava sem atribuição, e a etapa ou a venda dele
+  não era informada à Meta, mesmo tendo vindo de um anúncio pago.
+
+  Agora os três valores entram na mesma lista de `meta`, `facebook`, `fb`,
+  `instagram` e `ig`. A lista continua fechada e de valor exato: `anuncio`,
+  `threads` ou `facebook_organico` seguem fora, e nada muda para quem veio por
+  anúncio clique-para-WhatsApp, por formulário ou pelo Google Ads.
+
+  Contribuição de @felipebarbosavasconcelos13-coder, a partir da issue #5190.
+
+- **A conversa com o estado do menu torto ou vencido volta a ver o menu, em vez de ficar sem ele para sempre** O menu de atendimento sem IA guarda o estado da conversa em
+  `conversations.metadata.menu_de_atendimento`. Quando essa chave existia com um
+  conteúdo que a leitura descarta — torta, ou com o carimbo de 24 h vencido e a
+  conversa ainda sem nenhuma saída da empresa —, a leitura dizia "esta conversa
+  não tem estado" e pedia o menu, mas a gravação que decide quem manda o menu só
+  casava com a chave ausente. O resultado era silencioso: toda mensagem daquela
+  conversa era recusada como disputa e o menu nunca saía. A conversa não travava —
+  seguia para a IA e para o card, como antes do menu existir —, só nunca via o
+  menu.
+
+  Agora a leitura e a gravação concordam sobre o que é "sem estado": a posse
+  também casa com a chave sem carimbo e com a chave vencida, comparando no banco
+  o mesmo corte de validade que a leitura aplica. Duas mensagens simultâneas da
+  mesma conversa continuam mandando um menu só.
+
+  Fica de fora o carimbo ilegível (um `atualizado_em` que não é data): o banco não
+  sabe compará-lo, então a posse continua recusando aquela conversa. É um estado
+  que só nasce de escrita torta à mão; quem o encontrar precisa corrigir o
+  `metadata` daquela conversa. Um estado com o carimbo válido e o conteúdo
+  inválido se resolve sozinho quando a validade vence.
+
+  Contribuição de @webtecnica, a partir da issue #5327.
+
+- **Campo de lista aceita número e sim/não do agente quando o valor casa com uma opção** Quando o agente de IA preenchia um campo de lista com um número (por exemplo `4` em "adultos") ou com verdadeiro/falso (em "tem crianças"), o sistema recusava o valor, mesmo com "4" ou "Sim" na lista, e o dado não chegava ao card. Agora o número é comparado pela sua forma em texto, e verdadeiro/falso vira "Sim"/"Não" quando o campo tem essas opções. O que não está na lista continua recusado, e a recusa passa a dizer quando o valor veio como número ou como verdadeiro/falso, em vez de mostrar um "4" que parece estar na lista. Nada a fazer na atualização.
+
+  Se a sua integração grava campos de lista pela API ou pelas ferramentas do MCP, ela pode mandar `4` ou `true` e o valor é gravado como o texto da opção (`"4"`, `"Sim"`). Isso vale também para campo que aceita valor novo: um número que casa com uma opção agora é gravado como o texto dela, onde antes ficava como número. Na recusa `422 custom_field_value_not_in_list`, cada item de `details.recusas` pode trazer o campo novo `tipoRecebido`, com `numero` ou `booleano`.
+
+  Contribuição de @webtecnica, a partir da issue #5328.
+
+- **A passagem entre agentes de IA deixa de pedir ao agente que anuncie a troca ao cliente** Quando um agente de IA passava a conversa para outro agente do mesmo número (ferramenta de passagem entre agentes do roteador), a própria ferramenta pedia ao modelo para avisar o cliente antes e, se ainda não tivesse avisado, avisar depois. O aviso podia soar como uma transferência para uma pessoa, e segundos depois o cliente continuava falando com outra IA.
+
+  Agora a ferramenta instrui o agente a não anunciar a troca e a seguir o atendimento. A passagem para uma pessoa da equipe não muda: o aviso ao cliente continua saindo como antes. A frase cadastrada no roteador para a troca automática também continua opt-in e desligada por padrão.
+
+  Contribuição de @webtecnica, a partir da issue #5328.
+
+- **Retenção › a trilha da varredura diária não cresce mais com o backlog de arquivos** A rodada diária de retenção que varre a pasta de arquivos da abordagem (#5139) registrava, na linha `retention.sweep_run` da auditoria, o caminho e o tamanho de **cada** arquivo removido. Numa instalação que acumulou arquivos — e o arquivo da abordagem é um vídeo de vários MB, trocado a cada ajuste de campanha —, a primeira rodada levava milhares de caminhos para o metadata de uma única linha de `api_audit_log`: a linha ia para TOAST e a tela de auditoria, que abre o metadata inteiro, ficava impraticável.
+
+  Agora a trilha é uma amostra declarada de até 50 caminhos por rodada. O total real continua no campo de contagem (`arquivos_orfaos_da_abordagem_removidos`), o que não coube na amostra aparece contado em `arquivos_orfaos_da_abordagem_caminhos_omitidos`, e a soma dos dois fecha com o total — nada é truncado em silêncio. Nenhuma poda mudou: o que sai do Storage é o mesmo.
+
+  A contagem também passa a dizer o que o Storage de fato apagou. Antes, a rodada contava como removido todo arquivo que tinha pedido para apagar, e, quando o Storage recusava algum, o número dizia mais do que tinha saído. Agora só entra na conta o arquivo que o Storage confirmou; o que ele recusou aparece nomeado nas falhas da rodada, o arquivo continua no bucket e a rodada seguinte tenta de novo.
+
+  O texto da entrada de 1.128.0 sobre o mesmo assunto foi corrigido: campanha não se apaga, só se arquiva, e a campanha arquivada continua apontando para o arquivo — o órfão nasce de quem troca de arquivo ou desiste **antes** de salvar. Contribuição de @webtecnica, a partir da issue #5331.
+
+- **Em 320 px o botão do menu do topo do celular volta a ter 44 px de largura** Em 320 px de largura o botão do menu (hambúrguer) do topo do celular era comprimido a 40 px de largura, abaixo do alvo de toque de 44 px: o grupo da esquerda do topo encolhia, e o botão era o único item que cedia. Agora ele não encolhe mais e mantém 44 × 44 px. De 360 px para cima nada muda. Conserto de @webtecnica.
+
+- **Contato novo com número sem WhatsApp não deixa mais uma conversa vazia na Inbox** Ao cadastrar um contato pelo "Novo contato" com um número que não tem conta no WhatsApp, a ficha era salva e uma conversa vazia nascia na Inbox, mesmo com o aviso "Este número não tem WhatsApp." na tela. Agora o sistema pergunta ao canal antes de abrir a conversa: se o canal responde que o número não existe, a ficha é salva e a conversa não é criada. Se o canal não responde (fora do ar, sem conexão), a conversa abre como antes. A resposta do `POST /api/v1/contacts` passa a trazer o campo `conversa`, que diz se a conversa foi aberta e, se não foi, o motivo; os campos que já existiam não mudam. Conserto de @webtecnica, a partir da issue #5335.
+
+- **Integração que reenvia a criação de um lead com a mesma Idempotency-Key não cria mais um negócio duplicado** O `POST /api/v1/leads` passa a honrar o cabeçalho `Idempotency-Key`. Uma
+  integração que retenta a criação com a MESMA chave e o MESMO corpo recebe a
+  mesma resposta `201` da primeira vez, e o funil fica com um negócio só. Antes, a
+  rota ignorava o cabeçalho e cada reenvio abria um negócio novo para o mesmo
+  contato. A chave vale por 24 horas. Quem não manda o cabeçalho continua criando
+  como antes.
+
+  Se a sua integração chama esta rota, ela pode passar a receber três respostas
+  que antes não vinham daqui:
+
+  - `409 idempotency_conflict` — a mesma chave foi usada com um corpo diferente;
+  - `409 idempotency_in_progress` — a primeira requisição com essa chave ainda
+    está em curso; tente de novo em instantes;
+  - `400 validation_error` — a `Idempotency-Key` enviada não é um UUID.
+
+  A tela de "Novo Lead" não muda: ela já manda uma chave nova a cada pedido.
+
+  Contribuição de @webtecnica, a partir da issue #5338 aberta por @franklinferre.
+
+- **Link de captura do Google Ads abre o WhatsApp Web direto no computador** O link da seção Captura de origem do Google Ads (`/api/v1/anuncios/google/EMPRESA`) mandava quem acessava pelo computador para o `wa.me`, que abre uma página intermediária antes do WhatsApp Web — mais um clique no funil que o anúncio acabou de pagar. Agora a rota lê o User-Agent da requisição: navegador de computador vai direto para `web.whatsapp.com/send` com o telefone e a mensagem já preenchidos, e o celular continua como estava, no `wa.me`. O código `[ref:XXXXXX]` do clique chega inteiro nos dois destinos, então a atribuição não muda. Ainda no computador, sem sessão ativa do WhatsApp Web, a autenticação continua sendo pedida pelo próprio WhatsApp. Conserto de @webtecnica.
+
+- **Lote do quadro — o aviso diz "1 levado" e a exclusão em espanhol abre com "¿"** Ao levar um só negócio para outro funil pela barra de seleção do quadro, o aviso passou a dizer
+  **1 levado para Pós-venda**, e não mais "1 levados para Pós-venda". Com dois ou mais, o plural continua
+  como estava.
+
+  Em espanhol, a confirmação de excluir em lote ganhou o **¿** de abertura: sai
+  **¿Eliminar 1 negocio?** com um negócio e **¿Eliminar 2 seleccionados?** com mais de um. Em
+  português a tela continua exatamente como era. Conserto de @webtecnica.
+
+- **Agenda › remarcar, concluir ou cancelar um compromisso ligado a um negócio não deixa mais erro de chave duplicada no log do banco** Cada mudança de situação de um compromisso ligado a um negócio tentava gravar de novo o vínculo entre o compromisso e o negócio, que já existia. O app seguia funcionando, mas o log do Postgres registrava `duplicate key value violates unique constraint "uniq_crm_lead_links_lead_target_link"` a cada remarcação, conclusão, falta ou cancelamento. Agora o vínculo é gravado uma vez só. Se gravá-lo falhar de verdade, a falha aparece no log da aplicação em vez de sumir.
+
+  Contribuição de @Yshuro, a partir da issue #5373 aberta por @hayslam.
+
+- **Atendimento › "Voltar ao padrão da organização" feito por gestor não apaga mais a espera da IA nem a fila de entrada** Em Configurações › Atendimento, quando um gestor clicava em "Voltar ao padrão da
+  organização" num número, a regra inteira do número era apagada, inclusive o que
+  ele não edita: a espera pela IA antes de distribuir e a fila de entrada (setor).
+  O admin precisava configurar tudo de novo, sem saber que tinha sumido.
+
+  Agora o reset do gestor limpa só o que é dele (responsáveis, modo de distribuição
+  e atendente de destino padrão), e o número volta a distribuir para todos os
+  atendentes elegíveis. A espera e a fila continuam como estavam. O reset feito por
+  admin segue apagando a regra inteira. A tela mostra o resultado logo depois do
+  clique, sem precisar recarregar.
+
+  Contribuição de @webtecnica, a partir da issue #5381.
+
+- **Kanban — a exclusão de um card avulso pergunta com "¿" em espanhol** A confirmação de excluir um card avulso do quadro passou a montar a pergunta pelo catálogo, como
+  uma frase inteira com o título por parâmetro (`Excluir "{titulo}"?`). Em espanhol ela sai
+  **¿Eliminar "Proposta da ACME"?**, com o **¿** de abertura; antes o componente colava o verbo
+  traduzido num `"?"`, e a tela ficava só com o fechamento. Em português o texto continua idêntico.
+  Mesma forma da confirmação em lote (#5385). Conserto de @webtecnica.
+
+- **A resposta da equipe a um caso chega ao cliente mesmo quando o próximo passo ou o prazo da demanda mudam antes do envio** Quando alguém respondia a um caso pela tela e, antes de a mensagem sair, o próximo passo, o prazo ou o estado da demanda eram editados, a resposta era descartada sem chegar ao cliente. Agora só barram o envio as mudanças que trocam o atendimento de verdade: outra demanda, conversa encerrada ou atendimento novo. Quando o retorno não pode sair, além do aviso que já aparecia na Central, o motivo fica registrado na linha do tempo do caso. Conserto de @webtecnica. Nada a fazer na atualização.
+
+- **O agente entende a resposta dada em cima de uma mensagem** Quando o cliente responde citando uma bolha no WhatsApp (por exemplo, um "esse" em cima de
+  **Hoje, 15:30**), o agente passa a ler o texto da bolha citada junto com a resposta. Entra só a
+  bolha citada, nunca a conversa em volta, e com teto de 240 caracteres. Antes, o agente recebia
+  o "esse" solto e podia escolher a opção errada.
+
+  Mensagem sem citação segue exatamente como era. Conserto de @webtecnica.
+
+- **A campanha explica o modo de teste do número e diz onde liberar** Com o número em modo de teste, cada destinatário fora da lista de teste falhava com "Envio automático bloqueado pelo modo de teste do canal." e a tela não dizia de quem era o modo nem onde mudar. Agora a falha diz que o modo de teste é do número da campanha, que só a lista de teste recebe, e o caminho para liberar (Conexões › o número › "Configurar acesso da IA"), com um link para Conexões. Antes de "Iniciar envio" e dentro de "Enviar teste", a tela avisa quantos destinatários vão falhar. A trava não muda: campanha continua respeitando o modo de teste.
+
+  Para quem integra pela API, dois campos novos, só acrescentados (nada some nem muda de nome):
+
+  - `GET /api/v1/campaigns/:id/recipients`: cada destinatário traz `codigo_da_falha` ao lado de `motivo_da_falha`. É `null` quando o destinatário não falhou; numa falha pelo modo de teste do número, vale `pre_go_live`. Outros códigos podem aparecer, e valores novos podem surgir em versões futuras. `motivo_da_falha` segue com a mesma frase de antes.
+  - `GET /api/v1/campaigns/:id`: a campanha traz `modo_de_teste`. Numa campanha pronta para iniciar (`ready`) cujo número está em modo de teste, ele é `{ "vao_falhar": N }`, com quantos destinatários da fila a trava vai recusar. Nos outros casos, `null`.
+
+  Conserto de @webtecnica.
+
 ## [1.129.0] — 2026-11-28
 
 ### Adicionado
@@ -225,7 +517,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Com a janela da campanha invertida, o Iniciar fica desabilitado ao lado das horas** Na tela de Prospecção, quando a campanha roda só em horário próprio e o operador põe o início depois do fim (por exemplo, começa às 12h e termina às 7h), o botão "Iniciar abordagens com IA" fica desabilitado enquanto as horas não se corrigirem. O aviso que já existia embaixo dos campos — "A janela precisa começar antes de terminar (ex.: 7h às 12h)" — continua aparecendo, agora ao lado do botão travado, e os dois campos de hora ficam marcados como inválidos. Antes, o botão seguia ativo e o erro genérico subia para o topo da página. Contribuição de @webtecnica, a partir da issue #5133.
 
-- **Arquivo da primeira abordagem que nenhuma campanha usa sai do Storage depois de uma semana** O arquivo escolhido para a primeira abordagem subia para o Storage assim que era selecionado na tela. Se a pessoa trocasse de arquivo, desistisse da campanha ou apagasse a campanha, o anterior ficava no bucket para sempre — e, no self-host, esse bucket divide a cota de 1 GB com as mídias do atendimento. Um vídeo de abordagem pesa vários MB, então algumas trocas ocupavam uma fatia que o operador não via de onde vinha.
+- **Arquivo da primeira abordagem que nenhuma campanha usa sai do Storage depois de uma semana** O arquivo escolhido para a primeira abordagem subia para o Storage assim que era selecionado na tela. Se a pessoa trocasse de arquivo ou desistisse antes de salvar a campanha, o anterior ficava no bucket para sempre — e, no self-host, esse bucket divide a cota de 1 GB com as mídias do atendimento. Um vídeo de abordagem pesa vários MB, então algumas trocas ocupavam uma fatia que o operador não via de onde vinha.
 
   Agora a rodada diária de retenção varre a pasta de arquivos da abordagem de cada empresa e remove o que **nenhuma campanha referencia** e já passou de **7 dias** de carência. O que alguma campanha ainda aponta é preservado, por mais velho que seja; o que está dentro da carência é preservado; e nada fora da pasta da abordagem da própria empresa é tocado — mídia de atendimento, respostas rápidas e propostas ficam onde estão. Quando o Storage não informa a idade de um arquivo, ele também é preservado: sem prova de que está velho, não se apaga.
 
@@ -19597,7 +19889,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.129.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.130.0...HEAD
+[1.130.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.129.0...v1.130.0
 [1.129.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.128.0...v1.129.0
 [1.128.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.127.0...v1.128.0
 [1.127.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.126.0...v1.127.0
