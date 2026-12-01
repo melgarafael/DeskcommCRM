@@ -681,8 +681,11 @@ describe("o custo gravado na OpenRouter é o que ela cobrou (T8)", () => {
   it("o custo informado lê o endereço da chamada que RODOU (o código-fonte)", () => {
     const fonte = readFileSync("lib/agent-engine/edge/llm/run-model-call.ts", "utf8");
     expect(fonte).toContain("baseUrlDaChamadaEfetiva = baseUrlDaChamada;");
+    // A decisão do custo informado mora em `resolverCustoDoResultado` (a mesma
+    // usada pela linha de erro, #5019), e continua sendo uma só, presa ao
+    // endereço da chamada que de fato saiu.
     expect(fonte).toMatch(
-      /config\.provider === 'openrouter' && ehOpenRouterOficial\(baseUrlDaChamadaEfetiva\)\s*\?\s*custoInformadoPeloOpenRouter\(result\)/,
+      /providerUsado === 'openrouter' && ehOpenRouterOficial\(baseUrlDaChamadaEfetiva\)\s*\?\s*custoInformadoPeloOpenRouter\(resultado\)/,
     );
   });
 
@@ -697,6 +700,151 @@ describe("o custo gravado na OpenRouter é o que ela cobrou (T8)", () => {
     expect(resultado.costCents).toBeCloseTo(tabela!, 6);
     const concluida = log.info.mock.calls.find(([msg]) => msg === "llm: chamada concluída")?.[1];
     expect(concluida).not.toHaveProperty("custo_origem");
+  });
+});
+
+/**
+ * #5019: O USO DOS PASSOS QUE TERMINARAM ANTES DA FALHA.
+ *
+ * O `generateText` multi-passo só devolve `usage` no resultado final. Quando o
+ * passo 2 estoura, o SDK lança sem o uso do passo 1 — que o provedor já cobrou.
+ * O dublê abaixo simula exatamente isso: chama `onStepFinish` para os passos que
+ * fecharam e SÓ DEPOIS lança, como o laço real faz.
+ */
+function generateTextQueFalhaDepoisDosPassos(
+  passosQueTerminaram: Array<{
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  }>,
+  erro: unknown,
+) {
+  vi.mocked(generateText).mockImplementation((async (opcoes: unknown) => {
+    const onStepFinish = (opcoes as { onStepFinish?: (passo: unknown) => void }).onStepFinish;
+    for (const p of passosQueTerminaram) {
+      onStepFinish?.({
+        usage: {
+          inputTokens: p.inputTokens ?? 0,
+          outputTokens: p.outputTokens ?? 0,
+          inputTokenDetails: {
+            cacheReadTokens: p.cacheReadTokens ?? 0,
+            cacheWriteTokens: p.cacheWriteTokens ?? 0,
+          },
+        },
+        response: { body: {} },
+      });
+    }
+    throw erro;
+  }) as never);
+}
+
+async function rodarFalhaNoLaco(
+  passosQueTerminaram: Array<{
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  }>,
+  erro: unknown = Object.assign(new Error("503 Service Unavailable"), { statusCode: 503 }),
+) {
+  generateTextQueFalhaDepoisDosPassos(passosQueTerminaram, erro);
+  const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+  let lancou: unknown = null;
+  try {
+    await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+      { registry: registryDaAnthropic },
+    );
+  } catch (e) {
+    lancou = e;
+  }
+  const linhaDeErro = inserts.find((i) => i.sql.includes("'erro'"));
+  return { lancou, linhaDeErro, inserts };
+}
+
+describe("o uso dos passos já cobrados não some quando o laço quebra (#5019)", () => {
+  it("⭐ passo 1 responde 10 mil de entrada e o passo 2 lança: a linha `erro` leva 10 mil e custo não nulo", async () => {
+    const { linhaDeErro } = await rodarFalhaNoLaco([{ inputTokens: 10_000 }]);
+
+    expect(linhaDeErro, "a falha não gravou a linha de erro").toBeDefined();
+    // O INSERT de falha COM passo terminado recebe os contadores por parâmetro,
+    // depois dos 14 valores de sempre: input=14, output=15, cacheRead=16,
+    // cacheWrite=17, cost=18.
+    expect(linhaDeErro!.params[14]).toBe(10_000);
+    expect(linhaDeErro!.params[15]).toBe(0);
+    // claude-sonnet-5 a US$ 2/milhão de entrada: 10 mil tokens = 2 centavos.
+    expect(linhaDeErro!.params[18]).toBeCloseTo(2, 9);
+    expect(linhaDeErro!.params[18]).not.toBeNull();
+  });
+
+  it("lançando já no passo 1: zero tokens e `cost_cents` NULO — não houve uso, não é 'de graça'", async () => {
+    const { linhaDeErro } = await rodarFalhaNoLaco([]);
+
+    expect(linhaDeErro).toBeDefined();
+    // Nenhum passo terminou: o statement mantém os literais da linha antiga.
+    expect(linhaDeErro!.sql).toContain("0, 0, 0, 0, null");
+    expect(linhaDeErro!.params[14]).toBeUndefined();
+  });
+
+  it("⭐ queda para a reserva: a linha de erro do principal leva o acumulado, e a reserva tem a linha dela", async () => {
+    let chamada = 0;
+    vi.mocked(generateText).mockImplementation((async (opcoes: unknown) => {
+      chamada += 1;
+      if (chamada > 1) {
+        return {
+          text: "resposta da reserva",
+          usage: {
+            inputTokens: 1,
+            outputTokens: 1,
+            inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+          },
+          steps: [],
+          response: { id: "resp-reserva", modelId: "claude-haiku-4-5" },
+          responseMessages: [],
+          toolCalls: [],
+          finishReason: "stop",
+        };
+      }
+      const onStepFinish = (opcoes as { onStepFinish?: (passo: unknown) => void }).onStepFinish;
+      onStepFinish?.({
+        usage: {
+          inputTokens: 10_000,
+          outputTokens: 0,
+          inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+        },
+        response: { body: {} },
+      });
+      throw Object.assign(new Error("Rate limit exceeded"), { statusCode: 429 });
+    }) as never);
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_preview",
+        messages: [{ role: "user", content: "oi" }],
+        llmOverride: { reservaDeModelo: { provider: "anthropic", model: "claude-haiku-4-5" } },
+      },
+      { registry: registryDaAnthropic },
+    );
+
+    const linhasDeErro = inserts.filter((i) => i.sql.includes("'erro'"));
+    const linhaOk = inserts.find((i) => i.sql.includes("'ok'"));
+    // Uma linha de erro (a do principal), uma de sucesso (a da reserva): a
+    // reserva não ganha linha de erro antes de rodar, e o acumulado do
+    // principal não é transferido para ela.
+    expect(linhasDeErro).toHaveLength(1);
+    expect(linhaOk).toBeDefined();
+    expect(linhasDeErro[0]!.params[14]).toBe(10_000);
+    expect(linhasDeErro[0]!.params[18]).toBeCloseTo(2, 9);
+    expect(linhasDeErro[0]!.params[5]).toBe("anthropic");
+    expect(linhasDeErro[0]!.params[6]).toBe("claude-sonnet-5");
+    expect(linhaOk!.params.includes("claude-haiku-4-5")).toBe(true);
   });
 });
 

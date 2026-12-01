@@ -1082,6 +1082,56 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   let startedAt = Date.now();
   let result: Awaited<ReturnType<typeof generateText>>;
 
+  /**
+   * #5019: O USO QUE JÁ FOI COBRADO QUANDO O LAÇO QUEBRA NO MEIO.
+   *
+   * O `generateText` multi-passo só devolve `usage` no resultado final. Se o
+   * passo 2 estoura (timeout, 5xx, recusa, abort), o SDK lança e o uso do passo
+   * 1 — que o provedor já cobrou — desaparece. `onStepFinish` é o único ponto
+   * em que cada passo é visto antes do próximo: acumulamos ali e a linha de
+   * `erro` grava o que de fato saiu.
+   *
+   * Passo sem `usage` completo entra com o que veio (`?? 0` em cada contador);
+   * não inventamos número nem preço. Zero passo terminado continua sendo a
+   * linha de erro antiga, com zeros e `cost_cents` nulo.
+   */
+  type UsoDoPasso = {
+    inputTokens?: number;
+    outputTokens?: number;
+    inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number };
+    raw?: unknown;
+  };
+  type PassoAcumulado = { usage?: UsoDoPasso; response?: { body?: unknown } };
+  type AcumuladoDosPassos = {
+    passos: PassoAcumulado[];
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  };
+  const acumuladoVazio = (): AcumuladoDosPassos => ({
+    passos: [],
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  });
+  let acumuladoDosPassos = acumuladoVazio();
+  const acumularPasso = (passo: PassoAcumulado): void => {
+    const uso = passo.usage ?? {};
+    const detalhes = uso.inputTokenDetails ?? {};
+    // Só o uso e o corpo da resposta entram no acumulado: o passo inteiro
+    // carrega conteúdo e resultados de ferramenta que o custo não lê, e segurá-lo
+    // até o fim do turno seria memória sem uso.
+    const guardado: PassoAcumulado = { usage: uso };
+    if (passo.response !== undefined) guardado.response = { body: passo.response.body };
+    acumuladoDosPassos.passos.push(guardado);
+    acumuladoDosPassos.inputTokens += uso.inputTokens ?? 0;
+    acumuladoDosPassos.outputTokens += uso.outputTokens ?? 0;
+    acumuladoDosPassos.cacheReadTokens += detalhes.cacheReadTokens ?? 0;
+    acumuladoDosPassos.cacheWriteTokens += detalhes.cacheWriteTokens ?? 0;
+  };
+
   // A MESMA chamada, em qualquer config: separar em função é o que permite a
   // assinatura ser refeita com a reserva SEM copiar o corpo (duas cópias do
   // `generateText` são duas cópias que um dia divergem — e a divergência seria
@@ -1097,6 +1147,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     fabrica: (typeof factory),
     opcoes: { soOEnderecoDaCredencial?: boolean } = {},
   ) => {
+    // Cada tentativa (principal, assinatura renovada ou reserva) tem o SEU
+    // acumulado: a linha de erro de uma não pode herdar os passos da outra.
+    acumuladoDosPassos = acumuladoVazio();
     // `decisao.baseUrl` só é preenchido quando o painel apontou um endpoint
     // (gateway OpenAI-compatível, ou modelo local). Providers canônicos
     // ignoram o terceiro argumento e vão ao endpoint intrínseco.
@@ -1126,6 +1179,10 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       system: prefix.system,
       messages: input.messages,
       abortSignal: input.abortSignal,
+      // #5019: cada passo termina e é somado AQUI, antes de o próximo poder
+      // falhar. O `generateText` só entrega `usage` no fim; este callback é a
+      // única janela para o uso que o provedor já cobrou.
+      onStepFinish: acumularPasso,
       tools: guardServiceTools(prefix.tools),
       // Prompt antigo que chama a ferramenta do catálogo coberta pela nativa: vai para a nativa.
       repairToolCall: chamadaPeloNomeDoCatalogo,
@@ -1218,6 +1275,124 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         ? { reasoning: input.reasoning }
         : {}),
     });
+  };
+
+  /**
+   * #5019: A MESMA régua de custo do sucesso, aplicada a um resultado PARCIAL.
+   *
+   * O `usage` e os `steps` acumulados em `onStepFinish` têm a forma que o
+   * `generateText` devolveria se tivesse chegado ao fim. Passar os dois pela
+   * mesma decisão (`decidirCustoDaChamada`) — e não por uma conta nova — é o
+   * que impede a linha de erro de cobrar um preço que o sucesso não cobraria,
+   * ou de deixar de cobrar o que já saiu. Aqui não há preço inventado: sem uso
+   * medido, `haUsoMedido` corta e o custo fica nulo, como na doutrina da coluna.
+   */
+  type ResultadoParaCusto = {
+    usage: {
+      inputTokens?: number;
+      outputTokens?: number;
+      inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number };
+      raw?: unknown;
+    };
+    steps?: ReadonlyArray<{ usage?: UsoDoPasso; response?: { body?: unknown } }>;
+    response?: { body?: unknown };
+  };
+
+  const resolverCustoDoResultado = async (
+    providerUsado: string,
+    modelUsado: string,
+    resultado: ResultadoParaCusto,
+  ) => {
+    const cacheWriteTokens = resultado.usage.inputTokenDetails?.cacheWriteTokens ?? 0;
+    const cacheWrite1hTokens = gravacaoDeUmaHora(usosCrusDosPassos(resultado), cacheWriteTokens);
+    const usage = {
+      inputTokens: resultado.usage.inputTokens ?? 0,
+      outputTokens: resultado.usage.outputTokens ?? 0,
+      cacheReadTokens: resultado.usage.inputTokenDetails?.cacheReadTokens ?? 0,
+      cacheWriteTokens,
+      ...(cacheWrite1hTokens !== undefined ? { cacheWrite1hTokens } : {}),
+    };
+    // A tabela estática do motor é a PRIMEIRA verdade. Quando ela não conhece o
+    // id, o preço sai do catálogo da INSTALAÇÃO; sem preço em nenhum dos dois o
+    // custo fica `null` — "não sei", nunca 0 inventado (issue #4697). Modelos
+    // com faixa longa e o degrau do Haiku 5.5 (#5017) usam a mesma tabela por
+    // passo, pois a soma do turno não determina o preço.
+    const informado =
+      providerUsado === 'openrouter' && ehOpenRouterOficial(baseUrlDaChamadaEfetiva)
+        ? custoInformadoPeloOpenRouter(resultado)
+        : undefined;
+    const daTabelaDoMotor =
+      informado === undefined
+        ? (custoPorPassosComFaixaLonga(modelUsado, resultado) ??
+          custoPorPassosComDegrauDoHaiku(modelUsado, resultado, cfg.cacheTtl ?? '1h') ??
+          costCents(modelUsado, usage, cfg.cacheTtl ?? '1h'))
+        : null;
+    const doCatalogoDaInstalacao =
+      daTabelaDoMotor === null && informado === undefined
+        ? await custoDoModeloForaDoMotor(db, {
+            model: modelUsado,
+            provider: providerUsado,
+            usage,
+            log: deps.log,
+          })
+        : null;
+    const decidido = decidirCustoDaChamada({
+      provider: providerUsado,
+      // O corte de DADO (issue #4697): resposta sem `usage` não vira `0`
+      // (preço × 0 token) — vira nulo com motivo `sem_uso`.
+      temUso: haUsoMedido(usage),
+      informadoPeloProvedor: informado,
+      daTabelaDoMotor,
+      doCatalogoDaInstalacao,
+    });
+    return { usage, cost: decidido.costCents, decidido };
+  };
+
+  /**
+   * O acumulado no formato que o custo entende. `steps` vazios = nenhum passo
+   * terminou, e quem chama nem precisa resolver preço.
+   */
+  const resultadoDoAcumulado = (): ResultadoParaCusto => ({
+    usage: {
+      inputTokens: acumuladoDosPassos.inputTokens,
+      outputTokens: acumuladoDosPassos.outputTokens,
+      inputTokenDetails: {
+        cacheReadTokens: acumuladoDosPassos.cacheReadTokens,
+        cacheWriteTokens: acumuladoDosPassos.cacheWriteTokens,
+      },
+    },
+    steps: acumuladoDosPassos.passos,
+  });
+
+  /**
+   * O uso/custo que a linha de erro deve gravar para a tentativa ATUAL. Sem
+   * passo terminado, zeros e `null` (a chamada não consumiu nada). Com passo,
+   * o acumulado e o preço resolvido pela régua de sempre — se a resolução
+   * falhar (banco mudo), os TOKENS medidos continuam indo e só o custo fica
+   * nulo: perder o preço não apaga o que o provedor já cobrou.
+   */
+  const rastroDoAcumulado = async (
+    providerUsado: string,
+    modelUsado: string,
+  ): Promise<{
+    uso?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+    custo: number | null;
+  }> => {
+    // Nenhum passo terminou: NÃO se manda `uso` — o statement de falha mantém
+    // os zeros e o `null` literais de sempre, e a doutrina fica visível no SQL.
+    if (acumuladoDosPassos.passos.length === 0) return { custo: null };
+    const uso = {
+      inputTokens: acumuladoDosPassos.inputTokens,
+      outputTokens: acumuladoDosPassos.outputTokens,
+      cacheReadTokens: acumuladoDosPassos.cacheReadTokens,
+      cacheWriteTokens: acumuladoDosPassos.cacheWriteTokens,
+    };
+    try {
+      const { cost } = await resolverCustoDoResultado(providerUsado, modelUsado, resultadoDoAcumulado());
+      return { uso, custo: cost };
+    } catch {
+      return { uso, custo: null };
+    }
   };
 
   /**
@@ -1488,6 +1663,31 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     ) {
       throw falha;
     }
+    // #5019: A LINHA DO PRINCIPAL ANTES DE A RESERVA RODAR.
+    //
+    // Até aqui, quando a reserva respondia, os passos que o principal JÁ tinha
+    // pago sumiam: só a linha da reserva (sucesso) existia. Gravar aqui, com o
+    // acumulado do principal e o preço resolvido pela régua de sempre, mantém
+    // a perda visível sem inventar uma linha para a reserva — ela escreve a
+    // dela no sucesso ou no catch, e é a única a carregar o provedor de reserva.
+    const rastroDoPrincipal = await rastroDoAcumulado(config.provider, model);
+    await registrarFalha(db, {
+      input,
+      purpose,
+      provider: config.provider,
+      model,
+      origem,
+      latencyMs: Date.now() - startedAt,
+      erro: falha,
+      uso: rastroDoPrincipal.uso,
+      custo: rastroDoPrincipal.custo,
+    }).catch(() => {
+      // A linha do principal não pode impedir a reserva de tentar.
+    });
+    // O acumulado do principal já foi gravado: zerar aqui impede que uma falha
+    // ANTES do próximo `generateText` (gate de orçamento, resolução da chave)
+    // grave o uso do principal na linha da reserva.
+    acumuladoDosPassos = acumuladoVazio();
     // A troca ANTES da nova tentativa: se a reserva também falhar, a linha de
     // `llm_calls` grava o provedor/modelo que de fato falhou por último.
     config = configDaReserva;
@@ -1575,6 +1775,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         // #4610: guardar QUEM caiu também — o aviso da Central é escrito depois da
         // troca, e sem isto diria que a reserva recusou duas vezes.
         provedorQueCaiu = config.provider;
+        // #5019: o acumulado da assinatura não pode virar o uso da reserva se
+        // ela falhar ANTES de fechar um passo (ex.: gate de orçamento).
+        acumuladoDosPassos = acumuladoVazio();
         config = reserva;
         await gateDeOrcamento(reserva);
         // #4610: a queda troca `config` pela reserva e a falha que sobe é a DELA;
@@ -1629,6 +1832,10 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       input.abortSignal?.aborted !== true &&
       (config.enabledModels.length === 0 || config.enabledModels.includes(reservaDoModelo.modelId));
     const origemDaFalha = vaiParaAReservaDoModelo ? 'economico_coberto_pela_reserva' : origem;
+    // #5019: o uso dos passos que terminaram antes desta falha. Sem passo
+    // terminado, `rastroDoAcumulado` devolve zeros e custo nulo — a linha
+    // antiga, que só era honesta quando nada tinha saído.
+    const rastroDaFalha = await rastroDoAcumulado(config.provider, model);
     await registrarFalha(db, {
       input,
       purpose,
@@ -1637,6 +1844,8 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       origem: origemDaFalha,
       latencyMs: Date.now() - startedAt,
       erro: err,
+      uso: rastroDaFalha.uso,
+      custo: rastroDaFalha.custo,
       // A assinatura caiu antes desta falha: a linha conta as DUAS, senão o
       // operador troca a chave que não era a causa (#4610).
       erroDaAssinatura,
@@ -1739,6 +1948,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       result = await chamarCom(config, fabricaAtual);
     } catch (errDaReserva) {
       errDaReserva = identificarConteudoBloqueado(errDaReserva) ?? errDaReserva;
+      // #5019: a reserva do degrau econômico também pode ter fechado passos
+      // antes de falhar; a linha leva o que ela mediu, não zero.
+      const rastroDaReserva = await rastroDoAcumulado(config.provider, model);
       await registrarFalha(db, {
         input,
         purpose,
@@ -1747,6 +1959,8 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         origem,
         latencyMs: Date.now() - startedAt,
         erro: errDaReserva,
+        uso: rastroDaReserva.uso,
+        custo: rastroDaReserva.custo,
       }).catch(() => {});
       deps.log?.error('llm: chamada falhou', {
         organization_id: input.tenantId,
@@ -1783,75 +1997,13 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
   }
 
-  const cacheWriteTokens = result.usage.inputTokenDetails.cacheWriteTokens ?? 0;
-  const cacheWrite1hTokens = gravacaoDeUmaHora(usosCrusDosPassos(result), cacheWriteTokens);
-  const usage = {
-    inputTokens: result.usage.inputTokens ?? 0,
-    outputTokens: result.usage.outputTokens ?? 0,
-    cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens ?? 0,
-    cacheWriteTokens,
-    ...(cacheWrite1hTokens !== undefined ? { cacheWrite1hTokens } : {}),
-  };
   // A gravação de cache custa 1.25× a entrada em 5m e 2× em 1h. Quando o provedor
   // diz quanto foi de cada (`cache_creation` da Anthropic), cada parcela vai pela
-  // sua tarifa; senão, vale o TTL que gravou o prefixo estável acima. Cobrar tudo
-  // a 1h superfaturava ~16% do mês (medido contra a fatura em 17/10/2026).
-  //
-  // A tabela estática do motor é a PRIMEIRA verdade. Quando ela não conhece o id
-  // — o caso do provedor PERSONALIZADO, que serve qualquer modelo de qualquer
-  // preço (#3013: 180 chamadas de `openai/gpt-oss-120b` no Groq, custo nulo) —, o
-  // preço da linha sai do catálogo da INSTALAÇÃO (`ai_models`/`ai_pricing`, as
-  // mesmas tabelas que `lib/ai/cost.ts` e `lib/ai/runtime/cost.ts` já consultam).
-  // Sem preço em nenhum dos dois o custo continua `null` — mas com aviso no log,
-  // nunca calado, e nunca um 0 inventado. Modelos com faixa longa e o degrau do
-  // Haiku 5.5 (#5017) usam a mesma tabela por passo, pois a soma do turno não
-  // determina o preço.
-  //
-  // Na OpenRouter oficial, o número que vale é o que ELA cobrou (`usage.cost` de
-  // cada passo, com a regra de BYOK em `custoInformadoPeloOpenRouter`): ela só
-  // devolve `cache_write_tokens`, sem a divisão 5 min / 1 h que a tabela precisa,
-  // e ids com ponto (`anthropic/claude-haiku-4.5`) não casam a tabela. Sem o
-  // número (campo ausente), vale a tabela, como antes. `config` já é a reserva
-  // quando a assinatura cai nela. Gateway do operador NUNCA informa o próprio
-  // custo: o critério é o endereço da chamada que de fato rodou.
-  // A REGRA ÚNICA mora em `custo-da-chamada.ts` (issue #4697): os
-  // valores abaixo são só RESOLUÇÃO — o que vale, em que ordem e com que
-  // marca é decidido num lugar só. Antes, três `??` encadeados aqui decidiam
-  // em silêncio, e o mesmo modelo saía com custo numas linhas e nulo noutras
-  // sem ninguém conseguir apontar a regra.
-  //
-  // O catálogo só é consultado quando a tabela não conhece o modelo: é o
-  // caminho do provedor PERSONALIZADO e do modelo de catálogo (#3013), e não
-  // pode virar uma ida ao banco em toda chamada.
-  const informado =
-    config.provider === 'openrouter' && ehOpenRouterOficial(baseUrlDaChamadaEfetiva)
-      ? custoInformadoPeloOpenRouter(result)
-      : undefined;
-  const daTabelaDoMotor =
-    informado === undefined
-      ? (custoPorPassosComFaixaLonga(model, result) ??
-        custoPorPassosComDegrauDoHaiku(model, result, cfg.cacheTtl ?? '1h') ??
-        costCents(model, usage, cfg.cacheTtl ?? '1h'))
-      : null;
-  const doCatalogoDaInstalacao =
-    daTabelaDoMotor === null && informado === undefined
-      ? await custoDoModeloForaDoMotor(db, {
-          model,
-          provider: config.provider,
-          usage,
-          log: deps.log,
-        })
-      : null;
-  const decidido = decidirCustoDaChamada({
-    provider: config.provider,
-    // O corte de DADO (issue #4697): resposta sem `usage` não vira `0`
-    // (preço × 0 token) — vira nulo com motivo `sem_uso`.
-    temUso: haUsoMedido(usage),
-    informadoPeloProvedor: informado,
-    daTabelaDoMotor,
-    doCatalogoDaInstalacao,
-  });
-  const cost = decidido.costCents;
+  // sua tarifa; senão, vale o TTL que gravou o prefixo estável acima. A régua
+  // completa — tabela do motor por passo, preço informado pela OpenRouter,
+  // catálogo da instalação e o corte de "sem uso" — mora em
+  // `resolverCustoDoResultado`, e é a MESMA que a linha de erro usa (#5019).
+  const { usage, cost, decidido } = await resolverCustoDoResultado(config.provider, model, result);
 
   // O mesmo leitor do custo: o corpo pode chegar como objeto ou como texto JSON.
   const provedorDeOrigem = (corpoComoObjeto(result.response?.body) as { provider?: unknown } | undefined)?.provider;
@@ -2116,8 +2268,11 @@ function rotuloDaFalha(
  * ordem, e separar erros noutra tabela faria a leitura precisar de dois lugares
  * — que é exatamente como um dos dois para de ser olhado.
  *
- * Tokens ficam em zero e o custo em NULL: a chamada não consumiu nada, e `null`
- * é "não sei", nunca "de graça" — mesma doutrina da coluna `cost_cents`.
+ * Tokens ficam em zero e o custo em NULL SOMENTE quando nenhum passo do laço
+ * terminou: a chamada não consumiu nada, e `null` é "não sei", nunca "de graça"
+ * — mesma doutrina da coluna `cost_cents`. Quando o passo 1 já respondeu e o
+ * passo 2 falhou, o provedor cobrou o passo 1 e esse uso vem em `d.uso` (#5019):
+ * zero ali seria a mesma mentira, ao contrário.
  */
 async function registrarFalha(
   db: pg.Pool,
@@ -2129,6 +2284,18 @@ async function registrarFalha(
     origem: string;
     latencyMs: number;
     erro: unknown;
+    /**
+     * #5019: o uso dos passos que já tinham terminado quando o laço falhou.
+     * Ausente = nenhum passo terminou, e a linha mantém zero/null como antes.
+     */
+    uso?: {
+      inputTokens: number;
+      outputTokens: number;
+      cacheReadTokens: number;
+      cacheWriteTokens: number;
+    };
+    /** Custo do acumulado em `uso`. `null` quando não há preço ou não houve uso. */
+    custo?: number | null;
     /**
      * A falha da ASSINATURA que abriu a queda, quando houve queda e a reserva
      * também falhou (#4610). `llm_calls` tem UM campo de erro — e é o texto
@@ -2146,13 +2313,18 @@ async function registrarFalha(
     erroDaAssinatura === null
       ? error_message
       : `${rotuloDaFalha('assinatura', erroDaAssinatura)} | ${rotuloDaFalha('reserva', { error_code, error_message, http_status })}`;
+  // Duas formas do MESMO statement, de propósito: sem passo terminado, os
+  // contadores continuam LITERAIS (`0, 0, 0, 0, null`), que é a garantia de que
+  // uma chamada que não existiu não herda preço nem token. Com passo terminado,
+  // os valores vêm por parâmetro, porque são medições reais (#5019).
+  const valoresDeUso = d.uso === undefined ? '0, 0, 0, 0, null' : '$15, $16, $17, $18, $19';
   await db.query(
     `insert into llm_calls
        (organization_id, contact_id, job_id, variant_id, purpose, provider, model,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_cents, latency_ms,
         status, error_code, error_message, http_status, origem_da_escolha, agent_id,
         preview_run_id)
-     values ($1, $2, $3, $4, $5, $6, $7, 0, 0, 0, 0, null, $8, 'erro', $9, $10, $11, $12, $13, $14)`,
+     values ($1, $2, $3, $4, $5, $6, $7, ${valoresDeUso}, $8, 'erro', $9, $10, $11, $12, $13, $14)`,
     [
       d.input.tenantId,
       d.input.leadId ?? null,
@@ -2171,6 +2343,15 @@ async function registrarFalha(
       // teste que falhou (o caso em que mais se quer reler a pergunta) apareceria
       // na aba sem texto nenhum.
       d.input.previewRunId ?? null,
+      ...(d.uso === undefined
+        ? []
+        : [
+            d.uso.inputTokens,
+            d.uso.outputTokens,
+            d.uso.cacheReadTokens,
+            d.uso.cacheWriteTokens,
+            d.custo ?? null,
+          ]),
     ],
   );
 }
