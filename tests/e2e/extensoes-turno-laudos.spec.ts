@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 import { decidirDoFluxo, type EstadoDoFluxo } from "../../lib/extensions/fluxo-do-turno";
 import { parseManifest } from "../../lib/extensions/manifest";
-import { expect as expectBase, test, type Page } from "./helpers/test";
+import { esperarARevelacaoNasCargas, expect as expectBase, test, type Page } from "./helpers/test";
 import { criarAtoresDasExtensoes } from "./fixtures/catalogo-extensoes";
 import { criarCatalogoDoTurno } from "./fixtures/catalogo-turno-laudos";
 import { criarProvedoresDoTurnoLaudos, RESPOSTA_DA_IA } from "./fixtures/provedores-turno-laudos";
@@ -136,6 +136,7 @@ test("TL01–TL07: aceite do turno e laudos atravessam UI, banco, handler e SDKs
 
     await test.step("TL02: viewer não concede; aceite de efeitos preserva contexto desligado", async () => {
       const contextoViewer = await browser.newContext();
+      contextoViewer.on("page", esperarARevelacaoNasCargas);
       try {
         const viewer = await contextoViewer.newPage();
         await entrar(viewer, atores.usuarios.viewerA.email, atores.senha);
