@@ -1846,8 +1846,22 @@ jobs:
             -e SRH_MODE=env -e SRH_TOKEN=e2e-token-nao-e-segredo \
             -e SRH_CONNECTION_STRING=redis://redis:6379 "$SRH_IMAGE"
 
+          # A versão do WhatsApp Web que a NOWEB anuncia, lida AO VIVO a cada
+          # job. Em 2026-12-01 o WhatsApp passou a recusar a 2.3000.1043857760
+          # embutida no pin (405 client_too_old) e a J1.5 nunca mais viu QR, na
+          # `main` inclusive. O self-hoster resolve pelo `.env`
+          # (WAHA_NOWEB_WA_VERSION, ver docker-compose.prod.yml); aqui o número
+          # não pode ser fixo, porque a revisão sobe toda semana — é o que o
+          # `auto-web` do WAHA ≥ 2026.8.1 faz, feito à mão para o pin. Sem rede
+          # ou sem o campo, fica vazio e vale a embutida (o comportamento de antes).
+          rev="$(curl -fsSL --max-time 20 https://web.whatsapp.com/sw.js \
+            | grep -oE 'client_revision[^0-9]{0,6}[0-9]+' | grep -oE '[0-9]+$' | head -1 || true)"
+          export WAHA_NOWEB_WA_VERSION="${rev:+2.3000.$rev}"
+          echo "WAHA_NOWEB_WA_VERSION=${WAHA_NOWEB_WA_VERSION:-<embutida na imagem>}"
+
           docker run -d --name waha -p 3000:3000 \
-            -e WHATSAPP_HOOK_URL -e WAHA_NO_API_KEY -e WHATSAPP_DEFAULT_ENGINE "$WAHA_IMAGE"
+            -e WHATSAPP_HOOK_URL -e WAHA_NO_API_KEY -e WHATSAPP_DEFAULT_ENGINE \
+            -e WAHA_NOWEB_WA_VERSION "$WAHA_IMAGE"
 
           docker ps --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'
 
