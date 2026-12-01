@@ -664,6 +664,9 @@ export function AgentForm(props: Props) {
   React.useEffect(() => {
     try {
       if (window.localStorage.getItem("agente-configuracao-avancada") === "true") {
+        // Lido na montagem e não no useState: o servidor não tem o navegador, e
+        // ler no primeiro render desencontraria a hidratação.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setModoAvancado(true);
       }
     } catch {
