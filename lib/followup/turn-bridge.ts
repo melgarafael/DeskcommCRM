@@ -403,8 +403,10 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
       }>(
         // A nota vem no MESMO select: `crm_lead_scores` é 1:1 com o lead
         // (`lead_id`), e uma segunda ida ao banco por tick só para ler dois
-        // campos seria custo sem motivo.
-        `select l.stage_id, l.tags, l.custom_fields, sc.ai_probability, sc.ai_probability_band,
+        // campos seria custo sem motivo. O `::float8` é obrigatório: o `pg` sem
+        // parser para `numeric` (OID 1700) devolve "72.00" como texto, e
+        // `normalizarNota` trataria texto como lead sem nota.
+        `select l.stage_id, l.tags, l.custom_fields, sc.ai_probability::float8 as ai_probability, sc.ai_probability_band,
                 l.lost_reason
            from crm_leads l
            left join crm_lead_scores sc

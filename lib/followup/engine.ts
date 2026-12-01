@@ -1,5 +1,5 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
-import type { FaixaDaNota } from "@/lib/leads/score-writer";
+import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaPuladoError } from "@/lib/agenda/escolha-no-envio";
@@ -1518,7 +1518,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // contato, quem decide não pode ser quem mudou por último.
       const doContato = admin
         .from("crm_leads")
-        .select("stage_id, tags, custom_fields, lost_reason")
+        // A nota vem embutida no MESMO select: `crm_lead_scores` é 1:1 com o
+        // negócio (PK = `lead_id`), e o PostgREST devolve `numeric` como número.
+        .select("stage_id, tags, custom_fields, lost_reason, crm_lead_scores(ai_probability, ai_probability_band)")
         .eq("organization_id", orgId)
         .eq("contact_id", contactId);
       const [{ data: lead, error: leadErr }, { data: contact, error: contactErr }] = await Promise.all([
@@ -1546,6 +1548,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         tags: etiquetasDoLead(lead?.tags, contact?.tags),
         contact_name: contact?.name ?? null,
         custom_fields: custom,
+        // Um PostgREST antigo devolve o embed 1:1 como lista; o atual, como objeto.
+        ...normalizarNota(Array.isArray(lead?.crm_lead_scores) ? lead.crm_lead_scores[0] : lead?.crm_lead_scores),
       };
     },
     /**
