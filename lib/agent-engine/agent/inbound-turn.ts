@@ -70,6 +70,7 @@ import {
   type LeadContextMessage,
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
+import { semACitacao } from './citacao-da-bolha';
 import { esperarMidiaDerivavel } from './espera-da-midia';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
@@ -2162,7 +2163,7 @@ export function inboundsNaoRespondidos(messages: readonly LeadContextMessage[]):
     const m = messages[i];
     if (m === undefined) continue;
     if (m.direction === 'outbound') break;
-    if (m.body.trim() !== '') pendentes.unshift(m.body);
+    if (m.body.trim() !== '') pendentes.unshift(semACitacao(m.body));
   }
   return pendentes;
 }
