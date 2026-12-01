@@ -787,6 +787,117 @@ export function AgentForm(props: Props) {
   const avisoDoCanal = decidirAvisoDoModoDeTeste({ acesso: channelSession?.acessoDaAi ?? null });
   const modelMeta = useModelMeta(form.provider, form.model);
 
+  /**
+   * Os avisos que protegem o usuário aparecem nos DOIS modos (doc 434): o
+   * modo simples esconde campo, nunca o motivo de o agente não atender.
+   *
+   * A recusa do SERVIDOR, embaixo do campo que a causou — e não no toast do
+   * canto (#3952). `role="alert"` porque a frase aparece depois de um envio:
+   * quem usa leitor de tela precisa ouvi-la sem procurar na página.
+   */
+  const erroDoNome = erroDoServidorNoNome ? (
+    <p
+      id={ID_DO_ERRO_DO_NOME}
+      data-testid="erro-do-nome"
+      role="alert"
+      className="text-xs text-destructive"
+    >
+      {erroDoServidorNoNome}
+    </p>
+  ) : null;
+  /**
+   * NÃO é erro: é o estado normal de quem ainda não pareou o aparelho. Antes,
+   * esta linha era vermelha e vinha de `validation`, que também travava o botão
+   * de salvar — o dono de uma instalação nova escrevia o prompt inteiro e não
+   * conseguia guardar nada.
+   */
+  const avisoSemNumero =
+    !form.channel_session_id && !props.routerMembership ? (
+      <p className="text-xs text-muted-foreground">
+        {props.channelSessions.length === 0 ? (
+          <>
+            {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
+            <Link
+              href="/app/connections"
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              {t("Conectar WhatsApp")}
+            </Link>{" "}
+            {t("para poder publicar.")}
+          </>
+        ) : (
+          t("Escolha o número para poder publicar. Sem ele, o rascunho salva mas não atende.")
+        )}
+      </p>
+    ) : null;
+  /**
+   * O editor das instruções é UM nos dois modos: contador, fonte e a ausência
+   * de `maxLength` são o mesmo conserto (#3951), e a cópia do modo simples
+   * tinha voltado a cortar a colagem em 20.000.
+   */
+  function cartaoDoPrompt(titulo: string, rotulo?: string) {
+    return (
+      <Card className="space-y-2 p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium">{titulo}</h3>
+          <div className="flex items-center gap-2">
+            {/* O contador é o aviso que chega ANTES do erro: quem cola um
+              texto grande vê na hora que ele não vai caber, em vez de
+              descobrir depois — ou nunca. */}
+            <span
+              data-testid="contador-do-prompt"
+              className={
+                form.system_prompt.trim().length > 20000
+                  ? "text-xs text-destructive"
+                  : "text-xs text-muted-foreground"
+              }
+            >
+              {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
+            </span>
+            <TokenCounter
+              text={form.system_prompt}
+              contextWindow={modelMeta?.context_window ?? null}
+              className="text-xs"
+            />
+          </div>
+        </div>
+        <Textarea
+          value={form.system_prompt}
+          onChange={(e) => patch({ system_prompt: e.target.value })}
+          disabled={disabled}
+          rows={12}
+          /**
+           * SEM `maxLength`, e é o conserto — não um esquecimento.
+           *
+           * O navegador aplica o atributo na COLAGEM, sem evento e sem
+           * aviso: o que passa do limite não entra no campo. Cinco versões
+           * de um agente em produção foram salvas com exatamente 19.999
+           * caracteres, a última cortada no meio de uma frase, e o aviso
+           * logo acima — "passaram de 20.000" — era inalcançável, porque o
+           * estado nunca podia exceder o teto que o atributo já impunha.
+           *
+           * Sem ele o texto inteiro entra, a validação dispara e o autor lê
+           * quanto precisa cortar. Limite que recusa é honesto; limite que
+           * corta em silêncio faz o autor publicar o que não escreveu.
+           */
+          spellCheck={false}
+          className="font-mono text-xs"
+          aria-label={rotulo}
+          aria-invalid={!!validation.system_prompt}
+        />
+        {validation.system_prompt ? (
+          <p className="text-xs text-destructive">{validation.system_prompt}</p>
+        ) : null}
+      </Card>
+    );
+  }
+
+  /** Digitar é a resposta à recusa: o nome mudou, e "já existe" deixou de valer. */
+  function mudarNome(nome: string) {
+    if (erroDoServidorNoNome) setErroDoServidorNoNome(null);
+    patch({ name: nome });
+  }
+
   // ---------------------------------------------------------------------
   // Validação (espelha versionCreateSchema, no client; server revalida).
   // ---------------------------------------------------------------------
@@ -1319,14 +1430,16 @@ export function AgentForm(props: Props) {
                   <Input
                     id="simple-agent-name"
                     value={form.name}
-                    onChange={(e) => patch({ name: e.target.value })}
+                    onChange={(e) => mudarNome(e.target.value)}
                     disabled={disabled}
                     maxLength={120}
-                    aria-invalid={!!validation.name}
+                    aria-invalid={!!validation.name || !!erroDoServidorNoNome}
+                    aria-describedby={erroDoServidorNoNome ? ID_DO_ERRO_DO_NOME : undefined}
                   />
                   {validation.name ? (
                     <p className="text-xs text-destructive">{validation.name}</p>
                   ) : null}
+                  {erroDoNome}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="simple-agent-description">{t("Descrição")}</Label>
@@ -1358,23 +1471,11 @@ export function AgentForm(props: Props) {
                       ))}
                     </SelectContent>
                   </Select>
+                  <AvisoDoModoDeTeste aviso={avisoDoCanal} podeConfigurar={!readOnly} />
+                  {avisoSemNumero}
                 </div>
               </Card>
-              <Card className="space-y-3 p-4">
-                <h3 className="text-sm font-medium">{t("Instruções")}</h3>
-                <Textarea
-                  value={form.system_prompt}
-                  onChange={(e) => patch({ system_prompt: e.target.value })}
-                  disabled={disabled}
-                  rows={12}
-                  maxLength={20000}
-                  aria-label={t("Instruções do agente")}
-                  aria-invalid={!!validation.system_prompt}
-                />
-                {validation.system_prompt ? (
-                  <p className="text-xs text-destructive">{validation.system_prompt}</p>
-                ) : null}
-              </Card>
+              {cartaoDoPrompt(t("Instruções"), t("Instruções do agente"))}
               <div className="space-y-4" data-testid="de-onde-tira-as-respostas">
                 <h3 className="text-sm font-medium">{t("De onde tira as respostas")}</h3>
                 <BasesDoAgente
@@ -1449,12 +1550,7 @@ export function AgentForm(props: Props) {
                 <Input
                   id="name"
                   value={form.name}
-                  onChange={(e) => {
-                    // Digitar é a resposta à recusa: o nome mudou, então a frase
-                    // "já existe" deixou de valer para o que está no campo.
-                    if (erroDoServidorNoNome) setErroDoServidorNoNome(null);
-                    patch({ name: e.target.value });
-                  }}
+                  onChange={(e) => mudarNome(e.target.value)}
                   disabled={disabled}
                   maxLength={120}
                   aria-invalid={!!validation.name || !!erroDoServidorNoNome}
@@ -1463,22 +1559,7 @@ export function AgentForm(props: Props) {
                 {validation.name ? (
                   <p className="text-xs text-destructive">{validation.name}</p>
                 ) : null}
-                {/*
-                A recusa do SERVIDOR, embaixo do campo que a causou — e não no
-                toast do canto (#3952). `role="alert"` porque a frase aparece
-                depois de um envio: quem usa leitor de tela precisa ouvi-la sem
-                procurar na página.
-              */}
-                {erroDoServidorNoNome ? (
-                  <p
-                    id={ID_DO_ERRO_DO_NOME}
-                    data-testid="erro-do-nome"
-                    role="alert"
-                    className="text-xs text-destructive"
-                  >
-                    {erroDoServidorNoNome}
-                  </p>
-                ) : null}
+                {erroDoNome}
               </div>
               <div className="space-y-1">
                 <Label htmlFor="description">{t("Descrição")}</Label>
@@ -1639,32 +1720,7 @@ export function AgentForm(props: Props) {
                   </SelectContent>
                 </Select>
                 <AvisoDoModoDeTeste aviso={avisoDoCanal} podeConfigurar={!readOnly} />
-                {/*
-                NÃO é erro: é o estado normal de quem ainda não pareou o aparelho.
-                Antes, esta linha era vermelha e vinha de `validation`, que também
-                travava o botão de salvar — o dono de uma instalação nova escrevia
-                o prompt inteiro e não conseguia guardar nada.
-              */}
-                {!form.channel_session_id && !props.routerMembership ? (
-                  <p className="text-xs text-muted-foreground">
-                    {props.channelSessions.length === 0 ? (
-                      <>
-                        {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
-                        <Link
-                          href="/app/connections"
-                          className="font-medium text-foreground underline underline-offset-4"
-                        >
-                          {t("Conectar WhatsApp")}
-                        </Link>{" "}
-                        {t("para poder publicar.")}
-                      </>
-                    ) : (
-                      t(
-                        "Escolha o número para poder publicar. Sem ele, o rascunho salva mas não atende.",
-                      )
-                    )}
-                  </p>
-                ) : null}
+                {avisoSemNumero}
               </div>
             </Card>
 
@@ -1818,58 +1874,7 @@ export function AgentForm(props: Props) {
 
           {/* COLUMN 2 */}
           <div className="space-y-4">
-            {/* Prompt */}
-            <Card className="space-y-2 p-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium">{t("As instruções dele")}</h3>
-                <div className="flex items-center gap-2">
-                  {/* O contador é o aviso que chega ANTES do erro: quem cola um
-                    texto grande vê na hora que ele não vai caber, em vez de
-                    descobrir depois — ou nunca. */}
-                  <span
-                    data-testid="contador-do-prompt"
-                    className={
-                      form.system_prompt.trim().length > 20000
-                        ? "text-xs text-destructive"
-                        : "text-xs text-muted-foreground"
-                    }
-                  >
-                    {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
-                  </span>
-                  <TokenCounter
-                    text={form.system_prompt}
-                    contextWindow={modelMeta?.context_window ?? null}
-                    className="text-xs"
-                  />
-                </div>
-              </div>
-              <Textarea
-                value={form.system_prompt}
-                onChange={(e) => patch({ system_prompt: e.target.value })}
-                disabled={disabled}
-                rows={12}
-                /**
-                 * SEM `maxLength`, e é o conserto — não um esquecimento.
-                 *
-                 * O navegador aplica o atributo na COLAGEM, sem evento e sem
-                 * aviso: o que passa do limite não entra no campo. Cinco versões
-                 * de um agente em produção foram salvas com exatamente 19.999
-                 * caracteres, a última cortada no meio de uma frase, e o aviso
-                 * logo acima — "passaram de 20.000" — era inalcançável, porque o
-                 * estado nunca podia exceder o teto que o atributo já impunha.
-                 *
-                 * Sem ele o texto inteiro entra, a validação dispara e o autor lê
-                 * quanto precisa cortar. Limite que recusa é honesto; limite que
-                 * corta em silêncio faz o autor publicar o que não escreveu.
-                 */
-                spellCheck={false}
-                className="font-mono text-xs"
-                aria-invalid={!!validation.system_prompt}
-              />
-              {validation.system_prompt ? (
-                <p className="text-xs text-destructive">{validation.system_prompt}</p>
-              ) : null}
-            </Card>
+            {cartaoDoPrompt(t("As instruções dele"))}
 
             {/* Estilo de resposta (split de mensagens — Onda 4) */}
             <Card className="space-y-3 p-4">
