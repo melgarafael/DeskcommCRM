@@ -46,10 +46,14 @@ describe("configuração da janela em horas", () => {
     expect(configDoSilencio({ horas: 0, direcao: "do_cliente" })).toBeNull();
   });
 
-  it("só as direções da espera do cliente aceitam horas", () => {
-    expect(configDoSilencio({ horas: 24, direcao: "qualquer" })?.horas).toBe(24);
+  it("só a espera do cliente aceita horas", () => {
+    expect(configDoSilencio({ horas: 24, direcao: "do_cliente" })?.horas).toBe(24);
     // Cobrança da equipe segue em dias: 12h de silêncio da equipe é ruído.
     expect(configDoSilencio({ horas: 24, direcao: "da_equipe" })).toBeNull();
+    // `qualquer` mede last_message_at, que o envio da própria automação reabre:
+    // em horas, a regra mandaria mensagem a cada 12h no mesmo contato.
+    expect(configDoSilencio({ horas: 12, direcao: "qualquer" })).toBeNull();
+    expect(configDoSilencio({ dias: 1, direcao: "qualquer" })?.dias).toBe(1);
   });
 
   it("recusa dias e horas juntos, e recusa os dois vazios", () => {

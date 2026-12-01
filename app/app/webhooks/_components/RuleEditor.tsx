@@ -316,6 +316,18 @@ interface ConfigDoTempo {
 
 const QUALQUER_FONTE = "__qualquer_fonte__";
 
+/**
+ * A janela do gatilho de tempo sai numa unidade só (#5356): o schema recusa
+ * `dias` e `horas` juntos. A tela só desenha dias, então campo vazio numa regra
+ * gravada em horas (pela API) mantém as horas, e dias digitados trocam a
+ * unidade. Sem isto, a regra em horas não era mais salvável pela tela.
+ */
+function janelaNumaUnidadeSo(config: Record<string, unknown>): Record<string, unknown> {
+  const { dias, horas, ...resto } = config;
+  if (Number.isNaN(dias) && horas !== undefined && horas !== null) return { ...resto, horas };
+  return { ...resto, dias };
+}
+
 export function RuleEditor({ open, onOpenChange, rule }: Props) {
   const t = useT();
   const modulosLigados = useModulosLigados();
@@ -527,7 +539,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
             },
           })
         : ehGatilhoDeTempo
-          ? configAoSalvarDaTela({
+          ? janelaNumaUnidadeSo(configAoSalvarDaTela({
               gatilhoDaRegra: rule?.trigger_event,
               configDaRegra: rule?.trigger_config,
               gatilhoDaTela: triggerEvent,
@@ -545,7 +557,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                   ? { stage_id: configDoTempo.stage_id || null }
                   : {}),
               },
-            })
+            }))
           : ehGatilhoDeNovoContato
             ? (() => {
                 // Trilha idêntica à de `triggerConfigDaTela` (o desenho): o N vai

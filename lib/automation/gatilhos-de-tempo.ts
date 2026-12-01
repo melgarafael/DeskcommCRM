@@ -82,10 +82,14 @@ export const HORAS_MAX = 72;
  *
  * `da_equipe` (a equipe não falou) é cobrança interna e segue em dias: um
  * lembrete de 12h para a equipe é ruído, não urgência de cliente. `qualquer`
- * inclui o lado do cliente, então vale. A direção `nunca_respondeu` entra aqui
- * quando ela existir (parte 1 desta família): ela também olha a entrada.
+ * também segue em dias: ela mede `last_message_at`, que o PRÓPRIO envio da
+ * automação reabre — em horas, uma regra que manda mensagem voltaria a disparar
+ * a cada 12h no mesmo contato, inclusive em quem nunca respondeu, e o piso
+ * anti-flood de 1 dia cairia pela metade (doc 439, opção A). A direção
+ * `nunca_respondeu` entra aqui quando ela existir (parte 1 desta família): ela
+ * também olha a entrada.
  */
-export const DIRECOES_COM_HORAS = ["do_cliente", "qualquer"] as const;
+export const DIRECOES_COM_HORAS = ["do_cliente"] as const;
 
 /**
  * A janela do silêncio: dias OU horas, nunca os dois.
