@@ -5342,6 +5342,7 @@ export type Database = {
           created_at: string;
           default_assignee_user_id: string | null;
           distribution_mode: string | null;
+          has_manager_rule: boolean;
           id: string;
           organization_id: string;
           sector_id: string | null;
@@ -5354,6 +5355,7 @@ export type Database = {
           created_at?: string;
           default_assignee_user_id?: string | null;
           distribution_mode?: string | null;
+          has_manager_rule?: boolean;
           id?: string;
           organization_id: string;
           sector_id?: string | null;
@@ -5365,6 +5367,7 @@ export type Database = {
           created_at?: string;
           default_assignee_user_id?: string | null;
           distribution_mode?: string | null;
+          has_manager_rule?: boolean;
           id?: string;
           organization_id?: string;
           sector_id?: string | null;
@@ -9946,6 +9949,54 @@ export type Database = {
             foreignKeyName: "google_ads_landing_pages_organization_id_fkey";
             columns: ["organization_id"];
             isOneToOne: true;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      google_ads_purchase_destinations: {
+        Row: {
+          configured_at: string;
+          created_at: string;
+          enabled: boolean;
+          google_action_id: string;
+          google_customer_id: string;
+          google_login_customer_id: string | null;
+          id: string;
+          organization_id: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          configured_at?: string;
+          created_at?: string;
+          enabled?: boolean;
+          google_action_id: string;
+          google_customer_id: string;
+          google_login_customer_id?: string | null;
+          id?: string;
+          organization_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          configured_at?: string;
+          created_at?: string;
+          enabled?: boolean;
+          google_action_id?: string;
+          google_customer_id?: string;
+          google_login_customer_id?: string | null;
+          id?: string;
+          organization_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "google_ads_purchase_destinations_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
             referencedRelation: "organizations";
             referencedColumns: ["id"];
           },
@@ -16850,16 +16901,16 @@ export type Database = {
       };
       fn_levar_negocio_para_funil: {
         Args: {
-          p_destino: string
-          p_fechamento: Json
-          p_linha: Json
-          p_org: string
-          p_origem: string
-          p_origem_atualizada_em: string
-          p_sessao: Json
-        }
-        Returns: Json
-      }
+          p_destino: string;
+          p_fechamento: Json;
+          p_linha: Json;
+          p_org: string;
+          p_origem: string;
+          p_origem_atualizada_em: string;
+          p_sessao: Json;
+        };
+        Returns: Json;
+      };
       fn_lgpd_anonymize_contact: {
         Args: { p_contact_id: string; p_organization_id: string };
         Returns: Json;

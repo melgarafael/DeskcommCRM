@@ -1,12 +1,13 @@
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
+import { chaveDoMotivoDePerda } from "@/lib/leads/motivo-da-perda";
 /**
  * Node handlers for the follow-up flow engine (Task 4.1) — PURE, no DB access.
  * `engine.ts` owns the tick/DB orchestration; this file only decides "given
  * this node + these facts, what happens next" so it's testable without Postgres.
  */
-import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, nodeBranches } from "./graph-schema";
+import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, SEM_DATA_BRANCH_ID, nodeBranches } from "./graph-schema";
 import type { FlowEdge, FlowNode, ReplySaveTo } from "./graph-schema";
-import { avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { alvoDaEsperaPorData, avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
 import { parseReplyCount } from "./parse-count";
 import { janelaDaEspera, primeiroInstanteNoHorario } from "./espera-no-horario";
 import { clampEspera, esperaPlanejadaDe, type EsperaAdaptativa } from "./timing-plan";
@@ -114,6 +115,14 @@ export interface LeadFacts {
    * ainda não classificou nada; e `null` NÃO satisfaz `neq` (ver `evaluateCheck`).
    */
   last_outcome: string | null;
+  /**
+   * O motivo da perda gravado no negócio (`crm_leads.lost_reason`), cru — a
+   * chave canônica (`price`) ou o rótulo do funil. `null` = negócio aberto ou
+   * perdido sem motivo (a CHECK do banco exige motivo na perda, mas o dado é
+   * antigo em alguns funis). Quem compara é `chaveDoMotivoDePerda`, nunca a
+   * string como veio — ver `lib/leads/motivo-da-perda.ts`.
+   */
+  lost_reason?: string | null;
   contact_name?: string | null;
   custom_fields?: Record<string, unknown>;
 }
@@ -492,7 +501,13 @@ export function ultimoDesfechoDe(events: EnrollmentEventRef[]): string | null {
 
 function evaluateCheck(
   check: {
-    field: "lead_stage" | "tag" | "steps_taken" | "last_outcome" | "lead_date";
+    field:
+      | "lead_stage"
+      | "tag"
+      | "steps_taken"
+      | "last_outcome"
+      | "lead_date"
+      | "lost_reason";
     op: "eq" | "neq" | "gte" | "lte" | "contains" | OpDeData;
     value: string | number;
     key?: string;
@@ -516,6 +531,31 @@ function evaluateCheck(
   // Operador de data em campo que não é de data: o schema recusa no publish, e
   // aqui responde `false` em vez de cair num `switch` que não o conhece.
   if (ehOpDeData(check.op)) return false;
+
+  // ─── MOTIVO DA PERDA (#5350) ──────────────────────────────────────────────
+  //
+  // A comparação é pela CHAVE do motivo, não pelo texto como veio: o banco
+  // aceita a chave canônica (`price`) e o rótulo do funil («Comprou com outro
+  // corretor») no mesmo campo, e texto cru fazia «Preço» não casar com `price`.
+  //
+  // MOTIVO AUSENTE RESPONDE `false` PARA TODO OPERADOR — inclusive `neq`. É a
+  // mesma doutrina de `last_outcome` nulo logo abaixo: ausência não prova a
+  // negativa. Negócio aberto, ou perdido sem motivo gravado, não é um negócio
+  // «que não foi por preço»: é um negócio sobre o qual o fluxo não sabe nada, e
+  // não saber tem de IMPEDIR o envio, nunca autorizá-lo por suposição. Quem
+  // monta a Repescagem com «motivo ≠ comprou com outro corretor» não recebe o
+  // card sem motivo — ele fica quieto até alguém dizer por que perdemos.
+  //
+  // Regra em branco (valor vazio) também responde `false`: o publish já a
+  // recusa (`empty_check_value`), e no rascunho ela não pode valer para todos.
+  if (check.field === "lost_reason") {
+    const motivo = chaveDoMotivoDePerda(lead.lost_reason);
+    const alvo = chaveDoMotivoDePerda(String(check.value));
+    if (motivo === null || alvo === null) return false;
+    if (check.op === "eq" || check.op === "contains") return motivo === alvo;
+    if (check.op === "neq") return motivo !== alvo;
+    return false;
+  }
 
   const actual: string | number | null | string[] =
     check.field === "lead_stage" ? lead.lead_stage
@@ -676,6 +716,55 @@ export function processNode(input: {
       // (`ate_o_horario`): ele segura o toque PROATIVO, não a resposta a quem
       // acabou de escrever.
       if (wokeEarly) {
+        const edge = selectEdge(edges, node.id, { type: "always" });
+        if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
+        return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
+      }
+      // #5346 — ESPERA POR DATA DE CAMPO DO NEGÓCIO. O alvo é lido do
+      // `custom_fields` A CADA TICK que passa por este nó, inclusive o tick em
+      // que a espera venceu: é a reavaliação no momento do envio que a issue
+      // pede, e ela vem de graça do relógio do motor — quem remarcou a data
+      // (`retomar_em` mudou de 02/12 para 10/12) é relido antes de qualquer
+      // avanço, e quem teve a data anulada sai pela `sem_data` em vez de
+      // travar. Ausência de data nunca segura inscrição: sem a aresta `sem_data`
+      // ligada, segue pela `always` imediatamente (regra 3 da issue).
+      if (node.config.mode === "until_lead_date") {
+        const alvo = alvoDaEsperaPorData(
+          node.config.key ? lead.custom_fields?.[node.config.key] : undefined,
+          lead.fuso,
+          node.config.offset_dias ?? 0,
+        );
+        if (alvo === null) {
+          const saida =
+            selectEdge(edges, node.id, { type: "branch", branch_id: SEM_DATA_BRANCH_ID }) ??
+            selectEdge(edges, node.id, { type: "always" });
+          if (!saida) {
+            return { kind: "fail", error: `wait node "${node.id}" has no outbound edge for a lead without date` };
+          }
+          return { kind: "advance", next_node_id: saida.target, next_eval_at: clock() };
+        }
+        const janela = janelaDaEspera(node.config.ate_o_horario, lead.fuso);
+        const agora = clock();
+        const imune = node.config.immune_to_reply === true;
+        if (alvo.getTime() > agora.getTime()) {
+          // Ainda falta: dorme até o dia-alvo, e só dentro do horário se houver.
+          return {
+            kind: "wait",
+            next_eval_at: primeiroInstanteNoHorario(alvo, janela),
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
+        // A data venceu (ou já tinha vencido — "se passou, segue na hora"). O
+        // horário comercial segura a SAÍDA como no `fixed`: "retomar dia 02/12"
+        // meia-noite não é 0h01 de madrugada, é a próxima abertura.
+        const abertura = primeiroInstanteNoHorario(agora, janela);
+        if (abertura.getTime() > agora.getTime()) {
+          return {
+            kind: "wait",
+            next_eval_at: abertura,
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
