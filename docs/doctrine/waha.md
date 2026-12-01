@@ -9,7 +9,7 @@ project: DeskcommCRM
 > limite de 40k caracteres do Claude Code. O `CLAUDE.md` guarda a regra dura e aponta para cá;
 > aqui mora o texto completo, com os motivos e as medições. Em divergência, vale **este** texto (é o original, copiado literalmente), e o resumo do `CLAUDE.md` é que se corrige.
 
-- Imagem NOWEB pinada por arquitetura: `latest-2026.7.2` em x86 e `noweb-arm-2026.7.2` em ARM64. A prova local criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não prova pairing, duas contas `WORKING` nem envio. Não bloquear segunda sessão por tier: conferir resposta estruturada e pós-condição da operação.
+- Imagem NOWEB pinada por arquitetura, por tag e digest: `latest-2026.10.1@sha256:2fc1787d…` em x86 e `noweb-arm-2026.10.1@sha256:fce6ae58…` em ARM64 (fonte: `WAHA_PADRAO_*` em `hostgator-setup-kit/_common.sh`). Saiu da 2026.7.2 porque ela corria Node 24.11.1, vulnerável ao CVE-2026-111497 (Node2Shell); o `update.sh` troca no `.env` só o pino antigo do próprio produto, e a 2026.10.1 lê as sessões gravadas pela 2026.7.2 no mesmo volume. A prova local criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não prova pairing, duas contas `WORKING` nem envio. Não bloquear segunda sessão por tier: conferir resposta estruturada e pós-condição da operação.
 - Engine NOWEB default; WEBJS apenas se precisar stickers animados / botões
 - Auth: env do WAHA recebe **hash SHA512 hex** da api key; cliente envia plaintext em `X-Api-Key`
 - Webhooks: HMAC SHA512 com `crypto.timingSafeEqual`

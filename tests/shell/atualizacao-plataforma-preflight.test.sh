@@ -36,8 +36,16 @@ ok 'WAHA Plus customizada compatível passa' preflight_plataforma_atualizacao v1
 grep -q 'registry.exemplo/waha-plus:custom linux/arm64' "$TMP/probes"
 WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
 ok 'WAHA padrão antiga migra só na sonda ARM64' preflight_plataforma_atualizacao v1.66.1 linux/arm64
-grep -q 'devlikeapro/waha:noweb-arm-2026.7.2 linux/arm64' "$TMP/probes"
+grep -q 'devlikeapro/waha:noweb-arm-2026.10.1@sha256:fce6ae58ba819221521b2673704ef9e6d87f98571d67daec62eb737edd77c2c9 linux/arm64' "$TMP/probes"
 test "$WAHA_IMAGE" = devlikeapro/waha:latest-2026.7.2
+# Bump 2026.7.2 → 2026.10.1 (Node2Shell): o pino ANTIGO do produto sonda o destino novo
+# nas duas arquiteturas, sem mexer na variável carregada.
+ok 'pino antigo AMD64 sonda o 2026.10.1' preflight_plataforma_atualizacao v1.66.1 linux/amd64
+grep -q "$WAHA_PADRAO_AMD64 linux/amd64" "$TMP/probes"
+WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2
+ok 'pino antigo ARM64 sonda o 2026.10.1' preflight_plataforma_atualizacao v1.66.1 linux/arm64
+grep -q "$WAHA_PADRAO_ARM64 linux/arm64" "$TMP/probes"
+test "$WAHA_IMAGE" = devlikeapro/waha:noweb-arm-2026.7.2
 reject 'canal móvel não é update versionado' preflight_plataforma_atualizacao stable linux/arm64
 
 # O updater decide no-op/downgrade antes do preflight. Uma atualização real
