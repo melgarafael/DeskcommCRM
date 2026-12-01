@@ -35,6 +35,7 @@ import { Info } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 
+import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 
@@ -139,6 +140,11 @@ interface BaseProps {
    * página server component, do mesmo jeito que as credenciais.
    */
   provedorPadrao?: string;
+  /**
+   * `organizations.settings.llm.default_model`. Só serve para decidir o modo em
+   * que o editor abre: agente com outro modelo abre no avançado (doc 434).
+   */
+  modeloPadrao?: string;
   /**
    * Os provedores que ESTA instalação oferece — o servidor filtra por
    * `idsDosProvedoresOferecidos` (a assinatura do ChatGPT só com o módulo
@@ -486,26 +492,108 @@ function payloadQueSeraGravado(s: FormState) {
   };
 }
 
-function temConfiguracaoAvancada(version: AgentVersionRow | null | undefined): boolean {
+/**
+ * Os padrões de quem nunca mexeu, lidos do schema da versão — e não copiados à
+ * mão: o schema é quem preenche o default ao gravar, então é ele a régua do
+ * "este campo foi ajustado".
+ */
+const CAMPOS_DA_VERSAO = versionCreateSchema.shape;
+const PADRAO = {
+  max_steps: CAMPOS_DA_VERSAO.max_steps.parse(undefined),
+  token_budget: CAMPOS_DA_VERSAO.token_budget.parse(undefined),
+  cost_budget_cents: CAMPOS_DA_VERSAO.cost_budget_cents.parse(undefined),
+  history_message_window: CAMPOS_DA_VERSAO.history_message_window.parse(undefined),
+  history_token_window: CAMPOS_DA_VERSAO.history_token_window.parse(undefined),
+  handoff_keywords: CAMPOS_DA_VERSAO.handoff_keywords.parse(undefined),
+  handoff_legal_enabled: CAMPOS_DA_VERSAO.handoff_legal_enabled.parse(undefined),
+  image_vision_enabled: CAMPOS_DA_VERSAO.image_vision_enabled.parse(undefined),
+  proposal_ai_draft_enabled: CAMPOS_DA_VERSAO.proposal_ai_draft_enabled.parse(undefined),
+  cases_enabled: CAMPOS_DA_VERSAO.cases_enabled.parse(undefined),
+  split_messages: CAMPOS_DA_VERSAO.split_messages.parse(undefined),
+  split_max_chars: CAMPOS_DA_VERSAO.split_max_chars.parse(undefined),
+  voz_enabled: CAMPOS_DA_VERSAO.voz_enabled.parse(undefined),
+  operator_enabled: CAMPOS_DA_VERSAO.operator_enabled.parse(undefined),
+  priority: agentMcpCreateSchema.shape.priority.parse(undefined),
+};
+
+/**
+ * O gatilho que a tela grava em todo agente novo (`DEFAULT_TRIGGER`) não é
+ * ajuste: comparar com `null` faria TODO agente criado pela tela abrir no
+ * avançado. Gatilho ilegível conta como ajuste — melhor mostrar a mais.
+ */
+const GATILHO = CAMPOS_DA_VERSAO.trigger_config.unwrap();
+const GATILHO_PADRAO = GATILHO.parse({});
+function gatilhoAjustado(config: unknown): boolean {
+  if (config == null) return false;
+  const lido = GATILHO.safeParse(config);
+  return !lido.success || !mesmoRascunho(lido.data, GATILHO_PADRAO);
+}
+
+/** Nulo é "nunca gravado", e nunca gravado é o padrão. */
+function difere<T>(valor: T | null | undefined, padrao: T): boolean {
+  return valor != null && valor !== padrao;
+}
+
+/** O que a organização usa quando ninguém escolhe — ver `temConfiguracaoAvancada`. */
+export interface PadraoDaOrganizacao {
+  /** `ai_agents.priority` — mora no agente, não na versão. */
+  prioridade?: number | null;
+  /** `organizations.settings.llm.provider`. Ausente = não há padrão a comparar. */
+  provedorPadrao?: string;
+  /** `organizations.settings.llm.default_model`. Ausente = não há padrão a comparar. */
+  modeloPadrao?: string;
+  /** Provedores com chave da instalação: só com ela existe "a chave padrão". */
+  provedoresDaInstalacao?: readonly string[];
+}
+
+/**
+ * O agente tem algum ajuste que o modo simples NÃO mostra? É o que decide o
+ * modo em que um agente existente abre (doc 434, opção C): quem já configurou
+ * não pode abrir numa tela que esconde o que está ligado.
+ *
+ * Ferramenta do servidor externo (`mcp_externo:*`) não conta: o modo simples
+ * a mostra e a marca — contá-la faria o agente que marcou uma leitura pelo
+ * simples reabrir no avançado.
+ */
+export function temConfiguracaoAvancada(
+  version: AgentVersionRow | null | undefined,
+  org: PadraoDaOrganizacao = {},
+): boolean {
   if (!version) return false;
+  const modeloPadrao = org.modeloPadrao?.trim();
+  const outroModelo =
+    !!modeloPadrao &&
+    version.model !== modeloPadrao &&
+    `${version.provider}/${version.model}` !== modeloPadrao;
+  const outraChave =
+    version.credential_id != null &&
+    (org.provedoresDaInstalacao ?? []).includes(version.provider);
   return (
-    version.max_steps !== 10 ||
-    version.token_budget !== 50_000 ||
-    version.cost_budget_cents !== 50 ||
-    version.history_message_window !== 20 ||
-    version.history_token_window !== 8_000 ||
-    version.inbound_debounce_ms !== null ||
-    version.reply_min_interval_ms !== null ||
-    version.voz_enabled ||
-    version.image_vision_enabled === false ||
-    version.cases_enabled ||
-    version.proposal_ai_draft_enabled === false ||
-    version.handoff_legal_enabled === false ||
-    version.operator_enabled ||
-    version.tool_ids.length > 0 ||
+    difere(version.max_steps, PADRAO.max_steps) ||
+    difere(version.token_budget, PADRAO.token_budget) ||
+    difere(version.cost_budget_cents, PADRAO.cost_budget_cents) ||
+    difere(version.history_message_window, PADRAO.history_message_window) ||
+    difere(version.history_token_window, PADRAO.history_token_window) ||
+    version.inbound_debounce_ms != null ||
+    version.reply_min_interval_ms != null ||
+    difere(version.voz_enabled, PADRAO.voz_enabled) ||
+    difere(version.image_vision_enabled, PADRAO.image_vision_enabled) ||
+    difere(version.cases_enabled, PADRAO.cases_enabled) ||
+    difere(version.proposal_ai_draft_enabled, PADRAO.proposal_ai_draft_enabled) ||
+    difere(version.handoff_legal_enabled, PADRAO.handoff_legal_enabled) ||
+    difere(version.operator_enabled, PADRAO.operator_enabled) ||
+    difere(version.split_messages, PADRAO.split_messages) ||
+    difere(version.split_max_chars, PADRAO.split_max_chars) ||
+    (version.handoff_keywords != null &&
+      JSON.stringify(version.handoff_keywords) !== JSON.stringify(PADRAO.handoff_keywords)) ||
+    version.tool_ids.some((id) => !ehToolIdRemoto(id)) ||
     version.skill_names != null ||
-    version.trigger_config !== null ||
-    version.followup?.enabled === true
+    gatilhoAjustado(version.trigger_config) ||
+    version.followup?.enabled === true ||
+    difere(org.prioridade, PADRAO.priority) ||
+    (!!org.provedorPadrao && version.provider !== org.provedorPadrao) ||
+    outroModelo ||
+    outraChave
   );
 }
 
@@ -558,12 +646,28 @@ export function AgentForm(props: Props) {
    * que salvou um e não o outro.
    */
   const [papel, setPapel] = React.useState<"conversa" | "operacao" | "seguranca">("conversa");
-  const [modoAvancado, setModoAvancado] = React.useState(false);
+  /**
+   * Em que modo o editor abre (doc 434, opção C): agente NOVO abre no simples;
+   * agente que já tem ajuste fora do simples abre no avançado. A preferência
+   * guardada no navegador só LIGA o avançado — nunca esconde de ninguém o que
+   * está ligado no agente dele.
+   */
+  const temAjusteAvancado =
+    props.mode === "edit" &&
+    temConfiguracaoAvancada(props.base ?? props.draft ?? props.published, {
+      prioridade: props.agent.priority,
+      provedorPadrao: props.provedorPadrao,
+      modeloPadrao: props.modeloPadrao,
+      provedoresDaInstalacao: props.provedoresDaInstalacao,
+    });
+  const [modoAvancado, setModoAvancado] = React.useState(temAjusteAvancado);
   React.useEffect(() => {
     try {
-      setModoAvancado(window.localStorage.getItem("agente-configuracao-avancada") === "true");
+      if (window.localStorage.getItem("agente-configuracao-avancada") === "true") {
+        setModoAvancado(true);
+      }
     } catch {
-      setModoAvancado(false);
+      // Navegador sem armazenamento local: vale o modo que o agente decidiu.
     }
   }, []);
   function alterarModoAvancado(avancado: boolean) {
@@ -1169,7 +1273,7 @@ export function AgentForm(props: Props) {
           </div>
           {!modoAvancado ? (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {isEdit && temConfiguracaoAvancada(props.base) ? (
+              {temAjusteAvancado ? (
                 <div
                   className="col-span-full rounded-md border border-amber-500/40 p-3 text-sm"
                   role="status"
@@ -1195,11 +1299,13 @@ export function AgentForm(props: Props) {
                       )?.[1]
                     }
                   </span>
+                  {/* Desvio para consertar um campo, não preferência: não grava no
+                      navegador, senão todo agente novo passaria a abrir no avançado. */}
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => alterarModoAvancado(true)}
+                    onClick={() => setModoAvancado(true)}
                   >
                     {t("Abrir configurações avançadas")}
                   </Button>

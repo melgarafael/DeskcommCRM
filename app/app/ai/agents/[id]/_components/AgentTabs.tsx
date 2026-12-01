@@ -48,6 +48,9 @@ interface Props {
   provedoresDaInstalacao?: string[];
   /** Os provedores que a instalação oferece — ver `AgentForm`. */
   provedoresOferecidos?: readonly string[];
+  /** `settings.llm` da organização: decide o modo em que o editor abre — ver `AgentForm`. */
+  provedorPadrao?: string;
+  modeloPadrao?: string;
   channelSessions: ChannelSessionLite[];
   routerMembership?: { routerId: string; routerName: string; channelSessionId: string; channelStatus: string | null } | null;
   readOnly?: boolean;
@@ -89,6 +92,8 @@ export function AgentTabs(props: Props) {
           credentials={props.credentials}
           provedoresDaInstalacao={props.provedoresDaInstalacao}
           provedoresOferecidos={props.provedoresOferecidos}
+          provedorPadrao={props.provedorPadrao}
+          modeloPadrao={props.modeloPadrao}
           channelSessions={props.channelSessions}
           funis={props.funis}
           cobertura={props.cobertura}
