@@ -511,8 +511,12 @@ export async function carregarQuadroDoInterlocutor(
     // O piso da devolução ao automático (#4714, item 2). `lerMarcaDeRetomada`
     // valida a forma do jsonb (instante ISO + quem devolveu); marca ilegível é
     // tratada como ausente — inventar um piso esconderia mensagens.
+    // A comparação é entre instantes já normalizados (`instanteDoBanco` em cada
+    // carimbo e `lerMarcaDeRetomada` na marca, que valida o ISO): nada de
+    // decisão por TIPO sobre coluna de data — a classe do #3846.
     const marcaDaRetomada = rows.length > 0 ? lerMarcaDeRetomada(rows[0]?.metadata) : null;
-    const pisoDaRetomada = marcaDaRetomada === null ? null : Date.parse(marcaDaRetomada.em);
+    const pisoDaRetomada =
+      marcaDaRetomada === null ? null : new Date(marcaDaRetomada.em).getTime();
     // A consulta vem do mais novo para o mais velho (o índice que existe); a
     // régua lê em ordem cronológica — a cadência depende disso.
     //
@@ -529,8 +533,7 @@ export async function carregarQuadroDoInterlocutor(
       if (instante === null) continue;
       // Anterior (ou no instante) da devolução: é justamente o que a pessoa
       // disse que não era robô. Fica FORA da amostra — ver o cabeçalho.
-      // `instanteDoBanco` devolve ISO (string): a comparação é por epoch.
-      if (pisoDaRetomada !== null && Date.parse(instante) <= pisoDaRetomada) continue;
+      if (pisoDaRetomada !== null && new Date(instante).getTime() <= pisoDaRetomada) continue;
       amostra.push({
         direction: r.direction === 'inbound' ? 'inbound' : 'outbound',
         body: r.body,
