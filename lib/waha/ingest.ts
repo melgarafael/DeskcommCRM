@@ -2121,9 +2121,11 @@ async function aquecimentoTerminou(admin: Admin, session: Session): Promise<bool
 interface SessionStatusRow extends Session {
   /**
    * O status que está no banco quando a rota leu a linha — o termo de comparação
-   * do carimbo (#5522). Todas as rotas de webhook e o replay o incluem no select.
+   * do carimbo (#5522). Todas as rotas de webhook e o replay o incluem no select;
+   * é opcional só porque as linhas falsas dos testes vizinhos não o trazem, e
+   * ausente cai no mesmo ramo do nulo: primeiro carimbo.
    */
-  status: string | null;
+  status?: string | null;
   is_warmup_complete: boolean | null;
   warmup_started_at: string | null;
 }
