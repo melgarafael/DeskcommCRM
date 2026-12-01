@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /**
- * A LEITURA DAS TABELAS DA AGENDA NÃO AVALIA A REGRA DE ESCRITA (migration 9523, #5422).
+ * A LEITURA DAS TABELAS DA AGENDA NÃO AVALIA A REGRA DE ESCRITA (migration 9613, #5422).
  *
  * As `calendar_*_write` não declaram `for`, logo são `for all`. `for all` vale
  * também para SELECT, e as permissivas somam por OR: todo `select` da agenda
@@ -10,8 +10,8 @@ import { beforeAll, describe, expect, it } from "vitest";
  * se expande e depende da COLUNA, logo uma chamada por linha da organização — e,
  * em `calendar_appointments`, ainda `fn_can_view_appointment` e
  * `fn_colegas_podem_mexer_na_agenda`, antes do filtro da tela. É o defeito que a
- * 0553 consertou em `catalog_products_write`, que a 9521 consertou nas 11
- * tabelas de IA e que a 9522 consertou nas 5 de campanha; aqui são as 3 da agenda.
+ * 0553 consertou em `catalog_products_write`, que a 9602 consertou nas 11
+ * tabelas de IA e que a 9612 consertou nas 5 de campanha; aqui são as 3 da agenda.
  *
  * O que o conserto não pode mudar fica preso aqui:
  *   1. nenhuma regra que vale para SELECT chama `fn_role_at_least` (o plano);
@@ -55,14 +55,14 @@ function noBanco(script: string): string {
   return dados(`reset role;\n${script}`).at(-1) ?? "";
 }
 
-/** [tabela, prefixo das policies] — a fatia da 9523. */
+/** [tabela, prefixo das policies] — a fatia da 9613. */
 const FATIA: ReadonlyArray<readonly [string, string]> = [
   ["calendar_appointments", "calendar_appointments"],
   ["calendar_event_types", "calendar_event_types"],
   ["calendar_availability_exceptions", "calendar_availability_exceptions"],
 ];
 
-/** O `USING` da LEITURA antes da 9523 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA antes da 9613 — a policy de leitura não foi tocada. */
 const LEITURA_ANTIGA: Record<string, string> = {
   calendar_appointments:
     "public.fn_can_view_appointment(organization_id, owner_user_id) or (organization_id in (select public.fn_user_org_ids()) and public.fn_colegas_podem_mexer_na_agenda(organization_id))",
@@ -72,7 +72,7 @@ const LEITURA_ANTIGA: Record<string, string> = {
     "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()",
 };
 
-/** O `USING`/`WITH CHECK` da escrita antes da 9523 — era UM, valendo para os quatro comandos. */
+/** O `USING`/`WITH CHECK` da escrita antes da 9613 — era UM, valendo para os quatro comandos. */
 const ESCRITA_ANTIGA: Record<string, string> = {
   calendar_appointments:
     "public.fn_is_platform_admin_full() or ((organization_id in (select public.fn_user_org_ids())) and public.fn_role_at_least(organization_id, 'agent') and (public.fn_role_at_least(organization_id, 'manager') or public.fn_can_view_appointment(organization_id, owner_user_id) or public.fn_colegas_podem_mexer_na_agenda(organization_id)))",
@@ -232,7 +232,7 @@ function chamadasAposRodar(userId: string, consulta: string): number {
   return maior;
 }
 
-describe("9523 — a leitura das tabelas da agenda não paga a regra de escrita", () => {
+describe("9613 — a leitura das tabelas da agenda não paga a regra de escrita", () => {
   it("nenhuma das 3 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const [tabela, prefixo] of FATIA) {

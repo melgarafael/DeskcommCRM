@@ -1,6 +1,6 @@
--- manifest: **A leitura das 3 tabelas da AGENDA deixa de pagar a regra de ESCRITA (#5422, fatia 3).** `calendar_appointments_write`, `calendar_event_types_write` e `calendar_availability_exceptions_write` não declaram `for`, logo são `for all` — e `for all` vale também para SELECT: somadas por OR com a policy de leitura, todo `select` da agenda avaliava `fn_role_at_least(organization_id, ...)` (em `calendar_appointments`, também `fn_can_view_appointment`/`fn_colegas_podem_mexer_na_agenda`), `security definer` que não se expande e depende da COLUNA — UMA CHAMADA POR LINHA — antes do filtro da tela. Mesmo molde da 0553, da 9521 e da 9522: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`) e as chamadas sem coluna viram `(select …)` (InitPlan, uma vez por consulta), preservando o conserto da 9517 em `calendar_availability_exceptions_write`. Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): escrita ⊆ leitura nas 3. Gate: `tests/invariants/agenda-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio).
+-- manifest: **A leitura das 3 tabelas da AGENDA deixa de pagar a regra de ESCRITA (#5422, fatia 3).** `calendar_appointments_write`, `calendar_event_types_write` e `calendar_availability_exceptions_write` não declaram `for`, logo são `for all` — e `for all` vale também para SELECT: somadas por OR com a policy de leitura, todo `select` da agenda avaliava `fn_role_at_least(organization_id, ...)` (em `calendar_appointments`, também `fn_can_view_appointment`/`fn_colegas_podem_mexer_na_agenda`), `security definer` que não se expande e depende da COLUNA — UMA CHAMADA POR LINHA — antes do filtro da tela. Mesmo molde da 0553, da 9602 e da 9612: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`) e as chamadas sem coluna viram `(select …)` (InitPlan, uma vez por consulta), preservando o conserto da 9517 em `calendar_availability_exceptions_write`. Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): escrita ⊆ leitura nas 3. Gate: `tests/invariants/agenda-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio).
 
--- 9523: a leitura das tabelas da agenda não avalia a regra de escrita
+-- 9613: a leitura das tabelas da agenda não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --
@@ -8,8 +8,8 @@
 -- valendo para a leitura, o plano soma as duas por OR e avalia
 -- `fn_role_at_least(organization_id, ...)` por LINHA da organização antes do
 -- primeiro filtro da tela. É o mesmo defeito que a 0553 consertou em
--- `catalog_products_write`, que a 9521 consertou nas 11 tabelas de IA e que a
--- 9522 consertou nas 5 de campanha.
+-- `catalog_products_write`, que a 9602 consertou nas 11 tabelas de IA e que a
+-- 9612 consertou nas 5 de campanha.
 --
 -- ─── A fatia, e o critério dela ──────────────────────────────────────────────
 --
