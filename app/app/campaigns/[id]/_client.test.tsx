@@ -1,142 +1,151 @@
 // app/app/campaigns/[id]/_client.test.tsx
 /**
- * Duas intenções convivem neste arquivo (resolução do conflito do #5479):
+ * O DETALHE DE UMA CAMPANHA DE E-MAIL ABRE (#5440).
  *
- * 1) #5440 — O DETALHE DE UMA CAMPANHA DE E-MAIL ABRE.
- *    Campanha de e-mail não tem número: `campaigns.channel_session_id` é nulo
- *    (baseline, `campaigns_numero_ou_email_check`). O nome do número da frase do
- *    modo de teste (#5386) era calculado em toda pintura com `.slice` no id, e o
- *    nulo derrubava a tela inteira com TypeError.
+ * Campanha de e-mail não tem número: `campaigns.channel_session_id` é nulo
+ * (baseline, `campaigns_numero_ou_email_check`). O nome do número da frase do
+ * modo de teste (#5386) era calculado em toda pintura com `.slice` no id, e o
+ * nulo derrubava a tela inteira com TypeError.
  *
- * 2) #5451 — O ASSUNTO NO DETALHE DA CAMPANHA DE E-MAIL, da rota até a tela.
- *    A tela sempre soube desenhar o assunto (`c.email_subject` no card Mensagem)
- *    e o tipo `CampanhaDetalhada` sempre o declarou. O que faltava era o dado: a
- *    lista `COLUNAS` do `GET /api/v1/campaigns/:id` não pedia `email_subject`, o
- *    PostgREST devolvia o objeto sem a chave e o cartão caía no
- *    `{c.email_subject && …}`.
+ * O mesmo nulo entrava no pool de números do card de Progresso (#5421) como se
+ * fosse um número: um item sem rótulo, cujo `.slice` estourava. O pool é feito
+ * só dos ids que existem, e uma campanha sem número não acusa "nenhum número
+ * conectado" — ela não usa número nenhum.
  *
- *    Por isso o teste do assunto NÃO mocka `useCampanha` com um objeto pronto —
- *    era exatamente esse mock que escondia o defeito. Ele chama o handler GET de
- *    verdade (com o transporte PostgREST em memória, que só devolve as colunas do
- *    `select`) e entrega a resposta da rota à tela. Sem `email_subject` em
- *    `COLUNAS`, o assunto some e o teste reprova.
+ * #5451 — O ASSUNTO NO DETALHE DA CAMPANHA DE E-MAIL, da rota até a tela.
+ * A tela sempre soube desenhar o assunto (`c.email_subject` no card Mensagem)
+ * e o tipo `CampanhaDetalhada` sempre o declarou. O que faltava era o dado: a
+ * lista `COLUNAS` do `GET /api/v1/campaigns/:id` não pedia `email_subject`, o
+ * PostgREST devolvia o objeto sem a chave e o cartão caía no
+ * `{c.email_subject && …}`.
+ *
+ * Por isso o teste do assunto NÃO mocka `useCampanha` com um objeto pronto —
+ * era exatamente esse mock que escondia o defeito. Ele chama o handler GET de
+ * verdade (com o transporte PostgREST em memória, que só devolve as colunas do
+ * `select`) e entrega a resposta da rota à tela. Sem `email_subject` em
+ * `COLUNAS`, o assunto some e o teste reprova.
  */
 import { createClient as criarSupabase } from "@supabase/supabase-js";
 import { render, screen } from "@testing-library/react";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/v1/campaigns/[id]/route";
 
+import type { Metricas } from "@/hooks/campanhas/useCampanhas";
+
 import { DetalheDaCampanha } from "./_client";
 
-const deps = vi.hoisted(() => ({
-  auth: vi.fn(),
-  admin: vi.fn(),
-  campanha: {
-    data: undefined as Record<string, unknown> | undefined,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
+const estado = vi.hoisted(() => ({
+  status: "ready" as string,
+  metricas: undefined as unknown,
+}));
+
+const campanha = vi.hoisted(() => ({
+  data: {
+    id: "c1",
+    name: "Newsletter de novembro",
+    status: "ready",
+    channel_session_id: null as string | null,
+    channel_session_ids: [] as string[],
+    snapshot_total: 3,
+    snapshot_eligible: 3,
+    snapshot_excluded: 0,
+    scheduled_at: null,
+    started_at: null,
+    completed_at: null,
+    cancelled_at: null,
+    created_at: "2026-11-30T00:00:00Z",
+    created_by: null,
+    message_mode: "text",
+    description: null,
+    message_body: "Oi {{nome}}",
+    email_subject: "Novidades do mês",
+    base_legal: "consent",
+    lia_ref: null,
+    audience_filter: {},
+    content_version: 1,
+    prepared_at: null,
+    paused_at: null,
+    failure_code: null,
+    intervalo_segundos: null,
+    janela_inicio_hora: null,
+    janela_fim_hora: null,
+    teto_diario: null,
+    teto_horario: null,
+    modo_de_teste: null,
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+// A rota REAL do #5451 depende destes dois; o teste entrega a resposta dela à tela.
+const deps = vi.hoisted(() => ({
+  auth: vi.fn(),
+  admin: vi.fn(),
 }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: deps.auth,
   tetoDeEscritaDoToken: vi.fn(async () => null),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: deps.admin }));
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
-  useCampanha: () => deps.campanha,
-  useMetricasDaCampanha: () => ({
-    data: {
-      contagem: {
-        total: 1,
-        elegiveis: 1,
-        excluidos: 0,
-        pendentes: 1,
-        naFila: 0,
-        enviando: 0,
-        enviados: 0,
-        entregues: 0,
-        lidos: 0,
-        responderam: 0,
-        falharam: 0,
-        cancelados: 0,
-        optOut: 0,
-      },
-      progresso: 0,
-      parcial: false,
-      taxas: {},
-    },
-  }),
-  useDestinatarios: () => ({
-    data: { pages: [{ data: [] }] },
+  useCampanha: () => ({
+    data: { ...campanha.data, status: estado.status },
     isLoading: false,
-    hasNextPage: false,
+    isError: false,
+    refetch: vi.fn(),
   }),
+  useMetricasDaCampanha: () => ({ data: estado.metricas }),
+  useDestinatarios: () => ({ data: { pages: [] }, isLoading: false, hasNextPage: false }),
   useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
-  useModelosDaCampanha: () => ({
-    data: { modo: "text", modelos: [], transmissao: false },
-    isLoading: false,
-  }),
+  useModelosDaCampanha: () => ({ data: undefined, isLoading: false }),
+}));
+vi.mock("@/hooks/channels/useChannelSessions", () => ({
+  useChannelSessions: () => ({ data: [], isLoading: false }),
+  channelLabel: (c: { display_name?: string | null }) => c.display_name ?? "Número sem nome",
 }));
 vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
   useFunis: () => ({ data: [], isLoading: false }),
   useEtapas: () => ({ data: [], isLoading: false }),
   useAgentesPublicados: () => ({ data: [], isLoading: false }),
 }));
-vi.mock("@/hooks/channels/useChannelSessions", () => ({
-  useChannelSessions: () => ({ data: [], isLoading: false }),
-  channelLabel: (c: { display_name?: string | null }) => c.display_name ?? "Número sem nome",
-}));
 vi.mock("@/hooks/contacts/useContactList", () => ({
   useContactList: () => ({ data: { pages: [] }, isLoading: false }),
 }));
 
+/** Fila parada e NADA enviado — o estado em que o card de Progresso acusa. */
+const PARADA: Metricas = {
+  contagem: {
+    total: 8,
+    elegiveis: 8,
+    excluidos: 0,
+    pendentes: 8,
+    naFila: 8,
+    enviando: 0,
+    enviados: 0,
+    entregues: 0,
+    lidos: 0,
+    responderam: 0,
+    falharam: 0,
+    cancelados: 0,
+    optOut: 0,
+  },
+  taxas: { entrega: null, leitura: null, resposta: null, falha: null, optOut: null },
+  progresso: 0,
+  parcial: false,
+};
+
+afterEach(() => {
+  estado.status = "ready";
+  estado.metricas = undefined;
+});
+
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CAMPANHA = "33333333-3333-4333-8333-333333333333";
 const ASSUNTO = "Novidades de outubro";
-
-/** #5440: campanha de e-mail sem número — o caso que derrubava a tela. */
-const CAMPANHA_SEM_NUMERO = {
-  id: "c1",
-  name: "Newsletter de novembro",
-  status: "ready",
-  channel_session_id: null as string | null,
-  channel_session_ids: [] as string[],
-  snapshot_total: 3,
-  snapshot_eligible: 3,
-  snapshot_excluded: 0,
-  scheduled_at: null,
-  started_at: null,
-  completed_at: null,
-  cancelled_at: null,
-  created_at: "2026-11-30T00:00:00Z",
-  created_by: null,
-  message_mode: "text",
-  description: null,
-  message_body: "Oi {{nome}}",
-  email_subject: "Novidades do mês",
-  base_legal: "consent",
-  lia_ref: null,
-  audience_filter: {},
-  content_version: 1,
-  prepared_at: null,
-  paused_at: null,
-  failure_code: null,
-  intervalo_segundos: null,
-  janela_inicio_hora: null,
-  janela_fim_hora: null,
-  teto_diario: null,
-  teto_horario: null,
-  modo_de_teste: null,
-};
 
 /** #5451: a linha que o PostgREST devolve quando `email_subject` está no select. */
 const LINHA = {
@@ -216,29 +225,37 @@ async function carregarPelaRota() {
   });
   expect(res.status).toBe(200);
   const json = (await res.json()) as { data: Record<string, unknown> };
-  deps.campanha.data = json.data;
+  // A tela recebe o que a rota devolveu — não um objeto pronto de mock.
+  campanha.data = json.data as unknown as typeof campanha.data;
 }
 
 describe("detalhe da campanha de e-mail (sem número)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    deps.campanha.data = CAMPANHA_SEM_NUMERO;
-  });
-
   it("abre e mostra a campanha, sem derrubar a tela", () => {
     render(<DetalheDaCampanha id="c1" />);
     expect(screen.getByText("Newsletter de novembro")).toBeInTheDocument();
     expect(screen.getByText(/Novidades do mês/)).toBeInTheDocument();
   });
+
+  /**
+   * O pool de números NÃO ganha um item para o `channel_session_id` nulo: a
+   * campanha de e-mail não tem número, então não há "número caído" a acusar —
+   * dizer "nenhum número conectado" seria inventar um problema que não existe.
+   */
+  it("em andamento e sem número, não acusa 'nenhum número conectado'", () => {
+    estado.status = "running";
+    estado.metricas = PARADA;
+
+    render(<DetalheDaCampanha id="c1" />);
+
+    expect(screen.getByText("Newsletter de novembro")).toBeInTheDocument();
+    expect(screen.getByText("Progresso")).toBeInTheDocument();
+    expect(screen.queryByTestId("o-que-segura")).toBeNull();
+  });
 });
 
 describe("detalhe da campanha de e-mail: o assunto na tela", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    deps.campanha.data = undefined;
-  });
-
   it("mostra 'Assunto: <email_subject>' com o dado que a rota devolve", async () => {
+    vi.clearAllMocks();
     await carregarPelaRota();
     render(<DetalheDaCampanha id={CAMPANHA} />);
     const assunto = await screen.findByText(new RegExp(ASSUNTO));
@@ -248,6 +265,7 @@ describe("detalhe da campanha de e-mail: o assunto na tela", () => {
   });
 
   it("campanha de WhatsApp não inventa assunto na tela", async () => {
+    vi.clearAllMocks();
     LINHA.email_subject = null;
     LINHA.message_mode = "text";
     await carregarPelaRota();
