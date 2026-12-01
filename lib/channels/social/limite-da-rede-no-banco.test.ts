@@ -41,6 +41,25 @@ describe("o teto da rede no banco", () => {
     expect(baseline).toMatch(/revoke execute on function public\.fn_limite_da_rede_na_insercao/);
   });
 
+  it("o teto do baseline é o mesmo da migration e do TypeScript, e o trigger existe nos dois", () => {
+    const teto = LIMITES_POR_REDE_SOCIAL.tiktok!.maxRespostas;
+    const bloco = baseline.slice(baseline.lastIndexOf("create or replace function public.fn_limite_da_rede_na_insercao"));
+    expect(bloco).toMatch(new RegExp(`v_total >= ${teto}\\b`));
+    expect(bloco).toMatch(new RegExp(`teto=${teto}\\b`));
+    for (const fonte of [sql, baseline]) {
+      expect(fonte).toMatch(/create trigger trg_limite_da_rede_na_insercao\s+before insert on public\.messages/);
+    }
+  });
+
+  it("o reenvio não conta a si mesmo e quem é membro consegue chamar a régua", () => {
+    for (const fonte of [sql, baseline]) {
+      expect(fonte).toMatch(/p_ignorar_id uuid default null/);
+      expect(fonte).toMatch(/m\.id <> p_ignorar_id/);
+      expect(fonte).toMatch(/v_ultima, new\.id\s*\)/);
+      expect(fonte).toMatch(/grant\s+execute on function public\.fn_respostas_na_janela\(uuid, uuid, timestamptz, uuid\)\s+to service_role, authenticated/);
+    }
+  });
+
   it("a contagem tem UMA régua: ninguém no código repete o predicado de `messages`", () => {
     const leitores = [
       "lib/channels/social/respostas-na-janela.ts",

@@ -13545,10 +13545,13 @@ notify pgrst, 'reload schema';
 -- ---- o teto de respostas do TikTok vira invariante do banco (migration 9594, A21) ----
 -- Espelho de supabase/migrations/20261130120000_9594_limite_da_rede_na_insercao.sql.
 -- Cria função, por isso entra ANTES da VARREDURA anon (as duas são security invoker).
+drop function if exists public.fn_respostas_na_janela(uuid, uuid, timestamptz);
+
 create or replace function public.fn_respostas_na_janela(
   p_org uuid,
   p_conversation uuid,
-  p_desde timestamptz
+  p_desde timestamptz,
+  p_ignorar_id uuid default null
 )
 returns integer
   language sql
@@ -13562,16 +13565,17 @@ as $$
      and m.conversation_id = p_conversation
      and m.direction = 'outbound'
      and m.status <> 'failed'
-     and coalesce(m.sent_at, m.created_at) >= p_desde;
+     and coalesce(m.sent_at, m.created_at) >= p_desde
+     and (p_ignorar_id is null or m.id <> p_ignorar_id);
 $$;
 
-comment on function public.fn_respostas_na_janela(uuid, uuid, timestamptz) is
-  'Quantas mensagens a empresa mandou na conversa desde p_desde: saída, sem as failed, contando as que ainda estão na fila (coalesce(sent_at, created_at)). É a ÚNICA régua do limite de resposta das redes (A21, TikTok): o gate da IA (agent/limite-da-rede.ts), o envio da equipe (respostas-na-janela.ts, por rpc) e o trigger trg_limite_da_rede_na_insercao a chamam. Contagem inline em outro lugar é uma segunda régua. security invoker: recebe a organização por argumento e não valida membership.';
+comment on function public.fn_respostas_na_janela(uuid, uuid, timestamptz, uuid) is
+  'Quantas mensagens a empresa mandou na conversa desde p_desde: saída, sem as failed, contando as que ainda estão na fila (coalesce(sent_at, created_at)). É a ÚNICA régua do limite de resposta das redes (A21, TikTok): o gate da IA (agent/limite-da-rede.ts), o envio da equipe (respostas-na-janela.ts, por rpc) e o trigger trg_limite_da_rede_na_insercao a chamam. Contagem inline em outro lugar é uma segunda régua. p_ignorar_id tira da conta a linha com esse id: o reenvio reusa o id da mensagem, e ela não pode contar como se já tivesse saído. security invoker: recebe a organização por argumento e não valida membership; a RLS de messages continua valendo para quem chama.';
 
-revoke execute on function public.fn_respostas_na_janela(uuid, uuid, timestamptz)
-  from public, anon, authenticated;
-grant  execute on function public.fn_respostas_na_janela(uuid, uuid, timestamptz)
-  to service_role;
+revoke execute on function public.fn_respostas_na_janela(uuid, uuid, timestamptz, uuid)
+  from public, anon;
+grant  execute on function public.fn_respostas_na_janela(uuid, uuid, timestamptz, uuid)
+  to service_role, authenticated;
 
 create or replace function public.fn_limite_da_rede_na_insercao()
 returns trigger
@@ -13600,7 +13604,9 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('limite_da_rede:' || new.conversation_id::text));
 
-  v_total := public.fn_respostas_na_janela(new.organization_id, new.conversation_id, v_ultima);
+  v_total := public.fn_respostas_na_janela(
+    new.organization_id, new.conversation_id, v_ultima, new.id
+  );
   if v_total >= 10 then
     raise exception 'limite_da_rede: o TikTok aceita 10 respostas desde a última mensagem do cliente'
       using errcode = '23514',
