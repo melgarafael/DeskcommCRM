@@ -14772,10 +14772,14 @@ export const DICIONARIO: Traducoes = {
     es: "Días antes de la fecha (negativo = después)",
   },
   "(campo não escolhido)": { es: "(campo sin elegir)" },
-  // Sufixos do resumo do card: entram colados ao número ("5 d antes").
-  "d antes": { es: " d antes" },
-  "d depois": { es: " d después" },
+  // Sufixos do resumo do card: entram colados ao número ("5d antes"), igual nos dois idiomas.
+  "d antes": { es: "d antes" },
+  "d depois": { es: "d después" },
   " · até a data": { es: " · hasta la fecha" },
+  // MODOS_DE_ESPERA.until_lead_date e o ramo SEM_DATA (`nodeBranches` e
+  // RAMOS_RESERVADOS): chegam à tela por t() de tabela, não de literal.
+  "Até a data de um campo do negócio": { es: "Hasta la fecha de un campo del negocio" },
+  "Sem data": { es: "Sin fecha" },
   "Escolha o campo de data": { es: "Elige el campo de fecha" },
   "Segundo campo de data": { es: "Segundo campo de fecha" },
   "Sem segundo campo": { es: "Sin segundo campo" },
