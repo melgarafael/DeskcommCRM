@@ -1,8 +1,9 @@
 /**
  * REGISTRAR VENDA e a seção VENDAS do negócio.
  *
- *  1. a janela abre com a data de HOJE, recusa valor vazio, e manda valor em
- *     centavos, data, tags normalizadas e a observação;
+ *  1. a janela abre com a data de HOJE, recusa valor vazio, manda valor em
+ *     centavos, data, tags normalizadas e a observação, e não deixa dois
+ *     cliques no mesmo tick virarem dois pedidos (#5507);
  *  2. a seção lista as vendas, soma o total e apaga só depois de confirmar;
  *  3. somente leitura: sem botão de registrar nem lixeira;
  *  4. o "+" do card abre a janela sem subir o clique para o card.
@@ -74,6 +75,21 @@ describe("RegistrarVendaDialog", () => {
       observacao: "Kit enxoval",
     });
     await waitFor(() => expect(fechar).toHaveBeenCalledWith(false));
+  });
+
+  it("dois cliques síncronos em Registrar chamam o servidor UMA vez", async () => {
+    // A mutation fica PENDENTE de propósito: é a janela em que o segundo
+    // clique chega antes do próximo render — exatamente o furo do #5507, em
+    // que `isPending` ainda era `false` para os dois cliques.
+    registrar.mutateAsync.mockImplementationOnce(() => new Promise<never>(() => {}));
+    render(<RegistrarVendaDialog open onOpenChange={() => {}} leadId={LEAD} />);
+
+    fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "180,00" } });
+    const salvar = screen.getByTestId("salvar-venda");
+    fireEvent.click(salvar);
+    fireEvent.click(salvar);
+
+    expect(registrar.mutateAsync).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -12,7 +12,7 @@
  * mesma régua das tags do contato): o que a prévia mostra é o que o filtro do
  * painel vai casar.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -78,8 +78,15 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
   const valorCents = parseReaisToCents(valor, moeda);
   const valido = valorCents !== null && valorCents > 0 && data !== "";
 
+  // Trava SÍNCRONA do clique duplo (issue #5507): `isPending` só muda no
+  // próximo render, então dois cliques no mesmo tick passavam os dois pela
+  // guarda e registravam duas vendas. O ref é lido ANTES de `isPending` e
+  // solto no `finally` — sucesso ou erro, a janela volta a aceitar clique.
+  const disparando = useRef(false);
+
   async function salvar() {
-    if (!valido || registrar.isPending) return;
+    if (disparando.current || !valido || registrar.isPending) return;
+    disparando.current = true;
     try {
       await registrar.mutateAsync({
         lead_id: leadId,
@@ -93,6 +100,8 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
       onOpenChange(false);
     } catch {
       // o erro já virou toast em `useRegistrarVenda`
+    } finally {
+      disparando.current = false;
     }
   }
 
