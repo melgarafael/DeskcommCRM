@@ -631,7 +631,10 @@ function ServidorNaLista({
           <ul className="flex flex-col gap-1">
             {[...nomes.entries()].map(([nome, info]) => {
               const marca = marcaDaRemota(toolIds, nome, servidor.id);
-              const podeLer = info.somenteLeitura !== false;
+              // Só a leitura DECLARADA pelo servidor se marca no simples: ferramenta
+              // sem declaração pode alterar dados — o mesmo critério do irmão
+              // ServidorExternoNoAtendimento (`declaradaLeitura`).
+              const podeLer = info.somenteLeitura === true;
               const travada = simples && !podeLer && marca === null;
               return (
                 <li key={nome} className="flex flex-wrap items-start gap-3 rounded-md border border-border px-3 py-2" data-testid={`ferramenta-mcp-${servidor.slug}-${nome}`}>
@@ -673,7 +676,9 @@ function ServidorNaLista({
               );
             })}
           </ul>
-          {servidor.modo === "oauth_por_contato" ? (
+          {/* Nome digitado à mão não traz declaração de leitura: no simples ele
+              não teria como ser marcado, então o campo fica no avançado. */}
+          {servidor.modo === "oauth_por_contato" && !simples ? (
             <div className="flex gap-2">
               <Input
                 value={manual}
