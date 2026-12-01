@@ -34,11 +34,25 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const limit = Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : DEFAULT_LIMIT, MAX_LIMIT);
 
   const supabase = authz.supabase;
+  // #5278 — A LISTA ORDENA PELO BATIMENTO, NÃO PELO NASCIMENTO.
+  //
+  // Desde o #5099 a espera de uma regra para o mesmo evento é UMA linha:
+  // `created_at` é desde quando ela espera e `retry_at` é a próxima
+  // rechecagem. Ordenando por `created_at`, a espera longa e AINDA VIVA afunda
+  // atrás de execuções novas, e a tela conta a história errada (parece parada
+  // no tempo, quando foi rechecada há um minuto).
+  //
+  // `last_seen_at` desempata a favor de quem foi visto por último. `nullsFirst:
+  // false` mantém as linhas de base antiga, que ainda não têm a coluna, no FIM
+  // em vez de no topo (o `desc` do Postgres põe NULL primeiro por padrão); e o
+  // segundo `order` é o fallback declarado: entre as nulas — uma base que ainda
+  // não aplicou a migration tem TODAS nulas —, vale o `created_at` de sempre.
   const { data, error } = await supabase
     .from("automation_rule_runs")
     .select("*")
     .eq("rule_id", id)
     .eq("organization_id", authz.organizationId)
+    .order("last_seen_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return fail("internal_error", error.message, 500, { requestId });
