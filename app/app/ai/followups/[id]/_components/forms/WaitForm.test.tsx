@@ -61,4 +61,12 @@ describe("WaitForm — o que o painel não edita, ele conserva", () => {
 
     expect(ultima()).toEqual({ mode: "fixed", duration_ms: 48 * H, immune_to_reply: true, ate_o_horario: COMERCIAL });
   });
+
+  it("na espera por data (#5346), mudar o deslocamento mantém a imunidade", () => {
+    const { ultima } = montar({ mode: "until_lead_date", key: "retomar_em", immune_to_reply: true });
+
+    fireEvent.change(screen.getByLabelText("Dias antes da data (negativo = depois)"), { target: { value: "2" } });
+
+    expect(ultima()).toEqual({ mode: "until_lead_date", key: "retomar_em", offset_dias: 2, immune_to_reply: true });
+  });
 });

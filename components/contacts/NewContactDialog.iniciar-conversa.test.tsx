@@ -88,7 +88,14 @@ const CONTATO = {
 } satisfies Contact;
 
 const CORPO_DA_ROTA: ApiSuccess<CreateContactResult> = {
-  data: { contact: CONTATO, action: "created" },
+  data: {
+    contact: CONTATO,
+    action: "created",
+    // O que a rota devolve para ficha manual com telefone e canal pronto
+    // (#5335): a conversa nasce no próprio POST. O diálogo não lê este campo —
+    // ele abre pelo caminho do Inbox —, mas o corpo tem de fechar o tipo.
+    conversa: { aberta: true, conversationId: "conv-1" },
+  },
 };
 
 function envolver(ui: ReactNode) {
@@ -257,9 +264,7 @@ describe("NewContactDialog · salvar e iniciar conversa (#3483)", () => {
           fetchMock.mock.calls.some(([url]) => String(url).includes("/open-with-contact")),
         ).toBe(false);
         await user.click(within(seletor).getByRole("radio", { name: /Canal 2/ }));
-        await user.click(
-          within(seletor).getByRole("button", { name: "Iniciar conversa" }),
-        );
+        await user.click(within(seletor).getByRole("button", { name: "Iniciar conversa" }));
       }
       await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-1"));
       expect(criado).toHaveBeenCalledWith(CONTATO);

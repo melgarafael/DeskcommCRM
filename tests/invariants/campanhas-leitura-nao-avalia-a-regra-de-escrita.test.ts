@@ -2,14 +2,14 @@ import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /**
- * A LEITURA DAS TABELAS DE CAMPANHA NÃO AVALIA A REGRA DE ESCRITA (migration 9522, #5422).
+ * A LEITURA DAS TABELAS DE CAMPANHA NÃO AVALIA A REGRA DE ESCRITA (migration 9612, #5422).
  *
  * As `campaign*_write` eram `for all`. `for all` vale também para SELECT, e as
  * permissivas somam por OR: todo `select` avaliava
  * `fn_role_at_least(organization_id, 'manager')` — `security definer` que não se
  * expande e depende da COLUNA, logo uma chamada por linha da organização — antes
  * do filtro da tela. É o defeito que a 0553 consertou em `catalog_products_write`
- * e que a 9521 consertou nas 11 tabelas de IA; aqui são as 5 de campanha.
+ * e que a 9602 consertou nas 11 tabelas de IA; aqui são as 5 de campanha.
  *
  * O que o conserto não pode mudar fica preso aqui:
  *   1. nenhuma regra que vale para SELECT chama `fn_role_at_least` (o plano);
@@ -53,7 +53,7 @@ function noBanco(script: string): string {
   return dados(`reset role;\n${script}`).at(-1) ?? "";
 }
 
-/** [tabela, prefixo das policies] — a fatia da 9522. */
+/** [tabela, prefixo das policies] — a fatia da 9612. */
 const FATIA: ReadonlyArray<readonly [string, string]> = [
   ["campaigns", "campaigns"],
   ["campaign_recipients", "campaign_recipients"],
@@ -62,7 +62,7 @@ const FATIA: ReadonlyArray<readonly [string, string]> = [
   ["campaign_channel_sessions", "campaign_channel_sessions"],
 ];
 
-/** O `USING` da LEITURA antes da 9522 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA antes da 9612 — a policy de leitura não foi tocada. */
 const LEITURA_ANTIGA: Record<string, string> = {
   campaigns: "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()",
   campaign_recipients: "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()",
@@ -71,7 +71,7 @@ const LEITURA_ANTIGA: Record<string, string> = {
   campaign_channel_sessions: "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()",
 };
 
-/** O `USING`/`WITH CHECK` da escrita antes da 9522 — era UM, valendo para os quatro comandos. */
+/** O `USING`/`WITH CHECK` da escrita antes da 9612 — era UM, valendo para os quatro comandos. */
 const ESCRITA_ANTIGA: Record<string, string> = {
   campaigns:
     "public.fn_is_platform_admin_full() or ((organization_id in (select public.fn_user_org_ids())) and public.fn_role_at_least(organization_id, 'manager'))",
@@ -228,7 +228,7 @@ function chamadasAposRodar(userId: string, consulta: string): number {
   return maior;
 }
 
-describe("9522 — a leitura das tabelas de campanha não paga a regra de escrita", () => {
+describe("9612 — a leitura das tabelas de campanha não paga a regra de escrita", () => {
   it("nenhuma das 5 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const [tabela, prefixo] of FATIA) {

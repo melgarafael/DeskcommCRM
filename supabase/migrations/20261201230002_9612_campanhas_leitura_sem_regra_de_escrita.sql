@@ -1,6 +1,6 @@
--- manifest: **A leitura das 5 tabelas de CAMPANHA deixa de pagar a regra de ESCRITA (#5422, fatia 2).** As `campaigns_write`, `campaign_recipients_write`, `campaign_templates_write`, `campaign_suppressions_write` e `campaign_channel_sessions_write` eram `for all`, e `for all` vale também para SELECT: somadas por OR com a policy de leitura, todo `select` de campanha avaliava `fn_role_at_least(organization_id, 'manager')` — `security definer` que não se expande e depende da COLUNA, logo UMA CHAMADA POR LINHA — antes do filtro da tela. Mesmo molde da 0553 e da 9521: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`) e a chamada sem coluna vira `(select …)` (InitPlan, uma vez por consulta). Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): a escrita está CONTIDA na leitura nas 5 (`papel e organização` ⊆ `organização`; `_full` ⊆ `fn_is_platform_admin()`). Gate: `tests/invariants/campanhas-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio).
+-- manifest: **A leitura das 5 tabelas de CAMPANHA deixa de pagar a regra de ESCRITA (#5422, fatia 2).** As `campaigns_write`, `campaign_recipients_write`, `campaign_templates_write`, `campaign_suppressions_write` e `campaign_channel_sessions_write` eram `for all`, e `for all` vale também para SELECT: somadas por OR com a policy de leitura, todo `select` de campanha avaliava `fn_role_at_least(organization_id, 'manager')` — `security definer` que não se expande e depende da COLUNA, logo UMA CHAMADA POR LINHA — antes do filtro da tela. Mesmo molde da 0553 e da 9602: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`) e a chamada sem coluna vira `(select …)` (InitPlan, uma vez por consulta). Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): a escrita está CONTIDA na leitura nas 5 (`papel e organização` ⊆ `organização`; `_full` ⊆ `fn_is_platform_admin()`). Gate: `tests/invariants/campanhas-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio).
 
--- 9522: a leitura das tabelas de campanha não avalia a regra de escrita
+-- 9612: a leitura das tabelas de campanha não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --
@@ -8,7 +8,7 @@
 -- valendo para a leitura, o plano soma as duas por OR e avalia
 -- `fn_role_at_least(organization_id, 'manager')` por LINHA da organização antes
 -- do primeiro filtro da tela. É o mesmo defeito que a 0553 consertou em
--- `catalog_products_write` e que a 9521 consertou nas 11 tabelas de IA.
+-- `catalog_products_write` e que a 9602 consertou nas 11 tabelas de IA.
 --
 -- ─── A fatia, e o critério dela ──────────────────────────────────────────────
 --
