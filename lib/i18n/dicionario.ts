@@ -23888,6 +23888,20 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
+  // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
+  // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.
+  "Faixa": { es: "Rango" },
+  "Escolha a faixa": { es: "Elige el rango" },
+  // #5410 — os rótulos da condição pela nota, que o ConditionForm passa por t().
+  "Nota de chance de compra": { es: "Puntuación de probabilidad de compra" },
+  "Faixa da nota de compra": { es: "Rango de la puntuación de compra" },
+  "é a faixa": { es: "es el rango" },
+  "não é a faixa": { es: "no es el rango" },
+  "é diferente de": { es: "es distinto de" },
+  "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».": {
+    es: "El rango se compara por igualdad: elige «es el rango» o «no es el rango».",
+  },
 };
 
 /**
