@@ -49,6 +49,7 @@ import {
   NO_REPLY_BRANCH_ID,
   REPEAT_BODY_BRANCH_ID,
   REPEAT_DONE_BRANCH_ID,
+  SEM_DATA_BRANCH_ID,
   type RESERVED_BRANCH_IDS,
   type actionConfigSchema,
   type aiClassifyConfigSchema,
@@ -89,7 +90,7 @@ export function opcoes<K extends string>(mapa: Record<K, string>): ReadonlyArray
  * `stage_id` (um UUID, veja `engine.ts` → `loadLeadFacts`), então um campo de
  * texto livre pede ao dono da clínica que digite um identificador interno.
  */
-export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias";
+export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "motivo";
 
 export interface CampoDeCondicao {
   rotulo: string;
@@ -105,6 +106,9 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // do negócio (`key`), e o que a tela pede é "quantos dias". Ver
   // `condicao-por-data.ts`.
   lead_date: { rotulo: "Data de um campo do negócio", tipoDeValor: "dias" },
+  // #5350 — o motivo da perda. O valor é o mesmo vocabulário do funil
+  // (`crm_pipelines.settings.lost_reasons`), comparado pela chave do motivo.
+  lost_reason: { rotulo: "Motivo da perda", tipoDeValor: "motivo" },
 };
 
 // ─── condição: o par (campo, operador) ───────────────────────────────────
@@ -176,6 +180,9 @@ function diasEmPalavras(valor: string | number): string {
 
 const AVISO_SO_DATA =
   "«já passou há» e «falta» existem só para a regra de data de um campo do negócio.";
+/** O motivo é comparado pelo nome INTEIRO: «contém» prometeria busca de pedaço, que o motor não faz. */
+const AVISO_SO_MOTIVO =
+  "O motivo da perda é comparado pelo nome inteiro: use «é» ou «não é», como no card do negócio.";
 
 const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparador>> = {
   lead_stage: {
@@ -394,6 +401,59 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
       aviso: AVISO_DATA_PEDE_PRAZO,
     },
   },
+  /**
+   * #5350 — o MOTIVO DA PERDA. O valor sai do vocabulário do funil
+   * (`settings.lost_reasons`), não da cabeça de quem monta o fluxo: o motor
+   * compara pela chave do motivo e a lista do card é a mesma, então escolher
+   * da lista é o que impede o «não casou por causa de um acento».
+   *
+   * «não é» é o par da Repescagem («fale com todo mundo, menos com quem
+   * comprou com outro corretor»), e ele tem uma consequência declarada: negócio
+   * SEM motivo gravado não passa por ele — ausência não prova a negativa (ver
+   * `node-handlers.ts` → `evaluateCheck`).
+   */
+  lost_reason: {
+    eq: {
+      rotulo: "é",
+      frase: (v) => `O motivo da perda é ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "não é",
+      frase: (v) => `O motivo da perda não é ${aspas(v)}`,
+      oferecido: true,
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `O motivo da perda contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_MOTIVO,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: (v) => `O motivo da perda é pelo menos ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: (v) => `O motivo da perda é no máximo ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: (v) => `O motivo da perda já passou há ${diasEmPalavras(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: (v) => `Falta ${diasEmPalavras(v)} para o motivo da perda`,
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
 };
 
 /** Como se lê o par (campo, operador). Total: todo par salvo tem descrição, mesmo o que não se oferece mais. */
@@ -503,6 +563,8 @@ export const RAMOS_RESERVADOS_EM_FRASE: Record<RamoReservado, string> = {
   [CONDITION_FALSE_BRANCH_ID]: "quando a condição é falsa",
   [REPEAT_BODY_BRANCH_ID]: "quando ainda falta uma volta",
   [REPEAT_DONE_BRANCH_ID]: "quando as voltas acabaram",
+  // #5346 — a saída da espera por data quando o campo do negócio não tem data.
+  [SEM_DATA_BRANCH_ID]: "quando o campo não tem data",
 };
 
 /**
@@ -561,6 +623,9 @@ export const RAMOS_RESERVADOS: Record<RamoReservado, string> = {
   [CONDITION_FALSE_BRANCH_ID]: conditionLabel({ type: "cond_result", value: false }),
   [REPEAT_BODY_BRANCH_ID]: "Próxima volta",
   [REPEAT_DONE_BRANCH_ID]: "Acabou",
+  // #5346 — mesma saída do `nodeBranches` do wait por data, palavra por palavra:
+  // o teste de cobertura compara os dois lados e o chip do painel é este aqui.
+  [SEM_DATA_BRANCH_ID]: "Sem data",
 };
 
 // ─── classificação pela IA ───────────────────────────────────────────────
@@ -620,6 +685,8 @@ export const ALVOS_DA_CLASSIFICACAO: Record<AlvoDaClassificacao, string> = {
 export const MODOS_DE_ESPERA: Record<ModoDeEspera, string> = {
   fixed: "Tempo fixo",
   smart: "A IA escolhe a hora",
+  // #5346 — "me chama em 15 dias" deixa de exigir três peças sincronizadas.
+  until_lead_date: "Até a data de um campo do negócio",
 };
 
 export const MODOS_DA_ACAO: Record<ModoDaAcao, string> = {

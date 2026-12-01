@@ -268,8 +268,11 @@ test("captura Google: configure pela tela, recarregue e leve wbraid ao link do W
         });
       },
     );
-    // Cinto: nenhuma execução do CI abre o WhatsApp real.
+    // Cinto: nenhuma execução do CI abre o WhatsApp real. São dois destinos
+    // possíveis — o `wa.me` do celular e o `web.whatsapp.com` do computador — e
+    // o CI roda em Chromium de desktop, que agora cai no segundo (#5352).
     await page.context().route("https://wa.me/**", (route) => route.abort());
+    await page.context().route("https://web.whatsapp.com/**", (route) => route.abort());
     const snippet = await page.getByTestId("script-do-site").locator("code").innerText();
     // Um documento criado só com route.fulfill não tem endereço de rede real:
     // o Chromium pode impedir que ele carregue o script no loopback do app.
@@ -302,8 +305,16 @@ test("captura Google: configure pela tela, recarregue e leve wbraid ao link do W
     await expect(
       page.getByRole("heading", { name: "Destino WhatsApp de teste", exact: true }),
     ).toBeVisible();
-    expect(destino.startsWith("https://wa.me/5511999999999?")).toBe(true);
-    const texto = new URL(destino).searchParams.get("text");
+    // O Chromium do Playwright se declara navegador de computador: o destino é
+    // o WhatsApp Web, direto, sem a página intermediária do `wa.me` (#5352). Se
+    // alguém voltar a rota para o `wa.me` fixo, esta asserção reprova — é ela
+    // que separa "abriu o WhatsApp" de "abriu o WhatsApp certo para este
+    // aparelho".
+    const alvo = new URL(destino);
+    expect(alvo.origin).toBe("https://web.whatsapp.com");
+    expect(alvo.pathname).toBe("/send");
+    expect(alvo.searchParams.get("phone")).toBe("5511999999999");
+    const texto = alvo.searchParams.get("text");
     const token = texto?.match(/\[ref:([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})\]/)?.[1];
     expect(token).toBeTruthy();
     const { data: ref, error } = await db

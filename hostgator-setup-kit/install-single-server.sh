@@ -13,6 +13,14 @@ readonly CREDENTIALS_FILE="$RUNTIME_DIR/admin-credentials"
 # reporta ~3.735.000 KB e não pode ser recusada. 8 GB seguem RECOMENDADOS.
 # Vigiado por tests/shell/single-server-installer.test.sh.
 readonly RAM_MINIMA_KB=3500000
+# Piso de disco do modo single-server: o runbook pede "uns 40 GB livres"
+# (.agents/skills/deskcomm-instalar/references/supabase-local.md:17), porque só
+# as imagens do Supabase passam de 9 GB e o `docker pull` grava as camadas antes
+# de o disco antigo ser liberado. Abaixo do piso o instalador AVISA e segue (ver
+# `avisar_se_falta_disco`): o número é orientação do runbook, não uma recusa —
+# uma VPS enxuta que já tem as imagens não pode ser barrada por ele.
+# Vigiado por tests/shell/single-server-installer.test.sh.
+readonly DISCO_MINIMO_KB=41943040
 
 # shellcheck source=_common.sh
 source "$KIT_DIR/_common.sh"
@@ -56,6 +64,27 @@ ler_env() {
   printf '%s' "$linha"
 }
 
+# Avisa sobre o disco ANTES de o primeiro `docker pull` acontecer (#5459): quem
+# descobre a falta no meio dos ~9 GB de imagens do Supabase perde o download
+# inteiro. Mede com `espaco_livre_kb`/`kb_em_gb` (_common.sh) e diz os dois
+# números, no estilo da mensagem de RAM.
+#
+# Só avisa, nunca aborta — e `df` quebrado também não aborta, pelo mesmo motivo
+# de `checar_espaco_para_atualizacao` (_common.sh): trocar um risco por uma
+# instalação garantidamente recusada é pior. Vigiado por
+# tests/shell/single-server-installer.test.sh.
+avisar_se_falta_disco() {  # 0 sempre; aviso na tela quando mede e falta
+  local livre
+  if ! livre="$(espaco_livre_kb "$ROOT_DIR")"; then
+    c_ylw "⚠ não consegui medir o espaço livre em disco (df falhou) — sigo sem a checagem de espaço."
+    return 0
+  fi
+  if (( livre < DISCO_MINIMO_KB )); then
+    c_ylw "⚠ O modo single-server baixa cerca de 9 GB de imagens do Supabase e recomenda uns $(kb_em_gb "$DISCO_MINIMO_KB") livres em disco. Esta VPS tem aproximadamente $(kb_em_gb "$livre"). Sigo assim mesmo; se o download falhar, libere espaço antes de repetir."
+  fi
+  return 0
+}
+
 domain="${DOMAIN:-}"
 while (($#)); do
   case "$1" in
@@ -97,6 +126,12 @@ mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
 if [[ "${mem_kb:-0}" -lt "$RAM_MINIMA_KB" && "${SINGLE_SERVER_ALLOW_LOW_MEMORY:-0}" != "1" ]]; then
   die "O modo single-server exige pelo menos 4 GB de RAM e recomenda 8 GB. Esta VPS tem aproximadamente $((mem_kb / 1024)) MB."
 fi
+
+# Disco depois da RAM e ANTES do primeiro download de imagem (o `dc_supabase up`
+# mais abaixo puxa os ~9 GB do Supabase). Fica aqui, e não lá embaixo, porque o
+# aviso só é útil antes de o operador esperar o download inteiro. Vigiado por
+# tests/shell/single-server-installer.test.sh.
+avisar_se_falta_disco
 
 # Cloudflare Tunnel não combina com o Supabase self-hosted: neste modo é o Caddy
 # que publica as seis APIs do Supabase (Auth, REST, Realtime, Storage...) pelo
