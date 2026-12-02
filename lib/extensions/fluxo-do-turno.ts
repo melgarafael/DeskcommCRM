@@ -340,6 +340,16 @@ function tokens(texto: string): string[] {
  * o erro barato (o cliente é atendido do mesmo jeito). Palavras que existem nos
  * três idiomas ("por", "como", "esta") ficam FORA: elas somam para dois lados e
  * transformam o empate em sorteio.
+ *
+ * O mesmo vale para FALSO AMIGO do português numa lista de outro idioma: uma
+ * palavra corrente do pt-BR que só conta para o outro lado faz uma frase
+ * brasileira ganhar por pluralidade, e o cliente recebe a resposta em outro
+ * idioma. Saíram por isso: "mil", "mera" e "bata" do hi-Latn ("me manda o
+ * report de vendas de 5 mil" dava hi-Latn); "esta" (é também "está" sem
+ * acento), "todavia" e "informe" do es ("me informe o estado do pedido"
+ * engajava o fluxo em espanhol). Palavras que são de propósito das duas listas
+ * ("favor", "resultado", "consulta", "sabado") ficam: elas forçam o empate. A
+ * cerca é `tests/unit/extensoes-idioma-sem-falso-amigo.test.ts`.
  */
 const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
   "pt-BR": [
@@ -349,8 +359,7 @@ const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
   ],
   es: [
     "hola", "gracias", "mi", "mis", "quiero", "necesito", "favor", "cual", "donde",
-    "cuando", "informe", "listo", "resultado", "examen", "doctor", "consulta", "esta",
-    "sabado", "todavia",
+    "cuando", "listo", "resultado", "examen", "doctor", "consulta", "sabado",
   ],
   en: [
     "the", "is", "my", "please", "thanks", "thank", "you", "know", "ready", "hello",
@@ -359,11 +368,11 @@ const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
   ],
   hi: [],
   "hi-Latn": [
-    "mera", "hai", "kya", "kaise", "kab", "kahan", "dhanyavad", "namaste", "aap",
-    "mujhe", "chahiye", "taiyar", "report", "result", "doctor", "mil", "gaya", "miltajulta",
+    "hai", "kya", "kaise", "kab", "kahan", "dhanyavad", "namaste", "aap",
+    "mujhe", "chahiye", "taiyar", "report", "result", "doctor", "gaya", "miltajulta",
     // Escrita latina do #3063: frases curtas também precisam distinguir-se do inglês.
     "hain", "hoon", "karna", "kar", "hua", "hoga", "mere", "meri", "tum", "nahi", "nahin",
-    "batao", "bata", "kitna", "kitne", "jaldi", "abhi", "lekin", "accha", "theek", "dena",
+    "batao", "kitna", "kitne", "jaldi", "abhi", "lekin", "accha", "theek", "dena",
     "milegi", "milega", "mila", "mili",
   ],
 };
