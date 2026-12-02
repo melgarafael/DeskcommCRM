@@ -593,6 +593,54 @@ export const TEMPLATES: readonly Template[] = [
       },
     },
   },
+  {
+    id: "grafite",
+    nome: "Grafite",
+    categoria: "Sóbrio com destaque",
+    descricao:
+      "Papel quente, menu grafite e um amarelo vivo só onde importa: o item ativo, os botões e os selos. Títulos geométricos em Sora, interface em Inter.",
+    fonteTexto: "inter",
+    fonteTitulo: "sora",
+    forma: {
+      ...SEM_RESPIRO,
+      raios: ["6px", "8px", "12px", "16px"],
+      menuRaioItem: "8px", menuDesfoque: "0px", indicadorLargura: "3px",
+      tituloPeso: "600", tituloEspaco: "-0.02em",
+    },
+    cores: {
+      claro: {
+        // Papel #F4F3EF no fundo; superfícies um tom acima para os cartões
+        // descolarem do papel sem precisar de sombra pesada.
+        fundo: "#f4f3ef", superficie: "#fbfaf7", elevada: "#ecebe6",
+        texto: "#121315", textoSuave: "#55575c", textoSutil: "#6e7075", borda: "#e2e0da", bordaForte: "#cfccc4",
+        // Amarelo como semente da ação: o gerador da marca deriva a rampa e
+        // escolhe o texto por cima (grafite) conferindo o contraste. O grafite
+        // não serve de semente — sem croma, o gerador o recusaria.
+        acento: "#ffc61a",
+        casca: "#f4f3ef", cascaSutil: "#f4f3ef",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(244 243 239 / 0.9)",
+        sombras: sombras("18 19 21", 0.8),
+        menu: {
+          fundo: "#121315", fundoSolido: "#121315", texto: "#e9e8e4", textoSuave: "#9d9ea3", borda: "transparent",
+          ativoFundo: "rgb(255 255 255 / 0.08)", ativoFundoSolido: "#26272a", ativoTexto: "#ffffff",
+          brilho: "none", indicador: sec("#ffc61a"),
+        },
+      },
+      escuro: {
+        fundo: "#000000", superficie: "#121315", elevada: "#1b1c1f",
+        texto: "#f4f3ef", textoSuave: "#a3a4a8", textoSutil: "#85878c", borda: "#232427", bordaForte: "#323337",
+        acento: "#ffc61a",
+        casca: "#000000", cascaSutil: "#000000",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(0 0 0 / 0.82)",
+        sombras: sombras("0 0 0", 4),
+        menu: {
+          fundo: "#0a0a0b", fundoSolido: "#0a0a0b", texto: "#e9e8e4", textoSuave: "#8e8f94", borda: "#1c1d20",
+          ativoFundo: "rgb(255 198 26 / 0.12)", ativoFundoSolido: "#2a2414", ativoTexto: "#ffffff",
+          brilho: "none", indicador: sec("#ffc61a"),
+        },
+      },
+    },
+  },
 ];
 
 const POR_ID: ReadonlyMap<string, Template> = new Map(TEMPLATES.map((t) => [t.id, t]));
