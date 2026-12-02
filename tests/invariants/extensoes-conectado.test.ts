@@ -245,12 +245,12 @@ describe("perfil connected: service_origin só vale como origem exata", () => {
   });
 });
 
-describe("perfil connected: o vocabulário de permissões do banco tem as 30", () => {
+describe("perfil connected: o vocabulário de permissões do banco tem as 33", () => {
   const validas = async (lista: unknown[]) =>
     (await rpc("permissoes_validas", [JSON.stringify(lista)])) as boolean;
 
-  it("o TypeScript tem 30 e o banco aceita as 30 de uma vez", async () => {
-    expect(EXTENSION_PERMISSIONS).toHaveLength(30);
+  it("o TypeScript tem 33 e o banco aceita as 33 de uma vez", async () => {
+    expect(EXTENSION_PERMISSIONS).toHaveLength(33);
     expect(await validas([...EXTENSION_PERMISSIONS])).toBe(true);
   });
 
