@@ -81,11 +81,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { data: lida, error: erroDeLeitura } = await admin
     .from("cobranca_assinaturas")
-    .select("plano_id, estado, proximo_vencimento, provedor")
+    .select(
+      "plano_id, estado, proximo_vencimento, provedor, periodo_pago_desde, pagamento_manual_em, pagamento_manual_valor_cents, pagamento_manual_referencia",
+    )
     .eq("organization_id", tenantId)
     .maybeSingle();
   if (erroDeLeitura) return fail("internal_error", "Não foi possível ler a assinatura", 500, { requestId });
-  const linha = lida as { plano_id: string; estado: string; proximo_vencimento: string | null; provedor: string | null } | null;
+  const linha = lida as {
+    plano_id: string;
+    estado: string;
+    proximo_vencimento: string | null;
+    provedor: string | null;
+    periodo_pago_desde: string | null;
+    pagamento_manual_em: string | null;
+    pagamento_manual_valor_cents: number | null;
+    pagamento_manual_referencia: string | null;
+  } | null;
   if (!linha) {
     return fail("not_found", "Esta empresa não tem assinatura (é isenta): não há pagamento a registrar.", 404, { requestId });
   }
@@ -101,7 +112,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const plano = await lerPlano(admin, linha.plano_id);
   if (plano === "erro") return fail("internal_error", "Não foi possível ler o plano", 500, { requestId });
   if (!plano) return fail("not_found", "Plano da assinatura não encontrado", 404, { requestId });
-  const periodo = periodoDoPagamento(pagoEm, linha.proximo_vencimento === null ? null : new Date(linha.proximo_vencimento), plano.intervalo);
+  // O MESMO pagamento registrado de novo (duplo clique, ou o "Tente de novo"
+  // depois de a reativação falhar) não compra um segundo período: o período é
+  // recalculado a partir do início já gravado, e a escrita sai igual.
+  const inicioJaPago =
+    linha.pagamento_manual_em === corpo.data.pago_em &&
+    linha.pagamento_manual_valor_cents === corpo.data.valor_cents &&
+    linha.pagamento_manual_referencia === (corpo.data.referencia ?? null)
+      ? linha.periodo_pago_desde
+      : null;
+  const repeticao = inicioJaPago !== null;
+  const periodo =
+    inicioJaPago !== null
+      ? periodoDoPagamento(new Date(inicioJaPago), null, plano.intervalo)
+      : periodoDoPagamento(pagoEm, linha.proximo_vencimento === null ? null : new Date(linha.proximo_vencimento), plano.intervalo);
   if (!periodo) return fail("plano_invalido", "O plano tem um intervalo que não se cobra por período.", 422, { requestId });
 
   const { data: gravada, error } = await admin
@@ -148,6 +172,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       de: linha.estado,
       ate: periodo.fim.toISOString(),
       reativada: reativacao?.reativada ?? false,
+      repeticao,
     },
   });
   if (!reativacao) {

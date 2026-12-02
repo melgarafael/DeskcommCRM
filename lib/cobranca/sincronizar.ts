@@ -416,7 +416,12 @@ export async function aplicarRegua(
     if (error) throw new Error(`cobranca: transição de tempo não gravada (${error.code ?? "sem_codigo"})`);
     if (!gravou) return "nada";
     if (decisao.estado !== linha.estado) {
-      auditar("cobranca.estado_mudou", orgId, { de: linha.estado, para: decisao.estado, status_bruto: "regua:fim_do_teste" });
+      auditar("cobranca.estado_mudou", orgId, {
+        de: linha.estado,
+        para: decisao.estado,
+        // Sem provedor, `ativa` só vira `em_atraso` pelo fim do período pago à mão (#5430).
+        status_bruto: linha.estado === "ativa" ? "regua:fim_do_periodo_pago" : "regua:fim_do_teste",
+      });
     }
   }
 

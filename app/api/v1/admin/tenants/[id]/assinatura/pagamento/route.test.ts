@@ -126,6 +126,37 @@ describe("POST /admin/tenants/[id]/assinatura/pagamento — Registrar pagamento 
     expect(argumentos(updates()[0]!, "update")?.[0]).toMatchObject({ proximo_vencimento: "2027-01-15T12:00:00.000Z" });
   });
 
+  it("⭐ o MESMO pagamento registrado de novo não compra um segundo período (duplo clique, \"Tente de novo\")", async () => {
+    m.linha = {
+      ...LINHA,
+      estado: "ativa",
+      proximo_vencimento: "2026-04-10T00:00:00+00:00",
+      periodo_pago_desde: "2026-03-10T00:00:00+00:00",
+      pagamento_manual_em: "2026-03-10",
+      pagamento_manual_valor_cents: 150_000,
+      pagamento_manual_referencia: "PIX 8891",
+    };
+    const res = await POST(pedido({ valor_cents: 150_000, pago_em: "2026-03-10", referencia: "PIX 8891" }), ctx());
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.periodo_fim).toBe("2026-04-10T00:00:00.000Z");
+    expect(argumentos(updates()[0]!, "update")?.[0]).toMatchObject({ proximo_vencimento: "2026-04-10T00:00:00.000Z" });
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ repeticao: true }) }));
+  });
+
+  it("outro pagamento no mesmo dia e valor, com referência diferente, renova", async () => {
+    m.linha = {
+      ...LINHA,
+      estado: "ativa",
+      proximo_vencimento: "2099-04-10T00:00:00+00:00",
+      periodo_pago_desde: "2099-03-10T00:00:00+00:00",
+      pagamento_manual_em: "2026-03-10",
+      pagamento_manual_valor_cents: 150_000,
+      pagamento_manual_referencia: "PIX 8891",
+    };
+    const res = await POST(pedido({ valor_cents: 150_000, pago_em: "2026-03-10", referencia: "PIX 8892" }), ctx());
+    expect((await res.json()).data.periodo_fim).toBe("2099-05-10T00:00:00.000Z");
+  });
+
   it("plano anual: um ano, não 60 dias", async () => {
     m.intervalo = "ano";
     const res = await POST(pedido({ valor_cents: 1_200_000, pago_em: "2026-03-10" }), ctx());

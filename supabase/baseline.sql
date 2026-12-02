@@ -55900,49 +55900,6 @@ begin
 end
 $troca_status$;
 
--- ---- pagamento manual confirmado pelo dono (migration 5430) ----
--- Apêndice idempotente: trilha do pagamento recebido fora de provedor (dia,
--- valor, referência, quem confirmou e quando). O CHECK exige a trilha completa
--- ou nenhuma; `proximo_vencimento` guarda o fim do período pago e a régua o usa.
-alter table public.cobranca_assinaturas
-  add column if not exists pagamento_manual_em date,
-  add column if not exists pagamento_manual_valor_cents integer,
-  add column if not exists pagamento_manual_referencia text,
-  add column if not exists pagamento_manual_por uuid,
-  add column if not exists pagamento_manual_confirmado_em timestamptz;
-
-do $pagamento_manual$
-begin
-  alter table public.cobranca_assinaturas
-    drop constraint if exists cobranca_assinaturas_pagamento_manual_valor_check;
-  alter table public.cobranca_assinaturas
-    add constraint cobranca_assinaturas_pagamento_manual_valor_check
-    check (pagamento_manual_valor_cents is null or pagamento_manual_valor_cents >= 1);
-
-  alter table public.cobranca_assinaturas
-    drop constraint if exists cobranca_assinaturas_pagamento_manual_referencia_check;
-  alter table public.cobranca_assinaturas
-    add constraint cobranca_assinaturas_pagamento_manual_referencia_check
-    check (pagamento_manual_referencia is null or char_length(pagamento_manual_referencia) between 1 and 200);
-
-  alter table public.cobranca_assinaturas
-    drop constraint if exists cobranca_assinaturas_pagamento_manual_trilha_check;
-  alter table public.cobranca_assinaturas
-    add constraint cobranca_assinaturas_pagamento_manual_trilha_check
-    check (
-      (pagamento_manual_confirmado_em is null
-        and pagamento_manual_em is null
-        and pagamento_manual_valor_cents is null
-        and pagamento_manual_por is null)
-      or
-      (pagamento_manual_confirmado_em is not null
-        and pagamento_manual_em is not null
-        and pagamento_manual_valor_cents is not null
-        and pagamento_manual_por is not null)
-    );
-end
-$pagamento_manual$;
-
 -- Cadastro self-service: o plano escolhido atravessa `organizations.settings`
 -- apenas durante o INSERT. O gatilho valida que continua público e remove o
 -- campo transitório na mesma transação. Sem escolha explícita, usa o padrão.
@@ -86394,6 +86351,49 @@ comment on column public.crm_tasks.followup_node_id is
 create index if not exists crm_tasks_followup_enrollment_idx
   on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
   where followup_enrollment_id is not null;
+
+-- ---- pagamento manual confirmado pelo dono (migration 9624, #5430) ----
+-- Apêndice idempotente: trilha do pagamento recebido fora de provedor (dia,
+-- valor, referência, quem confirmou e quando). O CHECK exige a trilha completa
+-- ou nenhuma; `proximo_vencimento` guarda o fim do período pago e a régua o usa.
+alter table public.cobranca_assinaturas
+  add column if not exists pagamento_manual_em date,
+  add column if not exists pagamento_manual_valor_cents integer,
+  add column if not exists pagamento_manual_referencia text,
+  add column if not exists pagamento_manual_por uuid,
+  add column if not exists pagamento_manual_confirmado_em timestamptz;
+
+do $pagamento_manual$
+begin
+  alter table public.cobranca_assinaturas
+    drop constraint if exists cobranca_assinaturas_pagamento_manual_valor_check;
+  alter table public.cobranca_assinaturas
+    add constraint cobranca_assinaturas_pagamento_manual_valor_check
+    check (pagamento_manual_valor_cents is null or pagamento_manual_valor_cents >= 1);
+
+  alter table public.cobranca_assinaturas
+    drop constraint if exists cobranca_assinaturas_pagamento_manual_referencia_check;
+  alter table public.cobranca_assinaturas
+    add constraint cobranca_assinaturas_pagamento_manual_referencia_check
+    check (pagamento_manual_referencia is null or char_length(pagamento_manual_referencia) between 1 and 200);
+
+  alter table public.cobranca_assinaturas
+    drop constraint if exists cobranca_assinaturas_pagamento_manual_trilha_check;
+  alter table public.cobranca_assinaturas
+    add constraint cobranca_assinaturas_pagamento_manual_trilha_check
+    check (
+      (pagamento_manual_confirmado_em is null
+        and pagamento_manual_em is null
+        and pagamento_manual_valor_cents is null
+        and pagamento_manual_por is null)
+      or
+      (pagamento_manual_confirmado_em is not null
+        and pagamento_manual_em is not null
+        and pagamento_manual_valor_cents is not null
+        and pagamento_manual_por is not null)
+    );
+end
+$pagamento_manual$;
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
