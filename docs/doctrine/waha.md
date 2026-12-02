@@ -9,7 +9,7 @@ project: DeskcommCRM
 > limite de 40k caracteres do Claude Code. O `CLAUDE.md` guarda a regra dura e aponta para cá;
 > aqui mora o texto completo, com os motivos e as medições. Em divergência, vale **este** texto (é o original, copiado literalmente), e o resumo do `CLAUDE.md` é que se corrige.
 
-- Imagem NOWEB pinada por arquitetura: `latest-2026.7.2` em x86 e `noweb-arm-2026.7.2` em ARM64. A prova local criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não prova pairing, duas contas `WORKING` nem envio. Não bloquear segunda sessão por tier: conferir resposta estruturada e pós-condição da operação.
+- Imagem NOWEB pinada por arquitetura: `latest-2026.10.1` em x86 e `noweb-arm-2026.10.1` em ARM64, com `WAHA_NOWEB_WA_VERSION=auto-web` no compose de produção: o WAHA busca a versão atual do WhatsApp Web ao ligar (a embutida na tag é recusada pelo WhatsApp quando envelhece; a do 2026.7.2 foi recusada em 30/11/2026). O pin do código não pina o protocolo: o kit troca na atualização o pin que ele mesmo gravou antes (`waha_pin_antigo_do_kit`). A prova local, no 2026.7.2, criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não prova pairing, duas contas `WORKING` nem envio. Não bloquear segunda sessão por tier: conferir resposta estruturada e pós-condição da operação.
 - Engine NOWEB default; WEBJS apenas se precisar stickers animados / botões
 - Auth: env do WAHA recebe **hash SHA512 hex** da api key; cliente envia plaintext em `X-Api-Key`
 - Webhooks: HMAC SHA512 com `crypto.timingSafeEqual`

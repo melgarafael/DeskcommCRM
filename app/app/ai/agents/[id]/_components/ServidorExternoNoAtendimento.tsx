@@ -66,6 +66,7 @@ import {
   remotasOrfas,
 } from "@/lib/mcp/servidor-externo/escolha-do-editor";
 import { escolhasRemotas, type MarcaRemota } from "@/lib/mcp/servidor-externo/ids";
+import { rotuloLegivel } from "@/lib/mcp/servidor-externo/rotulo-legivel";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 
 interface Props {
@@ -76,6 +77,12 @@ interface Props {
   toolIds: readonly string[];
   onChangeToolIds: (ids: string[]) => void;
   disabled?: boolean;
+  /**
+   * Modo simples do editor: marcar = consultar (Leitura), sem seletor. É o
+   * administrador escolhendo leitura num clique — e só onde o servidor declara
+   * leitura; o resto fica para o modo avançado. Nunca liga escrita.
+   */
+  simples?: boolean;
 }
 
 /** A frase de cada recusa da action, em português (a chave é o texto). */
@@ -98,6 +105,7 @@ export function ServidorExternoNoAtendimento({
   toolIds,
   onChangeToolIds,
   disabled,
+  simples = false,
 }: Props) {
   const t = useT();
   const [ligado, setLigado] = useState<boolean>(inicial === true);
@@ -179,6 +187,13 @@ export function ServidorExternoNoAtendimento({
     }
     // A marca nasce ESCRITA: ver o cabeçalho — a declaração do servidor abre a
     // opção `leitura`, não a escolhe.
+    // No modo simples o clique É a escolha de leitura (o texto diz
+    // "consultar"), e só existe onde a leitura é oferecida.
+    if (simples) {
+      if (!opcao.declaradaLeitura) return;
+      onChangeToolIds(marcarRemota(toolIds, opcao.nome, "leitura"));
+      return;
+    }
     onChangeToolIds(marcarRemota(toolIds, opcao.nome, "escrita"));
   }
 
@@ -208,7 +223,13 @@ export function ServidorExternoNoAtendimento({
       {ligado ? (
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-medium">{t("Ferramentas deste servidor")}</h4>
+            <h4 className="text-sm font-medium" data-testid="contador-ferramentas">
+              {t("Ferramentas do seu sistema")} · {escolhidas.length}{" "}
+              {escolhidas.length === 1 ? t("marcada") : t("marcadas")}
+              {toolIds.length >= TETO_TOOLS_POR_AGENTE - 3
+                ? ` (${toolIds.length} ${t("de")} ${TETO_TOOLS_POR_AGENTE} ${t("capacidades")})`
+                : ""}
+            </h4>
             <Button
               variant="outline"
               size="sm"
@@ -219,16 +240,24 @@ export function ServidorExternoNoAtendimento({
               {carregando ? t("Consultando…") : t("Recarregar a lista")}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "Marque o que este agente pode usar. A marca de leitura ou escrita é sua: o servidor pode declarar leitura, mas quem decide é você.",
-            )}
-          </p>
-          <p data-testid="aviso-escrita-na-conversa" className="text-xs text-muted-foreground">
-            {t(
-              "Ferramenta marcada como escrita não roda durante a conversa com o cliente: para consultas, escolha Leitura.",
-            )}
-          </p>
+          {simples ? (
+            <p data-testid="ajuda-modo-simples" className="text-xs text-muted-foreground">
+              {t("Marque o que este agente pode consultar durante a conversa.")}
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Marque o que este agente pode usar. A marca de leitura ou escrita é sua: o servidor pode declarar leitura, mas quem decide é você.",
+                )}
+              </p>
+              <p data-testid="aviso-escrita-na-conversa" className="text-xs text-muted-foreground">
+                {t(
+                  "Ferramenta marcada como escrita não roda durante a conversa com o cliente: para consultas, escolha Leitura.",
+                )}
+              </p>
+            </>
+          )}
 
           {erro ? (
             <p
@@ -269,6 +298,9 @@ export function ServidorExternoNoAtendimento({
             <ul data-testid="ferramentas-do-servidor" className="flex flex-col gap-1">
               {ferramentas.map((opcao) => {
                 const marca = marcaDaRemota(toolIds, opcao.nome);
+                // No simples, ferramenta sem leitura declarada só se marca no
+                // avançado — uma marca já salva continua desmarcável.
+                const travada = simples && !opcao.declaradaLeitura && marca === null;
                 return (
                   <li
                     key={opcao.nome}
@@ -282,11 +314,20 @@ export function ServidorExternoNoAtendimento({
                       data-testid={`marcar-${opcao.nome}`}
                       checked={marca !== null}
                       onChange={(e) => alternarFerramenta(opcao, e.target.checked)}
-                      disabled={disabled}
+                      disabled={disabled || travada}
                       aria-label={opcao.nome}
                     />
                     <span className="flex-1 space-y-1">
-                      <code className="block font-medium">{opcao.nome}</code>
+                      <span className="block text-sm font-medium">{rotuloLegivel(opcao.nome)}</span>
+                      <code className="block text-xs text-muted-foreground">{opcao.nome}</code>
+                      {travada ? (
+                        <span
+                          data-testid={`so-no-avancado-${opcao.nome}`}
+                          className="block text-xs text-muted-foreground"
+                        >
+                          {t("Pode alterar dados: marque pelas configurações avançadas.")}
+                        </span>
+                      ) : null}
                       {opcao.descricao ? (
                         // Descrição vem do SERVIDOR REMOTO: dado de terceiro, não
                         // frase deste produto — por isso não passa por `t()`.
@@ -295,9 +336,10 @@ export function ServidorExternoNoAtendimento({
                         </span>
                       ) : null}
                     </span>
-                    {marca !== null ? (
+                    {marca !== null && !simples ? (
                       <select
                         data-testid={`marca-${opcao.nome}`}
+
                         aria-label={`${t("Marca desta ferramenta")}: ${opcao.nome}`}
                         value={marca}
                         onChange={(e) => trocarMarca(opcao, e.target.value as MarcaRemota)}
