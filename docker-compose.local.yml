@@ -90,14 +90,18 @@ services:
         condition: service_healthy
 
   waha:
-    image: devlikeapro/waha:latest-2026.7.2
+    image: devlikeapro/waha:latest-2026.10.1
     # `platform` FIXADO por medição, não por hábito (#3032).
     #
     # O índice da tag acima publica UM arquivo só: `linux/amd64`. Medido em
-    # 2026-10-23 com `docker manifest inspect` sobre essa tag:
+    # 2026-10-23 com `docker manifest inspect` sobre a tag anterior
+    # (`latest-2026.7.2`):
     #
     #   [{"architecture":"amd64","os":"linux"},
     #    {"architecture":"unknown","os":"unknown"}]
+    #
+    # e de novo em 2026-12-01 sobre `latest-2026.10.1`, pela API do Docker Hub
+    # (`/v2/repositories/devlikeapro/waha/tags/latest-2026.10.1`): só `amd64`.
     #
     # A tag irmã, a de arm64, é o espelho disso — só `linux/arm64`. Nenhuma das
     # duas é multi-arch, então "trocar por uma tag multi-arch" não existe para
@@ -143,6 +147,10 @@ services:
       # Nome EXATO da doc do WAHA (events#hmac-authentication): sem o _KEY ele ignora.
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_SECRET}
       WHATSAPP_DEFAULT_ENGINE: NOWEB
+      # Versão do WhatsApp Web que a NOWEB anuncia (vazio = `auto-web`). Mantido
+      # IGUAL ao `docker-compose.prod.yml`, onde o motivo está escrito.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       WAHA_DASHBOARD_ENABLED: "true"
       WHATSAPP_RESTART_ALL_SESSIONS: "True"
     extra_hosts:
