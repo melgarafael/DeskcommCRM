@@ -183,7 +183,7 @@ describe("getLeadContext — proveniência do contexto já selecionado", () => {
     expect(leituras[0]).toContain("organization_id = $1 and conversation_id = $2");
     // Os dois ramos da leitura (a janela e o modelo fixado) trazem a proveniência
     // na mesma consulta: o `id` vem antes desde que a main passou a fixar o modelo.
-    expect(leituras[0].match(/select id, organization_id, conversation_id,/g)).toHaveLength(2);
+    expect((leituras[0] ?? "").match(/select id, organization_id, conversation_id,/g)).toHaveLength(2);
   });
   it("se o corte de orçamento transforma o item, a proveniência ausente falha fechada", async () => {
     const { db } = montarDb({ propostas: [], historico: [{
