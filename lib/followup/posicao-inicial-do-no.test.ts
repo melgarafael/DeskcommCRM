@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { LAYOUT_NODE_HEIGHT, LAYOUT_NODE_WIDTH } from "./auto-layout";
 import {
+  ENQUADRAMENTO,
   MAX_ZOOM_DO_ENQUADRAMENTO,
   PAINEL_DE_ZOOM,
   centroDoRetangulo,
@@ -25,12 +26,23 @@ import {
  * Alturas usadas: a 375 px o `PublishBar` quebra em três linhas e o canvas fica
  * entre ~300 e ~450 px de altura útil; a varredura cobre essa faixa e as
  * vizinhas, porque a altura depende do nome do fluxo e da quebra dos botões.
+ *
+ * A LARGURA é a do canvas, não a da tela: a página recua o canvas 16 px de cada
+ * lado (medido pela tela, 01/12: a 320/360/375 o `[data-testid=flow-canvas]`
+ * começa em x=16 e mede a tela − 32). Contar com a tela inteira deixava a conta
+ * 32 px mais folgada que o celular — e o teste afirmava "não cruza" enquanto o
+ * cartão cruzava o painel a 375 (1,5 px), 360 (9 px) e 320 (29 px).
  */
-const LARGURA_DO_CELULAR = 375;
-const ALTURAS_DO_CANVAS = [260, 300, 360, 420, 450, 520, 640, 900];
+const RECUO_DO_CANVAS = 16;
+const TELAS_DE_CELULAR = [320, 360, 375, 390, 414];
+const ALTURAS_DO_CANVAS = [200, 260, 300, 360, 420, 450, 520, 640, 900];
 
-function tela(altura: number, largura = LARGURA_DO_CELULAR): Tela {
-  return { largura, altura };
+function canvasDaTela(larguraDaTela: number): number {
+  return larguraDaTela - 2 * RECUO_DO_CANVAS;
+}
+
+function tela(altura: number, larguraDaTela = 375): Tela {
+  return { largura: canvasDaTela(larguraDaTela), altura };
 }
 
 describe("#5464 o primeiro nó nasce fora da faixa do painel de zoom", () => {
@@ -40,20 +52,32 @@ describe("#5464 o primeiro nó nasce fora da faixa do painel de zoom", () => {
     // tela curta a faixa do painel sobe e o cartão entra nela.
     const comDefeito = [300, 360, 420].map((altura) => {
       const t = tela(altura);
-      return seSobrepoem(retanguloDoPrimeiroNo(t, { maxZoom: 2 }), faixaDoPainelDeZoom(t));
+      return seSobrepoem(retanguloDoPrimeiroNo(t, { maxZoom: 2, padding: 0.2 }), faixaDoPainelDeZoom(t));
     });
     expect(comDefeito, "o layout antigo (2x) tem de cruzar o painel — senão este teste não mede nada").toContain(true);
   });
 
-  it("com o teto de 1:1 o cartão não toca a faixa do painel em nenhuma altura de tela de celular", () => {
-    for (const largura of [360, 375, 390, 414]) {
+  it("só o teto de 1:1, com a folga simétrica, ainda cruzava o painel — medido pela tela em 01/12", () => {
+    // A prova de tela da rodada 3 (vps-aulas, banco fresco): com `padding: 0.2`
+    // nos quatro lados o cartão ficava centrado no canvas e começava em x=32
+    // (tela 320), 52 (360) e 59,5 (375), antes do fim da coluna do painel (61).
+    for (const larguraDaTela of [320, 360, 375]) {
+      const t = tela(300, larguraDaTela);
+      const cartao = retanguloDoPrimeiroNo(t, { maxZoom: 1, padding: 0.2 });
+      expect(seSobrepoem(cartao, faixaDoPainelDeZoom(t)), `tela ${larguraDaTela}`).toBe(true);
+    }
+  });
+
+  it("com o ENQUADRAMENTO o cartão não toca a faixa do painel em nenhuma tela de celular", () => {
+    for (const larguraDaTela of TELAS_DE_CELULAR) {
       for (const altura of ALTURAS_DO_CANVAS) {
-        const t = tela(altura, largura);
+        const t = tela(altura, larguraDaTela);
+        const largura = t.largura;
         const cartao = retanguloDoPrimeiroNo(t);
         const painel = faixaDoPainelDeZoom(t);
         expect(
           seSobrepoem(cartao, painel),
-          `${largura}×${altura}: cartão ${JSON.stringify(cartao)} cruza o painel ${JSON.stringify(painel)}`,
+          `tela ${larguraDaTela} (canvas ${largura})×${altura}: cartão ${JSON.stringify(cartao)} cruza o painel ${JSON.stringify(painel)}`,
         ).toBe(false);
         // O nó continua inteiro dentro do canvas: sair pela borda seria trocar
         // um defeito por outro.
@@ -66,19 +90,27 @@ describe("#5464 o primeiro nó nasce fora da faixa do painel de zoom", () => {
   });
 
   it("o toque no meio do cartão acerta o cartão, e não o painel", () => {
-    for (const altura of ALTURAS_DO_CANVAS) {
-      const t = tela(altura);
+    for (const larguraDaTela of TELAS_DE_CELULAR) for (const altura of ALTURAS_DO_CANVAS) {
+      const t = tela(altura, larguraDaTela);
       const cartao = retanguloDoPrimeiroNo(t);
       const dedo = pontoComoRetangulo(centroDoRetangulo(cartao));
-      expect(seSobrepoem(dedo, cartao), `altura ${altura}: o dedo cai fora do cartão`).toBe(true);
-      expect(seSobrepoem(dedo, faixaDoPainelDeZoom(t)), `altura ${altura}: o dedo cai no painel`).toBe(false);
+      expect(seSobrepoem(dedo, cartao), `${larguraDaTela}×${altura}: o dedo cai fora do cartão`).toBe(true);
+      expect(seSobrepoem(dedo, faixaDoPainelDeZoom(t)), `${larguraDaTela}×${altura}: o dedo cai no painel`).toBe(false);
     }
+  });
+
+  it("no desktop o enquadramento de um nó segue o de antes (centrado, 1:1)", () => {
+    // Canvas medido a 1280 px na prova de tela: 768 × 547. Lá a coluna do
+    // painel está longe, e a folga da esquerda não move o cartão.
+    const desktop = { largura: 768, altura: 547 };
+    expect(retanguloDoPrimeiroNo(desktop)).toEqual(retanguloDoPrimeiroNo(desktop, { padding: 0.2 }));
   });
 
   it("o teto do enquadramento é 1:1 — acima disso o cartão volta a crescer para cima do painel", () => {
     // Cerca do valor que o componente passa em `fitViewOptions`: devolver 2
     // (o padrão da lib) reabre o defeito do teste acima.
     expect(MAX_ZOOM_DO_ENQUADRAMENTO).toBe(1);
+    expect(ENQUADRAMENTO.maxZoom).toBe(MAX_ZOOM_DO_ENQUADRAMENTO);
     expect(retanguloDoPrimeiroNo(tela(450)).width).toBeCloseTo(LAYOUT_NODE_WIDTH, 5);
     expect(retanguloDoPrimeiroNo(tela(450)).height).toBeCloseTo(LAYOUT_NODE_HEIGHT, 5);
   });
@@ -100,7 +132,7 @@ describe("#5464 a posição de nascimento do nó pela paleta", () => {
       );
       expect(primeiro.y, "nasce no topo, não no rodapé").toBeLessThanOrEqual(24);
       expect(seSobrepoem(cartao, faixaDoPainelDeZoom(t)), `altura ${altura}: nasce sob o painel`).toBe(false);
-      expect(cartao.x + cartao.width).toBeLessThanOrEqual(LARGURA_DO_CELULAR);
+      expect(cartao.x + cartao.width).toBeLessThanOrEqual(t.largura);
     }
   });
 

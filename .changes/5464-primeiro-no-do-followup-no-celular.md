@@ -11,10 +11,11 @@ painel tem precedência de empilhamento sobre os cartões, então o toque em
 fundo do canvas — coisa que quem está montando o fluxo pela primeira vez não
 tem como adivinhar.
 
-Duas correções, no mesmo lugar: o enquadramento automático passou a ter teto de
-1:1 (antes, enquadrar um nó só o ampliava até 2x, e o cartão crescia até a
-coluna do painel), e na largura de celular o nó nasce centralizado e no topo,
-numa coluna só, longe do canto do painel. No desktop a grade de criação
-continua a mesma.
+Duas correções, no mesmo lugar: o enquadramento automático (ao abrir o fluxo,
+no «Organizar» e no botão de encaixar do painel) passou a ter teto de 1:1 e a
+deixar livre a coluna do painel à esquerda (antes, enquadrar um nó só o
+ampliava até 2x, e mesmo em 1:1 o cartão centrado entrava na coluna a 320, 360
+e 375 px), e na largura de celular o nó nasce no topo, numa coluna só, longe do
+canto do painel. No desktop a grade de criação continua a mesma.
 
 Contribuição de @webtecnica, a partir da issue #5464.

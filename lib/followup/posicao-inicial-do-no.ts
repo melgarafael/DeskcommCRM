@@ -1,3 +1,5 @@
+import { getViewportForBounds, type FitViewOptions } from "@xyflow/react";
+
 import { LAYOUT_NODE_HEIGHT, LAYOUT_NODE_WIDTH } from "./auto-layout";
 
 /**
@@ -15,8 +17,10 @@ import { LAYOUT_NODE_HEIGHT, LAYOUT_NODE_WIDTH } from "./auto-layout";
  * e o painel não — foi o que o roteiro do QA fez para conseguir tocar no nó.
  *
  * Duas regras moram aqui, e o canvas usa as duas:
- *  - `MAX_ZOOM_DO_ENQUADRAMENTO`: o enquadramento não passa de 1:1, então o nó
- *    fica no tamanho dele e nunca alcança a coluna do painel;
+ *  - `ENQUADRAMENTO`: o enquadramento não passa de 1:1 e deixa à esquerda a
+ *    coluna do painel livre. O teto sozinho não basta: no celular o canvas mede
+ *    a tela − 32 px, e um cartão de 224 px centralizado nele começa em x=32 (a
+ *    320 px) ou x=59,5 (a 375 px) — dentro da coluna, que vai até x=61;
  *  - `posicaoInicialDoNo`: em tela estreita o nó nasce centralizado e no topo,
  *    longe do canto do painel mesmo sem enquadramento nenhum.
  */
@@ -31,6 +35,25 @@ export const PAINEL_DE_ZOOM = { margem: 15, largura: 46, altura: 180 } as const;
 
 /** Teto do enquadramento automático. 1 = o nó aparece no tamanho real. */
 export const MAX_ZOOM_DO_ENQUADRAMENTO = 1;
+
+/** Onde começa o canvas livre: a borda direita da coluna do painel + 4 px. */
+export const INICIO_LIVRE_DO_CANVAS = PAINEL_DE_ZOOM.margem + PAINEL_DE_ZOOM.largura + 4;
+
+/** O `minZoom` padrão do XYFlow; o canvas não o troca. */
+const MIN_ZOOM_DO_XYFLOW = 0.5;
+
+/**
+ * Um só enquadramento para abrir o fluxo, «Organizar» e o botão de encaixar do
+ * painel de zoom. Os lados de cima, de baixo e da direita seguem a folga de
+ * sempre (0,2); a esquerda é a coluna do painel. No desktop isso é quase o
+ * mesmo número (0,2 de um canvas de 768 px = 64 px por lado); a 320 px o cartão
+ * não cabe inteiro à direita da coluna em 1:1, e o XYFlow reduz o zoom em vez de
+ * pô-lo embaixo do painel.
+ */
+export const ENQUADRAMENTO = {
+  padding: { top: 0.2, right: 0.2, bottom: 0.2, left: `${INICIO_LIVRE_DO_CANVAS}px` as const },
+  maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO,
+} satisfies FitViewOptions;
 
 /**
  * Abaixo desta largura a tela é de celular: a paleta fixa de 224 px some (vira
@@ -60,31 +83,30 @@ export function faixaDoPainelDeZoom(tela: Tela): Retangulo {
 }
 
 /**
- * Onde o primeiro nó cai na tela depois do enquadramento automático: a mesma
- * conta do `fitView` (o quadro do nó é centralizado e ampliado até caber, sem
- * passar do teto). `padding` é fração, como no XYFlow (0,2 = 20% de folga).
+ * Onde o primeiro nó cai no canvas depois do enquadramento automático. A conta
+ * é a do próprio XYFlow (`getViewportForBounds`, a que o `fitView` usa), não
+ * uma cópia dela: uma cópia já divergiu da tela uma vez. `tela` é o CANVAS.
  */
 export function retanguloDoPrimeiroNo(
   tela: Tela,
-  opcoes: { maxZoom?: number; padding?: number; larguraDoNo?: number; alturaDoNo?: number } = {},
+  opcoes: {
+    maxZoom?: number;
+    padding?: FitViewOptions["padding"];
+    larguraDoNo?: number;
+    alturaDoNo?: number;
+  } = {},
 ): Retangulo {
-  const padding = opcoes.padding ?? 0.2;
   const larguraDoNo = opcoes.larguraDoNo ?? LAYOUT_NODE_WIDTH;
   const alturaDoNo = opcoes.alturaDoNo ?? LAYOUT_NODE_HEIGHT;
-  const teto = opcoes.maxZoom ?? MAX_ZOOM_DO_ENQUADRAMENTO;
-  const zoom = Math.min(
-    tela.largura / (larguraDoNo * (1 + padding)),
-    tela.altura / (alturaDoNo * (1 + padding)),
-    teto,
+  const { x, y, zoom } = getViewportForBounds(
+    { x: 0, y: 0, width: larguraDoNo, height: alturaDoNo },
+    tela.largura,
+    tela.altura,
+    MIN_ZOOM_DO_XYFLOW,
+    opcoes.maxZoom ?? ENQUADRAMENTO.maxZoom,
+    opcoes.padding ?? ENQUADRAMENTO.padding,
   );
-  const largura = larguraDoNo * zoom;
-  const altura = alturaDoNo * zoom;
-  return {
-    x: (tela.largura - largura) / 2,
-    y: (tela.altura - altura) / 2,
-    width: largura,
-    height: altura,
-  };
+  return { x, y, width: larguraDoNo * zoom, height: alturaDoNo * zoom };
 }
 
 /** Dois retângulos se tocam? Borda encostada conta como toque. */
@@ -119,10 +141,7 @@ export function pontoComoRetangulo(p: Ponto): Retangulo {
  */
 export function posicaoInicialDoNo(indice: number, tela: Tela): Ponto {
   if (tela.largura > 0 && tela.largura < LARGURA_DE_CELULAR) {
-    const x = Math.max(
-      PAINEL_DE_ZOOM.margem + PAINEL_DE_ZOOM.largura + 4,
-      Math.round((tela.largura - LAYOUT_NODE_WIDTH) / 2),
-    );
+    const x = Math.max(INICIO_LIVRE_DO_CANVAS, Math.round((tela.largura - LAYOUT_NODE_WIDTH) / 2));
     return { x, y: FOLGA_DA_BORDA + indice * PASSO_VERTICAL };
   }
   return { x: 80 + (indice % 4) * 220, y: 80 + Math.floor(indice / 4) * 150 };
