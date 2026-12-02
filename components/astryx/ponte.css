@@ -1,0 +1,79 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Ponte de tokens: DeskcommCRM → Astryx (piloto).
+
+   O Astryx lê os próprios nomes (`--color-background-surface`,
+   `--color-text-primary`…). Esta folha diz a ele que esses nomes valem o que os
+   NOSSOS tokens valem — e não o contrário: a fonte continua sendo
+   `app/globals.css` e a marca vinda do banco (`lib/branding/css.ts`).
+
+   Por que no `body`, e não no `:root`: a marca da ORGANIZAÇÃO é emitida em
+   `body:has([data-marca-org])`. Um `var()` resolve no elemento que o declara e
+   desce já resolvido; declarado no `<html>`, ele leria a cor da INSTALAÇÃO e
+   ignoraria a da organização. No `body` ele lê as duas.
+
+   Por que repetir em `[data-astryx-theme]`: o wrapper do `<Theme>` também recebe
+   os padrões do Astryx; repetir aqui faz o valor ser recalculado nele a partir
+   dos nossos tokens, que o wrapper herda (ou redeclara, pelo `data-theme` que o
+   próprio `<Theme>` escreve nele).
+
+   Os 11 nomes que COLIDEM (`--color-accent`, `--color-border`,
+   `--color-success`…) não aparecem aqui de propósito: dentro e fora do wrapper
+   eles já são os nossos (`[data-theme]` do globals.css casa o wrapper), e
+   redeclará-los a partir de si mesmos seria um ciclo — valor inválido em toda
+   a árvore. Ver docs/design/astryx-analise.md §2.1.
+
+   Sem camada (`@layer`) de propósito: estilo sem camada vence `astryx-base`.
+   ───────────────────────────────────────────────────────────────────────── */
+
+body,
+body [data-astryx-theme] {
+  /* Superfícies */
+  --color-background-body: var(--color-bg);
+  --color-background-surface: var(--color-surface);
+  --color-background-card: var(--color-surface);
+  --color-background-popover: var(--color-surface);
+  --color-background-muted: var(--color-surface-elevated);
+
+  /* Texto e ícone */
+  --color-text-primary: var(--color-text);
+  --color-text-secondary: var(--color-text-muted);
+  --color-text-disabled: var(--color-text-subtle);
+  --color-text-accent: var(--color-accent);
+  --color-icon-primary: var(--color-text);
+  --color-icon-secondary: var(--color-text-muted);
+  --color-icon-disabled: var(--color-text-subtle);
+  --color-icon-accent: var(--color-accent);
+
+  /* Marca */
+  --color-on-accent: var(--color-accent-fg);
+  --color-accent-muted: var(--color-accent-soft);
+
+  /* Bordas */
+  --color-border-emphasized: var(--color-border-strong);
+
+  /* Status: tom pálido + texto sobre ele, e texto de status na página */
+  --color-success-muted: var(--color-success-bg);
+  --color-on-success-muted: var(--color-success-fg);
+  --color-text-success: var(--color-success-fg);
+  --color-warning-muted: var(--color-warning-bg);
+  --color-on-warning-muted: var(--color-warning-fg);
+  --color-text-warning: var(--color-warning-fg);
+  --color-error-muted: var(--color-error-bg);
+  --color-on-error-muted: var(--color-error-fg);
+  --color-text-error: var(--color-error-fg);
+  --color-info-muted: var(--color-info-bg);
+  --color-on-info-muted: var(--color-info-fg);
+  --color-text-info: var(--color-info-fg);
+
+  /* Tipografia: a mesma família do produto (o `--font-sans` do `@theme inline`
+     não existe em tempo de execução, então a pilha é repetida). */
+  --font-family-body:
+    var(--font-atkinson), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-family-heading:
+    var(--font-atkinson), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Sombras do produto (já desenhadas para os dois temas) */
+  --shadow-low: var(--shadow-sm);
+  --shadow-med: var(--shadow-md);
+  --shadow-high: var(--shadow-lg);
+}

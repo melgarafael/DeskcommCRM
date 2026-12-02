@@ -13,26 +13,26 @@ import { format, formatRelative, isToday, isYesterday } from "date-fns";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { CaretDown, CaretUp, ChatCircle, Check, PencilSimple, Trash } from "@/lib/ui/icons";
+// Piloto do Astryx (docs/design/astryx-analise.md). A tabela é o `Table` em
+// modo composto (children), e não em modo de dados: a ordenação é do SERVIDOR
+// e as caixas de seleção têm contrato de teste (`data-testid`), então as
+// células continuam nossas e o Astryx dá a estrutura, a densidade e o desenho.
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
+  TableHeaderCell,
   TableRow,
-} from "@/components/ui/table";
+} from "@astryxdesign/core/Table";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { Text } from "@astryxdesign/core/Text";
+import { HStack } from "@astryxdesign/core/HStack";
+import { VStack } from "@astryxdesign/core/VStack";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useCamposDeContatoDaOrg } from "@/hooks/contacts/useCamposDeContatoDaOrg";
@@ -95,13 +95,17 @@ function SortableHead({
   const muted = "text-muted-foreground";
   const emphasis = "text-foreground";
 
+  // `aria-sort` mora na CÉLULA de cabeçalho (é lá que o leitor de tela o lê),
+  // e o botão só alterna.
   return (
-    <TableHead className={className}>
+    <TableHeaderCell
+      className={className}
+      aria-sort={active ? (orderDir === "asc" ? "ascending" : "descending") : "none"}
+    >
       <button
         type="button"
         onClick={() => onSort(column)}
         className="inline-flex items-center gap-1 font-medium hover:text-foreground"
-        aria-sort={active ? (orderDir === "asc" ? "ascending" : "descending") : "none"}
       >
         {label}
         <span className="inline-flex flex-col -space-y-1" aria-hidden>
@@ -117,7 +121,7 @@ function SortableHead({
           />
         </span>
       </button>
-    </TableHead>
+    </TableHeaderCell>
   );
 }
 
@@ -213,7 +217,7 @@ export function ContactsTable({
 
   return (
     <>
-    <Table className="max-md:block">
+    <Table hasHover className="max-md:block">
       <TableHeader className="max-md:hidden">
         <TableRow>
           {/*
@@ -222,7 +226,7 @@ export function ContactsTable({
             — quem não liga o lote continua com a tabela de sempre.
           */}
           {onAlternarSelecao && (
-            <TableHead className="w-[40px]">
+            <TableHeaderCell className="w-[40px]">
               <button
                 type="button"
                 role="checkbox"
@@ -239,7 +243,7 @@ export function ContactsTable({
                   <Check size={12} weight="bold" aria-hidden />
                 )}
               </button>
-            </TableHead>
+            </TableHeaderCell>
           )}
           <SortableHead
             label={t("Nome")}
@@ -262,7 +266,7 @@ export function ContactsTable({
             orderDir={orderDir}
             onSort={onSort}
           />
-          <TableHead>{t("Tags")}</TableHead>
+          <TableHeaderCell>{t("Tags")}</TableHeaderCell>
           <SortableHead
             label={t("Última atividade")}
             column="last_activity_at"
@@ -270,10 +274,10 @@ export function ContactsTable({
             orderDir={orderDir}
             onSort={onSort}
           />
-          <TableHead>{t("Status")}</TableHead>
-          <TableHead className="w-[88px]">
+          <TableHeaderCell>{t("Status")}</TableHeaderCell>
+          <TableHeaderCell className="w-[88px]">
             <span className="sr-only">{t("Ações")}</span>
-          </TableHead>
+          </TableHeaderCell>
         </TableRow>
       </TableHeader>
       <TableBody className="max-md:block">
@@ -331,15 +335,15 @@ export function ContactsTable({
             </TableCell>
             <TableCell className="max-md:min-w-0 max-md:flex-1 max-md:p-0">
               <div className="flex flex-wrap gap-1">
-                {c.is_anonymized && <Badge variant="destructive">{t("Anonimizado")}</Badge>}
-                {c.is_blocked && <Badge variant="warning">{t("Bloqueado")}</Badge>}
+                {c.is_anonymized && <Badge variant="error" label={t("Anonimizado")} />}
+                {c.is_blocked && <Badge variant="warning" label={t("Bloqueado")} />}
                 {/*
                   Selo "Pessoal" lido da COLUNA, nunca da etiqueta (critério 5):
                   mesma regra do aviso acima — etiqueta se edita, coluna não.
                   "Ativo" some junto: pessoal está fora da operação, então
                   chamar de ativo mentiria na mesma linha em que o selo conta.
                 */}
-                {c.is_personal && <Badge variant="secondary">{t("Pessoal")}</Badge>}
+                {c.is_personal && <Badge variant="neutral" label={t("Pessoal")} />}
                 {/*
                   Lê a COLUNA, nunca a tag, e só com a regra ligada: a tag
                   `cliente` é removível à mão e pelo PATCH (que substitui `tags`
@@ -348,65 +352,67 @@ export function ContactsTable({
                   congelada e o selo mentiria do outro lado.
                 */}
                 {clientesLigado && c.first_service_at && (
-                  <Badge variant="secondary">{t("Cliente")}</Badge>
+                  <Badge variant="blue" label={t("Cliente")} />
                 )}
                 {!c.is_anonymized && !c.is_blocked && !c.is_personal && (
-                  <Badge variant="success">{t("Ativo")}</Badge>
+                  <Badge variant="success" label={t("Ativo")} />
                 )}
               </div>
             </TableCell>
             <TableCell className="max-md:p-0">
               <div className="flex items-center justify-end gap-0.5">
+                {/* Ações da linha: `IconButton` do Astryx — o `label` é o nome
+                    acessível (com o contato, para o leitor de tela saber DE QUEM
+                    é o botão) e a dica no hover é a ação curta. No celular o
+                    alvo de toque sobe para 44 px (`max-md:size-11`). */}
                 {c.conversa ? (
-                  <Button variant="ghost" size="icon" className="md:h-8 md:w-8" asChild>
-                    <Link
-                      href={`/app/inbox?id=${c.conversa.id}`}
-                      title={t("Abrir conversa no Inbox")}
-                      aria-label={`${t("Abrir conversa com")} ${displayName(c, t)} ${t("no Inbox")}`}
-                    >
-                      <ChatCircle size={16} weight="regular" aria-hidden />
-                      {c.conversa.unread > 0 && (
-                        <span className="sr-only">{c.conversa.unread} {t("sem ler")}</span>
-                      )}
-                    </Link>
-                  </Button>
-                ) : c.phone_number ? (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
-                    className="md:h-8 md:w-8"
-                    title={t("Iniciar conversa no Inbox")}
-                    aria-label={`${t("Iniciar conversa com")} ${displayName(c, t)} ${t("no Inbox")}`}
-                    disabled={abrindo}
+                    size="sm"
+                    className="max-md:size-11"
+                    href={`/app/inbox?id=${c.conversa.id}`}
+                    tooltip={t("Abrir conversa no Inbox")}
+                    label={
+                      c.conversa.unread > 0
+                        ? `${t("Abrir conversa com")} ${displayName(c, t)} ${t("no Inbox")} (${c.conversa.unread} ${t("sem ler")})`
+                        : `${t("Abrir conversa com")} ${displayName(c, t)} ${t("no Inbox")}`
+                    }
+                    icon={<ChatCircle size={16} weight="regular" aria-hidden />}
+                  />
+                ) : c.phone_number ? (
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    className="max-md:size-11"
+                    tooltip={t("Iniciar conversa no Inbox")}
+                    label={`${t("Iniciar conversa com")} ${displayName(c, t)} ${t("no Inbox")}`}
+                    isDisabled={abrindo}
                     onClick={() => void iniciarConversa(c)}
-                  >
-                    <ChatCircle size={16} weight="regular" aria-hidden />
-                  </Button>
+                    icon={<ChatCircle size={16} weight="regular" aria-hidden />}
+                  />
                 ) : null}
                 {/* Issue #2715 — atalho de edição na linha: o MESMO diálogo da ficha (EditContactDialog), sem formulário novo. A lista já é invalidada pelo useUpdateContact (["contacts"]).
                     Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible. */}
                 {!c.is_anonymized && (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
-                    className="md:h-8 md:w-8"
-                    title={t("Editar contato")}
-                    aria-label={`${t("Editar contato")} ${displayName(c, t)}`}
+                    size="sm"
+                    className="max-md:size-11"
+                    tooltip={`${t("Editar contato")} ${displayName(c, t)}`}
+                    label={`${t("Editar contato")} ${displayName(c, t)}`}
                     onClick={() => setContatoEmEdicao(c)}
-                  >
-                    <PencilSimple size={16} weight="regular" aria-hidden />
-                  </Button>
+                    icon={<PencilSimple size={16} weight="regular" aria-hidden />}
+                  />
                 )}
-                <Button
+                <IconButton
                   variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-error-fg md:h-8 md:w-8"
-                  title={t("Excluir contato")}
-                  aria-label={`${t("Excluir contato")} ${displayName(c, t)}`}
+                  size="sm"
+                  className="max-md:size-11"
+                  tooltip={`${t("Excluir contato")} ${displayName(c, t)}`}
+                  label={`${t("Excluir contato")} ${displayName(c, t)}`}
                   onClick={() => setAlvo(c)}
-                >
-                  <Trash size={16} weight="regular" aria-hidden />
-                </Button>
+                  icon={<Trash size={16} weight="regular" aria-hidden />}
+                />
               </div>
             </TableCell>
           </TableRow>
@@ -414,42 +420,56 @@ export function ContactsTable({
       </TableBody>
     </Table>
 
-    <AlertDialog open={alvo !== null} onOpenChange={(open) => { if (!open) setAlvo(null); }}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("Excluir contato?")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {alvo
-              ? `${t("Isso remove")} ${displayName(alvo, t)} ${t("e a conversa associada, se houver. Esta ação não pode ser desfeita.")}`
-              : null}
-            {/*
-              O aviso ANTES do clique (issue #1925): a recusa já nomeava o
-              vínculo, mas só depois que a pessoa tentava. Mesma frase do 409
-              (plural e chave vindos do servidor), e o link vai direto para a
-              Agenda — é lá que o compromisso é cancelado.
-            */}
-            {avisoDeVinculo ? (
-              <span className="mt-2 block text-sm font-medium text-warning-fg">
-                {avisoDeVinculo}{" "}
-                <Link href={destinoDoBloqueio(vinculos.data).href} className="underline">
-                  {t(destinoDoBloqueio(vinculos.data).rotulo)}
-                </Link>
-              </span>
-            ) : null}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={del.isPending}>{t("Cancelar")}</AlertDialogCancel>
+    {/*
+      Confirmação de exclusão. É o `Dialog` do Astryx com `purpose="required"`,
+      e não o `AlertDialog` dele, porque o `AlertDialog` aceita só TEXTO na
+      descrição — e aqui a descrição leva um link para a Agenda quando há
+      compromisso marcado. `required` tira o Esc e o clique fora: exclusão é
+      irreversível e só fecha por um dos dois botões.
+    */}
+    <Dialog
+      isOpen={alvo !== null}
+      onOpenChange={(open) => { if (!open && !del.isPending) setAlvo(null); }}
+      purpose="required"
+      width={440}
+      role="alertdialog"
+    >
+      <DialogHeader title={t("Excluir contato?")} hasDivider={false} />
+      <VStack gap={3} padding={4} className="pt-0">
+        <Text color="secondary">
+          {alvo
+            ? `${t("Isso remove")} ${displayName(alvo, t)} ${t("e a conversa associada, se houver. Esta ação não pode ser desfeita.")}`
+            : ""}
+        </Text>
+        {/*
+          O aviso ANTES do clique (issue #1925): a recusa já nomeava o
+          vínculo, mas só depois que a pessoa tentava. Mesma frase do 409
+          (plural e chave vindos do servidor), e o link vai direto para a
+          Agenda — é lá que o compromisso é cancelado.
+        */}
+        {avisoDeVinculo ? (
+          <span className="block text-sm font-medium text-warning-fg">
+            {avisoDeVinculo}{" "}
+            <Link href={destinoDoBloqueio(vinculos.data).href} className="underline">
+              {t(destinoDoBloqueio(vinculos.data).rotulo)}
+            </Link>
+          </span>
+        ) : null}
+        <HStack gap={2} hAlign="end">
+          <Button
+            label={t("Cancelar")}
+            isDisabled={del.isPending}
+            onClick={() => setAlvo(null)}
+          />
           <Button
             variant="destructive"
+            label={del.isPending ? t("Excluindo…") : t("Excluir")}
+            isLoading={del.isPending}
             onClick={() => void confirmarExclusao()}
-            disabled={del.isPending}
-          >
-            {del.isPending ? t("Excluindo…") : t("Excluir")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+          />
+        </HStack>
+      </VStack>
+    </Dialog>
     {/* Issue #2715 — edição pela linha. Montado só com alvo escolhido, no
         mesmo molde do AlertDialog de exclusão: fechar zera o state.
         Issue #4929 — com os campos personalizados do contato, que a ficha já

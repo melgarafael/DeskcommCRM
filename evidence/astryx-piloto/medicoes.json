@@ -1,0 +1,84 @@
+{
+  "kanban_antes": {
+    "main_padding": "24px",
+    "h1_margin": "0px",
+    "astryx_css": false
+  },
+  "claro": {
+    "html_data_theme": "light",
+    "html_astryx": "produto",
+    "wrapper": {
+      "tema": "produto",
+      "data_theme": "light"
+    },
+    "body_accent": "#506d48",
+    "wrapper_accent": "#506d48",
+    "wrapper_surface": "#fff",
+    "wrapper_text": "#1c1a16",
+    "botao_primario_bg": "rgb(80, 109, 72)",
+    "botao_primario_cor": "rgb(255, 255, 255)",
+    "botao_primario_fonte": "atkinson, \"atkinson Fallback\", ui-sans-s",
+    "tabela_bg": "rgba(0, 0, 0, 0)",
+    "linhas": 4
+  },
+  "css_carregado_em_contatos": 1,
+  "menu_continua_aberto_apos_2_marcacoes": true,
+  "linhas_com_vip_E_clinica": 1,
+  "dialogo_ignora_esc": true,
+  "escuro": {
+    "html_data_theme": "dark",
+    "html_astryx": "produto",
+    "wrapper": {
+      "tema": "produto",
+      "data_theme": "dark"
+    },
+    "body_accent": "#82a077",
+    "wrapper_accent": "#82a077",
+    "wrapper_surface": "#1d1c17",
+    "wrapper_text": "#f5f4ef",
+    "botao_primario_bg": "rgb(130, 160, 119)",
+    "botao_primario_cor": "rgb(22, 21, 16)",
+    "botao_primario_fonte": "atkinson, \"atkinson Fallback\", ui-sans-s",
+    "tabela_bg": "rgba(0, 0, 0, 0)",
+    "linhas": 4
+  },
+  "marca_azul": {
+    "html_data_theme": "light",
+    "html_astryx": "produto",
+    "wrapper": {
+      "tema": "produto",
+      "data_theme": "light"
+    },
+    "body_accent": "#1d4ed8",
+    "wrapper_accent": "#1d4ed8",
+    "wrapper_surface": "#fff",
+    "wrapper_text": "#1c1a16",
+    "botao_primario_bg": "rgb(29, 78, 216)",
+    "botao_primario_cor": "rgb(255, 255, 255)",
+    "botao_primario_fonte": "atkinson, \"atkinson Fallback\", ui-sans-s",
+    "tabela_bg": "rgba(0, 0, 0, 0)",
+    "linhas": 4
+  },
+  "kanban_depois_de_contatos": {
+    "main_padding": "24px",
+    "h1_margin": "0px",
+    "astryx_css": true
+  },
+  "celular": {
+    "scrollWidth": 390,
+    "thead_display": "none",
+    "botoes_excluir_wh_right": [
+      [
+        44,
+        44,
+        357
+      ],
+      [
+        44,
+        44,
+        357
+      ]
+    ]
+  },
+  "erros_console": []
+}

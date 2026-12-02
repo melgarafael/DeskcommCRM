@@ -1,3 +1,14 @@
+/* Ordem das camadas, declarada ANTES do Tailwind (piloto Astryx, ver
+   docs/design/astryx-analise.md). O CSS do Astryx registra as próprias camadas
+   (`reset`, `astryx-base`, `astryx-theme`) quando é carregado — e ele só é
+   carregado pela tela que migrou, DEPOIS desta folha. Sem esta linha, as três
+   entrariam no fim da fila e valeriam mais que `utilities`: o reset do Astryx
+   zeraria margem e padding do produto inteiro na primeira visita a Contatos.
+   Com ela: reset do Astryx abaixo de tudo, componentes do Astryx abaixo dos
+   utilitários (um `className` do Tailwind sempre vence), e o CSS sem camada
+   do produto — tokens e marca — acima de todos. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
 @import "tailwindcss" source(none);
 
 /* Alcance do scanner. O v4 acha os arquivos sozinho a partir da raiz do git,
