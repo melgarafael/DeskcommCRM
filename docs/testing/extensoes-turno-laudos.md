@@ -166,7 +166,8 @@ mudou em relação ao texto acima:
   vocabulário fechado tem **33 nomes** (as 8 de antes, as 22 `area.*` da spec 33 e
   as 3 de turno), e `fn_extensions_configure` parte da última definição da `main`
   (com a reserva e a revogação do token do módulo conectado, 9441). O espelho fica
-  logo acima da varredura de `anon` (0116), o último bloco do baseline.
+  acima da cascata da 9243, que por sua vez fica logo acima da varredura de `anon`
+  (0116), o último bloco do baseline que cria função.
 - **Aceite.** A `main` criou `lib/extensions/consentimento.ts` para o consentimento
   por ÁREA do módulo conectado. A política do aceite de TURNO mora agora em
   `lib/extensions/aceite-do-turno.ts` (antes `consentimento.ts` do #3477).
