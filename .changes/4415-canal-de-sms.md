@@ -17,8 +17,8 @@ automações respondem por SMS. Quem responde STOP deixa de receber. Cada
 mensagem enviada mostra na conversa se a operadora entregou ou recusou, quando
 o endereço público do CRM está configurado. Trocar o número da conexão solta o
 número anterior, e o SMS que ainda chegar nele não entra mais no CRM. Nesta
-primeira versão o SMS é só texto, e campanha por SMS não existe: foto (MMS) e
-campanha ficam fora desta versão. Nos EUA o número precisa estar registrado para
+primeira versão o envio por SMS é só texto (a foto que o cliente manda chega,
+ver a nota da foto por SMS), e campanha por SMS não existe. Nos EUA o número precisa estar registrado para
 envio comercial (A2P 10DLC) na conta de SMS, e cada mensagem é cobrada por ela;
 o CRM ainda não registra em quantas partes cada mensagem saiu nem quanto custou.
 Contribuição de @edgariamaguti (#4415).

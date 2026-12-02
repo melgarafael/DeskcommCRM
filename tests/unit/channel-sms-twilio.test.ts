@@ -83,6 +83,7 @@ describe("leitura do SMS recebido", () => {
         para: "+14155550199",
         texto: "Need a quote",
         quantidadeDeMidias: 0,
+        midias: [],
       },
     });
   });

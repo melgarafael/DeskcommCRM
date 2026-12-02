@@ -14,6 +14,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { z } from "zod";
 
+import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import { MAX_MEDIA_BYTES, MediaTooLargeError, type FetchedMedia } from "@/lib/messaging/media/types";
+
 const API_BASE = "https://api.twilio.com/2010-04-01";
 
 /** Teto de espera: um fornecedor que pendura a conexão pendura o turno do agente junto. */
@@ -358,6 +362,26 @@ const SmsRecebidoSchema = z.object({
   NumMedia: z.coerce.number().int().min(0).default(0),
 });
 
+/** Teto de mídias num MMS, pela documentação do fornecedor. */
+const MAX_MIDIAS_POR_MMS = 10;
+
+const ID_DA_MIDIA = /^ME[0-9a-f]{32}$/i;
+const ID_DA_MENSAGEM = /^(SM|MM)[0-9a-f]{32}$/i;
+const URL_DA_MIDIA = /^https:\/\/api\.twilio\.com\/2010-04-01\/Accounts\/(AC[0-9a-f]{32})\/Messages\/((?:SM|MM)[0-9a-f]{32})\/Media\/(ME[0-9a-f]{32})$/i;
+
+/**
+ * Uma mídia de MMS que chegou. Guarda só os ids, nunca a URL do payload: o
+ * download remonta o endereço sobre a API do fornecedor e a conta DA CONEXÃO
+ * (`baixarMidiaDoSms`), então um webhook forjado não escolhe para onde a chave
+ * da conta vai.
+ */
+export interface MidiaRecebida {
+  mensagemId: string;
+  midiaId: string;
+  /** O tipo anunciado no webhook. Dica: quem manda é o `content-type` do download. */
+  mime: string | null;
+}
+
 /** Um SMS que chegou, já no vocabulário do CRM. */
 export interface SmsRecebido {
   /** Id do fornecedor — a chave do `unique (org, external_id)` em `messages`. */
@@ -368,7 +392,10 @@ export interface SmsRecebido {
   /** O número da empresa que recebeu (E.164) — tem de ser o da conexão. */
   para: string;
   texto: string;
+  /** Quantas mídias o fornecedor disse que vieram (`NumMedia`). */
   quantidadeDeMidias: number;
+  /** As mídias que passaram na conferência (conta e mensagem iguais às do SMS). */
+  midias: MidiaRecebida[];
 }
 
 export type LeituraDoSms =
@@ -412,8 +439,98 @@ export function lerSmsRecebido(params: Record<string, string>): LeituraDoSms {
       para: r.data.To,
       texto: r.data.Body,
       quantidadeDeMidias: r.data.NumMedia,
+      midias: midiasDoWebhook(params, r.data.NumMedia, r.data.AccountSid, r.data.MessageSid),
     },
   };
+}
+
+/**
+ * As mídias do MMS (`MediaUrl0…`, `MediaContentType0…`). Entra só a URL que é
+ * da API do fornecedor, desta conta e desta mensagem; o resto fica de fora e
+ * aparece na contagem (`quantidadeDeMidias` maior que `midias.length`).
+ */
+function midiasDoWebhook(
+  params: Record<string, string>,
+  quantidade: number,
+  contaId: string,
+  mensagemId: string,
+): MidiaRecebida[] {
+  const midias: MidiaRecebida[] = [];
+  for (let i = 0; i < Math.min(quantidade, MAX_MIDIAS_POR_MMS); i++) {
+    const m = URL_DA_MIDIA.exec(params[`MediaUrl${i}`] ?? "");
+    if (!m) continue;
+    if (m[1]!.toLowerCase() !== contaId.toLowerCase() || m[2]!.toLowerCase() !== mensagemId.toLowerCase()) continue;
+    const mime = (params[`MediaContentType${i}`] ?? "").split(";")[0]!.trim().toLowerCase();
+    midias.push({ mensagemId: m[2]!, midiaId: m[3]!, mime: /^[a-z]+\/[a-z0-9.+-]+$/.test(mime) ? mime : null });
+  }
+  return midias;
+}
+
+const PREFIXO_DA_MIDIA = "sms-media:";
+
+/** O que vai em `messages.media_url`: uma referência, não um endereço. */
+export function referenciaDaMidia(midia: Pick<MidiaRecebida, "mensagemId" | "midiaId">): string {
+  return `${PREFIXO_DA_MIDIA}${midia.mensagemId}/${midia.midiaId}`;
+}
+
+/** Lê a referência de volta, ou `null` quando não é uma referência de mídia de SMS. */
+export function lerReferenciaDaMidia(ref: string): Pick<MidiaRecebida, "mensagemId" | "midiaId"> | null {
+  if (!ref.startsWith(PREFIXO_DA_MIDIA)) return null;
+  const [mensagemId, midiaId, ...resto] = ref.slice(PREFIXO_DA_MIDIA.length).split("/");
+  if (resto.length > 0 || !mensagemId || !midiaId) return null;
+  if (!ID_DA_MENSAGEM.test(mensagemId) || !ID_DA_MIDIA.test(midiaId)) return null;
+  return { mensagemId, midiaId };
+}
+
+/** `image`, `video`, `audio` ou `document`, o vocabulário de `messages.type`. */
+export function tipoDaMidia(mime: string | null): "image" | "video" | "audio" | "document" {
+  const base = (mime ?? "").split("/")[0];
+  return base === "image" || base === "video" || base === "audio" ? base : "document";
+}
+
+/**
+ * Baixa uma mídia de MMS. O primeiro pedido vai à API do fornecedor, na conta
+ * da conexão, com a chave; ela responde com um redirecionamento para onde o
+ * arquivo mora. O segundo pedido vai SEM a chave, e só depois de o destino
+ * passar pelas guardas de rede do repositório (esquema, faixa privada, DNS).
+ * Seguir o redirecionamento no automático levaria o cabeçalho de autorização
+ * junto num runtime que não o derrube.
+ */
+export async function baixarMidiaDoSms(
+  creds: SmsCredentials,
+  ref: string,
+  hintMime: string | null = null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FetchedMedia> {
+  if (!ACCOUNT_SID.test(creds.accountSid)) throw new Error("sms_media_conta_invalida");
+  const ids = lerReferenciaDaMidia(ref);
+  if (!ids) throw new Error("sms_media_referencia_invalida");
+
+  const url = `${API_BASE}/Accounts/${creds.accountSid}/Messages/${ids.mensagemId}/Media/${ids.midiaId}`;
+  const primeira = await fetchImpl(url, {
+    headers: { Authorization: autorizacao(creds) },
+    redirect: "manual",
+    signal: AbortSignal.timeout(TETO_DE_ESPERA_MS),
+  });
+
+  let resposta = primeira;
+  if (primeira.status >= 300 && primeira.status < 400) {
+    const destino = primeira.headers.get("location");
+    if (!destino) throw new Error(`sms_media_${primeira.status}_sem_destino`);
+    const absoluto = new URL(destino, url).toString();
+    assertSafeOutboundUrl(absoluto);
+    await assertDestinoResolvidoSeguro(new URL(absoluto).hostname);
+    resposta = await fetchImpl(absoluto, { redirect: "error", signal: AbortSignal.timeout(TETO_DE_ESPERA_MS) });
+  }
+  if (!resposta.ok) throw new Error(`sms_media_${resposta.status}`);
+
+  const declarado = Number(resposta.headers.get("content-length") ?? "0");
+  if (declarado > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+  const buffer = Buffer.from(await resposta.arrayBuffer());
+  if (buffer.byteLength > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+
+  const mime = resposta.headers.get("content-type")?.split(";")[0]?.trim() || hintMime || "application/octet-stream";
+  return { buffer, mime };
 }
 
 const AvisoDeStatusSchema = z.object({
