@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A LEITURA DA VITRINE E DO INCIDENTE NÃO AVALIA A REGRA DE ESCRITA
- * (migration 9528, #5422, fatia 8).
+ * (migration 9621, #5422, fatia 8).
  *
  * As policies de escrita de `nuvemshop_products` e `incidents` não declaravam
  * `for`, logo eram `for all`. `for all` vale também para SELECT, e as
@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  * `fn_is_platform_admin_full()` — `security definer`, que não se expande e roda
  * UMA VEZ POR LINHA — antes do filtro da tela, para devolver zero linhas a quem
  * não é da organização. É o defeito que a 0553 consertou em
- * `catalog_products_write` e que as 9521–9527 consertaram na IA, nas campanhas,
+ * `catalog_products_write` e que as 9602, 9612–9615, 9619 e 9620 consertaram na IA, nas campanhas,
  * na agenda, na ficha do cliente, no financeiro, na administração do tenant e
  * no bloco do CRM.
  *
@@ -314,7 +314,7 @@ function chamadasAposRodar(
   return maior;
 }
 
-describe("9528 — a leitura da vitrine e do incidente não paga a regra de escrita", () => {
+describe("9621 — a leitura da vitrine e do incidente não paga a regra de escrita", () => {
   it("nenhuma das 2 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const { tabela, nomes } of FATIA) {

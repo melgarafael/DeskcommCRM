@@ -1,19 +1,20 @@
--- manifest: **A leitura da vitrine Nuvemshop e do incidente deixa de pagar a regra de ESCRITA (#5422, fatia 8).** `nuvemshop_products` e `incidents` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a de leitura, a regra de escrita entrava no qual de TODA leitura das duas, e quem lê de fora da organização pagava `fn_is_platform_admin_full()` — `security definer`, avaliada por linha — para devolver zero linhas. Mesmo molde da 0553 e das 9521–9527: a MESMA expressão de escrita vira três policies (`_insert` com o WITH CHECK, `_write` como `update` com USING+WITH CHECK, `_delete` com o USING), com os nomes que as cercas conferem por NOME preservados no UPDATE. A leitura não muda em nenhuma das duas; a escrita é subconjunto da leitura em ambas (`_full` ⇒ `fn_is_platform_admin()`), então o alcance é idêntico comando a comando. Sonda de contagem: `nuvemshop_products` (escrita `org OR _full`, leitura `org OR plataforma` — o `_full` fica sozinho, sem o par `A OR (A AND B)` que o planner absorve).
+-- manifest: **A leitura da vitrine Nuvemshop e do incidente deixa de pagar a regra de ESCRITA (#5422, fatia 8).** `nuvemshop_products` e `incidents` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a de leitura, a regra de escrita entrava no qual de TODA leitura das duas, e quem lê de fora da organização pagava `fn_is_platform_admin_full()` — `security definer`, avaliada por linha — para devolver zero linhas. Mesmo molde da 0553 e das 9602, 9612–9615, 9619 e 9620: a MESMA expressão de escrita vira três policies (`_insert` com o WITH CHECK, `_write` como `update` com USING+WITH CHECK, `_delete` com o USING), com os nomes que as cercas conferem por NOME preservados no UPDATE. A leitura não muda em nenhuma das duas; a escrita é subconjunto da leitura em ambas (`_full` ⇒ `fn_is_platform_admin()`), então o alcance é idêntico comando a comando. Sonda de contagem: `nuvemshop_products` (escrita `org OR _full`, leitura `org OR plataforma` — o `_full` fica sozinho, sem o par `A OR (A AND B)` que o planner absorve).
 
--- 9528: a leitura da vitrine e do incidente não avalia a regra de escrita
+-- 9621: a leitura da vitrine e do incidente não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --
 -- Policy sem `for` é `for all`, e `for all` inclui SELECT. Com duas permissivas
 -- valendo para a leitura, o plano soma as duas por OR e avalia os helpers de
 -- escrita por LINHA antes do primeiro filtro da tela. É o mesmo defeito que a
--- 0553 consertou em `catalog_products_write` e que as 9521 a 9527 consertaram
+-- 0553 consertou em `catalog_products_write` e que as 9602, 9612–9615, 9619 e 9620 consertaram
 -- nas 11 tabelas de IA, nas 5 de campanha, nas 3 da agenda, na ficha do cliente,
 -- no financeiro, na administração do tenant e no bloco do CRM.
 --
 -- ─── A fatia, e o critério dela ──────────────────────────────────────────────
 --
--- Medição desta base (`origin/main` @ 6ae8201, baseline aplicado em Postgres 15):
+-- Medição desta base (`origin/main` @ 6ae8201, a base da medição original do autor, baseline aplicado
+-- em Postgres 15):
 -- 104 tabelas de `public` ainda têm policy para ALL. Dessas, 96 pertencem a
 -- blocos já entregues ou em PR aberto (IA, campanha, agenda, contatos/
 -- organizações, financeiro, administração do tenant, CRM) ou são `*_all` cuja
