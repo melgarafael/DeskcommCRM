@@ -31,10 +31,11 @@ export default async function ConnectionsPage() {
   const wacallsConfigured = Boolean(process.env.WACALLS_API_BASE_URL);
   // Doc 216 (A): o robô de mensagens é módulo opcional, ligado em /admin/sistema.
   const admin = createAdminClient();
-  // O SMS (#4415, PR #4574) segue o molde do robô, com o módulo `canal_sms`.
+  // O SMS (#4415, PR #4574) é módulo `canal_sms`, com a mesma régua do chat no site:
+  // instalação + desligamento por organização, igual às rotas de `/api/v1/channels/sms`.
   const [roboLigado, smsLigado] = await Promise.all([
     moduloLigado(admin, "canal_bot"),
-    moduloLigado(admin, "canal_sms"),
+    moduloLigado(admin, "canal_sms", activeOrg.orgId),
   ]);
   // O chat no site (F2) usa a MESMA régua das rotas: instalação + desligamento por organização.
   // Sem o recorte por organização, a aba aparecia numa empresa que a própria API recusa (404).

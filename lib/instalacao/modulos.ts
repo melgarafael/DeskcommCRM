@@ -185,6 +185,9 @@ export const MODULOS_POR_EMPRESA = [
   "cold_call",
   "catalogo_por_feed",
   "canal_webchat",
+  // O SMS (#4415) entra pela mesma razão do chat no site: numa instalação com
+  // várias empresas, a que não usa SMS não vê a aba nem a rota de conexão.
+  "canal_sms",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 

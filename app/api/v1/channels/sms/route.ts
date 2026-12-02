@@ -58,7 +58,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_sms"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_sms", authz.org.orgId))) return fail("not_found", "Not found", 404, { requestId });
   const sessao = await acharSessaoDeSms(admin, authz.org.orgId);
   const ativa = sessao && !sessao.archivedAt ? sessao : null;
   return ok(
@@ -85,7 +85,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const orgId = authz.org.orgId;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_sms"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_sms", orgId))) return fail("not_found", "Not found", 404, { requestId });
 
   const parsed = conectarSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

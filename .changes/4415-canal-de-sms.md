@@ -7,7 +7,8 @@ titulo: Canal de SMS — conectar um número e atender por SMS na Inbox, com IA,
 Para quem atende clientes fora do Brasil, principalmente nos EUA, onde o
 cliente costuma mandar SMS e não WhatsApp. O canal vem desligado: quem
 administra o servidor liga o módulo "Canal de SMS" em /admin/sistema, e só
-então a aba SMS aparece em Conexões. Nela você cola os dados da sua conta de
+então a aba SMS aparece em Conexões. Numa instalação com várias empresas, a
+mesma tela permite deixar o módulo desligado só para uma delas. Nela você cola os dados da sua conta de
 SMS (o identificador da conta, a chave e o número). O sistema confere na conta
 que os dados valem e que o número é dela antes de gravar, e já aponta o
 recebimento do número para o CRM. A partir daí o SMS que chega entra na Inbox,

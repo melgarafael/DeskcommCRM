@@ -29,8 +29,9 @@ vi.mock("@/lib/auth/require-role", () => ({
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/instalacao/modulos", () => ({
-  moduloLigado: async (_db: unknown, modulo: string) => {
-    h.modulosPerguntados.push(modulo);
+  // A organização vai junto: o `canal_sms` aceita desligamento por empresa (`MODULOS_POR_EMPRESA`).
+  moduloLigado: async (_db: unknown, modulo: string, organizacaoId?: string | null) => {
+    h.modulosPerguntados.push(`${modulo}@${organizacaoId ?? "instalacao"}`);
     return h.ligado;
   },
 }));
@@ -101,7 +102,10 @@ describe("/api/v1/channels/sms com o módulo desligado", () => {
     expect(h.lidas).toBe(0);
     expect(h.consultasNaConta).toBe(0);
     expect(h.gravacoes).toBe(0);
-    expect(h.modulosPerguntados).toEqual(["canal_sms", "canal_sms"]);
+    expect(h.modulosPerguntados).toEqual([
+      "canal_sms@dddddddd-0000-4000-8000-000000000001",
+      "canal_sms@dddddddd-0000-4000-8000-000000000001",
+    ]);
   });
 
   it("o POST recusa antes de ler o corpo: um corpo inválido também recebe 404, e não 422", async () => {
