@@ -957,7 +957,8 @@ const FAIXAS_PUBLICAVEIS = new Set(['frio', 'morno', 'quente']);
 function conferirRegras(
   node: Extract<FlowNode, { type: 'condition' }>,
   contexto: ContextoDoPublish,
-  errors: PublishValidationError[]
+  errors: PublishValidationError[],
+  nosDeTarefa: ReadonlySet<string>,
 ): void {
   node.config.checks.forEach((check, i) => {
     const regra = `Regra ${i + 1}`;
@@ -991,6 +992,38 @@ function conferirRegras(
         });
       }
       return;
+    }
+
+    // A tarefa do fluxo (#5345): `key` é o nó `internal_task` que criou a
+    // tarefa, e sem ele a regra não tem QUAL tarefa perguntar — ela publicaria
+    // sempre falsa, e o envio que ela deveria barrar sairia calado.
+    if (check.field === 'task_status') {
+      if ((check.key ?? '').trim() === '') {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: escolha qual tarefa do fluxo esta regra consulta.`,
+        });
+        return;
+      }
+      // O nó da tarefa foi apagado (ou nunca foi `internal_task`): a regra
+      // perguntaria por uma tarefa que este fluxo nunca cria e responderia
+      // sempre falso.
+      if (!nosDeTarefa.has((check.key ?? '').trim())) {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: a tarefa escolhida não é mais de um nó «Lembrete interno» deste fluxo — escolha outra.`,
+        });
+        return;
+      }
+      if (valor !== 'sim' && valor !== 'nao') {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: a tarefa do fluxo se responde com “sim” ou “não”.`,
+        });
+      }
     }
 
     if (valor === '') {
@@ -1250,8 +1283,9 @@ export function validateFlowForPublish(
     cobrirRamos(node, outgoing, errors, nomes);
   }
 
+  const nosDeTarefa = new Set(nodes.filter((n) => n.type === 'internal_task').map((n) => n.id));
   for (const node of [...nodes].sort(byId)) {
-    if (node.type === 'condition') conferirRegras(node, contexto, errors);
+    if (node.type === 'condition') conferirRegras(node, contexto, errors, nosDeTarefa);
   }
 
   // #2065 — os nós de ação nascem sem destino (o rascunho valida só a forma) e

@@ -23907,6 +23907,22 @@ export const DICIONARIO: Traducoes = {
   "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».": {
     es: "El rango se compara por igualdad: elige «es el rango» o «no es el rango».",
   },
+  // #5345/#5401 — a condição «tarefa criada por este fluxo»: o rótulo do campo e
+  // do operador, e o seletor do nó «Lembrete interno» com o sim/não no ConditionForm.
+  "Tarefa criada por este fluxo (foi concluída?)": { es: "Tarea creada por este flujo (¿se completó?)" },
+  "foi concluída": { es: "se completó" },
+  "Esta condição se responde com sim ou não.": { es: "Esta condición se responde con sí o no." },
+  "Tarefa do fluxo": { es: "Tarea del flujo" },
+  "Escolha a tarefa": { es: "Elige la tarea" },
+  "Foi concluída?": { es: "¿Se completó?" },
+  "Sim, foi concluída": { es: "Sí, se completó" },
+  "Não, ainda não foi concluída": { es: "No, todavía no se completó" },
+  "Este fluxo ainda não tem um nó «Lembrete interno». Ponha um antes desta condição para escolher a tarefa.": {
+    es: "Este flujo todavía no tiene un nodo «Recordatorio interno». Agrega uno antes de esta condición para elegir la tarea.",
+  },
+  "A tarefa escolhida não está mais neste fluxo — o nó foi apagado. Escolha outra.": {
+    es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
+  },
 };
 
 /**

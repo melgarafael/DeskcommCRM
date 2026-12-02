@@ -208,6 +208,23 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
     [edges, nodes, selectedEdgeId, t, nomes],
   );
 
+  // Os nós «Lembrete interno» que a regra «tarefa criada por este fluxo» pode
+  // escolher (#5345). O rótulo do nó quando a pessoa o renomeou; senão o título
+  // da tarefa, que é o que ela reconhece na lista de tarefas.
+  const tarefasDoFluxo = useMemo(
+    () =>
+      nodes
+        .filter((n) => n.type === "internal_task")
+        .map((n) => ({
+          id: n.id,
+          nome:
+            n.data.label !== NODE_VISUALS.internal_task.defaultLabel
+              ? n.data.label
+              : (n.data.config as { titulo?: string }).titulo || n.data.label,
+        })),
+    [nodes],
+  );
+
   // Quais saídas do nó selecionado já têm aresta. Quem sabe isso é o canvas —
   // o formulário não vê o grafo, e sem esse dado ele trocaria o modo do nó
   // deixando ligações órfãs sem conseguir dizer quantas.
@@ -458,6 +475,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
                 onChange={(patch) => updateNodeData(selectedNode.id, patch)}
                 onDelete={() => deleteNode(selectedNode.id)}
                 ramosLigados={ramosLigadosDoSelecionado}
+                tarefasDoFluxo={tarefasDoFluxo}
                 surface={surface}
                 flowId={flowId}
                 settings={settings}
