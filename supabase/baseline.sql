@@ -18515,18 +18515,6 @@ comment on column public.crm_tasks.prazo_dias is
 comment on column public.crm_tasks.prazo_motivo is
   'Por que a tarefa está sem prazo: campo_de_data_vazio | campo_de_data_invalido. Nulo = prazo calculado.';
 
--- ---- vínculo da tarefa com a execução do fluxo (migration 9515, #5345) ----
--- `source_kind` = vocabulário aberto da origem (`followup` no nó `internal_task`);
--- `source_ref` = `<enrollment_id>:<node_id>`. Nulo em tudo = tarefa sem origem de
--- fluxo ou anterior à coluna — a condição `task_status` responde FALSO para ela.
-alter table public.crm_tasks
-  add column if not exists source_kind text,
-  add column if not exists source_ref text;
-
-create index if not exists crm_tasks_source_ref_idx
-  on public.crm_tasks (organization_id, source_kind, source_ref)
-  where source_ref is not null;
-
 -- A consulta da tela: "o que vence, na minha organização, em ordem de prazo".
 create index if not exists crm_tasks_org_due_idx
   on public.crm_tasks (organization_id, due_date);
@@ -86450,6 +86438,26 @@ begin
   end;
 end; $$;
 
+
+-- ---- vínculo da tarefa com a execução do fluxo (migration 9616, #5345) ----
+-- A tarefa criada pelo nó `internal_task` aponta para a EXECUÇÃO do fluxo (FK,
+-- on delete set null: a tarefa sobrevive, perde só o vínculo) e para o nó do
+-- grafo que a criou. A condição `task_status` busca por igualdade nas duas
+-- colunas. Nulo = tarefa sem origem de fluxo — a condição responde FALSO.
+-- `source_kind` (migration 0464) não é tocado.
+alter table public.crm_tasks
+  add column if not exists followup_enrollment_id uuid
+    references public.followup_enrollments(id) on delete set null,
+  add column if not exists followup_node_id text;
+
+comment on column public.crm_tasks.followup_enrollment_id is
+  'Execução do fluxo de follow-up que criou a tarefa pelo nó internal_task (#5345). Nulo = tarefa sem origem de fluxo, ou execução já apagada.';
+comment on column public.crm_tasks.followup_node_id is
+  'Id do nó internal_task, dentro do grafo do fluxo, que criou a tarefa (#5345). Nulo nas tarefas sem origem de fluxo.';
+
+create index if not exists crm_tasks_followup_enrollment_idx
+  on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
+  where followup_enrollment_id is not null;
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
