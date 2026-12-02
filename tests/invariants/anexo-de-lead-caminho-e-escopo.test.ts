@@ -185,7 +185,7 @@ describe("crm_lead_attachments — reaplicar o baseline", () => {
     const fim = baseline.indexOf("\n-- ---- ", inicio + 1);
     sql(baseline.slice(inicio, fim));
 
-    // O conjunto atual NÃO é mais o par `select,write` da 0731: desde a 9527 a
+    // O conjunto atual NÃO é mais o par `select,write` da 0731: desde a 9620 a
     // escrita do anexo é por COMANDO (`_write` = UPDATE, o nome que as cercas
     // conferem por nome; mais `_insert` e `_delete`), no apêndice do baseline
     // junto da 0752. O bloco da 0731 reaplicado define só a leitura e derruba a

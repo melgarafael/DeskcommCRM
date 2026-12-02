@@ -1,13 +1,13 @@
--- manifest: **A leitura do bloco do CRM deixa de pagar a regra de ESCRITA (#5422, fatia 7).** `crm_pipelines`, `crm_stages`, `crm_tasks`, `crm_proposal_items` e `crm_lead_attachments` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a de leitura, a regra de escrita entrava no qual de TODA leitura do funil, da tarefa e da proposta, e quem lê de fora da organização pagava `fn_is_platform_admin_full()` ou `fn_role_at_least(…)` — `security definer`, avaliada por linha — para devolver zero linhas. Mesmo molde da 0553 e das 9521–9526: a MESMA expressão de escrita vira três policies (`_insert` com o WITH CHECK, `_write` como `update` com USING+WITH CHECK, `_delete` com o USING), com os nomes que as cercas conferem por NOME preservados no UPDATE. A leitura não muda em nenhuma das 5; a escrita é subconjunto da leitura em todas, então o alcance é idêntico comando a comando. Sonda de contagem: `crm_pipelines` (escrita `_full OR (org AND manager)`, leitura `org OR plataforma` — o `_full` fica sozinho, sem o par `A OR (A AND B)` que o planner absorve).
+-- manifest: **A leitura do bloco do CRM deixa de pagar a regra de ESCRITA (#5422, fatia 7).** `crm_pipelines`, `crm_stages`, `crm_tasks`, `crm_proposal_items` e `crm_lead_attachments` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a de leitura, a regra de escrita entrava no qual de TODA leitura do funil, da tarefa e da proposta, e quem lê de fora da organização pagava `fn_is_platform_admin_full()` ou `fn_role_at_least(…)` — `security definer`, avaliada por linha — para devolver zero linhas. Mesmo molde da 0553 e das 9602, 9612–9615 e 9619: a MESMA expressão de escrita vira três policies (`_insert` com o WITH CHECK, `_write` como `update` com USING+WITH CHECK, `_delete` com o USING), com os nomes que as cercas conferem por NOME preservados no UPDATE. A leitura não muda em nenhuma das 5; a escrita é subconjunto da leitura em todas, então o alcance é idêntico comando a comando. Sonda de contagem: `crm_pipelines` (escrita `_full OR (org AND manager)`, leitura `org OR plataforma` — o `_full` fica sozinho, sem o par `A OR (A AND B)` que o planner absorve).
 
--- 9527: a leitura do bloco do CRM não avalia a regra de escrita
+-- 9620: a leitura do bloco do CRM não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --
 -- Policy sem `for` é `for all`, e `for all` inclui SELECT. Com duas permissivas
 -- valendo para a leitura, o plano soma as duas por OR e avalia os helpers de
 -- escrita por LINHA antes do primeiro filtro da tela. É o mesmo defeito que a
--- 0553 consertou em `catalog_products_write` e que as 9521 a 9526 consertaram
+-- 0553 consertou em `catalog_products_write` e que as 9602, 9612, 9613, 9614, 9615 e 9619 consertaram
 -- nas 11 tabelas de IA, nas 5 de campanha, nas 3 da agenda, na ficha do cliente,
 -- no financeiro e na administração do tenant.
 --

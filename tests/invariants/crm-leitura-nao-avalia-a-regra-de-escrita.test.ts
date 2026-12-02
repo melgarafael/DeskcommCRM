@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A LEITURA DO BLOCO DO CRM NÃO AVALIA A REGRA DE ESCRITA
- * (migration 9527, #5422, fatia 7).
+ * (migration 9620, #5422, fatia 7).
  *
  * As policies de escrita de `crm_pipelines`, `crm_stages`, `crm_tasks`,
  * `crm_proposal_items` e `crm_lead_attachments` não declaravam `for`, logo eram
@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  * (`fn_is_platform_admin_full()`, `fn_role_at_least(organization_id, …)` e o
  * `exists` da proposta/do negócio) — `security definer`, que não se expandem e
  * rodam UMA VEZ POR LINHA — antes do filtro da tela. É o defeito que a 0553
- * consertou em `catalog_products_write` e que as 9521–9526 consertaram na IA,
+ * consertou em `catalog_products_write` e que as 9602, 9612–9615 e 9619 consertaram na IA,
  * nas campanhas, na agenda, na ficha do cliente, no financeiro e na
  * administração do tenant.
  *
@@ -334,7 +334,7 @@ function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_is_pla
   return maior;
 }
 
-describe("9527 — a leitura do bloco do CRM não paga a regra de escrita", () => {
+describe("9620 — a leitura do bloco do CRM não paga a regra de escrita", () => {
   it("nenhuma das 5 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const { tabela, nomes } of FATIA) {
