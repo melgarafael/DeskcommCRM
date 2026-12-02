@@ -593,3 +593,93 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     expect(estadoGravado(registro)?.estado).toBe("aguardando");
   });
 });
+
+// ---------------------------------------------------------------------------
+// 6. A CHAVE MORTA NO METADATA: a leitura diz "sem estado", a posse tem de
+//    concordar (#5327)
+// ---------------------------------------------------------------------------
+//
+// `lerEstadoDoMenu` devolve `null` para a chave torta e para a chave vencida —
+// e `decidirPassoDoMenu` então pede `enviar_menu`. A posse, porém, só casava
+// com a chave AUSENTE (`.is("metadata->menu_de_atendimento", null)`): com a
+// chave presente (torta ou vencida), o UPDATE condicional não casava linha
+// nenhuma e toda mensagem da conversa voltava `menu_em_disputa` — o menu nunca
+// saía. Os casos abaixo são o vermelho de antes.
+
+describe("a chave morta no metadata não bloqueia a posse (#5327)", () => {
+  it("⭐ estado TORTO, sem carimbo: o menu sai UMA vez e a próxima mensagem já é a escolha", async () => {
+    const registro = db({ metadata: { [CHAVE_NO_METADATA]: { estado: "lixo" } } });
+
+    await passar(registro, { messageId: "msg-1", texto: "bom dia" });
+
+    // A posse casa com a chave torta e o estado vivo toma o lugar dela.
+    expect(menusEnviados()).toHaveLength(1);
+    expect(estadoGravado(registro)?.estado).toBe("aguardando");
+    expect(estadoGravado(registro)?.ultima_mensagem_id).toBe("msg-1");
+
+    // E o menu está com a palavra: a segunda mensagem escolhe a opção 2 (fila),
+    // em vez de voltar `menu_em_disputa` e cair no caminho da IA.
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+    expect(triggerHandoff).toHaveBeenCalled();
+    expect(estadoGravado(registro)?.estado).toBe("concluido");
+    expect(despachouIA(registro)).toBe(false);
+  });
+
+  it("⭐ estado VENCIDO e sem saída carimbada: a posse casa com o estado vencido", async () => {
+    // O caso em que o `atualizado_em` existe mas a janela de 24 h passou, e a
+    // conversa continua sem `last_outbound_at` — o envio do menu E o
+    // `liberaPosse` falharam juntos, que é o único caminho até aqui.
+    const vinteCincoHorasAtras = new Date(AGORA.getTime() - 25 * 60 * 60 * 1000).toISOString();
+    const registro = db({
+      escrita: { last_outbound_at: null },
+      metadata: {
+        [CHAVE_NO_METADATA]: {
+          estado: "aguardando",
+          atualizado_em: vinteCincoHorasAtras,
+          repeticao: 0,
+          ultima_mensagem_id: "msg-0",
+        },
+      },
+    });
+
+    await passar(registro, { messageId: "msg-7", texto: "oi" });
+
+    expect(menusEnviados()).toHaveLength(1);
+    expect(estadoGravado(registro)?.estado).toBe("aguardando");
+    expect(estadoGravado(registro)?.ultima_mensagem_id).toBe("msg-7");
+  });
+
+  it("⭐ duas entradas SIMULTÂNEAS com a chave torta: no máximo UMA manda o menu (a #5137 continua de pé)", async () => {
+    const registro = db({ metadata: { [CHAVE_NO_METADATA]: { estado: "lixo" } } });
+
+    await Promise.all([
+      passar(registro, { messageId: "msg-1", texto: "oi" }),
+      passar(registro, { messageId: "msg-2", texto: "tudo bem?" }),
+    ]);
+
+    expect(menusEnviados()).toHaveLength(1);
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("estado VIVO não é reenviado: a posse só casa com a chave ausente ou morta (regressão)", async () => {
+    const registro = db({
+      escrita: { last_outbound_at: AGORA.toISOString() },
+      metadata: {
+        [CHAVE_NO_METADATA]: {
+          estado: "aguardando",
+          atualizado_em: AGORA.toISOString(),
+          repeticao: 0,
+          ultima_mensagem_id: "msg-0",
+        },
+      },
+    });
+
+    await passar(registro, { messageId: "msg-2", texto: "bom dia" });
+
+    // O menu NÃO é reenviado: a resposta inválida repete a lista uma vez — e a
+    // repetição CITA as opções, então a régua aqui é o texto de boas-vindas.
+    expect(enviados.filter((e) => e.body !== null && e.body.includes("Olá! Escolha o setor"))).toHaveLength(0);
+    expect(enviados.some((e) => e.body !== null && e.body.includes("Não entendi"))).toBe(true);
+    expect(estadoGravado(registro)?.estado).toBe("repetiu");
+  });
+});
