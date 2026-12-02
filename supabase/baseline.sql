@@ -86439,7 +86439,7 @@ begin
 end; $$;
 
 
--- ---- vínculo da tarefa com a execução do fluxo (migration 9616, #5345) ----
+-- ---- vínculo da tarefa com a execução do fluxo (migration 9618, #5345) ----
 -- A tarefa criada pelo nó `internal_task` aponta para a EXECUÇÃO do fluxo (FK,
 -- on delete set null: a tarefa sobrevive, perde só o vínculo) e para o nó do
 -- grafo que a criou. A condição `task_status` busca por igualdade nas duas
