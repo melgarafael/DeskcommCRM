@@ -603,8 +603,10 @@ set -e
 # ── 5. O app voltou? Se não, volta a imagem anterior. ───────────────────────
 STATUS="success"
 if [ $RC -eq "$REFUSED_RC" ]; then
-  # O update.sh recusou ANTES de tocar em qualquer coisa (alvo anterior ao
-  # instalado, ou impossível ter certeza). Não há nada a desfazer: reiniciar o
+  # O update.sh recusou ANTES de parar o CRM (alvo anterior ao instalado,
+  # impossível ter certeza, ou — desde a #5580 — a imagem do app não desceu com
+  # o registro fora, e o código voltou para a versão de antes). O que roda é a
+  # versão anterior, intacta. Não há nada a desfazer: reiniciar o
   # container e reescrever o .env aqui seria inventar um estrago — e reportar
   # "voltei para a versão anterior" seria a mentira que esta feature passou uma
   # onda inteira consertando. O motivo em português já está no log.
@@ -626,7 +628,7 @@ elif [ $RC -ne 0 ]; then
          dc up -d "${ROLLBACK_ARGS[@]}" >>"$LOG" 2>&1; then
       STATUS="failed_rolled_back"
       # Persiste a volta: o update.sh já gravou as imagens NOVAS (quebradas) no
-      # .env antes do pull. Sem reescrever aqui, o próximo `up -d` — o do
+      # .env antes do `up -d`. Sem reescrever aqui, o próximo `up -d` — o do
       # cliente, semanas depois — traria o app quebrado de volta e desfaria o
       # rollback em silêncio. Os IDs guardados são LOCAIS (não tags do
       # registro), então a política de pull precisa ir junto.

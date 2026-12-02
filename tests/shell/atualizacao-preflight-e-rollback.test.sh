@@ -19,10 +19,14 @@
 #      qualquer `docker stop`: a versão atual segue no ar intocada;
 #   2. SEM REGISTRO NO MEIO DO UPDATE — o build local NÃO é disparado por
 #      padrão, o run termina com diagnóstico persistido, e NENHUM serviço
-#      encerra em `Created`/`Exited` (o rollback devolve a versão anterior);
+#      encerra em `Created`/`Exited`. Desde a #5580 o download vem ANTES da
+#      pausa, então a recusa acontece com o CRM no ar: nada é parado;
 #   3. CONTROLE — com `DESKCOMM_BUILD_LOCAL=1` (quem quer de propósito) o
 #      build acontece e a atualização fecha no ar. Sem este controle, um
 #      código que nunca construísse passaria no caso 2 por acidente.
+#   9. ORDEM (#5580) — com o registro de pé, as imagens descem ANTES de o CRM
+#      parar: no log do Docker, o primeiro `pull` vem antes do primeiro
+#      `stop`, e o `up -d` não constrói nada.
 #
 # Nada aqui toca a máquina de quem roda: `docker`, `crontab`, `flock`, `curl`
 # e `uname` são dublês, nenhum contêiner sobe, nenhum crontab real é escrito, e
@@ -138,6 +142,13 @@ if [ "${1:-}" = compose ]; then
       printf 'healthy\n{"data":{"status":"healthy","version":"0.9.0","checks":{"supabase":{"status":"ok","latency_ms":12}}}}\n'
       exit 0 ;;
     *" pull"*)
+      # Caso 9: o registro de pé entrega a versão alvo — é o caminho comum. A
+      # tag vem do AMBIENTE do pull (o `.env` ainda está na 0.8.0 nessa hora),
+      # que é exatamente como o Compose a resolve.
+      if [ -f "$DUB/pull-ok" ]; then
+        printf '%s\n' "${APP_IMAGE##*:}" >> "$DUB/imagens-locais"
+        exit 0
+      fi
       # O pull falha E o registro cai junto: o apagão que a issue descreve.
       rm -f "$DUB/registro"
       exit 1 ;;
@@ -256,7 +267,7 @@ preparar_vps() {
   printf '0.8.0\n' > "$DUB/imagens-locais"
   : > "$DUB/registro"                          # o registro está alcançável
   : > "$DUB/voz-pronta"                        # e as QUATRO imagens publicadas
-  rm -f "$DUB/worker-exited" "$DUB/worker-some" "$DUB/trava" "$DUB/sem-buildx"
+  rm -f "$DUB/worker-exited" "$DUB/worker-some" "$DUB/trava" "$DUB/sem-buildx" "$DUB/pull-ok"
 }
 
 # rodar_update <raiz> <saída> [VAR=valor ...] → status em RC
@@ -321,6 +332,7 @@ echo "── caso 2 — registro cai NO MEIO do update: sem build local e sem se
 preparar_vps
 R2="$WORK/caso2"; mkdir -p "$R2"; montar_instalacao "$R2"
 OUT2="$WORK/saida2.txt"
+REF2_ANTES="$(git -C "$R2/deskcommcrm" symbolic-ref --quiet --short HEAD)"
 rodar_update "$R2" "$OUT2"; RC2="$RC"
 DIAG2="$R2/deskcommcrm/.deskcomm-update-diagnostico.log"
 
@@ -328,6 +340,32 @@ if [ "$RC2" -ne 0 ]; then
   ok "o update terminou como FALHA (RC $RC2), não como sucesso"
 else
   nao "run com falha" "RC diferente de 0" "RC 0"
+fi
+# #5580: o download agora vem ANTES da pausa, e a decisão do portão também.
+# Sem registro, recusa com o CRM no ar — RC 3, que o agent.sh lê como "nada a
+# desfazer", e nenhum `stop` no log do Docker.
+if [ "$RC2" -eq 3 ]; then
+  ok "recusou ANTES de parar o CRM (RC 3 — o agente não tenta desfazer nada)"
+else
+  nao "recusa antes da pausa" "RC 3" "RC $RC2"
+fi
+if grep -qE ' stop ' "$DOCKER_LOG"; then
+  nao "nenhum serviço parado" "sem 'stop' no log do docker" "$(grep -m1 ' stop ' "$DOCKER_LOG")"
+else
+  ok "app, worker e scheduler NÃO foram parados (o CRM seguiu atendendo)"
+fi
+if grep -q 'ANTES de parar o CRM' "$OUT2"; then
+  ok "a saída diz que o CRM não foi parado"
+else
+  nao "mensagem da recusa" "'ANTES de parar o CRM'" "$(grep -m1 '✖' "$OUT2")"
+fi
+# Com o disco na versão nova e a imagem na velha, a próxima execução diria "já
+# está na versão mais recente" e não sairia de lá: o código tem de voltar.
+REF2_DEPOIS="$(git -C "$R2/deskcommcrm" symbolic-ref --quiet --short HEAD || echo "(destacado)")"
+if [ "$REF2_DEPOIS" = "$REF2_ANTES" ] && [ -f "$R2/deskcommcrm/topo.txt" ]; then
+  ok "o código voltou para onde estava ($REF2_ANTES), não ficou na v0.9.0"
+else
+  nao "código de volta" "HEAD em $REF2_ANTES" "HEAD em $REF2_DEPOIS"
 fi
 if grep -q 'docker-compose.build.yml' "$DOCKER_LOG"; then
   nao "NÃO dispara build local quando o registro não responde" \
@@ -400,6 +438,59 @@ if [ -f "$DIAG3" ] && grep -qiE 'concluído|sucesso' "$DIAG3"; then
 else
   nao "diagnóstico do sucesso" "status de concluído" \
       "$(tail -4 "$DIAG3" 2>/dev/null | tr '\n' ' ')"
+fi
+
+# ════════════════════════════════════════════════════════════════════════════
+echo "── caso 9 — #5580: as imagens descem ANTES de o CRM parar"
+# MEDIDO em duas VPS indo para a v1.132.0: ~3 min de CRM fora do ar, quase todo
+# de download, porque o `dc pull` vinha depois do `dc stop app worker
+# scheduler`. O log do dublê registra os comandos NA ORDEM em que o update.sh os
+# deu, e é a ordem que esta prova lê — não a posição das linhas no arquivo.
+preparar_vps
+: > "$DUB/pull-ok"
+R9="$WORK/caso9"; mkdir -p "$R9"; montar_instalacao "$R9"
+OUT9="$WORK/saida9.txt"
+rodar_update "$R9" "$OUT9"; RC9="$RC"
+L_PULL="$(grep -n ' pull' "$DOCKER_LOG" | head -1 | cut -d: -f1)"
+L_STOP="$(grep -n ' stop ' "$DOCKER_LOG" | head -1 | cut -d: -f1)"
+
+if [ "$RC9" -eq 0 ] && grep -q 'Atualização concluída' "$OUT9"; then
+  ok "a atualização fechou no ar (RC 0, 'Atualização concluída')"
+else
+  nao "atualização concluída" "RC 0 com a frase final" "RC $RC9: $(tail -3 "$OUT9" | tr '\n' ' ')"
+fi
+if [ -n "$L_PULL" ] && [ -n "$L_STOP" ] && [ "$L_PULL" -lt "$L_STOP" ]; then
+  ok "o primeiro pull (linha $L_PULL do log) veio ANTES do stop (linha $L_STOP)"
+else
+  nao "pull antes da pausa" "linha do pull < linha do stop" "pull=${L_PULL:-nenhum} stop=${L_STOP:-nenhum}"
+fi
+if [ -n "$L_STOP" ] && tail -n "+$L_STOP" "$DOCKER_LOG" | grep -q ' pull'; then
+  nao "nada desce com o CRM parado" "nenhum pull depois do stop" \
+      "$(tail -n "+$L_STOP" "$DOCKER_LOG" | grep -m1 ' pull')"
+else
+  ok "nenhum pull depois da pausa: com o CRM parado só há banco e reinício"
+fi
+if grep -q 'docker-compose.build.yml' "$DOCKER_LOG"; then
+  nao "nada construído" "sem build local" "$(grep -m1 'docker-compose.build.yml' "$DOCKER_LOG")"
+else
+  ok "nada foi construído aqui: o up -d subiu o que já estava no disco"
+fi
+if grep -q "^APP_IMAGE=$NS/deskcommcrm:0.9.0$" "$R9/deskcommcrm/.env"; then
+  ok "o .env ficou na versão nova (0.9.0)"
+else
+  nao ".env na versão nova" "APP_IMAGE=:0.9.0" "$(grep '^APP_IMAGE=' "$R9/deskcommcrm/.env")"
+fi
+
+# O WAHA feito na própria VPS (`WAHA_IMAGE=waha-local:…`) é o outro defeito da
+# #5580: sem `pull_policy`, o `docker compose pull` tentava buscá-lo num registro
+# onde ele não existe e falhava em TODA atualização. O comportamento do Compose
+# com `missing` foi medido à parte (v5.5.1: "Skipped Image is already present
+# locally", rc 0); aqui se vigia que a chave continua no serviço.
+WAHA_BLOCO="$(awk '/^  waha:$/{f=1; next} f && /^  [a-z]/{exit} f' "$RAIZ/docker-compose.prod.yml")"
+if printf '%s\n' "$WAHA_BLOCO" | grep -qE '^    pull_policy: \$\{WAHA_PULL_POLICY:-missing\}$'; then
+  ok "o serviço waha declara pull_policy missing (imagem local não derruba o pull)"
+else
+  nao "pull_policy do waha" 'pull_policy: ${WAHA_PULL_POLICY:-missing}' "$(printf '%s\n' "$WAHA_BLOCO" | grep pull_policy || echo ausente)"
 fi
 
 # ════════════════════════════════════════════════════════════════════════════
