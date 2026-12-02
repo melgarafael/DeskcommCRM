@@ -60,8 +60,12 @@
  * A bolha da extensão sai por `enviarTextoSemModelo`, que passa a cadeia inteira
  * de `runBeforeSend` — throttle, janela, teto, opt-out, anti-ban. Nada aqui fala
  * com o canal por baixo dela. A passagem usa `performHumanHandoff` com
- * `camposColetados` (o caminho (c3) do #3052) e a chave de idempotência da
- * mensagem reivindicada, que é o que torna o retry um no-op (portado do #3063).
+ * `camposColetados` (o caminho (c3) do #3052). O gancho entrega a chave de
+ * idempotência da mensagem reivindicada (`idempotencia`), mas HOJE ninguém a
+ * consome: a ligação em `inbound-turn.ts` a descarta, e um retry do mesmo job
+ * pode gravar uma segunda linha de passagem. O dedupe por mensagem é a fatia S2
+ * do #3477, como parâmetro opcional de `registrarPassagem` (o caminho que a main
+ * já tem), não aqui.
  *
  * ⚠️ Se a cadeia VETAR a bolha, o gancho NÃO insiste e NÃO deixa a conversa
  * muda: devolve o turno para a IA (`nao_e_comigo`) e apaga o estado. A extensão
@@ -147,7 +151,10 @@ export interface DepsDoGancho {
   contextoSelecionado?: () => readonly MensagemDoContextoSelecionado[];
   /** Manda UMA bolha pela cadeia do núcleo. `false` = a cadeia vetou. */
   enviar: (texto: string, fluxo: FluxoAtivoDaOrganizacao) => Promise<boolean>;
-  /** A passagem (c3) com os campos coletados, idempotente pela mensagem. */
+  /**
+   * A passagem (c3) com os campos coletados. `idempotencia` é a mensagem
+   * reivindicada; a ligação do turno ainda não a usa (o dedupe é a S2).
+   */
   passarParaHumano: (args: {
     fluxo: FluxoAtivoDaOrganizacao;
     campos: Record<string, string>;
@@ -423,9 +430,9 @@ export async function prepararGanchoDoTurno(
         fluxo: alvo,
         campos: { ...resultado.campos },
         aviso: resultado.aviso,
-        // A chave do retry é a MENSAGEM reivindicada: o mesmo turno reexecutado
-        // não grava duas linhas de passagem (portado do #3063). Sem mensagem
-        // pinada (caso raro), cada tentativa grava a sua, como no legado.
+        // A chave do retry é a MENSAGEM reivindicada (portado do #3063). Ela
+        // ainda não deduplica: a ligação em `inbound-turn.ts` a descarta, e o
+        // dedupe por mensagem entra na S2, em `registrarPassagem`.
         idempotencia: t.messageId,
       });
     } catch (err) {

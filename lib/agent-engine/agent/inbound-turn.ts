@@ -4289,6 +4289,10 @@ async function executarTurnoDoAgente(
           // O aviso ao contato é do PACOTE e sai pela cadeia do núcleo. O
           // desfecho dele vira LINHA na passagem (c3): "gravado" não é
           // "avisado", e quem assume precisa saber qual dos dois aconteceu.
+          // `idempotencia` (a mensagem reivindicada) fica de fora de propósito:
+          // `performHumanHandoff` não deduplica por mensagem, e um retry do job
+          // pode gravar duas linhas de passagem. O dedupe é a S2 do #3477, como
+          // parâmetro opcional de `registrarPassagem`.
           const envioDoAviso = await enviarTextoSemModelo({
             pool,
             log: runLog,
