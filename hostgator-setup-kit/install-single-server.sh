@@ -13,6 +13,14 @@ readonly CREDENTIALS_FILE="$RUNTIME_DIR/admin-credentials"
 # reporta ~3.735.000 KB e não pode ser recusada. 8 GB seguem RECOMENDADOS.
 # Vigiado por tests/shell/single-server-installer.test.sh.
 readonly RAM_MINIMA_KB=3500000
+# Piso de disco do modo single-server: o runbook pede "uns 40 GB livres"
+# (.agents/skills/deskcomm-instalar/references/supabase-local.md:17), porque só
+# as imagens do Supabase passam de 9 GB e o `docker pull` grava as camadas antes
+# de o disco antigo ser liberado. Abaixo do piso o instalador AVISA e segue (ver
+# `avisar_se_falta_disco`): o número é orientação do runbook, não uma recusa —
+# uma VPS enxuta que já tem as imagens não pode ser barrada por ele.
+# Vigiado por tests/shell/single-server-installer.test.sh.
+readonly DISCO_MINIMO_KB=41943040
 
 # shellcheck source=_common.sh
 source "$KIT_DIR/_common.sh"
@@ -30,6 +38,7 @@ SINGLE_SERVER_NETWORK="$(nome_do_projeto_atual)_supabase"
 usage() {
   cat <<'EOF'
 Uso: bash hostgator-setup-kit/install-single-server.sh [--domain DOMINIO]
+                                                    [--substituir-supabase-da-nuvem]
 
 Instala na mesma VPS:
   - Supabase self-hosted oficial (Postgres 17, Auth, REST, Realtime e Storage);
@@ -39,6 +48,12 @@ Instala na mesma VPS:
 Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
 configurada depois pela interface.
+
+Se o .env desta pasta ja aponta para um Supabase da nuvem (*.supabase.co), o
+instalador para: seguir ligaria o CRM a um banco novo e vazio nesta VPS. Para
+levar os dados, siga a migracao da issue #5433. Para descartar de proposito o
+Supabase da nuvem e comecar do zero, use --substituir-supabase-da-nuvem (ou
+SUBSTITUIR_SUPABASE_NUVEM=1).
 EOF
 }
 
@@ -56,13 +71,50 @@ ler_env() {
   printf '%s' "$linha"
 }
 
+# #5531: devolve 0 se o NEXT_PUBLIC_SUPABASE_URL do .env é um projeto da nuvem
+# (host *.supabase.co). Compara o HOST, não um pedaço da URL: um domínio próprio
+# como supabase.company.com.br não é nuvem.
+supabase_da_nuvem_no_env() {
+  local arquivo="$1" url host
+  [[ -f "$arquivo" ]] || return 1
+  url="$(ler_env "$arquivo" NEXT_PUBLIC_SUPABASE_URL)"
+  host="${url#*://}"; host="${host%%/*}"; host="${host%%:*}"
+  host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+  [[ "$host" == *.supabase.co ]]
+}
+
+# Avisa sobre o disco ANTES de o primeiro `docker pull` acontecer (#5459): quem
+# descobre a falta no meio dos ~9 GB de imagens do Supabase perde o download
+# inteiro. Mede com `espaco_livre_kb`/`kb_em_gb` (_common.sh) e diz os dois
+# números, no estilo da mensagem de RAM.
+#
+# Só avisa, nunca aborta — e `df` quebrado também não aborta, pelo mesmo motivo
+# de `checar_espaco_para_atualizacao` (_common.sh): trocar um risco por uma
+# instalação garantidamente recusada é pior. Vigiado por
+# tests/shell/single-server-installer.test.sh.
+avisar_se_falta_disco() {  # 0 sempre; aviso na tela quando mede e falta
+  local livre
+  if ! livre="$(espaco_livre_kb "$ROOT_DIR")"; then
+    c_ylw "⚠ não consegui medir o espaço livre em disco (df falhou) — sigo sem a checagem de espaço."
+    return 0
+  fi
+  if (( livre < DISCO_MINIMO_KB )); then
+    c_ylw "⚠ O modo single-server baixa cerca de 9 GB de imagens do Supabase e recomenda uns $(kb_em_gb "$DISCO_MINIMO_KB") livres em disco. Esta VPS tem aproximadamente $(kb_em_gb "$livre"). Sigo assim mesmo; se o download falhar, libere espaço antes de repetir."
+  fi
+  return 0
+}
+
 domain="${DOMAIN:-}"
+substituir_nuvem="${SUBSTITUIR_SUPABASE_NUVEM:-0}"
 while (($#)); do
   case "$1" in
     --domain)
       shift
       (($#)) || die "--domain exige um dominio."
       domain="$1"
+      ;;
+    --substituir-supabase-da-nuvem)
+      substituir_nuvem=1
       ;;
     -h|--help)
       usage
@@ -72,6 +124,18 @@ while (($#)); do
   esac
   shift
 done
+
+# #5531 — ANTES de perguntar o domínio e de criar qualquer coisa (.runtime,
+# Supabase local, credenciais): numa pasta cujo .env usa o Supabase da nuvem, o
+# fim deste script troca NEXT_PUBLIC_SUPABASE_URL pelo Supabase local, que nasce
+# vazio — o CRM subiria sem nenhum dado. Só segue com a saída explícita.
+if [[ "$substituir_nuvem" != "1" ]] && supabase_da_nuvem_no_env "$ROOT_DIR/.env"; then
+  die "Esta instalação usa o Supabase da nuvem ($(ler_env "$ROOT_DIR/.env" NEXT_PUBLIC_SUPABASE_URL)): os seus dados estão lá.
+Seguir com o instalador single-server ligaria o CRM a um banco NOVO e VAZIO nesta VPS.
+Para trazer os dados para esta VPS, siga a migração: https://github.com/melgarafael/DeskcommCRM/issues/5433
+Para descartar o Supabase da nuvem e começar do zero, rode de novo com --substituir-supabase-da-nuvem (ou SUBSTITUIR_SUPABASE_NUVEM=1).
+Nada foi alterado."
+fi
 
 if [[ -z "$domain" ]]; then
   read -r -p "Dominio do CRM (ex: crm.suaempresa.com.br): " domain
@@ -97,6 +161,12 @@ mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
 if [[ "${mem_kb:-0}" -lt "$RAM_MINIMA_KB" && "${SINGLE_SERVER_ALLOW_LOW_MEMORY:-0}" != "1" ]]; then
   die "O modo single-server exige pelo menos 4 GB de RAM e recomenda 8 GB. Esta VPS tem aproximadamente $((mem_kb / 1024)) MB."
 fi
+
+# Disco depois da RAM e ANTES do primeiro download de imagem (o `dc_supabase up`
+# mais abaixo puxa os ~9 GB do Supabase). Fica aqui, e não lá embaixo, porque o
+# aviso só é útil antes de o operador esperar o download inteiro. Vigiado por
+# tests/shell/single-server-installer.test.sh.
+avisar_se_falta_disco
 
 # Cloudflare Tunnel não combina com o Supabase self-hosted: neste modo é o Caddy
 # que publica as seis APIs do Supabase (Auth, REST, Realtime, Storage...) pelo
