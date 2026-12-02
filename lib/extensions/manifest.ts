@@ -2,10 +2,11 @@ import { z } from "zod";
 
 import { ehPermissaoDeArea } from "./areas";
 import {
-  EXTENSION_CAPABILITIES,
+  CAPACIDADES_DE_PORTA,
   EXTENSION_PERMISSIONS,
+  ehCapacidadeDePorta,
   permissaoDaCapacidade,
-  type ExtensionCapability,
+  type CapacidadeDePorta,
   type ExtensionPermission,
 } from "./capacidades";
 
@@ -92,7 +93,9 @@ export type ExtensionManifest = {
       description: LocalizedText;
       icon: "ListChecks" | "BookOpen" | "Lightbulb";
       blocks: Array<{ heading: LocalizedText; body: LocalizedText }>;
-      action: { label: LocalizedText; capability: ExtensionCapability };
+      // A ação de um card é navegação: só capacidade de PORTA. As de efeito (`turn.*`) não têm
+      // destino, e um card com uma delas viraria um botão morto na tela de socorro.
+      action: { label: LocalizedText; capability: CapacidadeDePorta };
     }>;
     /** Um tema opcional que a organização pode escolher para pintar o produto. */
     theme?: TemaDeExtensao;
@@ -340,7 +343,7 @@ const manifestSchema: z.ZodType<ExtensionManifest> = z
                 action: z
                   .object({
                     label: localizedTextSchema(EXTENSION_LIMITS.titleCharacters),
-                    capability: z.enum(EXTENSION_CAPABILITIES),
+                    capability: z.enum(CAPACIDADES_DE_PORTA),
                   })
                   .strict(),
               })
@@ -702,7 +705,9 @@ export function checkCompatibility(subject: CompatibilitySubject): Compatibility
     return incompatible("dependency_unsupported");
   }
   const capacidades = subject.contributions?.crm_cards?.map((card) => card.action.capability) ?? [];
-  if (capacidades.some((capacidade) => !EXTENSION_CAPABILITIES.includes(capacidade))) {
+  // Card só navega: capacidade de efeito (`turn.*`) aqui é recusada mesmo que a permissão dela
+  // esteja declarada, porque o card não teria para onde ir.
+  if (capacidades.some((capacidade) => !ehCapacidadeDePorta(capacidade))) {
     return incompatible("capability_unsupported");
   }
   // Cobertura: usar uma porta sem tê-la declarado esconderia de quem aceita a extensão

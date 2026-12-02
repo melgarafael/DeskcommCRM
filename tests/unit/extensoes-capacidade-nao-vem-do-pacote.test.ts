@@ -13,6 +13,8 @@ import {
   PORTA_DA_CAPACIDADE,
   destinoDaCapacidade,
 } from "@/lib/extensions/capacidades";
+import { ExtensionError } from "@/lib/extensions/errors";
+import { checkCompatibility, parseManifest } from "@/lib/extensions/manifest";
 import { NAV_CATALOG } from "@/lib/navigation/catalogo";
 
 /**
@@ -206,4 +208,60 @@ describe("a capacidade não vem do pacote — comportamento do resolvedor", () =
   it.each(recusas)("recusa (%s) sem destino de reserva — %s", (entrada) => {
     expect(destinoDaCapacidade(entrada)).toBeNull();
   });
+});
+
+/**
+ * A AÇÃO DE UM CARD É NAVEGAÇÃO. O vocabulário dela é o das PORTAS, nunca a união com as de efeito.
+ *
+ * O resolvedor já devolve `null` para `turn.*`, mas isso só fecha o link, não fecha a admissão:
+ * com o schema aceitando a união, um pacote com `crm_card` de `turn.respond` e `turn.send`
+ * declarada passava em `checkCompatibility` (a cobertura fecha por `permissaoDaCapacidade`) e
+ * entrava na vitrine prometendo um botão sem destino. A regra tem de valer no SCHEMA, que é a
+ * porta pela qual todo pacote entra, e no check que reconfere o gravado.
+ */
+describe("a capacidade não vem do pacote — o card só navega", () => {
+  const laudos = JSON.parse(
+    readFileSync(
+      join(RAIZ, "extensoes", "pacotes", "deskcomm", "consulta-de-laudos-1.0.0.json"),
+      "utf8",
+    ),
+  ) as { permissions: string[]; contributions: Record<string, unknown> };
+
+  const comCard = (capability: string) => ({
+    ...laudos,
+    contributions: {
+      ...laudos.contributions,
+      crm_cards: [
+        {
+          id: "um-cartao",
+          title: { "pt-BR": "Um cartão" },
+          description: { "pt-BR": "Um cartão" },
+          icon: "BookOpen",
+          blocks: [],
+          action: { label: { "pt-BR": "Abrir" }, capability },
+        },
+      ],
+    },
+  });
+  const bytes = (valor: unknown) => new TextEncoder().encode(JSON.stringify(valor));
+
+  it("controle: o mesmo pacote sem card é admitido", () => {
+    expect(() => parseManifest(bytes(laudos))).not.toThrow();
+  });
+
+  it.each([...CAPACIDADES_DE_EFEITO])(
+    "o schema do pacote recusa um crm_card com %s, mesmo com a permissão dela declarada",
+    (capacidade) => {
+      expect(laudos.permissions).toContain(EFEITO_DA_CAPACIDADE[capacidade].permissao);
+      expect(() => parseManifest(bytes(comCard(capacidade)))).toThrow(ExtensionError);
+    },
+  );
+
+  it.each([...CAPACIDADES_DE_EFEITO])(
+    "checkCompatibility devolve capability_unsupported para um card com %s",
+    (capacidade) => {
+      const compat = checkCompatibility(comCard(capacidade) as never);
+      expect(compat.reason).toBe("capability_unsupported");
+    },
+  );
 });
