@@ -30,11 +30,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   tem o seletor de unidade, mas abre e salva uma regra em horas sem trocá-la por
   1 dia.
 
-  Contribuição de @webtecnica.
+  Contribuição de @webtecnica (#5402).
 
 - **Configurações › Tags › «Tag para contato novo» marca a ficha que nasce de uma conversa** A organização pode escolher uma tag que toda ficha nova recebe ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Serve para triar pela lista quem escreveu pela primeira vez. A opção vem desligada: quem não a ligar não vê nada mudar. Contatos que já existem não são tocados; para marcá-los, use a etiqueta em massa da lista de Contatos. Ideia e primeira versão de @robsonrobnet (#5441).
 
 - **Configure agentes com menos etapas** O editor de agentes ganha um modo simples, com nome, número, instruções, de onde o agente tira as respostas e a passagem para uma pessoa. Agente novo abre no modo simples; agente que já usa algum ajuste avançado (follow-up, público, outro modelo de IA etc.) continua abrindo no modo avançado. Nada é apagado: o que fica escondido segue gravado.
+
+  Trabalho de @ThiagoBarbosa05 (#5431), entregue pelo #5559.
 
 - **Atalhos externos no menu — até 3 links da instalação no menu de todas as empresas** Quem administra a instalação pode cadastrar, em Marca (área de administração),
   até três atalhos que aparecem no fim do menu lateral de todas as empresas da
@@ -48,6 +50,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   auditoria da marca, com os nomes e os domínios. Sem nenhum atalho cadastrado, o
   menu continua exatamente como era.
 
+  Contribuição de @pu2wxp-hash (#5436).
+
 - **O follow-up decide pela nota de chance de compra** O nó de condição do follow-up ganhou dois campos: «Nota de chance de compra» (de 0 a 100, com «é pelo menos», «é no máximo», «é igual a» e «é diferente de») e «Faixa da nota de compra» (Frio, Morno ou Quente, escolhida numa lista). Negócio que ainda não tem nota nunca entra na regra, nem em «é diferente de». A publicação recusa nota fora de 0 a 100 e faixa que não existe. Nada se move sozinho: a nota só decide o ramo que você montou. Contribuição de @webtecnica (#5410, parte da issue #5347).
 
 ### Alterado
@@ -60,7 +64,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5447), a partir da issue #5422.
 
 - **Ler a agenda deixa de conferir a regra de quem pode editá-la** As telas que leem compromissos, tipos de atendimento e exceções de
   disponibilidade da agenda conferiam, linha por linha, a regra de quem pode
@@ -70,7 +74,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5448), a partir da issue #5422.
 
 - **Ler contatos e a empresa deixa de conferir a regra de quem pode editá-los** As telas que leem contatos, telefones e identidades de contato, convites da
   equipe e os dados da própria empresa conferiam, linha por linha, a regra de quem
@@ -80,7 +84,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5450), a partir da issue #5422.
 
 - **Ler o financeiro deixa de conferir a regra de quem pode editá-lo** As telas que leem contas, formas de pagamento, plano de contas, lançamentos do
   caixa e lançamentos recorrentes conferiam, linha por linha, a regra de quem
@@ -90,21 +94,29 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5452), a partir da issue #5422.
 
 - **No celular, o topo do Inbox encolhe: abas em uma linha e filtros numa gaveta** Abaixo de 768 px, o Inbox mostra as quatro abas de trabalho (Automático, Fila, Minhas, Todas) numa linha só, com o nome inteiro e o contador em selo. Fechadas, Arquivadas e Pessoal ficam num menu ao lado das abas, com o número de cada uma — o mesmo menu que leva a «Personalizar abas». Não lidos, Grupos, número, etiqueta, atendente e fila passam para uma gaveta aberta pelo botão «Filtros», que mostra quantos filtros estão ligados e fecha com Esc. «Iniciar conversa» vira o botão flutuante «Nova conversa». No computador, a única diferença é o contador das abas, que também vira selo: cada aba com número fica alguns pixels mais larga. Contribuição de @webtecnica (#5465).
 
+  Contribuição de @webtecnica (#5474).
+
 - **Execuções, histórico e propostas do agente numa aba só** No editor do agente, as abas Execuções, Histórico e Propostas foram reunidas numa aba Desempenho.
+
+  Trabalho de @ThiagoBarbosa05 (#5431), entregue pelo #5559.
 
 ### Corrigido
 
 - **A IA reconhece atendimento automático do outro lado e não entra na conversa de robô** Quando as mensagens recebidas numa conversa têm cara de robô, a IA não responde mais àquela mensagem e a conversa é silenciada, com aviso na Central para uma pessoa conferir. Os sinais são os do relato que originou o caso: menu numerado repetido, a mesma mensagem recebida três vezes, mensagens sempre no mesmo molde, respostas em segundos a cada mensagem da IA e respostas da IA no mesmo molde. Nenhum sinal sozinho cala a conversa — é preciso pelo menos três pistas e duas famílias diferentes de sinal do próprio cliente (menu, repetição ou molde); o ritmo da resposta e o molde das respostas da IA só corroboram, porque um agente com abertura fixa repete o mesmo molde em toda conversa. Na prática, uma loja que manda "1 - vendas / 2 - suporte" uma vez e depois conversa como gente continua sendo atendida normalmente, e o paciente que repete a mesma pergunta — rápido ou devagar — não é silenciado. É a outra metade do caso de 216 respostas em uma hora: o teto por conversa corta a contagem, esta conferência reconhece o robô antes. O silêncio usa o mecanismo que já existe e se desfaz em "Devolver ao automático"; a conferência então recomeça dali, e as mensagens que causaram o primeiro silêncio não silenciam de novo. O contato não é marcado como sempre-humano, e o aviso na Central sempre vem antes do silêncio.
 
-  Contribuição de @webtecnica (#4590 item 2).
+  Contribuição de @webtecnica (#4714; issue #4590, item 2).
 
 - **O «Adicionar guardrail» do agente de voz cabe na tela do celular** No agente de voz › Guardrails, a linha do tipo de regra empurrava o botão «Adicionar guardrail» para fora da tela em 375 px e a página inteira rolava para o lado: em flex o filho `flex-1` tem `min-width: auto` e não encolhe abaixo do próprio conteúdo. Agora o seletor cede a largura que sobra e o botão fica na tela, com a aba vazia ou com uma regra adicionada (#5221). A 1280 px a linha continua em uma linha só, e o layout de 320 px também coube. Nenhum texto novo, então o dicionário não mudou.
 
+  Contribuição de @webtecnica (#5226).
+
 - **No computador, o botão "Editar horário" da Equipe deixa de transbordar a própria caixa** Em Equipe › Atendimento › Horário, a partir de 1024 px o botão que abre a jornada do atendente era de ícone, com 36 px de largura fixa, e o rótulo "Editar" — visível desde `lg` — não cabia nele: o conteúdo passava 15 px para cada lado da caixa. Agora o botão cresce com o conteúdo a partir de `lg`, com padding, e ícone e rótulo ficam dentro da caixa. No celular nada muda: o botão continua de ícone, com a área de toque de 44 px.
+
+  Contribuição de @webtecnica (#5233).
 
 - **Pedido da Nuvemshop passa a vir da API da loja e chega com o cliente e o valor certos** O webhook de pedido da Nuvemshop não manda o pedido: manda só o identificador (`store_id`, `event`, `id`). Até aqui o consumidor tratava esse corpo como se fosse o pedido inteiro, e cada compra real virava uma linha de R$ 0,00, pendente e sem cliente — o resumo do contato e a lista de pedidos não mostravam nada, e a exportação de LGPD não achava o pedido.
 
@@ -115,6 +127,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   O pedido guarda só os dados do pedido (valores, situação e datas). Nome, e-mail, telefone, documento e endereço do cliente não são copiados para o registro bruto do pedido, então a anonimização de LGPD não depende de alcançá-los depois.
 
   Não é preciso fazer nada na instalação. Os eventos de pedido que já estavam pendentes no log de eventos são processados no primeiro ciclo depois da atualização, um a um: o backlog antigo aparece ao longo desse primeiro ciclo, não todo de uma vez. Pedidos pagos, cancelados e atualizados na loja também passam a ser refletidos aqui, e não só a criação — o status nunca anda para trás.
+
+  Contribuição de @webtecnica (#5439).
 
 - **Health › o 402 do Supabase passa a dizer que é cota do plano, com o runbook certo** Quando uma cota do plano grátis estoura — egress de 5 GB/mês é a mais comum —, o Supabase recusa o projeto inteiro com `402` até a virada do ciclo, e o `/api/v1/health` respondia o mesmo `resposta_inesperada` de um proxy devolvendo HTML: quem abria o health ia procurar proxy em vez de olhar a cota. Agora o check do banco sai com `causa: "cota_do_plano_estourada"` e `runbook` apontando para `docs/runbooks/custo-e-cota-do-supabase.md`, e a mensagem diz onde olhar (Settings → Usage), qual cota conferir (Egress, Storage, Database) e que reiniciar o projeto não resolve — ele está no ar. O campo `reason` continua exatamente o que era (`resposta_inesperada`), porque é o contrato de quem já monitora o health.
 
@@ -134,7 +148,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   e 375 px), e na largura de celular o nó nasce no topo, numa coluna só, longe do
   canto do painel. No desktop a grade de criação continua a mesma.
 
-  Contribuição de @webtecnica, a partir da issue #5464.
+  Contribuição de @webtecnica (#5473), a partir da issue #5464.
 
 - **No app instalado no celular, o PDF do cartão do Inbox abre em vez de uma aba com erro** No app instalado no Android, tocar no cartão de um documento do Inbox abria uma aba escura com o erro `unauthenticated`, enquanto no computador o mesmo PDF abria. A aba nova do app chega "de fora" e o navegador não leva a sessão para ela; agora essa abertura passa pela mesma página de passagem que as telas já usam, que refaz o pedido dentro do CRM com a sessão de sempre. Nada foi afrouxado: sem sessão o acesso continua barrado, e documento de conversa de outra organização continua negado. O ícone de baixar o documento passa a funcionar no celular pelo mesmo caminho. Conserto de @webtecnica (#5470).
 
@@ -178,6 +192,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   extra. Depois da troca o OSV não acusa mais nenhum dos dois — o único aviso que sobra no lock é
   `@vitest/mocker`, que é de desenvolvimento (roda no teste, não no produto) e fica para quando o vitest
   subir de série.
+
+  Contribuição de @webtecnica (#5480).
 
 - **Em Configurações › Metas, o primeiro número digitado depois de trocar o mês não some mais** Ao trocar o mês, o campo do alvo fica travado enquanto as metas daquele mês são lidas. Ele destravava no instante em que a leitura chegava, mas o número gravado do mês só era posto no campo um instante depois — e o que a pessoa já tivesse digitado nessa janela era apagado. Agora o campo destrava já com o número do mês, e o que se digita a partir daí fica.
 
