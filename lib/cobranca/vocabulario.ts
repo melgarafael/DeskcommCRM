@@ -21,7 +21,7 @@ export const INTERVALOS = ["mes", "ano"] as const;
 export type Intervalo = (typeof INTERVALOS)[number];
 
 /**
- * A moeda do plano (migrations 9332 e 9600). A Stripe cobra em qualquer uma
+ * A moeda do plano (migrations 9332 e 9625). A Stripe cobra em qualquer uma
  * que ela suporte; o Asaas não tem moeda e só serve BRL, e o boleto da Stripe
  * também é só BRL. Alargar = alargar o CHECK no mesmo commit.
  *

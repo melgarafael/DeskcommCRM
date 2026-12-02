@@ -28,7 +28,7 @@ import { novoPlanoSchema } from "@/lib/schemas/cobranca-plano";
  */
 
 const RAIZ = join(process.cwd());
-const MIGRATION = "supabase/migrations/20261130120410_9600_cobranca_planos_moeda_kwanza.sql";
+const MIGRATION = "supabase/migrations/20261202144004_9625_cobranca_planos_moeda_kwanza.sql";
 
 /** Os valores de um `check (moeda = any (array[...]))`, na ordem do SQL. */
 function valoresDoCheck(sql: string): string[] {
@@ -70,7 +70,7 @@ describe("o vocabulário do plano aceita kwanza sem perder as moedas de antes", 
 });
 
 describe("o CHECK do banco acompanha o vocabulário — migration e baseline", () => {
-  it("a migration 9600 amplia o CHECK para AOA e mantém as outras três", () => {
+  it("a migration 9625 amplia o CHECK para AOA e mantém as outras três", () => {
     const sql = readFileSync(join(RAIZ, MIGRATION), "utf8");
     expect(valoresDoCheck(sql)).toEqual(["BRL", "USD", "EUR", "AOA"]);
   });
