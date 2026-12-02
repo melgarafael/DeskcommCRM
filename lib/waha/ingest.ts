@@ -876,6 +876,9 @@ async function ingerirMensagemDeGrupo(
       body: bodyOf(p),
       mediaUrl: mediaUrlOf(p),
       mediaMime: mediaMimeOf(p),
+      // O mesmo leitor da conversa individual: sem isto, documento de grupo
+      // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
+      nomeDoArquivo: mediaFilenameOf(p),
       temMidia: p.hasMedia === true,
       sentAt: dataDoTimestamp(p.timestamp, now),
       // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
