@@ -4282,7 +4282,9 @@ async function executarTurnoDoAgente(
             // `nao_e_comigo` e a primeira bolha da IA (seq 1) vira
             // `already_sent`; o mesmo no replay de um job que caiu depois de
             // `concluido` apagar o estado, se a mensagem não casar o gatilho
-            // de novo.
+            // de novo. Esse `already_sent` é desejado, não um defeito: a bolha
+            // do gancho já chegou ao cliente, e a dedup em `(job_id, 1)` é o
+            // que garante UMA resposta por mensagem recebida.
             seq: 1,
           })).aceito,
         passarParaHumano: async ({ campos, aviso }) => {

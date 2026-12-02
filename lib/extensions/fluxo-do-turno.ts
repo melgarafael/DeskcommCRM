@@ -347,9 +347,12 @@ function tokens(texto: string): string[] {
  * idioma. Saíram por isso: "mil", "mera" e "bata" do hi-Latn ("me manda o
  * report de vendas de 5 mil" dava hi-Latn); "esta" (é também "está" sem
  * acento), "todavia" e "informe" do es ("me informe o estado do pedido"
- * engajava o fluxo em espanhol). Palavras que são de propósito das duas listas
- * ("favor", "resultado", "consulta", "sabado") ficam: elas forçam o empate. A
- * cerca é `tests/unit/extensoes-idioma-sem-falso-amigo.test.ts`.
+ * engajava o fluxo em espanhol); "status" do en ("qual o status do report"
+ * dava en); "mila" e "mili" do hi-Latn (nomes próprios correntes: "mili
+ * mandou o report" engajava o fluxo em híndi). Palavras que são de propósito
+ * de duas listas ("favor", "resultado", "consulta", "sabado", "doctor",
+ * "report") ficam: elas forçam o empate. A cerca é
+ * `tests/unit/extensoes-idioma-sem-falso-amigo.test.ts`.
  */
 const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
   "pt-BR": [
@@ -363,7 +366,7 @@ const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
   ],
   en: [
     "the", "is", "my", "please", "thanks", "thank", "you", "know", "ready", "hello",
-    "can", "where", "when", "what", "report", "status", "need", "want", "results",
+    "can", "where", "when", "what", "report", "need", "want", "results",
     "doctor", "appointment", "available", "open", "saturday", "still", "yet",
   ],
   hi: [],
@@ -373,7 +376,7 @@ const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
     // Escrita latina do #3063: frases curtas também precisam distinguir-se do inglês.
     "hain", "hoon", "karna", "kar", "hua", "hoga", "mere", "meri", "tum", "nahi", "nahin",
     "batao", "kitna", "kitne", "jaldi", "abhi", "lekin", "accha", "theek", "dena",
-    "milegi", "milega", "mila", "mili",
+    "milegi", "milega",
   ],
 };
 

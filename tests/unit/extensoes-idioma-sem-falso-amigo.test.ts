@@ -39,6 +39,17 @@ const PT_BR: readonly string[] = [
   "todavia ainda falta o report",
   "me informe o estado do pedido",
   "informe o estado da conta",
+  // "status" (en) e "mila"/"mili" (hi-Latn, nomes próprios), medidos pelo Arquiteto.
+  "status do report",
+  "qual o status do report",
+  "mila mandou o report",
+  "a mila ja mandou?",
+  "mili mandou o report",
+  "a mili ja mandou?",
+  "cade o report da mili",
+  "report da mili",
+  "manda o report pra mili",
+  "mili, o report esta pronto?",
 ];
 
 const HI_LATN: readonly string[] = [
@@ -47,6 +58,9 @@ const HI_LATN: readonly string[] = [
   "mera report mil gaya",
   "report kab milega",
   "mera report kahan hai",
+  "mujhe report mila",
+  "mujhe report mili",
+  "meri report nahi mili",
 ];
 
 const ES: readonly string[] = [
@@ -91,5 +105,43 @@ describe("a limpeza não esvaziou o que o #3063 pediu", () => {
   it("o pacote real ainda engaja no híndi latino e no espanhol legítimos", () => {
     expect(gatilhoQueCasou(fluxo, "report kab milega", "hi-Latn")).not.toBeNull();
     expect(gatilhoQueCasou(fluxo, "mi informe esta listo?", "es")).not.toBeNull();
+  });
+});
+
+/**
+ * O que a decisão do Arquiteto mediu, frase a frase, INCLUSIVE O CUSTO ACEITO. Um `null` aqui é
+ * de propósito: a frase curta cai para a IA (o erro barato) para que a frase brasileira não
+ * engaje o fluxo em outro idioma (o defeito). Quem "consertar" um destes `null` devolvendo o
+ * token à lista reabre o falso amigo.
+ */
+const MEDIDO: readonly (readonly [frase: string, idioma: string | null])[] = [
+  // "status" saiu do en.
+  ["status do report", null],
+  ["qual o status do report", null],
+  ["status do laudo", "pt-BR"], // ganho: o gatilho pt-BR `laudo` passa a poder engajar
+  ["what is the status of my report", "en"],
+  ["is my report ready?", "en"],
+  ["report status?", null], // custo aceito
+  ["status?", null], // custo aceito
+  // "mila" saiu do hi-Latn.
+  ["mila mandou o report", null],
+  ["a mila ja mandou?", null],
+  ["mujhe report mila", "hi-Latn"],
+  ["report kab milega", "hi-Latn"],
+  ["report taiyar hai?", "hi-Latn"],
+  ["report mila?", null], // custo aceito
+  // "mili" saiu do hi-Latn pela mesma régua: "mili mandou o report" dava hi-Latn E o gatilho casava.
+  ["mili mandou o report", null],
+  ["mujhe report mili", "hi-Latn"],
+  ["report mili?", null], // custo aceito
+];
+
+describe("status, mila e mili: o medido, com o custo aceito escrito", () => {
+  it.each(MEDIDO)("%s → %s", (frase, esperado) => {
+    expect(idiomaDaMensagem(frase)).toBe(esperado);
+  });
+
+  it("status do laudo engaja o gatilho pt-BR do pacote real", () => {
+    expect(gatilhoQueCasou(fluxo, "status do laudo", "pt-BR")).not.toBeNull();
   });
 });

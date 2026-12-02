@@ -115,7 +115,7 @@ describe("idiomas, intenção e saídas sem prender a conversa", () => {
     ["मेरा रिपोर्ट कहाँ है", "यह रिपोर्ट किस सेवा की है?"],
     ["mera report kab milegi", "Yeh report kis service ki hai?"],
     ["report milegi", "Yeh report kis service ki hai?"],
-    ["report mila", "Yeh report kis service ki hai?"],
+    ["mujhe report mila", "Yeh report kis service ki hai?"],
   ])("%s usa o idioma declarado", (texto, inicio) => {
     const d = decidir(texto);
     expect(d.acao).toBe("perguntar");
@@ -123,7 +123,8 @@ describe("idiomas, intenção e saídas sem prender a conversa", () => {
   });
 
   it("menção sem pedido de status, pergunta de preço e texto português com report seguem para IA", () => {
-    for (const texto of ["Please share my report", "What is the price?", "qual o status do meu report?"]) {
+    // "report mila" é custo aceito: "mila" saiu do hi-Latn porque é nome próprio corrente no Brasil.
+    for (const texto of ["Please share my report", "What is the price?", "qual o status do meu report?", "report mila"]) {
       expect(decidir(texto)).toMatchObject({ acao: "devolver" });
     }
     const aberta = decidir("Where is my biopsy report?");
