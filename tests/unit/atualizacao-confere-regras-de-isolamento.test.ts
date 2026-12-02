@@ -441,7 +441,15 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       for (const loc of disponiveis) {
         // Sonda: a mesma comparação SEM o pin, com o locale candidato.
         const r = comparar(esperadas, existentes, "sort -u", semPin(linhaDeComparacao()), loc);
-        if (reclamou(r.stderr) || r.faltando.length > 0) return loc;
+        // ⚠️ O aviso do `comm` NÃO é reprodução do defeito. Medido em 2026-11-30
+        // neste host (uutils coreutils): os três locales disponíveis avisam
+        // "arquivo não está em ordem" e devolvem `faltando` VAZIO — a lista, com
+        // estas regras, não tem par que a colação embaralhe. Aceitar o aviso como
+        // prova elegia um ambiente que não reproduz nada, e o caso de SABOTAGEM
+        // logo abaixo cobrava `faltando > 0` dele: premissa falsa, vermelho que
+        // não fala da régua. Hostil é quem ACUSA regra que existe — o aviso
+        // sozinho não basta.
+        if (r.faltando.length > 0) return loc;
       }
       return undefined;
     }
@@ -510,7 +518,7 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       const r = comparar(regras, noBanco, "sort -u", semPin(linhaDeComparacao()), hostil);
       // O `comm` reclamou — em português aqui (uutils), em inglês no GNU.
       // Citar a frase de um dos dois amarraria o caso ao ambiente de quem roda.
-      expect(r.stderr.trim()).not.toBe("");
+      expect(reclamou(r.stderr)).toBe(true);
       expect(r.faltando.length).toBeGreaterThan(0);
       // E o que ele acusa existe de verdade no banco — é alarme falso, que é o
       // que dói: a tela manda procurar uma regra que nunca faltou.
