@@ -13,7 +13,7 @@
  *
  * A conversa nasce pelo mesmo `fn_upsert_wa_conversation` (um par contato ×
  * conexão = uma conversa, índice `uniq_conversations_1to1_per_contact_session`),
- * que desde a migration 9611 já tira o canal da conexão e grava `sms`. O
+ * que desde a migration 9623 já tira o canal da conexão e grava `sms`. O
  * carimbo logo em seguida fica como segunda linha de defesa, para conversa
  * antiga que tenha nascido `whatsapp` numa conexão de SMS.
  */
@@ -42,12 +42,12 @@ export async function ingerirSmsRecebido(
   const { organizationId, channelSessionId, sms } = input;
 
   // Segunda linha de defesa: o CHECK do banco precisa conhecer `sms`
-  // (migration 9611). Sem ele o carimbo da conversa falharia DEPOIS de o
+  // (migration 9623). Sem ele o carimbo da conversa falharia DEPOIS de o
   // contato nascer — melhor recusar inteiro e dizer por quê no log.
   if (!ehCanalDeConversa(CANAL_SMS)) {
     logger.error("[sms] canal sem valor correspondente no banco — mensagem não gravada", {
       organization_id: organizationId,
-      detalhe: "falta 'sms' no CHECK de conversations.channel (migration 9611)",
+      detalhe: "falta 'sms' no CHECK de conversations.channel (migration 9623)",
     });
     return { status: "ignored", reason: "canal_desconhecido" };
   }
