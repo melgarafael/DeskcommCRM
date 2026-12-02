@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A LEITURA DO FINANCEIRO NÃO AVALIA A REGRA DE ESCRITA
- * (migration 9525, #5422, fatia 5).
+ * (migration 9615, #5422, fatia 5).
  *
  * As policies de escrita de `financial_accounts`, `payment_methods`,
  * `account_plans`, `financial_entries` e `recurring_entries` não declaravam
@@ -11,9 +11,9 @@ import { beforeAll, describe, expect, it } from "vitest";
  * permissivas somam por OR: todo `select` dessas tabelas avaliava
  * `fn_is_platform_admin_full()` — `security definer` que não se expande e
  * depende da COLUNA, logo UMA CHAMADA POR LINHA — antes do filtro da tela. É o
- * defeito que a 0553 consertou em `catalog_products_write`, que a 9521
- * consertou nas 11 tabelas de IA, que a 9522 consertou nas 5 de campanha, que
- * a 9523 consertou nas 3 da agenda e que a 9524 consertou na ficha do cliente.
+ * defeito que a 0553 consertou em `catalog_products_write`, que a 9602
+ * consertou nas 11 tabelas de IA, que a 9612 consertou nas 5 de campanha, que
+ * a 9613 consertou nas 3 da agenda e que a 9614 consertou na ficha do cliente.
  *
  * O que o conserto não pode mudar fica preso aqui:
  *   1. nenhuma das 5 tem policy para ALL, e a escrita é insert/update/delete;
@@ -59,7 +59,7 @@ function noBanco(script: string): string {
 
 /**
  * [tabela, papel do WITH CHECK da escrita, nomes das três policies por comando]
- * — a fatia da 9525. `manager` nas quatro de configuração do caixa; `agent` em
+ * — a fatia da 9615. `manager` nas quatro de configuração do caixa; `agent` em
  * `financial_entries`, que é o lançamento e não a régua de quem configura.
  */
 const FATIA: ReadonlyArray<readonly [string, string, { update: string; insert: string; delete: string }]> = [
@@ -90,15 +90,15 @@ const FATIA: ReadonlyArray<readonly [string, string, { update: string; insert: s
   }],
 ];
 
-/** O `USING` da LEITURA antes da 9525 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA antes da 9615 — a policy de leitura não foi tocada. */
 const LEITURA_ANTIGA =
   "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()";
 
-/** O `USING` da escrita antes da 9525 — valia para UPDATE e DELETE do `for all`. */
+/** O `USING` da escrita antes da 9615 — valia para UPDATE e DELETE do `for all`. */
 const ESCRITA_USING_ANTIGA =
   "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()";
 
-/** O `WITH CHECK` da escrita antes da 9525 — decidia o INSERT e o segundo gate do UPDATE. */
+/** O `WITH CHECK` da escrita antes da 9615 — decidia o INSERT e o segundo gate do UPDATE. */
 function escritaCheckAntiga(papel: string): string {
   return `public.fn_is_platform_admin_full() or ((organization_id in (select public.fn_user_org_ids())) and public.fn_role_at_least(organization_id, '${papel}'))`;
 }
@@ -265,7 +265,7 @@ function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_role_a
   return maior;
 }
 
-describe("9525 — a leitura do financeiro não paga a regra de escrita", () => {
+describe("9615 — a leitura do financeiro não paga a regra de escrita", () => {
   it("nenhuma das 5 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const [tabela, , nomes] of FATIA) {
