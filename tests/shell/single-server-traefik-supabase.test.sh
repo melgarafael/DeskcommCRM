@@ -179,13 +179,13 @@ check "a rota nasce desligada (chave interpolável, não um true fixo)" \
 check "a rede usada é a ponte privada desta instalação (o Envoy já está nela)" \
   grep -qF -e '- "traefik.docker.network=${SINGLE_SERVER_NETWORK:-deskcomm_single_server}"' "$OVERRIDE"
 check "entrypoint/certresolver usam os mesmos defaults do docker-compose.traefik.yml" \
-  bash -c 'grep -qF "traefik.http.routers.\${COMPOSE_PROJECT_NAME}.entrypoints=\${TRAEFIK_ENTRYPOINT:-websecure}\"" "$1" && grep -qF "traefik.http.routers.\${COMPOSE_PROJECT_NAME}.tls.certresolver=\${TRAEFIK_CERTRESOLVER:-letsencrypt}\"" "$1"' _ "$OVERRIDE"
+  bash -c 'grep -qF "traefik.http.routers.\${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.entrypoints=\${TRAEFIK_ENTRYPOINT:-websecure}\"" "$1" && grep -qF "traefik.http.routers.\${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.tls.certresolver=\${TRAEFIK_CERTRESOLVER:-letsencrypt}\"" "$1"' _ "$OVERRIDE"
 check "o serviço aponta para a porta do Envoy (8000)" \
-  grep -qF 'traefik.http.services.${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=8000"' "$OVERRIDE"
+  grep -qF 'traefik.http.services.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.loadbalancer.server.port=8000"' "$OVERRIDE"
 check "prioridade 500: acima da rota geral do app e abaixo do bloqueio 1000 do WAHA" \
-  bash -c 'grep -qF "\${COMPOSE_PROJECT_NAME}.priority=500\"" "$1" && grep -qF -e "-waha-block.priority=1000\"" "$2"' _ "$OVERRIDE" "$TRAEFIK_YML"
+  bash -c 'grep -qF "\${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.priority=500\"" "$1" && grep -qF -e "-waha-block.priority=1000\"" "$2"' _ "$OVERRIDE" "$TRAEFIK_YML"
 check "gzip do Caddyfile acompanha a rota do Supabase" \
-  grep -qF '${COMPOSE_PROJECT_NAME}-compress.compress=true"' "$OVERRIDE"
+  grep -qF '${COMPOSE_PROJECT_NAME:-deskcomm-supabase}-compress.compress=true"' "$OVERRIDE"
 
 # As seis prefixos do Caddyfile — a REFERÊNCIA do modo Caddy —, uma a uma.
 prefixos="$(grep -E '^[[:space:]]*@supabase path ' "$CADDYFILE" | head -1 | sed 's/^[[:space:]]*@supabase path //' | tr ' ' '\n' | sed 's/\*$//' | tr '\n' ' ')"
