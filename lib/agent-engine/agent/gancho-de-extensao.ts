@@ -646,7 +646,11 @@ export async function enviarTextoSemModelo(
     texto: string;
     optedOutThisTurn: boolean;
     agora: Date;
-    /** Posição da bolha no turno — 1..n, o mesmo contrato do ledger do canal. */
+    /**
+     * Posição da bolha no turno — 1..n, o mesmo contrato do ledger do canal. O aviso da
+     * passagem usa `SEQ_DO_AVISO` (0), como o aviso de escalação do motor: é a despedida
+     * do turno, e não pode tomar o `seq` da primeira fala da IA se o turno voltar para ela.
+     */
     seq: number;
   },
 ): Promise<ResultadoDoTextoSemModelo> {

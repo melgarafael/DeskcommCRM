@@ -178,6 +178,7 @@ import { podeExporScheduleFollowup } from '@/lib/followup/callback-policy';
 import {
   avisarLeadDaEscalacao,
   avisarLeadLendoOContato,
+  SEQ_DO_AVISO,
   type AvisoDeEscalacaoIds,
   type AvisoDeEscalacaoOpts,
   type DesfechoDoAviso,
@@ -4275,7 +4276,13 @@ async function executarTurnoDoAgente(
             optedOutThisTurn,
             agora: clock(),
             // Primeira bolha do turno. O ledger do canal deduplica por
-            // `(job_id, seq)`, e a IA não roda neste turno: não há colisão.
+            // `(job_id, seq)`. Sem colisão SÓ nos desfechos que retornam cedo
+            // (`assumido`, `concluido`): neles a IA não roda neste job. Se o
+            // envio lançar depois de a bolha ter saído, o gancho devolve
+            // `nao_e_comigo` e a primeira bolha da IA (seq 1) vira
+            // `already_sent`; o mesmo no replay de um job que caiu depois de
+            // `concluido` apagar o estado, se a mensagem não casar o gatilho
+            // de novo.
             seq: 1,
           })).aceito,
         passarParaHumano: async ({ campos, aviso }) => {
@@ -4297,7 +4304,14 @@ async function executarTurnoDoAgente(
             texto: aviso,
             optedOutThisTurn,
             agora: clock(),
-            seq: 1,
+            // `seq: 0`, o mesmo do aviso de escalação do motor: o aviso é a
+            // despedida do turno, não uma fala dele. Se `performHumanHandoff`
+            // lançar depois de o aviso sair, o gancho devolve `nao_e_comigo` e
+            // a IA roda NESTE job: com `seq: 1` a primeira bolha dela voltaria
+            // `already_sent` e nunca chegaria ao cliente. Se a IA ainda
+            // escalar, o aviso dela deduplica contra este, que já prometeu o
+            // mesmo humano.
+            seq: SEQ_DO_AVISO,
           });
           await performHumanHandoff(
             pool,

@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   aviso: vi.fn(),
   cancel: vi.fn(),
   gancho: vi.fn(),
+  enviarSemModelo: vi.fn(),
   ganchoReal: undefined as undefined | ((...args: unknown[]) => unknown),
 }));
 
@@ -52,7 +53,7 @@ vi.mock("@/lib/agent-engine/cron/scheduler", async (importOriginal) => ({
 vi.mock("@/lib/agent-engine/agent/gancho-de-extensao", async (importOriginal) => {
   const real = await importOriginal<Record<string, unknown>>();
   mocks.ganchoReal = real.prepararGanchoDoTurno as (...args: unknown[]) => unknown;
-  return { ...real, prepararGanchoDoTurno: mocks.gancho };
+  return { ...real, prepararGanchoDoTurno: mocks.gancho, enviarTextoSemModelo: mocks.enviarSemModelo };
 });
 
 import { runAgentTurn } from "@/lib/agent-engine/agent/inbound-turn";
@@ -151,6 +152,7 @@ beforeEach(() => {
   mocks.passagem.mockResolvedValue(undefined);
   mocks.cancel.mockResolvedValue(0);
   mocks.gancho.mockImplementation((...args: unknown[]) => mocks.ganchoReal!(...args));
+  mocks.enviarSemModelo.mockResolvedValue({ aceito: true, aviso: { avisado: true } });
 });
 
 describe("turno REAL — zero extensões de turno: o turno é o da main", () => {
@@ -214,5 +216,42 @@ describe("turno REAL — as portas da main vêm ANTES do gancho", () => {
     mocks.gancho.mockResolvedValue({ tipo: "assumido", fluxo: "laudo-do-exame" });
     await turno(poolDaConversa({ isBlocked: true }).pool, logFalso()).catch(() => undefined);
     expect(mocks.gancho).not.toHaveBeenCalled();
+  });
+});
+
+describe("turno REAL — o aviso da passagem não toma o seq da IA", () => {
+  type Deps = {
+    passarParaHumano: (a: { campos: Record<string, string>; aviso: string }) => Promise<void>;
+    enviar: (texto: string) => Promise<boolean>;
+  };
+
+  it("o aviso sai com seq 0 (o do aviso de escalação) e a bolha do gancho com seq 1", async () => {
+    mocks.gancho.mockImplementationOnce(async (deps: Deps) => {
+      await deps.passarParaHumano({ campos: { exame: "hemograma" }, aviso: "Já te passo." });
+      await deps.enviar("Qual exame?");
+      return { tipo: "passado", fluxo: "laudo-do-exame" };
+    });
+    await turno(poolDaConversa().pool, logFalso());
+    const seqs = mocks.enviarSemModelo.mock.calls.map(
+      (c) => [(c[0] as { texto: string }).texto, (c[0] as { seq: number }).seq] as const,
+    );
+    expect(seqs).toEqual([
+      ["Já te passo.", 0],
+      ["Qual exame?", 1],
+    ]);
+  });
+
+  it("a passagem lança DEPOIS do aviso: o turno volta para a IA, e o aviso não usou o seq 1", async () => {
+    // O caso que o seq 1 quebrava: o aviso já está no ledger como (job, 1) e a primeira bolha
+    // da IA no mesmo job voltaria `already_sent`, sem nunca chegar ao cliente.
+    mocks.passagem.mockRejectedValueOnce(new Error("handoff caiu"));
+    mocks.gancho.mockImplementationOnce(async (deps: Deps) => {
+      await deps.passarParaHumano({ campos: {}, aviso: "Já te passo." }).catch(() => undefined);
+      return { tipo: "nao_e_comigo", porque: "passagem_falhou" };
+    });
+    await expect(turno(poolDaConversa().pool, logFalso())).rejects.toThrow(/config LLM/);
+    const seqDoAviso = (mocks.enviarSemModelo.mock.calls[0]![0] as { seq: number }).seq;
+    expect(seqDoAviso).not.toBe(1);
+    expect(mocks.passagem).toHaveBeenCalledTimes(1);
   });
 });

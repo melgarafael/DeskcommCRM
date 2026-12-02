@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { assertAgentOperationPg } from "@/lib/ai/agents/operation";
 import { assertCurrentServiceBoundary, parseServiceBoundary, StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
+import { SEQ_DO_AVISO } from "@/lib/agent-engine/agent/aviso-de-escalacao";
 import type { ChannelSendInput } from "@/lib/agent-engine/channel-adapter";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { WahaClient } from "@/lib/waha/client";
@@ -68,7 +69,7 @@ async function passar(kind: string) {
     tenantId: "org-sintetica", leadId: "contato-sintetico",
     input: { conversationId: "conversa-sintetica", channelSessionId: "canal-sintetico" },
     liveJob: () => ({ id: "job-sintetico", locked_by: claim.worker_id, claim_acquired_at: claim.acquired_at }),
-    claimOfJob, agentOperation: operacao, agentConfig: null, liveChannel: () => canal,
+    claimOfJob, agentOperation: operacao, agentConfig: null, liveChannel: () => canal, SEQ_DO_AVISO,
     optedOutThisTurn: false, clock: () => new Date("2026-10-26T12:00:00Z"),
     performHumanHandoff: async (_db: unknown, _ids: unknown, opts: { avisoAoLead: unknown }) => { aviso = opts.avisoAoLead; },
   }) as { enviar(texto: string): Promise<boolean>; passarParaHumano(args: unknown): Promise<void> };
