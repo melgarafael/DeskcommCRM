@@ -10,9 +10,18 @@
  * em número tabular do mesmo peso do nome. A lista começava cortada.
  *
  * A decisão de produto está nos comentários da issue: quatro abas de trabalho
- * em UMA linha (colunas iguais, nada de rolagem horizontal — a rolagem já foi
- * tentada no #2745 e escondia "Arquivadas"), o histórico num seletor de
- * situação, e os filtros numa gaveta inferior.
+ * em UMA linha (nada de rolagem horizontal — a rolagem já foi tentada no #2745
+ * e escondia "Arquivadas"), o histórico num menu ao lado, e os filtros numa
+ * gaveta inferior.
+ *
+ * ─── O que a prova pela tela reprovou na primeira versão ──────────────────
+ *
+ * Medido no celular (Playwright, banco fresco): a 320 px, "Automático",
+ * "Minhas" e "Todas" cortavam com «…» — colunas IGUAIS de 46 px, e a linha
+ * perdia ~60 px para DOIS gatilhos «⋯» lado a lado (o menu das abas do #3313
+ * e o de situação). E a gaveta, um `div` fixo feito à mão, não fechava com Esc
+ * e deixava o 7º Tab sair para a lista. Os dois blocos abaixo ("um menu só" e
+ * "a gaveta é um diálogo") prendem o conserto.
  *
  * ─── O que este teste prova, e o que NÃO prova ─────────────────────────────
  *
@@ -20,20 +29,23 @@
  * em tudo e passaria por ausência de motor — o pior verde que existe. O que se
  * prende aqui é a ESTRUTURA que produz a altura menor, e ela é textual:
  *
- *   - a faixa é `grid-cols-4` abaixo do `md` (uma linha) e continua
- *     `flex-wrap` acima (a catraca do #2745 segue de pé);
+ *   - a faixa é `flex-nowrap` com largura natural abaixo do `md` (uma linha)
+ *     e continua `flex-wrap` acima (a catraca do #2745 segue de pé);
+ *   - no celular a linha tem UM gatilho de menu, não dois;
  *   - só quatro abas aparecem na linha; as três de histórico existem na mesma
  *     árvore, escondidas por CSS e alcançáveis pelo menu de situação;
- *   - os filtros nascem FORA do fluxo (`fixed`) e fechados (`max-md:hidden`),
- *     com os mesmos controles de antes dentro da gaveta;
+ *   - os filtros moram num `Sheet` (diálogo Radix): fechado não existe na
+ *     árvore; aberto tem nome, prende o foco e fecha com Esc;
  *   - o contador virou selo (não texto solto).
  *
- * A altura em pixel é assunto de browser real (Playwright); aqui a sabotagem
- * que reprova é voltar o layout: tirar o grid, devolver as sete abas à linha
- * ou fazer os filtros nascerem abertos deixa este arquivo vermelho.
+ * A altura e a largura em pixel são assunto de browser real (Playwright); aqui
+ * a sabotagem que reprova é voltar o layout: colunas iguais, as sete abas na
+ * linha, o segundo gatilho de volta ou a gaveta feita à mão deixam este
+ * arquivo vermelho.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
@@ -72,6 +84,7 @@ vi.mock("@/hooks/inbox/useConversationTags", () => ({
 vi.mock("@/hooks/contacts/useContactTagVocabulary", () => ({
   useContactTagVocabulary: () => ({ data: [] }),
 }));
+vi.mock("@/app/actions/inbox/abasDaInbox", () => ({ salvarAbasDaInbox: vi.fn() }));
 vi.mock("@/hooks/inbox/useConversationCounts", () => ({
   useConversationCounts: () => ({
     data: { fila: 47, automatico: 12, mine: 8, all: 130, closed: 25, archived: 9, pessoal: 3 },
@@ -97,15 +110,20 @@ function faixa(): HTMLElement {
 }
 
 describe("faixa de abas — uma linha no celular (#5465)", () => {
-  it("abaixo do `md` a faixa é um grid de quatro colunas, sem rolagem", () => {
+  it("abaixo do `md` a faixa é UMA linha de largura natural, sem rolagem", () => {
     comQuery(<InboxFilters value={VALUE} onChange={() => {}} />);
     const classes = faixa().className.split(/\s+/);
-    // O que faz a linha ser UMA: quatro colunas iguais. `flex-wrap` sozinho
-    // (o desenho até aqui) quebrava sete abas em duas linhas em 390px.
-    expect(classes, "a faixa deixou de ser grid no celular: as abas voltam a quebrar em duas linhas").toContain(
-      "max-md:grid",
+    // O que faz a linha ser UMA: `flex-nowrap`. `flex-wrap` sozinho (o desenho
+    // do computador) quebrava sete abas em duas linhas em 390px.
+    expect(classes, "a faixa voltou a quebrar no celular: as abas descem para duas linhas").toContain(
+      "max-md:flex-nowrap",
     );
-    expect(classes).toContain("max-md:grid-cols-4");
+    // Colunas IGUAIS foram medidas a 320 px: 46 px por aba, «Autom…» cortado
+    // enquanto "Fila" sobrava. Largura natural dá a cada aba o que o rótulo pede.
+    expect(classes, "colunas iguais de volta: «Automático» corta a 320 px").not.toContain("max-md:grid-cols-4");
+    for (const aba of screen.getAllByRole("tab")) {
+      expect(aba.className.split(/\s+/)).not.toContain("max-md:w-full");
+    }
     // Sem rolagem: foi a tentativa do #2745 e escondia "Arquivadas" atrás da seta.
     expect(classes).not.toContain("max-md:overflow-x-auto");
     // O computador não mudou: a coluna da lista ainda quebra em vez de esconder.
@@ -140,19 +158,13 @@ describe("faixa de abas — uma linha no celular (#5465)", () => {
     ]);
   });
 
-  it("as três de histórico têm porta própria na linha: o seletor de situação", () => {
-    comQuery(<InboxFilters value={VALUE} onChange={() => {}} />);
-    const botao = screen.getByTestId("menu-de-situacao");
-    // Só no celular: no computador as três já são abas da faixa.
-    expect(botao.className.split(/\s+/)).toContain("md:hidden");
-    expect(botao.getAttribute("aria-label")).toBe("Situação");
-  });
-
-  it("com uma aba de histórico aberta, o seletor diz onde a pessoa está", () => {
+  it("com uma aba de histórico aberta, o menu diz onde a pessoa está", () => {
     comQuery(<InboxFilters value={{ ...VALUE, tab: "archived" }} onChange={() => {}} />);
     // `?filter=archived` no telefone: sem isto, a linha de quatro abas aparece
     // sem nenhuma marcada e ninguém sabe de onde veio a lista.
-    expect(screen.getByTestId("menu-de-situacao").textContent).toContain("Arquivadas");
+    const botao = screen.getByTestId("menu-de-situacao");
+    expect(botao.textContent).toContain("Arquivadas");
+    expect(botao).toHaveAccessibleName("Arquivadas · Situação e abas");
   });
 
   it("o contador é um selo, não número solto ao lado do rótulo", () => {
@@ -176,44 +188,124 @@ describe("faixa de abas — uma linha no celular (#5465)", () => {
   });
 });
 
+describe("um menu só na linha do celular (#5465)", () => {
+  /**
+   * Os botões da linha das abas que EXISTEM abaixo do `md`: tudo o que não é
+   * aba e não está escondido por `max-md:hidden`. O jsdom não aplica CSS, então
+   * a régua é a classe — a mesma que o browser usa para esconder.
+   */
+  function gatilhosDaLinhaNoCelular(): HTMLElement[] {
+    const linha = faixa().parentElement!;
+    return Array.from(linha.querySelectorAll<HTMLElement>("button")).filter((b) => {
+      if (b.getAttribute("role") === "tab") return false;
+      return !b.className.split(/\s+/).includes("max-md:hidden");
+    });
+  }
+
+  it("um gatilho, não dois: o «⋯» do #3313 sai da linha do celular", () => {
+    comQuery(<InboxFilters value={VALUE} onChange={() => {}} />);
+    const gatilhos = gatilhosDaLinhaNoCelular();
+    // Eram dois «⋯» lado a lado, ~60 px que cortavam três rótulos a 320 px.
+    expect(
+      gatilhos.map((b) => b.getAttribute("data-testid")),
+      "voltou um segundo gatilho na linha do celular: a faixa perde a largura que os rótulos pedem",
+    ).toEqual(["menu-de-situacao"]);
+    const unico = screen.getByTestId("menu-de-situacao");
+    expect(unico).toHaveAccessibleName("Situação e abas");
+    // Só no celular: no computador o menu do #3313 segue onde estava.
+    expect(unico.className.split(/\s+/)).toContain("md:hidden");
+    expect(screen.getByTestId("menu-das-abas").className.split(/\s+/)).toContain("max-md:hidden");
+  });
+
+  it("o menu único leva ao histórico E à personalização das abas", async () => {
+    const user = userEvent.setup({ delay: null });
+    const onChange = vi.fn();
+    comQuery(<InboxFilters value={VALUE} onChange={onChange} />);
+
+    await user.click(screen.getByTestId("menu-de-situacao"));
+    const itens = screen.getAllByRole("menuitemradio").map((el) => el.textContent?.match(/^[^\d]+/)?.[0]);
+    expect(itens).toEqual(["Fechadas", "Arquivadas", "Pessoal"]);
+    // A porta do #3313 não pode sumir do celular junto com o gatilho dela.
+    expect(screen.getByRole("menuitem", { name: "Personalizar abas…" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("menuitemradio", { name: /Arquivadas/ }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ tab: "archived" }));
+
+    await user.click(screen.getByTestId("menu-de-situacao"));
+    await user.click(screen.getByRole("menuitem", { name: "Personalizar abas…" }));
+    expect(screen.getByRole("dialog", { name: "Personalizar abas" })).toBeInTheDocument();
+  });
+});
+
 describe("gaveta de filtros (#5465)", () => {
-  it("nasce fechada, fora do fluxo, e o gatilho diz que está fechado", () => {
+  it("nasce fechada: fora da árvore, e o gatilho diz que está fechado", () => {
     comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
     const gatilho = screen.getByTestId("abrir-filtros");
     expect(gatilho.getAttribute("aria-expanded")).toBe("false");
-    expect(gatilho.getAttribute("aria-controls")).toBe("gaveta-de-filtros");
+    expect(gatilho.getAttribute("aria-haspopup")).toBe("dialog");
+    // Fechada, a gaveta não ocupa linha nenhuma entre a busca e as abas.
+    expect(screen.queryByTestId("gaveta-de-filtros"), "a gaveta nasce ABERTA: o topo volta a gastar as linhas de filtro").toBeNull();
+  });
 
-    const gaveta = screen.getByTestId("gaveta-de-filtros");
-    const classes = gaveta.className.split(/\s+/);
-    // `fixed` é o que devolve a altura: fechada, a gaveta não ocupa linha
-    // nenhuma entre a busca e as abas.
-    expect(classes, "a gaveta deixou de ser painel fixo: os filtros voltam a empurrar a lista").toContain(
-      "max-md:fixed",
-    );
-    expect(classes, "a gaveta nasce ABERTA: o topo volta a gastar as linhas de filtro").toContain(
-      "max-md:hidden",
-    );
+  it("abrir traz os filtros num diálogo com nome — inclusive os chips que saíram da busca", async () => {
+    const user = userEvent.setup({ delay: null });
+    comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    const gatilho = screen.getByTestId("abrir-filtros");
+    await user.click(gatilho);
+
+    expect(gatilho.getAttribute("aria-expanded")).toBe("true");
+    const gaveta = screen.getByRole("dialog", { name: "Filtros" });
+    expect(gaveta).toBe(screen.getByTestId("gaveta-de-filtros"));
+    // O gatilho aponta para a gaveta que abriu: é o par que o leitor de tela segue.
+    expect(gatilho.getAttribute("aria-controls")).toBe(gaveta.id);
     // Os controles continuam sendo os mesmos, agora dentro da gaveta.
     expect(within(gaveta).getByLabelText("Filtrar por número de WhatsApp")).toBeInTheDocument();
     expect(within(gaveta).getByTestId("filtro-de-fila")).toBeInTheDocument();
-  });
-
-  it("abrir traz os filtros para a gaveta — inclusive os chips que saíram da busca", () => {
-    comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
-    const gatilho = screen.getByTestId("abrir-filtros");
-    fireEvent.click(gatilho);
-
-    expect(gatilho.getAttribute("aria-expanded")).toBe("true");
-    const gaveta = screen.getByTestId("gaveta-de-filtros");
-    expect(gaveta.className).not.toContain("max-md:hidden");
-    expect(gaveta.getAttribute("data-aberta")).toBe("");
-
     // "Não lidos" e "Grupos" moram aqui no celular: é o que tira a segunda
     // fileira de chips de cima da lista.
     const naoLidos = within(gaveta).getByRole("button", { name: "Não lidos" });
     expect(naoLidos.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(naoLidos);
-    expect(within(gaveta).getByRole("button", { name: "Não lidos" })).toBeInTheDocument();
+  });
+
+  it("Esc fecha a gaveta e devolve o foco ao botão «Filtros»", async () => {
+    const user = userEvent.setup({ delay: null });
+    comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    const gatilho = screen.getByTestId("abrir-filtros");
+    await user.click(gatilho);
+    expect(screen.getByTestId("gaveta-de-filtros")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    // Medido no celular com a gaveta feita à mão: Esc não fazia nada.
+    expect(screen.queryByTestId("gaveta-de-filtros"), "Esc não fecha a gaveta de filtros").toBeNull();
+    expect(gatilho.getAttribute("aria-expanded")).toBe("false");
+    // O Radix devolve o foco num `setTimeout(0)` ao desmontar o diálogo.
+    await waitFor(() => expect(document.activeElement).toBe(gatilho));
+  });
+
+  it("o foco fica preso na gaveta aberta — o Tab não sai para a lista", async () => {
+    const user = userEvent.setup({ delay: null });
+    comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    await user.click(screen.getByTestId("abrir-filtros"));
+    const gaveta = screen.getByTestId("gaveta-de-filtros");
+    expect(gaveta.contains(document.activeElement)).toBe(true);
+
+    // Medido no celular: no 7º Tab o foco saía para as abas e a lista. Doze
+    // Tabs passam do último controle e dão a volta.
+    const fora: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      await user.tab();
+      if (!gaveta.contains(document.activeElement)) fora.push(`Tab ${i + 1}: ${document.activeElement?.outerHTML.slice(0, 60)}`);
+    }
+    expect(fora, "o foco escapou da gaveta de filtros").toEqual([]);
+  });
+
+  it("o X fecha a gaveta e devolve o estado de repouso", async () => {
+    const user = userEvent.setup({ delay: null });
+    comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    await user.click(screen.getByTestId("abrir-filtros"));
+    await user.click(within(screen.getByTestId("gaveta-de-filtros")).getByRole("button", { name: "Fechar" }));
+    expect(screen.queryByTestId("gaveta-de-filtros")).toBeNull();
+    expect(screen.getByTestId("abrir-filtros").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("o botão mostra QUANTOS filtros estão ligados — a porta não é cega", () => {
@@ -231,17 +323,11 @@ describe("gaveta de filtros (#5465)", () => {
     expect(gatilho.className).toContain("bg-accent");
   });
 
-  it("o X fecha a gaveta e devolve o estado de repouso", () => {
-    comQuery(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
-    fireEvent.click(screen.getByTestId("abrir-filtros"));
-    fireEvent.click(screen.getByRole("button", { name: "Fechar filtros" }));
-    expect(screen.getByTestId("gaveta-de-filtros").className).toContain("max-md:hidden");
-    expect(screen.getByTestId("abrir-filtros").getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("a busca continua no topo, fora da gaveta", () => {
+  it("a busca continua no topo, fora da gaveta", async () => {
+    const user = userEvent.setup({ delay: null });
     comQuery(<InboxFilters value={VALUE} onChange={() => {}} />);
     const busca = screen.getByLabelText("Buscar conversas");
+    await user.click(screen.getByTestId("abrir-filtros"));
     const gaveta = screen.getByTestId("gaveta-de-filtros");
     expect(gaveta.contains(busca)).toBe(false);
   });
