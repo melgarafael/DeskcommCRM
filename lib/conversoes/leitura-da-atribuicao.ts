@@ -1,5 +1,6 @@
 /**
- * Ler de qual anúncio o contato veio — o outro lado da 0164.
+ * Ler o clique que identifica a conversão. O Google usa o retrato capturado
+ * no nascimento do negócio; a Meta conserva o primeiro toque do contato.
  *
  * A 0164 (`lib/leads/atribuicao-de-anuncio.ts`) ESTAMPA a atribuição no contato,
  * com guarda de primeiro toque e merge atômico no banco. Este arquivo é o
@@ -15,6 +16,8 @@ import {
   lerIdentificadoresGoogle,
   type IdentificadoresGoogle,
 } from "@/lib/plataformas-de-anuncio/google/identificadores";
+import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
+import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
@@ -29,15 +32,38 @@ export interface AtribuicaoParaEnvio {
    * Presente quando o clique foi capturado na PÁGINA (formulário): a identidade
    * que a plataforma casa é o `fbc`/`fbp` do navegador, e não o `ctwa_clid` da
    * conversa. Vem de `source_metadata` — `ad_click_source: "site"` marca a
-   * captura, e as duas chaves são o que o formulário mandou.
+   * captura, e as duas chaves são o que o formulário mandou. No lead que veio
+   * pelo link da página, o `fbc` é o que a estampa montou a partir do `fbclid`
+   * e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
    */
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
   identificadoresGoogle?: IdentificadoresGoogle;
+  /** Customer ID estampado junto com o clique que será enviado. */
+  contaGoogleDoClique?: string;
+  /** Compatibilidade anterior ao snapshot; o consumidor ainda precisa provar uma única conta. */
+  googleDoContatoLegado?: true;
 }
 
 export type LeituraDeAtribuicao =
   | { temAtribuicao: true; atribuicao: AtribuicaoParaEnvio }
-  | { temAtribuicao: false; motivo: "sem_contato" | "sem_atribuicao" | "plataforma_desconhecida" };
+  | {
+      temAtribuicao: false;
+      motivo:
+        | "sem_contato"
+        | "sem_atribuicao"
+        | "plataforma_desconhecida"
+        | "origem_google_do_negocio_ausente";
+    };
+
+/** Purchase conserva o contrato Meta, mas não atribui uma recompra Google ao primeiro toque do contato. */
+export async function lerAtribuicaoDaVenda(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactId: string | null,
+  negocio: { source_metadata?: unknown },
+): Promise<LeituraDeAtribuicao> {
+  return lerAtribuicao(admin, organizationId, contactId, negocio, true);
+}
 
 /**
  * ⚠️ FILTRA `organization_id` MESMO TENDO O ID DO CONTATO. O chamador é um
@@ -50,29 +76,76 @@ export async function lerAtribuicao(
   admin: SupabaseClient,
   organizationId: string,
   contactId: string | null,
+  negocioDaEtapaGoogle?: { source_metadata?: unknown },
+  venda = false,
 ): Promise<LeituraDeAtribuicao> {
   if (!contactId) return { temAtribuicao: false, motivo: "sem_contato" };
 
-  const { data, error } = await admin
+  const { data: linha, error } = await admin
     .from("contacts")
-    .select("phone_number, source_metadata")
+    .select(negocioDaEtapaGoogle && !venda ? "phone_number" : "phone_number, source_metadata")
     .eq("id", contactId)
     .eq("organization_id", organizationId)
-    .maybeSingle();
+    .maybeSingle<{ phone_number: string | null; source_metadata?: unknown }>();
 
   if (error) throw new Error("Não foi possível ler a origem do contato.");
-  if (!data) return { temAtribuicao: false, motivo: "sem_contato" };
-
-  const linha = data as { phone_number: string | null; source_metadata: unknown };
+  if (!linha) return { temAtribuicao: false, motivo: "sem_contato" };
+  let metadata = negocioDaEtapaGoogle
+    ? negocioDaEtapaGoogle.source_metadata
+    : linha.source_metadata;
+  let googleDoContatoLegado = false;
+  if (venda) {
+    const origemDoNegocio = registroDeMetadata(metadata);
+    const origemDoContato = registroDeMetadata(linha.source_metadata);
+    if (origemDoNegocio.ad_platform !== "google_ads") {
+      if (origemDoContato.ad_platform === "google_ads") {
+        // Este JSON também guarda dados operacionais (canal, movimentação de
+        // funil). Só um carimbo de origem impede a compatibilidade legada.
+        if (
+          ["ad_platform", "ad_source_id", "utm_source", "google_customer_id"].some((chave) =>
+            Object.hasOwn(origemDoNegocio, chave),
+          )
+        )
+          return { temAtribuicao: false, motivo: "origem_google_do_negocio_ausente" };
+        googleDoContatoLegado = true;
+      }
+      metadata = linha.source_metadata;
+    }
+  }
   const meta =
-    linha.source_metadata && typeof linha.source_metadata === "object"
-      ? (linha.source_metadata as Record<string, unknown>)
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata as Record<string, unknown>)
       : {};
+
+  // Origem DEDUZIDA pelo horário do clique (`lib/leads/origem-por-horario.ts`)
+  // é palpite: serve para a ficha e para o relatório, nunca para conversão. A
+  // estampa dela grava `ad_platform: "site"` com as UTMs do clique, e sem esta
+  // guarda um `utm_source` da Meta mandaria a venda de quem talvez nem tenha
+  // visto o anúncio (#5190). É a mesma regra que deixa o clique do Google fora
+  // da dedução: conversão não se manda por palpite.
+  if (meta.origem_inferida_por === "horario") {
+    return { temAtribuicao: false, motivo: "sem_atribuicao" };
+  }
 
   const clique = typeof meta.ad_source_id === "string" ? meta.ad_source_id.trim() : "";
   const telefone = linha.phone_number ? linha.phone_number.replace(/\D/g, "") || null : null;
 
-  const fbc = typeof meta.fbc === "string" && meta.fbc.trim() !== "" ? meta.fbc.trim() : null;
+  const fbcGravado =
+    typeof meta.fbc === "string" && meta.fbc.trim() !== "" ? meta.fbc.trim() : null;
+  // A estampa da página grava o `fbc` junto do `fbclid` (`estamparOrigemDaPagina`).
+  // Quem foi estampado ANTES disso (#5190) tem só o `fbclid`: o `fbc` é montado
+  // aqui com `origem_capturada_em`, a hora em que a mensagem com o código foi
+  // lida, que é a mais próxima do clique que aquele contato guarda. Nunca com a
+  // hora da venda. `fbclid` que pode ter sido cortado em 200 e origem deduzida
+  // pelo horário ficam sem `fbc` e seguem só com o telefone.
+  const fbc =
+    fbcGravado ??
+    (meta.origem_inferida_por === "horario"
+      ? null
+      : fbcDoCliqueDaPagina(
+          meta.fbclid,
+          typeof meta.origem_capturada_em === "string" ? meta.origem_capturada_em : null,
+        ));
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
 
   // Quem chegou pela PÁGINA é reportado SEM clique — o `ctwa_clid` é o formato
@@ -124,12 +197,17 @@ export async function lerAtribuicao(
       : null;
   if (meta.ad_platform === "google_ads" && !ids)
     return { temAtribuicao: false, motivo: "sem_atribuicao" };
+  if (negocioDaEtapaGoogle && ids && clique !== (ids.gclid ?? ids.gbraid ?? ids.wbraid))
+    return { temAtribuicao: false, motivo: "sem_atribuicao" };
+  const conta = ids ? idDaContaGoogle.safeParse(meta.google_customer_id).data : undefined;
 
   return {
     temAtribuicao: true,
     atribuicao: {
       plataforma: meta.ad_platform,
       ...(ids ? { identificadoresGoogle: ids } : {}),
+      ...(conta ? { contaGoogleDoClique: conta } : {}),
+      ...(googleDoContatoLegado ? { googleDoContatoLegado: true as const } : {}),
       cliqueDeOrigem: clique,
       // Só dígitos: a plataforma exige E.164 sem `+` nem separadores ANTES do
       // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
@@ -138,10 +216,73 @@ export async function lerAtribuicao(
   };
 }
 
+/** Com uma única conta, o destino pode ser a gerente e o clique vir da conta filha. */
+export async function motivoDeContaDaEtapaGoogle(
+  admin: SupabaseClient,
+  organizationId: string,
+  contaDoClique: string | undefined,
+  contaDeDestino: string | undefined,
+  destinoExplicito = false,
+) {
+  const destino = idDaContaGoogle.safeParse(contaDeDestino).data;
+  if (!destino) return "credencial_incompleta";
+  if (contaDoClique === destino) return null;
+  if (destinoExplicito)
+    return contaDoClique ? "conta_google_do_clique_divergente" : "conta_google_do_clique_ausente";
+
+  if (!(await haOutraContaGoogle(admin, organizationId, destino))) return null;
+  return contaDoClique ? "conta_google_do_clique_divergente" : "conta_google_do_clique_ausente";
+}
+
+/** Todas as contas configuradas contam, inclusive destinos pausados. */
+export async function haOutraContaGoogle(
+  admin: SupabaseClient,
+  organizationId: string,
+  destino: string,
+): Promise<boolean> {
+  const { data: outraConta, error } = await admin
+    .from("google_ads_reporting_accounts")
+    .select("customer_id")
+    .eq("organization_id", organizationId)
+    .neq("customer_id", destino)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error("Não foi possível verificar as contas de relatório do Google Ads.");
+  if (outraConta) return true;
+  for (const tabela of [
+    "google_ads_conversion_rules",
+    "google_ads_purchase_destinations",
+  ] as const) {
+    const { data, error: erroDestino } = await admin
+      .from(tabela)
+      .select("google_customer_id")
+      .eq("organization_id", organizationId)
+      .neq("google_customer_id", destino)
+      .limit(1)
+      .maybeSingle();
+    if (erroDestino) throw new Error("Não foi possível verificar os destinos do Google Ads.");
+    if (data) return true;
+  }
+  return false;
+}
+
+function registroDeMetadata(metadata: unknown): Record<string, unknown> {
+  return metadata && typeof metadata === "object" && !Array.isArray(metadata)
+    ? (metadata as Record<string, unknown>)
+    : {};
+}
+
 /**
  * Os `utm_source` que significam "anúncio da Meta". Lista fechada e explícita:
  * quem monta o link escolhe o texto, e casar por "contém face" pegaria
  * `facebook_organico` e mandaria venda orgânica para a conta de anúncios.
+ *
+ * `an`, `th` e `msg` são o que a Meta escreve quando o link do anúncio usa
+ * `utm_source={{site_source_name}}` e a entrega sai pela Audience Network, pelo
+ * Threads ou pelo Messenger (`fb` e `ig` são os outros dois valores da mesma
+ * macro). Sem eles, o lead da página que clicou num anúncio entregue nessas
+ * posições caía em `sem_atribuicao` (#5190). Continuam sendo valores exatos,
+ * nunca prefixo.
  */
 export const UTM_SOURCES_DA_META: ReadonlySet<string> = new Set([
   "meta",
@@ -149,6 +290,9 @@ export const UTM_SOURCES_DA_META: ReadonlySet<string> = new Set([
   "fb",
   "instagram",
   "ig",
+  "an",
+  "th",
+  "msg",
 ]);
 
 function utmDaMeta(valor: unknown): boolean {

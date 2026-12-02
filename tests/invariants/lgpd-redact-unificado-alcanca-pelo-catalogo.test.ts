@@ -252,6 +252,14 @@ const DECISOES: Record<string, Decisao> = {
     razao: "9220 (#4075) + 9248: o texto do comentário e quem o escreveu (author_id, author_username, author_name) saem na virada de is_anonymized pelo gatilho fn_reply_redact (a porta da 0391/0494, a mesma de ai_reply_drafts); a LINHA fica porque a chave única (org, provider, external_id) é a trava de reentrega do provedor e o vínculo com o post é o histórico do gatilho.",
   },
   // ── redigir pela virada de is_anonymized (gatilho) ────────────────────────
+  vendas_registradas: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9449 (#5087): `observacao` é texto livre sobre o cliente e as tags podem nomeá-lo — " +
+      "`trg_vendas_do_contato_anonimizado`, em `contacts` AFTER UPDATE OF is_anonymized, zera as duas. " +
+      "Valor, moeda e dia FICAM: são o registro do dinheiro, e o painel de vendas continua somando.",
+  },
   mensagens_agendadas: {
     decidida: "redigir",
     caminho: "gatilho",
