@@ -9,8 +9,8 @@ O que este runbook **não** é: instalação nova. Para instalação do zero, o 
 o `install-single-server.sh` ([`.agents/skills/deskcomm-instalar/references/supabase-local.md`](../../.agents/skills/deskcomm-instalar/references/supabase-local.md)).
 **Não rode o `install-single-server.sh` numa instalação com dados**: ele termina sempre no
 `install.sh --yes`, que grava um dono novo e aplica o schema. Com o schema aplicado, o `restore.sh`
-recusa o backup, porque só restaura em banco vazio (`hostgator-setup-kit/restore.sh:6-7` e
-`hostgator-setup-kit/restore.sh:66-67`).
+recusa o backup, porque só restaura em banco vazio (`hostgator-setup-kit/restore.sh:69-93`: conta
+as tabelas de `public` e para se houver alguma).
 
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o
 kit já tem. Cada passo diz o que conferir antes de seguir.
@@ -56,8 +56,8 @@ ss -tlnp | grep -E ':(80|443|8000) '
 - **Versão:** `git describe` tem de responder uma tag (`v1.125.0`, por exemplo). Sem tag, rode antes
   `bash hostgator-setup-kit/update.sh` para a instalação ficar numa versão publicada.
 - **Proxy:** `REVERSE_PROXY=cloudflared` não combina com o single-server (quem publica as APIs do
-  Supabase é o Caddy). Com Traefik da hospedagem, leia antes o trecho `REVERSE_PROXY=traefik` do
-  `hostgator-setup-kit/install-single-server.sh`: ele grava chaves a mais no `.env` do Supabase.
+  Supabase é o Caddy). Com Traefik da hospedagem (`REVERSE_PROXY=traefik`), o passo 2 grava as
+  chaves a mais no `.env` do Supabase, como o `hostgator-setup-kit/install-single-server.sh`.
 - **Porta 8000 ocupada:** escolha outra (por exemplo 8001) e use-a no passo 2.
 - **Janela de manutenção:** do passo 1.3 ao passo 5 o CRM fica **parado** (ninguém entra, o agente
   não responde). Avise a equipe. O tempo depende do tamanho do banco e dos anexos; não foi
@@ -86,7 +86,14 @@ O download dos anexos usa o [Supabase CLI](https://supabase.com/docs/guides/loca
 Ele pode rodar na VPS ou na sua máquina (aí, leve a pasta para a VPS com `scp` e compare o
 `sha256sum` dos dois lados).
 
+Os comandos de Storage abaixo estão na forma da CLI v2 (`supabase storage ... --experimental
+ss:///`), a da [documentação da CLI](https://supabase.com/docs/reference/cli/supabase-storage) quando
+este runbook foi escrito; eles **não foram rodados** contra um projeto da nuvem. Anote a versão. Se
+a sua recusar `--experimental` ou o `ss:///`, a forma certa para ela está em
+`supabase storage cp --help`.
+
 ```bash
+supabase --version                               # anote; os comandos abaixo são da v2
 supabase login                                   # abre o navegador para autorizar
 supabase link --project-ref <ref-do-projeto>     # o ref está na URL do painel
 supabase storage ls --experimental ss:///        # lista os buckets do projeto
@@ -117,15 +124,18 @@ os anexos (`hostgator-setup-kit/backup.sh:132-148`) — eles vêm no passo 1.5.
 Para cada bucket listado no passo 1.2:
 
 ```bash
-mkdir -p storage-nuvem
-supabase storage cp --experimental -r ss:///<bucket> storage-nuvem/
-find storage-nuvem -maxdepth 1 -type d        # uma pasta por bucket
-find storage-nuvem/<bucket> -type f | wc -l   # quantos arquivos vieram
+mkdir -p "$HOME/storage-nuvem"
+supabase storage cp --experimental -r ss:///<bucket> "$HOME/storage-nuvem/"
+find "$HOME/storage-nuvem" -maxdepth 1 -type d        # uma pasta por bucket
+find "$HOME/storage-nuvem/<bucket>" -type f | wc -l   # quantos arquivos vieram
 ```
 
+A cópia fica **fora** da pasta do clone de propósito: dentro dela, a árvore do git fica suja e a
+atualização do passo 5 sobe o app sem a revisão carimbada (`APP_REVISION` vazio).
+
 Anote a contagem de cada bucket: ela é conferida no passo 7. Se o `cp` gravou os arquivos direto em
-`storage-nuvem/` (sem a pasta do bucket), mova-os para `storage-nuvem/<bucket>/` antes de seguir —
-o passo 6 tira o nome do bucket do primeiro nível de pasta.
+`~/storage-nuvem/` (sem a pasta do bucket), mova-os para `~/storage-nuvem/<bucket>/` antes de
+seguir — o passo 6 tira o nome do bucket do primeiro nível de pasta.
 
 ## 2. Subir o Supabase local sem o install.sh
 
@@ -133,9 +143,18 @@ Este passo repete, à mão, a parte do `hostgator-setup-kit/install-single-serve
 **antes** do `install.sh --yes` (do `mkdir -p "$RUNTIME_DIR"` até o `dc_supabase up -d --wait`).
 Quando este runbook e o instalador discordarem, vale o instalador.
 
+Primeiro, a guarda de outra cópia do repo. Ela é um bloco só dela porque, colada no terminal, não
+tem como interromper o que vem depois:
+
 ```bash
 source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env
-recusar_supabase_de_outra_arvore || echo "PARE: há um Supabase de outra cópia do repo nesta VPS"
+recusar_supabase_de_outra_arvore && echo "ok: pode seguir"
+```
+
+**Só siga se aparecer `ok: pode seguir`.** Se aparecer uma mensagem sobre contêineres criados por
+outra cópia do repo, há um Supabase de outra pasta nesta VPS: pare aqui e resolva isso antes.
+
+```bash
 DOMINIO="$DOMAIN"                              # o domínio do CRM, já gravado no .env
 REDE="$(nome_do_projeto_atual)_supabase"
 SHA="$(sed -n 's/^readonly SUPABASE_SETUP_SHA256="\(.*\)"/\1/p' hostgator-setup-kit/install-single-server.sh)"
@@ -143,20 +162,34 @@ echo "dominio=$DOMINIO rede=$REDE ref=$SUPABASE_REF sha=$SHA"
 ```
 
 Os três valores precisam aparecer preenchidos. Depois, baixe e confira o instalador oficial do
-Supabase **na mesma ref** que o kit fixa:
+Supabase **na mesma ref** que o kit fixa. Ele **gera** os segredos (`JWT_SECRET`, `ANON_KEY`,
+`SERVICE_ROLE_KEY`, `POSTGRES_PASSWORD`), então roda **uma vez só**: se `.runtime/supabase/.env` já
+existe (você está repetindo este passo), o bloco não o roda de novo — igual ao
+`hostgator-setup-kit/install-single-server.sh`. Rodar de novo gravaria segredos que não batem com o
+banco já criado em `volumes/db/data` nem com o `.env` do CRM do passo 3.
 
 ```bash
 mkdir -p .runtime && chmod 700 .runtime
-curl -fsSL --max-time 30 "https://raw.githubusercontent.com/supabase/supabase/${SUPABASE_REF}/docker/setup.sh" -o /tmp/supabase-setup.sh
-echo "$SHA  /tmp/supabase-setup.sh" | sha256sum -c -       # tem de dizer OK
-( umask 077; : > .runtime/supabase-setup.log )
-( umask 022; sh /tmp/supabase-setup.sh -y --skip-deps --ref "$SUPABASE_REF" --project-dir .runtime/supabase ) \
-  >> .runtime/supabase-setup.log 2>&1 && echo "setup ok"
-rm -f /tmp/supabase-setup.sh
+if [ -f .runtime/supabase/.env ]; then
+  echo "o Supabase local já foi preparado: o setup.sh NÃO roda de novo (os segredos ficam)"
+else
+  curl -fsSL --max-time 30 "https://raw.githubusercontent.com/supabase/supabase/${SUPABASE_REF}/docker/setup.sh" -o /tmp/supabase-setup.sh
+  if echo "$SHA  /tmp/supabase-setup.sh" | sha256sum -c -; then
+    ( umask 077; : > .runtime/supabase-setup.log )
+    ( umask 022; sh /tmp/supabase-setup.sh -y --skip-deps --ref "$SUPABASE_REF" --project-dir .runtime/supabase ) \
+      >> .runtime/supabase-setup.log 2>&1 && echo "setup ok" || echo "setup FALHOU: veja .runtime/supabase-setup.log"
+  else
+    echo "o setup.sh baixado não confere com o SHA-256 do kit: não rode"
+  fi
+  rm -f /tmp/supabase-setup.sh
+fi
 ```
 
-O log tem as chaves geradas: **não compartilhe**. O `umask 022` é de propósito (o porquê está no
-instalador). Agora o arquivo do kit, a rede privada e a configuração do `.env` do Supabase:
+Siga só com `setup ok` (ou com a linha de "já foi preparado"). Se o `setup.sh` falhou **nesta
+primeira vez**, o banco local ainda não tem nada: apague a pasta inteira com
+`sudo rm -rf .runtime/supabase` e repita o bloco. Depois do passo 4, não — aí ela tem o banco. O log tem as chaves geradas: **não
+compartilhe**. O `umask 022` é de propósito (o porquê está no instalador). Agora o arquivo do kit,
+a rede privada e a configuração do `.env` do Supabase:
 
 ```bash
 cp hostgator-setup-kit/supabase-single-server.override.yml .runtime/supabase/docker-compose.deskcomm.yml
@@ -171,13 +204,33 @@ set_env_var "$SB" ENABLE_EMAIL_AUTOCONFIRM false
 set_env_var "$SB" PROXY_DOMAIN "$DOMINIO"
 set_env_var "$SB" CERTBOT_EMAIL "admin@${DOMINIO}"
 set_env_var "$SB" SINGLE_SERVER_NETWORK "$REDE"
-set_env_var "$SB" TRAEFIK_ENABLE false          # com Traefik: ver o ramo traefik do instalador
-set_env_var "$SB" COMPOSE_FILE "docker-compose.yml:docker-compose.deskcomm.yml"
+ARQUIVOS="docker-compose.yml:docker-compose.deskcomm.yml"
+if [ "${REVERSE_PROXY:-caddy}" = "traefik" ]; then
+  # o Traefik da hospedagem publica /auth/v1, /rest/v1… do Supabase (#2099)
+  set_env_var "$SB" TRAEFIK_ENABLE true
+  set_env_var "$SB" TRAEFIK_HOST "$DOMINIO"
+  set_env_var "$SB" TRAEFIK_ENTRYPOINT "${TRAEFIK_ENTRYPOINT:-websecure}"
+  set_env_var "$SB" TRAEFIK_CERTRESOLVER "${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+  if [ -n "${TRAEFIK_NETWORK:-}" ]; then   # Traefik em bridge (Coolify, Dokploy)
+    cp hostgator-setup-kit/supabase-single-server.traefik.yml .runtime/supabase/docker-compose.deskcomm-traefik.yml
+    set_env_var "$SB" TRAEFIK_NETWORK "$TRAEFIK_NETWORK"
+    ARQUIVOS="${ARQUIVOS}:docker-compose.deskcomm-traefik.yml"
+  fi
+else
+  set_env_var "$SB" TRAEFIK_ENABLE false
+fi
+set_env_var "$SB" COMPOSE_FILE "$ARQUIVOS"
 set_env_var "$SB" COMPOSE_PROJECT_NAME "$(projeto_do_supabase)"
 # só se a porta 8000 estiver ocupada:
 # set_env_var "$SB" API_GW_HTTP_PORT 8001
 dc_supabase up -d --wait && dc_supabase ps
 ```
+
+Com `REVERSE_PROXY=traefik`, o bloco faz o mesmo que o ramo traefik do instalador: liga a rota do
+Traefik para as APIs do Supabase. Entrypoint e certresolver fora do padrão (`websecure`,
+`letsencrypt`) e a rede do Traefik em bridge (`TRAEFIK_NETWORK`) vêm do ambiente: exporte-os antes
+do bloco, se a sua hospedagem usa outros. Sem a rota, `/auth/v1` cai no CRM, que devolve 307 para
+`/login`, e ninguém entra.
 
 Todos os serviços têm de estar `running`/`healthy`. O banco local nasce **vazio** de tabelas do
 produto, e é isso que o `restore.sh` exige:
@@ -208,17 +261,24 @@ set_env_var .env SUPABASE_SERVICE_ROLE_KEY "$(valor_do_env "$SB" SERVICE_ROLE_KE
 set_env_var .env SUPABASE_DB_URL "postgresql://postgres:${SENHA_URI}@supabase-db:5432/postgres"
 ```
 
-Confira as linhas que **não podem** continuar apontando para a nuvem:
+Agora apague as linhas que **não podem** continuar apontando para a nuvem, e confira:
 
 ```bash
-grep -nE '^(SUPABASE_DB_ADMIN_URL|SUPABASE_DOCKER_NETWORK|SUPABASE_SSL_ROOT_CERT)=' .env
+sed -i -E '/^(SUPABASE_DB_ADMIN_URL|SUPABASE_DOCKER_NETWORK|SUPABASE_SSL_ROOT_CERT)=/d' .env
+grep -c '^SUPABASE_DB_ADMIN_URL=' .env                                      # tem de dar 0
+grep -cE '^(SUPABASE_DOCKER_NETWORK|SUPABASE_SSL_ROOT_CERT)=' .env          # tem de dar 0
 ```
 
-- `SUPABASE_DB_ADMIN_URL` com a string da nuvem **tem de sair** (apague a linha): ela vence a
-  `SUPABASE_DB_URL` em todo backup, restore e atualização (`url_do_schema` em
-  `hostgator-setup-kit/_common.sh`), e o restore iria para a nuvem.
+**Não siga para o passo 4 sem os dois `0`.** O porquê:
+
+- `SUPABASE_DB_ADMIN_URL` com a string da nuvem vence a `SUPABASE_DB_URL` em todo backup, restore e
+  atualização (`url_do_schema` em `hostgator-setup-kit/_common.sh`). O `restore.sh` ainda recusaria
+  (o banco da nuvem não está vazio), mas o `update.sh --force` do passo 5 reaplica o baseline por
+  essa URL, ou seja, **no projeto da nuvem**.
 - `SUPABASE_DOCKER_NETWORK` e `SUPABASE_SSL_ROOT_CERT` são de outros arranjos (Supabase próprio em
-  outra pasta, CA da nuvem). Se existirem, apague-as também — o `.env.nuvem` guarda os valores.
+  outra pasta, CA da nuvem).
+
+O `.env.nuvem` do passo 1.1 já guarda os valores apagados; por isso o `sed` não deixa outra cópia.
 
 O resto do `.env` (domínio, WhatsApp, chave de criptografia das credenciais, IA, SMTP) **fica como
 está**: é ele que abre o que o dump traz cifrado.
@@ -273,16 +333,15 @@ API do Storage local (a mesma que o CRM usa), um a um, com a chave `service_role
 ```bash
 source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env
 CHAVE="$SUPABASE_SERVICE_ROLE_KEY"
-cd storage-nuvem
-find . -type f | while IFS= read -r f; do
-  rel="${f#./}"; bucket="${rel%%/*}"; caminho="${rel#*/}"
+ORIGEM="$HOME/storage-nuvem"
+find "$ORIGEM" -type f | while IFS= read -r f; do
+  rel="${f#"$ORIGEM"/}"; bucket="${rel%%/*}"; caminho="${rel#*/}"
   caminho_url="$(printf '%s' "$caminho" | jq -sRr 'split("/") | map(@uri) | join("/")')"
   curl -fsS -o /dev/null -X POST "${SUPABASE_INTERNAL_URL}/storage/v1/object/${bucket}/${caminho_url}" \
     -H "Authorization: Bearer ${CHAVE}" -H "apikey: ${CHAVE}" -H "x-upsert: true" \
     -H "Content-Type: $(file -b --mime-type "$f")" --data-binary @"$f" \
     || echo "FALHOU: $rel"
 done
-cd ..
 ```
 
 Toda linha `FALHOU:` é um arquivo que não entrou. As causas comuns são o tipo do arquivo fora do que
@@ -349,7 +408,7 @@ a nuvem não é tocada por estes comandos. Depois, volte ao passo 4.
 3. **2FA:** se alguém não conseguir passar da verificação em duas etapas, remova o fator dele com
    `bash hostgator-setup-kit/reset-mfa.sh <email>` e ele cadastra outro.
 4. **O projeto da nuvem:** deixe-o como está por alguns dias, como caminho de volta (passo 8). Só
-   pause ou apague depois de conferir que nada faltou. A pasta `storage-nuvem/` e o `.env.nuvem`
+   pause ou apague depois de conferir que nada faltou. A pasta `~/storage-nuvem/` e o `.env.nuvem`
    podem sair junto: o `.env.nuvem` tem as chaves do projeto da nuvem.
 5. **Atualizar** é pela tela ou `update.sh`, como antes; no single-server ele também leva o
    Supabase local até a versão fixada pelo kit. O resto da operação está em `supabase-local.md`.
