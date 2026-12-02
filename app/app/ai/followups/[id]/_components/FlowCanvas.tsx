@@ -69,6 +69,10 @@ import { SkillNode } from "./nodes/SkillNode";
 
 const EMPTY_GRAPH: FlowGraph = { nodes: [], edges: [] };
 const DND_MIME = "application/x-followup-node-type";
+// #5464 — um só enquadramento para abrir o fluxo, «Organizar» e o botão de
+// encaixar do painel de zoom: com opções diferentes, o mesmo grafo aparece em
+// dois lugares, e o botão do painel voltaria a ampliar um nó só a 2x.
+const ENQUADRAMENTO = { padding: 0.2, maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO };
 
 // Defined outside the component — React Flow warns (and re-mounts nodes) if
 // nodeTypes is a fresh object every render.
@@ -323,7 +327,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
       }),
     );
     window.setTimeout(() => {
-      void fitView({ padding: 0.2, duration: 200, maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO });
+      void fitView({ ...ENQUADRAMENTO, duration: 200 });
     }, 0);
   }, [nodes, liveGraph, setNodes, fitView]);
 
@@ -408,10 +412,10 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
             // medido; com o teto em 1:1 ele aparece no tamanho real, centrado,
             // e não cobre a coluna do painel de zoom no canto inferior esquerdo
             // (o painel fica em z-index 5 e engolia o toque no cartão).
-            fitViewOptions={{ padding: 0.2, maxZoom: MAX_ZOOM_DO_ENQUADRAMENTO }}
+            fitViewOptions={ENQUADRAMENTO}
           >
             <Background />
-            <Controls />
+            <Controls fitViewOptions={ENQUADRAMENTO} />
           </ReactFlow>
           <Button
             type="button"
