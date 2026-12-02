@@ -1,5 +1,5 @@
 -- manifest: **O pedido, o pedido de titular, a fila de fusão e o aquecimento de canal leem sem pagar a regra de escrita (#5422).** Nas quatro tabelas a policy `for all` somava, por OR, `fn_is_platform_admin_full()` — `security definer` avaliada uma vez por LINHA — a toda leitura; ela vira três policies por comando (`*_write` no update com o mesmo USING/WITH CHECK, mais `*_insert` e `*_delete`), e a leitura fica só com a policy de SELECT que já existia, porque o USING da `for all` era subconjunto dela em toda linha e todo papel. Nenhuma decisão de acesso muda; some o custo da função na leitura. Idempotente; espelho no apêndice do `baseline.sql`.
--- 9529: o pedido, o pedido de titular, a fila de fusão e o aquecimento de canal
+-- 9622: o pedido, o pedido de titular, a fila de fusão e o aquecimento de canal
 --       deixam de pagar a regra de escrita na leitura
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────

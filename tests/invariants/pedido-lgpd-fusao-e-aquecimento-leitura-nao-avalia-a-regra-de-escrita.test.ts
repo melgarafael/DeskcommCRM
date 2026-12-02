@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * O PEDIDO, O PEDIDO DE TITULAR, A FILA DE FUSÃO E O AQUECIMENTO DE CANAL
- * DEIXAM DE PAGAR A REGRA DE ESCRITA NA LEITURA (migration 9529, #5422, fatia 9).
+ * DEIXAM DE PAGAR A REGRA DE ESCRITA NA LEITURA (migration 9622, #5422, fatia 9).
  *
  * As policies de escrita destas quatro tabelas não declaravam `for`, logo eram
  * `for all`. `for all` vale também para SELECT, e as permissivas somam por OR:
@@ -341,7 +341,7 @@ function chamadasAposRodar(
   return maior;
 }
 
-describe("9529 — pedido, titular, fusão e aquecimento não pagam a regra de escrita na leitura", () => {
+describe("9622 — pedido, titular, fusão e aquecimento não pagam a regra de escrita na leitura", () => {
   it("nenhuma das 4 tem policy para ALL, e a escrita é insert/update/delete por comando", () => {
     const ruins: string[] = [];
     for (const { tabela, nomes } of FATIA) {
