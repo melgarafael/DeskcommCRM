@@ -190,7 +190,9 @@ function decisao(tabela: string, cmd: string): string {
  * Compara, para o MESMO escopo de cada tabela da fatia, o que a policy VIVA
  * decide e o que as DUAS policies de antes decidiam — COMANDO a COMANDO, com a
  * mesma divisão que o `for all` fazia (INSERT pelo WITH CHECK, UPDATE por
- * USING+WITH CHECK, DELETE pelo USING). As expressões dependem só de
+ * USING+WITH CHECK, DELETE pelo USING). Desde a 9617 o DELETE segue a régua
+ * de papel da escrita, logo é comparado com USING+WITH CHECK, como o UPDATE
+ * (`financeiro-apagar-exige-o-papel-da-escrita` prova por comportamento). As expressões dependem só de
  * `organization_id`: o universo é todo escopo alcançável, avaliado nas duas
  * organizações, então a igualdade vale para toda linha, não só as semeadas. O
  * eixo "dono" das fatias anteriores não existe aqui — nenhuma das 5 policies
@@ -227,7 +229,7 @@ function divergenciasDeAlcance(): string[] {
         || '|' || ((${LEITURA_ANTIGA}) or (${ESCRITA_USING_ANTIGA}))::int
         || '|' || (${ins})::int || '|' || (${checkAntigo})::int
         || '|' || (${upd})::int || '|' || ((${ESCRITA_USING_ANTIGA}) and (${checkAntigo}))::int
-        || '|' || (${del})::int || '|' || (${ESCRITA_USING_ANTIGA})::int
+        || '|' || (${del})::int || '|' || ((${ESCRITA_USING_ANTIGA}) and (${checkAntigo}))::int
         from (values ('${ORG_A}'::uuid, 'propria'),
                      ('${ORG_B}'::uuid, 'alheia'))
                v(organization_id, ponto);`;
