@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A LEITURA DO BLOCO DE ADMINISTRAÇÃO DO TENANT NÃO AVALIA A REGRA DE ESCRITA
- * (migration 9526, #5422, fatia 6).
+ * (migration 9619, #5422, fatia 6).
  *
  * As policies de escrita de `api_tokens`, `tenant_integrations`,
  * `webhook_sources`, `org_guardrail_layers` e `org_voice_calls` não declaravam
@@ -12,9 +12,9 @@ import { beforeAll, describe, expect, it } from "vitest";
  * `fn_is_platform_admin_full()` — `security definer`, com a régua de sessão da
  * 0747/0757 dentro, que não se expande e é avaliada UMA VEZ POR LINHA — antes
  * do filtro da tela. É o defeito que a 0553 consertou em
- * `catalog_products_write`, que a 9521 consertou nas 11 tabelas de IA, que a
- * 9522 consertou nas 5 de campanha, que a 9523 consertou nas 3 da agenda, que a
- * 9524 consertou na ficha do cliente e no tenant e que a 9525 consertou no
+ * `catalog_products_write`, que a 9602 consertou nas 11 tabelas de IA, que a
+ * 9612 consertou nas 5 de campanha, que a 9613 consertou nas 3 da agenda, que a
+ * 9614 consertou na ficha do cliente e no tenant e que a 9615 consertou no
  * financeiro.
  *
  * O que o conserto não pode mudar fica preso aqui:
@@ -114,21 +114,21 @@ const FATIA: ReadonlyArray<readonly [string, string, { update: string; insert: s
   }],
 ];
 
-/** O `USING` da LEITURA antes da 9526 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA antes da 9619 — a policy de leitura não foi tocada. */
 function leituraAntiga(tabela: string): string {
   return tabela === "api_tokens"
     ? "public.fn_role_at_least(organization_id, 'admin') or public.fn_is_platform_admin()"
     : "organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()";
 }
 
-/** O `USING` da escrita antes da 9526 — valia para UPDATE e DELETE do `for all`. */
+/** O `USING` da escrita antes da 9619 — valia para UPDATE e DELETE do `for all`. */
 function escritaUsandoAntiga(tabela: string): string {
   return tabela === "api_tokens"
     ? "public.fn_role_at_least(organization_id, 'admin') or public.fn_is_platform_admin_full()"
     : "public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, PLACEHOLDER))";
 }
 
-/** O `WITH CHECK` da escrita antes da 9526 — decidia o INSERT e o segundo gate do UPDATE. */
+/** O `WITH CHECK` da escrita antes da 9619 — decidia o INSERT e o segundo gate do UPDATE. */
 function escritaCheckAntiga(tabela: string, papel: string): string {
   return escritaUsandoAntiga(tabela).replace("PLACEHOLDER", `'${papel}'`);
 }
@@ -293,7 +293,7 @@ function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_role_a
   return maior;
 }
 
-describe("9526 — a leitura do bloco de administração do tenant não paga a regra de escrita", () => {
+describe("9619 — a leitura do bloco de administração do tenant não paga a regra de escrita", () => {
   it("nenhuma das 5 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const [tabela, , nomes] of FATIA) {

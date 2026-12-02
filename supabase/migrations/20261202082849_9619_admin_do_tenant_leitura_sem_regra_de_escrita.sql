@@ -1,16 +1,16 @@
--- manifest: **A leitura do bloco de ADMINISTRAÇÃO DO TENANT deixa de pagar a regra de ESCRITA (#5422, fatia 6).** `api_tokens`, `tenant_integrations`, `webhook_sources`, `org_guardrail_layers` e `org_voice_calls` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a policy de leitura, a regra de escrita entrava no qual de TODA leitura, e quem lê de FORA da organização pagava `fn_is_platform_admin_full()` — `security definer`, com a régua de sessão da 0747/0757 dentro, avaliada UMA VEZ POR LINHA — para devolver zero linhas. Mesmo molde da 0553, da 9521, da 9522, da 9523, da 9524 e da 9525: a MESMA expressão de escrita vira três policies (`_insert` com o WITH CHECK, `_write` como `update` com USING+WITH CHECK, `_delete` com o USING), com os nomes que as cercas já conferem (`api_tokens_admin_write`, `tenant_integrations_admin_write`, `webhook_sources_manager_write`, `org_guardrail_layers_admin_write`, `org_voice_calls_admin_write`) preservados no UPDATE. `api_tokens` e `tenant_integrations` guardam segredo e são lidas por rota de plataforma: a escrita continua exigindo `_full` (a régua de sessão) e a leitura continua com `fn_is_platform_admin()`, inalterada. Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): escrita ⊆ leitura nas 5, e o alcance de INSERT/UPDATE/DELETE é idêntico comando a comando. Gate: `tests/invariants/admin-do-tenant-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio: 0 com o conserto, 300 com a `for all` de volta).
+-- manifest: **A leitura do bloco de ADMINISTRAÇÃO DO TENANT deixa de pagar a regra de ESCRITA (#5422, fatia 6).** `api_tokens`, `tenant_integrations`, `webhook_sources`, `org_guardrail_layers` e `org_voice_calls` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a policy de leitura, a regra de escrita entrava no qual de TODA leitura, e quem lê de FORA da organização pagava `fn_is_platform_admin_full()` — `security definer`, com a régua de sessão da 0747/0757 dentro, avaliada UMA VEZ POR LINHA — para devolver zero linhas. Mesmo molde da 0553, da 9602, da 9612, da 9613, da 9614 e da 9615: a MESMA expressão de escrita vira três policies (`_insert` com o WITH CHECK, `_write` como `update` com USING+WITH CHECK, `_delete` com o USING), com os nomes que as cercas já conferem (`api_tokens_admin_write`, `tenant_integrations_admin_write`, `webhook_sources_manager_write`, `org_guardrail_layers_admin_write`, `org_voice_calls_admin_write`) preservados no UPDATE. `api_tokens` e `tenant_integrations` guardam segredo e são lidas por rota de plataforma: a escrita continua exigindo `_full` (a régua de sessão) e a leitura continua com `fn_is_platform_admin()`, inalterada. Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): escrita ⊆ leitura nas 5, e o alcance de INSERT/UPDATE/DELETE é idêntico comando a comando. Gate: `tests/invariants/admin-do-tenant-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio: 0 com o conserto, 300 com a `for all` de volta).
 
--- 9526: a leitura do bloco de ADMINISTRAÇÃO DO TENANT não avalia a regra de escrita
+-- 9619: a leitura do bloco de ADMINISTRAÇÃO DO TENANT não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --
 -- Policy sem `for` é `for all`, e `for all` inclui SELECT. Com duas permissivas
 -- valendo para a leitura, o plano soma as duas por OR e avalia o helper de
 -- escrita por LINHA antes do primeiro filtro da tela. É o mesmo defeito que a
--- 0553 consertou em `catalog_products_write`, que a 9521 consertou nas 11
--- tabelas de IA, que a 9522 consertou nas 5 de campanha, que a 9523 consertou
--- nas 3 da agenda, que a 9524 consertou na ficha do cliente e no tenant e que a
--- 9525 consertou no financeiro.
+-- 0553 consertou em `catalog_products_write`, que a 9602 consertou nas 11
+-- tabelas de IA, que a 9612 consertou nas 5 de campanha, que a 9613 consertou
+-- nas 3 da agenda, que a 9614 consertou na ficha do cliente e no tenant e que a
+-- 9615 consertou no financeiro.
 --
 -- Aqui o helper caro é `fn_is_platform_admin_full()`: `security definer`, com a
 -- régua de sessão (0747/0757) dentro, que NÃO se expande no plano e é avaliada
