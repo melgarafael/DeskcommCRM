@@ -619,7 +619,7 @@ describe("as funções não são expostas", () => {
     "public.fn_extensions_module_token_reserve(uuid,uuid)",
     "public.fn_extensions_module_token_rotate(uuid,uuid,text,bytea,timestamptz)",
     "public.fn_extensions_module_token_revoke(uuid,uuid,uuid)",
-    // 8 argumentos desde a 9621 (o aceite do turno, #3477); a de 7 deixou de existir.
+    // 8 argumentos desde a 9623 (o aceite do turno, #3477); a de 7 deixou de existir.
     "public.fn_extensions_configure(uuid,uuid,uuid,uuid,integer,boolean,jsonb,jsonb)",
     "public.fn_extensions_remove_installation(uuid,uuid,uuid,integer)",
     "public.fn_extensions_set_switch(uuid,uuid,uuid,boolean,integer)",

@@ -162,7 +162,7 @@ traz o head do #3477 (`f90b15eba`) por merge, com a `main` como primeiro pai. O 
 mudou em relação ao texto acima:
 
 - **Migration.** As propostas 0798/0800 (nunca aplicadas na `main`) viraram uma só,
-  `supabase/migrations/20261202100915_9621_extensoes_permissao_de_turno.sql`. O
+  `supabase/migrations/20261202134844_9623_extensoes_permissao_de_turno.sql`. O
   vocabulário fechado tem **33 nomes** (as 8 de antes, as 22 `area.*` da spec 33 e
   as 3 de turno), e `fn_extensions_configure` parte da última definição da `main`
   (com a reserva e a revogação do token do módulo conectado, 9441). O espelho fica
