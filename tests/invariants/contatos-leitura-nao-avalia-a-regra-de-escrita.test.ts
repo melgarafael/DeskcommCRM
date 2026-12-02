@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A LEITURA DOS CONTATOS E DA ORGANIZAÇÃO NÃO AVALIA A REGRA DE ESCRITA
- * (migration 9524, #5422, fatia 4).
+ * (migration 9614, #5422, fatia 4).
  *
  * As policies de escrita de `contacts`, `contact_phones`, `contact_identities`,
  * `organizations` e `team_invites` não declaravam `for`, logo eram `for all`.
@@ -12,8 +12,8 @@ import { beforeAll, describe, expect, it } from "vitest";
  * (em `contact_phones`/`contact_identities`) ou `fn_is_platform_admin_full()`
  * — `security definer` que não se expande e depende da COLUNA, logo UMA CHAMADA
  * POR LINHA — antes do filtro da tela. É o defeito que a 0553 consertou em
- * `catalog_products_write`, que a 9521 consertou nas 11 tabelas de IA, que a
- * 9522 consertou nas 5 de campanha e que a 9523 consertou nas 3 da agenda;
+ * `catalog_products_write`, que a 9602 consertou nas 11 tabelas de IA, que a
+ * 9612 consertou nas 5 de campanha e que a 9613 consertou nas 3 da agenda;
  * aqui são as 5 da ficha e do tenant.
  *
  * O que o conserto não pode mudar fica preso aqui:
@@ -58,7 +58,7 @@ function noBanco(script: string): string {
   return dados(`reset role;\n${script}`).at(-1) ?? "";
 }
 
-/** [tabela, coluna do escopo, nomes das três policies por comando] — a fatia da 9524. */
+/** [tabela, coluna do escopo, nomes das três policies por comando] — a fatia da 9614. */
 const FATIA: ReadonlyArray<readonly [string, string, { update: string; insert: string; delete: string }]> = [
   ["contact_phones", "organization_id", {
     update: "tenant_isolation_contact_phones_write",
@@ -87,7 +87,7 @@ const FATIA: ReadonlyArray<readonly [string, string, { update: string; insert: s
   }],
 ];
 
-/** O `USING` da LEITURA antes da 9524 — a policy de leitura não foi tocada. */
+/** O `USING` da LEITURA antes da 9614 — a policy de leitura não foi tocada. */
 const LEITURA_ANTIGA: Record<string, string> = {
   contact_phones: "organization_id in (select public.fn_user_org_ids())",
   contact_identities: "organization_id in (select public.fn_user_org_ids())",
@@ -98,7 +98,7 @@ const LEITURA_ANTIGA: Record<string, string> = {
     "public.fn_is_platform_admin() or ((organization_id in (select public.fn_user_org_ids())) and public.fn_role_at_least(organization_id, 'manager'))",
 };
 
-/** O `USING`/`WITH CHECK` da escrita antes da 9524 — era UM, valendo para os quatro comandos. */
+/** O `USING`/`WITH CHECK` da escrita antes da 9614 — era UM, valendo para os quatro comandos. */
 const ESCRITA_ANTIGA: Record<string, string> = {
   contact_phones:
     "organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, 'agent')",
@@ -271,7 +271,7 @@ function chamadasAposRodar(userId: string, consulta: string, funcao = "fn_role_a
   return maior;
 }
 
-describe("9524 — a leitura dos contatos e da organização não paga a regra de escrita", () => {
+describe("9614 — a leitura dos contatos e da organização não paga a regra de escrita", () => {
   it("nenhuma das 5 tem policy para ALL, e a escrita é insert/update/delete", () => {
     const ruins: string[] = [];
     for (const [tabela, , nomes] of FATIA) {

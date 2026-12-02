@@ -1,15 +1,15 @@
--- manifest: **A leitura das tabelas de CONTATOS e da ORGANIZAÇÃO deixa de pagar a regra de ESCRITA (#5422, fatia 4).** `contact_phones`, `contact_identities`, `team_invites`, `contacts` e `organizations` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a policy de leitura, a regra de escrita entrava no qual de TODA leitura, e quem lê de FORA da organização pagava `fn_role_at_least(organization_id, 'agent'|'admin')` ou `fn_is_platform_admin_full()` — `security definer` que não se expande e depende da COLUNA, UMA CHAMADA POR LINHA — para devolver zero linhas. Mesmo molde da 0553, da 9521, da 9522 e da 9523: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`). Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): escrita ⊆ leitura nas 5. Gate: `tests/invariants/contatos-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio: 0 com o conserto, 300 com a `for all` de volta).
+-- manifest: **A leitura das tabelas de CONTATOS e da ORGANIZAÇÃO deixa de pagar a regra de ESCRITA (#5422, fatia 4).** `contact_phones`, `contact_identities`, `team_invites`, `contacts` e `organizations` declaram a escrita sem `for`, logo `for all` — e `for all` vale também para SELECT: somada por OR com a policy de leitura, a regra de escrita entrava no qual de TODA leitura, e quem lê de FORA da organização pagava `fn_role_at_least(organization_id, 'agent'|'admin')` ou `fn_is_platform_admin_full()` — `security definer` que não se expande e depende da COLUNA, UMA CHAMADA POR LINHA — para devolver zero linhas. Mesmo molde da 0553, da 9602, da 9612 e da 9613: a MESMA expressão de escrita vira três policies (`_insert`, `_write` como `update`, `_delete`). Alcance provado igual por comparação de expressão sobre o mesmo universo (7 papéis × 2 organizações × 4 comandos): escrita ⊆ leitura nas 5. Gate: `tests/invariants/contatos-leitura-nao-avalia-a-regra-de-escrita.test.ts` (contagem de chamadas ao helper, não relógio: 0 com o conserto, 300 com a `for all` de volta).
 
--- 9524: a leitura dos contatos e da organização não avalia a regra de escrita
+-- 9614: a leitura dos contatos e da organização não avalia a regra de escrita
 --
 -- ─── O defeito ───────────────────────────────────────────────────────────────
 --
 -- Policy sem `for` é `for all`, e `for all` inclui SELECT. Com duas permissivas
 -- valendo para a leitura, o plano soma as duas por OR e avalia o helper de
 -- escrita por LINHA da organização antes do primeiro filtro da tela. É o mesmo
--- defeito que a 0553 consertou em `catalog_products_write`, que a 9521
--- consertou nas 11 tabelas de IA, que a 9522 consertou nas 5 de campanha e que
--- a 9523 consertou nas 3 da agenda.
+-- defeito que a 0553 consertou em `catalog_products_write`, que a 9602
+-- consertou nas 11 tabelas de IA, que a 9612 consertou nas 5 de campanha e que
+-- a 9613 consertou nas 3 da agenda.
 --
 -- Nas duas de contato o helper caro é `fn_role_at_least(organization_id,
 -- 'agent')`, que está no USING da escrita; nas três restantes é
