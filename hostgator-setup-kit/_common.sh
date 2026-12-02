@@ -38,22 +38,42 @@ arquitetura_suportada_pelo_kit() {
 # WAHA publica NOWEB em tags distintas por arquitetura. O instalador grava
 # essa referência no .env; `enter_project` também cobre um .env antigo sem a
 # variável. A tag é fixa e corresponde à mesma versão funcional em ambas.
-imagem_waha_padrao_para_host() {
-  case "$(uname -m 2>/dev/null || true)" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.7.2' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.7.2' ;;
+# Bumpar é junto com o `docker-compose.prod.yml`, e a tag que sai entra em
+# `waha_pin_antigo_do_kit`, para quem já instalou acompanhar.
+imagem_waha_padrao_para_arquitetura() {  # <arquitetura> → imagem; pura no argumento
+  case "${1:-}" in
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.10.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.10.1' ;;
   esac
+}
+imagem_waha_padrao_para_host() {
+  imagem_waha_padrao_para_arquitetura "$(uname -m 2>/dev/null || true)"
 }
 
 # Quem já roda em ARM (#1266) tem no .env o WAHA que o install.sh antigo
-# gravava — `devlikeapro/waha` e, desde 13/08/2026, `latest-2026.7.2` —, e os
-# dois índices só têm linux/amd64. Troca SÓ esses valores conhecidos (e o vazio,
+# gravava — `devlikeapro/waha` e, desde 13/08/2026, `latest-…` —, e esses
+# índices só têm linux/amd64. Troca SÓ esses valores conhecidos (e o vazio,
 # em que o default do compose seria o amd64); qualquer outra escolha do
-# operador, WAHA Plus inclusive, fica intacta. Pura no argumento, como a de cima.
+# operador, WAHA Plus inclusive, fica intacta. Pura nos argumentos.
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1) return 0 ;;
+  esac
+  return 1
+}
+
+# O pin que o kit gravava ANTES, nas duas arquiteturas. Em 30/11/2026 o
+# WhatsApp passou a recusar a versão do WhatsApp Web embutida no 2026.7.2
+# (2.3000.1043857760): as sessões NOWEB caíam com "Connection Failure" logo
+# depois do "logging in" e nem sessão nova conseguia pedir QR. Só o 2026.8.1 em
+# diante entende WAHA_NOWEB_WA_VERSION=auto-web (o 2026.7.2 loga "invalid
+# format" e segue com a embutida), então quem tem este pin no .env só sai dele
+# trocando a imagem. Troca SÓ os pins que o próprio kit gravou; uma tag que o
+# operador escolheu fica como está. Pura no argumento.
+waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 = trocar
+  case "${1:-}" in
+    devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
   esac
   return 1
 }
@@ -2739,9 +2759,10 @@ preflight_instalacao() { # <X.Y.Z> <linux/platform> <WAHA_IMAGE efetiva>
   fi
 }
 
-# Confere uma atualização real sem mudar o .env. No ARM64 legado, apenas os
-# defaults AMD64 conhecidos serão migrados por gravar_imagens DEPOIS do backup;
-# a sonda usa o destino futuro para não rejeitar falsamente a instalação.
+# Confere uma atualização real sem mudar o .env. No ARM64 legado, os defaults
+# AMD64 conhecidos — e, em qualquer arquitetura, o pin antigo do kit — serão
+# migrados por gravar_imagens DEPOIS do backup; a sonda usa o destino futuro
+# para não rejeitar falsamente a instalação.
 # WAHA customizada/Plus nunca é substituída nem na sonda nem no update.
 preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE carregada
   local tag="${1:-}" plataforma="${2:-}" versao waha
@@ -2752,7 +2773,9 @@ preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE
   versao="${tag#v}"
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
-    waha='devlikeapro/waha:noweb-arm-2026.7.2'
+    waha="$(imagem_waha_padrao_para_arquitetura arm64)"
+  elif waha_pin_antigo_do_kit "$waha"; then
+    waha="$(imagem_waha_padrao_para_arquitetura "${plataforma#linux/}")"
   fi
   preflight_imagens_crm "$versao" "$plataforma" || return 1
   if ! manifesto_tem_plataforma "$waha" "$plataforma"; then
@@ -2928,11 +2951,12 @@ gravar_imagens() {
   # `APP_PULL_POLICY=never` da execução anterior faz o `dc pull` pular o app
   # justamente na atualização que troca a imagem dele (#5116).
   reexportar_pull_policies "$envfile"
-  # O WAHA de quem já roda em ARM mora AQUI, e não numa linha do update.sh: é
-  # esta função que o update.sh ANTIGO chama depois de reler o kit, então é
-  # assim que a troca chega já na atualização que a traz. O export vale porque
-  # o compose prefere a variável do ambiente (que o enter_project exportou com o
-  # valor velho) à do .env.
+  # O WAHA de quem já roda em ARM — e o pin antigo do kit, em qualquer
+  # arquitetura — mora AQUI, e não numa linha do update.sh: é esta função que o
+  # update.sh ANTIGO chama depois de reler o kit, então é assim que a troca
+  # chega já na atualização que a traz. O export vale porque o compose prefere
+  # a variável do ambiente (que o enter_project exportou com o valor velho) à
+  # do .env.
   local waha_atual
   waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
   if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual"; then
@@ -2940,6 +2964,11 @@ gravar_imagens() {
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
     c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
+  elif waha_pin_antigo_do_kit "$waha_atual"; then
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+    export WAHA_IMAGE
+    set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
+    c_ylw "$(t "  (WAHA atualizado para {1}: o WhatsApp deixou de aceitar a versão anterior)" "$WAHA_IMAGE")"
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então

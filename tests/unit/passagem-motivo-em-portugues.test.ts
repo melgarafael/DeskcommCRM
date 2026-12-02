@@ -86,6 +86,18 @@ const USO_COMO_CHAVE: Array<{ arquivo: string; codigo: string; razao: string }> 
     razao:
       "`channel_ai_access.mode` — comparação, não exibição: a tela mostra t(\"IA em modo de teste\")",
   },
+  {
+    arquivo: "app/app/campaigns/[id]/_client.tsx",
+    codigo: "pre_go_live",
+    razao:
+      "`codigo_da_falha` do destinatário (#5386) — comparação, não exibição: a tela mostra t(\"O número {numero} desta campanha está em modo de teste: …\")",
+  },
+  {
+    arquivo: "hooks/campanhas/useCampanhas.ts",
+    codigo: "pre_go_live",
+    razao:
+      "comentário do tipo `Destinatario.codigo_da_falha` (#5386) que documenta o contrato do payload — nada é exibido",
+  },
   // `orcamento_de_ia` é o caso OPOSTO ao de `pre_go_live` acima: lá o literal é
   // o MESMO conceito nas duas pontas; aqui é colisão de verdade. Na passagem ele
   // é o MOTIVO ("o limite de gasto com IA foi atingido"). No comportamento da
