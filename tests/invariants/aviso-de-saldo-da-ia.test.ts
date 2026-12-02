@@ -108,4 +108,17 @@ describe("avisosDeSaldoDaIa no baseline", () => {
     const avisos = await avisosDeSaldoDaIa(pool, ORG);
     expect(avisos.map((a) => a.provider)).not.toContain("anthropic");
   });
+
+  it("falha antiga de sentiment_classify sem origem deixa de avisar quando a organização troca de provedor", async () => {
+    const orgTroca = "5a1d0000-0000-4000-8000-000000005316";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name, settings)
+       values ($1, 'aviso-saldo-troca', 'aviso-saldo-troca', 'aviso-saldo-troca', '{"llm":{"provider":"openai","default_model":"gpt-6-luna"}}'::jsonb)
+       on conflict (id) do nothing`,
+      [orgTroca],
+    );
+    await erro(orgTroca, "deepseek", "sentiment_classify", '{"message":"Insufficient Balance"}');
+    const avisos = await avisosDeSaldoDaIa(pool, orgTroca);
+    expect(avisos.map((a) => a.provider)).not.toContain("deepseek");
+  });
 });

@@ -485,7 +485,12 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
       } else {
         // O Jev ligado, com chave, e sem resposta: quem mede é a reserva.
         const reserva = clima !== null && !clima.ok && clima.motivo !== "sem_credencial";
-        const origem = reserva ? ({ origem_da_escolha: "reserva_do_jev" } as const) : {};
+        const origemResolvida = origemDaResolucao(resolvido.origem);
+        const origem = reserva
+          ? ({ origem_da_escolha: "reserva_do_jev" } as const)
+          : origemResolvida
+            ? ({ origem_da_escolha: origemResolvida } as const)
+            : {};
         const inicio = Date.now();
         let medido: Awaited<ReturnType<typeof classificarComLlm>> | null = null;
         let erroDaIa: unknown = null;
@@ -504,9 +509,10 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
           // sempre mediu no lugar dele", e aqui ela não mediu. Quando o Jev já
           // tinha medido (observação), leva `jev_cobriu` — a tela não mostra a
           // consequência de um clima que foi medido.
+          const origemDoErro = clima?.ok ? ("jev_cobriu" as const) : origemResolvida;
           logInvocation({
             ...comum,
-            ...(clima?.ok ? ({ origem_da_escolha: "jev_cobriu" } as const) : {}),
+            ...(origemDoErro ? { origem_da_escolha: origemDoErro } : {}),
             // O provedor EFETIVO do binding — sem ele, o palpite por barra
             // carimbaria `openrouter` num id de modelo de provedor personalizado
             // (issue #3098).
@@ -705,4 +711,14 @@ async function classificarComLlm(
  * 5ª chega depois de uns 10 minutos de clima sem medição — tempo de sobra para
  * não avisar por um soluço, e pouco para o dono não saber.
  */
+/** Maps `resolverModeloDoPonto` origin to the canonical `llm_calls.origem_da_escolha` vocabulary. */
+function origemDaResolucao(
+  origem: "binding" | "credencial_da_organizacao" | "padrao" | undefined,
+): "binding" | "padrao_da_organizacao" | "variavel_de_ambiente" | undefined {
+  if (origem === "binding") return "binding";
+  if (origem === "credencial_da_organizacao") return "padrao_da_organizacao";
+  if (origem === "padrao") return "variavel_de_ambiente";
+  return undefined;
+}
+
 const FALHAS_SEGUIDAS_PARA_AVISAR_SEM_RESERVA = 5;

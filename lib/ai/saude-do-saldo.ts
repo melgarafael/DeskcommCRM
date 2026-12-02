@@ -50,6 +50,7 @@ export async function avisosDeSaldoDaIa(
        left join ai_purpose_bindings b on b.organization_id = l.organization_id
          and b.purpose = l.purpose and b.is_enabled
          and (l.origem_da_escolha in ('binding', 'padrao_da_organizacao', 'variavel_de_ambiente')
+           or l.origem_da_escolha is null
            or (l.origem_da_escolha = 'reserva_do_jev' and b.provider = l.provider))
        left join credenciais c on c.provider = l.provider
          and (c.id = coalesce(v.credential_id, b.credential_id)
@@ -73,6 +74,10 @@ export async function avisosDeSaldoDaIa(
            when l.origem_da_escolha = 'binding' then b.provider = l.provider
            when l.origem_da_escolha in ('padrao_da_organizacao', 'variavel_de_ambiente') then
              b.purpose is null and l.provider = coalesce(nullif(o.settings->'llm'->>'provider', ''), 'anthropic')
+           when l.origem_da_escolha is null and b.purpose is not null then b.provider = l.provider
+           when l.origem_da_escolha is null and l.purpose = 'sentiment_classify'
+             and nullif(o.settings->'llm'->>'provider', '') is not null then
+             l.provider = o.settings->'llm'->>'provider'
            else true
          end
          and (v.published_at is null or l.created_at >= v.published_at)
