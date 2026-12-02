@@ -1,4 +1,5 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaPuladoError } from "@/lib/agenda/escolha-no-envio";
@@ -182,6 +183,20 @@ export interface AdminClient {
      * CONTATO, porque a campanha de prospecção só grava a do contato.
      */
     tags: string[];
+    /**
+     * A nota de chance de compra e a faixa (`crm_lead_scores`, pelo `lead_id`).
+     * Opcionais no adaptador para não quebrar quem já implementa: ausente é
+     * "lead sem nota", e a condição responde `false` (`condicao-por-nota.ts`).
+     */
+    ai_probability?: number | null;
+    ai_probability_band?: FaixaDaNota | null;
+    /**
+     * #5350 — o motivo da perda do negócio (`crm_leads.lost_reason`), para a
+     * condição «Motivo da perda». `null` = aberto ou perdido sem motivo.
+     * Opcional no adaptador de teste: ausente é ausência, e o motor responde
+     * `false` em vez de inventar motivo.
+     */
+    lost_reason?: string | null;
     contact_name?: string | null;
     custom_fields?: Record<string, unknown>;
   }>;
@@ -1158,19 +1173,29 @@ async function processEnrollment(
   const temEsperaComHorario = graph.nodes.some(
     (n) => n.type === "wait" && n.config.mode === "fixed" && n.config.ate_o_horario !== undefined,
   );
+  // #5346 — a espera por data também pergunta pelo relógio da organização: o
+  // alvo é o dia de calendário do campo, e meia-noite em UTC acordaria o
+  // "retomar dia 02/12" três horas antes no fuso de Brasília.
+  const temEsperaPorData = graph.nodes.some(
+    (n) => n.type === "wait" && n.config.mode === "until_lead_date",
+  );
   const fusoDaOrg =
-    (temRegraDeData || temEsperaComHorario) && db.loadFusoDaOrganizacao
+    (temRegraDeData || temEsperaComHorario || temEsperaPorData) && db.loadFusoDaOrganizacao
       ? await db.loadFusoDaOrganizacao(enrollment.organization_id)
       : null;
 
   const lead: LeadFacts = {
     fuso: fusoDaOrg,
     lead_stage: leadRow.lead_stage,
+    // #5350 — só a LINHA do negócio, nunca o histórico: motivo é dado do card.
+    lost_reason: leadRow.lost_reason ?? null,
     tags: leadRow.tags,
     steps_taken: enrollment.steps_taken,
     // Preenchido LOGO ABAIXO, depois que os eventos forem lidos: o desfecho do
     // passo anterior é dado que mora nos eventos, não na linha do lead.
     last_outcome: null,
+    ai_probability: leadRow.ai_probability ?? null,
+    ai_probability_band: leadRow.ai_probability_band ?? null,
     contact_name: leadRow.contact_name ?? null,
     custom_fields: leadRow.custom_fields,
   };
@@ -1493,7 +1518,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // contato, quem decide não pode ser quem mudou por último.
       const doContato = admin
         .from("crm_leads")
-        .select("stage_id, tags, custom_fields")
+        // A nota vem embutida no MESMO select: `crm_lead_scores` é 1:1 com o
+        // negócio (PK = `lead_id`), e o PostgREST devolve `numeric` como número.
+        .select("stage_id, tags, custom_fields, lost_reason, crm_lead_scores(ai_probability, ai_probability_band)")
         .eq("organization_id", orgId)
         .eq("contact_id", contactId);
       const [{ data: lead, error: leadErr }, { data: contact, error: contactErr }] = await Promise.all([
@@ -1511,6 +1538,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
           : {};
       return {
         lead_stage: lead?.stage_id ?? null,
+        // #5350 — o motivo da perda vem da MESMA linha do negócio que a etapa:
+        // duas leituras do card poderiam devolver dois cards diferentes.
+        lost_reason: lead?.lost_reason ?? null,
         // #4586 — as duas caixas. A campanha de prospecção grava a etiqueta do
         // nicho no CONTATO; o #4606 passou a copiá-la para o card, mas só no
         // nascimento (card antigo, e etiqueta posta no Inbox/ficha, ficam sem).
@@ -1518,6 +1548,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         tags: etiquetasDoLead(lead?.tags, contact?.tags),
         contact_name: contact?.name ?? null,
         custom_fields: custom,
+        // Um PostgREST antigo devolve o embed 1:1 como lista; o atual, como objeto.
+        ...normalizarNota(Array.isArray(lead?.crm_lead_scores) ? lead.crm_lead_scores[0] : lead?.crm_lead_scores),
       };
     },
     /**
