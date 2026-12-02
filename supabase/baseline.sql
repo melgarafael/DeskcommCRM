@@ -91672,13 +91672,6 @@ create policy tenant_isolation_financial_accounts_insert on public.financial_acc
           and public.fn_role_at_least(organization_id, 'manager'))
   );
 
-drop policy if exists tenant_isolation_financial_accounts_delete on public.financial_accounts;
-create policy tenant_isolation_financial_accounts_delete on public.financial_accounts
-  for delete using (
-    organization_id in (select public.fn_user_org_ids())
-      or (select public.fn_is_platform_admin_full())
-  );
-
 -- (payment_methods: formas de pagamento; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
 -- INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
 drop policy if exists tenant_isolation_payment_methods_write on public.payment_methods;
@@ -91698,13 +91691,6 @@ create policy tenant_isolation_payment_methods_insert on public.payment_methods
     public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'manager'))
-  );
-
-drop policy if exists tenant_isolation_payment_methods_delete on public.payment_methods;
-create policy tenant_isolation_payment_methods_delete on public.payment_methods
-  for delete using (
-    organization_id in (select public.fn_user_org_ids())
-      or (select public.fn_is_platform_admin_full())
   );
 
 -- (account_plans: classificação contábil do lançamento; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
@@ -91728,13 +91714,6 @@ create policy tenant_isolation_account_plans_insert on public.account_plans
           and public.fn_role_at_least(organization_id, 'manager'))
   );
 
-drop policy if exists tenant_isolation_account_plans_delete on public.account_plans;
-create policy tenant_isolation_account_plans_delete on public.account_plans
-  for delete using (
-    organization_id in (select public.fn_user_org_ids())
-      or (select public.fn_is_platform_admin_full())
-  );
-
 -- (financial_entries: o lançamento do caixa; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
 -- INSERT/UPDATE exigem papel 'agent' no WITH CHECK)
 drop policy if exists tenant_isolation_financial_entries_write on public.financial_entries;
@@ -91754,13 +91733,6 @@ create policy tenant_isolation_financial_entries_insert on public.financial_entr
     public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'agent'))
-  );
-
-drop policy if exists tenant_isolation_financial_entries_delete on public.financial_entries;
-create policy tenant_isolation_financial_entries_delete on public.financial_entries
-  for delete using (
-    organization_id in (select public.fn_user_org_ids())
-      or (select public.fn_is_platform_admin_full())
   );
 
 -- (recurring_entries: o molde da recorrência; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
@@ -91784,12 +91756,6 @@ create policy tenant_isolation_recurring_entries_insert on public.recurring_entr
           and public.fn_role_at_least(organization_id, 'manager'))
   );
 
-drop policy if exists tenant_isolation_recurring_entries_delete on public.recurring_entries;
-create policy tenant_isolation_recurring_entries_delete on public.recurring_entries
-  for delete using (
-    organization_id in (select public.fn_user_org_ids())
-      or (select public.fn_is_platform_admin_full())
-  );
 end $p5422e$;
 
 -- ---- o DELETE do financeiro segue a régua de papel da escrita (migration 9617) ----
