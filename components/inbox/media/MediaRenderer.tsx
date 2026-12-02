@@ -54,12 +54,14 @@ export function MediaRenderer({
       // e é o único sinal que o balão tem: sem ele o atendente vê o player e
       // não sabe se vai existir texto (#2133).
       const terminou = DERIVACAO_TERMINADA.has(message.media_derived_status ?? "");
-      // Mesmo critério do drain: só a mídia que a ingestão manda derivar
-      // (recebida, ou enviada pelo celular), pela idade em `created_at` — nunca
+      // Só a mídia que alguém manda derivar: a recebida, a enviada pelo celular
+      // e o áudio gravado pela equipe na Inbox, pela idade em `created_at` — nunca
       // `sent_at`, que no inbound é o relógio do aparelho.
       const pendente =
         !terminou &&
-        (message.direction === "inbound" || message.sent_via === "external_device") &&
+        (message.direction === "inbound" ||
+          message.sent_via === "external_device" ||
+          message.sent_via === "user") &&
         agora - new Date(message.created_at).getTime() < TETO_AVISO_TRANSCREVENDO_MS;
       return (
         <div className="flex flex-col gap-2">

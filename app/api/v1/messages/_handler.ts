@@ -74,6 +74,7 @@ import {
   nomeDoDocumentoParaEnvio,
 } from "@/lib/messaging/media/nome-para-envio";
 import { semChavesDaDerivacao } from "@/lib/messaging/media/leitura-adiada";
+import { pedeTranscricaoDoAudioEnviado } from "@/lib/messaging/media/derivable";
 import {
   buildVcard,
   normalizePhoneForDisplay,
@@ -1430,6 +1431,40 @@ export async function sendMessageHandler(
     );
   }
   let message = created as unknown as Message;
+
+  // O áudio que a equipe gravou vira texto como o do lead (ver
+  // `pedeTranscricaoDoAudioEnviado`). Pedido ANTES do envio ao canal, porque a
+  // leitura é do arquivo no bucket e não depende de o canal aceitar: um áudio
+  // que falhou ao sair continua na conversa e continua sendo fala da equipe.
+  // Fire-and-forget como o `message.sent`: a transcrição não pode atrasar nem
+  // derrubar o envio.
+  if (
+    pedeTranscricaoDoAudioEnviado({
+      type: message.type,
+      mediaStoragePath: message.media_storage_path,
+      sentVia: message.sent_via,
+      jaTemTexto: message.media_derived_status === "ready",
+    })
+  ) {
+    void supabase
+      .rpc("emit_event", {
+        p_event_type: "media.derive_requested",
+        p_entity_kind: "message",
+        p_entity_id: message.id,
+        p_payload: { message_id: message.id },
+        p_metadata: { source: "inbox_outbound_audio", request_id: ctx.requestId },
+        p_organization_id: c.organization_id,
+      })
+      .then(({ error }) => {
+        if (error)
+          logger.warn("messages.send.derive_requested_failed", {
+            code: error.code,
+            message: error.message,
+            organization_id: c.organization_id,
+            message_id: message.id,
+          });
+      });
+  }
 
   // O canal vem da SESSÃO (migration 0087), não de um literal. O fallback só
   // alcança o caso em que o embed não trouxe a sessão — impossível hoje
