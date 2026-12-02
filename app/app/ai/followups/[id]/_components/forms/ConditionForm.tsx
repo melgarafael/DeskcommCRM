@@ -18,6 +18,7 @@ import { conditionConfigSchema, nodeBranches } from "@/lib/followup/graph-schema
 import {
   CAMPOS_DA_CONDICAO,
   COMBINADORES,
+  FAIXAS_DA_NOTA,
   comparador,
   comparadoresDoCampo,
   fraseDaCondicao,
@@ -380,6 +381,21 @@ export function ConditionForm({
                   trocarValor(idx, /^-?\d+$/.test(bruto.trim()) ? Number(bruto) : bruto);
                 }}
               />
+            ) : CAMPOS_DA_CONDICAO[check.field].tipoDeValor === "faixa" ? (
+              // A faixa é ESCOLHIDA: digitar «quente» à mão dava uma regra que
+              // nunca casa e ninguém vê o erro antes de publicar.
+              <Select value={String(check.value)} onValueChange={(v) => trocarValor(idx, v)}>
+                <SelectTrigger aria-label={t("Faixa")}>
+                  <SelectValue placeholder={t("Escolha a faixa")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {opcoes(FAIXAS_DA_NOTA).map(({ valor, rotulo }) => (
+                    <SelectItem key={valor} value={valor}>
+                      {t(rotulo)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             ) : (
               <Input
                 aria-label={t("Valor")}
