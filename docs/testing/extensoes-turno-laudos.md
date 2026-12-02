@@ -155,17 +155,18 @@ do host e prepara o SQLite temporário usando os helpers de entry/storage do CLI
 Não se afirma que essa escrita de fixture seja publicação oficial, nem se altera o
 CLI experimental ou o contrato de capacidades para obter uma prova verde.
 
-## Adaptação de 01/12/2026 — a fatia S1 com a main de hoje
+## Adaptação de 01–02/12/2026 — a fatia S1a com a main de hoje
 
-A branch `extensao/gancho-no-turno-3477-f90b15eba` parte do head do #3477
-(`f90b15eba`) e traz a `main` por merge. O que mudou em relação ao texto acima:
+A branch `extensao/gancho-no-turno-3477-d9530ddcb` parte da `main` (`d9530ddcb`) e
+traz o head do #3477 (`f90b15eba`) por merge, com a `main` como primeiro pai. O que
+mudou em relação ao texto acima:
 
 - **Migration.** As propostas 0798/0800 (nunca aplicadas na `main`) viraram uma só,
-  `supabase/migrations/20261201120657_9602_extensoes_permissao_de_turno.sql`. O
+  `supabase/migrations/20261202100915_9621_extensoes_permissao_de_turno.sql`. O
   vocabulário fechado tem **33 nomes** (as 8 de antes, as 22 `area.*` da spec 33 e
   as 3 de turno), e `fn_extensions_configure` parte da última definição da `main`
-  (com a reserva e a revogação do token do módulo conectado, 9441). O espelho no
-  baseline fica depois do bloco da 9520.
+  (com a reserva e a revogação do token do módulo conectado, 9441). O espelho fica
+  no fim do apêndice do baseline.
 - **Aceite.** A `main` criou `lib/extensions/consentimento.ts` para o consentimento
   por ÁREA do módulo conectado. A política do aceite de TURNO mora agora em
   `lib/extensions/aceite-do-turno.ts` (antes `consentimento.ts` do #3477).
@@ -180,5 +181,10 @@ A branch `extensao/gancho-no-turno-3477-f90b15eba` parte do head do #3477
   `return` do público (#3722) ou o `return` depois do gancho deixa 1, 1 e 4 casos
   vermelhos.
 
-Continua sem prova aqui: o e2e TL01–TL07, os oito casos de banco e o replay do
-baseline. Esses rodam no CI do PR de adaptação.
+- **Spec e2e na S1b.** `tests/e2e/extensoes-turno-laudos.spec.ts` e o registro dela
+  em `.github/workflows/e2e.yml` ficam para a fatia S1b, porque o token do robô não
+  tem o escopo `workflow`. As fixtures em `tests/e2e/fixtures/` ficam: um teste
+  unitário as lê. As seções acima que citam a spec descrevem a S1b.
+
+Continua sem prova aqui: o e2e TL01–TL07 (S1b), os oito casos de banco e o replay
+do baseline. Os dois últimos rodam no CI do PR de adaptação.
