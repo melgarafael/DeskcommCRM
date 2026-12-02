@@ -463,6 +463,17 @@ export function makeDb(opts: DbOpts = {}): Registro {
      * mesmo `valorDaColuna`.
      */
     const nulos: string[] = [];
+    /**
+     * Os `.lt(col, valor)` — `<` de verdade, e aceita caminho jsonb como o `.is`.
+     *
+     * A #5327 precisou dele: a posse do menu casa com o estado VENCIDO pela
+     * comparação do carimbo com o corte da validade. A comparação é de texto,
+     * porque `atualizado_em` é ISO-8601 em UTC e ISO ordena
+     * lexicograficamente — a mesma régua que o `gte`/`lte` da taxa por etapa já
+     * declara acima. Sem este operador a posse estourava no dublê e o caso
+     * media o dublê, não a leitura concordando com a gravação.
+     */
+    const anteriores: Array<{ coluna: string; valor: string }> = [];
     let patch: Record<string, unknown> | null = null;
     let nova: Record<string, unknown> | Record<string, unknown>[] | null = null;
     let colunas: string[] | null = null;
@@ -489,6 +500,13 @@ export function makeDb(opts: DbOpts = {}): Registro {
       (tables[table] ?? [])
         .filter((r) => filtros.every(([c, v]) => valorDaColuna(r, c) === v))
         .filter((r) => nulos.every((c) => valorDaColuna(r, c) === null || valorDaColuna(r, c) === undefined))
+        // `col < v` em SQL não é verdadeiro para NULL: chave ausente não casa.
+        .filter((r) =>
+          anteriores.every(({ coluna, valor }) => {
+            const v = valorDaColuna(r, coluna);
+            return v !== null && v !== undefined && String(v) < valor;
+          }),
+        )
         .filter((r) => pertinencias.every(([c, vs]) => vs.includes(r[c])))
         // `neq` em SQL exclui NULL (`NULL <> v` nao e verdadeiro) — o duble
         // segue o banco, nao o JavaScript.
@@ -687,6 +705,11 @@ export function makeDb(opts: DbOpts = {}): Registro {
       is: (c: string, v: unknown) => {
         if (v === null) nulos.push(c);
         else filtros.push([c, v]);
+        return b;
+      },
+      /** `.lt(col, v)` — estritamente menor, comparando texto (ver `anteriores`). */
+      lt: (c: string, v: string) => {
+        anteriores.push({ coluna: c, valor: v });
         return b;
       },
       /** `.in(col, [...])` vira um filtro de pertinência, não de igualdade. */

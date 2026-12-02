@@ -11,7 +11,7 @@ import { ROTULO_DA_CATEGORIA, ROTULO_DA_ORIGEM, previaDaEscolha } from "./Modelo
 
 export function ModeloDaCampanhaNoDetalhe({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
-  const doCanal = useModelosDaCampanha(campanha.channel_session_id);
+  const doCanal = useModelosDaCampanha(campanha.channel_session_id ?? "");
   const nome = campanha.provider_template_name ?? "";
   const idioma = campanha.provider_template_language ?? "";
   const variaveis = campanha.provider_template_variables ?? {};

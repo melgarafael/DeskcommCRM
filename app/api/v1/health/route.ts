@@ -20,8 +20,9 @@
  * para onde ir: o runbook que já existia para o sintoma aponta OUTRA causa (o
  * gateway reexecutando requisições), com uma proteção que já estava instalada e
  * não resolve falta de memória. `causa` separa schema cache do PostgREST
- * (`PGRST002`), projeto sem resposta na origem (`522`), banco inacessível e
- * lentidão genérica; `runbook` é o CAMPO com o caminho do documento certo —
+ * (`PGRST002`), projeto sem resposta na origem (`522`), banco inacessível,
+ * lentidão genérica e cota do plano estourada (`402`); `runbook` é o CAMPO com o
+ * caminho do documento certo —
  * separado de `error` porque `error` é redigido para quem não tem o segredo, e
  * o caminho do doc é justamente o que serve a quem está com o sistema fora.
  * Os campos antigos (`status`, `reason`, `error`, `latency_ms`, `target`)
@@ -111,6 +112,19 @@ async function withTimeout<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
 /** Chegamos ao serviço, ele respondeu, e a resposta não serve. */
 function motivoDoStatusHttp(status: number): MotivoDeFalha {
   return status === 401 || status === 403 ? "credencial_recusada" : "resposta_inesperada";
+}
+
+/**
+ * O `reason` que acompanha cada causa — e o contrato que ele carrega.
+ *
+ * `causa` é campo NOVO; `reason` é o antigo, e quem já monitora alerta pelo
+ * nome dele. O 402 sempre saiu `resposta_inesperada` (é o `motivoDoStatusHttp`
+ * acima), e continua saindo: ganhar `causa` não pode renomear o campo que o
+ * painel de fora já vigia. Os ramos de queda do projeto (503 PGRST002, 522)
+ * seguem `projeto_indisponivel`, como antes de a causa existir.
+ */
+function motivoDaCausa(causa: CausaDoSupabase): MotivoDeFalha {
+  return causa === "cota_do_plano_estourada" ? "resposta_inesperada" : "projeto_indisponivel";
 }
 
 /**
@@ -247,8 +261,9 @@ async function checkSupabase(): Promise<Check> {
         status: "down",
         latency_ms: Date.now() - t0,
         error: mensagemDaCausa(causa, `HTTP ${res.status}`, TIMEOUT_MS),
-        // `reason` preservado: 522 e schema cache continuam "projeto_indisponivel".
-        reason: "projeto_indisponivel",
+        // `reason` preservado, causa a causa: 522 e schema cache continuam
+        // "projeto_indisponivel"; 402 continua "resposta_inesperada".
+        reason: motivoDaCausa(causa),
         causa,
         runbook: RUNBOOK_DA_CAUSA[causa],
         target: alvoDe(url),
