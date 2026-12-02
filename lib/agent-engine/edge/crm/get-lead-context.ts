@@ -45,6 +45,8 @@ export interface LeadContextKnobs {
 
 /** Uma mensagem do histórico, já curada. */
 export interface LeadContextMessage {
+  /** Proveniência do host; não enumerável, fica fora do prompt e do orçamento. */
+  proveniencia?: { organization_id: string; conversation_id: string };
   direction: 'inbound' | 'outbound';
   /** Corpo textual; mídia usa o derivado (transcrição/visão/pdf) ou marcador [tipo]. */
   body: string;
@@ -232,6 +234,8 @@ function paraDecisao(row: DecisionRow): UltimaDecisaoHumana | null {
 }
 
 interface HistoryRow {
+  organization_id?: string;
+  conversation_id?: string;
   id?: string;
   direction: 'inbound' | 'outbound';
   type: string;
@@ -456,7 +460,7 @@ export async function getLeadContext(
         ? db
             .query<HistoryRow>(
               `select * from (
-                (select id, direction, type, body, media_url, media_storage_path, media_mime,
+                (select id, organization_id, conversation_id, direction, type, body, media_url, media_storage_path, media_mime,
                         media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, false as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
@@ -468,7 +472,7 @@ export async function getLeadContext(
                  order by sent_at desc, id desc
                  limit $3)
                 union all
-                (select id, direction, type, body, media_url, media_storage_path, media_mime,
+                (select id, organization_id, conversation_id, direction, type, body, media_url, media_storage_path, media_mime,
                         media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, true as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
@@ -752,7 +756,7 @@ function fitToBudget(
     // escreveu como se fosse dele.
     const remetente =
       m.direction === 'inbound' ? lerRemetenteDeGrupo(m.metadata) : remetenteDaSaida(m, nomesDaEquipe);
-    return {
+    const mensagem: LeadContextMessage = {
       direction: m.direction,
       body,
       // Hora de PAREDE do tenant, não UTC cru — ver o comentário de `sent_at` na
@@ -764,6 +768,13 @@ function fitToBudget(
         : {}),
       ...(hasMedia ? { type: m.type, media_storage_path: m.media_storage_path, media_mime: m.media_mime } : {}),
     };
+    if (typeof m.organization_id === 'string' && typeof m.conversation_id === 'string') {
+      Object.defineProperty(mensagem, 'proveniencia', {
+        value: { organization_id: m.organization_id, conversation_id: m.conversation_id },
+        enumerable: false,
+      });
+    }
+    return mensagem;
   });
   const build = (msgs: LeadContextMessage[]): LeadContext => ({ ...base, messages: msgs });
   const over = (msgs: LeadContextMessage[]): boolean =>

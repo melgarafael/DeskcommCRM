@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import type { ExtensionPermission } from "@/lib/extensions/capacidades";
 
 import {
   AlertDialog,
@@ -80,6 +81,7 @@ export function InstalledExtensionCard({
   busy,
   feedback,
   onConfigure,
+  onAccept,
   canInstall = false,
   platformBusyAction = null,
   preparationInProgress = false,
@@ -107,6 +109,12 @@ export function InstalledExtensionCard({
     enabled: boolean,
     configuration: ExtensionConfiguration,
   ) => Promise<void>;
+  /**
+   * O ato de ACEITAR as permissões de efeito pendentes (#3076). Separado de `onConfigure` porque
+   * é outro consentimento: salvar densidade não é conceder envio; e a tela precisa de um botão
+   * que diga "Autorizar", não um "Salvar" que carregue a concessão de carona.
+   */
+  onAccept: (extension: InstalledExtensionView, permissions?: readonly ExtensionPermission[]) => Promise<void>;
   /** Quem administra a instalação: vê o bloco "Em todas as organizações". */
   canInstall?: boolean;
   /** Qual ação de plataforma está em curso, para o indicador ficar no botão certo. */
@@ -220,6 +228,9 @@ export function InstalledExtensionCard({
       </p>
     ) : null;
 
+  // A concessão pendente, NOMEADA (não o código `turn.handoff`): montada aqui, e não num
+  // `.replace()` dentro do JSX, porque a guarda de espanhol lê aquele shape como texto cru.
+  const pedidoPendente = portasLegiveis(extension.pending_permissions, t);
   // O interruptor (spec 33, D8): só o módulo `connected` o tem. A F1 guarda e mostra o estado; quem o
   // lê para negar acesso é a F2/F4. Visível a quem usa o módulo, e não só a quem administra.
   const desligadoAqui =
@@ -279,6 +290,63 @@ export function InstalledExtensionCard({
           <dd className="mt-0.5">{portasLegiveis(extension.permissions, t)}</dd>
         </div>
       </dl>
+
+      {/*
+        O ACEITE EXPLÍCITO (#3076). O bloco só existe quando a versão vigente pede um efeito que a
+        organização ainda não aceitou — e a frase é a mesma que a doutrina exige: sem este "sim",
+        a extensão NÃO responde ao cliente nem passa a conversa a uma pessoa, mesmo ativa.
+        `portasLegiveis` descreve a concessão pendente; o botão manda o conjunto INTEIRO
+        (aceito + pendente), porque o pedido substitui o anterior em vez de somar.
+        A frase é "o que ela pede" e não "esta extensão quer X" porque `portasLegiveis` devolve
+        orações na terceira pessoa ("Passa a conversa para uma pessoa"): encaixá-las depois de
+        "quer" produzia "quer passa a conversa" no texto que decide o aceite.
+      */}
+      {extension.permissions.includes("turn.context") && !extension.accepted_permissions.includes("turn.context") ? (
+        <div className="mt-4 rounded-md border p-3 text-sm">
+          <p className="font-medium">{t("Contexto opcional desta conversa")}</p>
+          <p className="mt-1 text-muted-foreground">{t("Sem esta autorização, a coleta usa apenas as respostas atuais do cliente.")}</p>
+          {canManage ? <Button variant="outline" size="sm" className="mt-3"
+            disabled={busy || actionsDisabled}
+            onClick={() => void onAccept(extension, ["turn.context"])}>
+            {t("Autorizar contexto desta conversa")}
+          </Button> : null}
+        </div>
+      ) : null}
+      {extension.pending_permissions.length > 0 ? (
+        <div
+          className="mt-4 rounded-md border border-warning/40 bg-warning-bg p-3 text-sm"
+          data-testid={`extension-pending-permissions-${extension.id}`}
+        >
+          <p className="font-medium">{t("Falta o seu aceite")}</p>
+          <p className="mt-1 text-muted-foreground">
+            {t("O que ela pede:")} {pedidoPendente}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("Enquanto você não aceitar, ela não responde ao cliente.")}
+          </p>
+          {canManage ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              data-testid={`extension-accept-permissions-${extension.id}`}
+              disabled={busy || actionsDisabled}
+              onClick={() => void onAccept(extension, extension.pending_permissions)}
+            >
+              {t("Autorizar")}
+            </Button>
+          ) : (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("Peça a um administrador da organização para autorizar.")}
+            </p>
+          )}
+          {feedback ? (
+            <p role="status" className="mt-2 text-xs text-muted-foreground">
+              {feedback}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {deactivatedByRemoval}
 

@@ -1,5 +1,6 @@
 import { ehPermissaoDeArea } from "./areas";
 import { PORTA_DA_CAPACIDADE, type ExtensionPermission } from "./capacidades";
+import { PERMISSOES_DE_TURNO, ehPermissaoDeTurno } from "./aceite-do-turno";
 
 /**
  * O nome de cada porta em português, para a tela mostrar ANTES de alguém aceitar a extensão.
@@ -54,6 +55,12 @@ const NOME_DA_PORTA: Record<ExtensionPermission, string> = {
   "area.tarefas.escrita": "Tarefas (escrita)",
   "area.financeiro.leitura": "Financeiro (leitura)",
   "area.financeiro.escrita": "Financeiro (escrita)",
+  // As duas concessões do TURNO (#3076) também não abrem tela — e são as únicas que agem sobre o
+  // CLIENTE. O nome é a frase que a tela mostra no aceite; a política está em
+  // `lib/extensions/aceite-do-turno.ts`.
+  "turn.send": "Responde ao cliente no seu lugar",
+  "turn.handoff": "Passa a conversa para uma pessoa",
+  "turn.context": "Usa o contexto já selecionado desta conversa",
 };
 
 export function nomeDaPorta(permissao: ExtensionPermission): string {
@@ -83,9 +90,18 @@ export function portasLegiveis(
   // `dados.proprios` sai da lista de "abre": ele não é uma tela, é armazenamento. Misturá-lo na
   // mesma oração faria a tela prometer uma coisa e o módulo fazer outra.
   const guardaDados = permissoes.includes("dados.proprios");
-  // As permissões de ÁREA (módulo conectado) não abrem tela: saem desta lista e têm frase própria.
+  const usaContexto = permissoes.includes("turn.context");
+  // O mesmo vale para as concessões de TURNO (#3076): elas não abrem tela, agem na CONVERSA. Uma
+  // frase começando por "Abre" para quem responde ao cliente seria a tela mentindo sobre o que a
+  // pessoa está autorizando — e é essa leitura que decide o aceite.
+  const ageNaConversa = PERMISSOES_DE_TURNO.filter((p) => permissoes.includes(p));
+  // As permissões de ÁREA (módulo conectado) e as de TURNO não abrem tela: saem desta lista e têm
+  // frase própria.
   const nomes = [...permissoes]
-    .filter((p) => p !== "dados.proprios" && !ehPermissaoDeArea(p) && p in NOME_DA_PORTA)
+    .filter(
+      (p) =>
+        p !== "dados.proprios" && !ehPermissaoDeArea(p) && !ehPermissaoDeTurno(p) && p in NOME_DA_PORTA,
+    )
     .sort((a, b) => NOME_DA_PORTA[a].localeCompare(NOME_DA_PORTA[b], "pt-BR"))
     .map((p) => t(nomeDaPorta(p)));
 
@@ -94,6 +110,8 @@ export function portasLegiveis(
       ? itens[0]!
       : `${itens.slice(0, -1).join(", ")} ${t("e")} ${itens.at(-1)!}`;
 
+  // Área só existe no perfil conectado, e turno só no declarativo (o manifesto recusa a mistura):
+  // os dois ramos abaixo nunca se encontram no mesmo pacote.
   const areas = permissoes.filter(ehPermissaoDeArea);
   if (areas.length > 0) {
     // Com área declarada, a frase NÃO pode dizer "não lê seus dados": ela lê. Por isso cada
@@ -113,19 +131,37 @@ export function portasLegiveis(
     return partes.join(" ");
   }
 
-  if (nomes.length === 0) {
-    return guardaDados
-      ? t("Guarda fichas próprias nesta instalação; não lê seus dados.")
-      : t("Não abre nenhuma tela e não lê seus dados.");
+  const partes: string[] = [];
+  if (nomes.length > 0) {
+    const lista = juntar(nomes);
+    partes.push(
+      usaContexto
+        ? t("Abre {portas}.").replace("{portas}", lista)
+        : guardaDados
+        ? t("Abre {portas} e guarda fichas próprias nesta instalação; não lê seus dados.").replace(
+            "{portas}",
+            lista,
+          )
+        : t("Abre {portas}; não lê seus dados.").replace("{portas}", lista),
+    );
+  } else if (guardaDados) {
+    partes.push(t("Guarda fichas próprias nesta instalação; não lê seus dados."));
+  } else if (ageNaConversa.length === 0) {
+    partes.push(t("Não abre nenhuma tela e não lê seus dados."));
   }
-  const lista = juntar(nomes);
-  if (guardaDados) {
-    return t("Abre {portas} e guarda fichas próprias nesta instalação; não lê seus dados.").replace(
-      "{portas}",
-      lista,
+  if (ageNaConversa.some((p) => p !== "turn.context")) {
+    const responde = ageNaConversa.includes("turn.send");
+    const passa = ageNaConversa.includes("turn.handoff");
+    partes.push(
+      responde && passa
+        ? t("Responde ao cliente no seu lugar e passa a conversa para uma pessoa, com aceite próprio.")
+        : responde
+          ? t("Responde ao cliente no seu lugar, com aceite próprio.")
+          : t("Passa a conversa para uma pessoa, com aceite próprio."),
     );
   }
-  return t("Abre {portas}; não lê seus dados.").replace("{portas}", lista);
+  if (usaContexto) partes.push(t("Usa somente o contexto já selecionado desta conversa, com aceite separado e opcional."));
+  return partes.join(" ");
 }
 
 /** Uma permissão de área do vocabulário (`area.<área>.<leitura|escrita>`). */

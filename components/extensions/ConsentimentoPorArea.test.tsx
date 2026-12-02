@@ -51,6 +51,8 @@ function conectada(overrides: Partial<InstalledExtensionView> = {}): InstalledEx
       "area.contatos.escrita",
       "area.configuracao.leitura",
     ],
+    accepted_permissions: [],
+    pending_permissions: [],
     enabled: true,
     revision: 3,
     configuration: { density: "comfortable", show_description: true },
