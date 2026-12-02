@@ -36,6 +36,7 @@ import { enviarPushAoUsuario } from "@/lib/notifications/web_push";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import type { MotivoSemPrazo } from "@/lib/tarefas/prazo-relativo";
 import { HREF_MINHAS_TAREFAS, PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
+import type { TaskSourceKind } from "@/lib/tarefas/vocabulario-de-origem";
 
 /**
  * Quem fica com a tarefa: o dono do negócio, ou uma pessoa escolhida na regra.
@@ -115,6 +116,18 @@ export interface PedidoDeTarefa {
   createdBy?: string | null;
   /** De onde veio: `automation:create_task`, `followup:internal_task`, … */
   origem: string;
+  /** `crm_tasks.source_kind` — vocabulário de `lib/tarefas/vocabulario-de-origem.ts`. */
+  sourceKind?: TaskSourceKind | null;
+  /**
+   * A execução do fluxo e o nó `internal_task` que criaram a tarefa (#5345). É o
+   * vínculo que deixa a condição «a tarefa criada por este fluxo foi
+   * concluída?» achar a linha — sem ele o fluxo não tem o que perguntar e manda
+   * a mensagem mesmo depois da ligação.
+   *
+   * Nulos nos demais chamadores, que não têm execução de fluxo para apontar.
+   */
+  followupEnrollmentId?: string | null;
+  followupNodeId?: string | null;
   requestId?: string;
   agora?: Date;
 }
@@ -320,8 +333,9 @@ export async function criarTarefaInterna(
          (organization_id, title, description, due_date, priority, status,
           lead_id, contact_id, demanda_id, assigned_to, created_by,
           plan_id, plan_step, prazo_campo, prazo_dias, prazo_motivo,
-          recurrence_source_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          recurrence_source_id, source_kind, followup_enrollment_id, followup_node_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+               $18, $19, $20)
        on conflict (recurrence_source_id, due_date)
          where recurrence_source_id is not null and due_date is not null
        do nothing
@@ -344,6 +358,9 @@ export async function criarTarefaInterna(
         pedido.plano?.dias ?? null,
         pedido.prazoMotivo ?? null,
         pedido.recurrenceSourceId ?? null,
+        pedido.sourceKind ?? null,
+        pedido.followupEnrollmentId ?? null,
+        pedido.followupNodeId ?? null,
       ],
     );
 
