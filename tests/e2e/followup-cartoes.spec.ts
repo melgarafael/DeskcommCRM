@@ -486,8 +486,11 @@ for (const largura of [1280, 375]) {
       await login(page, creds.users.manager!.email);
       const id = await novoFluxo(page, `E2E posição ${largura} ${Date.now()}`);
       try {
-        if (largura === 375) await page.getByRole("button", { name: "Adicionar nó", exact: true }).click();
-        await page.getByTestId("palette-add-trigger").filter({ visible: true }).click();
+        // O rascunho exige pelo menos dois nós para ser salvo.
+        for (const tipo of ["trigger", "wait"]) {
+          if (largura === 375) await page.getByRole("button", { name: "Adicionar nó", exact: true }).click();
+          await page.getByTestId(`palette-add-${tipo}`).filter({ visible: true }).click();
+        }
         const [gatilho] = await idPorPrefixo(page, "trigger");
         if (!gatilho) throw new Error("O gatilho adicionado não apareceu.");
         const no = page.locator(`.react-flow__node[data-id="${gatilho}"]`);
@@ -499,7 +502,13 @@ for (const largura of [1280, 375]) {
         const movida = await posicao();
         expect(movida).not.toEqual(antes);
         const salvar = page.getByRole("button", { name: "Salvar", exact: true });
-        await salvar.click();
+        const [gravacao] = await Promise.all([
+          page.waitForResponse((res) =>
+            res.request().method() === "PATCH" && new URL(res.url()).pathname === `/api/v1/ai/followup-flows/${id}`,
+          ),
+          salvar.click(),
+        ]);
+        expect(gravacao.status(), "o servidor deve aceitar o rascunho antes de conferir o botão").toBe(200);
         await expect(salvar).toBeDisabled();
         const estilo = page.getByRole("button", { name: /Linhas do canvas/ });
         await estilo.click();
