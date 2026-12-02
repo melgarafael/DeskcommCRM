@@ -4201,11 +4201,7 @@ END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'orgs_write_platform_admin' AND polrelid = '"public"."organizations"'::regclass) THEN
-CREATE POLICY "orgs_write_platform_admin" ON "public"."organizations" USING ("public"."fn_is_platform_admin_full"()) WITH CHECK ("public"."fn_is_platform_admin_full"());
-END IF; END $baseline_guard$;
+-- `orgs_write_platform_admin` não nasce aqui: é por comando desde a 9614 (apêndice, junto da 9613; nem é derrubada aqui).
 
 
 
@@ -4286,7 +4282,7 @@ DO $baseline_guard$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_policy
                 WHERE polname = 'tenant_isolation_contacts_read' AND polrelid = '"public"."contacts"'::regclass) THEN
 CREATE POLICY "tenant_isolation_contacts_read" ON "public"."contacts" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-CREATE POLICY "tenant_isolation_contacts_write" ON "public"."contacts" FOR ALL USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"()));
+-- `tenant_isolation_contacts_write` não nasce aqui: é por comando desde a 9614 (apêndice, junto da 9613; nem é derrubada aqui).
 END IF; END $baseline_guard$;
 
 
@@ -24296,18 +24292,9 @@ create policy team_invites_select on public.team_invites
         and public.fn_role_at_least(organization_id, 'manager'))
   );
 
-drop policy if exists team_invites_write on public.team_invites;
-create policy team_invites_write on public.team_invites
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'admin'))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'admin'))
-  );
+-- A policy de escrita `team_invites_write` não nasce aqui: ela é por comando desde a 9614
+-- (bloco no apêndice, junto da 9613; nem é derrubada aqui). Criar aqui a versão `for all` seria redefinição
+-- intermediária com dano de acesso até o bloco final chegar.
 
 revoke all on public.team_invites from anon;
 grant select, insert, update, delete on public.team_invites to authenticated;
@@ -34015,17 +34002,8 @@ begin
         for select
         using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())
     $f$, t, t);
-    execute format('drop policy if exists tenant_isolation_%I_write on public.%I', t, t);
-    execute format($f$
-      create policy tenant_isolation_%I_write on public.%I
-        for all
-        using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full())
-        with check (
-          public.fn_is_platform_admin_full()
-          or (organization_id in (select public.fn_user_org_ids())
-              and public.fn_role_at_least(organization_id, 'manager'))
-        )
-    $f$, t, t);
+    -- `tenant_isolation_%I_write` NÃO nasce aqui: desde a 9615 ela é por comando
+    -- (UPDATE), com `_insert` e `_delete` ao lado, no apêndice junto da 9614.
     execute format('revoke all on public.%I from anon', t);
   end loop;
 end $$;
@@ -34455,17 +34433,8 @@ begin
         for select
         using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())
     $f$, t, t);
-    execute format('drop policy if exists tenant_isolation_%I_write on public.%I', t, t);
-    execute format($f$
-      create policy tenant_isolation_%I_write on public.%I
-        for all
-        using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full())
-        with check (
-          public.fn_is_platform_admin_full()
-          or (organization_id in (select public.fn_user_org_ids())
-              and public.fn_role_at_least(organization_id, 'agent'))
-        )
-    $f$, t, t);
+    -- `tenant_isolation_%I_write` NÃO nasce aqui: desde a 9615 ela é por comando
+    -- (UPDATE), com `_insert` e `_delete` ao lado, no apêndice junto da 9614.
     execute format('revoke all on public.%I from anon', t);
   end loop;
 end $$;
@@ -34846,15 +34815,10 @@ drop policy if exists tenant_isolation_recurring_entries_read on public.recurrin
 create policy tenant_isolation_recurring_entries_read on public.recurring_entries
   for select
   using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
-drop policy if exists tenant_isolation_recurring_entries_write on public.recurring_entries;
-create policy tenant_isolation_recurring_entries_write on public.recurring_entries
-  for all
-  using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full())
-  with check (
-    public.fn_is_platform_admin_full()
-    or (organization_id in (select public.fn_user_org_ids())
-        and public.fn_role_at_least(organization_id, 'manager'))
-  );
+-- A escrita de `recurring_entries` não nasce aqui: desde a 9615 ela é por
+-- comando (UPDATE + `_insert`/`_delete`), no apêndice junto da 9614. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria
+-- para SELECT) até o bloco final chegar.
 revoke all on public.recurring_entries from anon;
 
 comment on table public.recurring_entries is
@@ -64604,13 +64568,9 @@ drop policy if exists tenant_isolation_contact_phones_read on public.contact_pho
 create policy tenant_isolation_contact_phones_read on public.contact_phones
   for select
   using (organization_id in (select public.fn_user_org_ids()));
-drop policy if exists tenant_isolation_contact_phones_write on public.contact_phones;
-create policy tenant_isolation_contact_phones_write on public.contact_phones
-  for all
-  using (organization_id in (select public.fn_user_org_ids())
-         and public.fn_role_at_least(organization_id, 'agent'))
-  with check (organization_id in (select public.fn_user_org_ids())
-              and public.fn_role_at_least(organization_id, 'agent'));
+-- A policy de escrita `tenant_isolation_contact_phones_write` não nasce aqui: ela é por comando
+-- desde a 9614 (bloco no apêndice, junto da 9613; nem é derrubada aqui). Criar aqui a versão `for all` seria
+-- redefinição intermediária com dano de acesso até o bloco final chegar.
 
 do $grants_contact_phones$
 begin
@@ -77258,13 +77218,9 @@ create policy tenant_isolation_contact_identities_read on public.contact_identit
   for select
   using (organization_id in (select public.fn_user_org_ids()));
 
-drop policy if exists tenant_isolation_contact_identities_write on public.contact_identities;
-create policy tenant_isolation_contact_identities_write on public.contact_identities
-  for all
-  using (organization_id in (select public.fn_user_org_ids())
-         and public.fn_role_at_least(organization_id, 'agent'))
-  with check (organization_id in (select public.fn_user_org_ids())
-              and public.fn_role_at_least(organization_id, 'agent'));
+-- A policy de escrita `tenant_isolation_contact_identities_write` não nasce aqui: ela é por comando
+-- desde a 9614 (bloco no apêndice, junto da 9613; nem é derrubada aqui). Criar aqui a versão `for all` seria
+-- redefinição intermediária com dano de acesso até o bloco final chegar.
 
 -- Grant próprio: desde 30/10/2026 o default ACL de `public` nasce revogado
 -- (migration 9037), então tabela sem bloco de grant responde `42501` pela Data
@@ -88401,8 +88357,7 @@ create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocation
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
 create policy "tenant_isolation_contacts_read" on "public"."contacts" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
-drop policy if exists "tenant_isolation_contacts_write" on "public"."contacts";
-create policy "tenant_isolation_contacts_write" on "public"."contacts" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
+-- A escrita de `contacts` é por comando desde a 9614 (apêndice, junto da 9613): não nasce nem é derrubada aqui.
 
 drop policy if exists "warmup_tenant_isolation_all" on "public"."channel_session_warmup";
 drop policy if exists "warmup_tenant_isolation_read" on "public"."channel_session_warmup";
@@ -88410,9 +88365,7 @@ create policy "warmup_tenant_isolation_read" on "public"."channel_session_warmup
 drop policy if exists "warmup_tenant_isolation_write" on "public"."channel_session_warmup";
 create policy "warmup_tenant_isolation_write" on "public"."channel_session_warmup" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
 
-drop policy if exists "orgs_write_platform_admin" on "public"."organizations";
-drop policy if exists "orgs_write_platform_admin" on "public"."organizations";
-create policy "orgs_write_platform_admin" on "public"."organizations" for all using (public.fn_is_platform_admin_full()) with check (public.fn_is_platform_admin_full());
+-- A escrita de `organizations` é por comando desde a 9614 (apêndice, junto da 9613): não nasce nem é derrubada aqui.
 
 drop policy if exists "audit_log_insert_tenant_member" on "public"."api_audit_log";
 drop policy if exists "audit_log_insert_tenant_member" on "public"."api_audit_log";
@@ -91564,6 +91517,309 @@ create policy calendar_availability_exceptions_delete on public.calendar_availab
              or public.fn_role_at_least(organization_id, 'manager')))
   );
 end $p5422c$;
+
+-- ---- #5422: a leitura dos contatos e da organização deixa de pagar a regra de escrita (migration 9614) ----
+-- `for all` também vale para SELECT: `fn_role_at_least(organization_id, 'agent'|'admin')` e
+-- `fn_is_platform_admin_full()` (security definer, por linha) rodavam em toda leitura destas 5
+-- tabelas. A escrita vira insert/update/delete com a MESMA expressão — `_write` fica com o UPDATE,
+-- que é o nome que os invariantes conferem. Escrita ⊆ leitura nas 5 (trivial nas duas de contato,
+-- que só ACRESCENTAM o papel; nas outras três pela troca pura → `_full`), então o alcance não muda.
+-- Nota medida: nas duas de contato o planner já absorvia `A OR (A AND B)`; o pagamento por linha
+-- que a sonda de contagem prova é o de `contacts`/`organizations` (`_full`) e o de `team_invites`.
+-- Num bloco só, como os da 9602, da 9612 e da 9613 logo acima: o update.sh reaplica sem
+-- ON_ERROR_STOP e em autocommit, e um `create` que falhasse depois do `drop` deixaria a
+-- tabela sem regra de escrita até a próxima atualização. Dentro do `do`, ou entram as 15
+-- policies ou nenhuma.
+do $p5422d$ begin
+-- contact_phones (leitura: organização; escrita: a partir de `agent`)
+drop policy if exists tenant_isolation_contact_phones_write on public.contact_phones;
+create policy tenant_isolation_contact_phones_write on public.contact_phones
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists tenant_isolation_contact_phones_insert on public.contact_phones;
+create policy tenant_isolation_contact_phones_insert on public.contact_phones
+  for insert with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists tenant_isolation_contact_phones_delete on public.contact_phones;
+create policy tenant_isolation_contact_phones_delete on public.contact_phones
+  for delete using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+-- contact_identities (leitura: organização; escrita: a partir de `agent`)
+drop policy if exists tenant_isolation_contact_identities_write on public.contact_identities;
+create policy tenant_isolation_contact_identities_write on public.contact_identities
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists tenant_isolation_contact_identities_insert on public.contact_identities;
+create policy tenant_isolation_contact_identities_insert on public.contact_identities
+  for insert with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists tenant_isolation_contact_identities_delete on public.contact_identities;
+create policy tenant_isolation_contact_identities_delete on public.contact_identities
+  for delete using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+-- contacts (leitura: organização, ou admin de plataforma; escrita: o mesmo, com scope='full')
+drop policy if exists tenant_isolation_contacts_write on public.contacts;
+create policy tenant_isolation_contacts_write on public.contacts
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  );
+
+drop policy if exists tenant_isolation_contacts_insert on public.contacts;
+create policy tenant_isolation_contacts_insert on public.contacts
+  for insert with check (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  );
+
+drop policy if exists tenant_isolation_contacts_delete on public.contacts;
+create policy tenant_isolation_contacts_delete on public.contacts
+  for delete using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  );
+
+-- organizations (leitura: a própria organização, ou admin de plataforma; escrita: só platform admin `full`)
+-- `_write` fica com o UPDATE, que é o nome que os invariantes de plataforma conferem.
+drop policy if exists orgs_write_platform_admin on public.organizations;
+create policy orgs_write_platform_admin on public.organizations
+  for update using (
+    (select public.fn_is_platform_admin_full())
+  ) with check (
+    (select public.fn_is_platform_admin_full())
+  );
+
+drop policy if exists orgs_insert on public.organizations;
+create policy orgs_insert on public.organizations
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+  );
+
+drop policy if exists orgs_delete on public.organizations;
+create policy orgs_delete on public.organizations
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+  );
+
+-- team_invites (leitura: manager+; escrita: admin+, ou platform admin `full`)
+drop policy if exists team_invites_write on public.team_invites;
+create policy team_invites_write on public.team_invites
+  for update using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'admin'))
+  ) with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+drop policy if exists team_invites_insert on public.team_invites;
+create policy team_invites_insert on public.team_invites
+  for insert with check (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+drop policy if exists team_invites_delete on public.team_invites;
+create policy team_invites_delete on public.team_invites
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'admin'))
+  );
+end $p5422d$;
+
+-- ---- #5422: a leitura do FINANCEIRO deixa de pagar a regra de escrita (migration 9615) ----
+-- `for all` também vale para SELECT: `fn_is_platform_admin_full()` (security definer,
+-- por linha) rodava em toda leitura destas 5. A escrita vira insert/update/delete com a
+-- MESMA expressão — e com a MESMA divisão que o `for all` fazia: INSERT decide pelo
+-- WITH CHECK, UPDATE por USING+WITH CHECK, DELETE pelo USING. `_write` fica com o UPDATE,
+-- que é o nome que os invariantes conferem. escrita ⊆ leitura nas 5 (a pura implica a
+-- `_full`), então o alcance não muda. A sonda de contagem é `financial_entries`: a
+-- escrita é `leitura OR _full`, onde o planner NÃO absorve `A OR (A OR F)`.
+-- Num bloco só, como os da 9602, da 9612, da 9613 e da 9614 logo acima: o update.sh
+-- reaplica sem ON_ERROR_STOP e em autocommit, e um `create` que falhasse depois do
+-- `drop` deixaria a tabela sem regra de escrita até a próxima atualização. Dentro do
+-- `do`, ou entram as 15 policies ou nenhuma.
+do $p5422e$ begin
+-- (financial_accounts: contas onde o dinheiro fica; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
+-- INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
+drop policy if exists tenant_isolation_financial_accounts_write on public.financial_accounts;
+create policy tenant_isolation_financial_accounts_write on public.financial_accounts
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists tenant_isolation_financial_accounts_insert on public.financial_accounts;
+create policy tenant_isolation_financial_accounts_insert on public.financial_accounts
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (payment_methods: formas de pagamento; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
+-- INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
+drop policy if exists tenant_isolation_payment_methods_write on public.payment_methods;
+create policy tenant_isolation_payment_methods_write on public.payment_methods
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists tenant_isolation_payment_methods_insert on public.payment_methods;
+create policy tenant_isolation_payment_methods_insert on public.payment_methods
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (account_plans: classificação contábil do lançamento; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
+-- INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
+drop policy if exists tenant_isolation_account_plans_write on public.account_plans;
+create policy tenant_isolation_account_plans_write on public.account_plans
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists tenant_isolation_account_plans_insert on public.account_plans;
+create policy tenant_isolation_account_plans_insert on public.account_plans
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (financial_entries: o lançamento do caixa; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
+-- INSERT/UPDATE exigem papel 'agent' no WITH CHECK)
+drop policy if exists tenant_isolation_financial_entries_write on public.financial_entries;
+create policy tenant_isolation_financial_entries_write on public.financial_entries
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+  );
+
+drop policy if exists tenant_isolation_financial_entries_insert on public.financial_entries;
+create policy tenant_isolation_financial_entries_insert on public.financial_entries
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+  );
+
+-- (recurring_entries: o molde da recorrência; leitura: organização ou admin de plataforma; escrita: o mesmo com scope='full',
+-- INSERT/UPDATE exigem papel 'manager' no WITH CHECK)
+drop policy if exists tenant_isolation_recurring_entries_write on public.recurring_entries;
+create policy tenant_isolation_recurring_entries_write on public.recurring_entries
+  for update using (
+    organization_id in (select public.fn_user_org_ids())
+      or (select public.fn_is_platform_admin_full())
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists tenant_isolation_recurring_entries_insert on public.recurring_entries;
+create policy tenant_isolation_recurring_entries_insert on public.recurring_entries
+  for insert with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+end $p5422e$;
+
+-- ---- o DELETE do financeiro segue a régua de papel da escrita (migration 9617) ----
+-- manifest: **Apagar no FINANCEIRO exige o mesmo papel que escrever.** Em `financial_accounts`, `payment_methods`, `account_plans`, `financial_entries` e `recurring_entries`, a policy `_delete` passa a levar o mesmo `fn_role_at_least` do WITH CHECK da escrita da tabela ('agent' em `financial_entries`, 'manager' nas outras quatro), além da organização e do admin de plataforma com scope='full'. INSERT e UPDATE não mudam; a leitura não muda. Gate: `tests/invariants/financeiro-apagar-exige-o-papel-da-escrita.test.ts` (por tabela × papel, linha semeada e DELETE como `authenticated` com o JWT do papel).
+-- O DELETE só avalia o USING; a régua de papel de cada tabela vive no WITH CHECK
+-- da escrita, então a `_delete` a repete no USING ('agent' em financial_entries,
+-- 'manager' nas outras quatro). Num bloco só, como o da 9615 logo acima.
+do $p9617$ begin
+drop policy if exists tenant_isolation_financial_accounts_delete on public.financial_accounts;
+create policy tenant_isolation_financial_accounts_delete on public.financial_accounts
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+drop policy if exists tenant_isolation_payment_methods_delete on public.payment_methods;
+create policy tenant_isolation_payment_methods_delete on public.payment_methods
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+drop policy if exists tenant_isolation_account_plans_delete on public.account_plans;
+create policy tenant_isolation_account_plans_delete on public.account_plans
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+drop policy if exists tenant_isolation_financial_entries_delete on public.financial_entries;
+create policy tenant_isolation_financial_entries_delete on public.financial_entries
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+  );
+drop policy if exists tenant_isolation_recurring_entries_delete on public.recurring_entries;
+create policy tenant_isolation_recurring_entries_delete on public.recurring_entries
+  for delete using (
+    (select public.fn_is_platform_admin_full())
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+end $p9617$;
 
 -- ---- uma vez por contato no motor de automação (migration 0733, #2974) ----
 -- manifest: Execuções de automação ganham `contact_id` (uuid, FK para `contacts` com `on delete set null`) e o índice por regra e contato — é o que deixa a opção "no máximo uma vez por contato" (#2974) decidir pelo ESTADO PERSISTIDO, sobrevivendo a reinício do worker.
