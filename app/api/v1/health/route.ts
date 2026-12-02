@@ -20,7 +20,7 @@
  * para onde ir: o runbook que já existia para o sintoma aponta OUTRA causa (o
  * gateway reexecutando requisições), com uma proteção que já estava instalada e
  * não resolve falta de memória. `causa` separa schema cache do PostgREST
- * `PGRST002`), projeto sem resposta na origem (`522`), banco inacessível,
+ * (`PGRST002`), projeto sem resposta na origem (`522`), banco inacessível,
  * lentidão genérica e cota do plano estourada (`402`); `runbook` é o CAMPO com o
  * caminho do documento certo —
  * separado de `error` porque `error` é redigido para quem não tem o segredo, e

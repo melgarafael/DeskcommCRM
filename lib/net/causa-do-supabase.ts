@@ -51,7 +51,11 @@
  */
 import type { FalhaDeAlcance } from "./alcance";
 
-/** O que está acontecendo com o Supabase, no nível que muda a AÇÃO de quem lê. */
+/**
+ * O que está acontecendo com o Supabase, no nível que muda a AÇÃO de quem lê.
+ * É conjunto de SAÍDA do `/api/v1/health` (`checks.supabase.causa`): valores novos
+ * podem aparecer, e quem integra trata o desconhecido como "sem causa traduzida".
+ */
 export type CausaDoSupabase =
   /** PostgREST respondeu 503 `PGRST002` (ou 5xx citando o schema cache). */
   | "postgrest_sem_schema_cache"
