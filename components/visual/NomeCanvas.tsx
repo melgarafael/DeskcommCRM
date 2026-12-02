@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CaretLeft, PencilSimple } from "@/lib/ui/icons";
+import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 
 /** Mesmo campo de nome nos editores visuais; cada editor decide como salvar. */
@@ -26,13 +27,15 @@ export function NomeCanvas({
   aoConcluir?: (nome: string) => void;
   aoVoltar?: () => boolean;
 }) {
+  const t = useT();
+  const editar = t("Editar {descricao}").replace("{descricao}", descricao.toLowerCase());
   const [editando, setEditando] = useState(false);
   return (
     <div className="flex min-w-0 items-center gap-0">
       <Button type="button" variant="ghost" size="icon" asChild className="!h-8 !w-8 shrink-0">
         <Link
           href={voltarPara}
-          aria-label={`Voltar de ${descricao}`}
+          aria-label={t("Voltar de {descricao}").replace("{descricao}", descricao)}
           onClick={(event) => {
             if (aoVoltar && !aoVoltar()) event.preventDefault();
           }}
@@ -63,11 +66,11 @@ export function NomeCanvas({
           variant="ghost"
           size="sm"
           onClick={() => setEditando(true)}
-          aria-label={`Editar ${descricao.toLowerCase()}`}
-          title={`Editar ${descricao.toLowerCase()}`}
+          aria-label={editar}
+          title={editar}
           className="-ml-1 max-w-52 min-w-0 gap-1 px-1 text-base font-semibold hover:bg-transparent md:text-sm"
         >
-          <span className="truncate">{nome || placeholder}</span>
+          <span className={nome ? "truncate" : "truncate font-normal text-text-muted"}>{nome || placeholder}</span>
           <PencilSimple size={14} className="shrink-0 text-text-muted" aria-hidden />
         </Button>
       )}

@@ -477,3 +477,41 @@ test.describe("o cartão do nó diz o que o motor faz", () => {
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, "cartoes-03-dois-leads-duas-saidas.png"), fullPage: true });
   });
 });
+
+for (const largura of [1280, 375]) {
+  test.describe(`rascunho no canvas de ${largura}px`, () => {
+    test.use({ viewport: { width: largura, height: 812 }, hasTouch: largura === 375 });
+
+    test("arrastar, salvar e reabrir conserva a posição e o traçado é só do navegador", async ({ page }) => {
+      await login(page, creds.users.manager!.email);
+      const id = await novoFluxo(page, `E2E posição ${largura} ${Date.now()}`);
+      try {
+        if (largura === 375) await page.getByRole("button", { name: "Adicionar nó", exact: true }).click();
+        await page.getByTestId("palette-add-trigger").filter({ visible: true }).click();
+        const [gatilho] = await idPorPrefixo(page, "trigger");
+        if (!gatilho) throw new Error("O gatilho adicionado não apareceu.");
+        const no = page.locator(`.react-flow__node[data-id="${gatilho}"]`);
+        const caixa = await no.boundingBox();
+        if (!caixa) throw new Error("O gatilho não tem área na tela.");
+        const posicao = () => no.evaluate((el) => getComputedStyle(el).transform);
+        const antes = await posicao();
+        await moverNo(page, gatilho, caixa.x + caixa.width / 2 + 30, caixa.y + 65);
+        const movida = await posicao();
+        expect(movida).not.toEqual(antes);
+        const salvar = page.getByRole("button", { name: "Salvar", exact: true });
+        await salvar.click();
+        await expect(salvar).toBeDisabled();
+        const estilo = page.getByRole("button", { name: /Linhas do canvas/ });
+        await estilo.click();
+        await expect(estilo).toHaveAccessibleName(/Linhas do canvas: Curva suave/);
+        await expect(salvar).toBeDisabled();
+        await page.reload();
+        await expect(no).toBeVisible();
+        await expect.poll(posicao).toEqual(movida);
+        await expect(estilo).toHaveAccessibleName(/Linhas do canvas: Curva suave/);
+      } finally {
+        await page.request.delete(`/api/v1/ai/followup-flows/${id}`);
+      }
+    });
+  });
+}

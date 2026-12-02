@@ -1,18 +1,14 @@
-import { z } from "zod";
+const estilosConexao = ["angular", "suave", "fluida"] as const;
+export type EstiloConexao = (typeof estilosConexao)[number];
 
-/** Apenas apresentação; nenhuma opção altera o sentido ou a execução da aresta. */
-export const estiloConexaoSchema = z.enum(["angular", "suave", "fluida"]);
-export type EstiloConexao = z.infer<typeof estiloConexaoSchema>;
-
-export const estilosConexao: ReadonlyArray<{ id: EstiloConexao; nome: string }> = [
-  { id: "angular", nome: "Angular (atual)" },
-  { id: "suave", nome: "Curva suave" },
-  { id: "fluida", nome: "Curva fluida" },
-];
+export const nomesEstiloConexao: Record<EstiloConexao, string> = {
+  angular: "Angular (atual)",
+  suave: "Curva suave",
+  fluida: "Curva fluida",
+};
 
 export function proximoEstiloConexao(atual: EstiloConexao): EstiloConexao {
-  const indice = estilosConexao.findIndex((opcao) => opcao.id === atual);
-  return estilosConexao[(indice + 1) % estilosConexao.length]!.id;
+  return estilosConexao[(estilosConexao.indexOf(atual) + 1) % estilosConexao.length]!;
 }
 
 export function raioDaConexao(estilo: EstiloConexao): number {

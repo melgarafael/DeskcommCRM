@@ -16,7 +16,7 @@ import type { FlowGraph, FlowNode, FlowEdge, NodeType } from "./graph-schema";
 export type RFNodeData = { label: string; config: FlowNode["config"]; errors?: string[] };
 export type RFNode = Node<RFNodeData, NodeType>;
 
-export type RFEdgeData = { priority: number; condition: FlowEdge["condition"]; visual_style?: FlowEdge["visual_style"] };
+export type RFEdgeData = { priority: number; condition: FlowEdge["condition"] };
 export type RFEdge = Edge<RFEdgeData>;
 
 export function toReactFlow(graph: FlowGraph): { nodes: RFNode[]; edges: RFEdge[] } {
@@ -41,7 +41,7 @@ export function toReactFlow(graph: FlowGraph): { nodes: RFNode[]; edges: RFEdge[
       source: e.source,
       target: e.target,
       ...(sourceHandle !== undefined ? { sourceHandle } : {}),
-      data: { priority: e.priority, condition: e.condition, ...(e.visual_style ? { visual_style: e.visual_style } : {}) },
+      data: { priority: e.priority, condition: e.condition },
     };
   });
   return { nodes, edges };
@@ -116,7 +116,6 @@ export function fromReactFlow(nodes: RFNode[], edges: RFEdge[]): FlowGraph {
       target: e.target,
       priority: e.data?.priority ?? 0,
       condition: e.data?.condition ?? { type: "always" },
-      ...(e.data?.visual_style ? { visual_style: e.data.visual_style } : {}),
     })),
   };
 }

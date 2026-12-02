@@ -69,7 +69,7 @@ const HANDOFF_LABEL: Record<FollowupFlowDetailRow["handoff_policy"], string> = {
   allow: "Permitir durante handoff",
 };
 
-function NomeDoFollowup({ flowId, nome }: { flowId: string; nome: string }) {
+function NomeDoFollowup({ flowId, nome, voltarPara }: { flowId: string; nome: string; voltarPara: string }) {
   const t = useT();
   const [rascunho, setRascunho] = useState(nome);
   const renomear = useRenameFollowupFlow();
@@ -81,7 +81,7 @@ function NomeDoFollowup({ flowId, nome }: { flowId: string; nome: string }) {
     });
   }
   return <NomeCanvas nome={rascunho} aoMudar={setRascunho} aoConcluir={concluir}
-    descricao={t("Nome do fluxo")} placeholder={t("Novo fluxo")} voltarPara="/app/ai/followups" maxLength={80} />;
+    descricao={t("Nome do fluxo")} placeholder={t("Novo fluxo")} voltarPara={voltarPara} maxLength={80} />;
 }
 
 export function PublishBar({
@@ -156,9 +156,9 @@ export function PublishBar({
   const busyDaOpcao = busy || sendWhenAssigned.isPending;
 
   return (
-    <div className="flex w-full flex-nowrap items-center justify-between gap-3 overflow-x-auto px-0 py-0">
-      <div className="flex shrink-0 items-center gap-1">
-        <NomeDoFollowup key={flow.name} flowId={flowId} nome={flow.name} />
+    <div className="flex w-full flex-col items-start gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
+        <NomeDoFollowup key={flow.name} flowId={flowId} nome={flow.name} voltarPara={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"} />
         <FlowStatusBadge status={flow.status} />
         {dirty && (
           <Badge variant="warning" data-testid="dirty-indicator">
@@ -167,7 +167,7 @@ export function PublishBar({
         )}
       </div>
 
-      <div className="flex shrink-0 flex-nowrap items-center gap-2">
+      <div className="flex max-w-full items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible">
         {/* O roteiro de atendimento começa por palavra-gatilho ou roteador (no
             Início do grafo) e encerra quando um humano assume (0397): o gatilho
             de relógio e a política de handoff do follow-up não valem para ele —

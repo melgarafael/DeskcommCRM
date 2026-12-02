@@ -81,6 +81,7 @@ import {
   crmListTags,
   crmListTeamMembers,
   crmListWebhookSourceEvents,
+  crmGetChannelStatus,
   crmListWebhookSources,
   crmRenderMessageTemplate,
   crmSetAutomationRuleActive,
@@ -98,6 +99,11 @@ import {
   crmRescheduleAppointment,
   crmSetAppointmentOutcome,
 } from "./agendamento";
+import {
+  crmCreateTask,
+  crmListTasks,
+  crmUpdateTask,
+} from "./tarefas";
 import {
   crmScheduleFollowup,
   crmEnrollFollowupFlow,
@@ -117,8 +123,9 @@ import {
   crmSaveAiAgentDraft,
   crmTestAiAgentVersion,
 } from "./agentes";
-import { crmCreateTask, crmListTasks, crmUpdateTask } from "./tarefas";
 import { crmSaveLeadDiagnosis } from "./diagnostico";
+// A exclusão de tarefa (#4516), a única que `./tarefas` não tem.
+import { crmDeleteTask } from "./tarefas-escrita";
 
 // Cast via `unknown` porque McpToolDefinition<TInput> nao e covariante
 // em TInput (handler usa TInput em posicao contravariante). Coletar
@@ -179,6 +186,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmRenderMessageTemplate,
   crmListWebhookSources,
   crmListWebhookSourceEvents,
+  crmGetChannelStatus,
   crmListAutomationRules,
   crmListAutomationRuns,
   crmListTeamMembers,
@@ -244,6 +252,8 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmRollbackAiAgent,
   crmCreateTask,
   crmUpdateTask,
+  // Apagar (#4516): a que o arquivo da main não traz.
+  crmDeleteTask,
   // handoff (special)
   crmRequestHumanHandoff,
 ] as unknown as ReadonlyArray<McpToolDefinition>;

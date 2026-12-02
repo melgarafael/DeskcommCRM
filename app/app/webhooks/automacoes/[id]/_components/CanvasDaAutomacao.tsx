@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,7 +21,9 @@ import "@xyflow/react/dist/style.css";
 import { PainelDoCanvas } from "@/components/visual/PainelDoCanvas";
 import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
 import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
-import { proximoEstiloConexao, visualDaConexao, type EstiloConexao } from "@/lib/visual/estilo-conexao";
+import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
+import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
+import { visualDaConexao } from "@/lib/visual/estilo-conexao";
 import { barraCanvasPosicao, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { toast } from "sonner";
 
@@ -119,6 +121,12 @@ interface Props {
   regra: AutomationRuleRow | null;
 }
 
+function observarDesktop(atualizar: () => void) {
+  const media = window.matchMedia("(min-width: 1024px)");
+  media.addEventListener("change", atualizar);
+  return () => media.removeEventListener("change", atualizar);
+}
+
 export function CanvasDaAutomacao({ regra }: Props) {
   const t = useT();
   const router = useRouter();
@@ -138,12 +146,14 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const [ativo, setAtivo] = useState(regra?.is_active ?? false);
   const [noSelecionado, setNoSelecionado] = useState<string | null>(null);
   const [ligacaoSelecionada, setLigacaoSelecionada] = useState<string | null>(null);
+  const areaDoDesenho = useAreaDoDesenho(noSelecionado);
   const [problemasGerais, setProblemasGerais] = useState<ProblemaDoDesenho[]>([]);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [paletaAberta, setPaletaAberta] = useState(false);
-  const [resumoAberto, setResumoAberto] = useState(false);
-  // Preferência visual da sessão: o contrato de automações não persiste aparência das ligações.
-  const [estiloConexao, setEstiloConexao] = useState<EstiloConexao>("angular");
+  const desktop = useSyncExternalStore(observarDesktop, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
+  const [abrirResumo, setResumoAberto] = useState<boolean | null>(null);
+  const resumoAberto = abrirResumo ?? desktop;
+  const [estiloConexao, alternarEstiloConexoes] = useEstiloConexao();
   const criar = useCreateAutomationRule();
   const atualizar = useUpdateAutomationRule();
   const salvando = criar.isPending || atualizar.isPending;
@@ -212,7 +222,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
     (base: Desenho) => {
       const alturas = new Map(nos.map((n) => [n.id, n.measured?.height ?? 0] as const).filter(([, h]) => h > 0));
       aplicar(organizar(base, alturas));
-      window.setTimeout(() => void fitView({ padding: 0.2, duration: 200 }), 0);
+      window.setTimeout(() => void fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 0);
     },
     [nos, aplicar, fitView],
   );
@@ -297,7 +307,8 @@ export function CanvasDaAutomacao({ regra }: Props) {
     if (!resultado.ok) {
       setNoSelecionado(null);
       setLigacaoSelecionada(null);
-      toast.error(t("A automação não foi salva. Corrija os pontos marcados nas caixas."));
+      setResumoAberto(resultado.problemas.some((p) => p.caixa === null));
+      toast.error(t(resultado.problemas[0]?.mensagem ?? "A automação não foi salva. Corrija os pontos marcados nas caixas."));
       return;
     }
     try {
@@ -421,7 +432,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
 
   return (
     <div
-      className="relative h-full min-h-0 w-full overflow-hidden"
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       onKeyDown={(e) => {
         const alvo = e.target as HTMLElement;
         const digitando = /INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable;
@@ -431,9 +442,9 @@ export function CanvasDaAutomacao({ regra }: Props) {
         }
       }}
     >
-      <div className={`pointer-events-none z-30 flex flex-wrap items-center justify-between gap-3 ${barraCanvasPosicao}`}>
-        <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
-          <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Boas-vindas a contato novo")}
+      <div className={`pointer-events-none z-30 flex flex-col items-start gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between ${barraCanvasPosicao}`}>
+        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible">
+          <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Digite o nome da automação")}
             descricao={t("Nome da automação")} voltarPara={VOLTAR} />
           <Badge variant={regra && ativo ? "success" : "neutral"}>
             {!regra ? t("Ainda não criada") : ativo ? t("Ativa") : t("Pausada")}
@@ -444,15 +455,15 @@ export function CanvasDaAutomacao({ regra }: Props) {
             </Badge>
           ) : null}
         </div>
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible">
           <Controls position="top-right" orientation="horizontal" showInteractive
             className="!static !m-0 !shadow-xs" aria-label={t("Controles do canvas")} />
-          <BotaoEstiloConexao estilo={estiloConexao} onClick={() => setEstiloConexao(proximoEstiloConexao)} />
+          <BotaoEstiloConexao estilo={estiloConexao} onClick={alternarEstiloConexoes} />
           <Button type="button" variant="outline" size="sm" onClick={() => {
             setNoSelecionado(null);
             setLigacaoSelecionada(null);
-            setResumoAberto((aberto) => !aberto);
-          }} aria-expanded={resumoAberto}>
+            setResumoAberto(!resumoAberto || Boolean(painel));
+          }} aria-expanded={resumoAberto && !painel}>
             {t("Resumo")}
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => reorganizar(desenho)}>
@@ -490,14 +501,14 @@ export function CanvasDaAutomacao({ regra }: Props) {
       </div>
 
       {preservadas ? (
-        <div role="note" className="absolute inset-x-4 top-20 z-30 rounded-md border border-border bg-muted px-4 py-2 text-xs text-text-muted">
+        <div role="note" className="relative mx-4 mb-2 shrink-0 rounded-md border border-border bg-muted px-4 py-2 text-xs text-text-muted">
           {t(
             "Esta automação combina as condições por um grupo (qualquer uma, ou um grupo dentro de outro). Este desenho não edita esse grupo: ele é gravado como está.",
           )}
         </div>
       ) : null}
 
-      <div className="relative h-full w-full overflow-hidden">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <div className={`pointer-events-none z-20 hidden lg:block ${paletaCanvasPosicao}`}>
           <div className="pointer-events-auto">
           <PaletaDaAutomacao
@@ -523,7 +534,8 @@ export function CanvasDaAutomacao({ regra }: Props) {
         </Sheet>
 
         <div
-          className="relative h-full w-full"
+          className={`absolute inset-0 lg:left-64 ${painel || resumoAberto ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}
+          ref={areaDoDesenho}
           data-testid="designer-canvas"
           onDragOver={(e) => {
             e.preventDefault();
@@ -556,7 +568,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
             type="button"
             variant="secondary"
             size="sm"
-            className="absolute left-4 top-28 z-10 bg-surface shadow-xs lg:hidden"
+            className="absolute bottom-4 right-4 z-10 bg-surface shadow-xs lg:hidden"
             onClick={() => setPaletaAberta(true)}
           >
             <Plus size={14} aria-hidden /> {t("Adicionar caixa")}

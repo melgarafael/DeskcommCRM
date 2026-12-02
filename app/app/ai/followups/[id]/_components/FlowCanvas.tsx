@@ -19,6 +19,8 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { estimateNodeSize, layoutFlowGraph, LAYOUT_NODE_WIDTH } from "@/lib/followup/auto-layout";
+// #5464 — onde o primeiro nó nasce e como o enquadramento o põe na tela.
+import { ENQUADRAMENTO, posicaoInicialDoNo } from "@/lib/followup/posicao-inicial-do-no";
 import { semAresta, semArestasDoNo, semNo } from "@/lib/followup/excluir-do-grafo";
 import {
   toReactFlow,
@@ -52,7 +54,9 @@ import { NodePalette } from "./NodePalette";
 import { PublishBar } from "./PublishBar";
 import { PainelDoCanvas } from "@/components/visual/PainelDoCanvas";
 import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
-import { proximoEstiloConexao, visualDaConexao, type EstiloConexao } from "@/lib/visual/estilo-conexao";
+import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
+import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
+import { visualDaConexao } from "@/lib/visual/estilo-conexao";
 import { NODE_VISUALS, configPadraoDaAcao } from "./nodes/nodeVisuals";
 import { barraCanvasPosicao, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { TriggerNode } from "./nodes/TriggerNode";
@@ -115,7 +119,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<RFNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<RFEdge>(initial.edges);
-  const [estiloConexao, setEstiloConexao] = useState<EstiloConexao>(initial.edges[0]?.data?.visual_style ?? "angular");
+  const [estiloConexao, alternarEstiloConexoes] = useEstiloConexao();
   const [savedGraph, setSavedGraph] = useState<FlowGraph>(initialData.draft_graph ?? EMPTY_GRAPH);
   // As configurações do GRAFO (palavras-gatilho, teto de tentativas, prazo do
   // roteiro) não vivem em nó nenhum: sem este estado, salvar o rascunho as
@@ -131,7 +135,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useAreaDoDesenho(selectedNodeId);
 
   const liveGraph = useMemo(() => {
     const base = fromReactFlow(nodes, edges);
@@ -177,14 +181,6 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
     },
     [setEdges],
   );
-  const alternarEstiloConexoes = useCallback(() => {
-    const proximo = proximoEstiloConexao(estiloConexao);
-    setEstiloConexao(proximo);
-    setEdges((eds) => eds.map((e) => ({
-      ...e,
-      data: { priority: e.data?.priority ?? 0, condition: e.data?.condition ?? { type: "always" }, visual_style: proximo },
-    })));
-  }, [estiloConexao, setEdges]);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
   const selectedEdge = edges.find((e) => e.id === selectedEdgeId) ?? null;
@@ -216,6 +212,23 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
     [edges, nodes, selectedEdgeId, t, nomes, estiloConexao],
   );
 
+  // Os nós «Lembrete interno» que a regra «tarefa criada por este fluxo» pode
+  // escolher (#5345). O rótulo do nó quando a pessoa o renomeou; senão o título
+  // da tarefa, que é o que ela reconhece na lista de tarefas.
+  const tarefasDoFluxo = useMemo(
+    () =>
+      nodes
+        .filter((n) => n.type === "internal_task")
+        .map((n) => ({
+          id: n.id,
+          nome:
+            n.data.label !== NODE_VISUALS.internal_task.defaultLabel
+              ? n.data.label
+              : (n.data.config as { titulo?: string }).titulo || n.data.label,
+        })),
+    [nodes],
+  );
+
   // Quais saídas do nó selecionado já têm aresta. Quem sabe isso é o canvas —
   // o formulário não vê o grafo, e sem esse dado ele trocaria o modo do nó
   // deixando ligações órfãs sem conseguir dizer quantas.
@@ -245,11 +258,11 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
         target: connection.target,
         sourceHandle: connection.sourceHandle,
         targetHandle: connection.targetHandle,
-        data: { priority: 0, condition: fromBranch ?? { type: "always" }, visual_style: estiloConexao },
+        data: { priority: 0, condition: fromBranch ?? { type: "always" } },
       };
       setEdges((eds) => addEdge(newEdge, eds));
     },
-    [setEdges, nodes, estiloConexao],
+    [setEdges, nodes],
   );
 
   // O nó de ação nasce com o padrão do gatilho do fluxo. O callback depende só
@@ -278,16 +291,10 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
       const area = canvasRef.current;
       if (!area) return;
       const bounds = area.getBoundingClientRect();
-      const palette = area.querySelector("[data-paleta-do-canvas]")?.getBoundingClientRect();
-      const left = palette?.width ? palette.right + 24 : bounds.left + 24;
-      const columns = Math.max(1, Math.floor((bounds.right - left) / 220));
-      const index = nodes.length;
-      addNodeAt(type, screenToFlowPosition({
-        x: left + (index % columns) * 220,
-        y: bounds.top + 120 + Math.floor(index / columns) * 150,
-      }));
+      const ponto = posicaoInicialDoNo(nodes.length, { largura: bounds.width, altura: bounds.height });
+      addNodeAt(type, screenToFlowPosition({ x: bounds.left + ponto.x, y: bounds.top + ponto.y }));
     },
-    [nodes.length, addNodeAt, canvasRef, screenToFlowPosition],
+    [nodes.length, addNodeAt, screenToFlowPosition, canvasRef],
   );
 
   const deleteNode = useCallback(
@@ -330,7 +337,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
       }),
     );
     window.setTimeout(() => {
-      void fitView({ padding: 0.2, duration: 200 });
+      void fitView({ ...ENQUADRAMENTO, duration: 200 });
     }, 0);
   }, [nodes, liveGraph, nomes, setNodes, fitView]);
 
@@ -351,7 +358,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   );
 
   return (
-    <div className="relative h-full min-h-0 w-full overflow-hidden">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {flow && (
         <div className={`pointer-events-none z-30 ${barraCanvasPosicao}`}>
           <div className="pointer-events-auto">
@@ -389,47 +396,49 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
         </SheetContent>
       </Sheet>
 
-      <div ref={canvasRef} className="relative h-full w-full" data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
+      <div className="relative min-h-0 flex-1">
         <div data-paleta-do-canvas className={`pointer-events-none z-20 hidden lg:block ${paletaCanvasPosicao}`}>
           <div className="pointer-events-auto">
             <NodePalette onAdd={onPaletteAdd} surface={surface} />
           </div>
         </div>
-        <ReactFlow
-          className="canvas-conexoes-compartilhadas"
-          nodes={nodes}
-          edges={edgesForRender}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodeClick={onNodeClick}
-          onEdgeClick={onEdgeClick}
-          onPaneClick={onPaneClick}
-          defaultEdgeOptions={{ type: "smoothstep" }}
-          connectionLineType={ConnectionLineType.SmoothStep}
-          connectionLineComponent={(props) => <LinhaConexaoCanvas {...props} estilo={estiloConexao} />}
-          // Enquadrar só o que já existia ao abrir. Num fluxo vazio o XYFlow
-          // guarda o enquadramento para quando o PRIMEIRO nó for medido — e
-          // enquadrar um nó só é ampliá-lo ao zoom máximo (2x): quem acabou de
-          // criar o fluxo clica em "Gatilho" e a tela salta para 200%, com os
-          // nós seguintes nascendo fora da vista (medido no trace do e2e
-          // followup-cartoes: scale 1 → 2 logo após o primeiro clique).
-          fitView={initial.nodes.length > 0}
-        >
-          <Background />
-          <Controls position="bottom-left" showInteractive className="!bottom-5 !left-5 max-sm:!bottom-[11rem]" />
-        </ReactFlow>
+        <div ref={canvasRef} className={`absolute inset-0 lg:left-64 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`} data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
+          <ReactFlow
+            className="canvas-conexoes-compartilhadas"
+            nodes={nodes}
+            edges={edgesForRender}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={onNodeClick}
+            onEdgeClick={onEdgeClick}
+            onPaneClick={onPaneClick}
+            defaultEdgeOptions={{ type: "smoothstep" }}
+            connectionLineType={ConnectionLineType.SmoothStep}
+            connectionLineComponent={(props) => <LinhaConexaoCanvas {...props} estilo={estiloConexao} />}
+            // Enquadrar só o que já existia ao abrir. Num fluxo vazio o XYFlow
+            // guarda o enquadramento para quando o PRIMEIRO nó for medido — e
+            // enquadrar um nó só é ampliá-lo ao zoom máximo (2x): quem acabou de
+            // criar o fluxo clica em "Gatilho" e a tela salta para 200%, com os
+            // nós seguintes nascendo fora da vista (medido no trace do e2e
+            // followup-cartoes: scale 1 → 2 logo após o primeiro clique).
+            fitView={initial.nodes.length > 0}
+            fitViewOptions={ENQUADRAMENTO}
+          >
+            <Background />
+            <Controls fitViewOptions={ENQUADRAMENTO} position="bottom-left" showInteractive />
+          </ReactFlow>
+        </div>
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          className="absolute left-4 top-4 z-10 bg-surface shadow-xs lg:hidden"
+          className="absolute bottom-4 right-4 z-10 bg-surface shadow-xs lg:hidden"
           onClick={() => setPaletteOpen(true)}
         >
           <Plus size={14} aria-hidden /> {t("Adicionar nó")}
         </Button>
-      </div>
 
       {/* Com o canvas ocupando a página inteira, os formulários precisam
           flutuar SOBRE ele: como irmãos no fluxo normal ficariam fora da tela.
@@ -442,6 +451,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
                 onChange={(patch) => updateNodeData(selectedNode.id, patch)}
                 onDelete={() => deleteNode(selectedNode.id)}
                 ramosLigados={ramosLigadosDoSelecionado}
+                tarefasDoFluxo={tarefasDoFluxo}
                 surface={surface}
                 flowId={flowId}
                 settings={settings}
@@ -462,6 +472,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
               />
           </PainelDoCanvas>
         )}
+      </div>
     </div>
   );
 }
