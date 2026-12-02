@@ -59,6 +59,7 @@ import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { mediaDeriveHandler } from "@/workers/media-derive-worker.handler";
 import { mediaPersistHandler } from "@/workers/media-persist-worker.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
+import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
 
 const RODA: EventHandler[] = [
   followupReactivityHandler,
@@ -77,6 +78,14 @@ const RODA: EventHandler[] = [
   // e o lado SEGURO de uma organização parada (toque armado voltaria em rajada
   // na reativação, fora de contexto).
   followupSaidaDaEtapaHandler,
+  // #5435 — pedido da loja: ENTRADA do webhook sendo materializada no banco,
+  // como o `mediaPersistHandler`. Revisado quando o handler passou a buscar o
+  // pedido na API da loja: a rede aqui é LEITURA do estado do pedido na loja da
+  // própria organização (1 req/evento, 2 req/s por loja), não saída para o
+  // cliente nem gasto por mensagem. `pula` gravaria `consumed_by` e o pedido
+  // nunca voltaria — a Nuvemshop não reenvia o webhook e a reativação não
+  // reprocessa (spec §1.3).
+  nuvemshopOrderHandler,
 ];
 
 const PULA: EventHandler[] = [

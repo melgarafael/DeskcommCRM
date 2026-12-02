@@ -317,3 +317,38 @@ describe("a gaveta do contato novo grava o limite de uma vez por contato", () =>
     expect(screen.queryByRole("checkbox", { name: CAIXA })).toBeNull();
   });
 });
+
+/**
+ * #5356 (parte 2) — a regra de silêncio em HORAS, gravada pela API. A tela não
+ * tem seletor de unidade: o campo "N dias" abre vazio. Salvar sem mexer tem de
+ * manter as horas; digitar dias troca a unidade. Sem isto, o merge mandava
+ * `horas` + `dias: NaN` e o schema recusava as duas formas: a regra não era
+ * mais salvável pela tela.
+ */
+describe("salvar a regra de silêncio em horas", () => {
+  const REGRA_EM_HORAS: AutomationRuleRow = {
+    ...REGRA_DA_ETAPA,
+    trigger_event: "lead.silent_for",
+    trigger_config: { horas: 12, direcao: "do_cliente", pipeline_id: null, proteger_pela_agenda: false },
+  };
+
+  it("⭐ abrir e salvar sem mexer mantém as 12 horas e não inventa dias", async () => {
+    montar(REGRA_EM_HORAS);
+    expect(screen.getByLabelText("Depois de N dias")).toHaveValue(null);
+
+    const payload = await salvar();
+
+    expect(payload.trigger_config.horas).toBe(12);
+    expect(payload.trigger_config).not.toHaveProperty("dias");
+  });
+
+  it("digitar dias troca a unidade: grava dias e larga as horas", async () => {
+    montar(REGRA_EM_HORAS);
+    fireEvent.change(screen.getByLabelText("Depois de N dias"), { target: { value: "2" } });
+
+    const payload = await salvar();
+
+    expect(payload.trigger_config.dias).toBe(2);
+    expect(payload.trigger_config).not.toHaveProperty("horas");
+  });
+});

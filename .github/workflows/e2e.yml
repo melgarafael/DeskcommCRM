@@ -1357,6 +1357,7 @@ jobs:
         agencias-organizacoes.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
+        atalhos-externos-no-menu.spec.ts
         admin-gestao-de-tenants.spec.ts
         agenda-primeira-pintura-no-fuso.spec.ts
         agenda-portao-de-hidratacao.spec.ts
@@ -1538,6 +1539,7 @@ jobs:
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
         capacidades-do-agente.spec.ts
         equipe-no-celular.spec.ts
+        guardrails-cabem-na-tela.spec.ts
         extensoes-versao.spec.ts
         ia-no-celular.spec.ts
         inbox-mensagem-por-modelo.spec.ts
@@ -1573,6 +1575,17 @@ jobs:
       # reprova se a spec e os passos ficarem em partes diferentes.
       # O relógio publicado em cada run separa preparo, suíte e total da parte.
       # Toda admissão exige medir a composição; teto de caso não é duração medida.
+      #
+      # `editar-horario-cabe-na-caixa` entrou em 2026-11-28 (PR da #5230): mede
+      # por geometria o botão «Editar horário» da tabela de Equipe a 1280 px
+      # (scrollWidth contra clientWidth, ícone e rótulo dentro das bordas da
+      # caixa) e, a 375 px, que a tela não rola para o lado e o botão continua
+      # abrindo o editor. Só usa o seed de credenciais (`admin`, `manager`,
+      # `agent`, `viewer`, `dono`): não fala com WAHA, Redis nem Resend.
+      # PREVISÃO, não medida no CI: ~1 min de caso (dois logins).
+      # Na parte 8 e não na 7: a 7 já levava 25m51s na main de 2026-11-28
+      # (orçamento 24 min) e 27m40s com esta spec; a 8 levava 15m31s. Não
+      # posta no webhook do WAHA nem usa o Graph.
       SPECS_PARTE_8: >-
         numero-sem-whatsapp.spec.ts
         sidebar-scroll-lock.spec.ts
@@ -1589,6 +1602,7 @@ jobs:
         respostas-rapidas-conteudos.spec.ts
         b2b-vinculos-pela-tela.spec.ts
         mcp-oauth-chatgpt.spec.ts
+        editar-horario-cabe-na-caixa.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #
@@ -1780,9 +1794,9 @@ jobs:
           # Tag PINADA, e a MESMA do `docker-compose.prod.yml`: este job existe
           # para provar o que o self-hoster recebe, e `:latest` deixou de ser
           # isso em 01/09/2026 (o digest do `latest` virou 2026.8.2 enquanto o
-          # pin segue em 2026.7.2). Medido no run 35095923107: com `:latest` o
-          # contêiner NÃO sobe.
-          WAHA_IMAGE: devlikeapro/waha:latest-2026.7.2
+          # pin seguia em 2026.7.2). Medido no run 35095923107: com `:latest` o
+          # contêiner NÃO sobe. Bumpar é junto com o compose.
+          WAHA_IMAGE: devlikeapro/waha:latest-2026.10.1
           REDIS_IMAGE: redis:7-alpine
           # O MESMO digest do compose: `:latest` é tag móvel. Medido em
           # 2026-09-16 com `docker buildx imagetools inspect`: o `:latest` de
@@ -1846,8 +1860,17 @@ jobs:
             -e SRH_MODE=env -e SRH_TOKEN=e2e-token-nao-e-segredo \
             -e SRH_CONNECTION_STRING=redis://redis:6379 "$SRH_IMAGE"
 
+          # A versão do WhatsApp Web que a NOWEB anuncia: `auto-web`, o MESMO
+          # default do docker-compose.prod.yml, para este job provar o que o
+          # self-hoster recebe. Em 2026-12-01 o WhatsApp passou a recusar a
+          # 2.3000.1043857760 embutida no 2026.7.2 (405 client_too_old) e a J1.5
+          # nunca mais viu QR. Com `auto-web` (WAHA ≥ 2026.8.1) o WAHA busca a
+          # versão atual ao ligar; sem rede, segue com a embutida.
+          export WAHA_NOWEB_WA_VERSION=auto-web
+
           docker run -d --name waha -p 3000:3000 \
-            -e WHATSAPP_HOOK_URL -e WAHA_NO_API_KEY -e WHATSAPP_DEFAULT_ENGINE "$WAHA_IMAGE"
+            -e WHATSAPP_HOOK_URL -e WAHA_NO_API_KEY -e WHATSAPP_DEFAULT_ENGINE \
+            -e WAHA_NOWEB_WA_VERSION "$WAHA_IMAGE"
 
           docker ps --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'
 
