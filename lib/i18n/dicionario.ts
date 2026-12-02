@@ -11775,6 +11775,29 @@ export const DICIONARIO: Traducoes = {
   "com erro": { es: "con error" },
   "Linha": { es: "Fila" },
   "Importar outro arquivo": { es: "Importar otro archivo" },
+  "Importação interrompida.": { es: "Importación interrumpida." },
+  "Ainda não enviadas: a partir da linha": { es: "Aún no enviadas: a partir de la fila" },
+  "A importação parou a partir da linha": { es: "La importación se detuvo a partir de la fila" },
+  "Esse lote pode ter entrado em parte — confira o funil antes de continuar, para não duplicar negócios.": {
+    es: "Ese lote puede haber entrado en parte — revisa el embudo antes de continuar, para no duplicar negocios.",
+  },
+  "Um arquivo CSV com uma linha por lead. Os leads entram na primeira etapa aberta do funil escolhido. Planilhas grandes são enviadas em lotes de 500 linhas, automaticamente.": {
+    es: "Un archivo CSV con una fila por lead. Los leads entran en la primera etapa abierta del embudo elegido. Las hojas grandes se envían en lotes de 500 filas, automáticamente.",
+  },
+  "Parar depois deste lote": { es: "Detener después de este lote" },
+  "A importação parou no meio. Os lotes anteriores já foram gravados.": {
+    es: "La importación se detuvo a mitad. Los lotes anteriores ya se guardaron.",
+  },
+  "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags. Excel: use “Salvar como” → “CSV UTF-8”. Planilhas grandes são enviadas em lotes de 500 linhas, automaticamente.": {
+    es: "Envía un archivo .csv con encabezado — columnas reconocidas: nombre, teléfono, email, cpf, nacimiento, tags. Excel: usa “Guardar como” → “CSV UTF-8”. Las hojas grandes se envían en lotes de 500 filas, automáticamente.",
+  },
+  "A importação parou no meio.": { es: "La importación se detuvo a mitad." },
+  "e mais": { es: "y" },
+  "— baixe a lista completa.": { es: "más — descarga la lista completa." },
+  "Baixar linhas com erro (.csv)": { es: "Descargar filas con error (.csv)" },
+  "Progresso da importação": { es: "Progreso de la importación" },
+  "Enviando lote": { es: "Enviando lote" },
+  "Lotes enviados:": { es: "Lotes enviados:" },
   "Concluir": { es: "Finalizar" },
   "Resolver merge de contatos": { es: "Resolver fusión de contactos" },
   "Comparação dos candidatos detectados. A resolução automática via API ainda não está disponível neste MVP — entre em contato com o admin para mesclar via SQL.": {

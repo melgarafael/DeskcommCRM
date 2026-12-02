@@ -1,14 +1,20 @@
 /**
- * useImportContacts — POST multipart do CSV para /api/v1/contacts/import.
+ * useImportContacts — POST multipart de UM lote de CSV para /api/v1/contacts/import.
+ *
+ * A planilha inteira não vai numa requisição só: o diálogo a divide em lotes
+ * (`lib/csv/lotes.ts`) e chama `enviarLote` para cada um, em sequência. Este
+ * hook só sabe enviar um lote e dizer, com `FalhaDoLote`, se a falha foi de
+ * rede/servidor (reenviável — a rota deduplica) ou uma recusa do conteúdo.
  *
  * Usa fetch cru (não o apiClient) porque o client serializa body como JSON e
- * não fala FormData — mesmo padrão de hooks/ai/useSkills.ts. Erro é sempre
- * ApiError para o diálogo mostrar `message` direto no toast.
+ * não fala FormData — mesmo padrão de hooks/ai/useSkills.ts.
  */
-import { ApiError } from "@/lib/api/types";
+import { useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { FalhaDoLote } from "@/lib/csv/lotes";
 import type { ApiErrorBody } from "@/lib/api/types";
 import { randomId } from "@/lib/random-id";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export interface ImportContactsResult {
   total_linhas: number;
@@ -17,38 +23,42 @@ export interface ImportContactsResult {
   errors: Array<{ linha: number; motivo: string }>;
 }
 
-async function importarCsv(file: File): Promise<ImportContactsResult> {
+export async function enviarLoteDeContatos(texto: string): Promise<ImportContactsResult> {
   const form = new FormData();
-  form.append("file", file);
-  const res = await fetch("/api/v1/contacts/import", {
-    method: "POST",
-    headers: { "Idempotency-Key": randomId() },
-    body: form,
-    credentials: "same-origin",
-  });
-  const text = await res.text();
-  const parsed = text ? JSON.parse(text) : null;
-  if (!res.ok) {
-    const errBody = parsed as ApiErrorBody | null;
-    const e = errBody?.error;
-    throw new ApiError(
-      res.status,
-      e?.code ?? "unknown_error",
-      e?.details,
-      e?.request_id ?? randomId(),
-      e?.message,
-    );
+  form.append("file", new File([texto], "lote.csv", { type: "text/csv" }));
+  let res: Response;
+  try {
+    res = await fetch("/api/v1/contacts/import", {
+      method: "POST",
+      headers: { "Idempotency-Key": randomId() },
+      body: form,
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new FalhaDoLote("Não foi possível enviar o arquivo.", null);
   }
-  return (parsed as { data: ImportContactsResult }).data;
+  const text = await res.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    // Proxy devolveu HTML (504 do Traefik, por exemplo): não é recado para a tela.
+    parsed = null;
+  }
+  if (!res.ok) {
+    const e = (parsed as ApiErrorBody | null)?.error;
+    throw new FalhaDoLote(e?.message ?? `HTTP ${res.status}`, res.status);
+  }
+  const data = (parsed as { data?: ImportContactsResult } | null)?.data;
+  if (!data) throw new FalhaDoLote("Resposta inesperada do servidor.", res.status);
+  return data;
 }
 
 export function useImportContacts() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: importarCsv,
-    onSuccess: () => {
-      // A lista pode ter crescido em qualquer página/filtro — invalida tudo.
-      qc.invalidateQueries({ queryKey: ["contacts"] });
-    },
-  });
+  const aoTerminar = useCallback(() => {
+    // A lista pode ter crescido em qualquer página/filtro — invalida tudo.
+    void qc.invalidateQueries({ queryKey: ["contacts"] });
+  }, [qc]);
+  return { enviarLote: enviarLoteDeContatos, aoTerminar };
 }

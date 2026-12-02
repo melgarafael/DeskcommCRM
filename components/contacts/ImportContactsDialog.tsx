@@ -13,52 +13,134 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ProgressoDosLotes } from "@/components/importacao/ProgressoDosLotes";
+import { ErrosDaImportacao } from "@/components/importacao/ErrosDaImportacao";
 import { useImportContacts } from "@/hooks/contacts/useImportContacts";
+import {
+  enviarEmLotes,
+  linhaNaPlanilha,
+  lerPlanilhaEmLotes,
+  type PlanilhaEmLotes,
+} from "@/lib/csv/lotes";
 
 interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }
 
+interface Resumo {
+  total_linhas: number;
+  imported: number;
+  skipped_duplicates: number;
+  errors: Array<{ linha: number; motivo: string }>;
+}
+
+const RESUMO_VAZIO: Resumo = { total_linhas: 0, imported: 0, skipped_duplicates: 0, errors: [] };
+
 /**
- * Diálogo de importação de contatos por CSV. O resumo é mostrado NO diálogo
- * (e não só em toast) porque erros por linha são a parte que interessa —
- * fechar sozinho esconderia o que o usuário veio corrigir na planilha.
+ * Diálogo de importação de contatos por CSV, de qualquer tamanho.
+ *
+ * A planilha é dividida em lotes no navegador (`lib/csv/lotes.ts`) e cada lote
+ * vai numa requisição — a rota segue com o teto dela por requisição. O resumo
+ * é a SOMA dos lotes, com as linhas de erro na numeração da planilha original.
+ *
+ * O resumo é mostrado NO diálogo (e não só em toast) porque erros por linha são
+ * a parte que interessa — fechar sozinho esconderia o que o usuário veio
+ * corrigir na planilha.
+ *
+ * Se um lote falha (rede, servidor), os anteriores já estão gravados: a tela diz
+ * em que linha parou e oferece continuar dali. Reenviar é seguro porque a rota
+ * pula contato que já existe — por isso as falhas de rede já se reenviam sozinhas.
  */
 export function ImportContactsDialog({ open, onOpenChange }: Props) {
   const t = useT();
-  const importar = useImportContacts();
+  const { enviarLote, aoTerminar } = useImportContacts();
   const inputRef = useRef<HTMLInputElement>(null);
+  const cancelarRef = useRef(false);
   const [file, setFile] = useState<File | null>(null);
-  const [resumo, setResumo] = useState<Awaited<ReturnType<typeof importar.mutateAsync>> | null>(null);
+  const [planilha, setPlanilha] = useState<PlanilhaEmLotes | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [lotesFeitos, setLotesFeitos] = useState(0);
+  const [resumo, setResumo] = useState<Resumo | null>(null);
+  const [parada, setParada] = useState<{ lote: number; motivo: string; cancelado: boolean } | null>(
+    null,
+  );
 
   function reset() {
     setFile(null);
+    setPlanilha(null);
     setResumo(null);
+    setParada(null);
+    setLotesFeitos(0);
+  }
+
+  async function rodar(alvo: PlanilhaEmLotes, aPartirDe: number, base: Resumo) {
+    setEnviando(true);
+    setParada(null);
+    cancelarRef.current = false;
+    let acumulado = base;
+    const desfecho = await enviarEmLotes(alvo.lotes, (lote) => enviarLote(lote.texto), {
+      reenviarComSeguranca: true,
+      aPartirDe,
+      cancelado: () => cancelarRef.current,
+      aoConcluirLote: (i, r) => {
+        const lote = alvo.lotes[i]!;
+        acumulado = {
+          total_linhas: acumulado.total_linhas + r.total_linhas,
+          imported: acumulado.imported + r.imported,
+          skipped_duplicates: acumulado.skipped_duplicates + r.skipped_duplicates,
+          errors: [
+            ...acumulado.errors,
+            ...r.errors.map((e) => ({ linha: linhaNaPlanilha(lote, e.linha), motivo: e.motivo })),
+          ],
+        };
+        setResumo(acumulado);
+        setLotesFeitos(i + 1);
+      },
+    });
+    setEnviando(false);
+    setResumo(acumulado);
+    aoTerminar();
+
+    if (desfecho.parouNoLote !== undefined) {
+      setParada({
+        lote: desfecho.parouNoLote,
+        motivo: desfecho.motivo ? t(desfecho.motivo) : "",
+        cancelado: desfecho.cancelado === true,
+      });
+      if (!desfecho.cancelado) {
+        toast.error(t("A importação parou no meio. Os lotes anteriores já foram gravados."));
+      }
+      return;
+    }
+    if (acumulado.imported > 0)
+      toast.success(`${acumulado.imported} ${t("contato(s) importado(s)")}`);
+    if (acumulado.errors.length > 0)
+      toast.warning(`${acumulado.errors.length} ${t("linha(s) com problema")}`);
   }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!file || importar.isPending) return;
-    try {
-      const r = await importar.mutateAsync(file);
-      setResumo(r);
-      if (r.imported > 0) toast.success(`${r.imported} ${t("contato(s) importado(s)")}`);
-      if (r.errors.length > 0) toast.warning(`${r.errors.length} ${t("linha(s) com problema")}`);
-    } catch (err) {
-      // Falha de requisição (arquivo grande, formato errado…): mostra no rodapé.
-      const msg =
-        err instanceof Error && err.message
-          ? t(err.message)
-          : t("Não foi possível importar o arquivo.");
-      toast.error(msg);
+    if (!file || enviando) return;
+    const lida = await lerPlanilhaEmLotes(file);
+    if ("erro" in lida) {
+      toast.error(t(lida.erro));
+      return;
     }
+    setPlanilha(lida);
+    setLotesFeitos(0);
+    await rodar(lida, 0, RESUMO_VAZIO);
   }
+
+  const primeiraLinhaPendente =
+    planilha && parada ? (planilha.lotes[parada.lote]?.linhasOriginais[0] ?? null) : null;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(v) => {
+        // Fechar no meio esconderia o progresso de um envio que continua: use Parar.
+        if (!v && enviando) return;
         if (!v) reset();
         onOpenChange(v);
       }}
@@ -68,13 +150,13 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
           <DialogTitle>{t("Importar contatos de planilha")}</DialogTitle>
           <DialogDescription>
             {t(
-              "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags. Excel: use “Salvar como” → “CSV UTF-8”. Máximo de 500 linhas por arquivo.",
+              "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags. Excel: use “Salvar como” → “CSV UTF-8”. Planilhas grandes são enviadas em lotes de 500 linhas, automaticamente.",
             )}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={onSubmit} className="space-y-4">
-          {!resumo && (
+          {!resumo && !enviando && (
             <>
               <div className="space-y-2">
                 <Label htmlFor="csv-file">{t("Arquivo CSV")}</Label>
@@ -92,24 +174,28 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
                 )}
               </div>
               <DialogFooter>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onOpenChange(false)}
-                  disabled={importar.isPending}
-                >
+                <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                   {t("Cancelar")}
                 </Button>
-                <Button type="submit" disabled={!file || importar.isPending}>
-                  {importar.isPending ? t("Importando…") : t("Importar")}
+                <Button type="submit" disabled={!file}>
+                  {t("Importar")}
                 </Button>
               </DialogFooter>
             </>
           )}
 
+          {planilha && (enviando || resumo) && (
+            <ProgressoDosLotes
+              lotesFeitos={lotesFeitos}
+              totalDeLotes={planilha.lotes.length}
+              totalDeLinhas={planilha.totalDeLinhas}
+              enviando={enviando}
+            />
+          )}
+
           {resumo && (
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-2 text-sm">
+              <div className="flex flex-wrap gap-2 text-sm" data-testid="resumo-dos-contatos">
                 <span className="rounded-md bg-surface px-2 py-1">
                   {resumo.total_linhas} {t("linha(s) lidas")}
                 </span>
@@ -128,25 +214,52 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
                 )}
               </div>
 
-              {resumo.errors.length > 0 && (
-                <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-border p-2 text-sm">
-                  {resumo.errors.map((err) => (
-                    <p key={err.linha}>
-                      {t("Linha")} {err.linha}: {err.motivo}
-                    </p>
-                  ))}
-                </div>
+              {parada && !enviando && (
+                <p
+                  role="alert"
+                  className="rounded-md bg-destructive/10 p-2 text-xs font-medium text-destructive"
+                >
+                  {parada.cancelado
+                    ? t("Importação interrompida.")
+                    : t("A importação parou no meio.")}{" "}
+                  {primeiraLinhaPendente !== null &&
+                    `${t("Ainda não enviadas: a partir da linha")} ${primeiraLinhaPendente}.`}{" "}
+                  {parada.motivo}
+                </p>
               )}
 
-              <DialogFooter>
-                <Button type="button" variant="ghost" onClick={reset}>
-                  {t("Importar outro arquivo")}
-                </Button>
-                <Button type="button" onClick={() => onOpenChange(false)}>
-                  {t("Concluir")}
-                </Button>
-              </DialogFooter>
+              <ErrosDaImportacao erros={resumo.errors} />
+
+              {!enviando && (
+                <DialogFooter>
+                  {parada && planilha ? (
+                    <Button type="button" onClick={() => void rodar(planilha, parada.lote, resumo)}>
+                      {t("Continuar de onde parou")}
+                    </Button>
+                  ) : null}
+                  <Button type="button" variant="ghost" onClick={reset}>
+                    {t("Importar outro arquivo")}
+                  </Button>
+                  <Button type="button" onClick={() => onOpenChange(false)}>
+                    {t("Concluir")}
+                  </Button>
+                </DialogFooter>
+              )}
             </div>
+          )}
+
+          {enviando && (
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  cancelarRef.current = true;
+                }}
+              >
+                {t("Parar depois deste lote")}
+              </Button>
+            </DialogFooter>
           )}
         </form>
       </DialogContent>
