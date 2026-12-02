@@ -69,6 +69,7 @@ import { funilUnicoDasEtapas, idsDeEtapaCitados } from "./etapas-citadas";
 import { desvioAntesDoEnvio } from "./condicao-antes-do-envio";
 import { etiquetasDoLead } from "./etiquetas-do-lead";
 import { criarTarefaInterna as criarTarefaNoCrm } from "@/lib/tarefas/criar-tarefa";
+import { ORIGEM_FLUXO_DE_FOLLOWUP } from "@/lib/tarefas/vocabulario-de-origem";
 import { moveLeadHandler } from "@/app/api/v1/leads/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
@@ -262,8 +263,8 @@ export interface AdminClient {
     enrollment_id: string;
     /**
      * O nó `internal_task` que criou a tarefa (#5345). Vai para
-     * `source_ref` junto da inscrição: é a chave que a condição `task_status`
-     * consulta para saber se A TAREFA DESTE NÓ foi concluída.
+     * `crm_tasks.followup_node_id`, ao lado da inscrição: é a chave que a
+     * condição `task_status` consulta para saber se A TAREFA DESTE NÓ foi concluída.
      */
     node_id: string;
     /** O config do nó, já validado pelo `flowGraphSchema.parse`. */
@@ -1447,6 +1448,29 @@ export async function runFollowupTick(deps: TickDeps, opts?: { limit?: number })
   return summary;
 }
 
+export interface TarefaDoFluxoLida {
+  followup_node_id: string | null;
+  status: string;
+  created_at: Date | string;
+}
+
+/**
+ * O status de cada nó `internal_task` desta execução (#5345). Com ciclo no
+ * grafo, o MESMO nó pode ter criado mais de uma tarefa: vale a mais RECENTE —
+ * é ela que diz se a ligação desta volta aconteceu. A escolha é por
+ * `created_at`, não pela ordem em que o banco devolveu as linhas.
+ */
+export function statusDasTarefasPorNo(linhas: readonly TarefaDoFluxoLida[]): Record<string, string> {
+  const maisRecente = new Map<string, { status: string; em: number }>();
+  for (const linha of linhas) {
+    if (!linha.followup_node_id) continue;
+    const em = new Date(linha.created_at).getTime();
+    const atual = maisRecente.get(linha.followup_node_id);
+    if (!atual || em >= atual.em) maisRecente.set(linha.followup_node_id, { status: linha.status, em });
+  }
+  return Object.fromEntries([...maisRecente].map(([no, { status }]) => [no, status]));
+}
+
 /** Production adapter: `AdminClient` backed by the real Supabase service-role client. */
 export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
   const revisions=new Map<string,number>();
@@ -1689,21 +1713,14 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
     async loadTarefasDoFluxo(orgId, enrollmentId) {
       // SQL pela porta, como `criarTarefaInterna` logo abaixo: as colunas
       // nasceram agora (#5345) e o tipo gerado do Supabase ainda não as conhece.
-      const linhas = await portaDaAplicacao().query<{ source_ref: string | null; status: string }>(
-        `select source_ref, status
+      const linhas = await portaDaAplicacao().query<TarefaDoFluxoLida>(
+        `select followup_node_id, status, created_at
            from crm_tasks
           where organization_id = $1
-            and source_kind = 'followup'
-            and source_ref like $2`,
-        [orgId, `${enrollmentId}:%`],
+            and followup_enrollment_id = $2`,
+        [orgId, enrollmentId],
       );
-      const porNo: Record<string, string> = {};
-      for (const linha of linhas) {
-        // `source_ref` é `<enrollment_id>:<node_id>`; o prefixo já foi filtrado no SQL.
-        const no = linha.source_ref?.slice(enrollmentId.length + 1);
-        if (no) porNo[no] = linha.status;
-      }
-      return porNo;
+      return statusDasTarefasPorNo(linhas);
     },
     async criarTarefaInterna(item) {
       // O negócio NÃO vem na inscrição (migration 0054 guarda o contato), então
@@ -1732,8 +1749,9 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         descricao: null,
         origem: `followup:${item.enrollment_id}`,
         // O vínculo que a condição `task_status` consulta (#5345).
-        sourceKind: "followup",
-        sourceRef: `${item.enrollment_id}:${item.node_id}`,
+        sourceKind: ORIGEM_FLUXO_DE_FOLLOWUP,
+        followupEnrollmentId: item.enrollment_id,
+        followupNodeId: item.node_id,
       });
       if (!resultado.ok) {
         logger.warn("followup_internal_task_skipped", {
