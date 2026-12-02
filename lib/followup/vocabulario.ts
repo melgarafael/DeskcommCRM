@@ -90,7 +90,7 @@ export function opcoes<K extends string>(mapa: Record<K, string>): ReadonlyArray
  * `stage_id` (um UUID, veja `engine.ts` → `loadLeadFacts`), então um campo de
  * texto livre pede ao dono da clínica que digite um identificador interno.
  */
-export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa" | "motivo";
+export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa" | "motivo" | "tarefa_do_fluxo";
 
 export interface CampoDeCondicao {
   rotulo: string;
@@ -113,9 +113,9 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // #5350 — o motivo da perda. O valor é o mesmo vocabulário do funil
   // (`crm_pipelines.settings.lost_reasons`), comparado pela chave do motivo.
   lost_reason: { rotulo: "Motivo da perda", tipoDeValor: "motivo" },
-  // O VALOR é o status da tarefa (`done`/`pending`/`cancelled`) e a `key` é o nó
-  // `internal_task` que a criou (#5345).
-  task_status: { rotulo: "Tarefa criada por este fluxo (foi concluída?)", tipoDeValor: "texto" },
+  // A `key` é o nó `internal_task` que criou a tarefa e o VALOR é `sim`/`nao` —
+  // "foi concluída?" (#5345). Os dois são ESCOLHIDOS no editor, nunca digitados.
+  task_status: { rotulo: "Tarefa criada por este fluxo (foi concluída?)", tipoDeValor: "tarefa_do_fluxo" },
 };
 
 /**
@@ -375,7 +375,12 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
   task_status: {
     eq: {
       rotulo: "foi concluída",
-      frase: (v) => `A tarefa criada por este fluxo foi concluída: ${aspas(v)}`,
+      frase: (v) =>
+        v === "sim"
+          ? "A tarefa criada por este fluxo foi concluída"
+          : v === "nao"
+            ? "A tarefa criada por este fluxo ainda não foi concluída"
+            : `A tarefa criada por este fluxo foi concluída: ${aspas(v)}`,
       oferecido: true,
     },
     neq: {
