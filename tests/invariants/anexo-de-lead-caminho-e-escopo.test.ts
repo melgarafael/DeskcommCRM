@@ -187,10 +187,10 @@ describe("crm_lead_attachments — reaplicar o baseline", () => {
 
     // O conjunto atual NÃO é mais o par `select,write` da 0731: desde a 9620 a
     // escrita do anexo é por COMANDO (`_write` = UPDATE, o nome que as cercas
-    // conferem por nome; mais `_insert` e `_delete`), no apêndice do baseline
-    // junto da 0752. O bloco da 0731 reaplicado define só a leitura e derruba a
-    // `_write` antiga — comparar com o par de antes mediria um desenho que não
-    // existe mais. A conferência fica mais ESTREITA, não mais frouxa: nome E
+    // conferem por nome; mais `_insert` e `_delete`). O bloco da 0731 reaplicado
+    // recria a `_select` e a `_write` como UPDATE; `_insert` e `_delete` vêm do
+    // apêndice (bloco da 9620, depois da 9619) e não são derrubados por ele —
+    // comparar com o par de antes mediria um desenho que não existe mais. A conferência fica mais ESTREITA, não mais frouxa: nome E
     // `cmd` de cada permissiva, então um `for all` de volta (com nome antigo ou
     // atual) aparece aqui, e uma escrita que perdesse um dos três comandos
     // também.

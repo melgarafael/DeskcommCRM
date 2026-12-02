@@ -5061,7 +5061,7 @@ grant execute on function public.fn_mark_conversation_message(uuid, text, text, 
 drop policy if exists "tenant_isolation_crm_pipelines_all" on public.crm_pipelines;
 drop policy if exists "crm_pipelines_select" on public.crm_pipelines;
 -- `crm_pipelines_manager_write` NÃO nasce aqui: desde a 9620 a escrita é por comando
--- (UPDATE com `_insert`/`_delete` ao lado), no apêndice junto da 0752. Criar a
+-- (UPDATE com `_insert`/`_delete` ao lado), no apêndice, no bloco da 9620, depois da 9619. Criar a
 -- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
 -- SELECT) até o bloco final chegar.
 
@@ -5075,7 +5075,7 @@ create policy "crm_pipelines_select" on public.crm_pipelines
 drop policy if exists "tenant_isolation_crm_stages_all" on public.crm_stages;
 drop policy if exists "crm_stages_select" on public.crm_stages;
 -- `crm_stages_manager_write` NÃO nasce aqui: desde a 9620 a escrita é por comando
--- (UPDATE com `_insert`/`_delete` ao lado), no apêndice junto da 0752.
+-- (UPDATE com `_insert`/`_delete` ao lado), no apêndice, no bloco da 9620, depois da 9619.
 
 create policy "crm_stages_select" on public.crm_stages
   for select using (
@@ -40526,7 +40526,7 @@ create policy crm_proposal_items_select on public.crm_proposal_items
 -- item de uma proposta enviada é o que o cliente recebeu, e a v2 é clonada
 -- pelo servidor. O `delete` do rascunho leva os itens pela FK, sem RLS.
 -- A escrita NÃO nasce aqui: desde a 9620 ela é por comando (UPDATE com
--- `_insert`/`_delete` ao lado), no apêndice junto da 0752 — `for all` valeria
+-- `_insert`/`_delete` ao lado), no apêndice, no bloco da 9620, depois da 9619 — `for all` valeria
 -- também para SELECT e faria a leitura pagar `fn_role_at_least` + o `exists`.
 
 revoke all on public.crm_proposals from anon;
@@ -55310,7 +55310,7 @@ create policy crm_tasks_select on public.crm_tasks
   );
 
 -- `crm_tasks_write` NÃO nasce aqui: desde a 9620 a escrita é por comando (UPDATE
--- com `_insert`/`_delete` ao lado), no apêndice junto da 0752. O nome que a cerca
+-- com `_insert`/`_delete` ao lado), no apêndice, no bloco da 9620, depois da 9619. O nome que a cerca
 -- confere continua no UPDATE; `for all` valeria também para SELECT.
 
 -- ---- o add_tag junta no UPDATE, sob a trava da linha (migration 0682, #2888) ----
@@ -60978,8 +60978,8 @@ drop policy if exists tenant_isolation_crm_lead_attachments_write on public.crm_
 -- escopo.test.ts`, "reaplicar o baseline"): deixá-la no apêndice fazia o bloco
 -- reaplicado derrubar a `_write` sem recriar, e a tabela ficava sem UPDATE. O
 -- `for all` saiu porque valia também para SELECT e faria toda leitura pagar
--- `fn_role_at_least` e o `exists`; `_insert` e `_delete` nascem no apêndice
--- junto da 0752, com a MESMA expressão.
+-- `fn_role_at_least` e o `exists`; `_insert` e `_delete` nascem no apêndice,
+-- no bloco da 9620 (depois da 9619), com a MESMA expressão.
 create policy tenant_isolation_crm_lead_attachments_write on public.crm_lead_attachments
   for update to authenticated
   using (
@@ -91934,7 +91934,8 @@ do $p5422g$ begin
 -- ─── A fatia, e o critério dela ──────────────────────────────────────────────
 --
 -- Critério declarado do domínio: as tabelas com prefixo `crm_` que ainda pagam
--- a regra de escrita na leitura nesta base (`origin/main` @ 6ae8201), medidas uma
+-- a regra de escrita na leitura nesta base (`origin/main` @ 6ae8201, a base da medição original
+-- do autor), medidas uma
 -- a uma. São exatamente 5 — o bloco que a tela do funil abre em sequência:
 --   crm_pipelines        (o funil: nome, vocabulário e configuração)
 --   crm_stages           (as etapas do funil)

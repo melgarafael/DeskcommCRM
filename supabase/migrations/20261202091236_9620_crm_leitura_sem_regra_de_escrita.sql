@@ -14,7 +14,8 @@
 -- ─── A fatia, e o critério dela ──────────────────────────────────────────────
 --
 -- Critério declarado do domínio: as tabelas com prefixo `crm_` que ainda pagam
--- a regra de escrita na leitura nesta base (`origin/main` @ 6ae8201), medidas uma
+-- a regra de escrita na leitura nesta base (`origin/main` @ 6ae8201, a base da medição original
+-- do autor), medidas uma
 -- a uma. São exatamente 5 — o bloco que a tela do funil abre em sequência:
 --   crm_pipelines        (o funil: nome, vocabulário e configuração)
 --   crm_stages           (as etapas do funil)
