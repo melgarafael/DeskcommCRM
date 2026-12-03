@@ -1014,7 +1014,8 @@ function exigirConfigDosGatilhosDeTempo(
     ctx.addIssue({
       code: "custom",
       path: ["trigger_config"],
-      message: "Escolha há quantos dias de silêncio e de quem é o silêncio (equipe, cliente ou qualquer).",
+      message:
+        "Escolha há quantos dias (ou horas, na espera do cliente) de silêncio e de quem é o silêncio (equipe, cliente ou qualquer).",
     });
     return;
   }
