@@ -14,7 +14,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Os compromissos do CRM vão para a agenda do Outlook** Quem conectou o Outlook pode escolher, em Configurações › Agenda, qual agenda recebe os próprios compromissos. O que for marcado, remarcado ou cancelado no CRM passa a ir para o Outlook, com convite enviado pela Microsoft; remarcar ou excluir lá esse evento muda o compromisso no CRM. Se os dois lados mudarem, nada é sobrescrito e a tela pede para escolher. Para escrever é preciso reconectar a conta e o aplicativo da Microsoft precisa da permissão Calendars.ReadWrite; sem isso a leitura continua como antes. Sem agenda escolhida, nada muda. Ainda sem link do Teams, e quem já envia compromissos para o Google continua só no Google.
 
-  Crédito: @allisonwilliancandido.
+  Crédito: @allisonwilliancandido (#5426).
 
 - **Nos fluxos de follow-up, a condição pode perguntar se a tarefa que o próprio fluxo criou já foi concluída** O nó «Lembrete interno» cria uma tarefa para alguém da equipe, como «Ligar para o cliente», mas o fluxo não tinha como saber se ela tinha sido feita. Por isso a mensagem do dia 6 saía mesmo para quem já tinha recebido a ligação no dia 3.
 
@@ -50,7 +50,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Contribuição de @webtecnica, a partir da issue #5310 (#5485).
 
-- **O limite de conversas abertas por atendente pode ser desligado ("Sem limite")** Em Equipe › Atendimento, cada atendente ganha a chave "Sem limite" ao lado da capacidade. Ligada, o roteamento (rodízio e passagem da IA para a equipe) deixa de olhar quantas conversas abertas a pessoa já tem. É para quem vende com ciclo de meses ou anos, como imóveis, consultoria e advocacia, e carrega centenas de clientes em atendimento ao mesmo tempo: com o limite de 5, esse atendente nunca voltaria a receber conversa. Quem quer limitar não muda nada: a chave vem desligada e a capacidade continua valendo como antes. A migration só acrescenta uma coluna e atualiza a conferência do rodízio; não há nada a fazer na atualização. A ferramenta `crm_list_available_attendants` e a API de disponibilidade passam a devolver `capacity_unlimited`. Crédito: @xofrd.
+- **O limite de conversas abertas por atendente pode ser desligado ("Sem limite")** Em Equipe › Atendimento, cada atendente ganha a chave "Sem limite" ao lado da capacidade. Ligada, o roteamento (rodízio e passagem da IA para a equipe) deixa de olhar quantas conversas abertas a pessoa já tem. É para quem vende com ciclo de meses ou anos, como imóveis, consultoria e advocacia, e carrega centenas de clientes em atendimento ao mesmo tempo: com o limite de 5, esse atendente nunca voltaria a receber conversa. Quem quer limitar não muda nada: a chave vem desligada e a capacidade continua valendo como antes. A migration só acrescenta uma coluna e atualiza a conferência do rodízio; não há nada a fazer na atualização. A ferramenta `crm_list_available_attendants` e a API de disponibilidade passam a devolver `capacity_unlimited`. Crédito: @xofrd (#5601).
 
 - **Em cada número de WhatsApp, você escolhe textos que a IA ignora quando o celular os envia sozinho** Se o celular conectado ao número também está ligado a outro sistema de atendimento, esse sistema pode mandar um aviso automático segundos depois da primeira mensagem do cliente, como «Acabamos de receber seu contato». Para a IA, tudo o que sai do celular é uma pessoa assumindo a conversa, então ela se calava antes de responder à primeira mensagem.
 
@@ -60,9 +60,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A lista também pode ser lida e alterada pelo MCP (`crm_get_ignored_device_messages` e `crm_set_ignored_device_messages`), só por administradores.
 
+  Contribuição de @allisonwilliancandido (#5595).
+
 - **Aparência ganha o template Grafite e as fontes Sora e Inter** Em Configurações › Aparência há um décimo primeiro template, o Grafite: fundo papel (#F4F3EF), menu grafite (#121315) e um acento amarelo (#FFC61A): vivo no item ativo do menu e no modo escuro; no modo claro, os botões e os selos ganham um tom mostarda, para o texto seguir legível. No modo escuro o fundo é preto e as superfícies são grafite. Os títulos usam Sora e a interface usa Inter, e as duas fontes também ficam disponíveis avulsas no seletor de fonte, para qualquer template.
 
   Nada muda para quem não escolher o template: a aparência de fábrica continua a mesma, e as fontes novas só são baixadas pelo navegador quando alguma organização as usa.
+
+  Contribuição de @paulohenrique1201 (#5592).
 
 ### Alterado
 
@@ -74,7 +78,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5453), a partir da issue #5422.
 
 - **Ler o funil, as etapas, as tarefas, os itens de proposta e os anexos deixa de conferir a regra de quem pode editá-los** As telas que leem os funis, as etapas, as tarefas da equipe, os itens de
   proposta e os anexos dos negócios conferiam, linha por linha, a regra de quem
@@ -84,7 +88,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5454), a partir da issue #5422.
 
 - **Ler os produtos da loja e os incidentes deixa de conferir a regra de quem pode editá-los** As telas que leem os produtos sincronizados da loja e os incidentes da
   plataforma conferiam, linha por linha, a regra de quem pode EDITAR esses
@@ -94,7 +98,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5455), a partir da issue #5422.
 
 - **Ler os pedidos, os pedidos de titular, a fila de fusão e o aquecimento do canal deixa de conferir a regra de quem pode editá-los** As telas que leem os pedidos da loja, os pedidos de titular (LGPD), a fila de
   fusão de contatos e o aquecimento do canal conferiam, linha por linha, a regra
@@ -104,13 +108,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
   edita continua exatamente o mesmo, papel por papel.
 
-  Contribuição de @webtecnica, a partir da issue #5422.
+  Contribuição de @webtecnica (#5457), a partir da issue #5422.
 
-- **Opção nova, desligada de fábrica, para quem assume a conversa virar dono do cliente sem carteira** Nova opção em Configurações › Atendimento: "Assumir a conversa dá a carteira ao cliente sem dono". Desligada, nada muda para ninguém. Ligada, o botão Assumir (e o "assumir ao responder" do Inbox) dá a carteira ao cliente que não tinha dono. Cliente que já tem dono, contato pessoal e contato mesclado em outra ficha continuam de fora, e a regra de posse é a mesma da tela da carteira. É indicada para quem vende por carteira. Em equipes com recepção, deixe desligada: depois de transferida, só gerente ou admin tira o cliente da carteira. Crédito: @xofrd.
+- **Opção nova, desligada de fábrica, para quem assume a conversa virar dono do cliente sem carteira** Nova opção em Configurações › Atendimento: "Assumir a conversa dá a carteira ao cliente sem dono". Desligada, nada muda para ninguém. Ligada, o botão Assumir (e o "assumir ao responder" do Inbox) dá a carteira ao cliente que não tinha dono. Cliente que já tem dono, contato pessoal e contato mesclado em outra ficha continuam de fora, e a regra de posse é a mesma da tela da carteira. É indicada para quem vende por carteira. Em equipes com recepção, deixe desligada: depois de transferida, só gerente ou admin tira o cliente da carteira. Crédito: @xofrd (#5599).
 
 - **No número da API oficial do WhatsApp, mensagem com link chega com a prévia** Antes, quando o agente ou a equipe mandava um link por um número conectado pela API oficial da Meta, a pessoa recebia só o endereço, sem miniatura e sem título. Um vídeo do YouTube também não abria o player dentro do WhatsApp. Pelo número conectado por QR Code, o mesmo texto já chegava com a prévia.
 
-  Agora toda mensagem de texto com um endereço que começa com `http://` ou `https://` pede a prévia à Meta. Ela mostra a miniatura e o título, e o vídeo do YouTube toca dentro do WhatsApp. Texto sem link sai como antes. Endereço escrito sem `https://`, como `www.exemplo.com`, continua sem prévia. Não há nada para configurar. Crédito: @felipedelvan.
+  Agora toda mensagem de texto com um endereço que começa com `http://` ou `https://` pede a prévia à Meta. Ela mostra a miniatura e o título, e o vídeo do YouTube toca dentro do WhatsApp. Texto sem link sai como antes. Endereço escrito sem `https://`, como `www.exemplo.com`, continua sem prévia. Não há nada para configurar. Crédito: @felipedelvan (#5609).
 
 ### Corrigido
 
@@ -122,7 +126,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada muda em quem já opera uma instalação: é só o texto da tela.
 
-  Contribuição de @Mittalnew, a partir da issue #5477.
+  Contribuição de @Mittalnew (#5597), a partir da issue #5477.
 
 - **Reconectar um número deixa de culpar o WhatsApp quando a falha é ao salvar o estado no CRM** Quando o WAHA já aceitava reiniciar a sessão mas o CRM não conseguia gravar o
   novo estado em `channel_sessions`, a tela de Conexões mostrava "Falha na
@@ -135,7 +139,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   A sessão continua sendo marcada como FAILED quando a gravação falha: essa
   decisão de produto fica fora desta correção.
 
-  Contribuição de @yunshu0909, a partir da issue #5556.
+  Contribuição de @yunshu0909 (#5598), a partir da issue #5556.
 
 - **Retomar a IA por integração (token ou MCP) passa a valer no turno seguinte** A conferência que cala a IA quando o outro lado parece atendimento automático
   usa como marco a última retomada feita pela tela. Quem retomava por token ou pelo
@@ -151,7 +155,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   (`contacts.ai_opt_out`) também passa a aparecer como bloqueio na resposta da
   integração, em vez de "automação liberada".
 
-  Contribuição de @yunshu0909, a partir da issue #5568.
+  Contribuição de @yunshu0909 (#5600), a partir da issue #5568.
 
 - **A tela de editar campanha de e-mail mostra assunto e corpo, e deixa salvar** Ao abrir uma campanha de e-mail para editar, a tela era a de WhatsApp: aparecia o seletor de número, o assunto não existia e o botão «Salvar alterações» ficava desligado. Na prática, um rascunho de e-mail não podia ser corrigido pela tela.
 
@@ -159,7 +163,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   De quebra, salvar só o nome, o assunto ou o corpo não mexe mais nos critérios de público. Ao editar o público, a tela parte dos critérios salvos (funil, etapa, responsável, origem e as listas de incluir/excluir contatos) em vez de descartá-los.
 
-  Contribuição de @yunshu0909, a partir da issue #5575.
+  Contribuição de @yunshu0909 (#5603), a partir da issue #5575.
 
 - **A atualização baixa as imagens da versão nova antes de parar o CRM** Ao atualizar, o CRM ficava cerca de três minutos fora do ar, e quase todo esse
   tempo era download. A atualização parava o sistema para mexer no banco e só
@@ -181,7 +185,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   WAHA feito no próprio servidor já vale nesta; quem segue uma versão móvel do WAHA
   recebe a dele de novo a partir da atualização seguinte.
 
-  Contribuição de @Jutaosorio, a partir da issue #5580.
+  Contribuição de @Jutaosorio (#5582), a partir da issue #5580.
 
 - **No celular, some a faixa fixa no fim da lista do Inbox e a folga do botão "Nova conversa" entra na rolagem** No celular, a reserva que impede o botão flutuante "Nova conversa" de cobrir o último
   cartão estava no contêiner da coluna, fora da área que rola. Ela virava uma faixa fixa de
@@ -198,12 +202,12 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   `<main>` usa `p-4` e a altura da grade desconta `--space-6`); de 640px a 767px o `sm:p-6`
   casa com a conta e o vão é zero. Ele não é a faixa desta issue e fica como está.
 
-  Contribuição de @yunshu0909, a partir da issue #5583.
+  Contribuição de @yunshu0909 (#5596), a partir da issue #5583.
 
 - **O feed compara todos os produtos do catálogo** A prévia e a sincronização percorrem todas as páginas do catálogo para atualizar
   produtos existentes e identificar os que saíram do feed.
 
-  Crédito: @samirhvbr.
+  Crédito: @samirhvbr (#5606).
 
 - **O override das dependências transitivas ganha piso para cross-spawn 7.1.0 e terser 5.51.3** Nem o `cross-spawn` nem o `terser` são dependência direta do CRM: os dois entram por transitiva, e o
   `overrides` do `package.json` passa a pôr um piso neles, como já faz com o `hono`.
@@ -227,14 +231,14 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Agora o arquivo fica disponível por uma hora, tempo de sobra para o CRM guardá-lo mesmo quando precisa tentar de novo, e fica no volume de mídia em vez de numa pasta que se perdia ao reiniciar. Não é preciso mudar nada na instalação: vale a partir desta atualização.
 
-  Contribuição de @angelusbr, a partir da issue #5614.
+  Contribuição de @angelusbr (#5621), a partir da issue #5614.
 
 - **A planilha de preços preserva o estoque dos produtos existentes** Ao reimportar uma planilha sem a coluna de quantidade, o estoque já cadastrado
   continua valendo. Preencha a coluna para atualizar os saldos pela planilha.
 
-  Crédito: @samirhvbr.
+  Crédito: @samirhvbr (#5607).
 
-- **Falha no backup preventivo não dispara volta de versão** Quando o backup preventivo falha, a atualização pedida pela tela informa a recusa, sem reiniciar os serviços para tentar uma volta. A vigia da volta automática só começa depois da etapa de backup e da troca do código para a versão de destino. Uma tentativa recusada preserva a vigia de uma atualização anterior. Crédito: @samirhvbr.
+- **Falha no backup preventivo não dispara volta de versão** Quando o backup preventivo falha, a atualização pedida pela tela informa a recusa, sem reiniciar os serviços para tentar uma volta. A vigia da volta automática só começa depois da etapa de backup e da troca do código para a versão de destino. Uma tentativa recusada preserva a vigia de uma atualização anterior. Crédito: @samirhvbr (#4987).
 
 ## [1.132.0] — 2026-12-02
 
