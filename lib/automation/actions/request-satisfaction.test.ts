@@ -132,7 +132,14 @@ function bancoFalso(tabelas: Record<string, Linha[]>, opcoes: { pedidoDuplicado?
   };
 }
 
-function tabelasPadrao(): Record<string, Linha[]> {
+interface Tabelas extends Record<string, Linha[]> {
+  organizations: Linha[];
+  contacts: Linha[];
+  conversations: Linha[];
+  satisfacao_do_atendimento: Linha[];
+}
+
+function tabelasPadrao(): Tabelas {
   return {
     organizations: [{ id: ORG, settings: {}, locale: "pt-BR" }],
     contacts: [{ id: CONTATO, organization_id: ORG, is_blocked: false, is_personal: false }],
@@ -216,12 +223,12 @@ describe("request_satisfaction — execute", () => {
       pergunta: "De 1 a 5, como foi sua estadia no {{reserva.hotel}}?",
     });
     expect(r).toMatchObject({ type: "request_satisfaction", status: "success" });
-    expect(insertPedido.mock.calls[0][0]).toMatchObject({
+    expect(insertPedido.mock.calls[0]![0]).toMatchObject({
       conversation_id: CONVERSA_RECENTE,
       contact_id: CONTATO,
       status: "aguardando",
     });
-    expect(sendMessageHandler.mock.calls[0][2]).toMatchObject({
+    expect(sendMessageHandler.mock.calls[0]![2]).toMatchObject({
       conversation_id: CONVERSA_RECENTE,
       type: "text",
       body: "De 1 a 5, como foi sua estadia no Hotel Mar?",
@@ -236,8 +243,8 @@ describe("request_satisfaction — execute", () => {
       channel_session_id: NUMERO_DO_HOTEL,
     });
     expect(r.status).toBe("success");
-    expect(insertPedido.mock.calls[0][0]).toMatchObject({ conversation_id: CONVERSA_ANTIGA });
-    expect(sendMessageHandler.mock.calls[0][2]).toMatchObject({ conversation_id: CONVERSA_ANTIGA });
+    expect(insertPedido.mock.calls[0]![0]).toMatchObject({ conversation_id: CONVERSA_ANTIGA });
+    expect(sendMessageHandler.mock.calls[0]![2]).toMatchObject({ conversation_id: CONVERSA_ANTIGA });
   });
 
   it("sem a opção de satisfação ligada na empresa, a regra ainda pede (a regra é o opt-in)", async () => {
@@ -248,7 +255,7 @@ describe("request_satisfaction — execute", () => {
     expect(r.status).toBe("success");
     expect(insertPedido).toHaveBeenCalledTimes(1);
     // Sem pergunta na regra, sai a da empresa (aqui, a padrão).
-    expect(sendMessageHandler.mock.calls[0][2]).toMatchObject({
+    expect(sendMessageHandler.mock.calls[0]![2]).toMatchObject({
       body: "De 1 a 5, como você avalia este atendimento? Responda só com o número.",
     });
   });

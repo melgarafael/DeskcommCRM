@@ -157,7 +157,7 @@ describe("encontrarOuCriarContato", () => {
     });
     expect(r.criado).toBe(true);
     expect(r.id).toBeTruthy();
-    expect(insert.mock.calls[0][0]).toMatchObject({
+    expect(insert.mock.calls[0]![0]).toMatchObject({
       organization_id: ORG,
       name: "Ana Souza",
       phone_number: "+5511987654321",
@@ -215,6 +215,6 @@ describe("encontrarOuCriarContato", () => {
       criarSemCanal: true,
     });
     expect(r.criado).toBe(true);
-    expect(insert.mock.calls[0][0]).toMatchObject({ name: "Ana", phone_number: null, email: null, source: "meta_ads" });
+    expect(insert.mock.calls[0]![0]).toMatchObject({ name: "Ana", phone_number: null, email: null, source: "meta_ads" });
   });
 });
