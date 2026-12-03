@@ -450,6 +450,10 @@ describe("#4517 entrega 2 — retomar por token não solta o dono", () => {
     const r = await crmResumeAi.handler({ conversation_id: CONVERSA }, { ...(ctxToken() as object), supabase: b.cliente } as never);
 
     expect(r).toMatchObject({ reactivated: true, automacao_liberada: true, motivo_bloqueio: null });
+    expect(Object.keys(b.atualizacoes[0]?.payload ?? {}).sort()).toEqual([
+      "bot_silenced_until",
+      "metadata",
+    ]);
     expect(b.atualizacoes[0]?.payload).toMatchObject({ bot_silenced_until: null });
     // #5568: o token também deixa o piso da amostra do #4714.
     expect(b.atualizacoes[0]?.payload.metadata).toMatchObject({
