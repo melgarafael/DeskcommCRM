@@ -762,6 +762,8 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
               ) : null}
               {visiveis.map((a) => {
                 const capacity = a.availability?.capacity ?? 5;
+                // A29: quem vende com ciclo de meses ou anos não tem limite de conversas abertas.
+                const semLimite = a.availability?.capacity_unlimited === true;
                 const load = a.availability?.current_load ?? 0;
                 const windows = a.availability?.schedule?.windows ?? [];
                 return (
@@ -790,7 +792,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                       </div>
                     </TableCell>
                     <TableCell data-rotulo={t("Carga")} className={`max-md:p-0 ${ROTULO_NO_CELULAR}`}>
-                      <span className={load >= capacity ? "font-medium text-destructive" : ""}>
+                      <span className={!semLimite && load >= capacity ? "font-medium text-destructive" : ""}>
                         {load}
                       </span>
                     </TableCell>
@@ -799,20 +801,35 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                       className={`max-md:flex max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
                     >
                       {canManage ? (
-                        <Input
-                          type="number"
-                          min={1}
-                          max={1000}
-                          defaultValue={capacity}
-                          className="h-8 w-20"
-                          aria-label={`Capacidade de ${a.name}`}
-                          onBlur={(e) => {
-                            const next = Number(e.target.value);
-                            if (Number.isInteger(next) && next >= 1 && next !== capacity) {
-                              patch.mutate({ userId: a.userId, patch: { capacity: next } });
-                            }
-                          }}
-                        />
+                        <div className="flex flex-col items-start gap-1.5">
+                          <Input
+                            type="number"
+                            min={1}
+                            max={1000}
+                            defaultValue={capacity}
+                            disabled={semLimite}
+                            className="h-8 w-20"
+                            aria-label={`Capacidade de ${a.name}`}
+                            onBlur={(e) => {
+                              const next = Number(e.target.value);
+                              if (Number.isInteger(next) && next >= 1 && next !== capacity) {
+                                patch.mutate({ userId: a.userId, patch: { capacity: next } });
+                              }
+                            }}
+                          />
+                          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <Switch
+                              checked={semLimite}
+                              aria-label={`Sem limite de conversas de ${a.name}`}
+                              onCheckedChange={(v) =>
+                                patch.mutate({ userId: a.userId, patch: { capacity_unlimited: v } })
+                              }
+                            />
+                            {t("Sem limite")}
+                          </label>
+                        </div>
+                      ) : semLimite ? (
+                        t("Sem limite")
                       ) : (
                         capacity
                       )}
