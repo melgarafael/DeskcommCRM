@@ -488,7 +488,7 @@ describe("POST /api/v1/contacts/import — planilha no teto de linhas (#5617)", 
     const db = banco({
       existentes: [
         // Gravado SEM o nono dígito: só a variante o reencontra, e ela cai num lote do fim.
-        { phone_number: `+5511${80000000 + 450}` },
+        { phone_number: "+5511" + String(80000000 + 450) }, // sem template: o prefixo de um template contaria como alvo existente na cerca do curso
         { email_normalized: "pessoa10@example.com" },
         // Outra organização com o mesmo número: o lote não pode atravessar o tenant.
         { phone_number: telefone(7), organization_id: "33333333-3333-4333-8333-333333333333" },
