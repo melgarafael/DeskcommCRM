@@ -46,6 +46,7 @@ import {
   camposDaRetomadaDaConversa,
   devolverAtendimentoAoAgente,
 } from "@/lib/escalacao/retomada";
+import { silencioVigente } from "@/lib/inbox/comando-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -386,9 +387,15 @@ export async function retomarIaHandler(
   // retry do integrador (silêncio já nulo) NÃO pode empurrar `ia_retomada.em`
   // para frente — isso apagaria da amostra do #4714 as mensagens que chegaram
   // depois da primeira retomada.
+  const agora = new Date();
+  // Silêncio VENCIDO não é retomada: o teto de respostas grava uma data e deixa
+  // o campo preenchido depois de expirar. A régua é a mesma do resto do produto
+  // (`silencioVigente`), não "campo != null" — marcar aí moveria a amostra do
+  // #4714 e adiaria a distribuição sem nada ter sido calado.
+  const silencioAtivo = silencioVigente(conv.bot_silenced_until, agora).vigente;
   const camposDaConversa =
-    conv.bot_silenced_until !== null && bloqueio === null && contatoLegivel
-      ? camposDaRetomadaDaConversa(conv.metadata, "automatica", new Date())
+    silencioAtivo && bloqueio === null && contatoLegivel
+      ? camposDaRetomadaDaConversa(conv.metadata, "automatica", agora)
       : { bot_silenced_until: null };
 
   const { error: updErr } = await supabase

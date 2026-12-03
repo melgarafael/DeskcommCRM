@@ -49,6 +49,7 @@ const { POST } = await import("@/app/api/v1/conversations/[id]/reactivate-bot/ro
 const { crmResumeAi } = await import("@/lib/mcp/tools/comandos-de-conversa");
 const { carregarQuadroDoInterlocutor, interlocutorEhAutomatico } =
   await import("@/lib/agent-engine/agent/interlocutor-automatico");
+const { esperaPelaRetomada } = await import("@/lib/routing/retomada-da-ia");
 
 type Linha = Record<string, unknown>;
 type Tabela =
@@ -273,6 +274,24 @@ describe("#5568 — só a retomada real grava marca, e a próxima conferência v
 
     expect(r).toMatchObject({ automacao_liberada: false, motivo_bloqueio: "contato_sempre_humano" });
     expect(marcaDaConversa(b.estado)).toBeUndefined();
+  });
+
+  it("silêncio VENCIDO: limpa o campo, mas não inventa retomada", async () => {
+    const vencido = new Date(T0.getTime() - 60_000).toISOString();
+    const b = banco(estadoInicial({ conversa: { bot_silenced_until: vencido } }));
+    const r = await crmResumeAi.handler({ conversation_id: CONV }, ctxMcp(b.cliente));
+
+    expect(r).toMatchObject({ automacao_liberada: true, motivo_bloqueio: null });
+    expect(b.estado.tabelas.conversations[0]?.bot_silenced_until).toBeNull();
+    expect(marcaDaConversa(b.estado)).toBeUndefined();
+    expect(
+      esperaPelaRetomada({
+        metadata: b.estado.tabelas.conversations[0]?.metadata,
+        lastHandoffAt: null,
+        iaAtendendo: true,
+        agora: T0,
+      }),
+    ).toBeNull();
   });
 
   it("repetição com o silêncio já vazio não move o em (retry não apaga a amostra nova)", async () => {
