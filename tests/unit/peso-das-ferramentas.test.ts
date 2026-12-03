@@ -139,7 +139,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo:
       "+6 da dica do argumento (o contact_id do item), devolvida quando o nome da ferramenta de retorno saiu da descrição: o Operador e o MCP externo dependem dela",
   },
-  "crm_list_available_attendants": { tokens: 179, motivo: BASE },
+  "crm_list_available_attendants": {
+    tokens: 183,
+    motivo:
+      "+4 do campo capacity_unlimited na descrição (#5601): o agente e o MCP externo precisam saber que capacity não vale para quem está sem limite",
+  },
   "crm_list_human_cases": { tokens: 149, motivo: BASE },
   "crm_get_human_case": { tokens: 208, motivo: BASE },
   "crm_find_and_book_appointment": { tokens: 1155, motivo: BASE },
