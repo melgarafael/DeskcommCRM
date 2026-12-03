@@ -313,7 +313,11 @@ describe("painel da conversa — Etapa do funil", () => {
       won_reasons: ["Expansão de contrato"],
       won_reason_required: true,
     });
-    get.mockResolvedValueOnce(inicial).mockResolvedValue(atualizado);
+    // Antes do primeiro POST, o resumo é o INICIAL (com Renovação); depois da
+    // recusa, a releitura traz a lista nova (Expansão). Amarrar em
+    // `post.mock.calls` e não no número de GETs é o que não depende de quantas
+    // vezes o painel montou.
+    get.mockImplementation(async () => (post.mock.calls.length > 0 ? atualizado : inicial));
     post.mockRejectedValueOnce(
       new ApiError(
         422,

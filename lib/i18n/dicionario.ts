@@ -1348,6 +1348,12 @@ export const DICIONARIO: Traducoes = {
   "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.": {
     es: "Este motivo de negocio ganado no está en la lista del embudo. Elige uno de los motivos registrados.",
   },
+  // #5181, item 3 — a recusa agora ensina: `{motivos}` recebe os aceitos do
+  // funil (até 10 na frase). A frase fica sem ponto final de propósito; quem
+  // fecha é o `…` da lista truncada ou o ponto da lista inteira.
+  "Este motivo de ganho não está na lista do funil. Use um destes: {motivos}": {
+    es: "Este motivo del negocio ganado no está en la lista del embudo. Usa uno de estos: {motivos}",
+  },
   "Script para instalar no site": { es: "Script para instalar en el sitio" },
   "Salve e ligue a captura do Google ou do site. Depois, copie este script uma única vez para todas as páginas do seu site, antes de fechar o head. Se trocar os números configurados, copie o script novamente.": { es: "Guarda y activa la captura de Google o del sitio. Después, copia este script una sola vez en todas las páginas de tu sitio, antes de cerrar el head. Si cambias los números configurados, vuelve a copiar el script." },
   "Script copiado.": { es: "Script copiado." },

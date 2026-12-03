@@ -50,6 +50,7 @@ import {
 } from "@/lib/inbox/modulos-da-lateral";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { LoseLeadDialog } from "@/components/kanban/LoseLeadDialog";
+import { WinLeadDialog } from "@/components/kanban/WinLeadDialog";
 import { diasNaEtapa } from "@/lib/kanban/barra-de-etapas";
 import { NewLeadDialog } from "@/components/kanban/NewLeadDialog";
 import { MoveToOtherPipelineDialog } from "@/components/kanban/MoveToOtherPipelineDialog";
@@ -118,6 +119,10 @@ interface LeadRow {
   /** As etapas ativas do funil, na ordem do quadro (rota crm-summary). */
   etapas_do_funil?: Array<{ id: string; name: string; is_won: boolean; is_lost: boolean }>;
   motivos_de_perda?: string[];
+  /** `settings.won_reasons` do funil, já pela mesma régua do quadro (#5181). */
+  won_reasons?: string[];
+  /** `settings.won_reason_required`: só com ele o Inbox pergunta antes de fechar. */
+  won_reason_required?: boolean;
   /**
    * Os atalhos do card do funil deste negócio (#3487) — o MODELO de link, como
    * está em `crm_pipelines.settings.atalhos`. O painel do Inbox não tem o quadro
@@ -777,7 +782,10 @@ function ValorDoNegocio({
  * posiciona o card no banco e emite atividade, evento e auditoria), então a
  * etapa que avisa na Central avisa igual. A etapa de PERDA aparece também, mas
  * não move direto: ela pede o motivo, então abre o mesmo `LoseLeadDialog` do
- * quadro (issue #2871).
+ * quadro (issue #2871). A de GANHO só pede motivo quando o funil liga
+ * `settings.won_reason_required` (#5181, item 2): aí abre o mesmo
+ * `WinLeadDialog` do card e move pelo `POST /leads/[id]/move`, a escrita do
+ * quadro — o `/win` fecharia o negócio mas perderia `lead.stage_changed`.
  */
 function EtapaDoNegocio({
   lead,
@@ -789,14 +797,28 @@ function EtapaDoNegocio({
   const t = useT();
   const mover = useBulkAction(lead.pipeline_id);
   const [perdendo, setPerdendo] = useState(false);
+  const [ganhando, setGanhando] = useState(false);
+  /**
+   * A etapa de ganho escolhida no seletor. O diálogo é UM só e não conhece o
+   * `<Select>`: ele devolve o motivo, e quem escreve é esta função — pelo
+   * `/move`, com o `stage_id` que a pessoa clicou.
+   */
+  const [etapaDeGanho, setEtapaDeGanho] = useState<string | null>(null);
   const etapas = lead.etapas_do_funil ?? [];
+  const exigeMotivoDoGanho = lead.won_reason_required === true;
   const dias = diasNaEtapa(lead);
   if (!lead.stage_id || etapas.length === 0) return null;
 
   async function escolher(stageId: string) {
     if (stageId === lead.stage_id) return;
-    if (etapas.find((e) => e.id === stageId)?.is_lost) {
+    const destino = etapas.find((e) => e.id === stageId);
+    if (destino?.is_lost) {
       setPerdendo(true);
+      return;
+    }
+    if (destino?.is_won && exigeMotivoDoGanho) {
+      setEtapaDeGanho(stageId);
+      setGanhando(true);
       return;
     }
     try {
@@ -805,6 +827,34 @@ function EtapaDoNegocio({
       onMovido();
     } catch {
       // o hook já mostrou o erro
+    }
+  }
+
+  /**
+   * A escrita do ganho pelo Inbox, quando o funil exige o motivo.
+   *
+   * O `WinLeadDialog` NÃO fecha pelo `/win` aqui: `/win` emite `lead.won` mas
+   * não `lead.stage_changed`, e a etapa que avisa na Central deixaria de
+   * avisar. O `/move` já aceita `won_reason`, grava na MESMA escrita e emite o
+   * evento de etapa — é o caminho do quadro. O `expected_updated_at` é o do
+   * resumo que o painel mostra; se o negócio mudou no meio, o 409 aparece na
+   * caixa e o painel relê.
+   */
+  async function ganharComMotivo(wonReason: string) {
+    if (!etapaDeGanho) return;
+    try {
+      await apiClient.post(`/api/v1/leads/${lead.id}/move`, {
+        stage_id: etapaDeGanho,
+        expected_updated_at: lead.updated_at,
+        won_reason: wonReason,
+      });
+    } catch (erro) {
+      // Relê em TODO erro: a lista do funil pode ter mudado entre abrir e
+      // confirmar (é o caso do won_reason_invalid), e a caixa precisa das
+      // opções novas para a segunda tentativa. O erro sobe para o diálogo,
+      // que mostra o texto do servidor ou o toast dos outros casos.
+      onMovido();
+      throw erro;
     }
   }
 
@@ -845,6 +895,27 @@ function EtapaDoNegocio({
         pipelineId={lead.pipeline_id}
         onPerdido={onMovido}
         motivos={lead.motivos_de_perda}
+      />
+      {/*
+        A JANELA DO GANHO É A MESMA DO CARD (#5181, item 2) — não uma segunda
+        caixa. O funil só a vê quando `won_reason_required` está ligado; sem
+        isso o caminho continua o movimento direto pelo lote, como antes. O
+        `onConfirm` manda a escrita para o `/move` (e não para o `/win`), que
+        preserva `lead.stage_changed`.
+      */}
+      <WinLeadDialog
+        open={ganhando}
+        onOpenChange={(aberto) => {
+          setGanhando(aberto);
+          if (!aberto) setEtapaDeGanho(null);
+        }}
+        leadId={lead.id}
+        pipelineId={lead.pipeline_id}
+        leadLabel={lead.title}
+        motivos={lead.won_reasons ?? []}
+        exigido={exigeMotivoDoGanho}
+        onConfirm={ganharComMotivo}
+        onGanho={onMovido}
       />
     </div>
   );
