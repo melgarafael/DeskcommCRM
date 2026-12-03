@@ -55,6 +55,8 @@ export const DICIONARIO: Traducoes = {
   "Venda": { es: "Venta" },
   "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },
   "Destino de venda salvo.": { es: "Destino de venta guardado." },
+  "Um lote ficou sem confirmação. Os totais de importados e já existentes podem não refletir o que foi gravado antes da falha. Confira os contatos antes de continuar.": { es: "Un lote quedó sin confirmación. Los totales de importados y existentes pueden no reflejar lo guardado antes del fallo. Revisa los contactos antes de continuar." },
+  "Esse lote pode ter entrado em parte. Confira o funil e importe um novo arquivo apenas com os negócios que faltam.": { es: "Este lote puede haberse importado parcialmente. Revisa el embudo e importa un archivo nuevo solo con los negocios que faltan." },
   "Não foi possível ler os destinos de venda. Atualize a página para tentar novamente.": { es: "No se pudieron leer los destinos de venta. Actualiza la página para intentarlo de nuevo." },
   "Cada venda vai uma única vez para a conta registrada no clique do negócio. Um destino específico substitui a ação padrão dessa conta, inclusive quando pausado. Com mais de uma conta, negócios sem conta de origem ficam nas pendências, sem envio.": { es: "Cada venta se envía una sola vez a la cuenta registrada en el clic del negocio. Un destino específico sustituye la acción predeterminada de esa cuenta, incluso si está pausado. Con más de una cuenta, los negocios sin cuenta de origen quedan pendientes, sin envío." },
   "O valor, a categoria e o envio de telefone seguem a configuração acima. Todas as contas usam a mesma autorização de envio do Google, que precisa ter acesso a cada destino.": { es: "El valor, la categoría y el envío del teléfono siguen la configuración de arriba. Todas las cuentas usan la misma autorización de envío de Google, que debe tener acceso a cada destino." },
@@ -11785,6 +11787,8 @@ export const DICIONARIO: Traducoes = {
     es: "Un archivo CSV con una fila por lead. Los leads entran en la primera etapa abierta del embudo elegido. Las hojas grandes se envían en lotes de 500 filas, automáticamente.",
   },
   "Parar depois deste lote": { es: "Detener después de este lote" },
+  "Recusado a partir da linha": { es: "Rechazado a partir de la fila" },
+  "as linhas anteriores já foram gravadas.": { es: "las filas anteriores ya se guardaron." },
   "A importação parou no meio. Os lotes anteriores já foram gravados.": {
     es: "La importación se detuvo a mitad. Los lotes anteriores ya se guardaron.",
   },

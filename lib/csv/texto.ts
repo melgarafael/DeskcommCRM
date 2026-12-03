@@ -143,6 +143,7 @@ export function parseCsvComLinhas(raw: string): { cells: string[]; rowNumber: nu
   let field = "";
   let inQuotes = false;
   let rowNumber = 1;
+  let currentLine = 1;
   let i = 0;
 
   while (i < text.length) {
@@ -158,6 +159,7 @@ export function parseCsvComLinhas(raw: string): { cells: string[]; rowNumber: nu
         i += 1;
         continue;
       }
+      if (ch === "\n" || (ch === "\r" && text[i + 1] !== "\n")) currentLine += 1;
       field += ch;
       i += 1;
       continue;
@@ -177,7 +179,8 @@ export function parseCsvComLinhas(raw: string): { cells: string[]; rowNumber: nu
       if (ch === "\r" && text[i + 1] === "\n") i += 1;
       row.push(field);
       rows.push({ cells: row, rowNumber });
-      rowNumber += 1;
+      currentLine += 1;
+      rowNumber = currentLine;
       row = [];
       field = "";
       i += 1;

@@ -16,7 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseCsv } from "@/lib/contacts/csv";
 import { ImportContactsDialog } from "./ImportContactsDialog";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() },
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 
 function planilha(n: number): File {
@@ -60,7 +62,12 @@ describe("ImportContactsDialog — planilha em lotes", () => {
       // O terceiro lote recusa a SUA linha 2 — que é a 1.002 da planilha.
       const errors = tamanhos.length === 3 ? [{ linha: 2, motivo: "telefone inválido" }] : [];
       return resposta({
-        data: { total_linhas: dados, imported: dados - errors.length, skipped_duplicates: 0, errors },
+        data: {
+          total_linhas: dados,
+          imported: dados - errors.length,
+          skipped_duplicates: 0,
+          errors,
+        },
       });
     });
 
@@ -80,9 +87,11 @@ describe("ImportContactsDialog — planilha em lotes", () => {
     fetchMock.mockImplementation(async (_url, init) => {
       chamada += 1;
       const dados = (await linhasDoLote(init)).length - 1;
-      // O segundo lote falha nas três tentativas automáticas.
-      if (chamada >= 2 && chamada <= 4) return resposta({ error: { message: "Gateway Timeout" } }, 504);
-      return resposta({ data: { total_linhas: dados, imported: dados, skipped_duplicates: 0, errors: [] } });
+      // O segundo lote falha; a pessoa decide quando continuar.
+      if (chamada === 2) return resposta({ error: { message: "Gateway Timeout" } }, 504);
+      return resposta({
+        data: { total_linhas: dados, imported: dados, skipped_duplicates: 0, errors: [] },
+      });
     });
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
@@ -92,10 +101,15 @@ describe("ImportContactsDialog — planilha em lotes", () => {
 
     const aviso = await screen.findByRole("alert", {}, { timeout: 10_000 });
     expect(aviso).toHaveTextContent("a partir da linha 502");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "totais de importados e já existentes podem não refletir",
+    );
     expect(screen.getByTestId("resumo-dos-contatos")).toHaveTextContent("500 importado(s)");
 
     await userEvent.click(screen.getByRole("button", { name: "Continuar de onde parou" }));
-    await waitFor(() => expect(screen.getByTestId("resumo-dos-contatos")).toHaveTextContent("1000 importado(s)"));
+    await waitFor(() =>
+      expect(screen.getByTestId("resumo-dos-contatos")).toHaveTextContent("1000 importado(s)"),
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     vi.useRealTimers();
   });

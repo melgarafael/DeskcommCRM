@@ -18,6 +18,7 @@ import { ErrosDaImportacao } from "@/components/importacao/ErrosDaImportacao";
 import { useImportContacts } from "@/hooks/contacts/useImportContacts";
 import {
   enviarEmLotes,
+  falhaRecusada,
   linhaNaPlanilha,
   lerPlanilhaEmLotes,
   type PlanilhaEmLotes,
@@ -50,7 +51,7 @@ const RESUMO_VAZIO: Resumo = { total_linhas: 0, imported: 0, skipped_duplicates:
  *
  * Se um lote falha (rede, servidor), os anteriores já estão gravados: a tela diz
  * em que linha parou e oferece continuar dali. Reenviar é seguro porque a rota
- * pula contato que já existe — por isso as falhas de rede já se reenviam sozinhas.
+ * pula contato que já existe; após falha, o resultado do lote é incerto.
  */
 export function ImportContactsDialog({ open, onOpenChange }: Props) {
   const t = useT();
@@ -60,11 +61,15 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [planilha, setPlanilha] = useState<PlanilhaEmLotes | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [resultadoIncerto, setResultadoIncerto] = useState(false);
   const [lotesFeitos, setLotesFeitos] = useState(0);
   const [resumo, setResumo] = useState<Resumo | null>(null);
-  const [parada, setParada] = useState<{ lote: number; motivo: string; cancelado: boolean } | null>(
-    null,
-  );
+  const [parada, setParada] = useState<{
+    lote: number;
+    motivo: string;
+    cancelado: boolean;
+    recusado: boolean;
+  } | null>(null);
 
   function reset() {
     setFile(null);
@@ -72,6 +77,7 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
     setResumo(null);
     setParada(null);
     setLotesFeitos(0);
+    setResultadoIncerto(false);
   }
 
   async function rodar(alvo: PlanilhaEmLotes, aPartirDe: number, base: Resumo) {
@@ -80,7 +86,11 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
     cancelarRef.current = false;
     let acumulado = base;
     const desfecho = await enviarEmLotes(alvo.lotes, (lote) => enviarLote(lote.texto), {
-      reenviarComSeguranca: true,
+      reenviarComSeguranca: false,
+      // Recusa da rota não grava nada que fique sem confirmação; só falha de rede/servidor.
+      aoFalhar: (_i, falha) => {
+        if (!falhaRecusada(falha)) setResultadoIncerto(true);
+      },
       aPartirDe,
       cancelado: () => cancelarRef.current,
       aoConcluirLote: (i, r) => {
@@ -107,8 +117,13 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
         lote: desfecho.parouNoLote,
         motivo: desfecho.motivo ? t(desfecho.motivo) : "",
         cancelado: desfecho.cancelado === true,
+        recusado: desfecho.recusado === true,
       });
-      if (!desfecho.cancelado) {
+      if (desfecho.recusado) {
+        toast.error(
+          desfecho.motivo ? t(desfecho.motivo) : t("Não foi possível importar o arquivo."),
+        );
+      } else if (!desfecho.cancelado) {
         toast.error(t("A importação parou no meio. Os lotes anteriores já foram gravados."));
       }
       return;
@@ -219,20 +234,38 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
                   role="alert"
                   className="rounded-md bg-destructive/10 p-2 text-xs font-medium text-destructive"
                 >
-                  {parada.cancelado
-                    ? t("Importação interrompida.")
-                    : t("A importação parou no meio.")}{" "}
-                  {primeiraLinhaPendente !== null &&
-                    `${t("Ainda não enviadas: a partir da linha")} ${primeiraLinhaPendente}.`}{" "}
-                  {parada.motivo}
+                  {parada.recusado ? (
+                    <>
+                      {parada.motivo}
+                      {parada.lote > 0 && primeiraLinhaPendente !== null
+                        ? ` ${t("Recusado a partir da linha")} ${primeiraLinhaPendente}; ${t("as linhas anteriores já foram gravadas.")}`
+                        : null}
+                    </>
+                  ) : (
+                    <>
+                      {parada.cancelado
+                        ? t("Importação interrompida.")
+                        : t("A importação parou no meio.")}{" "}
+                      {primeiraLinhaPendente !== null &&
+                        `${t(parada.cancelado ? "Ainda não enviadas: a partir da linha" : "A importação parou a partir da linha")} ${primeiraLinhaPendente}.`}{" "}
+                      {parada.motivo}
+                    </>
+                  )}
                 </p>
               )}
 
+              {resultadoIncerto && (
+                <p role="status" className="text-sm">
+                  {t(
+                    "Um lote ficou sem confirmação. Os totais de importados e já existentes podem não refletir o que foi gravado antes da falha. Confira os contatos antes de continuar.",
+                  )}
+                </p>
+              )}
               <ErrosDaImportacao erros={resumo.errors} />
 
               {!enviando && (
                 <DialogFooter>
-                  {parada && planilha ? (
+                  {parada && planilha && !parada.recusado ? (
                     <Button type="button" onClick={() => void rodar(planilha, parada.lote, resumo)}>
                       {t("Continuar de onde parou")}
                     </Button>

@@ -61,16 +61,31 @@ describe("dividirEmLotes", () => {
     expect(r.lotes[0]!.linhasOriginais).toEqual([2, 5]);
   });
 
+  it("numera linhas físicas após quebras dentro de células", () => {
+    const r = lotesDe('nome,obs\nAna,"primeira\r\nsegunda"\nBia,erro\n');
+    expect(r.lotes[0]!.linhasOriginais).toEqual([2, 4]);
+    expect(linhaNaPlanilha(r.lotes[0]!, 3)).toBe(4);
+  });
+
+  it("recusa uma linha que não cabe em um lote", () => {
+    expect(dividirEmLotes("nome\n" + "x".repeat(100), { bytesPorLote: 50 })).toEqual({
+      erro: "A linha 2 é grande demais para importar. Reduza seu conteúdo e tente novamente.",
+    });
+  });
+
   it("quebra por bytes antes de chegar às linhas", () => {
     const grande = "x".repeat(1000);
     const texto = ["nome", ...Array.from({ length: 50 }, () => grande)].join("\n");
     const r = lotesDe(texto, { bytesPorLote: 10_000 });
     expect(r.lotes.length).toBeGreaterThan(1);
-    for (const l of r.lotes) expect(new TextEncoder().encode(l.texto).length).toBeLessThanOrEqual(10_000);
+    for (const l of r.lotes)
+      expect(new TextEncoder().encode(l.texto).length).toBeLessThanOrEqual(10_000);
   });
 
   it("planilha só com cabeçalho é recusada", () => {
-    expect(dividirEmLotes("nome,telefone\n")).toEqual({ erro: "CSV vazio ou sem linhas de dados." });
+    expect(dividirEmLotes("nome,telefone\n")).toEqual({
+      erro: "CSV vazio ou sem linhas de dados.",
+    });
   });
 
   it("o lote de negócios lê igual na rota de leads", () => {
@@ -83,7 +98,14 @@ describe("dividirEmLotes", () => {
 
 describe("lerPlanilhaEmLotes", () => {
   it("decodifica cp1252 como a rota faz", async () => {
-    const bytes = new Uint8Array([...new TextEncoder().encode("nome\n"), 0x41, 0xe7, 0xe3, 0x6f, 0x0a]);
+    const bytes = new Uint8Array([
+      ...new TextEncoder().encode("nome\n"),
+      0x41,
+      0xe7,
+      0xe3,
+      0x6f,
+      0x0a,
+    ]);
     const r = await lerPlanilhaEmLotes(new Blob([bytes]));
     if ("erro" in r) throw new Error(r.erro);
     expect(parseCsv(r.lotes[0]!.texto)[1]).toEqual(["Ação"]);
@@ -104,7 +126,10 @@ describe("enviarEmLotes", () => {
       emVoo -= 1;
       return l.texto;
     });
-    const d = await enviarEmLotes(lotes, enviar, { reenviarComSeguranca: true, esperar: semEspera });
+    const d = await enviarEmLotes(lotes, enviar, {
+      reenviarComSeguranca: true,
+      esperar: semEspera,
+    });
     expect(d).toEqual({ resultados: ["l0", "l1", "l2"] });
     expect(picoDeVoo).toBe(1);
   });
@@ -116,7 +141,10 @@ describe("enviarEmLotes", () => {
       .mockRejectedValueOnce(new FalhaDoLote("rede", null))
       .mockResolvedValueOnce("ok1")
       .mockResolvedValueOnce("ok2");
-    const d = await enviarEmLotes(lotes, enviar, { reenviarComSeguranca: true, esperar: semEspera });
+    const d = await enviarEmLotes(lotes, enviar, {
+      reenviarComSeguranca: true,
+      esperar: semEspera,
+    });
     expect(d.resultados).toEqual(["ok0", "ok1", "ok2"]);
     expect(enviar).toHaveBeenCalledTimes(4);
   });
@@ -126,16 +154,47 @@ describe("enviarEmLotes", () => {
       .fn()
       .mockResolvedValueOnce("ok0")
       .mockRejectedValueOnce(new FalhaDoLote("timeout", 504));
-    const d = await enviarEmLotes(lotes, enviar, { reenviarComSeguranca: false, esperar: semEspera });
+    const d = await enviarEmLotes(lotes, enviar, {
+      reenviarComSeguranca: false,
+      esperar: semEspera,
+    });
     expect(d).toEqual({ resultados: ["ok0"], parouNoLote: 1, motivo: "timeout" });
     expect(enviar).toHaveBeenCalledTimes(2);
   });
 
   it("recusa do conteúdo (422) não é reenviada nem com dedup", async () => {
     const enviar = vi.fn().mockRejectedValue(new FalhaDoLote("Cabeçalho inválido", 422));
-    const d = await enviarEmLotes(lotes, enviar, { reenviarComSeguranca: true, esperar: semEspera });
+    const d = await enviarEmLotes(lotes, enviar, {
+      reenviarComSeguranca: true,
+      esperar: semEspera,
+    });
     expect(d.parouNoLote).toBe(0);
     expect(enviar).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa da rota é marcada como recusa; rede e 5xx não", async () => {
+    const recusa = await enviarEmLotes(
+      lotes,
+      vi.fn().mockRejectedValue(new FalhaDoLote("Cabeçalho inválido", 422)),
+      { reenviarComSeguranca: false },
+    );
+    expect(recusa).toEqual({
+      resultados: [],
+      parouNoLote: 0,
+      motivo: "Cabeçalho inválido",
+      recusado: true,
+    });
+
+    for (const status of [null, 429, 504]) {
+      const d = await enviarEmLotes(
+        lotes,
+        vi.fn().mockRejectedValue(new FalhaDoLote("x", status)),
+        {
+          reenviarComSeguranca: false,
+        },
+      );
+      expect(d.recusado).toBeUndefined();
+    }
   });
 
   it("retoma do lote em que parou", async () => {
@@ -150,7 +209,10 @@ describe("enviarEmLotes", () => {
       cancelar = true;
       return l.texto;
     });
-    const d = await enviarEmLotes(lotes, enviar, { reenviarComSeguranca: true, cancelado: () => cancelar });
+    const d = await enviarEmLotes(lotes, enviar, {
+      reenviarComSeguranca: true,
+      cancelado: () => cancelar,
+    });
     expect(d).toEqual({ resultados: ["l0"], parouNoLote: 1, cancelado: true });
   });
 });

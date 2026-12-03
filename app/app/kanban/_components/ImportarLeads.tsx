@@ -71,6 +71,8 @@ export function ImportarLeads({
   const t = useT();
   const [aberto, setAberto] = useState(false);
   const [funilId, setFunilId] = useState(funis[0]?.id ?? "");
+  const [funilDaImportacao, setFunilDaImportacao] = useState<string | null>(null);
+  const [paradaSegura, setParadaSegura] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [resumo, setResumo] = useState<ResumoDaImportacao | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -104,7 +106,8 @@ export function ImportarLeads({
     setErro(null);
     setParouNoLote(null);
     cancelarRef.current = false;
-    const pipelineId = funilId;
+    const pipelineId = aPartirDe === 0 ? funilId : (funilDaImportacao ?? funilId);
+    setFunilDaImportacao(pipelineId);
     let acumulado: ResumoDaImportacao = base ?? {
       total_linhas: 0,
       criados: 0,
@@ -141,15 +144,24 @@ export function ImportarLeads({
 
     if (desfecho.parouNoLote !== undefined) {
       setParouNoLote(desfecho.parouNoLote);
+      setParadaSegura(desfecho.cancelado === true);
       const desde = alvo.lotes[desfecho.parouNoLote]?.linhasOriginais[0];
-      if (desfecho.cancelado) {
+      if (desfecho.recusado) {
+        // A rota respondeu e recusou: o recado dela, como veio. Nada ficou incerto.
+        const motivo = desfecho.motivo ?? t("Não consegui ler essa planilha.");
+        setErro(
+          desfecho.parouNoLote > 0
+            ? `${motivo} ${t("Recusado a partir da linha")} ${desde}; ${t("as linhas anteriores já foram gravadas.")}`
+            : motivo,
+        );
+      } else if (desfecho.cancelado) {
         setErro(
           `${t("Importação interrompida.")} ${t("Ainda não enviadas: a partir da linha")} ${desde}.`,
         );
       } else {
         setErro(
           `${desfecho.motivo ?? ""} ${t("A importação parou a partir da linha")} ${desde}. ${t(
-            "Esse lote pode ter entrado em parte — confira o funil antes de continuar, para não duplicar negócios.",
+            "Esse lote pode ter entrado em parte. Confira o funil e importe um novo arquivo apenas com os negócios que faltam.",
           )}`.trim(),
         );
       }
@@ -200,7 +212,11 @@ export function ImportarLeads({
 
             <div className="space-y-1.5">
               <Label htmlFor="funil-de-destino">{t("Funil de destino")}</Label>
-              <Select value={funilId} onValueChange={setFunilId}>
+              <Select
+                value={funilId}
+                onValueChange={setFunilId}
+                disabled={enviando || parouNoLote !== null}
+              >
                 <SelectTrigger id="funil-de-destino">
                   <SelectValue />
                 </SelectTrigger>
@@ -267,7 +283,7 @@ export function ImportarLeads({
               </Button>
             ) : null}
 
-            {!enviando && planilha && parouNoLote !== null ? (
+            {!enviando && planilha && parouNoLote !== null && paradaSegura ? (
               <Button
                 variant="outline"
                 className="w-full"

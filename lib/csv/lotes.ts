@@ -105,6 +105,10 @@ export function dividirEmLotes(
   for (const { cells, rowNumber } of dados) {
     const linha = registro(cells);
     const custo = bytesDe(linha) + 1;
+    if (bytesDoCabecalho + custo > bytesPorLote)
+      return {
+        erro: `A linha ${rowNumber} é grande demais para importar. Reduza seu conteúdo e tente novamente.`,
+      };
     if (atual.length >= linhasPorLote || (atual.length > 0 && bytes + custo > bytesPorLote))
       fechar();
     atual.push(linha);
@@ -167,6 +171,23 @@ export function falhaQueSeReenvia(falha: unknown): boolean {
   return falha.status === null || falha.status === 429 || falha.status >= 500;
 }
 
+/**
+ * O servidor RECUSOU o conteúdo do lote (4xx que não é 429): cabeçalho
+ * inválido, funil sem etapa aberta, sessão sem permissão. Não é resultado
+ * incerto — a rota respondeu, e responder de novo daria o mesmo erro. A tela
+ * mostra o recado da rota como ele veio, sem o aviso de "pode ter entrado em
+ * parte", que aqui seria falso e assustaria quem só precisa corrigir a planilha.
+ */
+export function falhaRecusada(falha: unknown): boolean {
+  return (
+    falha instanceof FalhaDoLote &&
+    falha.status !== null &&
+    falha.status >= 400 &&
+    falha.status < 500 &&
+    falha.status !== 429
+  );
+}
+
 export interface DesfechoDosLotes<R> {
   /** Um resultado por lote concluído, na ordem. */
   resultados: R[];
@@ -174,6 +195,8 @@ export interface DesfechoDosLotes<R> {
   parouNoLote?: number;
   motivo?: string;
   cancelado?: boolean;
+  /** O lote que parou foi recusado pela rota (`falhaRecusada`), não perdido no caminho. */
+  recusado?: boolean;
 }
 
 /**
@@ -195,6 +218,8 @@ export async function enviarEmLotes<R>(
     aoConcluirLote?: (indice: number, resultado: R) => void;
     cancelado?: () => boolean;
     esperar?: (ms: number) => Promise<void>;
+    /** A cada tentativa que falha, com a falha — o chamador decide se o resultado ficou incerto. */
+    aoFalhar?: (indice: number, falha: unknown) => void;
   },
 ): Promise<DesfechoDosLotes<R>> {
   const tentativas = opcoes.reenviarComSeguranca ? Math.max(1, opcoes.tentativas ?? 3) : 1;
@@ -213,6 +238,7 @@ export async function enviarEmLotes<R>(
         break;
       } catch (err) {
         ultimaFalha = err;
+        opcoes.aoFalhar?.(i, err);
         if (t === tentativas || !falhaQueSeReenvia(err)) break;
         await esperar(1000 * 2 ** (t - 1));
       }
@@ -222,6 +248,7 @@ export async function enviarEmLotes<R>(
         resultados,
         parouNoLote: i,
         motivo: ultimaFalha instanceof Error ? ultimaFalha.message : String(ultimaFalha),
+        ...(falhaRecusada(ultimaFalha) ? { recusado: true } : {}),
       };
     }
   }

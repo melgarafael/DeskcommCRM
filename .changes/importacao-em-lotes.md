@@ -12,10 +12,9 @@ número da linha na planilha original, e a lista completa pode ser baixada em CS
 O limite do arquivo é 50 MB.
 
 Se um lote falhar no meio (rede, servidor), os anteriores já ficaram gravados e a
-tela mostra em que linha parou, com o botão **Continuar de onde parou**. Na
-importação de contatos, a falha de rede é tentada de novo automaticamente, porque
-contato repetido é pulado. Na de leads, a tela não tenta de novo sozinha, porque
-um negócio repetido seria criado em dobro: ela pede para conferir o funil antes de
-continuar.
+tela mostra em que linha parou. Em contatos, é possível continuar após conferir
+o resultado; os totais podem ser imprecisos se a resposta de um lote se perdeu.
+Em leads, após uma falha, confira o funil e importe somente os negócios que
+faltam. Após uma parada solicitada, é possível continuar no mesmo funil.
 
 O servidor não mudou: cada requisição continua limitada a 500 linhas.
