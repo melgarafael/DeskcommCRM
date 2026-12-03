@@ -172,6 +172,23 @@ export async function PATCH(
     );
   }
 
+  // A tela pode ter sido aberta quando a campanha ainda era texto livre; nesse
+  // meio-tempo o número virou oficial e o modelo entrou. Gravar o corpo sozinho
+  // deixaria o modo template com um texto que o envio ignora — peça recarregar.
+  if (
+    entrada.message_body !== undefined &&
+    campanha.message_mode === "template" &&
+    entrada.message_mode === undefined &&
+    entrada.channel_session_id === undefined
+  ) {
+    return fail(
+      "campanha_modo_do_canal",
+      t("Esta campanha passou a usar modelo aprovado. Recarregue a tela para editar o modelo."),
+      422,
+      { requestId },
+    );
+  }
+
   const baseLegal = entrada.base_legal ?? campanha.base_legal;
   const liaRef = entrada.lia_ref === undefined ? campanha.lia_ref : entrada.lia_ref;
   if (baseLegal === "legitimate_interest" && (liaRef ?? "").trim() === "") {
@@ -181,6 +198,33 @@ export async function PATCH(
       422,
       { requestId },
     );
+  }
+
+  // Funil e etapa são um par: uma etapa do funil antigo não pode ser gravada num
+  // funil novo (o card de resposta nasceria com um destino impossível).
+  if (entrada.pipeline_id !== undefined || entrada.stage_id !== undefined) {
+    const pipelineAlvo = entrada.pipeline_id !== undefined ? entrada.pipeline_id : campanha.pipeline_id;
+    const etapaAlvo = entrada.stage_id !== undefined ? entrada.stage_id : campanha.stage_id;
+    if (etapaAlvo !== null && pipelineAlvo === null) {
+      return fail("campanha_estado_invalido", t("Escolha o funil antes da etapa."), 422, { requestId });
+    }
+    if (etapaAlvo !== null && pipelineAlvo !== null) {
+      const { data: etapa } = await supabase
+        .from("crm_stages")
+        .select("id")
+        .eq("organization_id", org.orgId)
+        .eq("id", etapaAlvo)
+        .eq("pipeline_id", pipelineAlvo)
+        .maybeSingle();
+      if (!etapa) {
+        return fail(
+          "campanha_estado_invalido",
+          t("A etapa escolhida não pertence ao funil atual da campanha. Recarregue a tela."),
+          409,
+          { requestId },
+        );
+      }
+    }
   }
 
   const mudanca: Record<string, unknown> = { updated_by: autor };

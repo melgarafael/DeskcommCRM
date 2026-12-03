@@ -35,6 +35,9 @@ const ORG = "22222222-2222-4222-8222-222222222222";
 const CAMPANHA = "33333333-3333-4333-8333-333333333333";
 const OUTRA_ORG = "44444444-4444-4444-8444-444444444444";
 const NUMERO = "55555555-5555-4555-8555-555555555555";
+const FUNIL_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const FUNIL_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ETAPA_A = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 type Linha = Record<string, unknown>;
 /** Um provider de texto, sem nomear transporte: a cerca de canais proíbe o literal. */
 const PROVIDER_DE_TEXTO = PROVIDERS_DE_MENSAGEM.find((p) => modoDeCampanhaDoCanal(p) === "text")!;
@@ -63,13 +66,17 @@ function linha(extra: Record<string, unknown> = {}) {
 }
 
 /** Bancada: aplica os filtros `eq.`/`in.` e projeta as colunas do `select`. */
-function bancada(linhas: Linha[], extras: { channel_sessions?: Linha[] } = {}) {
+function bancada(
+  linhas: Linha[],
+  extras: { channel_sessions?: Linha[]; crm_stages?: Linha[] } = {},
+) {
   const consultas: URL[] = [];
   const escritas: Array<{ url: URL; corpo: Linha | null }> = [];
   const tabelas: Record<string, Linha[]> = {
     campaigns: linhas,
     campaign_channel_sessions: [],
     channel_sessions: extras.channel_sessions ?? [],
+    crm_stages: extras.crm_stages ?? [],
   };
   const transporte: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -268,6 +275,44 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
     expect(consultas.some((u) => u.pathname.endsWith("/channel_sessions"))).toBe(false);
     expect(escritas[0]!.corpo).not.toHaveProperty("channel_session_id");
     expect(campanha.channel_session_id).toBe(NUMERO);
+  });
+
+  it("etapa sozinha não entra num funil que outra pessoa trocou", async () => {
+    const campanha = linha({
+      channel_session_id: NUMERO,
+      message_mode: "text",
+      pipeline_id: FUNIL_B,
+      stage_id: null,
+    });
+    bancada([campanha], {
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
+      crm_stages: [{ id: ETAPA_A, organization_id: ORG, pipeline_id: FUNIL_A }],
+    });
+    const res = await editar({ stage_id: ETAPA_A });
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("campanha_estado_invalido");
+    expect(campanha).toMatchObject({ pipeline_id: FUNIL_B, stage_id: null });
+  });
+
+  it("corpo sozinho não entra num rascunho que virou modelo aprovado", async () => {
+    const campanha = linha({
+      channel_session_id: NUMERO,
+      message_mode: "template",
+      provider_template_name: "modelo",
+      provider_template_language: "pt_BR",
+      provider_template_variables: {},
+      message_body: null,
+      email_subject: null,
+    });
+    bancada([campanha], {
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
+    });
+    const res = await editar({ message_body: "texto livre" });
+
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("campanha_modo_do_canal");
+    expect(campanha).toMatchObject({ message_mode: "template", message_body: null });
   });
 
   it("um PATCH de WhatsApp com message_mode email não troca o canal", async () => {

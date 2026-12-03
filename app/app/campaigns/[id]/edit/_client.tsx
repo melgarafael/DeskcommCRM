@@ -63,6 +63,42 @@ type ValoresOriginais = {
   modelo: EscolhaDoModelo | null;
 };
 
+/**
+ * Monta o filtro a partir de uma base (a carga ou a leitura fresca do banco),
+ * preservando os arrays salvos quando a pessoa não editou aquele campo. Um
+ * rótulo pode conter vírgula; o split só vale para o que foi digitado agora.
+ */
+function montarFiltroComBase(
+  base: Partial<FiltroDeAudiencia>,
+  atual: {
+    original: ValoresOriginais | null;
+    comAlgumaTag: string;
+    semTags: string;
+    semInteracao: string;
+    limite: string;
+  },
+): Record<string, unknown> {
+  const original = atual.original;
+  return {
+    ...base,
+    com_alguma_tag:
+      original === null || atual.comAlgumaTag === original.comAlgumaTag
+        ? ((base.com_alguma_tag as string[] | undefined) ?? [])
+        : listar(atual.comAlgumaTag),
+    sem_tags:
+      original === null || atual.semTags === original.semTags
+        ? ((base.sem_tags as string[] | undefined) ?? [])
+        : listar(atual.semTags),
+    sem_interacao_ha_dias:
+      original === null || atual.semInteracao === original.semInteracao
+        ? ((base.sem_interacao_ha_dias as number | null | undefined) ?? null)
+        : atual.semInteracao
+          ? Number(atual.semInteracao)
+          : null,
+    limite: Number(atual.limite) || 100,
+  };
+}
+
 export function EditarCampanha({ id }: { id: string }) {
   const t = useT();
   const router = useRouter();
@@ -143,28 +179,17 @@ export function EditarCampanha({ id }: { id: string }) {
     setCarregado(true);
   }, [campanha.data, carregado]);
 
-  // Um rótulo pode conter vírgula (["alumni, inativos"] vem de integração). Se a
-  // pessoa não editou o campo, vale o array salvo; o split só entra no que ela
-  // mudou. Sem isto, abrir o e-mail e trocar o assunto já trocava o público.
+  // O filtro mostrado (prévia e botão) usa a carga; o salvar busca a versão
+  // fresca antes de montar, para não apagar o que outra pessoa acabou de salvar.
   const filtro = useMemo(
-    () => ({
-      ...filtroBase,
-      com_alguma_tag:
-        original === null || comAlgumaTag === original.comAlgumaTag
-          ? ((filtroBase.com_alguma_tag as string[] | undefined) ?? [])
-          : listar(comAlgumaTag),
-      sem_tags:
-        original === null || semTags === original.semTags
-          ? ((filtroBase.sem_tags as string[] | undefined) ?? [])
-          : listar(semTags),
-      sem_interacao_ha_dias:
-        original === null || semInteracao === original.semInteracao
-          ? ((filtroBase.sem_interacao_ha_dias as number | null | undefined) ?? null)
-          : semInteracao
-            ? Number(semInteracao)
-            : null,
-      limite: Number(limite) || 100,
-    }),
+    () =>
+      montarFiltroComBase(filtroBase, {
+        original,
+        comAlgumaTag,
+        semTags,
+        semInteracao,
+        limite,
+      }),
     [filtroBase, original, comAlgumaTag, semTags, semInteracao, limite],
   );
 
@@ -243,7 +268,7 @@ export function EditarCampanha({ id }: { id: string }) {
    * edição dela. O público é comparado pelo que a tela edita — os campos que ela
    * não mostra já viajam intactos dentro de `filtro`.
    */
-  function corpoDaEdicao(): Record<string, unknown> {
+  function corpoDaEdicao(filtroAtual: Record<string, unknown>): Record<string, unknown> {
     if (!original) return {};
     const corpo: Record<string, unknown> = {};
     if (nome.trim() !== original.nome) corpo.name = nome.trim();
@@ -271,7 +296,7 @@ export function EditarCampanha({ id }: { id: string }) {
       semInteracao !== original.semInteracao ||
       limite !== original.limite
     ) {
-      corpo.audience_filter = filtro;
+      corpo.audience_filter = filtroAtual;
     }
     if (baseLegal !== original.baseLegal) corpo.base_legal = baseLegal;
     if ((liaRef.trim() || null) !== original.liaRef) corpo.lia_ref = liaRef.trim() || null;
@@ -396,9 +421,14 @@ export function EditarCampanha({ id }: { id: string }) {
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() =>
+            onClick={async () => {
+              const fresca = await campanha.refetch();
+              const filtroAtual = montarFiltroComBase(
+                (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
+                { original, comAlgumaTag, semTags, semInteracao, limite },
+              );
               previa.mutate({
-                audience_filter: filtro,
+                audience_filter: filtroAtual,
                 message_body: ehOficial ? "" : texto,
                 campaign_id: id,
                 ...(ehEmail ? { canal: "email" as const } : {}),
@@ -412,8 +442,8 @@ export function EditarCampanha({ id }: { id: string }) {
                       },
                     }
                   : {}),
-              })
-            }
+              });
+            }}
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
@@ -541,7 +571,12 @@ export function EditarCampanha({ id }: { id: string }) {
         <Button
           disabled={!podeSalvar || salvar.isPending}
           onClick={async () => {
-            await salvar.mutateAsync(corpoDaEdicao());
+            const fresca = await campanha.refetch();
+            const filtroAtual = montarFiltroComBase(
+              (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
+              { original, comAlgumaTag, semTags, semInteracao, limite },
+            );
+            await salvar.mutateAsync(corpoDaEdicao(filtroAtual));
             router.push(`/app/campaigns/${id}`);
           }}
         >

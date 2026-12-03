@@ -77,7 +77,11 @@ const MODELO = {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
-  useCampanha: () => ({ data: estado.campanha, isLoading: false }),
+  useCampanha: () => ({
+    data: estado.campanha,
+    isLoading: false,
+    refetch: async () => ({ data: estado.campanha }),
+  }),
   useEditarCampanha: () => ({ mutateAsync: estado.salvar, isPending: false }),
   usePreviaDaAudiencia: () => estado.previa,
   useModelosDaCampanha: () => ({ data: estado.modelos, isLoading: false }),
@@ -173,6 +177,34 @@ describe("edição de campanha de e-mail: o formulário segue o canal (#5575)", 
     expect(corpoSalvo()).toMatchObject({ email_subject: "Assunto novo" });
     expect(corpoSalvo()).not.toHaveProperty("lia_ref");
     expect(corpoSalvo()).not.toHaveProperty("base_legal");
+  });
+
+  it("só o limite: preserva a exclusão que outra pessoa salvou com a página aberta", async () => {
+    estado.campanha = {
+      ...CAMPANHA_EMAIL,
+      audience_filter: { com_alguma_tag: ["vip"], limite: 100 },
+    };
+    await abrir();
+    estado.campanha = {
+      ...estado.campanha,
+      audience_filter: { com_alguma_tag: ["vip"], sem_tags: ["nao-convidar"], limite: 100 },
+    };
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    await waitFor(() => expect(estado.previa.mutate).toHaveBeenCalled());
+    expect(estado.previa.mutate.mock.calls[0]![0]).toMatchObject({
+      audience_filter: { com_alguma_tag: ["vip"], sem_tags: ["nao-convidar"], limite: 100 },
+    });
+
+    fireEvent.change(screen.getByLabelText("Máximo de contatos nesta campanha"), {
+      target: { value: "200" },
+    });
+    await salvar();
+    expect(corpoSalvo().audience_filter).toMatchObject({
+      com_alguma_tag: ["vip"],
+      sem_tags: ["nao-convidar"],
+      limite: 200,
+    });
   });
 
   it("e-mail com número residual não usa o modo template do número na prévia", async () => {
