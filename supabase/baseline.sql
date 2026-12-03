@@ -86354,7 +86354,7 @@ create index if not exists crm_tasks_followup_enrollment_idx
   on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
   where followup_enrollment_id is not null;
 
--- ---- pagamento manual confirmado pelo dono (migration 9624, #5430) ----
+-- ---- pagamento manual confirmado pelo dono (migration 9627, #5430) ----
 -- Apêndice idempotente: trilha do pagamento recebido fora de provedor (dia,
 -- valor, referência, quem confirmou e quando). O CHECK exige a trilha completa
 -- ou nenhuma; `proximo_vencimento` guarda o fim do período pago e a régua o usa.

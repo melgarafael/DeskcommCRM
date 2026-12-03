@@ -1,4 +1,4 @@
--- 9624 — (#5430) PAGAMENTO MANUAL CONFIRMADO PELO DONO DA INSTALAÇÃO
+-- 9627 — (#5430) PAGAMENTO MANUAL CONFIRMADO PELO DONO DA INSTALAÇÃO
 -- manifest: **Registrar pagamento manual (#5430).** O revendedor num país sem
 -- Stripe/Asaas/Efi confirma à mão a transferência/Pix e ativa a assinatura até
 -- o fim do período comprado. A linha de `cobranca_assinaturas` ganha a trilha
