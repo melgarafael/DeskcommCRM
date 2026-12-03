@@ -1,5 +1,5 @@
 /**
- * O AGENTE DA ETAPA (A15, migration 9626): quando um negócio ENTRA numa etapa que
+ * O AGENTE DA ETAPA (A15, migration 9632): quando um negócio ENTRA numa etapa que
  * tem agente (`crm_stages.agent_id`), a conversa do contato passa para esse
  * agente, a partir da próxima mensagem do cliente.
  *
@@ -41,6 +41,7 @@ import {
 } from "@/lib/agent-engine/agent/transferir-agente";
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { logger } from "@/lib/logger";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const KEY = "leads.agente-da-etapa";
@@ -67,11 +68,13 @@ interface ConversaDoContato {
 }
 
 /** A IA está calada nesta conversa (`infinity` ou um instante no futuro)? */
-function iaSilenciada(ate: string | null, agora: number): boolean {
-  if (ate === null) return false;
-  const instante = Date.parse(ate);
+function iaSilenciada(ate: unknown, agora: number): boolean {
+  if (ate === null || ate === undefined) return false;
+  // O driver devolve `Date` ou texto, conforme o parser do pool: `instanteDoBanco`
+  // trata os dois e devolve `null` para o que não é um instante.
+  const instante = instanteDoBanco(ate);
   // `infinity` não é uma data: é o silêncio sem prazo do assumir/atribuir/transferir.
-  return Number.isNaN(instante) ? true : instante > agora;
+  return instante === null ? true : new Date(instante).getTime() > agora;
 }
 
 function texto(valor: unknown): string | null {
@@ -136,7 +139,8 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       [row.organization_id, negocio.contact_id],
     );
     if (rodando.length > 0) {
-      const emitidoEm = row.created_at ? Date.parse(row.created_at) : Number.NaN;
+      const emitido = instanteDoBanco(row.created_at);
+      const emitidoEm = emitido === null ? Number.NaN : new Date(emitido).getTime();
       if (Number.isFinite(emitidoEm) && agora - emitidoEm > TETO_DA_ESPERA_MS) {
         return resultado("skipped", "turno_nao_terminou");
       }

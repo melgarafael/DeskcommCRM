@@ -94790,8 +94790,8 @@ alter policy user_orgs_select on public.user_organizations
 
 notify pgrst, 'reload schema';
 
--- ---- agente da etapa do funil (migration 9626) ----
--- Espelho de supabase/migrations/20261203150000_9626_agente_da_etapa.sql.
+-- ---- agente da etapa do funil (migration 9632) ----
+-- Espelho de supabase/migrations/20261203210000_9632_agente_da_etapa.sql.
 -- Coluna aditiva + chave estrangeira composta (mesma organização), idempotentes. Sem backfill: nulo = como antes.
 alter table public.crm_stages
   add column if not exists agent_id uuid;
