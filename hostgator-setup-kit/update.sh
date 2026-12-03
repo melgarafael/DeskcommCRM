@@ -331,8 +331,13 @@ source "$KIT_DIR/_common.sh"
 # releitura existe para fechar.
 source "$KIT_DIR/manutencao.sh"
 
-# Arm recovery just before the rollout can change running services. A refusal
-# during backup or checkout must leave any earlier watchdog intact.
+# Arm recovery after backup and checkout, using the new kit's watchdog
+# function. An update refused before this point leaves any earlier marker intact.
+#
+# The host agent clears the marker before attempting a rollback. If the
+# rollback armed a new marker, it would point back to the release that just
+# failed. An app that stayed down could then switch between those releases
+# after every two failed probes, repeating the backup and migrations.
 if [ -z "$VOLTA_NO_TEMPO" ]; then
   vigia_armar "$CURRENT_TAG"
 fi

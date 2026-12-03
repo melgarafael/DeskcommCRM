@@ -201,9 +201,12 @@ ENV
     git init --quiet
     git add -A && git commit --quiet -m "v0.8.0"
     git tag v0.8.0
-    # The watchdog scenarios need distinct release commits. Keep their trees
-    # identical so the checkout preflight has no files to reconcile.
-    git commit --allow-empty --quiet -m "v0.9.0"
+    # Identify the release that actually armed the watchdog after checkout.
+    sed '/^vigia_armar() {/a\
+  printf "%s\\n" "v0.9.0" > "$DUB/watchdog-release"
+' hostgator-setup-kit/_common.sh > "$WORK/common-v0.9.0.sh"
+    cat "$WORK/common-v0.9.0.sh" > hostgator-setup-kit/_common.sh
+    git add hostgator-setup-kit/_common.sh && git commit --quiet -m "v0.9.0"
     git tag v0.9.0
     # O que está INSTALADO é a 0.8.0: HEAD nela, como numa VPS que não atualizou.
     git checkout --quiet v0.8.0
@@ -228,6 +231,11 @@ if [ -f "$MARCA1" ]; then
   ok "a marca .update-vigia nasceu"
 else
   nao "marca armada" ".update-vigia existe" "arquivo ausente"
+fi
+if grep -qx 'v0.9.0' "$DUB/watchdog-release" 2>/dev/null; then
+  ok "the newly checked-out kit armed the watchdog"
+else
+  nao "watchdog armed after loading the target kit" "v0.9.0 armed the watchdog" "target function was not called"
 fi
 
 EPOCH1="$(sed -n '1p' "$MARCA1" 2>/dev/null || true)"
