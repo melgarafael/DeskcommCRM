@@ -15,10 +15,13 @@ segue no ar na versão de antes e o código volta para ela. Antes, ela parava
 tudo para só então descobrir.
 
 Quem usa uma imagem do WhatsApp (WAHA) feita no próprio servidor também deixa de
-ver o download falhar em toda atualização.
+ver o download falhar em toda atualização. Quem segue uma versão móvel do WAHA
+(sem número de versão, como `devlikeapro/waha`) continua recebendo o WAHA novo a
+cada atualização, sem editar o `.env`.
 
 A ordem nova vale a partir da atualização seguinte à que instalar esta versão,
 porque cada atualização roda o roteiro da versão de onde ela sai. A correção do
-WAHA já vale nesta.
+WAHA feito no próprio servidor já vale nesta; quem segue uma versão móvel do WAHA
+recebe a dele de novo a partir da atualização seguinte.
 
 Contribuição de @Jutaosorio, a partir da issue #5580.

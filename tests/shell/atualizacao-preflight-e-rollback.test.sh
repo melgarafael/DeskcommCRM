@@ -105,7 +105,12 @@ queda_da_versao_nova() {
 }
 
 case "${1:-}" in
-  info|ps|image|inspect|images|run|network|start|rm|volume|logs) exit 0 ;;
+  image)
+    # Caso 9c: a imagem do WAHA feita na própria VPS está no disco e nunca veio
+    # de registro — o `docker image inspect` real diz zero RepoDigests.
+    case "$*" in *RepoDigests*waha-local*) printf '0\n' ;; esac
+    exit 0 ;;
+  info|ps|inspect|images|run|network|start|rm|volume|logs) exit 0 ;;
   buildx)
     # `docker buildx version`: o plugin existe, salvo no caso 7.
     if [ "${2:-}" = version ]; then [ -f "$DUB/sem-buildx" ] && exit 1; exit 0; fi
@@ -146,6 +151,8 @@ if [ "${1:-}" = compose ]; then
       # tag vem do AMBIENTE do pull (o `.env` ainda está na 0.8.0 nessa hora),
       # que é exatamente como o Compose a resolve.
       if [ -f "$DUB/pull-ok" ]; then
+        # Casos 9b/9c: a política do WAHA que o Compose leria NESTE pull.
+        printf '%s %s\n' "${WAHA_IMAGE:-}" "${WAHA_PULL_POLICY:-}" >> "$DUB/waha-pull"
         printf '%s\n' "${APP_IMAGE##*:}" >> "$DUB/imagens-locais"
         exit 0
       fi
@@ -267,7 +274,7 @@ preparar_vps() {
   printf '0.8.0\n' > "$DUB/imagens-locais"
   : > "$DUB/registro"                          # o registro está alcançável
   : > "$DUB/voz-pronta"                        # e as QUATRO imagens publicadas
-  rm -f "$DUB/worker-exited" "$DUB/worker-some" "$DUB/trava" "$DUB/sem-buildx" "$DUB/pull-ok"
+  rm -f "$DUB/worker-exited" "$DUB/worker-some" "$DUB/trava" "$DUB/sem-buildx" "$DUB/pull-ok" "$DUB/waha-pull"
 }
 
 # rodar_update <raiz> <saída> [VAR=valor ...] → status em RC
@@ -481,6 +488,13 @@ else
   nao ".env na versão nova" "APP_IMAGE=:0.9.0" "$(grep '^APP_IMAGE=' "$R9/deskcommcrm/.env")"
 fi
 
+# Controle dos casos 9b/9c: tag com número de versão não é perguntada de novo.
+if [ "$(head -1 "$DUB/waha-pull" 2>/dev/null)" = "devlikeapro/waha:latest-2026.10.1 missing" ]; then
+  ok "WAHA de tag fixa desce com missing (o pin que já está no disco não é baixado de novo)"
+else
+  nao "WAHA fixo com missing" "devlikeapro/waha:latest-2026.10.1 missing" "$(head -1 "$DUB/waha-pull" 2>/dev/null || echo 'nenhum pull')"
+fi
+
 # O WAHA feito na própria VPS (`WAHA_IMAGE=waha-local:…`) é o outro defeito da
 # #5580: sem `pull_policy`, o `docker compose pull` tentava buscá-lo num registro
 # onde ele não existe e falhava em TODA atualização. O comportamento do Compose
@@ -492,6 +506,32 @@ if printf '%s\n' "$WAHA_BLOCO" | grep -qE '^    pull_policy: \$\{WAHA_PULL_POLIC
 else
   nao "pull_policy do waha" 'pull_policy: ${WAHA_PULL_POLICY:-missing}' "$(printf '%s\n' "$WAHA_BLOCO" | grep pull_policy || echo ausente)"
 fi
+
+# ════════════════════════════════════════════════════════════════════════════
+# O `missing` do compose vale para o `up -d`, não para o pull: quem segue uma tag
+# MÓVEL do WAHA (o install.sh gravou `devlikeapro/waha`, sem tag, entre 02/07 e
+# 13/08/2026) ficaria com o WAHA congelado, e a saída não pode ser editar o
+# `.env`. A imagem feita na própria VPS segue sem ser buscada num registro.
+waha_no_pull() {  # waha_no_pull <caso> <WAHA_IMAGE> <política esperada> <o que prova>
+  preparar_vps
+  : > "$DUB/pull-ok"
+  local r="$WORK/caso$1" out="$WORK/saida$1.txt"
+  mkdir -p "$r"; montar_instalacao "$r"
+  printf 'WAHA_IMAGE=%s\n' "$2" >> "$r/deskcommcrm/.env"
+  rodar_update "$r" "$out"
+  if [ "$RC" -eq 0 ] && [ "$(head -1 "$DUB/waha-pull" 2>/dev/null)" = "$2 $3" ]; then
+    ok "$4"
+  else
+    nao "$4" "RC 0 e pull com '$2 $3'" "RC $RC, pull com '$(head -1 "$DUB/waha-pull" 2>/dev/null || echo nenhum)'"
+  fi
+  if grep -q '^WAHA_PULL_POLICY=' "$r/deskcommcrm/.env"; then
+    nao "o .env não ganha WAHA_PULL_POLICY" "sem a chave" "$(grep '^WAHA_PULL_POLICY=' "$r/deskcommcrm/.env")"
+  fi
+}
+echo "── caso 9b — #5580: WAHA de tag móvel continua descendo a cada atualização"
+waha_no_pull 9b devlikeapro/waha always "WAHA sem tag (latest implícita) desce de novo, com always, sem tocar o .env"
+echo "── caso 9c — #5580: WAHA feito na própria VPS não é buscado num registro"
+waha_no_pull 9c waha-local:latest missing "WAHA feito na VPS (sem RepoDigests) segue com missing, mesmo com tag latest"
 
 # ════════════════════════════════════════════════════════════════════════════
 echo "── caso 3b — a saída de escape vale com o registro FORA desde o início"

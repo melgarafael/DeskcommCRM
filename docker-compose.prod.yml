@@ -262,9 +262,10 @@ services:
     # com uma imagem do WAHA feita na própria VPS (`WAHA_IMAGE=waha-local:…`, sem
     # registro): sem a chave, o `docker compose pull` tentava buscá-la num
     # registro onde ela não existe e falhava em TODA atualização (#5580). Medido
-    # no Compose v5.5.1: "Skipped Image is already present locally", rc 0. Quem
-    # segue de propósito uma tag móvel do WAHA põe `WAHA_PULL_POLICY=always` no
-    # `.env`.
+    # no Compose v5.5.1: "Skipped Image is already present locally", rc 0. Tag
+    # móvel (sem tag, `latest`) continua descendo a cada atualização: o pull do
+    # update.sh escolhe `always` para ela (`politica_de_pull_do_waha`, no
+    # _common.sh), sem tocar o `.env`.
     pull_policy: ${WAHA_PULL_POLICY:-missing}
     restart: unless-stopped
     environment:

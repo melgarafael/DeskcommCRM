@@ -1496,9 +1496,33 @@ build_local_permitido() {  # build_local_permitido <versão alvo>
 # rc 0). `--ignore-pull-failures` NÃO serve — sai 0 mesmo quando a imagem do
 # APP falha, e esconderia justamente o caso que a decisão abaixo precisa ver.
 #
+# Mas `missing` para TODA imagem do WAHA congelaria quem segue uma tag MÓVEL
+# (`devlikeapro/waha` sem tag, que o install.sh gravou entre 02/07 e 13/08/2026,
+# `:latest`, `waha-plus`): antes, o `dc pull` do passo 5 baixava de novo; com
+# `missing`, a imagem presente é pulada para sempre. Por isso o pull decide a
+# política pela mutabilidade da tag (packaging.md, invariante 5) — só aqui, no
+# subshell: o `up -d` segue com o `missing` do compose e não amarra a subida do
+# CRM ao Docker Hub. Um `WAHA_PULL_POLICY` escrito no `.env` pelo operador vence.
+#
 # → 0 = todas baixadas; 1 = a do app veio, falta outra peça (worker, scheduler
 # e voz têm `build:` e o Compose os constrói no `up -d`); 2 = a do app NÃO veio
 # — quem chamou consulta o portão `build_local_permitido` ANTES de parar o CRM.
+# Tag fixa (número de versão ou digest) → `missing`; tag móvel (sem tag,
+# `latest`, `noweb`…) → `always`. Imagem feita na própria VPS (está no disco e
+# nunca veio de registro: sem RepoDigests) → `missing`, senão o pull a procura
+# num registro onde ela não existe (#5580).
+politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|always
+  local img="${1:-}" tag
+  case "$img" in *@sha256:*) printf missing; return 0 ;; esac
+  tag="${img##*/}"
+  case "$tag" in *:*) tag="${tag##*:}" ;; *) tag="" ;; esac
+  case "$tag" in *[0-9].[0-9]*) printf missing; return 0 ;; esac
+  if [ "$(docker image inspect --format '{{len .RepoDigests}}' "$img" 2>/dev/null)" = 0 ]; then
+    printf missing; return 0
+  fi
+  printf always
+}
+
 baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo>
   local envfile="${1:-.env}" versao="${2:-}"
   versao="${versao#v}"
@@ -1511,6 +1535,10 @@ baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo
     if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
        || waha_pin_antigo_do_kit "$waha_atual"; then
       WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
+    fi
+    if [ -z "${WAHA_PULL_POLICY:-}" ]; then
+      WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
+      export WAHA_PULL_POLICY
     fi
     dc pull && exit 0
     # ── A RETENTATIVA (#5196) ───────────────────────────────────────────────
