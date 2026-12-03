@@ -153,6 +153,13 @@ services:
       WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       WAHA_DASHBOARD_ENABLED: "true"
       WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      # Pasta e vida dos arquivos RECEBIDOS (#5614). O WAHA só lê WHATSAPP_FILES_*: sem as duas
+      # linhas ele gravava em /tmp/whatsapp-files do contêiner (o volume de /app/.media ficava
+      # vazio) e apagava cada arquivo em 180 s, menos que as tentativas do media-persist
+      # (2 + 4 + 8 + 16 min no backoff do drain): mídia de um lote virava waha_media_404.
+      # 3600 s cobre as tentativas com folga; o WAHA apaga sozinho depois.
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "3600"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

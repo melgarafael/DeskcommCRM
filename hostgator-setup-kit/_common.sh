@@ -1465,6 +1465,108 @@ build_local_permitido() {  # build_local_permitido <versão alvo>
   [ "$(veredito_das_imagens_da_release "${1:-}")" != "indisponivel" ]
 }
 
+# ── As imagens da versão nova descem COM O CRM NO AR (#5580) ────────────────
+#
+# MEDIDO em duas VPS atualizando para a v1.132.0: ~3 min de CRM fora do ar, e o
+# tempo era quase todo do download. O `update.sh` parava app, worker e scheduler
+# para mexer no banco e só DEPOIS baixava as imagens — nada no download precisa
+# deles parados. Baixar antes da pausa deixa a parada do tamanho do banco mais o
+# `up -d`, que sobe imagens já no disco.
+#
+# O download roda num SUBSHELL, com as imagens da versão alvo só no ambiente
+# dele, e NÃO grava o `.env`. É isso que preserva a volta: o snapshot dos pins
+# (`armar_rollback_de_versao`) tem de ler o `.env` da versão anterior, e o
+# gatilho de saída (`restaurar_servicos`) sobe com o ambiente do processo — um
+# `export` aqui fora faria a "volta" de uma falha no banco subir a versão nova.
+# Quem grava os pins continua sendo `gravar_imagens`, no mesmo lugar de antes.
+#
+# As quatro imagens nossas vão com `always`, e não com o `missing` que o `.env`
+# vai receber: isto é `pull`, não `up`. O `always` aqui só pergunta ao registro
+# (o Docker reaproveita as camadas que já tem), e é o que faz chegar uma imagem
+# republicada sob a mesma tag — o caso "o código já está na versão, mas o app
+# roda uma imagem antiga". Também impede que um `*_PULL_POLICY=never` herdado
+# do `.env` faça o `pull` pular o app (#5116). O WAHA segue a mesma troca que
+# `gravar_imagens` fará (ARM64, pin antigo do kit): se as duas divergirem, o
+# custo é só o `up -d` baixar a peça que faltou, com o CRM já parado.
+#
+# Imagem LOCAL de serviço de terceiros (ex.: `WAHA_IMAGE=waha-local:…`, feita
+# na própria VPS, sem registro) não derruba mais o pull: o serviço `waha` tem
+# `pull_policy: missing` no compose, e o Compose pula a imagem que já está no
+# disco (medido no Compose v5.5.1: "Skipped Image is already present locally",
+# rc 0). `--ignore-pull-failures` NÃO serve — sai 0 mesmo quando a imagem do
+# APP falha, e esconderia justamente o caso que a decisão abaixo precisa ver.
+#
+# Mas `missing` para TODA imagem do WAHA congelaria quem segue uma tag MÓVEL
+# (`devlikeapro/waha` sem tag, que o install.sh gravou entre 02/07 e 13/08/2026,
+# `:latest`, `waha-plus`): antes, o `dc pull` do passo 5 baixava de novo; com
+# `missing`, a imagem presente é pulada para sempre. Por isso o pull decide a
+# política pela mutabilidade da tag (packaging.md, invariante 5) — só aqui, no
+# subshell: o `up -d` segue com o `missing` do compose e não amarra a subida do
+# CRM ao Docker Hub. Um `WAHA_PULL_POLICY` escrito no `.env` pelo operador vence.
+#
+# → 0 = todas baixadas; 1 = a do app veio, falta outra peça (worker, scheduler
+# e voz têm `build:` e o Compose os constrói no `up -d`); 2 = a do app NÃO veio
+# — quem chamou consulta o portão `build_local_permitido` ANTES de parar o CRM.
+# Tag fixa (número de versão ou digest) → `missing`; tag móvel (sem tag,
+# `latest`, `noweb`…) → `always`. Imagem feita na própria VPS (está no disco e
+# nunca veio de registro: sem RepoDigests) → `missing`, senão o pull a procura
+# num registro onde ela não existe (#5580).
+politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|always
+  local img="${1:-}" tag
+  case "$img" in *@sha256:*) printf missing; return 0 ;; esac
+  tag="${img##*/}"
+  case "$tag" in *:*) tag="${tag##*:}" ;; *) tag="" ;; esac
+  case "$tag" in *[0-9].[0-9]*) printf missing; return 0 ;; esac
+  if [ "$(docker image inspect --format '{{len .RepoDigests}}' "$img" 2>/dev/null)" = 0 ]; then
+    printf missing; return 0
+  fi
+  printf always
+}
+
+baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo>
+  local envfile="${1:-.env}" versao="${2:-}"
+  versao="${versao#v}"
+  (
+    export APP_IMAGE="${IMG_APP}:${versao}" APP_PULL_POLICY=always
+    export WORKER_IMAGE="${IMG_WORKER}:${versao}" WORKER_PULL_POLICY=always
+    export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${versao}" SCHEDULER_PULL_POLICY=always
+    export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${versao}" VOICE_AGENT_PULL_POLICY=always
+    waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
+    if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
+       || waha_pin_antigo_do_kit "$waha_atual"; then
+      WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
+    fi
+    if [ -z "${WAHA_PULL_POLICY:-}" ]; then
+      WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
+      export WAHA_PULL_POLICY
+    fi
+    dc pull && exit 0
+    # ── A RETENTATIVA (#5196) ───────────────────────────────────────────────
+    # MEDIDO: o preflight confirmou as imagens no GHCR e o pull caiu no meio com
+    # `read: connection reset by peer` — queda TRANSITÓRIA da CDN. Uma segunda
+    # tentativa custa só as camadas que faltam. UMA vez, não um laço: contra
+    # registro fora do ar, laço vira atualização que nunca termina.
+    c_ylw "$(t "⚠ O download das imagens da versão {1} falhou na primeira tentativa." "$versao")"
+    c_ylw "$(t "  Queda passageira de rede é comum: vou tentar UMA vez mais (o CRM segue no ar).")"
+    if dc pull; then
+      c_grn "$(t "✓ O download passou na segunda tentativa — nada será construído aqui por causa dele.")"
+      exit 0
+    fi
+    # Os dois diagnósticos contam coisas distintas: "o app veio e falta outra
+    # peça" × "o app não veio", que aponta para a versão ainda publicando (ou o
+    # pacote privado) — e só o segundo pede a decisão do portão.
+    if dc pull app >/dev/null 2>&1; then
+      c_ylw "$(t "⚠ Não consegui baixar todas as imagens da versão {1} (nem na segunda tentativa)." "$versao")"
+      c_ylw "$(t "  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado).")"
+      c_ylw "$(t "  A construção leva a versão e a revisão junto (#5196): não é imagem anônima.")"
+      exit 1
+    fi
+    c_ylw "$(t "⚠ Não consegui baixar a imagem do APP na versão {1} (nem na segunda tentativa)." "$versao")"
+    c_ylw "$(t "  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR.")"
+    exit 2
+  )
+}
+
 # Por que o portão recusou? Ecoa UM motivo, pronto para a mensagem da recusa.
 #
 # O veredito que o portão lê é 'indisponivel', e ele JUNTA causas com
@@ -1602,8 +1704,9 @@ recriar_o_proxy() {
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────
 #
-# `gravar_imagens` troca os OITO pins de versão do `.env` ANTES de baixar
-# qualquer coisa, e o `update.sh` exporta as quatro imagens por cima. Daí em
+# `gravar_imagens` troca os OITO pins de versão do `.env` com o CRM já parado
+# (as imagens desceram antes, sem tocar o `.env` — #5580), e o `update.sh`
+# exporta as quatro imagens por cima. Daí em
 # diante, TODO `docker compose up -d` usa o endereço da versão NOVA — inclusive
 # o da volta, o do gatilho de saída e o do `up -d` manual que o dono roda
 # depois. Se a nova imagem não existe (registro fora, publicação incompleta),
@@ -1720,9 +1823,9 @@ VIGIA_JANELA_SEGUNDOS=$((2 * 60 * 60))
 #     release, não um solavanco do Docker.
 VIGIA_FALHAS_SEGUIDAS=2
 
-# A marca que autoriza a volta automática. Chamada pelo `update.sh` no único
-# ponto em que a atualização já se comprometeu (preflight passou) — antes
-# disso nada foi tocado e não há o que desfazer.
+# A marca que autoriza a volta automática. Chamada pelo `update.sh` depois do
+# backup e do checkout da versão nova — logo antes de mexer no que está no ar.
+# Uma atualização que para antes disso não trocou nada no ar: não há o que desfazer.
 #
 # Só arma com nome de VERSÃO PUBLICADA: instalação fora de release não tem tag
 # para onde voltar, e `update.sh --to <sha>` tentaria puxar uma imagem com o
@@ -2972,7 +3075,7 @@ gravar_imagens() {
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
-  # o par chega já na primeira atualização. E chega antes do pull e do `up -d`.
+  # o par chega já na primeira atualização. E chega antes do `up -d`.
   completar_par_vapid "$envfile"
   # A conversão do consentimento de telemetria (#4936) mora aqui pelo mesmo
   # motivo: a chamada no corpo do update.sh só existe a partir da versão que a
