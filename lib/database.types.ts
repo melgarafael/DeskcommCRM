@@ -16212,6 +16212,10 @@ export type Database = {
         Returns: string;
       };
       fn_conferir_modulos_instalados: { Args: Record<PropertyKey, never>; Returns: undefined };
+      fn_configurar_mensagens_do_aparelho_ignoradas: {
+        Args: { p_canal: string; p_lista: Json; p_org: string };
+        Returns: number;
+      };
       fn_configurar_pre_go_live_canal:
         | {
             Args: { p_canal: string; p_modo: string; p_numeros: string[]; p_org: string };
