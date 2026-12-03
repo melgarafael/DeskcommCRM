@@ -62,6 +62,10 @@ export interface CampanhaCarregada {
   teto_diario: number | null;
   teto_horario: number | null;
   description: string | null;
+  /** Destino do card de resposta (migration 0378); o par pipeline/etapa é validado na edição. */
+  pipeline_id: string | null;
+  stage_id: string | null;
+  agent_id: string | null;
   /** Migration 0710: `template` = modelo aprovado pelo número oficial; 9334: `email`. */
   message_mode: ModoDaMensagem;
   /** Migration 9334 (#3441): assunto do e-mail; `null` nos demais modos. */
@@ -94,6 +98,7 @@ export type Desfecho<T = unknown> = ({ ok: true } & T) | Recusa;
 const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, scheduled_at, description, " +
+  "pipeline_id, stage_id, agent_id, " +
   "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, email_subject, provider_template_name, provider_template_language, " +
   "provider_template_variables, velocidade, provider_broadcast_id, split_messages";

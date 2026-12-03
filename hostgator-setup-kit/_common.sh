@@ -1823,9 +1823,9 @@ VIGIA_JANELA_SEGUNDOS=$((2 * 60 * 60))
 #     release, não um solavanco do Docker.
 VIGIA_FALHAS_SEGUIDAS=2
 
-# A marca que autoriza a volta automática. Chamada pelo `update.sh` no único
-# ponto em que a atualização já se comprometeu (preflight passou) — antes
-# disso nada foi tocado e não há o que desfazer.
+# A marca que autoriza a volta automática. Chamada pelo `update.sh` depois do
+# backup e do checkout da versão nova — logo antes de mexer no que está no ar.
+# Uma atualização que para antes disso não trocou nada no ar: não há o que desfazer.
 #
 # Só arma com nome de VERSÃO PUBLICADA: instalação fora de release não tem tag
 # para onde voltar, e `update.sh --to <sha>` tentaria puxar uma imagem com o

@@ -384,8 +384,9 @@ export DESKCOMM_UPDATE_LOCK_FD=9
 # Esta seção é a resposta, e ela roda ANTES do heartbeat de propósito: com o
 # app fora do ar o POST não tem resposta, e o `|| exit 0` logo abaixo encerraria
 # o agente — o cenário inteiro desta vigília. A marca que a autoriza nasce no
-# `update.sh` (passo 1.6), e quem a desarma é a própria vigília: app
-# respondendo, janela vencida ou volta já disparada.
+# `update.sh` (depois do backup e do checkout), e quem a encerra é a própria
+# vigília: janela vencida ou volta prestes a ser disparada. Uma sonda boa só
+# zera a contagem de falhas — a marca fica até a janela fechar.
 DE_VOLTA="$(vigia_ler)" || DE_VOLTA=""
 if [ -n "$DE_VOLTA" ]; then
   if app_esta_no_ar; then
