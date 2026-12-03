@@ -50,7 +50,7 @@ type ValoresOriginais = {
   nome: string;
   canal: string;
   baseLegal: "consent" | "legitimate_interest";
-  liaRef: string;
+  liaRef: string | null;
   comAlgumaTag: string;
   semTags: string;
   semInteracao: string;
@@ -128,7 +128,7 @@ export function EditarCampanha({ id }: { id: string }) {
       nome: c.name,
       canal: c.channel_session_id ?? "",
       baseLegal: c.base_legal === "legitimate_interest" ? "legitimate_interest" : "consent",
-      liaRef: c.lia_ref ?? "",
+      liaRef: (c.lia_ref ?? "").trim() || null,
       comAlgumaTag: juntar(f.com_alguma_tag),
       semTags: juntar(f.sem_tags),
       semInteracao: f.sem_interacao_ha_dias == null ? "" : String(f.sem_interacao_ha_dias),
@@ -275,8 +275,11 @@ export function EditarCampanha({ id }: { id: string }) {
     }
     if (baseLegal !== original.baseLegal) corpo.base_legal = baseLegal;
     if ((liaRef.trim() || null) !== original.liaRef) corpo.lia_ref = liaRef.trim() || null;
-    if (funil !== original.funil) corpo.pipeline_id = funil || null;
-    if (etapa !== original.etapa) corpo.stage_id = etapa || null;
+    const trocouFunil = funil !== original.funil;
+    if (trocouFunil) corpo.pipeline_id = funil || null;
+    // Funnel e etapa andam juntos: trocar o funil sem mandar a etapa deixaria a
+    // etapa do funil ANTIGO no registro (o padrão novo é a primeira do funil).
+    if (trocouFunil || etapa !== original.etapa) corpo.stage_id = etapa || null;
     if (agente !== original.agente) corpo.agent_id = agente || null;
     return corpo;
   }

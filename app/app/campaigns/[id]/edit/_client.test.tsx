@@ -12,6 +12,7 @@ import { EditarCampanha } from "./_client";
 const NUMERO = "55555555-5555-4555-8555-555555555555";
 const OUTRO_NUMERO = "66666666-6666-4666-8666-666666666666";
 const FUNIL = "77777777-7777-4777-8777-777777777777";
+const FUNIL_NOVO = "99999999-9999-4999-8999-999999999999";
 const CONTATO = "88888888-8888-4888-8888-888888888888";
 
 const estado = vi.hoisted(() => ({
@@ -86,7 +87,13 @@ vi.mock("@/hooks/channels/useChannelSessions", () => ({
   channelLabel: (c: { display_name?: string | null }) => c.display_name ?? "Número sem nome",
 }));
 vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
-  useFunis: () => ({ data: [], isLoading: false }),
+  useFunis: () => ({
+    data: [
+      { id: FUNIL, name: "Funil A" },
+      { id: FUNIL_NOVO, name: "Funil B" },
+    ],
+    isLoading: false,
+  }),
   useEtapas: () => ({ data: [], isLoading: false }),
   useAgentesPublicados: () => ({ data: [], isLoading: false }),
 }));
@@ -152,6 +159,20 @@ describe("edição de campanha de e-mail: o formulário segue o canal (#5575)", 
     expect(corpo).toMatchObject({ email_subject: "Assunto novo", message_body: "Corpo novo" });
     expect(corpo).not.toHaveProperty("channel_session_id");
     expect(corpo).not.toHaveProperty("audience_filter");
+  });
+
+  it("só o assunto: não manda LIA/base legal que a pessoa não mudou", async () => {
+    estado.campanha = { ...CAMPANHA_EMAIL, base_legal: "consent", lia_ref: null };
+    await abrir();
+
+    fireEvent.change(screen.getByLabelText("Assunto do e-mail"), {
+      target: { value: "Assunto novo" },
+    });
+    await salvar();
+
+    expect(corpoSalvo()).toMatchObject({ email_subject: "Assunto novo" });
+    expect(corpoSalvo()).not.toHaveProperty("lia_ref");
+    expect(corpoSalvo()).not.toHaveProperty("base_legal");
   });
 
   it("e-mail com número residual não usa o modo template do número na prévia", async () => {
@@ -241,6 +262,24 @@ describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", (
     const corpo = corpoSalvo();
     expect(corpo).toMatchObject({ channel_session_id: OUTRO_NUMERO, message_body: "Oi novo" });
     expect(corpo).not.toHaveProperty("email_subject");
+  });
+
+  it("trocar o funil manda a etapa vazia, sem deixar a etapa do funil antigo", async () => {
+    estado.campanha = {
+      ...CAMPANHA_WHATSAPP,
+      channel_session_id: NUMERO,
+      pipeline_id: FUNIL,
+      stage_id: "etapa-antiga",
+    };
+    estado.canais = [{ id: NUMERO, display_name: "Número principal" }];
+    await abrir();
+
+    fireEvent.change(screen.getByLabelText("Vira card no funil"), {
+      target: { value: FUNIL_NOVO },
+    });
+    await salvar();
+
+    expect(corpoSalvo()).toMatchObject({ pipeline_id: FUNIL_NOVO, stage_id: null });
   });
 
   it("modelo aprovado: manda o número, o modelo, o idioma e as variáveis", async () => {
