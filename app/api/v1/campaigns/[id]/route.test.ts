@@ -1,30 +1,8 @@
 // @vitest-environment node
 /**
- * GET e PATCH /api/v1/campaigns/:id (#5451, #5575).
- *
- * O que este teste trava:
- *
- *   1. **O ASSUNTO chega na tela.** A tela de detalhe já renderizava
- *      `email_subject` quando `message_mode = "email"` (app/app/campaigns/[id]),
- *      e o tipo `CampanhaDetalhada` já o declarava. O campo se perdia no único
- *      elo do meio: `COLUNAS` do `select`. Sem a coluna, o PostgREST nem devolve
- *      a chave, e a tela mostra o corpo sem o assunto — sem erro nenhum.
- *   2. **Nada é inventado.** Campanha de WhatsApp devolve `email_subject: null`
- *      (a coluna existe na tabela para os dois modos), e as demais colunas de
- *      e-mail que a tela lê continuam na lista.
- *   3. **O escopo da organização continua no `select`** — o assunto não pode
- *      custar a tranca de tenant.
- *   4. **PATCH de e-mail valida assunto E corpo (#5575).** A rota mandava só o
- *      assunto para `decidirConteudo`; o corpo ficava de fora e a conferência
- *      recusava como «corpo vazio» mesmo com o texto salvo. O teste usa a
- *      decisão real, com a conta Resend e o módulo mockados, e um PostgREST de
- *      mentira que registra o corpo do update — é assim que ele distingue
- *      «campo não enviado» de «campo enviado com valor antigo».
- *
- * O client PostgREST é o real; só o transporte é esta bancada. Ela projeta as
- * colunas pedidas no `select` e aplica os filtros `eq.` — é isso que faz o teste
- * reprovar de verdade quando `email_subject` sai de `COLUNAS`, como o PostgREST
- * reprovaria.
+ * GET e PATCH /api/v1/campaigns/:id (#5451, #5575): o assunto chega à tela e o
+ * PATCH de e-mail valida assunto + corpo. O client PostgREST é o real; a
+ * bancada só projeta o `select` e registra o corpo do update.
  */
 import { createClient as criarSupabase } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -43,8 +21,13 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: deps.admin }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => true) }));
 vi.mock("@/lib/email/resend-da-organizacao", () => ({
-  estadoDaContaResend: vi.fn(async () => ({ from_email: "contato@exemplo.test", api_key_last4: "1234" })),
+  estadoDaContaResend: vi.fn(async () => ({
+    from_email: "contato@exemplo.test",
+    api_key_last4: "1234",
+  })),
 }));
+
+import { PROVIDERS_DE_MENSAGEM, modoDeCampanhaDoCanal } from "@/lib/channels/capabilities";
 
 import { GET, PATCH } from "./route";
 
@@ -53,6 +36,8 @@ const CAMPANHA = "33333333-3333-4333-8333-333333333333";
 const OUTRA_ORG = "44444444-4444-4444-8444-444444444444";
 const NUMERO = "55555555-5555-4555-8555-555555555555";
 type Linha = Record<string, unknown>;
+/** Um provider de texto, sem nomear transporte: a cerca de canais proíbe o literal. */
+const PROVIDER_DE_TEXTO = PROVIDERS_DE_MENSAGEM.find((p) => modoDeCampanhaDoCanal(p) === "text")!;
 
 /** A linha inteira da tabela; a bancada entrega só o que o `select` pedir. */
 function linha(extra: Record<string, unknown> = {}) {
@@ -78,10 +63,7 @@ function linha(extra: Record<string, unknown> = {}) {
 }
 
 /** Bancada: aplica os filtros `eq.`/`in.` e projeta as colunas do `select`. */
-function bancada(
-  linhas: Linha[],
-  extras: { channel_sessions?: Linha[] } = {},
-) {
+function bancada(linhas: Linha[], extras: { channel_sessions?: Linha[] } = {}) {
   const consultas: URL[] = [];
   const escritas: Array<{ url: URL; corpo: Linha | null }> = [];
   const tabelas: Record<string, Linha[]> = {
@@ -100,8 +82,10 @@ function bancada(
     let dados = [...(tabelas[tabela] ?? [])];
     for (const [coluna, filtro] of url.searchParams) {
       if (coluna === "select") continue;
-      if (filtro.startsWith("eq.")) dados = dados.filter((l) => String(l[coluna]) === filtro.slice(3));
-      else if (filtro.startsWith("neq.")) dados = dados.filter((l) => String(l[coluna]) !== filtro.slice(4));
+      if (filtro.startsWith("eq."))
+        dados = dados.filter((l) => String(l[coluna]) === filtro.slice(3));
+      else if (filtro.startsWith("neq."))
+        dados = dados.filter((l) => String(l[coluna]) !== filtro.slice(4));
       else if (filtro === "is.null") dados = dados.filter((l) => l[coluna] == null);
       else if (filtro === "not.is.null") dados = dados.filter((l) => l[coluna] != null);
       else if (filtro.startsWith("in.("))
@@ -257,7 +241,10 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
       const campanha = linha();
       bancada([campanha]);
       const res = await editar({ message_body: corpo });
-      expect(res.status, `corpo ${JSON.stringify(corpo)}: ${JSON.stringify(await res.clone().json())}`).toBe(422);
+      expect(
+        res.status,
+        `corpo ${JSON.stringify(corpo)}: ${JSON.stringify(await res.clone().json())}`,
+      ).toBe(422);
       expect((await res.json()).error.code).toBe("campanha_email_corpo_vazio");
       expect(campanha).toMatchObject({
         message_body: "Olá! Passando para contar as novidades.",
@@ -269,7 +256,7 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
   it("campanha de e-mail com número residual salva sem olhar o número", async () => {
     const campanha = linha({ channel_session_id: NUMERO });
     const { consultas, escritas } = bancada([campanha], {
-      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: "waha" }],
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
     });
     const res = await editar({
       message_mode: "email",
@@ -291,7 +278,7 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
       message_body: "Oi",
     });
     bancada([campanha], {
-      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: "waha" }],
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
     });
     const res = await editar({ message_body: "Oi novo" });
 

@@ -1,13 +1,8 @@
 // app/app/campaigns/[id]/edit/_client.test.tsx
 /**
- * A EDIÇÃO DA CAMPANHA SEGUE O CANAL DELA (#5575), e a prévia não perde o
- * recibo do teto (#2402, #2404).
- *
- * O caso que este arquivo trava: campanha de e-mail não tem número, tem assunto
- * e corpo. A tela de edição nasceu só para WhatsApp e, numa campanha de e-mail,
- * mostrava o seletor de número, não mostrava o assunto e deixava «Salvar
- * alterações» desligado. O formulário de WhatsApp continua coberto: os dois
- * ramos de conteúdo (texto livre e modelo aprovado) são salvos de verdade aqui.
+ * A edição segue o canal da campanha (#5575): e-mail mostra assunto/corpo e
+ * salva sem número; WhatsApp continua com os dois ramos de conteúdo. A prévia
+ * não perde o aviso de teto (#2402, #2404).
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -193,7 +188,7 @@ describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", (
       channel_session_id: NUMERO,
       message_body: "Oi",
     };
-    estado.canais = [{ id: NUMERO, display_name: "Número principal", provider: "waha" }];
+    estado.canais = [{ id: NUMERO, display_name: "Número principal" }];
     await abrir();
 
     fireEvent.change(screen.getByLabelText("Texto da mensagem"), {
@@ -216,7 +211,7 @@ describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", (
       provider_template_variables: {},
       message_body: null,
     };
-    estado.canais = [{ id: OUTRO_NUMERO, display_name: "Número oficial", provider: "meta" }];
+    estado.canais = [{ id: OUTRO_NUMERO, display_name: "Número oficial" }];
     estado.modelos = { modo: "template", modelos: [MODELO] };
     await abrir();
 

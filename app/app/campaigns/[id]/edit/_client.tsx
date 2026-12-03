@@ -37,7 +37,9 @@ import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
+import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
 
+import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -61,6 +63,8 @@ export function EditarCampanha({ id }: { id: string }) {
   const [semInteracao, setSemInteracao] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
+  const [assunto, setAssunto] = useState("");
+  const [filtroBase, setFiltroBase] = useState<Partial<FiltroDeAudiencia>>({});
   const [funil, setFunil] = useState("");
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
@@ -86,6 +90,10 @@ export function EditarCampanha({ id }: { id: string }) {
     setSemInteracao(f.sem_interacao_ha_dias == null ? "" : String(f.sem_interacao_ha_dias));
     setLimite(f.limite == null ? "100" : String(f.limite));
     setTexto(c.message_body ?? "");
+    setAssunto(c.email_subject ?? "");
+    // O que a tela edita é um pedaço do filtro: o resto (funil, etapa, dono,
+    // origem, incluir/excluir) é preservado como veio, em vez de sumir no save.
+    setFiltroBase(f as Partial<FiltroDeAudiencia>);
     setModelo(
       c.provider_template_name && c.provider_template_language
         ? {
@@ -103,18 +111,16 @@ export function EditarCampanha({ id }: { id: string }) {
 
   const filtro = useMemo(
     () => ({
+      ...filtroBase,
       com_alguma_tag: listar(comAlgumaTag),
       sem_tags: listar(semTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
       limite: Number(limite) || 100,
     }),
-    [comAlgumaTag, semTags, semInteracao, limite],
+    [filtroBase, comAlgumaTag, semTags, semInteracao, limite],
   );
 
-  const temCriterio =
-    filtro.com_alguma_tag.length > 0 ||
-    filtro.sem_tags.length > 0 ||
-    filtro.sem_interacao_ha_dias !== null;
+  const temCriterio = temAlgumCriterio(filtro);
 
   // O que o número escolhido aceita: texto livre (QR) ou modelo aprovado (oficial).
   // Antes dos retornos de carregamento: hook não pode ser condicional.
@@ -161,6 +167,7 @@ export function EditarCampanha({ id }: { id: string }) {
     );
   }
 
+  const ehEmail = c.message_mode === "email";
   const ehOficial = doCanal.data?.modo === "template";
   const providerDoCanal = (canais.data ?? []).find((c) => c.id === canal)?.provider ?? null;
   const modeloEscolhido =
@@ -176,8 +183,9 @@ export function EditarCampanha({ id }: { id: string }) {
 
   const podeSalvar =
     nome.trim() !== "" &&
-    canal !== "" &&
-    (ehOficial ? modeloPronto : texto.trim() !== "") &&
+    (ehEmail
+      ? assunto.trim() !== "" && texto.trim() !== ""
+      : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "")) &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
@@ -196,25 +204,27 @@ export function EditarCampanha({ id }: { id: string }) {
           <Label htmlFor="e-nome">{t("Nome da campanha")}</Label>
           <Input id="e-nome" value={nome} onChange={(e) => setNome(e.target.value)} />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="e-canal">{t("Enviar pelo número")}</Label>
-          <select
-            id="e-canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
-            value={canal}
-            onChange={(e) => {
-              setCanal(e.target.value);
-              // Cada número tem os próprios modelos: o escolhido no outro não vale aqui.
-              setModelo(null);
-            }}
-          >
-            {(canais.data ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {channelLabel(s, t)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!ehEmail && (
+          <div className="space-y-2">
+            <Label htmlFor="e-canal">{t("Enviar pelo número")}</Label>
+            <select
+              id="e-canal"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              value={canal}
+              onChange={(e) => {
+                setCanal(e.target.value);
+                // Cada número tem os próprios modelos: o escolhido no outro não vale aqui.
+                setModelo(null);
+              }}
+            >
+              {(canais.data ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {channelLabel(s, t)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t("Base legal do envio")}</legend>
           <label className="flex items-center gap-2 text-sm">
@@ -296,6 +306,7 @@ export function EditarCampanha({ id }: { id: string }) {
                 audience_filter: filtro,
                 message_body: ehOficial ? "" : texto,
                 campaign_id: id,
+                ...(ehEmail ? { canal: "email" as const } : {}),
                 ...(ehOficial && modelo
                   ? {
                       modelo: {
@@ -327,6 +338,7 @@ export function EditarCampanha({ id }: { id: string }) {
         </div>
       </Card>
 
+      {!ehEmail && (
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Quem responder")}</h2>
         <p className="text-sm text-muted-foreground">
@@ -391,10 +403,18 @@ export function EditarCampanha({ id }: { id: string }) {
           </select>
         </div>
       </Card>
+      )}
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
-        {ehOficial ? (
+        {ehEmail ? (
+          <ConteudoDoEmail
+            assunto={assunto}
+            onAssunto={setAssunto}
+            texto={texto}
+            onTexto={setTexto}
+          />
+        ) : ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
             provider={providerDoCanal}
@@ -428,15 +448,23 @@ export function EditarCampanha({ id }: { id: string }) {
           onClick={async () => {
             await salvar.mutateAsync({
               name: nome.trim(),
-              channel_session_id: canal,
-              ...(ehOficial && modelo
+              ...(ehEmail
                 ? {
-                    message_mode: "template",
-                    provider_template_name: modelo.name,
-                    provider_template_language: modelo.language,
-                    provider_template_variables: modelo.variables,
+                    message_mode: "email" as const,
+                    email_subject: assunto.trim(),
+                    message_body: texto.trim(),
                   }
-                : { message_body: texto.trim() }),
+                : {
+                    channel_session_id: canal,
+                    ...(ehOficial && modelo
+                      ? {
+                          message_mode: "template",
+                          provider_template_name: modelo.name,
+                          provider_template_language: modelo.language,
+                          provider_template_variables: modelo.variables,
+                        }
+                      : { message_body: texto.trim() }),
+                  }),
               base_legal: baseLegal,
               lia_ref: liaRef.trim() || null,
               audience_filter: filtro,

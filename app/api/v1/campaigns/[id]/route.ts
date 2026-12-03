@@ -216,19 +216,29 @@ export async function PATCH(
   // pela MESMA decisão da criação: texto livre no QR, modelo aprovado e
   // conferido no oficial, um número só quando há modelo. Trocar de número sem
   // dizer o modelo descarta o anterior — cada número tem os próprios modelos.
-  const tocaConteudo = (
-    [
-      "channel_session_id",
-      "channel_session_ids",
-      "message_mode",
-      "email_subject",
-      "provider_template_name",
-      "provider_template_language",
-      "provider_template_variables",
-    ] as const
-  ).some((campo) => entrada[campo] !== undefined);
+  const modoAlvo = entrada.message_mode ?? campanha.message_mode;
+  const ehEmail = modoAlvo === "email";
+  const tocaConteudo =
+    (
+      [
+        "channel_session_id",
+        "channel_session_ids",
+        "message_mode",
+        "email_subject",
+        "provider_template_name",
+        "provider_template_language",
+        "provider_template_variables",
+      ] as const
+    ).some((campo) => entrada[campo] !== undefined) ||
+    // Corpo sozinho também é conteúdo de e-mail: sem isto, um PATCH parcial
+    // gravaria um e-mail sem corpo.
+    (ehEmail && entrada.message_body !== undefined);
   if (tocaConteudo) {
-    const canalAlvo = entrada.channel_session_id ?? campanha.channel_session_id;
+    // E-mail não tem número: sem `channel_session_id` no pedido, ignora resíduo.
+    const canalAlvo =
+      ehEmail && entrada.channel_session_id === undefined
+        ? null
+        : (entrada.channel_session_id ?? campanha.channel_session_id);
     const canal = await lerModoDoCanal(supabase, org.orgId, canalAlvo);
     if (!canal.existe) {
       return fail(
@@ -238,7 +248,9 @@ export async function PATCH(
         { requestId },
       );
     }
-    const trocouDeNumero = canalAlvo !== campanha.channel_session_id;
+    const trocouDeNumero =
+      entrada.channel_session_id !== undefined &&
+      entrada.channel_session_id !== campanha.channel_session_id;
     const antigo = <T,>(novo: T | undefined, velho: T): T | null =>
       novo !== undefined ? novo : trocouDeNumero ? null : velho;
     const variaveisAntigas = variaveisDaCampanhaSchema.safeParse(campanha.provider_template_variables ?? {});
@@ -249,6 +261,8 @@ export async function PATCH(
       modoDoCanal: canal.modo,
       pedido: {
         message_mode: entrada.message_mode,
+        // Só `undefined` herda o valor salvo; `null`/vazio explícito é recusado.
+        message_body: entrada.message_body !== undefined ? entrada.message_body : campanha.message_body,
         email_subject: antigo(entrada.email_subject, campanha.email_subject),
         provider_template_name: antigo(entrada.provider_template_name, campanha.provider_template_name),
         provider_template_language: antigo(entrada.provider_template_language, campanha.provider_template_language),
@@ -260,11 +274,20 @@ export async function PATCH(
     if (!decisao.ok) {
       return fail(decisao.codigo, t(decisao.mensagem), decisao.status, { requestId });
     }
-    Object.assign(mudanca, decisao.colunas);
+    const { email_subject: assuntoDoCanal, ...restoDoConteudo } = decisao.colunas;
+    Object.assign(mudanca, restoDoConteudo);
+    // PATCH parcial não reescreve o campo que não veio.
+    if (
+      entrada.email_subject !== undefined ||
+      (decisao.modo !== "email" && campanha.email_subject !== null)
+    ) {
+      mudanca.email_subject = assuntoDoCanal;
+    }
     if (decisao.modo === "template") mudanca.message_body = null;
-    // No e-mail, o corpo gravado é o que a conferência aparou — a mesma função
-    // que a tela usa (`conferirConteudoDeEmail`).
-    if (decisao.conteudoDeEmail) mudanca.message_body = decisao.conteudoDeEmail.corpo;
+    // O corpo do e-mail é gravado com o trim que a conferência fez.
+    if (decisao.conteudoDeEmail && entrada.message_body !== undefined) {
+      mudanca.message_body = decisao.conteudoDeEmail.corpo;
+    }
     // Trocar o modelo, o mapa, o assunto ou o corpo do e-mail é trocar o texto:
     // sobe a versão do conteúdo.
     const mudouOModelo =
@@ -286,8 +309,11 @@ export async function PATCH(
   // existe). O broadcast pede ainda o número que o faz e variáveis de texto fixo
   // — e por isso a decisão roda também quando o modelo ou o mapa mudam.
   if (entrada.velocidade !== undefined || tocaConteudo) {
+    // O mesmo resíduo não pode decidir a velocidade do canal de e-mail.
     const canalAlvo =
-      (mudanca.channel_session_id as string | null | undefined) ?? campanha.channel_session_id;
+      (mudanca.message_mode ?? campanha.message_mode) === "email"
+        ? null
+        : ((mudanca.channel_session_id as string | null | undefined) ?? campanha.channel_session_id);
     const canal = await lerModoDoCanal(supabase, authz.organizationId, canalAlvo);
     const variaveis = variaveisDaCampanhaSchema.safeParse(
       mudanca.provider_template_variables ?? campanha.provider_template_variables ?? {},
