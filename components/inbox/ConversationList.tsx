@@ -277,7 +277,10 @@ export function ConversationList({
           </Button>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto">
+      {/* `max-md:pb-16`: folga no FIM do conteúdo que rola, para o último
+          cartão sair de baixo do botão flutuante "Nova conversa" (#5465) só
+          quando a pessoa chega ao fim da lista (#5583). */}
+      <div className="flex-1 overflow-y-auto max-md:pb-16">
         {/* Vazio por FILTRO: fica DENTRO do return, nunca como `return` precoce —
             e por isso o bloco do `hasNextPage` abaixo continua sendo alcancado. */}
         {items.length === 0 && filtrosAtivos.length > 0 && (
