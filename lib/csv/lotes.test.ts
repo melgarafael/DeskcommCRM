@@ -61,10 +61,10 @@ describe("dividirEmLotes", () => {
     expect(r.lotes[0]!.linhasOriginais).toEqual([2, 5]);
   });
 
-  it("numera linhas físicas após quebras dentro de células", () => {
+  it("numera como o Excel: quebra dentro da célula não conta como linha nova", () => {
     const r = lotesDe('nome,obs\nAna,"primeira\r\nsegunda"\nBia,erro\n');
-    expect(r.lotes[0]!.linhasOriginais).toEqual([2, 4]);
-    expect(linhaNaPlanilha(r.lotes[0]!, 3)).toBe(4);
+    expect(r.lotes[0]!.linhasOriginais).toEqual([2, 3]);
+    expect(linhaNaPlanilha(r.lotes[0]!, 3)).toBe(3);
   });
 
   it("recusa uma linha que não cabe em um lote", () => {
