@@ -23,7 +23,7 @@ import { CHAVES_DE_FONTE, FONTES } from "./fontes";
  *    de hoje, byte a byte.
  *  - `settings` é jsonb livre: nada que esteja lá derruba o layout de `/app`.
  *  - Nenhum template pinta o que não é dele: todo seletor carrega o id.
- *  - Os 10 passam no piso de contraste da WCAG nos DOIS modos.
+ *  - Todos os templates do catálogo passam no piso de contraste da WCAG nos DOIS modos.
  */
 
 /** As partes de uma lista de seletores, sem quebrar a vírgula de dentro de `:is(...)`. */

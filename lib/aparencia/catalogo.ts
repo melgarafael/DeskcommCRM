@@ -12,7 +12,7 @@
  * ── Por que os valores moram em TS, e não num `.css` ────────────────────────
  *
  * Porque o teste precisa LER as cores para medir contraste (`aparencia.test.ts`
- * mede os 10 templates nos dois modos contra o piso da WCAG que
+ * mede todos os templates do catálogo nos dois modos contra o piso da WCAG que
  * `lib/branding/contraste.ts` já usa) — e porque a cor de ação de cada template
  * passa pelo MESMO gerador da cor da marca (`resolverMarca` + `cssDaMarca`),
  * que deriva a rampa e o texto por cima com conferência de contraste. Um `.css`

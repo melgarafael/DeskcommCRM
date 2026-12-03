@@ -80,4 +80,7 @@ export const TEXTOS_APARENCIA = {
   "Vinho": { es: "Vino" },
   "Premium aveludado": { es: "Premium aterciopelado" },
   "Menu cor de vinho com textura de veludo, ouro rosé nos destaques e títulos em serifa. Para marcas que vendem exclusividade.": { es: "Menú color vino con textura de terciopelo, oro rosa en los detalles y títulos con serifa. Para marcas que venden exclusividad." },
+  "Grafite": { es: "Grafito" },
+  "Sóbrio com destaque": { es: "Sobrio con acento" },
+  "Papel quente, menu grafite e um amarelo vivo só onde importa: o item ativo, os botões e os selos. Títulos geométricos em Sora, interface em Inter.": { es: "Papel cálido, menú grafito y un amarillo vivo solo donde importa: el elemento activo, los botones y las etiquetas. Títulos geométricos en Sora, interfaz en Inter." },
 };
