@@ -32,6 +32,7 @@ import { PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
 import { ChannelHistorico } from "./ChannelHistorico";
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { ChannelAparelhoIgnorado } from "./ChannelAparelhoIgnorado";
 import { NegocioDaConversa } from "./NegocioDaConversa";
 import { FunilDeEntradaDoCartao } from "./FunilDeEntradaDoNumero";
 import { ParaIntegrar } from "./ParaIntegrar";
@@ -706,6 +707,10 @@ export function ConnectionsClient({
                     : t("Ainda não verificado")}
                 </p>
                 <ChannelAiAccess channelId={c.id} />
+                {/* O celular conectado pode estar ligado a OUTRO sistema que manda um aviso
+                    automático — que não deve calar a IA. A lista é POR NÚMERO e só vale para o
+                    aparelho (o ingest do WAHA); ver `mensagens-do-aparelho-ignoradas.ts`. */}
+                <ChannelAparelhoIgnorado channelId={c.id} />
                 {/* #4670: a chave é POR CONEXÃO — o cartão de cada número tem o
                     interruptor, e não há nada disso em Configurações da
                     organização, onde só caberia desligar para todo mundo. */}
