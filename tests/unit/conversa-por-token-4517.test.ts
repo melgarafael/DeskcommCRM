@@ -32,7 +32,7 @@ vi.mock("@/lib/inbox/atividade-de-comando", () => ({
   registrarTrocaDeComando: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/escalacao/retomada", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/escalacao/retomada")>();
+  const actual = await importOriginal<Record<string, unknown>>();
   return { ...actual, devolverAtendimentoAoAgente: vi.fn() };
 });
 
