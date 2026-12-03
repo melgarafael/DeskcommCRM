@@ -274,6 +274,62 @@ describe("painel da conversa — Etapa do funil", () => {
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(leiturasAntes));
   });
 
+  it("negócio perdido pode virar ganho pela janela do motivo", async () => {
+    get.mockResolvedValue(
+      resumo({
+        status: "lost",
+        stage_id: "s-cancelado",
+        etapas_do_funil: ETAPAS,
+        won_reasons: ["Renovação"],
+        won_reason_required: true,
+      }),
+    );
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+    await user.click(await screen.findByRole("radio", { name: "Renovação" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ganho" }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/leads/l-1/move", {
+        stage_id: "s-entregue",
+        expected_updated_at: "2026-09-26T12:00:00Z",
+        won_reason: "Renovação",
+      }),
+    );
+  });
+
+  it("recusa do bulk por falta de motivo (faltando por negócio) relê o resumo e abre a janela", async () => {
+    const { ApiError } = await import("@/lib/api/types");
+    // O painel leu o resumo ANTES de o funil passar a exigir o motivo; só o
+    // servidor sabe da regra nova, e é a recusa do /bulk que avisa.
+    get.mockResolvedValue(
+      resumo({ stage_id: "s-dados", etapas_do_funil: ETAPAS, won_reasons: ["Renovação"], won_reason_required: false }),
+    );
+    post.mockImplementationOnce(async () => {
+      get.mockResolvedValue(
+        resumo({ stage_id: "s-dados", etapas_do_funil: ETAPAS, won_reasons: ["Renovação"], won_reason_required: true }),
+      );
+      throw new ApiError(422, "required_fields_missing", {
+        lead_ids: ["l-1"],
+        faltando: { "l-1": [{ chave: "won_reason", rotulo: "Motivo do ganho" }] },
+      }, "req-1", "Preencha os campos obrigatórios antes de continuar: Motivo do ganho.");
+    });
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/leads/bulk", expect.objectContaining({ action: "move" })),
+    );
+    expect(await screen.findByText("Escolha o motivo do ganho deste funil.")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Renovação" })).toBeTruthy();
+  });
+
   it("etapa de ganho SEM won_reason_required continua movendo direto pelo bulk", async () => {
     get.mockResolvedValue(
       resumo({

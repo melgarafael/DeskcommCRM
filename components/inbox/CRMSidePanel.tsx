@@ -410,9 +410,16 @@ const STATUS_DO_LEAD: Record<string, string> = { open: "Aberto", won: "Ganho", l
  * `required_fields_missing` e põe `won_reason` em `details.faltando`. É este
  * sinal que faz o painel reler a regra e abrir a caixa do motivo.
  */
-function faltouMotivoDoGanho(erro: unknown): boolean {
+function faltouMotivoDoGanho(erro: unknown, leadId: string): boolean {
   if (!(erro instanceof ApiError) || erro.code !== "required_fields_missing") return false;
-  const faltando = erro.details?.faltando;
+  // O `/bulk` devolve `details.faltando` indexado pelo id do negócio
+  // (`faltandoPorCard`); uma lista solta também é aceita.
+  const bruto = erro.details?.faltando;
+  const faltando = Array.isArray(bruto)
+    ? bruto
+    : bruto && typeof bruto === "object"
+      ? (bruto as Record<string, unknown>)[leadId]
+      : undefined;
   return Array.isArray(faltando) && faltando.some((c) => (c as { chave?: unknown } | null)?.chave === "won_reason");
 }
 
@@ -859,7 +866,7 @@ function EtapaDoNegocio({
       toast.success(t("Etapa atualizada."));
       onMovido();
     } catch (erro) {
-      if (faltouMotivoDoGanho(erro)) {
+      if (faltouMotivoDoGanho(erro, lead.id)) {
         // A regra mudou no servidor desde a leitura do resumo: relê e abre a
         // caixa quando `won_reason_required` chegar como true.
         setEtapaDeGanhoPendente(stageId);
@@ -890,7 +897,9 @@ function EtapaDoNegocio({
     // `stage_changed` de ida e volta para a mesma etapa), ou moveria o
     // negócio para uma etapa que já não fecha como ganho.
     const destino = etapas.find((e) => e.id === etapaDeGanho);
-    if (lead.status !== "open" || lead.stage_id === etapaDeGanho) {
+    // Só o GANHO de outra pessoa bloqueia: um negócio perdido pode virar
+    // ganho de propósito (o cliente voltou, o resultado foi marcado errado).
+    if (lead.status === "won" || lead.stage_id === etapaDeGanho) {
       toast.error(
         t("Este negócio já está encerrado. Confira o estado atual antes de tentar de novo."),
       );
