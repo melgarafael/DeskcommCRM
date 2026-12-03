@@ -418,9 +418,12 @@ step "Baixando o código novo"
 # senão o commit. É para cá que o passo 3.5 devolve o disco quando recusa antes
 # de parar o CRM (#5580).
 CODIGO_ANTES="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-parse --verify --quiet HEAD 2>/dev/null || true)"
+# Recusa (3), não falha (1): nada foi parado nem trocado, a vigília ainda não
+# foi armada, e o agente lê 3 como "nada a desfazer" — com 1 ele reiniciaria os
+# serviços e o painel diria "voltei" sem ter havido troca (doc de decisão 449).
 if ! git checkout --quiet "$TARGET_TAG" 2>&1; then
-  die "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
-     Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco — está tudo como estava."
+  refuse "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
+     Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco nem nos serviços — a versão atual segue no ar."
 fi
 # Ida para frente: guarda de onde saiu. É para lá, e só para lá, que o agente
 # do host aceita voltar quando o pedido vem do app (ver agent.sh). Volta e
