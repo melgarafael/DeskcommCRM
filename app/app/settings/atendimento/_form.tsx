@@ -34,6 +34,8 @@ export interface AtendimentoConfig {
   handoff_return_after_minutes: number | null;
   /** "A conversa fica com quem atendeu" — desligado é o padrão do produto. */
   conversation_stays_with_attendant: boolean;
+  /** "Assumir preenche a carteira do cliente sem dono" — desligado é o padrão do produto. */
+  claim_fills_empty_carteira: boolean;
   /** Minutos de silêncio da IA após resposta pelo celular. `null` = o padrão de 60. */
   manual_reply_silence_minutes: number | null;
 }
@@ -435,6 +437,41 @@ export function AtendimentoForm({
             <span className="block text-xs text-muted-foreground">
               {t(
                 "Responder pelo Inbox numa conversa sem dono passa a assumi-la, e a IA fica calada até alguém devolver. Quando o cliente escreve numa conversa encerrada, ela volta direto para o último atendente, sem passar pela distribuição, se ele ainda faz parte da equipe.",
+              )}
+            </span>
+          </span>
+        </label>
+      </Card>
+
+      <Card className="space-y-4 p-4" data-testid="assumir-preenche-carteira">
+        <div>
+          <h2 className="text-sm font-semibold">
+            {t("Quem assume a conversa vira o dono do cliente?")}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Desligado, assumir só define quem responde a conversa. A carteira do cliente continua sendo decisão de quem gerencia.",
+            )}
+          </p>
+        </div>
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            data-testid="assumir-preenche-carteira-chave"
+            checked={form.claim_fills_empty_carteira}
+            disabled={isPending}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, claim_fills_empty_carteira: e.target.checked }))
+            }
+            className="mt-1 h-4 w-4 shrink-0 accent-primary"
+          />
+          <span className="space-y-1">
+            <span className="block text-sm font-medium">
+              {t("Assumir a conversa dá a carteira ao cliente sem dono")}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t(
+                "Quem assume a conversa de um cliente sem carteira passa a ser o dono dele, e as outras conversas abertas dele, sem responsável, vão junto. Quem já tem dono não muda. Depois disso, só gerente ou admin tira o cliente da carteira, e a dona da carteira recebe a tarefa quando o cliente fala com outra pessoa da equipe. Indicado para quem vende por carteira.",
               )}
             </span>
           </span>

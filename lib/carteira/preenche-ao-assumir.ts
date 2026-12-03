@@ -13,8 +13,8 @@
  *
  * ─── A regra ────────────────────────────────────────────────────────────────
  *
- * Quem assume a conversa de um cliente que NÃO tem carteira passa a ser o dono
- * dele. Só isso. Quem já tem dono — o próprio atendente ou um colega — não é
+ * Com a opção da empresa LIGADA, quem assume a conversa de um cliente que NÃO
+ * tem carteira passa a ser o dono dele. Só isso. Quem já tem dono — o próprio atendente ou um colega — não é
  * tocado: a carteira de um colega é decisão do gerente (doc 250, 1-B), e esta
  * função nunca "rouba" cliente. Contato pessoal (não é cliente) e contato
  * mesclado em outro também ficam de fora.
@@ -36,6 +36,7 @@
  * se não deu, fica o log e o cliente segue sem dono, como era antes.
  */
 import { audit } from "@/lib/audit";
+import { assumirPreencheCarteira } from "@/lib/schemas/routing";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export interface PreencherCarteiraAoAssumirParams {
@@ -54,7 +55,9 @@ interface LinhaDoContato {
 }
 
 /**
- * Dá a carteira de um cliente SEM dono a quem acabou de assumir a conversa dele.
+ * Dá a carteira de um cliente SEM dono a quem acabou de assumir a conversa dele,
+ * SÓ quando a empresa ligou `settings.routing.claim_fills_empty_carteira`
+ * (desligado de fábrica: a carteira nasceu como escolha de quem gerencia).
  * Nunca lança: o claim já aconteceu.
  */
 export async function preencherCarteiraVaziaAoAssumir(
@@ -64,6 +67,15 @@ export async function preencherCarteiraVaziaAoAssumir(
 
   try {
     const admin = createAdminClient();
+
+    const { data: org, error: erroDaEmpresa } = await admin
+      .from("organizations")
+      .select("settings")
+      .eq("id", p.organizationId)
+      .maybeSingle();
+    if (erroDaEmpresa) throw erroDaEmpresa;
+    // Desligado (o padrão) ou ilegível: nada a fazer, como antes desta função.
+    if (!assumirPreencheCarteira((org as { settings?: unknown } | null)?.settings)) return;
 
     const { data: contato, error: erroDeLeitura } = await admin
       .from("contacts")

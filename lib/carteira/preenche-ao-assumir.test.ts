@@ -22,7 +22,12 @@ type Contato = {
 
 function bancoComContato(
   contato: Contato | null,
-  opcoes: { erroDeLeitura?: boolean; erroDaFuncao?: boolean } = {},
+  opcoes: {
+    erroDeLeitura?: boolean;
+    erroDaFuncao?: boolean;
+    /** `settings` da empresa; o padrão é a opção LIGADA. */
+    settings?: unknown;
+  } = {},
 ) {
   const filtros: Array<[string, unknown]> = [];
   const maybeSingle = vi.fn(async () =>
@@ -42,7 +47,15 @@ function bancoComContato(
       ? { data: null, error: { message: "carteira_fora_da_posse" } }
       : { data: null, error: null },
   );
-  const from = vi.fn(() => consulta);
+  const settings =
+    opcoes.settings !== undefined
+      ? opcoes.settings
+      : { routing: { claim_fills_empty_carteira: true } };
+  const consultaDaEmpresa: Record<string, unknown> = {};
+  consultaDaEmpresa.select = vi.fn(() => consultaDaEmpresa);
+  consultaDaEmpresa.eq = vi.fn(() => consultaDaEmpresa);
+  consultaDaEmpresa.maybeSingle = vi.fn(async () => ({ data: { settings }, error: null }));
+  const from = vi.fn((tabela: string) => (tabela === "organizations" ? consultaDaEmpresa : consulta));
   vi.mocked(createAdminClient).mockReturnValue({ from, rpc } as never);
   return { from, rpc, filtros };
 }
@@ -52,6 +65,29 @@ const semDono: Contato = { carteira_user_id: null, is_personal: false, is_merged
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+describe("o interruptor da empresa (desligado de fábrica)", () => {
+  it.each([
+    ["chave ausente", {}],
+    ["routing sem a chave", { routing: { mode: "manual" } }],
+    ["chave desligada", { routing: { claim_fills_empty_carteira: false } }],
+    ["chave em texto", { routing: { claim_fills_empty_carteira: "true" } }],
+    ["settings nulo", null],
+  ])("%s: não grava carteira nenhuma", async (_nome, settings) => {
+    const { rpc } = bancoComContato(semDono, { settings });
+    await preencherCarteiraVaziaAoAssumir(entrada);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("ligado: grava, como antes", async () => {
+    const { rpc } = bancoComContato(semDono, {
+      settings: { routing: { claim_fills_empty_carteira: true } },
+    });
+    await preencherCarteiraVaziaAoAssumir(entrada);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("assumir dá carteira ao cliente que não tinha", () => {
