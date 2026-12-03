@@ -113,12 +113,16 @@ check "a versão exportada é a da release alvo (\$VERSAO_ALVO)" \
 
 echo
 echo "── 4. update.sh: retry único do dc pull antes de cair no build local"
-# Duas chamadas de pull: a de sempre e a retentativa dentro do bloco de falha.
-pull_chamadas="$(grep -cE '^[[:space:]]*(if )?!?[[:space:]]*dc pull;' "$UPDATE")"
+# Desde a #5580 o download (e a retentativa) mora em `baixar_imagens_da_versao`
+# (_common.sh), chamada pelo update.sh ANTES da pausa. A régua lê o corpo da
+# função — do cabeçalho até o `}` que a fecha na coluna 0.
+CORPO_PULL="$(awk '/^baixar_imagens_da_versao\(\) \{/{f=1} f{print} f && /^\}$/{exit}' "$KIT/_common.sh")"
+check "o update.sh chama baixar_imagens_da_versao" grep -qE '^baixar_imagens_da_versao \.env' "$UPDATE"
+pull_chamadas="$(printf '%s\n' "$CORPO_PULL" | grep -cE '^[[:space:]]*(if )?!?[[:space:]]*dc pull( |;|$)')"
 check "há 2 chamadas de 'dc pull' (a primeira e a retentativa), medidas: ${pull_chamadas}" \
   test "$pull_chamadas" -ge 2
 check "a mensagem diz que houve retry antes do build local" \
-  grep -qi 'tentar.*uma vez mais\|segunda tentativa' "$UPDATE"
+  bash -c 'printf "%s\n" "$1" | grep -qi "tentar.*uma vez mais\|segunda tentativa"' _ "$CORPO_PULL"
 
 echo
 echo "── 5. A revisão só é carimbada com a árvore limpa"
