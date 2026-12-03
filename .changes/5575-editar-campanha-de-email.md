@@ -8,6 +8,6 @@ Ao abrir uma campanha de e-mail para editar, a tela era a de WhatsApp: aparecia 
 
 Agora a edição segue o canal da campanha. Numa campanha de e-mail aparecem o assunto e o corpo, o seletor de número e o destino do card dão lugar ao conteúdo do e-mail, e o salvar funciona. A prévia de público passa a contar por e-mail, não por telefone.
 
-De quebra, salvar uma campanha não descarta mais os critérios de público que a tela de edição não mostra: funil, etapa, responsável, origem e as listas de incluir/excluir contatos continuam valendo, em vez de a campanha passar a falar com um público maior sem aviso.
+De quebra, salvar só o nome, o assunto ou o corpo não mexe mais nos critérios de público. Ao editar o público, a tela parte dos critérios salvos (funil, etapa, responsável, origem e as listas de incluir/excluir contatos) em vez de descartá-los.
 
 Contribuição de @yunshu0909, a partir da issue #5575.

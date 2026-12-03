@@ -130,18 +130,6 @@ export async function PATCH(
   }
   const campanha = carregada.campanha;
 
-  // Num rascunho de modelo aprovado, `message_body: null` é o campo que um GET
-  // devolveu e o cliente mandou de volta; não é uma tentativa de limpar o corpo.
-  // Tratar como omitido evita recusar um PATCH que só troca o template. Em texto
-  // livre o `null` continua limpando o corpo, como antes.
-  if (
-    campanha.message_mode === "template" &&
-    (entrada.message_mode === undefined || entrada.message_mode === "template") &&
-    entrada.message_body === null
-  ) {
-    delete entrada.message_body;
-  }
-
   // ═══ Duas classes de campo, duas permissões ═══
   //
   // CONTEÚDO e PÚBLICO só mudam em rascunho: depois da preparação cada
@@ -187,8 +175,10 @@ export async function PATCH(
   // A tela pode ter sido aberta quando a campanha ainda era texto livre; nesse
   // meio-tempo o número virou oficial e o modelo entrou. Gravar o corpo sozinho
   // deixaria o modo template com um texto que o envio ignora — peça recarregar.
+  // `message_body: null` não é texto novo (é o valor que o GET devolve, ou um
+  // pedido de limpar): segue o caminho de sempre, como na `main`.
   if (
-    entrada.message_body !== undefined &&
+    entrada.message_body != null &&
     campanha.message_mode === "template" &&
     entrada.message_mode === undefined &&
     entrada.channel_session_id === undefined
