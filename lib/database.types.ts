@@ -2641,6 +2641,7 @@ export type Database = {
       attendant_availability: {
         Row: {
           capacity: number;
+          capacity_unlimited: boolean;
           id: string;
           is_available: boolean;
           last_heartbeat_at: string | null;
@@ -2652,6 +2653,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           capacity?: number;
+          capacity_unlimited?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
@@ -2662,6 +2664,7 @@ export type Database = {
         };
         Update: {
           capacity?: number;
+          capacity_unlimited?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
@@ -5744,6 +5747,11 @@ export type Database = {
           modo: string | null;
           organization_id: string;
           pagamento_inicial_pendente: boolean;
+          pagamento_manual_confirmado_em: string | null;
+          pagamento_manual_em: string | null;
+          pagamento_manual_por: string | null;
+          pagamento_manual_referencia: string | null;
+          pagamento_manual_valor_cents: number | null;
           periodo_pago_desde: string | null;
           plano_agendado_id: string | null;
           plano_id: string;
@@ -5781,6 +5789,11 @@ export type Database = {
           modo?: string | null;
           organization_id: string;
           pagamento_inicial_pendente?: boolean;
+          pagamento_manual_confirmado_em?: string | null;
+          pagamento_manual_em?: string | null;
+          pagamento_manual_por?: string | null;
+          pagamento_manual_referencia?: string | null;
+          pagamento_manual_valor_cents?: number | null;
           periodo_pago_desde?: string | null;
           plano_agendado_id?: string | null;
           plano_id: string;
@@ -5817,6 +5830,11 @@ export type Database = {
           modo?: string | null;
           organization_id?: string;
           pagamento_inicial_pendente?: boolean;
+          pagamento_manual_confirmado_em?: string | null;
+          pagamento_manual_em?: string | null;
+          pagamento_manual_por?: string | null;
+          pagamento_manual_referencia?: string | null;
+          pagamento_manual_valor_cents?: number | null;
           periodo_pago_desde?: string | null;
           plano_agendado_id?: string | null;
           plano_id?: string;
@@ -16212,6 +16230,10 @@ export type Database = {
         Returns: string;
       };
       fn_conferir_modulos_instalados: { Args: Record<PropertyKey, never>; Returns: undefined };
+      fn_configurar_mensagens_do_aparelho_ignoradas: {
+        Args: { p_canal: string; p_lista: Json; p_org: string };
+        Returns: number;
+      };
       fn_configurar_pre_go_live_canal:
         | {
             Args: { p_canal: string; p_modo: string; p_numeros: string[]; p_org: string };

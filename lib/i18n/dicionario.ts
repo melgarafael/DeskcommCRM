@@ -39,6 +39,7 @@ import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
 import { TEXTOS_AGENDA_SERVICOS } from "./agenda-servicos";
 import { TEXTOS_PAINEL_GOOGLE_ADS } from "./painel-google-ads";
 import { TEXTOS_APARENCIA } from "./aparencia";
+import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
 import { TEXTOS_MCP_AGENTES } from "./mcp-agentes";
@@ -208,6 +209,7 @@ export const DICIONARIO: Traducoes = {
   "Canais fora do ar": { es: "Canales fuera de línea" },
   "Este relatório foi salvo num formato que esta versão não sabe desenhar.": { es: "Este informe se guardó en un formato que esta versión no sabe mostrar." },
   ...TEXTOS_APARENCIA,
+  ...TEXTOS_ATALHOS_EXTERNOS,
   ...TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM,
   "Grupo de anúncios": { es: "Grupo de anuncios" },
   "Palavra-chave": { es: "Palabra clave" },
@@ -597,6 +599,21 @@ export const DICIONARIO: Traducoes = {
   },
   "Deixe em branco para nenhum contato ser interno — o comportamento de antes.": {
     es: "Déjalo en blanco para que ningún contacto sea interno — el comportamiento de antes.",
+  },
+  "Tag para contato novo": { es: "Etiqueta para contacto nuevo" },
+  "Sem limite": { es: "Sin límite" },
+  "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Contatos que já existem não são tocados.":
+    {
+      es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular o del historial de conversaciones. Los contactos que ya existen no se modifican.",
+    },
+  "Deixe em branco para desligar — o comportamento de antes.": {
+    es: "Déjalo en blanco para desactivarla — el comportamiento de antes.",
+  },
+  "Tag de contato novo salva.": { es: "Etiqueta de contacto nuevo guardada." },
+  "Tag de contato novo desligada.": { es: "Etiqueta de contacto nuevo desactivada." },
+  "A tag passou do tamanho máximo.": { es: "La etiqueta superó el tamaño máximo." },
+  "Só um gerente ou administrador pode mudar esta opção.": {
+    es: "Solo un gerente o administrador puede cambiar esta opción.",
   },
   // A visão Lista do funil (#3172). O espanhol é `completo`: toda frase de tela
   // precisa dele, e é esta linha que a guarda `i18n-espanhol-cobre-a-tela`
@@ -2028,6 +2045,28 @@ export const DICIONARIO: Traducoes = {
   },
   "Novos canais começam em modo de teste. Após concluir a configuração, abra Conexões para autorizar seus números de teste ou liberar o público.": { es: "Los canales nuevos empiezan en modo de prueba. Al terminar la configuración, abre Conexiones para autorizar tus números de prueba o habilitar al público." },
   "IA em modo de teste": { es: "IA en modo de prueba" },
+  "Nenhuma mensagem do celular é ignorada pela IA.": { es: "Ningún mensaje del celular es ignorado por la IA." },
+  "1 mensagem do celular é ignorada pela IA.": { es: "1 mensaje del celular es ignorado por la IA." },
+  "mensagens do celular são ignoradas pela IA.": { es: "mensajes del celular son ignorados por la IA." },
+  "Mensagens do celular a ignorar": { es: "Mensajes del celular a ignorar" },
+  "Textos que o celular conectado manda sozinho, como o aviso de outro sistema ligado ao mesmo número, e que não devem calar a IA.": { es: "Textos que el celular conectado envía solo, como el aviso de otro sistema ligado al mismo número, y que no deben silenciar a la IA." },
+  "Não foi possível carregar a lista.": { es: "No fue posible cargar la lista." },
+  "Confira os textos da lista.": { es: "Revisa los textos de la lista." },
+  "Lista atualizada.": { es: "Lista actualizada." },
+  "Não foi possível salvar a lista. Reabra este painel para conferir.": { es: "No fue posible guardar la lista. Reabre este panel para verificar." },
+  "Quando o celular conectado envia uma mensagem com um destes textos, a IA continua respondendo. A mensagem fica na conversa, identificada como automação.": { es: "Cuando el celular conectado envía un mensaje con uno de estos textos, la IA sigue respondiendo. El mensaje queda en la conversación, identificado como automatización." },
+  "Maiúsculas, espaços e quebras de linha não fazem diferença na comparação.": { es: "Las mayúsculas, los espacios y los saltos de línea no influyen en la comparación." },
+  "Lista vazia: toda mensagem enviada pelo celular pausa a IA, como sempre.": { es: "Lista vacía: todo mensaje enviado desde el celular pausa a la IA, como siempre." },
+  "Ex.: Acabamos de receber seu contato": { es: "Ej.: Acabamos de recibir tu contacto" },
+  "Adicionar mensagem": { es: "Agregar mensaje" },
+  "Atenção: se uma pessoa digitar esse trecho no celular, a mensagem dela também será ignorada. Use um texto específico, não uma saudação comum.": { es: "Atención: si una persona escribe ese fragmento en el celular, su mensaje también será ignorado. Usa un texto específico, no un saludo común." },
+  "Salvar lista": { es: "Guardar lista" },
+  "Canal inválido.": { es: "Canal no válido." },
+  "Escreva o texto.": { es: "Escribe el texto." },
+  "Texto longo demais.": { es: "Texto demasiado largo." },
+  "Entrada repetida.": { es: "Entrada repetida." },
+  "Use até 20 entradas, cada uma com um texto.": { es: "Usa hasta 20 entradas, cada una con un texto." },
+  "Não foi possível salvar a lista. Verifique se o banco está atualizado.": { es: "No fue posible guardar la lista. Verifica que la base de datos esté actualizada." },
   "IA aberta ao público": { es: "IA abierta al público" },
   "IA restrita por origem": { es: "IA restringida por origen" },
   "Configurar acesso da IA": { es: "Configurar acceso de la IA" },
@@ -11260,6 +11299,7 @@ export const DICIONARIO: Traducoes = {
   "Disparar mensagens sem espaçar o envio": { es: "Enviar mensajes sin espaciar el envío" },
   "Furar a janela de 24 horas do WhatsApp": { es: "Saltarse la ventana de 24 horas de WhatsApp" },
   "Responder sem parar a conversa que virou pingue-pongue": { es: "Responder sin parar en la conversación que se volvió un ping-pong" },
+  "Conversar com robô como se fosse cliente": { es: "Conversar con un robot como si fuera un cliente" },
   "Responder fora da janela e do limite de mensagens que a rede impõe": { es: "Responder fuera de la ventana y del límite de mensajes que impone la red" },
   "Repetir o texto idêntico para todo mundo": { es: "Repetir el mismo texto para todos" },
   "Prometer preço ou prazo por conta própria": { es: "Prometer precio o plazo por cuenta propia" },
@@ -13857,6 +13897,9 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível preparar o áudio para este aparelho.": { es: "No fue posible preparar el audio para este dispositivo." },
   "Campo 'name' inválido (2-120 chars).": { es: "Campo 'name' inválido (2-120 caracteres)." },
   "Canal não encontrado.": { es: "Canal no encontrado." },
+  "O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo.": {
+    es: "El WhatsApp respondió, pero no pudimos guardar el estado de la conexión. Vuelve a intentarlo; si se repite, revisa el registro de la app con el código de abajo.",
+  },
   "Caso não encontrado.": { es: "Caso no encontrado." },
   "chave não encontrada nesta organização": { es: "clave no encontrada en esta organización" },
   "Conexão não encontrada nesta organização.": { es: "Conexión no encontrada en esta organización." },
@@ -14763,6 +14806,27 @@ export const DICIONARIO: Traducoes = {
   },
   "Funil das datas": { es: "Embudo de las fechas" },
   "Campo de data do negócio": { es: "Campo de fecha del negocio" },
+  // ─── Espera até a data de um campo do negócio (#5346) ─────────────────────
+  // Os rótulos do formulário da espera e do resumo do card. `"retomar_em"` é o
+  // NOME do campo do funil (chave de `crm_leads.custom_fields`), não prosa: o
+  // exemplo é o mesmo em qualquer idioma, porque o cliente nomeia o campo.
+  "retomar_em": { es: "retomar_em" },
+  "A espera termina no dia desse campo no card. Para publicar, ele precisa ser um campo de data do funil.":
+    {
+      es: "La espera termina el día de ese campo en la tarjeta. Para publicar, debe ser un campo de fecha del embudo.",
+    },
+  "Dias antes da data (negativo = depois)": {
+    es: "Días antes de la fecha (negativo = después)",
+  },
+  "(campo não escolhido)": { es: "(campo sin elegir)" },
+  // Sufixos do resumo do card: entram colados ao número ("5d antes"), igual nos dois idiomas.
+  "d antes": { es: "d antes" },
+  "d depois": { es: "d después" },
+  " · até a data": { es: " · hasta la fecha" },
+  // MODOS_DE_ESPERA.until_lead_date e o ramo SEM_DATA (`nodeBranches` e
+  // RAMOS_RESERVADOS): chegam à tela por t() de tabela, não de literal.
+  "Até a data de um campo do negócio": { es: "Hasta la fecha de un campo del negocio" },
+  "Sem data": { es: "Sin fecha" },
   "Escolha o campo de data": { es: "Elige el campo de fecha" },
   "Segundo campo de data": { es: "Segundo campo de fecha" },
   "Sem segundo campo": { es: "Sin segundo campo" },
@@ -15554,6 +15618,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Prazo": { es: "Plazo" },
   "Situação": { es: "Estado" },
+  // #5465 — a gaveta de filtros do Inbox no celular.
+  "Filtros": { es: "Filtros" },
+  "Situação e abas": { es: "Estado y pestañas" },
   "Em andamento": { es: "En curso" },
   // ─── Visão em QUADRO (#4028) ───
   "Sem situação": { es: "Sin estado" },
@@ -19311,7 +19378,13 @@ export const DICIONARIO: Traducoes = {
   "Excluído à mão desta campanha": { es: "Excluido manualmente de esta campaña" },
   "Mesmo endereço de outro contato da lista": { es: "Misma dirección que otro contacto de la lista" },
   "Falta um dado que a mensagem usa": { es: "Falta un dato que usa el mensaje" },
-  "Já está em outra campanha ainda não concluída": { es: "Ya está en otra campaña que todavía no termina" },
+  "Já está em outra campanha ainda não concluída (pausada também conta)": { es: "Ya está en otra campaña que todavía no termina (una pausada también cuenta)" },
+  "Já está na campanha “{campanha}” ({estado}) — conclua ou cancele essa campanha para liberar o contato": { es: "Ya está en la campaña “{campanha}” ({estado}) — concluya o cancele esa campaña para liberar el contacto" },
+  "Preparando": { es: "Preparando" },
+  "Pronta": { es: "Lista" },
+  "Nenhum número desta campanha está conectado agora": { es: "Ningún número de esta campaña está conectado ahora" },
+  "Reconecte em Conexões: enquanto nenhum número estiver no ar, a fila não anda.": { es: "Reconecte en Conexiones: mientras ningún número esté en el aire, la fila no avanza." },
+  "Os números estão conectados, então o que segura é o ritmo: janela do número (padrão 7h–22h no fuso da conexão), aquecimento ou teto diário. Confira em Conexões › Proteção de envio.": { es: "Los números están conectados, así que lo que frena es el ritmo: ventana del número (por defecto 7h–22h en el huso de la conexión), calentamiento o tope diario. Revísalo en Conexiones › Protección de envío." },
   "Está na lista de exclusão de campanhas": { es: "Está en la lista de exclusión de campañas" },
   "Parar de enviar às (hora)": { es: "Dejar de enviar a las (hora)" },
   "Dividir a mensagem em balões, um por parágrafo": { es: "Dividir el mensaje en burbujas, una por párrafo" },
@@ -20396,6 +20469,13 @@ export const DICIONARIO: Traducoes = {
   "Plano atribuído.": { es: "Plan asignado." },
   "Dar prazo até": { es: "Dar plazo hasta" },
   "Dar prazo": { es: "Dar plazo" },
+  "Registrar pagamento": { es: "Registrar pago" },
+  "Valor recebido": { es: "Valor recibido" },
+  "Dia do pagamento": { es: "Día del pago" },
+  "Referência (opcional)": { es: "Referencia (opcional)" },
+  "Pagamento registrado.": { es: "Pago registrado." },
+  "Pagamento registrado. A assinatura vale até {data}.": { es: "Pago registrado. La suscripción vale hasta {data}." },
+  "Sem provedor conectado: registre a transferência ou o Pix que você recebeu. O acesso fica liberado até o fim do período pago.": { es: "Sin proveedor conectado: registre la transferencia o el Pix que recibió. El acceso queda liberado hasta el final del período pagado." },
   "Prazo concedido.": { es: "Plazo concedido." },
   "Tornar isenta": { es: "Dejar exenta" },
   "A empresa agora é isenta.": { es: "La empresa ahora está exenta." },
@@ -23104,6 +23184,24 @@ export const DICIONARIO: Traducoes = {
   "Filtrar por fila": { es: "Filtrar por fila" },
   "Todas as filas": { es: "Todas las filas" },
   "Fila removida": { es: "Fila eliminada" },
+
+  // ─── modo simples do editor do agente ─────────────────────────────────────
+  "Abra as configurações avançadas para conferir.": { es: "Abre la configuración avanzada para revisarlo." },
+  "Abrir configurações avançadas": { es: "Abrir configuración avanzada" },
+  "Configuração simples": { es: "Configuración simple" },
+  "De onde tira as respostas": { es: "De dónde saca las respuestas" },
+  "Depois de criar o agente, você escolhe aqui as ferramentas do seu sistema (MCP) que ele pode consultar.": { es: "Después de crear el agente, eliges aquí las herramientas de tu sistema (MCP) que puede consultar." },
+  "Este agente tem ajustes avançados.": { es: "Este agente tiene ajustes avanzados." },
+  "Ferramentas do seu sistema": { es: "Herramientas de tu sistema" },
+  "Instruções": { es: "Instrucciones" },
+  "Instruções do agente": { es: "Instrucciones del agente" },
+  "Marque o que este agente pode consultar durante a conversa.": { es: "Marca lo que este agente puede consultar durante la conversación." },
+  "Permitir que o agente chame uma pessoa quando precisar": { es: "Permitir que el agente llame a una persona cuando lo necesite" },
+  "Pode alterar dados: marque pelas configurações avançadas.": { es: "Puede modificar datos: márcala en la configuración avanzada." },
+  "Usar modo simples": { es: "Usar modo simple" },
+  capacidades: { es: "capacidades" },
+  marcada: { es: "marcada" },
+  marcadas: { es: "marcadas" },
   "Mover para fila": { es: "Mover a la fila" },
   "Classifica esta conversa em outra fila de atendimento.": {
     es: "Clasifica esta conversación en otra fila de atención.",
@@ -23828,6 +23926,36 @@ export const DICIONARIO: Traducoes = {
   // gatilho do fluxo e com as etapas do funil; a caixa diz isso.
   "Buscar por nome ou gatilho…": { es: "Buscar por nombre o disparador…" },
   "Buscar por nome ou etapa…": { es: "Buscar por nombre o etapa…" },
+  // #5355/#5410 — o seletor da faixa da nota: «Faixa» é o nome do campo e
+  // «Escolha a faixa» é o vazio do seletor. «Rango» é o termo usado no CRM
+  // em espanhol para a faixa de uma nota, não a tradução de palavra isolada.
+  "Faixa": { es: "Rango" },
+  "Escolha a faixa": { es: "Elige el rango" },
+  // #5410 — os rótulos da condição pela nota, que o ConditionForm passa por t().
+  "Nota de chance de compra": { es: "Puntuación de probabilidad de compra" },
+  "Faixa da nota de compra": { es: "Rango de la puntuación de compra" },
+  "é a faixa": { es: "es el rango" },
+  "não é a faixa": { es: "no es el rango" },
+  "é diferente de": { es: "es distinto de" },
+  "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».": {
+    es: "El rango se compara por igualdad: elige «es el rango» o «no es el rango».",
+  },
+  // #5345/#5401 — a condição «tarefa criada por este fluxo»: o rótulo do campo e
+  // do operador, e o seletor do nó «Lembrete interno» com o sim/não no ConditionForm.
+  "Tarefa criada por este fluxo (foi concluída?)": { es: "Tarea creada por este flujo (¿se completó?)" },
+  "foi concluída": { es: "se completó" },
+  "Esta condição se responde com sim ou não.": { es: "Esta condición se responde con sí o no." },
+  "Tarefa do fluxo": { es: "Tarea del flujo" },
+  "Escolha a tarefa": { es: "Elige la tarea" },
+  "Foi concluída?": { es: "¿Se completó?" },
+  "Sim, foi concluída": { es: "Sí, se completó" },
+  "Não, ainda não foi concluída": { es: "No, todavía no se completó" },
+  "Este fluxo ainda não tem um nó «Lembrete interno». Ponha um antes desta condição para escolher a tarefa.": {
+    es: "Este flujo todavía no tiene un nodo «Recordatorio interno». Agrega uno antes de esta condición para elegir la tarea.",
+  },
+  "A tarefa escolhida não está mais neste fluxo — o nó foi apagado. Escolha outra.": {
+    es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
+  },
 };
 
 /**

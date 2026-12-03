@@ -69,13 +69,13 @@ import {
   lerFeed,
   type FormatoDoFeed,
   planejarRodada,
-  type ProdutoDoCatalogo,
   resumoDoPlano,
 } from "@/lib/catalogo/feed";
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
@@ -197,18 +197,11 @@ export async function sincronizarFontes(
       const leitura = lerFeed(remoto.texto, fonte.formato === "csv" ? "csv" : "json");
       if (!leitura.ok) throw new Error(leitura.motivo);
 
-      const { data: lidos, error: erroLeitura } = await admin
-        .from("catalog_products")
-        .select("id,id_externo,nome,descricao,preco_cents,fotos,quantidade,ativo")
-        .eq("organization_id", fonte.organization_id);
-      if (erroLeitura) throw new Error(erroLeitura.message);
-
-      const existentes = ((lidos ?? []) as unknown as ProdutoDoCatalogo[]).filter(
-        (produto) => produto.id_externo !== null,
-      );
+      const catalogo = await lerProdutosDoFeed(admin, fonte.organization_id);
+      if (!catalogo.ok) throw new Error(catalogo.erro);
 
       const plano = planejarRodada(leitura.registros, {
-        existentes,
+        existentes: catalogo.produtos,
         mapeamento: fonte.mapeamento ?? {},
       });
       // Trava da desativação (feed sem item reconhecível, ou mais da metade fora

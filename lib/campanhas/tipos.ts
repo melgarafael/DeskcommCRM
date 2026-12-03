@@ -130,9 +130,77 @@ export const TEXTO_DA_EXCLUSAO: Record<MotivoDeExclusao, string> = {
   // e-mail o que se repete é o e-mail (#3441).
   duplicado: "Mesmo endereço de outro contato da lista",
   variavel_ausente: "Falta um dado que a mensagem usa",
-  ja_em_campanha: "Já está em outra campanha ainda não concluída",
+  // "Pausada também conta": o operador que duplica a campanha precisa saber POR
+  // QUE o contato não entra. Sem isso ele conclui que o sistema está travado —
+  // foi o que aconteceu na #5421, com os 8 contatos presos na campanha pausada.
+  ja_em_campanha: "Já está em outra campanha ainda não concluída (pausada também conta)",
   suprimido: "Está na lista de exclusão de campanhas",
   contato_pessoal: "Contato marcado como pessoal",
   sem_email: "Sem e-mail no cadastro",
   email_invalido: "E-mail fora do formato de envio",
 };
+
+/** A campanha viva que prende um contato — o que a legenda precisa nomear. */
+export interface CampanhaQuePrende {
+  id: string;
+  nome: string;
+  status: StatusDaCampanha;
+}
+
+/**
+ * O estado da campanha como entra na legenda, já no idioma de quem lê.
+ *
+ * Cada ramo escreve o LITERAL. `t(estado)` sobre a variável monta uma chave que
+ * não está em dicionário nenhum — `traduzir()` devolve a própria frase em
+ * português —, e a cerca `i18n-espanhol-cobre-a-tela` reprova o sítio. O estado
+ * é um conjunto fechado de nove valores: nove ramos, nove chaves reais.
+ */
+function rotuloDoEstadoNaLegenda(
+  status: StatusDaCampanha,
+  t: (texto: string) => string,
+): string {
+  switch (status) {
+    case "draft":
+      return t("Rascunho");
+    case "preparing":
+      return t("Preparando");
+    case "ready":
+      return t("Pronta");
+    case "scheduled":
+      return t("Agendada");
+    case "running":
+      return t("Enviando");
+    case "paused":
+      return t("Pausada");
+    case "completed":
+      return t("Concluída");
+    case "cancelled":
+      return t("Cancelada");
+    case "failed":
+      return t("Falhou");
+  }
+}
+
+/**
+ * A legenda de `ja_em_campanha` COM o nome de quem prende.
+ *
+ * "Já está em outra campanha" manda o operador procurar à mão em qual campanha
+ * o contato ficou — e a resposta óbvia dele é duplicar de novo. Nomear a
+ * campanha (e dizer que pausada conta) encerra a dúvida no lugar onde ela
+ * aparece: a linha do destinatário, na tela da campanha.
+ *
+ * A frase é UMA chave, com marcadores — não pedaços traduzidos colados em
+ * runtime. O nome da campanha (dado de quem opera) e o estado entram como
+ * argumento de `replace`, nunca como parte da chave: assim a versão em espanhol
+ * existe INTEIRA no dicionário, e não sobra português no meio dela.
+ */
+export function legendaDaCampanhaQuePrende(
+  prende: CampanhaQuePrende,
+  t: (texto: string) => string = (texto) => texto,
+): string {
+  return t(
+    "Já está na campanha “{campanha}” ({estado}) — conclua ou cancele essa campanha para liberar o contato",
+  )
+    .replace("{campanha}", prende.nome)
+    .replace("{estado}", rotuloDoEstadoNaLegenda(prende.status, t).toLowerCase());
+}

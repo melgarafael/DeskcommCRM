@@ -290,7 +290,7 @@ echo '── 3b. ARM64 acompanha as próximas versões pelas imagens multiarch p
 # próprias do CRM pela mesma tag, preserva a imagem ARM do WAHA gravada no
 # .env, e usa pull do registry sem tentar compilar na VPS.
 R3B="$WORK/caso3b"; mkdir -p "$R3B"
-montar_instalacao "$R3B" 0 devlikeapro/waha:noweb-arm-2026.7.2
+montar_instalacao "$R3B" 0 devlikeapro/waha:noweb-arm-2026.10.1
 OUT3B="$WORK/saida3b.txt"
 rodar_update "$R3B" aarch64 0 "$OUT3B"; RC3B="$RC"
 ENV3B="$R3B/deskcommcrm/.env"
@@ -308,7 +308,7 @@ check "o scheduler recebe a mesma versão do app" \
 check "a voz recebe a mesma versão do app" \
   grep -q "^VOICE_AGENT_IMAGE=${NS}/deskcomm-voice-agent:0.9.0$" "$ENV3B"
 check "a atualização preserva o WAHA ARM64 escolhido na instalação" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2$' "$ENV3B"
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$ENV3B"
 
 # ─────────────────────────────────────────────────────────────────────────────
 echo
@@ -322,10 +322,10 @@ rodar_update "$R3C" aarch64 0 "$OUT3C"; RC3C="$RC"
 ENV3C="$R3C/deskcommcrm/.env"
 check "em ARM64 com WAHA amd64 o update.sh sai com 0 (rc=$RC3C)" test "$RC3C" -eq 0
 check "o .env passa a ter o WAHA NOWEB ARM64" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2$' "$ENV3C"
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$ENV3C"
 check "e só uma linha de WAHA_IMAGE" test "$(grep -c '^WAHA_IMAGE=' "$ENV3C")" -eq 1
 check "o pull já sai com o WAHA ARM64 no ambiente (o ambiente vence o .env)" \
-  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.7.2$' "$DOCKER_LOG"
+  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$DOCKER_LOG"
 check "a troca é anunciada numa linha" grep -q 'WAHA trocado para a variante oficial ARM64' "$OUT3C"
 
 R3D="$WORK/caso3d"; mkdir -p "$R3D"
@@ -335,8 +335,37 @@ rodar_update "$R3D" aarch64 0 "$OUT3D"; RC3D="$RC"
 check "em ARM64 um WAHA escolhido pelo operador fica intacto (rc=$RC3D)" \
   grep -q '^WAHA_IMAGE=devlikeapro/waha-plus:2026.7.2$' "$R3D/deskcommcrm/.env"
 
-check "em x86_64 o WAHA amd64 não muda" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2$' "$R3/deskcommcrm/.env"
+# ─────────────────────────────────────────────────────────────────────────────
+echo
+echo '── 3e. O pin antigo do kit sai na atualização, nas duas arquiteturas'
+# Em 30/11/2026 o WhatsApp passou a recusar a versão do WhatsApp Web embutida
+# no 2026.7.2, e esse WAHA não entende WAHA_NOWEB_WA_VERSION=auto-web. Quem tem
+# no .env o pin que o kit gravava só volta a conectar trocando a imagem — e só
+# o pin do kit é trocado: a tag que o operador escolheu fica.
+check "em x86_64 o pin antigo do kit vira o pin atual" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.10.1$' "$R3/deskcommcrm/.env"
+check "e só uma linha de WAHA_IMAGE (x86_64)" \
+  test "$(grep -c '^WAHA_IMAGE=' "$R3/deskcommcrm/.env")" -eq 1
+check "a troca em x86_64 é anunciada numa linha" \
+  grep -q 'WAHA atualizado para devlikeapro/waha:latest-2026.10.1' "$OUT3"
+
+R3E="$WORK/caso3e"; mkdir -p "$R3E"
+montar_instalacao "$R3E" 0 devlikeapro/waha:noweb-arm-2026.7.2
+OUT3E="$WORK/saida3e.txt"
+rodar_update "$R3E" aarch64 0 "$OUT3E"; RC3E="$RC"
+check "em ARM64 com o pin antigo o update.sh sai com 0 (rc=$RC3E)" test "$RC3E" -eq 0
+check "em ARM64 o pin antigo do kit vira o pin ARM64 atual" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$R3E/deskcommcrm/.env"
+check "o pull já sai com o pin ARM64 atual no ambiente" \
+  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$DOCKER_LOG"
+
+R3F="$WORK/caso3f"; mkdir -p "$R3F"
+montar_instalacao "$R3F" 0 devlikeapro/waha:latest-2026.9.2
+OUT3F="$WORK/saida3f.txt"
+rodar_update "$R3F" x86_64 0 "$OUT3F"; RC3F="$RC"
+check "em x86_64 uma tag escolhida pelo operador fica intacta (rc=$RC3F)" \
+  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.9.2$' "$R3F/deskcommcrm/.env"
+check "e nada é anunciado sobre o WAHA" nao_contem 'WAHA atualizado' "$OUT3F"
 
 # ─────────────────────────────────────────────────────────────────────────────
 echo
