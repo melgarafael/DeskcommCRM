@@ -61,13 +61,13 @@ import {
   type FormatoDoFeed,
   lerFeed,
   planejarRodada,
-  type ProdutoDoCatalogo,
   type PlanoDaRodada,
   resumoDoPlano,
 } from "@/lib/catalogo/feed";
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -112,9 +112,6 @@ const corpoSchema = z
     (corpo) => [corpo.url, corpo.conteudo, corpo.itens].filter((v) => v !== undefined).length === 1,
     { message: "Envie `url`, `conteudo` ou `itens` — e só um deles." },
   );
-
-/** Os produtos que já existem na organização, no formato que o plano compara. */
-const COLUNAS_DA_COMPARACAO = "id,id_externo,nome,descricao,preco_cents,fotos,quantidade,ativo";
 
 export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -180,23 +177,13 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const supabase = await createClient();
 
-  // A organização é a do COOKIE (acima). Este `select` é por ela e só por ela.
-  const { data: lidos, error: erroLeitura } = await supabase
-    .from("catalog_products")
-    .select(COLUNAS_DA_COMPARACAO)
-    .eq("organization_id", orgId);
-  if (erroLeitura) {
+  const leitura = await lerProdutosDoFeed(supabase, orgId);
+  if (!leitura.ok) {
     return fail("internal_error", t("Erro ao ler o catálogo."), 500, { requestId });
   }
 
-  // `id_externo` nulo é produto que não veio de feed (manual, planilha): fica
-  // fora da comparação de propósito — a rodada não desativa o que não é dela.
-  const existentes = ((lidos ?? []) as unknown as ProdutoDoCatalogo[]).filter(
-    (produto) => produto.id_externo !== null,
-  );
-
   const plano: PlanoDaRodada = planejarRodada(registros, {
-    existentes,
+    existentes: leitura.produtos,
     mapeamento: corpo.mapeamento,
     t,
   });
