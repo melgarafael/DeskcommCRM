@@ -81,6 +81,9 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // o fato que a regra escuta. "Recebida" separa da ligação FEITA que ninguém
   // atendeu — essa não é perdida, e não dispara este gatilho.
   "voice_call.missed": "Quando uma ligação recebida não for atendida",
+  // A nota da pesquisa de satisfação — a do encerramento ou a pedida por
+  // automação (`request_satisfaction`). O valor fica em `event.nota`.
+  "satisfaction.rated": "Quando o cliente responder a nota de 1 a 5",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {

@@ -129,6 +129,13 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // ele que a ação de WhatsApp precisa no contexto do motor; o telefone e o
   // `call_id` viajam no payload.
   "voice_call.missed": "contact",
+  // A NOTA DE 1 A 5 QUE O CLIENTE RESPONDEU (núcleo, PR da hotelaria). Nasce em
+  // `capturarRespostaDeSatisfacao` (`lib/atendimento/satisfacao.ts`), depois do
+  // UPDATE com CAS que gravou a nota — só a mensagem que ganhou emite. A
+  // entidade é o CONTATO; a nota, a conversa e o pedido viajam no payload
+  // (`event.nota`, `event.conversa_id`, `event.pedido_id`). Fecha o laço da
+  // pesquisa: nota alta → pedir avaliação pública; nota baixa → tarefa humana.
+  "satisfaction.rated": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;

@@ -3,7 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoTexto } from "@/lib/i18n/idiomas";
+import { logger } from "@/lib/logger";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
+import type { GatilhoDeAutomacao } from "@/lib/schemas/webhooks";
 
 /**
  * A PESQUISA DE SATISFAÇÃO DO ENCERRAMENTO (#4023).
@@ -50,6 +52,9 @@ import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
  * média de quem tem cliente ocupado, e o número passa a medir quem responde
  * pesquisa. `sem_nota` entra na contagem de pedidos e NUNCA na de notas.
  */
+
+/** O gatilho que a nota gravada publica — ver `emitirNotaRecebida`. */
+export const EVENTO_NOTA_RECEBIDA = "satisfaction.rated" satisfies GatilhoDeAutomacao;
 
 /** Janela padrão para o cliente responder. Uma volta por dia é o teto barato. */
 export const JANELA_DA_NOTA_HORAS = 24;
@@ -312,12 +317,17 @@ export async function capturarRespostaDeSatisfacao(
   try {
     const { data: pedido } = await admin
       .from("satisfacao_do_atendimento")
-      .select("id, expira_em, perguntado_em")
+      .select("id, expira_em, perguntado_em, contact_id")
       .eq("organization_id", entrada.organizationId)
       .eq("conversation_id", entrada.conversationId)
       .eq("status", "aguardando")
       .maybeSingle();
-    const linha = pedido as { id?: string; expira_em?: string; perguntado_em?: string } | null;
+    const linha = pedido as {
+      id?: string;
+      expira_em?: string;
+      perguntado_em?: string;
+      contact_id?: string | null;
+    } | null;
     if (!linha?.id) return { capturada: false, motivo: "sem_pedido" };
 
     const quando = entrada.enviadaEm ?? new Date();
@@ -369,9 +379,60 @@ export async function capturarRespostaDeSatisfacao(
       .select("id")
       .maybeSingle();
     if (!gravado) return { capturada: false, motivo: "sem_pedido" };
+    if (linha.contact_id) {
+      await emitirNotaRecebida(admin, {
+        organizationId: entrada.organizationId,
+        contactId: linha.contact_id,
+        conversationId: entrada.conversationId,
+        pedidoId: linha.id,
+        nota,
+      });
+    }
     return { capturada: true, nota, pedidoId: linha.id };
   } catch {
     return { capturada: false, motivo: "nao_e_nota" };
+  }
+}
+
+/**
+ * O gatilho de automação `satisfaction.rated` — "quando o cliente responder a
+ * nota de 1 a 5".
+ *
+ * Emitido AQUI, depois do UPDATE com CAS que gravou a nota, e não no chamador
+ * (`lib/channels/pos-entrada.ts`): assim vale para todo caminho que captura a
+ * nota, e só a mensagem que GANHOU o CAS emite — duas mensagens "5" quase
+ * simultâneas não disparam a regra duas vezes. A entidade é o CONTATO (é ele
+ * que a ação de WhatsApp precisa no contexto do motor); pedido sem contato não
+ * emite.
+ *
+ * Best-effort: a nota é o fato, a automação é consequência. Falha do evento vai
+ * para o log e não desfaz a nota nem muda o retorno.
+ */
+async function emitirNotaRecebida(
+  admin: SupabaseClient,
+  evento: { organizationId: string; contactId: string; conversationId: string; pedidoId: string; nota: number },
+): Promise<void> {
+  try {
+    const { error } = await admin.rpc("emit_event", {
+      p_event_type: EVENTO_NOTA_RECEBIDA,
+      p_entity_kind: "contact",
+      p_entity_id: evento.contactId,
+      p_payload: { nota: evento.nota, conversa_id: evento.conversationId, pedido_id: evento.pedidoId },
+      p_organization_id: evento.organizationId,
+    });
+    if (error) {
+      logger.warn("[satisfacao] nota gravada, mas o evento satisfaction.rated não foi publicado", {
+        organization_id: evento.organizationId,
+        pedido_id: evento.pedidoId,
+        error: error.message,
+      });
+    }
+  } catch (erro) {
+    logger.warn("[satisfacao] nota gravada, mas o evento satisfaction.rated não foi publicado", {
+      organization_id: evento.organizationId,
+      pedido_id: evento.pedidoId,
+      error: erro instanceof Error ? erro.message : String(erro),
+    });
   }
 }
 
