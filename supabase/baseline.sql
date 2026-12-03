@@ -86354,7 +86354,7 @@ create index if not exists crm_tasks_followup_enrollment_idx
   on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
   where followup_enrollment_id is not null;
 
--- ---- mensagens do aparelho a ignorar, por canal (migration 9625) ----
+-- ---- mensagens do aparelho a ignorar, por canal (migration 9628) ----
 create or replace function public.fn_configurar_mensagens_do_aparelho_ignoradas(
   p_org uuid,
   p_canal uuid,
