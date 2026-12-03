@@ -304,7 +304,7 @@ export async function motivoDaRecusaDeDestino(
     assertSafeOutboundUrl(endereco);
   } catch (erro) {
     const codigo = erro instanceof Error ? erro.message : String(erro);
-    if (!(faixas.length > 0 && codigo === "unsafe_url:private_host")) return codigo;
+    if (!(faixas.length > 0 && (codigo === "unsafe_url:private_host" || codigo === "unsafe_url:https_required"))) return codigo;
   }
 
   const host = new URL(endereco).hostname;
