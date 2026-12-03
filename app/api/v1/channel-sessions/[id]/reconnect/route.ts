@@ -213,10 +213,21 @@ export async function POST(
       // O code/message do PostgREST são o que o dono da instalação precisa para
       // achar a causa; `scrubMessage` tira PII e chaves do texto antes de ele
       // ir para o log. O objeto inteiro (details/hint) não entra.
+      //
+      // Gateway fora do ar devolve corpo vazio, e o SDK do Supabase monta um
+      // PostgrestError sem `message`/`code` — chamar `scrubMessage(undefined)`
+      // aqui derrubava o throw próprio e caía no ramo do WAHA. Por isso os dois
+      // campos só passam adiante quando são texto; sem eles, o log ainda diz
+      // que a gravação falhou e leva o requestId.
+      const codigo = typeof syncError.code === "string" && syncError.code ? syncError.code : "sem_codigo";
+      const mensagem =
+        typeof syncError.message === "string" && syncError.message
+          ? scrubMessage(syncError.message)
+          : "sem mensagem do banco";
       logger.error("[reconnect] falha ao salvar o estado da conexão", {
         requestId,
-        code: syncError.code,
-        message: scrubMessage(syncError.message),
+        code: codigo,
+        message: mensagem,
       });
       throw new ErroDeSincroniaDaConexao();
     }

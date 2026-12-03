@@ -96,7 +96,7 @@ interface DbOpts {
    */
   semColunaArquivada?: boolean;
   /** Erro do banco na n-ésima escrita (1-based), como o PostgREST devolveria. */
-  writeError?: (n: number) => { code?: string; message: string } | null;
+  writeError?: (n: number) => { code?: string; message?: string } | null;
 }
 
 function canalOficial(over: Linha = {}): Linha {
@@ -720,6 +720,38 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — falha ao gravar o est
     expect(texto).not.toContain("98765-4321");
     expect(texto).not.toContain("a@b.com");
   });
+
+  const casosSemDiagnostico = [
+    ["corpo vazio do gateway (522)", { message: "" }],
+    ["JSON sem message (503)", { message: undefined }],
+  ] as const;
+
+  for (const [nome, erro] of casosSemDiagnostico) {
+    it(`${nome} ainda cai no 502 próprio, com log de fallback e FAILED`, async () => {
+      authOk();
+      const db = makeDb({
+        sessions: [canalQr({ status: "STOPPED" })],
+        writeError: (n) => (n === 1 ? erro : null),
+      });
+      transporteOk();
+      const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
+      const res = await POST(req(), ctx());
+      const corpo = await res.json();
+      const requestId = res.headers.get("X-Request-Id");
+
+      expect(res.status).toBe(502);
+      expect(corpo.error.code).toBe("connection_sync_failed");
+      expect(corpo.error.message).toContain("salvar o estado da conexão");
+      const registro = vi.mocked(logger.error).mock.calls.find(([, contexto]) => contexto?.code === "sem_codigo");
+      expect(registro?.[1]).toEqual(
+        expect.objectContaining({ requestId, code: "sem_codigo", message: "sem mensagem do banco" }),
+      );
+      expect(patchDe(db, 1)).toMatchObject({
+        status: "FAILED",
+        status_reason: "connection_repair_required",
+      });
+    });
+  }
 
   it("erro de verdade do WAHA continua waha_error, com o prefixo de comunicação", async () => {
     authOk();
