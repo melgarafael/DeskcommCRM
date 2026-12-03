@@ -409,3 +409,46 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
     expect(campanha).toMatchObject({ channel_session_id: NUMERO, email_subject: null });
   });
 });
+
+describe("PATCH /api/v1/campaigns/:id — legenda da campanha com mídia (#5310)", () => {
+  const MIDIA = {
+    midia_storage_path: `${ORG}/campaigns/66666666-6666-4666-8666-666666666666.jpg`,
+    midia_media_mime: "image/jpeg",
+    midia_media_size_bytes: 2048,
+  };
+
+  function rascunhoComMidia() {
+    return linha({
+      channel_session_id: NUMERO,
+      message_mode: "text",
+      email_subject: null,
+      message_body: "Legenda curta",
+      ...MIDIA,
+    });
+  }
+
+  it("corpo sozinho acima do teto de legenda é recusado e nada é gravado", async () => {
+    const campanha = rascunhoComMidia();
+    const { escritas } = bancada([campanha], {
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
+    });
+    const res = await editar({ message_body: "a".repeat(1100) });
+
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("campanha_midia_invalida");
+    expect(escritas).toHaveLength(0);
+    expect(campanha).toMatchObject({ message_body: "Legenda curta", ...MIDIA });
+  });
+
+  it("corpo sozinho dentro do teto grava o texto e mantém a mídia", async () => {
+    const campanha = rascunhoComMidia();
+    const { escritas } = bancada([campanha], {
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
+    });
+    const res = await editar({ message_body: "Legenda nova" });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(escritas[0]!.corpo).not.toHaveProperty("midia_storage_path");
+    expect(campanha).toMatchObject({ message_body: "Legenda nova", ...MIDIA });
+  });
+});
