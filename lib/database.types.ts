@@ -5744,6 +5744,11 @@ export type Database = {
           modo: string | null;
           organization_id: string;
           pagamento_inicial_pendente: boolean;
+          pagamento_manual_confirmado_em: string | null;
+          pagamento_manual_em: string | null;
+          pagamento_manual_por: string | null;
+          pagamento_manual_referencia: string | null;
+          pagamento_manual_valor_cents: number | null;
           periodo_pago_desde: string | null;
           plano_agendado_id: string | null;
           plano_id: string;
@@ -5781,6 +5786,11 @@ export type Database = {
           modo?: string | null;
           organization_id: string;
           pagamento_inicial_pendente?: boolean;
+          pagamento_manual_confirmado_em?: string | null;
+          pagamento_manual_em?: string | null;
+          pagamento_manual_por?: string | null;
+          pagamento_manual_referencia?: string | null;
+          pagamento_manual_valor_cents?: number | null;
           periodo_pago_desde?: string | null;
           plano_agendado_id?: string | null;
           plano_id: string;
@@ -5817,6 +5827,11 @@ export type Database = {
           modo?: string | null;
           organization_id?: string;
           pagamento_inicial_pendente?: boolean;
+          pagamento_manual_confirmado_em?: string | null;
+          pagamento_manual_em?: string | null;
+          pagamento_manual_por?: string | null;
+          pagamento_manual_referencia?: string | null;
+          pagamento_manual_valor_cents?: number | null;
           periodo_pago_desde?: string | null;
           plano_agendado_id?: string | null;
           plano_id?: string;
