@@ -86334,7 +86334,8 @@ begin
   end;
 end; $$;
 
--- ---- compromisso no Outlook (migration 9519) ----
+-- ---- compromisso no Outlook (migration 9631) ----
+-- Espelho de supabase/migrations/20261203211128_9631_compromisso_no_outlook.sql.
 alter table public.calendar_connection_calendars
   add column if not exists outlook_editable boolean not null default false,
   add column if not exists outlook_destination boolean not null default false,

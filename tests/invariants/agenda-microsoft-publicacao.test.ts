@@ -1,5 +1,5 @@
 /**
- * O COMPROMISSO NO OUTLOOK (#1754, migration 9519) — medido no Postgres.
+ * O COMPROMISSO NO OUTLOOK (#1754, migration 9631) — medido no Postgres.
  *
  * 1. O vínculo é lido pelo membro da própria organização e escrito só pelo servidor.
  * 2. A fila só entrega o que foi marcado depois da escolha, e nunca com destino no Google.
