@@ -13874,6 +13874,9 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível preparar o áudio para este aparelho.": { es: "No fue posible preparar el audio para este dispositivo." },
   "Campo 'name' inválido (2-120 chars).": { es: "Campo 'name' inválido (2-120 caracteres)." },
   "Canal não encontrado.": { es: "Canal no encontrado." },
+  "O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo.": {
+    es: "El WhatsApp respondió, pero no pudimos guardar el estado de la conexión. Vuelve a intentarlo; si se repite, revisa el registro de la app con el código de abajo.",
+  },
   "Caso não encontrado.": { es: "Caso no encontrado." },
   "chave não encontrada nesta organização": { es: "clave no encontrada en esta organización" },
   "Conexão não encontrada nesta organização.": { es: "Conexión no encontrada en esta organización." },

@@ -49,10 +49,24 @@ import { createClient } from "@/lib/supabase/server";
 import { getWahaClient, wahaFriendlyError } from "@/lib/waha/client";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
+import { logger } from "@/lib/logger";
+import { scrubMessage } from "@/lib/sentry/scrub";
 
 export const dynamic = "force-dynamic";
 
 const reconnectSchema = z.object({ force: z.boolean().optional() });
+
+/**
+ * O WAHA já respondeu (stop/start), mas o CRM não conseguiu gravar o estado
+ * novo em `channel_sessions`. O tipo próprio deixa o catch dar a este caso uma
+ * mensagem que não culpa o transporte, sem comparar texto de erro.
+ */
+class ErroDeSincroniaDaConexao extends Error {
+  constructor() {
+    super("connection_sync_failed");
+    this.name = "ErroDeSincroniaDaConexao";
+  }
+}
 
 export async function POST(
   req: NextRequest,
@@ -195,7 +209,17 @@ export async function POST(
     const patch = { status: nextStatus, status_reason: null, last_status_change_at: new Date().toISOString(), consecutive_health_fails: 0 };
     const { error: syncError } = await supabase.from("channel_sessions").update(patch).eq("organization_id", activeOrg.orgId).eq("id", id);
 
-    if (syncError) throw new Error("connection_sync_failed");
+    if (syncError) {
+      // O code/message do PostgREST são o que o dono da instalação precisa para
+      // achar a causa; `scrubMessage` tira PII e chaves do texto antes de ele
+      // ir para o log. O objeto inteiro (details/hint) não entra.
+      logger.error("[reconnect] falha ao salvar o estado da conexão", {
+        requestId,
+        code: syncError.code,
+        message: scrubMessage(syncError.message),
+      });
+      throw new ErroDeSincroniaDaConexao();
+    }
 
     // A sessão recriada (volume do WAHA perdido, logout forçado) nasce ignorando
     // grupos, mas o banco pode ter grupos LIGADOS neste número. Ressincroniza o
@@ -221,6 +245,16 @@ export async function POST(
     if (err instanceof ChannelConnectionError) return fail(err.code, "Uma conexão está em andamento. Aguarde e tente novamente.", err.status, { requestId });
     await supabase.from("channel_sessions").update({ status: "FAILED", status_reason: "connection_repair_required", last_status_change_at: new Date().toISOString() })
       .eq("organization_id", activeOrg.orgId).eq("id", id);
+    // Item 3 da issue é decisão de produto e fica de fora: a marcação FAILED
+    // acima continua acontecendo. O que muda é só a explicação do erro.
+    if (err instanceof ErroDeSincroniaDaConexao) {
+      return fail(
+        "connection_sync_failed",
+        t("O WhatsApp respondeu, mas não conseguimos salvar o estado da conexão. Tente de novo; se repetir, veja o log do app com o código abaixo."),
+        502,
+        { requestId },
+      );
+    }
     return fail("waha_error", wahaFriendlyError(err), 502, { requestId });
   }
 }
