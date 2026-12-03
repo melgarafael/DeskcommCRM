@@ -86353,6 +86353,25 @@ create index if not exists crm_tasks_followup_enrollment_idx
   on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
   where followup_enrollment_id is not null;
 
+-- ---- capacidade do atendente "sem limite" (migration 9623) ----
+-- Espelho de supabase/migrations/20261203130000_9623_capacidade_do_atendente_sem_limite.sql.
+-- A função `fn_channel_routing_claim` foi editada na ÚLTIMA definição (bloco acima,
+-- depois da 9593): a conta de folga só vale quando `capacity_unlimited` é false.
+-- Aqui fica a coluna, idempotente. Sem backfill: o padrão (false) é o comportamento de antes.
+alter table public.attendant_availability
+  add column if not exists capacity_unlimited boolean not null default false;
+comment on column public.attendant_availability.capacity_unlimited is
+  'true = o atendente não tem limite de conversas abertas ao mesmo tempo: o roteamento ignora `capacity` para ele. false (padrão) = vale `capacity` (A29).';
+-- Ligar ou desligar "Sem limite" muda quem pode receber, como mudar `capacity`:
+-- a chave acorda o rodízio (sem isto, a conversa que voltou à fila esperava o
+-- backoff de até 15 min). Troca do gatilho num bloco só: o update.sh reaplica sem
+-- ON_ERROR_STOP, e um `create` que falhasse depois do `drop` deixaria a tabela sem ele.
+do $p5601$ begin
+  drop trigger if exists trg_routing_availability_changed on public.attendant_availability;
+  create trigger trg_routing_availability_changed after insert or update of is_available,capacity,capacity_unlimited,schedule on public.attendant_availability
+   for each row execute function public.fn_routing_availability_changed();
+end $p5601$;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -94630,13 +94649,3 @@ alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
 notify pgrst, 'reload schema';
-
--- ---- capacidade do atendente "sem limite" (migration 9623) ----
--- Espelho de supabase/migrations/20261203130000_9623_capacidade_do_atendente_sem_limite.sql.
--- A função `fn_channel_routing_claim` foi editada na ÚLTIMA definição (bloco acima,
--- depois da 9593): a conta de folga só vale quando `capacity_unlimited` é false.
--- Aqui fica a coluna, idempotente. Sem backfill: o padrão (false) é o comportamento de antes.
-alter table public.attendant_availability
-  add column if not exists capacity_unlimited boolean not null default false;
-comment on column public.attendant_availability.capacity_unlimited is
-  'true = o atendente não tem limite de conversas abertas ao mesmo tempo: o roteamento ignora `capacity` para ele. false (padrão) = vale `capacity` (A29).';

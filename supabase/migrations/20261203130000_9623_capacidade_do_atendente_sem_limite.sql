@@ -58,3 +58,10 @@ end;
 $$;
 revoke all on function public.fn_channel_routing_claim(uuid,uuid,uuid,uuid,jsonb,text) from public,anon,authenticated;
 grant execute on function public.fn_channel_routing_claim(uuid,uuid,uuid,uuid,jsonb,text) to service_role;
+
+-- Ligar ou desligar "Sem limite" muda quem pode receber, como mudar `capacity`:
+-- a chave acorda o rodízio (sem isto, a conversa que voltou à fila esperava o
+-- backoff de até 15 min).
+drop trigger if exists trg_routing_availability_changed on public.attendant_availability;
+create trigger trg_routing_availability_changed after insert or update of is_available,capacity,capacity_unlimited,schedule on public.attendant_availability
+ for each row execute function public.fn_routing_availability_changed();

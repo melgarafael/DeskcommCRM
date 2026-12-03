@@ -84,6 +84,12 @@ describe("roteamento instalado e transacional", () => {
     const r = await query("select count(*)::int as n from conversations where organization_id=$1 and assigned_to_user_id=$2 and id=any($3)", [org, ana, [conv, second]]);
     expect(r.rows[0].n).toBe(2);
   });
+  it("ligar \"Sem limite\" acorda o rodízio, como mudar a capacidade (A29)", async () => {
+    const pedidos = async () => (await query("select count(*)::int as n from event_log where organization_id=$1 and event_type='conversation.routing_requested' and payload->>'conversation_id'=$2", [org, conv])).rows[0].n;
+    await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'", [org]);
+    await query("update attendant_availability set capacity_unlimited=true where organization_id=$1 and user_id=$2", [org, ana]);
+    expect(await pedidos()).toBeGreaterThan(0);
+  });
   it("alteração de jornada entre seleção e claim invalida o snapshot", async () => {
     await query("update attendant_availability set schedule='{\"timezone\":\"UTC\"}' where organization_id=$1 and user_id=$2", [org, ana]);
     expect(await claim()).toBe("capacity_changed");
