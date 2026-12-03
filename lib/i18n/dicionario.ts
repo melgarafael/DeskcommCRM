@@ -601,6 +601,7 @@ export const DICIONARIO: Traducoes = {
     es: "Déjalo en blanco para que ningún contacto sea interno — el comportamiento de antes.",
   },
   "Tag para contato novo": { es: "Etiqueta para contacto nuevo" },
+  "Sem limite": { es: "Sin límite" },
   "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Contatos que já existem não são tocados.":
     {
       es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular o del historial de conversaciones. Los contactos que ya existen no se modifican.",
@@ -19266,6 +19267,17 @@ export const DICIONARIO: Traducoes = {
   "Este canal não envia campanhas.": { es: "Este canal no envía campañas." },
   "Número oficial só envia campanha com modelo aprovado: fora das 24 horas o texto livre é recusado.": { es: "El número oficial solo envía campañas con plantilla aprobada: fuera de las 24 horas el texto libre se rechaza." },
   "Número por QR envia texto livre; modelo aprovado é do número oficial.": { es: "El número por QR envía texto libre; la plantilla aprobada es del número oficial." },
+  "Imagem, vídeo ou PDF (opcional)": { es: "Imagen, video o PDF (opcional)" },
+  "Enviar um arquivo do computador": { es: "Enviar un archivo del computador" },
+  "Enviando o arquivo…": { es: "Enviando el archivo…" },
+  "Remover a mídia": { es: "Quitar el archivo" },
+  "Arquivo configurado": { es: "Archivo configurado" },
+  "Não foi possível enviar o arquivo.": { es: "No fue posible enviar el archivo." },
+  "Opcional. A mesma imagem (até 5 MB), vídeo (até 16 MB) ou PDF (até 50 MB) vai para toda a lista, com o texto acima como legenda.": { es: "Opcional. La misma imagen (hasta 5 MB), video (hasta 16 MB) o PDF (hasta 50 MB) va para toda la lista, con el texto de arriba como leyenda." },
+  "Mídia na campanha é do número por QR: o número oficial manda modelo aprovado, e a imagem dele é o cabeçalho do modelo.": { es: "El archivo multimedia de la campaña es del número por QR: el número oficial envía plantilla aprobada, y su imagen es el encabezado de la plantilla." },
+  "A mídia da campanha precisa ser um arquivo enviado por esta organização pela própria tela da campanha.": { es: "El archivo multimedia de la campaña debe ser un archivo enviado por esta organización desde la propia pantalla de la campaña." },
+  "Com imagem, vídeo ou PDF o texto vira legenda e cabe em 1024 caracteres.": { es: "Con imagen, video o PDF el texto se vuelve leyenda y cabe en 1024 caracteres." },
+  "A mídia da campanha não pôde ser preparada: o arquivo configurado não está no Storage desta instalação. Envie o arquivo de novo antes de iniciar a campanha.": { es: "No se pudo preparar el archivo multimedia de la campaña: el archivo configurado no está en el Storage de esta instalación. Vuelva a enviarlo antes de iniciar la campaña." },
   // Campanha por e-mail (#3441, fatia E2a): conteúdo e público, sem envio.
   "Campanha de e-mail": { es: "Campaña por correo electrónico" },
   "Enviar por e-mail (conta Resend da organização)": { es: "Enviar por correo electrónico (cuenta Resend de la organización)" },
