@@ -130,10 +130,15 @@ export async function PATCH(
   }
   const campanha = carregada.campanha;
 
-  // Fora do e-mail, `message_body: null` é o campo que um GET devolveu e o
-  // cliente devolveu de volta; não é uma tentativa de limpar o corpo. Tratar
-  // como omitido evita recusar um PATCH de modelo que só troca o template.
-  if (campanha.message_mode !== "email" && entrada.message_body === null) {
+  // Num rascunho de modelo aprovado, `message_body: null` é o campo que um GET
+  // devolveu e o cliente mandou de volta; não é uma tentativa de limpar o corpo.
+  // Tratar como omitido evita recusar um PATCH que só troca o template. Em texto
+  // livre o `null` continua limpando o corpo, como antes.
+  if (
+    campanha.message_mode === "template" &&
+    (entrada.message_mode === undefined || entrada.message_mode === "template") &&
+    entrada.message_body === null
+  ) {
     delete entrada.message_body;
   }
 
