@@ -1013,12 +1013,14 @@ async function markConversation(
 async function mensagemIngeridaPorExternalId(
   admin: Admin,
   orgId: string,
+  channelSessionId: string,
   externalId: string,
 ): Promise<{ id: string; contact_id: string; body: string | null } | null> {
   const { data, error } = await admin
     .from("messages")
     .select("id, contact_id, body")
     .eq("organization_id", orgId)
+    .eq("channel_session_id", channelSessionId)
     .eq("external_id", externalId)
     .eq("direction", "inbound")
     .maybeSingle();
@@ -1338,7 +1340,7 @@ async function handleInbound(
     // A 1ª entrega pode ter gravado a mensagem e estourado o tempo ANTES de
     // `aplicarEfeitosPosEntrada` — a reentrega cai aqui. Reacelerar só o
     // pipeline (sem re-despachar o agente) destrava o match_reply.
-    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, p.id);
+    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
     if (existente) {
       try {
         await acelerarPipelineDeEventos(admin, {
