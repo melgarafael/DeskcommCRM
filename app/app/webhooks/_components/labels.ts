@@ -25,7 +25,10 @@ export type ActionType =
   // #2642 — o único destino que não é o lead: a EQUIPE.
   | "notify_team"
   // #3881 — a automação escolhe a FILA da conversa (módulo `setores`).
-  | "define_sector";
+  | "define_sector"
+  // A pesquisa de satisfação aberta por uma regra (o check-out do hotel, o
+  // fim da consulta): a resposta volta como o gatilho `satisfaction.rated`.
+  | "request_satisfaction";
 
 export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "lead.created": "Quando entrar um contato novo (webhook)",
@@ -114,6 +117,8 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   // #3881 — a frase diz o que muda na operação (a conversa passa a ser
   // distribuída para quem atende aquele setor) e não fala em "sector_id".
   define_sector: "Definir o setor da conversa",
+  // A frase diz o que o CLIENTE recebe — uma pergunta de nota —, não "pesquisa".
+  request_satisfaction: "Pedir nota de 1 a 5 ao cliente",
 };
 
 /**

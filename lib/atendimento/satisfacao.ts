@@ -43,6 +43,9 @@ import type { GatilhoDeAutomacao } from "@/lib/schemas/webhooks";
  * Contato bloqueado (STOP) ou pessoal não recebe a pergunta, e fora da janela
  * de envio do número (`channel_knobs`, a mesma régua da automação) ela não
  * sai — não é adiada: pesquisa feita horas depois não mede o atendimento.
+ * (Na automação `request_satisfaction` é diferente: quem adia é o motor, pelo
+ * `postponeUntil` da ação, ANTES de o pedido nascer — a regra pediu a nota de
+ * uma estadia ou consulta, e ela continua valendo na próxima abertura.)
  * Qualquer recusa do envio fecha o pedido como `sem_nota`, para que nenhum
  * pedido sem pergunta fique aberto capturando número.
  *
@@ -151,6 +154,9 @@ interface LinhaDaOrganizacao {
  *
  * `settings` pode vir de quem já leu a organização; quando não vem, é lida
  * aqui, junto com o idioma em que a pergunta padrão sai.
+ *
+ * É o invólucro do encerramento sobre `pedirSatisfacao`: exige a opção da
+ * empresa ligada e usa a pergunta da empresa.
  */
 export async function pedirSatisfacaoAoEncerrar(
   admin: SupabaseClient,
@@ -162,6 +168,41 @@ export async function pedirSatisfacaoAoEncerrar(
     channelSessionId?: string | null;
     settings?: unknown;
     agora?: Date;
+  },
+): Promise<DesfechoDoPedido> {
+  return pedirSatisfacao(admin, {
+    ...entrada,
+    exigirOpcaoLigada: true,
+    requestId: `satisfacao-${entrada.conversationId}`,
+  });
+}
+
+/**
+ * Abre o pedido de nota numa conversa e manda a pergunta — o caminho único do
+ * encerramento (`pedirSatisfacaoAoEncerrar`) e da automação
+ * (`request_satisfaction`). Nunca lança.
+ *
+ * `exigirOpcaoLigada: false` é o caso da automação: a REGRA é o opt-in, então a
+ * opção da empresa (`settings.satisfacao.ligado`) não é exigida — a janela de
+ * resposta continua a da empresa. `pergunta`, quando vem, vence a pergunta da
+ * empresa (uma estadia não é "este atendimento"). Os portões são os mesmos nos
+ * dois casos: contato bloqueado ou pessoal, janela do número, um pedido aberto
+ * por conversa.
+ */
+export async function pedirSatisfacao(
+  admin: SupabaseClient,
+  entrada: {
+    organizationId: string;
+    conversationId: string;
+    contactId: string | null;
+    /** O número da conversa: é dele a janela de envio. */
+    channelSessionId?: string | null;
+    settings?: unknown;
+    agora?: Date;
+    exigirOpcaoLigada: boolean;
+    /** Texto já pronto (variáveis resolvidas por quem chama). Vazio = a da empresa. */
+    pergunta?: string | null;
+    requestId: string;
   },
 ): Promise<DesfechoDoPedido> {
   let pedidoId: string | undefined;
@@ -178,7 +219,7 @@ export async function pedirSatisfacaoAoEncerrar(
       locale = (data as LinhaDaOrganizacao | null)?.locale ?? null;
     }
     const opcao = lerOpcaoDaSatisfacao(settings);
-    if (!opcao.ligado) return { pedida: false, motivo: "desligada" };
+    if (entrada.exigirOpcaoLigada && !opcao.ligado) return { pedida: false, motivo: "desligada" };
     if (!entrada.contactId) return { pedida: false, motivo: "sem_contato" };
 
     // Os portões de qualquer envio ao cliente, ANTES de o pedido nascer: um
@@ -228,8 +269,10 @@ export async function pedirSatisfacaoAoEncerrar(
     if (!pedidoId) return { pedida: false, motivo: "erro" };
     // A pergunta padrão sai no idioma da organização; a escrita pela empresa
     // sai como foi escrita.
-    const pergunta =
-      opcao.pergunta === TEXTO_DA_PERGUNTA_PADRAO
+    const perguntaDaChamada = typeof entrada.pergunta === "string" ? entrada.pergunta.trim() : "";
+    const pergunta = perguntaDaChamada
+      ? perguntaDaChamada
+      : opcao.pergunta === TEXTO_DA_PERGUNTA_PADRAO
         ? traduzir(TEXTO_DA_PERGUNTA_PADRAO, idiomaDoTexto(locale))
         : opcao.pergunta;
 
@@ -239,7 +282,7 @@ export async function pedirSatisfacaoAoEncerrar(
       {
         organization_id: entrada.organizationId,
         actor: { type: "ai_agent", id: "pesquisa-de-satisfacao", role: "agent" },
-        requestId: `satisfacao-${entrada.conversationId}`,
+        requestId: entrada.requestId,
       },
       {
         conversation_id: entrada.conversationId,

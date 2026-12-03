@@ -708,6 +708,18 @@ const acoesFixas = [
       prioridade: z.enum(["low", "medium", "high", "urgent"]),
     }),
   }),
+  // A PESQUISA DE SATISFAÇÃO PELA AUTOMAÇÃO (núcleo, PR da hotelaria): abre o
+  // pedido de nota na conversa mais recente do contato e manda a pergunta pelo
+  // mesmo caminho do encerramento. `pergunta` vence a da empresa (aceita
+  // variáveis); `channel_session_id` escolhe o número cuja conversa recebe a
+  // pergunta. Os dois são opcionais. A resposta vira `satisfaction.rated`.
+  z.object({
+    type: z.literal("request_satisfaction"),
+    config: z.object({
+      pergunta: z.string().trim().min(1).max(500).optional(),
+      channel_session_id: z.string().uuid().optional(),
+    }),
+  }),
   // #1752 — a SEQUÊNCIA: aplicar um plano de tarefas (`task_plans[]` em
   // `organizations.settings.task_plans`) ao negócio, criando as N tarefas de
   // uma vez e na ordem. Idempotente pela marca `task_plan_applied`: repetir a

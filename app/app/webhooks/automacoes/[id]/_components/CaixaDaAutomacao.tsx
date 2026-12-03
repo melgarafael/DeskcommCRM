@@ -196,6 +196,10 @@ function DescricaoDaAcao({ tipo, config }: { tipo: string; config: Record<string
     // #3881 — mesmo defeito: sem caso, a caixa dizia « define_sector ».
     case "define_sector":
       return <DescricaoDoSetor config={config} />;
+    case "request_satisfaction": {
+      const pergunta = cfg(config, "pergunta").trim();
+      return <>{pergunta ? `“${pergunta}”` : t("Pergunta da empresa")}</>;
+    }
   }
   return <>{tipo}</>;
 }
