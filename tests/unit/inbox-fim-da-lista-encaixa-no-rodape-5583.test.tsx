@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  *
  * O que este arquivo prende:
  *
- *   - a reserva `max-md:pb-16` está no elemento que ROLA (jsdom: a classe no
+ *   - a reserva de 64px (mais a área segura) está no elemento que ROLA (jsdom: a classe no
  *     DOM), junto de `flex-1` — é o mesmo `div` que o `overflow-y-auto`;
  *   - a coluna do `InboxLayout` NÃO tem mais a reserva (leitura do fonte, como
  *     os outros testes de layout do repo) e continua com `md:flex`, para o
@@ -69,7 +69,7 @@ function listaFalsa() {
 afterEach(cleanup);
 
 describe("a reserva do botão flutuante está na área que rola (#5583)", () => {
-  it("o div com overflow-y-auto também carrega flex-1 e max-md:pb-16", () => {
+  it("o div com overflow-y-auto também carrega flex-1 e a reserva do FAB", () => {
     const { container } = render(
       <ConversationList
         listQuery={listaFalsa()}
@@ -87,7 +87,7 @@ describe("a reserva do botão flutuante está na área que rola (#5583)", () => 
     expect(
       classes,
       "a reserva do botão 'Nova conversa' saiu da área que rola: a faixa fixa do #5583 volta",
-    ).toContain("max-md:pb-16");
+    ).toContain("max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]");
   });
 
   it("o contêiner de fora da lista NÃO recebe a reserva (senão ela volta a ser faixa fixa)", () => {
@@ -101,14 +101,14 @@ describe("a reserva do botão flutuante está na área que rola (#5583)", () => 
     );
 
     const raiz = container.firstElementChild as HTMLElement;
-    expect(raiz.className, "a raiz da ConversationList ganhou a reserva de 64px").not.toContain(
-      "max-md:pb-16",
+    expect(raiz.className, "a raiz da ConversationList ganhou a reserva do FAB").not.toMatch(
+      /max-md:pb-/,
     );
   });
 });
 
 describe("a coluna do InboxLayout não reserva mais fora da rolagem (#5583)", () => {
-  it("o className do ref={listaRef} perdeu max-md:pb-16 e mantém md:flex", () => {
+  it("o className do ref={listaRef} perdeu a reserva e mantém md:flex", () => {
     const linhas = readFileSync("components/inbox/InboxLayout.tsx", "utf8").split("\n");
     const inicio = linhas.findIndex((l) => l.includes("ref={listaRef}"));
     expect(inicio, "não achei o ref={listaRef} em InboxLayout.tsx").toBeGreaterThan(-1);
@@ -126,6 +126,6 @@ describe("a coluna do InboxLayout não reserva mais fora da rolagem (#5583)", ()
     expect(
       classe,
       "a reserva de 64px voltou para a coluna: ela fica fora da rolagem e vira faixa fixa",
-    ).not.toContain("max-md:pb-16");
+    ).not.toMatch(/max-md:pb-/);
   });
 });
