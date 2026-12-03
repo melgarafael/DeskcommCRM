@@ -11,7 +11,7 @@
 # conferir o que ele faz — a vigília podia estar armando a marca errada, contando
 # duas vezes a mesma falha ou voltando de versão em laço, e a suíte ficava verde.
 #
-# ## Behaviors covered
+# ## Os nove pontos que este arquivo guarda
 #
 #   1. o `update.sh` ARMA a marca com a VERSÃO DE ORIGEM (de onde se saiu);
 #   2. uma sonda que responde ZERA a contagem;
@@ -25,9 +25,9 @@
 #      `update.sh --to` da volta termina com código 0, `false` quando não. É o
 #      campo — não o texto do motivo — que o painel lê para não tratar igual a
 #      volta que terminou e a que falhou (#3271).
-#   8. A failed safety backup leaves the agent with no rollback to run now or
-#      after subsequent failed health checks.
-#   9. A refused update preserves the watchdog from an earlier update.
+#   8. um backup preventivo que falha não deixa ao agente volta nenhuma a fazer
+#      — nem na hora, nem depois de sondas ruins seguidas;
+#   9. uma atualização recusada preserva a vigília de uma atualização anterior.
 #
 # ## Sabotagem (a prova de que cada caso guarda a linha certa)
 #
@@ -173,8 +173,8 @@ if [ -f "$DUB/backup-fails" ]; then
 fi
 STUB
   chmod +x "$proj/hostgator-setup-kit/backup.sh"
-  # The optional runtime collector is absent on legacy installations. Use
-  # that supported path when testing the updater behind a normal agent request.
+  # O coletor opcional de runtime não existe em instalação antiga. É por esse
+  # caminho, que é suportado, que o caso 8 testa o updater chamado pelo agente.
   [ "${2:-}" != legacy ] || rm "$proj/hostgator-setup-kit/_runtime.sh"
   printf 'select 1;\n' > "$proj/supabase/baseline.sql"
   printf 'services:\n  app:\n    image: ${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
@@ -201,7 +201,7 @@ ENV
     git init --quiet
     git add -A && git commit --quiet -m "v0.8.0"
     git tag v0.8.0
-    # Identify the release that actually armed the watchdog after checkout.
+    # Marca qual kit armou a vigília depois do checkout: só o da 0.9.0 escreve.
     sed '/^vigia_armar() {/a\
   printf "%s\\n" "v0.9.0" > "$DUB/watchdog-release"
 ' hostgator-setup-kit/_common.sh > "$WORK/common-v0.9.0.sh"
@@ -233,9 +233,9 @@ else
   nao "marca armada" ".update-vigia existe" "arquivo ausente"
 fi
 if grep -qx 'v0.9.0' "$DUB/watchdog-release" 2>/dev/null; then
-  ok "the newly checked-out kit armed the watchdog"
+  ok "a vigília foi armada pelo kit recém-trocado"
 else
-  nao "watchdog armed after loading the target kit" "v0.9.0 armed the watchdog" "target function was not called"
+  nao "vigília armada depois de reler o kit novo" "a v0.9.0 armou a vigília" "a função do kit novo não foi chamada"
 fi
 
 EPOCH1="$(sed -n '1p' "$MARCA1" 2>/dev/null || true)"
@@ -449,49 +449,49 @@ case "$VOLTA_RUIM" in
         "${VOLTA_RUIM:-<nenhum POST de rollback>}" ;;
 esac
 
-echo "── 8. A failed backup leaves nothing for the agent to roll back"
+echo "── 8. Backup que falha não deixa volta nenhuma para o agente"
 preparar_vps
 R3="$WORK/inst3"; montar_instalacao "$R3" legacy
 AG="$R3/deskcommcrm"
 touch "$AG/.deskcomm-segredo-do-cron-trocado" "$DUB/backup-fails" "$DUB/update-requested"
-# Let a rollback succeed in the Docker double if the agent attempts one.
+# Se o agente tentar uma volta, o dublê do Docker a deixa dar certo.
 printf 'sha-0.8.0\n' >> "$DUB/imagens-locais"
 rodar_agente ok
 if grep -q 'backup preventivo falhou' "$AG/.update.log" 2>/dev/null; then
-  ok "the agent ran the updater and reached the failed backup"
+  ok "o agente rodou o updater e chegou ao backup que falha"
 else
-  nao "updater reached the failed backup" "backup failure in .update.log" \
+  nao "updater chegou ao backup que falha" "falha do backup no .update.log" \
     "$(tail -4 "$AG/.update.log" "$WORK/agente-saida.txt" 2>/dev/null; grep '"kind":"run_result"' "$POSTS_LOG" | cut -c1-420)"
 fi
 if grep -q '"kind":"run_result".*"status":"failed"' "$POSTS_LOG"; then
-  ok "the agent reported the refusal to the panel"
+  ok "o agente avisou a recusa ao painel"
 else
-  nao "result after the failed backup" "a failed run_result" "$(grep '"kind":"run_result"' "$POSTS_LOG" | cut -c1-250)"
+  nao "resultado depois do backup que falha" "um run_result failed" "$(grep '"kind":"run_result"' "$POSTS_LOG" | cut -c1-250)"
 fi
 if grep -Eq '^compose .* up ' "$DOCKER_LOG"; then
-  nao "no immediate rollback" "no Compose up" "$(grep -E '^compose .* up ' "$DOCKER_LOG")"
+  nao "nenhuma volta na hora" "nenhum compose up" "$(grep -E '^compose .* up ' "$DOCKER_LOG")"
 else
-  ok "the agent did not restart services"
+  ok "o agente não reiniciou os serviços"
 fi
 if [ -e "$AG/.update-vigia" ]; then
-  nao "no watchdog after the refused update" "no marker" "$(sed -n '2p' "$AG/.update-vigia")"
+  nao "nenhuma vigília depois da atualização recusada" "sem marca" "$(sed -n '2p' "$AG/.update-vigia")"
 else
-  ok "the refused update did not start a watchdog"
+  ok "a atualização recusada não armou vigília"
 fi
 
 rm "$DUB/update-requested"
 rodar_agente proxy
 rodar_agente proxy
 if grep -q '"kind":"rollback"' "$POSTS_LOG"; then
-  nao "no rollback after two failed health checks" "no rollback report" "a later agent tick reported a rollback"
+  nao "nenhuma volta depois de duas sondas ruins" "nenhum aviso de rollback" "uma rodada seguinte do agente avisou uma volta"
 else
-  ok "later failed health checks did not trigger a rollback"
+  ok "as sondas ruins seguintes não dispararam volta"
 fi
 [ "$(git -C "$AG" describe --tags --exact-match HEAD)" = v0.8.0 ] \
-  && ok "the original release is still checked out" \
-  || nao "release after refusing the update" "v0.8.0" "$(git -C "$AG" describe --tags --exact-match HEAD)"
+  && ok "a versão original continua no checkout" \
+  || nao "versão depois de recusar a atualização" "v0.8.0" "$(git -C "$AG" describe --tags --exact-match HEAD)"
 
-echo "── 9. A failed backup preserves a previous watchdog and its failure count"
+echo "── 9. Backup que falha preserva a vigília anterior e a sua contagem"
 armar_marca 60 v0.7.0
 cp "$AG/.update-vigia" "$WORK/prior-vigia"
 printf '1\n' > "$AG/.update-vigia-falhas"
@@ -499,19 +499,19 @@ RC=0
 ( cd "$AG" && bash hostgator-setup-kit/update.sh --to v0.9.0 ) \
   > "$WORK/backup-recusa.txt" 2>&1 < /dev/null || RC=$?
 if [ "$RC" -eq 3 ] && grep -q 'backup preventivo falhou' "$WORK/backup-recusa.txt"; then
-  ok "the noninteractive updater returned the refusal status (3)"
+  ok "o updater sem teclado devolveu o código de recusa (3)"
 else
-  nao "update refusal after the failed backup" "status 3 and a backup failure" "status $RC ($(tail -2 "$WORK/backup-recusa.txt"))"
+  nao "recusa depois do backup que falha" "código 3 e a falha do backup" "código $RC ($(tail -2 "$WORK/backup-recusa.txt"))"
 fi
 if cmp -s "$WORK/prior-vigia" "$AG/.update-vigia" && [ "$(cat "$AG/.update-vigia-falhas" 2>/dev/null)" = 1 ]; then
-  ok "the prior watchdog and its count were preserved"
+  ok "a vigília anterior e a contagem ficaram intactas"
 else
-  nao "preserve an earlier watchdog" "the original marker and failure count 1" "marker or count changed"
+  nao "preservar a vigília anterior" "a marca original e a contagem 1" "a marca ou a contagem mudou"
 fi
 
 echo
 if [ "$falhas" -eq 0 ]; then
-  echo "vigia-da-volta: all watchdog and backup refusal checks passed."
+  echo "vigia-da-volta: os nove pontos da vigília estão de acordo."
   exit 0
 fi
 echo "vigia-da-volta: $falhas caso(s) em desacordo."

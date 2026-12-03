@@ -1641,8 +1641,9 @@ VIGIA_JANELA_SEGUNDOS=$((2 * 60 * 60))
 #     release, não um solavanco do Docker.
 VIGIA_FALHAS_SEGUIDAS=2
 
-# The updater arms automatic recovery after the backup step and release
-# checkout, just before it starts changing running services.
+# A marca que autoriza a volta automática. Chamada pelo `update.sh` depois do
+# backup e do checkout da versão nova — logo antes de mexer no que está no ar.
+# Uma atualização que para antes disso não trocou nada no ar: não há o que desfazer.
 #
 # Só arma com nome de VERSÃO PUBLICADA: instalação fora de release não tem tag
 # para onde voltar, e `update.sh --to <sha>` tentaria puxar uma imagem com o

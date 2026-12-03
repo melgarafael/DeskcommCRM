@@ -261,11 +261,16 @@ else
   c_grn "✓ preflight — as quatro imagens da $TARGET_TAG estão prontas no registro."
 fi
 
-# Classify the target against the original checkout. A rollback must not
-# arm a new watchdog or consecutive failed probes could flip versions again.
+# ── 1.6 Ida ou volta? (#2757) ────────────────────────────────────────────────
+# A direção é decidida AQUI, contra o checkout que ainda está no ar — depois
+# do `git checkout` o HEAD já é o alvo e a pergunta não teria mais resposta.
+# A marca da vigília em si só nasce mais abaixo, depois do backup e da troca
+# do código (ver o bloco antes de `vigia_armar`).
 VOLTA_NO_TEMPO=""
 if [ -z "$MESMA_TAG" ]; then
-  # Only a confirmed ancestor counts as a rollback, as in the host agent.
+  # O MESMO critério da recusa lá em cima (e do agente): alvo contido no que
+  # roda aqui = versão anterior. `2` (não consegui ter certeza) não é volta
+  # comprovada, e aí armar continua sendo o lado seguro.
   is_already_in_head "$TARGET_TAG" && VOLTA_NO_TEMPO=1 || VOLTA_NO_TEMPO=""
 fi
 if [ -n "$VOLTA_NO_TEMPO" ]; then
@@ -331,13 +336,32 @@ source "$KIT_DIR/_common.sh"
 # releitura existe para fechar.
 source "$KIT_DIR/manutencao.sh"
 
-# Arm recovery after backup and checkout, using the new kit's watchdog
-# function. An update refused before this point leaves any earlier marker intact.
+# ── A volta fica de prontidão (#2757) ──────────────────────────────────────
+# Daqui para baixo a atualização VAI mexer no que está no ar. Esta marca é o
+# que autoriza o agente do host a voltar sozinho, sem ninguém do outro lado,
+# se o app não responder mais depois disto — é o caso em que o painel de
+# atualização está justamente dentro do app que parou, e nenhum botão salva.
 #
-# The host agent clears the marker before attempting a rollback. If the
-# rollback armed a new marker, it would point back to the release that just
-# failed. An app that stayed down could then switch between those releases
-# after every two failed probes, repeating the backup and migrations.
+# Nasce SÓ aqui, depois do backup e do checkout, e com a `vigia_armar` do kit
+# NOVO (relido logo acima). Uma atualização que para antes deste ponto não
+# trocou nada no ar e deixa intacta a marca de uma atualização anterior — e o
+# backup que falha sem ninguém no teclado sai com o código de recusa (3), que o
+# agente lê como "nada a desfazer". E só com a versão que ESTAVA no ar —
+# instalação fora de release não tem tag para onde voltar, e aí `vigia_armar`
+# fica calada em vez de prometer uma volta impossível.
+#
+# Quem ENCERRA a vigília é o agente — quando a janela de validade fecha, ou
+# logo antes de disparar a volta —, não este script. Uma sonda boa não
+# encerra, só zera a contagem de falhas: quem prova que a versão nova ficou de
+# pé é a vigência que segue, sob os primeiros requests e o primeiro cron.
+#
+# EXCETO quando esta execução É a volta: andar pra trás não arma. Sem isto a
+# própria volta gravaria uma marca nova (o `vigia_encerrar` do agente corre
+# ANTES de chamar este script), e o agente — vendo o app ainda fora do ar,
+# porque a queda não era da versão — voltaria de novo daqui a dois ciclos,
+# para a release que acabou de ser largada. As duas trocas se alternariam a
+# cada ~10 min, com backup e migration de cada vez, até a janela de duas
+# horas fechar. Uma ida, uma vigília — quem está saindo não vigia.
 if [ -z "$VOLTA_NO_TEMPO" ]; then
   vigia_armar "$CURRENT_TAG"
 fi
