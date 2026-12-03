@@ -299,16 +299,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   /** Os códigos que REALMENTE entraram — a limpeza das fotos antigas depende disso. */
   const gravadosPorCodigo = new Set<string>();
 
-  // A moeda vem da organização, igual ao cadastro manual — mas só entra na
-  // linha de produto NOVO. Um upsert do PostgREST monta UMA sentença
-  // `ON CONFLICT ... DO UPDATE SET col = EXCLUDED.col` para o lote inteiro: se
-  // a linha de um produto já existente também carregasse `moeda`, reimportar a
-  // MESMA planilha depois de trocar a moeda da organização reescreveria a
-  // moeda de todo produto já cadastrado — o oposto do que `descricao`,
-  // `imagem_url` e `ativo` já protegem (comentário no topo do arquivo). Por
-  // isso os grupos são upserts SEPARADOS, nunca misturados no mesmo lote: um
-  // shape por chamada (novo × existente, com foto × sem foto), sem depender de
-  // o PostgREST tratar chave ausente linha a linha.
+  // Use the organization's currency for new products. When the quantity
+  // column is absent, preserve saved stock on existing products.
+  // PostgREST uses a single set of columns for a batch upsert, so
+  // group rows with the same fields before writing them.
   const moeda = await moedaDaOrganizacao(supabase, orgId);
 
   const base = (p: (typeof lido.produtos)[number]) => ({
@@ -321,8 +315,6 @@ export async function POST(req: NextRequest): Promise<Response> {
     marca: p.marca ?? null,
     categoria: p.categoria ?? null,
     ...(p.capacidade !== undefined ? { capacidade: p.capacidade } : {}),
-    controla_estoque: p.controla_estoque,
-    quantidade: p.quantidade,
     origem: "planilha",
   });
 
@@ -362,6 +354,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     const existente = antigos.has(p.codigo);
     return {
       ...base(p),
+      ...(!existente || p.controla_estoque
+        ? { controla_estoque: p.controla_estoque, quantidade: p.quantidade }
+        : {}),
       ...(existente ? {} : { moeda }),
       ...(p.id ? { id: p.id } : {}),
       ...(p.fotos ? { fotos: p.fotos } : {}),
@@ -403,21 +398,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
 
-  /**
-   * O grupo `novo+foto` NÃO é upsert: o `id` que ele carrega é o da pasta da
-   * foto, e num upsert a chave presente também é escrita no `DO UPDATE` — um
-   * código já existente (corrida entre a leitura do catálogo e esta gravação)
-   * teria a CHAVE PRIMÁRIA trocada, e as fotos do produto em uso passariam a
-   * apontar para uma pasta que não é mais dele. Com `insert`, esse caso vira o
-   * erro de código repetido que a linha já sabe relatar.
-   */
   const grupos = new Map<string, typeof paraGravar>();
   for (const linha of paraGravar) {
     const chave = `${antigos.has(linha.codigo) ? "existente" : "novo"}${"fotos" in linha ? "+foto" : ""}`;
     grupos.set(chave, [...(grupos.get(chave) ?? []), linha]);
   }
   for (const [chave, linhas] of grupos) {
-    await gravarEmLotes(linhas, chave === "novo+foto" ? "insert" : "upsert");
+    // If another writer created the product during the import, report a
+    // duplicate code and preserve that product's ID and stock.
+    const novoSemColunaDeEstoque = chave === "novo" && linhas[0]?.controla_estoque === false;
+    await gravarEmLotes(linhas, chave === "novo+foto" || novoSemColunaDeEstoque ? "insert" : "upsert");
   }
 
   // A foto que a planilha substituiu sai do bucket — a mesma limpeza que o PUT
