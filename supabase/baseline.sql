@@ -95050,8 +95050,8 @@ alter policy user_orgs_select on public.user_organizations
 
 notify pgrst, 'reload schema';
 
--- ---- atendente recebe conversa online a qualquer hora (migration 9631) ----
--- Espelho de supabase/migrations/20261203200000_9631_atendente_recebe_conversa_a_qualquer_hora.sql.
+-- ---- atendente recebe conversa online a qualquer hora (migration 9633) ----
+-- Espelho de supabase/migrations/20261203220000_9633_atendente_recebe_conversa_a_qualquer_hora.sql.
 -- Só a coluna, idempotente. Sem backfill: o padrão (false) é o comportamento de antes.
 alter table public.attendant_availability
   add column if not exists online_any_time boolean not null default false;
