@@ -77618,18 +77618,20 @@ comment on column public.ai_agent_versions.voz_quando is
   'recebendo texto). Decidido em lib/agent-engine/agent/voz-do-turno.ts, com a '
   'leitura do turno em lib/agent-engine/agent/pedido-de-audio.ts.';
 
--- ---- cobrança do revendedor: plano em real, dólar ou euro (migration 9332) ----
+-- ---- cobrança do revendedor: plano em real, dólar, euro ou kwanza (migrations 9332 e 9625) ----
 -- Troca o CHECK de `cobranca_planos.moeda` (nascido sem nome na 0583, só BRL)
--- por um que aceita BRL, USD e EUR. Idempotente: derruba e recria o mesmo nome.
+-- por um que aceita BRL, USD, EUR e AOA. Idempotente: derruba e recria o mesmo nome.
 -- Num bloco só: o update.sh aplica sem ON_ERROR_STOP e em autocommit, e um add
 -- que falhasse depois do drop solto deixaria a coluna sem CHECK nenhum.
+-- O bloco é ÚNICO de propósito: a 9625 (#5429) ampliou o vocabulário AQUI, em vez
+-- de reconstruir a constraint noutro bloco (tests/unit/baseline-constraint-reconstruida.test.ts).
 do $moeda_do_plano$
 begin
   alter table public.cobranca_planos
     drop constraint if exists cobranca_planos_moeda_check;
   alter table public.cobranca_planos
     add constraint cobranca_planos_moeda_check
-    check (moeda = any (array['BRL'::text, 'USD'::text, 'EUR'::text]));
+    check (moeda = any (array['BRL'::text, 'USD'::text, 'EUR'::text, 'AOA'::text]));
 end
 $moeda_do_plano$;
 
@@ -86120,7 +86122,7 @@ begin
  if not found or not availability.is_available or (p_schedule is not null and availability.schedule is distinct from p_schedule)
  then return 'capacity_changed';end if;
  select count(*) into current_load from public.conversations where organization_id=p_org and assigned_to_user_id=p_user and status in('open','pending','claimed','ai_handling');
- -- (9623) `capacity_unlimited` = sem limite de conversas abertas: a conta de folga não vale.
+ -- (9629) `capacity_unlimited` = sem limite de conversas abertas: a conta de folga não vale.
  if not availability.capacity_unlimited and current_load>=availability.capacity then return 'capacity_changed';end if;
  perform public.fn_conversation_assign(p_org,p_conversation,p_user,p_reason,null,true);
  return 'assigned';
@@ -86353,8 +86355,107 @@ create index if not exists crm_tasks_followup_enrollment_idx
   on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
   where followup_enrollment_id is not null;
 
--- ---- capacidade do atendente "sem limite" (migration 9623) ----
--- Espelho de supabase/migrations/20261203130000_9623_capacidade_do_atendente_sem_limite.sql.
+-- ---- pagamento manual confirmado pelo dono (migration 9627, #5430) ----
+-- Apêndice idempotente: trilha do pagamento recebido fora de provedor (dia,
+-- valor, referência, quem confirmou e quando). O CHECK exige a trilha completa
+-- ou nenhuma; `proximo_vencimento` guarda o fim do período pago e a régua o usa.
+alter table public.cobranca_assinaturas
+  add column if not exists pagamento_manual_em date,
+  add column if not exists pagamento_manual_valor_cents integer,
+  add column if not exists pagamento_manual_referencia text,
+  add column if not exists pagamento_manual_por uuid,
+  add column if not exists pagamento_manual_confirmado_em timestamptz;
+
+do $pagamento_manual$
+begin
+  alter table public.cobranca_assinaturas
+    drop constraint if exists cobranca_assinaturas_pagamento_manual_valor_check;
+  alter table public.cobranca_assinaturas
+    add constraint cobranca_assinaturas_pagamento_manual_valor_check
+    check (pagamento_manual_valor_cents is null or pagamento_manual_valor_cents >= 1);
+
+  alter table public.cobranca_assinaturas
+    drop constraint if exists cobranca_assinaturas_pagamento_manual_referencia_check;
+  alter table public.cobranca_assinaturas
+    add constraint cobranca_assinaturas_pagamento_manual_referencia_check
+    check (pagamento_manual_referencia is null or char_length(pagamento_manual_referencia) between 1 and 200);
+
+  alter table public.cobranca_assinaturas
+    drop constraint if exists cobranca_assinaturas_pagamento_manual_trilha_check;
+  alter table public.cobranca_assinaturas
+    add constraint cobranca_assinaturas_pagamento_manual_trilha_check
+    check (
+      (pagamento_manual_confirmado_em is null
+        and pagamento_manual_em is null
+        and pagamento_manual_valor_cents is null
+        and pagamento_manual_por is null)
+      or
+      (pagamento_manual_confirmado_em is not null
+        and pagamento_manual_em is not null
+        and pagamento_manual_valor_cents is not null
+        and pagamento_manual_por is not null)
+    );
+end
+$pagamento_manual$;
+
+-- ---- mensagens do aparelho a ignorar, por canal (migration 9628) ----
+create or replace function public.fn_configurar_mensagens_do_aparelho_ignoradas(
+  p_org uuid,
+  p_canal uuid,
+  p_lista jsonb
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_linhas integer;
+begin
+  -- Os tetos (20 entradas, 300 caracteres) e o único modo aceito (`contem`) são
+  -- os mesmos de lib/channels/mensagens-do-aparelho-ignoradas.ts.
+  if p_lista is null
+     or jsonb_typeof(p_lista) <> 'array'
+     or jsonb_array_length(p_lista) > 20 then
+    raise exception 'lista de mensagens do aparelho a ignorar inválida' using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1
+      from jsonb_array_elements(p_lista) as e(item)
+     where jsonb_typeof(e.item) <> 'object'
+        or jsonb_typeof(e.item -> 'texto') is distinct from 'string'
+        or char_length(btrim(e.item ->> 'texto')) not between 1 and 300
+        or coalesce(e.item ->> 'modo', '') not in ('contem')
+  ) then
+    raise exception 'entrada de mensagem do aparelho a ignorar inválida' using errcode = '22023';
+  end if;
+
+  update public.channel_sessions
+     set metadata = jsonb_set(
+       coalesce(metadata, '{}'::jsonb),
+       '{mensagens_do_aparelho_ignoradas}',
+       p_lista,
+       true
+     )
+   where organization_id = p_org
+     and id = p_canal
+     and archived_at is null;
+
+  get diagnostics v_linhas = row_count;
+  return v_linhas;
+end;
+$$;
+
+revoke execute on function public.fn_configurar_mensagens_do_aparelho_ignoradas(uuid, uuid, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.fn_configurar_mensagens_do_aparelho_ignoradas(uuid, uuid, jsonb)
+  to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- capacidade do atendente "sem limite" (migration 9629) ----
+-- Espelho de supabase/migrations/20261203185053_9629_capacidade_do_atendente_sem_limite.sql.
 -- A função `fn_channel_routing_claim` foi editada na ÚLTIMA definição (bloco acima,
 -- depois da 9593): a conta de folga só vale quando `capacity_unlimited` é false.
 -- Aqui fica a coluna, idempotente. Sem backfill: o padrão (false) é o comportamento de antes.

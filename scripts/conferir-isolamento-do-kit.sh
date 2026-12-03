@@ -110,10 +110,10 @@ update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da
 conferir() {
   local rotulo="$1" script="$2" trecho
   trecho="$(sed -n '/E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS/,/^  faltando="\$(/p' "$script")"
-  # O recorte TEM de ter achado o começo e o fim. Sem esta guarda, um marcador
-  # renomeado devolveria trecho vazio e a conferência "passaria" sem ter rodado.
-  if ! printf '%s\n' "$trecho" | grep -q '^ *esperadas="\$(awk' \
-     || ! printf '%s\n' "$trecho" | grep -q '^  faltando="\$('; then
+  # Require both markers before running the excerpt. Feed the text directly to
+  # grep so an early match cannot SIGPIPE the producer under pipefail.
+  if ! grep -q '^ *esperadas="\$(awk' <<< "$trecho" \
+     || ! grep -q '^  faltando="\$(' <<< "$trecho"; then
     echo "  ✗ $rotulo: não achei a conferência entre os marcadores em $script" >&2
     return 1
   fi

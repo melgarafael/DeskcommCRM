@@ -50,7 +50,7 @@ begin
  if not found or not availability.is_available or (p_schedule is not null and availability.schedule is distinct from p_schedule)
  then return 'capacity_changed';end if;
  select count(*) into current_load from public.conversations where organization_id=p_org and assigned_to_user_id=p_user and status in('open','pending','claimed','ai_handling');
- -- (9623) `capacity_unlimited` = sem limite de conversas abertas: a conta de folga não vale.
+ -- (9629) `capacity_unlimited` = sem limite de conversas abertas: a conta de folga não vale.
  if not availability.capacity_unlimited and current_load>=availability.capacity then return 'capacity_changed';end if;
  perform public.fn_conversation_assign(p_org,p_conversation,p_user,p_reason,null,true);
  return 'assigned';
