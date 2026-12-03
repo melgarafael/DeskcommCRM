@@ -635,7 +635,7 @@ export const crmGetIgnoredDeviceMessages: McpToolDefinition<typeof getIgnoredDev
   description:
     "Lê a lista de 'mensagens do aparelho a ignorar' de um canal de WhatsApp: textos que, quando o celular conectado " +
     "ao número os envia, NÃO contam como uma pessoa assumindo a conversa (a IA não é pausada). Cada item tem `texto` " +
-    "e `modo` (`contem` ou `regex`). Lista vazia = comportamento de sempre. Use o `id` de crm_get_channel_status.",
+    "e `modo` (`contem`). Lista vazia = comportamento de sempre. Use o `id` de crm_get_channel_status.",
   inputSchema: getIgnoredDeviceMessagesShape,
   category: "read",
   requiresRole: "admin",
@@ -658,8 +658,8 @@ export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDev
   description:
     "Define, por canal, os textos de mensagens enviadas PELO CELULAR conectado que a IA deve ignorar — o caso típico é " +
     "outro sistema ligado ao mesmo número mandando um aviso automático ('Acabamos de receber seu contato…') que " +
-    "calava a IA antes de ela responder. Substitui a lista inteira (`ignorar: []` desliga). Cada item: `texto` e " +
-    "`modo` (`contem` — padrão, sem diferença de maiúsculas e com espaços/quebras normalizados — ou `regex`). " +
+    "calava a IA antes de ela responder. Substitui a lista inteira (`ignorar: []` desliga). Cada item: `texto` " +
+    "(a mensagem casa se o contiver, sem diferença de maiúsculas e com espaços/quebras normalizados). " +
     "A mensagem continua no histórico, gravada como 'Automação', e não pausa a IA. ATENÇÃO: uma pessoa que digitar " +
     "o trecho também é ignorada — use texto específico e confirme com um humano. Máx. 20 itens.",
   inputSchema: setIgnoredDeviceMessagesShape,
@@ -667,7 +667,7 @@ export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDev
   requiresRole: "admin",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
-    // O mesmo schema da rota (regex recusada, texto vazio, entrada repetida): uma regra só.
+    // O mesmo schema da rota (texto vazio, entrada repetida, modo desconhecido): uma regra só.
     const corpo = mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({ ignorar: input.ignorar });
     if (!corpo.success) {
       throw new ApiError(422, "validation_failed", undefined, ctx.requestId, corpo.error.issues[0]?.message ?? "Lista inválida.");
@@ -683,11 +683,7 @@ export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDev
       resourceType: "channel_session",
       resourceId: input.channel_session_id,
       requestId: ctx.requestId,
-      metadata: {
-        entries_count: corpo.data.ignorar.length,
-        regex_count: corpo.data.ignorar.filter((e) => e.modo === "regex").length,
-        via: "mcp",
-      },
+      metadata: { entries_count: corpo.data.ignorar.length, via: "mcp" },
     });
     return { channel_session_id: input.channel_session_id, ignorar: corpo.data.ignorar };
   },

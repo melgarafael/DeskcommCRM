@@ -23,7 +23,7 @@ const row = {
   organization_id: org,
   archived_at: null,
   metadata: {
-    mensagens_do_aparelho_ignoradas: [{ texto: AVISO, modo: "contem" }, { texto: "(a+)+$", modo: "regex" }],
+    mensagens_do_aparelho_ignoradas: [{ texto: AVISO, modo: "contem" }, { texto: "^acabamos", modo: "regex" }],
     segredo_do_transporte: "nao-expor",
   },
 };
@@ -76,7 +76,7 @@ describe("mensagens do aparelho a ignorar — rota do canal", () => {
     const response = await GET(reqGet(), context());
     expect(response.status).toBe(200);
     const corpo = await response.json();
-    // A regex perigosa gravada à mão é descartada na leitura, e o segredo do transporte nunca sai.
+    // A entrada `regex` gravada antes é descartada na leitura, e o segredo do transporte nunca sai.
     expect(corpo.data).toEqual({ ignorar: [{ texto: AVISO, modo: "contem" }] });
     expect(JSON.stringify(corpo)).not.toContain("nao-expor");
     expect(filters).toEqual({ organization_id: org, id: canal, archived_at: null });
@@ -93,9 +93,9 @@ describe("mensagens do aparelho a ignorar — rota do canal", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("PATCH grava pela RPC com a organização da SESSÃO (ignora a do corpo), normaliza o modo e audita só contagens", async () => {
+  it("PATCH grava pela RPC com a organização da SESSÃO (ignora a do corpo), põe o modo padrão e audita só contagens", async () => {
     const response = await PATCH(
-      reqPatch({ ignorar: [{ texto: `  ${AVISO} ` }, { texto: "^olá.*obrigado$", modo: "regex" }], organization_id: outraOrg }),
+      reqPatch({ ignorar: [{ texto: `  ${AVISO} ` }, { texto: "Obrigado", modo: "contem" }], organization_id: outraOrg }),
       context(),
     );
     // `organization_id` no corpo é chave desconhecida do schema estrito: recusa, não ignora em silêncio.
@@ -103,7 +103,7 @@ describe("mensagens do aparelho a ignorar — rota do canal", () => {
     expect(rpc).not.toHaveBeenCalled();
 
     const certo = await PATCH(
-      reqPatch({ ignorar: [{ texto: `  ${AVISO} ` }, { texto: "^olá.*obrigado$", modo: "regex" }] }),
+      reqPatch({ ignorar: [{ texto: `  ${AVISO} ` }, { texto: "Obrigado", modo: "contem" }] }),
       context(),
     );
     expect(certo.status).toBe(200);
@@ -112,7 +112,7 @@ describe("mensagens do aparelho a ignorar — rota do canal", () => {
       p_canal: canal,
       p_lista: [
         { texto: AVISO, modo: "contem" },
-        { texto: "^olá.*obrigado$", modo: "regex" },
+        { texto: "Obrigado", modo: "contem" },
       ],
     });
     expect(audit).toHaveBeenCalledWith(
@@ -120,17 +120,17 @@ describe("mensagens do aparelho a ignorar — rota do canal", () => {
         action: "channel.device_messages_ignored_updated",
         organizationId: org,
         resourceId: canal,
-        metadata: { entries_count: 2, regex_count: 1 },
+        metadata: { entries_count: 2 },
       }),
     );
     // Contagens, nunca o texto: o padrão pode carregar nome de cliente ou de campanha.
     expect(JSON.stringify(vi.mocked(audit).mock.calls)).not.toContain(AVISO);
   });
 
-  it("PATCH recusa regex que travaria a ingestão, com o motivo, sem gravar nem auditar", async () => {
-    const response = await PATCH(reqPatch({ ignorar: [{ texto: "(a+)+$", modo: "regex" }] }), context());
+  it("PATCH recusa o modo `regex` (nesta entrega só existe `contem`), sem gravar nem auditar", async () => {
+    const response = await PATCH(reqPatch({ ignorar: [{ texto: "^olá", modo: "regex" }] }), context());
     expect(response.status).toBe(422);
-    expect((await response.json()).error.message).toMatch(/pode travar/);
+    expect((await response.json()).error.message).toMatch(/cada uma com um texto/);
     expect(rpc).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });

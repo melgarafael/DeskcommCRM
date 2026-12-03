@@ -1,4 +1,4 @@
--- manifest: **Mensagens do aparelho a ignorar, por canal.** Cria `fn_configurar_mensagens_do_aparelho_ignoradas`, a gravação atômica de `channel_sessions.metadata.mensagens_do_aparelho_ignoradas` (lista de `{texto, modo: contem|regex}`): fala de saída do celular cujo texto casa com uma entrada não pausa a IA e é gravada como `automation`. Sem DDL de tabela e sem backfill: chave ausente = lista vazia, o comportamento de hoje.
+-- manifest: **Mensagens do aparelho a ignorar, por canal.** Cria `fn_configurar_mensagens_do_aparelho_ignoradas`, a gravação atômica de `channel_sessions.metadata.mensagens_do_aparelho_ignoradas` (lista de `{texto, modo: contem}`): fala de saída do celular cujo texto casa com uma entrada não pausa a IA e é gravada como `automation`. Sem DDL de tabela e sem backfill: chave ausente = lista vazia, o comportamento de hoje.
 --
 -- ─── Por quê ───────────────────────────────────────────────────────────────
 --
@@ -28,10 +28,8 @@ as $$
 declare
   v_linhas integer;
 begin
-  -- Os tetos (20 entradas, 300 caracteres) são os mesmos de
-  -- lib/channels/mensagens-do-aparelho-ignoradas.ts. A validade da REGEX não é
-  -- conferida aqui: o dialeto do Postgres difere do do JavaScript, que é quem
-  -- executa o padrão — quem a recusa é a gravação pelo app.
+  -- Os tetos (20 entradas, 300 caracteres) e o único modo aceito (`contem`) são
+  -- os mesmos de lib/channels/mensagens-do-aparelho-ignoradas.ts.
   if p_lista is null
      or jsonb_typeof(p_lista) <> 'array'
      or jsonb_array_length(p_lista) > 20 then
@@ -44,7 +42,7 @@ begin
      where jsonb_typeof(e.item) <> 'object'
         or jsonb_typeof(e.item -> 'texto') is distinct from 'string'
         or char_length(btrim(e.item ->> 'texto')) not between 1 and 300
-        or coalesce(e.item ->> 'modo', '') not in ('contem', 'regex')
+        or coalesce(e.item ->> 'modo', '') not in ('contem')
   ) then
     raise exception 'entrada de mensagem do aparelho a ignorar inválida' using errcode = '22023';
   end if;

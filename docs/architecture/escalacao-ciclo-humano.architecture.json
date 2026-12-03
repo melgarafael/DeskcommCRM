@@ -704,7 +704,7 @@
       "col": 4,
       "type": "frontend",
       "label": "Conexões › Mensagens do celular a ignorar",
-      "sublabel": "por número: textos (contém ou regex) que o celular manda sozinho e NÃO contam como pessoa"
+      "sublabel": "por número: textos (contém) que o celular manda sozinho e NÃO contam como pessoa"
     },
     {
       "id": "rotaAparelhoIgnorado",
@@ -720,7 +720,7 @@
       "col": 5,
       "type": "service",
       "label": "lib/channels/mensagens-do-aparelho-ignoradas.ts",
-      "sublabel": "lista por canal em channel_sessions.metadata; casa o corpo da fala do aparelho (caixa e espaços normalizados; regex com limite)"
+      "sublabel": "lista por canal em channel_sessions.metadata; casa o corpo da fala do aparelho (caixa e espaços normalizados)"
     }
   ],
   "edges": [
@@ -1690,7 +1690,7 @@
       "id": "ap2",
       "from": "rotaAparelhoIgnorado",
       "to": "listaAparelhoIgnorado",
-      "label": "valida (regex que travaria é recusada) e grava pela RPC fn_configurar_mensagens_do_aparelho_ignoradas — atômica, só a chave da lista; auditoria só com contagens"
+      "label": "valida (texto vazio ou repetido é recusado) e grava pela RPC fn_configurar_mensagens_do_aparelho_ignoradas — atômica, só a chave da lista; auditoria só com contagens"
     },
     {
       "id": "ap3",

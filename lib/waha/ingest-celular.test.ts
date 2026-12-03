@@ -707,14 +707,15 @@ describe("mensagens do aparelho a ignorar — o aviso do sistema antigo no mesmo
     expect(messages[0]!.sent_via).toBe("external_device");
   });
 
-  it("modo regex casa o aviso real", async () => {
-    const { admin } = bancoDeMentira([], {
+  it("entrada `regex` gravada antes não ignora nada: só `contem` existe, e a fala pausa a IA como sempre", async () => {
+    const { admin, messages } = bancoDeMentira([], {
       canalMetadata: { mensagens_do_aparelho_ignoradas: [{ texto: "receber seu contato.*colaboradores", modo: "regex" }] },
     });
 
     await dispatchWahaEvent(admin as never, SESSION as never, envelope(comTexto(AVISO)), "req-1");
 
-    expect(pausa).not.toHaveBeenCalled();
+    expect(pausa).toHaveBeenCalledTimes(1);
+    expect(messages[0]!.sent_via).toBe("external_device");
   });
 
   it("o comando `#off` não é lido como comando quando a mensagem é ignorada", async () => {

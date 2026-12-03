@@ -7,7 +7,6 @@ import {
   mensagemDoAparelhoIgnorada,
   mensagensDoAparelhoIgnoradasUpdateSchema,
   normalizarParaCasar,
-  recusarRegex,
   type EntradaIgnorada,
 } from "./mensagens-do-aparelho-ignoradas";
 
@@ -16,7 +15,6 @@ const AVISO_REAL =
   "Olá,  \n\n\nMuito prazer ter você aqui!\n\n  Acabamos de receber seu contato e em breve um de nossos\ncolaboradores iniciará seu atendimento.\n\nObrigado";
 
 const contem = (texto: string): EntradaIgnorada => ({ texto, modo: "contem" });
-const regex = (texto: string): EntradaIgnorada => ({ texto, modo: "regex" });
 
 describe("casamento — modo `contem`", () => {
   it("casa o aviso real mesmo com espaços e quebras de linha espalhados", () => {
@@ -58,47 +56,10 @@ describe("casamento — modo `contem`", () => {
   });
 });
 
-describe("casamento — modo `regex`", () => {
-  it("casa com a flag de caixa e espaços normalizados", () => {
-    expect(mensagemDoAparelhoIgnorada([regex("acabamos de receber seu contato.*colaboradores")], AVISO_REAL)).toBe(true);
-    expect(mensagemDoAparelhoIgnorada([regex("^olá, muito prazer")], AVISO_REAL)).toBe(true);
-  });
-
-  it("não casa o que o padrão não descreve", () => {
-    expect(mensagemDoAparelhoIgnorada([regex("^acabamos")], AVISO_REAL)).toBe(false);
-  });
-
-  it("padrão que não compila nunca ignora (e não lança)", () => {
-    expect(mensagemDoAparelhoIgnorada([regex("(")], AVISO_REAL)).toBe(false);
-  });
-
-  it("só olha o começo de um corpo enorme (teto de comparação)", () => {
+describe("casamento — teto de comparação", () => {
+  it("só olha o começo de um corpo enorme", () => {
     const enorme = `${"a".repeat(5000)} acabamos de receber seu contato`;
     expect(mensagemDoAparelhoIgnorada([contem("acabamos de receber seu contato")], enorme)).toBe(false);
-  });
-});
-
-describe("recusarRegex — padrão que travaria a ingestão", () => {
-  it.each(["(a+)+$", "(.*)*x", "(\\w+\\s?)*", "(a|b+){2,}", "(x+x+)+y", "(a)\\1"])("recusa %s", (padrao) => {
-    expect(recusarRegex(padrao)).not.toBeNull();
-  });
-
-  it.each(["acabamos de receber seu contato", "^olá.*obrigado$", "contato (novo|antigo)", "\\d{2,4} mensagens"])(
-    "aceita %s",
-    (padrao) => {
-      expect(recusarRegex(padrao)).toBeNull();
-    },
-  );
-
-  it("recusa inválida e longa demais", () => {
-    expect(recusarRegex("(")).toMatch(/inválida/);
-    expect(recusarRegex("a".repeat(301))).toMatch(/longa/);
-  });
-
-  it("o padrão perigoso recusado não leva tempo nenhum para testar (a defesa é recusar, não medir)", () => {
-    const t0 = Date.now();
-    recusarRegex("(a+)+$");
-    expect(Date.now() - t0).toBeLessThan(50);
   });
 });
 
@@ -121,13 +82,11 @@ describe("schema de gravação", () => {
     expect(mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({ ignorar: muitas }).success).toBe(false);
   });
 
-  it("recusa regex perigosa com o motivo na entrada", () => {
-    const r = mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({ ignorar: [{ texto: "(a+)+$", modo: "regex" }] });
-    expect(r.success).toBe(false);
-    expect(r.error?.issues[0]?.message).toMatch(/pode travar/);
+  it("recusa o modo `regex`: nesta entrega só existe `contem`", () => {
+    expect(mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({ ignorar: [{ texto: "^olá", modo: "regex" }] }).success).toBe(false);
   });
 
-  it("recusa entrada repetida (mesmo texto normalizado e modo)", () => {
+  it("recusa entrada repetida (mesmo texto normalizado)", () => {
     const r = mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({
       ignorar: [{ texto: "Acabamos  de receber" }, { texto: "acabamos de receber" }],
     });
@@ -142,12 +101,12 @@ describe("lerMensagensDoAparelhoIgnoradas — leitor tolerante do metadata", () 
     expect(lerMensagensDoAparelhoIgnoradas({ [CHAVE_MENSAGENS_DO_APARELHO_IGNORADAS]: "texto" })).toEqual([]);
   });
 
-  it("descarta a entrada ilegível e a regex que a gravação recusaria, e fica com o resto", () => {
+  it("descarta a entrada ilegível e a de modo que a gravação recusa (ex.: `regex` gravada antes), e fica com o resto", () => {
     const lida = lerMensagensDoAparelhoIgnoradas({
       [CHAVE_MENSAGENS_DO_APARELHO_IGNORADAS]: [
         { texto: "ok", modo: "contem" },
         { texto: 42 },
-        { texto: "(a+)+$", modo: "regex" },
+        { texto: "acabamos", modo: "regex" },
         null,
         { texto: "outro" },
       ],

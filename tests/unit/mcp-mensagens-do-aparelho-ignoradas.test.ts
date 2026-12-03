@@ -2,8 +2,8 @@
  * crm_get_ignored_device_messages / crm_set_ignored_device_messages — a lista de textos do aparelho que a IA
  * ignora, por canal, configurável pelo MCP (o mesmo schema e a mesma gravação da rota REST).
  *
- * Prova: leitura e gravação filtram pela organização do CONTEXTO (nunca do input), a regex que travaria a
- * ingestão é recusada, lista vazia desliga, a auditoria leva contagens e não o texto, e as duas capacidades são
+ * Prova: leitura e gravação filtram pela organização do CONTEXTO (nunca do input), a entrada inválida
+ * é recusada pelo mesmo schema da rota, lista vazia desliga, a auditoria leva contagens e não o texto, e as duas capacidades são
  * de administrador, `apenasHumano` — um agente de IA não decide quando a própria automação se cala.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -64,7 +64,7 @@ describe("crm_set_ignored_device_messages", () => {
   it("grava pela RPC atômica com a organização do CONTEXTO e audita só contagens", async () => {
     const { ctx, rpc } = ctxCom({});
     const out = await crmSetIgnoredDeviceMessages.handler(
-      { channel_session_id: CANAL, ignorar: [{ texto: ` ${AVISO} `, modo: "contem" }, { texto: "^olá.*obrigado$", modo: "regex" }] },
+      { channel_session_id: CANAL, ignorar: [{ texto: ` ${AVISO} `, modo: "contem" }, { texto: "Obrigado", modo: "contem" }] },
       ctx,
     );
     expect(rpc).toHaveBeenCalledWith("fn_configurar_mensagens_do_aparelho_ignoradas", {
@@ -72,7 +72,7 @@ describe("crm_set_ignored_device_messages", () => {
       p_canal: CANAL,
       p_lista: [
         { texto: AVISO, modo: "contem" },
-        { texto: "^olá.*obrigado$", modo: "regex" },
+        { texto: "Obrigado", modo: "contem" },
       ],
     });
     expect(out).toMatchObject({ channel_session_id: CANAL });
@@ -82,17 +82,17 @@ describe("crm_set_ignored_device_messages", () => {
         organizationId: ORG,
         resourceId: CANAL,
         actorApiTokenId: "tok-1",
-        metadata: { entries_count: 2, regex_count: 1, via: "mcp" },
+        metadata: { entries_count: 2, via: "mcp" },
       }),
     );
     expect(JSON.stringify(vi.mocked(audit).mock.calls)).not.toContain(AVISO);
   });
 
-  it("recusa a regex que travaria a ingestão, sem gravar", async () => {
+  it("recusa entrada inválida pelo mesmo schema da rota, sem gravar", async () => {
     const { ctx, rpc } = ctxCom({});
     await expect(
-      crmSetIgnoredDeviceMessages.handler({ channel_session_id: CANAL, ignorar: [{ texto: "(a+)+$", modo: "regex" }] }, ctx),
-    ).rejects.toThrow(/pode travar/);
+      crmSetIgnoredDeviceMessages.handler({ channel_session_id: CANAL, ignorar: [{ texto: "   ", modo: "contem" }] }, ctx),
+    ).rejects.toThrow(/Escreva o texto/);
     expect(rpc).not.toHaveBeenCalled();
   });
 

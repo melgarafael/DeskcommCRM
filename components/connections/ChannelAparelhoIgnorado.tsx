@@ -14,7 +14,6 @@ import {
   MAX_TEXTO_DA_ENTRADA,
   mensagensDoAparelhoIgnoradasUpdateSchema,
   type EntradaIgnorada,
-  type ModoDeCasamento,
 } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
 
 interface Lista {
@@ -151,17 +150,6 @@ function Formulario({ channelId, inicial, onClose }: { channelId: string; inicia
               placeholder={t("Ex.: Acabamos de receber seu contato")}
               onChange={(e) => mudar(i, { texto: e.target.value })}
             />
-            <Label htmlFor={`${id}-modo-${i}`}>{t("Como comparar")}</Label>
-            <select
-              id={`${id}-modo-${i}`}
-              className="h-9 rounded-md border bg-background px-2 text-sm"
-              value={linha.modo}
-              disabled={busy}
-              onChange={(e) => mudar(i, { modo: e.target.value as ModoDeCasamento })}
-            >
-              <option value="contem">{t("A mensagem contém o texto")}</option>
-              <option value="regex">{t("Expressão regular")}</option>
-            </select>
             <div>
               <Button
                 variant="ghost"

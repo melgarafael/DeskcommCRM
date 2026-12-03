@@ -48,14 +48,15 @@ export const CHAVE_MENSAGENS_DO_APARELHO_IGNORADAS = "mensagens_do_aparelho_igno
 export const MAX_ENTRADAS_IGNORADAS = 20;
 /** Teto de caracteres do texto de uma entrada. O mesmo teto vive na RPC. */
 export const MAX_TEXTO_DA_ENTRADA = 300;
-/**
- * Quanto do corpo da mensagem entra na comparação. O aviso real tem poucas linhas;
- * limitar a entrada é metade da defesa contra regex lenta (a outra metade é a
- * recusa de padrão com repetição aninhada, abaixo).
- */
+/** Quanto do corpo da mensagem entra na comparação. O aviso real tem poucas linhas. */
 const MAX_CORPO_COMPARADO = 2000;
 
-export const MODOS_DE_CASAMENTO = ["contem", "regex"] as const;
+/**
+ * Só `contem`, de propósito: cobre o aviso automático, que é o caso real. Um modo
+ * `regex` ficou fora desta entrega e pode voltar num motor com tempo limite; o campo
+ * `modo` fica para isso, e uma entrada de outro modo é descartada na leitura.
+ */
+export const MODOS_DE_CASAMENTO = ["contem"] as const;
 export type ModoDeCasamento = (typeof MODOS_DE_CASAMENTO)[number];
 
 export interface EntradaIgnorada {
@@ -72,32 +73,6 @@ export function normalizarParaCasar(texto: string): string {
   return texto.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
 }
 
-/**
- * Repetição aninhada — `(a+)+`, `(.*)*`, `(\w+\s?)*`: a forma clássica de backtracking
- * exponencial. O motor de regex do JS não tem prazo, então o padrão é recusado na
- * GRAVAÇÃO. Heurística deliberadamente conservadora: recusa também alguns padrões
- * inofensivos, e o operador reescreve — o preço de uma regex que trava a ingestão do
- * canal é maior que o de uma recusa.
- *
- * Também recusa referência de volta (`\1`), que o motor resolve com backtracking.
- */
-const REPETICAO_ANINHADA = /\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*[+*{]/u;
-const REFERENCIA_DE_VOLTA = /\\[1-9]|\\k</u;
-
-/** Devolve o motivo da recusa (em português, para a tela) ou `null` se o padrão serve. */
-export function recusarRegex(padrao: string): string | null {
-  if (padrao.length > MAX_TEXTO_DA_ENTRADA) return "Expressão regular longa demais.";
-  if (REPETICAO_ANINHADA.test(padrao) || REFERENCIA_DE_VOLTA.test(padrao)) {
-    return "Expressão regular com repetição dentro de repetição ou referência de volta — pode travar. Simplifique.";
-  }
-  try {
-    new RegExp(padrao, "iu");
-  } catch {
-    return "Expressão regular inválida.";
-  }
-  return null;
-}
-
 const entradaSchema = z
   .object({
     texto: z
@@ -106,23 +81,18 @@ const entradaSchema = z
       .pipe(z.string().min(1, "Escreva o texto.").max(MAX_TEXTO_DA_ENTRADA, "Texto longo demais.")),
     modo: z.enum(MODOS_DE_CASAMENTO).default("contem"),
   })
-  .strict()
-  .superRefine((entrada, ctx) => {
-    if (entrada.modo !== "regex") return;
-    const motivo = recusarRegex(entrada.texto);
-    if (motivo) ctx.addIssue({ code: "custom", path: ["texto"], message: motivo });
-  });
+  .strict();
 
 /** O corpo que a rota e a ferramenta MCP aceitam. `.strict()`: chave desconhecida é erro. */
 export const mensagensDoAparelhoIgnoradasUpdateSchema = z
   .object({ ignorar: z.array(entradaSchema).max(MAX_ENTRADAS_IGNORADAS) })
   .strict()
   .superRefine((corpo, ctx) => {
-    // Duas entradas iguais (mesmo texto normalizado e modo) são ruído e esconderiam
-    // qual delas a pessoa quis tirar.
+    // Duas entradas iguais (mesmo texto normalizado) são ruído e esconderiam qual
+    // delas a pessoa quis tirar.
     const vistos = new Set<string>();
     for (const [i, e] of corpo.ignorar.entries()) {
-      const chave = `${e.modo}:${e.modo === "contem" ? normalizarParaCasar(e.texto) : e.texto}`;
+      const chave = normalizarParaCasar(e.texto);
       if (vistos.has(chave)) {
         ctx.addIssue({ code: "custom", path: ["ignorar", i], message: "Entrada repetida." });
       }
@@ -135,8 +105,8 @@ export type MensagensDoAparelhoIgnoradasUpdate = z.infer<typeof mensagensDoApare
 /**
  * Lê a lista do `metadata` do canal. TOLERANTE: o que está gravado pode ter vindo de
  * uma versão futura ou de uma edição à mão — entrada ilegível é descartada, nunca
- * lança. Uma entrada regex que hoje seria recusada também é descartada (a ingestão
- * não pode rodar um padrão que a gravação recusaria).
+ * lança. Uma entrada de modo que esta versão não aceita (ex.: `regex`) também é
+ * descartada: a ingestão não roda o que a gravação recusaria.
  */
 export function lerMensagensDoAparelhoIgnoradas(metadata: unknown): EntradaIgnorada[] {
   if (metadata === null || typeof metadata !== "object") return [];
@@ -154,28 +124,14 @@ export function lerMensagensDoAparelhoIgnoradas(metadata: unknown): EntradaIgnor
  * O corpo casa com alguma entrada? Pura e síncrona.
  *
  * `contem`: o texto normalizado da entrada está dentro do corpo normalizado.
- * `regex`: padrão com a flag `i`, contra o corpo com os espaços já normalizados mas
- * a caixa ORIGINAL — a caixa é da flag, e passar o texto em minúsculas faria o
- * padrão do operador (ex.: `[A-Z]`) valer sobre um texto que ele não vê.
  */
 export function mensagemDoAparelhoIgnorada(lista: readonly EntradaIgnorada[], corpo: string | null | undefined): boolean {
   if (lista.length === 0 || !corpo) return false;
-  const aparado = corpo.slice(0, MAX_CORPO_COMPARADO);
-  const normalizado = normalizarParaCasar(aparado);
-  const comEspacosNormalizados = aparado.normalize("NFC").replace(/\s+/gu, " ").trim();
-  for (const entrada of lista) {
-    if (entrada.modo === "contem") {
-      const alvo = normalizarParaCasar(entrada.texto);
-      if (alvo.length > 0 && normalizado.includes(alvo)) return true;
-      continue;
-    }
-    try {
-      if (new RegExp(entrada.texto, "iu").test(comEspacosNormalizados)) return true;
-    } catch {
-      // Padrão que não compila não ignora nada.
-    }
-  }
-  return false;
+  const normalizado = normalizarParaCasar(corpo.slice(0, MAX_CORPO_COMPARADO));
+  return lista.some((entrada) => {
+    const alvo = normalizarParaCasar(entrada.texto);
+    return alvo.length > 0 && normalizado.includes(alvo);
+  });
 }
 
 /** O motivo que vai no `audit` (`pausa_pulada`) quando o aviso é ignorado. */

@@ -60,16 +60,11 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
       "Escreva o texto.": t("Escreva o texto."),
       "Texto longo demais.": t("Texto longo demais."),
       "Entrada repetida.": t("Entrada repetida."),
-      "Expressão regular longa demais.": t("Expressão regular longa demais."),
-      "Expressão regular inválida.": t("Expressão regular inválida."),
-      "Expressão regular com repetição dentro de repetição ou referência de volta — pode travar. Simplifique.": t(
-        "Expressão regular com repetição dentro de repetição ou referência de volta — pode travar. Simplifique.",
-      ),
     };
     const motivo = parsed.error.issues[0]?.message;
     return fail(
       "validation_failed",
-      (motivo && frases[motivo]) || t("Use até 20 entradas, cada uma com texto e modo \"contem\" ou \"regex\"."),
+      (motivo && frases[motivo]) || t("Use até 20 entradas, cada uma com um texto."),
       422,
       { requestId, details: parsed.error.flatten() },
     );
@@ -89,10 +84,7 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
     resourceId: id,
     requestId,
     // Contagens, nunca os textos: o padrão pode carregar nome de cliente ou de campanha.
-    metadata: {
-      entries_count: parsed.data.ignorar.length,
-      regex_count: parsed.data.ignorar.filter((e) => e.modo === "regex").length,
-    },
+    metadata: { entries_count: parsed.data.ignorar.length },
   });
   return ok(parsed.data, { requestId });
 }
