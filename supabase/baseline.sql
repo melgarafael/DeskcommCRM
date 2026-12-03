@@ -94789,3 +94789,18 @@ alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
 notify pgrst, 'reload schema';
+
+-- ---- agente da etapa do funil (migration 9626) ----
+-- Espelho de supabase/migrations/20261203150000_9626_agente_da_etapa.sql.
+-- Coluna aditiva + chave estrangeira composta (mesma organização), idempotentes. Sem backfill: nulo = como antes.
+alter table public.crm_stages
+  add column if not exists agent_id uuid;
+do $$ begin
+  alter table public.crm_stages
+    add constraint crm_stages_agent_mesma_org
+    foreign key (organization_id, agent_id)
+    references public.ai_agents (organization_id, id)
+    on delete set null (agent_id);
+exception when duplicate_object then null; end $$;
+comment on column public.crm_stages.agent_id is
+  'Agente de IA que passa a atender a conversa do contato quando um negócio entra nesta etapa (A15). Nulo = a etapa não troca o agente: o roteador decide, como sempre.';

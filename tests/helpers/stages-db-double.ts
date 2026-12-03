@@ -47,6 +47,7 @@ export interface StageRow {
    */
   win_probability?: number | null;
   avisar_na_central?: boolean;
+  agent_id?: string | null;
   /**
    * O CRITÉRIO da etapa (#4836), a coluna que o agente lê por
    * `crm_list_stages`. Declarada aqui porque os testes do caminho

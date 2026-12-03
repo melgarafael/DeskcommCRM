@@ -653,6 +653,48 @@ describe("StagesSection — a etapa que avisa na Central (migration 0440)", () =
   });
 });
 
+describe("StagesSection — o agente que atende em cada etapa (A15)", () => {
+  const AGENTES = [
+    { id: "ag-curadoria", name: "Curadoria" },
+    { id: "ag-acompanhamento", name: "Acompanhamento" },
+  ];
+  function servidor(etapas: EtapaDoFunil[] = ETAPAS) {
+    vi.mocked(apiClient.get).mockImplementation(async (rota: string) =>
+      String(rota).includes("/api/v1/ai/agents") ? { data: AGENTES } : { data: estado({}, etapas) },
+    );
+  }
+
+  it("a etapa sem agente mostra «O roteador decide» e escolher um agente manda só `agent_id` dessa etapa", async () => {
+    const user = userEvent.setup();
+    servidor();
+    vi.mocked(apiClient.patch).mockResolvedValue({ data: { etapas: [] } });
+    montar();
+    const seletor = await screen.findByTestId("agente-e2");
+    expect(seletor).toHaveTextContent("O roteador decide");
+
+    await user.click(seletor);
+    await user.click(await screen.findByRole("option", { name: "Curadoria" }));
+    await waitFor(() => expect(apiClient.patch).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.patch).mock.calls[0]![0]).toContain("/stages/e2");
+    expect(vi.mocked(apiClient.patch).mock.calls[0]![1]).toEqual({ agent_id: "ag-curadoria" });
+  });
+
+  it("a etapa que já tem agente o mostra, e voltar para «O roteador decide» manda `agent_id: null`", async () => {
+    const user = userEvent.setup();
+    servidor(ETAPAS.map((e) => (e.id === "e2" ? { ...e, agent_id: "ag-acompanhamento" } : e)));
+    vi.mocked(apiClient.patch).mockResolvedValue({ data: { etapas: [] } });
+    montar();
+    const seletor = await screen.findByTestId("agente-e2");
+    expect(seletor).toHaveTextContent("Acompanhamento");
+    expect(screen.getByTestId("agente-e1")).toHaveTextContent("O roteador decide");
+
+    await user.click(seletor);
+    await user.click(await screen.findByRole("option", { name: "O roteador decide" }));
+    await waitFor(() => expect(apiClient.patch).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.patch).mock.calls[0]![1]).toEqual({ agent_id: null });
+  });
+});
+
 describe("StagesSection — a janela de esfriando, em dias e horas (#1532)", () => {
   /** A primeira etapa, já com uma janela gravada (ou sem nenhuma). */
   function comJanela(horas: number | null) {
