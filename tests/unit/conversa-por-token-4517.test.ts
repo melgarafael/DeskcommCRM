@@ -31,9 +31,10 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/inbox/atividade-de-comando", () => ({
   registrarTrocaDeComando: vi.fn(async () => undefined),
 }));
-vi.mock("@/lib/escalacao/retomada", () => ({
-  devolverAtendimentoAoAgente: vi.fn(),
-}));
+vi.mock("@/lib/escalacao/retomada", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/escalacao/retomada")>();
+  return { ...actual, devolverAtendimentoAoAgente: vi.fn() };
+});
 
 const adminRpc = vi.fn();
 /**
@@ -449,7 +450,11 @@ describe("#4517 entrega 2 — retomar por token não solta o dono", () => {
     const r = await crmResumeAi.handler({ conversation_id: CONVERSA }, { ...(ctxToken() as object), supabase: b.cliente } as never);
 
     expect(r).toMatchObject({ reactivated: true, automacao_liberada: true, motivo_bloqueio: null });
-    expect(b.atualizacoes[0]?.payload).toEqual({ bot_silenced_until: null });
+    expect(b.atualizacoes[0]?.payload).toMatchObject({ bot_silenced_until: null });
+    // #5568: o token também deixa o piso da amostra do #4714.
+    expect(b.atualizacoes[0]?.payload.metadata).toMatchObject({
+      ia_retomada: { por: "automatica" },
+    });
   });
 
   it("contato marcado como sempre atendimento humano: o automático segue vetado", async () => {
