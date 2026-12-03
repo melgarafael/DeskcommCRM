@@ -96,7 +96,7 @@ interface DbOpts {
    */
   semColunaArquivada?: boolean;
   /** Erro do banco na n-ésima escrita (1-based), como o PostgREST devolveria. */
-  writeError?: (n: number) => { code?: string; message?: string } | null;
+  writeError?: (n: number) => { code?: string; message?: string; status?: number } | null;
 }
 
 function canalOficial(over: Linha = {}): Linha {
@@ -208,13 +208,13 @@ function makeDb(opts: DbOpts = {}): Registro {
         && this.negados.every(([c, v]) => (l[c] ?? null) !== v));
     }
 
-    private executar(): { data: unknown; error: unknown } {
+    private executar(): { data: unknown; error: unknown; status?: number } {
       const ausente = this.semColuna();
 
       if (this.op === "select") {
-        if (ausente) return { data: null, error: ausente };
+        if (ausente) return { data: null, error: ausente, status: 400 };
         const achadas = this.casam();
-        return { data: this.unica ? (achadas[0] ?? null) : achadas, error: null };
+        return { data: this.unica ? (achadas[0] ?? null) : achadas, error: null, status: 200 };
       }
 
       nEscritas += 1;
@@ -225,24 +225,24 @@ function makeDb(opts: DbOpts = {}): Registro {
         patch: this.patch ?? {},
         recusada: erro !== null,
       });
-      if (erro) return { data: null, error: erro };
+      if (erro) return { data: null, error: erro, status: (erro as { status?: number }).status };
 
       if (this.op === "insert") {
         const nova = { id: "canal-novo", ...(this.patch ?? {}) };
         linhas.push(nova);
-        return { data: nova, error: null };
+        return { data: nova, error: null, status: 201 };
       }
       // As linhas casam ANTES do patch: aplicar primeiro mudaria o que casa.
       const casadas = this.casam();
       for (const l of casadas) Object.assign(l, this.patch);
       // `update().select()` devolve as linhas afetadas, como o PostgREST. Sem
       // `select()`, nada — é o que os chamadores antigos esperam.
-      if (!this.colunas) return { data: null, error: null };
-      return { data: this.unica ? (casadas[0] ?? null) : casadas, error: null };
+      if (!this.colunas) return { data: null, error: null, status: 204 };
+      return { data: this.unica ? (casadas[0] ?? null) : casadas, error: null, status: 200 };
     }
 
     then<R1 = unknown, R2 = never>(
-      onOk?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
+      onOk?: ((v: { data: unknown; error: unknown; status?: number }) => R1 | PromiseLike<R1>) | null,
       onErr?: ((r: unknown) => R2 | PromiseLike<R2>) | null,
     ): PromiseLike<R1 | R2> {
       return Promise.resolve(this.executar()).then(onOk, onErr);
@@ -684,7 +684,7 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — falha ao gravar o est
     authOk();
     const db = makeDb({
       sessions: [canalQr({ status: "STOPPED" })],
-      writeError: (n) => (n === 1 ? { code: CODIGO_DO_BANCO, message: MENSAGEM_DO_BANCO } : null),
+      writeError: (n) => (n === 1 ? { code: CODIGO_DO_BANCO, message: MENSAGEM_DO_BANCO, status: 500 } : null),
     });
     const waha = transporteOk();
     const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
@@ -714,7 +714,9 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — falha ao gravar o est
 
     const registro = vi.mocked(logger.error).mock.calls.find(([, contexto]) => contexto?.code === CODIGO_DO_BANCO);
     expect(registro).toBeTruthy();
-    expect(registro?.[1]).toEqual(expect.objectContaining({ requestId, code: CODIGO_DO_BANCO }));
+    expect(registro?.[1]).toEqual(
+      expect.objectContaining({ requestId, status: 500, code: CODIGO_DO_BANCO }),
+    );
     const texto = String(registro?.[1]?.message ?? "");
     expect(texto).toContain("violates check constraint");
     expect(texto).not.toContain("98765-4321");
@@ -722,8 +724,8 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — falha ao gravar o est
   });
 
   const casosSemDiagnostico = [
-    ["corpo vazio do gateway (522)", { message: "" }],
-    ["JSON sem message (503)", { message: undefined }],
+    ["corpo vazio do gateway (522)", { message: "", status: 522 }],
+    ["JSON sem message (503)", { message: undefined, status: 503 }],
   ] as const;
 
   for (const [nome, erro] of casosSemDiagnostico) {
@@ -744,7 +746,12 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — falha ao gravar o est
       expect(corpo.error.message).toContain("salvar o estado da conexão");
       const registro = vi.mocked(logger.error).mock.calls.find(([, contexto]) => contexto?.code === "sem_codigo");
       expect(registro?.[1]).toEqual(
-        expect.objectContaining({ requestId, code: "sem_codigo", message: "sem mensagem do banco" }),
+        expect.objectContaining({
+          requestId,
+          status: erro.status,
+          code: "sem_codigo",
+          message: "sem mensagem do banco",
+        }),
       );
       expect(patchDe(db, 1)).toMatchObject({
         status: "FAILED",

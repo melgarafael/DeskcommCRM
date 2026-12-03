@@ -207,7 +207,7 @@ export async function POST(
       : waha.startSession(nomeParaOTransporte))) as { status?: string };
     const nextStatus = remote.status ?? "STARTING";
     const patch = { status: nextStatus, status_reason: null, last_status_change_at: new Date().toISOString(), consecutive_health_fails: 0 };
-    const { error: syncError } = await supabase.from("channel_sessions").update(patch).eq("organization_id", activeOrg.orgId).eq("id", id);
+    const { error: syncError, status: syncStatus } = await supabase.from("channel_sessions").update(patch).eq("organization_id", activeOrg.orgId).eq("id", id);
 
     if (syncError) {
       // O code/message do PostgREST são o que o dono da instalação precisa para
@@ -226,6 +226,7 @@ export async function POST(
           : "sem mensagem do banco";
       logger.error("[reconnect] falha ao salvar o estado da conexão", {
         requestId,
+        status: syncStatus,
         code: codigo,
         message: mensagem,
       });
