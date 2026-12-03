@@ -10,11 +10,12 @@ comando do MCP só limpava o silêncio e não gravava esse marco: a conversa vol
 a ser calada no turno seguinte, com as mesmas mensagens do robô que causaram o
 primeiro silêncio.
 
-Agora os três caminhos gravam o mesmo marco, na mesma escrita que limpa o
-silêncio. O marco só é gravado quando havia silêncio vigente para limpar; repetir
-a chamada não move o horário, e silêncio já vencido não cria um marco novo. O
-contato marcado como sempre atendimento humano (`contacts.ai_opt_out`) também
-passa a aparecer como bloqueio na resposta da integração, em vez de "automação
-liberada".
+Agora a retomada por token e pelo comando do MCP grava o mesmo marco que a tela,
+na mesma escrita que limpa o silêncio. No caminho por integração, o marco só é
+gravado quando havia silêncio vigente para limpar; depois de uma primeira
+retomada concluída, repetir a chamada não move o horário, e silêncio já vencido
+não cria um marco novo. O contato marcado como sempre atendimento humano
+(`contacts.ai_opt_out`) também passa a aparecer como bloqueio na resposta da
+integração, em vez de "automação liberada".
 
 Contribuição de @yunshu0909, a partir da issue #5568.
