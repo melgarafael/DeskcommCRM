@@ -468,6 +468,7 @@ export const ApiErrorCodes = {
 
   base_publica_nao_configurada: "base_publica_nao_configurada", // 503: NEXT_PUBLIC_APP_URL ausente, placeholder ou da própria máquina — o webhook único da instalação não é registrado
   waha_error: "waha_error",
+  connection_sync_failed: "connection_sync_failed", // 502: o WAHA subiu a sessão, mas o CRM não gravou o estado em channel_sessions
   channel_unavailable: "channel_unavailable", // 502: o transporte do canal não respondeu (ex.: listar grupos com a sessão fora de WORKING)
   // 409: a agenda do aparelho não é entregue com o store da sessão desligado
   // (a opção "Guardar o histórico anterior à vinculação"). Código próprio, e

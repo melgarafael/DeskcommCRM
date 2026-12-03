@@ -34,6 +34,8 @@ const COM_ELA: readonly string[] = IDS_DE_PROVEDOR;
 const SEM_ELA: readonly string[] = IDS_DE_PROVEDOR.filter((id) => id !== PROVEDOR_POR_ASSINATURA);
 
 async function opcoesDoEditor(provedoresOferecidos?: readonly string[]) {
+  // O clique em "Abrir configurações avançadas" fica guardado no navegador; cada caso começa do zero.
+  window.localStorage.removeItem("agente-configuracao-avancada");
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { container } = render(
     <QueryClientProvider client={qc}>
@@ -46,6 +48,8 @@ async function opcoesDoEditor(provedoresOferecidos?: readonly string[]) {
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
+  // Agente novo abre no modo simples (doc 434): o campo medido aqui é do avançado.
+  await user.click(screen.getAllByRole("button", { name: "Abrir configurações avançadas" })[0]!);
   await user.click(container.querySelector("#provider") as HTMLElement);
   const lista = await screen.findByRole("listbox");
   return within(lista)

@@ -36,6 +36,7 @@ import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
 import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
   variaveisIncompletas,
@@ -499,22 +500,14 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
-        {canalDeEmail && (
-          <div className="space-y-2">
-            <Label htmlFor="assunto">{t("Assunto do e-mail")}</Label>
-            <Input
-              id="assunto"
-              value={assunto}
-              onChange={(e) => setAssunto(e.target.value)}
-              maxLength={150}
-              placeholder={t("Escreva o assunto do e-mail: é ele que o cliente vê antes de abrir.")}
-            />
-            <p className="text-sm text-muted-foreground">
-              {t("Até 150 caracteres: o cliente de e-mail corta o resto.")}
-            </p>
-          </div>
-        )}
-        {ehOficial ? (
+        {canalDeEmail ? (
+          <ConteudoDoEmail
+            assunto={assunto}
+            onAssunto={setAssunto}
+            texto={texto}
+            onTexto={setTexto}
+          />
+        ) : ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
             provider={providerDoCanal}
@@ -524,15 +517,11 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         ) : (
           <>
             <Textarea
-              rows={canalDeEmail ? 12 : 6}
+              rows={6}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
-              placeholder={
-                canalDeEmail
-                  ? t("Escreva o corpo do e-mail.")
-                  : t("Escreva como você falaria com uma pessoa só.")
-              }
-              aria-label={canalDeEmail ? t("Corpo do e-mail (texto puro)") : t("Texto da mensagem")}
+              placeholder={t("Escreva como você falaria com uma pessoa só.")}
+              aria-label={t("Texto da mensagem")}
             />
             {!canalDeEmail && <ArquivoDaCampanha valor={midia} onChange={setMidia} />}
             <PreviaComValores texto={texto} fonte="campanha" />
