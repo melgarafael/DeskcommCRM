@@ -12,8 +12,9 @@
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { definirOrgDaAba, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { parseCsv } from "@/lib/contacts/csv";
 
 import type { FunilDaLista } from "../_client";
@@ -64,12 +65,20 @@ function ok(dados: number, erros: ResumoDaImportacao["erros"] = []): Response {
   return new Response(JSON.stringify({ data }), { status: 200 });
 }
 
-async function abrirEEnviar(arquivo: File, onImportado = vi.fn()) {
-  render(<ImportarLeads funis={FUNIS} onImportado={onImportado} />);
+async function abrirEEnviar(arquivo: File, onImportado = vi.fn(), funis = FUNIS) {
+  render(<ImportarLeads funis={funis} onImportado={onImportado} />);
   await userEvent.click(screen.getByTestId("abrir-importar-leads"));
   await userEvent.upload(screen.getByTestId("arquivo-de-leads"), arquivo);
   return onImportado;
 }
+
+beforeAll(() => {
+  // O Radix Select pede APIs de ponteiro que o jsdom não tem.
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+});
 
 describe("ImportarLeads — planilha em lotes", () => {
   const fetchMock = vi.fn<typeof fetch>();
@@ -77,7 +86,82 @@ describe("ImportarLeads — planilha em lotes", () => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    definirOrgDaAba(null);
+  });
+
+  it("cada lote leva a organização da aba, como as mutações do apiClient", async () => {
+    definirOrgDaAba({ orgId: "org-a", nome: null, idioma: null });
+    fetchMock.mockImplementation(async (_url, init) => ok((await lerChamada(init)).dados));
+
+    await abrirEEnviar(planilha(1000));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get(HEADER_ORG_DA_ABA)).toBe("org-a");
+    }
+  });
+
+  it("depois de uma recusa, o funil continua escolhível e a importação vai para o novo", async () => {
+    const funis: FunilDaLista[] = [
+      ...FUNIS,
+      { ...FUNIS[0]!, id: "funil-2", name: "Pós-venda", slug: "pos-venda", is_default: false },
+    ];
+    const chamadas: Chamada[] = [];
+    fetchMock.mockImplementation(async (_url, init) => {
+      const c = await lerChamada(init);
+      chamadas.push(c);
+      if (c.pipelineId === "funil-1") {
+        return new Response(JSON.stringify({ error: { message: "Funil sem etapa aberta." } }), {
+          status: 422,
+        });
+      }
+      return ok(c.dados);
+    });
+    const usuario = userEvent.setup({ delay: null });
+
+    await abrirEEnviar(planilha(3), vi.fn(), funis);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Funil sem etapa aberta.");
+
+    const seletor = screen.getByRole("combobox");
+    expect(seletor).not.toBeDisabled();
+    await usuario.click(seletor);
+    await usuario.click(await screen.findByRole("option", { name: "Pós-venda" }));
+    expect(seletor).toHaveTextContent("Pós-venda");
+
+    await usuario.upload(screen.getByTestId("arquivo-de-leads"), planilha(3));
+    await waitFor(() =>
+      expect(screen.getByTestId("resumo-da-importacao")).toHaveTextContent("3 leads criados"),
+    );
+    expect(chamadas.map((c) => c.pipelineId)).toEqual(["funil-1", "funil-2"]);
+  });
+
+  it("trocar o funil depois de parar tira o Continuar: ele iria para o funil anterior", async () => {
+    const funis: FunilDaLista[] = [
+      ...FUNIS,
+      { ...FUNIS[0]!, id: "funil-2", name: "Pós-venda", slug: "pos-venda", is_default: false },
+    ];
+    let liberarPrimeiro: () => void = () => {};
+    const primeiroLiberado = new Promise<void>((r) => {
+      liberarPrimeiro = r;
+    });
+    fetchMock.mockImplementation(async (_url, init) => {
+      const c = await lerChamada(init);
+      if (fetchMock.mock.calls.length === 1) await primeiroLiberado;
+      return ok(c.dados);
+    });
+    const usuario = userEvent.setup({ delay: null });
+
+    await abrirEEnviar(planilha(1201), vi.fn(), funis);
+    await usuario.click(await screen.findByRole("button", { name: "Parar depois deste lote" }));
+    liberarPrimeiro();
+    expect(await screen.findByTestId("continuar-importacao")).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole("combobox"));
+    await usuario.click(await screen.findByRole("option", { name: "Pós-venda" }));
+    expect(screen.queryByTestId("continuar-importacao")).not.toBeInTheDocument();
+  });
 
   it("1.201 linhas: três requisições ao mesmo funil, resumo somado e erro na linha da planilha", async () => {
     const chamadas: Chamada[] = [];

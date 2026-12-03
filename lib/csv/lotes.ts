@@ -42,6 +42,16 @@ export interface Lote {
   linhasOriginais: number[];
 }
 
+/**
+ * A planilha não pôde ser dividida. `erro` é uma frase FIXA (a chave do
+ * dicionário — o chamador traduz); `complemento` é o dado que muda (número,
+ * tamanho) e vai colado depois da frase traduzida, fora da chave.
+ */
+export interface ErroDaPlanilha {
+  erro: string;
+  complemento?: string;
+}
+
 export interface PlanilhaEmLotes {
   cabecalho: string[];
   lotes: Lote[];
@@ -68,7 +78,7 @@ const bytesDe = (texto: string): number => new TextEncoder().encode(texto).lengt
 export function dividirEmLotes(
   texto: string,
   opcoes: { linhasPorLote?: number; bytesPorLote?: number } = {},
-): PlanilhaEmLotes | { erro: string } {
+): PlanilhaEmLotes | ErroDaPlanilha {
   const linhasPorLote = Math.min(opcoes.linhasPorLote ?? CSV_MAX_DATA_ROWS, CSV_MAX_DATA_ROWS);
   const bytesPorLote = Math.min(
     opcoes.bytesPorLote ?? CSV_MAX_BYTES - FOLGA_DE_BYTES,
@@ -107,7 +117,8 @@ export function dividirEmLotes(
     const custo = bytesDe(linha) + 1;
     if (bytesDoCabecalho + custo > bytesPorLote)
       return {
-        erro: `A linha ${rowNumber} é grande demais para importar. Reduza seu conteúdo e tente novamente.`,
+        erro: "Uma linha da planilha é grande demais para importar. Reduza o conteúdo dela e tente novamente. Linha:",
+        complemento: ` ${rowNumber}`,
       };
     if (atual.length >= linhasPorLote || (atual.length > 0 && bytes + custo > bytesPorLote))
       fechar();
@@ -126,9 +137,13 @@ export function dividirEmLotes(
  */
 export async function lerPlanilhaEmLotes(
   arquivo: Blob,
-): Promise<PlanilhaEmLotes | { erro: string }> {
+): Promise<PlanilhaEmLotes | ErroDaPlanilha> {
   if (arquivo.size > PLANILHA_MAX_BYTES) {
-    return { erro: `Arquivo maior que ${Math.floor(PLANILHA_MAX_BYTES / 1024 / 1024)}MB.` };
+    // Mesma chave das rotas de importação: a frase fixa, o tamanho à parte.
+    return {
+      erro: "Arquivo maior que ",
+      complemento: `${Math.floor(PLANILHA_MAX_BYTES / 1024 / 1024)}MB.`,
+    };
   }
   const decodificado = decodificarBytesDeTexto(await arquivo.arrayBuffer());
   if ("binario" in decodificado) {

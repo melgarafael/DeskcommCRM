@@ -69,7 +69,8 @@ describe("dividirEmLotes", () => {
 
   it("recusa uma linha que não cabe em um lote", () => {
     expect(dividirEmLotes("nome\n" + "x".repeat(100), { bytesPorLote: 50 })).toEqual({
-      erro: "A linha 2 é grande demais para importar. Reduza seu conteúdo e tente novamente.",
+      erro: "Uma linha da planilha é grande demais para importar. Reduza o conteúdo dela e tente novamente. Linha:",
+      complemento: " 2",
     });
   });
 

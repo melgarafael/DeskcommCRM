@@ -11780,8 +11780,11 @@ export const DICIONARIO: Traducoes = {
   "Importação interrompida.": { es: "Importación interrumpida." },
   "Ainda não enviadas: a partir da linha": { es: "Aún no enviadas: a partir de la fila" },
   "A importação parou a partir da linha": { es: "La importación se detuvo a partir de la fila" },
-  "Esse lote pode ter entrado em parte — confira o funil antes de continuar, para não duplicar negócios.": {
-    es: "Ese lote puede haber entrado en parte — revisa el embudo antes de continuar, para no duplicar negocios.",
+  "Não foi possível enviar o arquivo.": { es: "No se pudo enviar el archivo." },
+  "Resposta inesperada do servidor.": { es: "Respuesta inesperada del servidor." },
+  "O servidor não respondeu como esperado.": { es: "El servidor no respondió como se esperaba." },
+  "Uma linha da planilha é grande demais para importar. Reduza o conteúdo dela e tente novamente. Linha:": {
+    es: "Una fila de la hoja es demasiado grande para importar. Reduce su contenido e inténtalo de nuevo. Fila:",
   },
   "Um arquivo CSV com uma linha por lead. Os leads entram na primeira etapa aberta do funil escolhido. Planilhas grandes são enviadas em lotes de 500 linhas, automaticamente.": {
     es: "Un archivo CSV con una fila por lead. Los leads entran en la primera etapa abierta del embudo elegido. Las hojas grandes se envían en lotes de 500 filas, automáticamente.",

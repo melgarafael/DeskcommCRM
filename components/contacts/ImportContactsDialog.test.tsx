@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { definirOrgDaAba, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { parseCsv } from "@/lib/contacts/csv";
 import { ImportContactsDialog } from "./ImportContactsDialog";
 
@@ -51,7 +52,30 @@ describe("ImportContactsDialog — planilha em lotes", () => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    definirOrgDaAba(null);
+  });
+
+  it("cada lote leva a organização da aba, como as mutações do apiClient", async () => {
+    definirOrgDaAba({ orgId: "org-a", nome: null, idioma: null });
+    fetchMock.mockImplementation(async (_url, init) => {
+      const dados = (await linhasDoLote(init)).length - 1;
+      return resposta({
+        data: { total_linhas: dados, imported: dados, skipped_duplicates: 0, errors: [] },
+      });
+    });
+
+    montar();
+    await userEvent.upload(screen.getByLabelText("Arquivo CSV"), planilha(1000));
+    await userEvent.click(screen.getByRole("button", { name: "Importar" }));
+
+    await waitFor(() => expect(screen.getByText("Concluir")).toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get(HEADER_ORG_DA_ABA)).toBe("org-a");
+    }
+  });
 
   it("1.201 linhas: três requisições de 500, 500 e 201, e o resumo soma as três", async () => {
     const tamanhos: number[] = [];

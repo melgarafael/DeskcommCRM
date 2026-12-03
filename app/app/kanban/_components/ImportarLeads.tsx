@@ -15,6 +15,7 @@ import {
 import { ErrosDaImportacao } from "@/components/importacao/ErrosDaImportacao";
 import { ProgressoDosLotes } from "@/components/importacao/ProgressoDosLotes";
 import { useT } from "@/hooks/i18n/useT";
+import { HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 import {
   enviarEmLotes,
   FalhaDoLote,
@@ -86,9 +87,15 @@ export function ImportarLeads({
     const form = new FormData();
     form.append("file", new File([texto], "lote.csv", { type: "text/csv" }));
     form.append("pipeline_id", pipelineId);
+    // Fetch cru: o carimbo da organização da aba, que o `apiClient` poria, vai aqui.
+    const orgId = orgDaAba()?.orgId;
     let res: Response;
     try {
-      res = await fetch("/api/v1/leads/import", { method: "POST", body: form });
+      res = await fetch("/api/v1/leads/import", {
+        method: "POST",
+        body: form,
+        headers: orgId ? { [HEADER_ORG_DA_ABA]: orgId } : undefined,
+      });
     } catch {
       throw new FalhaDoLote(t("Não consegui enviar o arquivo."), null);
     }
@@ -176,7 +183,7 @@ export function ImportarLeads({
     setParouNoLote(null);
     const lida = await lerPlanilhaEmLotes(arquivo);
     if ("erro" in lida) {
-      setErro(t(lida.erro));
+      setErro(t(lida.erro) + (lida.complemento ?? ""));
       if (arquivoRef.current) arquivoRef.current.value = "";
       return;
     }
@@ -214,8 +221,14 @@ export function ImportarLeads({
               <Label htmlFor="funil-de-destino">{t("Funil de destino")}</Label>
               <Select
                 value={funilId}
-                onValueChange={setFunilId}
-                disabled={enviando || parouNoLote !== null}
+                onValueChange={(v) => {
+                  // Trocar o funil depois de uma parada é recomeçar: o "Continuar"
+                  // sairia para o funil da importação anterior, não o que a tela mostra.
+                  setFunilId(v);
+                  setParouNoLote(null);
+                  setParadaSegura(false);
+                }}
+                disabled={enviando}
               >
                 <SelectTrigger id="funil-de-destino">
                   <SelectValue />

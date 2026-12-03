@@ -12,6 +12,7 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 import { FalhaDoLote } from "@/lib/csv/lotes";
 import type { ApiErrorBody } from "@/lib/api/types";
 import { randomId } from "@/lib/random-id";
@@ -26,11 +27,16 @@ export interface ImportContactsResult {
 export async function enviarLoteDeContatos(texto: string): Promise<ImportContactsResult> {
   const form = new FormData();
   form.append("file", new File([texto], "lote.csv", { type: "text/csv" }));
+  // Fetch cru não passa pelo `apiClient`, que carimba a organização da aba:
+  // carimbamos aqui. Uma importação longa atravessa uma troca de organização
+  // feita em outra aba, e o lote seguinte deve ser recusado (409), não gravado
+  // na organização nova.
+  const orgId = orgDaAba()?.orgId;
   let res: Response;
   try {
     res = await fetch("/api/v1/contacts/import", {
       method: "POST",
-      headers: { "Idempotency-Key": randomId() },
+      headers: { "Idempotency-Key": randomId(), ...(orgId ? { [HEADER_ORG_DA_ABA]: orgId } : {}) },
       body: form,
       credentials: "same-origin",
     });
@@ -47,7 +53,7 @@ export async function enviarLoteDeContatos(texto: string): Promise<ImportContact
   }
   if (!res.ok) {
     const e = (parsed as ApiErrorBody | null)?.error;
-    throw new FalhaDoLote(e?.message ?? `HTTP ${res.status}`, res.status);
+    throw new FalhaDoLote(e?.message ?? "O servidor não respondeu como esperado.", res.status);
   }
   const data = (parsed as { data?: ImportContactsResult } | null)?.data;
   if (!data) throw new FalhaDoLote("Resposta inesperada do servidor.", res.status);

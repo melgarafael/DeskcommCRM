@@ -139,7 +139,7 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
     if (!file || enviando) return;
     const lida = await lerPlanilhaEmLotes(file);
     if ("erro" in lida) {
-      toast.error(t(lida.erro));
+      toast.error(t(lida.erro) + (lida.complemento ?? ""));
       return;
     }
     setPlanilha(lida);
