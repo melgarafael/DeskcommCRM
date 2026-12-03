@@ -598,7 +598,7 @@ export const TEMPLATES: readonly Template[] = [
     nome: "Grafite",
     categoria: "Sóbrio com destaque",
     descricao:
-      "Papel quente, menu grafite e um amarelo vivo só onde importa: o item ativo, os botões e os selos. Títulos geométricos em Sora, interface em Inter.",
+      "Papel quente, menu grafite e um acento amarelo: vivo no item ativo e no modo escuro; no modo claro, os botões e os selos ganham um tom mostarda para o texto seguir legível. Títulos geométricos em Sora, interface em Inter.",
     fonteTexto: "inter",
     fonteTitulo: "sora",
     forma: {
@@ -613,9 +613,11 @@ export const TEMPLATES: readonly Template[] = [
         // descolarem do papel sem precisar de sombra pesada.
         fundo: "#f4f3ef", superficie: "#fbfaf7", elevada: "#ecebe6",
         texto: "#121315", textoSuave: "#55575c", textoSutil: "#6e7075", borda: "#e2e0da", bordaForte: "#cfccc4",
-        // Amarelo como semente da ação: o gerador da marca deriva a rampa e
-        // escolhe o texto por cima (grafite) conferindo o contraste. O grafite
-        // não serve de semente — sem croma, o gerador o recusaria.
+        // Amarelo como semente da ação. O gerador da marca (lib/branding/contraste.ts)
+        // mede o acento como TEXTO sobre o papel e desloca a rampa até fechar 4,5:
+        // no modo claro isso escurece botões e selos para mostarda (#735A1A, texto
+        // branco); o amarelo vivo fica no item ativo do menu e no modo escuro.
+        // O grafite não serve de semente — sem croma, o gerador o recusaria.
         acento: "#ffc61a",
         casca: "#f4f3ef", cascaSutil: "#f4f3ef",
         conteudo: "transparent", conteudoSombra: "none", topo: "rgb(244 243 239 / 0.9)",
