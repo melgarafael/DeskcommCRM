@@ -62,7 +62,7 @@ const atendentesInputShape = {
 export const crmListAvailableAttendants: McpToolDefinition<typeof atendentesInputShape> = {
   name: "crm_list_available_attendants",
   description:
-    "Atendentes da org com is_available, capacity, capacity_unlimited (true = sem limite de conversas), current_load e can_take_now (disponível ∧ " +
+    "Atendentes da org com is_available, capacity, capacity_unlimited, current_load e can_take_now (disponível ∧ " +
     "com folga ∧ dentro do horário — mesmo predicado do worker de roteamento), mais `present` " +
     "e `last_signal_at`: se a pessoa está com a tela do CRM aberta agora. Presença é SÓ " +
     "informação — quem pode receber é o can_take_now. Use ANTES de escalar: com zero elegíveis " +
