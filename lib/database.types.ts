@@ -3431,6 +3431,98 @@ export type Database = {
           },
         ];
       };
+      calendar_appointment_outlook: {
+        Row: {
+          appointment_id: string;
+          base_ends_at: string | null;
+          base_guest_hash: string | null;
+          base_starts_at: string | null;
+          base_text_hash: string | null;
+          claim_until: string | null;
+          conflict_details: Json | null;
+          connection_id: string;
+          created_at: string;
+          event_id: string | null;
+          external_calendar_id: string;
+          ical_uid: string | null;
+          last_error: string | null;
+          next_attempt_at: string;
+          organization_id: string;
+          resolution: string | null;
+          state: string;
+          synced_at: string | null;
+          transaction_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          appointment_id: string;
+          base_ends_at?: string | null;
+          base_guest_hash?: string | null;
+          base_starts_at?: string | null;
+          base_text_hash?: string | null;
+          claim_until?: string | null;
+          conflict_details?: Json | null;
+          connection_id: string;
+          created_at?: string;
+          event_id?: string | null;
+          external_calendar_id: string;
+          ical_uid?: string | null;
+          last_error?: string | null;
+          next_attempt_at?: string;
+          organization_id: string;
+          resolution?: string | null;
+          state?: string;
+          synced_at?: string | null;
+          transaction_id?: string;
+          updated_at?: string;
+        };
+        Update: {
+          appointment_id?: string;
+          base_ends_at?: string | null;
+          base_guest_hash?: string | null;
+          base_starts_at?: string | null;
+          base_text_hash?: string | null;
+          claim_until?: string | null;
+          conflict_details?: Json | null;
+          connection_id?: string;
+          created_at?: string;
+          event_id?: string | null;
+          external_calendar_id?: string;
+          ical_uid?: string | null;
+          last_error?: string | null;
+          next_attempt_at?: string;
+          organization_id?: string;
+          resolution?: string | null;
+          state?: string;
+          synced_at?: string | null;
+          transaction_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "calendar_appointment_outlook_appointment_fk";
+            columns: ["organization_id", "appointment_id"];
+            isOneToOne: true;
+            referencedRelation: "calendar_appointments";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "calendar_appointment_outlook_connection_fk";
+            columns: ["organization_id", "connection_id"];
+            isOneToOne: false;
+            referencedRelation: "calendar_connections";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "calendar_appointment_outlook_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["organization_id", "id"];
+          },
+        ];
+      };
       calendar_appointment_responsibles: {
         Row: {
           appointment_id: string;
@@ -3532,6 +3624,9 @@ export type Database = {
           last_sync_at: string | null;
           name: string;
           organization_id: string;
+          outlook_destination: boolean;
+          outlook_destination_since: string | null;
+          outlook_editable: boolean;
           sync_claim_epoch: number;
           sync_claim_token: string | null;
           sync_claim_until: string | null;
@@ -3559,6 +3654,9 @@ export type Database = {
           last_sync_at?: string | null;
           name: string;
           organization_id: string;
+          outlook_destination?: boolean;
+          outlook_destination_since?: string | null;
+          outlook_editable?: boolean;
           sync_claim_epoch?: number;
           sync_claim_token?: string | null;
           sync_claim_until?: string | null;
@@ -3585,6 +3683,9 @@ export type Database = {
           last_sync_at?: string | null;
           name?: string;
           organization_id?: string;
+          outlook_destination?: boolean;
+          outlook_destination_since?: string | null;
+          outlook_editable?: boolean;
           sync_claim_epoch?: number;
           sync_claim_token?: string | null;
           sync_claim_until?: string | null;
@@ -15494,6 +15595,18 @@ export type Database = {
           },
         ];
       };
+      calendar_outlook_push_queue: {
+        Row: {
+          appointment_id: string | null;
+          connection_id: string | null;
+          external_calendar_id: string | null;
+          next_attempt_at: string | null;
+          organization_id: string | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Relationships: [];
+      };
       calendar_selected_external_events: {
         Row: {
           connection_id: string;
@@ -15784,6 +15897,17 @@ export type Database = {
         Args: { p_contato: string; p_importacao: string; p_org: string };
         Returns: string;
       };
+      fn_microsoft_appointment_apply: {
+        Args: {
+          p_cancel: boolean;
+          p_end: string;
+          p_id: string;
+          p_org: string;
+          p_revision: number;
+          p_start: string;
+        };
+        Returns: Json;
+      };
       fn_microsoft_calendar_save: {
         Args: {
           p_calendar: string;
@@ -15792,6 +15916,10 @@ export type Database = {
           p_org: string;
           p_start: string;
         };
+      fn_microsoft_set_destination: {
+        Args: { p_calendar: string | null; p_org: string; p_user: string };
+        Returns: undefined;
+      };
         Returns: number;
       };
       fn_previa_historico_analise: {
