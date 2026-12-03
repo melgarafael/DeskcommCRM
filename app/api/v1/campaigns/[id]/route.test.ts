@@ -315,6 +315,26 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
     expect(campanha).toMatchObject({ message_mode: "template", message_body: null });
   });
 
+  it("message_body: null num rascunho de modelo é tratado como omitido", async () => {
+    const campanha = linha({
+      channel_session_id: NUMERO,
+      message_mode: "template",
+      provider_template_name: "modelo",
+      provider_template_language: "pt_BR",
+      provider_template_variables: {},
+      message_body: null,
+      email_subject: null,
+    });
+    const { escritas } = bancada([campanha], {
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
+    });
+    const res = await editar({ message_body: null });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(escritas[0]!.corpo).not.toHaveProperty("message_body");
+    expect(campanha).toMatchObject({ message_mode: "template", message_body: null });
+  });
+
   it("um PATCH de WhatsApp com message_mode email não troca o canal", async () => {
     const campanha = linha({
       channel_session_id: NUMERO,
