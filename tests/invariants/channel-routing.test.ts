@@ -25,7 +25,7 @@ beforeEach(async () => {
   await query("update user_organizations set revoked_at=null,role='agent' where organization_id=$1 and user_id=any($2)", [org, [ana, bruno]]);
   await query("delete from channel_routing_policies where organization_id=$1", [org]);
   await query("update conversations set assigned_to_user_id=null,assignee_kind=null,status='open' where organization_id=$1", [org]);
-  await query("insert into attendant_availability(organization_id,user_id,is_available,capacity,schedule) values($1,$2,true,1,'{}') on conflict(organization_id,user_id) do update set is_available=true,capacity=1,schedule='{}'", [org, ana]);
+  await query("insert into attendant_availability(organization_id,user_id,is_available,capacity,schedule) values($1,$2,true,1,'{}') on conflict(organization_id,user_id) do update set is_available=true,capacity=1,capacity_unlimited=false,schedule='{}'", [org, ana]);
 });
 
 describe("roteamento instalado e transacional", () => {
@@ -74,6 +74,15 @@ describe("roteamento instalado e transacional", () => {
   });
   it("duas conversas concorrentes disputam uma única vaga global", async () => {
     expect((await Promise.all([claim(conv), claim(second)])).sort()).toEqual(["assigned", "capacity_changed"]);
+  });
+  it("sem limite (capacity_unlimited): a segunda conversa também é atribuída, com a carga acima da capacidade (A29)", async () => {
+    await query("update attendant_availability set capacity_unlimited=true where organization_id=$1 and user_id=$2", [org, ana]);
+    expect(await claim(conv)).toBe("assigned");
+    // capacity = 1 e a carga já é 1: sem a coluna, esta seria `capacity_changed`
+    // (o teste "disputam uma única vaga", logo acima, é o controle).
+    expect(await claim(second)).toBe("assigned");
+    const r = await query("select count(*)::int as n from conversations where organization_id=$1 and assigned_to_user_id=$2 and id=any($3)", [org, ana, [conv, second]]);
+    expect(r.rows[0].n).toBe(2);
   });
   it("alteração de jornada entre seleção e claim invalida o snapshot", async () => {
     await query("update attendant_availability set schedule='{\"timezone\":\"UTC\"}' where organization_id=$1 and user_id=$2", [org, ana]);

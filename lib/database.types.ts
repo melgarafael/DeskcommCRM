@@ -2641,6 +2641,7 @@ export type Database = {
       attendant_availability: {
         Row: {
           capacity: number;
+          capacity_unlimited: boolean;
           id: string;
           is_available: boolean;
           last_heartbeat_at: string | null;
@@ -2652,6 +2653,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           capacity?: number;
+          capacity_unlimited?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
@@ -2662,6 +2664,7 @@ export type Database = {
         };
         Update: {
           capacity?: number;
+          capacity_unlimited?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;

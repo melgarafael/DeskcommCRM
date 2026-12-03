@@ -158,6 +158,7 @@ describe("GET /api/v1/attendants/availability", () => {
     expect(Object.keys(body.data[0] ?? {}).sort()).toEqual(
       [
         "capacity",
+        "capacity_unlimited",
         "current_load",
         "email",
         "is_available",
