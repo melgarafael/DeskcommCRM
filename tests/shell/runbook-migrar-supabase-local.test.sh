@@ -90,6 +90,55 @@ if grep -E 'storage-nuvem' "$TMP/todos.sh" | grep -vqE '(\$HOME|~)/storage-nuvem
   falha "storage-nuvem aparece num bloco sem \$HOME/ (dentro do clone)"
 fi
 
+# 10 e 11. load_env faz `export` de cada chave, e o load_env de um processo
+#    filho só sobrescreve as chaves que EXISTEM no arquivo. Apagar a linha do
+#    .env não basta: a sessão que já leu o .env continua com o valor e o passa
+#    adiante (revisão do #5462). Aqui os blocos rodam de verdade, numa pasta
+#    falsa com o kit da árvore e um `docker` que só anota os argumentos.
+FAKE="$TMP/projeto"; mkdir -p "$FAKE/bin"
+ln -s "$ROOT/hostgator-setup-kit" "$FAKE/hostgator-setup-kit"
+printf '#!/bin/sh\necho "docker $*" >> "%s/docker.log"\n' "$FAKE" > "$FAKE/bin/docker"
+chmod +x "$FAKE/bin/docker"
+cabecalho='source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env'
+
+# 10. Passo 3: depois do `sed`, o update.sh do passo 5 (mesmo terminal) não
+#     pode herdar a SUPABASE_DB_ADMIN_URL da nuvem.
+bloco_sed="$(grep -lE "sed -i.*SUPABASE_DB_ADMIN_URL" "${blocos[@]}" | head -1)"
+if [ -z "$bloco_sed" ]; then
+  falha "nenhum bloco apaga SUPABASE_DB_ADMIN_URL (prova da sessão)"
+else
+  printf 'SUPABASE_DB_ADMIN_URL=postgresql://NUVEM-ADMIN\nSUPABASE_DOCKER_NETWORK=rede-nuvem\nSUPABASE_SSL_ROOT_CERT=/ca-nuvem.crt\nSUPABASE_DB_URL=postgresql://LOCAL\n' > "$FAKE/.env"
+  herdado="$(cd "$FAKE" && PATH="$FAKE/bin:$PATH" env -u SUPABASE_DB_ADMIN_URL -u SUPABASE_DOCKER_NETWORK -u SUPABASE_SSL_ROOT_CERT bash -c "
+    $cabecalho
+    $(cat "$bloco_sed")
+    bash -c 'source hostgator-setup-kit/_common.sh; set +euo pipefail; load_env .env; printf \"%s|%s|%s\" \"\${SUPABASE_DB_ADMIN_URL:-}\" \"\${SUPABASE_DOCKER_NETWORK:-}\" \"\${SUPABASE_SSL_ROOT_CERT:-}\"'
+  " 2>/dev/null | tail -1)"
+  [ "$herdado" = "||" ] \
+    || falha "depois do passo 3, um update.sh no mesmo terminal ainda vê ADMIN_URL|DOCKER_NETWORK|SSL_ROOT_CERT = '$herdado' (falta unset na sessão)"
+fi
+
+# 11. Passo 8: depois de voltar o .env.nuvem, `dc up -d` sobe SEM o overlay
+#     single-server. O .env da nuvem não tem SINGLE_SERVER; o 1 da sessão vence.
+bloco_volta="$(grep -lF 'cp .env.nuvem .env' "${blocos[@]}" | head -1)"
+if [ -z "$bloco_volta" ]; then
+  falha "nenhum bloco volta o .env.nuvem (passo 8)"
+else
+  printf 'SINGLE_SERVER=1\nSINGLE_SERVER_NETWORK=x_supabase\nPSQL_DOCKER_NETWORK=x_supabase\nSUPABASE_INTERNAL_URL=http://127.0.0.1:8000\n' > "$FAKE/.env"
+  printf 'NEXT_PUBLIC_SUPABASE_URL=https://ref.supabase.co\n' > "$FAKE/.env.nuvem"
+  : > "$FAKE/docker.log"
+  # Só até o `dc up -d`: o healthcheck e o dc_supabase não importam aqui.
+  ate_up="$(sed -n '1,/dc up -d/p' "$bloco_volta" | sed -E 's/dc up -d.*/dc up -d/')"
+  sessao="$(cd "$FAKE" && PATH="$FAKE/bin:$PATH" env -u SINGLE_SERVER -u SINGLE_SERVER_NETWORK -u PSQL_DOCKER_NETWORK -u SUPABASE_INTERNAL_URL bash -c "
+    $ate_up
+    printf '%s|%s|%s|%s' \"\${SINGLE_SERVER:-}\" \"\${SINGLE_SERVER_NETWORK:-}\" \"\${PSQL_DOCKER_NETWORK:-}\" \"\${SUPABASE_INTERNAL_URL:-}\"
+  " 2>/dev/null | tail -1)"
+  grep 'up -d' "$FAKE/docker.log" | grep -q 'single-server' \
+    && falha "passo 8: dc up -d ainda sobe com docker-compose.single-server.yml: $(grep 'up -d' "$FAKE/docker.log")"
+  grep -q 'up -d' "$FAKE/docker.log" || falha "passo 8: o bloco não chegou ao dc up -d"
+  [ "$sessao" = "|||" ] \
+    || falha "passo 8: a sessão continua com SINGLE_SERVER|SINGLE_SERVER_NETWORK|PSQL_DOCKER_NETWORK|SUPABASE_INTERNAL_URL = '$sessao'"
+fi
+
 if [ "$falhas" -gt 0 ]; then
   printf '✗ runbook migrar-para-supabase-local: %d falha(s)\n' "$falhas" >&2
   exit 1

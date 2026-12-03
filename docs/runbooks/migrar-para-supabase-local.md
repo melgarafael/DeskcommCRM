@@ -267,9 +267,14 @@ Agora apague as linhas que **não podem** continuar apontando para a nuvem, e co
 sed -i -E '/^(SUPABASE_DB_ADMIN_URL|SUPABASE_DOCKER_NETWORK|SUPABASE_SSL_ROOT_CERT)=/d' .env
 grep -c '^SUPABASE_DB_ADMIN_URL=' .env                                      # tem de dar 0
 grep -cE '^(SUPABASE_DOCKER_NETWORK|SUPABASE_SSL_ROOT_CERT)=' .env          # tem de dar 0
+unset SUPABASE_DB_ADMIN_URL SUPABASE_DOCKER_NETWORK SUPABASE_SSL_ROOT_CERT
+env | grep -cE '^(SUPABASE_DB_ADMIN_URL|SUPABASE_DOCKER_NETWORK|SUPABASE_SSL_ROOT_CERT)='   # tem de dar 0
 ```
 
-**Não siga para o passo 4 sem os dois `0`.** O porquê:
+**Não siga para o passo 4 sem os três `0`.** O `unset` existe porque o `load_env` dos blocos
+anteriores fez `export` dessas chaves no terminal. Apagar a linha do `.env` não tira o valor da
+sessão, e o `update.sh` do passo 5 herdaria a URL da nuvem (o `load_env .env` dele só sobrescreve as
+chaves que estão no arquivo). Abrir um terminal novo resolve o mesmo problema. O porquê de apagar:
 
 - `SUPABASE_DB_ADMIN_URL` com a string da nuvem vence a `SUPABASE_DB_URL` em todo backup, restore e
   atualização (`url_do_schema` em `hostgator-setup-kit/_common.sh`). O `restore.sh` ainda recusaria
@@ -374,13 +379,16 @@ local depois da troca não volta junto** — por isso, decida antes de reabrir p
 source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env
 dc down                                   # derruba o CRM no modo single-server
 ( umask 077; cp .env.nuvem .env )
+unset SINGLE_SERVER SINGLE_SERVER_NETWORK PSQL_DOCKER_NETWORK SUPABASE_INTERNAL_URL
 source hostgator-setup-kit/_common.sh; set +euo pipefail; PROJECT_DIR=$PWD; load_env .env
 dc up -d && bash hostgator-setup-kit/healthcheck.sh
 dc_supabase stop                          # para o Supabase local, sem apagar os dados
 ```
 
 `dc down` antes de trocar o `.env` derruba os contêineres com os arquivos certos (com o overlay);
-depois da troca, `dc up -d` sobe só com o `docker-compose.prod.yml` e o `Caddyfile` normal. As
+depois da troca, `dc up -d` sobe só com o `docker-compose.prod.yml` e o `Caddyfile` normal. O
+`unset` é o que garante isso: o `.env` da nuvem não tem `SINGLE_SERVER`, e sem ele o `1` que o
+primeiro `load_env` exportou continuaria valendo na sessão. As
 sessões dos usuários continuam válidas na nuvem, porque o segredo de lá não mudou.
 
 ### Recomeçar só o Supabase local
