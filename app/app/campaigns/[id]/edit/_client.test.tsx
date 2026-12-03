@@ -68,7 +68,9 @@ const MODELO = {
   parameter_format: null,
   components: [{ type: "BODY", text: "Olá" }],
   saved_values: {},
-  variaveis: [],
+  variaveis: [
+    { chave: "1", rotulo: "Nome", tipo: "texto", origens: ["fixed"], contexto_antes: "", contexto_depois: "" },
+  ],
 };
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -139,20 +141,46 @@ describe("edição de campanha de e-mail: o formulário segue o canal (#5575)", 
     expect(screen.queryByLabelText("Enviar pelo número")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeEnabled();
 
+    fireEvent.change(screen.getByLabelText("Assunto do e-mail"), {
+      target: { value: "Assunto novo" },
+    });
+    fireEvent.change(screen.getByLabelText("Corpo do e-mail (texto puro)"), {
+      target: { value: "Corpo novo" },
+    });
     await salvar();
     const corpo = corpoSalvo();
-    expect(corpo).toMatchObject({
-      message_mode: "email",
-      email_subject: "Assunto antigo",
-      message_body: "Corpo antigo",
-    });
+    expect(corpo).toMatchObject({ email_subject: "Assunto novo", message_body: "Corpo novo" });
     expect(corpo).not.toHaveProperty("channel_session_id");
+    expect(corpo).not.toHaveProperty("audience_filter");
   });
 
-  it("só o funil e a lista de exclusão: pode salvar, a prévia conta por e-mail, e nada se perde", async () => {
+  it("e-mail com número residual não usa o modo template do número na prévia", async () => {
     estado.campanha = {
       ...CAMPANHA_EMAIL,
-      audience_filter: { funis: [FUNIL], excluir_contatos: [CONTATO], limite: 250 },
+      channel_session_id: NUMERO,
+      message_body: "Olá {{primeiro_nome}}",
+    };
+    estado.modelos = { modo: "template", modelos: [MODELO] };
+    await abrir();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver quantas pessoas" }));
+    await waitFor(() => expect(estado.previa.mutate).toHaveBeenCalled());
+    expect(estado.previa.mutate.mock.calls[0]![0]).toMatchObject({
+      canal: "email",
+      message_body: "Olá {{primeiro_nome}}",
+    });
+    expect(estado.previa.mutate.mock.calls[0]![0]).not.toHaveProperty("modelo");
+  });
+
+  it("funil, tag com vírgula e exclusão: a prévia lê o array salvo e o save não o perde", async () => {
+    estado.campanha = {
+      ...CAMPANHA_EMAIL,
+      audience_filter: {
+        sem_tags: ["alumni, inativos"],
+        funis: [FUNIL],
+        excluir_contatos: [CONTATO],
+        limite: 250,
+      },
     };
     await abrir();
 
@@ -163,20 +191,28 @@ describe("edição de campanha de e-mail: o formulário segue o canal (#5575)", 
       canal: "email",
       campaign_id: "c1",
       audience_filter: {
+        sem_tags: ["alumni, inativos"],
         funis: [FUNIL],
         excluir_contatos: [CONTATO],
         limite: 250,
       },
     });
 
+    fireEvent.change(screen.getByLabelText("Máximo de contatos nesta campanha"), {
+      target: { value: "300" },
+    });
     fireEvent.change(screen.getByLabelText("Assunto do e-mail"), {
       target: { value: "Assunto novo" },
     });
     await salvar();
-    expect(corpoSalvo().audience_filter).toMatchObject({
-      funis: [FUNIL],
-      excluir_contatos: [CONTATO],
-      limite: 250,
+    expect(corpoSalvo()).toMatchObject({
+      email_subject: "Assunto novo",
+      audience_filter: {
+        sem_tags: ["alumni, inativos"],
+        funis: [FUNIL],
+        excluir_contatos: [CONTATO],
+        limite: 300,
+      },
     });
   });
 });
@@ -188,16 +224,22 @@ describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", (
       channel_session_id: NUMERO,
       message_body: "Oi",
     };
-    estado.canais = [{ id: NUMERO, display_name: "Número principal" }];
+    estado.canais = [
+      { id: NUMERO, display_name: "Número principal" },
+      { id: OUTRO_NUMERO, display_name: "Número alternativo" },
+    ];
     await abrir();
 
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), {
+      target: { value: OUTRO_NUMERO },
+    });
     fireEvent.change(screen.getByLabelText("Texto da mensagem"), {
       target: { value: "Oi novo" },
     });
     await salvar();
 
     const corpo = corpoSalvo();
-    expect(corpo).toMatchObject({ channel_session_id: NUMERO, message_body: "Oi novo" });
+    expect(corpo).toMatchObject({ channel_session_id: OUTRO_NUMERO, message_body: "Oi novo" });
     expect(corpo).not.toHaveProperty("email_subject");
   });
 
@@ -215,17 +257,22 @@ describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", (
     estado.modelos = { modo: "template", modelos: [MODELO] };
     await abrir();
 
+    expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Origem: Nome"), { target: { value: "fixed" } });
+    fireEvent.change(screen.getByLabelText("Texto fixo: Nome"), {
+      target: { value: "Ana" },
+    });
     expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeEnabled();
     await salvar();
 
     const corpo = corpoSalvo();
     expect(corpo).toMatchObject({
-      channel_session_id: OUTRO_NUMERO,
       message_mode: "template",
       provider_template_name: "modelo",
       provider_template_language: "pt_BR",
-      provider_template_variables: {},
+      provider_template_variables: { 1: { kind: "fixed", value: "Ana" } },
     });
+    expect(corpo).not.toHaveProperty("channel_session_id");
     expect(corpo).not.toHaveProperty("message_body");
     expect(corpo).not.toHaveProperty("email_subject");
   });

@@ -46,6 +46,23 @@ import {
   type EscolhaDoModelo,
 } from "../../_components/ModeloDaCampanha";
 
+type ValoresOriginais = {
+  nome: string;
+  canal: string;
+  baseLegal: "consent" | "legitimate_interest";
+  liaRef: string;
+  comAlgumaTag: string;
+  semTags: string;
+  semInteracao: string;
+  limite: string;
+  texto: string;
+  assunto: string;
+  funil: string;
+  etapa: string;
+  agente: string;
+  modelo: EscolhaDoModelo | null;
+};
+
 export function EditarCampanha({ id }: { id: string }) {
   const t = useT();
   const router = useRouter();
@@ -65,6 +82,7 @@ export function EditarCampanha({ id }: { id: string }) {
   const [texto, setTexto] = useState("");
   const [assunto, setAssunto] = useState("");
   const [filtroBase, setFiltroBase] = useState<Partial<FiltroDeAudiencia>>({});
+  const [original, setOriginal] = useState<ValoresOriginais | null>(null);
   const [funil, setFunil] = useState("");
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
@@ -94,30 +112,60 @@ export function EditarCampanha({ id }: { id: string }) {
     // O que a tela edita é um pedaço do filtro: o resto (funil, etapa, dono,
     // origem, incluir/excluir) é preservado como veio, em vez de sumir no save.
     setFiltroBase(f as Partial<FiltroDeAudiencia>);
-    setModelo(
+    const modeloOriginal =
       c.provider_template_name && c.provider_template_language
         ? {
             name: c.provider_template_name,
             language: c.provider_template_language,
             variables: c.provider_template_variables ?? {},
           }
-        : null,
-    );
+        : null;
+    setModelo(modeloOriginal);
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
+    setOriginal({
+      nome: c.name,
+      canal: c.channel_session_id ?? "",
+      baseLegal: c.base_legal === "legitimate_interest" ? "legitimate_interest" : "consent",
+      liaRef: c.lia_ref ?? "",
+      comAlgumaTag: juntar(f.com_alguma_tag),
+      semTags: juntar(f.sem_tags),
+      semInteracao: f.sem_interacao_ha_dias == null ? "" : String(f.sem_interacao_ha_dias),
+      limite: f.limite == null ? "100" : String(f.limite),
+      texto: c.message_body ?? "",
+      assunto: c.email_subject ?? "",
+      funil: c.pipeline_id ?? "",
+      etapa: c.stage_id ?? "",
+      agente: c.agent_id ?? "",
+      modelo: modeloOriginal,
+    });
     setCarregado(true);
   }, [campanha.data, carregado]);
 
+  // Um rótulo pode conter vírgula (["alumni, inativos"] vem de integração). Se a
+  // pessoa não editou o campo, vale o array salvo; o split só entra no que ela
+  // mudou. Sem isto, abrir o e-mail e trocar o assunto já trocava o público.
   const filtro = useMemo(
     () => ({
       ...filtroBase,
-      com_alguma_tag: listar(comAlgumaTag),
-      sem_tags: listar(semTags),
-      sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
+      com_alguma_tag:
+        original === null || comAlgumaTag === original.comAlgumaTag
+          ? ((filtroBase.com_alguma_tag as string[] | undefined) ?? [])
+          : listar(comAlgumaTag),
+      sem_tags:
+        original === null || semTags === original.semTags
+          ? ((filtroBase.sem_tags as string[] | undefined) ?? [])
+          : listar(semTags),
+      sem_interacao_ha_dias:
+        original === null || semInteracao === original.semInteracao
+          ? ((filtroBase.sem_interacao_ha_dias as number | null | undefined) ?? null)
+          : semInteracao
+            ? Number(semInteracao)
+            : null,
       limite: Number(limite) || 100,
     }),
-    [filtroBase, comAlgumaTag, semTags, semInteracao, limite],
+    [filtroBase, original, comAlgumaTag, semTags, semInteracao, limite],
   );
 
   const temCriterio = temAlgumCriterio(filtro);
@@ -168,7 +216,7 @@ export function EditarCampanha({ id }: { id: string }) {
   }
 
   const ehEmail = c.message_mode === "email";
-  const ehOficial = doCanal.data?.modo === "template";
+  const ehOficial = !ehEmail && doCanal.data?.modo === "template";
   const providerDoCanal = (canais.data ?? []).find((c) => c.id === canal)?.provider ?? null;
   const modeloEscolhido =
     modelo && doCanal.data
@@ -188,6 +236,50 @@ export function EditarCampanha({ id }: { id: string }) {
       : canal !== "" && (ehOficial ? modeloPronto : texto.trim() !== "")) &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
+
+  /**
+   * Só o que a pessoa mudou desde a carga vai no PATCH. O formulário fica aberto
+   * enquanto outra pessoa salva; reenviar o corpo/filtro antigos apagaria a
+   * edição dela. O público é comparado pelo que a tela edita — os campos que ela
+   * não mostra já viajam intactos dentro de `filtro`.
+   */
+  function corpoDaEdicao(): Record<string, unknown> {
+    if (!original) return {};
+    const corpo: Record<string, unknown> = {};
+    if (nome.trim() !== original.nome) corpo.name = nome.trim();
+
+    if (ehEmail) {
+      if (assunto.trim() !== original.assunto) corpo.email_subject = assunto.trim();
+      if (texto.trim() !== original.texto) corpo.message_body = texto.trim();
+    } else {
+      const trocouCanal = canal !== original.canal;
+      const trocouModelo = JSON.stringify(modelo) !== JSON.stringify(original.modelo);
+      if (trocouCanal) corpo.channel_session_id = canal;
+      if (ehOficial && modelo && (trocouCanal || trocouModelo)) {
+        corpo.message_mode = "template";
+        corpo.provider_template_name = modelo.name;
+        corpo.provider_template_language = modelo.language;
+        corpo.provider_template_variables = modelo.variables;
+      } else if (texto.trim() !== original.texto) {
+        corpo.message_body = texto.trim();
+      }
+    }
+
+    if (
+      comAlgumaTag !== original.comAlgumaTag ||
+      semTags !== original.semTags ||
+      semInteracao !== original.semInteracao ||
+      limite !== original.limite
+    ) {
+      corpo.audience_filter = filtro;
+    }
+    if (baseLegal !== original.baseLegal) corpo.base_legal = baseLegal;
+    if ((liaRef.trim() || null) !== original.liaRef) corpo.lia_ref = liaRef.trim() || null;
+    if (funil !== original.funil) corpo.pipeline_id = funil || null;
+    if (etapa !== original.etapa) corpo.stage_id = etapa || null;
+    if (agente !== original.agente) corpo.agent_id = agente || null;
+    return corpo;
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
@@ -446,32 +538,7 @@ export function EditarCampanha({ id }: { id: string }) {
         <Button
           disabled={!podeSalvar || salvar.isPending}
           onClick={async () => {
-            await salvar.mutateAsync({
-              name: nome.trim(),
-              ...(ehEmail
-                ? {
-                    message_mode: "email" as const,
-                    email_subject: assunto.trim(),
-                    message_body: texto.trim(),
-                  }
-                : {
-                    channel_session_id: canal,
-                    ...(ehOficial && modelo
-                      ? {
-                          message_mode: "template",
-                          provider_template_name: modelo.name,
-                          provider_template_language: modelo.language,
-                          provider_template_variables: modelo.variables,
-                        }
-                      : { message_body: texto.trim() }),
-                  }),
-              base_legal: baseLegal,
-              lia_ref: liaRef.trim() || null,
-              audience_filter: filtro,
-              pipeline_id: funil || null,
-              stage_id: etapa || null,
-              agent_id: agente || null,
-            });
+            await salvar.mutateAsync(corpoDaEdicao());
             router.push(`/app/campaigns/${id}`);
           }}
         >

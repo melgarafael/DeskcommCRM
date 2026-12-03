@@ -216,8 +216,10 @@ export async function PATCH(
   // pela MESMA decisão da criação: texto livre no QR, modelo aprovado e
   // conferido no oficial, um número só quando há modelo. Trocar de número sem
   // dizer o modelo descarta o anterior — cada número tem os próprios modelos.
-  const modoAlvo = entrada.message_mode ?? campanha.message_mode;
-  const ehEmail = modoAlvo === "email";
+  // A campanha salva é a autoridade: um pedido de `message_mode: "email"` num
+  // rascunho de WhatsApp não pode trocar o canal em silêncio; ele segue para a
+  // conferência do número e é recusado se o número não for de e-mail.
+  const ehEmail = campanha.message_mode === "email";
   const tocaConteudo =
     (
       [

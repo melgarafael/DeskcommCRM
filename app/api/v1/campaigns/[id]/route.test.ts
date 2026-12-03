@@ -270,6 +270,27 @@ describe("PATCH da campanha de e-mail: assunto e corpo juntos (#5575)", () => {
     expect(campanha.channel_session_id).toBe(NUMERO);
   });
 
+  it("um PATCH de WhatsApp com message_mode email não troca o canal", async () => {
+    const campanha = linha({
+      channel_session_id: NUMERO,
+      message_mode: "text",
+      email_subject: null,
+      message_body: "Oi",
+    });
+    bancada([campanha], {
+      channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: PROVIDER_DE_TEXTO }],
+    });
+    const res = await editar({
+      message_mode: "email",
+      email_subject: "Assunto de e-mail",
+      message_body: "Corpo",
+    });
+
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("campanha_modo_do_canal");
+    expect(campanha).toMatchObject({ message_mode: "text", channel_session_id: NUMERO });
+  });
+
   it("WhatsApp continua gravando texto livre sem assunto", async () => {
     const campanha = linha({
       channel_session_id: NUMERO,
