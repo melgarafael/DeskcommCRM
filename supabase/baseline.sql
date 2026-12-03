@@ -90915,26 +90915,34 @@ comment on column public.campaigns.velocidade is
 -- ---- #5310: mídia da campanha por QR (migration 9601) ----
 -- Espelho do bloco da 9601: referência no Storage sob `{org}/campaigns/`, e a
 -- mídia só existe no modo `text` — o número oficial continua no modelo.
+-- Fica DEPOIS do bloco da 0710/0711: o CHECK lê `message_mode`, que nasce lá.
 alter table public.campaigns
   add column if not exists midia_storage_path text,
   add column if not exists midia_media_mime text,
   add column if not exists midia_media_size_bytes bigint;
 
-alter table public.campaigns
-  drop constraint if exists campaigns_midia_so_no_texto_check;
-alter table public.campaigns
-  add constraint campaigns_midia_so_no_texto_check check (
-    (midia_storage_path is null and midia_media_mime is null and midia_media_size_bytes is null)
-    or (
-      midia_storage_path is not null
-      and midia_media_mime is not null
-      and midia_media_size_bytes is not null
-      and midia_media_size_bytes > 0
-      and message_mode = 'text'
-      and midia_storage_path like organization_id::text || '/campaigns/%'
-      and position('..' in midia_storage_path) = 0
-    )
-  );
+-- Troca de restrição num bloco só: o update.sh reaplica sem ON_ERROR_STOP e em
+-- autocommit, e um `add` que falhasse depois do `drop` solto deixaria a tabela
+-- sem a regra.
+do $midia5310$
+begin
+  alter table public.campaigns
+    drop constraint if exists campaigns_midia_so_no_texto_check;
+  alter table public.campaigns
+    add constraint campaigns_midia_so_no_texto_check check (
+      (midia_storage_path is null and midia_media_mime is null and midia_media_size_bytes is null)
+      or (
+        midia_storage_path is not null
+        and midia_media_mime is not null
+        and midia_media_size_bytes is not null
+        and midia_media_size_bytes > 0
+        and message_mode = 'text'
+        and midia_storage_path like organization_id::text || '/campaigns/%'
+        and position('..' in midia_storage_path) = 0
+      )
+    );
+end
+$midia5310$;
 
 comment on column public.campaigns.midia_storage_path is
   'Referência da mídia da campanha por QR no bucket whatsapp-media, sob {org}/campaigns/. NULL = campanha só de texto (#5310).';
