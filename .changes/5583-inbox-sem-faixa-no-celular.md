@@ -15,8 +15,8 @@ aparece quando a pessoa chega ao último cartão, que continua inteiro acima do 
 inclusive em iPhone de tela cheia. No computador nada muda: a regra só vale abaixo de
 768px.
 
-Resta o vão de 8px entre a grade e a barra de baixo que já existia (o `<main>` usa `p-4` no
-celular e a altura da grade desconta `--space-6`); ele não é a faixa desta issue e fica
-como está.
+Abaixo de 640px resta o vão de 8px entre a grade e a barra de baixo que já existia (o
+`<main>` usa `p-4` e a altura da grade desconta `--space-6`); de 640px a 767px o `sm:p-6`
+casa com a conta e o vão é zero. Ele não é a faixa desta issue e fica como está.
 
 Contribuição de @yunshu0909, a partir da issue #5583.
