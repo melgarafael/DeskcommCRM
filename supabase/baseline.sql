@@ -95049,6 +95049,7 @@ alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
 notify pgrst, 'reload schema';
+
 -- ---- atendente recebe conversa online a qualquer hora (migration 9631) ----
 -- Espelho de supabase/migrations/20261203200000_9631_atendente_recebe_conversa_a_qualquer_hora.sql.
 -- Só a coluna, idempotente. Sem backfill: o padrão (false) é o comportamento de antes.
