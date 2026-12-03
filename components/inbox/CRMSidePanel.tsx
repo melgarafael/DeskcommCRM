@@ -16,6 +16,7 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/hooks/i18n/useT";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
@@ -28,6 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight, CalendarCheck } from "@/lib/ui/icons";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { toast } from "sonner";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { activityLabel, actorLabel, actorShape } from "@/lib/leads/activity-vocabulary";
@@ -399,6 +401,20 @@ function SemLista({
  * tests/unit/inbox-leads-recentes-com-funil.test.tsx.
  */
 const STATUS_DO_LEAD: Record<string, string> = { open: "Aberto", won: "Ganho", lost: "Perdido" };
+
+/**
+ * O painel abriu antes de alguém ligar `won_reason_required` (#5181, revisão).
+ *
+ * O `crm-summary` em mãos ainda diz que o funil não pergunta, então o seletor
+ * vai pelo `/bulk`; o servidor, que é quem manda, recusa com
+ * `required_fields_missing` e põe `won_reason` em `details.faltando`. É este
+ * sinal que faz o painel reler a regra e abrir a caixa do motivo.
+ */
+function faltouMotivoDoGanho(erro: unknown): boolean {
+  if (!(erro instanceof ApiError) || erro.code !== "required_fields_missing") return false;
+  const faltando = erro.details?.faltando;
+  return Array.isArray(faltando) && faltando.some((c) => (c as { chave?: unknown } | null)?.chave === "won_reason");
+}
 
 /** "Funil · Etapa" — sem isto dois leads de mesmo título ficam idênticos (#943). */
 function ondeEstaOLead(l: LeadRow): string {
@@ -796,6 +812,7 @@ function EtapaDoNegocio({
 }) {
   const t = useT();
   const mover = useBulkAction(lead.pipeline_id);
+  const qc = useQueryClient();
   const [perdendo, setPerdendo] = useState(false);
   const [ganhando, setGanhando] = useState(false);
   /**
@@ -804,9 +821,24 @@ function EtapaDoNegocio({
    * `/move`, com o `stage_id` que a pessoa clicou.
    */
   const [etapaDeGanho, setEtapaDeGanho] = useState<string | null>(null);
+  /**
+   * A etapa que o LOTE recusou por falta de motivo (#5181, revisão). Ela abre
+   * a caixa quando a releitura do resumo confirma que o funil passou a exigir
+   * o motivo; antes disso a `exigido` do diálogo ainda seria a velha.
+   */
+  const [etapaDeGanhoPendente, setEtapaDeGanhoPendente] = useState<string | null>(null);
   const etapas = lead.etapas_do_funil ?? [];
   const exigeMotivoDoGanho = lead.won_reason_required === true;
   const dias = diasNaEtapa(lead);
+
+  useEffect(() => {
+    if (etapaDeGanhoPendente && lead.won_reason_required === true) {
+      setEtapaDeGanho(etapaDeGanhoPendente);
+      setGanhando(true);
+      setEtapaDeGanhoPendente(null);
+    }
+  }, [etapaDeGanhoPendente, lead.won_reason_required]);
+
   if (!lead.stage_id || etapas.length === 0) return null;
 
   async function escolher(stageId: string) {
@@ -817,6 +849,7 @@ function EtapaDoNegocio({
       return;
     }
     if (destino?.is_won && exigeMotivoDoGanho) {
+      setEtapaDeGanhoPendente(null);
       setEtapaDeGanho(stageId);
       setGanhando(true);
       return;
@@ -825,7 +858,14 @@ function EtapaDoNegocio({
       await mover.mutateAsync({ action: "move", lead_ids: [lead.id], params: { stage_id: stageId } });
       toast.success(t("Etapa atualizada."));
       onMovido();
-    } catch {
+    } catch (erro) {
+      if (faltouMotivoDoGanho(erro)) {
+        // A regra mudou no servidor desde a leitura do resumo: relê e abre a
+        // caixa quando `won_reason_required` chegar como true.
+        setEtapaDeGanhoPendente(stageId);
+        onMovido();
+        return;
+      }
       // o hook já mostrou o erro
     }
   }
@@ -842,12 +882,39 @@ function EtapaDoNegocio({
    */
   async function ganharComMotivo(wonReason: string) {
     if (!etapaDeGanho) return;
+
+    // A LEITURA MAIS NOVA MANDA. Depois de um 409 o painel relê o resumo, e o
+    // `lead` desta renderização pode já estar fechado por outra pessoa ou
+    // apontar para uma etapa que deixou de ser a de ganho. Escrever aqui
+    // sobrescreveria o motivo de quem ganhou antes (e emitiria um
+    // `stage_changed` de ida e volta para a mesma etapa), ou moveria o
+    // negócio para uma etapa que já não fecha como ganho.
+    const destino = etapas.find((e) => e.id === etapaDeGanho);
+    if (lead.status !== "open" || lead.stage_id === etapaDeGanho) {
+      toast.error(
+        t("Este negócio já está encerrado. Confira o estado atual antes de tentar de novo."),
+      );
+      setGanhando(false);
+      setEtapaDeGanho(null);
+      return;
+    }
+    if (!destino?.is_won) {
+      toast.error(t("A etapa de ganho deste funil mudou. Escolha a etapa de novo."));
+      setGanhando(false);
+      setEtapaDeGanho(null);
+      return;
+    }
+
     try {
       await apiClient.post(`/api/v1/leads/${lead.id}/move`, {
         stage_id: etapaDeGanho,
         expected_updated_at: lead.updated_at,
         won_reason: wonReason,
       });
+      // O painel do Inbox relê sozinho, mas o quadro e a lista do funil moram
+      // no cache `["board", pipelineId]`; sem esta invalidação, quem acabou de
+      // ganhar pela conversa volta ao funil e ainda vê o card aberto.
+      qc.invalidateQueries({ queryKey: ["board", lead.pipeline_id] });
     } catch (erro) {
       // Relê em TODO erro: a lista do funil pode ter mudado entre abrir e
       // confirmar (é o caso do won_reason_invalid), e a caixa precisa das

@@ -1278,6 +1278,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Fechar sem motivo": { es: "Cerrar sin motivo" },
   "Confirmar ganho": { es: "Confirmar negocio ganado" },
+  // #5181 — o Inbox confirma sobre a leitura mais recente: se o negócio já foi
+  // encerrado por outra pessoa, ou a etapa de ganho do funil mudou, ele para e
+  // devolve a decisão a quem está atendendo.
+  "Este negócio já está encerrado. Confira o estado atual antes de tentar de novo.": {
+    es: "Este negocio ya está cerrado. Revisa el estado actual antes de intentarlo de nuevo.",
+  },
+  "A etapa de ganho deste funil mudou. Escolha a etapa de novo.": {
+    es: "La etapa de negocio ganado de este embudo cambió. Elige la etapa de nuevo.",
+  },
   "A etapa escolhida exige alguns dados. Preencha para continuar.": {
     es: "La etapa elegida exige algunos datos. Complétalos para continuar.",
   },

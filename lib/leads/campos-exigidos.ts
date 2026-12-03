@@ -396,6 +396,6 @@ export function recusaDeMotivoDoGanho(input: {
     mensagem: traduzir(
       "Este motivo de ganho não está na lista do funil. Use um destes: {motivos}",
       idioma,
-    ).replace("{motivos}", `${visiveis}${fim}`),
+    ).replace("{motivos}", () => `${visiveis}${fim}`),
   };
 }

@@ -129,20 +129,31 @@ export function WinLeadDialog({
   const emVoo = mutation.isPending || enviandoPeloChamador;
   const podeConfirmar = motivo.length > 0 && motivo.length <= MAX_LEN && !emVoo;
 
+  /**
+   * Fechar — por sucesso, "Cancelar" ou Escape — encerra ESTA tentativa.
+   *
+   * O painel do Inbox mantém o componente montado, então sem isto a recusa (e
+   * a escolha) de uma tentativa antiga reaparecia na próxima abertura, antes
+   * de a pessoa escolher qualquer coisa (#5181, revisão).
+   */
+  const limpar = () => {
+    setRecusa(null);
+    setMotivoDaLista("");
+    setTextoLivre("");
+  };
+  const aoMudarAberto = (aberto: boolean) => {
+    if (!aberto) limpar();
+    onOpenChange(aberto);
+  };
+
   const fecharCom = async (wonReason?: string) => {
     const motivoFinal = wonReason ?? "";
-    const limpar = () => {
-      setRecusa(null);
-      setMotivoDaLista("");
-      setTextoLivre("");
-    };
 
     if (onConfirm) {
       setEnviandoPeloChamador(true);
       try {
         await onConfirm(motivoFinal);
-        limpar();
-        onOpenChange(false);
+        aoMudarAberto(false);
         onGanho?.();
       } catch (erro) {
         if (erro instanceof ApiError && erro.code === "won_reason_invalid") {
@@ -160,8 +171,7 @@ export function WinLeadDialog({
       { leadId, ...(motivoFinal ? { wonReason: motivoFinal } : {}) },
       {
         onSuccess: () => {
-          limpar();
-          onOpenChange(false);
+          aoMudarAberto(false);
           onGanho?.();
         },
       },
@@ -169,7 +179,7 @@ export function WinLeadDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={aoMudarAberto}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Marcar como ganho")}</DialogTitle>
@@ -231,7 +241,7 @@ export function WinLeadDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={emVoo}>
+          <Button variant="outline" onClick={() => aoMudarAberto(false)} disabled={emVoo}>
             {t("Cancelar")}
           </Button>
           {/*
