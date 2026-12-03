@@ -220,7 +220,7 @@ function StatusBadge({ attendant, now }: { attendant: Attendant; now: Date }) {
   const t = useT();
   const a = attendant.availability;
   const ligado = !!a?.is_available;
-  if (estaDePlantao({ isAvailable: ligado, schedule: a?.schedule }, now)) {
+  if (estaDePlantao({ isAvailable: ligado, schedule: a?.schedule, onlineAnyTime: a?.online_any_time === true }, now)) {
     return <Badge variant="default">{t("De plantão")}</Badge>;
   }
   if (ligado) {
@@ -869,6 +869,22 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                           </Button>
                         ) : null}
                       </div>
+                      {/* A29 parte 2: a jornada acima serve à Agenda (visitas). Esta chave diz se
+                          o roteamento (rodízio e passagem da IA) a ignora para esta pessoa. */}
+                      {canManage ? (
+                        <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground max-md:mt-0 max-md:ml-3">
+                          <Switch
+                            checked={a.availability?.online_any_time === true}
+                            aria-label={`Recebe conversa a qualquer hora: ${a.name}`}
+                            onCheckedChange={(v) =>
+                              patch.mutate({ userId: a.userId, patch: { online_any_time: v } })
+                            }
+                          />
+                          {t("A qualquer hora")}
+                        </label>
+                      ) : a.availability?.online_any_time === true ? (
+                        <span className="mt-1 block text-xs">{t("A qualquer hora")}</span>
+                      ) : null}
                     </TableCell>
                     {canManage ? (
                       <TableCell
