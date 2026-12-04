@@ -95,10 +95,15 @@ export function CardDeCobranca({
   const ativos = planos.filter((p) => p.arquivado_em === null);
   const [escolhido, setEscolhido] = useState(ativos[0]?.id ?? "");
   const [prazo, setPrazo] = useState("");
+  const [valor, setValor] = useState("");
+  const [diaPago, setDiaPago] = useState("");
+  const [referencia, setReferencia] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [remover, setRemover] = useState<ReturnType<typeof oQueRemover>>([]);
   const [documento, setDocumento] = useState(documentoDoCadastro ?? "");
   const [link, setLink] = useState<string | null>(null);
+  const centavos = Math.round(Number(valor.replace(",", ".")) * 100);
+  const valorValido = Number.isFinite(centavos) && centavos >= 1;
   const documentoNormalizado = documentoDoPagador(documento);
   const documentoErrado = documento.trim() !== "" && documentoNormalizado === null;
   const base = `/api/v1/admin/tenants/${orgId}/assinatura`;
@@ -123,6 +128,30 @@ export function CardDeCobranca({
     } finally {
       setOcupado(false);
     }
+  }
+
+  /**
+   * Pagamento recebido fora de provedor (#5430). A rota do dono é quem decide:
+   * sem provedor, ativa até o fim do período pago e grava a trilha; com
+   * provedor, recusa com 409 (quem confirma é o provedor).
+   */
+  async function registrarPagamento() {
+    await agir(
+      () =>
+        apiClient.post<{ data: { periodo_fim: string } }>(`${base}/pagamento`, {
+          valor_cents: centavos,
+          pago_em: diaPago,
+          ...(referencia.trim() === "" ? {} : { referencia: referencia.trim() }),
+        }),
+      (r) => {
+        const fim = (r as { data?: { periodo_fim?: string } } | null)?.data?.periodo_fim;
+        return fim
+          ? t("Pagamento registrado. A assinatura vale até {data}.").replace("{data}", data.format(new Date(fim)))
+          : t("Pagamento registrado.");
+      },
+    );
+    setValor("");
+    setReferencia("");
   }
 
   // Fora do `agir`: o toast não entrega o link, e o dono precisa dele na tela para mandar à empresa.
@@ -287,6 +316,48 @@ export function CardDeCobranca({
               {t("Atribuir plano")}
             </Button>
           )}
+        </div>
+      )}
+
+      {assinatura && assinatura.provedor === null && (
+        <div className="space-y-2 rounded-md border p-3">
+          <p className="text-xs text-muted-foreground">
+            {t("Sem provedor conectado: registre a transferência ou o Pix que você recebeu. O acesso fica liberado até o fim do período pago.")}
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="valor-do-pagamento">{t("Valor recebido")}</Label>
+              <Input
+                id="valor-do-pagamento"
+                className="max-w-[10rem]"
+                inputMode="decimal"
+                autoComplete="off"
+                value={valor}
+                onChange={(e) => setValor(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="dia-do-pagamento">{t("Dia do pagamento")}</Label>
+              <Input id="dia-do-pagamento" type="date" value={diaPago} onChange={(e) => setDiaPago(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="referencia-do-pagamento">{t("Referência (opcional)")}</Label>
+              <Input
+                id="referencia-do-pagamento"
+                className="max-w-[14rem]"
+                autoComplete="off"
+                value={referencia}
+                onChange={(e) => setReferencia(e.target.value)}
+              />
+            </div>
+            <Button
+              variant="outline"
+              disabled={ocupado || !valorValido || !diaPago}
+              onClick={() => void registrarPagamento()}
+            >
+              {t("Registrar pagamento")}
+            </Button>
+          </div>
         </div>
       )}
 

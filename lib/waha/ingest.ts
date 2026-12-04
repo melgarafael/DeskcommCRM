@@ -61,6 +61,8 @@ import {
 } from "@/lib/escalacao/numero-interno-de-aviso";
 import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-whatsapp-ao-caso";
 import { pularPausaDaProspeccaoSemResposta } from "@/lib/prospecting/pausa-antes-da-resposta";
+import { MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
+import { aparelhoIgnoraEstaMensagem } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 
@@ -180,9 +182,17 @@ async function ehEcoDeEnvioNosso(
   conversationId: string,
   p: WahaPayload,
   estado?: { institucional: boolean },
+  /**
+   * O id da linha que ESTA ingestão acabou de gravar, quando já a gravou. Uma linha
+   * `automation` (a do aviso ignorado pela lista do canal) tem o mesmo corpo e o mesmo
+   * `external_id` da mensagem que chegou, e é exatamente o que as duas marcas abaixo
+   * procuram: sem excluí-la, ela se lê como "o eco de um envio nosso" — o eco de si
+   * mesma. Quem passa o id diz "esta linha não pode servir de álibi para ela própria".
+   */
+  exceto?: string,
 ): Promise<boolean> {
   const desde = new Date(Date.now() - JANELA_DO_ECO_MS).toISOString();
-  const { data, error } = await admin
+  let consulta = admin
     .from("messages")
     .select("id, body, type, external_id, status, metadata")
     .eq("organization_id", organizationId)
@@ -219,8 +229,9 @@ async function ehEcoDeEnvioNosso(
     // põe na fila uma linha criada há muito tempo, e o eco dele tem de casar do
     // mesmo jeito. Para o envio novo dá no mesmo (`updated_at` nasce igual a
     // `created_at` e só cresce), então a janela só fica mais larga, nunca mais estreita.
-    .gte("updated_at", desde)
-    .limit(20);
+    .gte("updated_at", desde);
+  if (exceto) consulta = consulta.neq("id", exceto);
+  const { data, error } = await consulta.limit(20);
 
   if (error) {
     // Falha de leitura não pode virar "é eco": na dúvida, silencia — o
@@ -1735,6 +1746,30 @@ async function handleOutboundFromUserPhone(
   // quem decide se vale é o interruptor do agente, lá embaixo.
   const comando = lerComandoDeControle(bodyOf(p));
 
+  // A MENSAGEM AUTOMÁTICA DE OUTRO SISTEMA LIGADO AO MESMO CELULAR. O texto casa com
+  // a lista "Mensagens do aparelho a ignorar" deste canal? Então não é uma pessoa
+  // assumindo: grava como `automation` (que nenhum leitor de "fala humana" conta —
+  // rodízio, handoff técnico, retomada, atrito) e, mais abaixo, NÃO pausa a IA.
+  // Lista vazia ou leitura falha = `false` = o comportamento de sempre.
+  // Ver `lib/channels/mensagens-do-aparelho-ignoradas.ts`.
+  //
+  // ⚠️ O ECO É DECIDIDO ANTES DO INSERT, e só para quem casou. `ehEcoDeEnvioNosso` lê
+  // `sent_via in ('ai','user','automation','system')` com o MESMO corpo e o MESMO
+  // `external_id` — e a linha que esta ingestão grava como `automation` é exatamente
+  // isso: depois do insert, ela se lê como "o eco de um envio nosso" e a decisão
+  // inverte (carimba a conversa como respondida e faz nascer lead). Antes do insert a
+  // linha ainda não existe; eco de verdade (envio nosso em voo, mesmo texto) segue o
+  // caminho de sempre.
+  const casouComALista = await aparelhoIgnoraEstaMensagem(
+    admin,
+    session.organization_id,
+    session.id,
+    bodyOf(p),
+  );
+  const aparelhoIgnorado =
+    casouComALista &&
+    !(await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p, { institucional: false }));
+
   const now = new Date().toISOString();
   const nomeDoArquivo = mediaFilenameOf(p);
   const { data: insertedOutbound, error: insertErr } = await admin
@@ -1752,12 +1787,14 @@ async function handleOutboundFromUserPhone(
       body: bodyOf(p),
       media_url: mediaUrlOf(p),
       media_mime: mediaMimeOf(p),
-      sent_via: "external_device",
+      sent_via: aparelhoIgnorado ? "automation" : "external_device",
       sent_at: dataDoTimestamp(p.timestamp, now),
       reply_to_message_id: citadaId,
       metadata: {
         raw_type: p.type,
         fromMe: true,
+        // Rastro de POR QUE esta fala não conta como pessoa: o inbox mostra "Automação".
+        ...(aparelhoIgnorado ? { ignorada_pela_lista_do_canal: true } : {}),
         // O pino que o dono mandou do celular: mesma chave do inbound.
         ...(localizacaoDoPayload(p) ? { location: localizacaoDoPayload(p) } : {}),
         // Mesmo critério do inbound: cópia do texto só quando não há ponteiro.
@@ -1853,14 +1890,15 @@ async function handleOutboundFromUserPhone(
   let pausaPulada: string | null = null;
   let comandoAplicado: typeof comando = null;
   const ecoEstado = { institucional: false };
-  const ehEco = await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p, ecoEstado);
+  const ehEco = await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p, ecoEstado, insertedOutbound?.id);
   if (!ehEco) {
     let revogar = true;
     // C-076: o interruptor é do agente que atende ESTA conversa
     // (`ai_agents.config.aceita_comandos_celular`, ligado na tela). FAIL-CLOSED:
     // falha de leitura ⇒ desligado ⇒ o comportamento de antes do recurso.
     const aceita = await agenteAceitaComandoDeCelular(admin, session.organization_id, conversationId);
-    comandoAplicado = aceita ? comando : null;
+    // Aviso de outro sistema (lista do canal) nunca é comando `#on`/`#off`.
+    comandoAplicado = aceita && !aparelhoIgnorado ? comando : null;
     if (comandoAplicado === "off") {
       await pausarIaDuravelmente(admin, {
         organizationId: session.organization_id,
@@ -1894,11 +1932,9 @@ async function handleOutboundFromUserPhone(
     } else {
       // #5179: prospecção sem resposta do lead não pausa (opção por organização,
       // padrão desligado). Fora dessa janela, a pausa é a de sempre.
-      pausaPulada = await pularPausaDaProspeccaoSemResposta(
-        admin,
-        session.organization_id,
-        conversationId,
-      );
+      pausaPulada = aparelhoIgnorado
+        ? MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA
+        : await pularPausaDaProspeccaoSemResposta(admin, session.organization_id, conversationId);
       if (!pausaPulada) {
         // #534: o aviso é o que impede a falha da pausa de virar um `false` mudo.
         await pausarIaPorAtendimentoManual(admin, {
@@ -1916,7 +1952,13 @@ async function handleOutboundFromUserPhone(
   // Mensagem institucional não pode alterar last_outbound_at/last_message_at/
   // last_message_preview/contacts.last_activity_at mesmo quando o webhook de
   // eco chega na janela anterior ao carimbo do external_id.
-  if (!(ehEco && ecoEstado.institucional)) {
+  //
+  // O aviso IGNORADO também não carimba a conversa como respondida: o carimbo de saída
+  // zera a fila "cliente esperando" (`awaiting_since`) e as não lidas, e grava
+  // `last_outbound_at` — que a carência antes do modelo lê como "já houve 1º contato" e a
+  // espera de saldo lê como "já respondida". O aviso não respondeu ninguém. Ele fica no
+  // histórico da conversa; a prévia segue sendo a da última mensagem de verdade.
+  if (!aparelhoIgnorado && !(ehEco && ecoEstado.institucional)) {
     await markConversation(admin, session.organization_id, conversationId, "outbound", previewFromMessage(p), now);
   }
 
@@ -1926,7 +1968,7 @@ async function handleOutboundFromUserPhone(
   // PRÓPRIO CRM (composer, IA, regra), cuja conversa não nasceu nesta fala do
   // aparelho. Toda a razão — e a idempotência — está em
   // `nascerLeadDaConversaPeloCelular`.
-  if (!ehEco) {
+  if (!ehEco && !aparelhoIgnorado) {
     await nascerLeadDaConversaPeloCelular(admin, session, contactId, conversationId);
   }
 
