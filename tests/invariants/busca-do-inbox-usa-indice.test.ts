@@ -38,12 +38,19 @@ import {
  *
  *   1. o casamento CHEGA no índice (plano e contador do Postgres, não a
  *      definição do índice — um índice não usado tem a mesma definição);
- *   2. a leitura final NÃO amplia visibilidade: a função devolve os ids que
- *      casam na ORGANIZAÇÃO, e quem filtra por pessoa é a policy, na releitura.
+ *   2. o RECORTE de visibilidade é da FUNÇÃO, e vem ANTES do teto: ela devolve
+ *      só id de mensagem cuja conversa quem chama pode abrir — a mesma régua de
+ *      `conversations_select` (`fn_can_view_conversation` + participante +
+ *      setor) —, e o `p_limite` conta as VISÍVEIS. Antes (parecer de 28/11,
+ *      item 1) o teto cortava a organização inteira e a RLS só era aplicada na
+ *      releitura: uma atendente restrita recebia ZERO quando as `p_limite`
+ *      mensagens mais novas estavam em conversas que ela não abre. A releitura
+ *      por `id in (...)` continua sob RLS e é a segunda barreira, não a única.
  *
  * Sabotagem: devolver a função para `security invoker` (o desenho antigo, com o
  * `ilike` de volta dentro da RLS) deixa o caso do contador VERMELHO; apagar o
- * índice deixa o caso do plano VERMELHO.
+ * índice deixa o caso do plano VERMELHO; e mover o `limit` para antes do
+ * recorte de visibilidade deixa o caso da atendente restrita VERMELHO.
  */
 
 const TERMO = "xilofone-lunar-9458";
@@ -54,6 +61,16 @@ const MSG_REVOGADA = "94580000-aaaa-4000-8000-000000000003";
 const MSG_OCULTA = "94580000-aaaa-4000-8000-000000000004";
 const MSG_CEM_POR_CENTO = "94580000-aaaa-4000-8000-000000000005";
 const MSG_DUAS_PALAVRAS = "94580000-aaaa-4000-8000-000000000006";
+
+/**
+ * O CASO DO PARECER DE 28/11 (item 1): uma atendente de visibilidade restrita,
+ * mais de `p_limite` mensagens INVISÍVEIS e MAIS NOVAS que casam o termo, e UMA
+ * visível mais antiga. A busca dela tem de achar a visível.
+ */
+const TERMO_RESTRITA = "girassol-visivel-1355";
+const MSG_VISIVEL_ANTIGA = "94580000-aaaa-4000-8000-000000000007";
+/** 160 > 150 (`p_limite` do caso) — o teto não pode engolir a única visível. */
+const INVISIVEIS_MAIS_NOVAS = 160;
 
 /** Outra organização: existe só para provar que o termo não atravessa tenant. */
 const ORG_B = "94580000-0000-4000-8000-0000000000b1";
@@ -159,6 +176,28 @@ beforeAll(() => {
       ('${MSG_ORG_B}', '${ORG_B}', '${CONV_ORG_B}', '${SESSION_ORG_B}',
        '${CONTACT_ORG_B}', 'text', 'inbound', 'outra empresa falando de ${TERMO}', '{}'::jsonb, null)
     on conflict (id) do nothing;
+
+    -- ─── O CASO DA ATENDENTE RESTRITA (parecer de 28/11, item 1) ─────────────
+    -- 160 mensagens na conversa do AGENT_B — INVISÍVEIS para a AGENT_A —, todas
+    -- MAIS NOVAS que a única que ela abre. Ids determinísticos (rerun é on
+    -- conflict do nothing): o prefixo tem de escapar do retrato '94580000-aaaa%'.
+    insert into public.messages
+      (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, body, sent_at)
+    select ('94580000-bbbb-4000-8000-' || lpad(g::text, 12, '0'))::uuid,
+           '${GOV_ORG}', '${GOV_CONV_AGENT_B}', '${GOV_SESSION}',
+           '${GOV_CONTACT_2}', 'text', 'inbound',
+           'invisivel para a atendente A ' || g || ' ${TERMO_RESTRITA}',
+           timestamptz '2026-06-01 12:00:00-03' + (g || ' seconds')::interval
+      from generate_series(1, ${INVISIVEIS_MAIS_NOVAS}) g
+    on conflict (id) do nothing;
+
+    insert into public.messages
+      (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, body, sent_at)
+    values
+      ('${MSG_VISIVEL_ANTIGA}', '${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', '${GOV_SESSION}',
+       '${GOV_CONTACT_1}', 'text', 'inbound', 'a atendente A abre esta: ${TERMO_RESTRITA}',
+       timestamptz '2025-01-01 09:00:00-03')
+    on conflict (id) do nothing;
   `;
   sql(scriptDoSeed);
 
@@ -198,9 +237,11 @@ beforeAll(() => {
   );
   expect(
     retrato,
-    `seed não plantou o que os casos medem: esperado 6 ids 9458 na org A / 20.006 mensagens / 3 conversas / 4 com o termo / 7 ids 9458 no total`,
+    `seed não plantou o que os casos medem: esperado 6 ids 9458 na org A / 20.167 mensagens ` +
+      `(20.000 de enchimento + 6 do seed + 160 invisíveis + 1 visível) / 3 conversas / 4 com o ` +
+      `termo / 8 ids 9458 no total`,
   ).toBe(
-    "6/20006/3/4/7",
+    "6/20167/3/4/8",
   );
 
   // A LISTA PENDENTE DO GIN TEM DE ESTAR LIMPA — o GIN nasce com `fastupdate` e
@@ -266,7 +307,10 @@ describe("a busca do Inbox usa o índice de trigrama", () => {
     const ids = idsComo(GOV_AGENT_A, `p_org => '${GOV_ORG}', p_termo => '${TERMO}'`);
     const depois = contador();
 
-    expect(ids.length).toBe(2);
+    // A AGENT_A só abre a conversa da fila — o recorte por pessoa agora é da
+    // função (ver o caso do contrato invertido abaixo), e o índice continua
+    // sendo usado no casamento.
+    expect(ids).toEqual([MSG_DA_FILA]);
     expect(
       depois - antes,
       "a função não passou pelo idx_messages_body_trgm — o casamento voltou a varrer a " +
@@ -274,39 +318,54 @@ describe("a busca do Inbox usa o índice de trigrama", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("⭐ a função devolve os ids da ORGANIZAÇÃO inteira; quem filtra por pessoa é a RLS", () => {
-    // O contrato da fatia, explícito: a função não decide visibilidade fina —
-    // ela só acelera QUAIS ids podem casar. O AGENT_A recebe os dois ids...
-    expect(idsComo(GOV_AGENT_A, `p_org => '${GOV_ORG}', p_termo => '${TERMO}'`)).toHaveLength(2);
+  it("⭐ a função NÃO devolve id de conversa que quem chama não abre — o recorte é dela", () => {
+    // CONTRATO INVERTIDO pelo parecer de 28/11 (item 1). A fatia anterior
+    // devolvia os ids da ORGANIZAÇÃO inteira e deixava a RLS filtrar na
+    // releitura; quando as mensagens mais novas que casavam o termo estavam em
+    // conversas alheias, o `limit` as consumia e a busca da atendente voltava
+    // vazia. Agora a função aplica a MESMA régua de `conversations_select`
+    // ANTES do teto: a AGENT_A (agent, `own_and_unassigned`) só abre a conversa
+    // da fila, então o id da conversa do AGENT_B nem sai da função.
+    expect(idsComo(GOV_AGENT_A, `p_org => '${GOV_ORG}', p_termo => '${TERMO}'`)).toEqual([
+      MSG_DA_FILA,
+    ]);
 
-    // ...e a releitura por id, que é o que o módulo faz, devolve só o que ele
-    // pode abrir: a conversa da fila (sem dono). A do AGENT_B fica de fora.
-    expect(
-      countAs(
-        GOV_AGENT_A,
-        `select count(*) from public.messages m
-          where m.id = any (select f.message_id from public.fn_mensagens_da_busca(
-                  p_org => '${GOV_ORG}', p_termo => '${TERMO}') f);`,
-      ),
-    ).toBe(1);
+    // A releitura por id (o que o módulo faz) confirma o mesmo conjunto: a RLS
+    // continua sendo a segunda barreira, e as duas concordam.
+    expect(releituraComo(GOV_AGENT_A, GOV_ORG, `%${TERMO}%`)).toBe(1);
 
-    // O dono vê a dele e a da fila; o manager vê as duas.
+    // O dono vê a dele e a da fila; o manager vê as duas — o recorte é por
+    // pessoa, não uma perda de resultado para quem pode abrir.
+    expect(idsComo(GOV_AGENT_B, `p_org => '${GOV_ORG}', p_termo => '${TERMO}'`)).toHaveLength(2);
+    expect(idsComo(GOV_MANAGER, `p_org => '${GOV_ORG}', p_termo => '${TERMO}'`)).toHaveLength(2);
+  });
+
+  it("⭐ o recorte vem ANTES do `limit`: > p_limite invisíveis mais NOVAS não escondem a visível", () => {
+    // O caso exato do parecer de 28/11: a atendente restrita, 160 mensagens que
+    // ela NÃO abre e que são MAIS NOVAS que a única que ela abre. Com o `limit`
+    // antes da visibilidade, as 150 mais novas são todas invisíveis e a busca
+    // volta vazia — medido por quem revisou em 22/11: 1 pelo `select` direto,
+    // 0 pela função.
     expect(
-      countAs(
-        GOV_AGENT_B,
-        `select count(*) from public.messages m
-          where m.id = any (select f.message_id from public.fn_mensagens_da_busca(
-                  p_org => '${GOV_ORG}', p_termo => '${TERMO}') f);`,
-      ),
-    ).toBe(2);
+      idsComo(GOV_AGENT_A, `p_org => '${GOV_ORG}', p_termo => '${TERMO_RESTRITA}', p_limite => 150`),
+    ).toEqual([MSG_VISIVEL_ANTIGA]);
+
+    // Controle de que o caso mede ORDEM, e não ausência: as invisíveis existem,
+    // casam o termo e são mais novas que a visível.
     expect(
-      countAs(
-        GOV_MANAGER,
-        `select count(*) from public.messages m
-          where m.id = any (select f.message_id from public.fn_mensagens_da_busca(
-                  p_org => '${GOV_ORG}', p_termo => '${TERMO}') f);`,
+      lastLine(
+        sql(`select count(*) from public.messages
+              where conversation_id = '${GOV_CONV_AGENT_B}'
+                and body ilike '%${TERMO_RESTRITA}%'
+                and sent_at > (select sent_at from public.messages where id = '${MSG_VISIVEL_ANTIGA}');`),
       ),
-    ).toBe(2);
+    ).toBe(String(INVISIVEIS_MAIS_NOVAS));
+
+    // Quem abre as duas conversas recebe as 161 — o recorte não some com
+    // resultado de ninguém que pode ver.
+    expect(
+      idsComo(GOV_AGENT_B, `p_org => '${GOV_ORG}', p_termo => '${TERMO_RESTRITA}', p_limite => 1000`),
+    ).toHaveLength(INVISIVEIS_MAIS_NOVAS + 1);
   });
 
   it("⭐ quem não é membro da organização recebe ZERO, e não erro", () => {

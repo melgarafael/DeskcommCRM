@@ -230,9 +230,11 @@ export async function buscarConversasPorTextoDeMensagem(
   // usá-lo como condição de índice antes de avaliar a política, e a consulta
   // virava varredura da organização (2.110 ms por 200.000 mensagens). A função
   // é `security definer`, confere a organização contra `fn_user_org_ids()`,
-  // repete os filtros de hoje e devolve SÓ ids — não amplia visibilidade, só
-  // acelera QUAIS ids podem casar. O `*` vira `%` aqui porque é o que o
-  // PostgREST fazia no `ilike`; sem isso um termo de duas palavras não casaria.
+  // repete os filtros de hoje, recorta as conversas que quem chama pode abrir
+  // (`fn_can_view_conversation` + participante + setor, a régua de
+  // `conversations_select`, ANTES do teto) e devolve SÓ ids. A leitura por id
+  // continua sob RLS, como segunda barreira. O `*` vira `%` aqui porque é o que
+  // o PostgREST fazia no `ilike`; sem isso um termo de duas palavras não casaria.
   const { data: achados, error: erroDaBusca } = await supabase.rpc(
     "fn_mensagens_da_busca",
     {
