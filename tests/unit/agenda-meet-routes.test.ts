@@ -21,6 +21,19 @@ const ctx = { params: Promise.resolve({ id }) },
   body = { revision: "9007199254740993", request_id: id, conversation_id: id };
 const request = (payload: unknown = body) =>
   new Request("http://local/meet", { method: "POST", body: JSON.stringify(payload) });
+// O retry lê o local do compromisso antes de pedir ao Google.
+let localDoAlvo = "google_meet";
+const sessao = {
+  session: true,
+  from: () => {
+    const q = {
+      select: () => q,
+      eq: () => q,
+      maybeSingle: () => Promise.resolve({ data: { location_kind: localDoAlvo }, error: null }),
+    };
+    return q;
+  },
+};
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireSupportWrite).mockResolvedValue(null);
@@ -29,7 +42,8 @@ beforeEach(() => {
     user: { id: user },
     org: { orgId: org },
   } as never);
-  vi.mocked(createClient).mockResolvedValue({ session: true } as never);
+  localDoAlvo = "google_meet";
+  vi.mocked(createClient).mockResolvedValue(sessao as never);
   vi.mocked(googleRpc).mockResolvedValue(true);
 });
 it.each([retry, deliver])(
@@ -48,7 +62,7 @@ it.each([retry, deliver])(
 );
 it("entrega usa sessão, org confiável e CAS textual; no-op não audita", async () => {
   expect((await deliver(request(), ctx)).status).toBe(200);
-  expect(googleRpc).toHaveBeenCalledWith({ session: true }, "fn_meet_action", {
+  expect(googleRpc).toHaveBeenCalledWith(sessao, "fn_meet_action", {
     p_org: org,
     p_id: id,
     p_revision: body.revision,
@@ -72,6 +86,17 @@ it("body não forja autorização e CAS vencido não escreve audit", async () =>
   vi.mocked(googleRpc).mockRejectedValue(Object.assign(Error("meet_stale"), { code: "40001" }));
   expect((await retry(request(), ctx)).status).toBe(409);
   expect(audit).not.toHaveBeenCalled();
+});
+it("retry recusa o compromisso do Teams: lá ninguém trata o link pendente", async () => {
+  localDoAlvo = "microsoft_teams";
+  const response = await retry(request(), ctx);
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.code).toBe("state_conflict");
+  expect(googleRpc).not.toHaveBeenCalled();
+  expect(audit).not.toHaveBeenCalled();
+  // Só o retry é do Google: mandar ao cliente segue valendo no Teams.
+  expect((await deliver(request(), ctx)).status).toBe(200);
+  expect(googleRpc).toHaveBeenCalledTimes(1);
 });
 it.each(["42501", "XX000", "network"])(
   "erro %s conserva status e registro sanitizado",
@@ -128,6 +153,8 @@ it("detalhe consulta o telefone real e formata o destino no idioma de quem lê",
       },
       eq: () => query,
       not: () => query,
+      neq: () => query,
+      in: () => query,
       gte: () => query,
       order: () => query,
       limit: () => Promise.resolve({ data: error ? null : data, error }),

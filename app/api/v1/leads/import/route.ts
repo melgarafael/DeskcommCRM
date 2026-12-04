@@ -39,6 +39,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { lerPlanilhaDeLeads, type ErroDaLinha } from "@/lib/leads/planilha";
 import { createLeadHandler } from "@/app/api/v1/leads/_handler";
 import { logger } from "@/lib/logger";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 
 export const dynamic = "force-dynamic";
@@ -357,24 +358,23 @@ async function desfazContatosCriados(
 ): Promise<void> {
   if (ids.length === 0) return;
   try {
-    const { data: usados, error: erroDaLeitura } = await supabase
-      .from("crm_leads")
-      .select("contact_id")
-      .eq("organization_id", orgId)
-      .in("contact_id", ids);
+    // Em lotes: a recusa na linha 300 traz ~300 ids, ~11 KB num `.in()` só — o
+    // gateway recusava a URL e o desfazimento morria no `catch` com os órfãos lá.
+    const { data: usados, error: erroDaLeitura } = await buscaEmLotes(ids, (lote) =>
+      supabase.from("crm_leads").select("contact_id").eq("organization_id", orgId).in("contact_id", lote),
+    );
     if (erroDaLeitura) throw new Error(erroDaLeitura.message);
 
     const comNegocio = new Set(
-      (usados ?? []).map((linha) => (linha as { contact_id: string | null }).contact_id),
+      usados.map((linha) => (linha as { contact_id: string | null }).contact_id),
     );
     const orfaos = ids.filter((id) => !comNegocio.has(id));
     if (orfaos.length === 0) return;
 
-    const { error: erroDoDelete } = await supabase
-      .from("contacts")
-      .delete()
-      .eq("organization_id", orgId)
-      .in("id", orfaos);
+    const { error: erroDoDelete } = await buscaEmLotes(orfaos, async (lote) => {
+      const { error } = await supabase.from("contacts").delete().eq("organization_id", orgId).in("id", lote);
+      return { data: [], error };
+    });
     if (erroDoDelete) throw new Error(erroDoDelete.message);
   } catch (err) {
     logger.warn("[leads.import] não devolvi os contatos criados após a recusa", {
