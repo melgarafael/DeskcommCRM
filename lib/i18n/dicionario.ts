@@ -16630,6 +16630,7 @@ export const DICIONARIO: Traducoes = {
   "A equipe": { es: "El equipo" },
   "Os agentes": { es: "Los agentes" },
   "Quem fez": { es: "Quién lo hizo" },
+  "ID de quem fez": { es: "ID de quien lo hizo" },
   "O que foi feito": { es: "Qué se hizo" },
   "Linha do tempo da operação": { es: "Línea de tiempo de la operación" },
   "A lista mostra só os mais recentes.": { es: "La lista muestra solo los más recientes." },
