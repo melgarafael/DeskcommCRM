@@ -15,6 +15,7 @@ import type { AppDaMicrosoft } from "./config";
 import {
   assinaturaDoCompromisso,
   corpoDoEventoNovo,
+  linkDoTeams,
   mudancaDoEvento,
   type CompromissoParaOutlook,
 } from "./escrita";
@@ -141,7 +142,10 @@ async function compromissoParaOutlook(
     inicio: a.starts_at,
     fim: a.ends_at,
     situacao: a.status === "pending" ? "pending" : "confirmed",
-    local: a.meeting_url || a.location_details,
+    // No Teams o link nasce da própria criação do evento: usá-lo como local
+    // mudaria o texto a cada volta e o evento seria reescrito sem necessidade.
+    local: a.location_kind === "microsoft_teams" ? a.location_details : a.meeting_url || a.location_details,
+    comReuniaoNoTeams: a.location_kind === "microsoft_teams",
     emailDoContato: contato?.email,
     nomeDoContato: contato?.name,
     emailDoConvidado: a.guest_email,
@@ -248,6 +252,39 @@ export async function publicarNoOutlook(
     }
     const graph = graphDaMicrosoft(await acessoValido(db, app, conexao, deps), deps.buscar);
 
+    /**
+     * O link do Teams vai para as mesmas colunas do Meet, e é só então que lembrete,
+     * tela e agente passam a vê-lo. Sem link na resposta (conta sem Teams), a falha
+     * fica registrada em vez de o compromisso esperar para sempre.
+     */
+    const guardarLinkDoTeams = async (evento: EventoPublicado) => {
+      if (a.location_kind !== "microsoft_teams") return;
+      const url = linkDoTeams(evento.onlineMeeting?.joinUrl);
+      const instanteAtual = agora.toISOString();
+      const { error } = await db
+        .from("calendar_appointments")
+        .update(
+          url
+            ? {
+                meeting_state: "ready",
+                meeting_url: url,
+                meeting_last_error: null,
+                meeting_received_at: instanteAtual,
+                meeting_ready_at: instanteAtual,
+              }
+            : { meeting_state: "failed", meeting_url: null, meeting_last_error: "unsupported" },
+        )
+        .eq("organization_id", org)
+        .eq("id", a.id)
+        .neq("status", "cancelled");
+      if (error) {
+        logger.warn("[agenda.microsoft.publicacao] link do Teams não gravado", {
+          appointment_id: a.id,
+          code: error.code,
+        });
+      }
+    };
+
     // Base sem evento = a criação foi pedida e a resposta não chegou. Se o evento
     // existe lá, ele é adotado: repetir o pedido só devolveria "duplicado".
     if (!vinculo.event_id && vinculo.base_starts_at && vinculo.base_ends_at) {
@@ -263,6 +300,7 @@ export async function publicarNoOutlook(
       if (achado) {
         await anotar({ event_id: achado.id, ical_uid: achado.iCalUId ?? null });
         await tirarDoEspelho(achado.iCalUId);
+        await guardarLinkDoTeams(achado);
         vinculo.event_id = achado.id;
         vinculo.ical_uid = achado.iCalUId ?? null;
       }
@@ -389,6 +427,7 @@ export async function publicarNoOutlook(
           ical_uid: evento.iCalUId ?? null,
         });
         await tirarDoEspelho(evento.iCalUId);
+        await guardarLinkDoTeams(evento);
         return "processado";
       }
       case "atualizar":

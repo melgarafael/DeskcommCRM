@@ -16640,6 +16640,7 @@ export const DICIONARIO: Traducoes = {
 
   // Meet: estados, falhas e ações da agenda e mensagem transacional.
   "Google Meet": { es: "Google Meet" },
+  "Microsoft Teams": { es: "Microsoft Teams" },
   "Abrir reunião": { es: "Abrir reunión" },
   "Conversa que receberá o link": { es: "Conversación que recibirá el enlace" },
   "Nenhum atendimento aberto para este contato": { es: "No hay ninguna atención abierta para este contacto" },
