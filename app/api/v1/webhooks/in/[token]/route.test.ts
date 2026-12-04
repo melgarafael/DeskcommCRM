@@ -665,3 +665,24 @@ describe("compra aprovada do Hotmart (#4901)", () => {
     expect(leadInput.custom_fields).toEqual({ evento: "trial_iniciado" });
   });
 });
+
+describe("captação carimba atribuição de anúncio no negócio criado", () => {
+  it("webhook com gclid grava ad_platform e ad_source_id em source_metadata do lead", async () => {
+    m.fonte = { ...FONTE, reuse_open_lead_on_capture: false };
+    m.cardAberto = null;
+
+    await enviar({
+      nome: "Erick",
+      telefone: "+5518999990001",
+      gclid: "Cj0KCQiA_test_gclid",
+      utm_source: "",
+    });
+
+    const leadInput = h.criarLead.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(leadInput.source_metadata).toMatchObject({
+      ad_platform: "google_ads",
+      ad_source_id: "Cj0KCQiA_test_gclid",
+      webhook_source_id: "fonte-1",
+    });
+  });
+});

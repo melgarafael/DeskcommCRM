@@ -49,10 +49,12 @@ import {
   type OrigemDaPassagem,
 } from '@/lib/escalacao/passagem';
 import { traduzir } from '@/lib/i18n/dicionario';
+import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
 import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 import { CONVERSATION_TERMINAL_STATUSES } from '@/lib/schemas';
 import { ehOptOutProvavel } from '@/lib/opt-out/deteccao';
+import { semACitacao } from './citacao-da-bolha';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 
 import type { DesfechoDoAviso } from './aviso-de-escalacao';
@@ -79,12 +81,30 @@ function normalize(text: string): string {
 /**
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
- * sobre o texto normalizado (sem acento).
+ * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
+ * sem pedir, não casa: o turno segue para o modelo (issue 5631).
  */
 const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   /\b(?:falar|conversar)\s+com\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|consultor|vendedor|representante|responsavel)\b/,
   /\bme\s+(?:passa|passe|transfere|transfira|encaminha|encaminhe|manda|mande)\s+(?:pra|para|pro)\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|setor|comercial)\b/,
-  /\batendimento\s+humano\b/,
+  // "atendimento humano" só é PEDIDO com intenção junto (issue 5631): a expressão
+  // solta casava a fala DESCRITIVA do lead ("estamos com o atendimento humano nos
+  // horários tranquilos") e passava a conversa antes do modelo. Sem intenção, o
+  // turno segue para o modelo, que tem a tool `request_human_handoff` e decide.
+  //   - verbo de vontade/necessidade: "quero / preciso do / prefiro … atendimento humano";
+  /(?<!\bnao\s)\b(?:quero|queria|gostaria\s+de|prefiro|preferia|preciso\s+d[eo]|precisava\s+d[eo]|solicito|peco)\s+(?:um\s+|o\s+)?atendimento\s+humano\b/,
+  //   - encaminhamento: "me passa pro / me transfere para o atendimento humano";
+  /\bme\s+(?:passa|passe|passar|transfere|transfira|transferir|encaminha|encaminhe|encaminhar|manda|mande|mandar|coloca|coloque|colocar)\s+(?:pra|para|pro|ao|no)\s+(?:o\s+)?atendimento\s+humano\b/,
+  //   - contato: "falar com o atendimento humano";
+  /\b(?:falar|conversar)\s+com\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - chamado no INÍCIO da frase: "chama o atendimento humano", "cadê o atendimento humano?".
+  //     A âncora impede "a gente chama o atendimento humano de suporte" (descrição);
+  /(?:^|[.!?,]\s*)\W*(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - a mensagem INTEIRA é o pedido: "Atendimento humano", "por favor atendimento humano", "atendimento humano urgente";
+  /^\W*(?:(?:oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|por\s+favor)\W+)?atendimento\s+humano(?:\W+(?:por\s+favor|pf|pfv|pfvr|agora|urgente|ja))*\W*$/,
+  //   - a mensagem ABRE com a pergunta: "tem atendimento humano?", "vcs tem atendimento humano? preciso…".
+  //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
+  /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
 ];
 
@@ -214,6 +234,20 @@ export function ehMenuDeOpcoesNumeradas(mensagem: string): boolean {
 }
 
 /**
+ * Menu que PEDE a escolha: instrução explícita ("digite o número") E duas opções
+ * numeradas. É o sinal de menu que o follow-up usa (doc 422): as duas metades
+ * sozinhas são frase de cliente — "1. preço / 2. prazo" numera dúvidas, e "me
+ * manda o menu de opções" cita a instrução sem montar opção nenhuma.
+ */
+export function ehMenuQuePedeEscolha(mensagem: string): boolean {
+  if (mensagem.trim() === '') return false;
+  const normalizada = normalize(mensagem);
+  if (!INSTRUCOES_DE_MENU.some((re) => re.test(normalizada))) return false;
+  const opcoes = normalizada.match(OPCAO_NUMERADA);
+  return opcoes !== null && new Set(opcoes.map((o) => o.replace(/\D/gu, ''))).size >= 2;
+}
+
+/**
  * O pedido casado é UMA OPÇÃO do menu? (marca 1, a que a guarda usa)
  *
  * Ser menu não basta: uma pessoa que numera as próprias dúvidas ("1. o preço /
@@ -269,7 +303,7 @@ export function chegouNaJanelaDaSaudacaoAutomatica(
   let avaliada: MensagemDoHistorico | null = null;
   for (let i = historico.length - 1; i >= 0; i -= 1) {
     const m = historico[i];
-    if (m !== undefined && m.direction === 'inbound' && m.body.trim() === corpo) {
+    if (m !== undefined && m.direction === 'inbound' && semACitacao(m.body).trim() === corpo) {
       avaliada = m;
       break;
     }
@@ -406,6 +440,123 @@ export async function isLeadInHandoff(
     escopo === '' ? [tenantId, leadId] : [tenantId, leadId, conversationId],
   );
   return rows[0]?.handoff === true;
+}
+
+/**
+ * A IA ainda pode ENTREGAR esta mensagem, agora?
+ *
+ * A pergunta é a do instante do envio, não a do começo do turno. O turno decide
+ * falar pelo gate completo (`isLeadInHandoff` + elegibilidade, que inclui o veto
+ * do dono humano), mas entre essa decisão e a entrega há o modelo, as tools e o
+ * ritmo de digitação — segundos a minutos. Uma pessoa que assume nesse meio-tempo
+ * não pode receber uma bolha da IA por cima da sua primeira frase.
+ *
+ * Por isso a reconferência lê as DUAS travas da conversa:
+ *   1. `isLeadInHandoff` — contato travado, sempre-humano, silêncio em vigor;
+ *   2. o dono humano (`assignee_kind = 'user'`), que é veto absoluto do gate
+ *      (`donoHumanoVetaIA`, `lib/ai/elegibilidade/ia-com-dono.ts`) e que o item 1
+ *      NÃO enxerga: o rodízio atribui sem gravar silêncio, e "Assumir" pode
+ *      chegar por um caminho que ainda não gravou o `'infinity'`.
+ * O modo "IA com o dono" (#3967) continua liberando o item 2 pela MESMA função do
+ * gate (`donoHumanoVetaIA` + `lerModoIaComDono`), lida sobre a linha da conversa:
+ * uma segunda escrita da regra, em SQL, divergiria dela na primeira mudança.
+ *
+ * `organization_id` entra nas duas leituras: o pool é de serviço e não passa
+ * pela RLS. Falha de leitura propaga — o envio não acontece com o estado
+ * desconhecido (a fila re-tenta o job pela MESMA chave de idempotência).
+ */
+export async function iaVetadaNoEnvio(
+  db: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  conversationId: string,
+  opcoes: { jobDoTurno?: string } = {},
+): Promise<boolean> {
+  if (!(await travasDaConversaVetam(db, tenantId, leadId, conversationId))) return false;
+  // #5259: o turno que TRANSFERIU não está diante de "uma pessoa assumiu" — as
+  // duas travas acima foram gravadas por ele mesmo (`fn_conversation_assign`
+  // grava dono humano E silêncio sem prazo na mesma transação).
+  if (opcoes.jobDoTurno === undefined) return true;
+  return !(await soOProprioTurnoAtribuiu(db, tenantId, leadId, conversationId, opcoes.jobDoTurno));
+}
+
+async function travasDaConversaVetam(
+  db: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  conversationId: string,
+): Promise<boolean> {
+  if (await isLeadInHandoff(db, tenantId, leadId, { conversationId })) return true;
+  const { rows } = await db.query<{ assignee_kind: string | null; metadata: unknown }>(
+    `select v.assignee_kind, v.metadata
+       from conversations v
+      where v.organization_id = $1 and v.id = $2`,
+    [tenantId, conversationId],
+  );
+  const conversa = rows[0];
+  if (!conversa) return false;
+  return donoHumanoVetaIA({
+    assigneeKind: conversa.assignee_kind,
+    iaComDono: lerModoIaComDono(conversa.metadata),
+  });
+}
+
+/**
+ * O veto em vigor é SÓ o que a atribuição deste turno gravou? (#5259)
+ *
+ * O agente transfere com `crm_assign_conversation` e avisa o cliente em seguida.
+ * `fn_conversation_assign` grava o dono humano e `bot_silenced_until = 'infinity'`
+ * juntos, e o evento de atribuição leva `source_job_id` — campo que só o runtime
+ * escreve (#3926, migration 9103). Sem esta leitura, o aviso de transferência
+ * era recusado como `pessoa_assumiu_a_conversa` e o cliente ficava sem resposta.
+ *
+ * Libera somente quando TUDO vale:
+ *   - a ÚLTIMA atribuição da conversa veio deste job, e o dono atual é o que ela
+ *     gravou (outro ator, ou o dono trocado depois, gera evento mais novo → veta);
+ *   - nenhuma fala humana (Inbox ou aparelho) na conversa desde que o job nasceu;
+ *   - nenhuma trava do CONTATO (`force_human`, sempre-humano, contato interno) —
+ *     essas não são gravadas pela atribuição.
+ * Vale só para o resto DESTE turno: o próximo turno passa pelo gate do começo,
+ * que vê o dono humano e não fala.
+ */
+async function soOProprioTurnoAtribuiu(
+  db: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  conversationId: string,
+  jobDoTurno: string,
+): Promise<boolean> {
+  const { rows } = await db.query<{ do_proprio_turno: boolean }>(
+    `select (
+       not c.force_human
+       and not c.ai_opt_out
+       and not ${sqlContatoInterno('c')}
+       and v.assignee_kind = 'user'
+       and e.source_job_id = $4
+       and e.to_user_id = v.assigned_to_user_id
+       and not exists (
+         select 1 from messages m
+          where m.organization_id = $1 and m.conversation_id = v.id
+            and m.direction = 'outbound'
+            and m.sent_via in ('user', 'crm', 'external_device')
+            and m.type not in ('reaction', 'system')
+            and m.created_at >= j.created_at
+       )
+     ) as do_proprio_turno
+       from conversations v
+       join contacts c on c.organization_id = v.organization_id and c.id = v.contact_id
+       join job_queue j on j.organization_id = v.organization_id and j.id = $4
+       cross join lateral (
+         select e.source_job_id, e.to_user_id
+           from conversation_assignment_events e
+          where e.organization_id = $1 and e.conversation_id = v.id
+          order by e.created_at desc
+          limit 1
+       ) e
+      where v.organization_id = $1 and c.id = $2 and v.id = $3`,
+    [tenantId, leadId, conversationId, jobDoTurno],
+  );
+  return rows[0]?.do_proprio_turno === true;
 }
 
 export interface HandoffIds {

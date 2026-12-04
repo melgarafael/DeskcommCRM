@@ -83,6 +83,65 @@ else
   c_ylw "  Ative rodando: bash hostgator-setup-kit/update.sh"
 fi
 
+step "Entradas de fora (webhook do WhatsApp)"
+# ── Por que esta seção existe ────────────────────────────────────────────────
+# O que injeta mensagem no CRM é o webhook `/api/v1/webhooks/waha/<token>`: quem
+# tem aquele token escolhe remetente e conteúdo, e o token viaja na URL — aparece
+# em log de proxy e em histórico de navegador. A assinatura HMAC (header
+# `x-webhook-hmac`, sha512 do corpo cru) fecha esse caminho, e a primeira regra de
+# `lib/waha/webhook-auth.ts` JÁ recusa assinatura presente que não confere.
+#
+# O que depende de configuração é exigir assinatura em TUDO
+# (`WAHA_WEBHOOK_REQUIRE_SIGNATURE=true`), e o default é `false` de propósito: o
+# WAHA community não assina sem `WHATSAPP_HOOK_HMAC_KEY` no contêiner, e ligar por
+# default pararia a ingestão de todo mundo (medido na 2026.7.2 e escrito no
+# próprio módulo). Quem mostra o estado REAL das entregas é a tela `/admin/sistema`
+# (`lib/channels/assinatura-das-entregas.ts`), que sugere ligar quando elas passam
+# a chegar assinadas.
+#
+# Então o kit não decide: mede o que está no `.env` e diz onde olhar. Silêncio
+# aqui é o que faz o dono descobrir a barreira só depois de alguém usá-la.
+# `tr` com escapes octais: aspas simples dentro de `"$( )"` fecham o literal e o
+# script morre com "unexpected EOF" (medido aqui) — octal não tem essa ambiguidade.
+exigencia="$(sed -n 's/^WAHA_WEBHOOK_REQUIRE_SIGNATURE=//p' "$PROJECT_DIR/.env" 2>/dev/null | tail -n 1 | tr -d '\042\047\040\011\015')"
+case "$exigencia" in
+  true)
+    c_grn "✓ o webhook do WhatsApp só aceita entrega com assinatura válida"
+    ;;
+  *)
+    c_dim "  Entrega COM assinatura é verificada e recusada se não conferir."
+    c_dim "  Entrega SEM assinatura é aceita: hoje a barreira é o token do caminho."
+    c_dim "  Veja em /admin/sistema se as últimas entregas chegaram assinadas;"
+    c_dim "  só ligue a exigência depois disso — sem assinatura do outro lado, a ingestão para."
+    ;;
+esac
+
+step "Backups"
+# A retenção existe (`BACKUP_KEEP`, 14 por tipo) e é ela que impede o disco de
+# encher. O que não existia era ALGUÉM OLHANDO: backup que parou de rodar não faz
+# barulho — o `backup.sh` sai com erro para o `>/dev/null` do cron, e o dono só
+# descobre no dia do restore. Recência pela MTIME (`find -mmin`, portátil), não
+# pela data no nome: nome é o que o script escreveu, mtime é quando aquilo existiu.
+pasta_backup="${BACKUP_DIR:-$PROJECT_DIR/backups}"  # o mesmo default do backup.sh, que honra BACKUP_DIR do .env
+if [ ! -d "$pasta_backup" ]; then
+  c_ylw "⚠ não há pasta de backups em $pasta_backup — nada foi salvo nesta instalação."
+elif ! ls "$pasta_backup"/db-*.sql.gz >/dev/null 2>&1; then
+  c_ylw "⚠ nenhum dump do banco em $pasta_backup — o backup nunca rodou (ou foi movido)."
+  c_ylw "  Rode: bash hostgator-setup-kit/backup.sh"
+else
+  ultimo_dump="$(ls -t "$pasta_backup"/db-*.sql.gz 2>/dev/null | head -1)"
+  qtd_dumps="$(ls "$pasta_backup"/db-*.sql.gz 2>/dev/null | wc -l | tr -d ' ')"
+  tamanho_dump="$(du -h "$ultimo_dump" 2>/dev/null | awk '{print $1}')"
+  if [ -z "$(find "$ultimo_dump" -mmin -2880 2>/dev/null)" ]; then
+    c_ylw "⚠ o último dump do banco ($(basename "$ultimo_dump")) é mais velho que 48h — o backup parou de rodar."
+    c_ylw "  Confira o cron e rode: bash hostgator-setup-kit/backup.sh"
+  elif [ -z "$(find "$ultimo_dump" -mmin -60 2>/dev/null)" ]; then
+    c_grn "✓ último dump do banco: menos de 48h atrás ($tamanho_dump, $qtd_dumps guardados)"
+  else
+    c_grn "✓ último dump do banco: menos de 1h atrás ($tamanho_dump, $qtd_dumps guardados)"
+  fi
+fi
+
 step "E-mails de acesso (confirmar conta e redefinir senha)"
 # ── Por que esta seção existe ────────────────────────────────────────────────
 # Num Supabase PRÓPRIO, quem renderiza estes dois e-mails é o GoTrue, e o molde

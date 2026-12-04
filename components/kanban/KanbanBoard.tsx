@@ -25,6 +25,7 @@ import { LeadDossier } from "./LeadDossier";
 import { RetomarComoNovoNegocioDialog } from "./RetomarComoNovoNegocioDialog";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import { camposPorEscopo, camposDoFunil } from "@/lib/leads/campos-do-funil";
+import { motivosDeGanhoDoFunil } from "@/lib/leads/motivo-do-ganho-do-funil";
 
 interface KanbanBoardProps {
   pipelineId: string;
@@ -61,6 +62,8 @@ interface KanbanBoardProps {
   podeRenomearEtapa?: boolean;
   /** Densidade compacta dos cards (issue #3461, item 2), escolhida na página. */
   denso?: boolean;
+  /** A cor da etapa pinta a coluna inteira (preferência de quem olha). */
+  corNaColuna?: boolean;
   /**
    * Quadro de funil ARQUIVADO (#1298): abre para OLHAR, e nada aqui grava —
    * sem arrastar card, sem menu de ações, sem seleção em lote e sem dossiê.
@@ -116,6 +119,7 @@ export function KanbanBoard({
   hrefDoNegocio,
   podeRenomearEtapa = false,
   denso = false,
+  corNaColuna = false,
   somenteLeitura = false,
 }: KanbanBoardProps) {
   const t = useT();
@@ -209,8 +213,8 @@ export function KanbanBoard({
     dataAtual.current = data;
     selecaoAtual.current = selectedLeadIds;
   }, [data, selectedLeadIds]);
-  // O último card solto pelo arraste fica visível mesmo além do corte de
-  // ganho/perda (`lib/kanban/limite-da-coluna.ts`).
+  // O último card solto pelo arraste fica visível mesmo além do corte da
+  // coluna (`lib/kanban/limite-da-coluna.ts`).
   const [soltoId, setSoltoId] = useState<string | null>(null);
 
   /**
@@ -454,6 +458,7 @@ export function KanbanBoard({
               soltoId={soltoId}
               abertoId={dossieId}
               denso={denso}
+              corNaColuna={corNaColuna}
               somenteLeitura={somenteLeitura}
             />
           ))}
@@ -486,6 +491,7 @@ export function KanbanBoard({
         }}
         recusa={recusaDeCampos}
         isPending={moveCard.isPending}
+        wonReasons={motivosDeGanhoDoFunil(data.pipeline.settings ?? null)}
         onConfirmar={({ customFields, wonReason }) => {
           if (!recusaDeCampos) return;
           const { args } = recusaDeCampos;

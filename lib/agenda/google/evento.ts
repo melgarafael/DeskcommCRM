@@ -72,7 +72,7 @@ const VERSAO_DA_PROPRIEDADE = "1";
 export type StatusDoAgendamento = "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
 
 /** `calendar_appointments.location_kind` (`01-ARQUITETURA.md` §4). */
-export type TipoDeLocal = "in_person" | "phone" | "whatsapp" | "video_link" | "google_meet";
+export type TipoDeLocal = "in_person" | "phone" | "whatsapp" | "video_link" | "google_meet" | "microsoft_teams";
 
 /**
  * Quem participa do compromisso, já resolvido pelo chamador.
@@ -354,6 +354,9 @@ function localDoEvento(a: AgendamentoParaGoogle): string | undefined {
       return detalhes ? `WhatsApp — ${detalhes}` : "WhatsApp";
     case "video_link":
       return a.meeting_url?.trim() || detalhes || undefined;
+    case "microsoft_teams":
+      // O link nasce no Outlook; quem publica no Google mostra o que já existe.
+      return a.meeting_url?.trim() || detalhes || undefined;
     case "google_meet":
       // Só o espaço ABERTO troca o local pelo link (#2063). O Meet do
       // Calendar continua fora da projeção — ver o cabeçalho desta função.
@@ -566,6 +569,18 @@ function donoRecusou(evento: EventoDoGoogle): boolean {
 }
 
 /**
+ * O evento é uma lápide de cancelamento?
+ *
+ * Exportado porque a leitura da agenda precisa da MESMA resposta antes de
+ * decidir o que fazer com um evento do produto sem vínculo (#5109): um
+ * `CANCELLED` de caixa alta vindo de um cliente de terceiro tem de cair aqui
+ * nos dois lugares, não só em um.
+ */
+export function estaCancelado(evento: EventoDoGoogle): boolean {
+  return (evento.status ?? "").trim().toLowerCase() === "cancelled";
+}
+
+/**
  * Lê um evento do Google como ocupação de agenda.
  *
  * `fusoDoCalendario` é o fuso da agenda conectada (`calendarList.timeZone`), e
@@ -584,8 +599,8 @@ export function doEventoDoGoogle(
   // `{ id, status: "cancelled" }`, SEM start nem end. Recusar por "sem
   // instante" deixaria o evento apagado ocupando horário para sempre — que é
   // exatamente o fantasma que a pesquisa mediu no cal.com.
+  if (estaCancelado(evento)) return { tipo: "cancelado", externalEventId: id };
   const statusBruto = (evento.status ?? "").trim().toLowerCase();
-  if (statusBruto === "cancelled") return { tipo: "cancelado", externalEventId: id };
 
   // Série não expandida: o evento-mestre traz `recurrence` e descreve só a
   // PRIMEIRA ocorrência. Guardá-lo como ocupação isolada esconderia todas as
