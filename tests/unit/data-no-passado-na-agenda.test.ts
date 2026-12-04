@@ -132,6 +132,10 @@ describe("crm_find_free_slots com data no passado (#5620)", () => {
     )) as Resposta;
     expect(r.motivo).toBe("data_no_passado");
     expect(r.proxima_ocorrencia).toBe("2027-01-09");
+    // A janela começa em `agora`: a lista pode trazer horários de dezembro, e a
+    // mensagem não pode chamá-la de vazia nem deixar oferecê-los como do dia 09/01.
+    expect(r.mensagem).toContain("Nenhum horário desta resposta é de 2026-01-09");
+    expect(r.mensagem).not.toContain("Lista vazia aqui");
 
     // A borda: 01/12 + 2 dias cobre 01 e 02/12, e 02/12 é ontem.
     const ontem = (await crmFindFreeSlots.handler(

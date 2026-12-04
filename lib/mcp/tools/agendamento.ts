@@ -259,8 +259,11 @@ function avisoDeDataNoPassado(dia: string, agora: Date, fusoDaRegra: string, ult
     hoje,
     ...(existe ? { proxima_ocorrencia: proxima } : {}),
     mensagem:
-      `${dia} já passou: hoje é ${d}/${m}/${a}. Lista vazia aqui NÃO quer dizer reservado nem lotado — ` +
-      "não diga isso ao cliente. " +
+      // O período inteiro no passado consulta de `agora` em diante: a lista pode
+      // vir com horários, mas nenhum é da data pedida.
+      `${dia} já passou: hoje é ${d}/${m}/${a}. Nenhum horário desta resposta é de ${dia} — ` +
+      "lista vazia NÃO quer dizer reservado nem lotado, e horário listado é de outra data: não diga ao cliente " +
+      "que o dia está cheio nem ofereça esses horários como se fossem dele. " +
       (existe
         ? `Se ele disse só dia e mês, é a próxima vez que a data chega: consulte de novo com \`dia\` = ${proxima}.`
         : "Confirme com ele a data, com o ano."),
