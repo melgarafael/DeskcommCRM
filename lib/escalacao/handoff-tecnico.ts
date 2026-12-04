@@ -35,6 +35,99 @@ import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 /** Chave do objeto dentro de `conversations.metadata`. */
 export const CHAVE_DO_HANDOFF_TECNICO = "handoff_tecnico";
 
+/**
+ * #5309 — a marca do OUTRO desfecho: o turno respondeu SEM o texto e NÃO
+ * passou a conversa para ninguém.
+ *
+ * O caso medido: áudio do cliente, derivação falhando por infraestrutura, o
+ * turno esperou o teto (`TETO_DA_ESPERA_DA_DERIVACAO_MS`) e respondeu "recebi um
+ * áudio e por aqui eu não consigo ouvi-lo"; 14 minutos depois a transcrição
+ * ficou `ready` e NADA reavaliou — a reação existente só olhava a marca de
+ * handoff (`derivacao_ausente`), e aqui não houve handoff. A pergunta do áudio
+ * nunca foi respondida.
+ *
+ * A marca é a mesma ideia da de handoff, com outro conteúdo: `message_id` do
+ * áudio que estourou o teto, o `job_id` do turno que respondeu sem ele (é o
+ * job que a régua `ultimaInboundJaRespondida` precisa ignorar) e o carimbo.
+ * `resolvido_em` fecha a marca: uma segunda conclusão de derivação não repete.
+ */
+export const CHAVE_DA_RESPOSTA_SEM_TEXTO = "resposta_sem_texto";
+
+/** O motivo do turno tardio, gravado no evento e usado no log. */
+export const MOTIVO_DO_TURNO_TARDIO = "derivacao_concluiu_apos_resposta_sem_texto";
+
+export interface MarcaDeRespostaSemTexto {
+  message_id: string;
+  job_id: string;
+  marcado_em: string;
+  resolvido_em?: string;
+}
+
+/** `undefined`/`null`/objeto malformado → nenhuma marca. */
+export function lerMarcaDeRespostaSemTexto(metadata: unknown): MarcaDeRespostaSemTexto | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const marca = (metadata as Record<string, unknown>)[CHAVE_DA_RESPOSTA_SEM_TEXTO];
+  if (!marca || typeof marca !== "object" || Array.isArray(marca)) return null;
+  const campos = marca as Record<string, unknown>;
+  if (typeof campos.message_id !== "string") return null;
+  if (typeof campos.job_id !== "string") return null;
+  if (typeof campos.marcado_em !== "string") return null;
+  return {
+    message_id: campos.message_id,
+    job_id: campos.job_id,
+    marcado_em: campos.marcado_em,
+    ...(typeof campos.resolvido_em === "string" ? { resolvido_em: campos.resolvido_em } : {}),
+  };
+}
+
+/**
+ * Grava a marca a partir do turno que estourou o teto. `||` no jsonb TROCA o
+ * objeto inteiro da chave: um áudio novo que também estoure sobrescreve a marca
+ * velha, que já não descreve a conversa.
+ *
+ * Devolve `false` quando a conversa não existe (nada a marcar) — nunca lança:
+ * não marcar é degradar para o comportamento anterior, e o turno do cliente não
+ * pode falhar por causa disso.
+ */
+export async function marcarRespostaSemTexto(
+  db: { query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> },
+  entrada: {
+    organizationId: string;
+    conversationId: string;
+    messageId: string;
+    jobId: string;
+    agora?: Date;
+  },
+): Promise<boolean> {
+  try {
+    const { rows } = await db.query(
+      `update conversations
+          set metadata = coalesce(metadata, '{}'::jsonb)
+                         || jsonb_build_object('${CHAVE_DA_RESPOSTA_SEM_TEXTO}', jsonb_build_object(
+                              'message_id', $3::text,
+                              'job_id', $4::text,
+                              'marcado_em', $5::text))
+        where id = $1 and organization_id = $2
+        returning id`,
+      [
+        entrada.conversationId,
+        entrada.organizationId,
+        entrada.messageId,
+        entrada.jobId,
+        (entrada.agora ?? new Date()).toISOString(),
+      ],
+    );
+    return rows.length > 0;
+  } catch (erro) {
+    logger.warn("handoff-tecnico: marca de resposta sem texto nao gravada", {
+      conversationId: entrada.conversationId,
+      messageId: entrada.messageId,
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
+    return false;
+  }
+}
+
 /** `bot_silenced_until` do handoff formal — o mesmo valor do botão e da cron. */
 const SILENCIO_FORMAL = "infinity";
 
@@ -163,6 +256,12 @@ export type ReacaoAposDerivacao =
   | { acao: "nada"; porque: string }
   /** Devolve pela MESMA função do botão e reenfileira o turno — #2210 ponto 2. */
   | { acao: "devolver" }
+  /**
+   * #5309 — o turno respondeu sem o texto e ninguém assumiu: o turno tardio é
+   * reenfileirado, agora com a transcrição pronta. Nada a devolver (a conversa
+   * nunca saiu do automático) e nada a corrigir (não há motivo de handoff).
+   */
+  | { acao: "responder"; motivo: string }
   /** Humano já assumiu ou já respondeu (ou a devolução não saiu): o motivo tem de parar de mentir. */
   | {
       acao: "corrigir_motivo";
@@ -198,11 +297,21 @@ export function decidirReacaoAposDerivacao(entrada: {
    * `assigned_to_user_id` não enxerga esse humano.
    */
   humanoRespondeuDepoisDaMarca?: boolean;
+  /**
+   * #5309 — chegou mensagem do cliente DEPOIS do áudio? Se chegou, o turno dela
+   * lê a transcrição recém-pronta e responde a tudo: reenfileirar o áudio velho
+   * seria falar por cima. Sem a informação, `false` (o caso da issue não tem
+   * mensagem nova; quem chama mede).
+   */
+  conversaAndouDepois?: boolean;
 }): ReacaoAposDerivacao {
   const { conversa, messageId, agora } = entrada;
   const marca = lerMarcaDeHandoffTecnico(conversa.metadata);
-  if (!marca) return { acao: "nada", porque: "sem_marca" };
-  if (marca.message_id !== messageId) return { acao: "nada", porque: "outra_mensagem" };
+  // A marca de handoff só decide quando é DESTA mensagem. A de um áudio antigo
+  // pode ficar ABERTA na conversa (a derivação dele terminou `failed`, ou a
+  // reação desistiu sem gravar `resolvido_em`), e só o próximo handoff a apaga —
+  // ela não pode calar o turno tardio de um áudio novo (#5309).
+  if (!marca || marca.message_id !== messageId) return decidirSobreRespostaSemTexto(entrada);
   if (conversa.last_handoff_reason !== marca.motivo_gravado)
     return { acao: "nada", porque: "motivo_gravado_divergiu" };
   if (conversa.bot_silenced_until !== SILENCIO_FORMAL)
@@ -220,6 +329,37 @@ export function decidirReacaoAposDerivacao(entrada: {
     return { acao: "corrigir_motivo", motivo: motivoResolvido(agora), porque: "humano_respondeu" };
 
   return { acao: "devolver" };
+}
+
+/**
+ * #5309 — a decisão quando NÃO há handoff: o turno respondeu sem o texto e a
+ * transcrição chegou depois.
+ *
+ * As condições são as mesmas que o handoff já exigia (humano atribuído, humano
+ * que respondeu sem assumir, conversa encerrada) mais a que só existe neste
+ * desfecho: a conversa NÃO pode ter andado. Com mensagem mais nova, o turno
+ * dela é quem responde — e ele lê a transcrição.
+ */
+function decidirSobreRespostaSemTexto(entrada: {
+  conversa: ConversaEmHandoff;
+  messageId: string;
+  agora: Date;
+  humanoRespondeuDepoisDaMarca?: boolean;
+  conversaAndouDepois?: boolean;
+}): ReacaoAposDerivacao {
+  const { conversa, messageId } = entrada;
+  const marca = lerMarcaDeRespostaSemTexto(conversa.metadata);
+  if (!marca) return { acao: "nada", porque: "sem_marca" };
+  if (marca.message_id !== messageId) return { acao: "nada", porque: "outra_mensagem" };
+  if (marca.resolvido_em) return { acao: "nada", porque: "ja_resolvido" };
+  if (conversa.status && !STATUS_QUE_VOLTA_AO_AUTOMATICO.has(conversa.status))
+    return { acao: "nada", porque: "conversa_encerrada" };
+  if (conversa.assigned_to_user_id || conversa.assignee_kind === "user")
+    return { acao: "nada", porque: "humano_assumiu" };
+  if (entrada.humanoRespondeuDepoisDaMarca)
+    return { acao: "nada", porque: "humano_respondeu" };
+  if (entrada.conversaAndouDepois) return { acao: "nada", porque: "conversa_andou" };
+  return { acao: "responder", motivo: MOTIVO_DO_TURNO_TARDIO };
 }
 
 type ConversaLida = ConversaEmHandoff & {
@@ -265,11 +405,43 @@ export async function reagirAConclusaoDeDerivacao(
     const conversa = data as ConversaLida | null;
     if (!conversa) return { acao: "nada", porque: "conversa_inexistente" };
 
-    const marca = lerMarcaDeHandoffTecnico(conversa.metadata);
+    const marcaLida = lerMarcaDeHandoffTecnico(conversa.metadata);
+    // #5309 — a marca de handoff só vale quando é DESTA mensagem: a de um áudio
+    // antigo pode ficar aberta na conversa até o próximo handoff, e desligaria o
+    // turno tardio para sempre. Fora disso, vale a do desfecho SEM handoff;
+    // o #2210 continua com o caminho e as condições dele, sem mudança.
+    const marca = marcaLida !== null && marcaLida.message_id === messageId ? marcaLida : null;
+    const marcaSemTexto = marca === null ? lerMarcaDeRespostaSemTexto(conversa.metadata) : null;
+    const ancora = marca?.marcado_em ?? marcaSemTexto?.marcado_em ?? null;
     const humanoRespondeuDepoisDaMarca =
-      marca !== null && (await humanoRespondeuDepoisDe(admin, organizationId, conversationId, marca.marcado_em));
-    const decisao = decidirReacaoAposDerivacao({ conversa, messageId, agora, humanoRespondeuDepoisDaMarca });
+      ancora !== null && (await humanoRespondeuDepoisDe(admin, organizationId, conversationId, ancora));
+    const conversaAndouDepois =
+      marcaSemTexto !== null &&
+      (await existeInboundMaisNovaQue(admin, organizationId, conversationId, messageId));
+    const decisao = decidirReacaoAposDerivacao({
+      conversa,
+      messageId,
+      agora,
+      humanoRespondeuDepoisDaMarca,
+      conversaAndouDepois,
+    });
     if (decisao.acao === "nada") return decisao;
+
+    if (decisao.acao === "responder") {
+      // A marca fecha ANTES de o evento sair: uma segunda conclusão da mesma
+      // derivação lê `resolvido_em` e não reenfileira de novo.
+      if (!marcaSemTexto) return { acao: "nada", porque: "sem_marca" };
+      const fechada = await resolverRespostaSemTexto(admin, conversa, marcaSemTexto, agora);
+      if (!fechada) return { acao: "nada", porque: "ja_resolvido" };
+      await reenfileirarTurno(admin, {
+        organizationId,
+        conversation: conversa,
+        messageId,
+        requestId,
+        motivo: decisao.motivo,
+      });
+      return decisao;
+    }
 
     if (decisao.acao === "devolver") {
       let devolvido = false;
@@ -346,6 +518,78 @@ async function humanoRespondeuDepoisDe(
   return (data ?? []).length > 0;
 }
 
+/**
+ * #5309 — a conversa andou depois do áudio? Mensagem do cliente mais nova que a
+ * do áudio significa que o turno dela lê a transcrição e responde a tudo; o
+ * turno tardio do áudio velho falaria por cima.
+ *
+ * Erro de leitura conta como "andou": falhar fechado deixa a conversa como
+ * está hoje (sem turno tardio), nunca com duas respostas.
+ */
+async function existeInboundMaisNovaQue(
+  admin: SupabaseClient,
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("messages")
+    .select("created_at")
+    .eq("id", messageId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (error || !data) {
+    logger.warn("handoff-tecnico: nao consegui ler o audio para saber se a conversa andou", {
+      error: error?.message ?? "audio_inexistente",
+    });
+    return true;
+  }
+  const { data: novas, error: erroDasNovas } = await admin
+    .from("messages")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", conversationId)
+    .eq("direction", "inbound")
+    .gt("created_at", (data as { created_at: string }).created_at)
+    .limit(1);
+  if (erroDasNovas) {
+    logger.warn("handoff-tecnico: nao consegui saber se a conversa andou", {
+      error: erroDasNovas.message,
+    });
+    return true;
+  }
+  return (novas ?? []).length > 0;
+}
+
+/**
+ * #5309 — fecha a marca (`resolvido_em`) antes de o turno tardio nascer.
+ * `false` quando a escrita falhou: sem a marca fechada, o próximo ciclo
+ * reenfileiraria outra vez.
+ */
+async function resolverRespostaSemTexto(
+  admin: SupabaseClient,
+  conversa: ConversaLida,
+  marca: MarcaDeRespostaSemTexto,
+  quando: Date,
+): Promise<boolean> {
+  const metadata = {
+    ...((conversa.metadata && typeof conversa.metadata === "object"
+      ? conversa.metadata
+      : {}) as Record<string, unknown>),
+    [CHAVE_DA_RESPOSTA_SEM_TEXTO]: { ...marca, resolvido_em: quando.toISOString() },
+  };
+  const { error } = await admin
+    .from("conversations")
+    .update({ metadata })
+    .eq("id", conversa.id)
+    .eq("organization_id", conversa.organization_id ?? "");
+  if (error) {
+    logger.warn("handoff-tecnico: marca de resposta sem texto nao fechada", { error: error.message });
+    return false;
+  }
+  return true;
+}
+
 async function corrigirMotivo(
   admin: SupabaseClient,
   conversationId: string,
@@ -402,6 +646,12 @@ async function reenfileirarTurno(
     conversation: ConversaLida;
     messageId: string;
     requestId: string;
+    /**
+     * #5309 — por que este turno está nascendo. O de handoff continua com o
+     * motivo dele; o tardio leva `derivacao_concluiu_apos_resposta_sem_texto`,
+     * que é o que se lê no evento e no log quando a resposta sai.
+     */
+    motivo?: string;
   },
 ): Promise<void> {
   const { organizationId, conversation, messageId, requestId } = entrada;
@@ -416,7 +666,11 @@ async function reenfileirarTurno(
       channel_session_id: conversation.channel_session_id,
       inbound_message_id: messageId,
     },
-    p_metadata: { source: "media-derive-worker", request_id: requestId, motivo: "derivacao_concluiu_apos_handoff" },
+    p_metadata: {
+      source: "media-derive-worker",
+      request_id: requestId,
+      motivo: entrada.motivo ?? "derivacao_concluiu_apos_handoff",
+    },
     p_organization_id: organizationId,
   });
   if (error) logger.warn("handoff-tecnico: turno nao reenfileirado", { error: error.message });
