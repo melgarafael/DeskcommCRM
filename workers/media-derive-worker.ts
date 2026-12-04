@@ -24,6 +24,7 @@ import {
 import { normalizarChaveDeOrcamento } from "@/lib/agent-engine/edge/llm/orcamento";
 import { chaveDeOrcamentoDaInstalacao } from "@/lib/instalacao/comportamento";
 import {
+  LlmNotConfiguredError,
   resolveOrgLlmConfig,
   type LlmEdgeConfig,
   type OrgLlmConfig,
@@ -330,7 +331,11 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       try {
         llm = await resolveOrgLlmConfig(derivePool(), llmCfg, row.organization_id);
       } catch (err) {
-        if (msg.type !== "audio" && msg.type !== "video") {
+        // Só a FALTA de credencial deixa áudio e vídeo seguirem com `llm`
+        // nulo: o serviço de transcrição da instalação (degrau 1) não precisa
+        // de chave de IA. Erro passageiro (banco fora, org inexistente) sobe e
+        // vira nova tentativa, como antes.
+        if (!(err instanceof LlmNotConfiguredError) || (msg.type !== "audio" && msg.type !== "video")) {
           throw err;
         }
         logger.warn("[media-derive] org sem credencial LLM utilizavel, mas midia e audio/video; prosseguindo para escada de transcricao", {
@@ -731,7 +736,7 @@ function buildDeriveDeps(
     const { data } = await admin
       .from("ai_models")
       .select("supports_vision")
-      .eq("provider", llm?.provider)
+      .eq("provider", llm.provider)
       .eq("model_id", llm.defaultModel ?? "")
       .is("deprecated_at", null)
       .maybeSingle();
@@ -789,14 +794,17 @@ function buildDeriveDeps(
     }
   };
   const describeImage: DeriveDeps["describeImage"] = async (buffer, mime) => {
-    if (!llm) return MARCADOR_NAO_LIDA;
+    // Sem credencial só chega aqui o quadro de um VÍDEO (imagem sem chave
+    // para antes, no resolvedor): vazio tira o quadro do texto e fica a
+    // transcrição, em vez de N marcadores de "não consegui interpretar".
+    if (!llm) return "";
     // ⚠️ A resposta é resolvida AQUI, não na montagem das deps, porque num
     // roteador ela depende do catálogo e a consulta é assíncrona. Antes disto
     // a pergunta ia direto ao registro, que num roteador responde pelo prefixo
     // do fabricante: `openai/gpt-3.5-turbo` era dado como capaz de ver, a
     // chamada de visão saía e o aviso ao operador nunca abria.
     const visao = await visaoEmVigor({
-      provider: llm?.provider,
+      provider: llm.provider,
       modelId: llm.defaultModel ?? "",
       catalogo,
     });
@@ -859,11 +867,11 @@ function buildDeriveDeps(
         return MARCADOR_NAO_LIDA;
       }
     }
-    const factory = registry[llm?.provider];
+    const factory = registry[llm.provider];
     if (!factory) {
       await avisarMidiaNaoLida(orgId, "imagem", {
         chave: "o provedor {provedor} não está disponível nesta instalação",
-        valores: { provedor: llm?.provider },
+        valores: { provedor: llm.provider },
       });
       return MARCADOR_NAO_LIDA;
     }
@@ -875,12 +883,12 @@ function buildDeriveDeps(
     // A recusa abre o MESMO aviso da Central das outras de mídia — o operador
     // vê o motivo em vez de o worker tentar de novo até esgotar — e o log leva
     // provedor, modelo, propósito e origem da configuração.
-    const parDaVisao = validarParProvedorModelo(llm?.provider, llm.defaultModel ?? "");
+    const parDaVisao = validarParProvedorModelo(llm.provider, llm.defaultModel ?? "");
     if (!parDaVisao.valido) {
       logger.warn("ia: par provedor+modelo recusado antes da chamada", {
         organization_id: orgId,
         purpose: "visao_de_imagem",
-        provider: llm?.provider,
+        provider: llm.provider,
         model: llm.defaultModel ?? "",
         origem_da_configuracao: origemDoModelo,
         motivo: parDaVisao.motivo,
@@ -904,7 +912,7 @@ function buildDeriveDeps(
         tipo: "imagem",
         oQueNaoSaiu: "a foto não foi enviada",
         purpose: PONTO_VISAO_DE_IMAGEM,
-        provider: llm?.provider,
+        provider: llm.provider,
         model: modelo,
         origem: origemDoModelo,
       })
@@ -934,7 +942,7 @@ function buildDeriveDeps(
       });
     } catch (err) {
       registrarChamadaDeMidia(admin, orgId, () =>
-        linhaDeFalha(err, { purpose: PONTO_VISAO_DE_IMAGEM, provider: llm?.provider, model: modelo, inicio }),
+        linhaDeFalha(err, { purpose: PONTO_VISAO_DE_IMAGEM, provider: llm.provider, model: modelo, inicio }),
       );
       throw err;
     }
@@ -948,7 +956,7 @@ function buildDeriveDeps(
       };
       const linhaCom = (cost_cents: number | null): ChamadaDeMidia => ({
         purpose: PONTO_VISAO_DE_IMAGEM,
-        provider: llm?.provider,
+        provider: llm.provider,
         model: modelo,
         input_tokens: uso.inputTokens,
         output_tokens: uso.outputTokens,
@@ -959,7 +967,7 @@ function buildDeriveDeps(
       });
       // A mesma régua do seam: tabela estática primeiro; o catálogo da instalação só
       // quando ela não conhece o modelo — e depois de o texto já ter voltado.
-      return custoComCatalogo(modelo, llm?.provider, uso, linhaCom);
+      return custoComCatalogo(modelo, llm.provider, uso, linhaCom);
     });
     return res.text;
   };
@@ -1143,7 +1151,7 @@ function linhaDeFalha(
  * por isso a montagem também fica dentro do try.
  *
  * O provedor EFETIVO do binding já vinha informado por quem chama (a visão
- * passa `llm?.provider`) e continua vindo — o que muda é que ele atravessa a
+ * passa `llm.provider`) e continua vindo — o que muda é que ele atravessa a
  * MESMA régua dos outros dois escritores (`provedorDaChamada`, #3098), para a
  * coluna não voltar a ser preenchida por caminhos diferentes: o ponto de visão
  * de imagem era o outro citado na issue como atribuído à OpenRouter por causa
