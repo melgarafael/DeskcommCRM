@@ -1848,6 +1848,9 @@ export const DICIONARIO: Traducoes = {
   "O provedor de e-mail limitou os envios por causa do volume. Tente de novo mais tarde.": {
     es: "El proveedor de correo limitó los envíos por el volumen. Inténtalo de nuevo más tarde.",
   },
+  "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.": {
+    es: "El servidor de correo rechazó al destinatario. Revisa la dirección del destinatario de esta automatización.",
+  },
   "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.": {
     es: "El servidor rechazó la dirección de quien envía. Revisa el remitente en Admin › Correo.",
   },
