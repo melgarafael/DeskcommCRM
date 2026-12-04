@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { lerFluxosAtivosDaOrganizacao } from "@/lib/agent-engine/agent/gancho-de-extensao";
+import { IDIOMAS_DO_TURNO } from "@/lib/extensions/fluxo-do-turno";
 
 // Prova nova, sem mudar os invariantes congelados: RPC real e duas organizações.
 if (!process.env.TEST_DB_PORT) throw new Error("TEST_DB_PORT ausente — execute pnpm test:db");
@@ -47,9 +48,30 @@ async function rpc(name: string, args: unknown[]) {
   return result.rows[0].result;
 }
 
+type TextoPorIdioma = Record<string, string>;
+type FluxoDaFonte = {
+  idiomas: string[];
+  gatilhos: { idioma: string }[];
+  perguntas: { texto: TextoPorIdioma }[];
+  desfecho: { aviso?: TextoPorIdioma; texto?: TextoPorIdioma };
+};
+const doTurno = (idioma: string) => (IDIOMAS_DO_TURNO as readonly string[]).includes(idioma);
+const soDoTurno = (texto: TextoPorIdioma) => Object.fromEntries(Object.entries(texto).filter(([idioma]) => doTurno(idioma)));
+
+// A fonte arquivada declara en/hi, que o turno não serve (V5): o leitor ignoraria o fluxo
+// inteiro. A cópia fica só com os idiomas do turno; os bytes da fixture não mudam.
+function restringirAoTurno(fluxo: FluxoDaFonte) {
+  fluxo.idiomas = fluxo.idiomas.filter(doTurno);
+  fluxo.gatilhos = fluxo.gatilhos.filter((gatilho) => doTurno(gatilho.idioma));
+  for (const pergunta of fluxo.perguntas) pergunta.texto = soDoTurno(pergunta.texto);
+  if (fluxo.desfecho.aviso) fluxo.desfecho.aviso = soDoTurno(fluxo.desfecho.aviso);
+  if (fluxo.desfecho.texto) fluxo.desfecho.texto = soDoTurno(fluxo.desfecho.texto);
+}
+
 function artifact(version = "1.0.0", declared = permissions) {
   // Cópia isolada da fonte linear arquivada, declarando o contrato atual do turno.
   const manifest = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/extensoes", "laudo-linear-fonte3474.json"), "utf8"));
+  restringirAoTurno(manifest.contributions.turn_flow);
   manifest.host_api = { min: 3, max: 3 };
   manifest.publisher = "invariante-turno";
   manifest.name = "coleta-do-turno";
@@ -180,7 +202,7 @@ describe("aceite de turno no banco real", () => {
   it("a RPC real continua recusando mudança de permissões entre versões", async () => {
     const id = (await install()).installation_id;
     const changed = artifact("2.0.0", ["turn.send"]);
-    changed.manifest.contributions.turn_flow.desfecho = { tipo: "assumir", texto: { "pt-BR": "Coleta encerrada", en: "Collection finished", hi: "संग्रह पूरा हुआ" } };
+    changed.manifest.contributions.turn_flow.desfecho = { tipo: "assumir", texto: { "pt-BR": "Coleta encerrada", es: "Recolección terminada" } };
     changed.entry.sha256 = hash(changed.manifest);
     changed.entry.byte_length = Buffer.byteLength(JSON.stringify(changed.manifest));
     await admit([base.entry, changed.entry], 2);
