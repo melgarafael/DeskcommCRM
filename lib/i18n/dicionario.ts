@@ -16640,6 +16640,9 @@ export const DICIONARIO: Traducoes = {
 
   // Meet: estados, falhas e ações da agenda e mensagem transacional.
   "Google Meet": { es: "Google Meet" },
+  "Microsoft Teams": { es: "Microsoft Teams" },
+  "O Teams não criou o link desta reunião. A agenda do Outlook escolhida precisa ter Teams na conta.": { es: "Teams no creó el enlace de esta reunión. El calendario de Outlook elegido necesita tener Teams en la cuenta." },
+  "Só o link do Google Meet pode ser criado de novo.": { es: "Solo el enlace de Google Meet se puede crear de nuevo." },
   "Abrir reunião": { es: "Abrir reunión" },
   "Conversa que receberá o link": { es: "Conversación que recibirá el enlace" },
   "Nenhum atendimento aberto para este contato": { es: "No hay ninguna atención abierta para este contacto" },
