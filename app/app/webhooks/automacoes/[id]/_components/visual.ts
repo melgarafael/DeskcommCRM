@@ -12,6 +12,7 @@ import {
   PaperPlaneTilt,
   Play,
   Signpost,
+  Smiley,
   Sparkle,
   Tag,
   UserCircle,
@@ -74,6 +75,9 @@ export const VISUAL_DA_ACAO: Record<ActionType, VisualDaCaixa> = {
   // aponta para onde a conversa vai, e INFO porque é escrita no card (como
   // atribuir e mover de etapa), não mensagem.
   define_sector: { icon: Signpost, paleta: "Setor da conversa", ...INFO },
+  // A caixa que PERGUNTA ao cliente: Smiley porque é satisfação, SUCESSO porque envia
+  // (como as vizinhas de mensagem).
+  request_satisfaction: { icon: Smiley, paleta: "Pedir nota", ...SUCESSO },
 };
 
 /** A ordem da paleta: a mesma do seletor "Adicionar ação" do editor de hoje. */

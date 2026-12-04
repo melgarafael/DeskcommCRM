@@ -129,6 +129,13 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // ele que a ação de WhatsApp precisa no contexto do motor; o telefone e o
   // `call_id` viajam no payload.
   "voice_call.missed": "contact",
+  // A NOTA DE 1 A 5 QUE O CLIENTE RESPONDEU (núcleo, PR da hotelaria). Nasce em
+  // `capturarRespostaDeSatisfacao` (`lib/atendimento/satisfacao.ts`), depois do
+  // UPDATE com CAS que gravou a nota — só a mensagem que ganhou emite. A
+  // entidade é o CONTATO; a nota, a conversa e o pedido viajam no payload
+  // (`event.nota`, `event.conversa_id`, `event.pedido_id`). Fecha o laço da
+  // pesquisa: nota alta → pedir avaliação pública; nota baixa → tarefa humana.
+  "satisfaction.rated": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
@@ -699,6 +706,18 @@ const acoesFixas = [
         z.object({ usuario_id: z.string().uuid() }),
       ]),
       prioridade: z.enum(["low", "medium", "high", "urgent"]),
+    }),
+  }),
+  // A PESQUISA DE SATISFAÇÃO PELA AUTOMAÇÃO (núcleo, PR da hotelaria): abre o
+  // pedido de nota na conversa mais recente do contato e manda a pergunta pelo
+  // mesmo caminho do encerramento. `pergunta` vence a da empresa (aceita
+  // variáveis); `channel_session_id` escolhe o número cuja conversa recebe a
+  // pergunta. Os dois são opcionais. A resposta vira `satisfaction.rated`.
+  z.object({
+    type: z.literal("request_satisfaction"),
+    config: z.object({
+      pergunta: z.string().trim().min(1).max(500).optional(),
+      channel_session_id: z.string().uuid().optional(),
     }),
   }),
   // #1752 — a SEQUÊNCIA: aplicar um plano de tarefas (`task_plans[]` em

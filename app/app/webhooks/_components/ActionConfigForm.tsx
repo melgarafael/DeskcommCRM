@@ -191,7 +191,10 @@ export type ActionItem =
   // #3881 — a conversa vai para um SETOR. Mesmos campos do schema da API: o
   // setor escolhido e a caixa (desligada por padrão) que autoriza a regra a
   // reclassificar o que uma pessoa classificou à mão.
-  | { type: "define_sector"; config: { sector_id: string; sobrescrever_setor_manual?: boolean } };
+  | { type: "define_sector"; config: { sector_id: string; sobrescrever_setor_manual?: boolean } }
+  // A nota de 1 a 5 pedida pela regra. Os dois campos são opcionais no schema
+  // da API: ausentes, vale a pergunta da empresa e a conversa mais recente.
+  | { type: "request_satisfaction"; config: { pergunta?: string; channel_session_id?: string } };
 
 export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
   switch (type) {
@@ -248,6 +251,10 @@ export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
     // disparo (`sector_id_ausente`) em vez de gravar qualquer coisa.
     case "define_sector":
       return { type, config: { sector_id: "" } };
+    // Vazio de propósito: sem pergunta vale a da empresa, sem número vale a
+    // conversa mais recente do contato. Chave vazia não é gravada.
+    case "request_satisfaction":
+      return { type, config: {} };
   }
 }
 
@@ -1844,6 +1851,94 @@ function DefineSectorForm({
   );
 }
 
+/** Valor do seletor que quer dizer "qualquer número" (o Select não aceita `""`). */
+const QUALQUER_NUMERO = "__qualquer__";
+
+/**
+ * `request_satisfaction` — pede a nota de 1 a 5 na conversa do contato.
+ *
+ * Dois campos, os dois opcionais: a PERGUNTA (vazia = a da empresa, em
+ * Configurações › Atendimento) e o NÚMERO cuja conversa recebe a pergunta
+ * (vazio = a conversa mais recente de qualquer número). Campo vazio sai do
+ * `config` em vez de ir como `""`: o schema da API recusa pergunta vazia.
+ */
+function RequestSatisfactionForm({
+  config,
+  onChange,
+}: FormProps<{ pergunta?: string; channel_session_id?: string }>) {
+  const t = useT();
+  const { data: sessions } = useChannelSessions();
+  const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+  const perguntaId = React.useId();
+  const pipeline = useDefaultPipeline(true);
+  const atalhos = atalhosDaAutomacao(pipeline.data?.pipeline.settings ?? null, t);
+  const pergunta = config.pergunta ?? "";
+
+  const comPergunta = (texto: string) => {
+    const { pergunta: _anterior, ...resto } = config;
+    onChange(texto.trim() ? { ...resto, pergunta: texto } : resto);
+  };
+
+  const insertVar = (token: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? pergunta.length;
+    const end = el?.selectionEnd ?? pergunta.length;
+    comPergunta(pergunta.slice(0, start) + token + pergunta.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={perguntaId}>{t("Pergunta (deixe vazio para usar a da empresa)")}</Label>
+          <SeletorDeVariavel fonte="automacao" onInserir={insertVar} extras={atalhos} />
+        </div>
+        <Textarea
+          id={perguntaId}
+          ref={textareaRef}
+          rows={3}
+          maxLength={500}
+          value={pergunta}
+          onChange={(e) => comPergunta(e.target.value)}
+          placeholder={t("De 1 a 5, como foi o seu atendimento? Responda só com o número.")}
+        />
+        <PreviaComValores texto={pergunta} fonte="automacao" />
+      </div>
+      <div className="space-y-1">
+        <Label>{t("Número de WhatsApp da conversa")}</Label>
+        <Select
+          value={config.channel_session_id || QUALQUER_NUMERO}
+          onValueChange={(v) => {
+            const { channel_session_id: _anterior, ...resto } = config;
+            onChange(v === QUALQUER_NUMERO ? resto : { ...resto, channel_session_id: v });
+          }}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={QUALQUER_NUMERO}>{t("A conversa mais recente, de qualquer número")}</SelectItem>
+            {(sessions ?? []).map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                {channelLabel(s)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "A pergunta vai para a conversa mais recente do cliente (no número escolhido, quando houver um). A resposta de 1 a 5 vira a nota e dispara as automações do gatilho de nota. Fora da janela de envio do número, a pergunta espera a próxima abertura.",
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function ActionConfigForm({
   action,
   onChange,
@@ -1942,6 +2037,13 @@ export function ActionConfigForm({
     case "define_sector":
       return (
         <DefineSectorForm
+          config={action.config}
+          onChange={(config) => onChange({ type: action.type, config })}
+        />
+      );
+    case "request_satisfaction":
+      return (
+        <RequestSatisfactionForm
           config={action.config}
           onChange={(config) => onChange({ type: action.type, config })}
         />
