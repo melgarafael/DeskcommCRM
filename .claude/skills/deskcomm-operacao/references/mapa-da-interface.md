@@ -188,7 +188,7 @@ administra a organização (a empresa). Títulos medidos no próprio arquivo da 
 | `/admin/email` | Servidor de e-mail da instalação (título da aba; não conferi o cabeçalho visível) |
 | `/admin/extensoes` | Extensões da instalação |
 | `/admin/google` | Google Agenda da instalação (título da aba; não conferi o cabeçalho visível) |
-| `/admin/marca` | Marca |
+| `/admin/marca` | Marca — inclui a seção "Atalhos no menu": até 3 links que aparecem no fim do menu lateral de todas as empresas e abrem em nova aba |
 | `/admin/meta` | API Oficial da Meta da instalação (título da aba; não conferi o cabeçalho visível) |
 | `/admin/modulos` | Módulos da instalação |
 | `/admin/sistema` | Recursos opcionais |
