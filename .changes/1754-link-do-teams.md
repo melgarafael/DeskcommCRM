@@ -1,6 +1,6 @@
 ---
 impacto: capacidade_nova
-secao: novo
+secao: adicionado
 titulo: Compromissos com link do Microsoft Teams
 ---
 
