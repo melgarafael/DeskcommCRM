@@ -146,9 +146,11 @@ export function trechoCasado(
   }
 
   const antes = Math.min(CONTEXTO_ANTES_DO_TERMO, Math.max(0, Math.floor((largura - tamanho) / 3)));
+  // Sem puxar o começo para trás quando o termo está perto do fim: o trecho
+  // fica mais curto, mas o termo segue na 1ª linha do line-clamp-2. Puxar
+  // devolvia o termo na posição ~100 em toda mensagem curta com ele no fim.
   let de = Math.max(0, inicio - antes);
   let ate = Math.min(texto.length, de + largura);
-  de = Math.max(0, ate - largura);
   // Não começar nem terminar no meio de uma palavra.
   if (de > 0) {
     const espaco = texto.indexOf(" ", de);

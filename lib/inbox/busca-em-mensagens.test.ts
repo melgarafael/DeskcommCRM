@@ -36,6 +36,20 @@ describe("trechoCasado", () => {
     expect(trecho.indexOf("tangerina")).toBeLessThanOrEqual(21);
   });
 
+  it("o termo no FIM da mensagem também começa nos primeiros ~20 caracteres", () => {
+    // O caso típico do WhatsApp: mensagem curta, termo no meio ou no fim.
+    const casos = [
+      `${"conversa ".repeat(30)}tangerina`, // corpo longo, termo no fim
+      `${"conversa ".repeat(30)}tangerina obrigado`, // quase no fim
+      `${"conversa ".repeat(10)}e a tangerina`, // corpo curto (≤120), termo no fim
+    ];
+    for (const corpo of casos) {
+      const trecho = trechoCasado(corpo, "tangerina")!;
+      expect(trecho.indexOf("tangerina"), corpo).toBeGreaterThanOrEqual(0);
+      expect(trecho.indexOf("tangerina"), corpo).toBeLessThanOrEqual(21);
+    }
+  });
+
   it("marca as reticências quando corta dos dois lados", () => {
     const corpo = `${"palavra ".repeat(60)}alvo${" palavra".repeat(60)}`;
     const trecho = trechoCasado(corpo, "alvo", 60);
