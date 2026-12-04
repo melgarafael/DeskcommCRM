@@ -217,7 +217,9 @@ function LembreteDoCompromisso({
    * a linha, e um interruptor ali não mudaria nada — por isso não aparece.
    */
   const temLinkDaReuniao =
-    tipo.location_kind === "google_meet" || tipo.location_kind === "video_link";
+    tipo.location_kind === "google_meet" ||
+    tipo.location_kind === "microsoft_teams" ||
+    tipo.location_kind === "video_link";
   const passos = cartoes.map((c) => ({
     minutes: minutosDe(c),
     body: c.body,

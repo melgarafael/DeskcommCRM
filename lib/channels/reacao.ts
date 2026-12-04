@@ -125,6 +125,7 @@ export async function gravarReacaoDeMensagem(
       .from("messages")
       .select("id, conversation_id, contact_id, external_id")
       .eq("organization_id", args.organizationId)
+      .eq("channel_session_id", args.channelSessionId)
       .in("external_id", args.candidatosDoAlvo)
       .limit(1)
       .maybeSingle();
@@ -135,6 +136,7 @@ export async function gravarReacaoDeMensagem(
       .from("messages")
       .select("id, conversation_id, contact_id, external_id")
       .eq("organization_id", args.organizationId)
+      .eq("channel_session_id", args.channelSessionId)
       .like("external_id", `%\\${args.sufixoDoAlvo}`)
       .limit(1)
       .maybeSingle();

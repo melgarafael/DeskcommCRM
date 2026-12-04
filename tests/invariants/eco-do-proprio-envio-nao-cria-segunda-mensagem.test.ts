@@ -433,7 +433,7 @@ describe("eco do próprio envio social (Zernio) — #1323 parte 2", () => {
     expect(chamadasDeRede).toEqual([]);
   });
 
-  it("INSERT cru com o mesmo external_id bate na messages_org_external_id_unique", async () => {
+  it("INSERT cru com o mesmo external_id bate na messages_org_session_external_id_unique", async () => {
     const colunas = `(organization_id, conversation_id, contact_id, channel_session_id, external_id,
                       direction, sent_via, status, type, body, metadata, sent_at)`;
     const valores = `($1, $2, $3, $4, $5, 'outbound', 'external_device', 'sent', 'text',
@@ -468,7 +468,7 @@ describe("eco do próprio envio social (Zernio) — #1323 parte 2", () => {
     }
 
     expect(erro?.code).toBe("23505");
-    expect(erro?.constraint ?? erro?.message ?? "").toContain("messages_org_external_id_unique");
+    expect(erro?.constraint ?? erro?.message ?? "").toContain("messages_org_session_external_id_unique");
 
     // E o banco continua com UMA linha: a recusa não deixou rastro.
     expect(await contarPorExternalId(EXTERNAL_ID_CRU)).toBe(1);
