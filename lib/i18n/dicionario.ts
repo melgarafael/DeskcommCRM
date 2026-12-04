@@ -1281,6 +1281,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Fechar sem motivo": { es: "Cerrar sin motivo" },
   "Confirmar ganho": { es: "Confirmar negocio ganado" },
+  // #5181 — o Inbox confirma sobre a leitura mais recente: se o negócio já foi
+  // encerrado por outra pessoa, ou a etapa de ganho do funil mudou, ele para e
+  // devolve a decisão a quem está atendendo.
+  "Este negócio já está encerrado. Confira o estado atual antes de tentar de novo.": {
+    es: "Este negocio ya está cerrado. Revisa el estado actual antes de intentarlo de nuevo.",
+  },
+  "A etapa de ganho deste funil mudou. Escolha a etapa de novo.": {
+    es: "La etapa de negocio ganado de este embudo cambió. Elige la etapa de nuevo.",
+  },
   "A etapa escolhida exige alguns dados. Preencha para continuar.": {
     es: "La etapa elegida exige algunos datos. Complétalos para continuar.",
   },
@@ -1350,6 +1359,12 @@ export const DICIONARIO: Traducoes = {
   },
   "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.": {
     es: "Este motivo de negocio ganado no está en la lista del embudo. Elige uno de los motivos registrados.",
+  },
+  // #5181, item 3 — a recusa agora ensina: `{motivos}` recebe os aceitos do
+  // funil (até 10 na frase). A frase fica sem ponto final de propósito; quem
+  // fecha é o `…` da lista truncada ou o ponto da lista inteira.
+  "Este motivo de ganho não está na lista do funil. Use um destes: {motivos}": {
+    es: "Este motivo del negocio ganado no está en la lista del embudo. Usa uno de estos: {motivos}",
   },
   "Script para instalar no site": { es: "Script para instalar en el sitio" },
   "Salve e ligue a captura do Google ou do site. Depois, copie este script uma única vez para todas as páginas do seu site, antes de fechar o head. Se trocar os números configurados, copie o script novamente.": { es: "Guarda y activa la captura de Google o del sitio. Después, copia este script una sola vez en todas las páginas de tu sitio, antes de cerrar el head. Si cambias los números configurados, vuelve a copiar el script." },
