@@ -93,7 +93,7 @@ lista. Si falta Docker, el instalador pregunta y lo instala solo.
 |---|---|
 | **VPS con Docker** | [HostGator](https://www.hostgator.com.br/52708-141-3-52.html) (alianza) — o cualquier VPS con Docker. 4 GB de RAM recomendados |
 | **Dominio** | Un registro **A** apuntando a la IP del VPS (ej.: `crm.tuempresa.com`) |
-| **Base de datos** | Cuenta gratis en [supabase.com](https://supabase.com) — 3 claves + la cadena de conexión del **Session pooler** |
+| **Base de datos** | Cuenta gratis en [supabase.com](https://supabase.com) — 3 claves + la cadena de conexión del **Session pooler**. Si el proyecto se queda caído (`522` o `PGRST002` durante horas), el compute Nano del plan gratis puede no alcanzar: [mira el runbook](docs/runbooks/custo-e-cota-do-supabase.md#6-quando-o-compute-nano-do-plano-grátis-não-basta). Otro camino es el [Supabase en el mismo servidor](.agents/skills/deskcomm-instalar/references/supabase-local.md), con `hostgator-setup-kit/install-single-server.sh`: 4 GB de RAM como mínimo, 8 recomendados y unos 40 GB de disco — solo para una instalación nueva |
 | **IA** | Una clave de **OpenRouter**, **Anthropic** u **OpenAI** — el instalador pregunta cuál quieres |
 | **WhatsApp** | Tu número, conectado por código QR en el onboarding (o el canal oficial de Meta) |
 

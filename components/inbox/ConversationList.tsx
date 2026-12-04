@@ -277,7 +277,14 @@ export function ConversationList({
           </Button>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto">
+      {/* A folga do botão flutuante "Nova conversa" (#5465) fica no FIM do
+          conteúdo que rola, e não no contêiner da coluna — lá ela virava uma
+          faixa fixa em branco acima da barra de baixo (#5583). Os 64px somam
+          a área segura do rodapé: o botão já se afasta por
+          `env(safe-area-inset-bottom)` e a barra medida por
+          `--rodape-ocupado` também a inclui, então sem essa soma o último
+          cartão ficava sob o botão em iPhone de tela cheia. */}
+      <div className="flex-1 overflow-y-auto max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]">
         {/* Vazio por FILTRO: fica DENTRO do return, nunca como `return` precoce —
             e por isso o bloco do `hasNextPage` abaixo continua sendo alcancado. */}
         {items.length === 0 && filtrosAtivos.length > 0 && (

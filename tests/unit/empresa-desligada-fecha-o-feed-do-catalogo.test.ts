@@ -82,6 +82,7 @@ function cadeia(tabela: string) {
   const passo: Record<string, unknown> = {};
   /** O `organization_id` que a consulta pediu — a linha é filtrada por ele. */
   let orgPedida: string | null = null;
+  let depois: string | undefined;
 
   const registrar = (tipo: string) => (valor?: unknown) => {
     if (tipo === "insert" || tipo === "update" || tipo === "delete" || tipo === "upsert") {
@@ -97,6 +98,10 @@ function cadeia(tabela: string) {
     if (coluna === "organization_id") orgPedida = valor as string;
     return passo;
   };
+  passo.gt = (_coluna: string, valor: string) => {
+    depois = valor;
+    return passo;
+  };
   passo.single = async () => ({ data: null, error: null });
   passo.maybeSingle = async () => ({ data: null, error: null });
   passo.then = (resolve: (v: unknown) => unknown) => {
@@ -108,6 +113,10 @@ function cadeia(tabela: string) {
         (linha) => linha.organization_id === orgPedida,
       );
       return Promise.resolve({ ...resposta, data: filtradas }).then(resolve);
+    }
+    if (tabela === "catalog_products" && depois && Array.isArray(resposta.data)) {
+      const produtos = resposta.data as { id: string }[];
+      return Promise.resolve({ ...resposta, data: produtos.filter((p) => p.id > depois!) }).then(resolve);
     }
     return Promise.resolve(resposta).then(resolve);
   };
@@ -152,6 +161,7 @@ const existente = {
   preco_cents: 100_000,
   fotos: null,
   quantidade: 0,
+  controla_estoque: true,
   ativo: true,
 };
 
