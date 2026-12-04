@@ -219,6 +219,21 @@ describe("o banco espelha o vocabulário", () => {
     expect(espelho).toContain(`identificadores jsonb not null default '["ph"]'::jsonb`);
     expect(espelho).toContain(`identificadores_exigidos jsonb not null default '[]'::jsonb`);
   });
+
+  // O update.sh re-aplica o baseline numa instalação que JÁ tem as tabelas: o
+  // `create table if not exists` é pulado, e coluna escrita só dentro dele
+  // nunca nasce ali. Os leitores (COLUNAS) e o envio passariam a cair em 42703.
+  it("o espelho cria as colunas por `add column if not exists`, que alcança quem já instalou", () => {
+    const espelho = readFileSync(join(RAIZ, "supabase", "baseline.sql"), "utf8");
+    for (const tabela of ["meta_ads_conversion_rules", "google_ads_conversion_rules"]) {
+      for (const coluna of ["identificadores", "identificadores_exigidos"]) {
+        const alter = new RegExp(
+          `alter table public\\.${tabela}\\s+add column if not exists ${coluna} jsonb not null default`,
+        );
+        expect(espelho, `${tabela}.${coluna}`).toMatch(alter);
+      }
+    }
+  });
 });
 
 /**
