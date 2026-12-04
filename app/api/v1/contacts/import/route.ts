@@ -41,6 +41,7 @@ import { contactCreateSchemaDoPais } from "@/lib/schemas";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { BYTES_DE_VALORES_POR_LOTE, buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 export const dynamic = "force-dynamic";
 
@@ -203,6 +204,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Os índices únicos são parciais (excluem mesclados), então a
   // busca espelha o WHERE do índice — filtrar pelo que o índice não cobre
   // produziria "duplicado" imaginário.
+  //
+  // Cada lista vai em LOTES (`buscaEmLotes`), com a org e o filtro de mescla em
+  // cada um: 500 linhas dão ~1.000 grafias de telefone, ~19 KB num `.in()` só,
+  // e o gateway recusava com "URI too long" — a importação inteira virava 500.
   const phones = candidatos
     .map((c) => c.contato.phone_number as string | undefined)
     .filter((p): p is string => typeof p === "string");
@@ -213,14 +218,19 @@ export async function POST(req: NextRequest): Promise<Response> {
   const existentes = new Set<string>();
   if (phones.length > 0) {
     const lookup = [...new Set(phones.flatMap((p) => phoneLookupVariants(p)))];
-    const { data } = await supabase
-      .from("contacts")
-      .select("phone_number")
-      .eq("organization_id", orgId)
-      .is("is_merged_into", null)
-      .not("phone_number", "is", null)
-      .in("phone_number", lookup);
-    for (const r of data ?? []) {
+    const { data } = await buscaEmLotes(
+      lookup,
+      (lote) =>
+        supabase
+          .from("contacts")
+          .select("phone_number")
+          .eq("organization_id", orgId)
+          .is("is_merged_into", null)
+          .not("phone_number", "is", null)
+          .in("phone_number", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
+    for (const r of data) {
       for (const v of phoneLookupVariants((r as { phone_number: string }).phone_number)) {
         existentes.add(`tel:${v}`);
       }
@@ -233,13 +243,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
   if (emails.length > 0) {
-    const { data } = await supabase
-      .from("contacts")
-      .select("email_normalized")
-      .eq("organization_id", orgId)
-      .is("is_merged_into", null)
-      .in("email_normalized", emails.map((e) => e.toLowerCase()));
-    for (const r of data ?? []) existentes.add(`email:${(r as { email_normalized: string }).email_normalized}`);
+    const { data } = await buscaEmLotes(
+      [...new Set(emails.map((e) => e.toLowerCase()))],
+      (lote) =>
+        supabase
+          .from("contacts")
+          .select("email_normalized")
+          .eq("organization_id", orgId)
+          .is("is_merged_into", null)
+          .in("email_normalized", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
+    for (const r of data) existentes.add(`email:${(r as { email_normalized: string }).email_normalized}`);
   }
 
   // ─── Insert linha a linha com desfecho individual ─────────────────────────

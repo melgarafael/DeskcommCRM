@@ -44,4 +44,13 @@ describe("WAHA engine config (self-host)", () => {
       );
     });
   }
+
+  it("docker-compose.prod.yml: NOWEB busca a versão atual do WhatsApp Web (auto-web)", () => {
+    // A tag pinada embute uma versão do WhatsApp Web que o WhatsApp para de
+    // aceitar sem aviso (30/11/2026: a do 2026.7.2 virou "Connection Failure").
+    // Sem a variável no `environment`, o `.env` não chega ao contêiner: o
+    // compose só repassa o que está listado aqui.
+    const content = readFileSync(path.resolve(__dirname, "../../docker-compose.prod.yml"), "utf8");
+    expect(content).toMatch(/^\s*WAHA_NOWEB_WA_VERSION:\s*\$\{WAHA_NOWEB_WA_VERSION:-auto-web\}\s*$/m);
+  });
 });
