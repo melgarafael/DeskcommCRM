@@ -126,6 +126,14 @@ export function PainelDeLoginCodex({
 
   const jaConectado = (conectado && !conectouAgora) || conectouAgora;
 
+  /**
+   * O nome que a tela de consentimento da OpenAI vai trazer preenchido no campo
+   * "Nome" (#5343). Lido do próprio link: só a primeira conexão, sem client_id,
+   * leva a sugestão, e quem instala com marca própria precisa saber que pode
+   * trocá-la antes de continuar.
+   */
+  const nomeSugerido = URL.canParse(url) ? new URL(url).searchParams.get("agent_name_hint") : null;
+
   return (
     <Card data-testid="painel-login-codex">
       <CardHeader>
@@ -142,6 +150,13 @@ export function PainelDeLoginCodex({
             {t("Link de acesso")}
           </Label>
           <Input id="codex-link" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+          {nomeSugerido && (
+            <p className="text-sm text-muted-foreground" data-testid="aviso-nome-sugerido-codex">
+              {t(
+                "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.",
+              ).replace("{nome}", nomeSugerido)}
+            </p>
+          )}
         </div>
 
         <div className="flex items-end gap-3">
