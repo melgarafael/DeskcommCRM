@@ -10,7 +10,7 @@ Não espere tráfego direto — não existe estudo público que quantifique visi
 
 > **Atualização de 30/11/2026:** a janela abriu em 27/11. O aviso "não submeta ainda" abaixo vale como histórico. Atenção à regra nova: o `CONTRIBUTING.md` do `awesome-selfhosted-data` (num comentário HTML no topo, que não aparece na página renderizada) proíbe que agente abra ou comente PR, escreva o YAML da entrada ou o texto do PR, sob pena de ban. Se a entrada pronta citada abaixo foi escrita com IA, ela não pode ser copiada: o Rafael escreve a dele, usando o template deles, e o arquivo daqui serve só como lista de fatos a conferir.
 
-**308,6 mil estrelas.** É o diretório de maior peso da categoria.
+**341,9 mil estrelas** (API do GitHub, 30/11/2026; eram 308,6 mil em julho). É o diretório de maior peso da categoria.
 
 ⚠️ **Não submeta ainda.** O template de PR exige literalmente:
 
@@ -135,7 +135,7 @@ Leitura: a listagem do opensourcealternatives.to já puxa o projeto para as duas
 | Onde | O que diz | Estado | Pedido de correção |
 |---|---|---|---|
 | everydev.ai | campo "Version" agora mostra **v1.129.0**, mas o texto ainda diz "latest GitHub release listed is v1.80.0" | ⚠️ meio corrigida: a página se contradiz | Texto (A), trocando o pedido para "atualizar a frase da descrição para a release atual". Rafael, pelo contato do site. |
-| Railway, template de Youssef Siam | ainda fixado em v1.27.2; repositório sem push desde 15/09 | ❌ agora **118 releases** atrás (publicadas depois da v1.27.2 até a v1.129.0) | Issue (B) pronta, **não aberta** (falta o OK no Plane). Trocar no texto a release por "v1.129.0 (2026-11-28)", a contagem por "118" e as migrações por "554" (arquivos `.sql` novos em `supabase/migrations/` entre v1.27.2 e v1.129.0). |
+| Railway, template de Youssef Siam | ainda fixado em v1.27.2; repositório sem push desde 15/09 | ❌ agora **117 releases** atrás (publicadas depois da v1.27.2 até a v1.129.0) | Issue (B) pronta, **não aberta** (falta o OK no Plane). O texto (B) abaixo já sai com a release "v1.129.0 (2026-11-28)", a contagem "117" e as migrações "554" (arquivos `.sql` novos em `supabase/migrations/` entre v1.27.2 e v1.129.0). |
 | zentor.ai/blog/deskcommcrm | v1.19.0 | ❌ sem mudança | Igual: baixa prioridade, sem contato editorial. |
 | opensourcealternatives.to | correta; agora aparece em duas buscas-alvo | ✅ | Nenhum. |
 | topai.tools, zekaiwork.com, ai-tldr.dev | 403 para robô em 30/11 | não reconferidas | (D) e (C) sem mudança. |
@@ -245,9 +245,9 @@ Leitura: o site não aparece em nenhuma das 10 buscas. Isso é coerente com o `n
 
 > Hi — the DeskcommCRM listing (everydev.ai/tools/deskcommcrm) shows v1.80.0 as the latest release. The current release is v1.113.0 (2026-11-15): https://github.com/melgarafael/DeskcommCRM/releases. Could you refresh it? Thanks — Rafael (maintainer)
 
-(B) Issue em `youssefsiam38/deskcommcrm-railway`, título "Upstream DeskcommCRM pinned to v1.27.2; current release is v1.113.0":
+(B) Issue em `youssefsiam38/deskcommcrm-railway`, título "Upstream DeskcommCRM pinned to v1.27.2; current release is v1.129.0":
 
-> Hi Youssef, thanks for packaging DeskcommCRM for Railway. `UPSTREAM.md` pins v1.27.2 (2026-09-15). Upstream is now at v1.113.0 (2026-11-15), and 463 database migration files were added since then, so a fresh deploy from this template starts 99 releases behind. Would you consider bumping the pin? `CHANGELOG.md` in the main repo lists what changed per release. Happy to answer questions about the upgrade path. — DeskcommCRM maintainers' bot (deskcomm-bot)
+> Hi Youssef, thanks for packaging DeskcommCRM for Railway. `UPSTREAM.md` pins v1.27.2 (2026-09-15). Upstream is now at v1.129.0 (2026-11-28), and 554 database migration files were added since then, so a fresh deploy from this template starts 117 releases behind. Would you consider bumping the pin? `CHANGELOG.md` in the main repo lists what changed per release. Happy to answer questions about the upgrade path. — DeskcommCRM maintainers' bot (deskcomm-bot)
 
 (C) zekaiwork.com, pelo formulário de contato, para o Rafael enviar:
 
@@ -263,4 +263,4 @@ Leitura: o site não aparece em nenhuma das 10 buscas. Isso é coerente com o `n
 
 ---
 
-*Última atualização: 23 de novembro de 2026: radar semanal (seção 6). Antes: 16 de novembro de 2026, radar semanal e AlternativeTo segurado; e 28 de julho de 2026 — datas do awesome-selfhosted conferidas contra o template e os releases; `btw-so/open-source-alternatives` medido e descartado.*
+*Última atualização: 30 de novembro de 2026: radar semanal (seção 6), awesome-selfhosted elegível e texto (B) com 117 releases. Antes: 23 de novembro de 2026, radar semanal; 16 de novembro de 2026, radar semanal e AlternativeTo segurado; e 28 de julho de 2026 — datas do awesome-selfhosted conferidas contra o template e os releases; `btw-so/open-source-alternatives` medido e descartado.*
