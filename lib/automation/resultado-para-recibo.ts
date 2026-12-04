@@ -31,6 +31,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "cross_pipeline_move_not_allowed",
   "custo_de_token_nao_registrado",
   "daily_limit",
+  "destinatario_recusado",
   "data_do_compromisso_ilegivel",
   "dominio_nao_verificado",
   "dono_fora_da_equipe",

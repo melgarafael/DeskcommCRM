@@ -40,6 +40,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MENSAGEM_DE_CNPJ_INVALIDO, normalizeCnpj } from "@/lib/crm-b2b/normalize";
 import { applyMapping, type MappingField, type SheetMatrix } from "@/lib/crm-b2b/spreadsheet";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
+import { BYTES_DE_VALORES_POR_LOTE, buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { normalizePhoneBR } from "@/lib/webhooks/inbound";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
@@ -278,14 +279,6 @@ export function totaisDaPrevia(linhas: readonly LinhaClassificada[]): TotaisDaPr
   return t;
 }
 
-const LOTE = 200;
-
-function emLotes<T>(itens: readonly T[]): T[][] {
-  const lotes: T[][] = [];
-  for (let i = 0; i < itens.length; i += LOTE) lotes.push(itens.slice(i, i + LOTE));
-  return lotes;
-}
-
 interface ContatoLido {
   id: string;
   phone_number: string | null;
@@ -341,15 +334,20 @@ export async function carregarExistentes(
 
   // Celular principal — todas as variações do número brasileiro.
   const variacoes = [...new Set([...celulares].flatMap((c) => phoneLookupVariants(c)))];
-  for (const lote of emLotes(variacoes)) {
-    const { data, error } = await supabase
-      .from("contacts")
-      .select(COLUNAS_DO_CONTATO)
-      .eq("organization_id", organizationId)
-      .is("is_merged_into", null)
-      .in("phone_number", lote);
+  {
+    const { data, error } = await buscaEmLotes<ContatoLido>(
+      variacoes,
+      (lote) =>
+        supabase
+          .from("contacts")
+          .select(COLUNAS_DO_CONTATO)
+          .eq("organization_id", organizationId)
+          .is("is_merged_into", null)
+          .in("phone_number", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
     if (error) throw new Error(error.message);
-    for (const c of (data ?? []) as ContatoLido[]) {
+    for (const c of data) {
       if (c.phone_number) existentes.contatosPorCelular.set(canonicalPhoneBR(c.phone_number), comoExistente(c));
     }
   }
@@ -357,15 +355,17 @@ export async function carregarExistentes(
   // Celular que a ficha guarda como EXTRA.
   const donas = await contatosDonosDosExtras(supabase, organizationId, [...celulares]);
   const idsDonas = [...new Set(donas.values())];
-  for (const lote of emLotes(idsDonas)) {
-    const { data, error } = await supabase
-      .from("contacts")
-      .select(COLUNAS_DO_CONTATO)
-      .eq("organization_id", organizationId)
-      .is("is_merged_into", null)
-      .in("id", lote);
+  {
+    const { data, error } = await buscaEmLotes<ContatoLido>(idsDonas, (lote) =>
+      supabase
+        .from("contacts")
+        .select(COLUNAS_DO_CONTATO)
+        .eq("organization_id", organizationId)
+        .is("is_merged_into", null)
+        .in("id", lote),
+    );
     if (error) throw new Error(error.message);
-    const porId = new Map(((data ?? []) as ContatoLido[]).map((c) => [c.id, c]));
+    const porId = new Map(data.map((c) => [c.id, c]));
     for (const [canonico, id] of donas) {
       const c = porId.get(id);
       if (c && !existentes.contatosPorCelular.has(canonico)) {
@@ -375,35 +375,45 @@ export async function carregarExistentes(
   }
 
   // E-mail que identifica uma pessoa.
-  for (const lote of emLotes([...emails])) {
-    const { data, error } = await supabase
-      .from("contacts")
-      .select(COLUNAS_DO_CONTATO)
-      .eq("organization_id", organizationId)
-      .is("is_merged_into", null)
-      .in("email", lote);
+  {
+    const { data, error } = await buscaEmLotes<ContatoLido>(
+      [...emails],
+      (lote) =>
+        supabase
+          .from("contacts")
+          .select(COLUNAS_DO_CONTATO)
+          .eq("organization_id", organizationId)
+          .is("is_merged_into", null)
+          .in("email", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
     if (error) throw new Error(error.message);
-    for (const c of (data ?? []) as ContatoLido[]) {
+    for (const c of data) {
       const chave = c.email ? emailQueIdentifica(c.email) : null;
       if (chave) existentes.contatosPorEmail.set(chave, comoExistente(c));
     }
   }
 
   // Empresa pelo CNPJ.
-  for (const lote of emLotes([...cnpjs])) {
-    const { data, error } = await supabase
-      .from("companies")
-      .select("id, trade_name, legal_name, normalized_cnpj, created_by")
-      .eq("organization_id", organizationId)
-      .in("normalized_cnpj", lote);
-    if (error) throw new Error(error.message);
-    for (const e of (data ?? []) as Array<{
+  {
+    const { data, error } = await buscaEmLotes<{
       id: string;
       trade_name: string | null;
       legal_name: string | null;
       normalized_cnpj: string | null;
       created_by: string | null;
-    }>) {
+    }>(
+      [...cnpjs],
+      (lote) =>
+        supabase
+          .from("companies")
+          .select("id, trade_name, legal_name, normalized_cnpj, created_by")
+          .eq("organization_id", organizationId)
+          .in("normalized_cnpj", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
+    if (error) throw new Error(error.message);
+    for (const e of data) {
       if (e.normalized_cnpj) {
         existentes.empresasPorCnpj.set(e.normalized_cnpj, {
           tipo: "empresa",
