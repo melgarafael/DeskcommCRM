@@ -392,11 +392,12 @@ services:
     # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
     security_opt:
       - no-new-privileges:true
-    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
-    # `cap_drop: ALL` não tira nada que ele use; caddy/asterisk ficam de fora
-    # porque precisam de NET_BIND_SERVICE para as portas 80/443 e 5060.
-    cap_drop:
-      - ALL
+    # SEM o drop de capabilities, de propósito: este contêiner não é Node, é o
+    # crond do busybox rodando como root, e ele troca de identidade (setgroups)
+    # antes de CADA rotina — o que exige CAP_SETGID. Sem ela o crond segue vivo,
+    # o healthcheck (`pgrep crond`) segue verde e nenhuma rotina roda: medido
+    # na imagem publicada, 0 execuções em 130 s contra 2 só com a trava acima.
+    # `tests/shell/endurecimento-do-compose.test.sh` reprova quem pôr o drop aqui.
     # Cron sem docker.sock: crond interno batendo curl na rede interna.
     # Resolução de 1 min — o menor passo que o crond tem, e o piso de latência
     # de tudo que depende de cron (a lista tem rotas de minuto em minuto).
