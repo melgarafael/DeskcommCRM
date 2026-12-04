@@ -69,6 +69,7 @@ import { funilUnicoDasEtapas, idsDeEtapaCitados } from "./etapas-citadas";
 import { desvioAntesDoEnvio } from "./condicao-antes-do-envio";
 import { etiquetasDoLead } from "./etiquetas-do-lead";
 import { criarTarefaInterna as criarTarefaNoCrm } from "@/lib/tarefas/criar-tarefa";
+import { ORIGEM_FLUXO_DE_FOLLOWUP } from "@/lib/tarefas/vocabulario-de-origem";
 import { moveLeadHandler } from "@/app/api/v1/leads/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
@@ -260,9 +261,22 @@ export interface AdminClient {
     organization_id: string;
     contact_id: string;
     enrollment_id: string;
+    /**
+     * O nó `internal_task` que criou a tarefa (#5345). Vai para
+     * `crm_tasks.followup_node_id`, ao lado da inscrição: é a chave que a
+     * condição `task_status` consulta para saber se A TAREFA DESTE NÓ foi concluída.
+     */
+    node_id: string;
     /** O config do nó, já validado pelo `flowGraphSchema.parse`. */
     config: Extract<FlowNode, { type: "internal_task" }>["config"];
   }): Promise<void>;
+  /**
+   * Os status das tarefas que ESTE fluxo criou, por id do nó `internal_task`
+   * (#5345). Opcional, como os demais avisos deste adaptador: sem ele a
+   * condição `task_status` responde FALSO (não medido não autoriza envio), e o
+   * tick roda igual. Só é chamado quando o grafo pergunta.
+   */
+  loadTarefasDoFluxo?(orgId: string, enrollmentId: string): Promise<Record<string, string>>;
   /**
    * Nó `move_lead` (#2065): move o card para outra etapa. Mesma razão de
    * `criarTarefaInterna` — opcional, o tick nunca trava; omitida, o nó AVANÇA
@@ -761,6 +775,7 @@ async function applyResult(
         organization_id: enrollment.organization_id,
         contact_id: enrollment.contact_id,
         enrollment_id: enrollment.id,
+        node_id: node.id,
         config: node.config,
       });
     } catch (err) {
@@ -1184,6 +1199,18 @@ async function processEnrollment(
       ? await db.loadFusoDaOrganizacao(enrollment.organization_id)
       : null;
 
+  // A condição «a tarefa deste fluxo foi concluída?» (#5345) pergunta ao BANCO,
+  // não ao evento: o status muda por FORA do fluxo (alguém conclui a tarefa na
+  // tela) e é justamente durante a espera que isso acontece. Lido só quando o
+  // grafo pergunta, como o funil e o fuso.
+  const temRegraDeTarefa = graph.nodes.some(
+    (n) => n.type === "condition" && n.config.checks.some((c) => c.field === "task_status"),
+  );
+  const tarefasDoFluxo =
+    temRegraDeTarefa && db.loadTarefasDoFluxo
+      ? await db.loadTarefasDoFluxo(enrollment.organization_id, enrollment.id)
+      : null;
+
   const lead: LeadFacts = {
     fuso: fusoDaOrg,
     lead_stage: leadRow.lead_stage,
@@ -1198,6 +1225,7 @@ async function processEnrollment(
     ai_probability_band: leadRow.ai_probability_band ?? null,
     contact_name: leadRow.contact_name ?? null,
     custom_fields: leadRow.custom_fields,
+    tarefas_do_fluxo: tarefasDoFluxo,
   };
 
   let waitElapsed: boolean | undefined;
@@ -1418,6 +1446,29 @@ export async function runFollowupTick(deps: TickDeps, opts?: { limit?: number })
   }
 
   return summary;
+}
+
+export interface TarefaDoFluxoLida {
+  followup_node_id: string | null;
+  status: string;
+  created_at: Date | string;
+}
+
+/**
+ * O status de cada nó `internal_task` desta execução (#5345). Com ciclo no
+ * grafo, o MESMO nó pode ter criado mais de uma tarefa: vale a mais RECENTE —
+ * é ela que diz se a ligação desta volta aconteceu. A escolha é por
+ * `created_at`, não pela ordem em que o banco devolveu as linhas.
+ */
+export function statusDasTarefasPorNo(linhas: readonly TarefaDoFluxoLida[]): Record<string, string> {
+  const maisRecente = new Map<string, { status: string; em: number }>();
+  for (const linha of linhas) {
+    if (!linha.followup_node_id) continue;
+    const em = new Date(linha.created_at).getTime();
+    const atual = maisRecente.get(linha.followup_node_id);
+    if (!atual || em >= atual.em) maisRecente.set(linha.followup_node_id, { status: linha.status, em });
+  }
+  return Object.fromEntries([...maisRecente].map(([no, { status }]) => [no, status]));
 }
 
 /** Production adapter: `AdminClient` backed by the real Supabase service-role client. */
@@ -1659,6 +1710,18 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       });
       if (error) throw new Error(error.message);
     },
+    async loadTarefasDoFluxo(orgId, enrollmentId) {
+      // SQL pela porta, como `criarTarefaInterna` logo abaixo: as colunas
+      // nasceram agora (#5345) e o tipo gerado do Supabase ainda não as conhece.
+      const linhas = await portaDaAplicacao().query<TarefaDoFluxoLida>(
+        `select followup_node_id, status, created_at
+           from crm_tasks
+          where organization_id = $1
+            and followup_enrollment_id = $2`,
+        [orgId, enrollmentId],
+      );
+      return statusDasTarefasPorNo(linhas);
+    },
     async criarTarefaInterna(item) {
       // O negócio NÃO vem na inscrição (migration 0054 guarda o contato), então
       // ele é resolvido aqui do mesmo jeito que `loadLeadFacts` resolve: o
@@ -1685,6 +1748,10 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         contactId: item.contact_id,
         descricao: null,
         origem: `followup:${item.enrollment_id}`,
+        // O vínculo que a condição `task_status` consulta (#5345).
+        sourceKind: ORIGEM_FLUXO_DE_FOLLOWUP,
+        followupEnrollmentId: item.enrollment_id,
+        followupNodeId: item.node_id,
       });
       if (!resultado.ok) {
         logger.warn("followup_internal_task_skipped", {

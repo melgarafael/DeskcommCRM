@@ -20,7 +20,7 @@ import { isAttendantEligible, OPEN_LOAD_STATUSES } from "@/lib/routing/eligibili
 import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 
 const COLUNAS_DISPONIBILIDADE =
-  "user_id, is_available, capacity, schedule, updated_at, last_heartbeat_at";
+  "user_id, is_available, capacity, capacity_unlimited, schedule, updated_at, last_heartbeat_at";
 
 export interface AtendenteDoRoster {
   userId: string;
@@ -28,6 +28,8 @@ export interface AtendenteDoRoster {
   disponivel: boolean;
   /** null quando a pessoa nunca configurou disponibilidade. */
   capacidade: number | null;
+  /** true = sem limite de conversas abertas (A29): `capacidade` não vale para esta pessoa. */
+  capacidadeSemLimite: boolean;
   agenda: unknown;
   atualizadoEm: string | null;
   /** Conversas abertas atribuídas — mesma contagem que o worker de roteamento usa. */
@@ -84,6 +86,7 @@ export async function carregarRosterDeAtendimento(
     user_id: string;
     is_available: boolean;
     capacity: number;
+    capacity_unlimited: boolean | null;
     schedule: unknown;
     updated_at: string | null;
     last_heartbeat_at: string | null;
@@ -116,6 +119,7 @@ export async function carregarRosterDeAtendimento(
       papel: m.role,
       disponivel: a?.is_available ?? false,
       capacidade: a?.capacity ?? null,
+      capacidadeSemLimite: a?.capacity_unlimited === true,
       agenda: a?.schedule ?? { timezone: "America/Sao_Paulo", windows: [] },
       atualizadoEm: a?.updated_at ?? null,
       cargaAtual: cargaPorUsuario.get(m.user_id) ?? 0,
@@ -143,6 +147,7 @@ export function podeAssumirAgora(atendente: AtendenteDoRoster, now: Date): boole
     {
       isAvailable: atendente.disponivel,
       capacity: atendente.capacidade,
+      capacityUnlimited: atendente.capacidadeSemLimite,
       currentLoad: atendente.cargaAtual,
       schedule: availabilityScheduleSchema.parse(atendente.agenda ?? {}),
     },
