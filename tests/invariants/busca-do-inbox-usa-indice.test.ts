@@ -22,14 +22,14 @@ import {
  * (#1355, fatia 1, item 1 do parecer de 14/11).
  *
  * ─── Por que este arquivo existe ────────────────────────────────────────────
- * O índice `idx_messages_body_trgm` (migration 9349) foi criado para tirar
+ * O índice `idx_messages_body_trgm` (migration 9643) foi criado para tirar
  * `body ILIKE '%termo%'` do seq scan, e o número que o justificou (0,62 ms)
  * tinha sido medido como DONO da tabela. Sob RLS — o papel da rota — o plano é
  * outro: `ilike` não é `leakproof`, e o planejador não pode empurrá-lo para o
  * índice antes de avaliar a política. Medido com 200.000 mensagens: 2.110 ms,
  * 197.753 avaliações de `messages_select`, para devolver 3 linhas.
  *
- * A fatia conserta isso com `fn_mensagens_da_busca` (migration 9458), no molde
+ * A fatia conserta isso com `fn_mensagens_da_busca` (migration 9644), no molde
  * de `fn_contatos_da_busca` (#4326): o casamento de texto roda `security
  * definer`, fora da política, confere a organização contra `fn_user_org_ids()`,
  * devolve SÓ ids; o módulo relê as linhas com o client da SESSÃO por
@@ -53,14 +53,14 @@ import {
  * recorte de visibilidade deixa o caso da atendente restrita VERMELHO.
  */
 
-const TERMO = "xilofone-lunar-9458";
+const TERMO = "xilofone-lunar-9644";
 
-const MSG_DA_FILA = "94580000-aaaa-4000-8000-000000000001"; // conversa sem dono
-const MSG_DO_B = "94580000-aaaa-4000-8000-000000000002"; // conversa do AGENT_B
-const MSG_REVOGADA = "94580000-aaaa-4000-8000-000000000003";
-const MSG_OCULTA = "94580000-aaaa-4000-8000-000000000004";
-const MSG_CEM_POR_CENTO = "94580000-aaaa-4000-8000-000000000005";
-const MSG_DUAS_PALAVRAS = "94580000-aaaa-4000-8000-000000000006";
+const MSG_DA_FILA = "96440000-aaaa-4000-8000-000000000001"; // conversa sem dono
+const MSG_DO_B = "96440000-aaaa-4000-8000-000000000002"; // conversa do AGENT_B
+const MSG_REVOGADA = "96440000-aaaa-4000-8000-000000000003";
+const MSG_OCULTA = "96440000-aaaa-4000-8000-000000000004";
+const MSG_CEM_POR_CENTO = "96440000-aaaa-4000-8000-000000000005";
+const MSG_DUAS_PALAVRAS = "96440000-aaaa-4000-8000-000000000006";
 
 /**
  * O CASO DO PARECER DE 28/11 (item 1): uma atendente de visibilidade restrita,
@@ -68,17 +68,17 @@ const MSG_DUAS_PALAVRAS = "94580000-aaaa-4000-8000-000000000006";
  * visível mais antiga. A busca dela tem de achar a visível.
  */
 const TERMO_RESTRITA = "girassol-visivel-1355";
-const MSG_VISIVEL_ANTIGA = "94580000-aaaa-4000-8000-000000000007";
+const MSG_VISIVEL_ANTIGA = "96440000-aaaa-4000-8000-000000000007";
 /** 160 > 150 (`p_limite` do caso) — o teto não pode engolir a única visível. */
 const INVISIVEIS_MAIS_NOVAS = 160;
 
 /** Outra organização: existe só para provar que o termo não atravessa tenant. */
-const ORG_B = "94580000-0000-4000-8000-0000000000b1";
-const USER_ORG_B = "94580000-1111-4000-8000-0000000000b1";
-const CONTACT_ORG_B = "94580000-3333-4000-8000-0000000000b1";
-const SESSION_ORG_B = "94580000-2222-4000-8000-0000000000b1";
-const CONV_ORG_B = "94580000-4444-4000-8000-0000000000b1";
-const MSG_ORG_B = "94580000-aaaa-4000-8000-0000000000b1";
+const ORG_B = "96440000-0000-4000-8000-0000000000b1";
+const USER_ORG_B = "96440000-1111-4000-8000-0000000000b1";
+const CONTACT_ORG_B = "96440000-3333-4000-8000-0000000000b1";
+const SESSION_ORG_B = "96440000-2222-4000-8000-0000000000b1";
+const CONV_ORG_B = "96440000-4444-4000-8000-0000000000b1";
+const MSG_ORG_B = "96440000-aaaa-4000-8000-0000000000b1";
 
 /** O predicado da função, sem plpgsql — é ele que o plano abaixo mede. */
 function casamento(org: string, padrao: string, limite = 150): string {
@@ -129,11 +129,11 @@ beforeAll(() => {
     set session_replication_role = replica;
 
     insert into public.organizations (id, slug, legal_name, display_name)
-    values ('${ORG_B}', 'invariante-9458-b', 'Invariante 9458 B', 'Inv 9458 B')
+    values ('${ORG_B}', 'invariante-9644-b', 'Invariante 9644 B', 'Inv 9644 B')
     on conflict (id) do nothing;
 
     insert into auth.users (id, email)
-    values ('${USER_ORG_B}', 'agente.b.9458@invariant.test')
+    values ('${USER_ORG_B}', 'agente.b.9644@invariant.test')
     on conflict (id) do nothing;
 
     insert into public.user_organizations (user_id, organization_id, role, accepted_at)
@@ -141,11 +141,11 @@ beforeAll(() => {
     on conflict do nothing;
 
     insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
-    values ('${SESSION_ORG_B}', '${ORG_B}', 'inv-9458-b', '\\x00'::bytea)
+    values ('${SESSION_ORG_B}', '${ORG_B}', 'inv-9644-b', '\\x00'::bytea)
     on conflict (id) do nothing;
 
     insert into public.contacts (id, organization_id, display_name)
-    values ('${CONTACT_ORG_B}', '${ORG_B}', 'Contato 9458 B')
+    values ('${CONTACT_ORG_B}', '${ORG_B}', 'Contato 9644 B')
     on conflict (id) do nothing;
 
     insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
@@ -180,10 +180,10 @@ beforeAll(() => {
     -- ─── O CASO DA ATENDENTE RESTRITA (parecer de 28/11, item 1) ─────────────
     -- 160 mensagens na conversa do AGENT_B — INVISÍVEIS para a AGENT_A —, todas
     -- MAIS NOVAS que a única que ela abre. Ids determinísticos (rerun é on
-    -- conflict do nothing): o prefixo tem de escapar do retrato '94580000-aaaa%'.
+    -- conflict do nothing): o prefixo tem de escapar do retrato '96440000-aaaa%'.
     insert into public.messages
       (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, body, sent_at)
-    select ('94580000-bbbb-4000-8000-' || lpad(g::text, 12, '0'))::uuid,
+    select ('96440000-bbbb-4000-8000-' || lpad(g::text, 12, '0'))::uuid,
            '${GOV_ORG}', '${GOV_CONV_AGENT_B}', '${GOV_SESSION}',
            '${GOV_CONTACT_2}', 'text', 'inbound',
            'invisivel para a atendente A ' || g || ' ${TERMO_RESTRITA}',
@@ -233,13 +233,13 @@ beforeAll(() => {
                 || '/' || (select count(*) from public.messages where organization_id = '${GOV_ORG}')
                 || '/' || (select count(*) from public.conversations where organization_id = '${GOV_ORG}')
                 || '/' || (select count(*) from public.messages where organization_id = '${GOV_ORG}' and body ilike '%${TERMO}%')
-                || '/' || (select count(*) from public.messages where id::text like '94580000-aaaa%');`),
+                || '/' || (select count(*) from public.messages where id::text like '96440000-aaaa%');`),
   );
   expect(
     retrato,
-    `seed não plantou o que os casos medem: esperado 6 ids 9458 na org A / 20.167 mensagens ` +
+    `seed não plantou o que os casos medem: esperado 6 ids 9644 na org A / 20.167 mensagens ` +
       `(20.000 de enchimento + 6 do seed + 160 invisíveis + 1 visível) / 3 conversas / 4 com o ` +
-      `termo / 8 ids 9458 no total`,
+      `termo / 8 ids 9644 no total`,
   ).toBe(
     "6/20167/3/4/8",
   );

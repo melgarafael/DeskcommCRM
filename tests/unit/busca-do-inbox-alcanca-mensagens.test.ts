@@ -18,7 +18,7 @@ import { listConversationsQuerySchema } from "@/lib/schemas";
  * linhas sob a RLS de `messages` deixando de fora oculta/revogada, que soma as
  * conversas casadas ao MESMO `or=` da lista e que devolve o trecho na linha.
  *
- * O casamento de texto saiu de dentro da RLS na 9458 (`security definer`), no
+ * O casamento de texto saiu de dentro da RLS na 9644 (`security definer`), no
  * molde de `fn_contatos_da_busca` (#4326): `ilike` não é `leakproof` e a versão
  * anterior varria `messages` inteira sob a política. Quem prova que a função
  * confere a organização e que o plano usa o índice é
@@ -74,7 +74,7 @@ function clienteFalso(base: {
   const client = {
     // Duas funções, dois formatos de retorno — e o dublê responde pelo NOME,
     // como o PostgREST: `fn_contatos_da_busca` (#4326) devolve `contact_id` e
-    // `fn_mensagens_da_busca` (9458) devolve `message_id`.
+    // `fn_mensagens_da_busca` (9644) devolve `message_id`.
     rpc(funcao: string, args: Record<string, unknown>) {
       pedidos.rpc ??= [];
       pedidos.rpc.push({ metodo: funcao, args: [args] });
@@ -165,7 +165,7 @@ describe("a busca do Inbox alcança o texto das mensagens (#1355)", () => {
     // a base inteira: `security definer` não passa pela RLS, e quem reimplementa
     // a régua no TypeScript é o segundo lugar que diverge.
     const chamada = chamadaDaBuscaDeMensagens(pedidos);
-    expect(chamada, "o casamento de texto não foi perguntado à função da 9458").toBeDefined();
+    expect(chamada, "o casamento de texto não foi perguntado à função da 9644").toBeDefined();
     // `p_termo` vai como a pessoa digitou (o `*` de duas palavras é que vira `%`,
     // porque no `like` do SQL ele seria literal).
     expect(chamada!.args[0]).toMatchObject({ p_org: ORG, p_termo: "tangerina" });

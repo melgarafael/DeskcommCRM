@@ -504,26 +504,32 @@ export function ConversationListItem({
             Vem DEPOIS da prévia de propósito: a prévia continua sendo "o que
             chegou por último", e o trecho é "onde o termo está" — são respostas
             diferentes, e esconder a primeira para mostrar a segunda faria a linha
-            mentir sobre o estado da conversa. */}
+            mentir sobre o estado da conversa.
+
+            O rótulo mora na PRÓPRIA linha, fora do `line-clamp-2`: na coluna de
+            272 px (xl) ele sozinho ocupa quase uma linha, e dentro do clamp
+            empurrava o termo para a 3ª linha, cortada. */}
         {conversation.busca_em_mensagem?.trecho ? (
-          <p
-            data-testid={`trecho-da-busca-${conversation.id}`}
-            className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-text-muted"
-          >
-            <span className="mr-1 text-[11px] font-medium text-accent">
+          <>
+            <span className="mt-0.5 block truncate text-[11px] font-medium text-accent">
               {t("Encontrado numa mensagem anterior")}:
             </span>
-            {partesDoTrecho(conversation.busca_em_mensagem.trecho, termoDaBusca).map(
-              (parte, indice) =>
-                parte.casa ? (
-                  <strong key={indice} className="font-semibold text-text">
-                    {parte.texto}
-                  </strong>
-                ) : (
-                  <span key={indice}>{parte.texto}</span>
-                ),
-            )}
-          </p>
+            <p
+              data-testid={`trecho-da-busca-${conversation.id}`}
+              className="line-clamp-2 text-[12px] leading-snug text-text-muted"
+            >
+              {partesDoTrecho(conversation.busca_em_mensagem.trecho, termoDaBusca).map(
+                (parte, indice) =>
+                  parte.casa ? (
+                    <strong key={indice} className="font-semibold text-text">
+                      {parte.texto}
+                    </strong>
+                  ) : (
+                    <span key={indice}>{parte.texto}</span>
+                  ),
+              )}
+            </p>
+          </>
         ) : null}
 
         {temSelos && (

@@ -30,7 +30,7 @@ import type { TrechoDeBusca } from "@/lib/types/messaging";
  * ─── O custo, medido (200.000 mensagens, 5.000 conversas, 1 org, Postgres 15) ─
  * A primeira versão deste módulo lia `messages` direto, com `.ilike("body")`.
  * Sem índice é seq scan: 77 ms para um termo raro, como dono da tabela. Com o
- * índice GIN de trigrama (`idx_messages_body_trgm`, migration 9349) o MESMO
+ * índice GIN de trigrama (`idx_messages_body_trgm`, migration 9643) o MESMO
  * papel cai para 0,42 ms — mas esse par NÃO é o que a rota vê.
  *
  * Sob `authenticated` (a rota usa o client da sessão) o plano é outro: o
@@ -41,7 +41,7 @@ import type { TrechoDeBusca } from "@/lib/types/messaging";
  * termo que casa 10%). O número "0,62 ms" que este cabeçalho já exibiu era o
  * do dono da tabela, não o da busca; fica corrigido aqui.
  *
- * O conserto (migration 9458) é o mesmo molde da busca de contatos (#4326): o
+ * O conserto (migration 9644) é o mesmo molde da busca de contatos (#4326): o
  * casamento de texto sai de dentro da RLS. `fn_mensagens_da_busca` —
  * `security definer` — confere a organização contra `fn_user_org_ids()`, repete
  * `organization_id`/`revoked_at`/`crm_hidden_at` e devolve só IDS, do mais
@@ -88,6 +88,13 @@ const MENSAGENS_LIDAS_POR_BUSCA = 150;
 
 /** Quantos caracteres do corpo viram trecho na tela. */
 const LARGURA_DO_TRECHO = 120;
+
+/**
+ * Teto do contexto ANTES do termo. O trecho vai num `line-clamp-2`, e na coluna
+ * de 272 px (xl) cabem ~30 caracteres por linha: com um terço da largura (~37)
+ * antes, o termo caía na 3ª linha, cortada. Com 20, ele começa na 1ª.
+ */
+const CONTEXTO_ANTES_DO_TERMO = 20;
 
 /**
  * As palavras do termo, já sem a gramática do `or=` do PostgREST.
@@ -138,7 +145,7 @@ export function trechoCasado(
     return texto.length > largura ? `${texto.slice(0, largura).trimEnd()}…` : texto;
   }
 
-  const antes = Math.max(0, Math.floor((largura - tamanho) / 3));
+  const antes = Math.min(CONTEXTO_ANTES_DO_TERMO, Math.max(0, Math.floor((largura - tamanho) / 3)));
   let de = Math.max(0, inicio - antes);
   let ate = Math.min(texto.length, de + largura);
   de = Math.max(0, ate - largura);

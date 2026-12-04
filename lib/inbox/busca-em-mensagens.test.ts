@@ -26,6 +26,16 @@ describe("trechoCasado", () => {
     expect(trecho!.length).toBeLessThan(corpo.length);
   });
 
+  it("o termo começa nos primeiros ~20 caracteres, para caber no line-clamp-2", () => {
+    // Na coluna de 272 px cabem ~30 caracteres por linha; um terço de 120 de
+    // contexto antes do termo o empurrava para a 3ª linha, cortada pelo clamp.
+    const corpo = `${"palavra ".repeat(30)}tangerina${" palavra".repeat(30)}`;
+    const trecho = trechoCasado(corpo, "tangerina")!;
+
+    expect(trecho.indexOf("tangerina")).toBeGreaterThan(0);
+    expect(trecho.indexOf("tangerina")).toBeLessThanOrEqual(21);
+  });
+
   it("marca as reticências quando corta dos dois lados", () => {
     const corpo = `${"palavra ".repeat(60)}alvo${" palavra".repeat(60)}`;
     const trecho = trechoCasado(corpo, "alvo", 60);
