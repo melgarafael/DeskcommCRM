@@ -12,9 +12,11 @@ import { VideoMedia } from "./VideoMedia";
 
 /**
  * Quanto tempo o balão sustenta o "Transcrevendo…" de um áudio ainda sem
- * status. Null não garante que a derivação vá acontecer: ela só é pedida pela
- * ingestão do canal, e o worker pula grupo — o áudio do composer, o de grupo e
- * o antigo ficam null para sempre. Passado o teto, o aviso some mesmo sem texto.
+ * status. Null não garante que a derivação vá acontecer: ela é pedida pela
+ * ingestão do canal e pelo envio do áudio gravado na Inbox (#5585), e o pedido
+ * pode não sair (pula grupo, falha de rede) — o recebido em grupo e o antigo
+ * ficam null para sempre. O áudio da equipe em grupo já nasce `skipped`, e não
+ * passa por aqui. Passado o teto, o aviso some mesmo sem texto.
  *
  * NÃO é o teto do drain (120s): aquele mede quanto o CLIENTE espera a resposta,
  * este quanto o aviso continua verdadeiro. Medição do drain.ts: conclusão de

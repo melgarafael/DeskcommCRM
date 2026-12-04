@@ -1358,6 +1358,12 @@ export async function sendMessageHandler(
     ...(ctx.aiVoiceDerivedText
       ? { media_derived_text: ctx.aiVoiceDerivedText, media_derived_status: "ready" }
       : {}),
+    // O áudio da equipe em GRUPO não vira texto, como o recebido em grupo
+    // (`media-persist-worker`): `skipped` é o desfecho terminal de quem desistiu
+    // de propósito, e é o que tira o "Transcrevendo…" do balão (#5585).
+    ...(c.is_group && input.type === "audio" && !ehInstitucional && origemDoEmissor === "user"
+      ? { media_derived_status: "skipped" }
+      : {}),
     sent_via: ehInstitucional ? "system" : origemDoEmissor,
     sent_by_user_id: ehInstitucional ? null : ctx.actor.type === "user" ? ctx.actor.id : null,
     // A PESSOA, não o token (#1613). Só chega aqui pelo ctx validado na rota
@@ -1403,7 +1409,11 @@ export async function sendMessageHandler(
     .select(MSG_COLS)
     .single();
 
+  // Replay do mesmo envio (23505 no id interno): o pedido de transcrição já
+  // saiu na primeira passada, e repeti-lo pagaria a mesma leitura duas vezes.
+  let ehReplay = false;
   if (insErr?.code === "23505" && ctx.internalMessageId) {
+    ehReplay = true;
     const existing = await supabase
       .from("messages")
       .select(MSG_COLS)
@@ -1439,6 +1449,8 @@ export async function sendMessageHandler(
   // Fire-and-forget como o `message.sent`: a transcrição não pode atrasar nem
   // derrubar o envio.
   if (
+    !ehReplay &&
+    !c.is_group &&
     pedeTranscricaoDoAudioEnviado({
       type: message.type,
       mediaStoragePath: message.media_storage_path,

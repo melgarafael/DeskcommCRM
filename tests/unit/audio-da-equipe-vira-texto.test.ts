@@ -59,15 +59,15 @@ function wahaRespondendo() {
   );
 }
 
-function duble() {
+function duble(emGrupo = false) {
   return criarDubleDoHandler({
     conversation: {
       id: CONV,
       organization_id: ORG,
       contact_id: CONTACT,
       channel_session_id: SESSION,
-      is_group: false,
-      group_chat_id: null,
+      is_group: emGrupo,
+      group_chat_id: emGrupo ? "120363000000000000@g.us" : null,
       contacts: { phone_number: "+553****8888", wa_identity: null, wa_lid: null, is_blocked: false },
       channel_sessions: {
         provider: "waha",
@@ -102,6 +102,25 @@ describe("o áudio gravado pela equipe na Inbox", () => {
     expect(pedidos, "o áudio da equipe não foi mandado à transcrição").toHaveLength(1);
     expect(pedidos[0]!.args.p_organization_id).toBe(ORG);
     expect(pedidos[0]!.args.p_entity_kind).toBe("message");
+  });
+
+  it("em GRUPO não pede, e a linha nasce `skipped` (o balão não promete transcrição)", async () => {
+    wahaRespondendo();
+    const { supabase, capturas } = duble(true);
+
+    await sendMessageHandler(supabase, ctxComAtor({ type: "user", id: USER }), audio).catch(() => {});
+
+    expect(pedidosDeDerivacao(capturas.rpcs), "áudio da equipe em grupo foi à transcrição").toHaveLength(0);
+    expect(capturas.inserts.messages?.at(-1)?.media_derived_status).toBe("skipped");
+  });
+
+  it("CONTROLE: fora de grupo a linha nasce sem status (a derivação decide)", async () => {
+    wahaRespondendo();
+    const { supabase, capturas } = duble();
+
+    await sendMessageHandler(supabase, ctxComAtor({ type: "user", id: USER }), audio).catch(() => {});
+
+    expect(capturas.inserts.messages?.at(-1)?.media_derived_status).toBeUndefined();
   });
 
   it("CONTROLE: texto da equipe não pede derivação nenhuma", async () => {
