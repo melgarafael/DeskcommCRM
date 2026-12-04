@@ -86736,12 +86736,16 @@ end $p5601$;
 
 -- ---- link do Teams (migration 9632) ----
 -- Espelho de supabase/migrations/20261204120000_9632_link_do_teams.sql.
-alter table public.calendar_event_types drop constraint if exists calendar_event_types_location_kind_check;
-alter table public.calendar_event_types add constraint calendar_event_types_location_kind_check
-  check (location_kind in ('in_person','phone','whatsapp','video_link','google_meet','microsoft_teams'));
-alter table public.calendar_appointments drop constraint if exists calendar_appointments_location_kind_check;
-alter table public.calendar_appointments add constraint calendar_appointments_location_kind_check
-  check (location_kind in ('in_person','phone','whatsapp','video_link','google_meet','microsoft_teams'));
+-- A troca das duas CHECK num bloco só: o update.sh reaplica sem ON_ERROR_STOP e em
+-- autocommit, e um `add` que falhasse depois do `drop` deixaria a tabela sem a regra.
+do $p5636$ begin
+  alter table public.calendar_event_types drop constraint if exists calendar_event_types_location_kind_check;
+  alter table public.calendar_event_types add constraint calendar_event_types_location_kind_check
+    check (location_kind in ('in_person','phone','whatsapp','video_link','google_meet','microsoft_teams'));
+  alter table public.calendar_appointments drop constraint if exists calendar_appointments_location_kind_check;
+  alter table public.calendar_appointments add constraint calendar_appointments_location_kind_check
+    check (location_kind in ('in_person','phone','whatsapp','video_link','google_meet','microsoft_teams'));
+end $p5636$;
 
 -- O gatilho do Meet zerava o estado do link de todo local que não fosse o Meet.
 -- O Teams guarda o link nas mesmas colunas (`meeting_state`, `meeting_url`), então
