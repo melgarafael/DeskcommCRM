@@ -126,10 +126,10 @@ export async function loadEligibleAttendants(
   if (memberError) throw new Error(memberError.message);
   const active = new Set((members ?? []).map((r: { user_id: string }) => r.user_id));
   const { data: avail, error: availabilityError } = await supabase
-    .from("attendant_availability").select("user_id, capacity, schedule")
+    .from("attendant_availability").select("user_id, capacity, capacity_unlimited, schedule")
     .eq("organization_id", organizationId).eq("is_available", true);
   if (availabilityError) throw new Error(availabilityError.message);
-  const rows = ((avail ?? []) as Array<{ user_id: string; capacity: number; schedule: unknown }>)
+  const rows = ((avail ?? []) as Array<{ user_id: string; capacity: number; capacity_unlimited: boolean | null; schedule: unknown }>)
     .filter((r) => active.has(r.user_id) && (allowed === null || allowed.has(r.user_id)));
   if (rows.length === 0) return [];
 
@@ -181,7 +181,7 @@ export async function loadEligibleAttendants(
     const currentLoad = loadByUser.get(r.user_id) ?? 0;
     const schedule = availabilityScheduleSchema.parse(r.schedule ?? {});
     const eligible = isAttendantEligible(
-      { isAvailable: true, capacity: r.capacity, currentLoad, schedule },
+      { isAvailable: true, capacity: r.capacity, capacityUnlimited: r.capacity_unlimited === true, currentLoad, schedule },
       now,
     );
     if (eligible) {

@@ -62,6 +62,29 @@ describe("isAttendantEligible (§5: disponível ∧ horário ∧ folga)", () => 
   it("offline (is_available=false), mesmo com folga e no horário ⇒ NÃO elegível", () => {
     expect(isAttendantEligible({ ...base, isAvailable: false }, MON_1400_BRT)).toBe(false);
   });
+
+  // A29: ciclo de venda de meses ou anos (imóveis, consultoria, advocacia) acumula
+  // centenas de conversas abertas por atendente; o limite precisa poder ser desligado.
+  describe("capacidade sem limite (capacityUnlimited)", () => {
+    it("carga MUITO acima da capacidade, sem limite ⇒ elegível", () => {
+      expect(
+        isAttendantEligible({ ...base, currentLoad: 400, capacityUnlimited: true }, MON_1400_BRT),
+      ).toBe(true);
+    });
+
+    it("sem limite NÃO afrouxa o resto: offline e fora do horário seguem de fora", () => {
+      const semLimite = { ...base, currentLoad: 400, capacityUnlimited: true };
+      expect(isAttendantEligible({ ...semLimite, isAvailable: false }, MON_1400_BRT)).toBe(false);
+      expect(isAttendantEligible(semLimite, MON_1900_BRT)).toBe(false);
+    });
+
+    it("ausente ou false é o comportamento de sempre: capacidade cheia ⇒ NÃO elegível", () => {
+      expect(isAttendantEligible({ ...base, currentLoad: 5 }, MON_1400_BRT)).toBe(false);
+      expect(
+        isAttendantEligible({ ...base, currentLoad: 5, capacityUnlimited: false }, MON_1400_BRT),
+      ).toBe(false);
+    });
+  });
 });
 
 /**
