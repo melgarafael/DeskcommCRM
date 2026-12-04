@@ -291,9 +291,7 @@ async function withConversas(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("conversations")
-      .select(
-        "id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id",
-      )
+      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id")
       .eq("organization_id", organizationId)
       .in("contact_id", lote)
       .order("last_message_at", { ascending: false, nullsFirst: false }),
