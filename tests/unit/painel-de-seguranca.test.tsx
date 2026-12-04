@@ -171,6 +171,7 @@ describe("painel de segurança — o que se confere antes de enviar", () => {
       "messaging_window",
       "teto_de_respostas",
       "limite_da_rede",
+      "interlocutor_automatico",
       "spinning",
       "promise",
       "concessao_sem_lastro",

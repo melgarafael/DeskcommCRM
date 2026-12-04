@@ -18,13 +18,17 @@
  *
  * ─── O que este arquivo NÃO decide ─────────────────────────────────────────
  *
- * Qual é o token de entrada. Cada chamador passa o número que ele já cobra: no
- * runtime nativo é o total do turno (soma dos passos do laço, a mesma régua de
- * `llm_calls.input_tokens` que a issue mediu); na rota legada é o
- * `promptTokens` da chamada. O multiplicador é aplicado ao centavo final, e não
- * a cada parcela: entrada, saída e cache escalam pelo MESMO fator, então
- * multiplicar o total é equivalente a multiplicar cada uma — e preserva o
- * contrato fracionado (nada de arredondar por chamada).
+ * Qual é o token de entrada. A régua é a REQUISIÇÃO, nunca o turno: no runtime
+ * nativo, `computeCostCents` (`lib/ai/runtime/cost.ts`) recebe os `steps` do
+ * laço e aplica o multiplicador sobre a entrada de CADA passo (#5239); o seam
+ * do agente faz o mesmo em `custoPorPassosComDegrauDoHaiku`
+ * (`lib/agent-engine/edge/llm/pricing.ts`, #5017). Só quem não passa os passos
+ * — chamador antigo, ou turno de um passo só — cai no total, e aí o total é a
+ * própria requisição. Na rota legada o número é o `promptTokens` da chamada. O
+ * multiplicador é aplicado ao centavo final, e não a cada parcela: entrada,
+ * saída e cache escalam pelo MESMO fator, então multiplicar o total é
+ * equivalente a multiplicar cada uma — e preserva o contrato fracionado (nada
+ * de arredondar por chamada).
  *
  * Fora do degrau: o Haiku 4.5 (`claude-haiku-4-5`) e qualquer outro modelo não
  * têm essa faixa — multiplicá-los cobraria 5× a mais de quem não deve.

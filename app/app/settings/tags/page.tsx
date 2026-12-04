@@ -35,11 +35,12 @@ import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
+import { tagDeContatoNovoDaOrg, tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
 import type { LinhaDeVocabulario } from "@/lib/schemas/tags";
 import { createClient } from "@/lib/supabase/server";
 
 import { PainelDeTags } from "./_painel";
+import { TagDeContatoNovoForm } from "./_tag-de-contato-novo-form";
 import { TagsInternasForm } from "./_tags-internas-form";
 
 export const metadata = { title: "Tags" };
@@ -96,6 +97,10 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
   const tagsDaEquipe = tagsDaEquipeDaOrg(
     (linhaDaOrganizacao as { settings?: unknown } | null)?.settings,
   );
+  // Doc 436: a tag da ficha nova sai da MESMA leitura de `settings`.
+  const tagDeContatoNovo = tagDeContatoNovoDaOrg(
+    (linhaDaOrganizacao as { settings?: unknown } | null)?.settings,
+  );
 
   const idioma = user.idioma;
   const t = (texto: string) => traduzir(texto, idioma);
@@ -139,6 +144,8 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
       {/* #3534: a lista da EQUIPE, ao lado e não no lugar da interna. Contato
           aqui continua sendo atendido; o que ele não tem é repasse por clima. */}
       <TagsInternasForm tags={tagsDaEquipe} idioma={idioma} variante="equipe" />
+      {/* Doc 436: a tag que a ficha NOVA recebe ao nascer. Desligada de fábrica. */}
+      <TagDeContatoNovoForm tag={tagDeContatoNovo} idioma={idioma} />
     </div>
   );
 }

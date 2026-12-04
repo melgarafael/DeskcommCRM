@@ -47,7 +47,12 @@ const MAX_SUBIDA = 8;
 // e o envio. É justamente o caso da Repescagem: 90 dias de espera e o motivo
 // pode mudar no meio. Como é fato do card (não do caminho), reavaliar não
 // desvia envio legítimo.
-const CAMPOS_REAVALIADOS: ReadonlySet<string> = new Set(["lead_stage", "tag", "lost_reason"]);
+//
+// #5345: `task_status` pela MESMA razão — quem conclui a tarefa é a pessoa, e a
+// conclusão pode cair entre a espera e o envio. O status é fato do card: reler
+// não desvia envio legítimo, e é o que impede mandar a cobrança do dia 6 para
+// quem já fez a ligação do dia 3.
+const CAMPOS_REAVALIADOS: ReadonlySet<string> = new Set(["lead_stage", "tag", "lost_reason", "task_status"]);
 
 export interface CondicaoQueGoverna {
   condicao: Extract<FlowNode, { type: "condition" }>;
@@ -90,6 +95,9 @@ export function condicaoQueGoverna(
       //  - `last_outcome` o motor só carrega no nó `condition` — no envio é `null`;
       //  - `lead_date` é relativo ao relógio: "falta 3 dias → espera 3 dias"
       //    deixa de valer pela própria espera.
+      // `task_status` ESTÁ na lista (#5345): concluir a tarefa acontece por fora
+      // do fluxo, durante a espera, e é exatamente o que a reavaliação existe
+      // para pegar — a mensagem do dia 6 não sai se a ligação do dia 3 já saiu.
       if (origem.config.checks.some((c) => !CAMPOS_REAVALIADOS.has(c.field))) return null;
       return { condicao: origem, esperado: entrada.condition.value };
     }
