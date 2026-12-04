@@ -76,7 +76,7 @@ function baseCtx(overrides: Partial<GateContext> = {}): GateContext {
 describe("chaveDaCopia — a chave é o que sai", () => {
   it("áudio: a chave é o ARQUIVO, e o texto do passo fica de fora", () => {
     const chave = chaveDaCopia({ body: TEXTO_DO_PASSO, midia: { type: "audio", url: AUDIO_1 } });
-    expect(chave).toContain(AUDIO_1);
+    expect(chave).toContain("cdn.exemplo.com/audios/passo-1.ogg");
     expect(chave).not.toContain(TEXTO_DO_PASSO);
   });
 
@@ -146,6 +146,17 @@ describe("o gate `spinning` no passo de áudio do fluxo", () => {
       chaveDeRepeticao: mesmaChave,
     });
     expect(gateSpinning.evaluate(ctx)).toMatchObject({ pass: false, code: "mass_identical" });
+  });
+
+  it("o MESMO áudio cujo endereço fala de pagamento continua VETADO (a isenção de link não alcança a chave)", () => {
+    for (const url of ["https://cdn.exemplo.com/audios/como-pagar-pix.ogg", "http://cdn.exemplo.com/audios/boleto.ogg"]) {
+      const mesmaChave = chaveDaCopia({ body: TEXTO_DO_PASSO, midia: { type: "audio", url } });
+      const ctx = baseCtx({
+        spinning: { knobs: SPINNING_DEFAULTS, window: janela(mesmaChave, mesmaChave) },
+        chaveDeRepeticao: mesmaChave,
+      });
+      expect(gateSpinning.evaluate(ctx)).toMatchObject({ pass: false, code: "mass_identical" });
+    }
   });
 
   it("TEXTO repetido continua vetado — a trava não foi afrouxada", () => {

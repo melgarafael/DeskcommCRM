@@ -4,7 +4,7 @@
  * ─── O defeito medido ──────────────────────────────────────────────────────
  *
  * Num fluxo com vários passos de ÁUDIO, cada passo é uma mensagem de VOZ: o
- * transporte manda `sendVoice` SEM legenda (`lib/waha/media-send.ts`), então o
+ * transporte manda nota de voz SEM legenda (o conector não leva o texto), então o
  * `body` do passo — que o editor exige (`lib/followup/graph-schema.ts`) — não
  * chega ao cliente. Mesmo assim, a cadeia antes do envio julgava esse mesmo
  * `body` no gate `spinning` (`lib/agent-engine/guardrails/before-send.ts`) e o
@@ -51,8 +51,10 @@ export function chaveDaCopia(input: {
 }): string {
   const { body, midia } = input;
   if (midia != null && midia.type === 'audio') {
-    // Nota de voz: o texto não vai junto, então a chave é o ARQUIVO.
-    return `[audio] ${midia.url.trim()}`;
+    // Nota de voz: o texto não vai junto, então a chave é o ARQUIVO. Sem o
+    // `https://`: a isenção de link de pagamento da trava casa `https?://...pag|pix|...`
+    // e isentaria para sempre um áudio chamado `como-pagar.ogg`.
+    return `[audio] ${midia.url.trim().replace(/^https?:\/\//i, '')}`;
   }
   return body;
 }
