@@ -81,12 +81,26 @@ function normalize(text: string): string {
 /**
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
- * sobre o texto normalizado (sem acento).
+ * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
+ * sem pedir, não casa: o turno segue para o modelo (issue 5631).
  */
 const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   /\b(?:falar|conversar)\s+com\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|consultor|vendedor|representante|responsavel)\b/,
   /\bme\s+(?:passa|passe|transfere|transfira|encaminha|encaminhe|manda|mande)\s+(?:pra|para|pro)\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|setor|comercial)\b/,
-  /\batendimento\s+humano\b/,
+  // "atendimento humano" só é PEDIDO com intenção junto (issue 5631): a expressão
+  // solta casava a fala DESCRITIVA do lead ("estamos com o atendimento humano nos
+  // horários tranquilos") e passava a conversa antes do modelo. Sem intenção, o
+  // turno segue para o modelo, que tem a tool `request_human_handoff` e decide.
+  //   - verbo de vontade/necessidade: "quero / preciso de / prefiro … atendimento humano";
+  /(?<!\bnao\s)\b(?:quero|queria|gostaria\s+de|prefiro|preferia|preciso\s+de|precisava\s+de|solicito|peco)\s+(?:um\s+|o\s+)?atendimento\s+humano\b/,
+  //   - encaminhamento: "me passa pro / me transfere para o atendimento humano";
+  /\bme\s+(?:passa|passe|transfere|transfira|encaminha|encaminhe|manda|mande|coloca|coloque)\s+(?:pra|para|pro|ao|no)\s+(?:o\s+)?atendimento\s+humano\b/,
+  //   - contato: "falar com o atendimento humano";
+  /\b(?:falar|conversar)\s+com\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - a mensagem INTEIRA é o pedido: "Atendimento humano", "boa tarde, atendimento humano, por favor";
+  /^\W*(?:(?:oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite)\W+)?atendimento\s+humano(?:\W+(?:por\s+favor|pf|pfv|pfvr))?\W*$/,
+  //   - a mensagem INTEIRA é a pergunta: "tem atendimento humano?", "vocês têm atendimento humano?".
+  /^\W*(?:voces\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?+\W*$/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
 ];
 
