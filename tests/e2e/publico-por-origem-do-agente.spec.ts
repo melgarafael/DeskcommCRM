@@ -21,6 +21,7 @@ import { execFileSync } from "node:child_process";
 import { esperarARevelacaoNasCargas, test, expect, type Browser, type Page } from "./helpers/test";
 
 import { loginComoAdmin, lerCreds, type CredsE2E } from "./helpers/login-admin";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 
 let creds: CredsE2E = lerCreds();
 
@@ -55,9 +56,13 @@ function agenteDeTeste(): string {
   return id;
 }
 
-/** Abre o agente; o público fica na aba "Conversa com o cliente", a que abre por padrão. */
+/**
+ * Abre o agente; o público fica na aba "Conversa com o cliente", a que abre por
+ * padrão, no modo avançado (doc 434: agente sem ajuste abre no simples).
+ */
 async function abrirAgente(): Promise<void> {
   await pagina.goto(`/app/ai/agents/${agenteDeTeste()}`);
+  await abrirConfiguracoesAvancadas(pagina);
   await expect(pagina.getByText("Público do agente")).toBeVisible({ timeout: 20_000 });
 }
 

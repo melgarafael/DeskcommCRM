@@ -620,7 +620,7 @@ function InboxNoEscopo({
   const recuperacao = useRecuperacaoDaConversa({
     id: selectedId, orgId, userId: user.id, lista: listaBruta.data, guardarAncora, fecharAcoes,
   });
-  const { estado, linhaPermitida, podeAgir, registrarFalha, temRodada } = recuperacao;
+  const { estado, linhaPermitida, podeAgir, registrarFalha } = recuperacao;
   const dadosDaLista = useMemo(() => filtrarListaProtegida(listaBruta.data, linhaPermitida),
     [listaBruta.data, linhaPermitida]);
   const listQ = { ...listaBruta, data: dadosDaLista };
@@ -674,21 +674,24 @@ function InboxNoEscopo({
   const conversaDoComposer = selectedConversation?.id ?? (recuperando ? selectedId : null);
   const trocarSelecao = useCallback((proxima: string | null) => {
     if (proxima === selectedId) return;
-    if (temRodada(selectedId) || temRodada(proxima)) {
-      const rascunho = composerRef.current?.guardarRascunho?.();
-      if (selectedId && rascunho && !acessoEncerrado &&
-        (rascunho.texto || rascunho.arquivos.length || rascunho.modo === "note" || rascunho.sugestaoUsada)) {
-        rascunhosPorConversa.current.set(selectedId, rascunho);
-      }
-      const guardado = proxima ? rascunhosPorConversa.current.get(proxima) ?? null : null;
-      // O editor passa a ser dono do rascunho restaurado.
-      if (proxima) rascunhosPorConversa.current.delete(proxima);
-      setEditor((anterior) => ({ versao: anterior.versao + 1, id: proxima, rascunho: guardado }));
+    // O rascunho é DA conversa, em TODA troca, como no WhatsApp: o que foi
+    // digitado fica guardado onde foi digitado e o campo da próxima abre com o
+    // rascunho dela (ou vazio). Antes isso só valia numa rodada de reconexão
+    // (#4508), e na navegação comum o MESMO editor seguia montado: o texto
+    // escrito para um contato ficava pronto para sair para o seguinte.
+    const rascunho = composerRef.current?.guardarRascunho?.();
+    if (selectedId && rascunho && !acessoEncerrado &&
+      (rascunho.texto || rascunho.arquivos.length || rascunho.modo === "note" || rascunho.sugestaoUsada)) {
+      rascunhosPorConversa.current.set(selectedId, rascunho);
     }
+    const guardado = proxima ? rascunhosPorConversa.current.get(proxima) ?? null : null;
+    // O editor passa a ser dono do rascunho restaurado.
+    if (proxima) rascunhosPorConversa.current.delete(proxima);
+    setEditor((anterior) => ({ versao: anterior.versao + 1, id: proxima, rascunho: guardado }));
     setSelectedId(proxima);
     setRespondendo(null);
     setEncaminhando(null);
-  }, [selectedId, temRodada, acessoEncerrado]);
+  }, [selectedId, acessoEncerrado]);
 
   useEffect(() => {
     if (ultimoIdNaUrl.current === idNaUrl) return;
@@ -1103,6 +1106,9 @@ function InboxNoEscopo({
       <div
         ref={listaRef}
         className={cn(
+          /* A reserva do botão flutuante "Nova conversa" (#5465) mora DENTRO
+             da rolagem (ConversationList), no fim do conteúdo. Aqui ela virava
+             uma faixa fixa em branco acima da barra de baixo (#5583). */
           "h-full min-h-0 flex-col border-r border-border md:flex",
           colunas.lista,
         )}

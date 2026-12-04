@@ -37,6 +37,7 @@ declare -A _ES=(
   ["  Use uma VPS x86_64/amd64 ou ARM64/aarch64. Repetir o download não resolve."]="  Usa una VPS x86_64/amd64 o ARM64/aarch64. Repetir la descarga no soluciona nada."
   ["Este servidor usa arquitetura '{1}', e as imagens publicadas do DeskcommCRM são linux/amd64 e linux/arm64."]="Este servidor usa arquitectura '{1}', y las imágenes publicadas de DeskcommCRM son linux/amd64 y linux/arm64."
   ["  (WAHA trocado para a variante oficial ARM64: {1})"]="  (WAHA cambiado a la variante oficial ARM64: {1})"
+  ["  (WAHA atualizado para {1}: o WhatsApp deixou de aceitar a versão anterior)"]="  (WAHA actualizado a {1}: WhatsApp dejó de aceptar la versión anterior)"
   ["  ⚠ Só uma das duas chaves dos avisos com o app fechado (VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY) está no .env. Não gerei a outra, para não quebrar o par."]="  ⚠ Solo una de las dos claves de los avisos con la app cerrada (VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY) está en el .env. No generé la otra, para no romper el par."
   ["  ⚠ Não criei as chaves dos avisos com o app fechado: não consigo escrever no .env. Confira a permissão do arquivo e rode a atualização de novo."]="  ⚠ No creé las claves de los avisos con la app cerrada: no puedo escribir en el .env. Revisa el permiso del archivo y ejecuta la actualización de nuevo."
   ["    Para o kit gerar um par novo, apague as duas linhas e rode: bash hostgator-setup-kit/update.sh"]="    Para que el kit genere un par nuevo, borra las dos líneas y ejecuta: bash hostgator-setup-kit/update.sh"
@@ -545,6 +546,14 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["  ⚠ Não converti o consentimento de telemetria: não consigo escrever no .env. Confira a permissão do arquivo e rode a atualização de novo."]="  ⚠ No convertí el consentimiento de telemetría: no puedo escribir en el .env. Revisa el permiso del archivo y ejecuta la actualización de nuevo."
   ["  ⚠ Não converti o consentimento de telemetria no .env; a telemetria segue como estava. Para converter à mão: SENTRY_DSN=comunidade."]="  ⚠ No convertí el consentimiento de telemetría en el .env; la telemetría sigue como estaba. Para convertir a mano: SENTRY_DSN=comunidade."
   ["✓ consentimento de telemetria preservado: o .env passou de SENTRY_DSN vazio para SENTRY_DSN=comunidade (vazio agora significa desligado; vale no próximo reinício do app)"]="✓ consentimiento de telemetría conservado: el .env pasó de SENTRY_DSN vacío a SENTRY_DSN=comunidade (vacío ahora significa desactivado; se aplica en el próximo reinicio de la app)"
+  ["⚠ O download das imagens da versão {1} falhou na primeira tentativa."]="⚠ La descarga de las imágenes de la versión {1} falló en el primer intento."
+  ["  Queda passageira de rede é comum: vou tentar UMA vez mais (o CRM segue no ar)."]="  Una caída pasajera de red es común: voy a intentarlo UNA vez más (el CRM sigue en línea)."
+  ["✓ O download passou na segunda tentativa — nada será construído aqui por causa dele."]="✓ La descarga funcionó en el segundo intento — no se construirá nada aquí por ella."
+  ["⚠ Não consegui baixar todas as imagens da versão {1} (nem na segunda tentativa)."]="⚠ No pude descargar todas las imágenes de la versión {1} (ni en el segundo intento)."
+  ["  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado)."]="  La de la app llegó; lo que falte se construye aquí (más lento, mismo resultado)."
+  ["  A construção leva a versão e a revisão junto (#5196): não é imagem anônima."]="  La construcción lleva la versión y la revisión (#5196): no es una imagen anónima."
+  ["⚠ Não consegui baixar a imagem do APP na versão {1} (nem na segunda tentativa)."]="⚠ No pude descargar la imagen de la APP en la versión {1} (ni en el segundo intento)."
+  ["  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR."]="  Causas comunes: la versión todavía se está publicando, o el paquete es privado en GHCR."
 )
 fi
 

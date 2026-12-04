@@ -67,11 +67,28 @@
  *    contato tem telefone" não pode abrir num canal social, que não alcança
  *    telefone nenhum. Era a continuação do #3358 que o comentário de
  *    `lib/automation/start-conversation.ts` já apontava como pendente no create.
+ *
+ * ─── O NÚMERO SEM WHATSAPP NÃO GANHA CONVERSA (#5335) ───────────────────────
+ *
+ * A regra abria a conversa sem perguntar ao canal se o número existe, e o
+ * `open-with-contact` recusava DEPOIS: pelo caminho "Novo contato" o aviso
+ * "Este número não tem WhatsApp." aparecia com uma conversa vazia já criada na
+ * caixa — o defeito que o #5298 tinha fechado no Inbox.
+ *
+ * Agora, DEPOIS de escolher a sessão (a mesma que hospedaria a conversa) e
+ * ANTES de `ensureConversation`, a porta consulta o `check-exists` do canal
+ * (`numeroTemWhatsappNaSessao`). `false` = ficha salva, conversa não criada,
+ * desfecho `sem_whatsapp` — que a rota devolve a quem cadastrou. `null` (rede,
+ * transporte fora, canal que não confere número) segue como antes: abre. Falha
+ * não é "não" — a mesma régua do check-exists do envio, no transporte do canal.
+ * A consulta é UMA por requisição: quem já a fez passa a resposta em
+ * `whatsappConfirmado` e a porta não pergunta de novo.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/start-conversation";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
+import { numeroTemWhatsappNaSessao, type VereditoDoNumero } from "@/lib/contacts/numero-tem-whatsapp";
 import { logger } from "@/lib/logger";
 
 /**
@@ -107,6 +124,13 @@ export interface ContatoRecemCriado {
   contactId: string;
   /** `contacts.phone_number` como ficou gravado; sem ele a porta não abre. */
   phoneNumber: string | null;
+  /**
+   * A resposta do `check-exists` JÁ obtida nesta requisição (#5335). Quem
+   * pergunta antes de chamar a porta entrega o veredito aqui e a porta NÃO
+   * repete a consulta de rede. Ausente = a porta pergunta uma vez, na sessão
+   * que escolheu.
+   */
+  whatsappConfirmado?: VereditoDoNumero;
   requestId?: string;
 }
 
@@ -116,7 +140,10 @@ export interface ContatoRecemCriado {
  */
 export type DesfechoDaConversa =
   | { aberta: true; conversationId: string }
-  | { aberta: false; motivo: "porta_nao_abre" | "sem_telefone" | "sem_sessao" | "falhou" };
+  | {
+      aberta: false;
+      motivo: "porta_nao_abre" | "sem_telefone" | "sem_sessao" | "sem_whatsapp" | "falhou";
+    };
 
 /**
  * Abre (ou reabre) a conversa de um contato recém-criado — SE a regra da porta
@@ -131,6 +158,7 @@ export async function abrirConversaDoContatoNovo(
   // 500 linhas custar zero consulta por este caminho.
   if (!abreConversaAoCriar(contato.porta)) return { aberta: false, motivo: "porta_nao_abre" };
   if (!contato.phoneNumber) return { aberta: false, motivo: "sem_telefone" };
+  const telefone = contato.phoneNumber;
 
   try {
     // `preferirTelefone` porque o gatilho desta porta é o telefone: sem a
@@ -141,6 +169,18 @@ export async function abrirConversaDoContatoNovo(
       preferirTelefone: true,
     });
     if (!sessionId) return { aberta: false, motivo: "sem_sessao" };
+    // O número existe no WhatsApp? Antes de criar a conversa, não depois
+    // (#5335): `open-with-contact` recusava uma thread que esta porta já tinha
+    // aberto. `false` = não abre; `null` = não deu para saber, abre como antes.
+    const temWhatsapp =
+      contato.whatsappConfirmado !== undefined
+        ? contato.whatsappConfirmado
+        : await numeroTemWhatsappNaSessao(supabase, {
+            organizationId: contato.organizationId,
+            sessionId,
+            phoneNumber: telefone,
+          });
+    if (temWhatsapp === false) return { aberta: false, motivo: "sem_whatsapp" };
     const conversationId = await ensureConversation(
       supabase,
       contato.organizationId,

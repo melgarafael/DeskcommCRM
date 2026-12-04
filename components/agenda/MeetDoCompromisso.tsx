@@ -56,6 +56,9 @@ export function MeetDoCompromisso({
     mesmaConversa && ["waiting_for_link", "queued"].includes(meeting.delivery_state);
   const [confirmando, setConfirmando] = useState(false);
   const ehMeet = (meeting.location_kind ?? "google_meet") === "google_meet";
+  // O Teams guarda o link nas mesmas colunas do Meet, mas não tem como refazê-lo
+  // daqui: sem Teams na conta, a falha é definitiva e o texto é dele, não do Google.
+  const ehTeams = meeting.location_kind === "microsoft_teams";
   const action = useMutation({
     mutationFn: (kind: "retry" | "deliver" | "resend") =>
       apiClient.post(`/api/v1/agenda/agendamentos/${id}/google/meet/${kind}`, {
@@ -140,12 +143,16 @@ export function MeetDoCompromisso({
           )}
         </div>
       )}
-      {meeting.error && (
+      {meeting.error && (ehMeet || ehTeams) && (
         <p role="alert" className="text-sm">
-          {t(meetingErrors[meeting.error])}
+          {t(
+            ehMeet
+              ? meetingErrors[meeting.error]
+              : "O Teams não criou o link desta reunião. A agenda do Outlook escolhida precisa ter Teams na conta.",
+          )}
         </p>
       )}
-      {meeting.can_manage && meeting.state === "failed" && (
+      {meeting.can_manage && ehMeet && meeting.state === "failed" && (
         <Button
           variant="outline"
           size="sm"
