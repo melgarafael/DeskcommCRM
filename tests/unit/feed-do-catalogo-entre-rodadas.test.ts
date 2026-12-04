@@ -54,7 +54,12 @@ let baixadas: string[];
 const banco: BancoDoFeed = {
   async criar(linha) {
     // Os defaults da tabela: `controla_estoque default true`, `quantidade default 0`.
-    linhas.set(linha.id, { controla_estoque: true, quantidade: 0, ...linha } as Linha);
+    const enviada: Partial<Linha> = linha;
+    linhas.set(linha.id, {
+      ...linha,
+      controla_estoque: enviada.controla_estoque ?? true,
+      quantidade: enviada.quantidade ?? 0,
+    } as Linha);
     return null;
   },
   async atualizar(id: string, campos: CamposDoUpdate) {
