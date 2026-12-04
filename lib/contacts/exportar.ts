@@ -158,7 +158,16 @@ export function vcardsDosContatos(contatos: readonly ContatoParaExportar[]): str
     .join("");
 }
 
-/** The browser saves this name, including the warning when the selection was truncated. */
+/**
+ * `contatos-YYYY-MM-DD[-parcial].csv|vcf` — o MESMO formato do export de
+ * auditoria (`audit-YYYY-MM-DD.csv`), só muda o prefixo: o nome do arquivo diz
+ * QUANDO a base foi tirada, que é a metade da prova que a LGPD pede.
+ *
+ * `-parcial` quando o teto cortou a seleção: a tela baixa pelo próprio
+ * navegador (`window.location.href`) e não enxerga o `X-Export-Truncado`, então
+ * o aviso tem de viajar no nome — que segue valendo depois de o arquivo ser
+ * salvo ou repassado.
+ */
 export function nomeDoArquivo(formato: FormatoDeExport, hoje: Date = new Date(), truncado = false): string {
   const data = hoje.toISOString().slice(0, 10);
   return `contatos-${data}${truncado ? "-parcial" : ""}.${formato}`;
