@@ -162,7 +162,7 @@ traz o head do #3477 (`f90b15eba`) por merge, com a `main` como primeiro pai. O 
 mudou em relação ao texto acima:
 
 - **Migration.** As propostas 0798/0800 (nunca aplicadas na `main`) viraram uma só,
-  `supabase/migrations/20261202134844_9623_extensoes_permissao_de_turno.sql`. O
+  `supabase/migrations/20261204150100_9640_extensoes_permissao_de_turno.sql`. O
   vocabulário fechado tem **33 nomes** (as 8 de antes, as 22 `area.*` da spec 33 e
   as 3 de turno), e `fn_extensions_configure` parte da última definição da `main`
   (com a reserva e a revogação do token do módulo conectado, 9441). O espelho fica
@@ -189,3 +189,43 @@ mudou em relação ao texto acima:
 
 Continua sem prova aqui: o e2e TL01–TL07 (S1b), os oito casos de banco e o replay
 do baseline. Os dois últimos rodam no CI do PR de adaptação.
+
+## Round 3 (04/12/2026) — o turno fala só os idiomas do registro
+
+**Decisão de forma:** V5, do Chefe (DES-2602). As menções a "cinco idiomas" nas seções
+acima descrevem o estado anterior.
+
+- **Uma âncora só.** `IDIOMAS_DO_TURNO`, `IdiomaDoTurno` e `TextoDoFluxo` em
+  `lib/extensions/fluxo-do-turno.ts` são DERIVADOS de `REGISTRO_DE_IDIOMAS`: os idiomas
+  de nível `completo`, hoje `pt-BR` e `es`. O detector (`PALAVRAS_DO_IDIOMA`) é
+  `Record<IdiomaDoTurno, …>`, e a lista do pt-BR ganhou a classe fechada do português
+  (artigos, contrações, auxiliares), que pesa contra o anglicismo de cortesia numa frase
+  brasileira. Escrita devanágari dá `null` (vai para a IA).
+- **Por quê.** O 2º registro (`["pt-BR","es","en","hi","hi-Latn"]`) respondia em idiomas
+  que o produto não serve, e cada anglicismo de uma frase brasileira ("hello", "thanks",
+  "ready") era um token novo para casar o gatilho `report` em inglês. Sem gatilho fora de
+  pt-BR/es, errar o idioma deixa de ser visível ao cliente: o pior caso é a IA responder.
+- **A cerca.** `tests/unit/extensoes-turno-so-idiomas-do-registro.test.ts`: as 50 frases de
+  8 corpora (as 8 do FAIL #2 inclusive) afirmam a propriedade — nenhuma frase fora de
+  pt-BR/es engaja o fluxo, e frase pt-BR/es que engaja o faz no próprio idioma —, mais a
+  igualdade entre os códigos do turno e os `completo` do registro, e a recusa de pacote
+  que declare idioma, gatilho ou texto fora deles.
+
+### Fatia guardada: o fluxo em inglês e híndi do #3063
+
+- **De quem é.** O fluxo de consulta de laudo em inglês, híndi (devanágari) e hinglish é
+  de @guptasp82-jpg, PR #3063 (`044af6d40`), adaptado ao vocabulário do turno nos commits
+  do #3477.
+- **Onde está.** `extensoes/fatias/consulta-de-laudos-en-hi.json`, intacto: os 5 gatilhos
+  `en`/`hi`/`hi-Latn` e os textos `en`/`hi`/`hi-Latn` das 6 perguntas e do aviso, com o
+  caminho de cada um no pacote. Fica fora de `extensoes/pacotes/` e fora do catálogo:
+  nenhum carregador o lê. Os termos de opção e os marcadores multilíngues (`pathology`,
+  `बायोप्सी`, `name:`) seguem no pacote: casam por literal, sem depender do idioma.
+- **Condição de entrada.** Cada idioma volta ao pacote quando estiver em
+  `REGISTRO_DE_IDIOMAS` com nível `completo` e mantenedor. Hoje `en` é `em_construcao` sem
+  mantenedor; `hi` e `hi-Latn` não existem no registro. Promover o idioma traz o turno junto
+  (o tipo e a lista derivam); o compilador então cobra o vocabulário do detector em
+  `PALAVRAS_DO_IDIOMA`. Nada aqui promete a data.
+- **O pacote.** `consulta-de-laudos-1.0.0.json` passa a declarar `["pt-BR","es"]`. Não há
+  versão nova nem retirada de vitrine: o pacote nasce neste PR, nunca foi publicado, e o
+  `sha256`/`byte_length` do catálogo foram regenerados pelo script (revisão 5).

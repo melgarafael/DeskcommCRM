@@ -125,8 +125,11 @@ O consumidor `consulta-de-laudos` preserva a decisão 139/167 (A): patologia pas
 imediatamente para checagem humana; biópsia coleta nome/data de cirurgia/médico;
 radiologia coleta nome/data do exame/tipo. Pergunta apenas pendências e reaproveita
 valores explícitos da mensagem atual. Os textos e categorias pertencem ao JSON, sem
-regra clínica no host. Inglês, híndi e hinglish em escrita latina mantêm a jornada do
-#3063, com português e espanhol. O estado tem saída por outra intenção ou teto de
+regra clínica no host. Os idiomas do turno são os de nível `completo` em
+`REGISTRO_DE_IDIOMAS` (`lib/i18n/registro.ts`), derivados e nunca listados à mão: hoje
+português e espanhol. O inglês, o híndi e o hinglish do #3063 estão guardados em
+`extensoes/fatias/consulta-de-laudos-en-hi.json`, fora do catálogo, e entram quando o
+idioma estiver no registro com nível que aparece e mantenedor. O estado tem saída por outra intenção ou teto de
 mensagens sem progresso; foto/áudio posterior ao encerramento não deixa a IA muda.
 
 A identidade nova é obrigatória pela 6-bis, pois pede outra permissão. Os bytes do

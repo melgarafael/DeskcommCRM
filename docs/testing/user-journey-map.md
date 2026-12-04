@@ -326,7 +326,7 @@ Estado: **não executada nesta máquina.** O e2e só roda no CI do PR; o veredit
 
 **Não provado.** Mídia (o gancho decide por texto vazio, não pelo tipo da mensagem: fatia S3); o recibo
 por mensagem que deduplica a passagem num retry (fatia S2); concorrência real entre dois turnos da mesma
-conversa; os cinco idiomas pela tela.
+conversa; os dois idiomas do turno (pt-BR e es, os `completo` do registro) pela tela.
 
 ## J5 — Time: convites e atuação de atendentes `[P0]` (convite) / `[P1]` (rotina)
 
