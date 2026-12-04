@@ -70,6 +70,13 @@ begin
     return new;
   end if;
 
+  -- Linha que já chega com external_id não é envio nosso: é o eco da própria rede
+  -- (ou mensagem mandada pelo app dela) e JÁ saiu. Barrá-la não impede nada e trocaria
+  -- o 23505 da deduplicação do eco por um 23514 que a ingestão não reconhece.
+  if new.external_id is not null then
+    return new;
+  end if;
+
   select c.channel, c.last_inbound_at
     into v_canal, v_ultima
     from public.conversations c
