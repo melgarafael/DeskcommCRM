@@ -767,8 +767,10 @@ it('bloqueio que não é pausa (allowlist) e conversa elegível: nenhum marcador
 it('falha ao gravar o marcador da pausa: o evento NÃO vira done (re-tenta)', async () => {
   const calls: string[] = [];
   const pool = poolElegibilidade(calls, { forceHuman: true });
-  const original = (pool as unknown as { query: ReturnType<typeof vi.fn> }).query.getMockImplementation()!;
-  (pool as unknown as { query: ReturnType<typeof vi.fn> }).query.mockImplementation((sql: string, params?: unknown[]) => {
+  type Consulta = (sql: string, params?: unknown[]) => unknown;
+  const query = (pool as unknown as { query: import('vitest').Mock<Consulta> }).query;
+  const original = query.getMockImplementation() as Consulta;
+  query.mockImplementation((sql: string, params?: unknown[]) => {
     if (sql.includes('update conversations') && sql.includes('jsonb_build_object')) {
       calls.push(sql);
       throw new Error('banco caiu');
