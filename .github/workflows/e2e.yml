@@ -782,6 +782,61 @@ jobs:
     # antes da mudança; liberar o nativo primeiro recupera folga também nela.
     # NÃO MEDIDO aqui: a nova vizinhança e o tempo real após as duas mudanças.
     # Quem os prova é o próximo e2e completo, sem rerodar o head antigo.
+    #
+    # ── 2026-12-03: a parte 7 não cabia mais, e três partes tinham folga ────
+    #
+    # O sintoma: a 7 cortada pelo relógio SEM caso vermelho em PRs que não a
+    # tocam — #5607 e #4987 (job 144398377201: preparo 691s + suíte 989s) e
+    # #5592 duas vezes (preparo 615s + suíte 1065s). Não é cauda: é o meio.
+    #
+    # ESCOPO DA MEDIÇÃO: os 40 runs mais recentes do e2e com as OITO partes em
+    # `success` (320 jobs), de 2026-12-02T13:03Z a 2026-12-03T19:05Z, relógio
+    # do JOB (`completed_at − started_at`). Preparo e suíte por spec: logs das
+    # partes 2/3/7/8 dos 12 mais recentes desses runs — preparo pela linha
+    # `##[notice]preparo de Ns`, spec pela soma dos intervalos entre linhas
+    # consecutivas do reporter `list` (inclui hooks e a espera do TOTP).
+    #
+    #   parte │ job média │ job máx │ > 1440s │ preparo med/máx │ suíte med/máx
+    #     1   │   1233s   │  1404s  │  0/40   │        —        │       —
+    #     2   │   1051s   │  1441s  │  1/40   │    442 / 810s   │  612 / 676s
+    #     3   │    871s   │  1145s  │  0/40   │    424 / 678s   │  448 / 502s
+    #     4   │    466s   │   576s  │  0/40   │        —        │       —
+    #     5   │   1344s   │  1590s  │  5/40   │        —        │       —
+    #     6   │   1373s   │  1526s  │ 14/40   │        —        │       —
+    #     7   │   1555s   │  1672s  │ 40/40   │    403 / 509s   │ 1141 / 1154s
+    #     8   │    928s   │  1055s  │  0/40   │    408 / 478s   │  512 / 577s
+    #
+    # A 7 passava do orçamento em TODAS as 40 e tinha 1141s de suíte estável:
+    # qualquer preparo acima de ~540s a empurrava para o corte de 1680s — e o
+    # preparo já chegou a 810s (parte 2). Os três maiores da 7, depois de
+    # `navegacao` (314s; já reprovou numa troca de vizinhança, bloco de
+    # 2026-09-18, e hoje passa na 7 — fica), saem para as duas partes mais
+    # leves (medianas por spec, 12 runs):
+    #
+    #   `prova-painel-provedores` (271s)  PARTE_7 → PARTE_3 (onde já rodou no #3275)
+    #   `agente-novo-e-uso`       (131s)  PARTE_7 → PARTE_8
+    #   `capacidades-do-agente`   (118s)  PARTE_7 → PARTE_8
+    #
+    # Nenhuma das três cita WAHA, Graph ou webhook (`grep -nE 'webhooks/waha|
+    # GRAPH|META_'` vazio nas três), condição da parte 8; os seeds de passo de
+    # que dependem (`seed-e2e-followup-agent`, catálogo da OpenRouter) rodam em
+    # toda parte `!= 4`. Mandar as duas de agente para a 8, e não uma para a 2,
+    # foi pelo pior caso: a 2 tem o maior preparo medido (810s).
+    #
+    # PREVISÃO (é previsão: job medido ± mediana das specs movidas):
+    #
+    #   parte │ job média antes → depois │ job máx antes → depois
+    #     3   │        871s → 1142s      │      1145s → 1416s
+    #     7   │       1555s → 1035s      │      1672s → 1152s
+    #     8   │        928s → 1177s      │      1055s → 1304s
+    #
+    # A mais cheia passa a ser a 6 (1373s de média), que esta mudança não toca.
+    # A 7 perde também os ~15s de aquecimento do `next start` que caíam no
+    # primeiro caso de `agente-novo-e-uso` — eles vão para a próxima primeira
+    # spec da 7 e entram na 8 com as duas de agente; a previsão os ignora.
+    #
+    # NÃO MEDIDO: se as três passam na vizinhança nova (estado de banco
+    # compartilhado sem reset). Quem responde é o e2e do PR desta mudança.
     env:
       # Provider controlado; preview/assistência executam core, ferramentas e gates reais.
       INTERNAL_AGENT_RUN_STUB: "true"
@@ -1217,6 +1272,7 @@ jobs:
         catalogo-busca-no-catalogo-inteiro.spec.ts
         relatorio-por-etiqueta.spec.ts
         minhas-tarefas-no-celular.spec.ts
+        prova-painel-provedores.spec.ts
 
       # ─── PARTE 4 — a spec de VPS fresca, e quem pode entrar ao lado dela ───
       #
@@ -1455,7 +1511,7 @@ jobs:
       # service role, sobe o dublê em 127.0.0.1:3995 (nenhuma outra spec desta
       # parte o sobe) e devolve as chaves da instalação no `finally`.
       # PREVISÃO, não medida: ~1,5 min de caso.
-      # `prova-painel-provedores` SAIU daqui em 2026-10-22 (o #3275 a levou para a PARTE_3 e, no mesmo dia, ela foi para a PARTE_7 comum). Medido
+      # `prova-painel-provedores` SAIU daqui em 2026-10-22 (o #3275 a levou para a PARTE_3 e, no mesmo dia, ela foi para a PARTE_7 comum; em 2026-12-03 voltou para a PARTE_3 — bloco desta data no cabeçalho do job). Medido
       # no run 39712337810 (main, dc921fa33, verde): a suíte da parte 6 levou
       # 20,2 min e o job 26,7 min de 30 — o #3133 e o #3191 foram cortados nela
       # ("a parte cresceu", 1266s e 1286s de suíte, zero vermelho). A parte 3
@@ -1535,16 +1591,13 @@ jobs:
       # medida no CI: ~60 s de caso (quatro logins).
       SPECS_PARTE_7: >-
         celular-toque-nos-controles.spec.ts
-        agente-novo-e-uso.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
-        capacidades-do-agente.spec.ts
         equipe-no-celular.spec.ts
         guardrails-cabem-na-tela.spec.ts
         extensoes-versao.spec.ts
         ia-no-celular.spec.ts
         inbox-mensagem-por-modelo.spec.ts
         navegacao.spec.ts
-        prova-painel-provedores.spec.ts
         comercial-no-celular.spec.ts
         propostas-de-campos-do-card.spec.ts
         aviso-pelo-numero-oficial.spec.ts
@@ -1586,6 +1639,11 @@ jobs:
       # Na parte 8 e não na 7: a 7 já levava 25m51s na main de 2026-11-28
       # (orçamento 24 min) e 27m40s com esta spec; a 8 levava 15m31s. Não
       # posta no webhook do WAHA nem usa o Graph.
+      #
+      # `agente-novo-e-uso` e `capacidades-do-agente` vieram da 7 em 2026-12-03,
+      # pelo relógio: a medição e a previsão estão no bloco desta data, no
+      # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
+      # Graph.
       SPECS_PARTE_8: >-
         numero-sem-whatsapp.spec.ts
         sidebar-scroll-lock.spec.ts
@@ -1603,6 +1661,8 @@ jobs:
         b2b-vinculos-pela-tela.spec.ts
         mcp-oauth-chatgpt.spec.ts
         editar-horario-cabe-na-caixa.spec.ts
+        agente-novo-e-uso.spec.ts
+        capacidades-do-agente.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #

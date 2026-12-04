@@ -22,6 +22,7 @@ import {
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
+import { colunasDaMidia, lerMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
 import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
@@ -40,7 +41,7 @@ const COLUNAS =
   "cancelled_at, failure_code, failure_detail, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
-  "provider_broadcast_id, split_messages";
+  "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 export async function GET(
   req: NextRequest,
@@ -266,6 +267,8 @@ export async function PATCH(
   // rascunho de WhatsApp não pode trocar o canal em silêncio; ele segue para a
   // conferência do número e é recusado se o número não for de e-mail.
   const ehEmail = campanha.message_mode === "email";
+  // #5310: com mídia salva, o texto é legenda e tem teto próprio.
+  const midiaSalva = lerMidiaDaCampanha(campanha);
   const tocaConteudo =
     (
       [
@@ -276,11 +279,13 @@ export async function PATCH(
         "provider_template_name",
         "provider_template_language",
         "provider_template_variables",
+        "midia",
       ] as const
     ).some((campo) => entrada[campo] !== undefined) ||
-    // Corpo sozinho também é conteúdo de e-mail: sem isto, um PATCH parcial
-    // gravaria um e-mail sem corpo.
-    (ehEmail && entrada.message_body !== undefined);
+    // Corpo sozinho também é conteúdo de e-mail — e é legenda quando a campanha
+    // tem mídia: sem isto, um PATCH parcial gravaria um e-mail sem corpo ou uma
+    // legenda acima do teto.
+    ((ehEmail || midiaSalva !== null) && entrada.message_body !== undefined);
   if (tocaConteudo) {
     // E-mail não tem número: sem `channel_session_id` no pedido, ignora resíduo.
     const canalAlvo =
@@ -310,7 +315,11 @@ export async function PATCH(
       pedido: {
         message_mode: entrada.message_mode,
         // Só `undefined` herda o valor salvo; `null`/vazio explícito é recusado.
+        // Com mídia, a legenda é conferida contra o corpo que a campanha VAI ter.
         message_body: entrada.message_body !== undefined ? entrada.message_body : campanha.message_body,
+        // A mídia salva segue enquanto o número for por QR; num número oficial ou
+        // no e-mail ela não vale, e é limpa abaixo em vez de recusar a troca.
+        midia: entrada.midia !== undefined ? entrada.midia : canal.modo === "text" ? midiaSalva : null,
         email_subject: antigo(entrada.email_subject, campanha.email_subject),
         provider_template_name: antigo(entrada.provider_template_name, campanha.provider_template_name),
         provider_template_language: antigo(entrada.provider_template_language, campanha.provider_template_language),
@@ -330,6 +339,14 @@ export async function PATCH(
       (decisao.modo !== "email" && campanha.email_subject !== null)
     ) {
       mudanca.email_subject = assuntoDoCanal;
+    }
+    // A mídia só muda quando o pedido a toca; trocar para modelo/e-mail grava o
+    // estado novo (o CHECK do banco recusaria mídia fora de `text`).
+    if (entrada.midia !== undefined || decisao.modo !== "text") {
+      Object.assign(mudanca, colunasDaMidia(decisao.modo === "text" ? decisao.midia : null));
+      if (entrada.midia !== undefined) {
+        mudanca.content_version = campanha.content_version + 1;
+      }
     }
     if (decisao.modo === "template") mudanca.message_body = null;
     // O corpo do e-mail é gravado com o trim que a conferência fez.

@@ -11,7 +11,7 @@
 # conferir o que ele faz — a vigília podia estar armando a marca errada, contando
 # duas vezes a mesma falha ou voltando de versão em laço, e a suíte ficava verde.
 #
-# ## Os nove pontos que este arquivo guarda
+# ## Os dez pontos que este arquivo guarda
 #
 #   1. o `update.sh` ARMA a marca com a VERSÃO DE ORIGEM (de onde se saiu);
 #   2. uma sonda que responde ZERA a contagem;
@@ -27,14 +27,18 @@
 #      volta que terminou e a que falhou (#3271).
 #   8. um backup preventivo que falha não deixa ao agente volta nenhuma a fazer
 #      — nem na hora, nem depois de sondas ruins seguidas;
-#   9. uma atualização recusada preserva a vigília de uma atualização anterior.
+#   9. uma atualização recusada preserva a vigília de uma atualização anterior;
+#  10. um `git checkout` da versão nova que falha também é recusa (3), não
+#      falha (1): o agente não reinicia os serviços nem diz que voltou.
 #
 # ## Sabotagem (a prova de que cada caso guarda a linha certa)
 #
 #   * tirar o `vigia_encerrar` de antes da chamada → o caso 4 acusa a marca
 #     ainda presente no instante da chamada;
 #   * deixar a volta re-armar a marca (remover a exceção `is_already_in_head` do
-#     update.sh) → o caso 6 acusa a marca criada por uma volta.
+#     update.sh) → o caso 6 acusa a marca criada por uma volta;
+#   * devolver o `die` ao checkout falho do update.sh → o caso 10 acusa o
+#     `compose up` da volta e o resultado `failed_rolled_back`.
 #
 # Nada aqui toca a máquina de quem roda: `docker`, `crontab`, `flock`, `curl` e
 # `uname` são dublês; nenhum contêiner sobe e o repositório git é descartável.
@@ -170,6 +174,11 @@ montar_instalacao() {  # montar_instalacao <raiz>
 if [ -f "$DUB/backup-fails" ]; then
   printf 'Simulated backup failure.\n' >&2
   exit 1
+fi
+# Alguém mexe num arquivo versionado enquanto o backup roda — depois do
+# preflight, que já tinha conferido a troca, e antes do `git checkout`.
+if [ -f "$DUB/dirty-during-backup" ]; then
+  printf '# ajuste local\n' >> "$(dirname "$0")/_common.sh"
 fi
 STUB
   chmod +x "$proj/hostgator-setup-kit/backup.sh"
@@ -509,9 +518,44 @@ else
   nao "preservar a vigília anterior" "a marca original e a contagem 1" "a marca ou a contagem mudou"
 fi
 
+echo "── 10. Checkout da versão nova que falha é recusa, não volta"
+preparar_vps
+R4="$WORK/inst4"; montar_instalacao "$R4" legacy
+AG="$R4/deskcommcrm"
+rm -f "$DUB/backup-fails"
+# Mudança local num arquivo que a 0.9.0 também muda, feita DURANTE o backup: o
+# preflight (que já simula a troca) passou, e o `git checkout` recusa.
+touch "$AG/.deskcomm-segredo-do-cron-trocado" "$DUB/update-requested" "$DUB/dirty-during-backup"
+# Se o agente tentar uma volta, o dublê do Docker a deixa dar certo.
+printf 'sha-0.8.0\n' >> "$DUB/imagens-locais"
+rodar_agente ok
+rm -f "$DUB/update-requested" "$DUB/dirty-during-backup"
+if grep -q 'Não consegui trocar para a versão v0.9.0' "$AG/.update.log" 2>/dev/null; then
+  ok "o agente rodou o updater e chegou ao checkout que falha"
+else
+  nao "updater chegou ao checkout que falha" "a falha do checkout no .update.log" \
+    "$(tail -4 "$AG/.update.log" "$WORK/agente-saida.txt" 2>/dev/null)"
+fi
+if grep -q '"kind":"run_result".*"status":"failed"' "$POSTS_LOG"; then
+  ok "o agente avisou a recusa ao painel, sem dizer que voltou"
+else
+  nao "resultado depois do checkout que falha" "um run_result failed" "$(grep '"kind":"run_result"' "$POSTS_LOG" | cut -c1-250)"
+fi
+if grep -Eq '^compose .* up ' "$DOCKER_LOG"; then
+  nao "nenhuma volta depois do checkout que falha" "nenhum compose up" "$(grep -E '^compose .* up ' "$DOCKER_LOG")"
+else
+  ok "o agente não reiniciou os serviços"
+fi
+[ -e "$AG/.update-vigia" ] \
+  && nao "nenhuma vigília depois do checkout recusado" "sem marca" "$(sed -n '2p' "$AG/.update-vigia")" \
+  || ok "o checkout recusado não armou vigília"
+[ "$(git -C "$AG" describe --tags --exact-match HEAD)" = v0.8.0 ] \
+  && ok "a versão original continua no checkout" \
+  || nao "versão depois do checkout recusado" "v0.8.0" "$(git -C "$AG" describe --tags --exact-match HEAD)"
+
 echo
 if [ "$falhas" -eq 0 ]; then
-  echo "vigia-da-volta: os nove pontos da vigília estão de acordo."
+  echo "vigia-da-volta: os dez pontos da vigília estão de acordo."
   exit 0
 fi
 echo "vigia-da-volta: $falhas caso(s) em desacordo."
