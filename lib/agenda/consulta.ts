@@ -76,6 +76,7 @@ import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-co
 
 import { diaLocalISO, instanteDe } from "./fuso";
 import { horariosLivres, type ExcecaoDeData, type Slot } from "./horarios-livres";
+import { duracaoEscolhidaValida } from "./duracao-escolhida";
 import { lerJornadaDoBanco } from "./jornada";
 import {
   agendaExternaNuncaLida,
@@ -383,6 +384,31 @@ export async function horariosLivresDaOrg(
   const primeiroDiaDaRegra = diaLocalISO(new Date(params.de.getTime() - DIA), fusoDaRegra);
   const ultimoDiaDaRegra = diaLocalISO(new Date(params.ate.getTime() + DIA), fusoDaRegra);
 
+  // ⚠️ A LEITURA DA OCUPAÇÃO VAI ATÉ O FIM DO ÚLTIMO SLOT POSSÍVEL (#5667).
+  //
+  // `ate` corta os INÍCIOS dos candidatos — em `horariosLivres`, slot que começa
+  // depois de `ate` não entra. Mas o último slot possível começa em `ate` e
+  // TERMINA em `ate + duracao`; um compromisso que começa nesse meio não aparece
+  // numa leitura que para em `ate + buffer_after`. Era o defeito: a busca
+  // terminava no meio do compromisso, o Google não era lido até ali, e a grade
+  // oferecia um horário que a reserva recusa. Por isso a leitura vai até
+  // `ate + duracao + buffer_after`, com o mesmo teto da grade
+  // (`booking_window_days`) para ela não crescer sem limite.
+  //
+  // A duração é a do SLOT (a escolhida na marcação quando válida, senão a do
+  // molde) — a mesma conta de `horariosLivres`, senão a leitura voltaria a ser
+  // mais estreita que o slot oferecido.
+  const duracaoDoSlot = duracaoEscolhidaValida(params.duracaoMin)
+    ? params.duracaoMin
+    : Number(tipo.duration_minutes);
+  const fimDoUltimoSlotPossivel = new Date(
+    Math.min(params.ate.getTime(), params.agora.getTime() + Number(tipo.booking_window_days) * DIA) +
+      duracaoDoSlot * MINUTO,
+  );
+  const fimDaLeitura = new Date(
+    fimDoUltimoSlotPossivel.getTime() + Number(tipo.buffer_after_minutes ?? 0) * MINUTO,
+  );
+
   const [{ data: excecoesRaw, error: erroExc }, oQueOcupa] = await Promise.all([
     supabase
       .from("calendar_availability_exceptions")
@@ -394,7 +420,7 @@ export async function horariosLivresDaOrg(
     coletaOQueOcupa(supabase, organizationId, {
       donoId,
       de: new Date(params.de.getTime() - Number(tipo.buffer_before_minutes ?? 0) * MINUTO),
-      ate: new Date(params.ate.getTime() + Number(tipo.buffer_after_minutes ?? 0) * MINUTO),
+      ate: fimDaLeitura,
       // Remarcar: o compromisso de saída não é ocupação do destino (#1084). A
       // janela alargada acima é justamente o que o fazia parecer um vizinho.
       ignorarAgendamentoId: params.ignorarAgendamentoId,
@@ -464,6 +490,9 @@ export async function horariosLivresDaOrg(
   // A grade semanal inclui dias passados no começo do recorte, mas a cobertura
   // do Google começa em torno de agora. Esses dias já não podem oferecer horário
   // e não devem manter o aviso aceso para os dias futuros que a cobertura atende.
+  // A cobertura declarada termina no MESMO ponto que a leitura (#5667): a
+  // janela que a grade usa vai até `fimDaLeitura`, e anunciar cobertura só até
+  // `ate` faria o aviso mentir sobre o pedaço que já foi lido.
   const inicioDaCobertura = Math.max(params.de.getTime(), params.agora.getTime());
   let googleCoberturaParcial = params.ate.getTime() > inicioDaCobertura;
   if (googleCoberturaParcial) {
@@ -472,7 +501,7 @@ export async function horariosLivresDaOrg(
         p_org: organizationId,
         p_owner: donoId,
         p_start: new Date(inicioDaCobertura).toISOString(),
-        p_end: params.ate.toISOString(),
+        p_end: fimDaLeitura.toISOString(),
       }));
     } catch { /* leitura incerta não afirma cobertura */ }
   }
