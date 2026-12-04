@@ -29,8 +29,8 @@ export interface CampanhaDaLista {
   cancelled_at: string | null;
   created_at: string;
   created_by: string | null;
-  /** Migration 0710: `template` = modelo aprovado pelo número oficial. */
-  message_mode?: "text" | "template";
+  /** Migration 0710: `template` = modelo aprovado pelo número oficial; 9334: `email`. */
+  message_mode?: "text" | "template" | "email";
   provider_template_name?: string | null;
 }
 

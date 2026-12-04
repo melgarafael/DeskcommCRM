@@ -251,10 +251,22 @@ services:
     #
     # Tag PINADA: `devlikeapro/waha` sem tag é `:latest`, e o `dc pull` do
     # update.sh entregaria ao cliente qualquer versão que o upstream tivesse
-    # publicado. O instalador grava `latest-2026.7.2` em x86 e
-    # `noweb-arm-2026.7.2` em ARM64; as duas tags fixam a versão NOWEB.
-    # Bumpar faz parte do release.
-    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.7.2}
+    # publicado. O instalador grava `latest-2026.10.1` em x86 e
+    # `noweb-arm-2026.10.1` em ARM64; as duas tags fixam a versão NOWEB.
+    # Bumpar faz parte do release, junto com `imagem_waha_padrao_para_arquitetura`
+    # (hostgator-setup-kit/_common.sh), que leva quem já instalou junto.
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.10.1}
+    # `missing`, como toda tag fixa de terceiro (docs/doctrine/packaging.md,
+    # invariante 5): o pin novo de um release não está no disco e desce; o que já
+    # está, não é perguntado de novo. É também o que deixa a atualização passar
+    # com uma imagem do WAHA feita na própria VPS (`WAHA_IMAGE=waha-local:…`, sem
+    # registro): sem a chave, o `docker compose pull` tentava buscá-la num
+    # registro onde ela não existe e falhava em TODA atualização (#5580). Medido
+    # no Compose v5.5.1: "Skipped Image is already present locally", rc 0. Tag
+    # móvel (sem tag, `latest`) continua descendo a cada atualização: o pull do
+    # update.sh escolhe `always` para ela (`politica_de_pull_do_waha`, no
+    # _common.sh), sem tocar o `.env`.
+    pull_policy: ${WAHA_PULL_POLICY:-missing}
     restart: unless-stopped
     environment:
       # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este
@@ -265,15 +277,6 @@ services:
       # (app/api/v1/webhooks/waha/route.ts). Lido do .env, um endereço público
       # ali faria a entrega parar sem nenhum arquivo ter mudado.
       WHATSAPP_HOOK_URL: http://app:3000/api/v1/webhooks/waha
-      # Versão do WhatsApp Web que a engine NOWEB anuncia. Vazio = a embutida na imagem.
-      # Em 2026-12-01 o WhatsApp subiu a revisão mínima de cliente e passou a recusar a
-      # 2.3000.1043857760 embutida em `latest-2026.7.2` ("Connection Failure", 405
-      # client_too_old): nenhuma sessão conectava nem mostrava QR. O conserto é pelo
-      # `.env`, sem editar este arquivo: a `client_revision` atual de
-      # https://web.whatsapp.com/sw.js. A engine só a usa quando é MAIOR que a embutida,
-      # a menos que WAHA_NOWEB_WA_VERSION_FORCE=true.
-      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-}
-      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       # `message` NÃO entra, e `message.any` sozinho não perde nada — medido.
       #
       # O WAHA emite os DOIS para a mesma mensagem, e `lib/waha/ingest.ts` já
@@ -302,12 +305,31 @@ services:
       # fazia cair no default WEBJS, engine com browser que trava/corrompe a sessão
       # quando o WhatsApp Web atualiza; NOWEB é websocket direto, estável e leve).
       WHATSAPP_DEFAULT_ENGINE: ${WHATSAPP_DEFAULT_ENGINE:-NOWEB}
+      # A tag pinada traz EMBUTIDA uma versão do WhatsApp Web, e o WhatsApp para
+      # de aceitar versões antigas sem aviso: em 30/11/2026 recusou a do
+      # 2026.7.2, a 2.3000.1043857760 (sessões NOWEB caindo com "Connection
+      # Failure"/405 client_too_old logo depois do "logging in", e nem sessão
+      # nova pedia QR). `auto-web` faz o WAHA buscar
+      # a versão atual do WhatsApp Web ao ligar; se a busca falhar, ele segue
+      # com a embutida, e nunca usa uma MENOR que ela. Pin é para o código do
+      # WAHA, não para o protocolo do WhatsApp. Só 2026.8.1+ entende `auto-web`.
+      # Uma versão fixa (`2.3000.x`) também vale; `_FORCE=true` a usa mesmo
+      # menor que a embutida.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
       # Sem isto o container volta e as sessões ficam STOPPED: o número continua
       # pareado em /app/.sessions, mas nada entra nem sai até alguém clicar
       # Reconectar. True retoma as que já existiam — não reloga, não pede QR.
       # Default do WAHA é False.
       WHATSAPP_RESTART_ALL_SESSIONS: "${WHATSAPP_RESTART_ALL_SESSIONS:-True}"
+      # Pasta e vida dos arquivos RECEBIDOS (#5614). O WAHA só lê WHATSAPP_FILES_*: sem as duas
+      # linhas ele gravava em /tmp/whatsapp-files do contêiner (o volume de /app/.media ficava
+      # vazio) e apagava cada arquivo em 180 s, menos que as tentativas do media-persist
+      # (2 + 4 + 8 + 16 min no backoff do drain): mídia de um lote virava waha_media_404.
+      # 3600 s cobre as tentativas com folga; o WAHA apaga sozinho depois.
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "3600"
     volumes:
       - waha-data:/app/.sessions          # sessões pareadas (QR) — perder = re-parear
       - waha-media:/app/.media

@@ -106,7 +106,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
   }
 
   // mcp_agent: busca versions + lookups.
-  const [versionsRes, credentialsRes, channelSessions, routerMemberRes, funisRes, acervoRes] =
+  const [versionsRes, credentialsRes, channelSessions, routerMemberRes, funisRes, acervoRes, orgRes] =
     await Promise.all([
       supabase
         .from("ai_agent_versions")
@@ -144,7 +144,13 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         .eq("organization_id", activeOrg.orgId)
         .eq("is_active", true)
         .order("created_at", { ascending: true }),
+      // O par provedor/modelo da organização: agente que usa outro abre o
+      // editor no modo avançado (doc 434).
+      supabase.from("organizations").select("settings").eq("id", activeOrg.orgId).maybeSingle(),
     ]);
+  const llmDaOrg = (
+    orgRes.data?.settings as { llm?: { provider?: string; default_model?: string } } | null
+  )?.llm;
 
   const versions = (versionsRes.data ?? []) as unknown as AgentVersionRow[];
   const funis = (funisRes.data ?? []) as unknown as FunilDaResposta[];
@@ -253,6 +259,8 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
+        provedorPadrao={llmDaOrg?.provider}
+        modeloPadrao={llmDaOrg?.default_model}
         channelSessions={channelSessions}
         funis={funis}
         cobertura={cobertura}

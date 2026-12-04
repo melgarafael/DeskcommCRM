@@ -62,6 +62,10 @@ export interface CampanhaCarregada {
   teto_diario: number | null;
   teto_horario: number | null;
   description: string | null;
+  /** Destino do card de resposta (migration 0378); o par pipeline/etapa é validado na edição. */
+  pipeline_id: string | null;
+  stage_id: string | null;
+  agent_id: string | null;
   /** Migration 0710: `template` = modelo aprovado pelo número oficial; 9334: `email`. */
   message_mode: ModoDaMensagem;
   /** Migration 9334 (#3441): assunto do e-mail; `null` nos demais modos. */
@@ -75,6 +79,13 @@ export interface CampanhaCarregada {
   provider_broadcast_id: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
   split_messages: boolean;
+  /**
+   * #5310: a mídia da campanha por QR. Presente, a campanha pode ser preparada
+   * e enviada SEM texto — a imagem, o vídeo ou o PDF é o conteúdo.
+   */
+  midia_storage_path: string | null;
+  midia_media_mime: string | null;
+  midia_media_size_bytes: number | null;
 }
 
 export type Recusa = {
@@ -94,9 +105,11 @@ export type Desfecho<T = unknown> = ({ ok: true } & T) | Recusa;
 const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, scheduled_at, description, " +
+  "pipeline_id, stage_id, agent_id, " +
   "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, email_subject, provider_template_name, provider_template_language, " +
-  "provider_template_variables, velocidade, provider_broadcast_id, split_messages";
+  "provider_template_variables, velocidade, provider_broadcast_id, split_messages, " +
+  "midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 export async function carregarCampanha(
   admin: SupabaseClient,
@@ -158,11 +171,13 @@ function faltaParaEnviar(c: CampanhaCarregada): Recusa | null {
         status: 422,
       };
     }
-  } else if ((c.message_body ?? "").trim() === "") {
+  } else if ((c.message_body ?? "").trim() === "" && !c.midia_storage_path) {
+    // #5310: com mídia, o texto é opcional — a imagem/vídeo/PDF é o conteúdo, e
+    // exigir texto aqui barraria a campanha que a fatia existe para permitir.
     return {
       ok: false,
       codigo: "campanha_conteudo_invalido",
-      mensagem: "Escreva a mensagem antes de preparar a campanha.",
+      mensagem: "Escreva a mensagem ou anexe uma imagem, vídeo ou PDF antes de preparar a campanha.",
       status: 422,
     };
   }
