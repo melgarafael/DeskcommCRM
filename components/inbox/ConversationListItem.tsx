@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
+import { partesDoTrecho } from "@/lib/inbox/busca-em-mensagens";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
 /**
@@ -105,6 +106,12 @@ interface Props {
    * sozinha: o selo só aparece com `true` porque afirmar o contrário seria pior.
    */
   mencionado?: boolean;
+  /**
+   * O TERMO DA BUSCA DO INBOX (#1355). Chega quando a lista está filtrada por
+   * `?search=`: é ele que decide o destaque do trecho casado da mensagem. Vazio
+   * = o trecho (se houver) aparece sem destaque — adivinhar palavra seria pior.
+   */
+  termoDaBusca?: string;
 }
 
 /**
@@ -188,6 +195,7 @@ export function ConversationListItem({
   onAlternarSelecao,
   onAlternarExemplo,
   mencionado = false,
+  termoDaBusca = "",
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -487,6 +495,43 @@ export function ConversationListItem({
             </span>
           )}
         </div>
+
+        {/* ─── POR QUE ESTA LINHA APARECEU (#1355) ──────────────────────────
+            A busca do Inbox passou a casar o TEXTO das mensagens, e um resultado
+            que só mostra o nome do cliente obriga a abrir o tique para descobrir
+            o motivo — o mesmo rolar de antes, só que depois do clique. Aqui vai o
+            trecho da mensagem que casou, com a palavra em destaque.
+
+            Vem DEPOIS da prévia de propósito: a prévia continua sendo "o que
+            chegou por último", e o trecho é "onde o termo está" — são respostas
+            diferentes, e esconder a primeira para mostrar a segunda faria a linha
+            mentir sobre o estado da conversa.
+
+            O rótulo mora na PRÓPRIA linha, fora do `line-clamp-2`: na coluna de
+            272 px (xl) ele sozinho ocupa quase uma linha, e dentro do clamp
+            empurrava o termo para a 3ª linha, cortada. */}
+        {conversation.busca_em_mensagem?.trecho ? (
+          <>
+            <span className="mt-0.5 block truncate text-[11px] font-medium text-accent">
+              {t("Encontrado numa mensagem anterior")}:
+            </span>
+            <p
+              data-testid={`trecho-da-busca-${conversation.id}`}
+              className="line-clamp-2 text-[12px] leading-snug text-text-muted"
+            >
+              {partesDoTrecho(conversation.busca_em_mensagem.trecho, termoDaBusca).map(
+                (parte, indice) =>
+                  parte.casa ? (
+                    <strong key={indice} className="font-semibold text-text">
+                      {parte.texto}
+                    </strong>
+                  ) : (
+                    <span key={indice}>{parte.texto}</span>
+                  ),
+              )}
+            </p>
+          </>
+        ) : null}
 
         {temSelos && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
