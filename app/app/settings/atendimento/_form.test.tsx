@@ -33,6 +33,7 @@ const inicial: AtendimentoConfig = {
   visibility_mode: "all",
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
+  claim_fills_empty_carteira: false,
   manual_reply_silence_minutes: null,
 };
 
@@ -182,5 +183,29 @@ describe("O que cada atendente enxerga — o modo do setor é do módulo de seto
   it("módulo desligado com o modo JÁ gravado: continua visível, para a empresa poder trocar", () => {
     render(<AtendimentoForm initial={{ ...inicial, visibility_mode: "own_and_sector" }} />);
     expect(screen.getByText(TITULO)).toBeInTheDocument();
+  });
+});
+
+describe("Distribuição de atendimento — assumir preenche a carteira", () => {
+  it("desligado por padrão, e salvar outra coisa manda false", async () => {
+    render(<AtendimentoForm initial={inicial} />);
+    expect(screen.getByTestId("assumir-preenche-carteira-chave")).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("opcao-modo-round_robin"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({ claim_fills_empty_carteira: false });
+  });
+
+  it("ligar manda true", async () => {
+    render(<AtendimentoForm initial={inicial} />);
+    fireEvent.click(screen.getByTestId("assumir-preenche-carteira-chave"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    expect(corpoDoPatch()).toMatchObject({ claim_fills_empty_carteira: true });
+  });
+
+  it("empresa com o ajuste ligado vê a caixa marcada", () => {
+    render(<AtendimentoForm initial={{ ...inicial, claim_fills_empty_carteira: true }} />);
+    expect(screen.getByTestId("assumir-preenche-carteira-chave")).toBeChecked();
   });
 });
