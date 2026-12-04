@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
 import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
+import { PontoDoCanal } from "@/components/channels/RotuloDoCanal";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import {
   type ModoDeEtiqueta,
@@ -696,7 +697,13 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 )}
                 {channels?.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
-                    {channelLabel(c)}
+                    {/* #5469: o mesmo ponto de cor do rótulo da conversa, para
+                        "Todos os números" dizer qual é qual sem abrir o menu
+                        duas vezes. O nome ao lado é a informação. */}
+                    <span className="flex items-center gap-1.5">
+                      <PontoDoCanal canalId={c.id} />
+                      {channelLabel(c)}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
