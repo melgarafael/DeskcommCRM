@@ -20541,6 +20541,7 @@ export const DICIONARIO: Traducoes = {
   "Referência (opcional)": { es: "Referencia (opcional)" },
   "Pagamento registrado.": { es: "Pago registrado." },
   "Pagamento registrado. A assinatura vale até {data}.": { es: "Pago registrado. La suscripción vale hasta {data}." },
+  "Pago até": { es: "Pagado hasta" },
   "Sem provedor conectado: registre a transferência ou o Pix que você recebeu. O acesso fica liberado até o fim do período pago.": { es: "Sin proveedor conectado: registre la transferencia o el Pix que recibió. El acceso queda liberado hasta el final del período pagado." },
   "Prazo concedido.": { es: "Plazo concedido." },
   "Tornar isenta": { es: "Dejar exenta" },
