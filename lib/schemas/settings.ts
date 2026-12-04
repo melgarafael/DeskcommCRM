@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 import { ehHexValido } from "@/lib/branding/rampa";
-import { normalizarTags } from "@/lib/contacts/tag-normalizada";
+import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
 import { DIAS_MAXIMO_DO_RECORTE } from "@/lib/kanban/recorte-de-encerrados";
 import { DIAS_MAXIMO_PARA_REABRIR } from "@/lib/leads/janela-do-perdido";
@@ -923,6 +923,16 @@ export const crmSettingsSchema = z
      * conferência, e juntar continua sendo um clique de gestor.
      */
     duplicados_por_nome: z.boolean().catch(false),
+    /**
+     * `tag_de_contato_novo` (doc 436, opção B; ideia do #5441): a etiqueta que
+     * a ficha recebe ao NASCER de uma conversa ou importação. Quem a aplica é o
+     * banco, no ramo de INSERT de `fn_upsert_wa_contact` (migration 9611), que
+     * lê esta chave com a mesma régua de `normalizarTag`.
+     *
+     * NASCE DESLIGADA: ausente, vazia ou que não é texto = nenhuma tag, o
+     * comportamento de antes. Ficha que já existe nunca é tocada.
+     */
+    tag_de_contato_novo: z.string().optional().catch(undefined),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -935,6 +945,7 @@ export const crmSettingsSchema = z
     cliente_pela_venda: false,
     pos_venda_dias: 0,
     duplicados_por_nome: false,
+    tag_de_contato_novo: undefined,
   });
 
 /**
@@ -1029,6 +1040,20 @@ export function tagsDaEquipeDaOrg(settings: unknown): string[] {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return normalizarTags(crmSettingsSchema.parse(crm ?? {}).team_contact_tags);
+}
+
+/**
+ * A tag que a ficha nova recebe nesta organização (doc 436), já normalizada, ou
+ * `null` quando a opção está desligada. Nunca lança: ausente, vazia ou lixo no
+ * jsonb é `null`, a mesma leitura que o banco faz em `fn_upsert_wa_contact`.
+ */
+export function tagDeContatoNovoDaOrg(settings: unknown): string | null {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  const tag = normalizarTag(crmSettingsSchema.parse(crm ?? {}).tag_de_contato_novo ?? "");
+  return tag === "" ? null : tag;
 }
 
 /**
