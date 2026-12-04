@@ -111,6 +111,14 @@ export interface TriggerHandoffInput {
   motivoTexto?: string | null;
   leadId?: string | null;
   metadata?: Record<string, unknown>;
+  /**
+   * Quem acionou JÁ escolheu, com regra própria, quem recebe — e o passo (f), a
+   * entrega ao dono configurado, não roda. Hoje só a ferramenta MCP manda isto:
+   * com um `target_user_id` elegível o pedido explícito do agente vence a
+   * configuração (#3804, item 3 de 04/11). Sem isto o motor entregava ao dono
+   * primeiro, e o alvo era ignorado em silêncio.
+   */
+  pularEntregaAoDono?: boolean;
 }
 
 export interface TriggerHandoffResult {
@@ -602,34 +610,36 @@ export async function triggerHandoff(
     // `origem_humana` e também não muda nada. Fire-and-forget: a passagem já
     // aconteceu, e o erro vira log.
     let entrega: DesfechoDaEntrega | null = null;
-    try {
-      await guard();
-      const desfecho = await entregarAoDonoDoHandoff(portaDaEntregaSupabase(admin), {
-        organizationId: input.organizationId,
-        conversationId: input.conversationId,
-        origem: input.origem,
-      });
-      entrega = desfecho;
-      if (desfecho.entregue) {
-        logger.info("[handoff-orchestrator] conversa entregue ao dono configurado", {
-          conversation_id: input.conversationId,
-          destino: desfecho.motivo,
-          para_user_id: desfecho.user_id,
-          descartes: desfecho.descartes.length,
+    if (!input.pularEntregaAoDono) {
+      try {
+        await guard();
+        const desfecho = await entregarAoDonoDoHandoff(portaDaEntregaSupabase(admin), {
+          organizationId: input.organizationId,
+          conversationId: input.conversationId,
+          origem: input.origem,
         });
-      } else if (desfecho.motivo !== "sem_configuracao" && desfecho.motivo !== "origem_humana") {
-        logger.warn("[handoff-orchestrator] conversa não entregue ao dono configurado", {
+        entrega = desfecho;
+        if (desfecho.entregue) {
+          logger.info("[handoff-orchestrator] conversa entregue ao dono configurado", {
+            conversation_id: input.conversationId,
+            destino: desfecho.motivo,
+            para_user_id: desfecho.user_id,
+            descartes: desfecho.descartes.length,
+          });
+        } else if (desfecho.motivo !== "sem_configuracao" && desfecho.motivo !== "origem_humana") {
+          logger.warn("[handoff-orchestrator] conversa não entregue ao dono configurado", {
+            conversation_id: input.conversationId,
+            motivo: desfecho.motivo,
+            ...(desfecho.erro !== undefined ? { error: desfecho.erro.slice(0, 200) } : {}),
+            descartes: desfecho.descartes.length,
+          });
+        }
+      } catch (err) {
+        logger.warn("[handoff-orchestrator] entrega ao dono não concluída", {
           conversation_id: input.conversationId,
-          motivo: desfecho.motivo,
-          ...(desfecho.erro !== undefined ? { error: desfecho.erro.slice(0, 200) } : {}),
-          descartes: desfecho.descartes.length,
+          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
         });
       }
-    } catch (err) {
-      logger.warn("[handoff-orchestrator] entrega ao dono não concluída", {
-        conversation_id: input.conversationId,
-        error: err instanceof Error ? err.message.slice(0, 200) : String(err),
-      });
     }
 
     return { triggered: true, reason: input.reason, aviso, entrega };
