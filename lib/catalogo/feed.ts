@@ -1,3 +1,4 @@
+import { mesmasFotosDoFeed } from "@/lib/catalogo/foto-do-feed";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
 import { parseCsv } from "@/lib/contacts/csv";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
@@ -109,6 +110,7 @@ export interface ProdutoDoCatalogo {
   preco_cents: number;
   fotos: readonly string[] | null;
   quantidade: number;
+  controla_estoque: boolean;
   ativo: boolean;
 }
 
@@ -131,12 +133,16 @@ export interface CamposDoProduto {
   /** URLs a baixar e substituir, na ordem — só quando o feed trouxe foto. */
   fotos?: string[];
   quantidade?: number;
+  /** Só `true`: o feed que manda quantidade é a fonte do estoque (#5605). */
+  controla_estoque?: true;
 }
 
 export interface ProdutoParaAtualizar {
   id: string;
   id_externo: string;
   campos: CamposDoProduto;
+  /** Os CAMINHOS gravados hoje — quem aplica reaproveita o que veio da mesma URL (#5604). */
+  fotosAtuais: readonly string[] | null;
   /** Os nomes dos campos que mudaram — é o que a resposta mostra por item. */
   mudou: string[];
 }
@@ -278,7 +284,8 @@ function fotosDoItem(
   const brutas = Array.isArray(valor)
     ? valor.map((v) => textoNormalizado(v))
     : textoNormalizado(valor).split("|").map((v) => v.trim());
-  const urls = brutas.filter((u) => u !== "");
+  // URL repetida é a MESMA foto: o nome no bucket sai da URL (`nomeDaFotoDoFeed`).
+  const urls = [...new Set(brutas.filter((u) => u !== ""))];
   if (urls.length === 0) return { ok: true, fotos: null };
 
   if (urls.length > MAXIMO_DE_FOTOS) {
@@ -500,7 +507,8 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
 
     // ─── Comparação por VALOR, não por texto ─────────────────────────────────
     // Preço já está em centavos; foto é comparada com a ordem (a primeira é a
-    // capa); descrição vazia no feed não apaga a que a tela escreveu.
+    // capa) pela URL de onde o caminho gravado veio, nunca URL contra caminho
+    // (#5604); descrição vazia no feed não apaga a que a tela escreveu.
     const camposNovos: CamposDoProduto = {};
     const mudou: string[] = [];
 
@@ -517,16 +525,20 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       mudou.push("preco_cents");
     }
     if (fotos.fotos !== null) {
-      const atuais = atual.fotos ?? [];
-      const iguais = atuais.length === fotos.fotos.length && atuais.every((foto, i) => foto === fotos.fotos![i]);
-      if (!iguais) {
+      if (!mesmasFotosDoFeed(atual.fotos, fotos.fotos)) {
         camposNovos.fotos = fotos.fotos;
         mudou.push("fotos");
       }
     }
-    if (quantidade.quantidade !== null && atual.quantidade !== quantidade.quantidade) {
+    // Quantidade AUSENTE não mexe no estoque; a presente (zero inclusive) liga
+    // o controle, porque o item pode ter nascido sem quantidade (#5605).
+    if (quantidade.quantidade !== null && (atual.quantidade !== quantidade.quantidade || !atual.controla_estoque)) {
       camposNovos.quantidade = quantidade.quantidade;
       mudou.push("quantidade");
+      if (!atual.controla_estoque) {
+        camposNovos.controla_estoque = true;
+        mudou.push("controla_estoque");
+      }
     }
 
     /**
@@ -546,6 +558,7 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       id: atual.id,
       id_externo: idExterno,
       campos: camposNovos,
+      fotosAtuais: atual.fotos,
       mudou,
     });
 

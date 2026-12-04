@@ -5,9 +5,11 @@ import { chaveDoMotivoDePerda } from "@/lib/leads/motivo-da-perda";
  * `engine.ts` owns the tick/DB orchestration; this file only decides "given
  * this node + these facts, what happens next" so it's testable without Postgres.
  */
-import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, nodeBranches } from "./graph-schema";
+import { NO_REPLY_BRANCH_ID, REPEAT_BODY_BRANCH_ID, REPEAT_DONE_BRANCH_ID, SEM_DATA_BRANCH_ID, nodeBranches } from "./graph-schema";
 import type { FlowEdge, FlowNode, ReplySaveTo } from "./graph-schema";
-import { avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { alvoDaEsperaPorData, avaliarDataRelativa, ehOpDeData, type OpDeData } from "./condicao-por-data";
+import { avaliarNota, ehCampoDeNota, type CampoDaNota } from "./condicao-por-nota";
+import type { FaixaDaNota } from "@/lib/leads/score-writer";
 import { parseReplyCount } from "./parse-count";
 import { janelaDaEspera, primeiroInstanteNoHorario } from "./espera-no-horario";
 import { clampEspera, esperaPlanejadaDe, type EsperaAdaptativa } from "./timing-plan";
@@ -116,6 +118,13 @@ export interface LeadFacts {
    */
   last_outcome: string | null;
   /**
+   * A nota de chance de compra (`crm_lead_scores.ai_probability`, 0..100) e a
+   * faixa em que ela cai. Ausentes quando o lead nunca foi pontuado — e, como
+   * `last_outcome` nulo, ausência NÃO satisfaz `neq` (ver `evaluateCheck`).
+   */
+  ai_probability?: number | null;
+  ai_probability_band?: FaixaDaNota | null;
+  /**
    * O motivo da perda gravado no negócio (`crm_leads.lost_reason`), cru — a
    * chave canônica (`price`) ou o rótulo do funil. `null` = negócio aberto ou
    * perdido sem motivo (a CHECK do banco exige motivo na perda, mas o dado é
@@ -125,6 +134,16 @@ export interface LeadFacts {
   lost_reason?: string | null;
   contact_name?: string | null;
   custom_fields?: Record<string, unknown>;
+  /**
+   * As tarefas que ESTE fluxo criou, por id do nó `internal_task`, com o status
+   * de agora (#5345) — `pending` | `in_progress` | `done` | `cancelled`.
+   *
+   * Ausente/`null` = não medido, e não medido responde FALSO na condição: é a
+   * mesma doutrina de `last_outcome` nulo, e aqui ela decide se uma mensagem
+   * SAI. Tarefa que não existe (nó que nunca rodou, tarefa apagada) também não
+   * está no mapa — "sem tarefa" não autoriza envio.
+   */
+  tarefas_do_fluxo?: Record<string, string> | null;
 }
 
 /** Reference to a `followup_enrollment_events` row — only what `resolveWaitPhase` needs. */
@@ -507,7 +526,9 @@ function evaluateCheck(
       | "steps_taken"
       | "last_outcome"
       | "lead_date"
-      | "lost_reason";
+      | "lost_reason"
+      | CampoDaNota
+      | "task_status";
     op: "eq" | "neq" | "gte" | "lte" | "contains" | OpDeData;
     value: string | number;
     key?: string;
@@ -528,9 +549,42 @@ function evaluateCheck(
       fuso: lead.fuso,
     });
   }
+  // A nota também sai antes do `switch`: ela não vem de `crm_leads` como os
+  // campos acima, e o lead sem nota tem de responder `false` em TODO operador
+  // — inclusive `neq` —, não cair num ramo por acidente.
+  if (ehCampoDeNota(check.field)) {
+    return avaliarNota({
+      campo: check.field,
+      valorAtual: check.field === "ai_probability" ? lead.ai_probability : lead.ai_probability_band,
+      op: check.op,
+      esperado: check.value,
+    });
+  }
   // Operador de data em campo que não é de data: o schema recusa no publish, e
   // aqui responde `false` em vez de cair num `switch` que não o conhece.
   if (ehOpDeData(check.op)) return false;
+
+  // A TAREFA QUE ESTE FLUXO CRIOU (#5345): o status mora em `crm_tasks` e chega
+  // pronto em `tarefas_do_fluxo`, por id do nó `internal_task` (`key`).
+  //
+  // Sem tarefa — o nó nunca rodou, a tarefa foi apagada — ou sem medição, a
+  // resposta é FALSO, inclusive em `neq`: ausência não prova a negativa nem
+  // autoriza envio. É a mesma régua de `last_outcome` nulo, e aqui ela é a
+  // diferença entre mandar a cobrança do dia 6 e ficar quieto.
+  if (check.field === "task_status") {
+    if (check.op !== "eq") return false;
+    const no = (check.key ?? "").trim();
+    if (no === "") return false;
+    const status = lead.tarefas_do_fluxo?.[no];
+    if (status === undefined || status === null) return false;
+    // "sim" = a tarefa foi CONCLUÍDA (`done`). "nao" = ela existe e ainda não
+    // foi concluída — pendente ou cancelada, as duas significam que a ligação
+    // não aconteceu. Valor fora do par não é pergunta que o motor entenda.
+    const resposta = String(check.value).trim().toLowerCase();
+    if (resposta === "sim") return status === "done";
+    if (resposta === "nao") return status !== "done";
+    return false;
+  }
 
   // ─── MOTIVO DA PERDA (#5350) ──────────────────────────────────────────────
   //
@@ -716,6 +770,55 @@ export function processNode(input: {
       // (`ate_o_horario`): ele segura o toque PROATIVO, não a resposta a quem
       // acabou de escrever.
       if (wokeEarly) {
+        const edge = selectEdge(edges, node.id, { type: "always" });
+        if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
+        return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
+      }
+      // #5346 — ESPERA POR DATA DE CAMPO DO NEGÓCIO. O alvo é lido do
+      // `custom_fields` A CADA TICK que passa por este nó, inclusive o tick em
+      // que a espera venceu: é a reavaliação no momento do envio que a issue
+      // pede, e ela vem de graça do relógio do motor — quem remarcou a data
+      // (`retomar_em` mudou de 02/12 para 10/12) é relido antes de qualquer
+      // avanço, e quem teve a data anulada sai pela `sem_data` em vez de
+      // travar. Ausência de data nunca segura inscrição: sem a aresta `sem_data`
+      // ligada, segue pela `always` imediatamente (regra 3 da issue).
+      if (node.config.mode === "until_lead_date") {
+        const alvo = alvoDaEsperaPorData(
+          node.config.key ? lead.custom_fields?.[node.config.key] : undefined,
+          lead.fuso,
+          node.config.offset_dias ?? 0,
+        );
+        if (alvo === null) {
+          const saida =
+            selectEdge(edges, node.id, { type: "branch", branch_id: SEM_DATA_BRANCH_ID }) ??
+            selectEdge(edges, node.id, { type: "always" });
+          if (!saida) {
+            return { kind: "fail", error: `wait node "${node.id}" has no outbound edge for a lead without date` };
+          }
+          return { kind: "advance", next_node_id: saida.target, next_eval_at: clock() };
+        }
+        const janela = janelaDaEspera(node.config.ate_o_horario, lead.fuso);
+        const agora = clock();
+        const imune = node.config.immune_to_reply === true;
+        if (alvo.getTime() > agora.getTime()) {
+          // Ainda falta: dorme até o dia-alvo, e só dentro do horário se houver.
+          return {
+            kind: "wait",
+            next_eval_at: primeiroInstanteNoHorario(alvo, janela),
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
+        // A data venceu (ou já tinha vencido — "se passou, segue na hora"). O
+        // horário comercial segura a SAÍDA como no `fixed`: "retomar dia 02/12"
+        // meia-noite não é 0h01 de madrugada, é a próxima abertura.
+        const abertura = primeiroInstanteNoHorario(agora, janela);
+        if (abertura.getTime() > agora.getTime()) {
+          return {
+            kind: "wait",
+            next_eval_at: abertura,
+            ...(imune ? { wake_status: "dormente" as const } : {}),
+          };
+        }
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };

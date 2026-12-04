@@ -432,30 +432,34 @@ async function withNextActions(
   ];
   if (contactIds.length === 0) return { leads, error: null };
 
-  const [{ data: estados, error: estadosErr }, { data: candidatos, error: candErr }] =
-    await Promise.all([
-      buscaEmLotes(contactIds, (lote) =>
-        supabase
-          .from("lead_state")
-          .select("contact_id, next_action, next_action_seq, updated_at")
-          .eq("organization_id", organizationId)
-          .in("contact_id", lote)
-          .not("next_action", "is", null),
-      ),
-      buscaEmLotes(contactIds, (lote) =>
-        supabase
-          .from("crm_leads")
-          .select(
-            "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
-          )
-          .eq("organization_id", organizationId)
-          .eq("status", "open")
-          .in("contact_id", lote),
-      ),
-    ]);
+  const { data: estados, error: estadosErr } = await buscaEmLotes(contactIds, (lote) =>
+    supabase
+      .from("lead_state")
+      .select("contact_id, next_action, next_action_seq, updated_at")
+      .eq("organization_id", organizationId)
+      .in("contact_id", lote)
+      .not("next_action", "is", null),
+  );
   if (estadosErr) return { leads, error: estadosErr.message };
+  if (estados.length === 0) return { leads, error: null };
+
+  // Os candidatos SÓ de quem tem proposta (#4321): o roteador só olha os
+  // negócios do contato que está em `estados`. Pedi-los para o quadro inteiro
+  // custava uma consulta de `crm_leads` a cada 100 contatos em toda carga, para
+  // quase sempre descartar tudo.
+  const { data: candidatos, error: candErr } = await buscaEmLotes(
+    [...new Set((estados as EstadoDoContato[]).map((e) => e.contact_id))],
+    (lote) =>
+      supabase
+        .from("crm_leads")
+        .select(
+          "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
+        )
+        .eq("organization_id", organizationId)
+        .eq("status", "open")
+        .in("contact_id", lote),
+  );
   if (candErr) return { leads, error: candErr.message };
-  if (!estados || estados.length === 0) return { leads, error: null };
 
   const { porLead, ambiguas } = roteiaProximasAcoes(
     estados as EstadoDoContato[],

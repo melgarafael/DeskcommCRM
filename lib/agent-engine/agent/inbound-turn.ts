@@ -70,7 +70,9 @@ import {
   type LeadContextMessage,
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
+import { semACitacao } from './citacao-da-bolha';
 import { esperarMidiaDerivavel } from './espera-da-midia';
+import { derivacaoPendenteDoGatilho, marcarRespostaSemTexto } from '@/lib/escalacao/handoff-tecnico';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
@@ -341,6 +343,13 @@ import {
   resolverTetoDeRespostasDaOrganizacao,
   silenciarConversaPeloTeto,
 } from './teto-de-respostas';
+// #4590 item 2 — reconhecer o outro lado como atendimento automático. Mesmo
+// caminho de armar e mesmo ponto de aplicar os efeitos do veto que o teto.
+import {
+  CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
+  silenciarConversaPorInterlocutorAutomatico,
+  type FamiliaDePista,
+} from './interlocutor-automatico';
 import {
   avisarEquipeDaFalhaPermanenteDeEnvio,
   desfechoDosEnvios,
@@ -385,6 +394,7 @@ import { blocosNoIdioma, diretivaDeIdioma, ferramentasNoIdioma } from './idioma-
 import type { Idioma } from './idioma-do-turno';
 import { renderAgora } from '@/lib/tempo/agora';
 import { decidirElegibilidadeDaConversa } from '@/lib/ai/elegibilidade/consulta-pg';
+import { marcarPendenciaNaPausa } from '@/lib/escalacao/pendencia-na-pausa';
 import {
   anotarUltimaInboundVista,
   respostaFicouObsoleta,
@@ -2162,7 +2172,7 @@ export function inboundsNaoRespondidos(messages: readonly LeadContextMessage[]):
     const m = messages[i];
     if (m === undefined) continue;
     if (m.direction === 'outbound') break;
-    if (m.body.trim() !== '') pendentes.unshift(m.body);
+    if (m.body.trim() !== '') pendentes.unshift(semACitacao(m.body));
   }
   return pendentes;
 }
@@ -2962,6 +2972,9 @@ async function executarTurnoDoAgente(
   // do force_human do CRM) e só o humano/CRM libera — o agente nunca reassume (regra dura 2).
   if (!preview && (await isLeadInHandoff(pool, tenantId, leadId, { conversationId: input.conversationId }))) {
     runLog.info('turno pulado — lead em handoff humano (bot silenciado)', { kind: liveJob().kind });
+    // #5593: a mensagem do cliente fica pendente; a devolução ao automático a
+    // responde (lib/escalacao/retomada-ao-devolver.ts). No-op fora do inbound.
+    await marcarPendenciaNaPausa(pool, liveJob());
     return;
   }
 
@@ -3578,6 +3591,35 @@ async function executarTurnoDoAgente(
     // turno a lia como `[audio]`, a resposta saía sem o conteúdo e o job dela se
     // calava: o cliente ficava sem a resposta ao áudio. Medido em
     // `tests/invariants/midia-tardia-depois-da-leitura.test.ts`.
+    // ─── O ÁUDIO QUE É O PRÓPRIO GATILHO E NÃO DERIVOU A TEMPO (#5309) ──────
+    //
+    // Estourar o teto deixava a resposta sair sem o texto ("recebi um áudio e
+    // por aqui eu não consigo ouvi-lo") e NADA acontecia quando a transcrição
+    // ficava pronta 14 minutos depois: a reação do worker só olhava a marca de
+    // handoff, e não houve handoff. A marca abaixo é o rastro que faltava —
+    // `message_id` do áudio e o job DESTE turno, que é o que a régua
+    // `ultimaInboundJaRespondida` precisa ignorar no turno tardio. Só quando a
+    // derivação do gatilho ainda está ABERTA: áudio já transcrito não deixa
+    // marca, e `failed`/`skipped` terminal também não (não há o que esperar).
+    if (
+      espera.desfecho === 'teto_da_espera' &&
+      liveJob().kind === 'inbound_turn' &&
+      input.inboundMessageId !== undefined
+    ) {
+      const pendenteDoGatilho = await derivacaoPendenteDoGatilho(
+        pool,
+        tenantId,
+        input.inboundMessageId,
+      );
+      if (pendenteDoGatilho) {
+        await marcarRespostaSemTexto(pool, {
+          organizationId: tenantId,
+          conversationId: input.conversationId,
+          messageId: pendenteDoGatilho.messageId,
+          jobId: liveJob().id,
+        });
+      }
+    }
     if (espera.desfecho === 'derivacao_concluida' && liveJob().kind === 'inbound_turn') {
       await anotarUltimaInboundVista(
         pool,
@@ -5650,6 +5692,10 @@ async function executarTurnoDoAgente(
                     porConversa: tetoDoTurno.porConversa,
                     janelaMinutos: tetoDoTurno.janelaMinutos,
                   },
+                  // #4590 item 2 — o MESMO armamento do teto e pela mesma razão:
+                  // só existe interlocutor a julgar quando o turno responde a uma
+                  // mensagem recebida. A amostra é da conversa; o gate lê sob o lock.
+                  interlocutorAutomatico: { conversationId: input.conversationId },
                 }
               : {}),
             // ponytail: channel_sessions.daily_message_limit do CRM ainda não é lido
@@ -6100,6 +6146,24 @@ async function executarTurnoDoAgente(
                   log: runLog,
                 });
               }
+            }
+            // #4590 item 2 — do outro lado parece atendimento automático: aviso na
+            // Central e, SÓ depois dele, o silêncio da conversa. A função nunca
+            // lança e não silencia quando o aviso não gravou.
+            if (chain.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO && !preview) {
+              const detalhe = chain.trace.find(
+                (t) => t.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
+              )?.detail;
+              await silenciarConversaPorInterlocutorAutomatico(pool, {
+                organizationId: tenantId,
+                conversationId: input.conversationId,
+                pistas: Number(detalhe?.pistas ?? 0),
+                familias:
+                  typeof detalhe?.familias === 'string' && detalhe.familias.length > 0
+                    ? (detalhe.familias.split(',') as FamiliaDePista[])
+                    : [],
+                log: runLog,
+              });
             }
             // A21 — o limite que a REDE impõe: a IA não tenta de novo (o texto do veto já diz
             // "encerre o turno") e a equipe é AVISADA na Central, um aviso por conversa e motivo.
@@ -8683,6 +8747,9 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         job_id: job.id,
         conversation_id: payload.conversation_id,
       });
+      // #5593: sem este rastro, a mensagem ficava sem resposta depois de
+      // "Devolver ao automático" — nada lembrava que o turno dela foi pulado.
+      await marcarPendenciaNaPausa(pool, job);
       return;
     }
     // O teto do visitante anônimo (Spec 36, F4) atravessa este veto: a escolta
@@ -8831,7 +8898,13 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       conversationId: payload.conversation_id,
       jobId: job.id,
     };
-    if (await ultimaInboundJaRespondida(pool, alvo)) {
+    if (
+      await ultimaInboundJaRespondida(pool, alvo, {
+        ...(payload.inbound_message_id !== undefined && payload.inbound_message_id !== null
+          ? { inboundMessageId: payload.inbound_message_id }
+          : {}),
+      })
+    ) {
       deps.log.info('turno pulado — outro turno já viu e respondeu a última mensagem do cliente', {
         job_id: job.id,
         conversation_id: payload.conversation_id,
