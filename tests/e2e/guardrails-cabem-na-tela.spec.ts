@@ -191,11 +191,17 @@ test("o «Adicionar guardrail» do agente de voz cabe nos 375 px, com a aba vazi
     await page.setViewportSize({ width: LARGURA_DESKTOP, height: 900 });
     const seletor = painel.getByRole("combobox").first();
     await expect(seletor).toBeVisible();
-    const [s, b] = [await caixa(seletor), await caixa(adicionar)];
     // `items-end`: se a linha quebrasse, o fundo do botão cairia uma linha
-    // inteira abaixo do fundo do seletor.
-    expect(Math.abs(s.bottom - b.bottom), "a linha dos guardrails quebrou a 1280 px").toBeLessThanOrEqual(1);
-    expect(b.right, "o botão passa da borda direita a 1280 px").toBeLessThanOrEqual(LARGURA_DESKTOP);
+    // inteira abaixo do fundo do seletor. Medido em `expect.poll` pelo mesmo
+    // motivo do passo de 320 px, logo abaixo.
+    await expect
+      .poll(async () => Math.abs((await caixa(seletor)).bottom - (await caixa(adicionar)).bottom), {
+        message: "a linha dos guardrails quebrou a 1280 px",
+      })
+      .toBeLessThanOrEqual(1);
+    expect((await caixa(adicionar)).right, "o botão passa da borda direita a 1280 px").toBeLessThanOrEqual(
+      LARGURA_DESKTOP,
+    );
   });
 
   // 320 px não faz parte do defeito relatado, mas é a largura de celular menor
@@ -204,13 +210,27 @@ test("o «Adicionar guardrail» do agente de voz cabe nos 375 px, com a aba vazi
     await page.setViewportSize({ width: 320, height: 800 });
     const seletor = painel.getByRole("combobox").first();
     await expect(seletor).toBeVisible();
+    // A medição ESPERA a troca de largura assentar, e a régua continua 0.
+    //
+    // `setViewportSize` resolve antes de a tela terminar de responder à largura
+    // nova. Nas duas falhas do CI de 04/12 (`scrollWidth` 325 contra 320), o
+    // primeiro quadro a 320 px no trace mostra o conteúdo 8 px mais para dentro
+    // — o `sm:p-6` da largura anterior no lugar do `p-4` de celular — e o
+    // cabeçalho do agente (título + «Descartar» + «Salvar», 277 px de largura
+    // mínima) indo de 48 a 325. O quadro seguinte já está em `p-4`, com o
+    // cabeçalho terminando em 317, e é esse o estado que o usuário vê.
+    // `expect.poll` repete a MESMA medição até ela valer ou estourar o prazo:
+    // um transbordo que fica reprova igual; o que some é só o quadro de
+    // transição, que ninguém consegue rolar.
+    await expect
+      .poll(async () => (await rolagemDoMain(page)).transbordo, { message: "o <main> rola para o lado a 320 px" })
+      .toBeLessThanOrEqual(0);
     const rolagem = await rolagemDoMain(page);
     const botao = await caixa(adicionar);
     console.log(
       `[#5221] 320px: main.scrollWidth=${rolagem.scrollWidth} main.clientWidth=${rolagem.clientWidth} ` +
         `botão.right=${botao.right.toFixed(2)}`,
     );
-    expect(rolagem.transbordo, "o <main> rola para o lado a 320 px").toBeLessThanOrEqual(0);
     expect(botao.right, "o botão passa da borda direita a 320 px").toBeLessThanOrEqual(320);
   });
 });
