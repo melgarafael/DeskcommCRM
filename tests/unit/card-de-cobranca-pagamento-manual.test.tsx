@@ -24,7 +24,7 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post, patch: vi.fn(), 
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 
-import { CardDeCobranca } from "@/components/admin/tenants/CardDeCobranca";
+import { CardDeCobranca, type AssinaturaDoCard } from "@/components/admin/tenants/CardDeCobranca";
 
 const ORG = "eeeeeeee-0000-4000-8000-000000000001";
 const PLANO = { id: "cccccccc-0000-4000-8000-000000000001", nome: "Básico", arquivado_em: null };
@@ -61,7 +61,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const card = (assinatura: typeof EM_TESTE | typeof PAGO_A_MAO) =>
+const card = (assinatura: AssinaturaDoCard) =>
   render(
     <CardDeCobranca
       orgId={ORG}
