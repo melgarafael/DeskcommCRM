@@ -29,6 +29,7 @@ import {
 } from "@/lib/agenda/consulta";
 import { rotuloDoLocal } from "@/lib/agenda/locais";
 import { diaLocalISO } from "@/lib/agenda/fuso";
+import { somarDias } from "@/lib/automation/gatilho-de-data-do-funil";
 import { lerServico, primeiroLugarLivre, lugaresDoServico, type DadosDoServico } from "@/lib/agenda/servicos/consulta";
 import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
 import { rotuloLocal } from "@/lib/tempo/agora";
@@ -236,10 +237,15 @@ function faixaAmplaDoDia(dia: string): { de: Date; ate: Date } {
  *
  * `hoje` é o do fuso da REGRA, o mesmo em que os horários são calculados: na
  * noite de 31/12 em São Paulo o UTC já virou o ano, e o dia 31 ainda não passou.
+ *
+ * `ultimoDia` é o fim do PERÍODO pedido (`dia` + `dias_a_frente` − 1). Período
+ * que alcança hoje é pedido legítimo: a janela já começa em `agora` e a lista
+ * traz horários de verdade. Só o período INTEIRO no passado — o "09/01" com o
+ * ano errado e `dias_a_frente` pequeno — leva o aviso.
  */
-function avisoDeDataNoPassado(dia: string, agora: Date, fusoDaRegra: string) {
+function avisoDeDataNoPassado(dia: string, agora: Date, fusoDaRegra: string, ultimoDia: string = dia) {
   const hoje = diaLocalISO(agora, fusoDaRegra);
-  if (dia >= hoje) return null;
+  if (ultimoDia >= hoje) return null;
   // A próxima vez que esse dia/mês chega: neste ano se ainda não passou, senão no
   // seguinte. 29/02 de um ano sem ele não existe — aí não há o que sugerir.
   const anoDeHoje = Number(hoje.slice(0, 4));
@@ -467,7 +473,15 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
             return comPeriodo ? local >= diaPedido : local === diaPedido;
           });
     // Aditivo: quem pede data válida recebe exatamente o que recebia.
-    const passado = diaPedido === undefined ? null : avisoDeDataNoPassado(diaPedido, agora, consulta.fusoDaRegra);
+    const passado =
+      diaPedido === undefined
+        ? null
+        : avisoDeDataNoPassado(
+            diaPedido,
+            agora,
+            consulta.fusoDaRegra,
+            input.dias_a_frente === undefined ? diaPedido : somarDias(diaPedido, input.dias_a_frente - 1),
+          );
     return {
       ...payloadDeHorarios(consulta, slotsDoPeriodo, input.limite ?? HORARIOS_PADRAO),
       ...(passado ?? {}),

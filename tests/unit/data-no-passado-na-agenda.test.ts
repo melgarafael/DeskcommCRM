@@ -113,6 +113,34 @@ describe("crm_find_free_slots com data no passado (#5620)", () => {
     expect(passou.proxima_ocorrencia).toBe("2027-12-30");
   });
 
+  it("período que alcança hoje não é data passada: a lista traz os horários de hoje em diante", async () => {
+    // `dia` dois dias atrás com `dias_a_frente: 7`: a janela começa em agora.
+    vi.setSystemTime(new Date("2026-12-03T18:10:37Z"));
+    const r = (await crmFindFreeSlots.handler(
+      { event_type_slug: "c", dia: "2026-12-01", dias_a_frente: 7 },
+      ctx,
+    )) as Resposta;
+    expect(r.motivo).toBeUndefined();
+    expect(r.hoje).toBeUndefined();
+  });
+
+  it("período INTEIRO no passado (o ano errado com dias_a_frente) segue com o aviso", async () => {
+    vi.setSystemTime(new Date("2026-12-03T18:10:37Z"));
+    const r = (await crmFindFreeSlots.handler(
+      { event_type_slug: "c", dia: "2026-01-09", dias_a_frente: 3 },
+      ctx,
+    )) as Resposta;
+    expect(r.motivo).toBe("data_no_passado");
+    expect(r.proxima_ocorrencia).toBe("2027-01-09");
+
+    // A borda: 01/12 + 2 dias cobre 01 e 02/12, e 02/12 é ontem.
+    const ontem = (await crmFindFreeSlots.handler(
+      { event_type_slug: "c", dia: "2026-12-01", dias_a_frente: 2 },
+      ctx,
+    )) as Resposta;
+    expect(ontem.motivo).toBe("data_no_passado");
+  });
+
   it("a ferramenta que consulta e marca diz o mesmo, e não 'horário indisponível'", async () => {
     vi.setSystemTime(new Date("2026-12-03T18:10:37Z"));
     const r = (await crmFindAndBookAppointment.handler(
