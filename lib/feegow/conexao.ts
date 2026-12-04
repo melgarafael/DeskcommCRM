@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { moduloLigado } from "@/lib/instalacao/modulos";
-import { randomId } from "@/lib/random-id";
 import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { agendaSalvaSchema, clienteFeegow, type AgendaSalva } from "./cliente";
 
@@ -13,6 +12,7 @@ export async function carregarConexao(orgId: string, db = bancoFeegow()) {
     .from("feegow_conexoes")
     .select("id,agenda,segredo_cifrado,agente_pode_agendar")
     .eq("organization_id", orgId)
+    .eq("ativa", true)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
@@ -66,33 +66,25 @@ export async function salvarConexao(
     ...preferencias,
     agente_profissional_id: profissional,
   };
-  if (!token && atual) {
+  if (!token && atual && mesmaUnidade && atual.agenda.agente_profissional_id === profissional) {
     const { data, error } = await db
       .from("feegow_conexoes")
-      .update({
-        agenda,
-        agente_pode_agendar: podeAgendar,
-        ...((!mesmaUnidade || atual.agenda.agente_profissional_id !== profissional) && {
-          id: randomId(),
-        }),
-      })
+      .update({ agenda, agente_pode_agendar: podeAgendar })
       .eq("organization_id", orgId)
       .eq("id", atual.id)
+      .eq("ativa", true)
       .select("id")
       .maybeSingle();
     if (error || !data) throw new Error("A conexão mudou durante a edição");
     return;
   }
-  const { error } = await db.from("feegow_conexoes").upsert(
-    {
-      organization_id: orgId,
-      id: randomId(),
-      agenda,
-      segredo_cifrado: segredo,
-      agente_pode_agendar: podeAgendar,
-    },
-    { onConflict: "organization_id" },
-  );
+  const { error } = await db.rpc("fn_feegow_rotacionar_conexao", {
+    p_organization_id: orgId,
+    p_id_atual: atual?.id ?? null,
+    p_agenda: agenda,
+    p_segredo_cifrado: segredo,
+    p_agente_pode_agendar: podeAgendar,
+  });
   if (error) throw error;
 }
 

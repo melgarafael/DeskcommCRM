@@ -191,7 +191,7 @@ const CODIGO_DA_RECUSA = {
   tipo_desativado: { status: 422, code: "agenda_tipo_desativado" },
   tipo_de_sistema_externo: { status: 422, code: "agenda_tipo_de_sistema_externo" },
   amigo_context_required: { status: 422, code: "agenda_amigo_context_required" },
-  feegow_context_required: { status: 422, code: "agenda_provider_unavailable" },
+  feegow_context_required: { status: 422, code: "agenda_feegow_context_required" },
   sem_responsavel: { status: 422, code: "agenda_sem_responsavel" },
   jornada_mal_configurada: { status: 422, code: "agenda_disponibilidade_invalida" },
   erro_interno: { status: 500, code: "internal_error" },

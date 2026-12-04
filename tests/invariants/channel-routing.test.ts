@@ -25,7 +25,7 @@ beforeEach(async () => {
   await query("update user_organizations set revoked_at=null,role='agent' where organization_id=$1 and user_id=any($2)", [org, [ana, bruno]]);
   await query("delete from channel_routing_policies where organization_id=$1", [org]);
   await query("update conversations set assigned_to_user_id=null,assignee_kind=null,status='open' where organization_id=$1", [org]);
-  await query("insert into attendant_availability(organization_id,user_id,is_available,capacity,schedule) values($1,$2,true,1,'{}') on conflict(organization_id,user_id) do update set is_available=true,capacity=1,capacity_unlimited=false,schedule='{}'", [org, ana]);
+  await query("insert into attendant_availability(organization_id,user_id,is_available,capacity,schedule) values($1,$2,true,1,'{}') on conflict(organization_id,user_id) do update set is_available=true,capacity=1,capacity_unlimited=false,online_any_time=false,schedule='{}'", [org, ana]);
 });
 
 describe("roteamento instalado e transacional", () => {
@@ -88,6 +88,12 @@ describe("roteamento instalado e transacional", () => {
     const pedidos = async () => (await query("select count(*)::int as n from event_log where organization_id=$1 and event_type='conversation.routing_requested' and payload->>'conversation_id'=$2", [org, conv])).rows[0].n;
     await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'", [org]);
     await query("update attendant_availability set capacity_unlimited=true where organization_id=$1 and user_id=$2", [org, ana]);
+    expect(await pedidos()).toBeGreaterThan(0);
+  });
+  it("ligar \"A qualquer hora\" acorda o rodízio, como mudar a jornada (A29)", async () => {
+    const pedidos = async () => (await query("select count(*)::int as n from event_log where organization_id=$1 and event_type='conversation.routing_requested' and payload->>'conversation_id'=$2", [org, conv])).rows[0].n;
+    await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'", [org]);
+    await query("update attendant_availability set online_any_time=true where organization_id=$1 and user_id=$2", [org, ana]);
     expect(await pedidos()).toBeGreaterThan(0);
   });
   it("alteração de jornada entre seleção e claim invalida o snapshot", async () => {

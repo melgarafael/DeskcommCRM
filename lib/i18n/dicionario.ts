@@ -604,6 +604,7 @@ export const DICIONARIO: Traducoes = {
   },
   "Tag para contato novo": { es: "Etiqueta para contacto nuevo" },
   "Sem limite": { es: "Sin límite" },
+  "A qualquer hora": { es: "A cualquier hora" },
   "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Contatos que já existem não são tocados.":
     {
       es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular o del historial de conversaciones. Los contactos que ya existen no se modifican.",
@@ -20545,6 +20546,7 @@ export const DICIONARIO: Traducoes = {
   "Referência (opcional)": { es: "Referencia (opcional)" },
   "Pagamento registrado.": { es: "Pago registrado." },
   "Pagamento registrado. A assinatura vale até {data}.": { es: "Pago registrado. La suscripción vale hasta {data}." },
+  "Pago até": { es: "Pagado hasta" },
   "Sem provedor conectado: registre a transferência ou o Pix que você recebeu. O acesso fica liberado até o fim do período pago.": { es: "Sin proveedor conectado: registre la transferencia o el Pix que recibió. El acceso queda liberado hasta el final del período pagado." },
   "Prazo concedido.": { es: "Plazo concedido." },
   "Tornar isenta": { es: "Dejar exenta" },

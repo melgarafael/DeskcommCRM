@@ -84,6 +84,7 @@ export async function agendaAuthority(
       .from("feegow_conexoes")
       .select("id")
       .eq("organization_id", org)
+      .eq("ativa", true)
       .contains("agenda", { agenda_principal: true })
       .maybeSingle();
     if (error && error.code !== "42P01" && error.code !== "PGRST205")
