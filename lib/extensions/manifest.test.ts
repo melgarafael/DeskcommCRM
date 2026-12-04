@@ -763,7 +763,7 @@ describe("o fluxo do turno no manifesto", () => {
   it("fluxo que só encerra a coleta não exige `turn.handoff`", () => {
     const soEncerra: FluxoDoTurno = {
       ...fluxoDeLaudo,
-      desfecho: { tipo: "assumir", texto: { "pt-BR": "Anotei, obrigado!", en: "Noted, thank you!" } },
+      desfecho: { tipo: "assumir", texto: { "pt-BR": "Anotei, obrigado!", es: "¡Anotado, gracias!" } },
     };
     expect(
       checkCompatibility({

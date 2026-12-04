@@ -36,14 +36,14 @@ import { nomeDaPorta, portasLegiveis } from "./portas-legiveis";
 const fluxoComEncerramento: Pick<FluxoDoTurno, "desfecho"> = {
   desfecho: {
     tipo: "assumir",
-    texto: { "pt-BR": "Anotei, obrigado!", en: "Noted, thank you!" },
+    texto: { "pt-BR": "Anotei, obrigado!", es: "¡Anotado, gracias!" },
   },
 };
 
 const fluxoComPassagem: Pick<FluxoDoTurno, "desfecho"> = {
   desfecho: {
     tipo: "passar_para_humano",
-    aviso: { "pt-BR": "Vou passar para a equipe.", en: "I will pass this to the team." },
+    aviso: { "pt-BR": "Vou passar para a equipe.", es: "Voy a pasarlo al equipo." },
   },
 };
 
