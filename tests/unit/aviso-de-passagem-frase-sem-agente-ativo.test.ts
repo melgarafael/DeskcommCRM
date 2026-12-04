@@ -57,6 +57,8 @@ const FRASE_B = "Um atendente humano já está a caminho.";
 
 /** A frase do produto para o motivo genérico, com a equipe vazia do dublê. */
 const PADRAO = textoDoAviso("outro", { total: 0, disponiveis: 0 }, CONTATO);
+/** O mesmo, para o motivo que tem frase própria (`requested_human`). */
+const PADRAO_PEDIU_HUMANO = textoDoAviso("pediu_humano", { total: 0, disponiveis: 0 }, CONTATO);
 
 type ConversaFalsa = { active_ai_agent_id: string | null; channel_session_id: string | null };
 
@@ -179,10 +181,24 @@ function banco(cenario: Cenario = {}) {
       }
 
       if (tabela === "ai_agents") {
+        // `eq("id", ...)` atende o caminho antigo (`maybeSingle`); `is()` +
+        // `await` atende a consulta de candidatos da régua nova.
+        let idDoAgente: string | null = null;
         const cadeia = {
           select: () => cadeia,
-          eq: () => cadeia,
+          eq: (coluna: string, valor: unknown) => {
+            if (coluna === "id") idDoAgente = String(valor);
+            return cadeia;
+          },
           is: () => cadeia,
+          maybeSingle: async () => {
+            if (lancarEm === "agentes") throw new Error("agentes explodiu");
+            const encontrado = agentes.find((a) => a.id === idDoAgente) ?? null;
+            return {
+              data: encontrado === null ? null : { config: encontrado.config },
+              error: erroEm === "agentes" ? falha("agentes") : null,
+            };
+          },
           then: (resolver: (v: unknown) => unknown, rejeitar?: (e: unknown) => unknown) => {
             if (lancarEm === "agentes") throw new Error("agentes explodiu");
             const resultado =
@@ -326,6 +342,6 @@ describe("fora do caminho do sentimento, nada muda", () => {
 
   it("pedido explícito de humano sem agente ativo: comportamento de hoje", async () => {
     await avisar({ agentes: [agente(AGENTE_A, FRASE_A)] }, { reason: "requested_human" });
-    expect(corpoUnico()).toBe(PADRAO);
+    expect(corpoUnico()).toBe(PADRAO_PEDIU_HUMANO);
   });
 });
