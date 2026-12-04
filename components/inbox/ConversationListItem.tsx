@@ -327,9 +327,11 @@ export function ConversationListItem({
             // SÓ AO PASSAR O PONTEIRO (#5472): a caixa em todo cartão dava à
             // coluna da lista o mesmo peso de formulário da conversa. Três
             // saídas para não esconder função de ninguém — foco de teclado
-            // (`focus-visible`), toque (abaixo do `md` não há hover) e item já
-            // marcado. `opacity` e não `hidden`: o Tab continua chegando nela.
-            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 max-md:opacity-100",
+            // (`focus-visible`), toque (`pointer-coarse`: sem ponteiro de
+            // mouse, celular e tablet) e seleção em curso (alguma conversa
+            // marcada mostra todas as caixas). `opacity` e não `hidden`: o Tab
+            // continua chegando nela.
+            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
             selecionado && "opacity-100",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             selecionado

@@ -37,8 +37,6 @@ export interface ColunaDeclarada {
   /** 1 = primeira da esquerda. Ordem de leitura, não `order` de CSS. */
   ordem: 1 | 2 | 3;
   papel: PapelDaColuna;
-  /** Rótulo do `<section>` para leitor de tela. */
-  rotulo: string;
   /**
    * A coluna só existe como coluna a partir do `xl` (abaixo é Sheet). A ordem
    * continua declarada para o painel que sobe em gaveta.
@@ -47,9 +45,9 @@ export interface ColunaDeclarada {
 }
 
 export const COLUNAS_DA_INBOX: readonly ColunaDeclarada[] = [
-  { id: "lista", ordem: 1, papel: "densa", rotulo: "Lista de conversas", somenteDesktop: false },
-  { id: "conversa", ordem: 2, papel: "dominante", rotulo: "Conversa", somenteDesktop: false },
-  { id: "ficha", ordem: 3, papel: "secundaria", rotulo: "Painel do contato", somenteDesktop: true },
+  { id: "lista", ordem: 1, papel: "densa", somenteDesktop: false },
+  { id: "conversa", ordem: 2, papel: "dominante", somenteDesktop: false },
+  { id: "ficha", ordem: 3, papel: "secundaria", somenteDesktop: true },
 ] as const;
 
 /**
