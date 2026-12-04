@@ -19,4 +19,11 @@ comment on column public.automation_rule_runs.last_seen_at is
 create index if not exists idx_automation_rule_runs_rule_last_seen
   on public.automation_rule_runs (organization_id, rule_id, last_seen_at desc nulls last);
 
+-- A timeline da organização (aba Atividade, `GET /automation-rules/runs`)
+-- também ordena por esta coluna, sem filtro de regra: o índice acima não a
+-- serve, e sem este ela ordenaria todas as execuções da organização a cada
+-- carga da tela.
+create index if not exists idx_automation_rule_runs_org_last_seen
+  on public.automation_rule_runs (organization_id, last_seen_at desc nulls last);
+
 notify pgrst, 'reload schema';

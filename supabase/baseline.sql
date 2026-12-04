@@ -86438,6 +86438,41 @@ notify pgrst, 'reload schema';
 -- (uma constraint, um bloco: `tests/unit/baseline-constraint-reconstruida.test.ts`);
 -- este bloco só registra a migration. Não há coluna, função nem índice novo.
 
+-- ---- batimento da espera de automação (migration 9594, #5278) ----
+-- manifest: **`automation_rule_runs.last_seen_at` — o batimento da espera viva (#5278).** Desde o #5099 a espera de uma regra para o mesmo evento é UMA linha: `created_at` é desde quando ela espera e `retry_at` é a próxima rechecagem; sem batimento, a lista ordenada por `created_at` afunda a espera longa e viva atrás das execuções novas. A coluna nasce SEM DEFAULT (default `now()` reescreveria o histórico) e o backfill copia `created_at` das linhas antigas; a rechecagem atualiza `last_seen_at` na MESMA escrita. Espelho no `baseline.sql`, idempotente.
+--
+-- Aditiva e retrocompatível: base que ainda não aplicou a migration tem a
+-- coluna nula, e a leitura da lista cai para `created_at`. Fica antes da
+-- cascata da 9243, como todo bloco novo do apêndice. Gate:
+-- app/api/v1/automation-rules/[id]/runs/route.test.ts e
+-- lib/automation/batimento-da-espera.test.ts.
+
+alter table public.automation_rule_runs
+  add column if not exists last_seen_at timestamptz;
+
+-- Sem DEFAULT de propósito: `add column ... default now()` carimbaria o INSTANTE
+-- da migration em todo o histórico, e uma execução de três meses atrás passaria
+-- a parecer de agora. A linha antiga recebe o único valor que ela de fato
+-- conhece: quando nasceu.
+update public.automation_rule_runs
+   set last_seen_at = created_at
+ where last_seen_at is null;
+
+comment on column public.automation_rule_runs.last_seen_at is
+  'Quando esta linha foi vista pela última vez (#5278). Na espera consolidada (#5099), avança a cada rechecagem, junto com `retry_at` — created_at continua sendo desde quando a regra espera. Nas demais, o instante da execução. NULL só em base que ainda não aplicou esta migration (a leitura cai para created_at).';
+
+create index if not exists idx_automation_rule_runs_rule_last_seen
+  on public.automation_rule_runs (organization_id, rule_id, last_seen_at desc nulls last);
+
+-- A timeline da organização (aba Atividade, `GET /automation-rules/runs`)
+-- também ordena por esta coluna, sem filtro de regra: o índice acima não a
+-- serve, e sem este ela ordenaria todas as execuções da organização a cada
+-- carga da tela.
+create index if not exists idx_automation_rule_runs_org_last_seen
+  on public.automation_rule_runs (organization_id, last_seen_at desc nulls last);
+
+notify pgrst, 'reload schema';
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -93130,34 +93165,6 @@ create trigger trg_conversation_apply_channel_sector
 before insert or update of status on public.conversations
 for each row
 execute function public.fn_conversation_apply_channel_sector();
-
-notify pgrst, 'reload schema';
-
--- ---- batimento da espera de automação (migration 9594, #5278) ----
--- manifest: **`automation_rule_runs.last_seen_at` — o batimento da espera viva (#5278).** Desde o #5099 a espera de uma regra para o mesmo evento é UMA linha: `created_at` é desde quando ela espera e `retry_at` é a próxima rechecagem; sem batimento, a lista ordenada por `created_at` afunda a espera longa e viva atrás das execuções novas. A coluna nasce SEM DEFAULT (default `now()` reescreveria o histórico) e o backfill copia `created_at` das linhas antigas; a rechecagem atualiza `last_seen_at` na MESMA escrita. Espelho no `baseline.sql`, idempotente.
---
--- Aditiva e retrocompatível: base que ainda não aplicou a migration tem a
--- coluna nula, e a leitura da lista cai para `created_at`. Não cria função:
--- pode ficar depois da VARREDURA anon. Gate:
--- app/api/v1/automation-rules/[id]/runs/route.test.ts e
--- lib/automation/batimento-da-espera.test.ts.
-
-alter table public.automation_rule_runs
-  add column if not exists last_seen_at timestamptz;
-
--- Sem DEFAULT de propósito: `add column ... default now()` carimbaria o INSTANTE
--- da migration em todo o histórico, e uma execução de três meses atrás passaria
--- a parecer de agora. A linha antiga recebe o único valor que ela de fato
--- conhece: quando nasceu.
-update public.automation_rule_runs
-   set last_seen_at = created_at
- where last_seen_at is null;
-
-comment on column public.automation_rule_runs.last_seen_at is
-  'Quando esta linha foi vista pela última vez (#5278). Na espera consolidada (#5099), avança a cada rechecagem, junto com `retry_at` — created_at continua sendo desde quando a regra espera. Nas demais, o instante da execução. NULL só em base que ainda não aplicou esta migration (a leitura cai para created_at).';
-
-create index if not exists idx_automation_rule_runs_rule_last_seen
-  on public.automation_rule_runs (organization_id, rule_id, last_seen_at desc nulls last);
 
 notify pgrst, 'reload schema';
 
