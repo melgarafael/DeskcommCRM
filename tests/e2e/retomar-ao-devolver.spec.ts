@@ -40,6 +40,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { esperarARevelacaoNasCargas, test, expect, type Browser, type Page } from "./helpers/test";
 import { loginComoAdmin, lerCreds, type CredsE2E } from "./helpers/login-admin";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 import { carregarEnvLocal, credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 
 const EVIDENCIA = path.join(process.cwd(), "evidence", "retomar-ao-devolver");
@@ -130,6 +131,8 @@ const interruptor = () => pagina.getByRole("switch", { name: "Continuar a conver
 
 async function abrirAgente(): Promise<void> {
   await pagina.goto(`/app/ai/agents/${agentId}`);
+  // O gatilho fica no modo avançado (doc 434).
+  await abrirConfiguracoesAvancadas(pagina);
   await expect(pagina.getByText("Quando ele entra em ação")).toBeVisible({ timeout: ESPERA });
   await interruptor().scrollIntoViewIfNeeded();
 }
