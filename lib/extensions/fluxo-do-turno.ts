@@ -36,10 +36,18 @@
  *
  * ─── Idioma: declarado, e o gatilho é estreito (item 5) ────────────────────
  *
- * O consumidor real fala inglês e híndi. O manifesto aceitava só `pt-BR` e `es`
- * — nota do mantenedor no #3076 —, e por isso os TEXTOS aqui têm vocabulário
- * próprio (`IDIOMAS_DO_TURNO`), com `pt-BR` obrigatório como recuo. Mensagem em
- * idioma fora da lista declarada vai para a IA: a extensão não tenta adivinhar.
+ * O turno fala os idiomas que o PRODUTO serve, e nenhum outro: `IDIOMAS_DO_TURNO`
+ * é DERIVADO de `REGISTRO_DE_IDIOMAS` (`lib/i18n/registro.ts`, "o único lugar onde
+ * um idioma existe") — os de nível `completo`, hoje `pt-BR` e `es`. Um segundo
+ * registro, escrito à mão aqui, já respondeu em idiomas que o produto não tem
+ * (`en`, `hi`, `hi-Latn`) e abriu um gatilho estrangeiro para cada anglicismo de
+ * uma frase brasileira casar. Sem gatilho fora de pt-BR/es, errar o idioma deixa
+ * de ser visível ao cliente: o pior caso é a IA responder. O fluxo em inglês e
+ * híndi do #3063 está guardado em `extensoes/fatias/`, à espera de o idioma
+ * entrar no registro com nível que aparece e mantenedor.
+ *
+ * `pt-BR` é obrigatório como recuo. Mensagem em idioma fora da lista declarada
+ * vai para a IA: a extensão não tenta adivinhar.
  *
  * O gatilho carrega o IDIOMA junto (`{ idioma, texto }`). Sem isso, "report"
  * casaria dentro de uma frase em português — o defeito que a nota do mantenedor
@@ -51,13 +59,33 @@
  */
 import { z } from "zod";
 
+import { REGISTRO_DE_IDIOMAS, type IdiomaDoRegistro } from "@/lib/i18n/registro";
+
+/** Um idioma do registro com nível `completo`: o produto o serve em toda frase. */
+type IdiomaCompleto = Extract<IdiomaDoRegistro, { nivel: "completo" }>;
+
 /**
- * Os idiomas que um fluxo pode cobrir. Lista FECHADA e espelha o que o produto
- * sabe detectar (`idiomaDaMensagem` abaixo): incluir um idioma aqui sem detector
- * faria o fluxo nunca disparar naquele idioma, o que é pior que recusar o pacote.
+ * Os idiomas que um fluxo pode cobrir: os `completo` do registro, e só eles.
+ * Promover um idioma no registro o traz para cá sem tocar neste arquivo; o
+ * compilador então cobra o vocabulário dele em `PALAVRAS_DO_IDIOMA` — um idioma
+ * sem detector faria o fluxo nunca disparar nele, o que é pior que recusar o pacote.
  */
-export const IDIOMAS_DO_TURNO = ["pt-BR", "es", "en", "hi", "hi-Latn"] as const;
-export type IdiomaDoTurno = (typeof IDIOMAS_DO_TURNO)[number];
+export type IdiomaDoTurno = IdiomaCompleto["codigo"];
+
+function ehCompleto(idioma: IdiomaDoRegistro): idioma is IdiomaCompleto {
+  return idioma.nivel === "completo";
+}
+
+function idiomasDoTurno(): readonly [IdiomaDoTurno, ...IdiomaDoTurno[]] {
+  const [primeiro, ...resto] = REGISTRO_DE_IDIOMAS.filter(ehCompleto).map((idioma) => idioma.codigo);
+  // Inalcançável enquanto o pt-BR for `completo` (o `satisfies` do recuo abaixo
+  // quebra a compilação antes); a tupla não-vazia é o que o `z.enum` exige.
+  if (primeiro === undefined) throw new Error("REGISTRO_DE_IDIOMAS sem idioma completo");
+  return [primeiro, ...resto];
+}
+
+/** A lista em tempo de execução, na ordem do registro. Mesma fonte do tipo. */
+export const IDIOMAS_DO_TURNO: readonly [IdiomaDoTurno, ...IdiomaDoTurno[]] = idiomasDoTurno();
 
 /** O idioma do recuo: todo texto do fluxo tem `pt-BR`, e a instalação fala pt-BR. */
 export const IDIOMA_DE_RECUO = "pt-BR" as const satisfies IdiomaDoTurno;
@@ -78,13 +106,12 @@ export const LIMITES_DO_FLUXO = {
   tetoDeTurnosSemProgresso: 5,
 } as const;
 
-/** Textos localizados do FLUXO: `pt-BR` obrigatório, um opcional por idioma coberto. */
-export type TextoDoFluxo = {
-  "pt-BR": string;
-  es?: string;
-  en?: string;
-  hi?: string;
-  "hi-Latn"?: string;
+/**
+ * Textos localizados do FLUXO: `pt-BR` obrigatório, um opcional por idioma
+ * coberto. Derivado de `IdiomaDoTurno`: nenhuma chave de idioma escrita à mão.
+ */
+export type TextoDoFluxo = { readonly [I in typeof IDIOMA_DE_RECUO]: string } & {
+  readonly [I in Exclude<IdiomaDoTurno, typeof IDIOMA_DE_RECUO>]?: string;
 };
 
 export interface CondicaoDeOpcao {
@@ -152,22 +179,21 @@ function textoSchema(maxCharacters: number) {
     });
 }
 
-/** Textos do fluxo: mesmas chaves do `TextoDoFluxo`, todas opcionais menos pt-BR. */
-function textoDoFluxoSchema(maxCharacters: number) {
+/**
+ * Textos do fluxo: mesmas chaves do `TextoDoFluxo`, todas opcionais menos pt-BR,
+ * geradas da mesma lista. `.strict()` recusa texto em idioma que o turno não serve.
+ */
+function textoDoFluxoSchema(maxCharacters: number): z.ZodType<TextoDoFluxo> {
   const texto = textoSchema(maxCharacters);
-  return z
-    .object({
-      "pt-BR": texto,
-      es: texto.optional(),
-      en: texto.optional(),
-      hi: texto.optional(),
-      "hi-Latn": texto.optional(),
-    })
-    .strict();
+  const forma = Object.fromEntries(
+    IDIOMAS_DO_TURNO.map((idioma) => [idioma, idioma === IDIOMA_DE_RECUO ? texto : texto.optional()]),
+  );
+  return z.object(forma).strict() as unknown as z.ZodType<TextoDoFluxo>;
 }
 
 function temTextoEm(texto: TextoDoFluxo, idioma: IdiomaDoTurno): boolean {
-  return typeof texto[idioma] === "string" && texto[idioma]!.trim() !== "";
+  const valor = texto[idioma];
+  return typeof valor === "string" && valor.trim() !== "";
 }
 
 const termosLiteraisSchema = z.array(textoSchema(LIMITES_DO_FLUXO.gatilhoCharacters)).min(1).max(32);
@@ -335,10 +361,12 @@ function tokens(texto: string): string[] {
 }
 
 /**
- * As palavras de cada idioma que o detector conhece. Lista curta de propósito:
+ * As palavras de cada idioma que o detector conhece. `Record<IdiomaDoTurno, …>`:
+ * um idioma promovido no registro só compila com o vocabulário dele aqui.
+ * Lista curta de propósito:
  * ela decide ENTRE ASSUMIR E DEIXAR A IA RESPONDER, e errar para o lado da IA é
  * o erro barato (o cliente é atendido do mesmo jeito). Palavras que existem nos
- * três idiomas ("por", "como", "esta") ficam FORA: elas somam para dois lados e
+ * dois idiomas ("por", "como", "esta") ficam FORA: elas somam para dois lados e
  * transformam o empate em sorteio.
  *
  * O mesmo vale para FALSO AMIGO do português numa lista de outro idioma: uma
@@ -359,24 +387,18 @@ const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
     "nao", "sim", "voce", "obrigado", "obrigada", "meu", "minha", "laudo", "exame",
     "quero", "preciso", "favor", "qual", "onde", "quando", "estou", "meus", "minhas",
     "resultado", "doutor", "dra", "consulta", "marcado", "pronto", "sabado", "ainda",
+    // Classe fechada do português (artigos, contrações, auxiliares, cortesia): é o
+    // que pesa contra um anglicismo de cortesia numa frase brasileira ("hello, o
+    // report ja ta ready?"). Nenhuma delas existe na lista do es.
+    "o", "os", "do", "da", "dos", "das", "na", "nas", "ao", "aos", "em", "com", "sem", "pelo",
+    "pela", "num", "numa", "um", "uma", "ja", "ta", "tudo", "bem", "muito", "mais", "pra", "cade",
+    "oi", "ola", "bom", "boa", "entao", "agora", "hoje", "amanha", "ate", "quanto", "quantos",
+    "voces", "posso", "pode", "podem", "tem", "temos", "foi", "deu", "sai", "saiu", "vou", "vai",
+    "fazer", "faz", "fala", "falar", "falou", "gostaria", "mandei",
   ],
   es: [
     "hola", "gracias", "mi", "mis", "quiero", "necesito", "favor", "cual", "donde",
     "cuando", "listo", "resultado", "examen", "doctor", "consulta", "sabado",
-  ],
-  en: [
-    "the", "is", "my", "please", "thanks", "thank", "you", "know", "ready", "hello",
-    "can", "where", "when", "what", "report", "need", "want", "results",
-    "doctor", "appointment", "available", "open", "saturday", "still", "yet",
-  ],
-  hi: [],
-  "hi-Latn": [
-    "hai", "kya", "kaise", "kab", "kahan", "dhanyavad", "namaste", "aap",
-    "mujhe", "chahiye", "taiyar", "report", "result", "doctor", "gaya", "miltajulta",
-    // Escrita latina do #3063: frases curtas também precisam distinguir-se do inglês.
-    "hain", "hoon", "karna", "kar", "hua", "hoga", "mere", "meri", "tum", "nahi", "nahin",
-    "batao", "kitna", "kitne", "jaldi", "abhi", "lekin", "accha", "theek", "dena",
-    "milegi", "milega",
   ],
 };
 
@@ -387,13 +409,13 @@ const DIACRITICOS_DO_PT = /[ãõçÃÕÇ]/;
  * O idioma provável da mensagem, por escrito. `null` = não deu para saber — e
  * quem chama trata `null` como "não é comigo" (a IA responde).
  *
- * Três sinais, em ordem: escrita devanágari é híndi; til/cedilha é português;
- * senão, a contagem de palavras funcionais de cada idioma. Empate é `null`, e o
- * empate é FREQUENTE de propósito ("report" existe em en e hi) — desempatar por
- * ordem de lista faria o fluxo disparar em conversa que não é dele.
+ * Três sinais, em ordem: escrita devanágari não é idioma do turno (`null`);
+ * til/cedilha é português; senão, a contagem de palavras funcionais de cada
+ * idioma. Empate é `null` — desempatar por ordem de lista faria o fluxo
+ * disparar em conversa que não é dele.
  */
 export function idiomaDaMensagem(texto: string): IdiomaDoTurno | null {
-  if (/[\u0900-\u097f]/.test(texto)) return "hi";
+  if (/[\u0900-\u097f]/.test(texto)) return null;
   if (DIACRITICOS_DO_PT.test(texto)) return "pt-BR";
   const palavras = tokens(texto);
   if (palavras.length === 0) return null;

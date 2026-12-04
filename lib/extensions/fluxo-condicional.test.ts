@@ -88,9 +88,9 @@ describe("coleta declarativa com opção finita, sem motor ou código do pacote"
     });
   });
 
-  it("hinglish usa escrita latina e o devanágari continua híndi", () => {
-    expect(idiomaDaMensagem("mera report kab milegi")).toBe("hi-Latn");
-    expect(idiomaDaMensagem("मेरा रिपोर्ट कहाँ है")).toBe("hi");
+  it("hinglish e devanágari não são idioma do turno: o detector devolve null e a IA responde", () => {
+    expect(idiomaDaMensagem("mera report kab milegi")).toBeNull();
+    expect(idiomaDaMensagem("मेरा रिपोर्ट कहाँ है")).toBeNull();
   });
   it("gatilho com marcador de intenção não captura menção ao assunto sem pedido de status", () => {
     const fluxo = parseFluxoDoTurno({ ...declaracao(),

@@ -14,9 +14,12 @@ import { gatilhoQueCasou, idiomaDaMensagem, parseFluxoDoTurno } from "@/lib/exte
  * Foi o que o Verificador mediu com o pacote real: "me manda o report de vendas de 5 mil" dava
  * hi-Latn por causa de "mil", e o cliente recebia "Yeh report kis service ki hai?".
  *
- * Dois corpos fechados, e nenhum basta sozinho:
- *  - pt-BR: nunca hi-Latn nem es. Esvaziar as listas passaria aqui;
- *  - legítimas de hi-Latn e es: continuam detectadas. Manter os falsos amigos passaria aqui.
+ * Desde a S1a round 3 (V5), o turno só fala os idiomas `completo` de `REGISTRO_DE_IDIOMAS`
+ * (pt-BR e es): o híndi latino e o inglês não são mais detectados, e o fluxo do #3063 nesses
+ * idiomas está guardado em `extensoes/fatias/`. A cerca continua com dois corpos fechados:
+ *  - pt-BR: nunca es. Esvaziar a lista do es passaria aqui;
+ *  - legítimas de es: continuam detectadas. Manter os falsos amigos passaria aqui.
+ * E o híndi latino que o #3063 pedia agora vai para a IA (`null`), nunca para outro idioma.
  */
 
 const PT_BR: readonly string[] = [
@@ -80,10 +83,8 @@ const pacote = JSON.parse(
 const fluxo = parseFluxoDoTurno(pacote.contributions.turn_flow);
 
 describe("o detector de idioma não toma frase brasileira por outro idioma", () => {
-  it.each(PT_BR)("pt-BR: %s — nem hi-Latn nem es", (frase) => {
-    const idioma = idiomaDaMensagem(frase);
-    expect(idioma).not.toBe("hi-Latn");
-    expect(idioma).not.toBe("es");
+  it.each(PT_BR)("pt-BR: %s — nunca es", (frase) => {
+    expect(idiomaDaMensagem(frase)).not.toBe("es");
   });
 
   it.each(PT_BR)("pt-BR: %s — o pacote real não engaja em outro idioma", (frase) => {
@@ -93,50 +94,46 @@ describe("o detector de idioma não toma frase brasileira por outro idioma", () 
   });
 });
 
-describe("a limpeza não esvaziou o que o #3063 pediu", () => {
-  it.each(HI_LATN)("hi-Latn legítimo continua detectado: %s", (frase) => {
-    expect(idiomaDaMensagem(frase)).toBe("hi-Latn");
+describe("a limpeza não esvaziou o espanhol, e o híndi latino vai para a IA", () => {
+  it.each(HI_LATN)("hi-Latn não é idioma do turno: %s → null", (frase) => {
+    expect(idiomaDaMensagem(frase)).toBeNull();
   });
 
   it.each(ES)("es legítimo continua detectado: %s", (frase) => {
     expect(idiomaDaMensagem(frase)).toBe("es");
   });
 
-  it("o pacote real ainda engaja no híndi latino e no espanhol legítimos", () => {
-    expect(gatilhoQueCasou(fluxo, "report kab milega", "hi-Latn")).not.toBeNull();
+  it("o pacote real ainda engaja no espanhol legítimo", () => {
     expect(gatilhoQueCasou(fluxo, "mi informe esta listo?", "es")).not.toBeNull();
   });
 });
 
 /**
- * O que a decisão do Arquiteto mediu, frase a frase, INCLUSIVE O CUSTO ACEITO. Um `null` aqui é
- * de propósito: a frase curta cai para a IA (o erro barato) para que a frase brasileira não
- * engaje o fluxo em outro idioma (o defeito). Quem "consertar" um destes `null` devolvendo o
- * token à lista reabre o falso amigo.
+ * O medido, frase a frase, INCLUSIVE O CUSTO ACEITO. Um `null` aqui é de propósito: a frase cai
+ * para a IA (o erro barato). Com o V5, o inglês e o híndi latino são `null` porque o turno não
+ * os serve, e as frases brasileiras com "report" passam a ser pt-BR pela classe fechada do
+ * português ("o", "do", "ja") — sem engajar, porque o gatilho pt-BR é `laudo`, não `report`.
  */
 const MEDIDO: readonly (readonly [frase: string, idioma: string | null])[] = [
-  // "status" saiu do en.
-  ["status do report", null],
-  ["qual o status do report", null],
-  ["status do laudo", "pt-BR"], // ganho: o gatilho pt-BR `laudo` passa a poder engajar
-  ["what is the status of my report", "en"],
-  ["is my report ready?", "en"],
+  ["status do report", "pt-BR"],
+  ["qual o status do report", "pt-BR"],
+  ["status do laudo", "pt-BR"], // o gatilho pt-BR `laudo` engaja (abaixo)
+  ["what is the status of my report", null],
+  ["is my report ready?", null],
   ["report status?", null], // custo aceito
   ["status?", null], // custo aceito
-  // "mila" saiu do hi-Latn.
-  ["mila mandou o report", null],
-  ["a mila ja mandou?", null],
-  ["mujhe report mila", "hi-Latn"],
-  ["report kab milega", "hi-Latn"],
-  ["report taiyar hai?", "hi-Latn"],
+  ["mila mandou o report", "pt-BR"],
+  ["a mila ja mandou?", "pt-BR"],
+  ["mujhe report mila", null],
+  ["report kab milega", null],
+  ["report taiyar hai?", null],
   ["report mila?", null], // custo aceito
-  // "mili" saiu do hi-Latn pela mesma régua: "mili mandou o report" dava hi-Latn E o gatilho casava.
-  ["mili mandou o report", null],
-  ["mujhe report mili", "hi-Latn"],
+  ["mili mandou o report", "pt-BR"],
+  ["mujhe report mili", null],
   ["report mili?", null], // custo aceito
 ];
 
-describe("status, mila e mili: o medido, com o custo aceito escrito", () => {
+describe("status, mila e mili: o medido no V5, com o custo aceito escrito", () => {
   it.each(MEDIDO)("%s → %s", (frase, esperado) => {
     expect(idiomaDaMensagem(frase)).toBe(esperado);
   });

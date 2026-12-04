@@ -661,24 +661,23 @@ describe("catálogo e artefato", () => {
  *   1. `turn_flow` sem `turn.send` ⇒ incompatível;
  *   2. desfecho de passagem sem `turn.handoff` ⇒ incompatível;
  *   3. permissão de turno declarada SEM fluxo ⇒ incompatível (não anunciar o que não existe);
- *   4. o fluxo tem vocabulário e idiomas PRÓPRIOS (en e hi inclusos) — a nota do mantenedor sobre
- *      o idioma do consumidor real, sem esticar o `LocalizedText` da vitrine.
+ *   4. o fluxo tem vocabulário de textos PRÓPRIO, sem esticar o `LocalizedText` da vitrine; os
+ *      idiomas dele são os `completo` de `REGISTRO_DE_IDIOMAS` (hoje pt-BR e es) — idioma que o
+ *      produto não serve é recusado no parse, inclusive como texto.
  */
 const fluxoDeLaudo: FluxoDoTurno = {
   id: "laudo",
-  idiomas: ["pt-BR", "en", "hi"],
+  idiomas: ["pt-BR", "es"],
   gatilhos: [
     { idioma: "pt-BR", texto: "laudo" },
-    { idioma: "en", texto: "my report" },
-    { idioma: "hi", texto: "रिपोर्ट" },
+    { idioma: "es", texto: "mi informe" },
   ],
   perguntas: [
     {
       campo: "exame",
       texto: {
         "pt-BR": "Qual é o tipo de exame?",
-        en: "Which exam is it?",
-        hi: "कौन सा परीक्षण है?",
+        es: "¿Qué examen es?",
       },
     },
   ],
@@ -686,8 +685,7 @@ const fluxoDeLaudo: FluxoDoTurno = {
     tipo: "passar_para_humano",
     aviso: {
       "pt-BR": "Vou passar para a equipe.",
-      en: "I will pass this to the team.",
-      hi: "मैं इसे टीम को भेज रहा हूँ।",
+      es: "Lo paso al equipo.",
     },
   },
 };

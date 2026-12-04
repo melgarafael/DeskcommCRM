@@ -1,0 +1,114 @@
+{
+  "_fatia": "consulta-de-laudos — fluxo em inglês e híndi (en, hi, hi-Latn)",
+  "_nao_e_pacote": "Nenhum carregador lê este arquivo: fica fora de extensoes/pacotes/ e fora do catálogo. É conteúdo guardado, não publicado.",
+  "_autoria": "Fluxo de consulta de laudo de @guptasp82-jpg (PR #3063, commit 044af6d400ed8c0272d9b45550f7bc53960c8bcd), adaptado ao vocabulário do turno nos commits do #3477.",
+  "_condicao_de_entrada": "Cada idioma entra no pacote quando estiver em lib/i18n/registro.ts (REGISTRO_DE_IDIOMAS) com nível `completo` e mantenedor. Hoje: `en` está em_construcao sem mantenedor; `hi` e `hi-Latn` não existem no registro.",
+  "_onde_entra": "Os gatilhos voltam para contributions.turn_flow.gatilhos, o código entra em contributions.turn_flow.idiomas e cada texto volta ao objeto de texto do caminho indicado em `textos`.",
+  "pacote": "deskcomm/consulta-de-laudos",
+  "idiomas": [
+    "en",
+    "hi",
+    "hi-Latn"
+  ],
+  "gatilhos": [
+    {
+      "idioma": "en",
+      "texto": "report",
+      "com_um_de": [
+        "ready",
+        "status",
+        "available",
+        "download",
+        "when",
+        "where",
+        "got",
+        "received",
+        "receive",
+        "check",
+        "checking"
+      ]
+    },
+    {
+      "idioma": "hi",
+      "texto": "रिपोर्ट",
+      "com_um_de": [
+        "कब",
+        "तैयार",
+        "कहाँ",
+        "मिल",
+        "स्टेटस",
+        "चेक"
+      ]
+    },
+    {
+      "idioma": "hi",
+      "texto": "परिणाम",
+      "com_um_de": [
+        "कब",
+        "तैयार",
+        "कहाँ",
+        "मिल",
+        "स्टेटस",
+        "चेक"
+      ]
+    },
+    {
+      "idioma": "hi-Latn",
+      "texto": "report",
+      "com_um_de": [
+        "kab",
+        "kahan",
+        "mil",
+        "mila",
+        "mili",
+        "milega",
+        "milegi",
+        "taiyar",
+        "tayyar",
+        "check",
+        "kitni"
+      ]
+    },
+    {
+      "idioma": "hi-Latn",
+      "texto": "miltajulta"
+    }
+  ],
+  "textos": {
+    "perguntas.categoria.texto": {
+      "en": "Which service is this report for? 1) Pathology test  2) Biopsy  3) Radiology (Ultrasound, 2D Echo, TMT, ECG)",
+      "hi": "यह रिपोर्ट किस सेवा की है? 1) पैथोलॉजी टेस्ट  2) बायोप्सी  3) रेडियोलॉजी (अल्ट्रासाउंड, 2D इको, TMT, ECG)",
+      "hi-Latn": "Yeh report kis service ki hai? 1) Pathology test  2) Biopsy  3) Radiology (Ultrasound, 2D Echo, TMT, ECG)"
+    },
+    "perguntas.nome.texto": {
+      "en": "Patient name, as on the registration?",
+      "hi": "मरीज़ का नाम?",
+      "hi-Latn": "Patient ka naam?"
+    },
+    "perguntas.data-cirurgia.texto": {
+      "en": "Date of surgery?",
+      "hi": "ऑपरेशन की तारीख?",
+      "hi-Latn": "Operation ki date?"
+    },
+    "perguntas.medico.texto": {
+      "en": "Doctor's name or hospital name?",
+      "hi": "डॉक्टर का नाम या अस्पताल का नाम?",
+      "hi-Latn": "Doctor ka naam ya hospital ka naam?"
+    },
+    "perguntas.data-exame.texto": {
+      "en": "Date of the test?",
+      "hi": "टेस्ट की तारीख?",
+      "hi-Latn": "Test ki date?"
+    },
+    "perguntas.exame.texto": {
+      "en": "Which test? (Ultrasound, 2D Echo, TMT or ECG)",
+      "hi": "कौन-सा टेस्ट? (अल्ट्रासाउंड, 2D इको, TMT या ECG)",
+      "hi-Latn": "Kaunsa test? (Ultrasound, 2D Echo, TMT ya ECG)"
+    },
+    "desfecho.aviso": {
+      "en": "Your report status needs a manual check at the lab. I am passing this to a colleague at the front desk now.",
+      "hi": "रिपोर्ट की स्थिति लैब में चेक करनी होगी। मैं यह जानकारी अभी डेस्क के सहयोगी को भेज रहा हूँ।",
+      "hi-Latn": "Report ka status lab mein manual check karna hoga. Main yeh abhi desk ke colleague ko bhej raha hoon."
+    }
+  }
+}

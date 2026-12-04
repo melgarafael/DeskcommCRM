@@ -8,7 +8,9 @@ import { ExtensionError } from "./errors";
 import { aceitePendente, motivoDeRecusaDoTurno } from "./aceite-do-turno";
 import { decidirDoFluxo, type EstadoDoFluxo, type FluxoDoTurno } from "./fluxo-do-turno";
 
-// Consumidor real de #3076, preservando os ramos de #3063 (@guptasp82-jpg).
+// Consumidor real de #3076, preservando os ramos de #3063 (@guptasp82-jpg). As jornadas
+// estão em pt-BR: o turno serve só os idiomas `completo` do registro (pt-BR e es), e o
+// fluxo en/hi do #3063 está guardado em `extensoes/fatias/consulta-de-laudos-en-hi.json`.
 const catalogo = parseCatalog(new Uint8Array(readFileSync(join(process.cwd(), "extensoes/catalogo.json"))));
 const entrada = catalogo.entries.find((item) => item.name === "consulta-de-laudos");
 if (!entrada) throw new Error("Consumidor real ausente do catálogo");
@@ -68,12 +70,14 @@ describe("o artefato publicado é o consumidor, sem trocar permissões da identi
 
 describe("ramos do laudo: patologia entrega; biópsia e radiologia coletam só pendências", () => {
   it("patologia passa imediatamente, sem perguntar nome, data ou médico", () => {
-    expect(decidir("Is my blood report ready?")).toMatchObject({ acao: "passar", campos: { categoria: "patologia" } });
+    expect(decidir("Meu laudo de sangue está pronto?")).toMatchObject({ acao: "passar", campos: { categoria: "patologia" } });
   });
 
   it("biópsia coleta nome, data de cirurgia e médico, uma pergunta por vez", () => {
-    const { bolhas, ultimo } = jornada(["Where is my biopsy report?", "Pessoa Sintética", "12/10/2026", "Dr. Sen"]);
-    expect(bolhas.slice(0, 3)).toEqual(["Patient name, as on the registration?", "Date of surgery?", "Doctor's name or hospital name?"]);
+    const { bolhas, ultimo } = jornada(["Onde está o laudo da biópsia?", "Pessoa Sintética", "12/10/2026", "Dr. Sen"]);
+    expect(bolhas.slice(0, 3)).toEqual([
+      "Qual é o nome do paciente, como no registro?", "Qual é a data da cirurgia?", "Qual é o nome do médico ou hospital?",
+    ]);
     expect(ultimo).toMatchObject({ acao: "passar", campos: {
       categoria: "biopsia", nome: "Pessoa Sintética", "data-cirurgia": "12/10/2026", medico: "Dr. Sen",
     } });
@@ -83,7 +87,7 @@ describe("ramos do laudo: patologia entrega; biópsia e radiologia coletam só p
   });
 
   it("data e médico informados na entrada não são perguntados outra vez", () => {
-    const { bolhas, ultimo } = jornada(["Is my biopsy report ready? 12/10/2026 Dr. Sen", "Pessoa Sintética"]);
+    const { bolhas, ultimo } = jornada(["O laudo da biópsia está pronto? 12/10/2026 Dr. Sen", "Pessoa Sintética"]);
     expect(bolhas).toHaveLength(2); // nome + aviso da passagem; sem repetir data ou médico.
     expect(ultimo).toMatchObject({ acao: "passar", campos: {
       categoria: "biopsia", nome: "Pessoa Sintética", "data-cirurgia": "12/10/2026", medico: "Dr. Sen",
@@ -91,7 +95,7 @@ describe("ramos do laudo: patologia entrega; biópsia e radiologia coletam só p
   });
 
   it("radiologia reaproveita os dados explícitos juntos e não pede médico", () => {
-    const { bolhas, ultimo } = jornada(["Where is my radiology report?", "Pessoa Sintética, 12/10/2026, test: ECG"]);
+    const { bolhas, ultimo } = jornada(["Onde está o laudo da radiologia?", "Pessoa Sintética, 12/10/2026, exame: ECG"]);
     expect(bolhas).toHaveLength(2);
     expect(ultimo).toMatchObject({ acao: "passar", campos: {
       categoria: "radiologia", nome: "Pessoa Sintética", "data-exame": "12/10/2026", exame: "ECG",
@@ -102,7 +106,7 @@ describe("ramos do laudo: patologia entrega; biópsia e radiologia coletam só p
   });
 
   it("sem categoria confiável pergunta a opção e a escolha 1 passa sem coleta pessoal", () => {
-    const { bolhas, ultimo } = jornada(["Where is my report?", "1"]);
+    const { bolhas, ultimo } = jornada(["Onde está o meu laudo?", "1"]);
     expect(bolhas).toHaveLength(2);
     expect(ultimo).toMatchObject({ acao: "passar", campos: { categoria: "patologia" } });
   });
@@ -112,34 +116,40 @@ describe("idiomas, intenção e saídas sem prender a conversa", () => {
   it.each([
     ["Meu laudo está pronto?", "De qual serviço é o laudo?"],
     ["¿Mi informe está listo?", "¿De qué servicio es el informe?"],
-    ["मेरा रिपोर्ट कहाँ है", "यह रिपोर्ट किस सेवा की है?"],
-    ["mera report kab milegi", "Yeh report kis service ki hai?"],
-    ["report milegi", "Yeh report kis service ki hai?"],
-    ["mujhe report mila", "Yeh report kis service ki hai?"],
   ])("%s usa o idioma declarado", (texto, inicio) => {
     const d = decidir(texto);
     expect(d.acao).toBe("perguntar");
     if (d.acao === "perguntar") expect(d.texto.startsWith(inicio)).toBe(true);
   });
 
+  // O que o #3063 pedia em inglês e híndi não engaja mais: o turno não serve esses idiomas
+  // (fatia guardada), e o pior caso é a IA responder — nunca um menu no idioma errado.
+  it.each(["मेरा रिपोर्ट कहाँ है", "mera report kab milegi", "report milegi", "mujhe report mila", "Is my blood report ready?"])(
+    "%s vai para a IA",
+    (texto) => {
+      expect(decidir(texto)).toMatchObject({ acao: "devolver" });
+    },
+  );
+
   it("menção sem pedido de status, pergunta de preço e texto português com report seguem para IA", () => {
     // "report mila" é custo aceito: "mila" saiu do hi-Latn porque é nome próprio corrente no Brasil.
     for (const texto of ["Please share my report", "What is the price?", "qual o status do meu report?", "report mila"]) {
       expect(decidir(texto)).toMatchObject({ acao: "devolver" });
     }
-    const aberta = decidir("Where is my biopsy report?");
+    const aberta = decidir("Onde está o laudo da biópsia?");
     if (aberta.acao !== "perguntar") throw new Error("coleta esperada");
-    expect(decidir("What is the price?", aberta.estado)).toEqual({ acao: "devolver", porque: "fora_do_fluxo" });
+    expect(decidir("Quanto custa?", aberta.estado)).toEqual({ acao: "devolver", porque: "fora_do_fluxo" });
   });
 
   it("saudação de confirmação não vira nome de paciente", () => {
-    const aberta = decidir("Where is my biopsy report?");
+    const aberta = decidir("Onde está o laudo da biópsia?");
     if (aberta.acao !== "perguntar") throw new Error("coleta esperada");
     expect(decidir("hello", aberta.estado)).toEqual({ acao: "devolver", porque: "fora_do_fluxo" });
+    expect(decidir("obrigado", aberta.estado)).toEqual({ acao: "devolver", porque: "fora_do_fluxo" });
   });
 
   it("três mensagens sem progresso levam à equipe e mídia posterior volta à IA", () => {
-    const { ultimo } = jornada(["Where is my biopsy report?", null, null, null]);
+    const { ultimo } = jornada(["Onde está o laudo da biópsia?", null, null, null]);
     expect(ultimo).toMatchObject({ acao: "passar", porque: "teto", campos: { categoria: "biopsia" } });
     expect(decidir(null)).toEqual({ acao: "devolver", porque: "mensagem_vazia" });
   });

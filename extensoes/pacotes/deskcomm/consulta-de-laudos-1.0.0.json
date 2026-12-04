@@ -39,10 +39,7 @@
       "id": "consulta-laudo",
       "idiomas": [
         "pt-BR",
-        "es",
-        "en",
-        "hi",
-        "hi-Latn"
+        "es"
       ],
       "gatilhos": [
         {
@@ -65,68 +62,6 @@
             "cuando",
             "donde"
           ]
-        },
-        {
-          "idioma": "en",
-          "texto": "report",
-          "com_um_de": [
-            "ready",
-            "status",
-            "available",
-            "download",
-            "when",
-            "where",
-            "got",
-            "received",
-            "receive",
-            "check",
-            "checking"
-          ]
-        },
-        {
-          "idioma": "hi",
-          "texto": "रिपोर्ट",
-          "com_um_de": [
-            "कब",
-            "तैयार",
-            "कहाँ",
-            "मिल",
-            "स्टेटस",
-            "चेक"
-          ]
-        },
-        {
-          "idioma": "hi",
-          "texto": "परिणाम",
-          "com_um_de": [
-            "कब",
-            "तैयार",
-            "कहाँ",
-            "मिल",
-            "स्टेटस",
-            "चेक"
-          ]
-        },
-        {
-          "idioma": "hi-Latn",
-          "texto": "report",
-          "com_um_de": [
-            "kab",
-            "kahan",
-            "mil",
-            "mila",
-            "mili",
-            "milega",
-            "milegi",
-            "taiyar",
-            "tayyar",
-            "check",
-            "kitni"
-          ]
-        },
-        {
-          "idioma": "hi-Latn",
-          "texto": "miltajulta"
         }
       ],
       "perguntas": [
@@ -134,10 +69,7 @@
           "campo": "categoria",
           "texto": {
             "pt-BR": "De qual serviço é o laudo? 1) Patologia  2) Biópsia  3) Radiologia (Ultrassom, Eco 2D, TMT, ECG)",
-            "es": "¿De qué servicio es el informe? 1) Patología  2) Biopsia  3) Radiología (Ecografía, Eco 2D, TMT, ECG)",
-            "en": "Which service is this report for? 1) Pathology test  2) Biopsy  3) Radiology (Ultrasound, 2D Echo, TMT, ECG)",
-            "hi": "यह रिपोर्ट किस सेवा की है? 1) पैथोलॉजी टेस्ट  2) बायोप्सी  3) रेडियोलॉजी (अल्ट्रासाउंड, 2D इको, TMT, ECG)",
-            "hi-Latn": "Yeh report kis service ki hai? 1) Pathology test  2) Biopsy  3) Radiology (Ultrasound, 2D Echo, TMT, ECG)"
+            "es": "¿De qué servicio es el informe? 1) Patología  2) Biopsia  3) Radiología (Ecografía, Eco 2D, TMT, ECG)"
           },
           "opcoes": [
             {
@@ -206,10 +138,7 @@
           "campo": "nome",
           "texto": {
             "pt-BR": "Qual é o nome do paciente, como no registro?",
-            "es": "¿Cuál es el nombre del paciente, como en el registro?",
-            "en": "Patient name, as on the registration?",
-            "hi": "मरीज़ का नाम?",
-            "hi-Latn": "Patient ka naam?"
+            "es": "¿Cuál es el nombre del paciente, como en el registro?"
           },
           "quando": {
             "campo": "categoria",
@@ -233,10 +162,7 @@
           "campo": "data-cirurgia",
           "texto": {
             "pt-BR": "Qual é a data da cirurgia?",
-            "es": "¿Cuál es la fecha de la cirugía?",
-            "en": "Date of surgery?",
-            "hi": "ऑपरेशन की तारीख?",
-            "hi-Latn": "Operation ki date?"
+            "es": "¿Cuál es la fecha de la cirugía?"
           },
           "quando": {
             "campo": "categoria",
@@ -252,10 +178,7 @@
           "campo": "medico",
           "texto": {
             "pt-BR": "Qual é o nome do médico ou hospital?",
-            "es": "¿Cuál es el nombre del médico u hospital?",
-            "en": "Doctor's name or hospital name?",
-            "hi": "डॉक्टर का नाम या अस्पताल का नाम?",
-            "hi-Latn": "Doctor ka naam ya hospital ka naam?"
+            "es": "¿Cuál es el nombre del médico u hospital?"
           },
           "quando": {
             "campo": "categoria",
@@ -283,10 +206,7 @@
           "campo": "data-exame",
           "texto": {
             "pt-BR": "Qual é a data do exame?",
-            "es": "¿Cuál es la fecha del examen?",
-            "en": "Date of the test?",
-            "hi": "टेस्ट की तारीख?",
-            "hi-Latn": "Test ki date?"
+            "es": "¿Cuál es la fecha del examen?"
           },
           "quando": {
             "campo": "categoria",
@@ -302,10 +222,7 @@
           "campo": "exame",
           "texto": {
             "pt-BR": "Qual exame? (Ultrassom, Eco 2D, TMT ou ECG)",
-            "es": "¿Qué examen? (Ecografía, Eco 2D, TMT o ECG)",
-            "en": "Which test? (Ultrasound, 2D Echo, TMT or ECG)",
-            "hi": "कौन-सा टेस्ट? (अल्ट्रासाउंड, 2D इको, TMT या ECG)",
-            "hi-Latn": "Kaunsa test? (Ultrasound, 2D Echo, TMT ya ECG)"
+            "es": "¿Qué examen? (Ecografía, Eco 2D, TMT o ECG)"
           },
           "quando": {
             "campo": "categoria",
@@ -350,10 +267,7 @@
         "tipo": "passar_para_humano",
         "aviso": {
           "pt-BR": "Seu pedido precisa de conferência humana. Estou passando para a equipe agora.",
-          "es": "Tu solicitud necesita revisión humana. La estoy pasando al equipo ahora.",
-          "en": "Your report status needs a manual check at the lab. I am passing this to a colleague at the front desk now.",
-          "hi": "रिपोर्ट की स्थिति लैब में चेक करनी होगी। मैं यह जानकारी अभी डेस्क के सहयोगी को भेज रहा हूँ।",
-          "hi-Latn": "Report ka status lab mein manual check karna hoga. Main yeh abhi desk ke colleague ko bhej raha hoon."
+          "es": "Tu solicitud necesita revisión humana. La estoy pasando al equipo ahora."
         }
       },
       "teto_de_turnos_sem_progresso": 2

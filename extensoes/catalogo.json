@@ -64,8 +64,8 @@
         "turn.handoff",
         "turn.context"
       ],
-      "sha256": "c46508ec24a0fcbc98cab861ce776dd7a65568180de0ce6e58ba16ccde6cfd3b",
-      "byte_length": 10613,
+      "sha256": "4879a74fdce8eb4fa0feebabcbcaf19f6a6fe7f7b72b67d19d2962b554733a67",
+      "byte_length": 7241,
       "publisher_label": "Deskcomm",
       "repository": "https://github.com/melgarafael/DeskcommCRM",
       "tags": [
@@ -147,5 +147,5 @@
       "published_at": "2026-09-18"
     }
   ],
-  "revision": 4
+  "revision": 5
 }
