@@ -94,7 +94,7 @@ disparar. Entrada do turno em `lib/agent-engine/agent/inbound-turn.ts`; diagrama
 | `workers/` | workers de `event_log` + crons |
 | `supabase/migrations/` | schema versionado · `supabase/baseline.sql` = o que o self-host aplica |
 | `proxy.ts` | middleware do Next 16 (auth de borda, `X-Request-Id`) |
-Idempotência de worker: `unique (organization_id, external_id)` + captura de `code === '23505'`.
+Idempotência de worker: `unique (organization_id, channel_session_id, external_id)` + captura de `code === '23505'`.
 Contrato completo em [`docs/specs/07-spec-events-workers.md`](docs/specs/07-spec-events-workers.md).
 
 ## Key Directories
