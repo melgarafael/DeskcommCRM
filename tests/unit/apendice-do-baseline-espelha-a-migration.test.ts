@@ -31,11 +31,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const RAIZ = join(__dirname, "..", "..");
-// A lista é FECHADA: entra quem já teve o apêndice divergindo (ou quase) da migration. A 9623 entrou
+// A lista é FECHADA: entra quem já teve o apêndice divergindo (ou quase) da migration. A 9640 entrou
 // porque uma renumeração deixou o número velho nas duas cópias, e a igualdade valia por acidente.
 const MIGRATIONS = [
   "supabase/migrations/20261008130000_0611_modulo_de_dados_compilador.sql",
-  "supabase/migrations/20261202134844_9623_extensoes_permissao_de_turno.sql",
+  "supabase/migrations/20261204150100_9640_extensoes_permissao_de_turno.sql",
 ] as const;
 
 describe.each(MIGRATIONS)("o apêndice do baseline espelha a migration %s", (MIGRATION) => {

@@ -86385,13 +86385,13 @@ create index if not exists crm_tasks_followup_enrollment_idx
   on public.crm_tasks (organization_id, followup_enrollment_id, followup_node_id)
   where followup_enrollment_id is not null;
 
--- ---- permissão de turno e aceite da organização (migration 9623, #3477) ----
--- Espelho de supabase/migrations/20261202134844_9623_extensoes_permissao_de_turno.sql.
+-- ---- permissão de turno e aceite da organização (migration 9640, #3477) ----
+-- Espelho de supabase/migrations/20261204150100_9640_extensoes_permissao_de_turno.sql.
 -- Depois da ÚLTIMA definição de fn_extensions_configure e de fn_extensions_permissoes_validas.
 
 -- manifest: **A permissão NOMEADA do turno e o ACEITE explícito da organização (#3076, adaptação do #3477).** `turn.send`, `turn.handoff` e `turn.context` entram no conjunto fechado de `fn_extensions_permissoes_validas` (30 → 33 nomes, teto `between 1 and 33`), espelhando `EXTENSION_PERMISSIONS` em `lib/extensions/capacidades.ts` (as 3 de turno depois das 22 `area.*`); `organization_extensions` ganha `accepted_permissions text[] not null default '{}'` com CHECK que aceita o vazio e exige o mesmo vocabulário quando há conteúdo — a coluna nasce VAZIA de propósito (backfill transformaria instalação em autorização, o que o #3456 recusou). `fn_extensions_configure` troca a assinatura de 7 para 8 argumentos (`p_accepted_permissions jsonb default null`: nulo preserva o aceite vigente), recusa `extension_invalid_input` para nome fora do manifesto e `extension_permission_not_accepted` na ATIVAÇÃO de fluxo sem cobertura, derivada do DESFECHO (`turn.send` para encerrar, `turn.send`+`turn.handoff` para passar a humano; `turn.context` é leitura opcional, nunca exigida). Desativar nunca é bloqueado. O corpo é o da ÚLTIMA definição da `main` (com a reserva/revogação do token do módulo conectado, 9441) mais o aceite. Consolida as propostas 0798 e 0800 do #3477, que nunca foram aplicadas na `main`. Idempotente; espelho no `supabase/baseline.sql` acima da cascata da 9243 e da varredura de `anon` (0116): o invariante `lgpd-alcanca-fichas-fundidas` compara o trecho da 9243 até a varredura por igualdade, e a varredura é de propósito o último bloco que cria função.
 
--- 9623 — A permissão NOMEADA do turno e o ACEITE da organização (issue #3076, PR #3477)
+-- 9640 — A permissão NOMEADA do turno e o ACEITE da organização (issue #3076, PR #3477)
 --
 -- O defeito que esta migration ajuda a fechar foi medido e recusado no PR #3456: o manifesto
 -- passou a aceitar `contributions.turn_flow` sem permissão nova, e a ativação genérica de uma
