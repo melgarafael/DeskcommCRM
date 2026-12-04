@@ -104,6 +104,17 @@ export const routingConfigSchema = z.object({
    * No TypeScript, quem lê é `conversaFicaComQuemAtendeu()`, com a mesma régua.
    */
   conversation_stays_with_attendant: z.boolean().default(false),
+  /**
+   * "Quem assume a conversa de um cliente sem carteira vira o dono dele"
+   * (#5599). Desligado = o comportamento de sempre: assumir grava o responsável
+   * da conversa e a carteira do cliente continua com quem o gerente definir.
+   * Ligado: o Assumir (e o "assumir ao responder") também dá a carteira ao
+   * cliente que não tinha dono. Vale por empresa porque a carteira nasceu como
+   * escolha de quem gerencia (#2591); quem atende em equipe ou com recepção não
+   * quer que o primeiro Assumir vire dono. No TypeScript, quem lê é
+   * `assumirPreencheCarteira()`; o banco não lê esta chave.
+   */
+  claim_fills_empty_carteira: z.boolean().default(false),
 });
 export type RoutingConfig = z.infer<typeof routingConfigSchema>;
 
@@ -119,6 +130,17 @@ export function conversaFicaComQuemAtendeu(settings: unknown): boolean {
   const routing = (settings as Record<string, unknown>).routing;
   if (!routing || typeof routing !== "object") return false;
   return (routing as Record<string, unknown>).conversation_stays_with_attendant === true;
+}
+
+/**
+ * Lê o ajuste "assumir preenche a carteira" sem nunca lançar. Só o booleano
+ * `true` liga; chave ausente, texto ou `routing` inválido é desligado.
+ */
+export function assumirPreencheCarteira(settings: unknown): boolean {
+  if (!settings || typeof settings !== "object") return false;
+  const routing = (settings as Record<string, unknown>).routing;
+  if (!routing || typeof routing !== "object") return false;
+  return (routing as Record<string, unknown>).claim_fills_empty_carteira === true;
 }
 
 /**
@@ -164,6 +186,8 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
     .optional(),
   /** Opcional pela mesma razão: cliente antigo não desliga o ajuste por omissão. */
   conversation_stays_with_attendant: z.boolean().optional(),
+  /** Opcional pela mesma razão: cliente antigo não desliga nem liga o ajuste por omissão. */
+  claim_fills_empty_carteira: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não volta o prazo para 60 por omissão. */
   manual_reply_silence_minutes: z
     .number()
@@ -195,7 +219,7 @@ export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema
  * Merge não-destrutivo em DOIS níveis: preserva as demais chaves de `settings`
  * (o provedor de IA mora nele) e, para o que veio OMITIDO do corpo —
  * `visibility_mode`, `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
- * `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
+ * `claim_fills_empty_carteira`, `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
  * valia. Um cliente antigo, que só conhece o modo de roteamento, não pode
  * desligar a restrição de visibilidade nem a devolução automática por omissão.
  */
@@ -207,6 +231,7 @@ export function mesclarSettingsDeAtendimento(
     visibility_mode,
     handoff_return_after_minutes,
     conversation_stays_with_attendant,
+    claim_fills_empty_carteira,
     manual_reply_silence_minutes,
     unanswered_return_minutes,
     ...routingInput
@@ -222,6 +247,8 @@ export function mesclarSettingsDeAtendimento(
         : routingAtual.handoff_return_after_minutes,
     conversation_stays_with_attendant:
       conversation_stays_with_attendant ?? routingAtual.conversation_stays_with_attendant,
+    claim_fills_empty_carteira:
+      claim_fills_empty_carteira ?? routingAtual.claim_fills_empty_carteira,
     manual_reply_silence_minutes:
       manual_reply_silence_minutes !== undefined
         ? manual_reply_silence_minutes
@@ -280,11 +307,13 @@ export const availabilityPatchSchema = z
   .object({
     is_available: z.boolean(),
     capacity: z.number().int().min(1).max(1000),
+    /** true = sem limite de conversas abertas (A29); `capacity` fica guardada e volta a valer ao desligar. */
+    capacity_unlimited: z.boolean(),
     schedule: availabilityScheduleSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, {
-    message: "Informe ao menos um campo (is_available, capacity ou schedule).",
+    message: "Informe ao menos um campo (is_available, capacity, capacity_unlimited ou schedule).",
   });
 export type AvailabilityPatch = z.infer<typeof availabilityPatchSchema>;
 

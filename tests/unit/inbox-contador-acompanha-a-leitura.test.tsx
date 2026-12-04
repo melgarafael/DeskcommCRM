@@ -107,10 +107,19 @@ function montar(barra: InboxFiltersValue) {
   );
 }
 
-/** O número que o operador vê na aba "Todas" — o badge é o `<span>` da aba. */
+/**
+ * O número que o operador vê na aba "Todas" — o SELO do contador, não o rótulo.
+ *
+ * #5465: o topo do celular pôs o rótulo dentro de um `<span>` (para truncar em
+ * coluna estreita), e o selo virou o SEGUNDO `<span>` da aba. Ler o primeiro
+ * `span` da aba devolvia "Todas", não a contagem — o dublê media o rótulo. O
+ * `data-testid` prende o número ao elemento que o desenha; as asserções abaixo
+ * continuam comparando o valor exato ("3" → "2", "8"), então trocar o selo pelo
+ * rótulo segue reprovando.
+ */
 function contadorDaAbaTodas(): string | null {
   const aba = screen.getByRole("tab", { name: /Todas/ });
-  return aba.querySelector("span")?.textContent ?? null;
+  return aba.querySelector('[data-testid="contador-da-aba"]')?.textContent ?? null;
 }
 
 function perguntasDe(url: string): string[] {

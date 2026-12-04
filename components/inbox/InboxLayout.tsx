@@ -1103,6 +1103,9 @@ function InboxNoEscopo({
       <div
         ref={listaRef}
         className={cn(
+          /* A reserva do botão flutuante "Nova conversa" (#5465) mora DENTRO
+             da rolagem (ConversationList), no fim do conteúdo. Aqui ela virava
+             uma faixa fixa em branco acima da barra de baixo (#5583). */
           "h-full min-h-0 flex-col border-r border-border md:flex",
           colunas.lista,
         )}

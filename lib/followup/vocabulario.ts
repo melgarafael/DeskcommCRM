@@ -90,7 +90,7 @@ export function opcoes<K extends string>(mapa: Record<K, string>): ReadonlyArray
  * `stage_id` (um UUID, veja `engine.ts` → `loadLeadFacts`), então um campo de
  * texto livre pede ao dono da clínica que digite um identificador interno.
  */
-export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa" | "motivo";
+export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa" | "motivo" | "tarefa_do_fluxo";
 
 export interface CampoDeCondicao {
   rotulo: string;
@@ -113,6 +113,9 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // #5350 — o motivo da perda. O valor é o mesmo vocabulário do funil
   // (`crm_pipelines.settings.lost_reasons`), comparado pela chave do motivo.
   lost_reason: { rotulo: "Motivo da perda", tipoDeValor: "motivo" },
+  // A `key` é o nó `internal_task` que criou a tarefa e o VALOR é `sim`/`nao` —
+  // "foi concluída?" (#5345). Os dois são ESCOLHIDOS no editor, nunca digitados.
+  task_status: { rotulo: "Tarefa criada por este fluxo (foi concluída?)", tipoDeValor: "tarefa_do_fluxo" },
 };
 
 /**
@@ -365,6 +368,54 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
     falta_para: {
       rotulo: "falta",
       frase: () => "O desfecho do passo anterior — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
+  task_status: {
+    eq: {
+      rotulo: "foi concluída",
+      frase: (v) =>
+        v === "sim"
+          ? "A tarefa criada por este fluxo foi concluída"
+          : v === "nao"
+            ? "A tarefa criada por este fluxo ainda não foi concluída"
+            : `A tarefa criada por este fluxo foi concluída: ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "é diferente de",
+      frase: (v) => `A tarefa criada por este fluxo — foi concluída — é diferente de ${aspas(v)}`,
+      oferecido: false,
+      aviso: "Esta condição se responde com sim ou não.",
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `O status da tarefa do fluxo contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_TEXTO,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: () => "O status da tarefa do fluxo — comparação de ordem não se aplica a status",
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: () => "O status da tarefa do fluxo — comparação de ordem não se aplica a status",
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "O status da tarefa do fluxo — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "O status da tarefa do fluxo — regra de data aplicada a campo que não é data",
       oferecido: false,
       aviso: AVISO_SO_DATA,
     },
