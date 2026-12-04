@@ -69,6 +69,7 @@ function adminFalso(linhas: Array<Partial<Linha>>): SupabaseClient {
   const messages: Linha[] = linhas.map((m, i) => ({
     id: `pre-${i + 1}`,
     organization_id: "org-1",
+    channel_session_id: "sessao-1",
     conversation_id: "conversa-1",
     contact_id: "contato-1",
     external_id: null,
@@ -133,11 +134,16 @@ function adminFalso(linhas: Array<Partial<Linha>>): SupabaseClient {
               const externo = linha.external_id as string | null;
               const colide =
                 externo !== null &&
-                messages.some((m) => m.organization_id === linha.organization_id && m.external_id === externo);
+                messages.some(
+                  (m) =>
+                    m.organization_id === linha.organization_id &&
+                    m.channel_session_id === linha.channel_session_id &&
+                    m.external_id === externo,
+                );
               if (colide) {
                 return {
                   data: null,
-                  error: { code: "23505", message: 'duplicate key value violates "messages_org_external_id_unique"' },
+                  error: { code: "23505", message: 'duplicate key value violates "messages_org_session_external_id_unique"' },
                 };
               }
               rastros.inserts.push(linha);

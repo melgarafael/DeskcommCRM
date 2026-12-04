@@ -58,12 +58,11 @@
  * deste caso por um motivo mais duro: ele exige `ctwa_clid`, e o formulário não
  * tem um — passar o `fbclid` ali seria entregar ao campo a string errada.
  */
-import { createHash } from "node:crypto";
-
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
 import { baseDaGraphDeAnuncio } from "./graph-base";
+import { sha256Hex } from "../identificadores";
 import type {
   ConversaoOffline,
   CredencialDeConversao,
@@ -85,9 +84,16 @@ const IDADE_MAXIMA_MS = 7 * 24 * 60 * 60 * 1000;
 
 const TEMPO_LIMITE_MS = 10_000;
 
-/** SHA-256 hex do valor normalizado, como a plataforma exige para dado pessoal. */
+/**
+ * SHA-256 hex do valor aparado e em minúsculas, como a plataforma exige para
+ * dado pessoal.
+ *
+ * O cálculo mora em `../identificadores` (#5391), junto das regras de preparo
+ * de cada identificador. O preparo daqui fica como estava de propósito: é o que
+ * o telefone sempre recebeu, e trocá-lo trocaria o hash de todo contato.
+ */
 function hash(valor: string): string {
-  return createHash("sha256").update(valor.trim().toLowerCase()).digest("hex");
+  return sha256Hex(valor.trim().toLowerCase());
 }
 
 /**

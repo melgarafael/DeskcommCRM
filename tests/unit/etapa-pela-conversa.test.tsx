@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextRequest } from "next/server";
 
 import { CRMSidePanel } from "@/components/inbox/CRMSidePanel";
+import { ApiError } from "@/lib/api/types";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -79,7 +80,7 @@ function bancoFalso(tabelas: Record<string, Linha[]>) {
 }
 
 describe("crm-summary: a etapa do negócio e as etapas do funil", () => {
-  it("devolve stage_id e as etapas ativas na ordem do quadro", async () => {
+  it("devolve stage_id, as etapas ativas e a regra do motivo de ganho", async () => {
     const banco = bancoFalso({
       contacts: [{ id: CONTATO, organization_id: ORG }],
       crm_leads: [
@@ -88,7 +89,9 @@ describe("crm-summary: a etapa do negócio e as etapas do funil", () => {
           value_cents: null, currency: null, updated_at: "2026-09-26T12:00:00.000Z",
           pipeline_id: "p-1", stage_id: "s-dados", custom_fields: {},
           crm_pipelines: {
-            name: "Pedidos", settings: {}, is_archived: false,
+            name: "Pedidos",
+            settings: { won_reasons: ["Renovação", "Expansão de contrato"], won_reason_required: true },
+            is_archived: false,
             // Fora de ordem de propósito, e com uma arquivada no meio.
             etapas: [
               { id: "s-cancelado", name: "Cancelado", position: 3000, is_won: false, is_lost: true, is_archived: false },
@@ -117,6 +120,10 @@ describe("crm-summary: a etapa do negócio e as etapas do funil", () => {
       { id: "s-confirmado", name: "Pedido confirmado", is_won: false, is_lost: false },
       { id: "s-cancelado", name: "Cancelado", is_won: false, is_lost: true },
     ]);
+    // O painel não tem o quadro em cache: sem estes dois a janela do ganho
+    // cairia em texto livre ou nem abriria (#5181, item 2).
+    expect(lead?.won_reasons).toEqual(["Renovação", "Expansão de contrato"]);
+    expect(lead?.won_reason_required).toBe(true);
     const select = banco.selects.join("|");
     expect(select).toContain("stage_id");
     expect(select).toContain("etapas:crm_stages!crm_stages_pipeline_id_fkey(id, name, position, is_won, is_lost, is_archived)");
@@ -227,6 +234,182 @@ describe("painel da conversa — Etapa do funil", () => {
     );
     // A tela relê o resumo: seletor e "Funil · Etapa" dizem a etapa nova.
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(leiturasAntes));
+  });
+
+  it("etapa de ganho que exige motivo abre a janela e move com o motivo pelo /move", async () => {
+    get.mockResolvedValue(
+      resumo({
+        stage_id: "s-dados",
+        etapas_do_funil: ETAPAS,
+        won_reasons: ["Renovação", "Expansão de contrato"],
+        won_reason_required: true,
+      }),
+    );
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+
+    // Não moveu: o funil exige o motivo, então a janela abre antes.
+    expect(post).not.toHaveBeenCalled();
+    expect(await screen.findByText("Escolha o motivo do ganho deste funil.")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Renovação" })).toBeTruthy();
+
+    const leiturasAntes = get.mock.calls.length;
+    await user.click(screen.getByRole("radio", { name: "Expansão de contrato" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ganho" }));
+
+    // O caminho é o /move do quadro, não o /win (que só emite lead.won e
+    // perderia lead.stage_changed) nem o bulk (que não aceita won_reason).
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/leads/l-1/move", {
+        stage_id: "s-entregue",
+        expected_updated_at: "2026-09-26T12:00:00Z",
+        won_reason: "Expansão de contrato",
+      }),
+    );
+    expect(post).not.toHaveBeenCalledWith("/api/v1/leads/l-1/win", expect.anything());
+    expect(post).not.toHaveBeenCalledWith("/api/v1/leads/bulk", expect.anything());
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(leiturasAntes));
+  });
+
+  it("negócio perdido pode virar ganho pela janela do motivo", async () => {
+    get.mockResolvedValue(
+      resumo({
+        status: "lost",
+        stage_id: "s-cancelado",
+        etapas_do_funil: ETAPAS,
+        won_reasons: ["Renovação"],
+        won_reason_required: true,
+      }),
+    );
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+    await user.click(await screen.findByRole("radio", { name: "Renovação" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ganho" }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/leads/l-1/move", {
+        stage_id: "s-entregue",
+        expected_updated_at: "2026-09-26T12:00:00Z",
+        won_reason: "Renovação",
+      }),
+    );
+  });
+
+  it("recusa do bulk por falta de motivo (faltando por negócio) relê o resumo e abre a janela", async () => {
+    const { ApiError } = await import("@/lib/api/types");
+    // O painel leu o resumo ANTES de o funil passar a exigir o motivo; só o
+    // servidor sabe da regra nova, e é a recusa do /bulk que avisa.
+    get.mockResolvedValue(
+      resumo({ stage_id: "s-dados", etapas_do_funil: ETAPAS, won_reasons: ["Renovação"], won_reason_required: false }),
+    );
+    post.mockImplementationOnce(async () => {
+      get.mockResolvedValue(
+        resumo({ stage_id: "s-dados", etapas_do_funil: ETAPAS, won_reasons: ["Renovação"], won_reason_required: true }),
+      );
+      throw new ApiError(422, "required_fields_missing", {
+        lead_ids: ["l-1"],
+        faltando: { "l-1": [{ chave: "won_reason", rotulo: "Motivo do ganho" }] },
+      }, "req-1", "Preencha os campos obrigatórios antes de continuar: Motivo do ganho.");
+    });
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/leads/bulk", expect.objectContaining({ action: "move" })),
+    );
+    expect(await screen.findByText("Escolha o motivo do ganho deste funil.")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Renovação" })).toBeTruthy();
+  });
+
+  it("etapa de ganho SEM won_reason_required continua movendo direto pelo bulk", async () => {
+    get.mockResolvedValue(
+      resumo({
+        stage_id: "s-dados",
+        etapas_do_funil: ETAPAS,
+        won_reasons: ["Renovação"],
+        won_reason_required: false,
+      }),
+    );
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/api/v1/leads/bulk", {
+        action: "move",
+        lead_ids: ["l-1"],
+        params: { stage_id: "s-entregue" },
+      }),
+    );
+    // A janela só existe quando o funil exige o motivo.
+    expect(screen.queryByText("Escolha o motivo do ganho deste funil.")).toBeNull();
+  });
+
+  it("won_reason_invalid mantém a janela, relê o resumo e deixa escolher o motivo novo", async () => {
+    const inicial = resumo({
+      stage_id: "s-dados",
+      etapas_do_funil: ETAPAS,
+      won_reasons: ["Renovação"],
+      won_reason_required: true,
+    });
+    const atualizado = resumo({
+      stage_id: "s-dados",
+      etapas_do_funil: ETAPAS,
+      won_reasons: ["Expansão de contrato"],
+      won_reason_required: true,
+    });
+    // Antes do primeiro POST, o resumo é o INICIAL (com Renovação); depois da
+    // recusa, a releitura traz a lista nova (Expansão). Amarrar em
+    // `post.mock.calls` e não no número de GETs é o que não depende de quantas
+    // vezes o painel montou.
+    get.mockImplementation(async () => (post.mock.calls.length > 0 ? atualizado : inicial));
+    post.mockRejectedValueOnce(
+      new ApiError(
+        422,
+        "won_reason_invalid",
+        undefined,
+        "req-1",
+        "Este motivo de ganho não está na lista do funil. Use um destes: Expansão de contrato.",
+      ),
+    );
+    renderPainel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Entregue" }));
+    await screen.findByText("Escolha o motivo do ganho deste funil.");
+    await user.click(screen.getByRole("radio", { name: "Renovação" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ganho" }));
+
+    // A recusa do servidor aparece na caixa, com a lista que ele aceita agora.
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toContain("Use um destes: Expansão de contrato.");
+
+    // O resumo foi relido: a opção velha some, a nova aparece e a escolha pode ser refeita.
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Expansão de contrato" })).toBeTruthy());
+    expect(screen.queryByRole("radio", { name: "Renovação" })).toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: "Expansão de contrato" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ganho" }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith("/api/v1/leads/l-1/move", {
+        stage_id: "s-entregue",
+        expected_updated_at: "2026-09-26T12:00:00Z",
+        won_reason: "Expansão de contrato",
+      }),
+    );
   });
 
   it("escolher a etapa de perda abre o motivo do funil, perde com ele e relê o resumo", async () => {

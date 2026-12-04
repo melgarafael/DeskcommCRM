@@ -12,7 +12,7 @@
  * mesma régua das tags do contato): o que a prévia mostra é o que o filtro do
  * painel vai casar.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -78,8 +78,13 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
   const valorCents = parseReaisToCents(valor, moeda);
   const valido = valorCents !== null && valorCents > 0 && data !== "";
 
+  // Trava de verdade contra dois cliques no mesmo instante: `isPending` só muda
+  // no próximo render, e o segundo clique ainda lê o valor velho.
+  const enviando = useRef(false);
+
   async function salvar() {
-    if (!valido || registrar.isPending) return;
+    if (!valido || registrar.isPending || enviando.current) return;
+    enviando.current = true;
     try {
       await registrar.mutateAsync({
         lead_id: leadId,
@@ -93,6 +98,8 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
       onOpenChange(false);
     } catch {
       // o erro já virou toast em `useRegistrarVenda`
+    } finally {
+      enviando.current = false;
     }
   }
 
