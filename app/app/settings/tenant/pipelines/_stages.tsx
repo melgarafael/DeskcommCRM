@@ -890,6 +890,11 @@ export function StagesSection({
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-text-muted">
+                  {t(
+                    "Vale nos números com roteador de agentes que mantém o agente da conversa, para agentes que fazem parte dele.",
+                  )}
+                </p>
               </div>
 
               {passo && (

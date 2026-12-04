@@ -1,5 +1,5 @@
 /**
- * O AGENTE DA ETAPA (A15, migration 9632): quando um negócio ENTRA numa etapa que
+ * O AGENTE DA ETAPA (A15, migration 9645): quando um negócio ENTRA numa etapa que
  * tem agente (`crm_stages.agent_id`), a conversa do contato passa para esse
  * agente, a partir da próxima mensagem do cliente.
  *

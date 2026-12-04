@@ -608,6 +608,10 @@ export const DICIONARIO: Traducoes = {
   "Agente que atende nesta etapa": { es: "Agente que atiende en esta etapa" },
   "Agente que atende em": { es: "Agente que atiende en" },
   "O roteador decide": { es: "El enrutador decide" },
+  "Vale nos números com roteador de agentes que mantém o agente da conversa, para agentes que fazem parte dele.":
+    {
+      es: "Vale en los números con enrutador de agentes que mantiene el agente de la conversación, para agentes que forman parte de él.",
+    },
   "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Contatos que já existem não são tocados.":
     {
       es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular o del historial de conversaciones. Los contactos que ya existen no se modifican.",

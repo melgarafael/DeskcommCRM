@@ -1,5 +1,5 @@
 /**
- * O agente da etapa (A15, migration 9632) é gravado e lido pela regra de etapas.
+ * O agente da etapa (A15, migration 9645) é gravado e lido pela regra de etapas.
  *
  * Os modos de falha vigiados: gravar o id de um agente que não é desta
  * organização (ou está arquivado) e só descobrir no banco, com 23503 cru; não
