@@ -225,6 +225,42 @@ function faixaAmplaDoDia(dia: string): { de: Date; ate: Date } {
   };
 }
 
+/**
+ * O dia pedido JÁ PASSOU no fuso da regra? Então a resposta diz isso (#5620).
+ *
+ * A coleta corta tudo antes de `agora`, e um dia passado voltava `horarios: []`
+ * com `publicou_horarios: true` — idêntico a agenda cheia. Num caso real o modelo
+ * mandou `2026-01-09` para um "09/01" dito em dezembro e respondeu ao cliente que
+ * a data estava "reservada por outro cliente". As DUAS ferramentas que olham um
+ * `dia` passam por aqui: a que consulta e marca respondia "horário indisponível".
+ *
+ * `hoje` é o do fuso da REGRA, o mesmo em que os horários são calculados: na
+ * noite de 31/12 em São Paulo o UTC já virou o ano, e o dia 31 ainda não passou.
+ */
+function avisoDeDataNoPassado(dia: string, agora: Date, fusoDaRegra: string) {
+  const hoje = diaLocalISO(agora, fusoDaRegra);
+  if (dia >= hoje) return null;
+  // A próxima vez que esse dia/mês chega: neste ano se ainda não passou, senão no
+  // seguinte. 29/02 de um ano sem ele não existe — aí não há o que sugerir.
+  const anoDeHoje = Number(hoje.slice(0, 4));
+  const diaMes = dia.slice(5);
+  const candidato = `${anoDeHoje}-${diaMes}`;
+  const proxima = candidato >= hoje ? candidato : `${anoDeHoje + 1}-${diaMes}`;
+  const existe = new Date(`${proxima}T00:00:00.000Z`).toISOString().slice(0, 10) === proxima;
+  const [a, m, d] = hoje.split("-");
+  return {
+    motivo: "data_no_passado" as const,
+    hoje,
+    ...(existe ? { proxima_ocorrencia: proxima } : {}),
+    mensagem:
+      `${dia} já passou: hoje é ${d}/${m}/${a}. Lista vazia aqui NÃO quer dizer reservado nem lotado — ` +
+      "não diga isso ao cliente. " +
+      (existe
+        ? `Se ele disse só dia e mês, é a próxima vez que a data chega: consulte de novo com \`dia\` = ${proxima}.`
+        : "Confirme com ele a data, com o ano."),
+  };
+}
+
 /** "Seg 01/09 às 14:00" → "14:00": a hora local, na MESMA régua que o modelo fala. */
 function horaLocalDoRotulo(rotulo: string): string {
   const marca = rotulo.lastIndexOf(" às ");
@@ -341,6 +377,7 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     "Lista vazia NÃO é erro e NÃO significa que a agenda está cheia: leia `publicou_horarios`. " +
     "Se ele for false, o atendente ainda não publicou os horários dele — não invente horários e " +
     "não diga que está lotado; avise que alguém da equipe confirma. " +
+    "`motivo: data_no_passado` = o `dia` já passou: nunca diga reservado; consulte `proxima_ocorrencia`. " +
     "Se `fuso_suposto` for true, o fuso da agenda não foi escolhido por ninguém, veio do padrão: " +
     "ofereça o horário pedindo confirmação em vez de afirmar. " +
     "REMARCAR — a cliente JÁ tem compromisso e pede outro dia ou hora: localize primeiro com " +
@@ -429,7 +466,12 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
             const local = diaLocalISO(s.inicio, consulta.fusoDaRegra);
             return comPeriodo ? local >= diaPedido : local === diaPedido;
           });
-    return payloadDeHorarios(consulta, slotsDoPeriodo, input.limite ?? HORARIOS_PADRAO);
+    // Aditivo: quem pede data válida recebe exatamente o que recebia.
+    const passado = diaPedido === undefined ? null : avisoDeDataNoPassado(diaPedido, agora, consulta.fusoDaRegra);
+    return {
+      ...payloadDeHorarios(consulta, slotsDoPeriodo, input.limite ?? HORARIOS_PADRAO),
+      ...(passado ?? {}),
+    };
   },
 };
 
@@ -1113,6 +1155,12 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
     );
 
     if (achado === undefined) {
+      // Dia passado não tem horário nenhum: "não está livre" levaria o modelo a
+      // dizer ao cliente que alguém reservou (#5620).
+      const passado = avisoDeDataNoPassado(input.dia, agora, consulta.fusoDaRegra);
+      if (passado !== null) {
+        return { ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO), marcado: false, ...passado };
+      }
       return {
         ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
         marcado: false,
