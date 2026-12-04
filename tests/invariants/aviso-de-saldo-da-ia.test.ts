@@ -121,4 +121,26 @@ describe("avisosDeSaldoDaIa no baseline", () => {
     const avisos = await avisosDeSaldoDaIa(pool, orgTroca);
     expect(avisos.map((a) => a.provider)).not.toContain("deepseek");
   });
+
+  // Controle do escopo da regra acima: ela vale só para o clima. A visão de imagem
+  // ainda grava sem origem, e quando a credencial do vínculo não resolve o worker
+  // recua para o provedor da organização com o vínculo ligado
+  // (workers/media-derive-worker.ts). Essa falha é ATUAL e tem de avisar.
+  it("falha de saldo da visão de imagem sem origem, no recuo para o provedor da organização, continua avisando", async () => {
+    const orgVisao = "5a1d0000-0000-4000-8000-000000005317";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name, settings)
+       values ($1, 'aviso-saldo-visao', 'aviso-saldo-visao', 'aviso-saldo-visao', '{"llm":{"provider":"openai","default_model":"gpt-6-luna"}}'::jsonb)
+       on conflict (id) do nothing`,
+      [orgVisao],
+    );
+    await pool.query(
+      `insert into ai_purpose_bindings (organization_id, purpose, provider, model_id, is_enabled, updated_at)
+       values ($1, 'visao_de_imagem', 'openrouter', 'qwen/qwen3.8-vl', true, now() - interval '1 day')`,
+      [orgVisao],
+    );
+    await erro(orgVisao, "openai", "visao_de_imagem", '{"message":"Insufficient Balance"}');
+    const avisos = await avisosDeSaldoDaIa(pool, orgVisao);
+    expect(avisos).toContainEqual({ provider: "openai", atendimento: false });
+  });
 });

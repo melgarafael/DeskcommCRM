@@ -706,12 +706,10 @@ async function classificarComLlm(
 }
 
 /**
- * Quantas falhas seguidas, sem IA de linguagem, fazem de um tropeço uma queda.
- * O disjuntor abre na 3ª e deixa passar uma tentativa a cada 5 minutos, então a
- * 5ª chega depois de uns 10 minutos de clima sem medição — tempo de sobra para
- * não avisar por um soluço, e pouco para o dono não saber.
+ * Traduz a origem que `resolverModeloDoPonto` devolve para o vocabulário de
+ * `llm_calls.origem_da_escolha`. Sem ela, a linha do clima saía sem origem e o
+ * aviso de saldo não tinha como saber que o ponto já usava outro provedor (#5572).
  */
-/** Maps `resolverModeloDoPonto` origin to the canonical `llm_calls.origem_da_escolha` vocabulary. */
 function origemDaResolucao(
   origem: "binding" | "credencial_da_organizacao" | "padrao" | undefined,
 ): "binding" | "padrao_da_organizacao" | "variavel_de_ambiente" | undefined {
@@ -721,4 +719,10 @@ function origemDaResolucao(
   return undefined;
 }
 
+/**
+ * Quantas falhas seguidas, sem IA de linguagem, fazem de um tropeço uma queda.
+ * O disjuntor abre na 3ª e deixa passar uma tentativa a cada 5 minutos, então a
+ * 5ª chega depois de uns 10 minutos de clima sem medição — tempo de sobra para
+ * não avisar por um soluço, e pouco para o dono não saber.
+ */
 const FALHAS_SEGUIDAS_PARA_AVISAR_SEM_RESERVA = 5;

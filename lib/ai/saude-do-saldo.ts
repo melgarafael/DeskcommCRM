@@ -50,7 +50,7 @@ export async function avisosDeSaldoDaIa(
        left join ai_purpose_bindings b on b.organization_id = l.organization_id
          and b.purpose = l.purpose and b.is_enabled
          and (l.origem_da_escolha in ('binding', 'padrao_da_organizacao', 'variavel_de_ambiente')
-           or l.origem_da_escolha is null
+           or (l.origem_da_escolha is null and l.purpose = 'sentiment_classify')
            or (l.origem_da_escolha = 'reserva_do_jev' and b.provider = l.provider))
        left join credenciais c on c.provider = l.provider
          and (c.id = coalesce(v.credential_id, b.credential_id)
@@ -74,7 +74,11 @@ export async function avisosDeSaldoDaIa(
            when l.origem_da_escolha = 'binding' then b.provider = l.provider
            when l.origem_da_escolha in ('padrao_da_organizacao', 'variavel_de_ambiente') then
              b.purpose is null and l.provider = coalesce(nullif(o.settings->'llm'->>'provider', ''), 'anthropic')
-           when l.origem_da_escolha is null and b.purpose is not null then b.provider = l.provider
+           -- Linha sem origem: só a do clima, que a gravava assim antes do #5572. Outros
+           -- pontos ainda gravam sem origem (a visão de imagem, inclusive no recuo para o
+           -- padrão da organização) e seguem no else true.
+           when l.origem_da_escolha is null and l.purpose = 'sentiment_classify'
+             and b.purpose is not null then b.provider = l.provider
            when l.origem_da_escolha is null and l.purpose = 'sentiment_classify'
              and nullif(o.settings->'llm'->>'provider', '') is not null then
              l.provider = o.settings->'llm'->>'provider'
