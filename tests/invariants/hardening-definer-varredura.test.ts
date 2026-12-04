@@ -267,7 +267,10 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "settings.colegas_podem_mexer_na_agenda. A variante booleana " +
       "(fn_definir_colegas_podem_mexer_na_agenda) delega nela e tem a mesma guarda. " +
       "tests/invariants/agenda-presenca-acl.test.ts prova manager da própria org com " +
-      "fator provado e a negação de agent, viewer, sessão aal1, anon e da org vizinha.",
+      "fator provado e a negação de agent, viewer, sessão aal1, anon e da org vizinha " +
+      "(pela variante booleana), e o caso '⭐ por SETOR' prova a função de três modos: " +
+      "setor da org vizinha e atendente recusados sem escrever, e leitura e escrita de " +
+      "compromisso e tarefa liberadas dentro do setor e negadas fora dele.",
   },
   {
     fn: "fn_definir_google_meet_acesso_aberto(uuid,boolean)",
