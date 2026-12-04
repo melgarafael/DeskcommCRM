@@ -95,7 +95,7 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       }
     },
 
-    async tomaPosse({ metadata }) {
+    async tomaPosse({ metadata, estadoDescartado, limite }) {
       // ── A TRAVA DA CORRIDA (#5137), e por que ela mora AQUI ──────────────
       //
       // Um UPDATE com o filtro no próprio jsonb: o PostgREST traduz o
@@ -108,22 +108,50 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
       // ele o PostgREST devolve `data: null` nos dois desfechos e não haveria
       // como saber se ESTE chamador ganhou a posse. Uma linha = ganhou.
       //
+      // ── A CHAVE MORTA (#5327) ────────────────────────────────────────────
+      //
+      // "Chave ausente" era a única condição, e ela não é a mesma coisa que
+      // "sem estado": `lerEstadoDoMenu` também devolve `null` para a chave
+      // torta e para a chave vencida — e com a chave PRESENTE o `.is(...)`
+      // nunca casava, então a posse devolvia `menu_em_disputa` em toda mensagem
+      // e o menu nunca saía. As duas condições abaixo são as duas formas de
+      // morte que `estadoDescartadoDoMenu` nomeia, na mesma ordem da leitura:
+      // sem carimbo legível (o banco vê `->> atualizado_em IS NULL`) e carimbo
+      // anterior ao corte da validade. Cada uma é avaliada pelo BANCO, na mesma
+      // instrução da gravação — a corrida da #5137 continua desempatada: quem
+      // grava primeiro deixa um carimbo fresco, que não casa mais nenhuma das
+      // duas (nem a ausência, nem o vencimento).
+      //
       // Não é RPC nem migration de propósito: o estado mora em
-      // `conversations.metadata`, e a condição sobre uma chave ausente de jsonb
-      // é exatamente o que o filtro do PostgREST sabe fazer. Uma função SQL a
-      // mais seria um segundo caminho para a mesma linha.
-      try {
-        const { data, error } = await admin
+      // `conversations.metadata`, e as três condições são o que o filtro do
+      // PostgREST sabe fazer. Uma função SQL a mais seria um segundo caminho
+      // para a mesma linha — e um caminho que o dublê da ingestão não executa.
+      type CondicaoDaPosse = "ausente" | "sem_carimbo" | "vencido";
+
+      const condicoes: CondicaoDaPosse[] = ["ausente", ...(estadoDescartado ? [estadoDescartado] : [])];
+
+      const tentar = (condicao: CondicaoDaPosse) => {
+        const base = admin
           .from("conversations")
           .update({ metadata })
           .eq("organization_id", entrada.organizationId)
-          .eq("id", entrada.conversationId)
-          .is("metadata->menu_de_atendimento", null)
-          .select("id");
-        if (error) return { ok: false, motivo: "erro_de_escrita" };
-        return Array.isArray(data) && data.length > 0
-          ? { ok: true }
-          : { ok: false, motivo: "menu_em_disputa" };
+          .eq("id", entrada.conversationId);
+        return (
+          condicao === "ausente"
+            ? base.is("metadata->menu_de_atendimento", null)
+            : condicao === "sem_carimbo"
+              ? base.is("metadata->menu_de_atendimento->>atualizado_em", null)
+              : base.lt("metadata->menu_de_atendimento->>atualizado_em", limite)
+        ).select("id");
+      };
+
+      try {
+        for (const condicao of condicoes) {
+          const { data, error } = await tentar(condicao);
+          if (error) return { ok: false, motivo: "erro_de_escrita" };
+          if (Array.isArray(data) && data.length > 0) return { ok: true };
+        }
+        return { ok: false, motivo: "menu_em_disputa" };
       } catch {
         return { ok: false, motivo: "erro_de_escrita" };
       }

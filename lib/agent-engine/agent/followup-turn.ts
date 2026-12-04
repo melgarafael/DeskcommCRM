@@ -100,6 +100,7 @@ import { enviarComSaidaConfiguravel } from "@/lib/prospecting/saida-configuravel
 import { redacaoQuePassaNaJanela } from "@/lib/followup/variacoes-do-passo";
 import { loadRecentCopies, loadSpinningKnobs } from "../spinning/store";
 import { carregarBlocoDoNegocio } from './negocio-do-followup';
+import { semACitacao } from './citacao-da-bolha';
 
 
 const DAY_MS = 86_400_000;
@@ -438,7 +439,7 @@ async function idDaResposta(
         and sent_at >= $4::timestamptz and sent_at < $4::timestamptz + interval '1 second'
       order by sent_at desc, id desc
       limit 1`,
-    [orgId, conversationId, resposta.body, resposta.sent_at],
+    [orgId, conversationId, semACitacao(resposta.body), resposta.sent_at],
   );
   return rows[0]?.id ?? null;
 }

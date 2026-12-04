@@ -30,6 +30,7 @@ const ORDEM_ESPERADA = [
   "messaging_window",
   "teto_de_respostas",
   "limite_da_rede",
+  "interlocutor_automatico",
   "spinning",
   "promise",
   "concessao_sem_lastro",
@@ -83,6 +84,15 @@ describe("forma da cadeia before_send", () => {
     expect(nomes.indexOf("limite_da_rede")).toBeLessThan(nomes.indexOf("spinning"));
   });
 
+  it("o interlocutor automático roda depois do limite da rede e antes do spinning (#4590 item 2)", () => {
+    // O limite da rede é uma contagem barata sob o lock; este gate lê o CONTEÚDO
+    // recebido — amostra mais cara. Nesta ordem o barato barra primeiro, e o
+    // spinning, que é do NÚMERO, não se confunde com nenhum dos dois.
+    const nomes = BEFORE_SEND_GATES.map((g) => g.name);
+    expect(nomes.indexOf("interlocutor_automatico")).toBe(nomes.indexOf("limite_da_rede") + 1);
+    expect(nomes.indexOf("interlocutor_automatico")).toBeLessThan(nomes.indexOf("spinning"));
+  });
+
   it("lgpd vem antes de qualquer gate que gaste recurso", () => {
     const nomes = BEFORE_SEND_GATES.map((g) => g.name);
     expect(nomes.indexOf("lgpd")).toBeLessThan(nomes.indexOf("pacing"));
@@ -92,8 +102,8 @@ describe("forma da cadeia before_send", () => {
     // O par (tamanho, versão) é o que amarra os dois. Acrescentar um gate sem
     // bumpar deixa o trace de auditoria mentindo sobre qual cadeia rodou — e o
     // trace é justamente a prova que as Fases 0–2 usam para dizer "não regrediu".
-    expect(BEFORE_SEND_GATES).toHaveLength(19);
-    expect(BEFORE_SEND_CHAIN_VERSION).toBe(15);
+    expect(BEFORE_SEND_GATES).toHaveLength(20);
+    expect(BEFORE_SEND_CHAIN_VERSION).toBe(16);
   });
 
   it("internal_vocabulary roda ANTES do disclosure — inspeciona o texto do modelo, não o emendado", () => {

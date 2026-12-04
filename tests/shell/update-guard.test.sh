@@ -418,7 +418,13 @@ check "só permissão: uma passada (repetir não cura)" test "$(grep -c -- '-f /
 check "  sem a metade de banco ocupado (não houve disputa)" test -z "$(grep 'Parte não aplicou' "$OUTFILE" || true)"
 check "  e o FIM orienta a conexão do dono" test -n "$(tail -n 8 "$OUTFILE" | grep -F 'SUPABASE_DB_ADMIN_URL' || true)"
 check "  e PARA com 1, sem baixar a imagem nova" test "$RC" -eq 1
-check "  (nenhum pull depois do banco)" test -z "$(grep -E ' pull( |$)' "$DOCKER_LOG" || true)"
+# Desde a #5580 as imagens descem ANTES do banco, com o CRM no ar — então o log
+# TEM pull. O que esta prova guarda é o que vem DEPOIS da aplicação do baseline:
+# com o banco pela metade, nada da versão nova desce nem sobe.
+check "  (nenhum pull depois do banco)" \
+  test -z "$(awk '/-f \/b\.sql/{b=1; next} b && / pull( |$)/' "$DOCKER_LOG" || true)"
+check "  (e as imagens desceram ANTES do banco, com o CRM no ar)" \
+  test -n "$(awk '/-f \/b\.sql/{exit} / pull( |$)/' "$DOCKER_LOG" || true)"
 
 # Erro que repetir não cura DEPOIS de um `drop policy` que o `create` não refez.
 # A parada por banco incompleto vem DEPOIS da conferência das regras: saindo
