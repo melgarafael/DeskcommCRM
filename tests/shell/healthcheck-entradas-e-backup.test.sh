@@ -71,13 +71,21 @@ printf 'x' > "$PROJ/backups/db-20260101-010000.sql.gz"
 s="$(saida)"
 check "diz que o último é de menos de 1h" contem "$s" "último dump do banco: menos de 1h atrás"
 check "conta os guardados" contem "$s" "2 guardados"
-check "avisa que parou de rodar" nao_contem "$s" "parou de rodar"
+check "não avisa que parou de rodar" nao_contem "$s" "parou de rodar"
 
 echo "── 6. dump velho (5 dias): backup parou de rodar"
 touch -d '5 days ago' "$PROJ/backups/db-20260101-000000.sql.gz" "$PROJ/backups/db-20260101-010000.sql.gz"
 s="$(saida)"
 check "diz que é mais velho que 48h" contem "$s" "é mais velho que 48h"
 check "diz que o backup parou" contem "$s" "parou de rodar"
+
+echo "── 6b. BACKUP_DIR no .env: olha a pasta onde o backup.sh grava, não o default"
+mkdir -p "$WORK/fora"
+printf 'x' > "$WORK/fora/db-20260101-020000.sql.gz"
+printf 'BACKUP_DIR=%s\n' "$WORK/fora" >> "$PROJ/.env"
+s="$(saida)"
+check "acha o dump fresco na pasta do BACKUP_DIR" contem "$s" "último dump do banco: menos de 1h atrás"
+check "não acusa backup parado" nao_contem "$s" "parou de rodar"
 
 echo "── 7. as seções novas não mexem no código de saída (quem manda é a saúde do app)"
 ( cd "$PROJ" && env -i PATH="$WORK/bin:$PATH" HOME="$WORK" bash "$KIT_REAL/healthcheck.sh" ) >/dev/null 2>&1

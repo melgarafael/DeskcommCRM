@@ -122,7 +122,7 @@ step "Backups"
 # barulho — o `backup.sh` sai com erro para o `>/dev/null` do cron, e o dono só
 # descobre no dia do restore. Recência pela MTIME (`find -mmin`, portátil), não
 # pela data no nome: nome é o que o script escreveu, mtime é quando aquilo existiu.
-pasta_backup="$PROJECT_DIR/backups"
+pasta_backup="${BACKUP_DIR:-$PROJECT_DIR/backups}"  # o mesmo default do backup.sh, que honra BACKUP_DIR do .env
 if [ ! -d "$pasta_backup" ]; then
   c_ylw "⚠ não há pasta de backups em $pasta_backup — nada foi salvo nesta instalação."
 elif ! ls "$pasta_backup"/db-*.sql.gz >/dev/null 2>&1; then

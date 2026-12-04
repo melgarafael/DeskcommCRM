@@ -1,5 +1,5 @@
 ---
-impacto: nada_mudou
+impacto: capacidade_nova
 secao: adicionado
 titulo: O diagnóstico mostra a assinatura do webhook do WhatsApp e a idade do último backup
 ---
@@ -14,7 +14,7 @@ caminho, e que a tela `/admin/sistema` mostra se as últimas entregas chegaram a
 
 **Backups.** A retenção existe (`BACKUP_KEEP`, 14 por tipo), mas backup que parou de rodar não faz
 barulho: o `backup.sh` erra para o `>/dev/null` do cron, e o dono só descobre no dia do restore. Agora o
-diagnóstico mostra a idade do último dump (recência por mtime, com `find -mmin`, e não pela data no
+diagnóstico mostra a idade do último dump (na pasta `BACKUP_DIR`, a mesma do `backup.sh`; recência por mtime, com `find -mmin`, e não pela data no
 nome), o tamanho e quantos estão guardados, e avisa em amarelo quando o último passa de 48h.
 
 Nenhuma das duas muda o código de saída do `healthcheck.sh`: quem decide `0` ou `1` continua sendo o
