@@ -27,6 +27,7 @@ import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
 import { ConversationList } from "./ConversationList";
+import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
@@ -1054,6 +1055,9 @@ function InboxNoEscopo({
   // deixava. Margem de 2px não é margem, é sorte.
   return (
     <OpenConversationProvider conversationId={selectedId}>
+    {/* #5469: a cor de cada número nasce UMA vez por tela (aqui) e desce por
+        contexto para a lista, o cabeçalho e os filtros. */}
+    <CoresDosCanaisProvider>
     <div
       ref={gradeRef}
       className={cn(
@@ -1553,6 +1557,7 @@ function InboxNoEscopo({
         }}
       />
     </div>
+    </CoresDosCanaisProvider>
     </OpenConversationProvider>
   );
 }
