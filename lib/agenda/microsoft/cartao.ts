@@ -89,15 +89,33 @@ export async function sincronizacaoNoOutlook(
     if (vinculo.data) return estadoDoVinculo(vinculo.data as Vinculo);
     const desde = doOutlook.outlook_destination_since;
 
-    // Sem vínculo: só vai quem foi marcado ou alterado depois da escolha.
+    // Sem vínculo: as mesmas condições do WHERE da view (supabase/baseline.sql,
+    // calendar_outlook_push_queue). O que a fila nunca leva fica "Somente no CRM",
+    // em vez de prometer uma publicação que não vem.
     const lido = await db
       .from("calendar_appointments")
-      .select("updated_at")
+      .select("updated_at,status,authority,service_occurrence_id,service_block,ends_at")
       .eq("organization_id", org)
       .eq("id", compromisso.id)
       .maybeSingle();
     if (lido.error) throw lido.error;
-    const antes = desde && lido.data && Date.parse(lido.data.updated_at) < Date.parse(desde);
+    const a = lido.data as {
+      updated_at: string;
+      status: string;
+      authority: string;
+      service_occurrence_id: string | null;
+      service_block: boolean;
+      ends_at: string;
+    } | null;
+    const foraDaFila =
+      a &&
+      (a.authority !== "local" ||
+        a.service_occurrence_id ||
+        a.service_block ||
+        !["pending", "confirmed"].includes(a.status) ||
+        Date.parse(a.ends_at) < Date.now() - 86_400_000);
+    if (foraDaFila) return { estado: "encerrado", synced_at: null, error: null };
+    const antes = desde && a && Date.parse(a.updated_at) < Date.parse(desde);
     return { estado: antes ? "antes_da_escolha" : "aguardando", synced_at: null, error: null };
   } catch (erro) {
     // O detalhe do compromisso não cai por causa do cartão.
