@@ -55,9 +55,14 @@ export const COLUNAS_DA_INBOX: readonly ColunaDeclarada[] = [
  * declaração; e porque o painel do contato também é montado na gaveta do
  * celular, que precisa do mesmo tom.
  *
- * A lista usa dois degraus de `surface-elevated` e a ficha um: no tema claro
- * (#f5f3ee sobre #ffffff) isso dá três planos distintos; no escuro o mesmo par
- * (#272620 sobre #1d1c17) mantém a conversa como o plano mais claro.
+ * A lista usa dois degraus de `surface-elevated` e a ficha um, sobre o
+ * `background` da conversa. São três planos distintos nos dois temas, mas o
+ * sentido muda: no claro (`#f5f3ee` sobre `#faf9f6`) a conversa é o plano mais
+ * CLARO; no escuro (`#272620` sobre `#161510`) as laterais sobem e a conversa é
+ * o plano mais FUNDO. Medido pela tela em 04/12 (#5497): claro 247/250/248,
+ * escuro 31/31/25 · 27/25/21 · 22/21/16 (lista · ficha · conversa, em sRGB).
+ * Inverter o escuro exigiria trocar também o `bg-background` do cabeçalho, do
+ * compositor e do painel, que cobrem a coluna.
  */
 const CLASSE_DO_PAPEL: Record<PapelDaColuna, string> = {
   densa: "bg-surface-elevated/60",
