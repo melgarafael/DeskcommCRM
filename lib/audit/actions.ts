@@ -392,6 +392,8 @@ export const AUDIT_ACTIONS = [
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
   "channel.ai_access_updated",
+  // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
+  "channel.device_messages_ignored_updated",
   "channel.acervo_updated",
   // #4670: o interruptor "conversas novas criam negócio" do cartão da conexão.
   // Por CONEXÃO — nunca da organização inteira.
@@ -1376,6 +1378,9 @@ export const AUDIT_ACTIONS = [
   "cobranca.plano_arquivado",
   "cobranca.plano_trocado",
   "cobranca.prazo_concedido",
+  // Pagamento recebido fora de provedor e confirmado À MÃO pelo dono (#5430):
+  // metadata leva valor, dia, referência, o estado anterior e até quando ativou.
+  "cobranca.pagamento_registrado",
   "cobranca.isencao_definida",
   "cobranca.modulo_desligado",
   // ── Cobrança do revendedor — provedor e régua (PR 3a, spec §13) ──────────

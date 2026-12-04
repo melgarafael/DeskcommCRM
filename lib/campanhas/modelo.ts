@@ -211,6 +211,16 @@ export function textoDoModeloParaAConversa(
 /** O que muda no pedido de envio entre texto livre e modelo — o resto é igual. */
 export type ConteudoDoEnvio =
   | { type: "text"; body: string }
+  /**
+   * #5310: a campanha do número por QR com UMA mídia. O texto vai como legenda
+   * (`body`) e o arquivo por URL assinada do Storage — nunca embutido no corpo.
+   */
+  | {
+      type: "image" | "video" | "document";
+      body: string;
+      media_url: string;
+      media_mime: string;
+    }
   | {
       type: "template";
       body: string;
