@@ -19,7 +19,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createLeadHandler, moveLeadHandler, updateLeadHandler } from "@/app/api/v1/leads/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
-import { estamparAtribuicaoDoContato } from "@/lib/leads/atribuicao-de-anuncio";
+import {
+  estamparAtribuicaoDoContato,
+  metadadosDaAtribuicao,
+} from "@/lib/leads/atribuicao-de-anuncio";
 import { classificarLeadInicial, type ResultadoClassificacaoInicial } from "@/lib/leads/classificacao-inicial";
 import type { CreateLeadInput } from "@/lib/schemas";
 import { mapInboundPayload, extrairAtribuicaoDoInbound, verifyInboundSignature, type FieldMap } from "@/lib/webhooks/inbound";
@@ -1071,11 +1074,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
    * Sem contato resolvido não há onde carimbar: o envio sem telefone (e sem
    * e-mail) segue criando o lead sem contato, como sempre.
    */
-  if (contactId) {
-    const atribuicao = extrairAtribuicaoDoInbound(mapped.source_metadata);
-    if (atribuicao) {
-      await estamparAtribuicaoDoContato(admin, source.organization_id, contactId, atribuicao);
-    }
+  const atribuicao = extrairAtribuicaoDoInbound(mapped.source_metadata);
+  if (contactId && atribuicao) {
+    await estamparAtribuicaoDoContato(admin, source.organization_id, contactId, atribuicao);
   }
 
   /**
@@ -1355,7 +1356,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     tags: [],
     source: "webhook",
     custom_fields: mapped.custom_fields,
-    source_metadata: { ...mapped.source_metadata, webhook_source_id: source.id },
+    source_metadata: {
+      ...mapped.source_metadata,
+      ...(atribuicao ? metadadosDaAtribuicao(atribuicao) : {}),
+      webhook_source_id: source.id,
+    },
     // A coluna que responde "de quem é este card" para a atualização por
     // integração (migration 0683). Vai junto do `source_metadata` porque é o
     // MESMO fato em dois lugares: o jsonb é o registro histórico do envio, e a

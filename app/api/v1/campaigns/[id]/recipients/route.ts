@@ -24,7 +24,12 @@ import {
   codigoDaPlataforma,
   fraseDaFalha,
 } from "@/lib/channels/erro-da-plataforma";
-import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
+import { campanhasQuePrendem } from "@/lib/campanhas/consulta-de-audiencia";
+import {
+  legendaDaCampanhaQuePrende,
+  TEXTO_DA_EXCLUSAO,
+  type CampanhaQuePrende,
+} from "@/lib/campanhas/tipos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -95,10 +100,23 @@ export async function GET(
   const pagina = temMais ? linhas.slice(0, q.limit) : linhas;
   const ultima = pagina[pagina.length - 1] as { created_at: string; id: string } | undefined;
 
+  // "Já está em outra campanha" mandava o operador adivinhar QUAL campanha
+  // prende o contato — e a saída dele era duplicar de novo. A conta é a mesma da
+  // preparação (`campanhasQuePrendem`), aqui limitada aos contatos desta página e
+  // feita só quando alguma linha saiu por esse motivo.
+  const presos = pagina.some((l) => l.exclusion_reason === "ja_em_campanha")
+    ? await campanhasQuePrendem(supabase, org.orgId, {
+        exceto: id,
+        contactIds: pagina
+          .filter((l) => l.exclusion_reason === "ja_em_campanha")
+          .map((l) => String(l.contact_id)),
+      })
+    : new Map<string, CampanhaQuePrende>();
+
   return ok(
     pagina.map((l) => ({
       ...l,
-      legenda_da_exclusao: rotulo(l.exclusion_reason),
+      legenda_da_exclusao: legenda(l.exclusion_reason, l.contact_id, presos, t),
       // A falha em frase, quando a plataforma disse por quê (131050, 131049…):
       // "falhou" sozinho não diz se tentar de novo adianta.
       motivo_da_falha:
@@ -161,7 +179,18 @@ async function juntarContatos(
   };
 }
 
-function rotulo(motivo: unknown): string | null {
+function legenda(
+  motivo: unknown,
+  contactId: unknown,
+  presos: ReadonlyMap<string, CampanhaQuePrende>,
+  t: (texto: string) => string,
+): string | null {
   if (typeof motivo !== "string") return null;
+  if (motivo === "ja_em_campanha") {
+    const prende = presos.get(String(contactId));
+    // Sem a campanha nomeada (linha antiga de outra organização, leitura que
+    // falhou), a frase genérica sai — e ela já diz que pausada também conta.
+    if (prende) return legendaDaCampanhaQuePrende(prende, t);
+  }
   return (TEXTO_DA_EXCLUSAO as Record<string, string>)[motivo] ?? motivo;
 }
