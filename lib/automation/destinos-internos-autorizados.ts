@@ -27,9 +27,12 @@ import { semearLinhaDaInstalacao } from "@/lib/auth/politica-de-cadastro";
  * 2. **Para quem ela vale:** só para destino configurado pela INSTALAÇÃO. Um
  *    endereço escolhido por uma ORGANIZAÇÃO passa pela régua de sempre, esteja
  *    ou não na lista — ver o parâmetro `origem` de `motivoDaRecusaDeDestino`.
- * 3. **O que ela dispensa, e só isso:** a recusa por endereço interno. Esquema,
- *    `https` em produção e literal IPv6 continuam sendo julgados pelo guarda de
- *    sempre.
+ * 3. **O que ela dispensa, e só isso:** a recusa por endereço interno e, em
+ *    produção, o `https` — mas o `https` SÓ quando TODO IP que o nome resolve é
+ *    interno e coberto pela lista (decisão 453, opção A: o Whisper e o motor de
+ *    prospecção na rede do compose falam `http` puro). Basta um IP público para
+ *    o `https` voltar a ser exigido. Esquema e literal IPv6 continuam sendo
+ *    julgados pelo guarda de sempre.
  * 4. **Por endereço resolvido:** o que se compara com a lista é o IP que o
  *    nome resolve. Por isso a lista só aceita IPv4 e faixa CIDR — um NOME na
  *    lista não autorizaria nada, e só daria a impressão de que autoriza.
@@ -285,11 +288,16 @@ export async function gravarDestinosInternos(
  * régua de antes: o guarda textual julga de graça o que dá para julgar sem
  * rede, e o de DNS paga a resolução para julgar o IP por trás do nome.
  *
- * Com a lista e endereço da INSTALAÇÃO, muda uma coisa só: o IP interno que a
- * lista cobre deixa de ser recusa. Tudo o mais continua como estava:
+ * Com a lista e endereço da INSTALAÇÃO, o IP interno que a lista cobre deixa de
+ * ser recusa. O resto continua como estava:
  *
  *   - o guarda textual roda inteiro, e só a recusa `private_host` é dispensada
- *     — esquema, `https` em produção e literal IPv6 seguem recusando;
+ *     — esquema e literal IPv6 seguem recusando;
+ *   - `http` em produção (decisão 453, opção A) não é recusado de cara: o
+ *     guarda textual roda de novo como se fosse `https` (é o que mantém a
+ *     recusa do literal IPv6, que ele só alcança depois do esquema), e o
+ *     `https` volta a ser exigido se QUALQUER IP resolvido não for interno e
+ *     listado;
  *   - TODO IP que o nome resolve é julgado. Interno e fora da lista é recusa,
  *     mesmo que outro IP do mesmo nome esteja dentro: meia autorização num
  *     destino é o jeito mais barato de furar uma autorização.
@@ -300,11 +308,15 @@ export async function motivoDaRecusaDeDestino(
 ): Promise<string | null> {
   const faixas = origem === "instalacao" ? faixasDeclaradas(await destinosInternosAutorizados()) : [];
 
-  try {
-    assertSafeOutboundUrl(endereco);
-  } catch (erro) {
-    const codigo = erro instanceof Error ? erro.message : String(erro);
-    if (!(faixas.length > 0 && codigo === "unsafe_url:private_host")) return codigo;
+  let recusaTextual = motivoDoGuardaTextual(endereco);
+  const httpSoSeTudoListado = faixas.length > 0 && recusaTextual === "unsafe_url:https_required";
+  if (httpSoSeTudoListado) {
+    const comoHttps = new URL(endereco);
+    comoHttps.protocol = "https:";
+    recusaTextual = motivoDoGuardaTextual(comoHttps.toString());
+  }
+  if (recusaTextual && !(faixas.length > 0 && recusaTextual === "unsafe_url:private_host")) {
+    return recusaTextual;
   }
 
   const host = new URL(endereco).hostname;
@@ -330,9 +342,20 @@ export async function motivoDaRecusaDeDestino(
   }
 
   for (const ip of ips) {
-    if (ipEhEspecial(ip) && !listaCobreIp(ip, faixas)) return "unsafe_url:private_ip";
+    const interno = ipEhEspecial(ip);
+    if (interno && !listaCobreIp(ip, faixas)) return "unsafe_url:private_ip";
+    if (httpSoSeTudoListado && !interno) return "unsafe_url:https_required";
   }
   return null;
+}
+
+function motivoDoGuardaTextual(endereco: string): string | null {
+  try {
+    assertSafeOutboundUrl(endereco);
+    return null;
+  } catch (erro) {
+    return erro instanceof Error ? erro.message : String(erro);
+  }
 }
 
 /**

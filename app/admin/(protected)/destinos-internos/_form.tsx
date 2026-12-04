@@ -55,7 +55,7 @@ export function FormularioDeDestinosInternos({ listaInicial, vemDoPiso }: Props)
         <CardTitle>{t("Endereços liberados")}</CardTitle>
         <CardDescription>
           {t(
-            "Por padrão esta instalação não fala com a própria rede: um endereço como 10.0.0.5 ou 192.168.1.20 é recusado antes de qualquer arquivo ou chave sair daqui. O que estiver nesta lista deixa de ser recusado — e só isso: o endereço continua precisando ser https em produção, e continua valendo só para o que a INSTALAÇÃO configura. O endereço que uma empresa escolhe no painel dela segue sem poder apontar para dentro, esteja aqui ou não.",
+            "Por padrão esta instalação não fala com a própria rede: um endereço como 10.0.0.5 ou 192.168.1.20 é recusado antes de qualquer arquivo ou chave sair daqui. O que estiver nesta lista deixa de ser recusado. Em produção, o endereço pode usar http só quando tudo o que ele alcança está nesta lista; endereço público continua precisando de https. E a lista vale só para o que a INSTALAÇÃO configura: o endereço que uma empresa escolhe no painel dela segue sem poder apontar para dentro, esteja aqui ou não.",
           )}
         </CardDescription>
       </CardHeader>
