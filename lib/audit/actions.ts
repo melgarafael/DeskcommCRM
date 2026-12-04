@@ -1802,6 +1802,20 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_paused",
   // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
   "google_ads_purchase_destinations.updated",
+  // Módulo Hotelaria (migration 9636). Metadata leva ids e NOMES de campos —
+  // nunca segredo, credencial, amostra do webhook nem dado do hóspede.
+  "hotelaria.settings_updated",
+  "hotelaria.property_created",
+  "hotelaria.property_updated",
+  "hotelaria.secret_rotated",
+  "hotelaria.mapping_saved",
+  "hotelaria.sample_capture_changed",
+  "hotelaria.funnel_created",
+  "hotelaria.journey_created",
+  "hotelaria.reservation_received",
+  // Rodadas dos robôs da hotelaria: só auditam quando houve efeito.
+  "cron.hotelaria_sync",
+  "cron.hotelaria_stay_date",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -15,6 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
+import { hotelariaAtivaNaEmpresa } from "@/lib/schemas/settings";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
 
 /**
@@ -33,6 +34,11 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * tela, a API, a planilha e a busca do agente perguntam aqui antes de mostrá-lo.
  * Desligar não apaga o que foi guardado. A chave mora em
  * `settings.catalogo.capacidade`.
+ *
+ * `hotelaria` (migration 9636): o módulo de TABELA instalado no servidor mais a
+ * chave da empresa `settings.hotelaria.ativa`. Numa instalação de agência, o
+ * cliente que não é hotel não vê menu, gatilho nem ferramenta da IA de
+ * hotelaria — e é esta resposta que todos eles leem.
  */
 export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
@@ -40,6 +46,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "cadencias",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "hotelaria",
 ] as const;
 export type CapacidadeDaOrganizacao = (typeof CAPACIDADES_DA_ORGANIZACAO)[number];
 
@@ -60,6 +67,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   cadencias: "cadencias",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  hotelaria: "hotelaria",
 };
 
 function objeto(v: unknown): Record<string, unknown> | null {
@@ -100,6 +108,10 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  const moduloDeHotelaria = MODULO_DA_CAPACIDADE.hotelaria;
+  if (hotelariaAtivaNaEmpresa(settings) && moduloDeHotelaria && modulos.includes(moduloDeHotelaria)) {
+    daEmpresa.push("hotelaria");
+  }
   return daEmpresa;
 }
 
