@@ -86,6 +86,12 @@ interface Violacao {
  * padrão é o mesmo defeito de não decidir.
  */
 const ALLOWLIST: Record<string, string> = {
+  "feegow.feegow_cadastros":
+    "O vínculo inteiro é dado do titular e precisa ser apagado, não ter colunas anuladas. " +
+    "trg_feegow_redigir remove o vínculo na anonimização, provado em feegow-provisionadora.test.ts.",
+  "feegow.feegow_recibos":
+    "O recibo de agendamento é apagado por inteiro na anonimização, inclusive seu protocolo. " +
+    "trg_feegow_redigir executa a exclusão, provada em feegow-provisionadora.test.ts.",
   "amigo.amigo_patient_links":
     "Vínculo contato ↔ paciente do Amigo (#4227): a linha inteira É o dado, e a seção declarada " +
     "só sabe anular coluna. Fica fora da seção porque a anonimização a APAGA: o gatilho " +

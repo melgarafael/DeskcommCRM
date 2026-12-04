@@ -119,7 +119,53 @@ check "override leva a chave oficial DISABLE_SIGNUP ao container auth" \
 check "override reaproveita as conexoes do Auth com o Postgres (supabase/auth#2831)" \
   grep -qF 'GOTRUE_DB_MAX_IDLE_POOL_SIZE: "${GOTRUE_DB_MAX_IDLE_POOL_SIZE:-10}"' "$OVERRIDE"
 
-# (f) #5459 — disco: avisar ANTES do primeiro download de imagem, dizendo quanto
+# (f) #5531 — instalação com Supabase da NUVEM: o instalador grava
+# NEXT_PUBLIC_SUPABASE_URL=https://<domínio> e ligaria o CRM a um banco vazio.
+# Prova de comportamento numa árvore descartável, com um `docker` dublê que
+# falha no `docker info`: quem passa da trava morre ali, ANTES de criar
+# qualquer coisa; quem é barrado morre na trava, com a mensagem dela.
+TRAVA_TMP="$(mktemp -d)"
+trap 'rm -rf "$TRAVA_TMP"' EXIT
+mkdir -p "$TRAVA_TMP/bin"
+printf '#!/bin/sh\nexit 1\n' > "$TRAVA_TMP/bin/docker"
+chmod +x "$TRAVA_TMP/bin/docker"
+trava() {  # trava <conteúdo do .env | __sem_env__> [args...] ; imprime TRAVOU|SEGUIU + resto
+  local env="$1" raiz saida; shift
+  raiz="$(mktemp -d "$TRAVA_TMP/arvore.XXXX")"
+  mkdir -p "$raiz/hostgator-setup-kit"
+  cp "$ROOT_DIR"/hostgator-setup-kit/*.sh "$raiz/hostgator-setup-kit/"
+  if [ "$env" != __sem_env__ ]; then printf '%s\n' "$env" > "$raiz/.env"; cp "$raiz/.env" "$raiz/.env.antes"; fi
+  saida="$(cd "$raiz" && env -u SUBSTITUIR_SUPABASE_NUVEM PATH="$TRAVA_TMP/bin:$PATH" "$@" 2>&1 </dev/null)"
+  if printf '%s' "$saida" | grep -q 'Supabase da nuvem'; then printf TRAVOU; else printf SEGUIU; fi
+  printf '%s' "$saida" | grep -q 'daemon Docker' && printf '+docker'
+  [ -e "$raiz/.runtime" ] && printf '+runtime'
+  if [ -f "$raiz/.env.antes" ] && ! cmp -s "$raiz/.env" "$raiz/.env.antes"; then printf '+env-mudou'; fi
+  printf '%s' "$saida" | grep -q 'issues/5433' && printf '+runbook'
+  return 0
+}
+INST=(bash hostgator-setup-kit/install-single-server.sh --domain crm.exemplo.com.br)
+NUVEM='NEXT_PUBLIC_SUPABASE_URL=https://abcdefghijklmnop.supabase.co'
+check ".env com Supabase da nuvem: para na trava, nao cria nada e aponta a migracao (#5531)" \
+  test "$(trava "$NUVEM" "${INST[@]}")" = 'TRAVOU+runbook'
+check ".env da nuvem entre aspas tambem para (#5531)" \
+  test "$(trava "NEXT_PUBLIC_SUPABASE_URL=\"https://abcdefghijklmnop.supabase.co/\"" "${INST[@]}")" = 'TRAVOU+runbook'
+check "--substituir-supabase-da-nuvem passa da trava (#5531)" \
+  test "$(trava "$NUVEM" "${INST[@]}" --substituir-supabase-da-nuvem)" = 'SEGUIU+docker'
+check "SUBSTITUIR_SUPABASE_NUVEM=1 passa da trava (#5531)" \
+  test "$(trava "$NUVEM" env SUBSTITUIR_SUPABASE_NUVEM=1 "${INST[@]}")" = 'SEGUIU+docker'
+check "sem .env segue como antes (#5531)" \
+  test "$(trava __sem_env__ "${INST[@]}")" = 'SEGUIU+docker'
+check ".env ja no dominio proprio (reinstalacao) segue como antes (#5531)" \
+  test "$(trava 'NEXT_PUBLIC_SUPABASE_URL=https://crm.exemplo.com.br' "${INST[@]}")" = 'SEGUIU+docker'
+check "dominio proprio que so contem 'supabase.co' no meio nao e nuvem (#5531)" \
+  test "$(trava 'NEXT_PUBLIC_SUPABASE_URL=https://supabase.company.com.br' "${INST[@]}")" = 'SEGUIU+docker'
+check "--help documenta a saida explicita (#5531)" \
+  bash -c 'bash "$1" --help | grep -q -- "--substituir-supabase-da-nuvem"' _ "$INSTALLER"
+trava_linha="$(grep -n 'supabase_da_nuvem_no_env ' "$INSTALLER" | grep -v '^[0-9]*:#' | grep -v '()' | head -1 | cut -d: -f1)"
+check "trava da nuvem vem antes de criar qualquer coisa (#5531)" \
+  test "${trava_linha:-999}" -lt "${primeiro_efeito:-0}"
+
+# (g) #5459 — disco: avisar ANTES do primeiro download de imagem, dizendo quanto
 # há e quanto o runbook pede (~9 GB de imagens; 40 GB livres em supabase-local.md).
 linha_ram="$(grep -n '\${mem_kb:-0}" -lt "\$RAM_MINIMA_KB"' "$INSTALLER" | cut -d: -f1 | head -1)"
 linha_disco="$(grep -n '^avisar_se_falta_disco$' "$INSTALLER" | cut -d: -f1 | head -1)"

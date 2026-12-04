@@ -1016,6 +1016,16 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "API da Microsoft que a agenda do Outlook lê (#1754). O aplicativo é do cliente; o domínio é do fornecedor.",
   },
+  "teams.microsoft.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endereço da reunião do Teams que o Graph devolve; o CRM só aceita o link se for deste domínio (`lib/agenda/microsoft/escrita.ts`, #1754).",
+  },
+  "teams.live.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endereço de reunião do Teams de conta pessoal; só é aceito como link se for deste domínio (`lib/agenda/microsoft/escrita.ts`, #1754).",
+  },
   "login.microsoftonline.com": {
     categoria: "FORNECEDOR",
     motivo:

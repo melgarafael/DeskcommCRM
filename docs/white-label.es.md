@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@b4c1c13cdced -->
+<!-- traduzido-de: docs/white-label.md@d122c4e69b55 -->
 
 [🇧🇷 Português](white-label.md) · [🇺🇸 English](white-label.en.md) · 🇪🇸 Español
 
@@ -134,6 +134,7 @@ Directo, para que no lo descubras delante del cliente. Cada línea trae la razó
 - **El informe de LGPD del titular no lleva tu marca — y es a propósito.** Ver la sección propia más abajo.
 - **La alarma de presupuesto de IA** todavía sale con nuestra marca. Es la única fuga conocida, y se queda: hoy esa alarma no tiene ninguna programación conectada, así que arreglar su marca no cambiaría nada que alguien vea. Sale cuando la alarma tenga un cron de verdad.
 - **Dos nombres técnicos no cambian**: la cabecera `X-Deskcomm-Signature` de los webhooks de salida y la cookie de sesión. El primero es un contrato con sistemas de terceros que ya verifican ese nombre; renombrarlo tumbaría la integración de un cliente **en silencio** — el receptor no da error, simplemente deja de reconocer.
+- **El nombre sugerido en el inicio de sesión de la suscripción de ChatGPT.** En IA › Credenciales › Conectar la suscripción de ChatGPT, la pantalla de consentimiento de OpenAI viene con el campo “Nombre” rellenado con “DeskcommCRM”. Es solo una sugerencia: quien conecta puede cambiarlo por el nombre de tu marca en el propio campo, antes de continuar. El panel de conexión lo avisa justo debajo del enlace.
 
 ---
 
