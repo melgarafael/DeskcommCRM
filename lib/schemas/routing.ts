@@ -309,11 +309,13 @@ export const availabilityPatchSchema = z
     capacity: z.number().int().min(1).max(1000),
     /** true = sem limite de conversas abertas (A29); `capacity` fica guardada e volta a valer ao desligar. */
     capacity_unlimited: z.boolean(),
+    /** true = recebe conversa online a qualquer hora (A29, parte 2); a `schedule` fica só para a Agenda. */
+    online_any_time: z.boolean(),
     schedule: availabilityScheduleSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, {
-    message: "Informe ao menos um campo (is_available, capacity, capacity_unlimited ou schedule).",
+    message: "Informe ao menos um campo (is_available, capacity, capacity_unlimited, online_any_time ou schedule).",
   });
 export type AvailabilityPatch = z.infer<typeof availabilityPatchSchema>;
 

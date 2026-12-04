@@ -2642,6 +2642,7 @@ export type Database = {
         Row: {
           capacity: number;
           capacity_unlimited: boolean;
+          online_any_time: boolean;
           id: string;
           is_available: boolean;
           last_heartbeat_at: string | null;
@@ -2654,6 +2655,7 @@ export type Database = {
         Insert: {
           capacity?: number;
           capacity_unlimited?: boolean;
+          online_any_time?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
@@ -2665,6 +2667,7 @@ export type Database = {
         Update: {
           capacity?: number;
           capacity_unlimited?: boolean;
+          online_any_time?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
