@@ -5214,6 +5214,14 @@ async function executarTurnoDoAgente(
         );
         // Desfechos (`documento_nao_encontrado`, `documento_vazio`,
         // `internal_error`) são ENSINO — nunca exceção, que mataria o turno.
+        //
+        // #5516: o material lido é evidência do turno. No `leitura_direta` o
+        // índice não gera trechos, então sem este registro o preço e as
+        // condições do PRÓPRIO material chegavam ao `promise_semantic` sem
+        // lastro e a resposta verdadeira era vetada. A permissão (material
+        // habilitado do agente) fica no registrador, não aqui — e ele nunca
+        // lança.
+        evidenciasComerciais.registrarDocumento(out, source_id);
         return out;
       },
     }),
