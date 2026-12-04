@@ -78,6 +78,16 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "e a IA marca, remarca e cancela pelo Amigo. Cada empresa cadastra o próprio token. " +
       "Contribuição de @jadsonlsouza, PR #4227.",
   },
+  {
+    // Migration 9636: desligado de fábrica e, depois de instalado, ainda
+    // desligado por empresa (`settings.hotelaria.ativa`).
+    slug: "hotelaria",
+    nome: "Hotelaria (hotéis, resorts e pousadas)",
+    descricao:
+      "Reservas de qualquer sistema de hotel (PMS) chegam por webhook ou API, com tradutor de campos " +
+      "na tela: o hóspede vira contato, a reserva entra no funil e a jornada de mensagens anda pelas " +
+      "automações. Sem instalar, não existe tabela, tela, rota, ferramenta da IA nem robô de hotelaria.",
+  },
 ];
 
 export function moduloDoCatalogo(slug: string): ModuloCatalogo | undefined {

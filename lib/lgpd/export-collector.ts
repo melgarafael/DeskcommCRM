@@ -160,6 +160,24 @@ export interface LeadRow {
   created_at: string;
 }
 
+/** Reserva do módulo `hotelaria` (migration 9636), como sai na cópia do titular. */
+export interface HotelariaReservaRow {
+  propriedade_id: string;
+  external_id: string;
+  status: string;
+  chegada: string;
+  saida: string;
+  quarto: string | null;
+  tipo_de_quarto: string | null;
+  adultos: number | null;
+  criancas: number | null;
+  valor_total_cents: number | null;
+  saldo_cents: number | null;
+  currency: string;
+  canal: string | null;
+  observacoes: string | null;
+}
+
 export interface OrderRow {
   id: string;
   external_id: string | null;
@@ -819,6 +837,8 @@ export interface ExportPayload {
   cadencias_eventos?: { id: string; enrollment_id: string; tipo: string; created_at: string }[];
   /** Módulo `amigo` (#4227): o vínculo do titular com o cadastro de paciente no sistema da clínica. */
   amigo_vinculos?: { connection_id: string; patient_id: number; lead_id: string | null }[];
+  /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
+  hotelaria_reservas?: HotelariaReservaRow[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
@@ -1721,6 +1741,26 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500);
       if (erroVinculos) throw new Error("amigo_export_load_failed");
       if (vinculos) { conferirTeto("amigo_vinculos", vinculos, 500); amigo_vinculos = vinculos; }
+    }
+  }
+
+  // Módulo `hotelaria` (migration 9636), pelo mesmo caminho de amigo: o REGISTRO
+  // diz se o módulo existe; ausente, a chave nem aparece e a tabela nem é
+  // consultada. Suspenso também exporta. O hóspede não é copiado na reserva (a
+  // fonte é `contacts`), então a seção é a estadia: datas, quarto, valores e as
+  // observações que o hotel mandou.
+  let hotelariaInstalada = false;
+  let hotelaria_reservas: NonNullable<ExportPayload["hotelaria_reservas"]> = [];
+  if (contactId) {
+    const { data: moduloHotelaria, error: erroModuloHotelaria } = await admin.from("modulos_instalados").select("modulo").eq("modulo", "hotelaria").maybeSingle();
+    if (erroModuloHotelaria) throw new Error("hotelaria_export_module_read_failed");
+    if (moduloHotelaria) {
+      hotelariaInstalada = true;
+      const { data: reservas, error: erroReservas } = await admin.from("hotelaria_reservas")
+        .select("propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, saldo_cents, currency, canal, observacoes")
+        .eq("organization_id", organizationId).eq("contact_id", contactId).order("chegada", { ascending: false }).limit(500);
+      if (erroReservas) throw new Error("hotelaria_export_load_failed");
+      if (reservas) { conferirTeto("hotelaria_reservas", reservas, 500); hotelaria_reservas = reservas; }
     }
   }
 
@@ -2773,6 +2813,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // (inclusive suspenso), entrega suas seções, mesmo sem linhas do titular.
     ...(cadenciasInstaladas ? { cadencias_inscricoes, cadencias_eventos } : {}),
     ...(amigoInstalado ? { amigo_vinculos } : {}),
+    ...(hotelariaInstalada ? { hotelaria_reservas } : {}),
     orders,
     activities,
     checkpoints,

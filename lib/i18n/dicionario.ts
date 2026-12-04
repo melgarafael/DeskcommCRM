@@ -33,6 +33,7 @@
  */
 import { TEXTOS_CADENCIAS } from "./cadencias";
 import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
+import { TEXTOS_HOTELARIA } from "./hotelaria";
 import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
@@ -128,6 +129,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_AVISOS_DA_CENTRAL,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
+  ...TEXTOS_HOTELARIA,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
   "não registrado": { es: "no registrado" },
   "outros": { es: "otros" },
