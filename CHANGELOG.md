@@ -33,7 +33,9 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Contribuição de @webtecnica (#5500), a partir da issue #5469 de @niluzz.
 
-- **O atendente pode receber conversa online a qualquer hora, sem mexer na jornada da Agenda** Em Equipe › Atendimento, cada atendente ganha, embaixo da jornada, a chave "A qualquer hora". A jornada de horários continua servindo às visitas da Agenda, e o roteamento (rodízio e passagem da IA para a equipe), a etiqueta "De plantão" e os avisos de mensagem nova deixam de olhar essa jornada para quem ligar a chave. É para quem atende cliente por mensagem fora do expediente das visitas, como na venda de imóveis. A chave "Disponível" continua mandando: desligada, a pessoa não recebe nada. A chave vem desligada, então ninguém muda de comportamento na atualização, e a migration só acrescenta uma coluna (e faz a chave acordar o rodízio, como já fazia a jornada). A API de disponibilidade e a ferramenta `crm_list_available_attendants` passam a devolver `online_any_time`. Crédito: @xofrd.
+- **O atendente pode receber conversa online a qualquer hora, sem mexer na jornada da Agenda** Em Equipe › Atendimento, cada atendente ganha, embaixo da jornada, a chave "A qualquer hora". A jornada de horários continua servindo às visitas da Agenda, e o roteamento (rodízio e passagem da IA para a equipe), a etiqueta "De plantão" e os avisos de mensagem nova deixam de olhar essa jornada para quem ligar a chave. É para quem atende cliente por mensagem fora do expediente das visitas, como na venda de imóveis. A chave "Disponível" continua mandando: desligada, a pessoa não recebe nada. A chave vem desligada, então ninguém muda de comportamento na atualização, e a migration só acrescenta uma coluna (e faz a chave acordar o rodízio, como já fazia a jornada). A API de disponibilidade e a ferramenta `crm_list_available_attendants` passam a devolver `online_any_time`.
+
+  Contribuição de @xofrd (#5602).
 
 ### Alterado
 
@@ -57,6 +59,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   `cap_drop` no `caddy` ou no `asterisk`, tirar a `SETGID` do `scheduler` ou dar a ele qualquer outra
   capability — que é o que evita o endurecimento se perder na próxima revisão.
 
+  Contribuição de @webtecnica (#5483).
+
 - **Inbox no computador mostra lista, conversa e painel com pesos diferentes na tela** No computador, as três colunas da Inbox (lista, conversa e painel do contato) nasciam iguais:
   mesmo fundo, mesmo peso, mesma densidade — quem abre a tela não tem para onde olhar.
   Agora cada coluna declara o papel que tem no desenho: a lista fica mais densa, a conversa é a
@@ -69,7 +73,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   Não exige ação de quem opera: é a aparência da Inbox no computador, sem mudança de dado,
   permissão ou configuração.
 
-  Refs #5472.
+  Contribuição de @webtecnica (#5497), a partir da issue #5472.
 
 ### Corrigido
 
@@ -85,7 +89,9 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   porque o token dele nunca carrega o escopo de escrita. Agora a escrita vale nas áreas e no modo que
   a organização consentiu, com uma pessoa real no contexto e o papel dela respeitado. Fora do
   consentido continua recusada, e as recusas de módulo na decisão de acesso ficam registradas na
-  auditoria com o motivo. Nada a fazer na atualização. Crédito: @webtecnica.
+  auditoria com o motivo. Nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#5490).
 
 - **No modo de leitura direta, o material que o agente lê passa a sustentar o preço e as condições que ele repete ao cliente** Com o conhecimento em leitura direta, sem busca por embedding, o agente abre o material inteiro para responder. O texto lido não contava como prova para a trava de promessa: preço, datas e condições escritos no próprio material eram vetados como promessa sem lastro, e o turno podia terminar sem resposta ao cliente. Agora o material lido conta como prova, com a mesma regra da busca: só material ligado ao agente, de um tipo que pode provar oferta, e com texto. Material com mais de cerca de 4 mil caracteres continua fora da prova, inteiro, para que nenhuma ressalva do fim seja cortada. Nenhuma ação é necessária na atualização.
 
@@ -107,7 +113,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Pagamento manual mostra o dia certo do fim e o card diz até quando está pago** No card **Cobrança** de uma empresa que paga por transferência ou Pix, o aviso do pagamento registrado passa a mostrar o dia do calendário em que o período termina: um pagamento em 03/12 num plano mensal diz «vale até 03/01/2027», não «02/01/2027». Depois de recarregar, o card mostra **Pago até** com essa data e deixa de exibir **Teste grátis até** ao lado de **Em dia**. Nenhuma permissão, dado gravado ou rotina de operação muda.
 
-  Contribuição de @yunshu0909, a partir da issue #5613.
+  Contribuição de @yunshu0909 (#5653), a partir da issue #5613.
 
 - **A IA não diz mais que uma data está reservada quando a data pedida já passou** Quando o cliente falava só o dia e o mês de uma data do ano seguinte (por exemplo "09/01", dito em dezembro), a IA podia consultar a agenda com o ano errado, no passado, receber uma lista vazia e responder que a data estava "reservada por outro cliente". Agora a consulta de horários avisa a IA que a data já passou, diz qual é a data de hoje no fuso da agenda e sugere a próxima vez que aquele dia chega. O aviso também vale na consulta que já marca o horário. O bloco de data e hora que a IA recebe em cada conversa passa a dizer que uma data dita só com dia e mês é a próxima vez que ela chega. Nenhuma ação é necessária na atualização.
 
@@ -123,7 +129,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada muda em quem já opera uma instalação: é só o texto da tela.
 
-  Contribuição de @yunshu0909, a partir da issue #5625.
+  Contribuição de @yunshu0909 (#5650), a partir da issue #5625.
 
 - **Falar de «atendimento humano» sem pedir uma pessoa não passa mais a conversa para a Fila** O lead que só descrevia o próprio atendimento («no momento estamos com o atendimento humano, nos
   horários mais tranquilos») tinha a conversa passada para humano na hora, antes do agente ler a
@@ -141,7 +147,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada muda em quem já opera uma instalação.
 
-  Contribuição de @arpitgoswami, a partir da issue #5641.
+  Contribuição de @arpitgoswami (#5654), a partir da issue #5641.
 
 - **Painel da plataforma › detalhe da Auditoria mostra "Quem fez" no idioma da tela** No detalhe de um registro da Auditoria no painel da plataforma, o título do cartão de quem realizou
   a ação aparecia fixo em inglês como "Actor", mesmo com a tela em português ou espanhol.
@@ -151,25 +157,39 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada muda em quem já opera uma instalação: é apenas o texto exibido na tela.
 
-  Contribuição de @starflowerH, a partir da issue #5642.
+  Contribuição de @starflowerH (#5651), a partir da issue #5642.
 
 - **O limite de 10 respostas do TikTok vale mesmo quando dois envios saem ao mesmo tempo** No TikTok a empresa pode mandar no máximo 10 mensagens depois da última do cliente. Se duas pessoas (ou a IA e a equipe) respondessem no mesmo segundo, as duas viam "9 usadas", as duas passavam, e a 11ª voltava como erro sem explicação. Agora o banco confere o limite na hora de gravar a mensagem e a pessoa vê o aviso em português, a mesma recusa de antes. Atualiza o banco sozinho; não há nada a fazer na atualização.
 
+  Contribuição de @xofrd (#5265).
+
 - **A agenda usa a primeira ocorrência da hora repetida no fim do horário de verão** Em fusos como o de Lisboa, a agenda podia atrasar o início de um compromisso importado do Google quando a hora vinha sem deslocamento e o relógio passava por ela duas vezes. Agora um evento das 01h30 às 02h30 nessa madrugada ocupa todo o período, desde a primeira vez que o relógio marca 01h30.
 
+  Contribuição de @samirhvbr (#5663).
+
 - **A atividade da automação indica quando o servidor de e-mail recusou o destinatário** Quando o servidor de e-mail recusa o endereço de destino, a atividade da automação orienta a conferir o destinatário. Antes, a tela mandava alterar o remetente da instalação mesmo quando o problema era uma caixa de destino inexistente. A orientação para conferir o remetente continua aparecendo quando o servidor recusa o endereço de envio.
+
+  Contribuição de @samirhvbr (#5664).
 
 - **O cabeçalho do agente de voz cabe na tela do celular com qualquer nome** Na tela de um agente de voz, o nome do agente e os botões «Descartar» e «Salvar» ficavam numa linha só que não encolhia. Com um nome comprido, num celular estreito, a página passava a rolar para o lado. Agora o nome quebra em mais de uma linha e os botões descem para a linha de baixo quando não cabem. No computador, o cabeçalho continua igual.
 
 - **Exportações parciais de contatos ficam identificadas no nome do arquivo** Se os filtros selecionarem mais de 10.000 contatos, o arquivo CSV ou vCard baixado passa a ter `-parcial` no nome. Para obter os demais contatos, refine os filtros e exporte novamente. Uma seleção de até 10.000 contatos continua com o nome habitual.
 
+  Contribuição de @samirhvbr (#5665).
+
 - **Faturamento identifica os clientes que mais gastaram mesmo com mais de 100 contatos** Em **Faturamento → Clientes que mais gastaram**, cada moeda mostra os nomes dos clientes do período, mesmo quando esses clientes estão fora da primeira página da lista de contatos. Antes, um cliente com nome cadastrado podia aparecer como **Sem nome**.
 
-- **A prévia da importação de empresas e pessoas não falha mais em planilha grande com e-mail comprido** Em **Importações**, a prévia confere o arquivo contra a base consultando e-mails, celulares e CNPJs em lotes fixos de 200 valores. Com e-mail de empresa (cerca de 40 caracteres) um lote desses passava de 9 KB de endereço, acima dos 8 KB que o gateway aceita, e a prévia de uma planilha grande caía com "URI too long". Agora cada consulta é montada pelo tamanho, com o mesmo cuidado que a conferência dos telefones extras já tinha: o lote fecha antes de passar do limite e nenhum valor fica sem ser conferido. Nada muda na tela nem no resultado da prévia. Crédito: @xofrd.
+  Contribuição de @samirhvbr (#5666).
+
+- **A prévia da importação de empresas e pessoas não falha mais em planilha grande com e-mail comprido** Em **Importações**, a prévia confere o arquivo contra a base consultando e-mails, celulares e CNPJs em lotes fixos de 200 valores. Com e-mail de empresa (cerca de 40 caracteres) um lote desses passava de 9 KB de endereço, acima dos 8 KB que o gateway aceita, e a prévia de uma planilha grande caía com "URI too long". Agora cada consulta é montada pelo tamanho, com o mesmo cuidado que a conferência dos telefones extras já tinha: o lote fecha antes de passar do limite e nenhum valor fica sem ser conferido. Nada muda na tela nem no resultado da prévia.
+
+  Contribuição de @xofrd (#5656).
 
 - **Duas instalações na mesma VPS atrás do mesmo Traefik deixam de derrubar uma à outra** As rotas do Traefik tinham nome fixo (`deskcomm`, `deskcomm-http`, `deskcomm-waha-block`, `deskcomm-supabase` e a do aviso de manutenção). Com duas instalações na mesma VPS, por exemplo uma por cliente atrás do Traefik da Hostinger, as duas declaravam as mesmas rotas, o Traefik acusava "defined multiple times" e os dois domínios respondiam 404.
 
   Agora o nome das rotas sai do nome do projeto de cada instalação (o nome da pasta, ou `COMPOSE_PROJECT_NAME`). Quem quiser escolher o nome pode pôr `TRAEFIK_ROTA` no `.env`. Instalação única não precisa fazer nada: a próxima atualização recria o app com os rótulos novos.
+
+  Contribuição de @pynbox (#5668), a partir da issue #5581.
 
 ## [1.134.0] — 2026-12-04
 
