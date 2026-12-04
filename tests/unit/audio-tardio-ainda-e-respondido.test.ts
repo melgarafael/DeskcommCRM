@@ -337,6 +337,44 @@ describe("reação do worker quando a transcrição fica pronta depois do teto",
     expect(admin.rpcs).toHaveLength(0);
   });
 
+  it("marca velha de handoff de OUTRO áudio, ainda aberta, não desliga o turno tardio deste", async () => {
+    // Só a reação à derivação do PRÓPRIO áudio grava `resolvido_em`. Se a
+    // derivação de msg0 terminou `failed` (ou a reação desistiu), a chave
+    // `handoff_tecnico` fica aberta até o próximo handoff — mesmo depois de a
+    // equipe devolver a conversa ao agente. O áudio novo é msg1.
+    const admin = adminFalso({
+      conversa: conversa({
+        last_handoff_reason: "atendimento retomado pelo agente",
+        metadata: {
+          handoff_tecnico: {
+            causa: "derivacao_ausente",
+            message_id: "msg0",
+            motivo_gravado: "sem transcrição de texto disponível",
+            marcado_em: "2026-10-30T10:00:00.000Z",
+          },
+          ...marcaSemTexto(),
+        },
+      }),
+      novas: [],
+    });
+
+    const decisao = await reagirAConclusaoDeDerivacao(admin as never, {
+      organizationId: "org1",
+      conversationId: "conv1",
+      messageId: "msg1",
+      requestId: "req1",
+      agora: new Date("2026-11-02T15:24:04.000Z"),
+    });
+
+    expect(decisao).toEqual({ acao: "responder", motivo: MOTIVO_DO_TURNO_TARDIO });
+    expect(admin.rpcs).toHaveLength(1);
+    expect(admin.rpcs[0]!.nome).toBe("emit_event");
+    expect((admin.rpcs[0]!.args.p_metadata as Record<string, unknown>).motivo).toBe(
+      MOTIVO_DO_TURNO_TARDIO,
+    );
+    expect(devolverMock).not.toHaveBeenCalled();
+  });
+
   it("handoff (#2210) continua devolvendo e reenfileirando sem passar pela marca nova", async () => {
     const admin = adminFalso({
       conversa: conversa({

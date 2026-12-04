@@ -307,8 +307,11 @@ export function decidirReacaoAposDerivacao(entrada: {
 }): ReacaoAposDerivacao {
   const { conversa, messageId, agora } = entrada;
   const marca = lerMarcaDeHandoffTecnico(conversa.metadata);
-  if (!marca) return decidirSobreRespostaSemTexto(entrada);
-  if (marca.message_id !== messageId) return { acao: "nada", porque: "outra_mensagem" };
+  // A marca de handoff só decide quando é DESTA mensagem. A de um áudio antigo
+  // pode ficar ABERTA na conversa (a derivação dele terminou `failed`, ou a
+  // reação desistiu sem gravar `resolvido_em`), e só o próximo handoff a apaga —
+  // ela não pode calar o turno tardio de um áudio novo (#5309).
+  if (!marca || marca.message_id !== messageId) return decidirSobreRespostaSemTexto(entrada);
   if (conversa.last_handoff_reason !== marca.motivo_gravado)
     return { acao: "nada", porque: "motivo_gravado_divergiu" };
   if (conversa.bot_silenced_until !== SILENCIO_FORMAL)
@@ -402,9 +405,12 @@ export async function reagirAConclusaoDeDerivacao(
     const conversa = data as ConversaLida | null;
     if (!conversa) return { acao: "nada", porque: "conversa_inexistente" };
 
-    const marca = lerMarcaDeHandoffTecnico(conversa.metadata);
-    // #5309 — a marca do desfecho SEM handoff só é lida quando não há a de
-    // handoff: o #2210 continua com o caminho e as condições dele, sem mudança.
+    const marcaLida = lerMarcaDeHandoffTecnico(conversa.metadata);
+    // #5309 — a marca de handoff só vale quando é DESTA mensagem: a de um áudio
+    // antigo pode ficar aberta na conversa até o próximo handoff, e desligaria o
+    // turno tardio para sempre. Fora disso, vale a do desfecho SEM handoff;
+    // o #2210 continua com o caminho e as condições dele, sem mudança.
+    const marca = marcaLida !== null && marcaLida.message_id === messageId ? marcaLida : null;
     const marcaSemTexto = marca === null ? lerMarcaDeRespostaSemTexto(conversa.metadata) : null;
     const ancora = marca?.marcado_em ?? marcaSemTexto?.marcado_em ?? null;
     const humanoRespondeuDepoisDaMarca =
