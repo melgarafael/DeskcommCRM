@@ -270,6 +270,28 @@ describe("edição de campanha de e-mail: o formulário segue o canal (#5575)", 
   });
 });
 
+describe("recusa do salvar (#5624)", () => {
+  it("o PATCH recusado não vaza como promessa rejeitada", async () => {
+    const vazou = vi.fn();
+    process.on("unhandledRejection", vazou);
+    try {
+      estado.campanha = { ...CAMPANHA_EMAIL };
+      estado.salvar.mockRejectedValueOnce(Object.assign(new Error("recusado"), { status: 422 }));
+      await abrir();
+      fireEvent.change(screen.getByLabelText("Assunto do e-mail"), {
+        target: { value: "Assunto novo" },
+      });
+      await salvar();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(vazou).not.toHaveBeenCalled();
+      // Continua na tela para a pessoa corrigir.
+      expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeInTheDocument();
+    } finally {
+      process.off("unhandledRejection", vazou);
+    }
+  });
+});
+
 describe("edição de campanha de WhatsApp: os dois ramos continuam salvando", () => {
   it("texto livre: manda o número e o texto novo, sem assunto de e-mail", async () => {
     estado.campanha = {
