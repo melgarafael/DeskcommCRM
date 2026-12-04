@@ -103,7 +103,7 @@ function db() {
         return { data: null, error: null };
       };
       const elo: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "or"]) elo[m] = () => elo;
+      for (const m of ["select", "eq", "neq", "or"]) elo[m] = () => elo;
       for (const m of ["update", "upsert", "delete"])
         elo[m] = (valores?: Record<string, unknown>) => {
           operacao = m;
@@ -297,5 +297,74 @@ describe("a escolha diante do conflito", () => {
     const cancelado = { ...crm, situacao: "cancelled" as const };
     expect(decisaoDaEscolha("crm", cancelado, { inicio: "x", fim: "y" }).acao).toBe("remover");
     expect(decisaoDaEscolha("outlook", cancelado, { inicio: "x", fim: "y" }).acao).toBe("encerrar");
+  });
+});
+
+describe("link do Teams", () => {
+  const LINK = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc/0?context=%7b%7d";
+  const comTeams = { ...compromisso, location_kind: "microsoft_teams" };
+  const eventoComLink = (joinUrl: unknown) => ({
+    ...evento("2026-11-30T11:00:00", "2026-11-30T12:00:00"),
+    onlineMeeting: joinUrl === undefined ? null : { joinUrl },
+  });
+  const noCompromisso = () =>
+    escritas.filter((e) => e.tabela === "calendar_appointments" && e.operacao === "update").map((e) => e.valores);
+  const rodarComo = async (tipo: Record<string, unknown>, buscar: unknown) => {
+    const antes = { ...compromisso };
+    Object.assign(compromisso, tipo);
+    try {
+      return await rodar(buscar);
+    } finally {
+      Object.assign(compromisso, antes);
+    }
+  };
+  const corpoEnviado = (buscar: ReturnType<typeof vi.fn>) =>
+    JSON.parse(String((buscar.mock.calls[0]![1] as RequestInit).body));
+
+  it("pede a reunião junto com o evento e guarda o link devolvido", async () => {
+    const buscar = vi.fn(async () => http(201, eventoComLink(LINK)));
+    await expect(rodarComo(comTeams, buscar)).resolves.toBe("processado");
+    expect(corpoEnviado(buscar)).toMatchObject({ isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" });
+    expect(noCompromisso()).toEqual([
+      expect.objectContaining({ meeting_state: "ready", meeting_url: LINK, meeting_last_error: null }),
+    ]);
+  });
+
+  it("o link não vira o local do evento (senão ele seria reescrito a cada volta)", async () => {
+    const buscar = vi.fn(async () => http(201, eventoComLink(LINK)));
+    await rodarComo({ ...comTeams, meeting_url: LINK, location_details: "Sala de reunião" }, buscar);
+    expect(corpoEnviado(buscar).location).toEqual({ displayName: "Sala de reunião" });
+  });
+
+  it("conta sem Teams: o evento nasce sem link e a falha fica registrada", async () => {
+    const buscar = vi.fn(async () => http(201, eventoComLink(undefined)));
+    await expect(rodarComo(comTeams, buscar)).resolves.toBe("processado");
+    expect(noCompromisso()).toEqual([
+      expect.objectContaining({ meeting_state: "failed", meeting_url: null, meeting_last_error: "unsupported" }),
+    ]);
+  });
+
+  it("link de outro endereço não é aceito", async () => {
+    const buscar = vi.fn(async () => http(201, eventoComLink("https://exemplo.test/reuniao")));
+    await rodarComo(comTeams, buscar);
+    expect(noCompromisso()).toEqual([expect.objectContaining({ meeting_state: "failed", meeting_url: null })]);
+  });
+
+  it("outros locais não pedem reunião nem mexem no estado do link", async () => {
+    const buscar = vi.fn(async () => http(201, eventoComLink(LINK)));
+    await expect(rodar(buscar)).resolves.toBe("processado");
+    expect(corpoEnviado(buscar)).not.toHaveProperty("isOnlineMeeting");
+    expect(noCompromisso()).toEqual([]);
+  });
+
+  it("resposta perdida na criação: o link vem do evento adotado", async () => {
+    vinculo = { ...sincronizado, event_id: null, state: "pending" };
+    const buscar = vi.fn(async (url: string) =>
+      url.includes("calendarView")
+        ? http(200, { value: [{ ...eventoComLink(LINK), transactionId: "tx" }] })
+        : http(200, eventoComLink(LINK)),
+    );
+    await rodarComo(comTeams, buscar);
+    expect(noCompromisso()).toEqual([expect.objectContaining({ meeting_state: "ready", meeting_url: LINK })]);
   });
 });

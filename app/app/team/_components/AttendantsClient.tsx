@@ -582,7 +582,7 @@ export function RoutingCard({ canManage }: { canManage: boolean }) {
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
-            <Label>Modo</Label>
+            <Label>{t("Modo")}</Label>
             <Select
               value={current.mode}
               disabled={!canManage}
@@ -594,7 +594,7 @@ export function RoutingCard({ canManage }: { canManage: boolean }) {
               <SelectContent>
                 {ROUTING_MODES.map((m) => (
                   <SelectItem key={m} value={m}>
-                    {MODE_LABELS[m]}
+                    {t(MODE_LABELS[m])}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -734,7 +734,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
             ))}
           </div>
         ) : isError ? (
-          <p className="p-4 text-sm text-destructive">Erro ao carregar atendentes.</p>
+          <p className="p-4 text-sm text-destructive">{t("Erro ao carregar atendentes.")}</p>
         ) : attendants.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
             {t("Nenhum atendente na organização. Convide membros com papel de atendente ou superior.")}
@@ -745,7 +745,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
               <TableRow>
                 <TableHead>{t("Atendente")}</TableHead>
                 {setoresLigado ? <TableHead>{t("Setor")}</TableHead> : null}
-                <TableHead>Status</TableHead>
+                <TableHead>{t("Status")}</TableHead>
                 <TableHead>{t("Carga")}</TableHead>
                 <TableHead>{t("Capacidade")}</TableHead>
                 <TableHead>{t("Horário")}</TableHead>
