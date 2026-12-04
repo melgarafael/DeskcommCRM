@@ -66,7 +66,7 @@ describe("local Microsoft Teams", () => {
     await dentro(async (c) => {
       const id = await marcar(c, "microsoft_teams");
       await c.query("update calendar_appointments set meeting_state='ready', meeting_url=$2 where id=$1", [id, LINK]);
-      await c.query("update calendar_appointments set status='cancelled' where id=$1", [id]);
+      await c.query("update calendar_appointments set status='cancelled', cancelled_at=now() where id=$1", [id]);
       expect(await estado(c, id)).toMatchObject({ meeting_state: "cancelled", meeting_url: null });
     });
   });
