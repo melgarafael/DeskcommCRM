@@ -28,8 +28,12 @@ const ORDEM_ESPERADA = [
   "lgpd",
   "pacing",
   "messaging_window",
+  "teto_de_respostas",
+  "limite_da_rede",
+  "interlocutor_automatico",
   "spinning",
   "promise",
+  "concessao_sem_lastro",
   "semantic_promise",
   "factual_claim",
   "case_promise",
@@ -61,6 +65,34 @@ describe("forma da cadeia before_send", () => {
     expect(nomes.indexOf("messaging_window")).toBe(nomes.indexOf("pacing") + 1);
   });
 
+  it("o teto de respostas por conversa roda depois da janela e antes do spinning (#4590)", () => {
+    // A janela da plataforma decide se o envio é permitido; o teto por conversa
+    // conta quantas respostas ESTE atendimento já teve; o spinning julga a cópia
+    // contra o histórico do NÚMERO. Nesta ordem, o gate mais barato (um count por
+    // conversa, já lido sob o lock) barra antes do que carrega a janela de cópias.
+    const nomes = BEFORE_SEND_GATES.map((g) => g.name);
+    expect(nomes.indexOf("teto_de_respostas")).toBe(nomes.indexOf("messaging_window") + 1);
+    expect(nomes.indexOf("teto_de_respostas")).toBeLessThan(nomes.indexOf("spinning"));
+  });
+
+  it("o limite que a rede impõe roda logo depois do teto de respostas e antes do spinning (A21)", () => {
+    // Hetero-restrição da plataforma (TikTok: 48 h, 10 mensagens, 2 para a equipe): é
+    // uma contagem barata, lida sob o lock, e barra antes do gate que carrega a
+    // janela de cópias do número.
+    const nomes = BEFORE_SEND_GATES.map((g) => g.name);
+    expect(nomes.indexOf("limite_da_rede")).toBe(nomes.indexOf("teto_de_respostas") + 1);
+    expect(nomes.indexOf("limite_da_rede")).toBeLessThan(nomes.indexOf("spinning"));
+  });
+
+  it("o interlocutor automático roda depois do limite da rede e antes do spinning (#4590 item 2)", () => {
+    // O limite da rede é uma contagem barata sob o lock; este gate lê o CONTEÚDO
+    // recebido — amostra mais cara. Nesta ordem o barato barra primeiro, e o
+    // spinning, que é do NÚMERO, não se confunde com nenhum dos dois.
+    const nomes = BEFORE_SEND_GATES.map((g) => g.name);
+    expect(nomes.indexOf("interlocutor_automatico")).toBe(nomes.indexOf("limite_da_rede") + 1);
+    expect(nomes.indexOf("interlocutor_automatico")).toBeLessThan(nomes.indexOf("spinning"));
+  });
+
   it("lgpd vem antes de qualquer gate que gaste recurso", () => {
     const nomes = BEFORE_SEND_GATES.map((g) => g.name);
     expect(nomes.indexOf("lgpd")).toBeLessThan(nomes.indexOf("pacing"));
@@ -70,8 +102,8 @@ describe("forma da cadeia before_send", () => {
     // O par (tamanho, versão) é o que amarra os dois. Acrescentar um gate sem
     // bumpar deixa o trace de auditoria mentindo sobre qual cadeia rodou — e o
     // trace é justamente a prova que as Fases 0–2 usam para dizer "não regrediu".
-    expect(BEFORE_SEND_GATES).toHaveLength(16);
-    expect(BEFORE_SEND_CHAIN_VERSION).toBe(12);
+    expect(BEFORE_SEND_GATES).toHaveLength(20);
+    expect(BEFORE_SEND_CHAIN_VERSION).toBe(16);
   });
 
   it("internal_vocabulary roda ANTES do disclosure — inspeciona o texto do modelo, não o emendado", () => {
@@ -109,6 +141,14 @@ describe("forma da cadeia before_send", () => {
     const nomes = BEFORE_SEND_GATES.map((g) => g.name);
     expect(nomes.indexOf("registro_sem_efeito")).toBeGreaterThan(nomes.indexOf("agenda_stall"));
     expect(nomes.indexOf("registro_sem_efeito")).toBeLessThan(nomes.indexOf("disclosure"));
+  });
+
+  it("concessao_sem_lastro fica logo depois de promise e antes de semantic_promise", () => {
+    // O primeiro erro de ensino sobre um valor que só o cliente trouxe tem de ser este:
+    // o do semântico ensina só a mudar a forma da frase, e o valor continuaria nela.
+    const nomes = BEFORE_SEND_GATES.map((g) => g.name);
+    expect(nomes.indexOf("concessao_sem_lastro")).toBe(nomes.indexOf("promise") + 1);
+    expect(nomes.indexOf("semantic_promise")).toBe(nomes.indexOf("concessao_sem_lastro") + 1);
   });
 
   it("horario_da_agenda fica logo depois de agenda_stall — a família da agenda junta, antes do disclosure", () => {

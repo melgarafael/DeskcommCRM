@@ -12,6 +12,9 @@
  *     (`agent_turn`, `operator_turn`). A escolha ali já tem tela própria, e
  *     duas telas mandando na mesma coisa é como se cria a configuração que
  *     mente. O painel mostra esses dois como leitura, com link para o agente.
+ *     A exceção é o agente escrevendo SOZINHO (`followup_turn`): ali o binding
+ *     do painel vem primeiro e, sem ele, vale a versão publicada inteira — ver
+ *     `PONTOS_DO_AGENTE_COM_ESCOLHA_NO_PAINEL`.
  *  2. **Binding do ponto** — a escolha explícita feita no painel de provedores.
  *     É a superfície nova e é ela que o operador enxerga.
  *  3. **Variável de ambiente** — os sete knobs herdados (`COMPACTION_MODEL`,
@@ -59,6 +62,18 @@ export type OrigemDaEscolha =
    * consequência de negócio da falha num atendimento que seguiu normal.
    */
   | "economico_coberto_pela_reserva"
+  /**
+   * O fechamento do turno recusado duas vezes no modelo escolhido para o ponto:
+   * a 3ª chamada foi ao modelo do agente, por cima do binding (`fecharOTurno`).
+   */
+  | "reserva_de_formato"
+  /**
+   * A reserva de MODELO CONFIGURADA na versão do agente atendeu a chamada
+   * depois de o principal falhar por cota, servidor ou tempo esgotado (#4600).
+   * Linha própria porque o custo e o modelo são OUTROS: sem ela, Execuções
+   * mostraria a chamada que falhou e não a que respondeu ao cliente.
+   */
+  | "reserva_do_modelo"
   | "padrao_da_organizacao"
   /** O Jev mediu e a nota dele decidiu. Também a linha de falha do clima sem reserva (ver Execuções). */
   | "jev"
@@ -79,7 +94,15 @@ export type OrigemDaEscolha =
    */
   | "reserva_do_jev"
   /** Observação: a IA de sempre falhou, e a nota do Jev, já medida, decidiu. */
-  | "jev_cobriu";
+  | "jev_cobriu"
+  /**
+   * A chave da instalação atendeu (origem `padrao` do gateway). O provedor dela
+   * pode não ser o do ponto nem o da organização, mesmo com o binding ligado
+   * (a credencial dele não decifrou, ou o par era inválido). Por isso não vira
+   * `variavel_de_ambiente`: o aviso de saldo não tem como saber se o ponto
+   * trocou de provedor, e na dúvida continua avisando (#5572).
+   */
+  | "chave_da_instalacao";
 
 export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaEscolha, string> = {
   agente_publicado: "Definido na versão publicada do agente.",
@@ -93,6 +116,10 @@ export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaEscolha, string> = {
   // existe, e "nada se perdeu" seria falso quando a reserva também cai.
   economico_coberto_pela_reserva:
     "O modelo econômico não respondeu; a chamada foi repetida no modelo de antes, e o resultado dessa repetição aparece numa linha própria.",
+  reserva_de_formato:
+    "O modelo escolhido para este ponto devolveu o resultado fora do formato duas vezes; a chamada foi repetida no modelo do agente.",
+  reserva_do_modelo:
+    "O modelo principal não estava disponível (cota, servidor ou tempo esgotado); a reserva configurada no agente respondeu esta chamada.",
   padrao_da_organizacao: "Usando o padrão da organização.",
   fixo_do_produto: "O produto resolve este ponto sozinho — não há modelo a escolher.",
   // Duas origens, uma por desfecho: a frase única ("se ele está em observação,
@@ -105,6 +132,7 @@ export const EXPLICACAO_DA_ORIGEM: Record<OrigemDaEscolha, string> = {
   jev_teste: "Teste na tela do roteador — não entra na comparação.",
   reserva_do_jev: "O Jev não respondeu; a IA de sempre mediu no lugar dele.",
   jev_cobriu: "A IA de sempre falhou, mas o Jev já tinha medido esta mensagem: nada se perdeu.",
+  chave_da_instalacao: "A chave da instalação atendeu: a empresa não tinha, para este ponto, uma chave própria que funcionasse.",
 };
 
 /** Uma linha de `ai_purpose_bindings`, já filtrada por organização. */
@@ -198,6 +226,86 @@ export const PONTOS_DO_AGENTE_PUBLICADO: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Os pontos que SÃO o agente — mesmo turno, mesma versão publicada, mesmas
+ * ferramentas — mas cujo modelo o painel PODE trocar.
+ *
+ * Hoje é um só: `followup_turn`, o agente escrevendo sozinho para quem parou
+ * de responder. A ordem é a inversa de `PONTOS_DO_AGENTE_PUBLICADO`: o binding
+ * habilitado do ponto vem primeiro; sem ele, vale a versão publicada INTEIRA
+ * (provider, modelo e credencial juntos), com a mesma origem
+ * `agente_publicado` de antes deste ponto existir. Sem escolha no painel, nada
+ * muda — nem o modelo, nem o que `llm_calls.origem_da_escolha` registra.
+ *
+ * Por que não é um `PONTOS_QUE_HERDAM_DO_AGENTE`: o resultado em runtime seria
+ * o mesmo, mas a origem viria como `herdado_de_quem_chamou` ("herdado de quem
+ * disparou a chamada") — e aqui não há outro chamador: o turno É o agente. A
+ * tela diria uma coisa falsa sobre o ponto mais caro depois da resposta.
+ *
+ * Por que existe (o custo medido) está no cabeçalho do ponto, em `registro.ts`.
+ */
+export const PONTOS_DO_AGENTE_COM_ESCOLHA_NO_PAINEL: ReadonlySet<string> = new Set([
+  "followup_turn",
+]);
+
+/**
+ * A versão publicada, INTEIRA — os três campos juntos, ou o padrão da org
+ * inteiro quando a versão não tem modelo. Um só lugar para os dois conjuntos
+ * de pontos do agente: duplicar este ramo é como o cruzamento do PR #151
+ * volta por um deles só.
+ */
+function daVersaoPublicada(
+  agente: AgentePublicado,
+  padrao: PadraoDaOrganizacao,
+  avisos: string[],
+): DecisaoDeBinding {
+  // Versão publicada SEM modelo: o padrão da organização vale INTEIRO. O
+  // `agente.model ?? padrao.defaultModel` que morava aqui juntava o provider
+  // do agente ao modelo da org — o cruzamento do PR #151 escrito à mão, num
+  // ramo que existe justamente para impedi-lo.
+  if (agente.model === undefined) {
+    return {
+      provider: padrao.provider,
+      modelId: padrao.defaultModel,
+      credentialId: null,
+      baseUrl: null,
+      origem: "padrao_da_organizacao",
+      avisos,
+    };
+  }
+  return {
+    provider: agente.provider,
+    modelId: agente.model,
+    credentialId: agente.credentialId,
+    baseUrl: null,
+    origem: "agente_publicado",
+    avisos,
+  };
+}
+
+/** O binding habilitado, com os avisos que a leitura sabe dar. */
+function doBinding(
+  binding: LinhaDeBinding,
+  ponto: PontoDeIa | undefined,
+  modeloDeAmbiente: string | undefined,
+  avisos: string[],
+): DecisaoDeBinding {
+  if (modeloDeAmbiente !== undefined) {
+    avisos.push(
+      `A variável de ambiente deste ponto está definida como "${modeloDeAmbiente}", mas a escolha do painel tem prioridade.`,
+    );
+  }
+  avisos.push(...avisosDeCapacidade(ponto, binding.model_id));
+  return {
+    provider: binding.provider,
+    modelId: binding.model_id,
+    credentialId: binding.credential_id,
+    baseUrl: binding.base_url,
+    origem: "binding",
+    avisos,
+  };
+}
+
+/**
  * Modelo e credencial vêm sempre do MESMO lugar.
  *
  * Esta é a regra que o PR #151 pagou caro para aprender (ver
@@ -261,7 +369,9 @@ export const PONTOS_QUE_HERDAM_DO_AGENTE: ReadonlySet<string> = new Set([
  *  - `promise_semantic`: guardrail de compliance sem `catch` no envio; trocar o
  *    modelo dele exige golden set e reserva testados antes.
  *  - `checkpoint`, `compaction`, `flush`: são a memória do lead; um modelo
- *    fraco degrada a continuidade sem erro nenhum.
+ *    fraco degrada a continuidade sem erro nenhum. O fechamento já tem reserva
+ *    de formato (`fecharOTurno`); entra aqui só com a avaliação aprovada
+ *    (`scripts/avaliar-fechamento.ts`).
  *  - `intent_router`: decide QUAL agente atende — erro ali é cliente com o
  *    agente errado, e a tela do roteador já oferece a escolha.
  *  - `sentiment_classify`: já nasce no modelo econômico (`DEFAULT_CLASSIFIER_MODEL`).
@@ -306,8 +416,17 @@ export interface ModeloDoCatalogoEconomico {
  * - `habilitados` não vazio restringe a escolha: a organização que limitou os
  *   modelos tomaria `LlmModelNotEnabledError` em todo turno.
  * - Desempate determinístico: menor saída, depois o id em ordem DECRESCENTE —
- *   entre `gemini-2.0-flash` e `gemini-2.5-flash-lite` (mesmo preço), a versão
- *   mais nova.
+ *   entre dois ids do MESMO preço, a versão mais nova. O par que motivou a regra
+ *   era `gemini-2.0-flash` × `gemini-2.5-flash-lite` (10/40 cada); os dois são
+ *   404 desde 18/11/2026 (#4925), e por isso existe `aposentadoNoProvedor`.
+ * - `aposentadoNoProvedor`: candidato que o provedor não serve mais sai da
+ *   corrida, INDEPENDENTE de ter preço. São dois eixos: preço respondo "quanto
+ *   custa", este responde "ainda existe". Antes dele, os Gemini aposentados eram
+ *   os mais baratos do Google (10/40) e o tier econômico os escolhia — 404 em
+ *   todo turno, escondido pelo fail-open. Com o filtro, o econômico do Google é
+ *   o `gemini-3.1-flash-lite` (25/150), o mais barato que o provedor ainda serve.
+ *   Também NÃO depende de `temPrecoNoMotor`: se o modelo ATUAL é um aposentado,
+ *   a troca continua acontecendo quando há um vivo mais barato.
  * - `temPrecoNoMotor`: o catálogo ter preço não basta — quem COBRA é a tabela do
  *   motor (`precoDoModelo`). Se o atual é cobrado e o candidato não, a troca faz
  *   o custo sair null e a chamada some do teto. Vem de quem chama para este
@@ -319,6 +438,7 @@ export function escolherModeloEconomico(
   modeloAtual: string | null,
   habilitados: readonly string[] = [],
   temPrecoNoMotor?: (modelId: string) => boolean,
+  aposentadoNoProvedor?: (modelId: string) => boolean,
 ): string | null {
   if (!PROVEDORES_COM_CATALOGO_CURADO.has(provider) || modeloAtual === null) return null;
   const doProvedor = catalogo.filter(
@@ -334,6 +454,7 @@ export function escolherModeloEconomico(
   const exigePrecoNoMotor = temPrecoNoMotor !== undefined && temPrecoNoMotor(modeloAtual);
   const candidatos = doProvedor
     .filter((m) => habilitados.length === 0 || habilitados.includes(m.model_id))
+    .filter((m) => aposentadoNoProvedor === undefined || !aposentadoNoProvedor(m.model_id))
     .filter((m) => !exigePrecoNoMotor || temPrecoNoMotor(m.model_id))
     .sort(
       (a, b) =>
@@ -459,47 +580,30 @@ export function decidirBinding(entrada: EntradaDaDecisao): DecisaoDeBinding {
         "Este ponto usa o modelo definido na versão publicada do agente; a escolha do painel não se aplica.",
       );
     }
-    const agente = entrada.agentePublicado;
-    // Versão publicada SEM modelo: o padrão da organização vale INTEIRO. O
-    // `agente.model ?? padrao.defaultModel` que morava aqui juntava o provider
-    // do agente ao modelo da org — o cruzamento do PR #151 escrito à mão, num
-    // ramo que existe justamente para impedi-lo.
-    if (agente.model === undefined) {
-      return {
-        provider: entrada.padraoDaOrganizacao.provider,
-        modelId: entrada.padraoDaOrganizacao.defaultModel,
-        credentialId: null,
-        baseUrl: null,
-        origem: "padrao_da_organizacao",
-        avisos,
-      };
+    return daVersaoPublicada(entrada.agentePublicado, entrada.padraoDaOrganizacao, avisos);
+  }
+
+  // 1b · O agente escrevendo SOZINHO (`followup_turn`): a escolha do painel
+  // vem primeiro; sem ela, a versão publicada inteira — o comportamento de
+  // antes de o ponto existir, com a mesma origem.
+  //
+  // Antes do degrau 3 (ambiente) de propósito: o knob de ambiente nunca valeu
+  // para o turno do agente — com o override presente, `decidirParaOSeam` nem o
+  // repassa —, e um ramo que o consultasse aqui deixaria a TELA (que não tem o
+  // override) e o motor discordarem sobre o mesmo ponto.
+  if (
+    PONTOS_DO_AGENTE_COM_ESCOLHA_NO_PAINEL.has(entrada.pontoId) &&
+    entrada.agentePublicado !== null
+  ) {
+    if (entrada.binding !== null && entrada.binding.is_enabled) {
+      return doBinding(entrada.binding, ponto, undefined, avisos);
     }
-    return {
-      provider: agente.provider,
-      modelId: agente.model,
-      credentialId: agente.credentialId,
-      baseUrl: null,
-      origem: "agente_publicado",
-      avisos,
-    };
+    return daVersaoPublicada(entrada.agentePublicado, entrada.padraoDaOrganizacao, avisos);
   }
 
   // 2 · A escolha explícita do painel.
   if (entrada.binding !== null && entrada.binding.is_enabled) {
-    if (entrada.modeloDeAmbiente !== undefined) {
-      avisos.push(
-        `A variável de ambiente deste ponto está definida como "${entrada.modeloDeAmbiente}", mas a escolha do painel tem prioridade.`,
-      );
-    }
-    avisos.push(...avisosDeCapacidade(ponto, entrada.binding.model_id));
-    return {
-      provider: entrada.binding.provider,
-      modelId: entrada.binding.model_id,
-      credentialId: entrada.binding.credential_id,
-      baseUrl: entrada.binding.base_url,
-      origem: "binding",
-      avisos,
-    };
+    return doBinding(entrada.binding, ponto, entrada.modeloDeAmbiente, avisos);
   }
 
   // 3 · O knob de ambiente. Herda provider/credencial do padrão da org, que é

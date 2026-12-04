@@ -18,14 +18,21 @@ const base: EstadoDeElegibilidade = {
   modo: "open",
   forceHuman: false,
   contatoInterno: false,
+  // #3534: a régua da equipe é o oposto da interna — autoriza em vez de vetar.
+  // `false` aqui é o contato comum, que segue a régua do canal.
+  contatoDaEquipe: false,
   aiOptOut: false,
   botSilencedUntil: null,
   assigneeKind: "ai",
+  // #3967: ausente por padrão — o modo é explícito e por conversa.
+  iaComDono: false,
   aiAuthorizedAt: null,
   preGoLiveAtivo: false,
   numeroDeTesteAutorizado: false,
   agora: AGORA,
   ttlMs: 21 * DIA,
+  // F4, Task 1: não se aplica nos testes do gate puro (a contagem é dos loaders).
+  tetoDoAnonimo: null,
 };
 
 describe("lerModoDoGate", () => {
@@ -71,6 +78,7 @@ describe("decidirElegibilidade — gate 'open' (comportamento de hoje)", () => {
       aiGate: "open",
       forceHuman: false,
       assigneeKind: null,
+      metadataDaConversa: null,
       botSilencedUntil: null,
       aiAuthorizedAt: null,
       orgStatus: "active",
@@ -86,6 +94,53 @@ describe("decidirElegibilidade — gate 'open' (comportamento de hoje)", () => {
     const d = decidirElegibilidade({ ...base, modo: "open", assigneeKind: "user" });
     expect(d.permite).toBe(false);
     expect(d.motivo).toBe("conversa_de_humano");
+  });
+
+  /**
+   * O MODO EXPLÍCITO POR CONVERSA (#3967) — a IA responde SEM soltar o dono.
+   *
+   * O dono humano é veto absoluto desde a 0032, e a única volta era
+   * `devolverAtendimentoAoAgente`, que faz `release`: a conversa sai da carteira
+   * de quem estava atendendo. O modo é o estado que desliga SÓ esse veto, na
+   * conversa em que alguém o ligou, e nada mais.
+   */
+  describe("modo 'IA com o dono'", () => {
+    it("dono humano + modo LIGADO → a IA responde; o dono continua o mesmo", () => {
+      const d = decidirElegibilidade({ ...base, modo: "open", assigneeKind: "user", iaComDono: true });
+      expect(d.permite).toBe(true);
+      expect(d.motivo).toBe("gate_aberto");
+    });
+
+    it("dono humano + modo DESLIGADO/ausente → silêncio de hoje (conversa_de_humano)", () => {
+      expect(decidirElegibilidade({ ...base, modo: "open", assigneeKind: "user", iaComDono: false }).motivo).toBe(
+        "conversa_de_humano",
+      );
+      expect(decidirElegibilidade({ ...base, modo: "open", assigneeKind: "user" }).motivo).toBe("conversa_de_humano");
+    });
+
+    it("o modo NÃO fura as outras travas: force_human, opt-out, silêncio e contato interno continuam vetando", () => {
+      const modo = { ...base, modo: "open" as const, assigneeKind: "user", iaComDono: true };
+      expect(decidirElegibilidade({ ...modo, forceHuman: true }).motivo).toBe("force_human");
+      expect(decidirElegibilidade({ ...modo, aiOptOut: true }).motivo).toBe("ai_opt_out");
+      expect(decidirElegibilidade({ ...modo, contatoInterno: true }).motivo).toBe("contato_interno");
+      expect(
+        decidirElegibilidade({ ...modo, botSilencedUntil: new Date(AGORA.getTime() + DIA) }).motivo,
+      ).toBe("conversa_silenciada");
+    });
+
+    it("o modo NÃO afrouxa o allowlist: dono + modo ligado sem autorização continua barrado", () => {
+      const d = decidirElegibilidade({ ...base, modo: "allowlist", assigneeKind: "user", iaComDono: true });
+      expect(d.permite).toBe(false);
+      expect(d.motivo).toBe("sem_autorizacao");
+      expect(d.bloqueioPorAllowlist).toBe(true);
+    });
+
+    it("o modo é inerte em conversa SEM dono: não autoriza nada que o canal já não autorizasse", () => {
+      expect(decidirElegibilidade({ ...base, modo: "open", assigneeKind: null, iaComDono: true }).motivo).toBe(
+        "gate_aberto",
+      );
+      expect(decidirElegibilidade({ ...base, modo: "open", assigneeKind: "user", iaComDono: true }).permite).toBe(true);
+    });
   });
 
   it("bot silenciado até o futuro bloqueia; silêncio no passado não", () => {
@@ -264,6 +319,7 @@ describe("montarEstadoDeElegibilidade — a org viaja", () => {
       forceHuman: false,
       aiOptOut: false,
       assigneeKind: null,
+      metadataDaConversa: null,
       botSilencedUntil: null,
       aiAuthorizedAt: null,
       orgStatus: undefined,
@@ -280,6 +336,7 @@ describe("montarEstadoDeElegibilidade — a org viaja", () => {
       forceHuman: false,
       aiOptOut: false,
       assigneeKind: null,
+      metadataDaConversa: null,
       botSilencedUntil: null,
       aiAuthorizedAt: null,
       orgStatus: "active",
@@ -297,6 +354,7 @@ describe("montarEstadoDeElegibilidade — a org viaja", () => {
         forceHuman: false,
         aiOptOut: false,
         assigneeKind: null,
+        metadataDaConversa: null,
         botSilencedUntil: null,
         aiAuthorizedAt: null,
         orgStatus: "active",
@@ -311,6 +369,7 @@ describe("montarEstadoDeElegibilidade — a org viaja", () => {
       forceHuman: false,
       aiOptOut: false,
       assigneeKind: null,
+      metadataDaConversa: null,
       botSilencedUntil: null,
       aiAuthorizedAt: null,
       orgStatus: "active",
@@ -359,6 +418,7 @@ describe("#2353 · contato interno não é atendido pela IA", () => {
       forceHuman: false,
       aiOptOut: false,
       assigneeKind: null,
+      metadataDaConversa: null,
       botSilencedUntil: null,
       aiAuthorizedAt: null,
       orgStatus: "active",
@@ -374,6 +434,7 @@ describe("#2353 · contato interno não é atendido pela IA", () => {
       forceHuman: false,
       aiOptOut: false,
       assigneeKind: null,
+      metadataDaConversa: null,
       botSilencedUntil: null,
       aiAuthorizedAt: null,
       orgStatus: "active",
@@ -383,5 +444,91 @@ describe("#2353 · contato interno não é atendido pela IA", () => {
       ttlMs: DIA,
     });
     expect(semLista.contatoInterno).toBe(false);
+  });
+});
+
+/**
+ * #3974 — A OPÇÃO DO FLUXO NÃO ACORDA A IA.
+ *
+ * O follow-up de etapa ganhou, por fluxo, a opção de sair mesmo com a conversa
+ * atribuída a uma pessoa. Ela vale para o follow-up PROGRAMADO; o turno da IA
+ * responde pela MESMA régua de antes. Estes casos são a trava disso: com dono
+ * (e calado ou não), a elegibilidade continua negando.
+ */
+describe("#3974 — conversa com dono: a IA continua barrada", () => {
+  it("dono + silêncio infinito (assumir/atribuir) → conversa_silenciada", () => {
+    const d = decidirElegibilidade({
+      ...base,
+      assigneeKind: "user",
+      botSilencedUntil: Infinity,
+    });
+    expect(d.permite).toBe(false);
+    expect(d.motivo).toBe("conversa_silenciada");
+  });
+
+  it("dono sem silêncio (atribuição de rodízio) → conversa_de_humano", () => {
+    const d = decidirElegibilidade({ ...base, assigneeKind: "user", botSilencedUntil: null });
+    expect(d.permite).toBe(false);
+    expect(d.motivo).toBe("conversa_de_humano");
+  });
+});
+
+describe("F4, Task 1 — teto de respostas da IA para visitante anônimo", () => {
+  const teto = (limite: number, respostasDaIa: number | null) =>
+    ({ ...base, modo: "open", tetoDoAnonimo: { limite, respostasDaIa } } as const);
+
+  it("abaixo do teto: permite", () => {
+    const d = decidirElegibilidade(teto(20, 19));
+    expect(d).toEqual({ permite: true, motivo: "gate_aberto", bloqueioPorAllowlist: false });
+  });
+
+  it("no teto: veta com o motivo novo", () => {
+    const d = decidirElegibilidade(teto(20, 20));
+    expect(d).toEqual({
+      permite: false,
+      motivo: "teto_do_visitante_anonimo",
+      bloqueioPorAllowlist: false,
+    });
+  });
+
+  it("teto 1: a primeira resposta da IA já veta", () => {
+    const d = decidirElegibilidade(teto(1, 1));
+    expect(d.permite).toBe(false);
+    expect(d.motivo).toBe("teto_do_visitante_anonimo");
+  });
+
+  it("teto máximo 200: 199 permite, 200 veta", () => {
+    expect(decidirElegibilidade(teto(200, 199)).permite).toBe(true);
+    expect(decidirElegibilidade(teto(200, 200)).motivo).toBe("teto_do_visitante_anonimo");
+  });
+
+  it("respostasDaIa nulo (leitura falhou): passa com gate_aberto", () => {
+    const d = decidirElegibilidade(teto(20, null));
+    expect(d).toEqual({ permite: true, motivo: "gate_aberto", bloqueioPorAllowlist: false });
+  });
+
+  it("tetoDoAnonimo nulo (canal sem teto): não muda nada, permite", () => {
+    const d = decidirElegibilidade({ ...base, modo: "open", tetoDoAnonimo: null });
+    expect(d).toEqual({ permite: true, motivo: "gate_aberto", bloqueioPorAllowlist: false });
+  });
+
+  it("veto de contato interno vence o teto (ordem declarada)", () => {
+    const d = decidirElegibilidade({
+      ...base,
+      modo: "open",
+      contatoInterno: true,
+      tetoDoAnonimo: { limite: 20, respostasDaIa: 100 },
+    });
+    expect(d).toEqual({ permite: false, motivo: "contato_interno", bloqueioPorAllowlist: false });
+  });
+
+  it("o teto só conta respostas da IA: abaixo do teto com modo allowlist segue a régua de autorização", () => {
+    const d = decidirElegibilidade({
+      ...base,
+      modo: "allowlist",
+      aiAuthorizedAt: new Date(AGORA.getTime() - DIA),
+      tetoDoAnonimo: { limite: 20, respostasDaIa: 5 },
+    });
+    expect(d).toEqual({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
   });
 });

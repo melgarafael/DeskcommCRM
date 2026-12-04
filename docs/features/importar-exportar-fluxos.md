@@ -133,7 +133,8 @@ Todo objeto é **estrito**: chave desconhecida é recusada (é o que pega erro d
 
 Todos aceitam `cancel_on_reply` (`true`/`false`): `true` encerra a inscrição na primeira resposta do
 contato em vez de seguir o fluxo. Ausente vale `false`, salvo em `appointment_no_show`, onde ausente
-vale `true`: a sequência de falta sempre para quando o paciente responde.
+vale `true`: a sequência de falta sempre para quando o paciente responde. Resposta automática da empresa
+do outro lado não conta como resposta: a regra está em `inboundEhDeRobo`, em `lib/followup/reactivity.ts`.
 
 Um roteiro de atendimento (`surface: "atendimento"`) só publica com gatilho `manual`: ele começa por
 palavra-gatilho (`settings.gatilhos`) ou pelo roteador.
@@ -143,7 +144,7 @@ palavra-gatilho (`settings.gatilhos`) ou pelo roteador.
 | `type` | Na tela | O que faz | `config` |
 |---|---|---|---|
 | `trigger` | Gatilho / Início do fluxo | Ponto de entrada. Um por fluxo. | `{}` |
-| `wait` | Aguardar | Pausa. | Fixa: `{ "mode": "fixed", "duration_ms": 300000…7776000000 }` (5 min a 90 dias), opcional `immune_to_reply: true` (a resposta do cliente **não** encurta a espera; para cadências longas). Inteligente: `{ "mode": "smart", "min_ms", "max_ms", "guidance"? }` (a IA escolhe dentro da faixa). |
+| `wait` | Aguardar | Pausa. | Fixa: `{ "mode": "fixed", "duration_ms": 300000…7776000000 }` (5 min a 90 dias), opcional `immune_to_reply: true` (a resposta do cliente **não** encurta a espera; para cadências longas), opcional `ate_o_horario: { "start": "09:00", "end": "18:00", "weekdays": [1,2,3,4,5] }` (a espera só **termina** nesses dias e horas, no fuso da organização; se vencer fora, continua até a próxima abertura — 0 = domingo). Inteligente: `{ "mode": "smart", "min_ms", "max_ms", "guidance"? }` (a IA escolhe dentro da faixa). |
 | `condition` | Condição | Decide o caminho pelo estado do lead. | `checks` (1–10 regras), `combinator` (`and`/`or`, padrão `and`), `branching` (`combined` = saídas Sim/Não; `per_check` = uma saída por regra, cada regra com `id`). |
 | `ai_classify` | Classificar (IA) | Espera a resposta e a IA escolhe uma classe. | `classes` (1–8 nomes), `grace_timeout_ms` (mínimo 15 min: prazo para responder), `target` (`last_reply`/`summary`), `hint` (dica para a IA, até 500), opcional `branches` (ids estáveis; ver [Saídas](#saídas-de-cada-caixa-ligações)). |
 | `match_reply` | Resposta (texto) | Espera a resposta e decide por texto, sem IA. | `branches` (1–8, cada uma `{ id, label, op: "eq"/"contains", pattern }`), `grace_timeout_ms` (mínimo 15 min), opcional `save_to` (`{ "kind": "contact_name" }` ou `{ "kind": "lead_custom", "key": "campo" }`) e `if_exists` (`skip`/`overwrite`/`confirm`). |
@@ -171,6 +172,7 @@ Cada regra é `{ "field", "op", "value" }`, com `id` e `label` opcionais (obriga
 | `steps_taken` | Quantos passos o lead já deu no fluxo | `eq`, `gte`, `lte` |
 | `last_outcome` | Última classe escolhida por um `ai_classify`/`match_reply` | `eq`, `neq`, `contains` |
 | `lead_date` | Uma data num campo personalizado do lead (`key` = nome do campo, ex.: `fim_teste`), por dia de calendário no fuso da organização | `passou_ha` N (a data é hoje ou ficou N dias ou mais no passado; N = 0 inclui hoje), `falta_para` N (faltam N dias ou mais). Só estes dois operadores valem para `lead_date`. |
+| `lost_reason` | Motivo da perda do negócio (`value` = o motivo como aparece no card; a chave de fábrica, ex.: `price`, e o nome, «Preço», valem igual; maiúsculas e espaços nas pontas não contam) | `eq`, `neq` |
 
 Dado ausente nunca satisfaz uma negação, e campo de data vazio ou inválido responde sempre "não": um lead que ainda não foi classificado **não** passa por
 `last_outcome neq "quente"`.

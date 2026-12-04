@@ -15,26 +15,35 @@ import { ProvedorDeCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas
 import { AppShell } from "./_components/AppShell";
 import { EstiloDaMarcaDaOrganizacao } from "./_components/EstiloDaMarcaDaOrganizacao";
 import { EstiloDoTemaDaExtensao } from "./_components/EstiloDoTemaDaExtensao";
+import { EstiloDaAparencia } from "./_components/EstiloDaAparencia";
+import "./aparencia.css";
 import { MfaEnrollGate } from "@/components/auth/MfaEnrollGate";
 import { cssDaMarca, ESCOPO_DA_ORGANIZACAO } from "@/lib/branding/css";
 import { cssDaExtensaoDeTema, linhaBrutaDeTema, temaAplicavel } from "@/lib/extensions/tema";
 import { marcaDaInstalacao } from "@/lib/branding/instalacao";
 import { resolverMarcaDaOrganizacao } from "@/lib/branding/organizacao";
+import { AJUSTES_PADRAO, aparenciaDeSettings, atributosDaAparencia, type Aparencia } from "@/lib/aparencia/ajustes";
+import { cssDaAparenciaDaOrganizacao } from "@/lib/aparencia/css";
 import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
+import { modulosNaTela } from "@/lib/extensions/modulos-na-tela";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
 import { ehOperante } from "@/lib/organizacao/operante";
 import {
   ImpersonateBanner,
 } from "@/components/app/ImpersonateBanner";
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
+import { SaldoDaIaBanner } from "@/components/app/SaldoDaIaBanner";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { logger } from "@/lib/logger";
+import type { AtalhoDoMenu } from "@/lib/branding/atalhos-do-menu";
+import { atalhosDoMenu } from "@/lib/branding/atalhos-do-menu-leitura";
+import { AtalhosDoMenuProvider } from "@/lib/branding/atalhos-contexto";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
@@ -74,6 +83,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // O tema de extensão, se a organização escolheu um. `null` = quem não
   // escolheu — e aí o `EstiloDoTemaDaExtensao` não renderiza nada.
   let cssDoTemaDaExtensao: string | null = null;
+  // A tela Aparência: template e ajustes, do MESMO `settings` lido abaixo.
+  let aparencia: Aparencia = AJUSTES_PADRAO;
+  let cssDaAparencia: string | null = null;
 
   // EPIC-02: gate /app/* on completed onboarding.
   // EPIC-11: gate /app/* on org not being suspended (S-11.08).
@@ -82,6 +94,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let orgFuso: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
+  // Os atalhos externos da INSTALAÇÃO (até 3, `/admin/marca`): lidos uma vez por
+  // render, no MESMO `Promise.all` de cada ramo abaixo — nunca em fila. A leitura
+  // é memoizada por 30 s e nunca rejeita (`lib/branding/atalhos-do-menu-leitura.ts`).
+  let atalhos: AtalhoDoMenu[] = [];
 
   if (activeOrg) {
     const admin = createAdminClient();
@@ -139,7 +155,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
      *    aplica. Vigiado por
      *    `tests/unit/faixa-respeita-os-canais-do-atendente.test.tsx`.
      */
-    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia] = await Promise.all([
+    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, conectados, atalhosLidos] = await Promise.all([
       admin
         .from("organizations")
         .select("onboarded_at, status, settings, timezone")
@@ -153,13 +169,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         user.id,
         activeOrg.orgId,
       ),
-      // Da INSTALAÇÃO: decide se a porta de um módulo opcional entra no menu.
-      modulosLigados(admin),
+      // Da INSTALAÇÃO, com a exceção DESTA empresa (#3868): decide se a porta de
+      // um módulo opcional entra no menu. Sem linha da empresa = herda a instalação.
+      modulosLigados(admin, activeOrg.orgId),
       // Da ORGANIZAÇÃO (#1290): a telefonia não tem chave de instalação que o app
       // leia — o que se mede é o tronco SIP que esta empresa salvou. Entra no
       // mesmo `Promise.all`, então custa a consulta mais lenta, não uma espera.
       telefoniaEmUso(admin, activeOrg.orgId),
+      // Módulos CONECTADOS desta organização (Spec 33, F4): alimenta o grupo "Módulos" do menu e
+      // o ⌘K. Uma vez por requisição, no mesmo `Promise.all`. Lado seguro: erro vira lista vazia
+      // e o CRM segue inteiro.
+      modulosNaTela(activeOrg.orgId, user.idioma ? { locale: user.idioma } : {}).catch(
+        (): Awaited<ReturnType<typeof modulosNaTela>> => [],
+      ),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
 
     const orgRow = orgRes.data;
     // Erro de leitura LANÇA: `orgRow` nulo passava por "sem onboarding pendente
@@ -174,7 +199,52 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Suspensão ANTES de onboarding: a org suspensa que nunca terminou o
     // onboarding ia para `/onboarding` e escapava da tela da suspensão.
     if (!ehOperante(orgRow?.status)) redirect("/account-suspended");
-    if (orgRow && !orgRow.onboarded_at && !user.support) redirect("/onboarding");
+    if (orgRow && !orgRow.onboarded_at && !user.support) {
+      // #5127: quem ACEITOU UM CONVITE não é mandado ao wizard da empresa. Numa
+      // instalação nova o dono convida o time antes de terminar a configuração,
+      // e o convidado caía em `/onboarding/welcome` — o assistente que configura
+      // uma empresa que não é dele (o passo da chave da IA, por exemplo, exige
+      // `admin`). Ele segue para o CRM; o wizard continua acessível pela URL.
+      //
+      // A marca de "entrou por convite" é `user_organizations.invited_by`, que
+      // o aceite de convite (`fn_accept_team_invite`) e a criação de membro pela
+      // Equipe (`app/api/v1/team/users/route.ts`) preenchem. Ficam no
+      // wizard os vínculos sem `invited_by` (dono criado pelo cadastro,
+      // `bootstrap-owner`, provisionamento externo, vínculo antigo ou criado à
+      // mão) e o DONO de um tenant aberto pelo painel de plataforma, que entra
+      // como `admin` convidado por quem abriu.
+      //
+      // Esse dono convidado é reconhecido pelo CONVIDADOR, não pelo papel: o
+      // convite dele veio do administrador de plataforma, e o aceite como
+      // admin APAGA o vínculo provisório desse administrador
+      // (`fn_accept_team_invite`, migration 0237). Quem convida alguém que
+      // continua na empresa — o dono que convida um admin no meio do wizard
+      // (#5127), ou o próprio dono convidando o time — manda o convidado para
+      // o CRM. Só o admin cujo convidador já não é membro fica com o wizard:
+      // ele é o único que pode terminar a configuração.
+      //
+      // A leitura é SÓ neste ramo raro: organização já configurada não paga
+      // nenhuma consulta a mais, e o caminho normal de `/app` não muda.
+      const { data: vinculo } = await admin
+        .from("user_organizations")
+        .select("invited_by")
+        .eq("organization_id", activeOrg.orgId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      const convidadorId = (vinculo?.invited_by as string | null | undefined) ?? null;
+      let vaiAoWizard = convidadorId === null;
+      if (!vaiAoWizard && roleAtLeast(activeOrg.role, "admin")) {
+        const { data: convidador } = await admin
+          .from("user_organizations")
+          .select("user_id")
+          .eq("organization_id", activeOrg.orgId)
+          .eq("user_id", convidadorId)
+          .is("revoked_at", null)
+          .maybeSingle();
+        vaiAoWizard = !convidador;
+      }
+      if (vaiAoWizard) redirect("/onboarding");
+    }
     // G4-02: expõe visibility_mode ao client (inbox decide visões visíveis).
     // Fonte confiável (admin client, org do cookie validado) — nunca do body.
     const mode = (orgRow?.settings as { visibility_mode?: VisibilityMode } | null)
@@ -191,6 +261,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       modulos_ligados: modulos,
       // Mesma linha de `settings` já lida acima — nenhuma consulta a mais.
       capacidades_ligadas: capacidadesLigadas(orgRow?.settings, modulos, telefonia),
+      // Só slug e título descem ao navegador; o endereço do serviço fica no servidor.
+      modulos_conectados: conectados.map((m) => ({ slug: m.slug, titulo: m.titulo })),
     };
 
     // A faixa do teste grátis (spec da cobrança §9): uma consulta a mais SÓ com
@@ -236,6 +308,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       cssDaOrganizacao = cssDaMarca(marca.cor, ESCOPO_DA_ORGANIZACAO).css;
     }
 
+    // A cor que a empresa definiu na tela Marca vence a cor de ação do template.
+    aparencia = aparenciaDeSettings(orgRow?.settings);
+    cssDaAparencia = cssDaAparenciaDaOrganizacao(aparencia, marca.origens.cor === "organizacao");
+
     cssDoTemaDaExtensao = await temaDaExtensao;
 
     // Desce para o menu CAMPO A CAMPO, e só o campo que a organização definiu.
@@ -267,10 +343,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       activeOrg = { ...activeOrg, marca: marcaDoTenant };
     }
   } else {
-    const [isEnrolled, mfaRequired] = await Promise.all([
+    const [isEnrolled, mfaRequired, atalhosLidos] = await Promise.all([
       isMfaEnrolled(),
       requiresMfa(undefined, user.is_platform_admin, user.id, undefined),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
     enrolled = isEnrolled;
     needsMfaGate = mfaRequired;
   }
@@ -285,7 +363,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const collapsed = store.get("sidebar_collapsed")?.value === "1";
 
   const impersonating = user.support ? {
-    tenantId: user.support.organization_id, tenantName: user.support.name,
+    agencyId: user.support.agency_id, tenantId: user.support.organization_id, tenantName: user.support.name,
     expiresAt: user.support.expires_at, accessMode: user.support.access_mode,
   } : null;
 
@@ -296,6 +374,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // que ocupa e ninguém descontaria, que é exatamente o defeito da #1305.
   const shell = (
     <ProvedorDaOcupacaoDoRodape>
+      <AtalhosDoMenuProvider atalhos={atalhos}>
       <VoiceCallProvider>
         <AppShell
           sidebarCollapsed={collapsed}
@@ -304,6 +383,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {children}
         </AppShell>
       </VoiceCallProvider>
+      </AtalhosDoMenuProvider>
     </ProvedorDaOcupacaoDoRodape>
   );
 
@@ -342,13 +422,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         veria a tela de cadastro de MFA — a PRIMEIRA tela dele — com a cor da
         instalação, e depois o resto do produto com a dele.
       */}
-      <div data-marca-org="" className="contents">
+      <div data-marca-org="" {...atributosDaAparencia(aparencia)} className="contents">
+        <EstiloDaAparencia css={cssDaAparencia} />
         <EstiloDaMarcaDaOrganizacao css={cssDaOrganizacao} />
         <EstiloDoTemaDaExtensao css={cssDoTemaDaExtensao} />
         {/* As faixas medidas: a casca e o Inbox descontam a altura delas. */}
         <FaixasDeCima>
           <ImpersonateBanner impersonating={impersonating} />
           <ConexaoCaidaBanner caidas={conexoesCaidas} />
+          <SaldoDaIaBanner />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
         </FaixasDeCima>
         {needsMfaGate ? (

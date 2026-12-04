@@ -1,12 +1,14 @@
 "use client";
 import { ehAFila } from "@/lib/inbox/comando-da-conversa";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useCallback } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Check } from "@/lib/ui/icons";
 import { useChannelSessions } from "@/hooks/channels/useChannelSessions";
+import { useConversasComMencao } from "@/hooks/inbox/useConversasComMencao";
+import { desmarcarConversaMencionada } from "@/lib/notifications/mencao-na-lista";
 
 import { useAutomaticoAtivo } from "@/hooks/ai/useAutomaticoAtivo";
 import { useMarcarComoExemplo } from "@/hooks/inbox/useMarcarComoExemplo";
@@ -15,6 +17,7 @@ import { ConversationListItem } from "./ConversationListItem";
 import { EmptyInbox } from "@/components/empty";
 import { EmptyPorFiltro } from "./EmptyPorFiltro";
 import { filtrosAuxiliaresAtivos } from "@/lib/inbox/filtros-ativos";
+import { textoDaFalhaDaLista } from "@/lib/inbox/falha-da-lista";
 import type {
   ConversationsFilters,
   ConversationWithContact,
@@ -27,7 +30,8 @@ interface ListResponse {
 
 interface Props {
   /** Query já montada no pai — evita duplicar subscription Realtime + refetch. */
-  listQuery: UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>;
+  listQuery: Pick<UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>,
+    "data" | "error" | "fetchNextPage" | "hasNextPage" | "isError" | "isFetchingNextPage" | "isPending" | "refetch">;
   filters: ConversationsFilters;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -49,6 +53,7 @@ interface Props {
    * controle: o leitor veria um botão que só devolve 403.
    */
   podeMarcarExemplo?: boolean;
+  podeAgirNaLinha?: (id: string) => boolean;
 }
 
 export function ConversationList({
@@ -62,8 +67,24 @@ export function ConversationList({
   onAlternarSelecao,
   onSelecionarTodosVisiveis,
   podeMarcarExemplo = false,
+  podeAgirNaLinha,
 }: Props) {
   const t = useT();
+  /**
+   * As conversas com menção pendente (#2372).
+   *
+   * Uma assinatura só para a lista inteira (não um hook por linha): a marca
+   * nasce do listener de notas do AppShell e vale para todas as linhas. Abrir a
+   * conversa é o que a CONSOME — por isso o clique passa por `abrirConversa`.
+   */
+  const mencionadas = useConversasComMencao();
+  const abrirConversa = useCallback(
+    (id: string) => {
+      desmarcarConversaMencionada(id);
+      onSelect(id);
+    },
+    [onSelect],
+  );
   // Só mostra POR ONDE a conversa entrou quando há mais de um número. Com um
   // só, o rótulo seria a mesma palavra em toda linha — ruído que ensina o olho
   // a ignorar a área onde vivem os avisos que importam.
@@ -174,17 +195,33 @@ export function ConversationList({
   // rede por uma caixa de entrada vazia — e o `queryFn` do hook já disparou o
   // toast com o motivo cru. Sem dado nenhum (primeira carga), o erro continua
   // sendo tudo o que existe para mostrar, com o botão de tentar de novo.
-  if (q.isError && q.data === undefined) {
+  //
+  // E ele DIZ QUAL FOI (#4508): tempo esgotado, servidor fora, sessão caída e
+  // pedido recusado pedem ações diferentes de quem está atendendo. A frase sai
+  // de `textoDaFalhaDaLista`, cuja régua é a mesma da retentativa — antes daqui
+  // todo mundo caía em "Erro ao carregar conversas", e o operador só descobria
+  // que era timeout recarregando a página e perdendo filtro e conversa aberta.
+  //
+  // `items.length === 0`, e não `q.data === undefined` (#4508, segunda metade):
+  // a lista que JÁ tinha respondido vazio e depois tem um refetch que falha
+  // chega aqui com `data` definido e zero linhas. Com a condição antiga ela
+  // caía no "Sem conversas por aqui" — a tela afirmando ausência de dados
+  // quando o que houve foi falha de leitura, que é a confusão que a issue pede
+  // para desfazer. Sem linha na tela, o que se sabe é que a leitura falhou.
+  if (q.isError && items.length === 0) {
     return (
-      <div className="p-4 text-center text-sm text-muted-foreground">
-        <p>{t("Erro ao carregar conversas.")}</p>
+      <div className="space-y-2 p-4 text-center text-sm text-muted-foreground" role="alert">
+        <p className="text-foreground">{textoDaFalhaDaLista(q.error, t)}</p>
+        {/* A frase que impede a leitura de "perdi os dados" — o banco continua
+            com tudo, é a LEITURA que não voltou. */}
+        <p>{t("As conversas continuam salvas. Nada foi perdido.")}</p>
         <Button
           size="sm"
           variant="outline"
           className="mt-2"
           onClick={() => q.refetch()}
         >
-          Tentar novamente
+          {t("Tentar novamente")}
         </Button>
       </div>
     );
@@ -204,7 +241,50 @@ export function ConversationList({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex-1 overflow-y-auto">
+      {/*
+        A LISTA QUE JÁ CARREGOU NÃO SOME — E NÃO FICA CALADA (#4508).
+
+        Medido na `origin/main` antes deste conserto: lista carregada, o
+        refetch falha com a conexão caída e as linhas continuam na tela (certo),
+        mas a tela não diz NADA — só o toast que some em 5 s. Quem atende fica
+        olhando uma lista que pode estar de minutos atrás sem saber, e a única
+        pista é um aviso que já desapareceu. O aviso persistente é o que
+        distingue "não consegui atualizar agora, o que está aqui é o último que
+        chegou" de "não há conversas": o primeiro some quando a leitura volta, o
+        segundo não existe.
+
+        `role="status"` e não `alert` (#2366): `alert` é para o que SUBSTITUI a
+        tela; este convive com a lista e não deve ser anunciado como se a tela
+        tivesse virado erro. O botão repete a leitura sem recarregar a página —
+        filtro, busca e conversa aberta continuam onde estão.
+      */}
+      {q.isError && items.length > 0 && (
+        <div
+          data-testid="lista-desatualizada"
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-col gap-1 border-b border-border/70 bg-surface-elevated px-3 py-2 text-xs text-text-muted"
+        >
+          <p className="text-foreground">{textoDaFalhaDaLista(q.error, t)}</p>
+          <p>{t("Mostrando as conversas que já estavam na tela. Nada foi perdido.")}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1 self-start"
+            onClick={() => q.refetch()}
+          >
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      )}
+      {/* A folga do botão flutuante "Nova conversa" (#5465) fica no FIM do
+          conteúdo que rola, e não no contêiner da coluna — lá ela virava uma
+          faixa fixa em branco acima da barra de baixo (#5583). Os 64px somam
+          a área segura do rodapé: o botão já se afasta por
+          `env(safe-area-inset-bottom)` e a barra medida por
+          `--rodape-ocupado` também a inclui, então sem essa soma o último
+          cartão ficava sob o botão em iPhone de tela cheia. */}
+      <div className="flex-1 overflow-y-auto max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]">
         {/* Vazio por FILTRO: fica DENTRO do return, nunca como `return` precoce —
             e por isso o bloco do `hasNextPage` abaixo continua sendo alcancado. */}
         {items.length === 0 && filtrosAtivos.length > 0 && (
@@ -248,22 +328,27 @@ export function ConversationList({
             <span className="text-xs text-text-muted">{t("Selecionar todas")}</span>
           </div>
         )}
-        {items.map((c, i) => (
-          <ConversationListItem
+        {items.map((c, i) => {
+          const podeAgir = podeAgirNaLinha?.(c.id) ?? true;
+          return <ConversationListItem
             key={c.id}
             conversation={c}
+            ocultarPrevia={!podeAgir}
             isSelected={c.id === selectedId}
-            onSelect={onSelect}
-            queuePosition={isQueue ? i + 1 : undefined}
+            onSelect={abrirConversa}
+            mencionado={mencionadas.has(c.id)}
+            // Na ordem "Mais recentes" o índice não é a posição na fila: o
+            // número "1º" diria que quem acabou de chegar é o próximo a ser atendido.
+            queuePosition={isQueue && filters.ordem_fila !== "recentes" ? i + 1 : undefined}
             mostrarCanal={maisDeUmCanal}
             mostrarAtendente={mostrarAtendente}
             mostrarAutomatico={mostrarAutomatico}
             automaticoDaOrg={automaticoDaOrg.data}
             selecionado={selecionados?.has(c.id)}
-            onAlternarSelecao={onAlternarSelecao}
-            onAlternarExemplo={podeMarcarExemplo ? alternarExemplo : undefined}
-          />
-        ))}
+            onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
+            onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
+          />;
+        })}
         {q.hasNextPage && (
           <div className="flex justify-center p-3">
             <Button

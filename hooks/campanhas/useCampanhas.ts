@@ -18,7 +18,8 @@ export interface CampanhaDaLista {
   id: string;
   name: string;
   status: StatusDaCampanha;
-  channel_session_id: string;
+  /** Nulo em campanha de e-mail (baseline: `campaigns_numero_ou_email_check`). */
+  channel_session_id: string | null;
   snapshot_total: number;
   snapshot_eligible: number;
   snapshot_excluded: number;
@@ -28,8 +29,8 @@ export interface CampanhaDaLista {
   cancelled_at: string | null;
   created_at: string;
   created_by: string | null;
-  /** Migration 0710: `template` = modelo aprovado pelo número oficial. */
-  message_mode?: "text" | "template";
+  /** Migration 0710: `template` = modelo aprovado pelo número oficial; 9334: `email`. */
+  message_mode?: "text" | "template" | "email";
   provider_template_name?: string | null;
 }
 
@@ -42,6 +43,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   agent_id?: string | null;
   description: string | null;
   message_body: string | null;
+  /** Migration 9334 (#3441): assunto do e-mail; `null` nas campanhas de WhatsApp. */
+  email_subject?: string | null;
   base_legal: string;
   lia_ref: string | null;
   audience_filter: Record<string, unknown>;
@@ -59,9 +62,18 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   teto_diario: number | null;
   teto_horario: number | null;
   /** Migration 0711: `rapida` = tudo de uma vez pelo número oficial; `gradual` = uma por minuto. */
-  velocidade?: "gradual" | "rapida";
+  velocidade?: "gradual" | "rapida" | "transmissao";
+  /** Migration 0712: o id do broadcast no provedor, depois que a lista foi entregue. */
+  provider_broadcast_id?: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
   split_messages?: boolean;
+  /**
+   * O modo de teste do número, ANTES de iniciar (#5386, saída 2): quantos
+   * destinatários ainda na fila a trava vai recusar. `null` = nada a avisar
+   * (número fora do modo de teste, ou fila toda dentro dele). Vem só quando a
+   * campanha está `ready`, que é onde "Iniciar envio" e "Enviar teste" existem.
+   */
+  modo_de_teste?: { vao_falhar: number } | null;
 }
 
 export interface Destinatario {
@@ -75,6 +87,12 @@ export interface Destinatario {
   legenda_da_exclusao: string | null;
   /** A frase da falha (em português; a tela traduz), quando a plataforma disse por quê. */
   motivo_da_falha?: string | null;
+  /**
+   * O código da falha ao lado da frase (#5386): a tela decide o que oferecer
+   * sem reinterpretar o texto. `pre_go_live` / `pre_go_live_indisponivel` são o
+   * modo de teste do canal; o resto segue mostrando `motivo_da_falha`.
+   */
+  codigo_da_falha?: string | null;
   sent_at: string | null;
   delivered_at: string | null;
   read_at: string | null;
@@ -182,7 +200,9 @@ export function useAcaoDeCampanha(id: string) {
         `/api/v1/campaigns/${id}/${entrada.acao}`,
         entrada.corpo ?? {},
       ),
-    onSuccess: () => {
+    // Também na falha: uma ação pode gravar parte antes de falhar (o
+    // cancelamento sem a fila fechada), e a tela tem de mostrar o estado real.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["campanha", id] });
       void qc.invalidateQueries({ queryKey: ["campanha-metricas", id] });
       void qc.invalidateQueries({ queryKey: ["campanha-destinatarios", id] });
@@ -264,7 +284,9 @@ export function useModelosDaCampanha(channelSessionId: string) {
     enabled: channelSessionId !== "",
     queryFn: async () =>
       (
-        await apiClient.get<{ data: { modo: "text" | "template" | null; modelos: ModeloParaCampanha[] } }>(
+        await apiClient.get<{
+          data: { modo: "text" | "template" | null; transmissao: boolean; modelos: ModeloParaCampanha[] };
+        }>(
           `/api/v1/campaigns/modelos?channel_session_id=${encodeURIComponent(channelSessionId)}`,
         )
       ).data,

@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoMarcarSemInteresse } from "@/components/contacts/BotaoMarcarSemInteresse";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcervoSearch } from "./AcervoSearch";
@@ -8,12 +9,14 @@ import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from 
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
 import type { ProspectEnrichment } from "@/lib/prospecting/schema";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
+import type { SituacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { roleAtLeast } from "@/lib/auth/types";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/hooks/i18n/useT";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
@@ -23,16 +26,23 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight } from "@/lib/ui/icons";
+import { Input } from "@/components/ui/input";
+import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight, CalendarCheck } from "@/lib/ui/icons";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { toast } from "sonner";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { activityLabel, actorLabel, actorShape } from "@/lib/leads/activity-vocabulary";
+import { autorDaIntegracao, type IntegracaoDaAtividade } from "@/lib/leads/integracao-da-atividade";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
+import { lerCampoDeMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO, formatValorDoNegocio, simboloDaMoeda } from "@/lib/money";
 import { ConversationTagsEditor } from "./ConversationTagsEditor";
 import { ContactTagsEditor } from "./ContactTagsEditor";
+import { ChecklistDoCard } from "./ChecklistDoCard";
 import { TarefasDaDemanda } from "./TarefasDaDemanda";
+import { NovaTarefaDaConversa } from "./NovaTarefaDaConversa";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
 import {
@@ -42,6 +52,8 @@ import {
 } from "@/lib/inbox/modulos-da-lateral";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { LoseLeadDialog } from "@/components/kanban/LoseLeadDialog";
+import { WinLeadDialog } from "@/components/kanban/WinLeadDialog";
+import { diasNaEtapa } from "@/lib/kanban/barra-de-etapas";
 import { NewLeadDialog } from "@/components/kanban/NewLeadDialog";
 import { MoveToOtherPipelineDialog } from "@/components/kanban/MoveToOtherPipelineDialog";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
@@ -54,6 +66,10 @@ import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { AtalhosDoNegocio } from "@/components/kanban/AtalhosDoCard";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
+import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
+import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
+import { BotaoRegistrarVenda } from "@/components/vendas/BotaoRegistrarVenda";
+import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 
 interface Props {
   conversation: ConversationWithContact | null;
@@ -91,15 +107,24 @@ interface LeadRow {
   recurring_months?: number | null;
   currency: string | null;
   updated_at: string;
+  /** Entrada na etapa atual e nascimento do negócio: os dias da barra de etapas (`diasNaEtapa`). */
+  stage_changed_at?: string | null;
+  created_at?: string | null;
   pipeline_id: string;
   custom_fields: Record<string, unknown> | null;
   field_defs: CustomFieldDef[];
   funil_nome: string | null;
   etapa_nome: string | null;
+  /** Etiquetas do NEGÓCIO (`crm_leads.tags`) — só leitura aqui; ver `EtiquetasDoNegocio`. */
+  tags?: string[] | null;
   stage_id?: string;
   /** As etapas ativas do funil, na ordem do quadro (rota crm-summary). */
   etapas_do_funil?: Array<{ id: string; name: string; is_won: boolean; is_lost: boolean }>;
   motivos_de_perda?: string[];
+  /** `settings.won_reasons` do funil, já pela mesma régua do quadro (#5181). */
+  won_reasons?: string[];
+  /** `settings.won_reason_required`: só com ele o Inbox pergunta antes de fechar. */
+  won_reason_required?: boolean;
   /**
    * Os atalhos do card do funil deste negócio (#3487) — o MODELO de link, como
    * está em `crm_pipelines.settings.atalhos`. O painel do Inbox não tem o quadro
@@ -134,6 +159,11 @@ interface ActivityRow {
    * e aí a linha volta ao rótulo genérico.
    */
   performed_by_name?: string | null;
+  /**
+   * Quando um TOKEN de API agiu (#5160): o nome da integração, ou `nome: null`
+   * se não deu para ler. `null`/ausente = não foi token, segue o rótulo do ator.
+   */
+  integracao?: IntegracaoDaAtividade;
 }
 
 /**
@@ -352,8 +382,10 @@ function SemLista({
 /**
  * Só os campos do funil, no lugar onde a conversa acontece.
  *
- * Título, valor e tags já têm casa no dossiê. Quem atende descobre o dado
+ * Título e valor já têm casa no dossiê. Quem atende descobre o dado
  * customizado (CPF, plano, endereço) aqui — e tinha de ir no Kanban gravar.
+ * As tags do negócio aparecem aqui só para LER (`EtiquetasDoNegocio`); editar
+ * continua no dossiê.
  */
 /**
  * O banco guarda `open`/`won`/`lost`; a tela mostrava a palavra crua (#943).
@@ -369,6 +401,27 @@ function SemLista({
  * tests/unit/inbox-leads-recentes-com-funil.test.tsx.
  */
 const STATUS_DO_LEAD: Record<string, string> = { open: "Aberto", won: "Ganho", lost: "Perdido" };
+
+/**
+ * O painel abriu antes de alguém ligar `won_reason_required` (#5181, revisão).
+ *
+ * O `crm-summary` em mãos ainda diz que o funil não pergunta, então o seletor
+ * vai pelo `/bulk`; o servidor, que é quem manda, recusa com
+ * `required_fields_missing` e põe `won_reason` em `details.faltando`. É este
+ * sinal que faz o painel reler a regra e abrir a caixa do motivo.
+ */
+function faltouMotivoDoGanho(erro: unknown, leadId: string): boolean {
+  if (!(erro instanceof ApiError) || erro.code !== "required_fields_missing") return false;
+  // O `/bulk` devolve `details.faltando` indexado pelo id do negócio
+  // (`faltandoPorCard`); uma lista solta também é aceita.
+  const bruto = erro.details?.faltando;
+  const faltando = Array.isArray(bruto)
+    ? bruto
+    : bruto && typeof bruto === "object"
+      ? (bruto as Record<string, unknown>)[leadId]
+      : undefined;
+  return Array.isArray(faltando) && faltando.some((c) => (c as { chave?: unknown } | null)?.chave === "won_reason");
+}
 
 /** "Funil · Etapa" — sem isto dois leads de mesmo título ficam idênticos (#943). */
 function ondeEstaOLead(l: LeadRow): string {
@@ -396,12 +449,37 @@ function ondeEstaOLead(l: LeadRow): string {
  */
 const CLASSES_DE_ONDE_ESTA = "line-clamp-2 text-muted-foreground";
 
+/**
+ * As tags do NEGÓCIO, só leitura, junto de funil e etapa.
+ *
+ * O painel mostrava as tags do contato e as da conversa, e as do negócio não
+ * apareciam em lugar nenhum da conversa: quem atendia procurava a etiqueta que
+ * uma automação ou um fluxo de acompanhamento lê (a condição de etiqueta lê
+ * `crm_leads.tags`) e concluía que ela não existia. Sem editor aqui de
+ * propósito: três editores de tag no mesmo painel confundem mais do que
+ * ajudam, e o do negócio já existe no dossiê.
+ */
+function EtiquetasDoNegocio({ tags }: { tags: string[] | null | undefined }) {
+  const t = useT();
+  if (!tags || tags.length === 0) return null;
+  return (
+    <div data-testid="inbox-lead-tags" className="flex flex-wrap items-center gap-1 pt-0.5">
+      <span className="text-[10px] text-muted-foreground">{t("Tags do negócio")}:</span>
+      {tags.map((tag) => (
+        <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+      ))}
+    </div>
+  );
+}
+
 function InboxLeadEditor({
   leads,
   selecionadoId,
   onSelecionar,
   onSalvo,
   podeLevarParaOutroFunil,
+  podeEditarValor,
+  moedaDaOrg,
   onTrocouDeNegocio,
 }: {
   leads: LeadRow[];
@@ -410,6 +488,10 @@ function InboxLeadEditor({
   onSalvo: () => void;
   /** Mesmo portão do Kanban (`pipeline.move_card`) — ver `LevarParaOutroFunil`. */
   podeLevarParaOutroFunil: boolean;
+  /** O MESMO piso de editar o card (`agent`+) — ver `ValorDoNegocio`. */
+  podeEditarValor: boolean;
+  /** Moeda da organização, reserva de `lead.currency` no valor do negócio. */
+  moedaDaOrg: string;
   /** Recarrega o resumo e deixa o negócio NOVO (se algum nasceu) virar o ativo. */
   onTrocouDeNegocio: () => void;
 }) {
@@ -462,6 +544,7 @@ function InboxLeadEditor({
                       </span>
                     )}
                   </div>
+                  <EtiquetasDoNegocio tags={l.tags} />
                 </button>
               </li>
             );
@@ -481,9 +564,14 @@ function InboxLeadEditor({
           <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(ativo)}>
             {ondeEstaOLead(ativo)}
           </p>
+          <EtiquetasDoNegocio tags={ativo.tags} />
         </div>
       )}
-      <EtapaDoNegocio key={`etapa-${ativo.id}`} lead={ativo} onMovido={onSalvo} />
+      <EtapaDoNegocio
+        key={`etapa-${ativo.id}`}
+        lead={ativo}
+        onMovido={onSalvo}
+      />
       {/*
         ABRIR O NEGÓCIO NO QUADRO DO FUNIL (issue #3004).
 
@@ -518,6 +606,192 @@ function InboxLeadEditor({
         valores={ativo.custom_fields ?? {}}
         onSalvo={onSalvo}
       />
+      {/* Tudo que é FUNIL fica acima (etapa, abrir, levar, campos); o VALOR do
+          negócio fica aqui embaixo, separado por uma linha. Antes ele ficava
+          no meio dos botões do funil. */}
+      <div className="border-t border-border pt-3">
+        <ValorDoNegocio
+          key={`valor-${ativo.id}`}
+          lead={ativo}
+          moeda={ativo.currency ?? moedaDaOrg}
+          podeEditar={podeEditarValor}
+          onSalvo={onSalvo}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * O VALOR DO NEGÓCIO — editável, no bloco do card (issue #4546).
+ *
+ * O painel já mostrava o valor em "Negócios recentes", mas SEMPRE para leitura:
+ * preencher ou corrigir exigia sair da conversa, abrir o card no funil e voltar.
+ * Na prática a venda fechava na conversa e o valor ficava em branco — o que
+ * mente na previsão do funil, nas metas por vendedor e no Faturamento, que leem
+ * o `value_cents` OFICIAL do negócio. É este campo que o alimenta.
+ *
+ * Nada de gravação nova: o caminho é o do quadro — `useEditLead`
+ * (`PATCH /api/v1/leads/[id]`), cuja rota já aceita `value_cents` e cujo handler
+ * já registra a edição na timeline do negócio (`lead_edited`, «o valor»). E nada
+ * de máscara nova: a leitura é `lerCampoDeMoeda` e o eco é `formatValorDoNegocio`
+ * (`lib/leads/campo-de-moeda.ts` / `lib/money.ts`), os mesmos do dossiê.
+ *
+ * PERMISSÃO: o piso é o de EDITAR O CARD — `agent`+, a mesma régua que
+ * `resolveAuthDual({ role: "agent" })` cobra no `PATCH` e que o quadro usa. Quem
+ * está abaixo vê o valor e só. O portão chega como prop (e não por
+ * `usePermission`) pelo mesmo motivo do `LevarParaOutroFunil`: os dublês de
+ * `useAuth` dos testes do painel não expõem aquele hook.
+ *
+ * CAMPO VAZIO NÃO APAGA: apagar o valor existente em silêncio é o efeito que
+ * ninguém pediu. Vazio (ou sem número) recusa o salvamento e avisa.
+ */
+function ValorDoNegocio({
+  lead,
+  moeda,
+  podeEditar,
+  onSalvo,
+}: {
+  lead: LeadRow;
+  /** A moeda do NEGÓCIO; a da organização é a reserva (ver `InboxLeadEditor`). */
+  moeda: string;
+  /** `agent`+ — o MESMO piso de editar o card. */
+  podeEditar: boolean;
+  onSalvo: () => void;
+}) {
+  const t = useT();
+  const edit = useEditLead(lead.pipeline_id);
+  // Com venda registrada, o valor é a SOMA das vendas (o banco grava em
+  // `value_cents`, migration 9450): o campo vira leitura e o "+" registra mais.
+  const { data: vendas } = useVendasDoNegocio(lead.id);
+  const vendasDoNegocio = Array.isArray(vendas) ? vendas : [];
+  const valorPelasVendas = vendasDoNegocio.length > 0;
+  const somaDasVendas = vendasDoNegocio.reduce(
+    (soma, v) => soma + (v.currency.toUpperCase() === moeda.toUpperCase() ? v.valor_cents : 0),
+    0,
+  );
+  const textoDoBanco = lead.value_cents == null ? "" : valorDoCampoDeMoeda(lead.value_cents / 100, moeda);
+  const [texto, setTexto] = useState(textoDoBanco);
+  // O valor relido entra no campo quando a pessoa não o mexeu: apagar a última
+  // venda devolve o valor digitado (decisão 2B do doc 396), e o campo volta com
+  // ELE, não com a soma que estava em memória.
+  const [textoCarregado, setTextoCarregado] = useState(textoDoBanco);
+  if (textoCarregado !== textoDoBanco) {
+    setTextoCarregado(textoDoBanco);
+    if (texto === textoCarregado) setTexto(textoDoBanco);
+  }
+  const [erro, setErro] = useState<string | null>(null);
+  // O eco do quadro: dinheiro nunca é interpretado em silêncio.
+  const entendido = texto.trim() === "" ? null : lerCampoDeMoeda(texto, moeda);
+
+  async function salvar() {
+    if (texto.trim() === "") {
+      setErro(t("Informe o valor."));
+      return;
+    }
+    const cents = lerCampoDeMoeda(texto, moeda);
+    if (cents === null) {
+      setErro(t("Valor inválido"));
+      return;
+    }
+    setErro(null);
+    try {
+      await edit.mutateAsync({ leadId: lead.id, patch: { value_cents: cents } });
+      // O que acabou de gravar fica escrito na régua da moeda — «R$ 1.234,56».
+      setTexto(valorDoCampoDeMoeda(cents / 100, moeda));
+      toast.success(t("Valor atualizado."));
+      onSalvo();
+    } catch {
+      // o hook já mostrou o erro
+    }
+  }
+
+  if (!podeEditar) {
+    return (
+      <div className="space-y-0.5" data-testid="inbox-valor-do-negocio">
+        <span className="block text-xs font-medium text-text">{t("Valor do negócio")}</span>
+        <p className="text-xs text-muted-foreground" data-testid="inbox-valor-somente-leitura">
+          {formatMoney(lead.value_cents, lead.currency)}
+        </p>
+      </div>
+    );
+  }
+
+  const maisVenda = (
+    <BotaoRegistrarVenda
+      leadId={lead.id}
+      titulo={lead.title}
+      moeda={moeda.toUpperCase()}
+      className="size-8 border border-border"
+      testId="inbox-valor-registrar-venda"
+      aoRegistrar={onSalvo}
+    />
+  );
+
+  if (valorPelasVendas) {
+    return (
+      <div className="space-y-1" data-testid="inbox-valor-do-negocio">
+        <span className="block text-xs font-medium text-text">
+          {t("Valor do negócio")} ({simboloDaMoeda(moeda)})
+        </span>
+        <div className="flex items-center gap-1">
+          <p
+            className="flex h-8 flex-1 items-center rounded-md border border-border bg-surface-elevated px-3 text-xs"
+            data-testid="inbox-valor-pelas-vendas"
+          >
+            {formatValorDoNegocio(somaDasVendas, moeda)}
+          </p>
+          {maisVenda}
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          {t("Soma de")} {vendasDoNegocio.length} {t("venda(s) registrada(s)")}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1" data-testid="inbox-valor-do-negocio">
+      <label className="block text-xs font-medium text-text" htmlFor={`valor-${lead.id}`}>
+        {t("Valor do negócio")} ({simboloDaMoeda(moeda)})
+      </label>
+      <div className="flex items-center gap-1">
+        <Input
+          id={`valor-${lead.id}`}
+          data-testid="inbox-valor-input"
+          className="h-8 text-xs"
+          inputMode="decimal"
+          placeholder="0,00"
+          value={texto}
+          aria-invalid={erro ? true : undefined}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setErro(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void salvar();
+            }
+          }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 shrink-0 text-xs"
+          data-testid="inbox-valor-salvar"
+          disabled={edit.isPending}
+          onClick={() => void salvar()}
+        >
+          {t("Salvar")}
+        </Button>
+        {maisVenda}
+      </div>
+      {entendido !== null && (
+        <p className="text-[10px] text-muted-foreground">= {formatValorDoNegocio(entendido, moeda)}</p>
+      )}
+      {erro && <p className="text-[10px] text-error-fg">{erro}</p>}
     </div>
   );
 }
@@ -531,35 +805,152 @@ function InboxLeadEditor({
  * posiciona o card no banco e emite atividade, evento e auditoria), então a
  * etapa que avisa na Central avisa igual. A etapa de PERDA aparece também, mas
  * não move direto: ela pede o motivo, então abre o mesmo `LoseLeadDialog` do
- * quadro (issue #2871).
+ * quadro (issue #2871). A de GANHO só pede motivo quando o funil liga
+ * `settings.won_reason_required` (#5181, item 2): aí abre o mesmo
+ * `WinLeadDialog` do card e move pelo `POST /leads/[id]/move`, a escrita do
+ * quadro — o `/win` fecharia o negócio mas perderia `lead.stage_changed`.
  */
-function EtapaDoNegocio({ lead, onMovido }: { lead: LeadRow; onMovido: () => void }) {
+function EtapaDoNegocio({
+  lead,
+  onMovido,
+}: {
+  lead: LeadRow;
+  onMovido: () => void;
+}) {
   const t = useT();
   const mover = useBulkAction(lead.pipeline_id);
+  const qc = useQueryClient();
   const [perdendo, setPerdendo] = useState(false);
+  const [ganhando, setGanhando] = useState(false);
+  /**
+   * A etapa de ganho escolhida no seletor. O diálogo é UM só e não conhece o
+   * `<Select>`: ele devolve o motivo, e quem escreve é esta função — pelo
+   * `/move`, com o `stage_id` que a pessoa clicou.
+   */
+  const [etapaDeGanho, setEtapaDeGanho] = useState<string | null>(null);
+  /**
+   * A etapa que o LOTE recusou por falta de motivo (#5181, revisão). Ela abre
+   * a caixa quando a releitura do resumo confirma que o funil passou a exigir
+   * o motivo; antes disso a `exigido` do diálogo ainda seria a velha.
+   */
+  const [etapaDeGanhoPendente, setEtapaDeGanhoPendente] = useState<string | null>(null);
   const etapas = lead.etapas_do_funil ?? [];
+  const exigeMotivoDoGanho = lead.won_reason_required === true;
+  const dias = diasNaEtapa(lead);
+
+  useEffect(() => {
+    if (etapaDeGanhoPendente && lead.won_reason_required === true) {
+      setEtapaDeGanho(etapaDeGanhoPendente);
+      setGanhando(true);
+      setEtapaDeGanhoPendente(null);
+    }
+  }, [etapaDeGanhoPendente, lead.won_reason_required]);
+
   if (!lead.stage_id || etapas.length === 0) return null;
 
   async function escolher(stageId: string) {
     if (stageId === lead.stage_id) return;
-    if (etapas.find((e) => e.id === stageId)?.is_lost) {
+    const destino = etapas.find((e) => e.id === stageId);
+    if (destino?.is_lost) {
       setPerdendo(true);
+      return;
+    }
+    if (destino?.is_won && exigeMotivoDoGanho) {
+      setEtapaDeGanhoPendente(null);
+      setEtapaDeGanho(stageId);
+      setGanhando(true);
       return;
     }
     try {
       await mover.mutateAsync({ action: "move", lead_ids: [lead.id], params: { stage_id: stageId } });
       toast.success(t("Etapa atualizada."));
       onMovido();
-    } catch {
+    } catch (erro) {
+      if (faltouMotivoDoGanho(erro, lead.id)) {
+        // A regra mudou no servidor desde a leitura do resumo: relê e abre a
+        // caixa quando `won_reason_required` chegar como true.
+        setEtapaDeGanhoPendente(stageId);
+        onMovido();
+        return;
+      }
       // o hook já mostrou o erro
+    }
+  }
+
+  /**
+   * A escrita do ganho pelo Inbox, quando o funil exige o motivo.
+   *
+   * O `WinLeadDialog` NÃO fecha pelo `/win` aqui: `/win` emite `lead.won` mas
+   * não `lead.stage_changed`, e a etapa que avisa na Central deixaria de
+   * avisar. O `/move` já aceita `won_reason`, grava na MESMA escrita e emite o
+   * evento de etapa — é o caminho do quadro. O `expected_updated_at` é o do
+   * resumo que o painel mostra; se o negócio mudou no meio, o 409 aparece na
+   * caixa e o painel relê.
+   */
+  async function ganharComMotivo(wonReason: string) {
+    if (!etapaDeGanho) return;
+
+    // A LEITURA MAIS NOVA MANDA. Depois de um 409 o painel relê o resumo, e o
+    // `lead` desta renderização pode já estar fechado por outra pessoa ou
+    // apontar para uma etapa que deixou de ser a de ganho. Escrever aqui
+    // sobrescreveria o motivo de quem ganhou antes (e emitiria um
+    // `stage_changed` de ida e volta para a mesma etapa), ou moveria o
+    // negócio para uma etapa que já não fecha como ganho.
+    const destino = etapas.find((e) => e.id === etapaDeGanho);
+    // Só o GANHO de outra pessoa bloqueia: um negócio perdido pode virar
+    // ganho de propósito (o cliente voltou, o resultado foi marcado errado).
+    if (lead.status === "won" || lead.stage_id === etapaDeGanho) {
+      toast.error(
+        t("Este negócio já está encerrado. Confira o estado atual antes de tentar de novo."),
+      );
+      setGanhando(false);
+      setEtapaDeGanho(null);
+      return;
+    }
+    if (!destino?.is_won) {
+      toast.error(t("A etapa de ganho deste funil mudou. Escolha a etapa de novo."));
+      setGanhando(false);
+      setEtapaDeGanho(null);
+      return;
+    }
+
+    try {
+      await apiClient.post(`/api/v1/leads/${lead.id}/move`, {
+        stage_id: etapaDeGanho,
+        expected_updated_at: lead.updated_at,
+        won_reason: wonReason,
+      });
+      // O painel do Inbox relê sozinho, mas o quadro e a lista do funil moram
+      // no cache `["board", pipelineId]`; sem esta invalidação, quem acabou de
+      // ganhar pela conversa volta ao funil e ainda vê o card aberto.
+      qc.invalidateQueries({ queryKey: ["board", lead.pipeline_id] });
+    } catch (erro) {
+      // Relê em TODO erro: a lista do funil pode ter mudado entre abrir e
+      // confirmar (é o caso do won_reason_invalid), e a caixa precisa das
+      // opções novas para a segunda tentativa. O erro sobe para o diálogo,
+      // que mostra o texto do servidor ou o toast dos outros casos.
+      onMovido();
+      throw erro;
     }
   }
 
   return (
     <div className="space-y-1" data-testid="inbox-etapa-do-negocio">
-      <label className="block text-xs font-medium text-text" htmlFor={`etapa-${lead.id}`}>
-        {t("Etapa do funil")}
-      </label>
+      {/* Só o seletor de etapa: a barra rolável de etapas que
+          ficava aqui em cima repetia a mesma escolha e poluía a coluna estreita
+          do Inbox. No dossiê do quadro a barra continua. O que só a barra
+          mostrava — os dias na etapa atual — fica aqui, ao lado do rótulo (é
+          para isso que a rota `crm-summary` manda `stage_changed_at`). */}
+      <div className="flex items-baseline justify-between gap-2">
+        <label className="block text-xs font-medium text-text" htmlFor={`etapa-${lead.id}`}>
+          {t("Etapa do funil")}
+        </label>
+        {dias !== null && (
+          <span className="text-[11px] text-text-muted" title={t("Dias na etapa atual")} data-testid="inbox-dias-na-etapa">
+            {dias === 1 ? t("1 dia") : t("{n} dias").replace("{n}", String(dias))}
+          </span>
+        )}
+      </div>
       <Select value={lead.stage_id} onValueChange={(v) => void escolher(v)} disabled={mover.isPending}>
         <SelectTrigger id={`etapa-${lead.id}`} className="h-8 w-full text-xs" data-testid="inbox-etapa-select">
           <SelectValue />
@@ -576,9 +967,31 @@ function EtapaDoNegocio({ lead, onMovido }: { lead: LeadRow; onMovido: () => voi
         open={perdendo}
         onOpenChange={setPerdendo}
         leadId={lead.id}
+        leadLabel={lead.title}
         pipelineId={lead.pipeline_id}
         onPerdido={onMovido}
         motivos={lead.motivos_de_perda}
+      />
+      {/*
+        A JANELA DO GANHO É A MESMA DO CARD (#5181, item 2) — não uma segunda
+        caixa. O funil só a vê quando `won_reason_required` está ligado; sem
+        isso o caminho continua o movimento direto pelo lote, como antes. O
+        `onConfirm` manda a escrita para o `/move` (e não para o `/win`), que
+        preserva `lead.stage_changed`.
+      */}
+      <WinLeadDialog
+        open={ganhando}
+        onOpenChange={(aberto) => {
+          setGanhando(aberto);
+          if (!aberto) setEtapaDeGanho(null);
+        }}
+        leadId={lead.id}
+        pipelineId={lead.pipeline_id}
+        leadLabel={lead.title}
+        motivos={lead.won_reasons ?? []}
+        exigido={exigeMotivoDoGanho}
+        onConfirm={ganharComMotivo}
+        onGanho={onMovido}
       />
     </div>
   );
@@ -776,12 +1189,25 @@ export function CRMSidePanel({
   // pelo mesmo motivo de `podeCriarTarefa` acima — os dublês de `useAuth` dos
   // testes deste painel não expõem `usePermission`, e a semântica é a mesma.
   const podeLevarParaOutroFunil = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
+  // EDITAR O VALOR DO NEGÓCIO é editar o CARD: `agent`+ é o piso que o
+  // `PATCH /api/v1/leads/[id]` cobra (`resolveAuthDual({ role: "agent" })`) e a
+  // régua do quadro. Abaixo disso o campo aparece só para leitura (#4546).
+  const podeEditarValor = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   // O MESMO piso da ficha do contato para o bloco da carteira (#2591): `agent`+
   // é quem LÊ a carteira (o GET da rota cobra `requireRole("agent")`), e o
   // `viewer` receberia 403. Escrever é outra régua — e ela NÃO é decidida aqui:
   // quem responde "posso mudar a carteira DESTE cliente?" é o servidor, no
   // `pode_alterar` do GET, e o `CartaoDaCarteira` lê essa resposta (#3746).
   const podeVerCarteira = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
+  // A BIBLIOTECA do acervo é `manager`+ — a página `/app/ai/knowledge/sources`
+  // redireciona o resto para /403 e o GET do conteúdo cobra o mesmo papel. A
+  // CONSULTA ao lado é `agent`+ (a rota de busca). É por isso que a régua do
+  // botão "abrir o material de origem" no trecho é ESTA, e não a da busca: o
+  // painel mostra o nome da fonte a quem só pergunta, e o link a quem abre.
+  const podeAbrirAcervo = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "manager");
+  // "MARCAR SEM INTERESSE" (decisão D3): `agent`+, o piso que o
+  // `POST /api/v1/contacts/[id]/sem-interesse` cobra — a mesma régua da ficha.
+  const podeMarcarSemInteresse = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const localeDaData = useLocaleDeData();
   const t = useT();
   const contact = conversation?.contacts ?? null;
@@ -805,6 +1231,10 @@ export function CRMSidePanel({
   const [fatos, setFatos] = useState<Array<{ id: string; headline: string; body: string }>>([]);
   const [historico, setHistorico] = useState<Array<{ id: string; desfecho: string; fechada_em: string }>>([]);
   const [anuncios, setAnuncios] = useState<{ origem: AnuncioDeOrigem | null; recente: AnuncioMaisRecente | null }>({ origem: null, recente: null });
+  // A recusa de ofertas, decidida no servidor (`crm-summary`). `undefined` = ainda não
+  // lida (ou a leitura falhou): nesse estado o botão NÃO aparece, para não oferecer
+  // gravar uma recusa por cima de outra que a tela não conseguiu ver.
+  const [recusaDeOfertas, setRecusaDeOfertas] = useState<SituacaoDaRecusaDeOfertas | undefined>(undefined);
   const [summaryContactId, setSummaryContactId] = useState<string | null>(null);
   /**
    * O TERCEIRO ESTADO. Antes existiam dois — carregando e "tem N itens" — e a
@@ -833,6 +1263,7 @@ export function CRMSidePanel({
 
   const [tagEditorOpen, setTagEditorOpen] = useState(false);
   const [leadDialogOpen, setLeadDialogOpen] = useState(false);
+  const [tarefaDialogOpen, setTarefaDialogOpen] = useState(false);
   const [leadAtivoId, setLeadAtivoId] = useState<string | null>(null);
   const defaultPipeline = useDefaultPipeline(leadDialogOpen);
 
@@ -856,7 +1287,7 @@ export function CRMSidePanel({
       procurarNovoNegocio.current = false;
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
 
     setErro(false);
 
@@ -878,9 +1309,10 @@ export function CRMSidePanel({
             historico?: Array<{ id: string; desfecho: string; fechada_em: string }>;
             anuncio_de_origem?: AnuncioDeOrigem | null;
             anuncio_mais_recente?: AnuncioMaisRecente | null;
+            recusa_de_ofertas?: SituacaoDaRecusaDeOfertas;
           };
-        }>(`/api/v1/contacts/${contactId}/crm-summary`);
-        if (cancelled) return;
+        }>(`/api/v1/contacts/${contactId}/crm-summary`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         setSummaryContactId(contactId);
         setEnrichment(r.data.enrichment ?? null);
         setEnrichmentError(r.data.enrichment_error ?? false);
@@ -907,8 +1339,9 @@ export function CRMSidePanel({
         setDemandas(r.data.demandas ?? []);
         setFatos(r.data.fatos ?? []); setHistorico(r.data.historico ?? []);
         setAnuncios({ origem: r.data.anuncio_de_origem ?? null, recente: r.data.anuncio_mais_recente ?? null });
+        setRecusaDeOfertas(r.data.recusa_de_ofertas);
       } catch {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         // Falha NÃO vira lista vazia. Os dados ficam `null` e o painel diz que
         // não conseguiu ler — nunca que não há.
         setErro(true);
@@ -918,12 +1351,13 @@ export function CRMSidePanel({
         setDemandas(null);
         setFatos([]); setHistorico([]);
         setAnuncios({ origem: null, recente: null });
+        setRecusaDeOfertas(undefined);
       }
     }
 
     void load();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
     // AS DUAS DEPS NOVAS SÃO O REFETCH DA TROCA DE COMANDO.
     //
@@ -1048,6 +1482,9 @@ export function CRMSidePanel({
             {contact?.contact_type === "fornecedor" && (
               <Badge variant="secondary">{t("Fornecedor")}</Badge>
             )}
+            {summaryContactId === contactId && recusaDeOfertas === "sem_interesse" && (
+              <Badge variant="secondary">{t("Sem interesse em ofertas")}</Badge>
+            )}
           </div>
           {contact?.phone_number && (
             <div className="text-xs text-muted-foreground">{phoneForDisplay(contact.phone_number)}</div>
@@ -1075,6 +1512,29 @@ export function CRMSidePanel({
               <Users size={12} className="mr-1" weight="regular" aria-hidden />
               {leadDialogOpen && defaultPipeline.isLoading ? t("Carregando…") : t("Novo negócio")}
             </Button>
+            {contactId && podeCriarTarefa && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-11 px-2 text-xs lg:h-7"
+                disabled={readonly}
+                onClick={() => setTarefaDialogOpen(true)}
+              >
+                <CalendarCheck size={12} className="mr-1" weight="regular" aria-hidden />
+                {t("Nova tarefa")}
+              </Button>
+            )}
+            {/*
+              "MARCAR SEM INTERESSE" (decisão D3): o "não" que chegou por áudio, ligação ou
+              outra conversa, marcado sem sair do Inbox. O mesmo componente da ficha (o
+              texto da confirmação não diverge). Só com a recusa LIDA e ausente: com
+              recusa de qualquer origem, ou sem conseguir ler, o botão não aparece.
+              Depois de marcar, o painel relê o resumo (o negócio foi para Perdido).
+            */}
+            {contactId && !readonly && podeMarcarSemInteresse && !contact?.is_anonymized &&
+              summaryContactId === contactId && !erro && recusaDeOfertas === null && (
+                <BotaoMarcarSemInteresse contactId={contactId} compacto onMarcado={recarregar} />
+              )}
             {contactId && (
               <Button asChild size="sm" variant="ghost" className="h-11 px-2 text-xs lg:h-7">
                 <Link href={`/app/contacts/${contactId}`}>
@@ -1096,6 +1556,20 @@ export function CRMSidePanel({
       editor continuam os mesmos (`ChipDeEtiqueta`, `ContactTagsEditor`), na
       mesma posição do fluxo: logo abaixo do contato.
     */
+    /* O bloco de notas da equipe sobre o cliente — o mesmo campo
+       "Observações da equipe" da aba Diagnóstico da ficha. */
+    anotacoes: contactId && !contact?.is_anonymized ? (
+      <>
+        <AnotacoesDoCliente
+          key={contactId}
+          contactId={contactId}
+          usuarioId={user.id}
+          podeEditar={podeEditarValor && !readonly}
+        />
+        <Separator />
+      </>
+    ) : null,
+
     "tags-do-contato": (
       <section data-testid="inbox-tags-do-contato" className="space-y-2">
         {tags.length > 0 && (
@@ -1231,16 +1705,23 @@ export function CRMSidePanel({
     ),
 
     /* A TAREFA DO ATENDIMENTO (#2818): fica logo DEPOIS da demanda porque é
-       dela que a tarefa pende — a seção só se desenha com demanda vigente no
-       canal, e traz o PRÓPRIO divisor. Só a demanda vigente AINDA ABERTA
+       dela que a tarefa pende — e traz o PRÓPRIO divisor. Sem demanda vigente,
+       a seção mostra as tarefas abertas do contato (#4630). Só a demanda vigente AINDA ABERTA
        (`current_demanda_id` continua apontando depois de "Encerrar demanda"). */
     tarefas: (
-      <TarefasDaDemanda
-        demandaId={demandas?.find((d) => d.id === conversation.current_demanda_id)?.id ?? null}
-        contactId={contactId}
-        leadId={negocioAtivoId}
-        podeEditar={podeCriarTarefa}
-      />
+      <>
+        {/* O CHECKLIST DO CARD (#4717, FASE 1): o plano aplicado como lista
+            única do negócio, com estado, autor e progresso. Vem ANTES da lista
+            de tarefas porque é a visão do atendimento inteiro — a tarefa é o
+            item dela. A seção se auto-oculta quando nenhum plano foi aplicado. */}
+        <ChecklistDoCard leadId={negocioAtivoId} podeEditar={podeCriarTarefa} />
+        <TarefasDaDemanda
+          demandaId={demandas?.find((d) => d.id === conversation.current_demanda_id)?.id ?? null}
+          contactId={contactId}
+          leadId={negocioAtivoId}
+          podeEditar={podeCriarTarefa}
+        />
+      </>
     ),
 
     /* O FOLLOW-UP NA CONVERSA (#3178): a seção se AUTO-OCULTA quando não há
@@ -1295,14 +1776,44 @@ export function CRMSidePanel({
         {sectionsLoading ? (
           <Skeleton className="mt-2 h-14 w-full" />
         ) : leads && leads.length > 0 ? (
-          <fieldset disabled={readonly}><InboxLeadEditor
+          /* `min-w-0`: o `fieldset` nasce com `min-width: min-content` (padrão
+             do navegador) e repassaria para a `aside` a largura de qualquer
+             conteúdo que não quebra linha (um título longo, um valor), e a
+             coluna inteira rolaria de lado. */
+          <>
+          <fieldset disabled={readonly} className="min-w-0"><InboxLeadEditor
             leads={leads}
             selecionadoId={leadAtivoId}
             onSelecionar={setLeadAtivoId}
             onSalvo={recarregar}
             podeLevarParaOutroFunil={podeLevarParaOutroFunil}
+            podeEditarValor={podeEditarValor}
+            moedaDaOrg={activeOrg?.currency ?? MOEDA_PADRAO}
             onTrocouDeNegocio={aoTrocarDeNegocio}
           /></fieldset>
+          {/* As VENDAS do negócio ativo (Orken CRM): registrar a compra daqui,
+              sem sair da conversa. Mesma seção do negócio aberto no funil. */}
+          {negocioAtivoId && (
+            <div className="mt-3" data-testid="inbox-vendas">
+              <h4 className="mb-1 text-xs font-semibold text-text">{t("Vendas")}</h4>
+              <VendasDoNegocio
+                leadId={negocioAtivoId}
+                titulo={leads.find((l) => l.id === negocioAtivoId)?.title ?? null}
+                moeda={(
+                  leads.find((l) => l.id === negocioAtivoId)?.currency ??
+                  activeOrg?.currency ??
+                  MOEDA_PADRAO
+                ).toUpperCase()}
+                // Apagar venda é `agent`+, o mesmo piso do campo Valor ao lado
+                // (`podeEditarValor`): com `readonly` sozinho, o viewer via a lixeira
+                // e levava 403 ao clicar (prova pela tela do #5087).
+                somenteLeitura={readonly || !podeEditarValor}
+                semRegistrar
+                aoMudar={recarregar}
+              />
+            </div>
+          )}
+          </>
         ) : (
           <SemLista
             vazio={t("Sem negócios.")}
@@ -1388,8 +1899,13 @@ export function CRMSidePanel({
                     {t(activityLabel(a.type))}
                   </div>
                   {a.reason && <div className="mt-0.5 truncate text-muted-foreground">{t(a.reason)}</div>}
-                  <div className="text-muted-foreground">
-                    {a.performed_by_name ?? t(actorLabel(a.actor_kind))} · {shortDate(a.performed_at, localeDaData)}
+                  {/* `wrap-anywhere`: o nome do token vem do operador (até 100
+                      caracteres, sem espaço às vezes) e não pode empurrar o
+                      painel para os lados (#5160). */}
+                  <div className="text-muted-foreground wrap-anywhere">
+                    {a.performed_by_name ??
+                      (a.integracao ? autorDaIntegracao(a.integracao, t) : t(actorLabel(a.actor_kind)))}{" "}
+                    · {shortDate(a.performed_at, localeDaData)}
                   </div>
                 </li>
               ))}
@@ -1411,7 +1927,7 @@ export function CRMSidePanel({
         <p className="mt-1 mb-2 text-xs text-muted-foreground">
           {t("Pergunte como a IA perguntaria — a resposta vem com a origem de cada trecho.")}
         </p>
-        <AcervoSearch />
+        <AcervoSearch podeAbrirFonte={podeAbrirAcervo} />
       </section>
     ),
   };
@@ -1456,6 +1972,16 @@ export function CRMSidePanel({
             setLeadAtivoId(null);
             recarregar();
           }}
+        />
+      )}
+
+      {contactId && tarefaDialogOpen && (
+        <NovaTarefaDaConversa
+          contactId={contactId}
+          leadId={negocioAtivoId ?? null}
+          demandaId={demandas?.find((d) => d.id === conversation.current_demanda_id)?.id ?? null}
+          responsavelPadrao={user.id}
+          aoFechar={() => setTarefaDialogOpen(false)}
         />
       )}
 

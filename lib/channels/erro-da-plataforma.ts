@@ -192,8 +192,87 @@ export const FRASES_DA_PLATAFORMA: Record<string, string> = {
   "4": "A conexão com o WhatsApp Oficial atingiu o limite de pedidos por agora. Tente de novo mais tarde.",
 };
 
+/**
+ * O texto que o ENVIO grava em `messages.error_message` quando a trava do modo
+ * de teste barra a mensagem (`app/api/v1/messages/_handler.ts`, decisão do
+ * mantenedor: campanha disparada por pessoa da equipe respeita o modo de teste).
+ *
+ * É lido aqui porque `messages.error_message` é o que sobrevive na linha do
+ * destinatário como `last_error_detail`, enquanto o código simbólico
+ * (`pre_go_live`) é achatado em `send_failed` pela rodada. O texto é estável —
+ * a inbox depende dele — e por isso serve de chave de classificação. Mudar a
+ * frase lá é mudança de contrato, não de estilo.
+ */
+const TEXTO_DO_MODO_DE_TESTE = "Envio automático bloqueado pelo modo de teste do canal.";
+
+/** Os códigos simbólicos que a linha do destinatário pode carregar crus. */
+const CODIGOS_DO_ACESSO = new Set(["pre_go_live", "pre_go_live_indisponivel"]);
+
+/**
+ * O CÓDIGO da falha de um destinatário, separado da frase.
+ *
+ * A tela da campanha precisa decidir o que oferecer (link para a conexão, no
+ * modo de teste) sem reinterpretar o texto que veio do banco — por isso o
+ * código viaja ao lado de `motivo_da_falha`, que continua com a mesma frase de
+ * antes para os outros consumidores.
+ *
+ * A ordem importa: o código da plataforma (131050, INVALID_TEMPLATE_PARAMS…)
+ * ganha, porque é o que explica a recusa de verdade; sem ele, os simbólicos do
+ * acesso passam como estão; e o genérico da rodada (`send_failed`) só vira
+ * `pre_go_live` quando o detalhe é EXATAMENTE o texto da trava — o único sinal
+ * que sobra na linha, já que a rodada achata o código simbólico.
+ */
+export function codigoDaFalhaDoDestinatario(
+  codigoGravado: string | null | undefined,
+  detalhe: string | null | undefined,
+): string | null {
+  const gravado = (codigoGravado ?? "").trim();
+  const daPlataforma = codigoDaPlataforma(gravado, detalhe);
+  if (daPlataforma) return daPlataforma;
+  if (CODIGOS_DO_ACESSO.has(gravado)) return gravado;
+  if (
+    (gravado === "send_failed" || gravado === "transmissao_falhou") &&
+    (detalhe ?? "").trim() === TEXTO_DO_MODO_DE_TESTE
+  ) {
+    return "pre_go_live";
+  }
+  return gravado === "" ? null : gravado;
+}
+
 export function fraseDaFalha(codigo: string | null, textoCru: string | null | undefined): string | null {
   if (codigo !== null && Object.hasOwn(FRASES_DA_PLATAFORMA, codigo)) return FRASES_DA_PLATAFORMA[codigo]!;
   const cru = (textoCru ?? "").trim();
   return cru === "" ? null : cru.slice(0, 300);
+}
+
+/**
+ * A ESPERA QUE O CANAL PEDIU antes de tentar de novo.
+ *
+ * O provedor intermediado responde `429` com `Retry-After` quando a plataforma
+ * limita a conta (changelog de 25/09/2026; OpenAPI v1.370.0, `sendInboxMessage`:
+ * "Seconds until the upstream quota resets"). O adapter carimba os segundos no
+ * texto do erro (`[espera:30s]`), como já carimba `[plataforma:NNN]`, e quem
+ * reagenda o envio lê daqui — o número atravessa o seam sem que o envio precise
+ * saber de qual canal veio.
+ */
+const MARCA_DE_ESPERA = /\[espera:(\d{1,6})s\]/;
+
+export function marcaDeEspera(segundos: number | null): string {
+  return segundos !== null && Number.isFinite(segundos) && segundos > 0 ? ` [espera:${Math.ceil(segundos)}s]` : "";
+}
+
+/** Em milissegundos; `null` quando o canal não pediu espera nenhuma. */
+export function esperaPedidaPeloCanal(erro: string | null | undefined): number | null {
+  const achado = MARCA_DE_ESPERA.exec(erro ?? "");
+  return achado ? Number(achado[1]) * 1000 : null;
+}
+
+/** `Retry-After` em segundos — número ou data HTTP. `null` quando ausente ou ilegível. */
+export function segundosDoRetryAfter(valor: string | null | undefined, agora: number = Date.now()): number | null {
+  const bruto = (valor ?? "").trim();
+  if (bruto === "") return null;
+  if (/^\d+$/.test(bruto)) return Number(bruto);
+  const quando = Date.parse(bruto);
+  if (Number.isNaN(quando)) return null;
+  return Math.max(0, Math.ceil((quando - agora) / 1000));
 }

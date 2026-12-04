@@ -51,6 +51,7 @@
 
 import { createHash } from "node:crypto";
 
+import { normalizarFraseDoAviso } from "./frase-do-aviso-configurada";
 import type { QuemPodeAssumir } from "./disponibilidade";
 
 /**
@@ -70,6 +71,8 @@ export type MotivoDoAviso =
   | "suspeita_de_opt_out"
   /** O teto de gasto com IA parou o atendimento automático. */
   | "orcamento_de_ia"
+  /** O teto de respostas da IA para visitante anônimo parou o atendimento automático. */
+  | "teto_do_visitante_anonimo"
   /** O sistema decidiu escalar (sentimento, baixa confiança, etapa, termo jurídico…). */
   | "outro";
 
@@ -91,7 +94,34 @@ export function motivoDoAviso(reason: string): MotivoDoAviso {
   if (reason === "requested_human") return "pediu_humano";
   if (reason === "suspected_optout") return "suspeita_de_opt_out";
   if (reason === "orcamento_de_ia") return "orcamento_de_ia";
+  if (reason === "teto_do_visitante_anonimo") return "teto_do_visitante_anonimo";
   return "outro";
+}
+
+/**
+ * Quem recebe a conversa quando ela troca de mãos (#5328).
+ *
+ * A distinção é um PARÂMETRO, nunca uma leitura do texto: quem sabe o destino é
+ * quem está passando a conversa, e adivinhar por palavra ("pessoa", "time") é
+ * como o aviso de humano acabou saindo numa troca entre dois agentes de IA.
+ */
+export type DestinoDaTroca = "humano" | "agente_de_ia";
+
+/**
+ * A troca merece aviso ao cliente? SÓ quando ele passa a falar com uma PESSOA.
+ *
+ * Entre dois agentes de IA do mesmo número nada muda para o cliente: ele
+ * continua sendo atendido pelo mesmo WhatsApp, segundos depois. Anunciar
+ * "vou te passar para quem cuida desse assunto" ali promete uma transferência
+ * para gente que não vai acontecer — e o cliente descobre isso na pergunta
+ * seguinte do outro agente (#5328, medido em 26/11/2026).
+ *
+ * A frase de passagem para humano NÃO sai do catálogo por causa disto: ela
+ * continua em `textoDoAviso` e continua sendo enviada quando o destino é
+ * `humano`; o que muda é só a troca IA→IA deixar de pedir o anúncio.
+ */
+export function trocaPedeAvisoAoCliente(destino: DestinoDaTroca): boolean {
+  return destino === "humano";
 }
 
 /**
@@ -137,9 +167,14 @@ const ABERTURAS: Record<MotivoDoAviso, readonly string[]> = {
     "A partir daqui quem continua com você é alguém do time.",
     "Estou transferindo esta conversa para um atendente humano.",
   ],
+  teto_do_visitante_anonimo: [
+    "Para continuar, deixe aqui seu telefone ou e-mail, e uma pessoa da equipe segue com você.",
+    "Me passa seu telefone ou e-mail? Assim alguém da equipe continua o seu atendimento.",
+    "Daqui em diante quem continua é a equipe. Deixe seu telefone ou e-mail para falarem com você.",
+  ],
   outro: [
     "Esse caso é melhor resolvido por uma pessoa. Já acionei o time.",
-    "Prefiro não arriscar aqui: passei seu pedido para um atendente humano.",
+    "Deixei isso com uma pessoa da equipe, que continua daqui.",
     "Vou pedir ajuda de alguém da equipe para cuidar disso com você.",
   ],
 };
@@ -192,9 +227,14 @@ const ABERTURAS_ES: Record<MotivoDoAviso, readonly string[]> = {
     "A partir de aquí te atiende alguien del equipo.",
     "Estoy transfiriendo esta conversación a una persona del equipo.",
   ],
+  teto_do_visitante_anonimo: [
+    "Para continuar, déjame aquí tu teléfono o correo, y una persona del equipo sigue contigo.",
+    "¿Me dejas tu teléfono o correo? Así alguien del equipo continúa tu atención.",
+    "Desde aquí sigue el equipo. Deja tu teléfono o correo para que te contacten.",
+  ],
   outro: [
     "Esto lo resuelve mejor una persona del equipo. Ya les avisé.",
-    "Prefiero no arriesgarme: pasé tu consulta a una persona del equipo.",
+    "Ya le pedí a alguien del equipo que lo vea contigo.",
     "Voy a pedir ayuda a alguien del equipo para que lo vea contigo.",
   ],
 };
@@ -241,9 +281,14 @@ const ABERTURAS_TR: Record<MotivoDoAviso, readonly string[]> = {
     "Bundan sonra sizinle ekibimizden biri ilgilenecek.",
     "Bu konuşmayı ekibimizden bir çalışana aktarıyorum.",
   ],
+  teto_do_visitante_anonimo: [
+    "Devam edebilmemiz için telefonunuzu veya e-postanızı buraya bırakın; ekibimizden biri sizinle ilgilenecek.",
+    "Telefonunuzu veya e-postanızı paylaşır mısınız? Böylece ekibimizden biri görüşmeyi sürdürür.",
+    "Bundan sonra ekibimiz devam edecek. Size ulaşabilmeleri için telefonunuzu veya e-postanızı bırakın.",
+  ],
   outro: [
     "Bu konuyu bir çalışanımız daha iyi çözer. Ekibe haber verdim.",
-    "Burada risk almak istemem: talebinizi ekibimizden bir çalışana ilettim.",
+    "Bunu ekibimizden birinin sizinle birlikte görmesini rica ettim.",
     "Bu konuda sizinle ilgilenmesi için ekipten birinden yardım istiyorum.",
   ],
 };
@@ -326,13 +371,27 @@ function variante<T>(leadId: string, opcoes: readonly T[]): T {
  * uma saudação montada em código ("Oi, {nome}!") em cima de uma conversa já em
  * andamento soa a robô — que é exatamente o que ele é, mas não precisa parecer
  * duas vezes.
+ *
+ * `fraseConfigurada` (#3725) — a frase que o TENANT escreveu para o agente
+ * (`ai_agents.config.aviso_de_handoff`, ver `./frase-do-aviso-configurada`).
+ * Quando ela existe e passa na validação, é ELA que o cliente lê: substitui o
+ * aviso inteiro, fecho incluído — exceto em `suspeita_de_opt_out`, que sai
+ * sempre com a confirmação de saída. O padrão do produto é curto e humano
+ * justamente porque a frase fixa antiga ("Prefiro não arriscar aqui: passei seu
+ * pedido para um atendente humano.") soava a robô no meio de uma conversa de
+ * venda — quem quiser o próprio tom, escreve na configuração do agente.
  */
 export function textoDoAviso(
   motivo: MotivoDoAviso,
   quem: QuemPodeAssumir | null,
   leadId: string,
   idioma: string | null = null,
+  fraseConfigurada: string | null = null,
 ): string {
+  const configurada = fraseConfigurada === null ? null : normalizarFraseDoAviso(fraseConfigurada);
+  // A frase do tenant fala de passagem ("já chamei o time"); quem pediu para
+  // PARAR precisa ler a confirmação de saída, então o opt-out nunca a usa.
+  if (configurada !== null && motivo !== "suspeita_de_opt_out") return configurada;
   const textos = textosDoIdioma(idioma);
   const abertura = variante(leadId, textos.aberturas[motivo]);
 

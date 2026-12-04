@@ -62,6 +62,8 @@ export const ORIGENS_DA_PASSAGEM = [
   "opt_out_provavel",
   "ferramenta_do_modelo",
   "teto_de_gasto",
+  // O teto de respostas da IA para visitante anônimo do chat no site (Spec 36, F4).
+  "teto_do_anonimo",
   "caso_escalado",
   "sentimento",
   "legado_pedido",
@@ -84,6 +86,7 @@ export const MOTIVOS_DA_PASSAGEM = [
   "requested_human",
   "suspected_optout",
   "orcamento_de_ia",
+  "teto_do_visitante_anonimo",
   "low_sentiment",
   "low_confidence",
   "critical_stage",
@@ -95,6 +98,10 @@ export const MOTIVOS_DA_PASSAGEM = [
   // pediu uma pessoa — mentir no rótulo faria quem assume abrir com um
   // agradecimento que ninguém pediu. Par da migration 0693.
   "verificacao_manual",
+  // A trava de valores e negociação barrou a resposta da IA (Spec 34). Distinto de
+  // `low_confidence` porque o assistente não "teve pouca confiança": foi uma regra
+  // da organização que o impediu de falar — e quem assume precisa ler isso.
+  "restricao_comercial",
 ] as const;
 export type MotivoDaPassagem = (typeof MOTIVOS_DA_PASSAGEM)[number];
 
@@ -133,6 +140,7 @@ export const FRASE_DO_MOTIVO = {
   requested_human: "O cliente pediu para falar com uma pessoa",
   suspected_optout: "O cliente parece ter pedido para não receber mais mensagens",
   orcamento_de_ia: "O limite de gasto com IA foi atingido — o cliente não pediu uma pessoa",
+  teto_do_visitante_anonimo: "A IA chegou ao limite de respostas para visitante sem contato — o cliente não pediu uma pessoa",
   low_sentiment: "O cliente demonstrou irritação na conversa",
   low_confidence: "O assistente não teve confiança suficiente para responder",
   critical_stage: "O negócio chegou a uma etapa que pede uma pessoa",
@@ -140,6 +148,7 @@ export const FRASE_DO_MOTIVO = {
   refund_mention: "A conversa tocou em reembolso",
   caso_escalado: "Uma pessoa da equipe escalou um atendimento",
   verificacao_manual: "Um fluxo automático coletou dados e passou a conversa para verificação humana",
+  restricao_comercial: "A trava de valores e negociação barrou a resposta",
 } satisfies Record<MotivoDaPassagem, string>;
 
 /**

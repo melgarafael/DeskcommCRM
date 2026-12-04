@@ -35,35 +35,47 @@ import { Info } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 
+import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 
 import { ModelPicker, useModelMeta } from "./ModelPicker";
-import { CHAVE_DA_INSTALACAO, CredentialPicker, STATUS_LABEL, findCredential } from "./CredentialPicker";
+import {
+  CHAVE_DA_INSTALACAO,
+  CredentialPicker,
+  STATUS_LABEL,
+  findCredential,
+} from "./CredentialPicker";
 import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
+import { decidirAvisoDoModoDeTeste } from "@/lib/ai/elegibilidade/aviso-do-modo-de-teste";
+import { AvisoDoModoDeTeste } from "./AvisoDoModoDeTeste";
 import { bloqueioDePublicacao } from "@/lib/ai/agents/bloqueio-de-publicacao";
 import { mesmoRascunho } from "@/lib/ai/agents/mesmo-rascunho";
-import { ToolPicker } from "./ToolPicker";
+import {
+  CODIGO_NOME_DE_AGENTE_EM_USO,
+  NOME_DE_AGENTE_EM_USO,
+  RASCUNHO_SALVO_NOME_NAO_MUDOU,
+} from "@/lib/ai/agents/nome-repetido";
+import { ToolPicker, useCatalogoDeFerramentas } from "./ToolPicker";
+import { RolagemDeChegada, type Chegada } from "@/lib/ui/rolagem-de-chegada";
 import { TriggerEditor, type TriggerValue } from "./TriggerEditor";
 import { HandoffKeywordsInput } from "./HandoffKeywordsInput";
 import { LimiarDeSentimento } from "./LimiarDeSentimento";
+import { VozDoAgente } from "./VozDoAgente";
 import { FollowupFlowPicker } from "./FollowupFlowPicker";
-import {
-  FollowupWindowEditor,
-  type FollowupWindowValue,
-} from "./FollowupWindowEditor";
+import { FollowupWindowEditor, type FollowupWindowValue } from "./FollowupWindowEditor";
 import { PainelDoOperador } from "./PainelDoOperador";
 import { PainelDeSeguranca } from "./PainelDeSeguranca";
 import { BasesDoAgente, type MaterialDoAcervo } from "./BasesDoAgente";
-import { FunisDoAgente, type CoberturaPorFunil } from "./FunisDoAgente";
+import { SkillsDoAgente } from "./SkillsDoAgente";
+import type { SkillDisponivel } from "@/lib/ai/skills/skills-do-agente";
+import { FunisDoAgente, type CoberturaPorFunil, type NumeroDoAgente } from "./FunisDoAgente";
 import { PublishConfirmDialog } from "./PublishConfirmDialog";
 import { ComandosDoCelular } from "./ComandosDoCelular";
+import { FraseDoAviso } from "./FraseDoAviso";
 import { ServidorExternoNoAtendimento } from "./ServidorExternoNoAtendimento";
-import {
-  saveAgentDraftAction,
-  publishAgentAction,
-  createMcpAgentAction,
-} from "../_actions";
+import { ServidoresMcpDoAgente } from "./ServidoresMcpDoAgente";
+import { saveAgentDraftAction, publishAgentAction, createMcpAgentAction } from "../_actions";
 
 import {
   versionCreateSchema,
@@ -77,6 +89,11 @@ import type { CredentialRow, Provider } from "@/hooks/ai/useCredentials";
 import { credentialStatus } from "@/hooks/ai/useCredentials";
 import type { FunilDaResposta } from "@/hooks/pipelines/usePipelines";
 import { callbacksHabilitados } from "@/lib/followup/callback-policy";
+import {
+  EscolhaQuandoHaCompromisso,
+  lerEscolhaNoEnvio,
+} from "@/components/agenda/EscolhaQuandoHaCompromisso";
+import type { EscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
 
 /**
  * O canal oferecido no seletor é exatamente o que `listSelectableChannels`
@@ -96,6 +113,13 @@ export type { ChannelSessionLite };
  * ouve o motivo junto do rótulo, sem depender de hover.
  */
 const ID_DO_MOTIVO_DO_PUBLICAR = "motivo-do-publicar";
+
+/**
+ * O id que liga o CAMPO de nome à frase que o servidor devolveu quando o nome já
+ * existia na organização (#3952). O `aria-describedby` do input aponta para cá:
+ * quem chega pelo leitor de tela ouve o motivo junto do campo.
+ */
+const ID_DO_ERRO_DO_NOME = "erro-do-nome";
 
 interface BaseProps {
   credentials: CredentialRow[];
@@ -117,15 +141,30 @@ interface BaseProps {
    */
   provedorPadrao?: string;
   /**
+   * `organizations.settings.llm.default_model`. Só serve para decidir o modo em
+   * que o editor abre: agente com outro modelo abre no avançado (doc 434).
+   */
+  modeloPadrao?: string;
+  /**
    * Os provedores que ESTA instalação oferece — o servidor filtra por
    * `idsDosProvedoresOferecidos` (a assinatura do ChatGPT só com o módulo
    * `login_codex` ligado). Ausente = sem a assinatura (falha fechada).
    */
   provedoresOferecidos?: readonly string[];
   channelSessions: ChannelSessionLite[];
-  routerMembership?: { routerId: string; routerName: string; channelSessionId: string; channelStatus: string | null } | null;
+  routerMembership?: {
+    routerId: string;
+    routerName: string;
+    channelSessionId: string;
+    channelStatus: string | null;
+  } | null;
   readOnly?: boolean;
   organizationTimezone?: string;
+  /**
+   * O módulo opcional `mcp_por_agente` (doc 252) está ligado nesta instalação.
+   * Ausente = desligado (falha fechada): a seção Servidores MCP não aparece.
+   */
+  mcpPorAgente?: boolean;
 }
 
 interface EditProps extends BaseProps {
@@ -160,6 +199,14 @@ type Props = (EditProps | CreateProps) & {
   /** Quanto de cada funil o assistente sabe percorrer (spec 17 passo 4). */
   cobertura?: CoberturaPorFunil;
   /**
+   * Onde nasce o card das conversas novas de cada número (#4921), por id do
+   * número, já pela régua do nascimento do lead (nulo = funil padrão). Ausente:
+   * o aviso do funil de entrada olha só o funil padrão, como antes.
+   */
+  funilDeEntradaPorNumero?: Record<string, string | null>;
+  /** Números vivos dos roteadores ativos que levam conversa a este agente (#4940). */
+  numerosDoRoteador?: string[];
+  /**
    * O acervo da organização, para o assistente escolher o que consulta (0181).
    *
    * Vem por PROP pelo mesmo motivo dos funis: a página já é server component, e
@@ -168,6 +215,8 @@ type Props = (EditProps | CreateProps) & {
    * algo importante.
    */
   materiais?: MaterialDoAcervo[];
+  /** As skills que a organização tem (dela e de plataforma), para a escolha por agente (9107). */
+  skills?: SkillDisponivel[];
 };
 
 interface FormState {
@@ -194,15 +243,18 @@ interface FormState {
    * jurídica". Padrão LIGADO (`?? true` abaixo), como a coluna na versão.
    */
   handoff_legal_enabled: boolean;
+  /** Ver as fotos que o cliente envia (9108). Padrão LIGADO, como a coluna. */
+  image_vision_enabled: boolean;
   proposal_ai_draft_enabled: boolean;
   cases_enabled: boolean;
   split_messages: boolean;
   split_max_chars: number;
   /** Janela de rajada (ms) do agente. `null` = usa a env da instalação. */
   inbound_debounce_ms: number | null;
+  reply_min_interval_ms: number | null;
   followup: FollowupValue;
   voz_enabled: boolean;
-  voz_quando: "nunca" | "espelhar" | "sempre";
+  voz_quando: "nunca" | "espelhar" | "sempre" | "quando_pede";
   // Papel OPERADOR (spec 16 §3.2) — o que mexe no sistema depois da conversa.
   operator_enabled: boolean;
   /** "" = herda o modelo do Conversador (vira null no payload). */
@@ -210,6 +262,8 @@ interface FormState {
   operator_tool_ids: string[];
   pipeline_ids: string[];
   knowledge_source_ids: string[];
+  /** `null` = todas as skills (o padrão); `[]` = nenhuma. */
+  skill_names: string[] | null;
 }
 
 interface FollowupValue {
@@ -218,6 +272,17 @@ interface FollowupValue {
   callback_enabled: boolean;
   /** Ausente em versões antigas; null = sem janela própria. */
   send_window?: FollowupWindowValue | null;
+  /**
+   * #3813 — "Quando o contato tiver horário marcado" DESTE agente.
+   *
+   * Ausente nas versões gravadas antes desta entrega, e ausente é `adiar`: a
+   * leitura é tolerante (`lerEscolhaNoEnvio`), então quem nunca configurou não
+   * vê diferença e o jsonb que a tela grava continua sendo o de sempre.
+   *
+   * Mora ao lado de `send_window` porque as duas são regras de envio PROATIVO
+   * e é esta a configuração que o disparo lê (`lib/followup/janela-de-disparo`).
+   */
+  quando_ha_compromisso?: EscolhaNoEnvio;
 }
 
 const DEFAULT_FOLLOWUP: FollowupValue = {
@@ -281,7 +346,8 @@ export function buildState(args: {
     name: agent?.name ?? "",
     description: agent?.description ?? "",
     priority: agent?.priority ?? 0,
-    provider: (version?.provider as Provider) ?? provedorInicial(provedorPadrao, provedoresOferecidos),
+    provider:
+      (version?.provider as Provider) ?? provedorInicial(provedorPadrao, provedoresOferecidos),
     model: version?.model ?? "",
     // `null` gravado = a versão usa a chave da instalação. Sem esta tradução,
     // reabrir o agente mostraria o campo em branco e pediria para escolher de novo.
@@ -300,18 +366,17 @@ export function buildState(args: {
     cost_budget_cents: version?.cost_budget_cents ?? 50,
     history_message_window: version?.history_message_window ?? 20,
     history_token_window: version?.history_token_window ?? 8_000,
-    handoff_keywords: version?.handoff_keywords ?? [
-      "falar com humano",
-      "atendente",
-      "pessoa real",
-    ],
+    handoff_keywords: version?.handoff_keywords ?? ["falar com humano", "atendente", "pessoa real"],
     handoff_tool_enabled: version?.handoff_tool_enabled ?? true,
     handoff_legal_enabled: version?.handoff_legal_enabled ?? true,
+    // `?? true`: a versão de antes da 9108 via as fotos, e continua vendo.
+    image_vision_enabled: version?.image_vision_enabled ?? true,
     proposal_ai_draft_enabled: version?.proposal_ai_draft_enabled ?? true,
     cases_enabled: version?.cases_enabled ?? false,
     split_messages: version?.split_messages ?? false,
     split_max_chars: version?.split_max_chars ?? 600,
     inbound_debounce_ms: version?.inbound_debounce_ms ?? null,
+    reply_min_interval_ms: version?.reply_min_interval_ms ?? null,
     followup: version?.followup
       ? {
           ...DEFAULT_FOLLOWUP,
@@ -330,6 +395,8 @@ export function buildState(args: {
     pipeline_ids: version?.pipeline_ids ?? [],
     // `?? []` = nenhum material. Mesma direção segura: agir de menos.
     knowledge_source_ids: version?.knowledge_source_ids ?? [],
+    // `?? null` = todas: a versão de antes da 9107 não escolheu, e o runtime lhe dá todas.
+    skill_names: version?.skill_names ?? null,
   };
 }
 
@@ -374,11 +441,13 @@ function toVersionPayload(s: FormState) {
     handoff_keywords: s.handoff_keywords,
     handoff_tool_enabled: s.handoff_tool_enabled,
     handoff_legal_enabled: s.handoff_legal_enabled,
+    image_vision_enabled: s.image_vision_enabled,
     proposal_ai_draft_enabled: s.proposal_ai_draft_enabled,
     cases_enabled: s.cases_enabled,
     split_messages: s.split_messages,
     split_max_chars: s.split_max_chars,
     inbound_debounce_ms: s.inbound_debounce_ms,
+    reply_min_interval_ms: s.reply_min_interval_ms,
     followup: s.followup,
     voz_enabled: s.voz_enabled,
     voz_quando: s.voz_quando,
@@ -389,13 +458,150 @@ function toVersionPayload(s: FormState) {
     operator_tool_ids: s.operator_tool_ids,
     pipeline_ids: s.pipeline_ids,
     knowledge_source_ids: s.knowledge_source_ids,
+    skill_names: s.skill_names,
   };
+}
+
+/**
+ * O que o payload da tela vira DEPOIS que o servidor o aceita.
+ *
+ * `mesmoRascunho` responde "salvar mudaria alguma coisa?" comparando os dois
+ * payloads — mas o servidor NÃO grava o payload cru: `versionShapeSchema` faz
+ * `.trim()` no prompt e completa o `trigger_config` com
+ * `include_tags`/`exclude_tags`/`include_pipeline_ids`/`exclude_pipeline_ids`/
+ * `include_sources`/`exclude_sources`
+ * (`.default([])`). Comparar o formulário com o que está no banco sem passar os
+ * dois pela MESMA régua acusava alteração para sempre, e Publicar ficava apagado
+ * com "Salve o rascunho antes de publicar" mesmo depois de salvar — o defeito da
+ * #3951, que só "sumia" ao recarregar a página porque aí o formulário passava a
+ * ser hidratado do que estava gravado, e os dois lados ficavam iguais por
+ * construção.
+ *
+ * `safeParse` e não `parse`: o formulário no meio da digitação é inválido de
+ * propósito (nome vazio, modelo ainda não escolhido), e derrubar o render por
+ * isso seria trocar um defeito por outro. Sem parse, compara-se o cru — que é o
+ * que a tela sempre fez.
+ */
+function payloadQueSeraGravado(s: FormState) {
+  const cru = { cadastro: toCadastroPayload(s), versao: toVersionPayload(s) };
+  const versao = versionCreateSchema.safeParse(cru.versao);
+  const cadastro = agentMcpPatchSchema.safeParse(cru.cadastro);
+  return {
+    cadastro: cadastro.success ? cadastro.data : cru.cadastro,
+    versao: versao.success ? versao.data : cru.versao,
+  };
+}
+
+/**
+ * Os padrões de quem nunca mexeu, lidos do schema da versão — e não copiados à
+ * mão: o schema é quem preenche o default ao gravar, então é ele a régua do
+ * "este campo foi ajustado".
+ */
+const CAMPOS_DA_VERSAO = versionCreateSchema.shape;
+const PADRAO = {
+  max_steps: CAMPOS_DA_VERSAO.max_steps.parse(undefined),
+  token_budget: CAMPOS_DA_VERSAO.token_budget.parse(undefined),
+  cost_budget_cents: CAMPOS_DA_VERSAO.cost_budget_cents.parse(undefined),
+  history_message_window: CAMPOS_DA_VERSAO.history_message_window.parse(undefined),
+  history_token_window: CAMPOS_DA_VERSAO.history_token_window.parse(undefined),
+  handoff_keywords: CAMPOS_DA_VERSAO.handoff_keywords.parse(undefined),
+  handoff_legal_enabled: CAMPOS_DA_VERSAO.handoff_legal_enabled.parse(undefined),
+  image_vision_enabled: CAMPOS_DA_VERSAO.image_vision_enabled.parse(undefined),
+  proposal_ai_draft_enabled: CAMPOS_DA_VERSAO.proposal_ai_draft_enabled.parse(undefined),
+  cases_enabled: CAMPOS_DA_VERSAO.cases_enabled.parse(undefined),
+  split_messages: CAMPOS_DA_VERSAO.split_messages.parse(undefined),
+  split_max_chars: CAMPOS_DA_VERSAO.split_max_chars.parse(undefined),
+  voz_enabled: CAMPOS_DA_VERSAO.voz_enabled.parse(undefined),
+  operator_enabled: CAMPOS_DA_VERSAO.operator_enabled.parse(undefined),
+  priority: agentMcpCreateSchema.shape.priority.parse(undefined),
+};
+
+/**
+ * O gatilho que a tela grava em todo agente novo (`DEFAULT_TRIGGER`) não é
+ * ajuste: comparar com `null` faria TODO agente criado pela tela abrir no
+ * avançado. Gatilho ilegível conta como ajuste — melhor mostrar a mais.
+ */
+const GATILHO = CAMPOS_DA_VERSAO.trigger_config.unwrap();
+const GATILHO_PADRAO = GATILHO.parse({});
+function gatilhoAjustado(config: unknown): boolean {
+  if (config == null) return false;
+  const lido = GATILHO.safeParse(config);
+  return !lido.success || !mesmoRascunho(lido.data, GATILHO_PADRAO);
+}
+
+/** Nulo é "nunca gravado", e nunca gravado é o padrão. */
+function difere<T>(valor: T | null | undefined, padrao: T): boolean {
+  return valor != null && valor !== padrao;
+}
+
+/** O que a organização usa quando ninguém escolhe — ver `temConfiguracaoAvancada`. */
+export interface PadraoDaOrganizacao {
+  /** `ai_agents.priority` — mora no agente, não na versão. */
+  prioridade?: number | null;
+  /** `organizations.settings.llm.provider`. Ausente = não há padrão a comparar. */
+  provedorPadrao?: string;
+  /** `organizations.settings.llm.default_model`. Ausente = não há padrão a comparar. */
+  modeloPadrao?: string;
+  /** Provedores com chave da instalação: só com ela existe "a chave padrão". */
+  provedoresDaInstalacao?: readonly string[];
+}
+
+/**
+ * O agente tem algum ajuste que o modo simples NÃO mostra? É o que decide o
+ * modo em que um agente existente abre (doc 434, opção C): quem já configurou
+ * não pode abrir numa tela que esconde o que está ligado.
+ *
+ * Ferramenta do servidor externo (`mcp_externo:*`) não conta: o modo simples
+ * a mostra e a marca — contá-la faria o agente que marcou uma leitura pelo
+ * simples reabrir no avançado.
+ */
+export function temConfiguracaoAvancada(
+  version: AgentVersionRow | null | undefined,
+  org: PadraoDaOrganizacao = {},
+): boolean {
+  if (!version) return false;
+  const modeloPadrao = org.modeloPadrao?.trim();
+  const outroModelo =
+    !!modeloPadrao &&
+    version.model !== modeloPadrao &&
+    `${version.provider}/${version.model}` !== modeloPadrao;
+  const outraChave =
+    version.credential_id != null &&
+    (org.provedoresDaInstalacao ?? []).includes(version.provider);
+  return (
+    difere(version.max_steps, PADRAO.max_steps) ||
+    difere(version.token_budget, PADRAO.token_budget) ||
+    difere(version.cost_budget_cents, PADRAO.cost_budget_cents) ||
+    difere(version.history_message_window, PADRAO.history_message_window) ||
+    difere(version.history_token_window, PADRAO.history_token_window) ||
+    version.inbound_debounce_ms != null ||
+    version.reply_min_interval_ms != null ||
+    difere(version.voz_enabled, PADRAO.voz_enabled) ||
+    difere(version.image_vision_enabled, PADRAO.image_vision_enabled) ||
+    difere(version.cases_enabled, PADRAO.cases_enabled) ||
+    difere(version.proposal_ai_draft_enabled, PADRAO.proposal_ai_draft_enabled) ||
+    difere(version.handoff_legal_enabled, PADRAO.handoff_legal_enabled) ||
+    difere(version.operator_enabled, PADRAO.operator_enabled) ||
+    difere(version.split_messages, PADRAO.split_messages) ||
+    difere(version.split_max_chars, PADRAO.split_max_chars) ||
+    (version.handoff_keywords != null &&
+      JSON.stringify(version.handoff_keywords) !== JSON.stringify(PADRAO.handoff_keywords)) ||
+    version.tool_ids.some((id) => !ehToolIdRemoto(id)) ||
+    version.skill_names != null ||
+    gatilhoAjustado(version.trigger_config) ||
+    version.followup?.enabled === true ||
+    difere(org.prioridade, PADRAO.priority) ||
+    (!!org.provedorPadrao && version.provider !== org.provedorPadrao) ||
+    outroModelo ||
+    outraChave
+  );
 }
 
 export function AgentForm(props: Props) {
   const t = useT();
   const funis = props.funis ?? [];
   const materiais = props.materiais ?? [];
+  const skills = props.skills ?? [];
   const router = useRouter();
   const isEdit = props.mode === "edit";
   const readOnly = props.readOnly ?? false;
@@ -421,11 +627,74 @@ export function AgentForm(props: Props) {
   const [publishing, setPublishing] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   /**
+   * A chegada pelo link «Abrir o agente» da tela de Casos (`#cases_enabled`, #3975).
+   * O catálogo de capacidades carrega depois e empurra o interruptor para baixo
+   * de onde o navegador rolou: medido, fora da tela em 1280. SÓ NA MONTAGEM, como
+   * a chegada ao funil: o hash fica na URL depois de salvar.
+   */
+  const [chegada, setChegada] = React.useState<Chegada | null>(null);
+  React.useEffect(() => {
+    if (window.location.hash === "#cases_enabled") {
+      setChegada({ ancora: "cases_enabled", scrollY: window.scrollY });
+    }
+  }, []);
+  const terminarChegada = React.useCallback(() => setChegada(null), []);
+  const catalogoChegando = useCatalogoDeFerramentas().isFetching;
+  /**
    * Qual papel está aberto. Estado LOCAL e não rota: trocar de papel não é
    * navegação — o rascunho é um só, e uma URL por papel faria o usuário achar
    * que salvou um e não o outro.
    */
   const [papel, setPapel] = React.useState<"conversa" | "operacao" | "seguranca">("conversa");
+  /**
+   * Em que modo o editor abre (doc 434, opção C): agente NOVO abre no simples;
+   * agente que já tem ajuste fora do simples abre no avançado. A preferência
+   * guardada no navegador só LIGA o avançado — nunca esconde de ninguém o que
+   * está ligado no agente dele.
+   */
+  const temAjusteAvancado =
+    props.mode === "edit" &&
+    temConfiguracaoAvancada(props.base ?? props.draft ?? props.published, {
+      prioridade: props.agent.priority,
+      provedorPadrao: props.provedorPadrao,
+      modeloPadrao: props.modeloPadrao,
+      provedoresDaInstalacao: props.provedoresDaInstalacao,
+    });
+  const [modoAvancado, setModoAvancado] = React.useState(temAjusteAvancado);
+  React.useEffect(() => {
+    try {
+      if (window.localStorage.getItem("agente-configuracao-avancada") === "true") {
+        // Lido na montagem e não no useState: o servidor não tem o navegador, e
+        // ler no primeiro render desencontraria a hidratação.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setModoAvancado(true);
+      }
+    } catch {
+      // Navegador sem armazenamento local: vale o modo que o agente decidiu.
+    }
+  }, []);
+  function alterarModoAvancado(avancado: boolean) {
+    setModoAvancado(avancado);
+    try {
+      window.localStorage.setItem("agente-configuracao-avancada", String(avancado));
+    } catch {
+      // A tela continua utilizável quando o navegador bloqueia o armazenamento local.
+    }
+  }
+
+  /**
+   * A recusa do SERVIDOR que mora num CAMPO — hoje, só "esse nome já existe"
+   * (#3952).
+   *
+   * Fica fora de `validation` de propósito: aquela é a régua do cliente, que
+   * roda a cada tecla e descreve o que a pessoa ainda precisa preencher. Esta é
+   * a resposta de quem foi ao banco, e um toast no canto não serve — o erro é do
+   * campo de nome, e é ali que a pessoa olha. Some assim que ela digita (o
+   * primeiro caractere muda o nome que o banco recusou) e NÃO sobrevive a um
+   * reload: recarregar já mostra o formulário limpo, sem prometer um conflito
+   * que talvez não exista mais.
+   */
+  const [erroDoServidorNoNome, setErroDoServidorNoNome] = React.useState<string | null>(null);
 
   /**
    * A pergunta é "salvar mudaria alguma coisa?", e não "os dois objetos são
@@ -435,10 +704,65 @@ export function AgentForm(props: Props) {
    * para sempre, e o botão "Publicar" cinza com "Salve o rascunho antes de
    * publicar" — medido numa instalação em produção, com o agente preso na versão
    * anterior até alguém publicar por fora da tela.
+   *
+   * ⚠️ Os DOIS lados passam por `payloadQueSeraGravado`: comparar o formulário
+   * com o que está gravado sem a mesma normalização é o que mantinha o botão
+   * apagado depois de salvar (#3951).
    */
+  const referenciaDoServidor = React.useMemo(() => payloadQueSeraGravado(baseline), [baseline]);
+
+  /**
+   * O rascunho que ESTA sessão acabou de gravar.
+   *
+   * `props.draft` é uma prop do server component: ela só muda quando a página é
+   * buscada de novo. Logo depois do salvamento — e ANTES de o refresh chegar —
+   * a tela não tinha rascunho nenhum para publicar, e o botão ficava apagado com
+   * "Sem rascunho para publicar" mesmo com a versão já gravada no banco. A ação
+   * devolve `version_id`/`version_number`, então a tela não precisa esperar: ela
+   * sabe o que acabou de salvar.
+   *
+   * Este estado só é preenchido com `res.ok` — falha no salvamento não pode
+   * acender Publicar nem limpar a marca de alteração pendente.
+   */
+  const [salvo, setSalvo] = React.useState<{
+    agentId: string;
+    versionId: string;
+    versionNumber: number;
+    formulario: FormState;
+    payload: ReturnType<typeof payloadQueSeraGravado>;
+  } | null>(null);
+
+  const idDesteAgente = props.mode === "edit" ? props.agent.id : "";
+  /**
+   * Vale enquanto a prop do servidor fala do MESMO rascunho que acabamos de
+   * gravar (ou de nenhum, antes do refresh chegar). Um rascunho com outro id é
+   * de outra sessão/edição, e aí quem manda é o servidor.
+   *
+   * Sem rascunho na prop, o recém-salvo só vale enquanto NÃO for ele o publicado:
+   * o refresh depois do publish também chega com `draft=null`, e o formulário não
+   * é remontado — sem essa guarda o botão seguia aceso oferecendo "Publicar vN"
+   * para a versão que acabou de ser publicada.
+   *
+   * O rascunho que já existia é PATCHado no lugar (`saveAgentDraftAction`), então
+   * `props.draft.id` continua sendo o mesmo depois de salvar — comparar contra a
+   * prop velha acusaria alteração pendente sobre o conteúdo de antes.
+   */
+  const salvoDaqui =
+    salvo &&
+    salvo.agentId === idDesteAgente &&
+    (props.mode !== "edit" ||
+      (props.draft ? props.draft.id === salvo.versionId : props.published?.id !== salvo.versionId))
+      ? salvo
+      : null;
+
+  /** O rascunho que o botão Publicar publica: o do servidor ou o recém-salvo. */
+  const rascunhoParaPublicar =
+    (props.mode === "edit" ? props.draft : null) ??
+    (salvoDaqui ? { id: salvoDaqui.versionId, version_number: salvoDaqui.versionNumber } : null);
+
   const dirty = !mesmoRascunho(
-    { cadastro: toCadastroPayload(form), versao: toVersionPayload(form) },
-    { cadastro: toCadastroPayload(baseline), versao: toVersionPayload(baseline) },
+    payloadQueSeraGravado(form),
+    salvoDaqui?.payload ?? referenciaDoServidor,
   );
 
   function patch(p: Partial<FormState>) {
@@ -453,7 +777,129 @@ export function AgentForm(props: Props) {
   const cred = findCredential(props.credentials, form.credential_id);
   const credSt = cred ? credentialStatus(cred) : null;
   const channelSession = props.channelSessions.find((c) => c.id === form.channel_session_id);
+  /**
+   * O canal escolhido está em modo de teste e não responde ninguém? A tela dizia
+   * só o nome, o telefone e o estado da conexão; o canal nasce com a lista de
+   * teste vazia e a IA ficava muda sem ninguém entender por quê (#3976).
+   *
+   * O aviso é do CANAL ESCOLHIDO, não do agente: ele desaparece ao trocar para um
+   * número aberto, e volta se o número voltar. `readOnly` é o mesmo papel que
+   * trava a edição — quem não é administrador recebe o motivo sem o link que
+   * levaria a um 403 no painel de acesso.
+   */
+  const avisoDoCanal = decidirAvisoDoModoDeTeste({ acesso: channelSession?.acessoDaAi ?? null });
   const modelMeta = useModelMeta(form.provider, form.model);
+
+  /**
+   * Os avisos que protegem o usuário aparecem nos DOIS modos (doc 434): o
+   * modo simples esconde campo, nunca o motivo de o agente não atender.
+   *
+   * A recusa do SERVIDOR, embaixo do campo que a causou — e não no toast do
+   * canto (#3952). `role="alert"` porque a frase aparece depois de um envio:
+   * quem usa leitor de tela precisa ouvi-la sem procurar na página.
+   */
+  const erroDoNome = erroDoServidorNoNome ? (
+    <p
+      id={ID_DO_ERRO_DO_NOME}
+      data-testid="erro-do-nome"
+      role="alert"
+      className="text-xs text-destructive"
+    >
+      {erroDoServidorNoNome}
+    </p>
+  ) : null;
+  /**
+   * NÃO é erro: é o estado normal de quem ainda não pareou o aparelho. Antes,
+   * esta linha era vermelha e vinha de `validation`, que também travava o botão
+   * de salvar — o dono de uma instalação nova escrevia o prompt inteiro e não
+   * conseguia guardar nada.
+   */
+  const avisoSemNumero =
+    !form.channel_session_id && !props.routerMembership ? (
+      <p className="text-xs text-muted-foreground">
+        {props.channelSessions.length === 0 ? (
+          <>
+            {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
+            <Link
+              href="/app/connections"
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              {t("Conectar WhatsApp")}
+            </Link>{" "}
+            {t("para poder publicar.")}
+          </>
+        ) : (
+          t("Escolha o número para poder publicar. Sem ele, o rascunho salva mas não atende.")
+        )}
+      </p>
+    ) : null;
+  /**
+   * O editor das instruções é UM nos dois modos: contador, fonte e a ausência
+   * de `maxLength` são o mesmo conserto (#3951), e a cópia do modo simples
+   * tinha voltado a cortar a colagem em 20.000.
+   */
+  function cartaoDoPrompt(titulo: string, rotulo?: string) {
+    return (
+      <Card className="space-y-2 p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium">{titulo}</h3>
+          <div className="flex items-center gap-2">
+            {/* O contador é o aviso que chega ANTES do erro: quem cola um
+              texto grande vê na hora que ele não vai caber, em vez de
+              descobrir depois — ou nunca. */}
+            <span
+              data-testid="contador-do-prompt"
+              className={
+                form.system_prompt.trim().length > 20000
+                  ? "text-xs text-destructive"
+                  : "text-xs text-muted-foreground"
+              }
+            >
+              {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
+            </span>
+            <TokenCounter
+              text={form.system_prompt}
+              contextWindow={modelMeta?.context_window ?? null}
+              className="text-xs"
+            />
+          </div>
+        </div>
+        <Textarea
+          value={form.system_prompt}
+          onChange={(e) => patch({ system_prompt: e.target.value })}
+          disabled={disabled}
+          rows={12}
+          /**
+           * SEM `maxLength`, e é o conserto — não um esquecimento.
+           *
+           * O navegador aplica o atributo na COLAGEM, sem evento e sem
+           * aviso: o que passa do limite não entra no campo. Cinco versões
+           * de um agente em produção foram salvas com exatamente 19.999
+           * caracteres, a última cortada no meio de uma frase, e o aviso
+           * logo acima — "passaram de 20.000" — era inalcançável, porque o
+           * estado nunca podia exceder o teto que o atributo já impunha.
+           *
+           * Sem ele o texto inteiro entra, a validação dispara e o autor lê
+           * quanto precisa cortar. Limite que recusa é honesto; limite que
+           * corta em silêncio faz o autor publicar o que não escreveu.
+           */
+          spellCheck={false}
+          className="font-mono text-xs"
+          aria-label={rotulo}
+          aria-invalid={!!validation.system_prompt}
+        />
+        {validation.system_prompt ? (
+          <p className="text-xs text-destructive">{validation.system_prompt}</p>
+        ) : null}
+      </Card>
+    );
+  }
+
+  /** Digitar é a resposta à recusa: o nome mudou, e "já existe" deixou de valer. */
+  function mudarNome(nome: string) {
+    if (erroDoServidorNoNome) setErroDoServidorNoNome(null);
+    patch({ name: nome });
+  }
 
   // ---------------------------------------------------------------------
   // Validação (espelha versionCreateSchema, no client; server revalida).
@@ -533,15 +979,13 @@ export function AgentForm(props: Props) {
   const publishBlockReason = React.useMemo(() => {
     if (!isEdit) return t("Salve o agente antes de publicar.");
     const motivo = bloqueioDePublicacao({
-      temRascunhoVigente: !!props.draft,
+      temRascunhoVigente: !!rascunhoParaPublicar,
       formularioValido: isValid,
       alteracoesNaoSalvas: dirty,
       provedor: form.provider,
       chave: {
         daInstalacao: form.credential_id === CHAVE_DA_INSTALACAO,
-        instalacaoTemChaveDoProvedor: (props.provedoresDaInstalacao ?? []).includes(
-          form.provider,
-        ),
+        instalacaoTemChaveDoProvedor: (props.provedoresDaInstalacao ?? []).includes(form.provider),
         estadoDaCredencialDaOrg: credSt,
       },
       numero: { estado: channelSession?.status ?? null },
@@ -570,7 +1014,18 @@ export function AgentForm(props: Props) {
       case "numero_desconectado":
         return `${t("Número WhatsApp não está conectado (status:")} ${motivo.estado}).`;
     }
-  }, [isEdit, props, isValid, dirty, credSt, form.provider, form.credential_id, channelSession, t]);
+  }, [
+    isEdit,
+    props,
+    isValid,
+    dirty,
+    credSt,
+    form.provider,
+    form.credential_id,
+    channelSession,
+    rascunhoParaPublicar,
+    t,
+  ]);
 
   // ---------------------------------------------------------------------
   // Handlers
@@ -579,6 +1034,15 @@ export function AgentForm(props: Props) {
   async function handleSave() {
     if (!isValid) {
       const first = Object.values(validation)[0];
+      const campo = Object.keys(validation)[0];
+      if (campo && !["name", "system_prompt"].includes(campo)) {
+        alterarModoAvancado(true);
+        window.requestAnimationFrame(() => {
+          const alvo = document.getElementById(campo);
+          alvo?.scrollIntoView({ behavior: "smooth", block: "center" });
+          alvo?.focus();
+        });
+      }
       toast.error(first ?? t("Formulário inválido."));
       return;
     }
@@ -601,9 +1065,30 @@ export function AgentForm(props: Props) {
           cadastro.data,
         );
         if (!res.ok) {
+          // Nome repetido na organização (#3952): a frase vai para o CAMPO de
+          // nome, que é onde a pessoa olha e onde o conserto acontece — o toast
+          // do canto some sozinho e não diz qual campo mudar.
+          // A frase é montada AQUI, com `t()`: a `message` da Action é pt e
+          // quem usa es/en leria português no campo.
+          if (res.error === CODIGO_NOME_DE_AGENTE_EM_USO) {
+            setErroDoServidorNoNome(
+              `${t(NOME_DE_AGENTE_EM_USO)} ${t(RASCUNHO_SALVO_NOME_NAO_MUDOU)}`,
+            );
+            return;
+          }
           toast.error(res.message ?? `${t("Erro")}: ${res.error}`);
           return;
         }
+        // A tela passa a saber, sem esperar o refresh, que o rascunho está
+        // salvo: Publicar acende e Salvar apaga agora (#3951). Só chega aqui com
+        // `res.ok` — falha não acende nada.
+        setSalvo({
+          agentId: props.agent.id,
+          versionId: res.data!.version_id,
+          versionNumber: res.data!.version_number,
+          formulario: form,
+          payload: payloadQueSeraGravado(form),
+        });
         toast.success(`${t("Rascunho")} v${res.data!.version_number} ${t("salvo.")}`);
         router.refresh();
       } else {
@@ -620,6 +1105,11 @@ export function AgentForm(props: Props) {
         }
         const res = await createMcpAgentAction(validated.data);
         if (!res.ok) {
+          // Mesmo tratamento do salvar: recusa de nome mora no campo (#3952).
+          if (res.error === CODIGO_NOME_DE_AGENTE_EM_USO) {
+            setErroDoServidorNoNome(t(NOME_DE_AGENTE_EM_USO));
+            return;
+          }
           toast.error(res.message ?? `${t("Erro")}: ${res.error}`);
           return;
         }
@@ -632,15 +1122,16 @@ export function AgentForm(props: Props) {
   }
 
   async function handlePublish() {
-    if (!isEdit || !props.draft) return;
+    if (!isEdit || !rascunhoParaPublicar) return;
+    const alvo = rascunhoParaPublicar;
     setPublishing(true);
     try {
-      const res = await publishAgentAction(props.agent.id, props.draft.id);
+      const res = await publishAgentAction(props.agent.id, alvo.id);
       if (!res.ok) {
         toast.error(`${t("Falha ao publicar:")} ${res.error}`);
         return;
       }
-      toast.success(`v${props.draft.version_number} ${t("publicada e ativa.")}`);
+      toast.success(`v${alvo.version_number} ${t("publicada e ativa.")}`);
       setConfirmOpen(false);
       router.refresh();
     } finally {
@@ -649,7 +1140,10 @@ export function AgentForm(props: Props) {
   }
 
   function handleReset() {
-    setForm(baseline);
+    // "Descartar" volta para o que está SALVO — que, logo depois de um
+    // salvamento e antes do refresh, é o rascunho desta sessão e não a prop
+    // antiga do servidor.
+    setForm(salvoDaqui?.formulario ?? baseline);
   }
 
   const disabled = readOnly || saving || publishing;
@@ -685,14 +1179,20 @@ export function AgentForm(props: Props) {
         </Badge>
       );
     }
-    if (draftN) return <Badge variant="outline">{t("Rascunho")} v{draftN}</Badge>;
+    if (draftN)
+      return (
+        <Badge variant="outline">
+          {t("Rascunho")} v{draftN}
+        </Badge>
+      );
     // Sem rascunho e sem publicada: o formulário abriu da última versão que
     // existiu (props.base), e não do texto padrão. Dizer isso é o que impede o
     // autor de achar que o prompt sumiu — e de salvar por cima achando que não.
     if (props.base) {
       return (
         <Badge variant="outline">
-          {t("Pausado")} {t("· editando a v")}{props.base.version_number}
+          {t("Pausado")} {t("· editando a v")}
+          {props.base.version_number}
         </Badge>
       );
     }
@@ -717,11 +1217,7 @@ export function AgentForm(props: Props) {
 
         <div className="flex flex-wrap items-center gap-2">
           {isEdit ? (
-            <Button
-              variant="outline"
-              onClick={handleReset}
-              disabled={!dirty || disabled}
-            >
+            <Button variant="outline" onClick={handleReset} disabled={!dirty || disabled}>
               {t("Descartar alterações")}
             </Button>
           ) : null}
@@ -738,8 +1234,8 @@ export function AgentForm(props: Props) {
               >
                 {publishing
                   ? t("Publicando…")
-                  : props.draft
-                    ? `${t("Publicar v")}${props.draft.version_number}`
+                  : rascunhoParaPublicar
+                    ? `${t("Publicar v")}${rascunhoParaPublicar.version_number}`
                     : t("Publicar")}
               </Button>
             </span>
@@ -778,7 +1274,11 @@ export function AgentForm(props: Props) {
         vocabulário interno; quem configura pensa em "quem fala com meu cliente" e
         "quem organiza minha casa".
       */}
-      <div className="flex flex-wrap gap-1 border-b" role="tablist" aria-label={t("Papéis do agente")}>
+      <div
+        className="flex flex-wrap gap-1 border-b"
+        role="tablist"
+        aria-label={t("Papéis do agente")}
+      >
         {(
           [
             ["conversa", t("Conversa com o cliente")],
@@ -828,86 +1328,292 @@ export function AgentForm(props: Props) {
           negócio, não de falar com cliente — a mesma separação que a spec 16
           impôs no resto da tela. */}
       {papel === "operacao" ? (
-        <FunisDoAgente
-          funis={funis}
-          cobertura={props.cobertura}
-          value={form.pipeline_ids}
-          onChange={(ids) => patch({ pipeline_ids: ids })}
-          disabled={disabled}
-        />
+        <>
+          {/*
+            O PACOTE LIGADO SEM FUNIL MARCADO (issue #4118, saída 3).
+
+            A ferramenta "Mover oportunidade de etapa" sozinha não move nada: quem
+            diz DE QUAIS funis o agente pode mexer é a caixa abaixo. Quem liga
+            "Vender e mover o funil" e não marca nenhum funil publica um agente que
+            conversa e não organiza — e só descobre na hora de iniciar a campanha,
+            com uma recusa em outra tela.
+
+            AVISO, não bloqueio: é uma configuração legítima (agente que só
+            conversa), e travar o Publicar por causa dela seria transformar uma
+            escolha em erro. Por isso este parágrafo não entra em
+            `publishBlockReason` nem em `isValid` — ele informa e some sozinho
+            quando a primeira caixa é marcada.
+          */}
+          {form.operator_tool_ids.includes("crm_move_lead_stage") &&
+          form.pipeline_ids.length === 0 ? (
+            <p
+              data-testid="aviso-vender-sem-funil"
+              role="status"
+              className="rounded-md border border-dashed border-amber-500/40 p-3 text-xs text-amber-700 dark:text-amber-400"
+            >
+              {t(
+                'O pacote "Vender e mover o funil" está ligado, mas nenhum funil está marcado logo abaixo: o agente não vai poder mover negócio de funil nenhum, e uma campanha de Prospecção não inicia com ele assim. Não é bloqueio — dá para salvar e publicar agora e marcar o funil depois.',
+              )}
+            </p>
+          ) : null}
+          <FunisDoAgente
+            funis={funis}
+            cobertura={props.cobertura}
+            numeros={numerosDoAgente(
+              [form.channel_session_id, ...(props.numerosDoRoteador ?? [])],
+              props.channelSessions,
+              props.funilDeEntradaPorNumero,
+            )}
+            value={form.pipeline_ids}
+            onChange={(ids) => patch({ pipeline_ids: ids })}
+            disabled={disabled}
+          />
+        </>
+      ) : null}
+
+      {papel === "conversa" ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <span className="text-sm font-medium">
+              {modoAvancado ? t("Configuração avançada") : t("Configuração simples")}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => alterarModoAvancado(!modoAvancado)}
+            >
+              {modoAvancado ? t("Usar modo simples") : t("Abrir configurações avançadas")}
+            </Button>
+          </div>
+          {!modoAvancado ? (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {temAjusteAvancado ? (
+                <div
+                  className="col-span-full rounded-md border border-amber-500/40 p-3 text-sm"
+                  role="status"
+                >
+                  {t("Este agente tem ajustes avançados.")}{" "}
+                  {t("Abra as configurações avançadas para conferir.")}
+                </div>
+              ) : null}
+              {/* Erro num campo que o modo simples não mostra desliga o "Salvar"
+                  sem motivo visível — então o motivo aparece aqui, com a porta. */}
+              {Object.entries(validation).filter(
+                ([campo]) => !["name", "system_prompt"].includes(campo),
+              ).length > 0 ? (
+                <div
+                  className="col-span-full flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+                  role="alert"
+                  data-testid="erro-em-campo-avancado"
+                >
+                  <span>
+                    {
+                      Object.entries(validation).find(
+                        ([campo]) => !["name", "system_prompt"].includes(campo),
+                      )?.[1]
+                    }
+                  </span>
+                  {/* Desvio para consertar um campo, não preferência: não grava no
+                      navegador, senão todo agente novo passaria a abrir no avançado. */}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setModoAvancado(true)}
+                  >
+                    {t("Abrir configurações avançadas")}
+                  </Button>
+                </div>
+              ) : null}
+
+              <Card className="space-y-3 p-4">
+                <h3 className="text-sm font-medium">{t("Quem é")}</h3>
+                <div className="space-y-1">
+                  <Label htmlFor="simple-agent-name">{t("Nome")}</Label>
+                  <Input
+                    id="simple-agent-name"
+                    value={form.name}
+                    onChange={(e) => mudarNome(e.target.value)}
+                    disabled={disabled}
+                    maxLength={120}
+                    aria-invalid={!!validation.name || !!erroDoServidorNoNome}
+                    aria-describedby={erroDoServidorNoNome ? ID_DO_ERRO_DO_NOME : undefined}
+                  />
+                  {validation.name ? (
+                    <p className="text-xs text-destructive">{validation.name}</p>
+                  ) : null}
+                  {erroDoNome}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="simple-agent-description">{t("Descrição")}</Label>
+                  <Textarea
+                    id="simple-agent-description"
+                    value={form.description}
+                    onChange={(e) => patch({ description: e.target.value })}
+                    disabled={disabled}
+                    rows={2}
+                    maxLength={2000}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="simple-channel-session">{t("Número conectado")}</Label>
+                  <Select
+                    value={form.channel_session_id || undefined}
+                    onValueChange={(v) => patch({ channel_session_id: v })}
+                    disabled={disabled}
+                  >
+                    <SelectTrigger id="simple-channel-session">
+                      <SelectValue placeholder={t("Selecione um número")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {props.channelSessions.map((session) => (
+                        <SelectItem key={session.id} value={session.id}>
+                          {session.display_name}
+                          {session.phone_number ? ` · ${session.phone_number}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <AvisoDoModoDeTeste aviso={avisoDoCanal} podeConfigurar={!readOnly} />
+                  {avisoSemNumero}
+                </div>
+              </Card>
+              {cartaoDoPrompt(t("Instruções"), t("Instruções do agente"))}
+              <div className="space-y-4" data-testid="de-onde-tira-as-respostas">
+                <h3 className="text-sm font-medium">{t("De onde tira as respostas")}</h3>
+                <BasesDoAgente
+                  materiais={materiais}
+                  value={form.knowledge_source_ids}
+                  onChange={(ids) => patch({ knowledge_source_ids: ids })}
+                  agentId={props.mode === "edit" ? props.agent.id : undefined}
+                  modoInicial={
+                    props.mode === "edit" ? (props.agent.config ?? {}).knowledge_mode : undefined
+                  }
+                  disabled={disabled}
+                />
+                {isEdit && !readOnly ? (
+                  <ServidorExternoNoAtendimento
+                    agentId={props.agent.id}
+                    inicial={(props.agent.config ?? {}).mcp_externo_no_atendimento}
+                    toolIds={form.tool_ids}
+                    onChangeToolIds={(ids) => patch({ tool_ids: ids })}
+                    disabled={disabled}
+                    simples
+                  />
+                ) : null}
+                {isEdit && !readOnly && props.mcpPorAgente === true ? (
+                  <ServidoresMcpDoAgente
+                    agentId={props.agent.id}
+                    toolIds={form.tool_ids}
+                    onChangeToolIds={(ids) => patch({ tool_ids: ids })}
+                    disabled={disabled}
+                    simples
+                  />
+                ) : null}
+                {!isEdit ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Depois de criar o agente, você escolhe aqui as ferramentas do seu sistema (MCP) que ele pode consultar.",
+                    )}
+                  </p>
+                ) : null}
+              </div>
+
+              <Card className="space-y-3 p-4">
+                <h3 className="text-sm font-medium">{t("Passar para uma pessoa")}</h3>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="simple-handoff-enabled"
+                    checked={form.handoff_tool_enabled}
+                    onCheckedChange={(v) => patch({ handoff_tool_enabled: v })}
+                    disabled={disabled}
+                  />
+                  <Label htmlFor="simple-handoff-enabled">
+                    {t("Permitir que o agente chame uma pessoa quando precisar")}
+                  </Label>
+                </div>
+              </Card>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {/* Two-column grid */}
-      <div className={papel === "conversa" ? "grid grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
-        {/* COLUMN 1 */}
-        <div className="space-y-4">
-          {/* Identification */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Quem é este agente")}</h3>
-            <div className="space-y-1">
-              <Label htmlFor="name">{t("Nome")}</Label>
-              <Input
-                id="name"
-                value={form.name}
-                onChange={(e) => patch({ name: e.target.value })}
-                disabled={disabled}
-                maxLength={120}
-                aria-invalid={!!validation.name}
-              />
-              {validation.name ? (
-                <p className="text-xs text-destructive">{validation.name}</p>
-              ) : null}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="description">{t("Descrição")}</Label>
-              <Textarea
-                id="description"
-                value={form.description}
-                onChange={(e) => patch({ description: e.target.value })}
-                disabled={disabled}
-                rows={2}
-                maxLength={2000}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="priority">{t("Ordem de preferência (0 a 1000)")}</Label>
-              <Input
-                id="priority"
-                type="number"
-                min={0}
-                max={1000}
-                step={1}
-                value={form.priority}
-                onChange={(e) => patch({ priority: Number(e.target.value) })}
-                disabled={disabled}
-                aria-invalid={!!validation.priority}
-              />
-              {validation.priority ? (
-                <p className="text-xs text-destructive">{validation.priority}</p>
-              ) : null}
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  "Quando mais de um agente puder atender a mesma conversa, o de número maior tenta primeiro. Se você só tem um agente, pode deixar como está.",
-                )}
-              </p>
-            </div>
-          </Card>
+      {/* Modo simples DESMONTA a grade avançada (não só esconde): senão o mesmo campo
+          existiria duas vezes e os cartões de MCP teriam dois interruptores com estado próprio. */}
+      {modoAvancado ? (
+        <div className={papel === "conversa" ? "grid grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
+          {/* COLUMN 1 */}
+          <div className="space-y-4">
+            {/* Identification */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Quem é este agente")}</h3>
+              <div className="space-y-1">
+                <Label htmlFor="name">{t("Nome")}</Label>
+                <Input
+                  id="name"
+                  value={form.name}
+                  onChange={(e) => mudarNome(e.target.value)}
+                  disabled={disabled}
+                  maxLength={120}
+                  aria-invalid={!!validation.name || !!erroDoServidorNoNome}
+                  aria-describedby={erroDoServidorNoNome ? ID_DO_ERRO_DO_NOME : undefined}
+                />
+                {validation.name ? (
+                  <p className="text-xs text-destructive">{validation.name}</p>
+                ) : null}
+                {erroDoNome}
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="description">{t("Descrição")}</Label>
+                <Textarea
+                  id="description"
+                  value={form.description}
+                  onChange={(e) => patch({ description: e.target.value })}
+                  disabled={disabled}
+                  rows={2}
+                  maxLength={2000}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="priority">{t("Ordem de preferência (0 a 1000)")}</Label>
+                <Input
+                  id="priority"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  step={1}
+                  value={form.priority}
+                  onChange={(e) => patch({ priority: Number(e.target.value) })}
+                  disabled={disabled}
+                  aria-invalid={!!validation.priority}
+                />
+                {validation.priority ? (
+                  <p className="text-xs text-destructive">{validation.priority}</p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Quando mais de um agente puder atender a mesma conversa, o de número maior tenta primeiro. Se você só tem um agente, pode deixar como está.",
+                  )}
+                </p>
+              </div>
+            </Card>
 
-          {/* Provider + credential + model */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("A inteligência que ele usa")}</h3>
-            <div className="space-y-1">
-              <Label htmlFor="provider">{t("Empresa de inteligência artificial")}</Label>
-              <Select
-                value={form.provider}
-                onValueChange={(v) => changeProvider(v as Provider)}
-                disabled={disabled}
-              >
-                <SelectTrigger id="provider">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {/*
+            {/* Provider + credential + model */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("A inteligência que ele usa")}</h3>
+              <div className="space-y-1">
+                <Label htmlFor="provider">{t("Empresa de inteligência artificial")}</Label>
+                <Select
+                  value={form.provider}
+                  onValueChange={(v) => changeProvider(v as Provider)}
+                  disabled={disabled}
+                >
+                  <SelectTrigger id="provider">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {/*
                     Derivado de PROVEDORES, nunca escrito à mão: esta lista tinha
                     três itens fixos enquanto o sistema executava quatro, e a
                     OpenRouter — a opção [1] do instalador — não aparecia. Um
@@ -915,603 +1621,689 @@ export function AgentForm(props: Props) {
                     nenhum item casava com o valor, e o primeiro save silencioso
                     trocava o provedor do dono por outro.
                   */}
-                  {/*
+                    {/*
                     Só o que a instalação oferece — mais o provedor já gravado,
                     para o campo não abrir em branco (o mesmo defeito acima); a
                     gravação é que recusa um desligado.
                   */}
-                  {PROVEDORES.filter(
-                    (p) =>
-                      (props.provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) ||
-                      p.id === form.provider,
-                  ).map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.rotulo}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <ModelPicker
-              provider={form.provider}
-              value={form.model}
-              onChange={(modelId) => patch({ model: modelId })}
-              disabled={disabled}
-              id="model"
-            />
-            {validation.model ? (
-              <p className="text-xs text-destructive">{validation.model}</p>
-            ) : null}
-
-            <CredentialPicker
-              provider={form.provider}
-              credentials={props.credentials}
-              value={form.credential_id}
-              onChange={(id) => patch({ credential_id: id })}
-              disabled={disabled}
-              id="credential_id"
-              instalacaoTemChave={(props.provedoresDaInstalacao ?? []).includes(form.provider)}
-            />
-            {validation.credential_id ? (
-              <p className="text-xs text-destructive">{validation.credential_id}</p>
-            ) : null}
-            {cred && credSt && credSt !== "validated" ? (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
-                {t("Credencial selecionada está com status")} {t(STATUS_LABEL[credSt])}
-                {t(". Publish bloqueado até validar.")}
-              </p>
-            ) : null}
-          </Card>
-
-          {/* WhatsApp session */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Por qual número ele atende")}</h3>
-            {props.routerMembership && (
-              <div className="flex items-start gap-2 rounded-md bg-accent-soft p-3 text-xs text-text-muted">
-                <Info className="mt-0.5 shrink-0" aria-hidden />
-                <p>
-                  {t("Este agente é acionado pelo roteador")}{" "}
-                  <Link
-                    href={`/app/ai/routers/${props.routerMembership.routerId}`}
-                    className="font-medium underline underline-offset-2"
-                  >
-                    «{props.routerMembership.routerName}»
-                  </Link>{" "}
-                  {t("— a publicação usa o canal do roteador, sem número próprio neste especialista.")}
-                </p>
+                    {PROVEDORES.filter(
+                      (p) =>
+                        (props.provedoresOferecidos ?? SEM_A_ASSINATURA).includes(p.id) ||
+                        p.id === form.provider,
+                    ).map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.rotulo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            )}
-            <div className="space-y-1">
-              <Label htmlFor="channel_session_id">{t("Número conectado")}</Label>
-              <Select
-                value={form.channel_session_id || undefined}
-                onValueChange={(v) => patch({ channel_session_id: v })}
+
+              <ModelPicker
+                provider={form.provider}
+                value={form.model}
+                onChange={(modelId) => patch({ model: modelId })}
                 disabled={disabled}
-              >
-                <SelectTrigger id="channel_session_id">
-                  <SelectValue placeholder={t("Selecione um número")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {props.channelSessions.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {/*
+                id="model"
+              />
+              {validation.model ? (
+                <p className="text-xs text-destructive">{validation.model}</p>
+              ) : null}
+
+              <CredentialPicker
+                provider={form.provider}
+                credentials={props.credentials}
+                value={form.credential_id}
+                onChange={(id) => patch({ credential_id: id })}
+                disabled={disabled}
+                id="credential_id"
+                instalacaoTemChave={(props.provedoresDaInstalacao ?? []).includes(form.provider)}
+              />
+              {validation.credential_id ? (
+                <p className="text-xs text-destructive">{validation.credential_id}</p>
+              ) : null}
+              {cred && credSt && credSt !== "validated" ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  {t("Credencial selecionada está com status")} {t(STATUS_LABEL[credSt])}
+                  {t(". Publish bloqueado até validar.")}
+                </p>
+              ) : null}
+            </Card>
+
+            {/* WhatsApp session */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Por qual número ele atende")}</h3>
+              {props.routerMembership && (
+                <div className="flex items-start gap-2 rounded-md bg-accent-soft p-3 text-xs text-text-muted">
+                  <Info className="mt-0.5 shrink-0" aria-hidden />
+                  <p>
+                    {t("Este agente é acionado pelo roteador")}{" "}
+                    <Link
+                      href={`/app/ai/routers/${props.routerMembership.routerId}`}
+                      className="font-medium underline underline-offset-2"
+                    >
+                      «{props.routerMembership.routerName}»
+                    </Link>{" "}
+                    {t(
+                      "— a publicação usa o canal do roteador, sem número próprio neste especialista.",
+                    )}
+                  </p>
+                </div>
+              )}
+              <div className="space-y-1">
+                <Label htmlFor="channel_session_id">{t("Número conectado")}</Label>
+                <Select
+                  value={form.channel_session_id || undefined}
+                  onValueChange={(v) => patch({ channel_session_id: v })}
+                  disabled={disabled}
+                >
+                  <SelectTrigger id="channel_session_id">
+                    <SelectValue placeholder={t("Selecione um número")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {props.channelSessions.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {/*
                         O estado vinha CRU daqui — a opção lia "org_2dd5e6ea ·
                         STARTING", juntando o identificador interno da sessão com
                         o enum em inglês do banco. O nome agora nunca é o
                         identificador (ver `nomeDoCanal`), e o estado passa pela
                         mesma tradução que a tela de Conexões usa.
                       */}
-                      {s.display_name}
-                      {s.phone_number ? ` · ${s.phone_number}` : ""} ·{" "}
-                      {rotuloDoEstadoDoCanal(s.status, t)}
-                    </SelectItem>
-                  ))}
-                  {props.channelSessions.length === 0 ? (
-                    <SelectItem value="__none__" disabled>
-                      {t("Nenhum número conectado")}
-                    </SelectItem>
+                        {s.display_name}
+                        {s.phone_number ? ` · ${s.phone_number}` : ""} ·{" "}
+                        {rotuloDoEstadoDoCanal(s.status, t)}
+                      </SelectItem>
+                    ))}
+                    {props.channelSessions.length === 0 ? (
+                      <SelectItem value="__none__" disabled>
+                        {t("Nenhum número conectado")}
+                      </SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+                <AvisoDoModoDeTeste aviso={avisoDoCanal} podeConfigurar={!readOnly} />
+                {avisoSemNumero}
+              </div>
+            </Card>
+
+            {/* Limits */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Freios de segurança")}</h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="max_steps">{t("Ações por atendimento (1 a 25)")}</Label>
+                  <Input
+                    id="max_steps"
+                    type="number"
+                    min={1}
+                    max={25}
+                    value={form.max_steps}
+                    onChange={(e) => patch({ max_steps: Number(e.target.value) })}
+                    disabled={disabled}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="token_budget">{t("Volume de texto por atendimento")}</Label>
+                  <Input
+                    id="token_budget"
+                    type="number"
+                    min={1000}
+                    max={500000}
+                    step={1000}
+                    value={form.token_budget}
+                    onChange={(e) => patch({ token_budget: Number(e.target.value) })}
+                    disabled={disabled}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cost_budget_cents">
+                    {t("Custo máximo por atendimento (centavos)")}
+                  </Label>
+                  <Input
+                    id="cost_budget_cents"
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={form.cost_budget_cents}
+                    onChange={(e) => patch({ cost_budget_cents: Number(e.target.value) })}
+                    disabled={disabled}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="history_message_window">
+                    {t("Mensagens anteriores que ele lê")}
+                  </Label>
+                  <Input
+                    id="history_message_window"
+                    type="number"
+                    min={0}
+                    max={200}
+                    value={form.history_message_window}
+                    onChange={(e) => patch({ history_message_window: Number(e.target.value) })}
+                    disabled={disabled}
+                  />
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="history_token_window">
+                    {t("Tamanho máximo desse histórico")}
+                  </Label>
+                  <Input
+                    id="history_token_window"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    step={500}
+                    value={form.history_token_window}
+                    onChange={(e) => patch({ history_token_window: Number(e.target.value) })}
+                    disabled={disabled}
+                  />
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="inbound_debounce_ms">
+                    {t("Esperar antes de responder (segundos)")}
+                  </Label>
+                  <Input
+                    id="inbound_debounce_ms"
+                    type="number"
+                    min={0}
+                    max={60}
+                    step={1}
+                    placeholder={t("Vazio = padrão da instalação")}
+                    value={
+                      form.inbound_debounce_ms === null
+                        ? ""
+                        : String(Math.round(form.inbound_debounce_ms / 1000))
+                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      // Vazio = usa a env da instalação (campo null). A UI fala em
+                      // SEGUNDOS; o banco e o worker falam em ms (conversão aqui,
+                      // num ponto só). Teto de 60s no campo espelha o do worker.
+                      patch({
+                        inbound_debounce_ms:
+                          raw === ""
+                            ? null
+                            : Math.round(Math.max(0, Math.min(60, Number(raw))) * 1000),
+                      });
+                    }}
+                    disabled={disabled}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Mensagens do mesmo contato dentro desse tempo viram uma resposta só. Vazio usa a janela padrão da instalação (máximo 60 segundos).",
+                    )}
+                  </p>
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="reply_min_interval_ms">
+                    {t("Pausa entre uma resposta e a próxima (segundos)")}
+                  </Label>
+                  <Input
+                    id="reply_min_interval_ms"
+                    type="number"
+                    min={0}
+                    max={600}
+                    step={1}
+                    placeholder={t("Vazio = sem pausa")}
+                    value={
+                      form.reply_min_interval_ms === null
+                        ? ""
+                        : String(Math.round(form.reply_min_interval_ms / 1000))
+                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      // Vazio = sem pausa (campo null). A UI fala em SEGUNDOS; o
+                      // banco e o worker falam em ms (conversão aqui, num ponto só).
+                      // Teto de 600s no campo espelha o da validação e do worker.
+                      patch({
+                        reply_min_interval_ms:
+                          raw === ""
+                            ? null
+                            : Math.round(Math.max(0, Math.min(600, Number(raw))) * 1000),
+                      });
+                    }}
+                    disabled={disabled}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Depois que a IA responde uma conversa, ela só responde de novo depois desse tempo. O que o cliente escrever nesse meio-tempo é respondido junto. Vazio ou 0 = sem pausa (máximo 600 segundos).",
+                    )}
+                  </p>
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          {/* COLUMN 2 */}
+          <div className="space-y-4">
+            {cartaoDoPrompt(t("As instruções dele"))}
+
+            {/* Estilo de resposta (split de mensagens — Onda 4) */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Estilo de resposta")}</h3>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="split_messages"
+                  checked={form.split_messages}
+                  onCheckedChange={(v) => patch({ split_messages: v })}
+                  disabled={disabled}
+                />
+                <Label htmlFor="split_messages">
+                  {t("Responder em várias mensagens curtas (como uma pessoa digita)")}
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Em vez de um bloco único, a resposta sai em bolhas separadas, espaçadas pelo mesmo ritmo anti-banimento do envio. O agente também é instruído a escrever em parágrafos curtos.",
+                )}
+              </p>
+              {form.split_messages ? (
+                <div className="space-y-1">
+                  <Label htmlFor="split_max_chars">{t("Tamanho máximo por bolha (80–4000)")}</Label>
+                  <Input
+                    id="split_max_chars"
+                    type="number"
+                    min={80}
+                    max={4000}
+                    step={20}
+                    value={form.split_max_chars}
+                    onChange={(e) => patch({ split_max_chars: Number(e.target.value) })}
+                    disabled={disabled}
+                    aria-invalid={!!validation.split_max_chars}
+                  />
+                  {validation.split_max_chars ? (
+                    <p className="text-xs text-destructive">{validation.split_max_chars}</p>
                   ) : null}
-                </SelectContent>
-              </Select>
-              {/*
-                NÃO é erro: é o estado normal de quem ainda não pareou o aparelho.
-                Antes, esta linha era vermelha e vinha de `validation`, que também
-                travava o botão de salvar — o dono de uma instalação nova escrevia
-                o prompt inteiro e não conseguia guardar nada.
-              */}
-              {!form.channel_session_id && !props.routerMembership ? (
-                <p className="text-xs text-muted-foreground">
-                  {props.channelSessions.length === 0 ? (
-                    <>
-                      {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
-                      <Link
-                        href="/app/connections"
-                        className="font-medium text-foreground underline underline-offset-4"
-                      >
-                        {t("Conectar WhatsApp")}
-                      </Link>{" "}
-                      {t("para poder publicar.")}
-                    </>
-                  ) : (
-                    t("Escolha o número para poder publicar. Sem ele, o rascunho salva mas não atende.")
+                </div>
+              ) : null}
+            </Card>
+
+            {/* Voz (plano de voz, Fase 7) */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Responder falando")}</h3>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="voz_enabled"
+                  checked={form.voz_enabled}
+                  onCheckedChange={(v) => patch({ voz_enabled: v })}
+                  disabled={disabled}
+                />
+                <Label htmlFor="voz_enabled">{t("Enviar nota de voz, não só texto")}</Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Precisa de uma credencial do ElevenLabs cadastrada e de uma voz escolhida em Agente de IA → Provedores. Sem os dois, o agente continua respondendo em texto — ligar aqui não quebra nada.",
+                )}
+              </p>
+              {form.voz_enabled && channelSession?.enviaNotaDeVoz === false ? (
+                <p
+                  className="text-xs text-amber-700 dark:text-amber-400"
+                  data-testid="voz-canal-sem-nota"
+                >
+                  {t(
+                    "O canal escolhido não recebe nota de voz da IA (como o Facebook e o Telegram). Nele, o agente responde em texto.",
                   )}
                 </p>
               ) : null}
-            </div>
-          </Card>
+              {form.voz_enabled ? (
+                <div className="space-y-1">
+                  <Label htmlFor="voz_quando">{t("Quando falar")}</Label>
+                  <Select
+                    value={form.voz_quando}
+                    onValueChange={(v) => patch({ voz_quando: v as FormState["voz_quando"] })}
+                    disabled={disabled}
+                  >
+                    <SelectTrigger id="voz_quando">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="espelhar">
+                        {t("Só quando o cliente mandar áudio")}
+                      </SelectItem>
+                      <SelectItem value="quando_pede">
+                        {t("Quando o cliente mandar ou pedir áudio")}
+                      </SelectItem>
+                      <SelectItem value="sempre">{t("Sempre")}</SelectItem>
+                      <SelectItem value="nunca">
+                        {t("Nunca (desligado, sem apagar a configuração)")}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {form.voz_quando === "quando_pede" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {t(
+                        "Responde em áudio quando o cliente manda áudio, pede áudio por escrito ou avisa que não consegue ler. Quem pede para continuar no texto segue recebendo texto.",
+                      )}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </Card>
 
-          {/* Limits */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Freios de segurança")}</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor="max_steps">{t("Ações por atendimento (1 a 25)")}</Label>
-                <Input
-                  id="max_steps"
-                  type="number"
-                  min={1}
-                  max={25}
-                  value={form.max_steps}
-                  onChange={(e) => patch({ max_steps: Number(e.target.value) })}
-                  disabled={disabled}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="token_budget">{t("Volume de texto por atendimento")}</Label>
-                <Input
-                  id="token_budget"
-                  type="number"
-                  min={1000}
-                  max={500000}
-                  step={1000}
-                  value={form.token_budget}
-                  onChange={(e) => patch({ token_budget: Number(e.target.value) })}
-                  disabled={disabled}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="cost_budget_cents">{t("Custo máximo por atendimento (centavos)")}</Label>
-                <Input
-                  id="cost_budget_cents"
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={form.cost_budget_cents}
-                  onChange={(e) => patch({ cost_budget_cents: Number(e.target.value) })}
-                  disabled={disabled}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="history_message_window">{t("Mensagens anteriores que ele lê")}</Label>
-                <Input
-                  id="history_message_window"
-                  type="number"
-                  min={0}
-                  max={200}
-                  value={form.history_message_window}
-                  onChange={(e) =>
-                    patch({ history_message_window: Number(e.target.value) })
-                  }
-                  disabled={disabled}
-                />
-              </div>
-              <div className="col-span-2 space-y-1">
-                <Label htmlFor="history_token_window">{t("Tamanho máximo desse histórico")}</Label>
-                <Input
-                  id="history_token_window"
-                  type="number"
-                  min={0}
-                  max={50000}
-                  step={500}
-                  value={form.history_token_window}
-                  onChange={(e) =>
-                    patch({ history_token_window: Number(e.target.value) })
-                  }
-                  disabled={disabled}
-                />
-              </div>
-              <div className="col-span-2 space-y-1">
-                <Label htmlFor="inbound_debounce_ms">
-                  {t("Esperar antes de responder (segundos)")}
-                </Label>
-                <Input
-                  id="inbound_debounce_ms"
-                  type="number"
-                  min={0}
-                  max={60}
-                  step={1}
-                  placeholder={t("Vazio = padrão da instalação")}
-                  value={
-                    form.inbound_debounce_ms === null
-                      ? ""
-                      : String(Math.round(form.inbound_debounce_ms / 1000))
-                  }
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    // Vazio = usa a env da instalação (campo null). A UI fala em
-                    // SEGUNDOS; o banco e o worker falam em ms (conversão aqui,
-                    // num ponto só). Teto de 60s no campo espelha o do worker.
-                    patch({
-                      inbound_debounce_ms:
-                        raw === ""
-                          ? null
-                          : Math.round(Math.max(0, Math.min(60, Number(raw))) * 1000),
-                    });
-                  }}
-                  disabled={disabled}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "Mensagens do mesmo contato dentro desse tempo viram uma resposta só. Vazio usa a janela padrão da instalação (máximo 60 segundos).",
-                  )}
-                </p>
-              </div>
-            </div>
-          </Card>
-        </div>
+            {/* A voz DESTE agente (#4228): grava em `ai_agents.config.voz_voice_id`,
+              por isso só em edição — como o limiar de sentimento logo abaixo. */}
+            {isEdit && (
+              <VozDoAgente
+                agentId={props.agent.id}
+                inicial={(props.agent.config ?? {}).voz_voice_id}
+                disabled={disabled}
+              />
+            )}
 
-        {/* COLUMN 2 */}
-        <div className="space-y-4">
-          {/* Prompt */}
-          <Card className="space-y-2 p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium">{t("As instruções dele")}</h3>
+            {/* Capacidades */}
+            <Card className="space-y-2 p-4">
+              <h3 className="text-sm font-medium">{t("O que o agente pode fazer")}</h3>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Ligue por jornada de trabalho. O agente só consegue fazer o que estiver ligado aqui — e o que estiver ligado, ele fará sozinho durante o atendimento.",
+                )}
+              </p>
+              <ToolPicker
+                value={form.tool_ids}
+                onChange={(ids) => patch({ tool_ids: ids })}
+                disabled={disabled}
+              />
+              {validation.tool_ids ? (
+                <p className="text-xs text-destructive">{validation.tool_ids}</p>
+              ) : null}
+            </Card>
+
+            {/* O acervo que este assistente consulta (0181). O MODO de leitura
+              (#4358) é `config` do agente: grava por PATCH imediato, como o
+              limiar de sentimento — por isso o cartão só recebe o id em
+              edição. */}
+            <BasesDoAgente
+              materiais={materiais}
+              value={form.knowledge_source_ids}
+              onChange={(ids) => patch({ knowledge_source_ids: ids })}
+              agentId={props.mode === "edit" ? props.agent.id : undefined}
+              modoInicial={
+                props.mode === "edit" ? (props.agent.config ?? {}).knowledge_mode : undefined
+              }
+              disabled={disabled}
+            />
+
+            {/* As skills que este assistente usa (9107) */}
+            <SkillsDoAgente
+              skills={skills}
+              value={form.skill_names}
+              onChange={(nomes) => patch({ skill_names: nomes })}
+              disabled={disabled}
+            />
+
+            {/* Triggers */}
+            <Card className="space-y-2 p-4">
+              <h3 className="text-sm font-medium">{t("Quando ele entra em ação")}</h3>
+              <TriggerEditor
+                value={form.trigger_config}
+                onChange={(v) => patch({ trigger_config: v })}
+                disabled={disabled}
+                organizationTimezone={props.organizationTimezone}
+                funis={props.funis}
+              />
+            </Card>
+
+            {/* Ver as fotos que o cliente envia (9108). O custo vai escrito ao lado
+              porque é ele que decide: cada foto descrita é uma chamada paga. */}
+            <Card className="space-y-2 p-4">
+              <h3 className="text-sm font-medium">{t("Fotos que o cliente envia")}</h3>
               <div className="flex items-center gap-2">
-                {/* O contador é o aviso que chega ANTES do erro: quem cola um
-                    texto grande vê na hora que ele não vai caber, em vez de
-                    descobrir depois — ou nunca. */}
-                <span
-                  data-testid="contador-do-prompt"
-                  className={
-                    form.system_prompt.trim().length > 20000
-                      ? "text-xs text-destructive"
-                      : "text-xs text-muted-foreground"
-                  }
-                >
-                  {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
-                </span>
-                <TokenCounter
-                  text={form.system_prompt}
-                  contextWindow={modelMeta?.context_window ?? null}
-                  className="text-xs"
-                />
-              </div>
-            </div>
-            <Textarea
-              value={form.system_prompt}
-              onChange={(e) => patch({ system_prompt: e.target.value })}
-              disabled={disabled}
-              rows={12}
-              /**
-               * SEM `maxLength`, e é o conserto — não um esquecimento.
-               *
-               * O navegador aplica o atributo na COLAGEM, sem evento e sem
-               * aviso: o que passa do limite não entra no campo. Cinco versões
-               * de um agente em produção foram salvas com exatamente 19.999
-               * caracteres, a última cortada no meio de uma frase, e o aviso
-               * logo acima — "passaram de 20.000" — era inalcançável, porque o
-               * estado nunca podia exceder o teto que o atributo já impunha.
-               *
-               * Sem ele o texto inteiro entra, a validação dispara e o autor lê
-               * quanto precisa cortar. Limite que recusa é honesto; limite que
-               * corta em silêncio faz o autor publicar o que não escreveu.
-               */
-              spellCheck={false}
-              className="font-mono text-xs"
-              aria-invalid={!!validation.system_prompt}
-            />
-            {validation.system_prompt ? (
-              <p className="text-xs text-destructive">{validation.system_prompt}</p>
-            ) : null}
-          </Card>
-
-          {/* Estilo de resposta (split de mensagens — Onda 4) */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Estilo de resposta")}</h3>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="split_messages"
-                checked={form.split_messages}
-                onCheckedChange={(v) => patch({ split_messages: v })}
-                disabled={disabled}
-              />
-              <Label htmlFor="split_messages">
-                {t("Responder em várias mensagens curtas (como uma pessoa digita)")}
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Em vez de um bloco único, a resposta sai em bolhas separadas, espaçadas pelo mesmo ritmo anti-banimento do envio. O agente também é instruído a escrever em parágrafos curtos.",
-              )}
-            </p>
-            {form.split_messages ? (
-              <div className="space-y-1">
-                <Label htmlFor="split_max_chars">{t("Tamanho máximo por bolha (80–4000)")}</Label>
-                <Input
-                  id="split_max_chars"
-                  type="number"
-                  min={80}
-                  max={4000}
-                  step={20}
-                  value={form.split_max_chars}
-                  onChange={(e) => patch({ split_max_chars: Number(e.target.value) })}
+                <Switch
+                  id="image_vision_enabled"
+                  checked={form.image_vision_enabled}
+                  onCheckedChange={(v) => patch({ image_vision_enabled: v })}
                   disabled={disabled}
-                  aria-invalid={!!validation.split_max_chars}
                 />
-                {validation.split_max_chars ? (
-                  <p className="text-xs text-destructive">{validation.split_max_chars}</p>
-                ) : null}
+                <Label htmlFor="image_vision_enabled">
+                  {t("Ver as fotos que o cliente envia")}
+                </Label>
               </div>
-            ) : null}
-          </Card>
+              <p className="text-xs text-muted-foreground" data-testid="visao-de-foto-ajuda">
+                {t(
+                  "Ligado, o agente entende o que a foto mostra: cada foto descrita é uma chamada paga a um modelo de IA com visão. Desligado, ele sabe que chegou uma foto, mas não vê o que ela mostra, e pode pedir ao cliente que conte. PDF não muda com esta opção: o texto do PDF é tirado no próprio servidor, sem chamada a modelo.",
+                )}
+              </p>
+            </Card>
 
-          {/* Voz (plano de voz, Fase 7) */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Responder falando")}</h3>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="voz_enabled"
-                checked={form.voz_enabled}
-                onCheckedChange={(v) => patch({ voz_enabled: v })}
-                disabled={disabled}
-              />
-              <Label htmlFor="voz_enabled">{t("Enviar nota de voz, não só texto")}</Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Precisa de uma credencial do ElevenLabs cadastrada e de uma voz escolhida em Agente de IA → Provedores. Sem os dois, o agente continua respondendo em texto — ligar aqui não quebra nada.",
-              )}
-            </p>
-            {form.voz_enabled ? (
-              <div className="space-y-1">
-                <Label htmlFor="voz_quando">{t("Quando falar")}</Label>
-                <Select
-                  value={form.voz_quando}
-                  onValueChange={(v) => patch({ voz_quando: v as FormState["voz_quando"] })}
+            {/* Handoff */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Passar para uma pessoa")}</h3>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="handoff_tool_enabled"
+                  checked={form.handoff_tool_enabled}
+                  onCheckedChange={(v) => patch({ handoff_tool_enabled: v })}
                   disabled={disabled}
-                >
-                  <SelectTrigger id="voz_quando">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="espelhar">
-                      {t("Só quando o cliente mandar áudio")}
-                    </SelectItem>
-                    <SelectItem value="sempre">{t("Sempre")}</SelectItem>
-                    <SelectItem value="nunca">
-                      {t("Nunca (desligado, sem apagar a configuração)")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                />
+                <Label htmlFor="handoff_tool_enabled">
+                  {t("Deixar o agente chamar uma pessoa quando perceber que não é caso dele")}
+                </Label>
               </div>
-            ) : null}
-          </Card>
-
-          {/* Capacidades */}
-          <Card className="space-y-2 p-4">
-            <h3 className="text-sm font-medium">{t("O que o agente pode fazer")}</h3>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Ligue por jornada de trabalho. O agente só consegue fazer o que estiver ligado aqui — e o que estiver ligado, ele fará sozinho durante o atendimento.",
-              )}
-            </p>
-            <ToolPicker
-              value={form.tool_ids}
-              onChange={(ids) => patch({ tool_ids: ids })}
-              disabled={disabled}
-            />
-            {validation.tool_ids ? (
-              <p className="text-xs text-destructive">{validation.tool_ids}</p>
-            ) : null}
-          </Card>
-
-          {/* O acervo que este assistente consulta (0181) */}
-          <BasesDoAgente
-            materiais={materiais}
-            value={form.knowledge_source_ids}
-            onChange={(ids) => patch({ knowledge_source_ids: ids })}
-            disabled={disabled}
-          />
-
-          {/* Triggers */}
-          <Card className="space-y-2 p-4">
-            <h3 className="text-sm font-medium">{t("Quando ele entra em ação")}</h3>
-            <TriggerEditor
-              value={form.trigger_config}
-              onChange={(v) => patch({ trigger_config: v })}
-              disabled={disabled}
-              organizationTimezone={props.organizationTimezone}
-              funis={props.funis}
-            />
-          </Card>
-
-          {/* Handoff */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Passar para uma pessoa")}</h3>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="handoff_tool_enabled"
-                checked={form.handoff_tool_enabled}
-                onCheckedChange={(v) => patch({ handoff_tool_enabled: v })}
-                disabled={disabled}
-              />
-              <Label htmlFor="handoff_tool_enabled">
-                {t("Deixar o agente chamar uma pessoa quando perceber que não é caso dele")}
-              </Label>
-            </div>
-            {/* A chave por ASSUNTO JURÍDICO (#2097, #2156): irmã da de cima,
+              {/* A chave por ASSUNTO JURÍDICO (#2097, #2156): irmã da de cima,
                 mas com efeito diferente — ela NÃO remove a ferramenta, só troca
                 a descrição que mandava passar em "questão jurídica". Por isso
                 ela fica DESABILITADA quando a de cima está desligada: sem a
                 ferramenta não há descrição nenhuma para trocar. Só admin mexe
                 (toda escrita de versão exige admin), e o pedido explícito de
                 pessoa continua passando dos dois lados. */}
-            <div className="flex items-center gap-2">
-              <Switch
-                id="handoff_legal_enabled"
-                checked={form.handoff_legal_enabled}
-                onCheckedChange={(v) => patch({ handoff_legal_enabled: v })}
-                disabled={disabled || !form.handoff_tool_enabled}
-              />
-              <Label
-                htmlFor="handoff_legal_enabled"
-                className={form.handoff_tool_enabled ? undefined : "text-muted-foreground"}
-              >
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="handoff_legal_enabled"
+                  checked={form.handoff_legal_enabled}
+                  onCheckedChange={(v) => patch({ handoff_legal_enabled: v })}
+                  disabled={disabled || !form.handoff_tool_enabled}
+                />
+                <Label
+                  htmlFor="handoff_legal_enabled"
+                  className={form.handoff_tool_enabled ? undefined : "text-muted-foreground"}
+                >
+                  {t(
+                    "Passar para uma pessoa quando o cliente falar de assunto jurídico (Procon, advogado, processo)",
+                  )}
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
                 {t(
-                  "Passar para uma pessoa quando o cliente falar de assunto jurídico (Procon, advogado, processo)",
+                  "Desligue se assunto jurídico é o trabalho normal deste agente. Quem pede para falar com uma pessoa continua sendo passado.",
                 )}
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Desligue se assunto jurídico é o trabalho normal deste agente. Quem pede para falar com uma pessoa continua sendo passado.",
-              )}
-            </p>
-            <HandoffKeywordsInput
-              value={form.handoff_keywords}
-              onChange={(v) => patch({ handoff_keywords: v })}
-              disabled={disabled}
-            />
-          </Card>
+              </p>
+              <HandoffKeywordsInput
+                value={form.handoff_keywords}
+                onChange={(v) => patch({ handoff_keywords: v })}
+                disabled={disabled}
+              />
+            </Card>
 
-          {/* O OUTRO caminho para uma pessoa: o clima fechado
+            {/* A FRASE que o cliente lê quando a conversa é passada para uma pessoa
+              (#3725; tela no #3816). Salva em `ai_agents.config.aviso_de_handoff`
+              — a chave que o `agentConfigPatchSchema` descartava, e por isso só se
+              configurava por SQL. Só em edição, como o cartão dos comandos do
+              celular: sem agente gravado não há id para o PATCH. */}
+            {isEdit && (
+              <FraseDoAviso
+                agentId={props.agent.id}
+                inicial={(props.agent.config ?? {}).aviso_de_handoff}
+                disabled={disabled}
+              />
+            )}
+
+            {/* O OUTRO caminho para uma pessoa: o clima fechado
               (`ai.sentiment_alert`, em `workers/ai-sentiment-worker.ts`).
               Mesma chave que o worker já lia, agora com porta pública — issue
               #2209. Grava em `ai_agents.config.sentiment_threshold`, por isso
               só em edição, como o cartão dos comandos do celular. */}
-          {isEdit && (
-            <LimiarDeSentimento
-              agentId={props.agent.id}
-              inicial={(props.agent.config ?? {}).sentiment_threshold}
-              disabled={disabled}
-            />
-          )}
-
-          {/* Casos humanos */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Pedir ajuda sem sair da conversa")}</h3>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="cases_enabled"
-                checked={form.cases_enabled}
-                onCheckedChange={(v) => patch({ cases_enabled: v })}
+            {isEdit && (
+              <LimiarDeSentimento
+                agentId={props.agent.id}
+                inicial={(props.agent.config ?? {}).sentiment_threshold}
                 disabled={disabled}
               />
-              <Label htmlFor="cases_enabled">
-                {t("Deixar o agente pedir uma tarefa a alguém e seguir conversando")}
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Diferente de passar a conversa: aqui o agente continua atendendo. Quando esbarra em algo que só uma pessoa resolve — aprovar um desconto, por exemplo — ele abre um pedido interno e retoma assim que for respondido.",
-              )}
-            </p>
-          </Card>
+            )}
 
-          {/* Propostas comerciais */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Propostas comerciais")}</h3>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="proposal_ai_draft_enabled"
-                checked={form.proposal_ai_draft_enabled}
-                onCheckedChange={(v) => patch({ proposal_ai_draft_enabled: v })}
-                disabled={disabled}
+            {/* Casos humanos */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Pedir ajuda sem sair da conversa")}</h3>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="cases_enabled"
+                  className="scroll-mt-28"
+                  checked={form.cases_enabled}
+                  onCheckedChange={(v) => patch({ cases_enabled: v })}
+                  disabled={disabled}
+                />
+                <Label htmlFor="cases_enabled">
+                  {t("Deixar o agente pedir uma tarefa a alguém e seguir conversando")}
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Diferente de passar a conversa: aqui o agente continua atendendo. Quando esbarra em algo que só uma pessoa resolve — aprovar um desconto, por exemplo — ele abre um pedido interno e retoma assim que for respondido.",
+                )}
+              </p>
+            </Card>
+
+            {/* Propostas comerciais */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Propostas comerciais")}</h3>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="proposal_ai_draft_enabled"
+                  checked={form.proposal_ai_draft_enabled}
+                  onCheckedChange={(v) => patch({ proposal_ai_draft_enabled: v })}
+                  disabled={disabled}
+                />
+                <Label htmlFor="proposal_ai_draft_enabled">
+                  {t("Deixar o agente rascunhar uma proposta quando o cliente pedir orçamento")}
+                </Label>
+              </div>
+            </Card>
+
+            {/* Follow-up */}
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-medium">{t("Follow-up")}</h3>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Retomar sozinho quem parou de responder, para o interessado não sumir sem ninguém perceber.",
+                )}
+              </p>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="callback_enabled"
+                  checked={form.followup.callback_enabled}
+                  onCheckedChange={(v) =>
+                    patch({ followup: { ...form.followup, callback_enabled: v } })
+                  }
+                  disabled={disabled}
+                />
+                <Label htmlFor="callback_enabled">
+                  {t("Permitir que o agente marque novos retornos por conta própria")}
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Desligar impede novos retornos prometidos pelo agente. Os fluxos configurados abaixo e a consulta ou o cancelamento de retornos existentes continuam disponíveis.",
+                )}
+              </p>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="followup_enabled"
+                  checked={form.followup.enabled}
+                  onCheckedChange={(v) => patch({ followup: { ...form.followup, enabled: v } })}
+                  disabled={disabled}
+                />
+                <Label htmlFor="followup_enabled">
+                  {t("Habilitar gatilhos automáticos de follow-up")}
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Os fluxos abaixo só entram em ação para um cliente se este agente estiver publicado com follow-up habilitado.",
+                )}
+              </p>
+              <FollowupWindowEditor
+                value={form.followup.send_window ?? null}
+                onChange={(send_window) => patch({ followup: { ...form.followup, send_window } })}
+                disabled={disabled || !form.followup.enabled}
               />
-              <Label htmlFor="proposal_ai_draft_enabled">
-                {t("Deixar o agente rascunhar uma proposta quando o cliente pedir orçamento")}
-              </Label>
-            </div>
-          </Card>
+              {/*
+              #3813 — o SELETOR que faltava: o disparo já lia
+              `followup.quando_ha_compromisso` (`lib/agenda/
+              escolha-no-envio.ts`), mas não havia onde escolhê-la aqui, então
+              todo follow-up adiava para sempre. A mesma tela do passo de
+              automação, no mesmo lugar em que `send_window` mora — é a
+              configuração publicada que o worker lê.
 
-          {/* Follow-up */}
-          <Card className="space-y-3 p-4">
-            <h3 className="text-sm font-medium">{t("Follow-up")}</h3>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Retomar sozinho quem parou de responder, para o interessado não sumir sem ninguém perceber.",
-              )}
-            </p>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="callback_enabled"
-                checked={form.followup.callback_enabled}
-                onCheckedChange={(v) =>
-                  patch({ followup: { ...form.followup, callback_enabled: v } })
+              Grava SEMPRE a chave, inclusive `adiar`: o PATCH da versão funde
+              o `followup` (`{...existing, ...patch}`), então omitir o padrão
+              não apagaria a escolha anterior — quem voltasse de "enviar" para
+              "adiar" ficaria preso em "enviar".
+            */}
+              <EscolhaQuandoHaCompromisso
+                escolha={lerEscolhaNoEnvio(form.followup)}
+                onChange={(quando_ha_compromisso: EscolhaNoEnvio) =>
+                  patch({ followup: { ...form.followup, quando_ha_compromisso } })
                 }
+                disabled={disabled || !form.followup.enabled}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Vale para todos os fluxos de follow-up deste agente. Cada passo de automação tem a escolha própria.",
+                )}
+              </p>
+              <FollowupFlowPicker
+                value={form.followup.flow_pointer_ids}
+                onChange={(ids) => patch({ followup: { ...form.followup, flow_pointer_ids: ids } })}
                 disabled={disabled}
               />
-              <Label htmlFor="callback_enabled">
-                {t("Permitir que o agente marque novos retornos por conta própria")}
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Desligar impede novos retornos prometidos pelo agente. Os fluxos configurados abaixo e a consulta ou o cancelamento de retornos existentes continuam disponíveis.",
-              )}
-            </p>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="followup_enabled"
-                checked={form.followup.enabled}
-                onCheckedChange={(v) =>
-                  patch({ followup: { ...form.followup, enabled: v } })
-                }
-                disabled={disabled}
-              />
-              <Label htmlFor="followup_enabled">
-                {t("Habilitar gatilhos automáticos de follow-up")}
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Os fluxos abaixo só entram em ação para um cliente se este agente estiver publicado com follow-up habilitado.",
-              )}
-            </p>
-            <FollowupWindowEditor
-              value={form.followup.send_window ?? null}
-              onChange={(send_window) =>
-                patch({ followup: { ...form.followup, send_window } })
-              }
-              disabled={disabled || !form.followup.enabled}
-            />
-            <FollowupFlowPicker
-              value={form.followup.flow_pointer_ids}
-              onChange={(ids) =>
-                patch({ followup: { ...form.followup, flow_pointer_ids: ids } })
-              }
-              disabled={disabled}
-            />
-          </Card>
+            </Card>
 
-          {/* Comandos pelo celular (`#on`/`#off`, C-076). Salva em
+            {/* Comandos pelo celular (`#on`/`#off`, C-076). Salva em
               `ai_agents.config.aceita_comandos_celular`. */}
-          {isEdit && (
-            <ComandosDoCelular
-              agentId={props.agent.id}
-              inicial={(props.agent.config ?? {}).aceita_comandos_celular}
-              disabled={disabled}
-            />
-          )}
+            {isEdit && (
+              <ComandosDoCelular
+                agentId={props.agent.id}
+                inicial={(props.agent.config ?? {}).aceita_comandos_celular}
+                disabled={disabled}
+              />
+            )}
 
-          {/* Servidor MCP externo no atendimento (#2147). Só admin vê e
+            {/* Servidor MCP externo no atendimento (#2147). Só admin vê e
               grava; salva em `ai_agents.config.mcp_externo_no_atendimento`.
               A ESCOLHA das ferramentas do servidor (#3586) vai para o
               `tool_ids` da versão, pelo mesmo salvar do resto do formulário —
               por isso o cartão recebe o valor e o setter do formulário, como o
               `ToolPicker` acima. */}
-          {isEdit && !readOnly && (
-            <ServidorExternoNoAtendimento
-              agentId={props.agent.id}
-              inicial={(props.agent.config ?? {}).mcp_externo_no_atendimento}
-              toolIds={form.tool_ids}
-              onChangeToolIds={(ids) => patch({ tool_ids: ids })}
-              disabled={disabled}
-            />
-          )}
+            {isEdit && !readOnly && modoAvancado && (
+              <ServidorExternoNoAtendimento
+                agentId={props.agent.id}
+                inicial={(props.agent.config ?? {}).mcp_externo_no_atendimento}
+                toolIds={form.tool_ids}
+                onChangeToolIds={(ids) => patch({ tool_ids: ids })}
+                disabled={disabled}
+              />
+            )}
+
+            {/* Servidores MCP DO AGENTE (migration 9095): N servidores, cada um
+              com o seu modo de autenticação — inclusive OAuth em que cada
+              cliente autoriza a própria conta. A escolha das ferramentas vai
+              para o `tool_ids` da versão, pelo mesmo salvar do formulário.
+              Módulo opcional desligado de fábrica (doc 252). */}
+            {isEdit && !readOnly && modoAvancado && props.mcpPorAgente === true && (
+              <ServidoresMcpDoAgente
+                agentId={props.agent.id}
+                toolIds={form.tool_ids}
+                onChangeToolIds={(ids) => patch({ tool_ids: ids })}
+                disabled={disabled}
+              />
+            )}
+          </div>
         </div>
-      </div>
+      ) : null}
+
+      {chegada && (
+        <RolagemDeChegada {...chegada} esperando={catalogoChegando} aoTerminar={terminarChegada} />
+      )}
 
       {/* Publish dialog */}
       {isEdit && props.draft ? (
@@ -1526,4 +2318,32 @@ export function AgentForm(props: Props) {
       ) : null}
     </div>
   );
+}
+
+/**
+ * Os números que este assistente atende, para o aviso do funil de entrada
+ * (#4940): o número escolhido no formulário (vale na hora, antes de salvar) e os
+ * dos roteadores ativos que levam conversa a ele. Sem o mapa de funis de entrada, devolve
+ * `undefined` e o aviso fica na régua antiga (só o funil padrão).
+ */
+function numerosDoAgente(
+  ids: Array<string | null | undefined>,
+  canais: ChannelSessionLite[],
+  funilDeEntradaPorNumero: Record<string, string | null> | undefined,
+): NumeroDoAgente[] | undefined {
+  if (!funilDeEntradaPorNumero) return undefined;
+  const unicos = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  // Só números vivos (a lista oferecível já exclui arquivado): número arquivado
+  // não recebe conversa nova.
+  return unicos.flatMap((id) => {
+    const canal = canais.find((c) => c.id === id);
+    if (!canal) return [];
+    return [
+      {
+        id,
+        nome: `${canal.display_name}${canal.phone_number ? ` · ${canal.phone_number}` : ""}`,
+        funilDeEntradaId: funilDeEntradaPorNumero[id] ?? null,
+      },
+    ];
+  });
 }

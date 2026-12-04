@@ -5,6 +5,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaAtual } from "@/lib/i18n/IdiomaProvider";
 import { ApiError } from "@/lib/api/types";
+import { tipoDeFalha } from "@/lib/api/retentativa";
 
 type Variant = "error" | "warning" | "info";
 
@@ -105,6 +106,10 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // pergunta não tinha alvo. Para quem usa, isto é "escolha uma semana", não
   // "algo quebrou" — daí `info` e não `error`.
   agenda_listagem_sem_recorte: { variant: "info" },
+  // Recusa rotineira (#3067): a frase já chega com o nome de quem está ocupado.
+  responsavel_indisponivel: { variant: "warning" },
+  // Recusa rotineira (#3067): sessão coletiva já tem equipe definida.
+  service_team_conflict: { variant: "warning" },
 
   // ---- Motivo da perda (issue #917) ----
   //
@@ -118,6 +123,14 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // qualquer genérico daqui alcança.
   lost_reason_required: { variant: "warning" },
   lost_reason_invalid: { variant: "warning" },
+
+  // ---- Resposta a mensagem apagada (#4787) ----
+  //
+  // Recusa ROTINEIRA e com caminho de saída: a citada foi apagada entre a
+  // escolha e o envio, e a resposta pode sair sem a citação. Sem `msg` de
+  // propósito — a rota diz o que fazer ("Envie a resposta sem citá-la"), e
+  // nenhuma frase genérica daqui alcança esse detalhe.
+  citacao_apagada: { variant: "warning" },
 
   // ---- Chaves de IA em uso ----
   //
@@ -134,6 +147,21 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // cliente do provedor. O caminho é convidar um, e a rota já diz isso.
   empresa_sem_email: { variant: "warning" },
 };
+
+/**
+ * `requestId` de um erro que NÃO é `ApiError`.
+ *
+ * O fallback do `toastFor` recebe `unknown` — o que sobrou depois de tudo o que
+ * não é `ApiError` (erro de rede do fetch, erro de um adaptador, um objeto
+ * lançado à mão). Alguns desses trazem `requestId`; quando trazem, o `ID:` tem
+ * de ir para a tela do mesmo jeito, senão o aviso genérico é o único caso em
+ * que quem pede ajuda fica sem o ID que existe no log (#3971).
+ */
+function requestIdDoErro(err: unknown): string | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const id = (err as { requestId?: unknown }).requestId;
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
 
 /**
  * `t` chega pronto de fora: `showApiError` resolve via `idiomaAtual()` (fora da
@@ -165,7 +193,30 @@ function toastFor(err: unknown, t: (texto: string) => string): void {
     toast.error(t(err.message) || err.code, { description });
     return;
   }
-  toast.error(t("Erro inesperado. Tente novamente."));
+  const requestId = requestIdDoErro(err);
+  // ─── A FALHA DE TRANSPORTE NÃO É "INESPERADA" (#4508) ────────────────────
+  //
+  // Tempo esgotado e conexão caída chegam aqui como `DOMException`
+  // (`TimeoutError`) e `TypeError`, e caíam no genérico abaixo: a tela dizia
+  // "Erro inesperado. Tente novamente." para um timeout — o texto literal do
+  // relato da issue. Não é inesperado, é transitório, e a espera é parte do
+  // que a frase precisa dizer. `warning`, e não `error`: nada quebrou e tentar
+  // de novo é o caminho.
+  const tipo = tipoDeFalha(err);
+  if (tipo === "tempo_esgotado" || tipo === "sem_conexao") {
+    const texto =
+      tipo === "tempo_esgotado"
+        ? t("A consulta excedeu o tempo limite. Tente de novo.")
+        : t("Sem conexão com o servidor. Verifique a rede e tente de novo.");
+    toast.warning(texto, { description: requestId ? `ID: ${requestId}` : undefined });
+    return;
+  }
+  const generico = t("Erro inesperado. Tente novamente.");
+  if (requestId) {
+    toast.error(generico, { description: `ID: ${requestId}` });
+    return;
+  }
+  toast.error(generico);
 }
 
 /**

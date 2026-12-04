@@ -151,6 +151,21 @@ describe("aplicaGatilhoDeEtapa — o que NÃO dispara", () => {
     expect(s.enrolled).toBe(0);
   });
 
+  it("reordenar o cartão dentro da MESMA etapa (from == to) não inscreve, mesmo com fluxo armado nela", async () => {
+    const reg = registro();
+    const s = await aplicaGatilhoDeEtapa(
+      {
+        db: fakeDb({ pointers: [pointerArmado], registro: reg }),
+        gateDb: fakeGate([{ agentId: AGENT, pointerIds: [POINTER] }]),
+        clock: CLOCK,
+      },
+      evento({ payload: { from_stage_id: ETAPA_DESTINO, to_stage_id: ETAPA_DESTINO } }),
+    );
+    expect(s.matched).toBe(false);
+    expect(reg.contatoConsultado).toBe(0);
+    expect(reg.enrollments).toHaveLength(0);
+  });
+
   it("sem fluxo armado, NÃO vai ao banco atrás do contato — a maioria dos movimentos de card cai aqui", async () => {
     const reg = registro();
     await aplicaGatilhoDeEtapa(
@@ -227,6 +242,7 @@ describe("aplicaGatilhoDeEtapa — o enrollment que nasce", () => {
         pointer_id: POINTER,
         version_id: VERSION,
         contact_id: CONTATO,
+        lead_id: NEGOCIO,
         current_node_id: "t1",
         agent_id: AGENT,
       },
@@ -301,5 +317,45 @@ describe("aplicaGatilhoDeEtapa — o enrollment que nasce", () => {
     expect(s.pointers_armados).toBe(2);
     expect(s.enrolled).toBe(1);
     expect(s.pointers_barrados_pelo_gate).toBe(1);
+  });
+});
+
+/**
+ * Doc 301 = B (#4319): a IA no modo ASSISTIDO não inscreve o contato numa
+ * sequência — sequência fala com o cliente. A mesma linha SEM a marca é o
+ * controle: ela inscreve, então o zero de cima não é fixture morta.
+ */
+describe("aplicaGatilhoDeEtapa — a IA no modo assistido (doc 301 = B)", () => {
+  const MARCA = { actor_type: "ai_agent", actor_id: "ag-1", actor_operation_mode: "assisted" };
+
+  it("com a marca do assistido (etapa): não inscreve e conta o que ficou parado", async () => {
+    const reg = registro();
+    const s = await aplicaGatilhoDeEtapa(
+      { db: fakeDb({ pointers: [pointerArmado], pedeAgente: false, registro: reg }), gateDb: fakeGate([]), clock: CLOCK },
+      evento({ metadata: MARCA }),
+    );
+    expect(s.enrolled).toBe(0);
+    expect(s.parados_no_assistido).toBe(1);
+    expect(reg.enrollments).toHaveLength(0);
+  });
+
+  it("a marca HERDADA (regra que rodou por causa da IA) também segura", async () => {
+    const reg = registro();
+    const s = await aplicaGatilhoDeEtapa(
+      { db: fakeDb({ pointers: [pointerArmado], pedeAgente: false, registro: reg }), gateDb: fakeGate([]), clock: CLOCK },
+      evento({ metadata: { actor_type: "webhook_source", actor_id: "rule-1", actor_operation_mode: "assisted" } }),
+    );
+    expect(s.parados_no_assistido).toBe(1);
+    expect(reg.enrollments).toHaveLength(0);
+  });
+
+  it("CONTROLE: a mesma linha sem a marca inscreve", async () => {
+    const reg = registro();
+    const s = await aplicaGatilhoDeEtapa(
+      { db: fakeDb({ pointers: [pointerArmado], pedeAgente: false, registro: reg }), gateDb: fakeGate([]), clock: CLOCK },
+      evento({ metadata: { actor_type: "ai_agent", actor_id: "ag-1" } }),
+    );
+    expect(s.enrolled).toBe(1);
+    expect(s.parados_no_assistido).toBeUndefined();
   });
 });

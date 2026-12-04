@@ -20,7 +20,7 @@ function a(p: Partial<AssinaturaNaRegua> = {}): AssinaturaNaRegua {
   return {
     estado: "ativa", temProvedor: true, cancelaNoFim: false, assinaturasVivas: 1, trialAte: null,
     vencidaDesde: null, proximoVencimento: null, prazoExtraAte: null, ultimoAviso: null, ultimoAvisoEm: null,
-    relidaEm: ha(0.25), entradaPendente: false, ...p,
+    relidaEm: ha(0.25), entradaPendente: false, periodoPagoDesde: null, ...p,
   };
 }
 const decidir = (x: AssinaturaNaRegua, org: OrgNaRegua = ATIVA, tolerancia = 7) => decidirRegua(x, org, AGORA, tolerancia);
@@ -164,10 +164,18 @@ describe("⭐ trial vencido × assinatura atrasada: a tolerância só protege qu
     expect(decidir(comAviso, ATIVA, 7).acao).toEqual({ tipo: "nada" });
   });
 
-  it("entrada paga (plano de 0 dias, D-16) suspensa à espera do 1º pagamento: o lembrete NÃO fala em teste grátis", () => {
+  it("entrada paga suspensa à espera do primeiro pagamento não recebe aviso de inadimplência", () => {
     const criada = ha(0.1);
     const d = decidir(a({ estado: "trial", temProvedor: false, assinaturasVivas: 0, trialAte: criada, relidaEm: null, entradaPendente: true }), SUSPENSA_POR_COBRANCA);
-    expect(d.acao).toMatchObject({ tipo: "avisar", aviso: "suspensa", origem: "atraso" });
+    expect(d.acao).toEqual({ tipo: "nada" });
+  });
+
+  it("⭐ entrada paga reativada pelo prazo, sem pagar, com o prazo vencido e o aviso final dado: suspende de novo", () => {
+    const d = a({
+      estado: "em_atraso", temProvedor: false, assinaturasVivas: 0, trialAte: ha(24 * 10), vencidaDesde: ha(24 * 10),
+      prazoExtraAte: ha(24 * 3), ultimoAviso: "suspende_em_breve", ultimoAvisoEm: ha(49), relidaEm: null, entradaPendente: true,
+    });
+    expect(decidir(d, ATIVA, 7).acao).toEqual({ tipo: "suspender", debitoDesde: ha(24 * 10), origem: "atraso" });
   });
 
   it("assinatura que já teve trial e voltou a dever (vencida_desde ≠ fim do teste): tolerância normal", () => {
@@ -203,3 +211,34 @@ describe("o tipo da suspensão manda", () => {
     expect(decidir(a({ temProvedor: false }), REDIGIDA).acao).toEqual({ tipo: "nada" });
   });
 });
+
+/**
+ * O PAGAMENTO MANUAL (#5430): sem provedor, o fim do período pago é o
+ * vencimento. Quem pagou à mão tem dívida de ATRASO (tolerância de D-5), não
+ * de teste: `periodo_pago_desde` diz que já houve dinheiro.
+ */
+describe("período pago sem provedor", () => {
+  const pago = (p: Partial<AssinaturaNaRegua> = {}) =>
+    a({ temProvedor: false, assinaturasVivas: 0, periodoPagoDesde: ha(24 * 40), ...p });
+
+  it("⭐ ativa sem provedor com o vencimento no passado vira em_atraso desde o vencimento", () => {
+    const d = decidir(pago({ proximoVencimento: ha(24 * 6) }), ATIVA, 7);
+    expect(d.estado).toBe("em_atraso");
+    expect(d.gravarVencidaDesde).toEqual(ha(24 * 6));
+  });
+
+  it("⭐ a dívida de quem pagou à mão é de atraso (tolerância de 5 dias), não de teste", () => {
+    const d = decidir(pago({ proximoVencimento: ha(24 * 6) }), ATIVA, 7);
+    expect(d.acao).toEqual({ tipo: "avisar", aviso: "suspende_em_breve", debitoDesde: ha(24 * 6), data: em(48), origem: "atraso" });
+  });
+
+  it("ativa sem provedor e com o vencimento no futuro: nada", () => {
+    expect(decidir(pago({ proximoVencimento: em(24 * 10) }), ATIVA, 7).acao).toEqual({ tipo: "nada" });
+  });
+
+  it("quem nunca pagou (sem periodo_pago_desde) continua com a dívida do teste, sem tolerância", () => {
+    const d = decidir(pago({ periodoPagoDesde: null, proximoVencimento: ha(24 * 6) }), ATIVA, 7);
+    expect(d.acao).toMatchObject({ tipo: "avisar", aviso: "suspende_em_breve", origem: "teste" });
+  });
+});
+

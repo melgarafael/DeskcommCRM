@@ -159,6 +159,12 @@ describe("a sétima cópia não nasce", () => {
   const LEITURAS_LEGITIMAS: ReadonlyArray<{ arquivo: string; trecho: string; motivo: string }> = [
     // ── prospecção (PR #963): nenhuma destas é nome de CONTATO ──────────────
     {
+      arquivo: "components/connections/CanalBotClient.tsx",
+      trecho: '{estado?.display_name ?? "—"}',
+      motivo:
+        "nome do ROBÔ no Telegram (channel_sessions.display_name), não de contato: o cartão do canal mostra com quem a instalação fala, não a quem ela escreve",
+    },
+    {
       arquivo: "app/app/prospecting/_client.tsx",
       trecho: "{c.display_name ?? c.phone_number ?? c.id}",
       motivo: "rótulo do CANAL na lista de conexões (channel_sessions), não de contato",
@@ -189,9 +195,9 @@ describe("a sétima cópia não nasce", () => {
       motivo: "nome do NÚMERO no canal oficial da Meta, não de contato",
     },
     {
-      arquivo: "app/api/v1/channels/official/route.ts",
+      arquivo: "lib/channels/meta/gravar-canal-oficial.ts",
       trecho: 'display_name: existente?.display_name || (validacao.verifiedName ?? "Canal oficial"),',
-      motivo: "nome interno do CANAL oficial preservado ao salvar a credencial de novo, não de contato",
+      motivo: "nome interno do CANAL oficial preservado ao salvar a credencial de novo — gravação compartilhada pelo token colado e pelo Embedded Signup (#4074) —, não de contato",
     },
     {
       arquivo: "app/api/v1/contacts/_handler.ts",
@@ -242,6 +248,11 @@ describe("a sétima cópia não nasce", () => {
       arquivo: "lib/lgpd/export-collector.ts",
       trecho: "display_name: data.display_name ?? null,",
       motivo: "o export de LGPD entrega as DUAS colunas do titular cruas; não decide nome",
+    },
+    {
+      arquivo: "lib/mcp/tools/operacao.ts",
+      trecho: "display_name: c.display_name ?? null,",
+      motivo: "rótulo do CANAL (channel_sessions) entregue cru pela crm_get_channel_status (#5427); não é nome de contato",
     },
   ];
 

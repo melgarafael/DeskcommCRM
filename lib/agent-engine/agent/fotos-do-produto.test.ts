@@ -41,8 +41,8 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
       ok: true,
       tinha: 2,
       fotos: [
-        { storagePath: `${ORG}/${CONVERSA}/catalogo-11111111-2222-4333-8444-555555555555.jpg`, mime: "image/jpeg" },
-        { storagePath: `${ORG}/${CONVERSA}/catalogo-66666666-7777-4888-8999-000000000000.png`, mime: "image/png" },
+        { kind: "image", storagePath: `${ORG}/${CONVERSA}/catalogo-11111111-2222-4333-8444-555555555555.jpg`, mime: "image/jpeg" },
+        { kind: "image", storagePath: `${ORG}/${CONVERSA}/catalogo-66666666-7777-4888-8999-000000000000.png`, mime: "image/png" },
       ],
     });
   });
@@ -80,8 +80,8 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
 });
 
 describe("enviarComFotos — o texto é a legenda da primeira foto", () => {
-  const FOTO_1: FotoParaEnvio = { storagePath: `${ORG}/${CONVERSA}/catalogo-1.jpg`, mime: "image/jpeg" };
-  const FOTO_2: FotoParaEnvio = { storagePath: `${ORG}/${CONVERSA}/catalogo-2.jpg`, mime: "image/jpeg" };
+  const FOTO_1: FotoParaEnvio = { kind: "image", storagePath: `${ORG}/${CONVERSA}/catalogo-1.jpg`, mime: "image/jpeg" };
+  const FOTO_2: FotoParaEnvio = { kind: "image", storagePath: `${ORG}/${CONVERSA}/catalogo-2.jpg`, mime: "image/jpeg" };
 
   function canal(desfechos: string[] = []) {
     const enviados: Array<{ tipo: "texto" | "foto"; corpo: string; foto?: string }> = [];
@@ -130,7 +130,7 @@ describe("enviarComFotos — o texto é a legenda da primeira foto", () => {
   // já saiu. Achado de revisão: com o teto calculado uma vez, antes do texto, a
   // descrição longa (texto à parte) não era descontada e o turno estourava.
   describe("teto de mensagens do turno (max_sends_per_turn)", () => {
-    const FOTO_3: FotoParaEnvio = { storagePath: `${ORG}/${CONVERSA}/catalogo-3.jpg`, mime: "image/jpeg" };
+    const FOTO_3: FotoParaEnvio = { kind: "image", storagePath: `${ORG}/${CONVERSA}/catalogo-3.jpg`, mime: "image/jpeg" };
     const comTeto = (c: ReturnType<typeof canal>, teto: number) => ({
       ...c.opts,
       restantes: () => teto - c.enviados.length,
@@ -176,7 +176,7 @@ describe("corpoDoEnvio — a foto chega ao handler como imagem da conversa", () 
 
   it("com media: type image, caminho e mime, e a legenda no body", () => {
     expect(
-      corpoDoEnvio({ ...base, body: "legenda", media: { storagePath: "p.jpg", mime: "image/jpeg" } }, "k"),
+      corpoDoEnvio({ ...base, body: "legenda", media: { kind: "image", storagePath: "p.jpg", mime: "image/jpeg" } }, "k"),
     ).toEqual({
       conversation_id: CONVERSA,
       type: "image",
@@ -188,11 +188,105 @@ describe("corpoDoEnvio — a foto chega ao handler como imagem da conversa", () 
   });
 
   it("foto sem legenda vai SEM body — o schema do envio recusa corpo vazio", () => {
-    const corpo = corpoDoEnvio({ ...base, body: "", media: { storagePath: "p.jpg", mime: "image/jpeg" } }, "k");
+    const corpo = corpoDoEnvio({ ...base, body: "", media: { kind: "image", storagePath: "p.jpg", mime: "image/jpeg" } }, "k");
     expect("body" in corpo).toBe(false);
+  });
+
+  it("áudio continua áudio na borda do handler", () => {
+    expect(
+      corpoDoEnvio(
+        {
+          ...base,
+          body: "",
+          media: { kind: "audio", storagePath: "apresentacao.ogg", mime: "audio/ogg" },
+        },
+        "k",
+      ),
+    ).toMatchObject({
+      type: "audio",
+      media_storage_path: "apresentacao.ogg",
+      media_mime: "audio/ogg",
+    });
   });
 
   it("texto comum segue texto", () => {
     expect(corpoDoEnvio({ ...base, body: "oi" }, "k")).toMatchObject({ type: "text", body: "oi" });
+  });
+});
+
+describe("enviarComFotos — rede que não aceita imagem e texto juntos (TikTok, A21)", () => {
+  const FOTO = (n: number): FotoParaEnvio => ({
+    kind: "image",
+    storagePath: `${ORG}/${CONVERSA}/catalogo-${n}.jpg`,
+    mime: "image/jpeg",
+  });
+
+  function canal(desfechos: string[] = []) {
+    const enviados: Array<{ tipo: "texto" | "foto"; corpo: string; foto?: string }> = [];
+    let i = 0;
+    const proximo = () => ({ kind: desfechos[i++] ?? "sent", messageId: `m${i}` });
+    return {
+      enviados,
+      opts: {
+        enviarTexto: async (corpo: string) => (enviados.push({ tipo: "texto", corpo }), proximo()),
+        enviarFoto: async (foto: FotoParaEnvio, legenda: string) => (
+          enviados.push({ tipo: "foto", corpo: legenda, foto: foto.storagePath }), proximo()
+        ),
+        sleep: vi.fn(async () => undefined),
+        jitter: () => 1500,
+      },
+    };
+  }
+
+  it("o texto sai PRIMEIRO, sozinho, e cada foto vai sem legenda, no teto pedido", async () => {
+    const c = canal();
+    await enviarComFotos("Casa de 3 quartos", [FOTO(1), FOTO(2), FOTO(3)], {
+      ...c.opts,
+      legendaSeparada: true,
+      maxFotos: 2,
+    });
+    expect(c.enviados).toEqual([
+      { tipo: "texto", corpo: "Casa de 3 quartos" },
+      { tipo: "foto", corpo: "", foto: `${ORG}/${CONVERSA}/catalogo-1.jpg` },
+      { tipo: "foto", corpo: "", foto: `${ORG}/${CONVERSA}/catalogo-2.jpg` },
+    ]);
+  });
+
+  it("texto longo não vira legenda: o limite de 1.024 caracteres deixa de importar", async () => {
+    const c = canal();
+    const longo = "x".repeat(LIMITE_DA_LEGENDA + 50);
+    await enviarComFotos(longo, [FOTO(1)], { ...c.opts, legendaSeparada: true, maxFotos: 2 });
+    expect(c.enviados.map((e) => e.tipo)).toEqual(["texto", "foto"]);
+    expect(c.enviados[0]?.corpo).toBe(longo);
+  });
+
+  it("sem foto no catálogo, só o texto sai", async () => {
+    const c = canal();
+    await enviarComFotos("Oi", [], { ...c.opts, legendaSeparada: true, maxFotos: 2 });
+    expect(c.enviados).toEqual([{ tipo: "texto", corpo: "Oi" }]);
+  });
+
+  it("falha do texto para tudo: nenhuma foto vai atrás de um texto que não saiu", async () => {
+    const c = canal(["failed"]);
+    const r = await enviarComFotos("Oi", [FOTO(1), FOTO(2)], { ...c.opts, legendaSeparada: true, maxFotos: 2 });
+    expect(r.kind).toBe("failed");
+    expect(c.enviados).toHaveLength(1);
+  });
+
+  it("o teto do turno (`restantes`) também vale: sem mensagem sobrando, a foto não sai", async () => {
+    const c = canal();
+    await enviarComFotos("Oi", [FOTO(1), FOTO(2)], {
+      ...c.opts,
+      legendaSeparada: true,
+      maxFotos: 2,
+      restantes: () => 0,
+    });
+    expect(c.enviados).toEqual([{ tipo: "texto", corpo: "Oi" }]);
+  });
+
+  it("sem `legendaSeparada` nada muda: o texto segue como legenda da primeira foto", async () => {
+    const c = canal();
+    await enviarComFotos("Custa R$ 10", [FOTO(1), FOTO(2)], c.opts);
+    expect(c.enviados[0]).toMatchObject({ tipo: "foto", corpo: "Custa R$ 10" });
   });
 });

@@ -42,6 +42,8 @@ const CONVERSA = "cv-1";
 /** A lateral de HOJE, escrita à mão: é o controle do "usuário novo". */
 const LATERAL_DE_HOJE = [
   "contato",
+  // O bloco de notas da equipe: logo abaixo do contato, à mão.
+  "anotacoes",
   "tags-do-contato",
   "carteira",
   "anuncio",
@@ -73,6 +75,9 @@ const h = vi.hoisted(() => ({
   gravado: null as null | ModuloDaLateral[],
 }));
 
+// A seção de tarefas do painel (#4630) aparece em toda conversa com contato e tem
+// testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
+vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({
     user: { id: "u-eu", role: "manager", support: null, is_platform_admin: false },

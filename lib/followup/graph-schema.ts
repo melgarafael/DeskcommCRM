@@ -3,6 +3,7 @@ import { variaveisDoModeloSchema } from '@/lib/channels/meta/variaveis-do-fluxo'
 
 import { PRIORIDADES_DA_TAREFA } from '@/lib/tarefas/tipos';
 import { ehOpDeData, OPS_DE_DATA } from './condicao-por-data';
+import { CAMPOS_DA_NOTA, ehCampoDeNota, ehOpDoCampoDeNota } from './condicao-por-nota';
 
 /**
  * Flow graph schema for the follow-up automation system.
@@ -65,8 +66,10 @@ export const CONDITION_FALSE_BRANCH_ID = 'false';
 export const REPEAT_BODY_BRANCH_ID = 'body';
 /** Saída do `repeat` quando o contador chegou a zero. */
 export const REPEAT_DONE_BRANCH_ID = 'done';
+/** #5346 — saída do `wait` em `until_lead_date` quando o campo não tem data legível. */
+export const SEM_DATA_BRANCH_ID = 'sem_data';
 
-/** Branch ids the contract owns — a user-declared branch may not claim one. */
+/** Ids de ramo que o contrato possui — um ramo declarado pelo usuário não pode reivindicar um. */
 export const RESERVED_BRANCH_IDS = [
   FALLBACK_BRANCH_ID,
   NO_REPLY_BRANCH_ID,
@@ -74,6 +77,7 @@ export const RESERVED_BRANCH_IDS = [
   CONDITION_FALSE_BRANCH_ID,
   REPEAT_BODY_BRANCH_ID,
   REPEAT_DONE_BRANCH_ID,
+  SEM_DATA_BRANCH_ID,
 ] as const;
 
 /** Id of a branch the user declared (a check, an AI class) — opaque, stable across renames. */
@@ -95,10 +99,33 @@ export const edgeBranchIdSchema = z
   });
 
 /**
+ * O horário em que uma espera fixa pode terminar (`wait.ate_o_horario`).
+ *
+ * ⚠️ FROUXO AQUI DE PROPÓSITO, como `lead_date.key` mais abaixo: o rascunho é
+ * validado só estruturalmente e o painel grava a cada clique. Exigir aqui "fim
+ * depois do início" faria o painel recusar o estado intermediário (quem troca
+ * 08:00 por 18:00 passa por um horário torto) e a tela mostraria um valor que
+ * não foi gravado. Quem exige um horário que dá para obedecer é o publish
+ * (`horario_da_espera_invalido` em `validate-publish.ts`).
+ */
+export const horarioDaEsperaSchema = z.strictObject({
+  start: z.string().max(5),
+  end: z.string().max(5),
+  weekdays: z.array(z.number().int().min(0).max(6)).max(7),
+});
+
+/**
  * Wait node configuration schema.
- * Supports two modes:
+ * Supports three modes:
  * - fixed: absolute wait duration in milliseconds (5 min to 90 days)
  * - smart: adaptive wait with min/max range and optional guidance
+ * - until_lead_date: #5346 — espera ancorada na DATA de um campo do negócio
+ *   (ex.: `retomar_em`), reavaliada a cada tick do relógio (inclusive no
+ *   instante do envio), então quem remarcou a data não fica preso à espera
+ *   antiga. `offset_dias` é ASSINADO como o `dias` do gatilho de data
+ *   (`lead.date_field_due`): positivo = ANTES da data, negativo = depois.
+ *   Campo vazio/ilegível sai pela aresta `sem_data`, ou segue pela `always`
+ *   se a aresta não foi ligada — nunca trava a inscrição por ausência.
  */
 export const waitConfigSchema = z
   .discriminatedUnion('mode', [
@@ -124,12 +151,48 @@ export const waitConfigSchema = z
        * do alcance da reatividade e libera o slot único anti-spam.
        */
       immune_to_reply: z.boolean().optional(),
+      /**
+       * A espera só TERMINA dentro deste horário (dias + horas, no fuso da
+       * organização). Se a duração vencer fora dele — de noite, no domingo —, a
+       * espera continua até a próxima abertura. Ver `espera-no-horario.ts`.
+       *
+       * Opcional: os grafos publicados não têm a chave e seguem válidos byte a
+       * byte. Só em `fixed`, como `immune_to_reply`: a espera adaptativa é a IA
+       * escolhendo dentro de uma faixa, e o `strictObject` dela recusa a chave.
+       */
+      ate_o_horario: horarioDaEsperaSchema.optional(),
     }),
     z.strictObject({
       mode: z.literal('smart'),
       min_ms: z.number().int().min(300_000),
       max_ms: z.number().int().max(7_776_000_000),
       guidance: z.string().max(500).optional(),
+    }),
+    z.strictObject({
+      mode: z.literal('until_lead_date'),
+      /**
+       * A CHAVE do campo de data em `crm_leads.custom_fields` (ex.: `retomar_em`).
+       * Opcional no rascunho pela mesma razão de `lead_date.key` na condição: o
+       * painel grava a cada tecla, e quem escolhe o modo ainda não digitou o nome
+       * do campo. Quem exige é o publish (`campo_de_data_ausente`).
+       */
+      key: z.string().max(60, 'Nome do campo muito longo: máximo de 60 caracteres.').optional(),
+      /**
+       * Dias ATÉ a data, assinado como o `dias` do gatilho `lead.date_field_due`:
+       * 5 = retomar 5 dias ANTES; -2 = 2 dias DEPOIS; ausente/0 = no dia.
+       * Dez anos para cada lado é o teto do gatilho — dedo no teclado não vira
+       * espera milenar.
+       */
+      offset_dias: z.number().int().min(-3650).max(3650).optional(),
+      /** Vale como no `fixed` (item 5 da #5346): o retorno marcado não é resposta
+       *  que corte a cadência — a espera dorme (`dormente`) até o dia. */
+      immune_to_reply: z.boolean().optional(),
+      /**
+       * A espera só TERMINA dentro deste horário — o mesmo `ate_o_horario` da
+       * espera fixa (`espera-no-horario.ts`), reaproveitado: "retomar dia 02/12"
+       * às 2h da manhã é o toque cedo que a feature existe para evitar.
+       */
+      ate_o_horario: horarioDaEsperaSchema.optional(),
     }),
   ])
   .refine((c) => c.mode !== 'smart' || c.min_ms <= c.max_ms, {
@@ -240,6 +303,14 @@ export const aiClassifyConfigSchema = z
   );
 
 /**
+ * #4429 — quantas redações EXTRAS um passo de texto aceita (além do `body`).
+ * Teto de configuração, e não de motor: a tela usa o mesmo número para parar de
+ * oferecer "adicionar". Mora aqui (e não em `variacoes-do-passo.ts`, que
+ * importa `node:crypto`) porque o formulário é componente de cliente.
+ */
+export const MAX_VARIACOES_DO_PASSO = 5;
+
+/**
  * Action node configuration schema.
  * - text: send this body as-is (no model)
  * - ai_message: generate a message using AI with a prompt hint
@@ -249,6 +320,20 @@ export const actionConfigSchema = z.discriminatedUnion('mode', [
   z.strictObject({
     mode: z.literal('text'),
     body: z.string().min(1).max(4000),
+    /**
+     * #4429 — OUTRAS REDAÇÕES DO MESMO PASSO.
+     *
+     * O `body` continua sendo a PRIMEIRA redação (é o que todo leitor antigo — a
+     * tela, o cartão do nó, a prévia do fluxo — mostra, e o que um grafo já
+     * publicado tem). `variacoes` são redações ADICIONAIS, e o motor alterna
+     * entre `[body, ...variacoes]` a cada envio (`lib/followup/engine.ts` →
+     * `redacaoDaVez` em `lib/followup/variacoes-do-passo.ts`).
+     *
+     * Opcional de propósito: um passo de texto único — o de hoje — não tem a
+     * chave e continua válido byte a byte, sem migration e sem reescrita do
+     * grafo. Ausente ou vazia = comportamento de sempre.
+     */
+    variacoes: z.array(z.string().trim().min(1).max(4000)).max(MAX_VARIACOES_DO_PASSO).optional(),
     /**
      * #2734 — MÍDIA OPCIONAL (imagem, vídeo, áudio ou documento, #2972) por URL.
      * Presente, o `body` vira a
@@ -354,15 +439,35 @@ export const conditionCheckSchema = z
       // `condicao-por-data.ts`. É o que permite perguntar "o período de teste
       // terminou?", que nenhum dos quatro campos acima alcança.
       'lead_date',
+      // A nota de chance de compra e a faixa — ver `condicao-por-nota.ts`.
+      // Sem elas a regra "só para quem está morno ou quente" disparava igual
+      // para o lead frio.
+      ...CAMPOS_DA_NOTA,
+      // O motivo da PERDA do negócio (#5350) — ver `node-handlers.ts` →
+      // `evaluateCheck`. É o que deixa a Repescagem perguntar «por que
+      // perdemos?» antes de falar de novo com quem comprou com outro corretor,
+      // procurou locação ou nunca foi cliente. A comparação é pela chave do
+      // motivo (`lib/leads/motivo-da-perda.ts`), nunca pelo texto digitado.
+      'lost_reason',
+      /**
+       * A tarefa que ESTE fluxo criou (#5345): `key` é o id do nó
+       * `internal_task` e o valor é `sim` | `nao` — "a tarefa foi concluída?".
+       * `sim` = status `done`; `nao` = a tarefa existe e não foi concluída. Sem
+       * tarefa a resposta é FALSO nos dois casos (ausência não autoriza envio),
+       * e é o que deixa o fluxo perguntar "a ligação do dia 3 aconteceu?" em vez
+       * de mandar a mensagem do dia 6 de qualquer jeito.
+       */
+      'task_status',
     ]),
     op: z.enum(['eq', 'neq', 'gte', 'lte', 'contains', ...OPS_DE_DATA]),
     value: z.union([z.string(), z.number()]),
     /**
      * A chave em `crm_leads.custom_fields` que a regra lê (ex.: `fim_teste`).
-     * Só `lead_date` usa, e para ele é OBRIGATÓRIA no PUBLISH: regra de data
-     * sem campo não tem o que comparar, e deixá-la passar daria uma condição
-     * que responde sempre `false` sem dizer por quê. Aqui, no rascunho, a
-     * chave VAZIA passa — ver o aviso logo abaixo.
+     * `lead_date` e `task_status` usam, e para os dois é OBRIGATÓRIA no
+     * PUBLISH: regra de data sem campo não tem o que comparar, e regra de
+     * tarefa sem nó não tem QUAL tarefa perguntar — as duas responderiam sempre
+     * `false` sem dizer por quê. Aqui, no rascunho, a chave VAZIA passa — ver o
+     * aviso logo abaixo.
      */
     key: z.string().max(60, 'Nome do campo muito longo: máximo de 60 caracteres.').optional(),
   })
@@ -385,6 +490,20 @@ export const conditionCheckSchema = z
   })
   .refine((c) => c.field === 'lead_date' || !ehOpDeData(c.op), {
     message: 'passou_ha e falta_para existem só para regra de data',
+    path: ['op'],
+  })
+  // Tarefa tem TRÊS status e a pergunta é de igualdade: `contains`/`gte`/`lte`
+  // sobre `done` nunca casariam, e uma regra que nunca casa é o defeito que a
+  // tela não mostra.
+  .refine((c) => c.field !== 'task_status' || c.op === 'eq', {
+    message: 'a tarefa do fluxo se responde com sim ou não — use “é igual a”',
+    path: ['op'],
+  })
+  // A nota aceita só os operadores que dizem algo: número compara ordem,
+  // faixa compara igualdade. `contains`/data num campo de nota publicariam uma
+  // regra que nunca é verdadeira com cara de pronta.
+  .refine((c) => !ehCampoDeNota(c.field) || ehOpDoCampoDeNota(c.field, c.op), {
+    message: 'a nota compara com igualdade e, no número, também maior/menor',
     path: ['op'],
   });
 
@@ -1015,18 +1134,39 @@ export function nodeBranches(node: BranchableNode): FlowBranch[] {
           id: REPEAT_BODY_BRANCH_ID,
           label: 'Próxima volta',
           check: null,
-          kind: 'match',
-          condition: { type: 'branch', branch_id: REPEAT_BODY_BRANCH_ID },
+          kind: 'match' as const,
+          condition: { type: 'branch' as const, branch_id: REPEAT_BODY_BRANCH_ID },
         },
         {
           id: REPEAT_DONE_BRANCH_ID,
           label: 'Acabou',
           check: null,
-          kind: 'match',
-          condition: { type: 'branch', branch_id: REPEAT_DONE_BRANCH_ID },
+          kind: 'match' as const,
+          condition: { type: 'branch' as const, branch_id: REPEAT_DONE_BRANCH_ID },
         },
         fallbackBranch(FALLBACK_OTHERS_LABEL),
       ];
+
+    case 'wait': {
+      // #5346 — a espera por data tem saída própria para "não há data": o
+      // operador decide para onde vai o lead cujo campo está vazio, em vez de
+      // o motor escolher por ele. Nos outros modos é a saída única de sempre —
+      // `nodeBranches` também alimenta o painel, e um wait `fixed` ganhando
+      // ramificação inventaria uma bolinha que o handler nunca usa.
+      if (node.config.mode !== 'until_lead_date') {
+        return [fallbackBranch(FALLBACK_ALWAYS_LABEL)];
+      }
+      return [
+        {
+          id: SEM_DATA_BRANCH_ID,
+          label: 'Sem data',
+          check: null,
+          kind: 'match' as const,
+          condition: { type: 'branch' as const, branch_id: SEM_DATA_BRANCH_ID },
+        },
+        fallbackBranch(FALLBACK_ALWAYS_LABEL),
+      ];
+    }
 
     default:
       return [fallbackBranch(FALLBACK_ALWAYS_LABEL)];

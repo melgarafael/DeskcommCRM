@@ -27,6 +27,11 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { ApiError } from "@/lib/api/types";
+import { audit } from "@/lib/audit";
+import { mensagensDoAparelhoIgnoradasUpdateSchema } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
+import { gravarListaDoCanal, lerListaDoCanal } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
+import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import {
   arquivarEtapa,
   atualizarEtapa,
@@ -42,7 +47,7 @@ import {
   type DepsDaOperacao,
 } from "@/lib/operacao/entradas-automaticas";
 import { listarMarcadores, listarTime } from "@/lib/operacao/marcadores-e-time";
-import { resolveUserNames } from "./_users";
+import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 import {
   CHAVE_DE_VALOR_MAX,
   VALOR_DE_VARIAVEL_MAX,
@@ -81,7 +86,9 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
     "Lista as etapas ativas de um pipeline, na ordem do quadro, com id, name, slug, position, " +
     "is_won/is_lost, win_probability (probabilidade de ganho 0-100 ou null quando a etapa nao foi " +
     "calibrada), expected_duration_hours (janela de esfriando em HORAS, ou null quando a etapa " +
-    "usa o padrao de 24 h) e a autoria da última mudança de configuração (last_change_actor_kind: user|ai|system). " +
+    "usa o padrao de 24 h), description (o criterio da etapa: quando um card entra nela, ou null), agent_stage_hint (a que passo do funil do agente a etapa corresponde: " +
+    "new|contacted|qualifying|qualified|negotiating|won|lost, ou null quando nao ha equivalente) e a " +
+    "autoria da última mudança de configuração (last_change_actor_kind: user|ai|system). " +
     "Use antes de mover um lead ou de criar etapa nova, para não duplicar coluna existente.",
   inputSchema: listStagesShape,
   category: "read",
@@ -140,19 +147,25 @@ const updateStageShape = {
    * `crm_stages.expected_duration_hours` para classificar lead parado.
    */
   expected_duration_hours: z.number().int().min(1).max(8760).nullable().optional(),
+  /**
+   * O CRITÉRIO da etapa (`crm_stages.description`) — quando um negócio entra
+   * nela, em texto livre (até 500 caracteres; `null` ou vazio limpa). É este
+   * texto que `crm_list_stages` devolve como "o critério da etapa", então
+   * escrevê-lo é como o agente passa a saber quando mover o card para cá.
+   */
+  description: z.string().nullable().optional(),
 };
 
 export const crmUpdateStage: McpToolDefinition<typeof updateStageShape> = {
   name: "crm_update_stage",
   description:
-    "Renomeia, reordena, calibra a probabilidade de ganho (win_probability, 0-100; null limpa a " +
-    "calibração e a previsão passa a reportar a etapa sem probabilidade), ajusta a janela de " +
-    "esfriando (expected_duration_hours, em HORAS de 1 a 8760; null volta ao padrão de 24 h) ou " +
-    "muda o papel de desfecho " +
-    "(is_won/is_lost) de uma etapa. " +
-    "after_stage_id é o id da etapa VIZINHA DA ESQUERDA (null = primeira coluna), não um número de posição. " +
-    "Mover a marcação de ganho/perda para outra etapa é permitido; REMOVÊ-LA sem substituta não é — " +
-    "o pipeline ficaria sem onde fechar negócio.",
+    "Renomeia, reordena, calibra o ganho (win_probability 0-100; null limpa e a etapa sai da " +
+    "previsão de probabilidade), ajusta o esfriando (expected_duration_hours, HORAS 1-8760; null " +
+    "volta a 24 h), escreve o critério da etapa (description: quando o card entra nela, até 500 " +
+    "caracteres; null limpa) ou muda o papel de desfecho (is_won/is_lost). " +
+    "after_stage_id é a etapa VIZINHA DA ESQUERDA (null = primeira coluna), não a posição. " +
+    "Mover ganho/perda de etapa é permitido; REMOVÊ-LA sem substituta não — o pipeline ficaria " +
+    "sem onde fechar.",
   inputSchema: updateStageShape,
   category: "write",
   requiresRole: "manager",
@@ -167,13 +180,14 @@ export const crmUpdateStage: McpToolDefinition<typeof updateStageShape> = {
     if (input.expected_duration_hours !== undefined) {
       pedido.expected_duration_hours = input.expected_duration_hours;
     }
+    if (input.description !== undefined) pedido.description = input.description;
     if (Object.keys(pedido).length === 0) {
       throw new ApiError(
         422,
         "unprocessable_entity",
         undefined,
         ctx.requestId,
-        "Diga o que mudar na etapa: o nome, a ordem, a janela de esfriando ou o papel dela no desfecho do negócio.",
+        "Diga o que mudar na etapa: o nome, a ordem, a janela de esfriando, o critério (quando um card entra nela) ou o papel dela no desfecho do negócio.",
       );
     }
     const { funil } = await atualizarEtapa(deps(ctx), {
@@ -543,10 +557,134 @@ export const crmListTeamMembers: McpToolDefinition<typeof listTeamShape> = {
     const time = await listarTime(deps(ctx));
     // Nome sem UUID na ponta (issue #1539): a mesma resolução de `nome` da
     // `crm_list_available_attendants`, pelo helper que expõe SÓ full_name.
-    const nomes = await resolveUserNames(
+    const nomes = await nomesDosAtendentesCom(
       ctx.supabase,
+      ctx.organizationId,
       time.map((p) => p.user_id),
     );
     return { time: time.map((p) => ({ ...p, nome: nomes.get(p.user_id) ?? null })) };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// estado da conexão de cada número de WhatsApp (channel_sessions)
+// ---------------------------------------------------------------------------
+
+/**
+ * Só o que um vigia de fora precisa para avisar "o número caiu": estado, motivo e quando mudou.
+ * Fica de fora o que é segredo ou dado de conversa: telefone, nome da sessão no transporte, QR, credenciais,
+ * mensagens e contatos. Mesmo recorte de leitura da rota GET /api/v1/channel-sessions: só canais de
+ * mensagem (sem a linha de voz) e sem os arquivados. O papel exigido aqui é `agent`, mais restrito que a
+ * rota, que aceita qualquer membro da org.
+ */
+export const CHANNEL_STATUS_COLUMNS = "id, display_name, status, status_reason, last_status_change_at, last_health_check_at";
+
+const channelStatusShape = {};
+
+export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> = {
+  name: "crm_get_channel_status",
+  description:
+    "Estado da conexão de cada número de WhatsApp da org: id, display_name, status (ex.: WORKING, STOPPED, " +
+    "FAILED, SCAN_QR_CODE), status_reason, last_status_change_at e last_health_check_at. Somente leitura. Não devolve " +
+    "telefone, credencial, QR nem conversa.",
+  inputSchema: channelStatusShape,
+  category: "read",
+  requiresRole: "agent",
+  requiresScope: "mcp:read",
+  handler: async (_input, ctx) => {
+    const base = () =>
+      ctx.supabase
+        .from("channel_sessions")
+        .select(CHANNEL_STATUS_COLUMNS)
+        .eq("organization_id", ctx.organizationId)
+        // A linha de chamada de voz (spec 18) mora na mesma tabela e o cron de saúde não a
+        // vigia: o `status` dela envelhece parado. Sem este recorte, um monitor de fora veria
+        // um "número caído" permanente — o mesmo recorte da rota GET /api/v1/channel-sessions
+        // e de `listarConexoesCaidas` (lib/channels/health.ts).
+        .in("provider", [...PROVIDERS_DE_MENSAGEM]);
+    const { data, error, schemaOutdated } = await queryTolerantToMissingArchived(
+      () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
+      () => base().order("created_at", { ascending: true }),
+    );
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+
+    return {
+      canais: (data ?? []).map((c: Record<string, unknown>) => ({
+        id: c.id,
+        display_name: c.display_name ?? null,
+        status: c.status ?? null,
+        status_reason: c.status_reason ?? null,
+        last_status_change_at: c.last_status_change_at ?? null,
+        last_health_check_at: c.last_health_check_at ?? null,
+      })),
+      ...(schemaOutdated ? { schema_outdated: true } : {}),
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// mensagens do aparelho a ignorar (por canal)
+// ---------------------------------------------------------------------------
+
+const getIgnoredDeviceMessagesShape = {
+  channel_session_id: z.string().uuid(),
+};
+
+export const crmGetIgnoredDeviceMessages: McpToolDefinition<typeof getIgnoredDeviceMessagesShape> = {
+  name: "crm_get_ignored_device_messages",
+  description:
+    "Lê a lista de 'mensagens do aparelho a ignorar' de um canal de WhatsApp: textos que, quando o celular conectado " +
+    "ao número os envia, NÃO contam como uma pessoa assumindo a conversa (a IA não é pausada). Cada item tem `texto` " +
+    "e `modo` (`contem`). Lista vazia = comportamento de sempre. Use o `id` de crm_get_channel_status.",
+  inputSchema: getIgnoredDeviceMessagesShape,
+  category: "read",
+  requiresRole: "admin",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const lista = await lerListaDoCanal(ctx.supabase, ctx.organizationId, input.channel_session_id);
+    if (lista === "erro") throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler a lista do canal.");
+    if (lista === null) throw new ApiError(404, "not_found", undefined, ctx.requestId, "Canal não encontrado nesta organização.");
+    return { channel_session_id: input.channel_session_id, ignorar: lista };
+  },
+};
+
+const setIgnoredDeviceMessagesShape = {
+  channel_session_id: z.string().uuid(),
+  ...mensagensDoAparelhoIgnoradasUpdateSchema.shape,
+};
+
+export const crmSetIgnoredDeviceMessages: McpToolDefinition<typeof setIgnoredDeviceMessagesShape> = {
+  name: "crm_set_ignored_device_messages",
+  description:
+    "Define, por canal, os textos de mensagens enviadas PELO CELULAR conectado que a IA deve ignorar — o caso típico é " +
+    "outro sistema ligado ao mesmo número mandando um aviso automático ('Acabamos de receber seu contato…') que " +
+    "calava a IA antes de ela responder. Substitui a lista inteira (`ignorar: []` desliga). Cada item: `texto` " +
+    "(a mensagem casa se o contiver, sem diferença de maiúsculas e com espaços/quebras normalizados). " +
+    "A mensagem continua no histórico, gravada como 'Automação', e não pausa a IA. ATENÇÃO: uma pessoa que digitar " +
+    "o trecho também é ignorada — use texto específico e confirme com um humano. Máx. 20 itens.",
+  inputSchema: setIgnoredDeviceMessagesShape,
+  category: "write",
+  requiresRole: "admin",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    // O mesmo schema da rota (texto vazio, entrada repetida, modo desconhecido): uma regra só.
+    const corpo = mensagensDoAparelhoIgnoradasUpdateSchema.safeParse({ ignorar: input.ignorar });
+    if (!corpo.success) {
+      throw new ApiError(422, "validation_failed", undefined, ctx.requestId, corpo.error.issues[0]?.message ?? "Lista inválida.");
+    }
+    const gravada = await gravarListaDoCanal(ctx.supabase, ctx.organizationId, input.channel_session_id, corpo.data.ignorar);
+    if (gravada === "erro") throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível salvar a lista. Verifique se o banco está atualizado.");
+    if (gravada === "inexistente") throw new ApiError(404, "not_found", undefined, ctx.requestId, "Canal não encontrado nesta organização.");
+    await audit({
+      action: "channel.device_messages_ignored_updated",
+      actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+      actorApiTokenId: ctx.apiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "channel_session",
+      resourceId: input.channel_session_id,
+      requestId: ctx.requestId,
+      metadata: { entries_count: corpo.data.ignorar.length, via: "mcp" },
+    });
+    return { channel_session_id: input.channel_session_id, ignorar: corpo.data.ignorar };
   },
 };

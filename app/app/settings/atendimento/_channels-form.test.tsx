@@ -64,4 +64,37 @@ describe("responsáveis por número na tela",()=>{
   await waitFor(()=>expect(fetcher).toHaveBeenCalled());
   expect(corpo()).toEqual({channel_session_id:"a",user_ids:["ana"],reset:false,distribution_mode:null,default_assignee_user_id:null});
  });
+ it("o prazo de espera pela IA é do número: digitado vai no corpo, apagado desliga (#3966)",async()=>{
+  render(<ChannelRoutingForm initial={initial}/>);
+  const a=within(screen.getByRole("group",{name:"Número A"}));
+  // Desligado de fábrica: o campo nasce vazio.
+  expect(a.getByTestId("espera-pela-ia-a")).toHaveValue(null);
+  fireEvent.change(a.getByTestId("espera-pela-ia-a"),{target:{value:"60"}});
+  fireEvent.click(a.getByRole("button",{name:"Salvar responsáveis"}));
+  await waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(corpo().ai_wait_minutes).toBe(60);
+  // O número vizinho não foi tocado.
+  expect(within(screen.getByRole("group",{name:"Número B"})).getByTestId("espera-pela-ia-b")).toHaveValue(null);
+  // Espera o salvamento terminar: enquanto ele corre, o bloco fica travado.
+  await waitFor(()=>expect(a.getByRole("button",{name:"Salvar responsáveis"})).toBeEnabled());
+  fetcher.mockClear();
+  fireEvent.change(a.getByTestId("espera-pela-ia-a"),{target:{value:""}});
+  fireEvent.click(a.getByRole("button",{name:"Salvar responsáveis"}));
+  await waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(corpo().ai_wait_minutes).toBeNull();
+ });
+ // ─── Issue #5381: depois do reset a tela mostra o que ficou no banco ───
+ it.each([
+  ["gestor: espera e fila preservadas",{ai_wait_minutes:60,sector_id:"s1"},"60","s1"],
+  ["admin: espera e fila apagadas",{ai_wait_minutes:null,sector_id:null},"",""],
+ ])("reset de %s",async(_nome,preservado,espera,fila)=>{
+  fetcher.mockResolvedValue({ok:true,json:async()=>({data:{mode:"legacy_unconfigured",user_ids:[],distribution_mode:null,default_assignee_user_id:null,has_manager_rule:false,...preservado}})});
+  const comRegra={...initial,channels:[{...initial.channels[0]!,ai_wait_minutes:60,sector_id:"s1"}]};
+  render(<ChannelRoutingForm initial={comRegra} setores={[{id:"s1",name:"Vendas"}]}/>);
+  const a=within(screen.getByRole("group",{name:"Número A"}));
+  fireEvent.click(a.getByRole("button",{name:"Voltar ao padrão da organização"}));
+  await waitFor(()=>expect(a.getByTestId("channel-routing-state")).toHaveTextContent("Usa todos os atendentes elegíveis da organização."));
+  expect(a.getByTestId("espera-pela-ia-a")).toHaveValue(espera===""?null:Number(espera));
+  expect(a.getByLabelText("Setor de entrada")).toHaveValue(fila);
+ });
 });

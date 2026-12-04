@@ -231,7 +231,14 @@ cd "$PROJ" || exit 1
 # versionado. Versionado, toda escrita do kit nele antes do checkout (o par
 # VAPID nasce antes da decisão de versão) virava "alteração local" e a
 # atualização recusava — um defeito do fixture, não do produto.
-printf '.env*\n' > .gitignore
+#
+# `.update.lock` entra pela MESMA razão, e é o espelho do `.gitignore` real
+# (linha 155, "Marcas de execução do kit"): desde a #5052 é o PRÓPRIO update.sh
+# que cria esse arquivo, antes do backup. Sem a linha aqui, o `git add -A` do
+# caso 4 versionava o cadeado da execução anterior, e o preflight recusava a
+# troca de versão por "arquivo fora do git que a versão nova traz" — o defeito
+# seria do fixture, não do produto (medido: 52 provas vermelhas).
+printf '.env*\n.update.lock\n' > .gitignore
 git init --quiet
 git add -A
 git commit --quiet -m "v0.9.0"
@@ -289,8 +296,12 @@ run_update --to v1.1.0
 check "a atualização termina com sucesso" test "$RC" -eq 0
 check ".env aponta para a imagem da versão instalada" grep -q "^APP_IMAGE=${NS}/deskcommcrm:1.1.0$" .env
 check "a chave APP_IMAGE não duplicou" test "$(grep -c '^APP_IMAGE=' .env)" -eq 1
+# A ida para frente guarda de onde saiu: é o único alvo de volta que o agente
+# do host aceita do app (agent.sh). A reinstalação da mesma versão não regrava.
+check "a ida para frente grava a versão de onde saiu" grep -qx 'v0.9.0' .update-de-onde-vim
 run_update --to v1.1.0 --force
 check "segunda execução também não duplica" test "$(grep -c '^APP_IMAGE=' .env)" -eq 1
+check "reinstalar a mesma versão não troca a origem gravada" grep -qx 'v0.9.0' .update-de-onde-vim
 check "as outras chaves do .env sobreviveram" grep -q '^INTERNAL_SECRET=segredo$' .env
 check "a política de pull vira 'missing' — a tag é imutável, e 'always' derrubaria o CRM se o GHCR caísse" \
   grep -q '^APP_PULL_POLICY=missing$' .env
@@ -407,7 +418,13 @@ check "só permissão: uma passada (repetir não cura)" test "$(grep -c -- '-f /
 check "  sem a metade de banco ocupado (não houve disputa)" test -z "$(grep 'Parte não aplicou' "$OUTFILE" || true)"
 check "  e o FIM orienta a conexão do dono" test -n "$(tail -n 8 "$OUTFILE" | grep -F 'SUPABASE_DB_ADMIN_URL' || true)"
 check "  e PARA com 1, sem baixar a imagem nova" test "$RC" -eq 1
-check "  (nenhum pull depois do banco)" test -z "$(grep -E ' pull( |$)' "$DOCKER_LOG" || true)"
+# Desde a #5580 as imagens descem ANTES do banco, com o CRM no ar — então o log
+# TEM pull. O que esta prova guarda é o que vem DEPOIS da aplicação do baseline:
+# com o banco pela metade, nada da versão nova desce nem sobe.
+check "  (nenhum pull depois do banco)" \
+  test -z "$(awk '/-f \/b\.sql/{b=1; next} b && / pull( |$)/' "$DOCKER_LOG" || true)"
+check "  (e as imagens desceram ANTES do banco, com o CRM no ar)" \
+  test -n "$(awk '/-f \/b\.sql/{exit} / pull( |$)/' "$DOCKER_LOG" || true)"
 
 # Erro que repetir não cura DEPOIS de um `drop policy` que o `create` não refez.
 # A parada por banco incompleto vem DEPOIS da conferência das regras: saindo
@@ -683,7 +700,11 @@ python3 - "$CASO11/hostgator-setup-kit/_common.sh" <<'PATCH'
 import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-nova = 'local cron_line="* * * * * curl -fsS -H @\\"${cabecalho}\\" \\"${url_drain}\\" >/dev/null 2>&1 ${marcador}"'
+# A linha do kit ATUAL é a do vigia (#2235): o segundo dreno do host deixou de
+# rodar de minuto em minuto e passou a perguntar ao `docker` se o `scheduler`
+# desta instalação está no ar antes de drenar. O veículo da prova (uma linha de
+# cron que o conserto muda) continua o mesmo; o que mudou foi a forma dela.
+nova = 'local cron_line="*/15 * * * * \\"${vigia}\\" \\"${url_drain}\\" \\"${cabecalho}\\" \\"${projeto}\\" ${marcador}"'
 velha = 'local cron_line="* * * * * curl -fsS -H \\"Authorization: Bearer ${secret}\\" \\"${url_drain}\\" >/dev/null 2>&1 ${marcador}"'
 assert s.count(nova) == 1, "a linha nova do cron mudou de forma: %d ocorrência(s)" % s.count(nova)
 s = s.replace(nova, velha)
@@ -707,8 +728,8 @@ git checkout --quiet HEAD~1   # a instalação está no kit ANTIGO
 : > "$FAKE_CRONTAB"
 rm -f "$CASO11/.env.cron-drain"
 bash hostgator-setup-kit/update.sh --to v9.9.9 --skip-backup > "$WORK/saida11.txt" 2>&1
-check "a linha do cron aponta para o arquivo de cabeçalho (conserto aplicado nesta passada)" \
-  grep -q -- "-H @" "$FAKE_CRONTAB"
+check "a linha do cron é a do vigia e leva o arquivo de cabeçalho (conserto aplicado nesta passada)" \
+  bash -c "grep -q 'drain-watchdog.sh' \"$FAKE_CRONTAB\" && grep -q '.env.cron-drain' \"$FAKE_CRONTAB\""
 check "  e o segredo NÃO está escrito na linha do cron" \
   bash -c '! grep -q "Authorization: Bearer" "$FAKE_CRONTAB"'
 # `stat -c` (GNU) PRIMEIRO e `stat -f` (BSD) como reserva, nesta ordem: no Linux,

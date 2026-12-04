@@ -49,6 +49,7 @@ import {
   type MotivoDoAviso as MotivoDaFrase,
 } from "@/lib/escalacao/aviso-ao-lead";
 import { comecaComPalavraDeSaida } from "@/lib/opt-out/deteccao";
+import { lerFraseDoAvisoConfigurada } from "@/lib/escalacao/frase-do-aviso-configurada";
 import { carregarRosterDeAtendimento, podeAssumirAgora } from "@/lib/escalacao/atendentes";
 // Dois `MotivoDoAviso` no repositório: o de `escalacao/aviso-ao-lead` diz QUE
 // FRASE o cliente lê; este diz POR QUE ele não leu nada. O apelido impede a
@@ -59,6 +60,10 @@ import type {
   OrigemDaPassagem,
 } from "@/lib/escalacao/passagem";
 import type { QuemPodeAssumir } from "@/lib/escalacao/disponibilidade";
+import {
+  resolverAgenteDaConversa,
+  type CandidatoDeAgente,
+} from "@/lib/ai/agents/agente-da-conversa";
 import { logger } from "@/lib/logger";
 
 /** Ator do envio — é o automático falando, não uma pessoa. */
@@ -225,6 +230,11 @@ export async function avisarLeadDoCrm(
       await quemPodeAssumir(admin, input.organizationId),
       input.contactId,
       idioma,
+      // #3725 — a frase do tenant, quando ele escreveu uma. Lida aqui porque
+      // este emissor não tem turno: a conversa diz qual agente está ativo, e o
+      // agente diz a frase. Falha de leitura ⇒ `null` ⇒ o padrão do produto;
+      // um aviso de passagem nunca deixa de sair por causa de uma preferência.
+      await fraseDoAgente(admin, input),
     );
     const mensagem = await sendMessageHandler(
       admin,
@@ -271,6 +281,121 @@ export async function avisarLeadDoCrm(
   }
 }
 
+
+/**
+ * A frase própria do tenant (#3725 e #5560): QUAL agente atende esta conversa.
+ *
+ * ## Dois caminhos, e o porquê
+ *
+ * - `low_sentiment` vindo do worker de clima é o caminho do #5560: a conversa
+ *   pode não ter `active_ai_agent_id` (o campo só existe quando o router já
+ *   grudou o agente), e o worker resolve o agente por
+ *   `resolverAgenteDaConversa()`. Ler só a coluna fazia o aviso cair na frase
+ *   padrão mesmo com a «Frase do aviso de passagem» configurada. Aqui a MESMA
+ *   régua do worker decide — stickiness, versão publicada no número, agente
+ *   único — e a frase vem desse agente.
+ * - Todo o resto (`requested_human`, `mcp_externo`, …) continua lendo
+ *   `active_ai_agent_id` direto: um agente externo pode nunca ter sido atendido
+ *   pelo agente local, e herdar a frase dele trocaria um defeito por outro.
+ *   Também é a compatibilidade de quem já tinha o campo preenchido.
+ *
+ * ## Direção de falha
+ *
+ * Qualquer erro, linha ausente, agente sem frase ou ambiguidade devolve `null`,
+ * e `textoDoAviso` sai com o padrão do produto. Cada consulta de lista confere
+ * `error` de propósito: `(data ?? [])` transformaria uma leitura quebrada em
+ * "não há versão/agente" e, com um agente único, mandaria a frase dele.
+ */
+async function fraseDoAgente(
+  admin: SupabaseClient,
+  input: AvisoDoCrmInput,
+): Promise<string | null> {
+  try {
+    if (input.reason === "low_sentiment" && input.origem === "sentimento") {
+      return await fraseDoAgenteDaConversa(admin, input);
+    }
+
+    const { data: conversa, error: erroDaConversa } = await admin
+      .from("conversations")
+      .select("active_ai_agent_id")
+      .eq("organization_id", input.organizationId)
+      .eq("id", input.conversationId)
+      .maybeSingle();
+    if (erroDaConversa) return null;
+    const agentId = (conversa as { active_ai_agent_id?: string | null } | null)?.active_ai_agent_id;
+    if (!agentId) return null;
+    const { data: agente, error: erroDoAgente } = await admin
+      .from("ai_agents")
+      .select("config")
+      .eq("organization_id", input.organizationId)
+      .eq("id", agentId)
+      .maybeSingle();
+    if (erroDoAgente) return null;
+    return lerFraseDoAvisoConfigurada((agente as { config?: unknown } | null)?.config);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Quem atende a conversa, pela régua do worker de clima (#5560).
+ *
+ * As duas consultas são as de `workers/ai-sentiment-worker.ts` (por volta de
+ * 211–233): as versões PUBLICADAS no número da conversa e os candidatos vivos
+ * da organização. `null` em `versoesPublicadasNaSessao` significa "não
+ * consultei" (conversa sem sessão), diferente de `[]` = "consultei e não há";
+ * a régua trata os dois como "sem versão", mas quem depura precisa da diferença.
+ */
+async function fraseDoAgenteDaConversa(
+  admin: SupabaseClient,
+  input: AvisoDoCrmInput,
+): Promise<string | null> {
+  const { data: conversa, error: erroDaConversa } = await admin
+    .from("conversations")
+    .select("active_ai_agent_id, channel_session_id")
+    .eq("organization_id", input.organizationId)
+    .eq("id", input.conversationId)
+    .maybeSingle();
+  // Conversa inexistente não é "sem agente ativo": sem a linha não há como
+  // saber quem atende, e a régua do agente único elegeria alguém por acidente.
+  if (erroDaConversa || !conversa) return null;
+
+  const fatos = conversa as {
+    active_ai_agent_id?: string | null;
+    channel_session_id?: string | null;
+  };
+
+  let versoesPublicadasNaSessao: string[] | null = null;
+  if (fatos.channel_session_id) {
+    const { data: versoes, error: erroDasVersoes } = await admin
+      .from("ai_agent_versions")
+      .select("id")
+      .eq("organization_id", input.organizationId)
+      .eq("channel_session_id", fatos.channel_session_id)
+      .eq("status", "published");
+    if (erroDasVersoes) return null;
+    versoesPublicadasNaSessao = (versoes ?? []).map((v) => v.id as string);
+  }
+
+  const { data: candidatos, error: erroDosCandidatos } = await admin
+    .from("ai_agents")
+    .select(
+      "id, config, kind, channel, is_active, paused_at, published_version_id, archived_at, priority, created_at",
+    )
+    .eq("organization_id", input.organizationId)
+    .is("archived_at", null);
+  if (erroDosCandidatos) return null;
+
+  const { agente } = resolverAgenteDaConversa(
+    (candidatos ?? []) as Array<CandidatoDeAgente & { config: unknown }>,
+    {
+      active_ai_agent_id: fatos.active_ai_agent_id ?? null,
+      versoesPublicadasNaSessao,
+    },
+  );
+  if (agente === null) return null;
+  return lerFraseDoAvisoConfigurada(agente.config);
+}
 
 /**
  * Qual frase o cliente lê. Parte do motivo gravado (`last_handoff_reason`) e só

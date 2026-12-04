@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { ApiErrorCodes } from "@/lib/api/errors";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
@@ -141,11 +143,28 @@ export async function POST(req: NextRequest): Promise<Response> {
     return ok(result, { requestId });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "open_failed";
+    if (msg === ApiErrorCodes.numero_sem_whatsapp) {
+      return fail(ApiErrorCodes.numero_sem_whatsapp, t(FRASES_DE_FALHA.numero_sem_whatsapp!), 422, {
+        requestId,
+      });
+    }
     if (msg === "contact_not_found") {
       return fail("not_found", t("Contato não encontrado."), 404, { requestId });
     }
     if (msg === "session_not_found") {
       return fail("not_found", t("Sessão de canal não encontrada."), 404, { requestId });
+    }
+    // #3483: o canal que a tela escolheu existe, mas não serve para abrir —
+    // desligado pelo operador ou fora do ar. Recusa ANTES de criar, com o motivo
+    // dito: criar a conversa num canal que não envia é a conversa vazia que a
+    // issue manda não existir.
+    if (msg === "session_unavailable") {
+      return fail(
+        "state_conflict",
+        t("Este canal está desligado ou fora do ar. Reative a conexão ou escolha outro canal."),
+        409,
+        { requestId },
+      );
     }
     if (msg === "invalid_phone") {
       return fail("validation_error", t("Telefone inválido."), 422, { requestId });

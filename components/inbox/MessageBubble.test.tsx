@@ -146,6 +146,32 @@ describe("MessageBubble — ações sobre mensagem própria", () => {
     expect(screen.queryByRole("menuitem", { name: "Apagar para todos" })).not.toBeInTheDocument();
   });
 
+  // Relato de 09/11/2026: o menu da foto e do PDF não tinha "Baixar".
+  it("[DISCRIMINA] mídia recebida tem 'Baixar' no menu, pelo ?baixar=1", async () => {
+    const user = userEvent.setup();
+    render(<MessageBubble message={msg({
+      direction: "inbound", type: "image", body: null,
+      media_mime: "image/jpeg", media_storage_path: "org1/c1/m1.jpg",
+    })} />);
+    await user.click(screen.getByRole("button", { name: "Opções da mensagem" }));
+    const item = await screen.findByRole("menuitem", { name: "Baixar" });
+    expect(item).toHaveAttribute("href", "/api/v1/messages/m1/media?baixar=1");
+  });
+
+  it("texto não ganha 'Baixar', e mídia apagada também não", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<MessageBubble message={msg({ external_id: "ABC" })}
+      onResponder={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Opções da mensagem" }));
+    expect(screen.queryByRole("menuitem", { name: "Baixar" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    rerender(<MessageBubble message={msg({
+      direction: "inbound", type: "image", body: null, media_mime: "image/jpeg",
+      media_storage_path: "org1/c1/m1.jpg", revoked_at: "2026-09-08T12:01:00.000Z",
+    })} />);
+    expect(screen.queryByRole("menuitem", { name: "Baixar" })).not.toBeInTheDocument();
+  });
+
   it("apagada pelo ATENDENTE: cinza, diz quem apagou e mantém o texto visível só no CRM", () => {
     render(<MessageBubble message={msg({ revoked_at: "2026-09-24T11:00:00Z", body: "valor combinado" })} />);
     expect(screen.getByText("Esta mensagem foi apagada pelo atendente")).toBeInTheDocument();
@@ -163,6 +189,20 @@ describe("MessageBubble — ações sobre mensagem própria", () => {
     expect(screen.queryByText("texto do cliente")).not.toBeInTheDocument();
     expect(screen.queryByText("Visível só aqui no CRM")).not.toBeInTheDocument();
     expect(screen.getByTestId("message-bubble").className).toContain("bg-muted/60");
+  });
+
+  // #4500: o servidor só manda `texto_retido` quando há corpo guardado E a
+  // empresa autorizou algum perfil. Sem o sinal, o botão não existe — senão toda
+  // instalação ganharia um botão que sempre nega e audita cada clique.
+  it("apagada pelo CONTATO sem o sinal de texto retido: nenhum botão de revelar", () => {
+    render(<MessageBubble message={msg({ direction: "inbound", revoked_at: "2026-09-24T11:00:00Z", body: null })} />);
+    expect(screen.getByText("Esta mensagem foi apagada pelo contato")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver texto retido" })).not.toBeInTheDocument();
+  });
+
+  it("apagada pelo CONTATO com o sinal de texto retido: o botão aparece", () => {
+    render(<MessageBubble message={msg({ direction: "inbound", revoked_at: "2026-09-24T11:00:00Z", body: null, texto_retido: true })} />);
+    expect(screen.getByRole("button", { name: "Ver texto retido" })).toBeInTheDocument();
   });
 
   it("põe o menu dentro da bolha sem ocupar uma coluna ao lado", () => {
@@ -250,6 +290,149 @@ describe("MessageBubble — rótulo de origem", () => {
     expect(screen.getByText("Você")).toBeInTheDocument();
   });
 
+  // ─── #4031: o NOME de quem da equipe enviou ────────────────────────────────
+  //
+  // O caso real: um gestor abre a conversa em que DUAS consultoras falaram e
+  // não sabe quem prometeu o quê. `sent_via='user'` só dizia "um humano, pelo
+  // CRM"; o nome agora vem no payload (`sent_by_user_name`), resolvido uma vez
+  // por página — o balão segue sem fazer consulta.
+  it("#4031: mensagem do colega mostra 'Atendente · <primeiro nome>'", () => {
+    render(
+      <MessageBubble
+        message={msg({
+          sent_via: "user",
+          sent_by_user_id: "u-andreia",
+          sent_by_user_name: "Andreia Cristina de Souza",
+        })}
+        viewerUserId="u-eu"
+      />,
+    );
+    // Só o primeiro nome: o balão é estreito, e o sobrenome não distingue
+    // ninguém numa equipe de duas pessoas.
+    expect(screen.getByText("Atendente · Andreia")).toBeInTheDocument();
+    expect(screen.queryByText(/Cristina/)).not.toBeInTheDocument();
+  });
+
+  it("#4031: duas pessoas da equipe na MESMA conversa saem com nomes distintos", () => {
+    const { unmount } = render(
+      <MessageBubble
+        message={msg({
+          id: "m-andreia",
+          sent_via: "user",
+          sent_by_user_id: "u-andreia",
+          sent_by_user_name: "Andreia",
+        })}
+        viewerUserId="u-eu"
+      />,
+    );
+    expect(screen.getByText("Atendente · Andreia")).toBeInTheDocument();
+    unmount();
+    render(
+      <MessageBubble
+        message={msg({
+          id: "m-thamyres",
+          sent_via: "user",
+          sent_by_user_id: "u-thamyres",
+          sent_by_user_name: "Thamyres",
+        })}
+        viewerUserId="u-eu"
+      />,
+    );
+    expect(screen.getByText("Atendente · Thamyres")).toBeInTheDocument();
+  });
+
+  it("#4031: o AUTOR continua vendo 'Você' — o próprio nome não aparece", () => {
+    render(
+      <MessageBubble
+        message={msg({
+          sent_via: "user",
+          sent_by_user_id: "u-eu",
+          sent_by_user_name: "Marcos Vinicius",
+        })}
+        viewerUserId="u-eu"
+      />,
+    );
+    expect(screen.getByText("Você")).toBeInTheDocument();
+    expect(screen.queryByText(/Marcos/)).not.toBeInTheDocument();
+  });
+
+  it("#4031: sem nome no payload (linha antiga, lookup caído) o rótulo é só 'Atendente'", () => {
+    // O nome é cortesia; `sent_by_user_id` é a verdade. Sem ele o balão não
+    // pode quebrar nem inventar identidade.
+    render(
+      <MessageBubble
+        message={msg({ sent_via: "user", sent_by_user_id: "u-andreia", sent_by_user_name: null })}
+        viewerUserId="u-eu"
+      />,
+    );
+    expect(screen.getByText("Atendente")).toBeInTheDocument();
+  });
+
+  it("#4031: nome em branco cai no mesmo 'Atendente', sem ' · ' pendurado", () => {
+    render(
+      <MessageBubble
+        message={msg({ sent_via: "user", sent_by_user_id: "u-andreia", sent_by_user_name: "   " })}
+        viewerUserId="u-eu"
+      />,
+    );
+    expect(screen.getByText("Atendente")).toBeInTheDocument();
+    expect(screen.queryByText(/Atendente ·\s*$/)).not.toBeInTheDocument();
+  });
+
+  it("#4031: sent_by_user_id nulo com nome no payload NÃO vira nome de atendente", () => {
+    // Não existe linha de `messages` com nome e sem id; se existir, é dado
+    // inconsistente e o rótulo não afirma identidade nenhuma.
+    render(
+      <MessageBubble
+        message={msg({ sent_via: "user", sent_by_user_id: null, sent_by_user_name: "Andreia" })}
+        viewerUserId="u-eu"
+      />,
+    );
+    expect(screen.getByText("Atendente")).toBeInTheDocument();
+    expect(screen.queryByText(/Andreia/)).not.toBeInTheDocument();
+  });
+
+  it("#4031: nome comprido não estoura o balão — primeiro nome + corte por classe", () => {
+    // jsdom não mede layout: a prova aqui é de ESTRUTURA (o texto é o primeiro
+    // nome, e ele mora num `truncate`), não de pixel.
+    render(
+      <MessageBubble
+        message={msg({
+          sent_via: "user",
+          sent_by_user_id: "u-longo",
+          sent_by_user_name: "Maximiliano Bartholomeu da Conceição Albuquerque Nascimento",
+        })}
+        viewerUserId="u-eu"
+      />,
+    );
+    const rotulo = screen.getByText("Atendente · Maximiliano");
+    expect(rotulo).toBeInTheDocument();
+    expect(screen.queryByText(/Albuquerque/)).not.toBeInTheDocument();
+    expect(rotulo).toHaveClass("truncate");
+  });
+
+  it("#4031: recebida do cliente NÃO ganha rótulo de atendente, mesmo com nome no payload", () => {
+    render(
+      <MessageBubble
+        message={msg({
+          direction: "inbound",
+          sent_via: "user",
+          sent_by_user_id: "u-andreia",
+          sent_by_user_name: "Andreia",
+        })}
+      />,
+    );
+    expect(screen.queryByText(/Atendente/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Andreia/)).not.toBeInTheDocument();
+  });
+
+  it("#4031: a IA continua 'IA · Clara' — a equipe ganhou nome, a máquina não perdeu", () => {
+    render(
+      <MessageBubble message={msg({ sent_via: "ai", metadata: { ai_actor_name: "Clara" } })} />,
+    );
+    expect(screen.getByText("IA · Clara")).toBeInTheDocument();
+  });
+
   it("IA continua mostrando 'IA' (comportamento preservado)", () => {
     render(<MessageBubble message={msg({ sent_via: "ai" })} />);
     expect(screen.getByText("IA")).toBeInTheDocument();
@@ -277,14 +460,44 @@ describe("MessageBubble — rótulo de origem", () => {
     expect(screen.queryByText("Celular")).not.toBeInTheDocument();
   });
 
-  it("system leva 'Sistema' — a integração respondeu, mas não foi a IA", () => {
+  it("system sem nome de token leva 'Integração' — a integração respondeu, mas não foi a IA", () => {
     // Antes este caso exigia o CONTRÁRIO ("não inventa rótulo"), e estava certo
     // enquanto nenhuma linha gravava `system`. Desde a #866 o envio por token
     // grava esse valor: sem o ramo, a bolha voltava a omitir a autoria de quem
     // falou — e a tela lia como se tudo tivesse saído do CRM.
+    //
+    // #5160: o rótulo deixou de ser "Sistema" (que não dizia QUAL sistema).
+    // Sem nome gravado na linha — token antigo, revogado, leitura caída —, fica
+    // "Integração", que é o que `sent_via='system'` garante.
     render(<MessageBubble message={msg({ sent_via: "system" })} />);
-    expect(screen.getByText("Sistema")).toBeInTheDocument();
+    expect(screen.getByText("Integração")).toBeInTheDocument();
+    expect(screen.queryByText("Sistema")).not.toBeInTheDocument();
     expect(screen.queryByText("IA")).not.toBeInTheDocument();
+  });
+
+  it("#5160: system com o nome do token gravado mostra 'Integração · <nome>'", () => {
+    render(
+      <MessageBubble
+        message={msg({ sent_via: "system", metadata: { integration_actor_name: "ERP Externo" } })}
+      />,
+    );
+    expect(screen.getByText("Integração · ERP Externo")).toBeInTheDocument();
+  });
+
+  it("#5160: só `integration_actor_name` vale — apelido em metadata não vira nome", () => {
+    // O nome é escrito pelo HANDLER com a linha de `api_tokens`; metadata é
+    // entrada do cliente. Um token que mandasse o próprio nome no corpo não
+    // pode escolher como a chamada aparece na conversa (mesma lei do #3649).
+    render(
+      <MessageBubble
+        message={msg({
+          sent_via: "system",
+          metadata: { agent_name: "Forjado", token_name: "Forjado", sender_name: "Forjado" },
+        })}
+      />,
+    );
+    expect(screen.getByText("Integração")).toBeInTheDocument();
+    expect(screen.queryByText(/Forjado/)).not.toBeInTheDocument();
   });
 
   it("em nome de (#1613) nomeia a PESSOA e a integração, em vez de 'Sistema'", () => {
@@ -590,8 +803,9 @@ describe("MessageBubble — mensagem que falhou", () => {
  *
  * O corpo que veio do WhatsApp fica cru no banco (`@75235009282237`); quem
  * resolve é a tela, pela lista `metadata.mentions`. O que se mede aqui é a
- * EXIBIÇÃO: nome para quem está no CRM, número para quem não está, e cada
- * ocorrência pelo próprio LID.
+ * EXIBIÇÃO: nome do contato quando está no CRM, palavra do dicionário quando
+ * não está — e cada ocorrência pelo próprio LID. O LID cru não aparece, e o
+ * nome do AUTOR (`group_sender`) nunca vira rótulo de menção.
  */
 describe("MessageBubble — menções de grupo (#3566)", () => {
   it("menção a contato do CRM aparece com o NOME", () => {
@@ -608,7 +822,26 @@ describe("MessageBubble — menções de grupo (#3566)", () => {
     expect(screen.queryByText(/75235009282237/)).toBeNull();
   });
 
-  it("menção a desconhecido continua com o número — o comportamento de hoje", () => {
+  it("menção a desconhecido NÃO recebe o nome do autor (`group_sender`)", () => {
+    render(
+      <MessageBubble
+        message={msg({
+          direction: "inbound",
+          body: "oi @99887766554433",
+          metadata: {
+            mentions: [{ lid: "99887766554433", phone: null, name: null }],
+            group_sender: { name: "João do Grupo", phone: null, lid: "11111111111111" },
+          },
+        })}
+      />,
+    );
+    // O `group_sender` é quem ESCREVEU; o mencionado é outra pessoa.
+    expect(screen.getByText("oi @Participante")).toBeInTheDocument();
+    expect(screen.queryByText(/@João do Grupo/)).toBeNull();
+    expect(screen.queryByText(/99887766554433/)).toBeNull();
+  });
+
+  it("sem contato no CRM a bolha mostra a palavra do dicionário, não dígitos", () => {
     render(
       <MessageBubble
         message={msg({
@@ -618,7 +851,8 @@ describe("MessageBubble — menções de grupo (#3566)", () => {
         })}
       />,
     );
-    expect(screen.getByText("oi @99887766554433")).toBeInTheDocument();
+    expect(screen.getByText("oi @Participante")).toBeInTheDocument();
+    expect(screen.queryByText(/99887766554433/)).toBeNull();
   });
 
   it("duas menções no mesmo texto saem cada uma com o seu nome", () => {
@@ -642,5 +876,85 @@ describe("MessageBubble — menções de grupo (#3566)", () => {
   it("CONTROLE: mensagem sem menção é exibida byte a byte como veio", () => {
     render(<MessageBubble message={msg({ direction: "inbound", body: "bom dia, grupo", metadata: {} })} />);
     expect(screen.getByText("bom dia, grupo")).toBeInTheDocument();
+  });
+});
+
+/**
+ * MENSAGEM QUE SAIU POR MODELO: o balão diz qual modelo e mostra as opções que
+ * o cliente recebeu. Antes, só o corpo aparecia — quem lia a conversa não sabia
+ * que tinha saído por modelo, e a resposta do cliente ("Quero mudar algo")
+ * ficava solta, sem a pergunta que a originou.
+ */
+describe("mensagem enviada por modelo", () => {
+  it("⭐ mostra o selo com o nome do modelo e os botões, na ordem", () => {
+    render(
+      <MessageBubble
+        message={msg({
+          type: "template",
+          template_name: "confirmacao_de_entrega",
+          body: "Olá! Seu pedido sai hoje.",
+          metadata: { template_buttons: ["Sim, confirmo", "Quero mudar algo"] },
+        })}
+      />,
+    );
+    expect(screen.getByTestId("selo-do-modelo").textContent).toBe("Modelo do WhatsApp · confirmacao_de_entrega");
+    const opcoes = screen.getByRole("list", { name: "Opções enviadas ao cliente" });
+    expect(Array.from(opcoes.querySelectorAll("li")).map((li) => li.textContent)).toEqual([
+      "Sim, confirmo",
+      "Quero mudar algo",
+    ]);
+    expect(screen.getByText("Olá! Seu pedido sai hoje.")).toBeTruthy();
+  });
+
+  it("modelo sem botões gravados (envio antigo): o selo aparece, a lista não", () => {
+    render(<MessageBubble message={msg({ type: "template", template_name: "lembrete", metadata: {} })} />);
+    expect(screen.getByTestId("selo-do-modelo")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Opções enviadas ao cliente" })).toBeNull();
+  });
+
+  it("texto comum não ganha selo nem opções — mesmo com botões no metadata", () => {
+    render(<MessageBubble message={msg({ metadata: { template_buttons: ["X"] } })} />);
+    expect(screen.queryByTestId("selo-do-modelo")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Opções enviadas ao cliente" })).toBeNull();
+  });
+});
+
+/**
+ * #5302 — A nota de voz da IA mostra o texto uma vez só.
+ *
+ * O envio da voz grava o texto falado no `body` e o texto original como
+ * transcrição (`media_derived_text`, já `ready`). O balão mostrava os dois.
+ * Com a transcrição na tela, o corpo não se repete — vale também para as
+ * notas já gravadas. Sem transcrição pronta, o corpo continua sendo o texto.
+ */
+describe("MessageBubble — nota de voz da IA (#5302)", () => {
+  const notaDeVoz = (over: Partial<Message> = {}) =>
+    msg({
+      type: "audio",
+      sent_via: "ai",
+      media_url: "/api/v1/media/m1",
+      media_storage_path: "p1",
+      media_mime: "audio/ogg",
+      media_derived_status: "ready",
+      media_derived_text: "Texto original 🎉",
+      body: "texto falado já limpo",
+      ...over,
+    });
+
+  it("mostra a transcrição e não repete o corpo embaixo", () => {
+    render(<MessageBubble message={notaDeVoz()} />);
+    expect(screen.getByTestId("transcricao-de-audio")).toHaveTextContent("Texto original 🎉");
+    expect(screen.queryByText("texto falado já limpo")).toBeNull();
+  });
+
+  it("nota já gravada com os dois textos iguais: o texto aparece uma vez", () => {
+    render(<MessageBubble message={notaDeVoz({ body: "Oi, tudo bem?", media_derived_text: "Oi, tudo bem?" })} />);
+    expect(screen.getAllByText("Oi, tudo bem?")).toHaveLength(1);
+  });
+
+  it("controle — sem transcrição pronta, o corpo continua sendo o texto do balão", () => {
+    render(<MessageBubble message={notaDeVoz({ media_derived_status: "failed", media_derived_text: null })} />);
+    expect(screen.getByText("texto falado já limpo")).toBeInTheDocument();
+    expect(screen.queryByTestId("transcricao-de-audio")).toBeNull();
   });
 });

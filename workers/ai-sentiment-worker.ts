@@ -24,7 +24,7 @@ import { z } from "zod";
 
 import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { resolverAgenteDaConversa } from "@/lib/ai/agents/agente-da-conversa";
-import { agenteAtende, precisaRecuperarLegado } from "@/lib/ai/agents/no-ar";
+import { agenteElegivelParaConversa } from "@/lib/ai/agents/no-ar";
 import { podeGastarComIa } from "@/lib/ai/budget/pode-gastar";
 import { computeCost } from "@/lib/ai/cost";
 import { avisarNaCentral, fecharAvisoDoJev } from "@/lib/ai/decisao/aviso";
@@ -37,7 +37,10 @@ import { avisarAEquipe, TAREFAS_DOS_PEDIDOS, type PedidosObservados } from "@/li
 import { estadoEfetivoDaTarefa, TAREFA_DO_CLIMA } from "@/lib/ai/decisao/tarefas";
 import { codigoDoErroDoJev } from "@/lib/ai/decisao/textos";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
-import { ttlDaAutorizacaoMs, type DecisaoDeElegibilidade } from "@/lib/ai/elegibilidade/gate";
+import {
+  ttlDaAutorizacaoMs,
+  type DecisaoDaConversa,
+} from "@/lib/ai/elegibilidade/gate";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { logInvocation, type LogInvocationInput } from "@/lib/ai/log-invocation";
@@ -146,7 +149,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
     // ninguém consome — conversa com uma pessoa, silenciada, contato passado a
     // humano, trava da lista. Fail-closed: erro de leitura → pula.
     const convIdParaGate = conversationId ?? (message.conversation_id as string | null);
-    let elegib: DecisaoDeElegibilidade | null = null;
+    let elegib: DecisaoDaConversa | null = null;
     if (convIdParaGate) {
       try {
         elegib = await decidirElegibilidadeDaConversaViaSupabase(admin, {
@@ -162,6 +165,26 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
         return { skipped: true, reason: "elegibilidade_indeterminada" };
       }
     }
+
+    // ── Guard: contato da EQUIPE (#3534) ──────────────────────────────────
+    //
+    // A régua de equipe (`settings.crm.team_contact_tags`) significa
+    // "atende, mas não repassa sozinho". Ela NÃO entra no `!permite` acima: o
+    // contato é elegível de propósito (o agente fala com o sócio como colega, e
+    // isso já é o comportamento do turno). O que este worker não pode fazer
+    // para ele é ABRIR PASSAGEM — `ai.sentiment_alert` vira
+    // `triggerHandoff('low_sentiment')`, que silencia a conversa em
+    // `bot_silenced_until='infinity'` e manda "já acionei o time" para quem É o
+    // time. Medir e registrar continua valendo: a nota entra em
+    // `messages.metadata` como para qualquer conversa, e o cartão do clima
+    // segue medindo. Só o repasse automático não sai.
+    const contatoDaEquipe = elegib?.contatoDaEquipe === true;
+    // Os pedidos do cliente também não se aplicam a quem É a equipe: "pediu
+    // para falar com uma pessoa" e "pare de me mandar mensagens" são pedidos de
+    // CLIENTE, e o aviso resultante seria ruído sobre o próprio dono. Não é
+    // repasse (os pedidos abrem item na Central, não silenciam), mas é o mesmo
+    // princípio: para a equipe, o medidor não chama ninguém.
+    const pedidosParaEsteContato = pedidosRodam && !contatoDaEquipe;
 
     // ── Qual agente atende ESTA conversa? ─────────────────────────────────
     //
@@ -199,7 +222,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
     const { data: candidatos } = await admin
       .from("ai_agents")
       .select(
-        "id, config, kind, is_active, paused_at, published_version_id, archived_at, priority, created_at",
+        "id, config, kind, channel, is_active, paused_at, published_version_id, archived_at, priority, created_at",
       )
       .eq("organization_id", event.organization_id)
       .is("archived_at", null);
@@ -211,7 +234,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
     // equipe já respondia pelo celular. Medido numa VPS em set/2026: 3 avisos
     // assim com os três agentes pausados, e o classificador seguia cobrando
     // cada mensagem recebida. Mesma régua de `resolverAgenteDaConversa`.
-    if (!(candidatos ?? []).some((c) => agenteAtende(c) || precisaRecuperarLegado(c))) {
+    if (!(candidatos ?? []).some(agenteElegivelParaConversa)) {
       return { skipped: true, reason: "nenhum_agente_no_ar" };
     }
 
@@ -245,7 +268,9 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
     );
 
     // Sem IA de linguagem e sem o Jev, não há quem meça nem o que perguntar.
-    if (!resolvido && climaDoJev === "desligada" && !pedidosRodam) {
+    // Para contato da equipe, `pedidosParaEsteContato` já é `false`: nada a
+    // fazer neste worker.
+    if (!resolvido && climaDoJev === "desligada" && !pedidosParaEsteContato) {
       return { skipped: true, reason: "ai_gateway_key_missing" };
     }
 
@@ -313,7 +338,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
     // dreno não segue com ela ainda no ar. Nunca rejeita. O aviso de "Avisar a
     // equipe" sai no `finally`, depois de se saber o que o clima fez e de reler
     // a conversa (`aConversaAgora`).
-    const pedidos: Promise<PedidosObservados | null> = pedidosRodam
+    const pedidos: Promise<PedidosObservados | null> = pedidosParaEsteContato
       ? perguntarOsPedidosDoCliente(admin, {
           organizationId: event.organization_id,
           messageId,
@@ -460,7 +485,12 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
       } else {
         // O Jev ligado, com chave, e sem resposta: quem mede é a reserva.
         const reserva = clima !== null && !clima.ok && clima.motivo !== "sem_credencial";
-        const origem = reserva ? ({ origem_da_escolha: "reserva_do_jev" } as const) : {};
+        const origemResolvida = origemDaResolucao(resolvido.origem);
+        const origem = reserva
+          ? ({ origem_da_escolha: "reserva_do_jev" } as const)
+          : origemResolvida
+            ? ({ origem_da_escolha: origemResolvida } as const)
+            : {};
         const inicio = Date.now();
         let medido: Awaited<ReturnType<typeof classificarComLlm>> | null = null;
         let erroDaIa: unknown = null;
@@ -479,9 +509,10 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
           // sempre mediu no lugar dele", e aqui ela não mediu. Quando o Jev já
           // tinha medido (observação), leva `jev_cobriu` — a tela não mostra a
           // consequência de um clima que foi medido.
+          const origemDoErro = clima?.ok ? ("jev_cobriu" as const) : origemResolvida;
           logInvocation({
             ...comum,
-            ...(clima?.ok ? ({ origem_da_escolha: "jev_cobriu" } as const) : {}),
+            ...(origemDoErro ? { origem_da_escolha: origemDoErro } : {}),
             // O provedor EFETIVO do binding — sem ele, o palpite por barra
             // carimbaria `openrouter` num id de modelo de provedor personalizado
             // (issue #3098).
@@ -571,7 +602,10 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
       }
 
       // ── Emit alert if below threshold ────────────────────────────────────
-      if (decisao.score < threshold) {
+      // #3534: o contato da equipe é medido e registrado, mas o alerta não sai
+      // — é ele que dispara o handoff e o silêncio. O limiar não muda; o que
+      // muda é que, para este contato, ninguém é "acionado".
+      if (decisao.score < threshold && !contatoDaEquipe) {
         const { error: emitErr } = await admin.rpc(
           "emit_event" as never,
           {
@@ -669,6 +703,23 @@ async function classificarComLlm(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Traduz a origem que `resolverModeloDoPonto` devolve para o vocabulário de
+ * `llm_calls.origem_da_escolha`. Sem ela, a linha do clima saía sem origem e o
+ * aviso de saldo não tinha como saber que o ponto já usava outro provedor (#5572).
+ * `padrao` é "a chave da instalação atendeu", não "o padrão da organização": o
+ * provedor dela pode diferir do ponto mesmo com o binding ligado, e por isso ganha
+ * origem própria, que o aviso de saldo não descarta.
+ */
+function origemDaResolucao(
+  origem: "binding" | "credencial_da_organizacao" | "padrao" | undefined,
+): "binding" | "padrao_da_organizacao" | "chave_da_instalacao" | undefined {
+  if (origem === "binding") return "binding";
+  if (origem === "credencial_da_organizacao") return "padrao_da_organizacao";
+  if (origem === "padrao") return "chave_da_instalacao";
+  return undefined;
 }
 
 /**
