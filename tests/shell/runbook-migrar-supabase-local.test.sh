@@ -90,6 +90,11 @@ if grep -E 'storage-nuvem' "$TMP/todos.sh" | grep -vqE '(\$HOME|~)/storage-nuvem
   falha "storage-nuvem aparece num bloco sem \$HOME/ (dentro do clone)"
 fi
 
+# 9b. O roteiro não rodou numa VPS (#5462). O aviso só sai de propósito, junto
+#     da prova ponta a ponta — nunca por acidente numa edição do texto.
+grep -q 'não foi executado de ponta a ponta' "$DOC" \
+  || falha "o aviso 'ainda não foi executado de ponta a ponta numa VPS' sumiu do topo do runbook"
+
 # 10 e 11. load_env faz `export` de cada chave, e o load_env de um processo
 #    filho só sobrescreve as chaves que EXISTEM no arquivo. Apagar a linha do
 #    .env não basta: a sessão que já leu o .env continua com o valor e o passa

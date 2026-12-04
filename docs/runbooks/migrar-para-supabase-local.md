@@ -15,6 +15,24 @@ as tabelas de `public` e para se houver alguma).
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o
 kit já tem. Cada passo diz o que conferir antes de seguir.
 
+> **⚠ Este roteiro ainda não foi executado de ponta a ponta numa VPS.** Cada comando foi conferido
+> contra o kit (as funções do `_common.sh`, o `install-single-server.sh`, o `restore.sh` e o
+> `backup.sh`), mas nenhum rodou numa instalação com dados. Faltam provar, numa VPS com um projeto
+> da nuvem que tenha dados:
+>
+> - o passo 2 com o `.env` do Supabase montado à mão (o `setup.sh` na versão fixada e o
+>   `dc_supabase up -d --wait`);
+> - o passo 4, o `restore.sh` de um dump da **nuvem** no Supabase local (pela role `postgres`);
+> - o `update.sh --force --to` do passo 5, logo depois do restore;
+> - o passo 6, a subida dos anexos com `x-upsert` sobre as linhas que o dump trouxe;
+> - os comandos de Storage da CLI (passos 1.2 e 1.5) e o tempo da janela de manutenção;
+> - a volta atrás (passo 8) e o [recomeço do Supabase local](#recomeçar-só-o-supabase-local).
+>
+> Por isso, **não apague o projeto da nuvem** até o passo 7 conferir tudo e a equipe trabalhar uns
+> dias no Supabase local: enquanto ele existir, o passo 8 volta sem perder nada. Se você rodou este
+> roteiro, conte na issue [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433) o que
+> funcionou e o que não.
+
 **Neste runbook:** [0. Antes de começar](#0-antes-de-começar) ·
 [1. Backup e cópia dos anexos da nuvem](#1-backup-e-cópia-dos-anexos-da-nuvem) ·
 [2. Subir o Supabase local sem o install.sh](#2-subir-o-supabase-local-sem-o-installsh) ·
@@ -307,6 +325,13 @@ Se a conferência **não fechar** (linhas `FALTA` ou `DIFERENTE`), o banco local
 o `restore.sh` não roda de novo por cima. Siga a mensagem que ele imprimir e
 [recomece o Supabase local](#recomeçar-só-o-supabase-local) antes de tentar outra vez.
 
+**Se a linha que não fecha é `auth.users`**, ou se no meio da saída aparece
+`column ... does not exist` numa tabela de `auth`, recomeçar **não** conserta: o mesmo dump falha
+do mesmo jeito. A causa provável — **hipótese, não medida** — é o login (o schema `auth`) do projeto
+da nuvem estar numa versão mais nova que a do Supabase local que o kit fixa. Nesse caso, pare aqui e
+[volte à nuvem pelo passo 8](#8-voltar-atrás): a nuvem não foi tocada e não perde nada. Conte o erro
+na issue [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
+
 ## 5. Religar o CRM com o overlay
 
 Com `SINGLE_SERVER=1` no `.env`, o kit sobe o CRM com o `docker-compose.single-server.yml` (rede do
@@ -363,7 +388,11 @@ pg_container postgres:17-alpine psql "$(url_do_schema)" -c "select bucket_id, co
 curl -s "https://${DOMAIN}/auth/v1/settings" -H "apikey: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}" | jq '{disable_signup, external}'
 ```
 
-- A contagem por bucket tem de bater com a do passo 1.5.
+- A contagem por bucket tem de bater com a do passo 1.5. Se ela fica **abaixo** e o passo 6
+  repete `FALHOU:` para os mesmos arquivos, a causa provável — **hipótese, não medida**, como a do
+  `auth.users` no passo 4 — é o Storage da nuvem estar numa versão mais nova que a do Supabase
+  local. Não reabra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e conte na issue
+  [#5433](https://github.com/melgarafael/DeskcommCRM/issues/5433).
 - Entre no CRM com o **seu e-mail e a sua senha de sempre**; abra uma conversa com foto e um lead
   com anexo; confira que o WhatsApp está conectado e que uma mensagem nova chega.
 - Mais SQL de conferência, se precisar: [`rodar-sql-na-vps.md`](rodar-sql-na-vps.md).
