@@ -8,6 +8,169 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.135.0] — 2026-12-04
+
+### Adicionado
+
+- **A busca do Inbox encontra o texto de qualquer mensagem da conversa** Antes, a busca do Inbox olhava o nome e o telefone do contato e só a última mensagem de cada conversa. Uma palavra dita no começo de uma conversa longa não aparecia.
+
+  Agora a busca também procura no texto de todas as mensagens. A conversa encontrada aparece na lista com a linha "Encontrado numa mensagem anterior" e o trecho que casou, com a palavra em destaque. Ao clicar, a conversa abre com a busca interna já no termo. O campo de busca passa a dizer "Buscar por nome, telefone ou texto das mensagens…".
+
+  A busca respeita o que cada pessoa pode ver: um atendente não encontra pelo texto uma conversa que não consegue abrir. Mensagens ocultas, revogadas e anonimizadas ficam de fora.
+
+  Limites desta versão:
+
+  - cada busca traz no máximo 40 conversas encontradas pelo texto das mensagens (as de mensagem mais recente);
+  - o termo precisa ter ao menos uma palavra de 3 letras para procurar no texto das mensagens;
+  - anexos e áudios transcritos não entram;
+  - no texto das mensagens a busca ainda diferencia acento ("orcamento" não acha "orçamento").
+
+  Na atualização, o índice novo trava a gravação de mensagens por alguns segundos enquanto é criado (cerca de 2 segundos para cada 200 mil mensagens).
+
+  Crédito: @webtecnica (#4449, issue #1355).
+
+- **Com mais de um número, cada um tem a sua cor no rótulo do canal** Quando a organização tem mais de um número conectado, o rótulo que diz por onde a conversa entrou ganha uma cor fixa para cada número. A cor aparece na lista da Inbox, no cabeçalho da conversa, no seletor "Todos os números" e no card do funil, e é a mesma em todas essas telas. O nome do número continua escrito no rótulo, então a cor só reforça. Com um número só, nada muda. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#5500), a partir da issue #5469 de @niluzz.
+
+- **O atendente pode receber conversa online a qualquer hora, sem mexer na jornada da Agenda** Em Equipe › Atendimento, cada atendente ganha, embaixo da jornada, a chave "A qualquer hora". A jornada de horários continua servindo às visitas da Agenda, e o roteamento (rodízio e passagem da IA para a equipe), a etiqueta "De plantão" e os avisos de mensagem nova deixam de olhar essa jornada para quem ligar a chave. É para quem atende cliente por mensagem fora do expediente das visitas, como na venda de imóveis. A chave "Disponível" continua mandando: desligada, a pessoa não recebe nada. A chave vem desligada, então ninguém muda de comportamento na atualização, e a migration só acrescenta uma coluna (e faz a chave acordar o rodízio, como já fazia a jornada). A API de disponibilidade e a ferramenta `crm_list_available_attendants` passam a devolver `online_any_time`. Crédito: @xofrd.
+
+### Alterado
+
+- **Os contêineres do compose sobem sem ganhar privilégio depois de iniciados, e os serviços Node e o agendador sem capability que não usam** Todo serviço do `docker-compose.prod.yml` passa a subir com `no-new-privileges`: nenhum processo
+  dentro do contêiner ganha dono novo por setuid/setgid ou file-capability no `exec`. É a trava que
+  transforma "binário auxiliar com bit setuid" em caminho morto.
+
+  Os três serviços que rodam Node (`app`, `worker`, `voice-agent`) recebem também `cap_drop: [ALL]` —
+  nenhum deles abre porta privilegiada nem usa capability alguma. O `scheduler` recebe `cap_drop: [ALL]`
+  com uma exceção, `cap_add: [SETGID]`: ele não é Node, é o `crond` rodando como root, que chama
+  `setgroups` antes de cada rotina. Sem essa capability ele seguiria vivo, com o healthcheck verde, e não
+  rodaria rotina nenhuma (envio agendado, follow-up, retenção). O `caddy` fica **fora** do `cap_drop`
+  porque precisa de `NET_BIND_SERVICE` para abrir 80/443; o `asterisk` fica fora porque não foi medido
+  com o drop. `waha`, `redis`, `srh` e `wacalls` ficam com a trava e sem o `cap_drop`, pelo mesmo motivo.
+
+  Nada muda para quem opera: sem migração, sem reinício extra, sem configuração nova. O que muda é o que
+  acontece se um processo do contêiner for comprometido.
+
+  O teste `tests/shell/endurecimento-do-compose.test.sh` é a catraca: ele conta os serviços e exige a
+  trava em todos, então **serviço novo que nascer sem endurecimento reprova o CI**. Também reprova pôr
+  `cap_drop` no `caddy` ou no `asterisk`, tirar a `SETGID` do `scheduler` ou dar a ele qualquer outra
+  capability — que é o que evita o endurecimento se perder na próxima revisão.
+
+- **Inbox no computador mostra lista, conversa e painel com pesos diferentes na tela** No computador, as três colunas da Inbox (lista, conversa e painel do contato) nasciam iguais:
+  mesmo fundo, mesmo peso, mesma densidade — quem abre a tela não tem para onde olhar.
+  Agora cada coluna declara o papel que tem no desenho: a lista fica mais densa, a conversa é a
+  superfície dominante e o painel do contato fica um degrau abaixo, com a conversa ocupando a maior
+  trilha da grade (cerca de 1,4× a maior lateral numa tela de 1280px). O botão "Iniciar conversa" deixa de ser uma faixa
+  de largura toda, e os controles de seleção em lote só aparecem no hover, no foco ou no toque.
+
+  No celular as telas continuam no mesmo lugar; a lista ganha o mesmo fundo levemente rebaixado e cartões um pouco mais baixos.
+
+  Não exige ação de quem opera: é a aparência da Inbox no computador, sem mudança de dado,
+  permissão ou configuração.
+
+  Refs #5472.
+
+### Corrigido
+
+- **O áudio do cliente que é transcrito depois da espera agora recebe resposta** Quando a transcrição de um áudio do cliente demorava mais que a espera do agente (120 segundos), o agente respondia que não conseguia ouvir o áudio e, quando a transcrição ficava pronta minutos depois, nada mais acontecia: a pergunta do áudio ficava sem resposta. Agora, quando a transcrição fica pronta, o agente responde ao conteúdo do áudio uma vez. Ele não responde se uma pessoa da equipe assumiu a conversa ou já respondeu, se a conversa foi encerrada, ou se o cliente mandou outra mensagem depois do áudio. Nesse último caso, quem responde é o turno da mensagem nova, e ele só leva o áudio em conta se a transcrição já estiver pronta quando ele roda. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#5488), a partir da issue #5309.
+
+- **O passo de áudio do fluxo deixa de ser adiado por "mensagem repetida" por causa de um texto que não é enviado** Num fluxo com vários passos de áudio, a trava de mensagem repetida comparava o texto do passo, que não chega ao cliente: o áudio sai como mensagem de voz, sem legenda. Áudios diferentes com o mesmo texto eram adiados e, depois de três adiamentos, a sequência encerrava. Agora, no passo de áudio, a trava compara o arquivo de áudio. Áudios diferentes saem. O mesmo áudio enviado repetidas vezes pelo mesmo número continua sendo barrado, como qualquer mensagem repetida em massa. Texto, imagem, vídeo e documento seguem a regra de antes, porque nesses o texto vai junto. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#5496), a partir da issue #5475.
+
+- **O módulo conectado passa a escrever nas áreas em que a organização consentiu** Um módulo conectado com consentimento de escrita numa área recebia "sem permissão" em toda escrita,
+  porque o token dele nunca carrega o escopo de escrita. Agora a escrita vale nas áreas e no modo que
+  a organização consentiu, com uma pessoa real no contexto e o papel dela respeitado. Fora do
+  consentido continua recusada, e as recusas de módulo na decisão de acesso ficam registradas na
+  auditoria com o motivo. Nada a fazer na atualização. Crédito: @webtecnica.
+
+- **No modo de leitura direta, o material que o agente lê passa a sustentar o preço e as condições que ele repete ao cliente** Com o conhecimento em leitura direta, sem busca por embedding, o agente abre o material inteiro para responder. O texto lido não contava como prova para a trava de promessa: preço, datas e condições escritos no próprio material eram vetados como promessa sem lastro, e o turno podia terminar sem resposta ao cliente. Agora o material lido conta como prova, com a mesma regra da busca: só material ligado ao agente, de um tipo que pode provar oferta, e com texto. Material com mais de cerca de 4 mil caracteres continua fora da prova, inteiro, para que nenhuma ressalva do fim seja cortada. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#5519), a partir da issue #5516.
+
+- **O Quadro da agenda mostra só quem atende o tipo de agendamento escolhido** Com um tipo de agendamento escolhido em "Horários livres de", a visão Quadro da agenda passa a desenhar uma linha só para os profissionais habilitados nesse tipo (Configurar tipo › Opções adicionais › Profissionais habilitados). Antes, ela desenhava uma linha para cada membro da organização, e numa empresa com vendas e pós-venda juntas o quadro da oficina mostrava vendedores, gerente e administradores. Sem tipo escolhido, ou com um tipo sem ninguém habilitado, o quadro segue com todos. A regra de só oferecer o Quadro com dois ou mais profissionais passa a contar a lista filtrada. A grade de Dia, Semana e Mês não muda. A resposta de GET /api/v1/agenda/tipos ganha o campo `professionals` em cada tipo. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#5518), pedido na #5291.
+
+- **Com "Continuar a conversa ao devolver" ligada, o agente responde à mensagem que o cliente mandou durante a pausa** Quando o cliente escrevia com a conversa pausada (passagem para humano ou equipe respondendo pelo aparelho) e a equipe clicava em "Devolver ao automático" sem responder, ninguém respondia a essa mensagem até o cliente escrever de novo. Com a opção "Continuar a conversa assim que a equipe devolver ao automático" ligada no agente, a devolução agora põe na fila a resposta à mensagem que ficou pendente, como se ela tivesse acabado de chegar. Mensagens com mais de 24 horas não são respondidas, e o evento da devolução registra o motivo `pendencia_antiga`. Com a opção desligada (o padrão), nada muda.
+
+  Relatado na comunidade.
+
+- **A sincronização do feed do catálogo para de baixar as mesmas fotos e de dar como sem estoque o item que veio sem quantidade** Quando o feed não muda, a sincronização deixa de baixar e regravar as fotos dos produtos a cada rodada: o produto conta como inalterado e o bucket não ganha uma cópia nova por foto. Trocar a ordem das fotos (a capa) reaproveita os arquivos já guardados, e só a foto nova é baixada. Na primeira rodada depois de atualizar, as fotos que o feed gravou antes são baixadas mais uma vez; daí em diante ficam. Uma imagem trocada mantendo a mesma URL não é percebida: para trocar a foto, publique-a com outro endereço.
+
+  O produto que o feed cria sem quantidade nasce sem controle de estoque, e a busca do agente deixa de dizer que ele está sem estoque. Quantidade zero enviada pelo feed continua valendo zero. Quando o feed passa a mandar a quantidade de um item que nasceu sem ela, o controle de estoque é ligado. Os produtos que já existem não mudam: o feed sem quantidade não mexe no estoque deles.
+
+  Crédito: @samirhvbr, que relatou e mediu os dois casos.
+
+- **Pagamento manual mostra o dia certo do fim e o card diz até quando está pago** No card **Cobrança** de uma empresa que paga por transferência ou Pix, o aviso do pagamento registrado passa a mostrar o dia do calendário em que o período termina: um pagamento em 03/12 num plano mensal diz «vale até 03/01/2027», não «02/01/2027». Depois de recarregar, o card mostra **Pago até** com essa data e deixa de exibir **Teste grátis até** ao lado de **Em dia**. Nenhuma permissão, dado gravado ou rotina de operação muda.
+
+  Contribuição de @yunshu0909, a partir da issue #5613.
+
+- **A IA não diz mais que uma data está reservada quando a data pedida já passou** Quando o cliente falava só o dia e o mês de uma data do ano seguinte (por exemplo "09/01", dito em dezembro), a IA podia consultar a agenda com o ano errado, no passado, receber uma lista vazia e responder que a data estava "reservada por outro cliente". Agora a consulta de horários avisa a IA que a data já passou, diz qual é a data de hoje no fuso da agenda e sugere a próxima vez que aquele dia chega. O aviso também vale na consulta que já marca o horário. O bloco de data e hora que a IA recebe em cada conversa passa a dizer que uma data dita só com dia e mês é a próxima vez que ela chega. Nenhuma ação é necessária na atualização.
+
+  Relatado na comunidade (#5620).
+
+- **Equipe › Atendimento mostra as opções do modo de roteamento no idioma da tela** Em Equipe › Atendimento, o seletor "Modo de roteamento" montava as opções a partir de uma lista em
+  português e não as passava pelo dicionário. Com a tela em espanhol, "Manual (atendente puxa da
+  fila)" continuava em português — e as outras duas opções também.
+
+  Agora as três seguem o idioma da tela pelo dicionário, que já tinha as frases: em espanhol o seletor
+  mostra "Manual (el asesor toma de la cola)", "Rotación (distribución automática)" e "Menor carga
+  (quien tiene menos conversaciones)". Em português nada muda.
+
+  Nada muda em quem já opera uma instalação: é só o texto da tela.
+
+  Contribuição de @yunshu0909, a partir da issue #5625.
+
+- **Falar de «atendimento humano» sem pedir uma pessoa não passa mais a conversa para a Fila** O lead que só descrevia o próprio atendimento («no momento estamos com o atendimento humano, nos
+  horários mais tranquilos») tinha a conversa passada para humano na hora, antes do agente ler a
+  mensagem: recebia o aviso de passagem e a conversa ia para a Fila.
+
+  Agora a expressão «atendimento humano» só passa a conversa sozinha quando vem como pedido
+  («quero/preciso de atendimento humano», «me passa pro atendimento humano», «tem atendimento
+  humano?», ou a mensagem que é só «Atendimento humano»). Quando ela aparece solta, o agente lê a
+  mensagem e decide se chama alguém. Os outros pedidos («quero falar com um atendente», «me passa
+  para uma pessoa») continuam passando como antes.
+
+  Relatado na comunidade, a partir da issue #5631.
+
+- **Painel da plataforma › Usuários: o texto-guia do filtro de papel passa pelo dicionário do idioma** O texto-guia (placeholder) do filtro de papel em Usuários, no painel da plataforma, estava fixo em inglês como "Role". Agora ele usa o dicionário do idioma ativo: "Papel" em português e "Rol" em espanhol. Hoje esse texto não aparece na tela, porque o filtro começa em «Todos os roles»; a correção vale para o dia em que o filtro começar vazio.
+
+  Nada muda em quem já opera uma instalação.
+
+  Contribuição de @arpitgoswami, a partir da issue #5641.
+
+- **Painel da plataforma › detalhe da Auditoria mostra "Quem fez" no idioma da tela** No detalhe de um registro da Auditoria no painel da plataforma, o título do cartão de quem realizou
+  a ação aparecia fixo em inglês como "Actor", mesmo com a tela em português ou espanhol.
+
+  Agora o título usa o dicionário do idioma ativo: exibe "Quem fez" em português e "Quién lo hizo" em
+  espanhol, mantendo "Tenant" como está.
+
+  Nada muda em quem já opera uma instalação: é apenas o texto exibido na tela.
+
+  Contribuição de @starflowerH, a partir da issue #5642.
+
+- **O limite de 10 respostas do TikTok vale mesmo quando dois envios saem ao mesmo tempo** No TikTok a empresa pode mandar no máximo 10 mensagens depois da última do cliente. Se duas pessoas (ou a IA e a equipe) respondessem no mesmo segundo, as duas viam "9 usadas", as duas passavam, e a 11ª voltava como erro sem explicação. Agora o banco confere o limite na hora de gravar a mensagem e a pessoa vê o aviso em português, a mesma recusa de antes. Atualiza o banco sozinho; não há nada a fazer na atualização.
+
+- **A agenda usa a primeira ocorrência da hora repetida no fim do horário de verão** Em fusos como o de Lisboa, a agenda podia atrasar o início de um compromisso importado do Google quando a hora vinha sem deslocamento e o relógio passava por ela duas vezes. Agora um evento das 01h30 às 02h30 nessa madrugada ocupa todo o período, desde a primeira vez que o relógio marca 01h30.
+
+- **A atividade da automação indica quando o servidor de e-mail recusou o destinatário** Quando o servidor de e-mail recusa o endereço de destino, a atividade da automação orienta a conferir o destinatário. Antes, a tela mandava alterar o remetente da instalação mesmo quando o problema era uma caixa de destino inexistente. A orientação para conferir o remetente continua aparecendo quando o servidor recusa o endereço de envio.
+
+- **O cabeçalho do agente de voz cabe na tela do celular com qualquer nome** Na tela de um agente de voz, o nome do agente e os botões «Descartar» e «Salvar» ficavam numa linha só que não encolhia. Com um nome comprido, num celular estreito, a página passava a rolar para o lado. Agora o nome quebra em mais de uma linha e os botões descem para a linha de baixo quando não cabem. No computador, o cabeçalho continua igual.
+
+- **Exportações parciais de contatos ficam identificadas no nome do arquivo** Se os filtros selecionarem mais de 10.000 contatos, o arquivo CSV ou vCard baixado passa a ter `-parcial` no nome. Para obter os demais contatos, refine os filtros e exporte novamente. Uma seleção de até 10.000 contatos continua com o nome habitual.
+
+- **Faturamento identifica os clientes que mais gastaram mesmo com mais de 100 contatos** Em **Faturamento → Clientes que mais gastaram**, cada moeda mostra os nomes dos clientes do período, mesmo quando esses clientes estão fora da primeira página da lista de contatos. Antes, um cliente com nome cadastrado podia aparecer como **Sem nome**.
+
+- **A prévia da importação de empresas e pessoas não falha mais em planilha grande com e-mail comprido** Em **Importações**, a prévia confere o arquivo contra a base consultando e-mails, celulares e CNPJs em lotes fixos de 200 valores. Com e-mail de empresa (cerca de 40 caracteres) um lote desses passava de 9 KB de endereço, acima dos 8 KB que o gateway aceita, e a prévia de uma planilha grande caía com "URI too long". Agora cada consulta é montada pelo tamanho, com o mesmo cuidado que a conferência dos telefones extras já tinha: o lote fecha antes de passar do limite e nenhum valor fica sem ser conferido. Nada muda na tela nem no resultado da prévia. Crédito: @xofrd.
+
+- **Duas instalações na mesma VPS atrás do mesmo Traefik deixam de derrubar uma à outra** As rotas do Traefik tinham nome fixo (`deskcomm`, `deskcomm-http`, `deskcomm-waha-block`, `deskcomm-supabase` e a do aviso de manutenção). Com duas instalações na mesma VPS, por exemplo uma por cliente atrás do Traefik da Hostinger, as duas declaravam as mesmas rotas, o Traefik acusava "defined multiple times" e os dois domínios respondiam 404.
+
+  Agora o nome das rotas sai do nome do projeto de cada instalação (o nome da pasta, ou `COMPOSE_PROJECT_NAME`). Quem quiser escolher o nome pode pôr `TRAEFIK_ROTA` no `.env`. Instalação única não precisa fazer nada: a próxima atualização recria o app com os rótulos novos.
+
 ## [1.134.0] — 2026-12-04
 
 ### Adicionado
@@ -20580,7 +20743,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.134.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.135.0...HEAD
+[1.135.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.134.0...v1.135.0
 [1.134.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.133.0...v1.134.0
 [1.133.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.132.0...v1.133.0
 [1.132.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.131.0...v1.132.0
