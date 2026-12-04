@@ -309,7 +309,10 @@ export function ConversationListItem({
   return (
     <div
       className={cn(
-        "relative flex w-full items-start border-b border-border/70",
+        // `group/linha`: a caixa de seleção só aparece com o ponteiro sobre o
+        // cartão, com foco de teclado dentro dele, ou marcada (#5472). Ver a
+        // classe da própria caixa para as saídas de teclado e de toque.
+        "group/linha relative flex w-full items-start border-b border-border/70",
         selecionado && "bg-accent-soft",
       )}
     >
@@ -328,7 +331,16 @@ export function ConversationListItem({
           data-testid={`selecao-em-lote-${conversation.id}`}
           onClick={() => onAlternarSelecao(conversation.id)}
           className={cn(
-            "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-colors",
+            "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
+            // SÓ AO PASSAR O PONTEIRO (#5472): a caixa em todo cartão dava à
+            // coluna da lista o mesmo peso de formulário da conversa. Três
+            // saídas para não esconder função de ninguém — foco de teclado
+            // (`focus-visible`), toque (`pointer-coarse`: sem ponteiro de
+            // mouse, celular e tablet) e seleção em curso (alguma conversa
+            // marcada mostra todas as caixas). `opacity` e não `hidden`: o Tab
+            // continua chegando nela.
+            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
+            selecionado && "opacity-100",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             selecionado
               ? "border-accent bg-accent text-accent-foreground"
@@ -343,7 +355,7 @@ export function ConversationListItem({
         data-conversation-id={conversation.id}
         onClick={() => onSelect(conversation.id)}
         className={cn(
-          "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-elevated",
+          "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-surface-elevated",
           "focus-visible:outline-hidden focus-visible:bg-surface-elevated",
           // `accent-soft`, e não um degrau fixo da rampa: os degraus têm o MESMO
           // hex nos dois temas, e o `accent-50` (quase branco) no escuro deixava o
