@@ -46,7 +46,13 @@ function trilhas(template: string, larguraDaGrade: number) {
   expect(partes).toHaveLength(3);
   expect(partes[1]).toBe("minmax(0,1fr)");
 
-  const emPx = (valor: string) => {
+  // `noUncheckedIndexedAccess` está ligado no projeto: `partes[i]` é
+  // `string | undefined`, e passar direto para `parseFloat`/`parseInt` é o
+  // erro que o typecheck acusa. Tratar o ausente aqui, com a mensagem que diz
+  // QUAL template estava errado, em vez de `!` (que calaria um template
+  // quebrado como se fosse 0px).
+  const emPx = (valor: string | undefined) => {
+    if (valor === undefined) throw new Error(`trilha ausente no template "${template}"`);
     if (valor.endsWith("rem")) return Math.round(Number.parseFloat(valor) * 16);
     return Number.parseInt(valor, 10);
   };

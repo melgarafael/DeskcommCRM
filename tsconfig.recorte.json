@@ -9,5 +9,6 @@
     "components/inbox/ConversationListItem.tsx",
     "components/inbox/ConversationList.tsx",
     "components/inbox/PainelIniciarConversa.tsx"
-  ]
+  ],
+  "exclude": ["node_modules", ".next", "dist", "scripts/**"]
 }

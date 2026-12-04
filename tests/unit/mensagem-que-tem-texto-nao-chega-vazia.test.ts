@@ -171,7 +171,12 @@ describe("fiação — histórico e linha do job compõem o corpo pela MESMA fun
     // O 2º argumento é a opção "ver as fotos" do agente (9108) — a MESMA função
     // nos dois leitores, com a mesma opção.
     expect(FONTE).toMatch(/corpoDaMensagem\(row, verImagens\)/);
-    expect(corpoDoHistorico).toMatch(/const body = corpoDaMensagem\(m, verImagens\)/);
+    // No histórico o corpo composto é a BASE da bolha citada (#2474): a mesma
+    // `corpoDaMensagem(m, verImagens)` de sempre, agora envolvida pela citação.
+    // A asserção fixa a expressão inteira — nem o leitor nem a opção podem mudar.
+    expect(corpoDoHistorico).toMatch(
+      /const body = corpoComACitacao\(corpoDaMensagem\(m, verImagens\), m\.citada\)/,
+    );
   });
 
   it("a linha do job não volta a ler a coluna crua", () => {

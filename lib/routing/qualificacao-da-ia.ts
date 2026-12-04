@@ -121,6 +121,11 @@ export function prazoDaEspera(
 /** `bot_silenced_until > agora` — o mesmo predicado do gate da IA. */
 export function silenciadoAgora(ate: string | null, agora: Date): boolean {
   if (ate === null) return false;
+  // O PostgREST devolve `timestamptz 'infinity'` como a string "infinity", e
+  // `Date.parse` nela é NaN. A pausa manual grava exatamente esse literal; sem
+  // este ramo o worker considerava a IA ATIVA depois de uma pausa e usava o
+  // marco `ia_retomada` para segurar a distribuição a cada 5 min (#5568).
+  if (ate === "infinity") return true;
   const t = Date.parse(ate);
   if (Number.isNaN(t)) return false;
   return t > agora.getTime();

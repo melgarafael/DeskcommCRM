@@ -385,13 +385,21 @@ export function BotaoIniciarConversa() {
   return (
     <>
       {/*
-        COMPACTO, e não faixa de largura toda (#5472). O botão ocupava a linha
-        inteira acima da busca e dos filtros, e com isso pesava mais que a
-        própria lista — a ação secundária virava o elemento mais visível da
-        coluna. `self-start` mantém o alvo de toque do tamanho do rótulo, sem
-        esticar; no celular ele continua no mesmo lugar, só menor.
+        COMPACTO no computador, FLUTUANTE no celular — as duas metades de
+        #5472 e #5465, que não se sobrepõem.
+
+        #5472: o botão ocupava a linha inteira acima da busca e dos filtros e
+        pesava mais que a própria lista; a ação secundária virava o elemento
+        mais visível da coluna. `flex` + `size="sm"` mantêm o alvo de toque do
+        tamanho do rótulo, sem esticar.
+
+        #5465: no celular a faixa larga custava 52px de topo para um comando
+        de uma vez por sessão — ela some (`max-md:hidden`) e o MESMO comando
+        vira o botão flutuante "Nova conversa" abaixo. Os dois não coexistem.
+        `--rodape-ocupado`/safe-area descontam a barra de baixo, pelo mesmo
+        motivo que a camada da conversa desconta.
       */}
-      <div className="flex px-3 pt-2 pb-1">
+      <div className="flex px-3 pt-2 pb-1 max-md:hidden">
         <Button
           type="button"
           variant="outline"
@@ -403,6 +411,17 @@ export function BotaoIniciarConversa() {
           {t("Iniciar conversa")}
         </Button>
       </div>
+      <Button
+        type="button"
+        variant="outline"
+        data-testid="nova-conversa-no-celular"
+        className="fixed right-4 z-40 gap-2 rounded-full shadow-lg md:hidden"
+        style={{ bottom: "calc(env(safe-area-inset-bottom) + var(--rodape-ocupado, 0px) + 1rem)" }}
+        onClick={() => setAberto(true)}
+      >
+        <ChatCircle size={16} weight="regular" aria-hidden />
+        {t("Nova conversa")}
+      </Button>
       <IniciarConversaDialog open={aberto} onOpenChange={setAberto} />
     </>
   );
