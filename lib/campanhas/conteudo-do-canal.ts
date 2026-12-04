@@ -29,6 +29,11 @@ import { estadoDaContaResend } from "@/lib/email/resend-da-organizacao";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 
 import { conferirConteudoDeEmail } from "./conteudo-de-email";
+import {
+  conferirMidiaDaCampanha,
+  TETO_DE_LEGENDA_DA_CAMPANHA,
+  type MidiaDaCampanha,
+} from "./midia";
 import type { VariaveisDaCampanha } from "./modelo";
 import { conferirModeloDaCampanha } from "./modelo-da-conexao";
 import type { ModoDaMensagem, VelocidadeDaCampanha } from "./tipos";
@@ -41,6 +46,12 @@ export interface PedidoDeConteudo {
   provider_template_name?: string | null | undefined;
   provider_template_language?: string | null | undefined;
   provider_template_variables?: VariaveisDaCampanha | undefined;
+  /**
+   * #5310: a mídia da campanha do número por QR (imagem, vídeo ou PDF). É a
+   * REFERÊNCIA no Storage desta organização — o servidor confere a posse e o
+   * tipo antes de gravar. `null`/ausente = campanha só de texto, como antes.
+   */
+  midia?: MidiaDaCampanha | null | undefined;
 }
 
 export type ColunasDoConteudo = {
@@ -63,6 +74,11 @@ export type DecisaoDoConteudo =
        * rota, e o do e-mail precisa do MESMO `trim` que a validação fez).
        */
       conteudoDeEmail?: { assunto: string; corpo: string };
+      /**
+       * A mídia aprovada da campanha por QR (#5310). A rota grava as três
+       * colunas com `colunasDaMidia`; `null` significa "sem mídia".
+       */
+      midia?: MidiaDaCampanha | null;
     }
   | { ok: false; codigo: ApiErrorCode; mensagem: string; status: number };
 
@@ -234,10 +250,32 @@ export async function decidirConteudo(
     };
   }
 
+  // ─── Número por QR: texto livre — e, desde a #5310, UMA mídia opcional ───
+  // A mídia não substitui o texto: ela o acompanha como legenda. Campanha com
+  // mídia e sem texto continua válida (a imagem é o conteúdo); o que o envio
+  // não pode é mandar `text` vazio, e é `conteudoDeEnvioDaCampanha` que garante
+  // o tipo certo na hora de despachar.
   if (modo === "text") {
+    const midia = entrada.pedido.midia ?? null;
+    if (midia) {
+      const conferida = conferirMidiaDaCampanha(entrada.organizationId, midia);
+      if (!conferida.ok) {
+        return { ok: false, codigo: "campanha_midia_invalida", mensagem: conferida.motivo, status: 422 };
+      }
+      const legenda = (entrada.pedido.message_body ?? "").trim();
+      if (legenda.length > TETO_DE_LEGENDA_DA_CAMPANHA) {
+        return {
+          ok: false,
+          codigo: "campanha_midia_invalida",
+          mensagem: `Com imagem, vídeo ou PDF o texto vira legenda e cabe em ${TETO_DE_LEGENDA_DA_CAMPANHA} caracteres.`,
+          status: 422,
+        };
+      }
+    }
     return {
       ok: true,
       modo,
+      midia,
       colunas: {
         message_mode: "text",
         provider_template_name: null,
@@ -245,6 +283,19 @@ export async function decidirConteudo(
         provider_template_variables: {},
         email_subject: null,
       },
+    };
+  }
+
+  // Mídia é do número por QR: o oficial manda modelo aprovado, e a mídia dele
+  // é o cabeçalho do próprio modelo. Aceitar aqui prometeria um arquivo que o
+  // despacho do modelo jamais mandaria.
+  if (entrada.pedido.midia) {
+    return {
+      ok: false,
+      codigo: "campanha_modo_do_canal",
+      mensagem:
+        "Mídia na campanha é do número por QR: o número oficial manda modelo aprovado, e a imagem dele é o cabeçalho do modelo.",
+      status: 422,
     };
   }
 

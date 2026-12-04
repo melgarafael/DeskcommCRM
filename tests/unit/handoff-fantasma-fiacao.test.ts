@@ -93,7 +93,9 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
     const j = FONTE_INGEST.indexOf("async function handleAck(", i);
     expect(j).toBeGreaterThan(i);
     const corpo = FONTE_INGEST.slice(i, j);
-    expect(corpo).toContain('sent_via: "external_device"');
+    // O DEFAULT continua sendo `external_device`; só a fala que casa com a lista "Mensagens
+    // do celular a ignorar" do canal vira `automation` (lib/channels/mensagens-do-aparelho-ignoradas.ts).
+    expect(corpo).toMatch(/sent_via: aparelhoIgnorado \? "automation" : "external_device"/);
     expect(corpo).toContain("pausarIaPorAtendimentoManual(admin, {");
     expect(corpo).toMatch(/pausarIaPorAtendimentoManual\(admin, \{[\s\S]{0,200}organizationId: session\.organization_id/);
   });

@@ -59,7 +59,6 @@
  * tem um — passar o `fbclid` ali seria entregar ao campo a string errada.
  */
 import {
-  hashDoValor,
   IDENTIFICADORES_DA_META,
   montarUserDataDaMeta,
   normalizarEscolhidos,
@@ -68,6 +67,7 @@ import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
 import { baseDaGraphDeAnuncio } from "./graph-base";
+import { sha256Hex } from "../identificadores";
 import type {
   ConversaoOffline,
   CredencialDeConversao,
@@ -89,6 +89,18 @@ const IDADE_MAXIMA_MS = 7 * 24 * 60 * 60 * 1000;
 
 const TEMPO_LIMITE_MS = 10_000;
 
+/**
+ * SHA-256 hex do valor aparado e em minúsculas, como a plataforma exige para
+ * dado pessoal.
+ *
+ * O cálculo mora em `../identificadores` (#5391, fatia 1). Este `hash` fica
+ * como o preparo histórico do telefone, exposto em `INTERNOS` para os testes do
+ * fio; o seletor de identificadores da etapa NÃO passa por aqui — ele usa
+ * `identificadorEmHash`, que aplica a régua de cada campo (#5495).
+ */
+function hash(valor: string): string {
+  return sha256Hex(valor.trim().toLowerCase());
+}
 /**
  * Um 4xx pode ser das duas naturezas, e a diferença decide retry vs. avisar o
  * humano. O código 190 (e a família 102/463) é token — humano. O 613 é
@@ -328,7 +340,7 @@ export const transporteMeta: TransporteDeConversao = {
 
 /** Exportados para o teste poder vigiar as regras sem falar com a rede. */
 export const INTERNOS = {
-  hash: hashDoValor,
+  hash,
   classifica4xx,
   IDADE_MAXIMA_MS,
   VERSAO_DA_API,
