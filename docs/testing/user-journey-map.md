@@ -1,5 +1,12 @@
 # Mapa de Jornadas & Testes E2E — Experiência do usuário em VPS fresca
 
+## Configuração simples do agente
+
+No editor de agentes, o modo simples concentra identidade, instruções, bases de conhecimento e
+encaminhamento para uma pessoa. A preferência entre modos é local ao navegador. Os campos avançados
+continuam no mesmo formulário e no mesmo salvamento. A cobertura unitária do formulário verifica
+que o modo simples é o padrão e que valores avançados são preservados ao salvar.
+
 > Fonte da verdade do QA de produto do DeskcommCRM open-source. Cada caso aqui é
 > exercitado **pelo frontend real** (Playwright), com contas de teste reais e
 > recursos reais (banco fresco do `baseline.sql`, WAHA local, receiver de webhook
@@ -4824,3 +4831,28 @@ Spec: `tests/e2e/sidebar-scroll-lock.spec.ts`, incluída na parte 8 do CI.
 ### [P1] Número sem WhatsApp ao iniciar conversa
 
 `tests/e2e/numero-sem-whatsapp.spec.ts`: Inbox → Iniciar conversa → telefone sintético → recusa legível antes de criar conversa. Em conversa legada, envio fica failed com motivo visível e natureza permanente; consulta inconclusiva continua permitindo envio. Supabase real do baseline e servidor HTTP simulado local, sem consulta de números nem envio no WhatsApp real. Evidências em evidence/numero-sem-whatsapp/.
+
+## J75 — Atalhos externos no menu `[P1]`
+
+O dono da instalação cadastra em `/admin/marca` até 3 links que aparecem no fim do menu lateral de
+todas as organizações (o revendedor que vende o CRM junto com outro sistema, uma central de ajuda,
+um portal de faturas). Spec: `tests/e2e/atalhos-externos-no-menu.spec.ts`; evidência em
+`evidence/atalhos-externos/`.
+
+| # | Jornada | Status |
+|---|---|---|
+| J75.1 | O dono cadastra "Central de ajuda" → `https://ajuda.exemplo.test` e um `viewer` de OUTRA organização vê o item no computador e no celular, aberto (nome) e recolhido (inicial num círculo) | **PASS** — mesma spec. Evidência: `evidence/atalhos-externos/1-admin-marca-atalho-cadastrado.png`, `evidence/atalhos-externos/2-menu-aberto-computador.png`, `evidence/atalhos-externos/3-menu-recolhido-inicial.png`, `evidence/atalhos-externos/4-gaveta-celular.png` |
+| J75.2 | O clique abre um popup no endereço exato, com `target="_blank"`, `rel="noopener noreferrer"` e o host no `title`; a aba do CRM continua | **PASS** — destino interceptado com `context.route`, conferido por `popup.url()` |
+| J75.3 | Sem atalho, nenhum `[data-atalho-externo]` no DOM; com 3 a 1280×900, o rodapé fixo (Configurações, Ajuda) segue inteiro e os atalhos se alcançam rolando a `<nav>` | **PASS** — mesma spec. Evidência: `evidence/atalhos-externos/5-tres-atalhos-rodape-inteiro.png` |
+
+## Quadro de um funil grande: a etapa aberta desenha por partes `[P1]` (#4321)
+
+Funil com milhares de negócios, mil deles numa etapa aberta: o quadro desenha 100 por etapa aberta e
+oferece "Mostrar mais". Evidência e medição em `evidence/4321-quadro-funil-grande/` (prova dirigida
+por Playwright em banco fresco do `baseline.sql`, dados falsos).
+
+| # | Jornada | Status |
+|---|---|---|
+| 1 | Abrir o funil: etapa com 1.000 negócios mostra 100 cards, o contador diz 1000; etapa com 50 aparece inteira, sem botão | **PASS** (`evidence/4321-quadro-funil-grande/prova-1-mostrar-mais.png`) |
+| 2 | "Mostrar mais 100" leva a 200 cards; a busca alcança um negócio ainda não desenhado | **PASS** (`evidence/4321-quadro-funil-grande/prova-2-busca.png`) |
+| 3 | Reordenar e mover um card de etapa continua gravando depois de recarregar | **PASS** pelo teclado (`evidence/4321-quadro-funil-grande/prova-3-depois-do-arraste.png`); mouse não medido |

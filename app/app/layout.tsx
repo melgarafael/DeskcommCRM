@@ -41,6 +41,9 @@ import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { logger } from "@/lib/logger";
+import type { AtalhoDoMenu } from "@/lib/branding/atalhos-do-menu";
+import { atalhosDoMenu } from "@/lib/branding/atalhos-do-menu-leitura";
+import { AtalhosDoMenuProvider } from "@/lib/branding/atalhos-contexto";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
@@ -91,6 +94,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let orgFuso: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
+  // Os atalhos externos da INSTALAÇÃO (até 3, `/admin/marca`): lidos uma vez por
+  // render, no MESMO `Promise.all` de cada ramo abaixo — nunca em fila. A leitura
+  // é memoizada por 30 s e nunca rejeita (`lib/branding/atalhos-do-menu-leitura.ts`).
+  let atalhos: AtalhoDoMenu[] = [];
 
   if (activeOrg) {
     const admin = createAdminClient();
@@ -148,7 +155,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
      *    aplica. Vigiado por
      *    `tests/unit/faixa-respeita-os-canais-do-atendente.test.tsx`.
      */
-    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, conectados] = await Promise.all([
+    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, conectados, atalhosLidos] = await Promise.all([
       admin
         .from("organizations")
         .select("onboarded_at, status, settings, timezone")
@@ -175,7 +182,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       modulosNaTela(activeOrg.orgId, user.idioma ? { locale: user.idioma } : {}).catch(
         (): Awaited<ReturnType<typeof modulosNaTela>> => [],
       ),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
 
     const orgRow = orgRes.data;
     // Erro de leitura LANÇA: `orgRow` nulo passava por "sem onboarding pendente
@@ -334,10 +343,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       activeOrg = { ...activeOrg, marca: marcaDoTenant };
     }
   } else {
-    const [isEnrolled, mfaRequired] = await Promise.all([
+    const [isEnrolled, mfaRequired, atalhosLidos] = await Promise.all([
       isMfaEnrolled(),
       requiresMfa(undefined, user.is_platform_admin, user.id, undefined),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
     enrolled = isEnrolled;
     needsMfaGate = mfaRequired;
   }
@@ -363,6 +374,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // que ocupa e ninguém descontaria, que é exatamente o defeito da #1305.
   const shell = (
     <ProvedorDaOcupacaoDoRodape>
+      <AtalhosDoMenuProvider atalhos={atalhos}>
       <VoiceCallProvider>
         <AppShell
           sidebarCollapsed={collapsed}
@@ -371,6 +383,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {children}
         </AppShell>
       </VoiceCallProvider>
+      </AtalhosDoMenuProvider>
     </ProvedorDaOcupacaoDoRodape>
   );
 
