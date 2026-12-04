@@ -8,8 +8,9 @@ const PACOTE_DA_OPERACAO = {
   profissionais: "escalar",
   especialidades: "vender",
   procedimentos: "vender",
-  convenios: "organizar",
-  planos: "organizar",
+  // A marcação automática é particular: convênio e plano ajudam no repasse à recepção.
+  convenios: "escalar",
+  planos: "escalar",
   buscar_paciente: "reter",
   cadastro_paciente: "reter",
   consultas_paciente: "reter",

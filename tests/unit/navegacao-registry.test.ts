@@ -66,6 +66,11 @@ describe("canSee", () => {
     expect(canSee(dest("/app/audit"), AGENT.platform, AGENT.role)).toBe(false);
   });
 
+  it("o atendente tem porta para Importações; quem só lê, não (#4902)", () => {
+    expect(canSee(dest("/app/imports"), AGENT.platform, AGENT.role)).toBe(true);
+    expect(canSee(dest("/app/imports"), VIEWER.platform, VIEWER.role)).toBe(false);
+  });
+
   it("destino sem minRole é visível até para viewer", () => {
     expect(canSee(dest("/app/inbox"), VIEWER.platform, VIEWER.role)).toBe(true);
   });
