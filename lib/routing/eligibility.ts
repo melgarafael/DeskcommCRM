@@ -161,16 +161,23 @@ export function abriuOHorario(
 export interface AttendantEligibilityInput {
   isAvailable: boolean;
   capacity: number;
+  /**
+   * `true` = sem limite de conversas abertas (A29): a conta de folga não vale.
+   * Ausente/`false` é o comportamento de sempre (carga < capacidade). Existe para
+   * quem vende com ciclo de meses ou anos (imóveis, consultoria, advocacia) e
+   * carrega centenas de clientes em atendimento ao mesmo tempo.
+   */
+  capacityUnlimited?: boolean;
   /** Conversas abertas atribuídas ao atendente (carga atual). */
   currentLoad: number;
   schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
 }
 
-/** disponível ∧ com folga (carga < capacidade) ∧ dentro do horário (§5). */
+/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5). */
 export function isAttendantEligible(input: AttendantEligibilityInput, now: Date): boolean {
   return (
     input.isAvailable &&
-    input.currentLoad < input.capacity &&
+    (input.capacityUnlimited === true || input.currentLoad < input.capacity) &&
     isWithinSchedule(input.schedule ?? null, now)
   );
 }
