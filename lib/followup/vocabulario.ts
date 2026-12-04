@@ -49,6 +49,7 @@ import {
   NO_REPLY_BRANCH_ID,
   REPEAT_BODY_BRANCH_ID,
   REPEAT_DONE_BRANCH_ID,
+  SEM_DATA_BRANCH_ID,
   type RESERVED_BRANCH_IDS,
   type actionConfigSchema,
   type aiClassifyConfigSchema,
@@ -89,7 +90,7 @@ export function opcoes<K extends string>(mapa: Record<K, string>): ReadonlyArray
  * `stage_id` (um UUID, veja `engine.ts` → `loadLeadFacts`), então um campo de
  * texto livre pede ao dono da clínica que digite um identificador interno.
  */
-export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "motivo";
+export type TipoDeValor = "etapa" | "etiqueta" | "numero" | "texto" | "dias" | "faixa" | "motivo" | "tarefa_do_fluxo";
 
 export interface CampoDeCondicao {
   rotulo: string;
@@ -105,9 +106,26 @@ export const CAMPOS_DA_CONDICAO: Record<CampoDaCondicao, CampoDeCondicao> = {
   // do negócio (`key`), e o que a tela pede é "quantos dias". Ver
   // `condicao-por-data.ts`.
   lead_date: { rotulo: "Data de um campo do negócio", tipoDeValor: "dias" },
+  // A nota de chance de compra (0 a 100) e a faixa em que ela cai. Ver
+  // `condicao-por-nota.ts`: sem nota, a regra responde `false`.
+  ai_probability: { rotulo: "Nota de chance de compra", tipoDeValor: "numero" },
+  ai_probability_band: { rotulo: "Faixa da nota de compra", tipoDeValor: "faixa" },
   // #5350 — o motivo da perda. O valor é o mesmo vocabulário do funil
   // (`crm_pipelines.settings.lost_reasons`), comparado pela chave do motivo.
   lost_reason: { rotulo: "Motivo da perda", tipoDeValor: "motivo" },
+  // A `key` é o nó `internal_task` que criou a tarefa e o VALOR é `sim`/`nao` —
+  // "foi concluída?" (#5345). Os dois são ESCOLHIDOS no editor, nunca digitados.
+  task_status: { rotulo: "Tarefa criada por este fluxo (foi concluída?)", tipoDeValor: "tarefa_do_fluxo" },
+};
+
+/**
+ * Os rótulos das três faixas, para a frase da regra e para o seletor. A palavra
+ * gravada é a minúscula (`quente`) — a capitalizada é só leitura.
+ */
+export const FAIXAS_DA_NOTA: Record<"frio" | "morno" | "quente", string> = {
+  frio: "Frio",
+  morno: "Morno",
+  quente: "Quente",
 };
 
 // ─── condição: o par (campo, operador) ───────────────────────────────────
@@ -177,6 +195,8 @@ function diasEmPalavras(valor: string | number): string {
   return Number.isFinite(n) && Math.abs(n) === 1 ? `${valor} dia` : `${valor} dias`;
 }
 
+const AVISO_FAIXA_E_IGUALDADE =
+  "A faixa compara por igualdade: escolha «é a faixa» ou «não é a faixa».";
 const AVISO_SO_DATA =
   "«já passou há» e «falta» existem só para a regra de data de um campo do negócio.";
 /** O motivo é comparado pelo nome INTEIRO: «contém» prometeria busca de pedaço, que o motor não faz. */
@@ -352,6 +372,54 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
       aviso: AVISO_SO_DATA,
     },
   },
+  task_status: {
+    eq: {
+      rotulo: "foi concluída",
+      frase: (v) =>
+        v === "sim"
+          ? "A tarefa criada por este fluxo foi concluída"
+          : v === "nao"
+            ? "A tarefa criada por este fluxo ainda não foi concluída"
+            : `A tarefa criada por este fluxo foi concluída: ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "é diferente de",
+      frase: (v) => `A tarefa criada por este fluxo — foi concluída — é diferente de ${aspas(v)}`,
+      oferecido: false,
+      aviso: "Esta condição se responde com sim ou não.",
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `O status da tarefa do fluxo contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_TEXTO,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: () => "O status da tarefa do fluxo — comparação de ordem não se aplica a status",
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: () => "O status da tarefa do fluxo — comparação de ordem não se aplica a status",
+      oferecido: false,
+      aviso: AVISO_SO_NUMERO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "O status da tarefa do fluxo — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "O status da tarefa do fluxo — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
   lead_date: {
     passou_ha: {
       rotulo: "já passou há",
@@ -398,6 +466,92 @@ const COMPARADORES: Record<CampoDaCondicao, Record<OperadorDaCondicao, Comparado
       frase: (v) => `A data do campo é no máximo ${aspas(v)}`,
       oferecido: false,
       aviso: AVISO_DATA_PEDE_PRAZO,
+    },
+  },
+  // ─── nota de chance de compra ──────────────────────────────────────────
+  // O número é lido de `crm_lead_scores.ai_probability`; a AUSÊNCIA de nota
+  // responde `false` para todo operador, inclusive `neq` — ver
+  // `condicao-por-nota.ts`.
+  ai_probability: {
+    gte: {
+      rotulo: "é pelo menos",
+      frase: (v) => `A nota de chance de compra é ${aspas(v)} ou mais`,
+      oferecido: true,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: (v) => `A nota de chance de compra é ${aspas(v)} ou menos`,
+      oferecido: true,
+    },
+    eq: {
+      rotulo: "é igual a",
+      frase: (v) => `A nota de chance de compra é ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "é diferente de",
+      frase: (v) => `A nota de chance de compra não é ${aspas(v)}`,
+      oferecido: true,
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `A nota de chance de compra contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_SO_TEXTO,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "A nota de chance de compra — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "A nota de chance de compra — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+  },
+  ai_probability_band: {
+    eq: {
+      rotulo: "é a faixa",
+      frase: (v) => `A faixa da nota é ${aspas(v)}`,
+      oferecido: true,
+    },
+    neq: {
+      rotulo: "não é a faixa",
+      frase: (v) => `A faixa da nota não é ${aspas(v)}`,
+      oferecido: true,
+    },
+    gte: {
+      rotulo: "é pelo menos",
+      frase: (v) => `A faixa da nota é pelo menos ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_FAIXA_E_IGUALDADE,
+    },
+    lte: {
+      rotulo: "é no máximo",
+      frase: (v) => `A faixa da nota é no máximo ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_FAIXA_E_IGUALDADE,
+    },
+    contains: {
+      rotulo: "contém",
+      frase: (v) => `A faixa da nota contém ${aspas(v)}`,
+      oferecido: false,
+      aviso: AVISO_FAIXA_E_IGUALDADE,
+    },
+    passou_ha: {
+      rotulo: "já passou há",
+      frase: () => "A faixa da nota — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
+    },
+    falta_para: {
+      rotulo: "falta",
+      frase: () => "A faixa da nota — regra de data aplicada a campo que não é data",
+      oferecido: false,
+      aviso: AVISO_SO_DATA,
     },
   },
   /**
@@ -562,6 +716,8 @@ export const RAMOS_RESERVADOS_EM_FRASE: Record<RamoReservado, string> = {
   [CONDITION_FALSE_BRANCH_ID]: "quando a condição é falsa",
   [REPEAT_BODY_BRANCH_ID]: "quando ainda falta uma volta",
   [REPEAT_DONE_BRANCH_ID]: "quando as voltas acabaram",
+  // #5346 — a saída da espera por data quando o campo do negócio não tem data.
+  [SEM_DATA_BRANCH_ID]: "quando o campo não tem data",
 };
 
 /**
@@ -620,6 +776,9 @@ export const RAMOS_RESERVADOS: Record<RamoReservado, string> = {
   [CONDITION_FALSE_BRANCH_ID]: conditionLabel({ type: "cond_result", value: false }),
   [REPEAT_BODY_BRANCH_ID]: "Próxima volta",
   [REPEAT_DONE_BRANCH_ID]: "Acabou",
+  // #5346 — mesma saída do `nodeBranches` do wait por data, palavra por palavra:
+  // o teste de cobertura compara os dois lados e o chip do painel é este aqui.
+  [SEM_DATA_BRANCH_ID]: "Sem data",
 };
 
 // ─── classificação pela IA ───────────────────────────────────────────────
@@ -679,6 +838,8 @@ export const ALVOS_DA_CLASSIFICACAO: Record<AlvoDaClassificacao, string> = {
 export const MODOS_DE_ESPERA: Record<ModoDeEspera, string> = {
   fixed: "Tempo fixo",
   smart: "A IA escolhe a hora",
+  // #5346 — "me chama em 15 dias" deixa de exigir três peças sincronizadas.
+  until_lead_date: "Até a data de um campo do negócio",
 };
 
 export const MODOS_DA_ACAO: Record<ModoDaAcao, string> = {

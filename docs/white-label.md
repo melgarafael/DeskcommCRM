@@ -132,6 +132,7 @@ Sendo direto, para você não descobrir na frente do cliente. Cada linha traz a 
 - **O relatório de LGPD do titular não leva a sua marca — e isso é de propósito.** Ver a seção própria abaixo.
 - **O alarme de orçamento de IA** ainda sai com a nossa marca. É o único vazamento conhecido, e ele fica: hoje esse alarme não tem agendamento nenhum ligado, então consertar a marca dele não mudaria nada que alguém veja. Sai quando o alarme ganhar cron de verdade.
 - **Dois nomes técnicos não mudam**: o cabeçalho `X-Deskcomm-Signature` dos webhooks de saída e o cookie de sessão. O primeiro é contrato com sistemas de terceiros que já conferem esse nome; renomear derrubaria integração de cliente **em silêncio** — o receptor não dá erro, apenas deixa de reconhecer.
+- **O nome sugerido no login da assinatura do ChatGPT.** Em IA › Credenciais › Conectar a assinatura do ChatGPT, a tela de consentimento da OpenAI vem com o campo “Nome” preenchido com “DeskcommCRM”. É só uma sugestão: quem conecta pode trocar pelo nome da sua marca no próprio campo, antes de continuar. O painel de conexão avisa isso logo abaixo do link.
 
 ---
 

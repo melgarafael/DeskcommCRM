@@ -1,6 +1,8 @@
 "use client";
 import { MeetDoCompromisso, type MeetingDetail } from "./MeetDoCompromisso";
 import { SincronizacaoDoCompromisso, type SyncDetail } from "./SincronizacaoDoCompromisso";
+import { SincronizacaoDoOutlook } from "./SincronizacaoDoOutlook";
+import type { SincronizacaoNoOutlook } from "@/lib/agenda/microsoft/cartao";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -18,6 +20,8 @@ import type { Pessoa } from "./tipos";
 type Detalhe = {
   meeting?: MeetingDetail | null;
   google_sync?: SyncDetail;
+  /** Presente quando a agenda do compromisso é a do Outlook: o cartão deixa de falar do Google. */
+  outlook_sync?: SincronizacaoNoOutlook | null;
   id: string;
   title: string;
   description: string | null;
@@ -155,13 +159,17 @@ export function DetalheDoCompromisso({
         <SheetHeader>
           <SheetTitle>{a?.title ?? t("Compromisso")}</SheetTitle>
         </SheetHeader>
-        {a?.google_sync && (
+        {a?.outlook_sync ? (
+          <SincronizacaoDoOutlook key={a.id} sync={a.outlook_sync} />
+        ) : (
+          a?.google_sync && (
           <SincronizacaoDoCompromisso
             key={a.id}
             id={a.id}
             sync={a.google_sync}
             onSaved={() => void query.refetch()}
           />
+          )
         )}
         {a?.meeting && (
           <MeetDoCompromisso

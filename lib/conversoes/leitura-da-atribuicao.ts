@@ -102,9 +102,10 @@ export async function lerAtribuicao(
         // Este JSON também guarda dados operacionais (canal, movimentação de
         // funil). Só um carimbo de origem impede a compatibilidade legada.
         if (
-          ["ad_platform", "ad_source_id", "utm_source", "google_customer_id"].some((chave) =>
-            Object.hasOwn(origemDoNegocio, chave),
-          )
+          ["ad_platform", "ad_source_id", "utm_source", "google_customer_id"].some((chave) => {
+            const valor = origemDoNegocio[chave];
+            return typeof valor === "string" ? valor.trim() !== "" : valor != null;
+          })
         )
           return { temAtribuicao: false, motivo: "origem_google_do_negocio_ausente" };
         googleDoContatoLegado = true;
