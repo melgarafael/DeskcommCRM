@@ -43,9 +43,10 @@ function idsPorTipo<T extends ReferenciaDoAviso>(itens: T[], tipo: string): stri
  * Traduz a referência de cada aviso no NEGÓCIO (`crm_leads.id`) a que ela
  * pertence. Devolve a mesma lista, na mesma ordem, com `negocio_id` ao lado.
  *
- * Contato com mais de um negócio: vale o mais recente entre os não arquivados.
- * É a única escolha determinística sem inventar regra de negócio — e ela fica
- * escrita aqui para que ninguém precise adivinhar depois.
+ * Contato com mais de um negócio: vale o mais recente. `crm_leads` não tem
+ * arquivamento (nenhuma coluna `archived_at`), então não há o que filtrar além
+ * da organização. É a única escolha determinística sem inventar regra de
+ * negócio — e ela fica escrita aqui para que ninguém precise adivinhar depois.
  */
 export async function resolverNegocioDosAvisos<T extends ReferenciaDoAviso>(
   leitor: SupabaseClient,
@@ -77,16 +78,15 @@ export async function resolverNegocioDosAvisos<T extends ReferenciaDoAviso>(
         negocioDaTarefa.set(`task:${tarefa.id}`, tarefa.lead_id);
         leads.add(tarefa.lead_id);
       }
-      // A FK não prova organização nem que o negócio ainda existe: um segundo
-      // lote confirma o negócio antes de juntar avisos nele. Sem isso, um lead
-      // arquivado continuaria unindo avisos de quem não o alcança.
+      // A FK não prova organização nem que o negócio é visível a quem lê: um
+      // segundo lote confirma o negócio (organização + RLS) antes de juntar
+      // avisos nele.
       if (leads.size > 0) {
         const { data: visiveis, error: erroLeads } = await leitor
           .from("crm_leads")
           .select("id")
           .eq("organization_id", organizationId)
-          .in("id", [...leads])
-          .is("archived_at", null);
+          .in("id", [...leads]);
         if (erroLeads) throw new Error("consulta_indisponivel");
         const permitidos = new Set(((visiveis ?? []) as unknown as Array<{ id: string }>).map((l) => l.id));
         for (const [chave, lead] of negocioDaTarefa) if (!permitidos.has(lead)) negocioDaTarefa.delete(chave);
@@ -113,7 +113,6 @@ export async function resolverNegocioDosAvisos<T extends ReferenciaDoAviso>(
         .select("id, contact_id")
         .eq("organization_id", organizationId)
         .in("contact_id", todosOsContatos)
-        .is("archived_at", null)
         .order("created_at", { ascending: false });
       if (error) throw new Error("consulta_indisponivel");
       for (const lead of (data ?? []) as unknown as Array<{ id: string; contact_id: string | null }>) {

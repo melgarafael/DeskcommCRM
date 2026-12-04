@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
+import type { Database } from "@/lib/database.types";
 
 /**
  * Issue #5351 — o aviso da Central nem sempre aponta para o negócio: a tarefa
@@ -13,27 +14,47 @@ import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
 const ORG = "11111111-1111-4111-8111-111111111111";
 const NEGOCIO_A = "00000000-0000-4000-8000-0000000000a1";
 const NEGOCIO_B = "00000000-0000-4000-8000-0000000000a2";
-const NEGOCIO_ARQUIVADO = "00000000-0000-4000-8000-0000000000a3";
+const NEGOCIO_INVISIVEL = "00000000-0000-4000-8000-0000000000a3";
 const CONTATO = "00000000-0000-4000-8000-0000000000c1";
 const TAREFA_A = "00000000-0000-4000-8000-0000000000b1";
 const TAREFA_SOLTA = "00000000-0000-4000-8000-0000000000b2";
-const TAREFA_ARQUIVADA = "00000000-0000-4000-8000-0000000000b3";
+const TAREFA_DE_NEGOCIO_INVISIVEL = "00000000-0000-4000-8000-0000000000b3";
 const CONVERSA_B = "00000000-0000-4000-8000-0000000000d1";
 
 type Linha = Record<string, unknown>;
 type Fonte = Linha[] | "erro";
+
+type Tabelas = Database["public"]["Tables"];
+type Coluna<N extends keyof Tabelas> = keyof Tabelas[N]["Row"] & string;
+
+/**
+ * As colunas que o dublê aceita em filtro e ordenação, conferidas contra o
+ * `Row` de `lib/database.types.ts`: pôr aqui uma coluna que a tabela não tem
+ * reprova o tsc, e filtrar por uma coluna fora da lista reprova o teste. Foi
+ * assim que `.is("archived_at", null)` em `crm_leads` — coluna que não existe —
+ * passou verde contra um dublê que aceitava qualquer chave.
+ */
+const COLUNAS = {
+  crm_tasks: ["id", "lead_id", "organization_id"] satisfies Array<Coluna<"crm_tasks">>,
+  conversations: ["id", "contact_id", "organization_id"] satisfies Array<Coluna<"conversations">>,
+  crm_leads: ["id", "contact_id", "organization_id", "created_at"] satisfies Array<Coluna<"crm_leads">>,
+} as Record<string, string[]>;
 
 /** Supabase de mentira: filtra `id` e `contact_id` com o que o `.in()` recebeu. */
 function banco(tabelas: Record<string, Fonte>) {
   const consultas: Array<{ tabela: string; filtros: Record<string, unknown> }> = [];
   const from = (tabela: string) => {
     const filtros: Record<string, unknown> = {};
+    const coluna = (chave: string) => {
+      if (!(COLUNAS[tabela] ?? []).includes(chave)) throw new Error(`coluna ${tabela}.${chave} não existe`);
+      return chave;
+    };
     const cadeia = {
       select: () => cadeia,
-      eq: (chave: string, valor: unknown) => { filtros[chave] = valor; return cadeia; },
-      in: (chave: string, valor: unknown) => { filtros[chave] = valor; return cadeia; },
-      is: (chave: string, valor: unknown) => { filtros[chave] = valor; return cadeia; },
-      order: () => cadeia,
+      eq: (chave: string, valor: unknown) => { filtros[coluna(chave)] = valor; return cadeia; },
+      in: (chave: string, valor: unknown) => { filtros[coluna(chave)] = valor; return cadeia; },
+      is: (chave: string, valor: unknown) => { filtros[coluna(chave)] = valor; return cadeia; },
+      order: (chave: string) => { coluna(chave); return cadeia; },
       then: (resolve: (dado: unknown) => unknown) => {
         consultas.push({ tabela, filtros });
         const fonte = tabelas[tabela];
@@ -57,11 +78,12 @@ function aviso(ref_kind: string | null, ref_id: string | null) {
 
 describe("negócio do aviso da Central", () => {
   const tabelas: Record<string, Fonte> = {
-    // A tarefa do negócio A; uma tarefa solta; uma de negócio arquivado.
+    // A tarefa do negócio A; uma tarefa solta; uma cujo negócio a leitura não
+    // alcança (outra organização ou a RLS) — ele não está em `crm_leads`.
     crm_tasks: [
       { id: TAREFA_A, lead_id: NEGOCIO_A },
       { id: TAREFA_SOLTA, lead_id: null },
-      { id: TAREFA_ARQUIVADA, lead_id: NEGOCIO_ARQUIVADO },
+      { id: TAREFA_DE_NEGOCIO_INVISIVEL, lead_id: NEGOCIO_INVISIVEL },
     ],
     conversations: [{ id: CONVERSA_B, contact_id: CONTATO }],
     crm_leads: [
@@ -78,7 +100,7 @@ describe("negócio do aviso da Central", () => {
       aviso("task", TAREFA_SOLTA),
       aviso("conversation", CONVERSA_B),
       aviso("contact", CONTATO),
-      aviso("task", TAREFA_ARQUIVADA),
+      aviso("task", TAREFA_DE_NEGOCIO_INVISIVEL),
       aviso("lead", "nao-e-uuid"),
     ];
 
@@ -93,7 +115,7 @@ describe("negócio do aviso da Central", () => {
       null, // tarefa sem negócio
       NEGOCIO_B, // conversa → contato → negócio
       NEGOCIO_B, // contato → negócio
-      null, // negócio arquivado não junta avisos
+      null, // negócio que a leitura não alcança não junta avisos
       null, // referência que não é UUID
     ]);
     // Uma consulta por TIPO, não por aviso.

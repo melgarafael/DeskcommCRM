@@ -1,5 +1,5 @@
 ---
-impacto: correcao
+impacto: nada_mudou
 secao: corrigido
 titulo: Central de avisos › a tarefa e a conversa do negócio entram no mesmo item
 ---
@@ -15,6 +15,7 @@ Agora a rota da Central resolve o negócio de cada aviso em lote (tarefa →
 tarefas do mesmo negócio numa linha só, com a contagem de itens e a lista
 completa ao expandir. Nada é descartado: cada origem continua com o seu próprio
 "Marcar resolvido" e resolver uma não fecha as outras. O que não dá para provar
-(negócio arquivado, tarefa sem negócio, referência que não é UUID) fica solto.
+(tarefa sem negócio, negócio que quem lê não alcança, referência que não é UUID)
+fica solto.
 
 Contribuição de @webtecnica, a partir da issue #5351.
