@@ -47,12 +47,14 @@ import { TAMANHO_DO_LOTE, TETO_POR_ORGANIZACAO } from "@/lib/automation/cron-de-
 import {
   GATILHO_ETAPA_PARADA,
   GATILHO_SILENCIO,
+  ancoraDaEsperaDoCliente,
   ancoraDaEtapa,
   ancoraDoSilencio,
   chaveDeDisparoTemporal,
   colunaDaDirecao,
   configDaEtapaParada,
   configDoSilencio,
+  janelaDoSilencio,
   naoDisparadosTemporais,
 } from "@/lib/automation/gatilhos-de-tempo";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -211,13 +213,21 @@ async function handle(req: NextRequest): Promise<Response> {
             if (!atual || valor > atual) ultimaPorContato.set(conversa.contact_id as string, valor);
           }
 
+          // A janela em HORAS (#5356) mede só a espera do cliente e NUNCA cai no
+          // nascimento do negócio: contato que nunca falou não é cliente
+          // esperando. A janela em dias segue exatamente como era.
+          const janela = janelaDoSilencio(silencio);
           for (const lead of leads) {
-            const ancora = ancoraDoSilencio(
-              ultimaPorContato.get(lead.contact_id as string) ?? null,
-              lead.created_at as string,
-              agora,
-              silencio.dias,
-            );
+            const ultimaDoContato = ultimaPorContato.get(lead.contact_id as string) ?? null;
+            const ancora =
+              janela.unidade === "horas"
+                ? ancoraDaEsperaDoCliente(ultimaDoContato, agora, janela.valor)
+                : ancoraDoSilencio(
+                    ultimaDoContato,
+                    lead.created_at as string,
+                    agora,
+                    janela.valor,
+                  );
             if (ancora) candidatos.push({ leadId: lead.id as string, contactId: lead.contact_id as string, ancora });
           }
 
@@ -330,6 +340,9 @@ async function handle(req: NextRequest): Promise<Response> {
           p_payload: {
             rule_id: regra.id,
             dias: silencio?.dias ?? etapa?.dias ?? null,
+            // A janela pode ser em horas (#5356): o consumidor precisa saber a
+            // unidade, senão lê `dias: null` e não sabe de quanto tempo se trata.
+            horas: silencio?.horas ?? null,
             ancora: candidato.ancora,
             ...(silencio
               ? { direcao: silencio.direcao, silencio_desde: candidato.ancora }

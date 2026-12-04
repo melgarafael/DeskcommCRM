@@ -170,7 +170,9 @@ export function resumoDoNo(node: FlowNode): NoDoDossie {
         resumo:
           node.config.mode === "fixed"
             ? `espera ${duracaoLegivel(node.config.duration_ms)}${node.config.ate_o_horario ? " e só termina em horário comercial" : ""}`
-            : `espera adaptativa, entre ${duracaoLegivel(node.config.min_ms)} e ${duracaoLegivel(node.config.max_ms)}`,
+            : node.config.mode === "until_lead_date"
+              ? `espera até a data do campo «${node.config.key || "(sem campo)"}»${node.config.offset_dias ? (node.config.offset_dias > 0 ? `, ${node.config.offset_dias} dia(s) antes` : `, ${-node.config.offset_dias} dia(s) depois`) : ""}`
+              : `espera adaptativa, entre ${duracaoLegivel(node.config.min_ms)} e ${duracaoLegivel(node.config.max_ms)}`,
       };
     case "condition":
       return {

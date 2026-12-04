@@ -1240,13 +1240,13 @@
         {
           "id": "p5",
           "titulo": "Histórico de versões",
-          "texto": "A aba \"Histórico\" lista as versões do agente e mostra qual está publicada. \"Diff\" compara uma versão com outra. \"Reverter\" cria uma versão nova igual àquela e a publica na hora; a versão que estava no ar continua guardada.",
+          "texto": "Na aba \"Desempenho\", a parte \"Histórico de versões\" lista as versões do agente e mostra qual está publicada. \"Diff\" compara uma versão com outra. \"Reverter\" cria uma versão nova igual àquela e a publica na hora; a versão que estava no ar continua guardada.",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "role": "tab",
-                "nome": "Histórico",
+                "nome": "Desempenho",
                 "exato": true
               }
             },
@@ -1283,13 +1283,13 @@
         {
           "id": "p6",
           "titulo": "Execuções",
-          "texto": "A aba \"Execuções\" ganha uma linha cada vez que o agente trabalha: quando começou, se deu certo, se foi teste ou atendimento de verdade, quanto custou e quanto demorou. Em cada linha, \"Detalhes\" abre esses mesmos números num painel. Como a Bia ainda não atendeu ninguém, a lista está vazia.",
+          "texto": "Ainda em \"Desempenho\", \"Execuções\" ganha uma linha cada vez que o agente trabalha: quando começou, se deu certo, se foi teste ou atendimento de verdade, quanto custou e quanto demorou. Em cada linha, \"Detalhes\" abre esses mesmos números num painel. Como a Bia ainda não atendeu ninguém, a lista está vazia.",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "role": "tab",
-                "nome": "Execuções",
+                "nome": "Desempenho",
                 "exato": true
               }
             },
@@ -1313,13 +1313,13 @@
         {
           "id": "p7",
           "titulo": "Propostas de melhoria",
-          "texto": "Na aba \"Propostas\", o agente sugere melhorias que aprendeu com as conversas reais. Nada é aplicado sozinho: cada proposta tem um botão para você aplicar, se concordar. Atenção: \"Aplicar como versão nova\" publica a mudança na hora, sem passar pelo rascunho, e a versão anterior fica no Histórico. As propostas dependem da chave de acesso da inteligência artificial; por enquanto não há nenhuma.",
+          "texto": "Por último, em \"Propostas\", o agente sugere melhorias que aprendeu com as conversas reais. Nada é aplicado sozinho: cada proposta tem um botão para você aplicar, se concordar. Atenção: \"Aplicar como versão nova\" publica a mudança na hora, sem passar pelo rascunho, e a versão anterior fica no Histórico de versões. As propostas dependem da chave de acesso da inteligência artificial; por enquanto não há nenhuma.",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "role": "tab",
-                "nome": "Propostas",
+                "nome": "Desempenho",
                 "exato": true
               }
             },
