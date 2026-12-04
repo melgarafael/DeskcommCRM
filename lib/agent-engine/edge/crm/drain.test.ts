@@ -5,6 +5,7 @@ import { TIPOS_DERIVAVEIS } from '@/lib/messaging/media/derivable';
 import { ANCORA_ISO_8601, LOTE_DE_REABERTURA } from '@/lib/messaging/media/leitura-adiada';
 
 import { drainTick } from './drain';
+import { CHAVE_PENDENCIA_NA_PAUSA } from '@/lib/escalacao/pendencia-na-pausa';
 
 // O acordar é observado por dublê: o que este arquivo prova é QUE o drain do
 // turno acorda o laço do event_log no ponto certo, não a mecânica do sinal (ela
@@ -662,6 +663,7 @@ function poolElegibilidade(
     aiAuthorizedAt?: string | null;
     forceHuman?: boolean;
     assigneeKind?: string | null;
+    botSilencedUntil?: string | null;
     orgStatus?: string | null;
     provider?: string;
     tetoDoAnonimo?: number;
@@ -694,7 +696,7 @@ function poolElegibilidade(
             provider: opts.provider ?? null,
             force_human: opts.forceHuman ?? false,
             assignee_kind: opts.assigneeKind ?? 'ai',
-            bot_silenced_until: null,
+            bot_silenced_until: opts.botSilencedUntil ?? null,
             ai_authorized_at: opts.aiAuthorizedAt ?? null,
             phone_number: opts.phoneNumber ?? null,
             org_status: opts.orgStatus === undefined ? 'active' : opts.orgStatus,
@@ -707,6 +709,79 @@ function poolElegibilidade(
   });
   return { query } as unknown as pg.Pool;
 }
+
+/**
+ * #5593 (triagem do #5639): sem agente assistido no canal, a mensagem que chega
+ * durante a pausa é descartada AQUI, antes de existir `inbound_turn`. O marcador
+ * da pendência tem que nascer neste pulo, no mesmo formato do turno
+ * (`crm_event_id` = id do evento), senão a devolução não a responde.
+ */
+function gravacoesDoMarcador(pool: pg.Pool): unknown[][] {
+  const query = (pool as unknown as { query: { mock: { calls: unknown[][] } } }).query;
+  return query.mock.calls.filter(
+    ([sql]) => typeof sql === 'string' && sql.includes('update conversations') && sql.includes('jsonb_build_object'),
+  );
+}
+
+const MOTIVOS_DA_PAUSA = [
+  ['force_human', { forceHuman: true }],
+  ['conversa_silenciada', { botSilencedUntil: 'infinity' }],
+  ['conversa_de_humano', { assigneeKind: 'user' }],
+] as const;
+
+for (const [motivo, opts] of MOTIVOS_DA_PAUSA) {
+  it(`pausa (${motivo}) no drain: sem job, e a mensagem fica marcada como pendente`, async () => {
+    const calls: string[] = [];
+    const pool = poolElegibilidade(calls, opts);
+    await drainTick(pool, knobs, log);
+    expect(calls.some((s) => s.includes('job_queue'))).toBe(false);
+    const gravacoes = gravacoesDoMarcador(pool);
+    expect(gravacoes).toHaveLength(1);
+    expect(gravacoes[0]![1]).toEqual([
+      event.organization_id,
+      event.payload.conversation_id,
+      CHAVE_PENDENCIA_NA_PAUSA,
+      event.payload.inbound_message_id,
+      event.id,
+    ]);
+    // O marcador gravado ANTES do evento virar done: falha nele re-tenta o evento.
+    const iMarcador = calls.findIndex((s) => s.includes('update conversations'));
+    const iDone = calls.findIndex((s) => s.includes("status = 'done'"));
+    expect(iMarcador).toBeGreaterThan(-1);
+    expect(iMarcador).toBeLessThan(iDone);
+  });
+}
+
+it('bloqueio que não é pausa (allowlist) e conversa elegível: nenhum marcador', async () => {
+  const bloqueado = poolElegibilidade([], { aiGate: 'allowlist', aiAuthorizedAt: null });
+  await drainTick(bloqueado, knobs, log);
+  expect(gravacoesDoMarcador(bloqueado)).toHaveLength(0);
+
+  const calls: string[] = [];
+  const livre = poolElegibilidade(calls);
+  await drainTick(livre, knobs, log);
+  expect(calls.some((s) => s.includes('job_queue'))).toBe(true);
+  expect(gravacoesDoMarcador(livre)).toHaveLength(0);
+});
+
+it('falha ao gravar o marcador da pausa: o evento NÃO vira done (re-tenta)', async () => {
+  const calls: string[] = [];
+  const pool = poolElegibilidade(calls, { forceHuman: true });
+  type Consulta = (sql: string, params?: unknown[]) => unknown;
+  const query = (pool as unknown as { query: import('vitest').Mock<Consulta> }).query;
+  const original = query.getMockImplementation() as Consulta;
+  query.mockImplementation((sql: string, params?: unknown[]) => {
+    if (sql.includes('update conversations') && sql.includes('jsonb_build_object')) {
+      calls.push(sql);
+      throw new Error('banco caiu');
+    }
+    return original(sql, params);
+  });
+  await drainTick(pool, knobs, log);
+  expect(calls.some((s) => s.includes("status = 'done'"))).toBe(false);
+  expect(calls.some((s) => s.includes('job_queue'))).toBe(false);
+  expect(calls.some((s) => s.includes('last_error'))).toBe(true);
+});
 
 it('evento superado por inbound mais recente: turno pulado, sem job, sem gasto', async () => {
   const calls: string[] = [];
