@@ -37,3 +37,9 @@ cadeia anda e o fallback é quem recebe — a conversa nunca fica com quem não 
 atendendo, nem sem destino por causa disto. Quem não tem linha de plantão (a
 organização não usa o recurso) e leitura que falha continuam recebendo: só o
 sinal explícito recusa. O modo `destino` da ação de atribuir (#3822) não muda.
+
+**Pedido explícito vence a configuração**: um agente externo que chama
+`crm_request_human_handoff` com `target_user_id` e cuja pessoa pedida pode receber
+agora (a régua do rodízio do canal) recebe a conversa para essa pessoa, e a
+entrega ao dono não roda. Pessoa pedida que não pode receber deixa a entrega ao
+dono agir, como se o alvo não tivesse sido pedido.
