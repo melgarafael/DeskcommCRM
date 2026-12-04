@@ -734,7 +734,7 @@ describe("o Jev no worker de clima", () => {
     // Execuções diz o que aconteceu NESTA mensagem: o Jev observou, não decidiu.
     expect(linhasDoJev(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: "jev_observacao" });
     expect(linhasDaIaDeSempre(banco)).toHaveLength(1);
-    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: null });
+    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: "padrao_da_organizacao" });
     expect(alertas(rpcs)[0]!["p_payload"]).toMatchObject({ sentiment_engine: "llm" });
   });
 
@@ -859,8 +859,10 @@ describe("o Jev no worker de clima", () => {
     expect(resultado).toEqual({ skipped: false, sentiment_score: 0.2 });
     expect(chamadasAoJev).toHaveLength(0);
     expect(linhasDoJev(banco)).toHaveLength(0);
-    // O caminho de antes do Jev, byte a byte: sem origem, sem motor novo na linha.
-    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: null });
+    // O caminho de antes do Jev: sem motor novo na linha, e a origem é a da resolução
+    // (a credencial da organização), a mesma que o aviso de saldo usa para saber se
+    // o ponto trocou de provedor (#5572).
+    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: "padrao_da_organizacao" });
   });
 
   it("disjuntor aberto: a pergunta não sai e a IA de sempre mede como reserva", async () => {
@@ -915,8 +917,9 @@ describe("o aviso do Jev na Central", () => {
     expect(banco.agent_inbox_items[0]).toMatchObject({ severity: "critical" });
     expect(banco.agent_inbox_items[0]!.body).toContain(AVISO_DO_JEV.semReserva);
     expect(banco.agent_inbox_items[0]!.body).not.toContain(AVISO_DO_JEV.comReserva);
-    // A linha de erro da IA de sempre não diz "mediu no lugar dele".
-    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "erro", origem_da_escolha: null });
+    // A linha de erro da IA de sempre não diz "mediu no lugar dele". Leva a origem da
+    // resolução, para o aviso de saldo reconhecer quando o ponto trocou de provedor.
+    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "erro", origem_da_escolha: "padrao_da_organizacao" });
   });
 
   it("o aviso aberto acompanha o desfecho: coberto vira crítico quando a reserva some", async () => {
