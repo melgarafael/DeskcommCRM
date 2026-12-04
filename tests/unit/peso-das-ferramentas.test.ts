@@ -43,11 +43,35 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 859, motivo: BASE },
+  "crm_find_free_slots": { tokens: 888, motivo: "#5620: a descrição passou a dizer que `motivo: data_no_passado` é data que já passou, e não reserva; sem isso uma lista vazia de dia passado virou \"já reservada por outro cliente\"" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
   "crm_propose_contact_field": { tokens: 438, motivo: BASE },
+  // #4517 — a ficha editável e os quatro comandos de conversa, medidos na
+  // criação (2026-11-12) e remedidos neste head em 2026-11-18. Os quatro comandos
+  // são pequenos de propósito: um input só (o id da conversa, mais a revisão
+  // opcional) e uma descrição que ensina o EFEITO, não a rota.
+  "crm_update_contact": {
+    tokens: 627,
+    motivo: "ferramenta nova de edição de ficha (#4517), medida na criação (2026-11-12)",
+  },
+  "crm_pause_ai": {
+    tokens: 243,
+    motivo: "ferramenta nova de pausa da IA (#4517), medida na criação (2026-11-12)",
+  },
+  "crm_resume_ai": {
+    tokens: 244,
+    motivo: "ferramenta nova de retomada da IA (#4517), medida na criação (2026-11-12)",
+  },
+  "crm_close_conversation": {
+    tokens: 715,
+    motivo: "PR 01: ganhou pré-condições de encerramento seguro condicional (safe_close, expected_status, expected_last_inbound_message_id, expected_assigned_to_user_id, expected_sector_id, idempotency_key), medido após merge com origin/main",
+  },
+  "crm_reopen_conversation": {
+    tokens: 242,
+    motivo: "ferramenta nova de reabertura por token (#4517), medida na criação (2026-11-12)",
+  },
   "crm_list_conversations": { tokens: 283, motivo: BASE },
   "crm_get_conversation": { tokens: 228, motivo: BASE },
   "crm_get_conversation_history": {
@@ -56,9 +80,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "#4077: a descrição passou a dizer que cada mensagem traz o AUTOR (sent_by_user_id e sent_by_user_name) — sem isso a integração não sabia que o campo existia e atribuía a fala ao 'sistema'",
   },
   "crm_get_queue_status": { tokens: 83, motivo: BASE },
+  "crm_count_conversations": { tokens: 117, motivo: "#4996 (item 2): ferramenta nova, só leitura, 1 filtro (status). Conta conversas por status sem paginar crm_list_conversations (que traz prévia de mensagem). Medido, não somado à mão" },
   "crm_list_leads": { tokens: 500, motivo: BASE },
   "crm_get_lead": { tokens: 202, motivo: BASE },
-  "crm_count_leads": { tokens: 317, motivo: "ferramenta nova: conta negócios sem listá-los, para o agente não paginar crm_list_leads só para responder 'quantos?'; 3 filtros (funil, etapa, status), sem responsável, de propósito, para pesar menos" },
+  "crm_count_leads": { tokens: 356, motivo: "#4996: ganhou por_etapa (+31 tokens) e a descrição passou a dizer que por_etapa traz só o stage_id, em vez de 'nunca ids' (+8, pedido do mantenedor no #5192): com ele o agente conta todas as etapas de um funil numa chamada, em vez de uma chamada por etapa (ou de paginar crm_list_leads). Base: 317 da ferramenta nova (3 filtros — funil, etapa, status —, sem responsável, de propósito, para pesar menos)" },
   "crm_list_lead_attachments": {
     tokens: 259,
     motivo:
@@ -82,7 +107,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_ai_agents": { tokens: 115, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_version": { tokens: 294, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_turn": { tokens: 265, motivo: EDITAR_ASSISTENTES },
-  "crm_save_ai_agent_draft": { tokens: 1015, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens); nunca montada no turno do agente" },
+  "crm_save_ai_agent_draft": { tokens: 1019, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum; nunca montada no turno do agente" },
   "crm_test_ai_agent_version": { tokens: 406, motivo: EDITAR_ASSISTENTES },
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
@@ -102,6 +127,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_render_message_template": { tokens: 597, motivo: BASE },
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
+  "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
+  "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
+  "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
   "crm_list_automation_runs": { tokens: 229, motivo: BASE },
   "crm_list_team_members": { tokens: 154, motivo: BASE },
@@ -111,15 +139,24 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo:
       "+6 da dica do argumento (o contact_id do item), devolvida quando o nome da ferramenta de retorno saiu da descrição: o Operador e o MCP externo dependem dela",
   },
-  "crm_list_available_attendants": { tokens: 179, motivo: BASE },
+  "crm_list_available_attendants": {
+    tokens: 187,
+    motivo:
+      "+4 do campo capacity_unlimited (#5601) e +4 do campo online_any_time (A29 parte 2): o agente e o MCP externo precisam saber que capacity não vale para quem está sem limite e que a jornada não vale para quem recebe a qualquer hora",
+  },
   "crm_list_human_cases": { tokens: 149, motivo: BASE },
   "crm_get_human_case": { tokens: 208, motivo: BASE },
-  "crm_find_and_book_appointment": { tokens: 1028, motivo: BASE },
-  "crm_book_appointment": { tokens: 1203, motivo: BASE },
-  "crm_reschedule_appointment": { tokens: 572, motivo: BASE },
+  "crm_find_and_book_appointment": { tokens: 1155, motivo: BASE },
+  "crm_book_appointment": { tokens: 1330, motivo: BASE },
+  "crm_reschedule_appointment": { tokens: 610, motivo: "DES-1952: ganhou `idempotency_key` opcional (+38) — repetir a remarcação com a mesma chave não remarca de novo, no local e no Amigo (pedido do DeskVoice, R7). Base: 572" },
   "crm_cancel_appointment": { tokens: 275, motivo: BASE },
   "crm_confirm_appointment": { tokens: 318, motivo: BASE },
   "crm_set_appointment_outcome": { tokens: 263, motivo: BASE },
+  "crm_delete_task": {
+    tokens: 194,
+    motivo:
+      "ferramenta exclusiva do #4516 (a main nao tem esta): exclusao pelo MCP, medida na criacao (2026-11-12); +8 quando a descricao passou a apontar para `crm_update_task` com status done, e nao para a `crm_complete_task` que saiu (2026-11-30)",
+  },
   "crm_create_lead": { tokens: 1003, motivo: "referencia_externa (Spec 25 R5): +70 do item escolhido e do funil opcional; a forma é conferida por refine, sem padrão no esquema" },
   "crm_update_lead": {
     tokens: 966,
@@ -131,16 +168,19 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_propose_lead_fields_from_document": { tokens: 583, motivo: BASE },
   "crm_save_lead_diagnosis": { tokens: 353, motivo: "capacidade nova (#4632, decisão D7): o agente qualificador grava o diagnóstico da empresa na ficha; a descrição diz QUANDO usar (o que ele concluiu da empresa, só do contato da conversa), que grava DIRETO com o selo e que não serve para dado pessoal nem para copiar a fala do cliente" },
   "crm_send_whatsapp_message": {
-    tokens: 320,
+    tokens: 367,
     motivo:
-      "#5034: media_storage_path e media_filename, para mandar arquivo já enviado ao CRM sem link público (documento de cliente não vai para a internet); a descrição ficou em uma frase, com a rota de upload",
+      "#5034 + #5284 mensagens institucionais: +47 tokens do campo opcional `dispatch_mode` (operational|institutional) para aviso sem efeitos colaterais no atendimento (medido em 367 vs 320)",
   },
   // #4129 — capacidade de WIRE que envia o material da empresa como documento.
   // O peso é quase todo a descrição: é ela que ensina o integrador que o
   // arquivo NÃO é lido nem resumido. Medido na criação (2026-11-06), sem gordura.
   "crm_send_material": { tokens: 407, motivo: "material da empresa no caminho de mídia (#4129), medida na criação (2026-11-06)" },
   "crm_publish_whatsapp_status": { tokens: 464, motivo: "ferramenta nova do módulo opcional status_whatsapp (#3463), medida na criação (2026-11-10); só é oferecida com o módulo ligado" },
-  "crm_start_conversation_and_send": { tokens: 593, motivo: BASE },
+  "crm_start_conversation_and_send": {
+    tokens: 634,
+    motivo: "phone_whatsapp opcional para o cadastro novo (DES-1950), medido em 2026-11-26",
+  },
   "crm_create_conversation_draft": { tokens: 411, motivo: BASE },
   "crm_set_conversation_sector": { tokens: 383, motivo: "capacidade nova (#3881): a triagem da IA escolhe a FILA da conversa; a descrição precisa nomear os setores de exemplo e as recusas, senão o modelo tenta resolver fila com crm_assign_conversation (que é dono, não setor)" },
   "crm_assign_conversation": { tokens: 380, motivo: "+26 da frase que diz ao modelo que atribuir não interrompe o próprio turno e pode ir junto com a passagem (#3926, veio da main)" },
@@ -242,7 +282,44 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // 45880 = 43286 + 2594 (2026-11-20), não somado à mão.
 // +39 de `crm_send_whatsapp_message` com media_storage_path e media_filename (#5034).
 // MEDIDO no merge com a main de 20/11: 45919 = 45880 + 39 (2026-11-20), não somado à mão.
-const TETO_TOTAL = 45919;
+// +1.612 com as cinco ferramentas de #4517 (627 + 243 + 244 + 256 + 242), MEDIDO
+// neste head em 2026-11-18 contra a main de então. MEDIDO de novo no merge com a
+// main de 2026-11-22 (`b6c92fba97`, que já tinha 45919): 47531 = 45919 + 1612.
+// +31 do `por_etapa` em `crm_count_leads` (#4996). MEDIDO no rebase sobre a main de
+// 2026-11-23 (`da918574d`, que tinha 47531): 47562 = 47531 + 31, não somado à mão.
+// +117 de `crm_count_conversations` (#4996, item 2). MEDIDO neste head sobre a main de
+// 2026-11-24 (`ceaa51d67`, que tinha 47562): 47679 = 47562 + 117, não somado à mão.
+// +8 da descrição de `crm_count_leads` corrigida (por_etapa traz stage_id). MEDIDO: 47687 = 47679 + 8.
+// +431 com as DUAS ferramentas de tarefa que a main ainda não tem (#4516): 245 de
+// `crm_complete_task` e 186 de `crm_delete_task`. As outras três da família
+// (`list/create/update`) são as da main (#4838) e já estão contadas acima — o
+// `lib/mcp/tools/tarefas.ts` deste PR é byte a byte o da main. MEDIDO na árvore
+// mesclada com a main de 2026-11-24 (`4375600d37`, que já tinha 47687), não somado
+// à mão: 48118 = 47687 + 431 (o teste imprime a tabela com a soma medida).
+// +254 da sala em `crm_book_appointment` e `crm_find_and_book_appointment` (#5225, @paulolimajr77).
+// MEDIDO no merge com a main de 2026-11-24 (`a33492d523`, que tinha 47687): 47941 = 47687 + 254,
+// não somado à mão.
+// +41 do `phone_whatsapp` em `crm_start_conversation_and_send` (DES-1950). MEDIDO neste
+// head sobre a main de 2026-11-26 (`b2b5d4c0d`, que tinha 47945): 47986 = 47945 + 41.
+// +38 do `idempotency_key` em `crm_reschedule_appointment` (DES-1952, #5300). MEDIDO no merge
+// com a main de 2026-11-27 (`f28f722ae5`, que tinha 47986): 48024 = 47986 + 38, não somado à mão.
+// +47 do `dispatch_mode` opcional em `crm_send_whatsapp_message` (#5284, mensagens
+// institucionais). MEDIDO no merge com a main de 2026-11-27 (`127390e21e`, que tinha 48024).
+// +459 em `crm_close_conversation` com as pré-condições de encerramento seguro condicional
+// (#5311, @fcostamil-hub). MEDIDO no merge com a main de 2026-11-27 (`795f5f2379`, que tinha
+// 48071): 48530 = 48071 + 459, não somado à mão.
+// +431 das DUAS ferramentas de tarefa do #4516 (`crm_complete_task`/`crm_delete_task`), que a
+// main ainda não tem; e +94 da `crm_get_channel_status` nova (#5427, @diogoamorim2). MEDIDO na
+// árvore mesclada com a main de 2026-11-29 (`57fcf8d0e`, que tinha 48530), não somado à mão
+// (o teste imprime a tabela com a soma medida): 49055 = 48530 + 431 + 94.
+// −245 de `crm_complete_task`, que saiu (uma família de ferramentas de tarefa só:
+// concluir é `crm_update_task` com status), e +8 da descrição de `crm_delete_task`.
+// MEDIDO pelo próprio teste no head `fb76893fb4` + o conserto (2026-11-30), não
+// somado à mão: 48818.
+// +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
+// só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
+// não somado à mão: 49408 = 48818 + 228 + 362.
+const TETO_TOTAL = 49437;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

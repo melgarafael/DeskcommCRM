@@ -195,9 +195,9 @@ describe("a sétima cópia não nasce", () => {
       motivo: "nome do NÚMERO no canal oficial da Meta, não de contato",
     },
     {
-      arquivo: "app/api/v1/channels/official/route.ts",
+      arquivo: "lib/channels/meta/gravar-canal-oficial.ts",
       trecho: 'display_name: existente?.display_name || (validacao.verifiedName ?? "Canal oficial"),',
-      motivo: "nome interno do CANAL oficial preservado ao salvar a credencial de novo, não de contato",
+      motivo: "nome interno do CANAL oficial preservado ao salvar a credencial de novo — gravação compartilhada pelo token colado e pelo Embedded Signup (#4074) —, não de contato",
     },
     {
       arquivo: "app/api/v1/contacts/_handler.ts",
@@ -248,6 +248,11 @@ describe("a sétima cópia não nasce", () => {
       arquivo: "lib/lgpd/export-collector.ts",
       trecho: "display_name: data.display_name ?? null,",
       motivo: "o export de LGPD entrega as DUAS colunas do titular cruas; não decide nome",
+    },
+    {
+      arquivo: "lib/mcp/tools/operacao.ts",
+      trecho: "display_name: c.display_name ?? null,",
+      motivo: "rótulo do CANAL (channel_sessions) entregue cru pela crm_get_channel_status (#5427); não é nome de contato",
     },
   ];
 

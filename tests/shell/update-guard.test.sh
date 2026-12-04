@@ -231,7 +231,14 @@ cd "$PROJ" || exit 1
 # versionado. Versionado, toda escrita do kit nele antes do checkout (o par
 # VAPID nasce antes da decisão de versão) virava "alteração local" e a
 # atualização recusava — um defeito do fixture, não do produto.
-printf '.env*\n' > .gitignore
+#
+# `.update.lock` entra pela MESMA razão, e é o espelho do `.gitignore` real
+# (linha 155, "Marcas de execução do kit"): desde a #5052 é o PRÓPRIO update.sh
+# que cria esse arquivo, antes do backup. Sem a linha aqui, o `git add -A` do
+# caso 4 versionava o cadeado da execução anterior, e o preflight recusava a
+# troca de versão por "arquivo fora do git que a versão nova traz" — o defeito
+# seria do fixture, não do produto (medido: 52 provas vermelhas).
+printf '.env*\n.update.lock\n' > .gitignore
 git init --quiet
 git add -A
 git commit --quiet -m "v0.9.0"
@@ -411,7 +418,13 @@ check "só permissão: uma passada (repetir não cura)" test "$(grep -c -- '-f /
 check "  sem a metade de banco ocupado (não houve disputa)" test -z "$(grep 'Parte não aplicou' "$OUTFILE" || true)"
 check "  e o FIM orienta a conexão do dono" test -n "$(tail -n 8 "$OUTFILE" | grep -F 'SUPABASE_DB_ADMIN_URL' || true)"
 check "  e PARA com 1, sem baixar a imagem nova" test "$RC" -eq 1
-check "  (nenhum pull depois do banco)" test -z "$(grep -E ' pull( |$)' "$DOCKER_LOG" || true)"
+# Desde a #5580 as imagens descem ANTES do banco, com o CRM no ar — então o log
+# TEM pull. O que esta prova guarda é o que vem DEPOIS da aplicação do baseline:
+# com o banco pela metade, nada da versão nova desce nem sobe.
+check "  (nenhum pull depois do banco)" \
+  test -z "$(awk '/-f \/b\.sql/{b=1; next} b && / pull( |$)/' "$DOCKER_LOG" || true)"
+check "  (e as imagens desceram ANTES do banco, com o CRM no ar)" \
+  test -n "$(awk '/-f \/b\.sql/{exit} / pull( |$)/' "$DOCKER_LOG" || true)"
 
 # Erro que repetir não cura DEPOIS de um `drop policy` que o `create` não refez.
 # A parada por banco incompleto vem DEPOIS da conferência das regras: saindo

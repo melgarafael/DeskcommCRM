@@ -72,10 +72,14 @@ separa os ramos é a **combinação** `status` + `corpo`:
 | 522, corpo vazio | nada respondeu na origem | `projeto_sem_resposta_na_origem` |
 | nosso `fetch` estourou o tempo, sem status | não dá para separar | `lentidao_generica` |
 | conexão recusada / DNS / TLS | não chegamos ao PostgREST | `banco_inacessivel` |
+| 402 | uma cota do plano estourou; o projeto está no ar e recusa tudo | `cota_do_plano_estourada` |
 
-A última linha é a única que **não** manda para este runbook: ali o projeto pode
-estar de pé e o problema é chegar nele. O health aponta para
-[`rodar-sql-na-vps.md`](./rodar-sql-na-vps.md) nesse caso.
+As duas últimas linhas são as únicas que **não** mandam para este runbook. Em
+`banco_inacessivel` o projeto pode estar de pé e o problema é chegar nele: o
+health aponta para [`rodar-sql-na-vps.md`](./rodar-sql-na-vps.md). Em
+`cota_do_plano_estourada` o problema é cota, não memória: o health aponta para
+[`custo-e-cota-do-supabase.md`](./custo-e-cota-do-supabase.md), e reiniciar o
+projeto não resolve.
 
 ## Antes de rodar — a pasta e o `psql`
 
@@ -125,6 +129,10 @@ O que ler em `data.checks.supabase`:
   antes de reiniciar o projeto.
 - `causa: "lentidao_generica"` → tentamos e o tempo acabou sem resposta; comece
   pelo painel (passo 1), porque sem corpo não há como separar os dois ramos.
+- `causa: "cota_do_plano_estourada"` (402) → **não** é memória nem queda: uma
+  cota do plano estourou. Vá para
+  [`custo-e-cota-do-supabase.md`](./custo-e-cota-do-supabase.md) e não reinicie
+  o projeto.
 
 `reason` continua saindo com os valores de antes (`projeto_indisponivel`,
 `tempo_esgotado`, …) — quem já monitora não perde nada. `runbook` é o caminho do

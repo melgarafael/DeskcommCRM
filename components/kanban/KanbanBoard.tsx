@@ -25,6 +25,7 @@ import { LeadDossier } from "./LeadDossier";
 import { RetomarComoNovoNegocioDialog } from "./RetomarComoNovoNegocioDialog";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import { camposPorEscopo, camposDoFunil } from "@/lib/leads/campos-do-funil";
+import { motivosDeGanhoDoFunil } from "@/lib/leads/motivo-do-ganho-do-funil";
 
 interface KanbanBoardProps {
   pipelineId: string;
@@ -212,8 +213,8 @@ export function KanbanBoard({
     dataAtual.current = data;
     selecaoAtual.current = selectedLeadIds;
   }, [data, selectedLeadIds]);
-  // O último card solto pelo arraste fica visível mesmo além do corte de
-  // ganho/perda (`lib/kanban/limite-da-coluna.ts`).
+  // O último card solto pelo arraste fica visível mesmo além do corte da
+  // coluna (`lib/kanban/limite-da-coluna.ts`).
   const [soltoId, setSoltoId] = useState<string | null>(null);
 
   /**
@@ -490,6 +491,7 @@ export function KanbanBoard({
         }}
         recusa={recusaDeCampos}
         isPending={moveCard.isPending}
+        wonReasons={motivosDeGanhoDoFunil(data.pipeline.settings ?? null)}
         onConfirmar={({ customFields, wonReason }) => {
           if (!recusaDeCampos) return;
           const { args } = recusaDeCampos;

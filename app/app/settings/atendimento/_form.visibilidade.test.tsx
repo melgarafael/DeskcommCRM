@@ -44,6 +44,7 @@ const inicial: AtendimentoConfig = {
   visibility_mode: "all",
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
+  claim_fills_empty_carteira: false,
   manual_reply_silence_minutes: null,
 };
 

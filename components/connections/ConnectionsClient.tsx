@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import type { ChannelDeletionImpact } from "@/app/api/v1/channel-sessions/[id]/route";
 import type { ResultadoDoLoteDePausa } from "@/app/api/v1/channel-sessions/disabled/route";
 import { copyToClipboard } from "@/lib/clipboard";
+import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { randomId } from "@/lib/random-id";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -31,6 +32,9 @@ import { PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
 import { ChannelHistorico } from "./ChannelHistorico";
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { ChannelAparelhoIgnorado } from "./ChannelAparelhoIgnorado";
+import { NegocioDaConversa } from "./NegocioDaConversa";
+import { FunilDeEntradaDoCartao } from "./FunilDeEntradaDoNumero";
 import { ParaIntegrar } from "./ParaIntegrar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,7 +66,6 @@ import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
 import { AgendaDePausa } from "@/components/connections/AgendaDePausa";
 import { RenomearConexao } from "./RenomearConexao";
-import { FunilDeEntradaDoNumero } from "./FunilDeEntradaDoNumero";
 import { DefeitoDoNumero, numeroComDefeito } from "./DefeitoDoNumero";
 
 type Variant = "success" | "warning" | "error" | "neutral";
@@ -84,6 +87,24 @@ function statusInfo(
 
 function errMsg(err: unknown, fallback: string, t: (texto: string) => string): string {
   return err instanceof ApiError && err.message ? t(err.message) : t(fallback);
+}
+
+/**
+ * O WAHA respondeu, mas o CRM não gravou o estado da conexão: a rota devolve
+ * `connection_sync_failed` com o texto próprio pedindo o ID. O apresentador
+ * padrão põe esse ID na segunda linha do toast; os demais erros mantêm a
+ * mensagem/fallback que cada entrada já usava.
+ */
+function mostrarErroDeConexao(
+  err: unknown,
+  fallback: string,
+  t: (texto: string) => string,
+): void {
+  if (err instanceof ApiError && err.code === "connection_sync_failed") {
+    showApiError(err);
+    return;
+  }
+  toast.error(errMsg(err, fallback, t));
 }
 
 /**
@@ -338,7 +359,7 @@ export function ConnectionsClient({
         invalidate();
         setQr({ sessionId: c.id, title: `${t("Reconectar")} ${channelLabel(c, t)}` });
       } catch (err) {
-        toast.error(errMsg(err, "Não foi possível reconectar.", t));
+        mostrarErroDeConexao(err, "Não foi possível reconectar.", t);
       } finally {
         setBusyId(null);
       }
@@ -378,7 +399,7 @@ export function ConnectionsClient({
         await forcePair(c.id);
         setQr({ sessionId: c.id, title: t("Gerar novo QR") });
       } catch (err) {
-        toast.error(errMsg(err, "Não foi possível gerar um novo QR.", t));
+        mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
       } finally {
         setBusyId(null);
       }
@@ -686,7 +707,21 @@ export function ConnectionsClient({
                     : t("Ainda não verificado")}
                 </p>
                 <ChannelAiAccess channelId={c.id} />
-                <FunilDeEntradaDoNumero channelId={c.id} />
+                {/* O celular conectado pode estar ligado a OUTRO sistema que manda um aviso
+                    automático — que não deve calar a IA. A lista é POR NÚMERO e só vale para o
+                    aparelho (o ingest do WAHA); ver `mensagens-do-aparelho-ignoradas.ts`. */}
+                <ChannelAparelhoIgnorado channelId={c.id} />
+                {/* #4670: a chave é POR CONEXÃO — o cartão de cada número tem o
+                    interruptor, e não há nada disso em Configurações da
+                    organização, onde só caberia desligar para todo mundo. */}
+                <NegocioDaConversa channelId={c.id} />
+                {/* Os dois são do cartão da conexão e não se substituem: o
+                    interruptor acima decide SE a conversa nova vira negócio; o
+                    seletor abaixo decide EM QUAL funil/etapa ela nasce quando
+                    nasce. Desligar o de cima torna o de baixo inerte — ele
+                    continua guardando a escolha para quando religarem, mas para
+                    de prometer que o contato entra no funil (#5142). */}
+                <FunilDeEntradaDoCartao channelId={c.id} />
                 {dependeDoTransporte(c) && <ChannelAcervo channelId={c.id} />}
                 {dependeDoTransporte(c) && <ChannelHistorico channelId={c.id} />}
                 <p className="text-xs text-muted-foreground">{t(!policy ? "Consulte os responsáveis em Atendimento." : policy.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : policy.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>
@@ -1121,7 +1156,7 @@ function QrDialog({
                     await onForcePair(sessionId);
                     setStatus("STARTING");
                   } catch (err) {
-                    toast.error(errMsg(err, "Não foi possível gerar um novo QR.", t));
+                    mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
                   } finally {
                     setPairing(false);
                   }

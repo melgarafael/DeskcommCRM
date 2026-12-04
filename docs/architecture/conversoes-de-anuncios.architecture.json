@@ -21,22 +21,28 @@
       "label": "Dados"
     }
   ],
-  "mainPath": [
-    "funil",
-    "eventos",
-    "handler",
-    "transporte",
-    "registro",
-    "tela",
-    "retry"
-  ],
+  "mainPath": ["funil", "eventos", "handler", "transporte", "registro", "tela", "retry"],
   "nodes": [
+    {
+      "id": "destinos-venda-google",
+      "lane": "dados",
+      "col": 3,
+      "type": "component",
+      "label": "google_ads_purchase_destinations · conta e ação por venda"
+    },
+    {
+      "id": "regras-google",
+      "lane": "dados",
+      "col": 2,
+      "type": "component",
+      "label": "google_ads_conversion_rules · conta e ação por etapa"
+    },
     {
       "id": "origem",
       "lane": "dados",
       "col": 0,
       "type": "component",
-      "label": "Origem do contato"
+      "label": "Origem do negócio Google / contato Meta"
     },
     {
       "id": "funil",
@@ -272,6 +278,42 @@
   ],
   "edges": [
     {
+      "id": "google-venda-configuracao",
+      "from": "tela",
+      "to": "destinos-venda-google",
+      "label": "admin salva ou pausa cada destino; conexão existente"
+    },
+    {
+      "id": "google-venda-destino",
+      "from": "destinos-venda-google",
+      "to": "handler",
+      "label": "conta do clique escolhe um destino; Purchase único por negócio"
+    },
+    {
+      "id": "google-venda-retrato",
+      "from": "handler",
+      "to": "registro",
+      "label": "conta, ação, API e horário preservados antes do envio"
+    },
+    {
+      "id": "google-etapa-configuracao",
+      "from": "tela",
+      "to": "regras-google",
+      "label": "admin escolhe destinos; autorização de envio existente"
+    },
+    {
+      "id": "google-etapa-destino",
+      "from": "regras-google",
+      "to": "qualificacao",
+      "label": "conta do clique escolhe uma regra; não distribui para várias contas"
+    },
+    {
+      "id": "google-etapa-retrato",
+      "from": "qualificacao",
+      "to": "registro",
+      "label": "conta, MCC, API e ação preservados antes do envio"
+    },
+    {
       "id": "painel-contas-google",
       "from": "painel-google",
       "to": "contas-relatorio-google",
@@ -407,7 +449,7 @@
       "id": "e16",
       "from": "conexao",
       "to": "qualificacao",
-      "label": "etapa e ação opcionais"
+      "label": "autorização nativa de envio"
     },
     {
       "id": "e17",
