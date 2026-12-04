@@ -7200,6 +7200,7 @@
   "O servidor recusou a compatibilidade desta versão.": "Sunucu bu sürümün uyumluluğunu reddetti.",
   "O servidor recusou a inscrição deste aparelho, então os avisos não vão chegar: o interruptor de Push voltou a ficar desligado.": "Sunucu bu cihazın kaydını reddetti, bu yüzden bildirimler ulaşmayacak: Push anahtarı yeniden kapalı konuma döndü.",
   "O servidor recusou estes campos: {campos}.": "Sunucu şu alanları reddetti: {campos}.",
+  "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.": "E-posta sunucusu alıcıyı reddetti. Bu otomasyonun alıcı adresini kontrol edin.",
   "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.": "Sunucu gönderenin adresini reddetti. Gönderen bilgisini Yönetim › E-posta bölümünde kontrol edin.",
   "O servidor respondeu com {n} ferramentas.": "Sunucu {n} araçla yanıt verdi.",
   "O servidor respondeu em um formato inesperado. Recarregue e tente novamente.": "Sunucu beklenmeyen bir biçimde yanıt verdi. Sayfayı yenileyip tekrar deneyin.",
