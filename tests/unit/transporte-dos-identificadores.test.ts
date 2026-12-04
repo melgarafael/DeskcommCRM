@@ -338,15 +338,16 @@ describe("o `ph` do LeadSubmitted: mudança DELIBERADA de vetor", () => {
   //   0385b8568246d41d6bff25864c095f6cebb52c7e273ee7f88e5ff1b2c426e169
   //
   // A Meta compara com o hash do número que ELA tem do usuário: só dígitos, sem
-  // `+`. Este transporte passa o telefone por `digitosDoTelefone` antes do hash
-  // (`identificadores-do-envio.ts`), então o LeadSubmitted passa a sair com:
+  // `+`. Este transporte passa o telefone por `identificadorEmHash("ph", ...)`
+  // antes do hash (`identificadores-do-envio.ts`), então o LeadSubmitted passa
+  // a sair com:
   //
   //   fde042094c292fe26c1752aa7760e8090d8dbc01a0f464054c0da6b72d18e8ad
   //
   // É mudança de PROPÓSITO, não efeito colateral: a correspondência é o que se
-  // ganha. O teste do #5495 (`phNoFio("LeadSubmitted", "+55…")`) trava o valor
-  // ANTIGO (`META_PH_COM_MAIS = 0385b8…`) e vai reprovar de propósito quando
-  // este ramo entrar na `main` — o vetor novo é o de baixo.
+  // ganha. O teste do #5495 (`phNoFio("LeadSubmitted", "+55…")`) travava o
+  // valor ANTIGO (`META_PH_COM_MAIS = 0385b8…`); o revisor autorizou atualizar
+  // essa expectativa neste ramo, e ela agora espera o vetor novo (`META_PH`).
   const TELEFONE_COM_MAIS = "+55 (11) 98888-7777";
 
   it("sai de número só-dígitos: fde042…, e não o 0385b8… de hoje", async () => {
