@@ -987,7 +987,7 @@ function buildDeriveDeps(
       const recusa = enderecoDoServico
         ? await motivoDaRecusaDeDestino(enderecoDoServico, "instalacao")
         : null;
-      if (recusa && recusa !== "unsafe_url:https_required") {
+      if (recusa) {
         await avisarMidiaNaoLida(
           orgId,
           "áudio",
