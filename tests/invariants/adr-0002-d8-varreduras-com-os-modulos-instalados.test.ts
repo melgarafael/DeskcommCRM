@@ -179,6 +179,21 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
     razao:
       "Recibo semeado em A e em B: a gestão de A lê exatamente o de A (contagem 1) e zero quando filtra pela organização B.",
   },
+  hotelaria_propriedades: {
+    arquivo: "tests/invariants/hotelaria-modulo.test.ts",
+    razao:
+      "Propriedade semeada em A e em B: a sessão de A lê exatamente a de A (contagem 1) e zero filtrando por B; segredo, credencial e amostra dão permission denied e a sessão não escreve.",
+  },
+  hotelaria_reservas: {
+    arquivo: "tests/invariants/hotelaria-modulo.test.ts",
+    razao:
+      "Reserva semeada em A: a sessão de A lê 1, não escreve, e a FK composta recusa reserva com propriedade ou contato da organização B (23503).",
+  },
+  hotelaria_recebimentos: {
+    arquivo: "tests/invariants/hotelaria-modulo.test.ts",
+    razao:
+      "Recibo semeado em A e em B: a sessão de A lê exatamente o de A (contagem 1) e zero quando filtra pela organização B; inserir pela sessão é recusado.",
+  },
   email_cadences: {
     arquivo: "tests/invariants/cadencias-consentimento-isolamento.test.ts",
     razao:
