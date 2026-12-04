@@ -183,7 +183,7 @@ describe("os seis casos da decisão 22-d (#1004, item 7)", () => {
       banco.lista = ["10.1.0.0/16", "0.0.0.0/0"];
       dns.resposta = [{ address: "93.184.216.34", family: 4 }];
       await expect(
-        motivoDaRecusaDeDestino("http://coletor.exemplo/v1", "instalacao"),
+        motivoDaRecusaDeDestino("http://coletor/v1", "instalacao"),
       ).resolves.toBe("unsafe_url:https_required");
 
       // Um IP público entre os internos basta para o https voltar.
@@ -193,8 +193,29 @@ describe("os seis casos da decisão 22-d (#1004, item 7)", () => {
         { address: "93.184.216.34", family: 4 },
       ];
       await expect(
-        motivoDaRecusaDeDestino("http://coletor.exemplo/v1", "instalacao"),
+        motivoDaRecusaDeDestino("http://coletor/v1", "instalacao"),
       ).resolves.toBe("unsafe_url:https_required");
+    });
+
+    it("nome COM ponto em http segue exigindo https, mesmo resolvendo só para IP listado", async () => {
+      // A resposta de DNS que decide aqui não é a que o fetch usa depois; sem
+      // https nada cobre essa troca. Só o nome sem ponto (serviço do compose) passa.
+      banco.lista = ["10.1.0.0/16"];
+      dns.resposta = [{ address: "10.1.2.3", family: 4 }];
+      for (const endereco of [
+        "http://whisper.minhaempresa.com:9000/v1",
+        "http://whisper.local:9000/v1",
+        "http://whisper.internal:9000/v1",
+        "http://whisper.:9000/v1",
+      ]) {
+        await expect(motivoDaRecusaDeDestino(endereco, "instalacao"), endereco).resolves.toBe(
+          "unsafe_url:https_required",
+        );
+      }
+      // O mesmo nome em https segue passando: o certificado cobre a troca.
+      await expect(
+        motivoDaRecusaDeDestino("https://whisper.minhaempresa.com:9000/v1", "instalacao"),
+      ).resolves.toBeNull();
     });
 
     it("literal IPv6 segue recusado, mesmo em http", async () => {
