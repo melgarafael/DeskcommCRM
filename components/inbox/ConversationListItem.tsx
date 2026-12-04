@@ -527,7 +527,7 @@ export function ConversationListItem({
               // telas e recarregamentos. O nome continua no rótulo — quem não
               // distingue os tons lê o mesmo texto de antes.
               <RotuloDoCanal
-                canalId={canal?.id}
+                canalId={conversation.channel_session_id}
                 nome={rotuloCanal}
                 title={`${t("Entrou por")} ${rotuloCanal}`}
                 testid="canal-da-conversa-linha"

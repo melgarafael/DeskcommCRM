@@ -419,7 +419,7 @@ export function ConversationHeader({
           {rotuloCanal && (
             // #5469: a MESMA cor da linha da Inbox, tirada do id do canal.
             <RotuloDoCanal
-              canalId={conversation.channel_sessions?.id ?? conversation.channel_session_id}
+              canalId={conversation.channel_session_id}
               nome={rotuloCanal}
               title={`${t("Entrou por")} ${rotuloCanal}`}
               testid="canal-da-conversa"
