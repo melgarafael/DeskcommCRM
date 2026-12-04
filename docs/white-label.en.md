@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@b4c1c13cdced -->
+<!-- traduzido-de: docs/white-label.md@d122c4e69b55 -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -134,6 +134,7 @@ Straight to the point, so that you do not find out in front of the client. Each 
 - **The LGPD data-subject report does not carry your brand — and that is on purpose.** See its own section below.
 - **The AI budget alarm** still goes out with our brand. It is the only known leak, and it stays: today that alarm has no schedule wired to it at all, so fixing its brand would change nothing anyone sees. It goes out when the alarm gets a real cron.
 - **Two technical names do not change**: the `X-Deskcomm-Signature` header of outbound webhooks and the session cookie. The first is a contract with third-party systems that already check that name; renaming it would break a client's integration **silently** — the receiver raises no error, it merely stops recognizing.
+- **The suggested name in the ChatGPT subscription login.** In AI › Credentials › Connect the ChatGPT subscription, OpenAI's consent screen comes with the “Name” field filled in with “DeskcommCRM”. It is only a suggestion: whoever connects can change it to your brand's name in the field itself, before continuing. The connection panel says so right below the link.
 
 ---
 

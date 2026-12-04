@@ -252,6 +252,12 @@ describe("o nome do arquivo", () => {
     expect(nomeDoArquivo("csv", hoje)).toBe("contatos-2026-10-11.csv");
     expect(nomeDoArquivo("vcf", hoje)).toBe("contatos-2026-10-11.vcf");
   });
+
+  it("seleção cortada pelo teto leva -parcial no nome", () => {
+    const hoje = new Date("2026-10-11T13:00:00.000Z");
+    expect(nomeDoArquivo("csv", hoje, true)).toBe("contatos-2026-10-11-parcial.csv");
+    expect(nomeDoArquivo("vcf", hoje, false)).toBe("contatos-2026-10-11.vcf");
+  });
 });
 
 describe("a query do export é a da tela", () => {
