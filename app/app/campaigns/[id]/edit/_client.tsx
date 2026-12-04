@@ -576,7 +576,14 @@ export function EditarCampanha({ id }: { id: string }) {
               (fresca.data?.audience_filter ?? filtroBase) as Partial<FiltroDeAudiencia>,
               { original, comAlgumaTag, semTags, semInteracao, limite },
             );
-            await salvar.mutateAsync(corpoDaEdicao(filtroAtual));
+            try {
+              await salvar.mutateAsync(corpoDaEdicao(filtroAtual));
+            } catch {
+              // A recusa já virou aviso no `onError` do hook; ficar na tela
+              // basta. Sem este catch a promessa rejeitada vaza para o console
+              // como erro não tratado (#5624).
+              return;
+            }
             router.push(`/app/campaigns/${id}`);
           }}
         >
