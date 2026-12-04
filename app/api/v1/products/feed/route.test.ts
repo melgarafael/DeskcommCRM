@@ -34,6 +34,8 @@ const estado = vi.hoisted(() => ({
   /** Os `organization_id` que a rota passou em algum `.eq()`. */
   equais: [] as [string, unknown][],
   produtos: [] as unknown[],
+  limiteDaResposta: 1000,
+  falhaNaProximaPagina: false,
   /** A chave `catalogo_por_feed` da instalação. */
   moduloLigado: true,
 }));
@@ -41,6 +43,7 @@ const estado = vi.hoisted(() => ({
 /** Cliente de mentira: conta ESCRITAS e devolve as linhas combinadas na leitura. */
 function cadeia(tabela: string) {
   const passo: Record<string, unknown> = {};
+  let depois: string | undefined;
   const registrar = (tipo: string) => (valor?: unknown) => {
     if (tipo === "insert" || tipo === "update" || tipo === "delete" || tipo === "upsert") {
       estado.escritas.push({ tabela, tipo, valor });
@@ -54,11 +57,23 @@ function cadeia(tabela: string) {
     estado.equais.push([coluna, valor]);
     return passo;
   };
+  passo.gt = (_coluna: string, valor: string) => {
+    depois = valor;
+    return passo;
+  };
   passo.single = async () => ({ data: null, error: null });
   passo.maybeSingle = async () => ({ data: null, error: null });
-  // Qualquer `await` sobre a cadeia resolve com a leitura combinada.
-  passo.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve({ data: estado.produtos, error: null }).then(resolve);
+  passo.then = (resolve: (v: unknown) => unknown) => {
+    if (depois && estado.falhaNaProximaPagina) {
+      return Promise.resolve({ data: null, error: { message: "page unavailable" } }).then(resolve);
+    }
+    const produtos = estado.produtos as { id: string }[];
+    const pagina = produtos
+      .filter((p) => !depois || p.id > depois)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .slice(0, estado.limiteDaResposta);
+    return Promise.resolve({ data: pagina, error: null }).then(resolve);
+  };
   return passo;
 }
 
@@ -126,6 +141,8 @@ beforeEach(() => {
   estado.escritas = [];
   estado.equais = [];
   estado.produtos = [existente, SUMIU];
+  estado.limiteDaResposta = 1000;
+  estado.falhaNaProximaPagina = false;
   estado.moduloLigado = true;
   vi.mocked(createClient).mockResolvedValue(clienteFalso as never);
   vi.mocked(requireRole).mockResolvedValue({
@@ -137,6 +154,48 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/products/feed — dry_run", () => {
+  it.each([1000, 650])("compares products beyond the first %i returned rows", async (limite) => {
+    estado.limiteDaResposta = limite;
+    const produtos = Array.from({ length: 1002 }, (_, i) => ({
+      ...existente,
+      id: `p-${String(i).padStart(4, "0")}`,
+      id_externo: `SKU-${i}`,
+    }));
+    estado.produtos = produtos;
+    const itens = produtos.slice(0, 1001).map((p, i) => ({
+      id: p.id_externo,
+      nome: p.nome,
+      preco: i === 1000 ? 1200 : 1000,
+    }));
+    const { POST } = await import("./route");
+
+    const res = await POST(pedido({ itens }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      data: {
+        resumo: { criar: 0, atualizar: 1, desativar: 1 },
+        plano: {
+          criar: [],
+          atualizar: [{ id_externo: "SKU-1000", mudou: ["preco_cents"] }],
+          desativar: [{ id_externo: "SKU-1001" }],
+        },
+      },
+    });
+    expect(estado.escritas).toEqual([]);
+  });
+
+  it("leaves the catalog untouched when the second page fails", async () => {
+    estado.limiteDaResposta = 1;
+    estado.falhaNaProximaPagina = true;
+    const { POST } = await import("./route");
+
+    const res = await POST(pedido({ itens: ITENS, dry_run: false }));
+
+    expect(res.status).toBe(500);
+    expect(estado.escritas).toEqual([]);
+  });
+
   it("devolve o plano e NÃO escreve nada", async () => {
     const { POST } = await import("./route");
 

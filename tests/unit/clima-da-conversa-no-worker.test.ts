@@ -474,6 +474,34 @@ describe("D12 — o clima roda com a chave colada pela tela", () => {
     }
   });
 
+  // O vínculo do clima aponta para outro provedor e a credencial dele não resolve:
+  // o gateway recua para a chave Anthropic do `.env` (origem `padrao`). A linha diz
+  // `chave_da_instalacao`, não `variavel_de_ambiente` — com esta, o aviso de saldo
+  // descartava a falha atual achando que o ponto já tinha trocado de provedor (#5572).
+  it("vínculo ligado sem credencial que resolva, chave Anthropic no .env: a linha diz que a chave da instalação atendeu", async () => {
+    envMock.ANTHROPIC_API_KEY = "sk-ant-da-instalacao";
+    try {
+      const { resultado, banco } = await rodar({
+        settings: { llm: { provider: "openrouter" } },
+        bindings: [
+          {
+            organization_id: ORG,
+            purpose: "sentiment_classify",
+            provider: "openrouter",
+            credential_id: null,
+            model_id: "qwen/qwen3.8",
+            base_url: null,
+            is_enabled: true,
+          },
+        ],
+      });
+      expect(resultado.skipped, `o worker desistiu: ${resultado.reason ?? "-"}`).toBe(false);
+      expect(banco.llm_calls[0]).toMatchObject({ status: "ok", origem_da_escolha: "chave_da_instalacao" });
+    } finally {
+      envMock.ANTHROPIC_API_KEY = "";
+    }
+  });
+
   it("sem chave em lugar nenhum, pula sem chamar ninguém e sem linha (controle)", async () => {
     // Sem este caso, um worker que medisse com modelo inventado passaria nos
     // dois de cima. E é ele que prova que o `.env` deste arquivo está vazio.
@@ -734,7 +762,7 @@ describe("o Jev no worker de clima", () => {
     // Execuções diz o que aconteceu NESTA mensagem: o Jev observou, não decidiu.
     expect(linhasDoJev(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: "jev_observacao" });
     expect(linhasDaIaDeSempre(banco)).toHaveLength(1);
-    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: null });
+    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: "padrao_da_organizacao" });
     expect(alertas(rpcs)[0]!["p_payload"]).toMatchObject({ sentiment_engine: "llm" });
   });
 
@@ -859,8 +887,10 @@ describe("o Jev no worker de clima", () => {
     expect(resultado).toEqual({ skipped: false, sentiment_score: 0.2 });
     expect(chamadasAoJev).toHaveLength(0);
     expect(linhasDoJev(banco)).toHaveLength(0);
-    // O caminho de antes do Jev, byte a byte: sem origem, sem motor novo na linha.
-    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: null });
+    // O caminho de antes do Jev: sem motor novo na linha, e a origem é a da resolução
+    // (a credencial da organização), a mesma que o aviso de saldo usa para saber se
+    // o ponto trocou de provedor (#5572).
+    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "ok", origem_da_escolha: "padrao_da_organizacao" });
   });
 
   it("disjuntor aberto: a pergunta não sai e a IA de sempre mede como reserva", async () => {
@@ -915,8 +945,9 @@ describe("o aviso do Jev na Central", () => {
     expect(banco.agent_inbox_items[0]).toMatchObject({ severity: "critical" });
     expect(banco.agent_inbox_items[0]!.body).toContain(AVISO_DO_JEV.semReserva);
     expect(banco.agent_inbox_items[0]!.body).not.toContain(AVISO_DO_JEV.comReserva);
-    // A linha de erro da IA de sempre não diz "mediu no lugar dele".
-    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "erro", origem_da_escolha: null });
+    // A linha de erro da IA de sempre não diz "mediu no lugar dele". Leva a origem da
+    // resolução, para o aviso de saldo reconhecer quando o ponto trocou de provedor.
+    expect(linhasDaIaDeSempre(banco)[0]).toMatchObject({ status: "erro", origem_da_escolha: "padrao_da_organizacao" });
   });
 
   it("o aviso aberto acompanha o desfecho: coberto vira crítico quando a reserva some", async () => {
