@@ -54,6 +54,8 @@ export function ConversaSlot({
 }) {
   const t = useT();
   const locale = useLocaleDeData();
+  // Antes dos `return` abaixo: hook não pode depender de a conversa existir.
+  const cores = useCoresDosCanais();
   if (conversa === undefined) return null;
   if (conversa === null) {
     // A guarda de alvo fica AQUI, antes de montar: montar o botão sem contato
@@ -72,9 +74,9 @@ export function ConversaSlot({
   // cabeçalho). Com dois números e o cliente falando com os dois, o vendedor
   // olhava a prévia sem saber de qual WhatsApp ela veio. A regra é a MESMA da
   // Inbox: só aparece com mais de um número — com um só, seria a mesma palavra
-  // em todo card. Sem cor (provider ausente, lista ainda carregando) o rótulo
-  // continua o cinza de antes; a cor é reforço, o nome do número é a informação.
-  const cores = useCoresDosCanais();
+  // em todo card. Sem provider, ou com a lista de números ainda carregando, o
+  // card não sabe quantos números há nem o nome deste: o rótulo não aparece,
+  // e o card fica como era antes. A cor é reforço; o nome é a informação.
   const canalId = conversa.channel_session_id ?? null;
   const canalDoCard =
     canalId && cores ? (cores.canais.find((c) => c.id === canalId) ?? null) : null;

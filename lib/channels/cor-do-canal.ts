@@ -64,8 +64,8 @@ export function hashDoCanal(id: string): number {
 }
 
 /** O tom de partida do id, antes do desempate por colisão. */
-export function tomBaseDoCanal(id: string): string {
-  return CORES_DE_CANAL[hashDoCanal(id) % CORES_DE_CANAL.length];
+export function tomBaseDoCanal(id: string): string | null {
+  return CORES_DE_CANAL[hashDoCanal(id) % CORES_DE_CANAL.length] ?? null;
 }
 
 /**
@@ -86,7 +86,10 @@ export function coresDosCanais(ids: readonly string[]): Record<string, string> {
       indice = (indice + 1) % CORES_DE_CANAL.length;
     }
     usados.add(indice);
-    mapa[id] = CORES_DE_CANAL[indice];
+    // O índice é sempre `% CORES_DE_CANAL.length` de uma paleta não vazia; a
+    // guarda existe para o tipo, e sem tom o id fica fora do mapa (rótulo cinza).
+    const tom = CORES_DE_CANAL[indice];
+    if (tom !== undefined) mapa[id] = tom;
   }
   return mapa;
 }
