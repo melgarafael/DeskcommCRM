@@ -61,6 +61,10 @@ describe("1 — descrever o próprio atendimento NÃO passa a conversa", () => {
       "o atendimento humano aqui é só de manhã, à tarde ninguém responde",
       "Nossos clientes gostam do atendimento humano, por isso ainda não usamos robô",
       "não quero atendimento humano, pode seguir por aqui",
+      "a gente chama o atendimento humano de suporte",
+      "o atendimento humano agora é só de manhã",
+      "Tem atendimento humano? Temos sim, das 8h às 18h",
+      "Vocês têm atendimento humano? Sim, mas só no balcão",
     ]) {
       expect(detectHumanHandoffRequest(frase), frase).toBe(false);
     }
@@ -85,6 +89,19 @@ describe("2 — o PEDIDO com «atendimento humano» continua disparando", () => 
       "Boa tarde, atendimento humano",
       "tem atendimento humano?",
       "Vocês têm atendimento humano?",
+      // formas que a expressão solta da main cobria e que o primeiro estreitamento perdeu:
+      "pode me passar para o atendimento humano?",
+      "pode me passar pro atendimento humano",
+      "me transferir para o atendimento humano",
+      "preciso do atendimento humano",
+      "chama o atendimento humano",
+      "atendimento humano urgente",
+      "atendimento humano agora",
+      "tem atendimento humano? preciso resolver um problema",
+      "vcs tem atendimento humano?",
+      "cadê o atendimento humano?",
+      "pode chamar o atendimento humano?",
+      "Por favor atendimento humano",
     ]) {
       expect(pedidoDeGente(frase, []), frase).toBe(true);
       expect(pedidoDeGente(frase, historicoDeProspeccaoEmAndamento()), frase).toBe(true);
