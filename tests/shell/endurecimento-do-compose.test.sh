@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Todo serviço do compose de produção sobe com `no-new-privileges`, e os serviços Node
-# não recebem capability nenhuma — enquanto quem abre porta privilegiada (caddy, asterisk)
-# e o crond do scheduler, que troca de identidade antes de cada rotina, ficam de fora do
+# Todo serviço do compose de produção sobe com `no-new-privileges`, os serviços Node não
+# recebem capability nenhuma, o crond do scheduler recebe só a SETGID (ele chama setgroups
+# antes de cada rotina) — e caddy (porta 80/443) e asterisk (não medido) ficam fora do
 # `cap_drop`.
 #
 #   bash tests/shell/endurecimento-do-compose.test.sh
@@ -38,6 +38,11 @@ tem_cap_drop_all() {
   grep -qE '^[[:space:]]+- ALL[[:space:]]*$' <<<"$depois"
 }
 sem_cap_drop() { ! grep -qE '^[[:space:]]+cap_drop:' <<<"$1"; }
+# Os itens da lista `cap_add:` de um bloco, um por linha, em ordem alfabética.
+itens_cap_add() {
+  awk '/^[[:space:]]+cap_add:[[:space:]]*$/{f=1; next} f && /^[[:space:]]+- /{sub(/^[[:space:]]+- /,""); sub(/[[:space:]]+$/,""); print; next} f{f=0}' <<<"$1" | sort
+}
+cap_add_e() { [ "$(itens_cap_add "$1")" = "$2" ]; }
 
 servicos="$(grep -cE '^  [a-z0-9_-]+:[[:space:]]*$' <<<"$SERVICOS")"
 travados="$(grep -cE '^[[:space:]]+- no-new-privileges:true[[:space:]]*$' <<<"$SERVICOS")"
@@ -52,11 +57,22 @@ for s in app worker voice-agent; do
   check "$s tem cap_drop: ALL" tem_cap_drop_all "$(bloco_de "$s")"
 done
 
-# caddy e asterisk abrem porta privilegiada (80/443 e 5060) e perderiam NET_BIND_SERVICE.
 # scheduler é o crond do busybox como root: ele chama setgroups antes de cada rotina e,
-# sem CAP_SETGID, segue vivo (healthcheck verde) sem rodar rotina nenhuma.
-echo "── quem precisa de capability NÃO pode levar cap_drop"
-for s in caddy asterisk scheduler; do
+# sem CAP_SETGID, segue vivo (healthcheck verde) sem rodar rotina nenhuma. Medido na imagem
+# publicada: drop ALL → 0 rotinas; drop ALL + SETGID → todas; drop ALL + SETUID → 0.
+echo "── scheduler: drop de tudo, menos a SETGID"
+if existe scheduler; then
+  bloco="$(bloco_de scheduler)"
+  check "scheduler tem cap_drop: ALL" tem_cap_drop_all "$bloco"
+  check "scheduler tem cap_add exatamente [SETGID]" cap_add_e "$bloco" "SETGID"
+else
+  check "scheduler existe no compose" false
+fi
+
+# caddy abre porta privilegiada (80/443) e perderia NET_BIND_SERVICE; asterisk não foi
+# medido com o drop.
+echo "── caddy e asterisk NÃO levam cap_drop"
+for s in caddy asterisk; do
   existe "$s" || { check "$s existe no compose" false; continue; }
   check "$s não tem cap_drop" sem_cap_drop "$(bloco_de "$s")"
 done
