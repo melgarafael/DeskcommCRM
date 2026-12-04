@@ -1040,7 +1040,7 @@
         {
           "id": "p4",
           "titulo": "Agenda dos colegas e Google Meet",
-          "texto": "\"Atendentes podem mexer na agenda dos colegas\" vem ligado: qualquer atendente vê, cancela e remarca o horário de qualquer colega, e mexe nas tarefas da equipe. Desligado, cada um mexe só nos próprios; gerentes e administradores continuam mexendo em tudo. Essa regra vale assim que você clica. Logo abaixo, \"O Meet da reunião nasce com o acesso aberto\" deixa entrar quem tiver o link, sem pedir licença. Ela precisa da agenda do Google conectada, e quem já estava conectado precisa reconectar a agenda para a opção passar a valer.",
+          "texto": "Em \"Agenda dos colegas\" você escolhe quem pode mexer na agenda dos outros. \"Todos os atendentes\" é o padrão: qualquer atendente vê, cancela e remarca o horário de qualquer colega, e mexe nas tarefas da equipe. Em \"Ninguém\", cada um mexe só nos próprios. Em \"Só os setores escolhidos\", você marca os setores de Equipe → Atendimento: quem está num deles mexe em tudo, e quem está fora, ou sem setor, fica como em \"Ninguém\". Gerentes e administradores continuam mexendo em tudo. Essa regra vale assim que você clica. Logo abaixo, \"O Meet da reunião nasce com o acesso aberto\" deixa entrar quem tiver o link, sem pedir licença. Ela precisa da agenda do Google conectada, e quem já estava conectado precisa reconectar a agenda para a opção passar a valer.",
           "antes": [
             {
               "acao": "press",
@@ -1056,7 +1056,7 @@
           "destaques": [
             {
               "alvo": {
-                "testid": "agenda-dos-colegas-interruptor"
+                "testid": "agenda-dos-colegas"
               },
               "rotulo": "Agenda dos colegas",
               "tipo": "seta"
