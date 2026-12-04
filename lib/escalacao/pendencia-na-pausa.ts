@@ -29,6 +29,8 @@
  */
 import type pg from "pg";
 
+import { instanteDoBanco } from "@/lib/tempo/agora";
+
 /** Chave em `conversations.metadata`. */
 export const CHAVE_PENDENCIA_NA_PAUSA = "inbound_pendente_na_pausa";
 
@@ -57,10 +59,9 @@ export function lerPendenciaNaPausa(metadata: unknown): PendenciaNaPausa | null 
   const { inbound_message_id: msg, crm_event_id: evento, at } = bruto as Record<string, unknown>;
   if (typeof msg !== "string" || !UUID.test(msg)) return null;
   if (typeof evento !== "string" || !UUID.test(evento)) return null;
-  if (typeof at !== "string") return null;
-  const em = new Date(at);
-  if (Number.isNaN(em.getTime())) return null;
-  return { inboundMessageId: msg, crmEventId: evento, em };
+  const em = instanteDoBanco(at);
+  if (em === null) return null;
+  return { inboundMessageId: msg, crmEventId: evento, em: new Date(em) };
 }
 
 /**

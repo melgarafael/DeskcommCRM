@@ -374,6 +374,11 @@ describe("lerPendenciaNaPausa: jsonb sem forma confiável lê como nenhuma", () 
     ).toEqual(marcadorEm("2026-12-02T13:54:05.123Z"));
   });
 
+  it("aceita a hora como Date (driver `pg`) e como texto (PostgREST)", () => {
+    const comDate = { inbound_pendente_na_pausa: { inbound_message_id: MSG_PENDENTE, crm_event_id: EVENTO_DA_MSG, at: new Date("2026-12-02T13:54:05Z") } };
+    expect(lerPendenciaNaPausa(comDate)).toEqual(marcadorEm("2026-12-02T13:54:05Z"));
+  });
+
   it.each([
     ["sem metadata", null],
     ["sem chave", {}],

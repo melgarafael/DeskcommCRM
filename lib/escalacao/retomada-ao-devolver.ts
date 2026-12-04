@@ -52,6 +52,7 @@ import { readServiceBoundarySupabase } from "@/lib/atendimento/origem";
 
 import { resolverAgenteDaConversa, type CandidatoDeAgente } from "@/lib/ai/agents/agente-da-conversa";
 import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 
 import { ultimaFalaEDaEquipe, type MensagemParaRegua } from "./fala-da-equipe";
 import {
@@ -327,15 +328,15 @@ export function createSupabaseRetomadaAoDevolverDb(admin: SupabaseClient): Retom
         .order("created_at", { ascending: false })
         .limit(20);
       if (error) throw new Error(error.message);
-      const linhas = (data ?? []) as Array<MensagemParaRegua & { metadata?: unknown; created_at?: string | null }>;
+      const linhas = (data ?? []) as Array<MensagemParaRegua & { metadata?: unknown; created_at?: unknown }>;
       const operacional = linhas.find((m) => !ehMensagemInstitucional(m.metadata));
       if (!operacional) return null;
-      const criadaEm = operacional.created_at ? new Date(operacional.created_at) : null;
+      const criadaEm = instanteDoBanco(operacional.created_at);
       return {
         direction: operacional.direction,
         sent_via: operacional.sent_via,
         // Sem hora legível, nenhuma pendência vale (`situacaoDaPendencia`).
-        ...(criadaEm !== null && !Number.isNaN(criadaEm.getTime()) ? { criadaEm } : {}),
+        ...(criadaEm !== null ? { criadaEm: new Date(criadaEm) } : {}),
       };
     },
 
