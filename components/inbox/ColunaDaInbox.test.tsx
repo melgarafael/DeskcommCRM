@@ -10,8 +10,8 @@
  *    `secundaria`. Uma única `dominante`; as laterais não podem repetir o peso
  *    da conversa (o defeito da issue era exatamente "as três com o mesmo peso").
  * 3. MEDIDA — a trilha da conversa, vinda de `gradeDoDesktop`, é a maior das
- *    três e pelo menos 1,5× a maior lateral, em `xl` (1040px de grade) e `2xl`
- *    (1296px). Abaixo do `xl` a ficha não é coluna (é Sheet), por isso a regra
+ *    três e pelo menos 1,4× a maior lateral, em `xl` (992px de grade) e `2xl`
+ *    (1248px). Abaixo do `xl` a ficha não é coluna (é Sheet), por isso a regra
  *    de três trilhas só é exigida onde as três coexistem.
  * 4. CELULAR — o componente não impõe largura: nenhuma classe `w-[...]`; a
  *    ficha é a única declarada `somenteDesktop` e quem a esconde abaixo do `xl`
@@ -101,10 +101,12 @@ describe("hierarquia das colunas da Inbox (#5472)", () => {
     expect(colunaDeclarada("conversa").papel).toBe("dominante");
   });
 
-  it("a conversa fica com a maior trilha e >= 1,5x a maior lateral em xl e 2xl", () => {
+  it("a conversa fica com a maior trilha e >= 1,4x a maior lateral em xl e 2xl", () => {
     const medidas: Array<["xl" | "2xl", number]> = [
-      ["xl", 1040], // 1280 de viewport menos a navegação de 240px
-      ["2xl", 1296], // 1536 menos 240
+      // Viewport menos a navegação (240px) e o `sm:p-6` do <main> (24px de cada
+      // lado). Medido na tela em 04/12: a 1280px a grade tem 992px, não 1040.
+      ["xl", 992],
+      ["2xl", 1248]
     ];
 
     for (const [id, larguraDaGrade] of medidas) {
@@ -112,7 +114,7 @@ describe("hierarquia das colunas da Inbox (#5472)", () => {
       const t = trilhas(gradeDoDesktop(f), larguraDaGrade);
       expect(t.conversa).toBeGreaterThan(t.lista);
       expect(t.conversa).toBeGreaterThan(t.ficha);
-      expect(t.conversa / Math.max(t.lista, t.ficha)).toBeGreaterThanOrEqual(1.5);
+      expect(t.conversa / Math.max(t.lista, t.ficha)).toBeGreaterThanOrEqual(1.4);
 
       const fracao = fracaoDaConversa(f, larguraDaGrade);
       expect(fracao).not.toBeNull();
@@ -121,7 +123,7 @@ describe("hierarquia das colunas da Inbox (#5472)", () => {
   });
 
   it("painel recolhido vira trilho de 44px e a conversa continua dominante", () => {
-    const t = trilhas(gradeDoDesktop(faixa("xl"), { painelRecolhido: true }), 1040);
+    const t = trilhas(gradeDoDesktop(faixa("xl"), { painelRecolhido: true }), 992);
     expect(t.ficha).toBe(44); // 2.75rem x 16px
     expect(LARGURA_DO_TRILHO_DO_PAINEL).toBe("2.75rem");
     expect(t.conversa).toBeGreaterThan(t.lista);

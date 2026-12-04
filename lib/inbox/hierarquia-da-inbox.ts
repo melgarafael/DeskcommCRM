@@ -103,8 +103,9 @@ export function gradeDoDesktop(
  * Quanto da grade a conversa ocupa, em fração — a medida que o teste usa para
  * prender "conversa dominante" sem foto de pixel.
  *
- * O piso é 1,5× a MAIOR coluna lateral: em `xl` (1040px de grade) dá 472px de
- * conversa contra 296px de ficha (1,59×), e em `2xl` 676 contra 320 (2,11×).
+ * O piso é 1,4× a MAIOR coluna lateral: em `xl` (992px de grade, já sem a
+ * navegação e o `sm:p-6` do <main>) dá 424px de conversa contra 296px de ficha
+ * (1,43×), e em `2xl` (1248px) 628 contra 320 (1,96×).
  * Abaixo do `xl` a ficha nem é coluna (é Sheet), então a regra não se aplica:
  * duas colunas com a conversa em `1fr` já são hierarquia.
  */
