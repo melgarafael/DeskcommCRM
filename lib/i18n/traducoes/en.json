@@ -2801,6 +2801,7 @@
   "Escolhido por você no painel de provedores.": "Chosen by you in the providers panel.",
   "Definido em variável de ambiente na instalação.": "Set in an environment variable on the installation.",
   "Herdado de quem disparou a chamada — o agente publicado, ou o roteador de intenção.": "Inherited from whoever triggered the call — the published agent, or the intent router.",
+  "A chave da instalação atendeu: a empresa não tinha, para este ponto, uma chave própria que funcionasse.": "The installation key answered: the company had no working key of its own for this point.",
   "Usando o padrão da organização.": "Using the organization's default.",
   "O modelo escolhido para este ponto devolveu o resultado fora do formato duas vezes; a chamada foi repetida no modelo do agente.": "The model chosen for this point returned the result in the wrong format twice; the call was repeated on the agent's model.",
   "O produto resolve este ponto sozinho — não há modelo a escolher.": "The product handles this point on its own — there's no model to choose.",

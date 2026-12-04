@@ -474,6 +474,34 @@ describe("D12 — o clima roda com a chave colada pela tela", () => {
     }
   });
 
+  // O vínculo do clima aponta para outro provedor e a credencial dele não resolve:
+  // o gateway recua para a chave Anthropic do `.env` (origem `padrao`). A linha diz
+  // `chave_da_instalacao`, não `variavel_de_ambiente` — com esta, o aviso de saldo
+  // descartava a falha atual achando que o ponto já tinha trocado de provedor (#5572).
+  it("vínculo ligado sem credencial que resolva, chave Anthropic no .env: a linha diz que a chave da instalação atendeu", async () => {
+    envMock.ANTHROPIC_API_KEY = "sk-ant-da-instalacao";
+    try {
+      const { resultado, banco } = await rodar({
+        settings: { llm: { provider: "openrouter" } },
+        bindings: [
+          {
+            organization_id: ORG,
+            purpose: "sentiment_classify",
+            provider: "openrouter",
+            credential_id: null,
+            model_id: "qwen/qwen3.8",
+            base_url: null,
+            is_enabled: true,
+          },
+        ],
+      });
+      expect(resultado.skipped, `o worker desistiu: ${resultado.reason ?? "-"}`).toBe(false);
+      expect(banco.llm_calls[0]).toMatchObject({ status: "ok", origem_da_escolha: "chave_da_instalacao" });
+    } finally {
+      envMock.ANTHROPIC_API_KEY = "";
+    }
+  });
+
   it("sem chave em lugar nenhum, pula sem chamar ninguém e sem linha (controle)", async () => {
     // Sem este caso, um worker que medisse com modelo inventado passaria nos
     // dois de cima. E é ele que prova que o `.env` deste arquivo está vazio.

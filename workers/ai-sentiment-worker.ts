@@ -709,13 +709,16 @@ async function classificarComLlm(
  * Traduz a origem que `resolverModeloDoPonto` devolve para o vocabulário de
  * `llm_calls.origem_da_escolha`. Sem ela, a linha do clima saía sem origem e o
  * aviso de saldo não tinha como saber que o ponto já usava outro provedor (#5572).
+ * `padrao` é "a chave da instalação atendeu", não "o padrão da organização": o
+ * provedor dela pode diferir do ponto mesmo com o binding ligado, e por isso ganha
+ * origem própria, que o aviso de saldo não descarta.
  */
 function origemDaResolucao(
   origem: "binding" | "credencial_da_organizacao" | "padrao" | undefined,
-): "binding" | "padrao_da_organizacao" | "variavel_de_ambiente" | undefined {
+): "binding" | "padrao_da_organizacao" | "chave_da_instalacao" | undefined {
   if (origem === "binding") return "binding";
   if (origem === "credencial_da_organizacao") return "padrao_da_organizacao";
-  if (origem === "padrao") return "variavel_de_ambiente";
+  if (origem === "padrao") return "chave_da_instalacao";
   return undefined;
 }
 

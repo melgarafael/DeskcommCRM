@@ -82,6 +82,8 @@ export async function avisosDeSaldoDaIa(
            when l.origem_da_escolha is null and l.purpose = 'sentiment_classify'
              and nullif(o.settings->'llm'->>'provider', '') is not null then
              l.provider = o.settings->'llm'->>'provider'
+           -- 'chave_da_instalacao' cai aqui de propósito: a origem não prova que o
+           -- ponto trocou de provedor, e na dúvida o aviso continua.
            else true
          end
          and (v.published_at is null or l.created_at >= v.published_at)

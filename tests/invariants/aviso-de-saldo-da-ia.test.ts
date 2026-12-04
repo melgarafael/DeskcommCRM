@@ -143,4 +143,29 @@ describe("avisosDeSaldoDaIa no baseline", () => {
     const avisos = await avisosDeSaldoDaIa(pool, orgVisao);
     expect(avisos).toContainEqual({ provider: "openai", atendimento: false });
   });
+
+  // A origem `padrao` do gateway é "a chave da instalação atendeu": com o vínculo
+  // do clima ligado e a credencial dele sem decifrar, o clima recua para a chave
+  // Anthropic do `.env`. Se essa chave fica sem saldo, a falha é ATUAL. Gravada como
+  // `variavel_de_ambiente`, ela entrava no join do vínculo e saía pelo
+  // `b.purpose is null`; como `chave_da_instalacao`, cai no `else true` e avisa.
+  it("falha de saldo do clima pela chave da instalação, com o vínculo ligado para outro provedor, continua avisando", async () => {
+    const orgInstalacao = "5a1d0000-0000-4000-8000-000000005318";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name, settings)
+       values ($1, 'aviso-saldo-instalacao', 'aviso-saldo-instalacao', 'aviso-saldo-instalacao', '{"llm":{"provider":"openrouter"}}'::jsonb)
+       on conflict (id) do nothing`,
+      [orgInstalacao],
+    );
+    await pool.query(
+      `insert into ai_purpose_bindings (organization_id, purpose, provider, model_id, is_enabled, updated_at)
+       values ($1, 'sentiment_classify', 'openrouter', 'qwen/qwen3.8', true, now() - interval '1 day')`,
+      [orgInstalacao],
+    );
+    await erro(orgInstalacao, "anthropic", "sentiment_classify", '{"message":"Insufficient Balance"}', {
+      origem: "chave_da_instalacao",
+    });
+    const avisos = await avisosDeSaldoDaIa(pool, orgInstalacao);
+    expect(avisos).toContainEqual({ provider: "anthropic", atendimento: false });
+  });
 });
