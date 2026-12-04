@@ -6344,6 +6344,9 @@ export const DICIONARIO: Traducoes = {
   "O modelo escolhido para este ponto devolveu o resultado fora do formato duas vezes; a chamada foi repetida no modelo do agente.": {
     es: "El modelo elegido para este punto devolvió el resultado fuera del formato dos veces; la llamada se repitió con el modelo del agente.",
   },
+  "A chave da instalação atendeu: a empresa não tinha, para este ponto, uma chave própria que funcionasse.": {
+    es: "Respondió la clave de la instalación: la empresa no tenía, para este punto, una clave propia que funcionara.",
+  },
   "Usando o padrão da organização.": {
     es: "Usando el valor predeterminado de la organización.",
   },
