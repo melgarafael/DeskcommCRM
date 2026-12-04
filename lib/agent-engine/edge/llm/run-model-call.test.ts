@@ -856,6 +856,10 @@ describe("o uso dos passos concluídos sobrevive à falha do laço (#5019)", () 
     expect(erro!.params[14]).toBe(10_000);
     // claude-sonnet-5: US$ 2,00/milhão de entrada ⇒ 10 mil = 2 centavos.
     expect(erro!.params[18]).toBeCloseTo(2, 6);
+    // E cada parâmetro cai na SUA coluna: input/output/cache_read/cache_write/
+    // cost_cents na ordem da lista de colunas. Trocar $15 por $16 passaria nos
+    // índices acima e gravaria a entrada como saída.
+    expect(erro!.sql).toContain("$7, $15, $16, $17, $18, $19, $8");
   });
 
   it("⭐ queda já no passo 1: zero token e custo NULL — não houve uso, não é 'de graça'", async () => {
