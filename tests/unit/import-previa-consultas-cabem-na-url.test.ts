@@ -11,7 +11,7 @@
  * tamanho medido é o que sairia pela rede (o `.in` só põe aspas quando o valor tem
  * vírgula ou parêntese, e isso muda a conta; um dublê de consulta erraria o peso).
  */
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { carregarExistentes, type LinhaParaClassificar } from "@/lib/crm-b2b/import-previa";
@@ -20,8 +20,9 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 /** O teto de URL do Kong 2.8.1 (a mesma medida de `lib/supabase/em-lotes.ts`). */
 const TETO_DA_URL = 8192;
 
-function clienteQueAnotaAsUrls(): { sb: ReturnType<typeof createClient>; urls: URL[] } {
+function clienteQueAnotaAsUrls(): { sb: SupabaseClient; urls: URL[] } {
   const urls: URL[] = [];
+  // `as unknown as`: o cliente de teste vem com `any` nos genéricos; a prévia pede o `SupabaseClient` padrão.
   const sb = createClient("http://127.0.0.1:54321", "chave-so-para-o-teste", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
@@ -30,7 +31,7 @@ function clienteQueAnotaAsUrls(): { sb: ReturnType<typeof createClient>; urls: U
         return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
       },
     },
-  });
+  }) as unknown as SupabaseClient;
   return { sb, urls };
 }
 
@@ -61,7 +62,7 @@ function planilha(quantas: number): LinhaParaClassificar[] {
       email: `nome.sobrenome${String(i).padStart(4, "0")}@empresaexemplo.com.br`,
       phone: `(11) 9${String(80000000 + i)}`,
       cnpj: cnpjValido(i),
-    } as LinhaParaClassificar["mapped"],
+    } as unknown as LinhaParaClassificar["mapped"],
   }));
 }
 
