@@ -224,7 +224,7 @@ function corpoUnico(): string {
 
 function avisar(
   cenario: Cenario = {},
-  extra: { reason?: string; origem?: string } = {},
+  extra: { reason?: string; origem?: "sentimento" | "mcp_externo" } = {},
 ): Promise<unknown> {
   return avisarLeadDoCrm(banco(cenario), {
     organizationId: ORG,
