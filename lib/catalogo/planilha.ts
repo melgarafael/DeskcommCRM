@@ -354,7 +354,9 @@ export function lerPlanilha(
       continue;
     }
 
-    // Sem coluna, a loja não controla estoque; célula vazia continua sendo zero.
+    // Sem coluna, o produto NOVO nasce sem controle de estoque e o que já existe
+    // guarda o saldo cadastrado (ver a rota de importação); célula vazia continua
+    // sendo zero.
     const temColunaEstoque = campos.has("quantidade");
     const qtdTexto = valor("quantidade");
     const quantidade = quantidadeDaPlanilha(qtdTexto);

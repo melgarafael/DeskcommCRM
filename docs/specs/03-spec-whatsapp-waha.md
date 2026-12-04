@@ -815,6 +815,8 @@ export class WahaClient {
 
 `WahaError` carrega `code` semântico pra que callers decidam: retry (network/timeout/upstream_5xx) vs falha terminal (session_not_found/qr_not_available). O worker de envio (vide §7) usa essa classificação pra distinguir "retry com backoff" de "falha definitiva → mark message failed".
 
+Quando o WAHA já executou stop/start e a gravação do novo estado em `channel_sessions` falha, a rota de reconexão responde **`502 connection_sync_failed`** — código próprio, para não atribuir ao WAHA uma falha do banco do CRM. O `syncError` (code/message, com PII mascarada) vai para o log com o `requestId`, que também chega à tela.
+
 ---
 
 ## 5. Conexão de Sessão (Fluxo QR)

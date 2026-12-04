@@ -44,7 +44,7 @@ interface Dependencias {
   buscar?: typeof fetch;
 }
 
-class PrecisaReconectar extends Error {}
+export class PrecisaReconectar extends Error {}
 
 async function marcarConexao(
   db: SupabaseClient,
@@ -61,7 +61,7 @@ async function marcarConexao(
   if (error) throw error;
 }
 
-async function acessoValido(
+export async function acessoValido(
   db: SupabaseClient,
   app: AppDaMicrosoft,
   conexao: ConexaoDaMicrosoft,
@@ -99,7 +99,7 @@ async function acessoValido(
  * NOVA ganha o padrão (a principal conta, as outras não).
  *
  * `access_role = reader` sempre — é o que impede uma agenda do Outlook de virar
- * destino de publicação.
+ * destino da publicação do GOOGLE. O destino do Outlook mora em `outlook_destination`.
  */
 export async function atualizarAgendas(
   db: SupabaseClient,
@@ -123,7 +123,13 @@ export async function atualizarAgendas(
   const comum = { access_role: "reader", catalog_checked_at: agora.toISOString() };
   for (const agenda of agendas) {
     const id = conhecidas.get(agenda.id);
-    const valores = { ...comum, name: agenda.nome, is_primary: agenda.principal, available: true };
+    const valores = {
+      ...comum,
+      name: agenda.nome,
+      is_primary: agenda.principal,
+      available: true,
+      outlook_editable: agenda.editavel,
+    };
     const escrita = id
       ? await db
           .from("calendar_connection_calendars")
@@ -160,7 +166,7 @@ export async function atualizarAgendas(
   }
 }
 
-function frase(erro: unknown): string {
+export function frase(erro: unknown): string {
   if (erro instanceof EventoIlegivel) return erro.message;
   if (erro instanceof ErroDoGraph) {
     if (erro.status === 429) return "O Outlook pediu para aguardar. A leitura volta sozinha.";
@@ -168,6 +174,14 @@ function frase(erro: unknown): string {
       return "O Outlook recusou o acesso à agenda. Reconecte a conta.";
   }
   return "Não foi possível atualizar a agenda do Outlook. Tentaremos de novo.";
+}
+
+/** A ocupação já lida CONTINUA bloqueando: na dúvida, não ofereça o horário. */
+export function marcarParaReconectar(db: SupabaseClient, conexao: ConexaoDaMicrosoft) {
+  return marcarConexao(db, conexao, {
+    status: "token_expired",
+    last_sync_error: "A autorização do Outlook venceu. Conecte a conta de novo.",
+  });
 }
 
 export type ResultadoDaSincronia = { lidas: number; falhas: number; reconectar: boolean };
@@ -263,11 +277,7 @@ export async function sincronizarConexao(
     try {
       if (erro instanceof PrecisaReconectar) {
         resultado.reconectar = true;
-        // A ocupação já lida CONTINUA bloqueando: na dúvida, não ofereça o horário.
-        await marcarConexao(db, conexao, {
-          status: "token_expired",
-          last_sync_error: "A autorização do Outlook venceu. Conecte a conta de novo.",
-        });
+        await marcarParaReconectar(db, conexao);
       } else {
         await marcarConexao(db, conexao, {
           last_sync_error: frase(erro),
