@@ -72,7 +72,7 @@ begin
       set ativa = false, segredo_cifrado = '', agenda = '{}'::jsonb, agente_pode_agendar = false
       where organization_id = p_organization_id and id = p_id_atual and ativa;
     if not found then
-      raise exception 'A conexão mudou durante a edição' using errcode = '40001';
+      raise exception 'A conexão mudou durante a edição' using errcode = 'PT409';
     end if;
   end if;
   insert into public.feegow_conexoes (organization_id, agenda, segredo_cifrado, agente_pode_agendar)
