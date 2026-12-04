@@ -21,7 +21,8 @@ A VPS (Hostinger) vem com um **Traefik próprio** ocupando as portas 80/443.
 `docker-compose.traefik.yml` é o ÚNICO lugar que:
 
 - coloca no contêiner `app` as labels de roteamento
-  (`traefik.http.routers.deskcomm.rule=Host(...)`);
+  (`traefik.http.routers.<projeto>.rule=Host(...)`, com o nome do projeto do
+  compose, ou `TRAEFIK_ROTA` se estiver no `.env`);
 - associa o contêiner à rede que o Traefik enxerga (`TRAEFIK_DOCKER_NETWORK`);
 - desliga o `caddy` do compose base por profile (senão dois processos brigam
   pela mesma porta).
@@ -112,7 +113,7 @@ bash hostgator-setup-kit/update.sh --to vX.Y.Z
 
 Se a sonda falhar, **não rode** o updater antigo. Ela confere as quatro imagens
 do CRM e a `WAHA_IMAGE` efetiva para a arquitetura da VPS sem alterar `.env`,
-volumes, contêineres ou banco. Uma WAHA personalizada/Plus incompatível precisa
+volumes, contêiners ou banco. Uma WAHA personalizada/Plus incompatível precisa
 de uma imagem apropriada escolhida pelo operador; o kit não a substitui. Depois
 da primeira transição, o `update.sh` novo faz esse pré-voo antes de backup,
 checkout e da atualização do Supabase (o cron do agente e o modo de cadastro do
@@ -158,7 +159,7 @@ costuma ser citada como se fosse nossa:
 
 | parcela                                                      | estado                                                   | como conferir                                                          |
 | ------------------------------------------------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 7 contêineres                                                | **medido**                                               | `docker compose -f docker-compose.prod.yml config --services \| wc -l` |
+| 7 contêiners                                                | **medido**                                               | `docker compose -f docker-compose.prod.yml config --services \| wc -l` |
 | `mem_limit` somando 2560m (app 768 + worker 512 + waha 1280) | **medido**                                               | `grep -n 'mem_limit' docker-compose.prod.yml`                          |
 | ~150 MB por número de WhatsApp                               | **herdado do upstream WAHA**, nunca medido neste projeto | `docker stats --no-stream` na sua VPS                                  |
 
