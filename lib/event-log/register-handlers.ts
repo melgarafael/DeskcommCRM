@@ -11,6 +11,7 @@ import { aiResponseHandler } from "@/workers/ai-response-worker.handler";
 import { aiSentimentHandler } from "@/workers/ai-sentiment-worker.handler";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
+import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
 import { lgpdExportHandler } from "@/workers/lgpd-export-worker.handler";
 import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
@@ -97,6 +98,13 @@ export function ensureHandlersRegistered(): void {
   registerHandler(followupGatilhoPresencaHandler);
   registerHandler(mediaPersistHandler);
   registerHandler(mediaDeriveHandler);
+  // #5435 — o pedido que o webhook da Nuvemshop recebe vira linha em `orders`.
+  // Desde a correção do #5435 ele LÊ o pedido na API da loja: sai por rede de
+  // terceiro, então anda depois de todos os consumidores que só escrevem no
+  // banco (inclusive a exportação de LGPD, que é a que mais precisa ser
+  // rápida). O intervalo mínimo por loja está em
+  // `lib/nuvemshop/limite-de-requisicoes.ts`.
+  registerHandler(nuvemshopOrderHandler);
   // Os consumidores dos canais (ex.: o pino que entrou sem coordenadas).
   for (const consumidor of CONSUMIDORES_DOS_CANAIS) registerHandler(consumidor);
   registerHandler(webPushInboundHandler);
