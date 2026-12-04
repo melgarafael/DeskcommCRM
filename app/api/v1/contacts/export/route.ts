@@ -214,7 +214,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     status: 200,
     headers: {
       "Content-Type": formato === "csv" ? "text/csv; charset=utf-8" : "text/vcard; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${nomeDoArquivo(formato)}"`,
+      "Content-Disposition": `attachment; filename="${nomeDoArquivo(formato, new Date(), truncado)}"`,
       "Cache-Control": "no-store",
       "X-Request-Id": requestId,
       ...(truncado ? { "X-Export-Truncado": "true" } : {}),

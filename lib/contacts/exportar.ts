@@ -158,13 +158,10 @@ export function vcardsDosContatos(contatos: readonly ContatoParaExportar[]): str
     .join("");
 }
 
-/**
- * `contatos-YYYY-MM-DD.csv|vcf` — o MESMO formato do export de auditoria
- * (`audit-YYYY-MM-DD.csv`), só muda o prefixo: o nome do arquivo diz QUANDO a
- * base foi tirada, que é a metade da prova que a LGPD pede.
- */
-export function nomeDoArquivo(formato: FormatoDeExport, hoje: Date = new Date()): string {
-  return `contatos-${hoje.toISOString().slice(0, 10)}.${formato}`;
+/** The browser saves this name, including the warning when the selection was truncated. */
+export function nomeDoArquivo(formato: FormatoDeExport, hoje: Date = new Date(), truncado = false): string {
+  const data = hoje.toISOString().slice(0, 10);
+  return `contatos-${data}${truncado ? "-parcial" : ""}.${formato}`;
 }
 
 /** Filtros da tela de Contatos, na forma em que eles saem dela. */
