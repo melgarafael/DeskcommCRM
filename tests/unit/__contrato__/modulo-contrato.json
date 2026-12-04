@@ -1827,7 +1827,7 @@
         {
           "nome": "routingConfigSchema",
           "origem": "@/lib/schemas",
-          "hash": "4dba7560f048f69a"
+          "hash": "4e0ab2881e855169"
         }
       ],
       "resposta": []

@@ -8,6 +8,451 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.134.0] — 2026-12-04
+
+### Adicionado
+
+- **Compromissos com link do Microsoft Teams** Em Configurações › Agenda, o tipo de atendimento ganha o local **Microsoft Teams**. Quando um
+  compromisso desse tipo chega ao Outlook de quem o conduz, o evento nasce como reunião do Teams e o
+  link volta para o compromisso. A tela, o lembrete ao cliente e o agente passam a usar esse link, como
+  já fazem com o Google Meet. Só funciona para quem escolheu uma agenda do Outlook que recebe os
+  compromissos e tem Teams na conta (empresa ou escola); conta pessoal e conta sem Teams criam o
+  evento sem link. Fica sem reenvio do link por conversa, que só o Meet tem. Quem não usa o local
+  novo não percebe diferença. Nada a fazer na atualização.
+
+  Contribuição de @allisonwilliancandido (#5636).
+
+- **O atendente pode importar empresas e pessoas, e a importação define o dono da carteira dos contatos criados** Em **Importações**, o atendente agora também importa planilhas (antes era só gerente e administrador). Os contatos criados pelo lote entram na carteira de um dono, com a origem "importação": por padrão quem importa, e gerente ou administrador podem escolher qualquer membro ativo no seletor **Dono da carteira dos contatos criados**. O atendente só pode ser dono dele mesmo: pedir outro dono é recusado antes de qualquer coisa ser gravada, e a regra de posse da carteira continua valendo para todo o resto (contato que já tem dono, ou que veio de outra origem, não muda). Excluir um lote continua sendo do gerente. É preciso aplicar a migration 9635 (o `update.sh` faz isso).
+
+  Contribuição de @xofrd (#4902).
+
+- **O áudio que a equipe grava na Inbox também vira texto** Até aqui só o áudio do lead (e o que a equipe mandava pelo celular) era transcrito; o áudio gravado pela equipe dentro do CRM ficava só como player. Agora ele passa pela mesma transcrição, e a conversa inteira fica legível em texto — para quem analisa o lead e para o agente de IA nos turnos seguintes. Usa o mesmo provedor de transcrição já configurado, então cada áudio enviado entra no custo de transcrição da organização. Nada muda na resposta do agente: ele não espera essa transcrição para responder.
+
+  Em conversa de grupo o áudio da equipe não é transcrito, como já acontece com o áudio recebido em grupo. E o agente passa a ler a fala transcrita da equipe (também a do áudio enviado pelo celular) como mensagem nossa: antes ela entrava no histórico como mídia do cliente, e um áudio da equipe que não deu para ler aparecia como "o cliente enviou uma mídia que não consegui interpretar". Uma falha de leitura do áudio da equipe também não abre mais o aviso de mídia do cliente na Central. Contribuição de @mbiero (#5585).
+
+- **O diagnóstico mostra a assinatura do webhook do WhatsApp e a idade do último backup** Duas coisas que decidiam o dia do dono e não apareciam em lugar nenhum no `healthcheck.sh`:
+
+  **Entradas de fora.** O webhook `/api/v1/webhooks/waha/<token>` aceita entrega sem assinatura por
+  default — de propósito, porque o WAHA community não assina sem `WHATSAPP_HOOK_HMAC_KEY` no contêiner e
+  ligar a exigência sem o outro lado pararia a ingestão de todo mundo. O que faltava era o dono saber
+  ONDE ele está: agora o diagnóstico diz se a exigência está ligada, que hoje a barreira é o token do
+  caminho, e que a tela `/admin/sistema` mostra se as últimas entregas chegaram assinadas.
+
+  **Backups.** A retenção existe (`BACKUP_KEEP`, 14 por tipo), mas backup que parou de rodar não faz
+  barulho: o `backup.sh` erra para o `>/dev/null` do cron, e o dono só descobre no dia do restore. Agora o
+  diagnóstico mostra a idade do último dump (na pasta `BACKUP_DIR`, a mesma do `backup.sh`; recência por mtime, com `find -mmin`, e não pela data no
+  nome), o tamanho e quantos estão guardados, e avisa em amarelo quando o último passa de 48h.
+
+  Nenhuma das duas muda o código de saída do `healthcheck.sh`: quem decide `0` ou `1` continua sendo o
+  status do `/api/v1/health`. Nada muda para quem já está com tudo certo — as linhas aparecem verdes.
+
+  Contribuição de @webtecnica (#5481).
+
+- **Importar contatos e leads de planilha sem limite de 500 linhas** As telas **Contatos › Importar** e **Funil › Importar planilha** aceitavam até 500
+  linhas por arquivo, e uma lista maior tinha de ser dividida à mão no Excel. Agora
+  a própria tela divide a planilha em lotes de 500 linhas e os envia um depois do
+  outro, com barra de progresso e um resumo somado no fim. Os erros aparecem com o
+  número da linha na planilha original, e a lista completa pode ser baixada em CSV.
+  O limite do arquivo é 50 MB.
+
+  Se um lote falhar no meio (rede, servidor), os anteriores já ficaram gravados e a
+  tela mostra em que linha parou. Em contatos, é possível continuar após conferir
+  o resultado; os totais podem ser imprecisos se a resposta de um lote se perdeu.
+  Em leads, após uma falha, confira o funil e importe somente os negócios que
+  faltam. Após uma parada solicitada, é possível continuar no mesmo funil.
+
+  O servidor não mudou: cada requisição continua limitada a 500 linhas.
+
+### Alterado
+
+  Contribuição de @rrfj10 (#5617).
+
+- **O quadro de um funil grande abre e responde mais rápido** Cada etapa aberta do quadro passa a desenhar 100 negócios por vez, com o botão "Mostrar mais",
+  como as etapas de ganho e perda já faziam de 50 em 50. Etapas com até 100 negócios continuam
+  aparecendo inteiras. O contador, o total em dinheiro, a busca, os filtros e "selecionar a etapa"
+  seguem valendo para a etapa inteira. A leitura do quadro também ficou mais leve no banco de dados:
+  faz menos consultas e não espera mais uma lista de tarefas terminar para pedir a seguinte.
+  Crédito: @Jutaosorio (#5628).
+
+- **O painel da assinatura do ChatGPT avisa que o nome sugerido pela OpenAI pode ser trocado** Em IA › Credenciais › Conectar a assinatura do ChatGPT, a tela de consentimento da OpenAI vem com o campo "Nome" já preenchido com o nome do produto original, o que confundia quem instala com marca própria. Agora o painel avisa, logo abaixo do link, qual nome a OpenAI pode sugerir e que dá para trocar no próprio campo antes de continuar. O aviso só aparece quando o link leva a sugestão (a primeira conexão da empresa). O guia de marca própria (`docs/white-label.md`) ganhou a mesma linha. O nome enviado à OpenAI não mudou.
+
+- **Whisper local e motor de prospecção local na rede interna funcionam em produção sem https** Um serviço de transcrição (TRANSCRIPTION_BASE_URL) ou um motor de prospecção local (PROSPECTING_LOCAL_HTTP_URL) rodando ao lado do app costuma responder em http puro. Mesmo com o endereço liberado em Administração › Destinos internos, ele era recusado em produção com o motivo "precisa de https". Agora, para endereços configurados pela instalação, o http é aceito quando o endereço é um IP, ou o nome de um serviço da própria instalação sem ponto (como `whisper`), e todo endereço para o qual ele aponta é interno e está na lista. Nome com ponto (como `whisper.suaempresa.com`) e endereço público continuam exigindo https, e o endereço que uma empresa escolhe no painel dela não muda. Com a lista vazia, que é o padrão, nada muda. Nenhuma ação é necessária na atualização.
+
+  Descoberta de @Villa-Nova-Cont (#5611).
+
+### Corrigido
+
+- **O cartão de sincronização do compromisso fala do Outlook quando a agenda de destino é a do Outlook** Quem escolheu uma agenda do Outlook como destino deixa de ver, no compromisso, o título "Sincronização Google" com o aviso "Escolha uma agenda de destino nas configurações". O cartão passa a dizer "Sincronização Outlook" e mostra se o compromisso foi publicado, está aguardando, tem conflito ou ficou só no CRM por ter sido marcado antes da escolha. Quem usa o Google continua vendo o cartão do Google.
+
+  Crédito: @allisonwilliancandido (#5632).
+
+- **Equipe › Atendentes mostra "Modo", a coluna Status e o aviso de erro da lista no idioma da tela** Em Equipe › Atendentes, três textos estavam escritos direto em português e não mudavam com a
+  instalação em espanhol: o rótulo "Modo" no cartão de roteamento, o cabeçalho "Status" da tabela de
+  atendentes e o aviso vermelho "Erro ao carregar atendentes." quando a lista não carrega.
+
+  Agora os três seguem o idioma da tela pelo dicionário, que já tinha as frases: em espanhol a coluna
+  se chama "Estado" e o aviso diz "Error al cargar asesores."; "Modo" se escreve igual nos dois
+  idiomas. Em português nada muda.
+
+  Nada muda em quem já opera uma instalação: é só o texto da tela.
+
+  Contribuição de @abedinm (#5551), a partir da issue #4753.
+
+- **Mover o negócio para a etapa de ganho pelo Inbox pede o motivo do funil** O seletor "Etapa do funil" do painel da conversa movia o negócio para a etapa
+  de ganho direto. Num funil que exige `won_reason_required`, a escrita era
+  recusada e a pessoa não tinha onde informar o motivo. Agora o Inbox abre a
+  mesma janela de "Marcar como ganho" do card, com a lista de motivos do funil,
+  e grava pelo mesmo caminho do quadro — a etapa que avisa na Central continua
+  avisando.
+
+  A recusa `won_reason_invalid` também passou a listar os motivos aceitos, em vez
+  de mandar a pessoa adivinhar.
+
+  Contribuição de @yunshu0909 (#5615), a partir da issue #5181.
+
+- **A nota de voz da IA mostra o texto uma vez só no balão do Inbox** Quando o agente respondia em nota de voz, o balão no Inbox mostrava o player, o bloco "Transcrição" com o texto e, logo abaixo, o mesmo texto de novo. Com a transcrição pronta, o balão deixa de repetir o texto embaixo, nas notas novas e nas que já estavam gravadas. O que o cliente recebe não muda. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @DPalmercs (#5502), a partir da issue #5302.
+
+- **O botão "Entrar com Google" some do login e do cadastro quando o Google está desligado na instalação** Numa instalação sem o provedor Google configurado, as telas de entrar e de criar
+  conta mostravam o botão "Entrar com Google" mesmo assim. Quem clicava só então
+  lia que o Google não está habilitado e precisava voltar para o e-mail e a senha.
+
+  Agora as duas telas perguntam à instalação, antes de mostrar o botão, se a
+  entrada com Google está ligada. Quando a resposta é que está desligada, o botão
+  não aparece, e no cadastro some junto a frase sobre o plano padrão de quem entra
+  com Google. Quando não dá para saber (o serviço de autenticação demorou ou não
+  respondeu), o botão continua aparecendo, como antes, e o clique segue avisando
+  se o Google não estiver disponível.
+
+  O formulário de e-mail e senha não espera essa pergunta: ele aparece na hora, e
+  só o botão do Google surge um instante depois, quando a resposta chega.
+
+  Quem tem o Google ligado não vê diferença, e nada precisa ser configurado.
+
+  Contribuição de @uaiads-company (#5512), a partir da issue #5504.
+
+- **A coluna Escopo dos administradores da plataforma acompanha o idioma da tela** No painel da plataforma, em Administradores da plataforma, o cabeçalho "Scope" estava escrito
+  direto no código, em inglês, enquanto as colunas vizinhas ("Usuário", "Concedido em", "Status",
+  "Motivo") seguiam o idioma da tela. Agora ele passa pela tradução, na tabela e no esqueleto que
+  aparece enquanto a lista carrega: em português a coluna se chama "Escopo"; em espanhol, "Alcance".
+  "MFA" continua como está, por ser sigla, e o valor de cada linha não muda.
+
+  Nada muda em quem já opera uma instalação: é só o texto da tela.
+
+  Contribuição de @abedinm (#5550), a partir da issue #5535.
+
+- **A passagem por sentimento negativo usa a frase do aviso configurada no agente** Quando a passagem para humano acontecia por sentimento negativo (`low_sentiment`) e a conversa
+  não tinha `active_ai_agent_id`, o aviso lia só esse campo e caía na frase padrão do produto —
+  mesmo com a «Frase do aviso de passagem» configurada em IA › Agentes.
+
+  Agora o caminho do sentimento usa a mesma régua do worker de clima: o agente ativo da conversa,
+  a versão publicada no número ou o agente único da organização. Se a leitura falhar, a frase padrão
+  continua saindo. Quem já tinha o agente ativo ainda em condições de atender continua igual; se esse
+  agente foi pausado ou arquivado, a escolha é refeita pela mesma régua do worker. As passagens
+  abertas por agente externo via MCP não mudam.
+
+  Contribuição de @yunshu0909 (#5634), a partir da issue #5560.
+
+- **O aviso de saldo da IA some quando a medição do clima da conversa troca de provedor** A faixa que avisa que a IA ficou sem saldo continuava acesa por até 7 dias depois de a organização trocar de provedor, quando a falha antiga era da medição do clima da conversa: essas linhas não registravam de onde veio a escolha do modelo, e o aviso não tinha como saber que aquele ponto já usava outro provedor. Agora a medição do clima registra a origem da escolha, e as falhas antigas do clima sem origem deixam de avisar quando o ponto ou a organização passou a usar outro provedor. A regra vale só para o clima: uma falha de saldo atual da leitura de imagem continua acendendo a faixa. O histórico em Execuções continua com as linhas antigas.
+
+  Contribuição de @faru1983 (#5572).
+
+- **A venda de um negócio que chegou por formulário com clique do Google Ads volta a ser enviada ao Google** Quando um formulário ou integração mandava o lead pelo webhook de entrada com o gclid do Google Ads, o clique ficava só no contato, e o negócio criado não registrava de qual anúncio veio. Ao marcar a venda como ganha, ela não era enviada ao Google e aparecia no Histórico de conversões com o motivo "origem Google do negócio ausente". Agora o negócio criado pelo webhook guarda a mesma origem de anúncio que o contato. A venda e as conversões por etapa do Google saem com o clique desse negócio, e ele passa a contar no painel do Google Ads. Negócios já criados com o campo utm_source vazio também deixam de ser recusados por isso. Nada muda para quem não usa conversões do Google Ads.
+
+  Contribuição de @DevZcastle (#5584).
+
+- **Áudio e vídeo são transcritos pelo serviço de transcrição da instalação mesmo sem chave de IA cadastrada** Numa instalação com serviço de transcrição próprio (`TRANSCRIPTION_BASE_URL`), a
+  organização que não tinha chave de IA para o provedor escolhido ficava sem texto
+  nas notas de voz: a leitura da credencial falhava antes de o áudio chegar ao
+  serviço, e a mídia inteira parava.
+
+  Agora áudio e vídeo seguem para o serviço de transcrição da instalação mesmo sem
+  essa chave. No vídeo fica só a transcrição: os quadros, que precisariam do
+  modelo de imagem, ficam de fora. Imagem continua pedindo a chave de IA, como
+  antes. Um erro passageiro, como o banco fora do ar, continua sendo tentado de
+  novo.
+
+  Nada a fazer na atualização.
+
+  Contribuição de @Villa-Nova-Cont, no PR #5611.
+
+- **Mensagem de grupo chega aos dois números quando a empresa tem dois números no mesmo grupo** Quando dois números de WhatsApp da mesma empresa estão no mesmo grupo, a mensagem de outra pessoa no grupo passa a aparecer na conversa de grupo dos dois números. Antes, o segundo número perdia a mensagem sem aviso. No mesmo número, a mensagem repetida continua barrada. A atualização não pede nada a quem já instalou.
+
+  Contribuição de @Villa-Nova-Cont (#5612).
+
+- **Editar campanha não deixa mais rejeição não tratada no console quando o salvar é recusado** Na tela de editar campanha, quando o servidor recusava o salvar (por exemplo, um 422), o aviso aparecia para quem usa, mas a recusa também vazava como erro não tratado no console do navegador. Agora a tela trata a recusa: o aviso continua, a pessoa fica na tela para corrigir, e não sobra rejeição não tratada no console. O navegador ainda registra a própria requisição recusada (por exemplo, o 422), como em qualquer resposta de erro.
+
+  Contribuição de @yunshu0909 (#5633), a partir da issue #5624.
+
+- **A coluna Papel dos vínculos do usuário segue o idioma da tela** No painel da plataforma, o detalhe de um usuário mostrava o cabeçalho da
+  coluna de papel em inglês enquanto as colunas vizinhas já seguiam o idioma
+  escolhido. O cabeçalho passa a aparecer como Papel em português e Rol em
+  espanhol. Nenhuma permissão, dado ou rotina de operação muda.
+
+  Contribuição de @sanketpatel32 (#5579), a partir da issue #5536.
+
+- **A atualização pela tela que não consegue trocar para a versão nova avisa que recusou, em vez de dizer que voltou** Quando a troca para a versão nova não acontece (por exemplo, porque um arquivo
+  do sistema foi alterado no servidor enquanto o backup rodava), nada foi trocado
+  e a versão atual segue no ar. Mesmo assim, a atualização pedida pela tela
+  reiniciava os serviços e o painel dizia que tinha voltado para a versão
+  anterior. Agora ela termina como recusa, como já acontecia quando o backup
+  preventivo falha: os serviços não são reiniciados, o painel mostra o motivo, e
+  nenhuma vigília de volta automática é armada.
+
+- **Importar uma planilha grande de contatos não falha mais com erro do servidor** Uma planilha de contatos com 500 linhas fazia a importação inteira falhar com
+  erro do servidor. Antes de gravar, o sistema confere quais telefones e e-mails
+  já existem, e mandava a lista inteira numa consulta só. Com centenas de linhas,
+  o endereço da consulta passava do tamanho que o servidor aceita. Agora a
+  conferência é feita em partes menores e a planilha entra normalmente. Os
+  contatos que já existem continuam sendo contados como repetidos.
+
+  O mesmo defeito atingia a importação de negócios pela planilha do funil. Quando
+  a importação era recusada no meio, o sistema deixava de remover o contato que
+  tinha acabado de criar.
+
+- **O texto digitado e não enviado fica na conversa onde foi escrito, e não passa para o próximo contato** Na Inbox, quem digitava uma resposta e trocava de conversa sem enviar encontrava o mesmo texto no campo do contato seguinte. Um Enter distraído mandava a mensagem para a pessoa errada. Isso valia também para anexos escolhidos e para o modo nota interna.
+
+  Agora funciona como no WhatsApp: ao trocar de conversa, o campo do próximo contato abre vazio, ou com o rascunho que você tinha deixado nele. Ao voltar, o texto, os anexos e o modo estão onde você deixou. Os rascunhos ficam guardados enquanto a Inbox estiver aberta. Recarregar a página ou sair da sessão os descarta.
+
+  Contribuição de @guilhermeaa91-projects (#5588).
+
+- **Registrar venda não grava mais em dobro quando a resposta se perde** Se a conexão caísse logo depois de a venda ser gravada, a tela mostrava erro e uma nova tentativa gravava a mesma venda outra vez, somando em dobro no valor do negócio e no painel. Agora a nova tentativa, mesmo fechando e reabrindo a janela com os mesmos dados, devolve a venda já gravada, dois cliques no mesmo instante registram uma vez só, e depois de um erro a lista de vendas é relida. Registrar de novo uma compra já confirmada continua criando uma venda nova.
+
+  Contribuição de @tec7alex (#5508).
+
+## [1.133.0] — 2026-12-03
+
+### Adicionado
+
+- **Os compromissos do CRM vão para a agenda do Outlook** Quem conectou o Outlook pode escolher, em Configurações › Agenda, qual agenda recebe os próprios compromissos. O que for marcado, remarcado ou cancelado no CRM passa a ir para o Outlook, com convite enviado pela Microsoft; remarcar ou excluir lá esse evento muda o compromisso no CRM. Se os dois lados mudarem, nada é sobrescrito e a tela pede para escolher. Para escrever é preciso reconectar a conta e o aplicativo da Microsoft precisa da permissão Calendars.ReadWrite; sem isso a leitura continua como antes. Sem agenda escolhida, nada muda. Ainda sem link do Teams, e quem já envia compromissos para o Google continua só no Google.
+
+  Crédito: @allisonwilliancandido (#5426).
+
+- **Nos fluxos de follow-up, a condição pode perguntar se a tarefa que o próprio fluxo criou já foi concluída** O nó «Lembrete interno» cria uma tarefa para alguém da equipe, como «Ligar para o cliente», mas o fluxo não tinha como saber se ela tinha sido feita. Por isso a mensagem do dia 6 saía mesmo para quem já tinha recebido a ligação no dia 3.
+
+  Agora a condição tem o campo «Tarefa criada por este fluxo (foi concluída?)». No painel, você escolhe qual «Lembrete interno» do fluxo ela consulta e responde sim ou não. A resposta é conferida de novo logo antes do envio, então concluir a tarefa durante a espera já segura a mensagem. Se o fluxo ainda não tem um «Lembrete interno», o painel avisa que é preciso pôr um antes. A publicação recusa a regra que não aponta para um nó de tarefa do próprio fluxo.
+
+  Tarefas antigas e tarefas criadas à mão não têm vínculo com fluxo. Para elas, a condição não se cumpre nem com «sim» nem com «não», então não libera envio.
+
+  Contribuição de @webtecnica, a partir da issue #5345 (#5401).
+
+- **O plano de cobrança da revenda pode ter preço em kwanza (AOA)** Em Administração › Cobrança, o campo «Moeda» do plano passa a oferecer AOA, além de real, dólar e euro. O preço sai na convenção de Angola, como «150 000,00 Kz». O Asaas e o Efi continuam cobrando só em real e recusam o plano em kwanza. O pagamento angolano (Multicaixa Express, Referência Multicaixa) ainda não tem integração. Planos que já existem não mudam.
+
+  Contribuição de @webtecnica, a partir da issue #5429 (#5478).
+
+- **Na cobrança dos seus clientes, o pagamento recebido por Pix ou transferência pode ser registrado à mão e ativa a assinatura até o fim do período pago** Quem revende sem provedor conectado (Pix direto, transferência, país onde a Stripe, o Asaas e o Efi Bank não operam) tinha só o **Dar prazo**, que para em 60 dias, não cobre o plano anual e não fica registrado como pagamento. Agora, em **Tenants** › empresa › card **Cobrança**, aparece **Registrar pagamento** com o valor recebido, o dia do pagamento e uma referência opcional. A assinatura fica ativa até o fim do período comprado (um mês ou um ano, conforme o plano), a dívida e os avisos são zerados, e a empresa suspensa por falta de pagamento volta na hora.
+
+  Pagar antes do vencimento não perde dia: o período novo começa no vencimento atual. Registrar o mesmo pagamento duas vezes (mesmo dia, valor e referência) não compra um segundo período. Quando o período pago acaba, a régua avisa e suspende como faz com qualquer atraso, com a mesma tolerância. Cada registro guarda quem confirmou e quando, e entra na auditoria como `cobranca.pagamento_registrado`.
+
+  Com provedor conectado o botão não aparece: quem confirma o pagamento é o provedor. Contribuição de @webtecnica (#5482, issue #5430).
+
+  Nada muda para quem não usa a cobrança, que segue desligada por padrão. A atualização acrescenta cinco colunas à tabela de assinaturas, sem pedir nenhuma ação.
+
+- **Campanha por número conectado por QR pode levar uma imagem, um vídeo ou um PDF** Até aqui a campanha enviada por um número conectado por QR só mandava texto.
+  Agora a tela «Nova campanha» tem um campo para anexar uma imagem, um vídeo ou
+  um PDF. O texto da campanha vai junto, como legenda, e passa a caber em até
+  1.024 caracteres quando há arquivo. A campanha também pode sair só com o
+  arquivo, sem texto.
+
+  Se o arquivo sumir antes do envio, aquele destinatário fica como falha, em vez
+  de receber só o texto. O número oficial continua mandando o modelo aprovado: a
+  imagem dele é o cabeçalho do próprio modelo.
+
+  A tela de edição da campanha ainda não mostra o arquivo anexado.
+
+  Contribuição de @webtecnica, a partir da issue #5310 (#5485).
+
+- **O limite de conversas abertas por atendente pode ser desligado ("Sem limite")** Em Equipe › Atendimento, cada atendente ganha a chave "Sem limite" ao lado da capacidade. Ligada, o roteamento (rodízio e passagem da IA para a equipe) deixa de olhar quantas conversas abertas a pessoa já tem. É para quem vende com ciclo de meses ou anos, como imóveis, consultoria e advocacia, e carrega centenas de clientes em atendimento ao mesmo tempo: com o limite de 5, esse atendente nunca voltaria a receber conversa. Quem quer limitar não muda nada: a chave vem desligada e a capacidade continua valendo como antes. A migration só acrescenta uma coluna e atualiza a conferência do rodízio; não há nada a fazer na atualização. A ferramenta `crm_list_available_attendants` e a API de disponibilidade passam a devolver `capacity_unlimited`. Crédito: @xofrd (#5601).
+
+- **Em cada número de WhatsApp, você escolhe textos que a IA ignora quando o celular os envia sozinho** Se o celular conectado ao número também está ligado a outro sistema de atendimento, esse sistema pode mandar um aviso automático segundos depois da primeira mensagem do cliente, como «Acabamos de receber seu contato». Para a IA, tudo o que sai do celular é uma pessoa assumindo a conversa, então ela se calava antes de responder à primeira mensagem.
+
+  Agora, em Conexões, o cartão de cada número tem «Mensagens do celular a ignorar». Você cadastra os textos do aviso: por padrão, a mensagem vale se contiver o texto, sem diferença de maiúsculas, espaços ou quebras de linha. Quando uma mensagem enviada pelo celular casa com a lista, a IA continua respondendo. A mensagem fica na conversa, identificada como automação, e não tira o cliente da fila nem conta como resposta.
+
+  Quem digitar esse trecho à mão no celular também é ignorado, então use um texto específico, não uma saudação comum. Número com a lista vazia (o padrão) funciona como sempre funcionou.
+
+  A lista também pode ser lida e alterada pelo MCP (`crm_get_ignored_device_messages` e `crm_set_ignored_device_messages`), só por administradores.
+
+  Contribuição de @allisonwilliancandido (#5595).
+
+- **Aparência ganha o template Grafite e as fontes Sora e Inter** Em Configurações › Aparência há um décimo primeiro template, o Grafite: fundo papel (#F4F3EF), menu grafite (#121315) e um acento amarelo (#FFC61A): vivo no item ativo do menu e no modo escuro; no modo claro, os botões e os selos ganham um tom mostarda, para o texto seguir legível. No modo escuro o fundo é preto e as superfícies são grafite. Os títulos usam Sora e a interface usa Inter, e as duas fontes também ficam disponíveis avulsas no seletor de fonte, para qualquer template.
+
+  Nada muda para quem não escolher o template: a aparência de fábrica continua a mesma, e as fontes novas só são baixadas pelo navegador quando alguma organização as usa.
+
+  Contribuição de @paulohenrique1201 (#5592).
+
+### Alterado
+
+- **Ler a administração da conta deixa de conferir a regra de quem pode editá-la** As telas que leem os tokens de API, as integrações de loja, as fontes de
+  captação por webhook, a camada de proteção do agente e a opção de chamada de
+  voz conferiam, linha por linha, a regra de quem pode EDITAR esses dados, mesmo
+  quando só liam. Isso deixava a leitura mais lenta do que precisava ser.
+
+  A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
+  edita continua exatamente o mesmo, papel por papel.
+
+  Contribuição de @webtecnica (#5453), a partir da issue #5422.
+
+- **Ler o funil, as etapas, as tarefas, os itens de proposta e os anexos deixa de conferir a regra de quem pode editá-los** As telas que leem os funis, as etapas, as tarefas da equipe, os itens de
+  proposta e os anexos dos negócios conferiam, linha por linha, a regra de quem
+  pode EDITAR esses dados, mesmo quando só liam. Isso deixava a leitura mais
+  lenta do que precisava ser.
+
+  A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
+  edita continua exatamente o mesmo, papel por papel.
+
+  Contribuição de @webtecnica (#5454), a partir da issue #5422.
+
+- **Ler os produtos da loja e os incidentes deixa de conferir a regra de quem pode editá-los** As telas que leem os produtos sincronizados da loja e os incidentes da
+  plataforma conferiam, linha por linha, a regra de quem pode EDITAR esses
+  dados, mesmo quando só liam. Isso deixava a leitura mais lenta do que
+  precisava ser.
+
+  A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
+  edita continua exatamente o mesmo, papel por papel.
+
+  Contribuição de @webtecnica (#5455), a partir da issue #5422.
+
+- **Ler os pedidos, os pedidos de titular, a fila de fusão e o aquecimento do canal deixa de conferir a regra de quem pode editá-los** As telas que leem os pedidos da loja, os pedidos de titular (LGPD), a fila de
+  fusão de contatos e o aquecimento do canal conferiam, linha por linha, a regra
+  de quem pode EDITAR esses dados, mesmo quando só liam. Isso deixava a leitura
+  mais lenta do que precisava ser.
+
+  A regra de edição passa a valer só para criar, alterar e apagar. Quem lê e quem
+  edita continua exatamente o mesmo, papel por papel.
+
+  Contribuição de @webtecnica (#5457), a partir da issue #5422.
+
+- **Opção nova, desligada de fábrica, para quem assume a conversa virar dono do cliente sem carteira** Nova opção em Configurações › Atendimento: "Assumir a conversa dá a carteira ao cliente sem dono". Desligada, nada muda para ninguém. Ligada, o botão Assumir (e o "assumir ao responder" do Inbox) dá a carteira ao cliente que não tinha dono. Cliente que já tem dono, contato pessoal e contato mesclado em outra ficha continuam de fora, e a regra de posse é a mesma da tela da carteira. É indicada para quem vende por carteira. Em equipes com recepção, deixe desligada: depois de transferida, só gerente ou admin tira o cliente da carteira. Crédito: @xofrd (#5599).
+
+- **No número da API oficial do WhatsApp, mensagem com link chega com a prévia** Antes, quando o agente ou a equipe mandava um link por um número conectado pela API oficial da Meta, a pessoa recebia só o endereço, sem miniatura e sem título. Um vídeo do YouTube também não abria o player dentro do WhatsApp. Pelo número conectado por QR Code, o mesmo texto já chegava com a prévia.
+
+  Agora toda mensagem de texto com um endereço que começa com `http://` ou `https://` pede a prévia à Meta. Ela mostra a miniatura e o título, e o vídeo do YouTube toca dentro do WhatsApp. Texto sem link sai como antes. Endereço escrito sem `https://`, como `www.exemplo.com`, continua sem prévia. Não há nada para configurar. Crédito: @felipedelvan (#5609).
+
+### Corrigido
+
+- **As colunas E-mail e Papel dos usuários da plataforma acompanham o idioma da tela** No painel da plataforma, em Usuários, os cabeçalhos "Email" e "Role" estavam escritos
+  direto no código, em inglês, enquanto as colunas vizinhas ("Nome", "Último acesso",
+  "Status") seguiam o idioma da tela. Agora eles passam pela tradução, na tabela e no
+  esqueleto que aparece enquanto a lista carrega: em português as colunas se chamam
+  "E-mail" e "Papel"; em espanhol, "Correo" e "Rol". A coluna "Tenant" continua como está.
+
+  Nada muda em quem já opera uma instalação: é só o texto da tela.
+
+  Contribuição de @Mittalnew (#5597), a partir da issue #5477.
+
+- **Reconectar um número deixa de culpar o WhatsApp quando a falha é ao salvar o estado no CRM** Quando o WAHA já aceitava reiniciar a sessão mas o CRM não conseguia gravar o
+  novo estado em `channel_sessions`, a tela de Conexões mostrava "Falha na
+  comunicação com o WhatsApp (WAHA): connection_sync_failed" — apontando para o
+  serviço de WhatsApp, que tinha respondido bem. Agora a mensagem diz que o
+  WhatsApp respondeu mas o estado da conexão não foi salvo, e mostra o ID da
+  requisição para procurar no log. O log passa a registrar o código e a mensagem
+  do banco, com dados pessoais mascarados.
+
+  A sessão continua sendo marcada como FAILED quando a gravação falha: essa
+  decisão de produto fica fora desta correção.
+
+  Contribuição de @yunshu0909 (#5598), a partir da issue #5556.
+
+- **Retomar a IA por integração (token ou MCP) passa a valer no turno seguinte** A conferência que cala a IA quando o outro lado parece atendimento automático
+  usa como marco a última retomada feita pela tela. Quem retomava por token ou pelo
+  comando do MCP só limpava o silêncio e não gravava esse marco: a conversa voltava
+  a ser calada no turno seguinte, com as mesmas mensagens do robô que causaram o
+  primeiro silêncio.
+
+  Agora a retomada por token e pelo comando do MCP grava o mesmo marco que a tela,
+  na mesma escrita que limpa o silêncio. No caminho por integração, o marco só é
+  gravado quando havia silêncio vigente para limpar; depois de uma primeira
+  retomada concluída, repetir a chamada não move o horário, e silêncio já vencido
+  não cria um marco novo. O contato marcado como sempre atendimento humano
+  (`contacts.ai_opt_out`) também passa a aparecer como bloqueio na resposta da
+  integração, em vez de "automação liberada".
+
+  Contribuição de @yunshu0909 (#5600), a partir da issue #5568.
+
+- **A tela de editar campanha de e-mail mostra assunto e corpo, e deixa salvar** Ao abrir uma campanha de e-mail para editar, a tela era a de WhatsApp: aparecia o seletor de número, o assunto não existia e o botão «Salvar alterações» ficava desligado. Na prática, um rascunho de e-mail não podia ser corrigido pela tela.
+
+  Agora a edição segue o canal da campanha. Numa campanha de e-mail aparecem o assunto e o corpo, o seletor de número e o destino do card dão lugar ao conteúdo do e-mail, e o salvar funciona. A prévia de público passa a contar por e-mail, não por telefone.
+
+  De quebra, salvar só o nome, o assunto ou o corpo não mexe mais nos critérios de público. Ao editar o público, a tela parte dos critérios salvos (funil, etapa, responsável, origem e as listas de incluir/excluir contatos) em vez de descartá-los.
+
+  Contribuição de @yunshu0909 (#5603), a partir da issue #5575.
+
+- **A atualização baixa as imagens da versão nova antes de parar o CRM** Ao atualizar, o CRM ficava cerca de três minutos fora do ar, e quase todo esse
+  tempo era download. A atualização parava o sistema para mexer no banco e só
+  depois baixava as imagens da versão nova.
+
+  Agora as imagens descem com o CRM ainda atendendo. A parada fica só para o banco
+  e o reinício, que sobe imagens que já estão no servidor. Se a imagem do app não
+  descer e o registro de imagens não responder, a atualização para ali mesmo: o CRM
+  segue no ar na versão de antes e o código volta para ela. Antes, ela parava
+  tudo para só então descobrir.
+
+  Quem usa uma imagem do WhatsApp (WAHA) feita no próprio servidor também deixa de
+  ver o download falhar em toda atualização. Quem segue uma versão móvel do WAHA
+  (sem número de versão, como `devlikeapro/waha`) continua recebendo o WAHA novo a
+  cada atualização, sem editar o `.env`.
+
+  A ordem nova vale a partir da atualização seguinte à que instalar esta versão,
+  porque cada atualização roda o roteiro da versão de onde ela sai. A correção do
+  WAHA feito no próprio servidor já vale nesta; quem segue uma versão móvel do WAHA
+  recebe a dele de novo a partir da atualização seguinte.
+
+  Contribuição de @Jutaosorio (#5582), a partir da issue #5580.
+
+- **No celular, some a faixa fixa no fim da lista do Inbox e a folga do botão "Nova conversa" entra na rolagem** No celular, a reserva que impede o botão flutuante "Nova conversa" de cobrir o último
+  cartão estava no contêiner da coluna, fora da área que rola. Ela virava uma faixa fixa de
+  64px em branco entre o fim da lista e a barra de baixo, e nenhum cartão passava por ali
+  (#5583).
+
+  A reserva passou para o fim do conteúdo que rola e passou a somar a área segura do rodapé
+  — o botão e a barra já a descontam em pontos diferentes. A faixa fixa some; a folga só
+  aparece quando a pessoa chega ao último cartão, que continua inteiro acima do botão,
+  inclusive em iPhone de tela cheia. No computador nada muda: a regra só vale abaixo de
+  768px.
+
+  Abaixo de 640px resta o vão de 8px entre a grade e a barra de baixo que já existia (o
+  `<main>` usa `p-4` e a altura da grade desconta `--space-6`); de 640px a 767px o `sm:p-6`
+  casa com a conta e o vão é zero. Ele não é a faixa desta issue e fica como está.
+
+  Contribuição de @yunshu0909 (#5596), a partir da issue #5583.
+
+- **O feed compara todos os produtos do catálogo** A prévia e a sincronização percorrem todas as páginas do catálogo para atualizar
+  produtos existentes e identificar os que saíram do feed.
+
+  Crédito: @samirhvbr (#5606).
+
+- **O override das dependências transitivas ganha piso para cross-spawn 7.1.0 e terser 5.51.3** Nem o `cross-spawn` nem o `terser` são dependência direta do CRM: os dois entram por transitiva, e o
+  `overrides` do `package.json` passa a pôr um piso neles, como já faz com o `hono`.
+
+  O `cross-spawn` chega pelo SDK do MCP (`@modelcontextprotocol/sdk`) e pelo `eslint`, e resolvia
+  **7.0.6** no lock — versão com um aviso crítico (GHSA-ghv9-86vm-4v8m), corrigido em **7.1.0**. O defeito
+  só existe no Windows, onde a instalação não roda; mesmo assim a versão estava no disco e aparecia nos
+  relatórios de segurança de quem audita a instalação. O `terser` chega pelo `webpack` (via
+  `minimizer-webpack-plugin`) e como dependência opcional do `vite`, e resolvia **5.51.2**, com um aviso
+  médio (GHSA-6jpm-p5cq-9q44) corrigido em **5.51.3**.
+
+  O CRM não chama esse código no servidor: nenhum arquivo do repositório importa `cross-spawn` ou
+  `terser`, e nenhuma configuração do vite ou do vitest liga a minificação pelo terser.
+
+  Nada muda para quem opera: o lock sobe para **cross-spawn 7.1.2** e **terser 5.51.4** (o range é `^`,
+  então o resolvido é o mais novo da mesma série, sem pular para a 8.x do cross-spawn), sem mudança de
+  código, sem migração, sem reinício extra. O aviso de `@vitest/mocker` segue fora deste conserto: é de
+  desenvolvimento e sobe junto com a série do vitest.
+
+- **Arquivo recebido pelo WhatsApp não some antes de o CRM guardar, mesmo quando chegam vários de uma vez** Quando um cliente mandava muitos arquivos de uma vez, alguns ficavam sem o anexo na conversa, com o aviso de que a mídia não pôde ser baixada. O serviço do WhatsApp apagava cada arquivo três minutos depois de recebê-lo, e o CRM, que guarda os arquivos um por vez, às vezes só chegava a algum deles depois disso.
+
+  Agora o arquivo fica disponível por uma hora, tempo de sobra para o CRM guardá-lo mesmo quando precisa tentar de novo, e fica no volume de mídia em vez de numa pasta que se perdia ao reiniciar. Não é preciso mudar nada na instalação: vale a partir desta atualização.
+
+  Contribuição de @angelusbr (#5621), a partir da issue #5614.
+
+- **A planilha de preços preserva o estoque dos produtos existentes** Ao reimportar uma planilha sem a coluna de quantidade, o estoque já cadastrado
+  continua valendo. Preencha a coluna para atualizar os saldos pela planilha.
+
+  Crédito: @samirhvbr (#5607).
+
+- **Falha no backup preventivo não dispara volta de versão** Quando o backup preventivo falha, a atualização pedida pela tela informa a recusa, sem reiniciar os serviços para tentar uma volta. A vigia da volta automática só começa depois da etapa de backup e da troca do código para a versão de destino. Uma tentativa recusada preserva a vigia de uma atualização anterior. Crédito: @samirhvbr (#4987).
+
 ## [1.132.0] — 2026-12-02
 
 ### Adicionado
@@ -20135,7 +20580,9 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.132.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.134.0...HEAD
+[1.134.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.133.0...v1.134.0
+[1.133.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.132.0...v1.133.0
 [1.132.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.131.0...v1.132.0
 [1.131.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.130.0...v1.131.0
 [1.130.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.129.0...v1.130.0
