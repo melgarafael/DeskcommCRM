@@ -11705,5 +11705,5 @@
   "Entrada repetida.": "Yinelenen girdi.",
   "Use até 20 entradas, cada uma com um texto.": "Her biri bir metin içeren en fazla 20 girdi kullanın.",
   "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "Liste kaydedilemedi. Veritabanının güncel olduğunu kontrol edin.",
-  "A tela da OpenAI vem com o campo “Nome” preenchido com “{nome}”. Se esta instalação usa marca própria, dá para trocar esse nome no próprio campo antes de continuar.": "OpenAI ekranı “Ad” alanı “{nome}” ile doldurulmuş olarak gelir. Bu kurulum kendi markasını kullanıyorsa, devam etmeden önce bu adı alanın kendisinde değiştirebilirsiniz."
+  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI, “Ad” alanında “{nome}” önerebilir. Başka bir ad istiyorsanız, devam etmeden önce bu alanda değiştirin."
 }

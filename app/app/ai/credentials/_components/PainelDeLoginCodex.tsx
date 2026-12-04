@@ -153,7 +153,7 @@ export function PainelDeLoginCodex({
           {nomeSugerido && (
             <p className="text-sm text-muted-foreground" data-testid="aviso-nome-sugerido-codex">
               {t(
-                "A tela da OpenAI vem com o campo “Nome” preenchido com “{nome}”. Se esta instalação usa marca própria, dá para trocar esse nome no próprio campo antes de continuar.",
+                "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.",
               ).replace("{nome}", nomeSugerido)}
             </p>
           )}
