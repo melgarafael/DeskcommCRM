@@ -1464,8 +1464,8 @@ export async function listaTiposDeAtendimento(
         t.default_price_cents === null || t.default_price_cents === undefined
           ? null
           : Number(t.default_price_cents),
-      // #5291: quem atende este tipo. É a lista que a visão Quadro usa para
-      // desenhar só as linhas de quem tem agenda de serviço.
+      // #5291: quem atende este tipo, para a rota e o MCP. A visão Quadro NÃO lê
+      // daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
       professionals: profissionaisPorTipo.get(String(t.id)) ?? [],
       ...(t.service_enabled ? { servico: { booking_mode: String(t.booking_mode), capacity: t.service_capacity == null ? null : Number(t.service_capacity),
         revision: Number(t.service_revision), publication_mode: String(t.service_publication_mode) } } : {}),
