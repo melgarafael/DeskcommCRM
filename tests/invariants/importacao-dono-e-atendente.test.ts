@@ -1,6 +1,6 @@
 /**
  * A23 parte 2 (#4888) — a importação abre ao Atendente e define o dono da carteira.
- * Migration 9595 (apêndice do baseline).
+ * Migration 9635 (apêndice do baseline).
  *
  * Duas provas, no banco de verdade:
  *
@@ -65,7 +65,7 @@ function donoDe(contato: string): string {
   return lastLine(sql(`select coalesce(carteira_user_id::text, 'NULL') from public.contacts where id = '${contato}';`));
 }
 
-describe("importação: o Atendente importa e é dono do que importa (9595)", () => {
+describe("importação: o Atendente importa e é dono do que importa (9635)", () => {
   beforeAll(() => {
     sql(`
       insert into auth.users (id, email) values
@@ -73,7 +73,7 @@ describe("importação: o Atendente importa e é dono do que importa (9595)", ()
         ('${GESTOR}', 'imp-g@invariant.test'), ('${LEITOR}', 'imp-l@invariant.test')
       on conflict (id) do nothing;
       insert into public.organizations (id, slug, legal_name, display_name)
-        values ('${ORG}', 'importacao-9595', 'Importacao 9595', 'Importacao 9595')
+        values ('${ORG}', 'importacao-9635', 'Importacao 9635', 'Importacao 9635')
         on conflict (id) do nothing;
       insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
         ('${ATENDENTE}', '${ORG}', 'agent', now()), ('${COLEGA}', '${ORG}', 'agent', now()),
@@ -89,7 +89,7 @@ describe("importação: o Atendente importa e é dono do que importa (9595)", ()
       update public.contacts set carteira_user_id = '${COLEGA}', carteira_origem = 'manual', carteira_definida_em = now()
         where id = '${C_COM_DONO}';
       insert into public.organizations (id, slug, legal_name, display_name)
-        values ('${ORG_B}', 'importacao-9595-b', 'Importacao 9595 B', 'Importacao 9595 B')
+        values ('${ORG_B}', 'importacao-9635-b', 'Importacao 9635 B', 'Importacao 9635 B')
         on conflict (id) do nothing;
       insert into public.contacts (id, organization_id, display_name, source, created_by_user_id)
         values ('${C_DA_OUTRA_ORG}', '${ORG_B}', 'De outra organização', 'import_csv', '${ATENDENTE}')

@@ -79743,9 +79743,9 @@ create policy company_people_insert on public.company_people
   for insert with check (organization_id in (select public.fn_user_org_ids())
                          and public.fn_role_at_least(organization_id, 'agent'));
 
--- ---- A importação abre ao Atendente e define o dono da carteira (migration 9595) ----
+-- ---- A importação abre ao Atendente e define o dono da carteira (migration 9635) ----
 --
--- Apêndice da 9595: INSERT/UPDATE de import_batches e import_rows sobem de manager
+-- Apêndice da 9635: INSERT/UPDATE de import_batches e import_rows sobem de manager
 -- para agent, e a posse do Atendente em fn_definir_carteira_do_cliente ganha a
 -- exceção da importação própria. Entra ANTES do bloco da VARREDURA anon.
 
@@ -79826,12 +79826,14 @@ begin
 end $$;
 
 comment on function public.fn_colunas_do_lote_sao_do_sistema() is
-  'BEFORE UPDATE em import_batches: a sessão não muda organization_id, created_by, filename, kind nem created_at do lote (9595).';
+  'BEFORE UPDATE em import_batches: a sessão não muda organization_id, created_by, filename, kind nem created_at do lote (9635).';
 
 drop trigger if exists trg_import_batches_colunas_do_sistema on public.import_batches;
 create trigger trg_import_batches_colunas_do_sistema
   before update on public.import_batches
   for each row execute function public.fn_colunas_do_lote_sao_do_sistema();
+
+revoke execute on function public.fn_colunas_do_lote_sao_do_sistema() from public, anon, authenticated;
 
 create or replace function public.fn_definir_carteira_do_cliente(
   p_org uuid,
@@ -79904,7 +79906,7 @@ begin
         from public.contacts c
        where c.id = p_contact
          and c.organization_id = p_org;
-      -- 9595 (A23, #4888): a IMPORTAÇÃO própria. Quem importa a planilha cria o
+      -- 9635 (A23, #4888): a IMPORTAÇÃO própria. Quem importa a planilha cria o
       -- contato e o recebe na carteira: contato SEM dono, criado por ele nesta
       -- importação (`source = 'import_csv'`, `created_by_user_id` = ele) e dono
       -- pedido = ele mesmo, com a origem `importacao`. Nada mais passa por aqui:

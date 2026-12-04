@@ -4,6 +4,8 @@
   "O clique pertence a outra conta do Google Ads. A conversão desta etapa não foi enviada.": "此次点击来自其他 Google Ads 帐号。系统未发送此阶段的转化。",
   "Dono da carteira dos contatos criados": "所创建联系人的客户归属人",
   "Eu (quem importa)": "我（导入者）",
+  "contatos ficaram sem dono na carteira.": "个联系人在客户归属中没有归属人。",
+  "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": "无法核对客户归属：请检查该批次联系人的归属人。",
   "Já cadastrado como": "已登记为",
   "De quem é": "归属于",
   "Conferindo…": "检查中…",
