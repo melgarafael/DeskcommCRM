@@ -132,16 +132,17 @@ pnpm typecheck        # tsc --noEmit -p tsconfig.typecheck.json (inclui tests/)
 pnpm test:unit        # vitest — EXCLUI tests/invariants, tests/e2e e tests/journeys (lista viva em vitest.config.ts → exclude)
 pnpm test:db          # invariantes de banco + gate do baseline (PRECISA de Docker)
 pnpm test:e2e         # Playwright (PRECISA de app rodando + banco semeado)
-pnpm gov:verify       # typecheck + lint + lint:channels + lint:role-rank + test:unit
+pnpm gov:verify       # typecheck + lint + lint:channels + lint:role-rank + lint:admin-org-filter + test:unit
                       # ← verificação única atual; o encadeamento real sai de:
                       #   node -e "console.log(require('./package.json').scripts['gov:verify'])"
+                      #   lint:admin-org-filter = scripts/lint-admin-org-filter.ts (createAdminClient sem filtro de tenant)
 pnpm lint             # eslint (flat config)
 pnpm typecheck        # tsc --noEmit -p tsconfig.typecheck.json
 pnpm test:unit        # vitest run — EXCLUI tests/e2e, tests/invariants, tests/journeys
 pnpm test:db          # invariantes de banco + gate do baseline (PRECISA de Docker)
 pnpm test:e2e         # Playwright (PRECISA de app buildado + .env.e2e)
 pnpm test:shell       # scripts do kit self-host (bash)
-pnpm gov:verify       # typecheck + lint + lint:channels + lint:role-rank + test:unit
+pnpm gov:verify       # typecheck + lint + lint:channels + lint:role-rank + lint:admin-org-filter + test:unit
 ```
 
 Um teste só:
@@ -289,7 +290,9 @@ o controlador (`organizations.legal_name`) e o DPO.
 linha e conferida no handler é exceção escrita em `CLAUDE.md`, seção Modelagem); duplicação sem source of truth declarado;
 feature nomeando um provider de canal (gate `pnpm lint:channels`); tela nova sem porta declarada em
 `lib/navigation/registry.ts` (gate `tests/unit/navegacao-completude.test.ts`); `getSession()` no
-server; segredo em query string; `throw` cru na borda da API.
+server; segredo em query string; `throw` cru na borda da API; `createAdminClient()` em rota de
+tenant sem filtro explícito de `organization_id` (gate `scripts/lint-admin-org-filter.ts`, parte de
+`pnpm gov:verify`).
 
 ## Important Files
 
