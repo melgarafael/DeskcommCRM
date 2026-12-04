@@ -10185,5 +10185,6 @@
   "Texto longo demais.": "Text too long.",
   "Entrada repetida.": "Duplicate entry.",
   "Use até 20 entradas, cada uma com um texto.": "Use up to 20 entries, each with a text.",
-  "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "Could not save the list. Check that the database is up to date."
+  "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "Could not save the list. Check that the database is up to date.",
+  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI may suggest “{nome}” in the “Name” field. If you want a different name, change it in that field before continuing."
 }
