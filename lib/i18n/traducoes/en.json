@@ -7608,6 +7608,8 @@
   "Criar organização": "Create organization",
   "Google Meet": "Google Meet",
   "Microsoft Teams": "Microsoft Teams",
+  "O Teams não criou o link desta reunião. A agenda do Outlook escolhida precisa ter Teams na conta.": "Teams didn't create the link for this meeting. The chosen Outlook calendar needs Teams on the account.",
+  "Só o link do Google Meet pode ser criado de novo.": "Only the Google Meet link can be created again.",
   "Abrir reunião": "Open meeting",
   "Conversa que receberá o link": "Conversation that will receive the link",
   "Nenhum atendimento aberto para este contato": "No open conversation for this contact",
