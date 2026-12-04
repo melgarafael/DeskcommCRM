@@ -16,8 +16,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { conferirVinculoDoDestino } from "@/lib/automation/vinculo-do-destino";
+import { estaDePlantao } from "@/lib/routing/eligibility";
+import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 import type {
   ConversaDaEntrega,
+  DisponibilidadeDoDestino,
   PortaDaEntrega,
 } from "@/lib/escalacao/destino-do-handoff";
 
@@ -83,6 +86,41 @@ export function portaDaEntregaSupabase(admin: SupabaseClient): PortaDaEntrega {
 
     conferirVinculo: (organizationId, userId) =>
       conferirVinculoDoDestino(admin, organizationId, userId),
+
+    /**
+     * A disponibilidade do dono, na MESMA conta do roteamento (`estaDePlantao`,
+     * a mesma de `loadEligibleAttendants` no handoff do MCP): chave de plantão
+     * desligada = `pausado`; ligada e fora das janelas da jornada =
+     * `fora_do_horario` (com `online_any_time` a jornada não vale).
+     *
+     * Linha ausente NÃO é recusa — a organização não usa plantão — e leitura
+     * que falhou também não: infraestrutura fora não transforma um dono em
+     * recusado. Só o sinal explícito recusa.
+     */
+    async conferirDisponibilidade(organizationId, userId): Promise<DisponibilidadeDoDestino> {
+      const { data, error } = await admin
+        .from("attendant_availability")
+        .select("is_available, online_any_time, schedule")
+        .eq("organization_id", organizationId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (error || !data) return { disponivel: true };
+      const linha = data as {
+        is_available?: boolean | null;
+        online_any_time?: boolean | null;
+        schedule?: unknown;
+      };
+      if (linha.is_available !== true) return { disponivel: false, motivo: "pausado" };
+      const dePlantao = estaDePlantao(
+        {
+          isAvailable: true,
+          schedule: availabilityScheduleSchema.parse(linha.schedule ?? {}),
+          onlineAnyTime: linha.online_any_time === true,
+        },
+        new Date(),
+      );
+      return dePlantao ? { disponivel: true } : { disponivel: false, motivo: "fora_do_horario" };
+    },
 
     async atribuir(organizationId, conversationId, userId) {
       const { error } = await admin.rpc("fn_conversation_assign", {

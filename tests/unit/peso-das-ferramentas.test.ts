@@ -43,7 +43,7 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 859, motivo: BASE },
+  "crm_find_free_slots": { tokens: 888, motivo: "#5620: a descrição passou a dizer que `motivo: data_no_passado` é data que já passou, e não reserva; sem isso uma lista vazia de dia passado virou \"já reservada por outro cliente\"" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -127,6 +127,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_render_message_template": { tokens: 597, motivo: BASE },
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
+  "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
+  "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
+  "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
   "crm_list_automation_runs": { tokens: 229, motivo: BASE },
   "crm_list_team_members": { tokens: 154, motivo: BASE },
@@ -136,7 +139,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo:
       "+6 da dica do argumento (o contact_id do item), devolvida quando o nome da ferramenta de retorno saiu da descrição: o Operador e o MCP externo dependem dela",
   },
-  "crm_list_available_attendants": { tokens: 179, motivo: BASE },
+  "crm_list_available_attendants": {
+    tokens: 187,
+    motivo:
+      "+4 do campo capacity_unlimited (#5601) e +4 do campo online_any_time (A29 parte 2): o agente e o MCP externo precisam saber que capacity não vale para quem está sem limite e que a jornada não vale para quem recebe a qualquer hora",
+  },
   "crm_list_human_cases": { tokens: 149, motivo: BASE },
   "crm_get_human_case": { tokens: 208, motivo: BASE },
   "crm_find_and_book_appointment": { tokens: 1155, motivo: BASE },
@@ -145,6 +152,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_cancel_appointment": { tokens: 275, motivo: BASE },
   "crm_confirm_appointment": { tokens: 318, motivo: BASE },
   "crm_set_appointment_outcome": { tokens: 263, motivo: BASE },
+  "crm_delete_task": {
+    tokens: 194,
+    motivo:
+      "ferramenta exclusiva do #4516 (a main nao tem esta): exclusao pelo MCP, medida na criacao (2026-11-12); +8 quando a descricao passou a apontar para `crm_update_task` com status done, e nao para a `crm_complete_task` que saiu (2026-11-30)",
+  },
   "crm_create_lead": { tokens: 1003, motivo: "referencia_externa (Spec 25 R5): +70 do item escolhido e do funil opcional; a forma é conferida por refine, sem padrão no esquema" },
   "crm_update_lead": {
     tokens: 966,
@@ -278,6 +290,12 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +117 de `crm_count_conversations` (#4996, item 2). MEDIDO neste head sobre a main de
 // 2026-11-24 (`ceaa51d67`, que tinha 47562): 47679 = 47562 + 117, não somado à mão.
 // +8 da descrição de `crm_count_leads` corrigida (por_etapa traz stage_id). MEDIDO: 47687 = 47679 + 8.
+// +431 com as DUAS ferramentas de tarefa que a main ainda não tem (#4516): 245 de
+// `crm_complete_task` e 186 de `crm_delete_task`. As outras três da família
+// (`list/create/update`) são as da main (#4838) e já estão contadas acima — o
+// `lib/mcp/tools/tarefas.ts` deste PR é byte a byte o da main. MEDIDO na árvore
+// mesclada com a main de 2026-11-24 (`4375600d37`, que já tinha 47687), não somado
+// à mão: 48118 = 47687 + 431 (o teste imprime a tabela com a soma medida).
 // +254 da sala em `crm_book_appointment` e `crm_find_and_book_appointment` (#5225, @paulolimajr77).
 // MEDIDO no merge com a main de 2026-11-24 (`a33492d523`, que tinha 47687): 47941 = 47687 + 254,
 // não somado à mão.
@@ -290,7 +308,18 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +459 em `crm_close_conversation` com as pré-condições de encerramento seguro condicional
 // (#5311, @fcostamil-hub). MEDIDO no merge com a main de 2026-11-27 (`795f5f2379`, que tinha
 // 48071): 48530 = 48071 + 459, não somado à mão.
-const TETO_TOTAL = 48530;
+// +431 das DUAS ferramentas de tarefa do #4516 (`crm_complete_task`/`crm_delete_task`), que a
+// main ainda não tem; e +94 da `crm_get_channel_status` nova (#5427, @diogoamorim2). MEDIDO na
+// árvore mesclada com a main de 2026-11-29 (`57fcf8d0e`, que tinha 48530), não somado à mão
+// (o teste imprime a tabela com a soma medida): 49055 = 48530 + 431 + 94.
+// −245 de `crm_complete_task`, que saiu (uma família de ferramentas de tarefa só:
+// concluir é `crm_update_task` com status), e +8 da descrição de `crm_delete_task`.
+// MEDIDO pelo próprio teste no head `fb76893fb4` + o conserto (2026-11-30), não
+// somado à mão: 48818.
+// +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
+// só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
+// não somado à mão: 49408 = 48818 + 228 + 362.
+const TETO_TOTAL = 49437;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

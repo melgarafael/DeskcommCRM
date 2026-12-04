@@ -57,6 +57,43 @@
  * disso, conversa que já tem dono humano nunca é tocada — a IA não rouba
  * atendimento de pessoa.
  *
+ * ─── Dono pausado ou fora do horário é RECUSA (a pendência do revisor) ─────
+ *
+ * A pergunta que faltava: e se o dono existe, é membro ativo, mas está PAUSADO
+ * (saiu para o almoço) ou FORA DA JORNADA dele? Entregar assim põe a conversa
+ * no colo de quem não está atendendo, e o cliente fica falando sozinho.
+ *
+ * A regra escrita aqui é a PRIMEIRA das duas que estavam em jogo, e é a MESMA
+ * do handoff do MCP (`lib/mcp/tools/handoff`, `loadEligibleAttendants`):
+ *
+ *     pausado → recusado        fora do horário → recusado        → o FALLBACK decide
+ *
+ * (pessoa fixa do fallback ou o rodízio do canal, como o caminho de hoje). A
+ * disponibilidade é um elo da MESMA cadeia, não um desfecho novo: o dono
+ * indisponível entra em `recusados`, a cadeia anda, e se ninguém servir o
+ * fallback recebe. A conversa nunca fica sem destino por causa disto.
+ *
+ * ─── "Sem linha" não é "pausado" ───────────────────────────────────────────
+ *
+ * Quem nunca se declarou de plantão não tem linha em `attendant_availability`,
+ * e a ausência da LINHA é outra coisa que a coluna `is_available = false`: é
+ * "esta organização não usa o plantão". Só sinal EXPLÍCITO recusa — a linha
+ * existir pausada (`is_available = false`), ou com a chave ligada e `now` fora
+ * das janelas da jornada (`fora_do_horario`, a mesma conta de `estaDePlantao`,
+ * que respeita `online_any_time`). Sem linha, e também quando a leitura falha,
+ * o dono recebe: recusar por ausência de dado tiraria a entrega de toda
+ * organização que não usa plantão, e erro de infraestrutura não pode virar
+ * recusa de gente.
+ *
+ * A trilha (`descartes`) mostra `recusado`, igual à recusa por vínculo. O
+ * motivo fino (`pausado` / `fora_do_horario`) existe no retorno da porta
+ * (`DisponibilidadeDoDestino`) para quem for logar, e não inventa motivo novo
+ * no contrato compartilhado do #3822/#3803.
+ *
+ * O modo `destino` da AÇÃO `assign_owner` (#3822) NÃO muda: ali quem decidiu
+ * foi a configuração de uma automação, não a passagem da IA, e a régua desta
+ * seção é do handoff.
+ *
  * ─── I/O fica nas PORTAS ───────────────────────────────────────────────────
  *
  * A decisão (esta função) não fala com banco. Os dois motores do repo têm
@@ -153,6 +190,19 @@ export type ConversaDaEntrega = {
 };
 
 /**
+ * A disponibilidade do dono AGORA — a régua do handoff, não a do #3822.
+ *
+ * `pausado` é a pessoa com a chave de plantão desligada; `fora_do_horario` é a
+ * chave ligada e o instante fora das janelas da jornada dela. Os dois são
+ * recusa e mandam a cadeia para o fallback. Não existe terceiro estado: "sem
+ * linha" e "falhou a leitura" chegam aqui como `disponivel: true` (ver o bloco
+ * "Sem linha não é pausado", no topo deste arquivo).
+ */
+export type DisponibilidadeDoDestino =
+  | { disponivel: true }
+  | { disponivel: false; motivo: "pausado" | "fora_do_horario" };
+
+/**
  * O QUE a decisão precisa do mundo. Cada motor entrega a sua implementação —
  * `pg.Pool` no engine, supabase-js no motor do CRM —, e nenhuma das duas pensa:
  * elas respondem a pergunta e executam a escrita que a decisão mandou.
@@ -171,6 +221,21 @@ export type PortaDaEntrega = {
   lerContato(organizationId: string, contactId: string): Promise<ContatoDoDestino>;
   /** A régua de vínculo (`lib/automation/vinculo-do-destino`), pela porta do motor. */
   conferirVinculo(organizationId: string, userId: string): Promise<VinculoDoDestino>;
+  /**
+   * O dono está atendendo AGORA? — a régua de disponibilidade do handoff.
+   *
+   * Duas respostas, e nenhuma é erro: `pausado` (a pessoa desligou o plantão) e
+   * `fora_do_horario` (`now` caiu fora das janelas da jornada dela) recusam o
+   * elo e a cadeia segue para o fallback. `{ disponivel: true }` também é a
+   * resposta para quem NÃO tem linha em `attendant_availability` e para leitura
+   * que falhou — ver o bloco "Sem linha não é pausado", no topo deste arquivo:
+   * só sinal explícito recusa. Cada motor pergunta do seu jeito (`pg.Pool`
+   * aqui, supabase-js no CRM) e a MESMA conta pura (`estaDePlantao`) decide.
+   */
+  conferirDisponibilidade(
+    organizationId: string,
+    userId: string,
+  ): Promise<DisponibilidadeDoDestino>;
   /** Atribui a conversa a `userId`. `null` = gravou; texto = o erro do banco. */
   atribuir(organizationId: string, conversationId: string, userId: string): Promise<string | null>;
   /** Põe a conversa na distribuição do canal (rodízio). Texto = o erro do banco. */
@@ -281,6 +346,17 @@ export async function entregarAoDonoDoHandoff(
         };
       }
       if (!vinculo.ok) {
+        recusados.push(destino.user_id);
+        continue;
+      }
+      // 5b. O dono está atendendo agora? Pausado ou fora da jornada conta como
+      //     RECUSA (a mesma régua do handoff do MCP): a cadeia segue e o
+      //     fallback é quem recebe — a conversa não fica com quem não está.
+      const disponibilidade = await porta.conferirDisponibilidade(
+        ids.organizationId,
+        destino.user_id,
+      );
+      if (!disponibilidade.disponivel) {
         recusados.push(destino.user_id);
         continue;
       }

@@ -392,6 +392,8 @@ export const AUDIT_ACTIONS = [
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
   "channel.ai_access_updated",
+  // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
+  "channel.device_messages_ignored_updated",
   "channel.acervo_updated",
   // #4670: o interruptor "conversas novas criam negócio" do cartão da conexão.
   // Por CONEXÃO — nunca da organização inteira.
@@ -1120,6 +1122,10 @@ export const AUDIT_ACTIONS = [
   // continua sendo atendido e deixa de ser passado a humano por clima — "desde
   // quando o sócio parou de ser repassado?" só tem resposta aqui.
   "crm.tags_da_equipe_alteradas",
+  // A tag que a ficha NOVA recebe ao nascer (doc 436, migration 9611) mudou,
+  // ligou ou desligou. "Desde quando os contatos novos chegam marcados?" só
+  // tem resposta aqui; metadata leva a tag nova e a anterior.
+  "crm.tag_de_contato_novo_alterada",
   // A etiqueta da ORGANIZAÇÃO renomeada, juntada ou excluída na tela de Tags
   // (issue #852, fatia S4). É um código só porque a linha já carrega
   // `metadata.acao` (renomear/juntar/excluir) e o alcance da operação (contatos,
@@ -1372,6 +1378,9 @@ export const AUDIT_ACTIONS = [
   "cobranca.plano_arquivado",
   "cobranca.plano_trocado",
   "cobranca.prazo_concedido",
+  // Pagamento recebido fora de provedor e confirmado À MÃO pelo dono (#5430):
+  // metadata leva valor, dia, referência, o estado anterior e até quando ativou.
+  "cobranca.pagamento_registrado",
   "cobranca.isencao_definida",
   "cobranca.modulo_desligado",
   // ── Cobrança do revendedor — provedor e régua (PR 3a, spec §13) ──────────
@@ -1791,6 +1800,8 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_key_rotated",
   // Pausa do chat: emitida só quando o valor MUDA. Metadata leva o canal e o novo valor.
   "channel.webchat_paused",
+  // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
+  "google_ads_purchase_destinations.updated",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

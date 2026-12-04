@@ -44,6 +44,7 @@ const inicial: AtendimentoConfig = {
   visibility_mode: "all",
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
+  claim_fills_empty_carteira: false,
   manual_reply_silence_minutes: null,
   // #3804 item 3 — o padrão do produto é DESLIGADO (`null`): a conversa fica na
   // fila da Central. Este arquivo mede o texto dos modos de visibilidade, não a

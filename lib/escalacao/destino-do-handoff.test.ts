@@ -15,7 +15,9 @@
  *   4. candidato recusado (inativo / `viewer`): próximo elo da cadeia, com o
  *      `motivo` certo;
  *   5. passagem feita por uma PESSOA (`caso_escalado`, o "Assumir eu") não
- *      reatribui a conversa.
+ *      reatribui a conversa;
+ *   6. disponibilidade do dono (a pendência do revisor): PAUSADO ou FORA DO
+ *      HORÁRIO é recusa e a conversa cai no fallback; disponível recebe.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -25,6 +27,7 @@ import {
   entregarAoDonoDoHandoff,
   origemDaIA,
   type ConversaDaEntrega,
+  type DisponibilidadeDoDestino,
   type PortaDaEntrega,
 } from "@/lib/escalacao/destino-do-handoff";
 import type { VinculoDoDestino } from "@/lib/automation/vinculo-do-destino";
@@ -59,6 +62,8 @@ interface Estado {
   contato?: { carteira_user_id?: unknown } | null;
   /** Quem pode receber; fora do mapa = `user_not_in_org`. */
   vinculos?: Record<string, VinculoDoDestino>;
+  /** Quem está atendendo agora; fora do mapa = disponível (sem linha no plantão). */
+  disponibilidades?: Record<string, DisponibilidadeDoDestino>;
   erroAoAtribuir?: string;
   erroAoEnfileirar?: string;
 }
@@ -100,6 +105,11 @@ function portaFalsa(estado: Estado = {}): { porta: PortaDaEntrega; registro: Reg
     async conferirVinculo(_org, userId) {
       registro.leituras.push(`vinculo:${userId}`);
       return vinculos[userId] ?? { ok: false, motivo: "user_not_in_org" };
+    },
+    async conferirDisponibilidade(_org, userId) {
+      registro.leituras.push(`disponibilidade:${userId}`);
+      const disponibilidades = estado.disponibilidades ?? {};
+      return disponibilidades[userId] ?? { disponivel: true };
     },
     async atribuir(_org, _conversa, userId) {
       if (estado.erroAoAtribuir) return estado.erroAoAtribuir;
@@ -374,5 +384,52 @@ describe("entregarAoDonoDoHandoff — ninguém qualificado nunca é silêncio", 
       motivo: "falha_ao_enfileirar",
       erro: "routing_forbidden",
     });
+  });
+});
+
+describe("entregarAoDonoDoHandoff — disponibilidade do dono (a pendência do revisor)", () => {
+  it("dono PAUSADO conta como recusado, e a conversa cai no fallback", async () => {
+    const { porta, registro } = portaFalsa({
+      settings: settingsCom(CONFIG_CARTEIRA_COM_FIXO),
+      disponibilidades: { [CARTEIRA]: { disponivel: false, motivo: "pausado" } },
+    });
+    const desfecho = await entrega(porta);
+
+    expect(desfecho).toMatchObject({ entregue: true, user_id: FALLBACK, motivo: "fallback_fixo" });
+    if (!desfecho.entregue) throw new Error("deveria ter entregado ao fallback");
+    expect(desfecho.descartes).toContainEqual({ elo: "dono_da_carteira", motivo: "recusado" });
+    // A pergunta foi feita, e a atribuição foi para o fallback — nunca para o
+    // dono que está pausado.
+    expect(registro.leituras).toContain(`disponibilidade:${CARTEIRA}`);
+    expect(registro.atribuicoes).toEqual([FALLBACK]);
+  });
+
+  it("dono FORA DO HORÁRIO: mesmo desfecho — recusa e fallback", async () => {
+    const { porta, registro } = portaFalsa({
+      settings: settingsCom(CONFIG_CARTEIRA_COM_FIXO),
+      disponibilidades: { [CARTEIRA]: { disponivel: false, motivo: "fora_do_horario" } },
+    });
+    const desfecho = await entrega(porta);
+
+    expect(desfecho).toMatchObject({ entregue: true, user_id: FALLBACK, motivo: "fallback_fixo" });
+    if (!desfecho.entregue) throw new Error("deveria ter entregado ao fallback");
+    expect(desfecho.descartes).toContainEqual({ elo: "dono_da_carteira", motivo: "recusado" });
+    expect(registro.atribuicoes).toEqual([FALLBACK]);
+  });
+
+  it("CONTROLE: dono disponível recebe a conversa (a regra não recusa quem atende)", async () => {
+    const { porta, registro } = portaFalsa({
+      settings: settingsCom(CONFIG_CARTEIRA_COM_FIXO),
+      disponibilidades: { [CARTEIRA]: { disponivel: true } },
+    });
+    const desfecho = await entrega(porta);
+
+    expect(desfecho).toEqual({
+      entregue: true,
+      user_id: CARTEIRA,
+      motivo: "dono_da_carteira",
+      descartes: [],
+    });
+    expect(registro.atribuicoes).toEqual([CARTEIRA]);
   });
 });

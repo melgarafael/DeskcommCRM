@@ -75,6 +75,8 @@ import {
 import { FormularioDeCapturaDeUtm } from "./_formCapturaDeUtm";
 import { FormularioDeConversoes } from "./_form";
 import { FormularioDeConversoesGoogle } from "./_formGoogle";
+import { DestinosVendaGoogle } from "./_destinosVendaGoogle";
+import { listarDestinosVendaGoogle } from "@/lib/conversoes/destinos-venda-google";
 import { IdentidadeDaConversao } from "./_identidadeDaMeta";
 import { VendaPeloCanal } from "./_vendaPeloCanal";
 import { OrigemPorHorario } from "./_origemPorHorario";
@@ -139,6 +141,7 @@ export default async function ConversoesPage({
     regrasGoogle,
     regrasMeta,
     contasGoogleSugeridas,
+    destinosVendaGoogle,
   ] = await Promise.all([
     lerEstadoDaConexao(admin, activeOrg.orgId),
     lerPendencias(admin, activeOrg.orgId),
@@ -168,6 +171,9 @@ export default async function ConversoesPage({
     // Só metadados para sugerir nomes/IDs: a autorização de envio é validada separadamente.
     aba === "configuracao"
       ? listarContasDeRelatorio(admin, activeOrg.orgId).catch(() => null)
+      : null,
+    aba === "configuracao" || aba === "diagnostico"
+      ? listarDestinosVendaGoogle(admin, activeOrg.orgId).catch(() => null)
       : null,
   ]);
   // O nome que a pessoa reconhece para cada evento de etapa, das duas
@@ -237,13 +243,14 @@ export default async function ConversoesPage({
       ? await lerHistoricoDeCliques(admin, activeOrg.orgId).catch(() => null)
       : null;
   const diagnostico =
-    aba === "diagnostico"
+    aba === "diagnostico" && destinosVendaGoogle !== null
       ? await lerDiagnosticoGoogle(admin, activeOrg.orgId, {
           instalacaoConfigurada: googleAdsEstaConfigurado(estadoGoogle.api),
           habilitada: estadoGoogle.habilitada,
           temRefreshToken: estadoGoogle.temRefreshToken,
           customerId: estadoGoogle.customerId,
-          temAcaoDeVenda: Boolean(estadoGoogle.conversionActionId),
+          temAcaoDeVenda: Boolean(estadoGoogle.conversionActionId) ||
+            Boolean(destinosVendaGoogle?.some((d) => d.enabled)),
           etapasAbertas: etapasAbertas.length,
         }).catch(() => null)
       : null;
@@ -434,6 +441,16 @@ export default async function ConversoesPage({
             falta={faltaParaConectarOGoogleAds(estadoGoogle.api)}
             podeCriarAcao={googleAdsEstaConfigurado("google_ads")}
           />
+          {googleAdsEstaConfigurado(estadoGoogle.api) && estadoGoogle.temRefreshToken && (
+            <DestinosVendaGoogle
+              key={`${activeOrg.orgId}:${destinosVendaGoogle === null ? "erro" : "lido"}`}
+              destinos={destinosVendaGoogle}
+              idioma={idioma}
+              categoria={estadoGoogle.categoriaDaVenda ?? "PURCHASE"}
+              contasSugeridas={contasGoogleSugeridas?.ok ? contasGoogleSugeridas.contas : []}
+              podeCriarAcao={googleAdsEstaConfigurado("google_ads")}
+            />
+          )}
           {googleAdsEstaConfigurado(estadoGoogle.api) && !etapas.error && regrasGoogle && (
             <RegrasDeConversaoGoogle
               etapas={etapasAbertas}

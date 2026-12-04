@@ -29,8 +29,14 @@
  */
 import type pg from "pg";
 
+import { estaDePlantao } from "@/lib/routing/eligibility";
+import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 import type { VinculoDoDestino } from "@/lib/automation/vinculo-do-destino";
-import type { ConversaDaEntrega, PortaDaEntrega } from "@/lib/escalacao/destino-do-handoff";
+import type {
+  ConversaDaEntrega,
+  DisponibilidadeDoDestino,
+  PortaDaEntrega,
+} from "@/lib/escalacao/destino-do-handoff";
 
 export function portaDaEntregaPg(db: pg.Pool | pg.PoolClient): PortaDaEntrega {
   return {
@@ -102,6 +108,45 @@ export function portaDaEntregaPg(db: pg.Pool | pg.PoolClient): PortaDaEntrega {
         // Não é "não é membro": é "não deu para saber". Fail-closed na ação,
         // aberto na informação — a mensagem vai para o log de quem chamou.
         return { ok: false, indeterminado: err instanceof Error ? err.message : String(err) };
+      }
+    },
+
+    /**
+     * A disponibilidade do dono, na MESMA conta do roteamento (`estaDePlantao`):
+     * chave de plantão desligada = `pausado`; ligada e fora das janelas da
+     * jornada = `fora_do_horario` (com `online_any_time` a jornada não vale).
+     *
+     * Linha ausente NÃO é recusa — a organização não usa plantão — e leitura
+     * que falhou também não: infraestrutura fora não transforma um dono em
+     * recusado. Só o sinal explícito recusa (ver o topo de
+     * `lib/escalacao/destino-do-handoff`).
+     */
+    async conferirDisponibilidade(organizationId, userId): Promise<DisponibilidadeDoDestino> {
+      try {
+        const { rows } = await db.query<{
+          is_available: boolean;
+          online_any_time: boolean | null;
+          schedule: unknown;
+        }>(
+          `select is_available, online_any_time, schedule
+             from attendant_availability
+            where organization_id = $1 and user_id = $2`,
+          [organizationId, userId],
+        );
+        const linha = rows[0];
+        if (!linha) return { disponivel: true };
+        if (!linha.is_available) return { disponivel: false, motivo: "pausado" };
+        const dePlantao = estaDePlantao(
+          {
+            isAvailable: true,
+            schedule: availabilityScheduleSchema.parse(linha.schedule ?? {}),
+            onlineAnyTime: linha.online_any_time === true,
+          },
+          new Date(),
+        );
+        return dePlantao ? { disponivel: true } : { disponivel: false, motivo: "fora_do_horario" };
+      } catch {
+        return { disponivel: true };
       }
     },
 

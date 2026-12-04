@@ -28,3 +28,12 @@ de negócio ou contato, nenhuma escrita, e o comportamento de hoje segue byte a
 byte. Desligar é apagar a chave, e aí a conversa volta a ficar na fila da Central.
 Sem nenhum destino servindo, o fallback escolhido na tela decide — rodízio, ou a
 fila: nunca uma pessoa escolhida no escuro. É jsonb, então **não houve migration**.
+
+**Dono pausado ou fora do horário não recebe**: a disponibilidade é um elo da
+cadeia, na mesma régua do handoff do MCP (`estaDePlantao`, a mesma conta de
+`loadEligibleAttendants`). Dono com o plantão desligado (`pausado`) ou com a
+jornada fechada naquele instante (`fora_do_horario`) conta como **recusado**: a
+cadeia anda e o fallback é quem recebe — a conversa nunca fica com quem não está
+atendendo, nem sem destino por causa disto. Quem não tem linha de plantão (a
+organização não usa o recurso) e leitura que falha continuam recebendo: só o
+sinal explícito recusa. O modo `destino` da ação de atribuir (#3822) não muda.
