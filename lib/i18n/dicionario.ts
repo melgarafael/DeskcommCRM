@@ -11808,7 +11808,6 @@ export const DICIONARIO: Traducoes = {
   "Importação interrompida.": { es: "Importación interrumpida." },
   "Ainda não enviadas: a partir da linha": { es: "Aún no enviadas: a partir de la fila" },
   "A importação parou a partir da linha": { es: "La importación se detuvo a partir de la fila" },
-  "Não foi possível enviar o arquivo.": { es: "No se pudo enviar el archivo." },
   "Resposta inesperada do servidor.": { es: "Respuesta inesperada del servidor." },
   "O servidor não respondeu como esperado.": { es: "El servidor no respondió como se esperaba." },
   "Uma linha da planilha é grande demais para importar. Reduza o conteúdo dela e tente novamente. Linha:": {
