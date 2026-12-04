@@ -932,7 +932,7 @@ describe("MessageBubble — nota de voz da IA (#5302)", () => {
     msg({
       type: "audio",
       sent_via: "ai",
-      media_url: "http://waha/file",
+      media_url: "/api/v1/media/m1",
       media_storage_path: "p1",
       media_mime: "audio/ogg",
       media_derived_status: "ready",
