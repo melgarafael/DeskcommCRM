@@ -47,7 +47,7 @@ igual() { [ "$1" = "$2" ] || { printf '    esperado [%s], veio [%s]\n' "$2" "$1"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# ── Dublês ───────────────────────────────────────────────────────────────────
+# ── Dublês ──────────────────────────────────────────────────────────────────
 # `docker`: sem ele o instalador morre na porta de entrada, e com ele ele não
 # toca em contêiner nenhum. O `dc_supabase` roda sob `env -i`, e o DOCKER_LOG
 # não chega até ele: o caminho padrão vai ESCRITO no dublê, senão o `compose
