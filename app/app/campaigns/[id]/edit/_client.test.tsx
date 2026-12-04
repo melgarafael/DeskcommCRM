@@ -74,7 +74,8 @@ const MODELO = {
   ],
 };
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+const navegacao = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: navegacao.push, replace: vi.fn() }) }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useCampanha: () => ({
@@ -276,6 +277,7 @@ describe("recusa do salvar (#5624)", () => {
     process.on("unhandledRejection", vazou);
     try {
       estado.campanha = { ...CAMPANHA_EMAIL };
+      navegacao.push.mockClear();
       estado.salvar.mockRejectedValueOnce(Object.assign(new Error("recusado"), { status: 422 }));
       await abrir();
       fireEvent.change(screen.getByLabelText("Assunto do e-mail"), {
@@ -284,7 +286,8 @@ describe("recusa do salvar (#5624)", () => {
       await salvar();
       await new Promise((r) => setTimeout(r, 20));
       expect(vazou).not.toHaveBeenCalled();
-      // Continua na tela para a pessoa corrigir.
+      // Continua na tela para a pessoa corrigir: nada de navegar.
+      expect(navegacao.push).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeInTheDocument();
     } finally {
       process.off("unhandledRejection", vazou);
