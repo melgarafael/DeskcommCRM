@@ -179,7 +179,12 @@ test.describe("designer de automações", () => {
       await page.waitForURL(/\/app\/webhooks\/automacoes\/nova$/);
       await expect(page.getByTestId("caixa-gatilho")).toBeVisible();
 
-      await page.getByRole("textbox", { name: "Nome da automação" }).fill(RULE_NAME);
+      await page.getByTestId("designer-salvar").click();
+      await expect(page.getByTestId("designer-painel").getByText("Dê um nome à automação.", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Editar nome da automação", exact: true }).click();
+      const nome = page.getByRole("textbox", { name: "Nome da automação" });
+      await nome.fill(RULE_NAME);
+      await nome.press("Enter");
 
       // ── QUANDO: a trava de laço vale aqui como vale no editor em lista ───
       await page.getByTestId("caixa-gatilho").click();
@@ -243,6 +248,10 @@ test.describe("designer de automações", () => {
       await cartao.getByRole("link", { name: "Abrir no designer" }).click();
       await page.waitForURL(new RegExp(`/app/webhooks/automacoes/${ruleId}$`));
       await expect(page.getByTestId("caixa-acao-2")).toBeVisible();
+      await expect(page.getByTestId("designer-alteracoes")).toHaveCount(0);
+      const estilo = page.getByRole("button", { name: /Linhas do canvas/ });
+      await estilo.click();
+      await expect(estilo).toHaveAccessibleName(/Linhas do canvas: Curva suave/);
       await expect(page.getByTestId("designer-alteracoes")).toHaveCount(0);
       const [semMexer] = await Promise.all([
         page.waitForRequest(ehRegra("PATCH")),

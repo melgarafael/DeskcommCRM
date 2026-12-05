@@ -52,6 +52,15 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Linhas do canvas: {atual}. Clique para usar {proximo} em todas as conexões.": { es: "Líneas del lienzo: {atual}. Haz clic para usar {proximo} en todas las conexiones." },
+  "Angular (atual)": { es: "Angular (actual)" },
+  "Curva suave": { es: "Curva suave" },
+  "Curva fluida": { es: "Curva fluida" },
+  "Controles do canvas": { es: "Controles del lienzo" },
+  "Voltar de {descricao}": { es: "Volver de {descricao}" },
+  "Editar {descricao}": { es: "Editar {descricao}" },
+  "Digite o nome da automação": { es: "Escribe el nombre de la automatización" },
+  "Nome do fluxo": { es: "Nombre del flujo" },
   "Venda": { es: "Venta" },
   "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },
   "Destino de venda salvo.": { es: "Destino de venta guardado." },

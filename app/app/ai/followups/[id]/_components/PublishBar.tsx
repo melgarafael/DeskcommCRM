@@ -34,6 +34,7 @@ import {
   usePublishFollowupFlow,
   useRollbackFollowupFlow,
   useSaveFollowupFlowDraft,
+  useRenameFollowupFlow,
   useUpdateHandoffPolicy,
   useUpdateSendWhenAssigned,
   type FollowupFlowDetailRow,
@@ -41,8 +42,10 @@ import {
 import { Trash, TreeStructure } from "@/lib/ui/icons";
 import { FlowStatusBadge } from "../../_components/FlowStatusBadge";
 import { DeleteFollowupFlowButton } from "../../_components/DeleteFollowupFlowButton";
-import { RenameFollowupFlowButton } from "../../_components/RenameFollowupFlowButton";
+import { NomeCanvas } from "@/components/visual/NomeCanvas";
 import { TriggerConfigControl } from "./TriggerConfigControl";
+import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
+import type { EstiloConexao } from "@/lib/visual/estilo-conexao";
 
 interface Props {
   flowId: string;
@@ -56,6 +59,8 @@ interface Props {
   onPublishSuccess: () => void;
   onAutoFit?: () => void;
   canAutoFit?: boolean;
+  estiloConexao?: EstiloConexao;
+  onAlternarEstiloConexao?: () => void;
 }
 
 const HANDOFF_LABEL: Record<FollowupFlowDetailRow["handoff_policy"], string> = {
@@ -63,6 +68,21 @@ const HANDOFF_LABEL: Record<FollowupFlowDetailRow["handoff_policy"], string> = {
   cancel: "Cancelar durante handoff",
   allow: "Permitir durante handoff",
 };
+
+function NomeDoFollowup({ flowId, nome, voltarPara }: { flowId: string; nome: string; voltarPara: string }) {
+  const t = useT();
+  const [rascunho, setRascunho] = useState(nome);
+  const renomear = useRenameFollowupFlow();
+  function concluir(valor: string) {
+    const proximo = valor.trim();
+    if (!proximo || proximo === nome) { setRascunho(nome); return; }
+    renomear.mutate({ id: flowId, name: proximo }, {
+      onError: (erro) => { setRascunho(nome); showApiError(erro); },
+    });
+  }
+  return <NomeCanvas nome={rascunho} aoMudar={setRascunho} aoConcluir={concluir}
+    descricao={t("Nome do fluxo")} placeholder={t("Novo fluxo")} voltarPara={voltarPara} maxLength={80} />;
+}
 
 export function PublishBar({
   flowId,
@@ -76,6 +96,8 @@ export function PublishBar({
   onPublishSuccess,
   onAutoFit,
   canAutoFit = false,
+  estiloConexao = "angular",
+  onAlternarEstiloConexao,
 }: Props) {
   const t = useT();
   const [openDeleteSelection, setOpenDeleteSelection] = useState(false);
@@ -134,15 +156,9 @@ export function PublishBar({
   const busyDaOpcao = busy || sendWhenAssigned.isPending;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-      <div className="flex items-center gap-1">
-        <h1 className="text-sm font-semibold text-text">{flow.name}</h1>
-        <RenameFollowupFlowButton
-          flowId={flowId}
-          flowName={flow.name}
-          variant="ghost"
-          size="icon"
-        />
+    <div className="flex w-full flex-col items-start gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
+        <NomeDoFollowup key={flow.name} flowId={flowId} nome={flow.name} voltarPara={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"} />
         <FlowStatusBadge status={flow.status} />
         {dirty && (
           <Badge variant="warning" data-testid="dirty-indicator">
@@ -151,7 +167,7 @@ export function PublishBar({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex max-w-full items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible">
         {/* O roteiro de atendimento começa por palavra-gatilho ou roteador (no
             Início do grafo) e encerra quando um humano assume (0397): o gatilho
             de relógio e a política de handoff do follow-up não valem para ele —
@@ -160,7 +176,7 @@ export function PublishBar({
 
         {!deRoteiro && (
           <Select value={flow.handoff_policy} onValueChange={(v) => handoffPolicy.mutate(v as FollowupFlowDetailRow["handoff_policy"])}>
-            <SelectTrigger className="w-56" aria-label={t("Política de handoff")}>
+            <SelectTrigger className="w-56 bg-surface shadow-xs" aria-label={t("Política de handoff")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -194,7 +210,14 @@ export function PublishBar({
           </label>
         )}
 
-        <Button type="button" variant="secondary" size="sm" disabled={!dirty || busy} onClick={onSave}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="bg-surface shadow-xs"
+          disabled={!dirty || busy}
+          onClick={onSave}
+        >
           {save.isPending ? t("Salvando…") : t("Salvar")}
         </Button>
         <Button type="button" size="sm" disabled={busy} onClick={onPublish} data-testid="publish-button">
@@ -204,6 +227,7 @@ export function PublishBar({
           type="button"
           variant="outline"
           size="sm"
+          className="bg-surface shadow-xs"
           disabled={busy || flow.status === "disabled"}
           onClick={onDisable}
         >
@@ -213,6 +237,7 @@ export function PublishBar({
           type="button"
           variant="outline"
           size="sm"
+          className="bg-surface shadow-xs"
           disabled={busy || !canRollback}
           onClick={onRollback}
           data-testid="rollback-button"
@@ -224,6 +249,7 @@ export function PublishBar({
             type="button"
             variant="outline"
             size="sm"
+            className="bg-surface shadow-xs"
             disabled={!canAutoFit}
             onClick={onAutoFit}
             data-testid="auto-fit-flow"
@@ -232,13 +258,14 @@ export function PublishBar({
             {t("Organizar")}
           </Button>
         )}
+        {onAlternarEstiloConexao && <BotaoEstiloConexao estilo={estiloConexao} onClick={onAlternarEstiloConexao} />}
         {selection ? (
           <>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="text-destructive"
+              className="bg-surface text-destructive shadow-xs"
               data-testid="delete-selection"
               onClick={() => setOpenDeleteSelection(true)}
             >
@@ -273,12 +300,14 @@ export function PublishBar({
             </AlertDialog>
           </>
         ) : (
-          <DeleteFollowupFlowButton
-            flowId={flowId}
-            flowName={flow.name}
-            redirectToList
-            listHref={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"}
-          />
+          <span className="inline-flex rounded-sm bg-surface shadow-xs">
+            <DeleteFollowupFlowButton
+              flowId={flowId}
+              flowName={flow.name}
+              redirectToList
+              listHref={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"}
+            />
+          </span>
         )}
       </div>
     </div>
