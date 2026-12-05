@@ -107,7 +107,8 @@ As três regras que mais recusam pacote:
 2. **Toda capacidade usada tem de estar coberta por uma permissão declarada.** Usar `inbox.open`
    sem declarar `navigation.inbox` é recusado na instalação, na ativação e na leitura: a lista de
    permissões é o que a tela mostra **antes** de alguém aceitar a extensão.
-3. **`host_api` é a janela que você garante.** Um pacote que usa as portas novas declara `min` 2.
+3. **`host_api` é a janela que você garante.** Um pacote que usa as portas novas declara `min` 2;
+   um que dirige o turno (`turn_flow`, `turn.*`) declara `min` 3.
    Confira o host: `grep -n "HOST_API_VERSION =" lib/extensions/manifest.ts`.
 
 Campo a campo, com os limites e o formato do texto localizado:

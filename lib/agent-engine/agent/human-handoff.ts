@@ -47,6 +47,7 @@ import {
   type DesfechoDoAvisoDaPassagem,
   type MotivoDaPassagem,
   type OrigemDaPassagem,
+  type PassagemNova,
 } from '@/lib/escalacao/passagem';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
@@ -700,6 +701,14 @@ export async function performHumanHandoff(
   await guardServiceEffect();
   await cancelPendingCronsForLead(db, ids.tenantId, ids.leadId);
 
+  // O vocabulário que o log FINAL registra: o motivo/origem da LINHA que este
+  // chamador gravou (ou tentou gravar). O caminho (c3) os escreve com
+  // `verificacao_manual`/`runtime_nativo` — o log que dizia `nao_declarado`
+  // enquanto a linha dizia `verificacao_manual` contava o mesmo atendimento em
+  // duas formas diferentes (nota do mantenedor no PR #3052, portada do #3063).
+  let motivoGravado: string = opts.passagem?.motivoCodigo ?? 'nao_declarado';
+  let origemGravada: string = opts.passagem?.origem ?? 'nao_declarada';
+
   // (c2) A LINHA DE FATO. Vem antes do aviso porque o aviso REMETE a ela: o
   // corpo da Central diz "abra a conversa para ver o contexto", e o contexto é
   // esta linha. Não deduplica — uma passagem é uma passagem, e duas seguidas são
@@ -739,13 +748,19 @@ export async function performHumanHandoff(
   // que houve, porque é a primeira frase de quem abre a conversa.
   if (opts.passagem === undefined && temCamposColetados(opts.camposColetados)) {
     await guardServiceEffect();
+    motivoGravado = 'verificacao_manual';
+    origemGravada = 'runtime_nativo';
     const briefing = montarBriefingDaPassagem({
       checkpoint: null,
       camposColetados: opts.camposColetados,
       motivo: { codigo: 'verificacao_manual' },
       idioma: await idiomaDaOrganizacao(db, ids.tenantId, opts.log),
     });
-    const gravou = await registrarPassagem(db, {
+    // `avisoAoLead` do chamador vira LINHA nesta passagem, como no (c2): gravar
+    // o desfecho não é notificar — o aviso da Central continua sendo o statement
+    // (d), uma vez só. Sem isso, a tela da passagem dizia "ninguém tentou avisar"
+    // sobre um cliente que recebeu o aviso do gancho (#3076, nota do mantenedor).
+    const nova: PassagemNova = {
       organizationId: ids.tenantId,
       contactId: ids.leadId,
       conversationId: ids.conversationId,
@@ -753,7 +768,9 @@ export async function performHumanHandoff(
       origem: 'runtime_nativo',
       motivoCodigo: 'verificacao_manual',
       briefing,
-    });
+      ...(opts.avisoAoLead !== undefined ? { aviso: desfechoDaPassagem(opts.avisoAoLead) } : {}),
+    };
+    const gravou = await registrarPassagem(db, nova);
     // Mesma disciplina do (c2): a passagem já aconteceu, o erro vira log.
     if (!gravou.gravada) {
       opts.log.warn('passagem com dados coletados não registrada — o aviso sai, os campos não', {
@@ -914,8 +931,8 @@ export async function performHumanHandoff(
   // cliente: o comentário "PII fora do log" já era falso quando foi escrito. O
   // que sai agora é o código canônico do motivo, que é vocabulário fechado.
   opts.log.info('handoff humano aplicado (force_human + silêncio + crons cancelados + inbox)', {
-    motivo_codigo: opts.passagem?.motivoCodigo ?? 'nao_declarado',
-    origem: opts.passagem?.origem ?? 'nao_declarada',
+    motivo_codigo: motivoGravado,
+    origem: origemGravada,
   });
 }
 
