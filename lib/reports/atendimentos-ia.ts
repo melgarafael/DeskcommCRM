@@ -17,6 +17,7 @@ export type DiaDeAtendimentos = {
   total: number;
   matricula: number;
   semTema: number;
+  experimentais: number;
 };
 
 export function periodoDeAtendimentos(
@@ -80,18 +81,21 @@ export async function lerAtendimentos(
       with limites as (
         select $3::date::timestamp at time zone $5 as inicio,
                ($4::date + 1)::timestamp at time zone $5 as fim
+      ), conversas_elegiveis as (
+        select v.id
+          from public.conversations v
+          left join public.contacts c on c.organization_id = v.organization_id and c.id = v.contact_id
+         where v.organization_id = $1 and v.channel = 'whatsapp'
+           and v.channel_session_id = any($2::uuid[]) and v.is_group is not true
+           and (c.id is null or (c.is_personal is not true and not ${sqlContatoInterno("c")}))
       ), respostas as (
         select v.id,
                min(coalesce(m.sent_at, m.created_at)) as primeira,
                max(coalesce(m.sent_at, m.created_at)) as ultima
-          from public.conversations v
-          join public.messages m on m.organization_id = v.organization_id and m.conversation_id = v.id
-          left join public.contacts c on c.organization_id = v.organization_id and c.id = v.contact_id
+          from conversas_elegiveis v
+          join public.messages m on m.organization_id = $1 and m.conversation_id = v.id
           cross join limites l
-         where v.organization_id = $1 and v.channel = 'whatsapp'
-           and v.channel_session_id = any($2::uuid[]) and v.is_group is not true
-           and (c.id is null or (c.is_personal is not true and not ${sqlContatoInterno("c")}))
-           and m.direction = 'outbound' and m.sent_via = 'ai'
+         where m.direction = 'outbound' and m.sent_via = 'ai'
            and m.revoked_at is null and m.type not in ('system', 'reaction', 'internal_note')
            and m.metadata->>'historico_importado' is distinct from 'true'
            and m.metadata->>'ai_actor_id' is distinct from 'handoff-orchestrator'
@@ -119,13 +123,28 @@ export async function lerAtendimentos(
                count(*) filter (where t.id is null)::int as sem_tema
           from respostas r left join temas t on t.id = r.id
          group by 1
+      ), experimentais_por_dia as (
+        select (a.created_at at time zone $5)::date as data,
+               count(*)::int as experimentais
+          from public.calendar_appointments a
+          join conversas_elegiveis v on v.id = a.conversation_id
+          left join public.calendar_event_types e on e.organization_id = a.organization_id and e.id = a.event_type_id
+          cross join limites l
+         where a.organization_id = $1 and a.created_at >= l.inicio and a.created_at < l.fim
+           and a.created_by_kind = 'ai' and a.status in ('confirmed', 'completed', 'no_show')
+           and a.service_block is not true
+           and a.title !~* 'reposi'
+           and (a.title ~* 'experimental|clase de prueba' or e.name ~* 'experimental|clase de prueba')
+         group by 1
       )
       select calendario.data::date::text as data,
              coalesce(p.total, 0) as total,
              coalesce(p.matricula, 0) as matricula,
-             coalesce(p.sem_tema, 0) as "semTema"
+             coalesce(p.sem_tema, 0) as "semTema",
+             coalesce(e.experimentais, 0) as experimentais
         from generate_series($3::date::timestamp, $4::date::timestamp, '1 day') calendario(data)
         left join por_dia p on p.data = calendario.data::date
+        left join experimentais_por_dia e on e.data = calendario.data::date
        order by calendario.data`, [organizationId, canais, periodo.inicio, periodo.fim, periodo.fuso, TEMAS_DE_MATRICULA]);
     return rows;
   } finally {

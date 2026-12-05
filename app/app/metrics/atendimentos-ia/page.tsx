@@ -64,8 +64,9 @@ export default async function AtendimentosDaIa({
       total: soma.total + dia.total,
       matricula: soma.matricula + dia.matricula,
       semTema: soma.semTema + dia.semTema,
+      experimentais: soma.experimentais + dia.experimentais,
     }),
-    { total: 0, matricula: 0, semTema: 0 },
+    { total: 0, matricula: 0, semTema: 0, experimentais: 0 },
   );
   const maximo = Math.max(1, ...dias.map((dia) => dia.total));
 
@@ -100,9 +101,9 @@ export default async function AtendimentosDaIa({
         </button>
       </form>
 
-      {erro ? <p role="alert" className="rounded-lg border p-4 text-sm">{erro}</p> : totais.total > 0 ? (
+      {erro ? <p role="alert" className="rounded-lg border p-4 text-sm">{erro}</p> : (totais.total > 0 || totais.experimentais > 0) ? (
         <>
-          <dl className="grid gap-3 sm:grid-cols-3">
+          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border bg-card p-4">
               <dt className="text-sm font-medium text-muted-foreground">{t("Conversas atendidas pela IA")}</dt>
               <dd className="mt-1 text-3xl font-semibold tabular-nums">{numero.format(totais.total)}</dd>
@@ -110,7 +111,11 @@ export default async function AtendimentosDaIa({
             <div className="rounded-xl border bg-card p-4">
               <dt className="text-sm font-medium text-muted-foreground">{t("Procura por matrícula")}</dt>
               <dd className="mt-1 text-3xl font-semibold tabular-nums text-primary">{numero.format(totais.matricula)}</dd>
-              <dd className="mt-1 text-sm text-muted-foreground">{percentual.format(totais.matricula / totais.total)} {t("das atendidas")}</dd>
+              {totais.total > 0 && <dd className="mt-1 text-sm text-muted-foreground">{percentual.format(totais.matricula / totais.total)} {t("das atendidas")}</dd>}
+            </div>
+            <div className="rounded-xl border bg-card p-4">
+              <dt className="text-sm font-medium text-muted-foreground">{t("Aulas experimentais agendadas pela IA")}</dt>
+              <dd className="mt-1 text-3xl font-semibold tabular-nums">{numero.format(totais.experimentais)}</dd>
             </div>
             <div className="rounded-xl border bg-card p-4">
               <dt className="text-sm font-medium text-muted-foreground">{t("Conversas sem tema registrado")}</dt>
@@ -121,23 +126,28 @@ export default async function AtendimentosDaIa({
           <section className="rounded-xl border bg-card" aria-labelledby="titulo-por-dia">
             <h2 id="titulo-por-dia" className="px-4 py-3 text-base font-semibold">{t("Atendimentos por dia")}</h2>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full table-fixed text-xs sm:table-auto sm:text-sm">
                 <thead className="border-y bg-muted/50">
                   <tr>
-                    <th scope="col" className="px-4 py-2 text-left font-medium">{t("Data")}</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">{t("Atendidas")}</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">{t("Matrícula")}</th>
+                    <th scope="col" className="px-2 py-2 text-left font-medium sm:px-4">{t("Data")}</th>
+                    <th scope="col" className="px-2 py-2 text-right font-medium sm:px-3">{t("Atendidas")}</th>
+                    <th scope="col" className="px-2 py-2 text-right font-medium sm:px-3">{t("Matrícula")}</th>
+                    <th scope="col" className="px-2 py-2 text-right font-medium sm:px-3">
+                      <span className="sm:hidden">{t("Aulas")}</span>
+                      <span className="hidden sm:inline">{t("Experimentais")}</span>
+                    </th>
                     <th scope="col" className="hidden px-4 py-2 text-left font-medium sm:table-cell">{t("Volume e matrículas")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {dias.map((dia) => (
                     <tr key={dia.data}>
-                      <th scope="row" className="whitespace-nowrap px-4 py-2 text-left font-normal">
+                      <th scope="row" className="whitespace-nowrap px-2 py-2 text-left font-normal sm:px-4">
                         <time dateTime={dia.data}>{dataCurta.format(new Date(dia.data))}</time>
                       </th>
-                      <td className="px-3 py-2 text-right tabular-nums">{numero.format(dia.total)}</td>
-                      <td className="px-3 py-2 text-right font-medium tabular-nums text-primary">{numero.format(dia.matricula)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums sm:px-3">{numero.format(dia.total)}</td>
+                      <td className="px-2 py-2 text-right font-medium tabular-nums text-primary sm:px-3">{numero.format(dia.matricula)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums sm:px-3">{numero.format(dia.experimentais)}</td>
                       <td className="hidden w-[45%] px-4 py-2 sm:table-cell">
                         {dia.total > 0 && (
                           <div aria-hidden="true" className="h-2.5 overflow-hidden rounded bg-primary/20" style={{ width: `${dia.total / maximo * 100}%` }}>
@@ -154,7 +164,7 @@ export default async function AtendimentosDaIa({
         </>
       ) : (
         <p className="rounded-lg border p-4 text-sm">
-          {canais.length > 0 ? t("Nenhuma conversa respondida pela IA neste período e WhatsApp.") : t("Nenhum número de WhatsApp disponível para consultar.")}
+          {canais.length > 0 ? t("Nenhum atendimento ou agendamento pela IA neste período e WhatsApp.") : t("Nenhum número de WhatsApp disponível para consultar.")}
         </p>
       )}
 
@@ -164,6 +174,9 @@ export default async function AtendimentosDaIa({
           {t("Cada conversa conta uma vez no período, no dia da primeira resposta enviada com sucesso pela IA dentro dele.")} {" "}
           {t("A procura por matrícula usa os temas registrados no atendimento, como interesse em matrícula, aula experimental, planos, valores e horários para novos alunos.")} {" "}
           {t("Conversas sem tema entram apenas no total de atendidas.")}
+        </p>
+        <p className="mt-2 text-muted-foreground">
+          {t("As aulas experimentais são contadas no dia em que a IA fez a reserva, incluindo as realizadas e as faltas. Reservas manuais, pendentes e canceladas ficam fora.")}
         </p>
         <p className="mt-2 text-muted-foreground">{t("As duas datas são incluídas. Fuso horário {fuso}.").replace("{fuso}", periodo.fuso)}</p>
       </details>
