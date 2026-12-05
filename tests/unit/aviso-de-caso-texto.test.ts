@@ -104,10 +104,17 @@ describe("montarAvisoDeCaso", () => {
     expect(texto).toContain(BASE.link);
   });
 
-  it("ensina a equipe a responder com o id do caso e a IA retoma o cliente", () => {
+  it("ensina a responder SEM o id do caso — o corpo não carrega UUID (#5377)", () => {
     const texto = montarAvisoDeCaso(BASE);
-    expect(texto).toContain(`RESPONDER ${BASE.caseId} <resposta ou decisão>`);
-    expect(texto).toContain(`PERGUNTAR ${BASE.caseId} <pergunta ao cliente>`);
+    // O UUID sobrevive só na linha do link (`?caso=<uuid>`): o texto que a
+    // equipe lê e digita não carrega mais 36 caracteres.
+    expect(texto.split("\n").filter((l) => !l.startsWith("Abrir:")).join("\n")).not.toContain(
+      BASE.caseId,
+    );
+    expect(texto).toContain("Caso: #0B1F");
+    expect(texto).toContain(
+      "Sem citação, envie RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.",
+    );
     expect(texto).toContain("A IA usa sua orientação e o histórico para continuar o atendimento.");
   });
 
@@ -184,15 +191,20 @@ it("o retorno mostra a resposta sanitizada e os comandos do ciclo, preservando o
   expect(texto).toContain("Pergunta da equipe: Qual opção?");
   expect(texto).toContain("Nova informação do cliente: Primeira");
   expect(texto).not.toContain("mal.example");
-  expect(texto).toContain(`RESPONDER ${BASE.caseId} ATUALIZACAO ${eventId}`);
-  expect(texto).toContain(`PERGUNTAR ${BASE.caseId} ATUALIZACAO ${eventId}`);
+  // O ciclo do aviso de atualização vem da ENTREGA (`update_event_id`), não de
+  // um id digitado: o texto não repete nem o do caso nem o do evento (#5377).
+  expect(texto).not.toContain(eventId);
+  expect(texto.split("\n").filter((l) => !l.startsWith("Abrir:")).join("\n")).not.toContain(
+    BASE.caseId,
+  );
+  expect(texto).toContain("Caso: #0B1F");
   expect(montarAvisoDeCaso({ ...BASE, respostaWhatsappHabilitada: false, atualizacao: { eventId, ask: "Pergunta", info: "Resposta" } })).not.toContain("RESPONDER");
 });
 
 it("só ensina a citar o aviso quando a conexão lê a citação (#5257)", () => {
   // Nas conexões cuja ingestão ainda não repassa a citação, a resposta citada
   // seria ignorada sem confirmação: ensinar o gesto ali é deixar a equipe falando sozinha.
-  const linha = "Ou cite esta mensagem e escreva só a resposta";
+  const linha = "Responda citando esta mensagem, só com a orientação.";
   expect(montarAvisoDeCaso({ ...BASE, citacaoHabilitada: true })).toContain(linha);
   expect(montarAvisoDeCaso({ ...BASE, citacaoHabilitada: false })).not.toContain(linha);
   expect(montarAvisoDeCaso({ ...BASE })).not.toContain(linha);
