@@ -465,7 +465,8 @@ export function ContactsListClient() {
               : undefined
           }
           onPreencherCampo={(chave, valor) => rodarLote({ action: "custom-field", chave, valor })}
-          onSalvarNaAgenda={() => void salvarNaAgendaDoCelular()}
+          // O lote é export (até 500 por clique): mesmo piso de "Exportar".
+          onSalvarNaAgenda={podeExportar ? () => void salvarNaAgendaDoCelular() : undefined}
           onLimpar={selecao.limpar}
         />
       )}

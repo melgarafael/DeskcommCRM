@@ -20,9 +20,12 @@
  *
  * ─── Papel ─────────────────────────────────────────────────────────────────
  *
- * `agent`, o mesmo piso da ficha e do cadastro: pôr na própria agenda o cliente
- * com quem se está falando é rotina de atendimento. Levar a BASE embora
- * continua sendo `manager` (`contacts/export`).
+ * `manager`, o MESMO piso de `contacts/export`: até 500 contatos por clique,
+ * repetível, é levar a base em arquivo — e o cabeçalho do export já decidiu que
+ * isso "é vazamento de base, não rotina de atendimento". O contato com quem se
+ * está falando continua saindo pela ficha com `agent`
+ * (`[id]/para-a-agenda-do-celular`). A tela só oferece o item de lote a quem já
+ * vê "Exportar" (`podeExportar`), então as duas portas batem.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -61,14 +64,14 @@ function nomeDoArquivoDoLote(hoje: Date = new Date()): string {
 export async function POST(req: NextRequest): Promise<Response> {
   // A guarda de EFEITO do acompanhamento (support_readonly não baixa arquivo em
   // nome do cliente). POST por causa do corpo com os ids, mas a ação continua
-  // sendo leitura — o piso é o mesmo da ficha; `requireSupportWrite` não
+  // sendo leitura — o piso é o do export; `requireSupportWrite` não
   // substitui o `requireRole` abaixo, soma-se a ele.
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
 
-  const authz = await requireRole("agent", { requestId, resource: "contacts" });
+  const authz = await requireRole("manager", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
