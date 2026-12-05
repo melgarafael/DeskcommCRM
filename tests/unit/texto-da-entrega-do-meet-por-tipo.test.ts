@@ -132,10 +132,10 @@ describe("texto da entrega do Meet por tipo de agendamento", () => {
     };
 
     expect(textoDoEnvioDoMeet({ ...comum, motivo: "primeiro_envio" })).toBe(
-      "Primeiro envio: 23/11/2026 às 19:30.",
+      `Primeiro envio: 23/11/2026 às 19:30.\nLink do Google Meet: ${LINK}`,
     );
     expect(textoDoEnvioDoMeet({ ...comum, motivo: "remarcado" })).toBe(
-      "Mudou para 23/11/2026 às 19:30.",
+      `Mudou para 23/11/2026 às 19:30.\nLink do Google Meet: ${LINK}`,
     );
   });
 
@@ -162,6 +162,50 @@ describe("texto da entrega do Meet por tipo de agendamento", () => {
       molde: "Olá, {{nome}}! Seu horário é {{data}}.",
     });
 
-    expect(texto).toBe("Olá, {{nome}}! Seu horário é 23/11/2026.");
+    expect(texto).toBe(
+      `Olá, {{nome}}! Seu horário é 23/11/2026.\nLink do Google Meet: ${LINK}`,
+    );
+  });
+
+  // O link pronto SEMPRE vai, como no lembrete (`agenda-reminder`): um texto
+  // escrito sem `{{link}}` não pode deixar o cliente sem como entrar na sala.
+  it("⛔ texto do tipo SEM {{link}}, com link pronto: o link vai na linha de baixo", () => {
+    const texto = textoDoCompromisso({
+      startsAt: EM,
+      timeZone: "America/Sao_Paulo",
+      url: LINK,
+      idioma: "pt-BR",
+      molde: "Seu diagnóstico rápido é {{quando}}.",
+    });
+
+    expect(texto).toBe(
+      `Seu diagnóstico rápido é 23/11/2026, 19:30.\nLink do Google Meet: ${LINK}`,
+    );
+  });
+
+  it("texto do tipo COM {{link}}: o link aparece uma vez só", () => {
+    const texto = textoDoCompromisso({
+      startsAt: EM,
+      timeZone: "America/Sao_Paulo",
+      url: LINK,
+      idioma: "pt-BR",
+      molde: "Entre por aqui: {{ LINK }}",
+    });
+
+    expect(texto).toBe(`Entre por aqui: ${LINK}`);
+    expect(texto.split(LINK)).toHaveLength(2);
+  });
+
+  it("sem link, o texto do tipo sem {{link}} não ganha menção a link", () => {
+    const texto = textoDoCompromisso({
+      startsAt: EM,
+      timeZone: "America/Sao_Paulo",
+      url: null,
+      idioma: "pt-BR",
+      molde: "Sua visita é {{quando}}.",
+    });
+
+    expect(texto).toBe("Sua visita é 23/11/2026, 19:30.");
+    expect(texto).not.toMatch(/link|meet/i);
   });
 });

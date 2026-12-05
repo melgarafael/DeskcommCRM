@@ -94,7 +94,7 @@ export function textoDoCompromisso({
     timeZone,
   }).format(instante);
 
-  return aplicarMolde(textoDoTipo, {
+  const texto = aplicarMolde(textoDoTipo, {
     data,
     hora,
     dia_da_semana: diaDaSemana,
@@ -102,4 +102,11 @@ export function textoDoCompromisso({
     link: url ?? "",
     fuso: timeZone,
   });
+
+  // Com link pronto, ele SEMPRE vai — inclusive quando o texto do tipo não usa
+  // `{{link}}`. É a mesma regra do lembrete (`agenda-reminder`): um texto
+  // escrito sem a variável não pode fazer o cliente receber a entrega de uma
+  // reunião online sem como entrar nela.
+  const usouOLink = /\{\{\s*link\s*\}\}/i.test(textoDoTipo);
+  return url && !usouOLink ? `${texto}\n${traduzir("Link do Google Meet:", idioma)} ${url}` : texto;
 }
