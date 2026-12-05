@@ -41,7 +41,7 @@ import {
   montarUserIdentifiersDoGoogle,
   normalizarEscolhidos,
 } from "@/lib/conversoes/identificadores-do-envio";
-import { telefoneCriptografado } from "./telefone";
+import { telefoneDoEvento } from "./telefone";
 import { VERSAO_DA_API_DO_GOOGLE_ADS } from "./versao-da-api";
 import type {
   ConversaoOffline,
@@ -209,7 +209,10 @@ async function enviar(
 
   const customerId = soDigitos(google.customerId);
   // Opt-in da organização (0436): o telefone vai criptografado, nunca em claro.
-  const telefone = google.enviarTelefone ? telefoneCriptografado(conversao.telefone) : null;
+  // O telefone do evento sai da MESMA régua que já valia (`telefoneDoEvento`:
+  // opt-in da organização + E.164 + SHA-256), agora lido daqui para o seletor e
+  // para a conferência do mínimo — um só lugar responde "o evento leva `ph`?".
+  const telefone = telefoneDoEvento(google.enviarTelefone, conversao.telefone);
   // ─── O que a ETAPA pediu (#5391) ──────────────────────────────────────────
   //
   // `userIdentifiers` só com o que a regra escolheu. Sem lista, o padrão é o
@@ -290,10 +293,51 @@ async function enviar(
   return classificaErro(resposta.status, corpoErro);
 }
 
+/** O nome do vocabulário para cada campo que o upload aceita como identificador. */
+const IDENTIFICADOR_NO_FIO: Record<string, string> = {
+  hashedPhoneNumber: "ph",
+  hashedEmail: "em",
+  hashedFirstName: "fn",
+  hashedLastName: "ln",
+};
+
+/**
+ * Quais identificadores do vocabulário o evento leva DE FATO no Google (#5391).
+ *
+ * A resposta vem da MESMA montagem do payload (`montarUserIdentifiersDoGoogle`,
+ * com o telefone saindo de `telefoneDoEvento`) — a lição do CR da #5391 é que
+ * uma lista paralela envelhece calada. `gclid`/`gbraid`/`wbraid` são
+ * identificador de CLIQUE, não estão no vocabulário da etapa. Endereço não tem
+ * campo neste endpoint: a resposta honesta dele aqui é "ausente", e a etapa que
+ * o exigir pula com motivo em vez de mandar um evento sem o dado.
+ */
+export function identificadoresNoEventoGoogle(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): string[] {
+  const google = credencial.google;
+  if (!google) return [];
+  const telefone = telefoneDoEvento(google.enviarTelefone, conversao.telefone);
+  const escolhidos = normalizarEscolhidos(
+    conversao.identificadores,
+    IDENTIFICADORES_DO_GOOGLE,
+    ["ph"],
+  );
+  const identificadores = montarUserIdentifiersDoGoogle(
+    escolhidos,
+    conversao.dadosDoContato,
+    telefone,
+  );
+  return Object.keys(identificadores[0] ?? {})
+    .map((campo) => IDENTIFICADOR_NO_FIO[campo])
+    .filter((valor): valor is string => valor !== undefined);
+}
+
 export const transporteGoogle: TransporteDeConversao = {
   plataforma: "google_ads",
   enviar,
   consultar: consultarDataManager,
+  identificadoresNoEvento: identificadoresNoEventoGoogle,
 };
 
 /** Exportados para o teste vigiar as regras sem falar com a rede. */

@@ -41,12 +41,16 @@ async function enviar(
   ocorridoEm: string,
   eventoMeta: string,
   identificadores?: readonly string[],
+  identificadoresExigidos?: string[],
 ): Promise<HandlerResult> {
   const resultado = await processarConversao(row, {
     ocorridoEm,
     evento,
     eventoMeta,
+    // A ESCOLHA da etapa (#5391): o que o payload pode carregar.
     ...(identificadores ? { identificadores } : {}),
+    // O MÍNIMO da etapa (#5391): vazio = sem mínimo = o payload de hoje.
+    identificadoresExigidos,
   });
   return { ...resultado, consumer_key: KEY };
 }
@@ -62,7 +66,23 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       if (registro?.status === "sent") return ignorar("ja_enviada");
       if (!registro?.event_occurred_at || !registro.meta_event_name)
         return ignorar("sem_etapa_registrada");
-      return await enviar(row, evento, registro.event_occurred_at, registro.meta_event_name);
+      // O mínimo (#5391) NÃO é retrato: sem ele, o reenvio marcaria como enviado
+      // um evento que a regra de hoje não deixa sair. A chave é `MetaEtapa:<id>`.
+      const regra = await lerRegraMetaDaEtapa(
+        admin,
+        row.organization_id,
+        evento.slice("MetaEtapa:".length),
+      );
+      return await enviar(
+        row,
+        evento,
+        registro.event_occurred_at,
+        registro.meta_event_name,
+        // A escolha não é retrato: o reenvio repete o evento e a hora gravados,
+        // e a lista de agora pode ser outra — sem ela, vale o padrão de hoje.
+        undefined,
+        regra?.identificadoresExigidos,
+      );
     }
 
     if (row.event_type !== "lead.stage_changed") return ignorar("outro_evento");
@@ -105,7 +125,16 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       row.organization_id,
       etapaId.data,
     );
-    return await enviar(row, regra.eventName, row.created_at, regra.metaEvent, identificadores);
+    return await enviar(
+      row,
+      regra.eventName,
+      row.created_at,
+      regra.metaEvent,
+      identificadores,
+      // O mínimo É da regra de agora: sem ele o evento sairia marcado como
+      // enviado carregando menos do que a etapa exige hoje.
+      regra.identificadoresExigidos,
+    );
   } catch {
     return {
       consumer_key: KEY,

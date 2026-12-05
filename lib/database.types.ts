@@ -2642,6 +2642,7 @@ export type Database = {
         Row: {
           capacity: number;
           capacity_unlimited: boolean;
+          online_any_time: boolean;
           id: string;
           is_available: boolean;
           last_heartbeat_at: string | null;
@@ -2654,6 +2655,7 @@ export type Database = {
         Insert: {
           capacity?: number;
           capacity_unlimited?: boolean;
+          online_any_time?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
@@ -2665,6 +2667,7 @@ export type Database = {
         Update: {
           capacity?: number;
           capacity_unlimited?: boolean;
+          online_any_time?: boolean;
           id?: string;
           is_available?: boolean;
           last_heartbeat_at?: string | null;
@@ -2876,6 +2879,7 @@ export type Database = {
           error: string | null;
           event_id: string | null;
           id: string;
+          last_seen_at: string | null;
           organization_id: string;
           rule_id: string;
           status: string;
@@ -2888,6 +2892,7 @@ export type Database = {
           error?: string | null;
           event_id?: string | null;
           id?: string;
+          last_seen_at?: string | null;
           organization_id: string;
           rule_id: string;
           status: string;
@@ -2899,6 +2904,7 @@ export type Database = {
           error?: string | null;
           event_id?: string | null;
           id?: string;
+          last_seen_at?: string | null;
           organization_id?: string;
           rule_id?: string;
           status?: string;
@@ -8081,6 +8087,7 @@ export type Database = {
       };
       crm_stages: {
         Row: {
+          agent_id: string | null;
           agent_stage_hint: string | null;
           avisar_na_central: boolean;
           color: string | null;
@@ -8104,6 +8111,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          agent_id?: string | null;
           agent_stage_hint?: string | null;
           avisar_na_central?: boolean;
           color?: string | null;
@@ -8126,6 +8134,7 @@ export type Database = {
           win_probability?: number | null;
         };
         Update: {
+          agent_id?: string | null;
           agent_stage_hint?: string | null;
           avisar_na_central?: boolean;
           color?: string | null;
@@ -9882,6 +9891,8 @@ export type Database = {
           google_login_customer_id: string | null;
           id: string;
           included_in_conversions: boolean;
+          identificadores: Json;
+          identificadores_exigidos: Json;
           label: string;
           organization_id: string;
           stage_id: string;
@@ -9901,6 +9912,8 @@ export type Database = {
           google_login_customer_id?: string | null;
           id?: string;
           included_in_conversions?: boolean;
+          identificadores?: Json;
+          identificadores_exigidos?: Json;
           label: string;
           organization_id: string;
           stage_id: string;
@@ -9919,6 +9932,8 @@ export type Database = {
           google_login_customer_id?: string | null;
           id?: string;
           included_in_conversions?: boolean;
+          identificadores?: Json;
+          identificadores_exigidos?: Json;
           label?: string;
           organization_id?: string;
           stage_id?: string;
@@ -11712,6 +11727,8 @@ export type Database = {
           enabled: boolean;
           event_name: string;
           id: string;
+          identificadores: Json;
+          identificadores_exigidos: Json;
           meta_event: string;
           organization_id: string;
           stage_id: string;
@@ -11725,6 +11742,8 @@ export type Database = {
           enabled?: boolean;
           event_name: string;
           id?: string;
+          identificadores?: Json;
+          identificadores_exigidos?: Json;
           meta_event: string;
           organization_id: string;
           stage_id: string;
@@ -11737,6 +11756,7 @@ export type Database = {
           enabled?: boolean;
           event_name?: string;
           id?: string;
+          identificadores?: Json;
           meta_event?: string;
           organization_id?: string;
           stage_id?: string;

@@ -56,6 +56,11 @@ interface Pedido {
   urls: readonly string[];
   /** O `traduzir` da rota: as frases são chaves inteiras do dicionário. */
   t: (texto: string) => string;
+  /**
+   * O `<uuid>` do caminho a partir da URL — só o feed passa (`nomeDaFotoDoFeed`,
+   * #5604). Sem ele o nome é aleatório, como no upload da tela.
+   */
+  nomear?: (url: string) => string;
 }
 
 function frase(modelo: string, valores: Record<string, string>): string {
@@ -180,7 +185,7 @@ async function baixar(
  * recusa inteira (como faz com preço ilegível).
  */
 export async function guardarFotosPorUrl(pedido: Pedido): Promise<ResultadoDasFotos> {
-  const { orgId, produtoId, urls, t } = pedido;
+  const { orgId, produtoId, urls, t, nomear } = pedido;
   const caminhos: string[] = [];
 
   const limpar = async (): Promise<void> => {
@@ -195,10 +200,13 @@ export async function guardarFotosPorUrl(pedido: Pedido): Promise<ResultadoDasFo
       return { ok: false, motivo: baixada.motivo };
     }
     const { tipo } = baixada;
-    const caminho = `${orgId}/${produtoId}/${randomUUID()}.${extensaoDe(tipo)}`;
+    const caminho = `${orgId}/${produtoId}/${nomear ? nomear(url) : randomUUID()}.${extensaoDe(tipo)}`;
+    // Nome derivado da URL pode já existir no bucket (a foto saiu do feed e
+    // voltou; o arquivo antigo não é apagado): é a mesma origem, e sobrescrever
+    // é o que deixa a rodada guardar a foto de novo.
     const { error } = await createAdminClient()
       .storage.from(BUCKET_DAS_FOTOS)
-      .upload(caminho, baixada.bytes, { contentType: tipo, upsert: false });
+      .upload(caminho, baixada.bytes, { contentType: tipo, upsert: nomear !== undefined });
     if (error) {
       await limpar();
       return { ok: false, motivo: frase(t("não consegui guardar a foto: {url}"), { url }) };

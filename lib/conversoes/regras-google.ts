@@ -8,6 +8,10 @@
  * defesa, não a fonte.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  identificadoresDaColuna,
+  identificadoresExigidosDaColuna,
+} from "@/lib/conversoes/identificadores-da-conversao";
 
 /**
  * As categorias que o Google Ads aceita numa ação de conversão
@@ -88,6 +92,10 @@ export interface RegraDeConversaoGoogle {
   includedInConversions: boolean;
   channel: CanalDeEntrada;
   enabled: boolean;
+  /** O que esta etapa pede do contato (#5391); vazio = payload de hoje. */
+  identificadores: string[];
+  /** O MÍNIMO para o evento sair (#5391): subconjunto de `identificadores`. */
+  identificadoresExigidos: string[];
   configuredAt: string;
 }
 
@@ -103,11 +111,13 @@ interface LinhaDaRegra {
   included_in_conversions: boolean;
   channel: string;
   enabled: boolean;
+  identificadores: unknown;
+  identificadores_exigidos: unknown;
   configured_at: string;
 }
 
 const COLUNAS =
-  "id, stage_id, event_name, label, google_action_id, google_customer_id, google_login_customer_id, category, included_in_conversions, channel, enabled, configured_at";
+  "id, stage_id, event_name, label, google_action_id, google_customer_id, google_login_customer_id, category, included_in_conversions, channel, enabled, identificadores, identificadores_exigidos, configured_at";
 
 /**
  * A lista de identificadores da etapa (#5391), ou `undefined`. Mesma leitura
@@ -132,6 +142,7 @@ export async function lerIdentificadoresDaRegraGoogle(
 }
 
 function paraRegra(l: LinhaDaRegra): RegraDeConversaoGoogle {
+  const identificadores = identificadoresDaColuna("google", l.identificadores);
   return {
     id: l.id,
     stageId: l.stage_id,
@@ -148,6 +159,12 @@ function paraRegra(l: LinhaDaRegra): RegraDeConversaoGoogle {
       ? (l.channel as CanalDeEntrada)
       : "todos",
     enabled: l.enabled,
+    identificadores,
+    identificadoresExigidos: identificadoresExigidosDaColuna(
+      "google",
+      l.identificadores_exigidos,
+      identificadores,
+    ),
     configuredAt: l.configured_at,
   };
 }

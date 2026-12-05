@@ -114,6 +114,98 @@ function classifica4xx(codigo: number | null, mensagem: string): ResultadoDeEnvi
   return { tipo: "permanente", detalhe: mensagem };
 }
 
+/**
+ * O `user_data` do evento — a ÚNICA fonte do que ele leva (#5391).
+ *
+ * Quem confere o MÍNIMO da etapa pergunta a esta mesma função
+ * (`identificadoresNoEvento`, logo abaixo), e não a uma lista paralela: a
+ * lição do CR da #5391 é que a lista paralela envelhece calada. O dia em que o
+ * transporte passar a mandar e-mail e nome é AQUI que os campos entram, e a
+ * conferência passa a vê-los sem ninguém lembrar de outra lista.
+ */
+export function montarUserData(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): Record<string, unknown> {
+  const comClique = conversao.cliqueDeOrigem.trim() !== "";
+  const identidadeDoNavegador = conversao.identidadeDoNavegador ?? null;
+  const userData: Record<string, unknown> = comClique ? { ctwa_clid: conversao.cliqueDeOrigem } : {};
+  // ─── A identidade da PÁGINA (#2317) ───────────────────────────────────────
+  //
+  // O lead que chegou por FORMULÁRIO trouxe o clique da landing page, e a
+  // identidade dele não é `ctwa_clid`: é o `fbc`/`fbp` que o pixel escreveu no
+  // navegador (o telefone em hash, logo abaixo, reforça). Só no ramo SEM
+  // clique — quem tem `ctwa_clid` veio de uma conversa e não tem cookie de
+  // página nosso. Sem estes dois campos o evento sai com o telefone e mais
+  // nada, e o lead sem telefone saía recusado (a régua acima).
+  // `fbc`/`fbp` — a identidade da PÁGINA (#2317) — entram pelo seletor da
+  // etapa, logo abaixo, e só no ramo SEM clique.
+  // ─── Página ou WABA, só no clique-para-WhatsApp (#2098) ────────────────────
+  //
+  // A Meta cobra UM dos dois apenas quando a origem é `business_messaging` +
+  // canal `whatsapp`. No caminho da página (`system_generated`) os ids não são
+  // exigidos, e mandá-los lá acrescentaria dado que ninguém pediu.
+  //
+  // UM por envio, não os dois: a plataforma pede "o que estiver vinculado ao
+  // conjunto de dados", então mandar o par inteiro exibiria um id que talvez
+  // não seja deste dataset — e a página é a identidade do clique. A WABA entra
+  // só quando não há página. Sem nenhum dos dois: nada é acrescentado, o
+  // evento sai como antes e a recusa (com a frase da Meta) fica no livro-razão.
+  if (comClique) {
+    const pageId = credencial.meta?.pageId ?? null;
+    const wabaId = credencial.meta?.whatsappBusinessAccountId ?? null;
+    if (pageId) userData.page_id = pageId;
+    else if (wabaId) userData.whatsapp_business_account_id = wabaId;
+    else
+      logger.warn("[conversoes.meta] sem page_id nem whatsapp_business_account_id", {
+        leadId: conversao.leadId,
+        organizationId: conversao.organizationId,
+        motivo: "identidade_ausente_em_settings_conversions",
+      });
+  }
+
+  // ─── O que o CRM sabe, e só o que a ETAPA pediu (#5391) ───────────────────
+  //
+  // A escolha vem em `conversao.identificadores`. Sem ela, o padrão é o
+  // payload de hoje (`ph` + a identidade de página): ligar a lista não pode
+  // ser pré-requisito para o evento continuar saindo. Com ela, sai exatamente
+  // o que foi escolhido — fora da lista não vira campo, e dado ausente não
+  // vira hash de string vazia (`identificadores-do-envio.ts`).
+  //
+  // `fbc`/`fbp` passam pelo MESMO seletor: só no ramo SEM clique (quem tem
+  // `ctwa_clid` veio de uma conversa e não tem cookie nosso) e só quando a
+  // etapa os pede. O ramo com clique os zera explícito porque `dadosDoContato`
+  // também carrega os cookies do metadado — nenhum pode reaparecer num evento
+  // de WhatsApp por engano.
+  const escolhidos = normalizarEscolhidos(
+    conversao.identificadores,
+    IDENTIFICADORES_DA_META,
+    ["ph", "fbc", "fbp"],
+  );
+  Object.assign(
+    userData,
+    montarUserDataDaMeta(escolhidos, {
+      ...conversao.dadosDoContato,
+      telefone: conversao.telefone,
+      fbc: comClique ? null : (identidadeDoNavegador?.fbc ?? null),
+      fbp: comClique ? null : (identidadeDoNavegador?.fbp ?? null),
+    }),
+  );
+  return userData;
+}
+
+/**
+ * Quais identificadores do vocabulário este evento leva de fato: as CHAVES do
+ * `user_data` que sai no fio. Não há segunda lista para envelhecer — o campo
+ * que o transporte deixar de preencher desaparece daqui no mesmo commit.
+ */
+export function identificadoresNoEventoMeta(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): string[] {
+  return Object.keys(montarUserData(credencial, conversao));
+}
+
 async function enviar(
   credencial: CredencialDeConversao,
   conversao: ConversaoOffline,
@@ -174,64 +266,9 @@ async function enviar(
     };
   }
 
-  const userData: Record<string, unknown> = comClique ? { ctwa_clid: conversao.cliqueDeOrigem } : {};
-  // ─── A identidade da PÁGINA (#2317) ───────────────────────────────────────
-  //
-  // O lead que chegou por FORMULÁRIO trouxe o clique da landing page, e a
-  // identidade dele não é `ctwa_clid`: é o `fbc`/`fbp` que o pixel escreveu no
-  // navegador (o telefone em hash, logo abaixo, reforça). Só no ramo SEM
-  // clique — quem tem `ctwa_clid` veio de uma conversa e não tem cookie de
-  // página nosso. Sem estes dois campos o evento sai com o telefone e mais
-  // nada, e o lead sem telefone saía recusado (a régua acima).
-  // `fbc`/`fbp` e os demais dados do contato entram pelo MESMO seletor da
-  // regra (#5391), logo abaixo: a lista da etapa é quem decide. A identidade de
-  // página só é oferecida no ramo sem clique — quem tem `ctwa_clid` não tem
-  // cookie nosso, e mandá-lo ali seria campo com valor de outra origem.
-  // ─── Página ou WABA, só no clique-para-WhatsApp (#2098) ────────────────────
-  //
-  // A Meta cobra UM dos dois apenas quando a origem é `business_messaging` +
-  // canal `whatsapp`. No caminho da página (`system_generated`) os ids não são
-  // exigidos, e mandá-los lá acrescentaria dado que ninguém pediu.
-  //
-  // UM por envio, não os dois: a plataforma pede "o que estiver vinculado ao
-  // conjunto de dados", então mandar o par inteiro exibiria um id que talvez
-  // não seja deste dataset — e a página é a identidade do clique. A WABA entra
-  // só quando não há página. Sem nenhum dos dois: nada é acrescentado, o
-  // evento sai como antes e a recusa (com a frase da Meta) fica no livro-razão.
-  if (comClique) {
-    const pageId = credencial.meta?.pageId ?? null;
-    const wabaId = credencial.meta?.whatsappBusinessAccountId ?? null;
-    if (pageId) userData.page_id = pageId;
-    else if (wabaId) userData.whatsapp_business_account_id = wabaId;
-    else
-      logger.warn("[conversoes.meta] sem page_id nem whatsapp_business_account_id", {
-        leadId: conversao.leadId,
-        organizationId: conversao.organizationId,
-        motivo: "identidade_ausente_em_settings_conversions",
-      });
-  }
-
-  // ─── O que o CRM sabe, e só o que a ETAPA pediu (#5391) ───────────────────
-  //
-  // A escolha da regra vem em `conversao.identificadores`. Sem ela, o padrão é
-  // o payload de hoje (`ph` + a identidade de página acima): este transporte
-  // entrou antes da tela, e ligar a lista não pode ser pré-requisito para o
-  // evento continuar saindo. Com ela, sai exatamente o que foi escolhido —
-  // identificador fora da lista não vira campo, e dado ausente não vira hash de
-  // string vazia (`identificadores-do-envio.ts`).
-  const escolhidos = normalizarEscolhidos(
-    conversao.identificadores,
-    IDENTIFICADORES_DA_META,
-    ["ph", "fbc", "fbp"],
-  );
-  Object.assign(
-    userData,
-    montarUserDataDaMeta(escolhidos, {
-      telefone: conversao.telefone,
-      ...(comClique ? {} : { fbc: identidadeDoNavegador?.fbc, fbp: identidadeDoNavegador?.fbp }),
-      ...conversao.dadosDoContato,
-    }),
-  );
+  // A montagem do `user_data` mora numa função só (`montarUserData`), porque a
+  // conferência do mínimo da etapa (#5391) pergunta a ELA o que o evento leva.
+  const userData = montarUserData(credencial, conversao);
 
   const customData: Record<string, unknown> = {};
   if (ehCompra && conversao.valorCentavos !== null) {
@@ -336,6 +373,7 @@ async function enviar(
 export const transporteMeta: TransporteDeConversao = {
   plataforma: "meta_ads",
   enviar,
+  identificadoresNoEvento: identificadoresNoEventoMeta,
 };
 
 /** Exportados para o teste poder vigiar as regras sem falar com a rede. */
