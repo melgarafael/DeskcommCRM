@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ConversaoOffline, CredencialDeConversao, ResultadoDeEnvio } from "../types";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
-import { telefoneCriptografado } from "./telefone";
+import { telefoneDoEvento } from "./telefone";
 
 const BASE = "https://datamanager.googleapis.com/v1";
 const texto = z.string().min(1);
@@ -30,7 +30,7 @@ export function montarEvento(credencial: CredencialDeConversao, conversao: Conve
   const clique =
     conversao.identificadoresGoogle ??
     (conversao.cliqueDeOrigem ? { gclid: conversao.cliqueDeOrigem } : null);
-  const telefone = google.enviarTelefone ? telefoneCriptografado(conversao.telefone) : null;
+  const telefone = telefoneDoEvento(google.enviarTelefone, conversao.telefone);
   return {
     destinations: [
       {

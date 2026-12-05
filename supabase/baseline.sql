@@ -68334,6 +68334,23 @@ alter table public.contacts
 
 notify pgrst, 'reload schema';
 
+-- ---- busca de contatos pelo endereço (migration 9649, #3494) ----
+-- A coluna gerada que a busca usa para achar a pessoa pela RUA/BAIRRO/CIDADE,
+-- na mesma forma da `busca_sem_acento` acima. Número, complemento e UF ficam
+-- fora de propósito (ruído em busca textual); o CEP entra pela rota de 8
+-- dígitos no handler. Cabeçalho completo na migration 9649.
+alter table public.contacts
+  add column if not exists endereco_sem_acento text
+  generated always as (
+    lower(public.f_unaccent(
+      coalesce(street, '') || ' ' || coalesce(district, '') || ' ' || coalesce(city, '')
+    ))
+  ) stored;
+
+create index if not exists idx_contacts_endereco_sem_acento_trgm
+  on public.contacts using gin (endereco_sem_acento public.gin_trgm_ops);
+
+
 -- ---- o molde de IA das empresas novas: as funções e o gatilho (migration 9096) ----
 --
 -- A PRIMEIRA metade da 9096, aqui porque cria FUNÇÃO e a VARREDURA anon (logo
@@ -87388,6 +87405,104 @@ begin
     check (mime not like 'video/%' or tamanho <= 16777216);
 end
 $video5326$;
+
+-- ---- identificadores da conversão por etapa (migration 9648) ----
+-- #5391/#5484: as colunas `identificadores` e `identificadores_exigidos` das regras
+-- de conversão da Meta e do Google. Ficam AQUI, e não dentro do `create table if
+-- not exists` das duas tabelas: numa instalação que já existe o update.sh pula o
+-- create, e a coluna nunca nasceria (os leitores e o envio cairiam em 42703).
+-- Um bloco só: o update.sh roda sem ON_ERROR_STOP, e drop/add de CHECK soltos
+-- podiam deixar a tabela sem a guarda.
+do $ident5484$ begin
+  alter table public.meta_ads_conversion_rules
+    add column if not exists identificadores jsonb not null default '["ph","fbc","fbp"]'::jsonb;
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_identificadores_conhecidos;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_identificadores_conhecidos
+    check (
+      jsonb_typeof(identificadores) = 'array'
+      and identificadores <@
+        '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
+    );
+
+  comment on column public.meta_ads_conversion_rules.identificadores is
+    'Identificadores do contato que esta etapa pede à Meta (#5391). Vocabulário em lib/conversoes/identificadores-da-conversao.ts. Default ["ph","fbc","fbp"] = o payload que já existia (telefone + cookies do clique da página); dado que não sai hoje nasce desligado.';
+
+  alter table public.google_ads_conversion_rules
+    add column if not exists identificadores jsonb not null default '["ph"]'::jsonb;
+
+  alter table public.google_ads_conversion_rules
+    drop constraint if exists google_ads_conversion_rules_identificadores_conhecidos;
+  alter table public.google_ads_conversion_rules
+    add constraint google_ads_conversion_rules_identificadores_conhecidos
+    check (
+      jsonb_typeof(identificadores) = 'array'
+      and identificadores <@
+        '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
+    );
+
+  comment on column public.google_ads_conversion_rules.identificadores is
+    'Identificadores do contato que esta etapa pede ao Google Ads (#5391). Default ["ph"] = o telefone que já sai hoje quando a conexão tem google_send_hashed_phone; sem o opt-in o padrão não acrescenta campo nenhum.';
+
+  -- ─── O MÍNIMO PARA O EVENTO SAIR (#5391) ────────────────────────────────────
+  --
+  -- A issue pede DUAS escolhas por etapa: QUAIS identificadores vão e qual é o
+  -- MÍNIMO para o evento sair. Sem a segunda, o evento sai só com o telefone, a
+  -- plataforma não casa e o livro-razão o registra como enviado — sucesso falso.
+  --
+  -- `[]` (o default) = sem mínimo = exatamente o comportamento de hoje.
+  --
+  -- O CHECK de subconjunto não é redundância do da aplicação: ele impede a regra
+  -- IMPOSSÍVEL (exigir `em` numa etapa que não manda `em`), que só falharia
+  -- depois, no envio, como um evento que nunca sai. `<@` sobre arrays jsonb é a
+  -- contenção de conjuntos do próprio Postgres.
+
+  alter table public.meta_ads_conversion_rules
+    add column if not exists identificadores_exigidos jsonb not null default '[]'::jsonb;
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_identificadores_exigidos_conhecidos;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_identificadores_exigidos_conhecidos
+    check (
+      jsonb_typeof(identificadores_exigidos) = 'array'
+      and identificadores_exigidos <@
+        '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
+    );
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_identificadores_exigidos_subconjunto;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_identificadores_exigidos_subconjunto
+    check (identificadores_exigidos <@ identificadores);
+
+  comment on column public.meta_ads_conversion_rules.identificadores_exigidos is
+    'Mínimo para o evento desta etapa sair (#5391): subconjunto de `identificadores`. Default [] = sem mínimo, o comportamento anterior.';
+
+  alter table public.google_ads_conversion_rules
+    add column if not exists identificadores_exigidos jsonb not null default '[]'::jsonb;
+
+  alter table public.google_ads_conversion_rules
+    drop constraint if exists google_ads_conversion_rules_identificadores_exigidos_conhecidos;
+  alter table public.google_ads_conversion_rules
+    add constraint google_ads_conversion_rules_identificadores_exigidos_conhecidos
+    check (
+      jsonb_typeof(identificadores_exigidos) = 'array'
+      and identificadores_exigidos <@
+        '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
+    );
+
+  alter table public.google_ads_conversion_rules
+    drop constraint if exists google_ads_conversion_rules_identificadores_exigidos_subconjunto;
+  alter table public.google_ads_conversion_rules
+    add constraint google_ads_conversion_rules_identificadores_exigidos_subconjunto
+    check (identificadores_exigidos <@ identificadores);
+
+  comment on column public.google_ads_conversion_rules.identificadores_exigidos is
+    'Mínimo para o evento desta etapa sair (#5391): subconjunto de `identificadores`. Default [] = sem mínimo, o comportamento anterior.';
+end $ident5484$;
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.

@@ -7625,6 +7625,10 @@ async function executarTurnoDoAgente(
             model: escolhaDoFollowup?.model_id ?? agentConfig?.model ?? '',
             multimodalInput: agentConfig?.multimodalInput ?? false,
             verImagens: agentConfig?.imageVisionEnabled ?? true,
+            // A marca de visão do provedor personalizado é da ORGANIZAÇÃO
+            // (#5523): sem esta linha, o turno não teria como ler a única
+            // fonte que responde por um gateway próprio.
+            organizationId: tenantId,
             admin: deps.crmCfg.supabase,
           });
     const openingTextOnly: ModelMessage[] = [{ role: 'user', content: openingText }];
