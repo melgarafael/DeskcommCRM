@@ -293,10 +293,11 @@ export async function transferirAgenteDaConversa(
   // UMA escrita: o sticky e a linha de trilha nascem juntos, ou nada nasce.
   //
   // `active_agent_transfer_at` é a MARCA DA PASSAGEM (#4318): recebe o MESMO
-  // `now()` de `active_agent_set_at`, e é essa igualdade que diz ao turno
-  // seguinte "esta conversa foi passada de propósito". O primeiro turno roteado
-  // depois da passagem reescreve `active_agent_set_at` e consome a marca; a
-  // partir daí o classificador volta a poder reclassificar, como sempre.
+  // `now()` de `active_agent_set_at`, e é essa igualdade que diz ao turno "esta
+  // conversa foi passada de propósito". O turno preserva os dois enquanto o
+  // agente é o mesmo (`gravarAgenteDoTurno`), então a passagem sobrevive ao
+  // classificador; ela só cai quando o agente muda (outra passagem explícita, o
+  // humano assumindo ou o destino deixando de responder).
   const { rowCount } = await db.query(
     `with destino as (
        update conversations
