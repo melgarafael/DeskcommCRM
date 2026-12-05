@@ -203,11 +203,11 @@ describe("a superfície do modo novo", () => {
   it("a migration e o bloco único do baseline aceitam o valor novo", () => {
     const caminho = join(
       process.cwd(),
-      "supabase/migrations/20261205070000_9651_voz_agente_decide.sql",
+      "supabase/migrations/20261205070000_9652_voz_agente_decide.sql",
     );
     expect(
       existsSync(caminho),
-      "falta a migration 9651: o CHECK fechado de voz_quando recusaria 'agente_decide' no banco",
+      "falta a migration 9652: o CHECK fechado de voz_quando recusaria 'agente_decide' no banco",
     ).toBe(true);
     expect(readFileSync(caminho, "utf8")).toContain("'agente_decide'");
 

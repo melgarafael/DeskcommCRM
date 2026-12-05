@@ -1,6 +1,6 @@
 -- manifest: **`voz_quando` ganha o quinto comportamento: o AGENTE decide quando falar (#4228).** O CHECK fechado de `ai_agent_versions.voz_quando` passa a aceitar `agente_decide` ao lado de `nunca`/`espelhar`/`sempre`/`quando_pede` — mesma coluna, mesmo tipo, nenhum valor renomeado, e o default segue `espelhar`, então toda versão existente mantém o comportamento de hoje. Só o vocabulário do CHECK muda (`drop` + `add` idempotentes) e o comentário da coluna é reescrito para descrever os cinco comportamentos; quem decide é `lib/agent-engine/agent/voz-do-turno.ts` (`deveFalarNesteEnvio`), e o modelo pede a nota de voz com `falar: true` no `send_message`. Sem coluna nova, sem backfill e sem função nova.
 --
--- 9651 — O AGENTE DECIDE QUANDO FALAR: `voz_quando = 'agente_decide'` (#4228).
+-- 9652 — O AGENTE DECIDE QUANDO FALAR: `voz_quando = 'agente_decide'` (#4228).
 --
 -- ═══ Por quê ═══
 --
@@ -48,7 +48,7 @@ end
 $voz_quando$;
 
 comment on column public.ai_agent_versions.voz_quando is
-  'Migration 9338/9651 (a coluna nasceu na 9052). ''nunca'' (nunca fala, mesmo '
+  'Migration 9338/9652 (a coluna nasceu na 9052). ''nunca'' (nunca fala, mesmo '
   'com voz_enabled=true — existe para desligar sem apagar a config), ''espelhar'' '
   '(fala só quando o CLIENTE mandou áudio nesta mensagem — o default), '
   '''sempre'', ''quando_pede'' (fala quando o cliente mandou áudio OU pediu '
