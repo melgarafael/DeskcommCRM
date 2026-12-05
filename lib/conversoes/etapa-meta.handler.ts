@@ -22,11 +22,7 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarConversao } from "./envio.handler";
 import { lerRegistro } from "./registro-de-envio";
-import {
-  ehEventoDeEtapaMeta,
-  lerIdentificadoresDaRegraMeta,
-  lerRegraMetaDaEtapa,
-} from "./regras-meta";
+import { ehEventoDeEtapaMeta, lerRegraMetaDaEtapa } from "./regras-meta";
 
 const KEY = "conversoes.etapa_meta";
 const ignorar = (detail: string): HandlerResult => ({
@@ -66,8 +62,10 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       if (registro?.status === "sent") return ignorar("ja_enviada");
       if (!registro?.event_occurred_at || !registro.meta_event_name)
         return ignorar("sem_etapa_registrada");
-      // O mínimo (#5391) NÃO é retrato: sem ele, o reenvio marcaria como enviado
-      // um evento que a regra de hoje não deixa sair. A chave é `MetaEtapa:<id>`.
+      // A escolha e o mínimo (#5391) NÃO são retrato: vêm da regra de hoje, a
+      // mesma que o envio original leu. Sem eles o reenvio sairia com o padrão
+      // e marcaria como enviado um evento que a regra não deixa sair. A chave é
+      // `MetaEtapa:<id>`; regra apagada cai no padrão e sem mínimo.
       const regra = await lerRegraMetaDaEtapa(
         admin,
         row.organization_id,
@@ -78,9 +76,7 @@ async function handle(row: EventRow): Promise<HandlerResult> {
         evento,
         registro.event_occurred_at,
         registro.meta_event_name,
-        // A escolha não é retrato: o reenvio repete o evento e a hora gravados,
-        // e a lista de agora pode ser outra — sem ela, vale o padrão de hoje.
-        undefined,
+        regra?.identificadores,
         regra?.identificadoresExigidos,
       );
     }
@@ -96,12 +92,17 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 
     const registro = await lerRegistro(admin, row.organization_id, row.entity_id, regra.eventName);
     if (registro?.status === "sent") return ignorar("ja_enviada");
+    // A nova tentativa do próprio handler cai aqui (o registro já tem o
+    // retrato): a escolha e o mínimo da regra vão junto, senão ela sairia com o
+    // padrão em vez do que a etapa escolheu.
     if (registro?.event_occurred_at && registro.meta_event_name)
       return await enviar(
         row,
         regra.eventName,
         registro.event_occurred_at,
         registro.meta_event_name,
+        regra.identificadores,
+        regra.identificadoresExigidos,
       );
 
     if (Date.parse(row.created_at) < Date.parse(regra.configuredAt))
@@ -118,19 +119,14 @@ async function handle(row: EventRow): Promise<HandlerResult> {
     if (erroEtapa) throw erroEtapa;
     if (!etapa) return ignorar("etapa_invalida");
 
-    // A escolha da etapa viaja com o evento (#5391). Fica fora do reenvio: ele
-    // repete o que foi registrado, e a regra de agora pode ser outra.
-    const identificadores = await lerIdentificadoresDaRegraMeta(
-      admin,
-      row.organization_id,
-      etapaId.data,
-    );
     return await enviar(
       row,
       regra.eventName,
       row.created_at,
       regra.metaEvent,
-      identificadores,
+      // A escolha da etapa viaja com o evento (#5391), lida na mesma consulta
+      // da regra — que lança em erro, e o `catch` abaixo reagenda.
+      regra.identificadores,
       // O mínimo É da regra de agora: sem ele o evento sairia marcado como
       // enviado carregando menos do que a etapa exige hoje.
       regra.identificadoresExigidos,

@@ -589,9 +589,8 @@ export async function processarConversao(
     if (qualificacao?.eventoMeta) {
       if (!salvo?.event_occurred_at || !salvo.meta_event_name)
         throw new Error("Snapshot do evento de etapa ausente.");
-      // A escolha da etapa (#5391) é preservada: o retrato guarda o evento e a
-      // hora, não a lista, e reenviar com a regra de hoje mandaria campo que a
-      // etapa de então não pediu.
+      // A escolha e o mínimo da etapa (#5391) que o consumidor passou seguem:
+      // o retrato só repõe o evento e a hora.
       qualificacao = {
         ...qualificacao,
         ocorridoEm: salvo.event_occurred_at,

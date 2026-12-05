@@ -29,7 +29,6 @@ import {
   canalAtende,
   canalDoLead,
   ehEventoDeEtapa,
-  lerIdentificadoresDaRegraGoogle,
   lerRegrasDaEtapa,
   selecionarRegraGoogle,
   type RegraDeConversaoGoogle,
@@ -48,18 +47,17 @@ async function enviar(
   ocorridoEm: string,
   googleActionId: string,
   regra?: RegraDeConversaoGoogle,
-  identificadores?: readonly string[],
-  identificadoresExigidos?: string[],
 ): Promise<HandlerResult> {
   const resultado = await processarConversao(row, {
     ocorridoEm,
     googleActionId,
     evento: evento as NomeDoEvento,
-    // A ESCOLHA da etapa (#5391): o que o payload pode carregar.
-    ...(identificadores ? { identificadores } : {}),
-    // O MÍNIMO da etapa (#5391): o reenvio usa a regra de agora SÓ para esta
-    // trava — o evento e o instante continuam vindo do retrato gravado.
-    identificadoresExigidos: identificadoresExigidos ?? regra?.identificadoresExigidos,
+    // A ESCOLHA e o MÍNIMO da etapa (#5391) vêm da regra de agora, em todos os
+    // ramos (primeiro envio, nova tentativa e reenvio) — o evento e o instante
+    // continuam vindo do retrato gravado. Sem regra (qualificação legada), vale
+    // o padrão e não há mínimo.
+    ...(regra ? { identificadores: regra.identificadores } : {}),
+    identificadoresExigidos: regra?.identificadoresExigidos,
     ...(regra
       ? {
           googleDestinationExplicit: regra.googleCustomerId != null,
@@ -207,21 +205,7 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       if (!canalAtende(regra.channel, canal)) return ignorar("canal_fora_da_regra");
     }
 
-    const identificadores = await lerIdentificadoresDaRegraGoogle(
-      admin,
-      row.organization_id,
-      etapaId.data,
-    );
-    return await enviar(
-      row,
-      regra.eventName,
-      row.created_at,
-      regra.googleActionId,
-      regra,
-      identificadores,
-      // O mínimo é da regra de agora, lido junto com a escolha.
-      regra.identificadoresExigidos,
-    );
+    return await enviar(row, regra.eventName, row.created_at, regra.googleActionId, regra);
   } catch {
     return {
       consumer_key: KEY,

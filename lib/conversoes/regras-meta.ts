@@ -196,32 +196,6 @@ export async function listarRegrasMeta(
     .filter((r): r is RegraDeConversaoMeta => r !== null);
 }
 
-/**
- * A lista de identificadores que a etapa escolheu (#5391), ou `undefined`.
- *
- * Leitura SEPARADA e tolerante de propósito: a coluna nasce na fatia da
- * configuração, e até ela entrar a consulta falha com `42703` (coluna
- * inexistente) — que aqui NÃO é erro de envio, é "ninguém escolheu nada ainda".
- * Nesse caso o transporte usa o padrão de hoje. Consulta própria também evita
- * mexer no `COLUNAS` compartilhado com a tela.
- */
-export async function lerIdentificadoresDaRegraMeta(
-  admin: SupabaseClient,
-  organizationId: string,
-  stageId: string,
-): Promise<readonly string[] | undefined> {
-  const { data, error } = await admin
-    .from("meta_ads_conversion_rules")
-    .select("identificadores")
-    .eq("organization_id", organizationId)
-    .eq("stage_id", stageId)
-    .maybeSingle();
-  if (error) return undefined;
-  const valor = (data as { identificadores?: unknown } | null)?.identificadores;
-  if (!Array.isArray(valor)) return undefined;
-  return valor.filter((item): item is string => typeof item === "string");
-}
-
 /** A regra da etapa, ou null. Lança em falha de leitura (o consumidor reagenda). */
 export async function lerRegraMetaDaEtapa(
   admin: SupabaseClient,
