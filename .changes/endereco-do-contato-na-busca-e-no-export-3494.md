@@ -1,21 +1,13 @@
 ---
-impacto: nada_mudou
-secao: corrigido
-titulo: O endereço do contato entra na busca e na exportação
+impacto: capacidade_nova
+secao: adicionado
+titulo: A busca de Contatos acha a pessoa pelo endereço, e a exportação leva o endereço
 ---
 
-O contato de pessoa física já guardava rua, número, complemento, bairro,
-cidade, UF e CEP — preenchidos pelo CEP no cadastro e na ficha. Mas o endereço
-não era encontrável nem saía da instalação: a busca de Contatos procurava só
-por nome, e-mail, telefone e CPF, e a exportação em CSV e vCard levava apenas
-esses campos. Quem recebia o cliente pelo endereço ("o da Rua XV, 120") não
-achava o cadastro, e o backup e o pedido de portabilidade devolviam a metade do
-contato que não serve para entrega nem cobrança.
+A busca de Contatos passa a achar a pessoa pela rua, pelo bairro e pela cidade, digitados com ou sem acento, e também pelo CEP, com ou sem máscara. Antes ela procurava só por nome, e-mail, telefone e CPF, e quem recebia o cliente pelo endereço ("o da Rua XV, 120") não achava o cadastro.
 
-Agora a busca acha pela rua, pelo bairro e pela cidade digitados com ou sem
-acento, e também pelo CEP — com ou sem máscara. O CSV exportado passou a levar
-as sete colunas de endereço, e o vCard leva o endereço no campo `ADR`; o
-importador reconhece as mesmas colunas, então exportar e reimportar continua
-devolvendo o contato inteiro. Nenhuma ação é necessária na atualização.
+Para quem lê o arquivo exportado: o CSV de contatos passa a ter sete colunas de endereço (rua, número, complemento, bairro, cidade, UF e CEP), e o vCard leva o endereço no campo `ADR`. O importador reconhece as mesmas colunas, então exportar e reimportar devolve o contato inteiro. Se você tem uma planilha ou integração que lê o CSV por posição de coluna, confira as colunas novas.
+
+A atualização acrescenta a coluna de busca às instalações que já existem; nenhuma ação é necessária.
 
 Contribuição de @webtecnica (#3494).
