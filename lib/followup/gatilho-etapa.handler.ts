@@ -7,6 +7,7 @@
 import type { EventHandler, HandlerResult } from "@/lib/event-log/dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisarSequenciaParada } from "@/lib/automation/parada-no-assistido";
+import { avisarOrigemObsoleta } from "@/lib/followup/aviso-de-origem-obsoleta";
 import { createSupabaseFollowupGateDb } from "@/lib/followup/agent-followup-gate";
 import {
   EVENTOS_DO_GATILHO_DE_ETAPA,
@@ -39,6 +40,18 @@ export const followupGatilhoEtapaHandler: EventHandler = {
           organizationId: row.organization_id,
           leadId: row.entity_id,
           quantas: summary.parados_no_assistido,
+        });
+      }
+      // #5545: a origem obsoleta é o desfecho em que o gatilho estava armado,
+      // o contato existia e o follow-up NÃO nasceu. Mover o card depois de
+      // encerrar o atendimento é o caso comum — e até aqui ele só deixava um
+      // contador no `detail`, que o dreno descarta no `ok`. Sem o aviso, a
+      // equipe não tem nem inscrição, nem sinal de que faltou uma.
+      if (summary.skipped_stale_origin && row.entity_id) {
+        await avisarOrigemObsoleta(admin, {
+          organizationId: row.organization_id,
+          leadId: row.entity_id,
+          quantas: summary.skipped_stale_origin,
         });
       }
       return {
