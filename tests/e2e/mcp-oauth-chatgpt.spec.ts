@@ -223,7 +223,10 @@ test.describe("OAuth do MCP: o aplicativo conecta sem colar token", () => {
     });
     expect(emitido.status, JSON.stringify(emitido.corpo)).toBe(200);
     expect(emitido.corpo.token_type).toBe("Bearer");
-    expect(emitido.corpo.scope).toBe("mcp:read mcp:write");
+    // #5313 — "Ler e alterar" (o padrão da tela) leva os dois escopos FINOS de
+    // escrita junto: sem `contacts:write` a ficha vira proposta e sem
+    // `conversations:write` a ferramenta de fechar conversa recusa.
+    expect(emitido.corpo.scope).toBe("mcp:read mcp:write contacts:write conversations:write");
     const acesso = emitido.corpo.access_token as string;
     const refresh = emitido.corpo.refresh_token as string;
     expect(acesso).toMatch(/^dsk_[0-9a-f]{8}_/);

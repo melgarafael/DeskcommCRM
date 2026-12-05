@@ -466,10 +466,31 @@ describe("POST /api/v1/mcp/oauth/consentir", () => {
     const linha = h.inserts.find((i) => i.tabela === "mcp_oauth_codigos")!.payload;
     expect(linha.codigo_hash).toMatch(/^\\x[0-9a-f]{64}$/);
     expect(JSON.stringify(linha)).not.toContain(codigo);
-    expect(linha.escopos).toEqual(["mcp:read", "mcp:write"]);
+    // #5313 — "Ler e alterar" leva os dois escopos FINOS de escrita junto: sem
+    // `contacts:write` a ficha vira proposta e sem `conversations:write` a
+    // ferramenta de fechar conversa recusa.
+    expect(linha.escopos).toEqual(["mcp:read", "mcp:write", "contacts:write", "conversations:write"]);
     expect(linha.organization_id).toBe(ORG);
     expect(linha.user_id).toBe("u-1");
     expect(h.auditadas[0]).toMatchObject({ action: "mcp_oauth.autorizado", actorUserId: "u-1", organizationId: ORG });
+    // A elevação é auditada: quem ler o registro vê os quatro escopos concedidos.
+    expect((h.auditadas[0] as { metadata: { escopos: string[] } }).metadata.escopos).toEqual([
+      "mcp:read",
+      "mcp:write",
+      "contacts:write",
+      "conversations:write",
+    ]);
+  });
+
+  it("somente ler NÃO eleva: a conexão sai com mcp:read e nada mais", async () => {
+    h.authz = admin;
+    h.inserts.length = 0;
+    h.auditadas.length = 0;
+    const resp = await post(corpo({ acesso: "leitura" }));
+    expect(resp.status).toBe(200);
+    const linha = h.inserts.find((i) => i.tabela === "mcp_oauth_codigos")!.payload;
+    expect(linha.escopos).toEqual(["mcp:read"]);
+    expect((h.auditadas[0] as { metadata: { escopos: string[] } }).metadata.escopos).toEqual(["mcp:read"]);
   });
 
   it("negar: volta com access_denied e não emite código", async () => {

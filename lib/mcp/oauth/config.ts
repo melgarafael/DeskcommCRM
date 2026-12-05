@@ -17,7 +17,40 @@
 import { env } from "@/lib/env";
 
 export const ESCOPOS_MCP = ["mcp:read", "mcp:write"] as const;
-export type EscopoMcp = (typeof ESCOPOS_MCP)[number];
+
+/**
+ * OS DOIS ESCOPOS FINOS DE ESCRITA QUE A CONEXÃO OAuth TAMBÉM RECEBE (#5313).
+ *
+ * `mcp:write` é o "pode agir no CRM" genérico, e era só ele que a conexão OAuth
+ * levava. Só que duas ferramentas de escrita pedem um escopo PRÓPRIO, mais fino
+ * (`lib/api/escopos-do-token.ts`): `crm_update_contact` grava a ficha DIRETO só
+ * com `contacts:write` — sem ele a mudança vira PROPOSTA —, e
+ * `crm_close_conversation` (com pausar/retomar e reabrir a IA) RECUSA sem
+ * `conversations:write`. Quem conecta Claude.ai ou ChatGPT não tem onde colar um
+ * `dsk_…`, então não tinha como chegar a esses escopos: a única porta é esta.
+ *
+ * A elevação é EXPLÍCITA e VISÍVEL: entra só quando a pessoa marca "Ler e
+ * alterar" na tela de consentimento (`/oauth/mcp/consentir`), que lista os dois
+ * poderes em texto, e o `escopos` concedido vai para a auditoria. Sem a marcação
+ * nada muda: a conexão continua `["mcp:read"]`/`["mcp:read", "mcp:write"]`.
+ *
+ * ⚠️ NÃO acrescente escopo aqui sem pedido de produto: cada linha desta lista é
+ * um poder a mais numa conexão que dura até ser revogada. Os demais escopos de
+ * escrita (negócios, agenda, tarefas…) seguem o mesmo padrão quando houver
+ * pedido — não por simetria.
+ */
+export const ESCOPOS_DE_ESCRITA_FINA = ["contacts:write", "conversations:write"] as const;
+
+/** Tudo o que o OAuth do MCP conhece: os dois gerais e os dois finos. */
+export const ESCOPOS_CONHECIDOS = [...ESCOPOS_MCP, ...ESCOPOS_DE_ESCRITA_FINA] as const;
+
+export type EscopoMcp = (typeof ESCOPOS_CONHECIDOS)[number];
+
+/** A escolha da tela de consentimento: só ler, ou ler e alterar. */
+export type AcessoDoConsentimento = "leitura" | "leitura_e_escrita";
+
+/** Escopos que alteram dados: os que fazem a tela oferecer "Ler e alterar". */
+const ESCOPOS_QUE_ALTERAM_DADOS: readonly EscopoMcp[] = ["mcp:write", ...ESCOPOS_DE_ESCRITA_FINA];
 
 /** Prazos, em segundos. */
 export const PRAZOS = {
@@ -67,12 +100,27 @@ export function enderecosOAuth(origem: string = origemPublica()): EnderecosOAuth
 export function escoposPedidos(scope: string | null | undefined): EscopoMcp[] {
   if (!scope) return [];
   const pedidos = new Set(scope.split(/\s+/).filter(Boolean));
-  return ESCOPOS_MCP.filter((e) => pedidos.has(e));
+  return ESCOPOS_CONHECIDOS.filter((e) => pedidos.has(e));
 }
 
 /** Escrita é oferecida quando o cliente a pediu — ou não pediu nada específico. */
 export function escritaOferecida(pedidos: readonly EscopoMcp[]): boolean {
-  return pedidos.length === 0 || pedidos.includes("mcp:write");
+  return pedidos.length === 0 || pedidos.some((e) => ESCOPOS_QUE_ALTERAM_DADOS.includes(e));
+}
+
+/**
+ * O QUE A CONEXÃO LEVA, decidido na tela de consentimento (#5313).
+ *
+ * "Ler e alterar" leva os QUATRO escopos: `mcp:read`, `mcp:write` e os dois
+ * finos de escrita. Eles andam juntos de propósito — toda ferramenta de escrita
+ * exige `mcp:write` (`requiresScope`), então o escopo fino sozinho não abriria
+ * ferramenta nenhuma; o que ele muda é o DESFECHO de duas delas (gravar a ficha
+ * direto em vez de propor, e comandarem a conversa em vez de recusar).
+ *
+ * "Somente ler" continua exatamente como hoje: `mcp:read`, e nada mais.
+ */
+export function escoposConcedidos(acesso: AcessoDoConsentimento): EscopoMcp[] {
+  return acesso === "leitura_e_escrita" ? [...ESCOPOS_CONHECIDOS] : ["mcp:read"];
 }
 
 /** O recurso pedido (RFC 8707) é este MCP? Ausente vale: o recurso é implícito. */
