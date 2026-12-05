@@ -589,6 +589,101 @@ export async function importarPlanilha(
     }
   });
 }
+
+/**
+ * ADICIONAR EMPRESAS A UMA CAMPANHA EXISTENTE (#4359, item 2).
+ *
+ * A planilha do operador deixou de exigir uma campanha NOVA: as empresas que
+ * passam pela MESMA triagem da importação (`previaDaPlanilha` — linha repetida,
+ * contato do CRM, supressão da LGPD) entram na campanha que já existe, com o
+ * `campaign_id` dela. Nada é reconfigurado: conexão, agente, funil e instrução
+ * continuam os da campanha, e os negócios/conversas que ela já criou seguem
+ * intactos.
+ *
+ * A régua é a de `adjust_pace`/`select_in_queue`: só campanha PAUSADA recebe
+ * empresa. Com a campanha rodando, o tick está lendo a fila no mesmo instante;
+ * acrescentar linha no meio do envio mudaria o ritmo enquanto ele acontece. E
+ * campanha ARQUIVADA recusa antes de tudo — quem saiu da lista não pode voltar a
+ * receber empresa escondida.
+ *
+ * As contagens SOMAM (`result_count`/`skipped_count`), nunca sobrescrevem: o
+ * cartão da campanha conta o que ela tinha mais o que acabou de entrar.
+ */
+export const MSG_ADICIONAR_EMPRESAS_NAO_ENCONTRADA = "Campanha não encontrada.";
+export const MSG_ADICIONAR_EMPRESAS_ARQUIVADA =
+  "Desarquive a campanha antes de adicionar empresas.";
+export const MSG_ADICIONAR_EMPRESAS_PAUSADA =
+  "Pause a campanha antes de adicionar empresas.";
+
+export interface ResultadoDaAdicao {
+  campaign_id: string;
+  inseridos: number;
+  ja_na_base: number;
+  fora: LinhaExcluida[];
+  resumo: Record<MotivoDeExclusao, number>;
+  total_linhas: number;
+}
+
+export async function adicionarEmpresasDaPlanilha(
+  pool: pg.Pool,
+  org: string,
+  campaignId: string,
+  planilha: LeituraComMotivos,
+  /**
+   * Quem adicionou — o id do usuário da SESSÃO (a rota recusa token), nunca do
+   * corpo. Vira a autoria (`usuario:<id>`) do contexto da equipe de cada
+   * candidato, igual à importação que cria campanha.
+   */
+  adicionadoPor: string | null = null,
+): Promise<ResultadoDaAdicao> {
+  return withProspectingLock(pool, org, async (db) => {
+    const { rows } = await db.query<Campaign>(
+      "select * from prospecting_campaigns where organization_id=$1 and id=$2",
+      [org, campaignId],
+    );
+    const campanha = rows[0];
+    if (!campanha) throw new ProspectingError(MSG_ADICIONAR_EMPRESAS_NAO_ENCONTRADA, 404);
+    if (arquivadaEm(campanha.config))
+      throw new ProspectingError(MSG_ADICIONAR_EMPRESAS_ARQUIVADA, 409);
+    if (campanha.status !== "paused")
+      throw new ProspectingError(MSG_ADICIONAR_EMPRESAS_PAUSADA, 409);
+
+    // A classificação rodou ANTES da escrita, sob o lock: entre a prévia que o
+    // operador viu e o clique, um telefone pode ter virado contato ou o titular
+    // pode ter pedido a exclusão. A mesma `previaDaPlanilha` responde as duas.
+    const previa = await previaDaPlanilha(db, org, planilha);
+    const adicionadoEm = new Date().toISOString();
+    await db.query("begin");
+    try {
+      const { inseridos } = await gravarCandidatos(
+        db,
+        org,
+        campaignId,
+        previa.entram.map((c) => carimbarContextoDaEquipe(c.prospect, adicionadoPor, adicionadoEm)),
+      );
+      // Toda linha lida que não entrou: as que a prévia explicava e a que o
+      // `unique` de telefone/identificador barrou (a mesma empresa numa planilha
+      // nova). `coalesce` porque campanha antiga pode ter a coluna nula.
+      const foraDaBase = previa.total_linhas - inseridos;
+      await db.query(
+        "update prospecting_campaigns set result_count=coalesce(result_count,0)+$3,skipped_count=coalesce(skipped_count,0)+$4,updated_at=now() where organization_id=$1 and id=$2",
+        [org, campaignId, inseridos, foraDaBase],
+      );
+      await db.query("commit");
+      return {
+        campaign_id: campaignId,
+        inseridos,
+        ja_na_base: foraDaBase,
+        fora: previa.fora,
+        resumo: motivosDe(previa.fora),
+        total_linhas: previa.total_linhas,
+      };
+    } catch (error) {
+      await db.query("rollback");
+      throw error;
+    }
+  });
+}
 /**
  * A SESSÃO VAI VOLTAR SOZINHA?
  *
