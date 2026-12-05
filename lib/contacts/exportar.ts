@@ -15,12 +15,13 @@
  *
  * ─── O que o writer promete ao reader ───────────────────────────────────────
  *
- * `parseVcard` lê `FN:` e `TEL…:` linha a linha, SEM unescape nenhum. Por isso
- * o `FN` sai aqui sem escape de vírgula (`SILVA, MARIA` chega inteiro ao
- * reader de cá e ao celular); o que sai é só o que quebraria a LINHA — quebra
- * de linha e caractere de controle. A troca é declarada: escapar produziria
- * `SILVA\, MARIA` na tela de quem usa o reader próprio, e o produto não tem
- * quem desfaça o escape.
+ * Os campos de nome saem escapados como o formato manda (`escaparTextoDeVcard`,
+ * em `lib/messaging/contact-card.ts`): `;` separa componentes de `N` e `,`
+ * separa listas, então dentro de um nome os dois viajam como `\;` e `\,`.
+ * `parseVcard` desescapa na volta (`desescaparTextoDeVcard`), e é só por isso
+ * que o round-trip de cá continua fechando: sem o par, o escape sobraria na
+ * tela em `SILVA\, MARIA`; sem o escape, a agenda do celular corta
+ * `Silva; Filhos` em `Silva` e reordena `Loja, Ltda.` (#5662).
  *
  * O CSV nasce com BOM: o Excel em português precisa dele para ler acento, e o
  * import já o remove (`parseCsv`/`decodificarCsv`) — é o mesmo contrato de
@@ -28,6 +29,7 @@
  */
 import type { ModoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
 import { marcadoresEscolhidos } from "@/lib/inbox/marcador-da-conversa";
+import { escaparTextoDeVcard } from "@/lib/messaging/contact-card";
 
 /**
  * As colunas que o importer reconhece (`HEADER_ALIASES` em
@@ -164,12 +166,20 @@ function valorDeCartao(valor: string | null | undefined): string {
 }
 
 /**
- * UM cartão (vCard 3.0) com `FN`, `ADR`, `TEL` e `EMAIL`.
+ * UM cartão (vCard 3.0) com `N`, `FN`, `ADR`, `TEL` e `EMAIL`.
+ *
+ * `N` leva o nome inteiro no componente de SOBRENOME e deixa os outros quatro
+ * vazios: o CRM tem um nome livre só, e o Apple Contacts reordena o nome
+ * quando `N` falta (`Loja, Ltda.` virava `Ltda. Loja`). O componente familiar
+ * é o que a agenda usa para ordenar; o texto exibido continua sendo o `FN`.
+ * O `;` que separa os componentes e a `,` que separa listas saem escapados
+ * nos DOIS campos — cru, `Silva; Filhos` chega à agenda como `Silva`.
  *
  * `TEL;TYPE=CELL,VOICE:` casa com o regex do reader próprio
  * (`/^(?:[\w-]+\.)?TEL[^:]*:(.+)$/mi`) e é a forma que Android e iOS escrevem.
- * Sem telefone o cartão sai com `FN` + `EMAIL` — cartão só de e-mail ainda é
- * um contato que o celular aceita; cartão sem nada de apresentável não sai.
+ * Sem telefone o cartão sai com `N` + `FN` + `EMAIL` — cartão só de e-mail
+ * ainda é um contato que o celular aceita; cartão sem nada de apresentável
+ * não sai.
  *
  * O `ADR` (#3494) é o endereço de ENTREGA/COBRANÇA que a ficha guarda. Os sete
  * componentes do vCard 3.0 são `caixa postal;complemento;rua;cidade;UF;CEP;país`:
@@ -186,6 +196,7 @@ export function vcardDoContato(contato: ContatoParaExportar): string | null {
   const email = valorDeCartao(contato.email);
   const identidade = nome || telefone || email;
   if (!identidade) return null;
+  const nomeEscapado = escaparTextoDeVcard(nome);
 
   const componente = (valor: string | null | undefined): string =>
     valorDeCartao(valor).replace(/;/g, " ");
@@ -197,7 +208,12 @@ export function vcardDoContato(contato: ContatoParaExportar): string | null {
   const uf = componente(contato.state);
   const cep = componente(contato.zip_code);
 
-  const linhas = ["BEGIN:VCARD", "VERSION:3.0", `FN:${identidade}`];
+  const linhas = [
+    "BEGIN:VCARD",
+    "VERSION:3.0",
+    `N:${nomeEscapado};;;;`,
+    `FN:${escaparTextoDeVcard(identidade)}`,
+  ];
   if (rua || complemento || cidade || uf || cep) {
     linhas.push(`ADR;TYPE=HOME:;${complemento};${rua};${cidade};${uf};${cep};`);
   }
