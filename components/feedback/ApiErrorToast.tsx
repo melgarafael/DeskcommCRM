@@ -106,6 +106,10 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // pergunta não tinha alvo. Para quem usa, isto é "escolha uma semana", não
   // "algo quebrou" — daí `info` e não `error`.
   agenda_listagem_sem_recorte: { variant: "info" },
+  // Recusa rotineira (#3067): a frase já chega com o nome de quem está ocupado.
+  responsavel_indisponivel: { variant: "warning" },
+  // Recusa rotineira (#3067): sessão coletiva já tem equipe definida.
+  service_team_conflict: { variant: "warning" },
 
   // ---- Motivo da perda (issue #917) ----
   //
@@ -119,6 +123,14 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // qualquer genérico daqui alcança.
   lost_reason_required: { variant: "warning" },
   lost_reason_invalid: { variant: "warning" },
+
+  // ---- Resposta a mensagem apagada (#4787) ----
+  //
+  // Recusa ROTINEIRA e com caminho de saída: a citada foi apagada entre a
+  // escolha e o envio, e a resposta pode sair sem a citação. Sem `msg` de
+  // propósito — a rota diz o que fazer ("Envie a resposta sem citá-la"), e
+  // nenhuma frase genérica daqui alcança esse detalhe.
+  citacao_apagada: { variant: "warning" },
 
   // ---- Chaves de IA em uso ----
   //

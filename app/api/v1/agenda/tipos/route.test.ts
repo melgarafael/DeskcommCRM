@@ -342,6 +342,36 @@ describe("PATCH /api/v1/agenda/tipos — ligar e desligar depois", () => {
     });
   });
 
+  it("grava quais degraus saem SEM o link (#5154)", async () => {
+    authOk();
+    const linhas = [linha({ id: TIPO_DA_ORG, organization_id: ORG })];
+    const db = makeAdmin(linhas);
+    const { PATCH } = await import("./route");
+
+    const res = await PATCH(
+      req("PATCH", {
+        id: TIPO_DA_ORG,
+        reminder_enabled: true,
+        reminder_minutes_before: 1440,
+        reminder_extra_offsets_minutes: [60],
+        reminder_sem_link_offsets_minutes: [60],
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(linhas[0]?.reminder_sem_link_offsets_minutes).toEqual([60]);
+    expect(db.escritas.at(-1)?.campos).toMatchObject({
+      reminder_sem_link_offsets_minutes: [60],
+    });
+
+    // Desmarcar tudo volta ao padrão: lista vazia, todos levam o link.
+    const limpou = await PATCH(
+      req("PATCH", { id: TIPO_DA_ORG, reminder_sem_link_offsets_minutes: [] }),
+    );
+    expect(limpou.status).toBe(200);
+    expect(linhas[0]?.reminder_sem_link_offsets_minutes).toEqual([]);
+  });
+
   it("recusa o 21º extra — teto de segurança, não de produto", async () => {
     authOk();
     const linhas = [linha({ id: TIPO_DA_ORG, organization_id: ORG })];
@@ -482,9 +512,11 @@ describe("GET /api/v1/agenda/tipos", () => {
           levarDadosDoNegocio: true,
           lembreteAntecedenciaMin: 180,
           lembreteDegrausExtras: [],
+          lembreteDegrausSemLink: [180],
           lembreteMensagem: "Oi {{nome}}, te espero {{dia}} às {{hora}}.",
           lembreteMensagens: {},
           precoPadraoCents: null,
+          professionals: [],
         },
       ],
     });
@@ -499,6 +531,7 @@ describe("GET /api/v1/agenda/tipos", () => {
         reminder_minutes_before: number;
         reminder_body: string | null;
         reminder_bodies: Record<string, string>;
+        reminder_sem_link_offsets_minutes: number[];
         levar_dados_do_negocio: boolean;
       }>;
     };
@@ -507,6 +540,59 @@ describe("GET /api/v1/agenda/tipos", () => {
     expect(corpo.data[0]?.reminder_minutes_before).toBe(180);
     expect(corpo.data[0]?.reminder_body).toBe("Oi {{nome}}, te espero {{dia}} às {{hora}}.");
     expect(corpo.data[0]?.reminder_bodies).toEqual({});
+    expect(corpo.data[0]?.reminder_sem_link_offsets_minutes).toEqual([180]);
+  });
+
+  /**
+   * QUEM ATENDE O TIPO (#5291). A visão Quadro da agenda desenha uma linha por
+   * pessoa e, sem esta lista no wire, só sabia desenhar os membros da
+   * ORGANIZAÇÃO inteira — vendedor, gerente e administrador nas linhas de quem
+   * atende serviço. A lista mora em `calendar_service_professionals`; o que se
+   * prende aqui é que ela ATRAVESSA a projeção da rota, porque campo que o
+   * coletor lê e a borda esquece é a mesma tela sem como decidir.
+   */
+  it("publica os profissionais habilitados do tipo", async () => {
+    const OUTRO_USUARIO = "88888888-8888-4888-8888-888888888888";
+    authOk();
+    makeAdmin([]);
+    vi.mocked(listaTiposDeAtendimento).mockResolvedValue({
+      ok: true,
+      tipos: [
+        {
+          id: TIPO_DA_ORG,
+          nome: "Consulta",
+          slug: "consulta",
+          descricao: null,
+          categoria: "consulta",
+          duracaoMin: 30,
+          localKind: "in_person",
+          localDetalhes: null,
+          precisaConfirmacao: false,
+          ativo: true,
+          donoPadraoId: USER,
+          bufferAntesMin: 0,
+          bufferDepoisMin: 0,
+          antecedenciaMinimaMin: 120,
+          janelaDeAgendamentoDias: 60,
+          lembreteLigado: false,
+          levarDadosDoNegocio: false,
+          lembreteAntecedenciaMin: 1440,
+          lembreteDegrausExtras: [],
+          lembreteDegrausSemLink: [],
+          lembreteMensagem: null,
+          lembreteMensagens: {},
+          precoPadraoCents: null,
+          professionals: [USER, OUTRO_USUARIO],
+        },
+      ],
+    });
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/agenda/tipos"));
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: Array<{ professionals?: string[] }> };
+    expect(corpo.data[0]?.professionals).toEqual([USER, OUTRO_USUARIO]);
   });
 });
 

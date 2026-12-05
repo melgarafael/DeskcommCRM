@@ -96,9 +96,16 @@ const credencial = vi.hoisted(() => ({
   falhaUpdate: false,
   rejeitaUpdate: false,
   params: {} as Record<string, unknown>,
+  /** #5611: a org sem credencial de IA nenhuma, ou o resolvedor caindo por outro motivo. */
+  falhaDoResolvedor: null as null | "sem_credencial" | "erro_passageiro",
 }));
-vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
+vi.mock("@/lib/agent-engine/edge/llm/credentials", () => {
+  class LlmNotConfiguredError extends Error {}
+  return {
+  LlmNotConfiguredError,
   resolveOrgLlmConfig: vi.fn(async (_db: unknown, _cfg: unknown, _org: string, override?: { provider?: string }) => {
+    if (credencial.falhaDoResolvedor === "sem_credencial") throw new LlmNotConfiguredError("sem credencial de IA");
+    if (credencial.falhaDoResolvedor === "erro_passageiro") throw new Error("conexão com o banco recusada");
     if ((credencial.conversaGoogle || credencial.conversaOpenRouter) && override?.provider === "openai") throw new Error("sem credencial openai");
     return {
       provider: credencial.conversaOpenRouter ? "openrouter" : credencial.conversaGoogle ? "google" : "anthropic",
@@ -111,7 +118,8 @@ vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
       orcamentoIndisponivelPorque: null,
     };
   }),
-}));
+  };
+});
 
 vi.mock("@/lib/agent-engine/edge/llm/providers", () => ({
   createDefaultRegistry: () => ({
@@ -167,7 +175,7 @@ vi.mock("@/lib/messaging/media/transcription", async (importOriginal) => ({
   }),
 }));
 
-const transcricaoDoEnv = vi.hoisted(() => ({ apiKey: "", baseUrl: "" }));
+const transcricaoDoEnv = vi.hoisted(() => ({ apiKey: "", baseUrl: "", model: "" }));
 vi.mock("@/lib/env", async (importOriginal) => {
   const real = await importOriginal<{ env: Env }>();
   return {
@@ -179,7 +187,9 @@ vi.mock("@/lib/env", async (importOriginal) => {
       get TRANSCRIPTION_BASE_URL() {
         return transcricaoDoEnv.baseUrl;
       },
-      TRANSCRIPTION_MODEL: "",
+      get TRANSCRIPTION_MODEL() {
+        return transcricaoDoEnv.model;
+      },
       TRANSCRIPTION_LANGUAGES: "",
       IA_DESTINOS_INTERNOS_PERMITIDOS: "",
     },
@@ -194,6 +204,7 @@ import type { Env } from "@/lib/env";
 import { TranscriptionTooLargeError } from "@/lib/messaging/media/transcription";
 import { logger } from "@/lib/logger";
 import { TETO_DE_SAIDA_PADRAO } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { generateText } from "ai";
 
 function eventRow() {
   return {
@@ -231,9 +242,11 @@ beforeEach(() => {
   credencial.falhaUpdate = false;
   credencial.rejeitaUpdate = false;
   credencial.params = {};
+  credencial.falhaDoResolvedor = null;
   bindingDaVez = BINDING;
   transcricaoDoEnv.apiKey = "";
   transcricaoDoEnv.baseUrl = "";
+  transcricaoDoEnv.model = "";
   linhaDaMensagem = {
     id: "msg1",
     organization_id: "org1",
@@ -333,6 +346,41 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
       cost_cents: null,
       status: "ok",
     });
+  });
+
+  it("#4697: transcrição por serviço de endereço próprio grava o provedor IDENTIFICADO, nunca 'desconhecido'", async () => {
+    // O cenário da instalação real: serviço OpenAI-compatível próprio (chave e
+    // endereço preenchidos) servindo um Whisper de família nova. Até a #4697 o
+    // worker trocava o provedor anunciado pela escada por `desconhecido` só
+    // porque havia `TRANSCRIPTION_BASE_URL` — e o painel de uso não conseguia
+    // agrupar o gasto de áudio daquela instalação.
+    comAudio();
+    transcricaoDoEnv.apiKey = "chave-do-servico";
+    transcricaoDoEnv.baseUrl = "https://transcricao.exemplo/v1";
+    transcricaoDoEnv.model = "whisper-large-v3-turbo";
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(transcribeDoSvcMock).toHaveBeenCalled();
+    expect(llmCallsInsertMock).toHaveBeenCalledTimes(1);
+    const linha = llmCallsInsertMock.mock.calls[0]![0] as Record<string, unknown>;
+    expect(linha).toMatchObject({
+      purpose: PONTO_TRANSCRICAO_DE_AUDIO,
+      // `openai` é o que a ESCADA anuncia para este degrau — nos degraus 1 e 2
+      // ele nomeia o PROTOCOLO (`/v1/audio/transcriptions`), não a empresa.
+      provider: "openai",
+      model: "whisper-large-v3-turbo",
+      origem_da_escolha: "servico_da_instalacao",
+      // Sem tarifa por duração conhecida, o custo é nulo — nunca 0 —, e agora
+      // o motivo sai no log em vez de ficar calado.
+      cost_cents: null,
+    });
+    expect(linha["provider"]).not.toBe("desconhecido");
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
+      "[media-derive] transcrição cobrada por duração sem tarifa conhecida — a linha grava custo nulo",
+      { provider: "openai", model: "whisper-large-v3-turbo" },
+    );
   });
 
   it("fiação: o custo que o serviço mede (duração cobrada pela OpenAI) chega à linha do degrau 2", async () => {
@@ -583,6 +631,50 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
       cost_cents: null,
       http_status: 401,
     });
+  });
+});
+
+describe("#5611: organização sem credencial de IA, instalação com serviço de transcrição", () => {
+  beforeEach(() => {
+    bindingDaVez = null;
+    credencial.falhaDoResolvedor = "sem_credencial";
+    transcricaoDoEnv.apiKey = "chave-do-servico";
+    transcricaoDoEnv.baseUrl = "https://transcricao.exemplo/v1";
+  });
+
+  it("o áudio chega ao serviço de transcrição da instalação", async () => {
+    comAudio();
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(transcribeDoSvcMock).toHaveBeenCalled();
+  });
+
+  it("no vídeo, o quadro que pediria o modelo de imagem sai vazio, sem chamada", async () => {
+    linhaDaMensagem = { ...linhaDaMensagem, type: "video", media_mime: "video/mp4", media_storage_path: "org1/conv1/msg1.mp4" };
+
+    await deriveMessageMedia(eventRow());
+
+    await expect(depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg")).resolves.toBe("");
+    expect(vi.mocked(generateText)).not.toHaveBeenCalled();
+  });
+
+  it("controle: a imagem continua parando na falta da credencial, como antes", async () => {
+    const r = await deriveMessageMedia(eventRow());
+
+    expect(r).toMatchObject({ status: "error", detail: "sem credencial de IA" });
+    expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
+  });
+
+  it("controle: erro passageiro do resolvedor no áudio sobe e vira nova tentativa", async () => {
+    comAudio();
+    credencial.falhaDoResolvedor = "erro_passageiro";
+
+    const r = await deriveMessageMedia(eventRow());
+
+    expect(r).toMatchObject({ status: "error", detail: "conexão com o banco recusada" });
+    expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
   });
 });
 

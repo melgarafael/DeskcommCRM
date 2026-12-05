@@ -74,6 +74,7 @@ export const RECURSOS_DO_CRON = [
   "historico",
   "agenda_google",
   "agenda_google_push",
+  "agenda_microsoft",
   "webhook_replay",
   "followup",
   "followup_silencio",
@@ -92,6 +93,7 @@ export const RECURSOS_DO_CRON = [
   "lembrete_de_agenda",
   "roteamento",
   "catalogo_do_feed",
+  "cadencias",
 ] as const;
 export type RecursoDoCron = (typeof RECURSOS_DO_CRON)[number];
 
@@ -246,6 +248,10 @@ select
         or (google_event_id is not null and google_conflict is null)
         or google_conflict -> 'resolution' is not null
   ) as agenda_google_push,
+  exists (
+    select 1 from calendar_connections
+     where status = 'healthy' and provider = 'microsoft_calendar'
+  ) as agenda_microsoft,
   (
     exists (
       select 1 from webhook_events_log
@@ -347,7 +353,11 @@ select
   ) as roteamento,
   exists (
     select 1 from catalog_feed_sources where ativo = true
-  ) as catalogo_do_feed
+  ) as catalogo_do_feed,
+  exists (
+    select 1 from modulos_instalados
+     where modulo = 'cadencias' and estado = 'ativo'
+  ) as cadencias
 `;
 
 type Retrato = { emUso: Record<RecursoDoCron, boolean>; ate: number };

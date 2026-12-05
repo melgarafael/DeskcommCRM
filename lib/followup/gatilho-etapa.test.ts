@@ -112,7 +112,10 @@ describe("aplicaGatilhoDeEtapa — o que NÃO dispara", () => {
     const reg = registro();
     const s = await aplicaGatilhoDeEtapa(
       { db: fakeDb({ pointers: [pointerArmado], registro: reg }), gateDb: fakeGate([]), clock: CLOCK },
-      evento({ event_type: "lead.created" }),
+      // `lead.created` deixou de ser "outro tipo": desde #5501 ele é o segundo
+      // evento deste motor (nascimento já na etapa). "Outro" passa a ser um
+      // fato de lead que não descreve etapa nenhuma.
+      evento({ event_type: "lead.won" }),
     );
     expect(s.matched).toBe(false);
     expect(reg.enrollments).toHaveLength(0);
@@ -149,6 +152,21 @@ describe("aplicaGatilhoDeEtapa — o que NÃO dispara", () => {
     expect(s.matched).toBe(true);
     expect(s.pointers_armados).toBe(0);
     expect(s.enrolled).toBe(0);
+  });
+
+  it("reordenar o cartão dentro da MESMA etapa (from == to) não inscreve, mesmo com fluxo armado nela", async () => {
+    const reg = registro();
+    const s = await aplicaGatilhoDeEtapa(
+      {
+        db: fakeDb({ pointers: [pointerArmado], registro: reg }),
+        gateDb: fakeGate([{ agentId: AGENT, pointerIds: [POINTER] }]),
+        clock: CLOCK,
+      },
+      evento({ payload: { from_stage_id: ETAPA_DESTINO, to_stage_id: ETAPA_DESTINO } }),
+    );
+    expect(s.matched).toBe(false);
+    expect(reg.contatoConsultado).toBe(0);
+    expect(reg.enrollments).toHaveLength(0);
   });
 
   it("sem fluxo armado, NÃO vai ao banco atrás do contato — a maioria dos movimentos de card cai aqui", async () => {
@@ -227,6 +245,7 @@ describe("aplicaGatilhoDeEtapa — o enrollment que nasce", () => {
         pointer_id: POINTER,
         version_id: VERSION,
         contact_id: CONTATO,
+        lead_id: NEGOCIO,
         current_node_id: "t1",
         agent_id: AGENT,
       },

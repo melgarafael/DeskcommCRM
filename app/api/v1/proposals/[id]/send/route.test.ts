@@ -4,6 +4,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MODELOS_BASE } from "@/lib/propostas/modelos/catalogo-base";
 
+// A imagem do item de catálogo passa por DOIS guards desde que o destino
+// RESOLVIDO passou a ser julgado: o textual (`assertSafeOutboundUrl`) e a
+// resolução de DNS (`assertDestinoResolvidoSeguro`, fail-closed em ENOTFOUND).
+// Sem dublê, o veredito deste arquivo dependeria da rede do runner — e o host
+// de fixture (`cdn`) nunca resolveria em lugar nenhum. O dublê fixa o DNS na
+// borda (mesmo padrão de `lib/propostas/pdf-da-proposta.ssrf.test.ts`): o
+// guard real continua sendo exercitado, só o resolvedor é determinístico.
+const dns = vi.hoisted(() => ({ porHost: new Map<string, string[]>() }));
+
+vi.mock("node:dns/promises", () => {
+  // Função comum (não `vi.fn`): `vi.resetAllMocks()` no `beforeEach` não pode
+  // apagar a implementação e devolver `undefined` para o guard.
+  const lookup = async (hostname: string) => {
+    const enderecos = dns.porHost.get(hostname);
+    if (!enderecos) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND" });
+    return enderecos.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+  };
+  // `default` é obrigatório: sem ele a coleta do arquivo inteiro quebra.
+  return { lookup, default: { lookup } };
+});
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mocks: Record<string, any> = vi.hoisted(() => ({
   requireRole: vi.fn(),
@@ -91,6 +112,8 @@ interface MundoOpts {
   agendamentoDeRetorno?: unknown;
   /** Proposta órfã — o negócio foi apagado (lead_id virou null, D10). */
   leadIdNulo?: boolean;
+  /** O negócio já tem venda registrada (`valor_pelas_vendas = true`, #5254). */
+  leadComVenda?: boolean;
 }
 
 interface Proposta {
@@ -356,9 +379,22 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
             }),
           }),
           update: (dados: unknown) => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            if ((dados as any).value_cents) leadValueCentsDepois = (dados as any).value_cents;
-            return { eq: () => ({ eq: async () => ({ error: null }) }) };
+            // O envio grava por `gravarValorDaPropostaNoNegocio`: a linha só casa
+            // quando o filtro `valor_pelas_vendas` bate com o negócio (#5254).
+            const filtros: Record<string, unknown> = {};
+            const cadeia = {
+              eq: (coluna: string, valor: unknown) => {
+                filtros[coluna] = valor;
+                return cadeia;
+              },
+              select: async () => {
+                const casou = filtros.valor_pelas_vendas === (opts.leadComVenda ?? false);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                if (casou && (dados as any).value_cents) leadValueCentsDepois = (dados as any).value_cents;
+                return { data: casou ? [{ id: LEAD_ID }] : [], error: null };
+              },
+            };
+            return cadeia;
           },
         };
       }
@@ -498,6 +534,11 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // O resolvedor de DNS começa o caso vazio; os hosts usados como "imagem
+  // pública válida" nas fixtures respondem com um IP público fixo.
+  dns.porHost.clear();
+  dns.porHost.set("cdn", ["8.8.8.8"]);
+  dns.porHost.set("cdn.exemplo.com", ["8.8.8.8"]);
 });
 
 describe("POST /api/v1/proposals/[id]/send", () => {
@@ -529,6 +570,18 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.propostaEnviada?.numero).toBe(42);
     expect(mundo.mensagemEnviada).toBe(true);
     expect(mundo.leadValueCentsDepois).toBe(mundo.propostaEnviada?.total_cents);
+  });
+
+  it("negócio com venda registrada: o envio não troca o valor nem registra proposal_value_changed (#5254)", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager", leadComVenda: true });
+    const res = await mundo.POST();
+    expect(res.status).toBe(200);
+    expect(mundo.propostaEnviada?.status).toBe("enviada");
+    expect(mundo.leadValueCentsDepois).toBeNull();
+    const chamadas = mocks.emitLeadActivity.mock.calls as Array<[unknown, { type: string }]>;
+    const tipos = chamadas.map(([, atividade]) => atividade.type);
+    expect(tipos).toContain("proposal_sent");
+    expect(tipos).not.toContain("proposal_value_changed");
   });
 
   it("ao enviar com sucesso, resolve o aviso de revisão com forcar: true", async () => {

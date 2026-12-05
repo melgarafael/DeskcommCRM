@@ -34,9 +34,10 @@ import { MODULOS_AINDA_NAO_LIGAVEIS, MODULOS_OPCIONAIS, MODULOS_OPCIONAIS_POR_FL
 import { moduloDoCatalogo } from "@/lib/modulos/catalogo";
 import { NAV_CATALOG, type NavMetadata } from "@/lib/navigation/catalogo";
 import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
+import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
+import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 
 /** Quem decide: o servidor inteiro, a empresa, cada agente, ou o arquivo do servidor. */
@@ -134,9 +135,17 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Comandas",
     oQueFaz: "A comanda do atendimento: itens, forma de pagamento, comissões e fidelidade.",
   },
+  catalogo_servicos: {
+    nome: "Catálogo de serviços",
+    oQueFaz: "Itens do catálogo que são serviço, com variações, prazo e sinal — e o agente responde com esses valores.",
+  },
   lista_de_espera: {
     nome: "Lista de espera da agenda",
     oQueFaz: "Quando um horário abre, a vaga é oferecida a uma pessoa por vez, entre quem aceitou ser avisado.",
+  },
+  amigo: {
+    nome: "Amigo (sistema de clínicas)",
+    oQueFaz: "A agenda passa a usar o sistema de clínicas Amigo: pacientes, vagas e consultas vêm de lá, e a IA marca pelo Amigo.",
   },
   ouvidoria: {
     nome: "Ouvidoria",
@@ -182,7 +191,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   },
   reservas_de_lugar: {
     nome: "Reservas de lugar",
-    oQueFaz: "A agenda reserva um lugar, como mesa, camarote ou quadra, com capacidade em pessoas.",
+    oQueFaz: "A agenda reserva um lugar, como sala, mesa, camarote ou quadra, com capacidade em pessoas, e a reserva escolhe qual lugar.",
   },
   link_de_pagamento: {
     nome: "Link de pagamento na conversa",
@@ -192,6 +201,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   canal_bot: {
     nome: "Robô de mensagens (@BotFather)",
     oQueFaz: "Cada empresa conecta em Conexões um robô criado no @BotFather, e as conversas privadas com ele chegam ao Inbox.",
+  },
+  canal_webchat: {
+    nome: "Chat no site",
+    oQueFaz: "Cada empresa cola um chat na página do próprio site, e as conversas que começam nele chegam ao Inbox.",
   },
   campanha_por_email: {
     nome: "Campanha por e-mail (em construção)",
@@ -208,6 +221,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Catálogo sincronizado por feed",
     oQueFaz:
       "O catálogo acompanha sozinho o feed que o sistema de estoque da revenda publica: a cada 2 horas cria, atualiza e desativa produtos, sem apagar nenhum.",
+  },
+  menu_de_atendimento: {
+    nome: "Menu de atendimento sem IA",
+    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.",
   },
 };
 
@@ -321,6 +338,17 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     href: "/admin/google",
     comoLigar: "Cadastre o app do Google na tela Google Agenda.",
     ler: peloServidor("google_agenda"),
+  },
+  {
+    id: "microsoft_agenda",
+    nome: "Agenda do Outlook",
+    oQueFaz: "Cada pessoa conecta a própria agenda do Outlook, e o horário ocupado lá não é oferecido aqui.",
+    nivel: "servidor",
+    padrao: "desligado",
+    quemDecide: "dono_do_servidor",
+    href: "/admin/microsoft",
+    comoLigar: "Cadastre o aplicativo da Microsoft na tela Agenda do Outlook.",
+    ler: peloServidor("microsoft_agenda"),
   },
   {
     id: "meta",
@@ -442,6 +470,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
     quemDecide: "manager",
     href: "/app/settings/atendimento",
     ler: peloSettings((s) => conversaFicaComQuemAtendeu(s)),
+  },
+  {
+    id: "assumir_preenche_carteira",
+    nome: "Assumir a conversa dá a carteira ao cliente sem dono",
+    oQueFaz: "Quem assume a conversa de um cliente sem carteira passa a ser o dono dele.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "manager",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => assumirPreencheCarteira(s)),
   },
   {
     id: "ia_volta_sozinha",
@@ -632,6 +670,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "admin",
     href: "/app/settings/security",
+  },
+  {
+    id: "bloqueio_de_chamadas",
+    nome: "Bloquear chamadas recebidas",
+    oQueFaz: "Recusa sozinha a ligação de voz que chega no WhatsApp dos números da empresa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/security",
+    ler: peloSettings(bloqueioDeChamadasLigado),
   },
   {
     id: "tronco_sip",

@@ -47,6 +47,14 @@ vi.mock("@/lib/supabase/admin", () => ({
   },
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(), isServiceRoleConfigured: () => false }));
+const entregarAoDonoDoHandoff = vi.fn(async (..._a: unknown[]) => ({
+  entregue: false,
+  motivo: "sem_configuracao",
+  descartes: [],
+}));
+vi.mock("@/lib/escalacao/destino-do-handoff", () => ({
+  entregarAoDonoDoHandoff: (...a: unknown[]) => entregarAoDonoDoHandoff(...a),
+}));
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
 
@@ -85,5 +93,49 @@ describe("triggerHandoff · gate de elegibilidade", () => {
     const r = await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "legado_pedido" });
     expect(avisarLeadDoCrm).toHaveBeenCalledOnce();
     expect(r.triggered).toBe(true);
+  });
+
+  it("motivo teto_do_visitante_anonimo é aceito pelo vocabulário da passagem", async () => {
+    // Se o motivo não estiver em MOTIVO_DA_PASSAGEM, o orchestrador não
+    // reconheceria o teto do visitante anônimo como motivo válido.
+    decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
+    const r = await triggerHandoff({
+      conversationId: CONV,
+      organizationId: ORG,
+      reason: "teto_do_visitante_anonimo",
+      origem: "teto_de_gasto",
+    });
+    expect(avisarLeadDoCrm).toHaveBeenCalledOnce();
+    expect(r.triggered).toBe(true);
+  });
+});
+
+/**
+ * #3804, item 3 de 04/11 — `pularEntregaAoDono` é o que deixa o `target_user_id`
+ * da ferramenta MCP vencer o dono configurado. Ignorar a flag aqui é o defeito
+ * original de volta: o dono recebe e o alvo pedido é descartado em silêncio.
+ */
+describe("triggerHandoff · entrega ao dono configurado", () => {
+  beforeEach(() => {
+    decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
+  });
+
+  it("sem a flag, a entrega ao dono é consultada", async () => {
+    const r = await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "mcp_externo" });
+    expect(r.triggered).toBe(true);
+    expect(entregarAoDonoDoHandoff).toHaveBeenCalledOnce();
+  });
+
+  it("com `pularEntregaAoDono`, a entrega NÃO roda e o desfecho volta nulo", async () => {
+    const r = await triggerHandoff({
+      conversationId: CONV,
+      organizationId: ORG,
+      reason: "requested_human",
+      origem: "mcp_externo",
+      pularEntregaAoDono: true,
+    });
+    expect(r.triggered).toBe(true);
+    expect(entregarAoDonoDoHandoff).not.toHaveBeenCalled();
+    expect(r.entrega).toBeNull();
   });
 });

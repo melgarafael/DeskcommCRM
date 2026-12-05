@@ -18,8 +18,10 @@
  *     resposta em `max_rows` (a lição da #2561: `.limit(10_000)` devolvia
  *     1.000 linhas caladas e o arquivo saía pela metade);
  *   - `Content-Type` próprio + `Content-Disposition: attachment;
- *     filename="contatos-YYYY-MM-DD.csv|vcf"` — o mesmo envelope do export de
- *     auditoria, com o prefixo do recurso.
+ *     filename="contatos-YYYY-MM-DD[-parcial].csv|vcf"` — o mesmo envelope do
+ *     export de auditoria, com o prefixo do recurso; `-parcial` quando o teto
+ *     corta a seleção (a tela baixa pelo navegador e não vê o
+ *     `X-Export-Truncado`).
  *
  * Nem um formato a mais: CSV é o que a própria tela importa (`lib/contacts/
  * csv.ts`), vCard é o que o celular importa e o produto já lê (#2712).
@@ -221,7 +223,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     status: 200,
     headers: {
       "Content-Type": formato === "csv" ? "text/csv; charset=utf-8" : "text/vcard; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${nomeDoArquivo(formato)}"`,
+      "Content-Disposition": `attachment; filename="${nomeDoArquivo(formato, new Date(), truncado)}"`,
       "Cache-Control": "no-store",
       "X-Request-Id": requestId,
       ...(truncado ? { "X-Export-Truncado": "true" } : {}),
