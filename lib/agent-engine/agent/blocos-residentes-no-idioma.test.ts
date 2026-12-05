@@ -11,7 +11,9 @@
  *   - `INTERESSE_EXTERNO_SYSTEM_BLOCK` (Spec 25, R5c) — o ensino de registrar o
  *     item do banco externo com `crm_create_lead`;
  *   - `BLOCO_DA_RESPOSTA_FALADA` (nota de voz da ElevenLabs) — o que manda o
- *     modelo escrever para ser ouvido.
+ *     modelo escrever para ser ouvido;
+ *   - `BLOCO_DO_AGENTE_DECIDE` (#4228) — o bloco do modo `agente_decide`, em que
+ *     o próprio modelo escolhe falar com `falar: true`.
  *
  * Com `organizations.locale = es`, `blocosNoIdioma` procura a chave no
  * dicionário, não acha e devolve a chave em português. O modelo lê um turno em
@@ -26,9 +28,17 @@ import { describe, expect, it } from "vitest";
 
 import { blocosNoIdioma } from "./idioma-do-turno";
 import { blocosDoSistemaDoTurno } from "./inbound-turn";
-import { BLOCO_DA_RESPOSTA_FALADA } from "./voz-do-turno";
+import {
+  BLOCO_DA_RESPOSTA_FALADA,
+  BLOCO_DO_AGENTE_DECIDE,
+  blocoDaRespostaFalada,
+  type VozResolvidaDoTurno,
+} from "./voz-do-turno";
 
 const FERRAMENTAS_COM_BANCO_EXTERNO = ["crm_consultar_receita", "crm_create_lead"];
+
+/** A voz resolvida que basta para o bloco do sistema (o texto não usa a chave). */
+const VOZ = { apiKey: "k", voiceId: "v1", formato: "mp3" as const } satisfies VozResolvidaDoTurno;
 
 /**
  * O prompt do agente em cada idioma. Mapa, e não uma comparação de igualdade
@@ -42,7 +52,10 @@ const PROMPT_DO_AGENTE: Record<"pt-BR" | "es", string> = {
 };
 
 /** O `system` do turno como ele sai para o modelo, no idioma pedido. */
-function systemDoTurno(idioma: "pt-BR" | "es"): string {
+function systemDoTurno(
+  idioma: "pt-BR" | "es",
+  blocoDaVoz: string | null = BLOCO_DA_RESPOSTA_FALADA,
+): string {
   const blocos = blocosDoSistemaDoTurno({
     promptDoAgente: PROMPT_DO_AGENTE[idioma],
     casosLigados: true,
@@ -50,7 +63,7 @@ function systemDoTurno(idioma: "pt-BR" | "es"): string {
     previewKind: "assisted",
     idioma,
     // O bloco da voz chega em português (é a chave); quem traduz é `blocosNoIdioma`.
-    blocoDaVoz: BLOCO_DA_RESPOSTA_FALADA,
+    blocoDaVoz,
   });
   return blocosNoIdioma(blocos, idioma).join("\n\n");
 }
@@ -74,10 +87,27 @@ describe("os blocos residentes do turno falam o idioma da organização (#4260)"
     expect(sistema).toContain("## Esta respuesta saldrá como NOTA DE VOZ");
   });
 
-  it("pt-BR: os dois blocos continuam o texto de hoje, byte a byte (controle)", () => {
+  it("es: o bloco do modo 'o agente decide' (ElevenLabs) também fala o idioma do turno", () => {
+    // O caminho REAL: o bloco nasce em `blocoDaRespostaFalada` e chega ao
+    // `system` pelo mesmo `blocosDoSistemaDoTurno` + `blocosNoIdioma`.
+    const sistema = systemDoTurno(
+      "es",
+      blocoDaRespostaFalada({ ...VOZ, agenteDecide: true }),
+    );
+    expect(
+      sistema,
+      "o bloco da escolha de voz vazou em português no turno em espanhol",
+    ).not.toContain("## Você decide se esta resposta sai como NOTA DE VOZ");
+    expect(sistema).toContain("## Tú decides si esta respuesta sale como NOTA DE VOZ");
+  });
+
+  it("pt-BR: os blocos continuam o texto de hoje, byte a byte (controle)", () => {
     const sistema = systemDoTurno("pt-BR");
     // A chave é o próprio português: `traduzir` devolve o texto intacto.
     expect(sistema).toContain("## Banco de dados externo — o cliente escolheu um item");
     expect(sistema).toContain(BLOCO_DA_RESPOSTA_FALADA);
+    expect(
+      systemDoTurno("pt-BR", blocoDaRespostaFalada({ ...VOZ, agenteDecide: true })),
+    ).toContain(BLOCO_DO_AGENTE_DECIDE);
   });
 });
