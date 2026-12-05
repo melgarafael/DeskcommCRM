@@ -5,6 +5,7 @@
 import type { EventHandler, HandlerResult } from "@/lib/event-log/dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisarSequenciaParada } from "@/lib/automation/parada-no-assistido";
+import { avisarOrigemObsoleta } from "@/lib/followup/aviso-de-origem-obsoleta";
 import { createSupabaseFollowupGateDb } from "@/lib/followup/agent-followup-gate";
 import {
   EVENTO_DE_LEAD_CRIADO,
@@ -34,6 +35,16 @@ export const followupGatilhoLeadHandler: EventHandler = {
           organizationId: row.organization_id,
           leadId: row.entity_id,
           quantas: summary.parados_no_assistido,
+        });
+      }
+      // #5545: mesmo buraco do irmão de etapa — o contador `origem_obsoleta`
+      // existia e ninguém via. O aviso é o MESMO, e por isso vive num módulo
+      // só: dois avisos parecidos divergiriam no primeiro ajuste de texto.
+      if (summary.skipped_stale_origin && row.entity_id) {
+        await avisarOrigemObsoleta(admin, {
+          organizationId: row.organization_id,
+          leadId: row.entity_id,
+          quantas: summary.skipped_stale_origin,
         });
       }
       return {
