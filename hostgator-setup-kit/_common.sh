@@ -1519,6 +1519,53 @@ build_local_permitido() {  # build_local_permitido <versão alvo>
   [ "$(veredito_das_imagens_da_release "${1:-}")" != "indisponivel" ]
 }
 
+# ── O `up -d` falhou com a imagem do app JÁ no disco: construir não conserta ─
+#
+# MEDIDO numa VPS x86_64 atualizando da 1.122.0 para a 1.136.0 (05/12/2026): as
+# imagens publicadas desceram inteiras, mas o Caddy recriado não conseguiu a
+# porta 443 (`failed to bind host port 0.0.0.0:443/tcp: address already in
+# use` — um `tailscale serve` a ocupava na interface da tailnet). O `up -d`
+# saiu com erro, o update.sh leu isso como "as imagens não servem para esta
+# VPS", anunciou um problema de ARQUITETURA e passou 15 minutos construindo as
+# três imagens na VPS. O app quebrou no `pnpm build`, o worker e o scheduler
+# ficaram rodando imagens feitas ali, e o CRM seguiu fora do ar porque a porta
+# continuava ocupada — nenhuma construção libera porta.
+#
+# A construção local só existe para quando a imagem do app NÃO chegou ao disco
+# (arquitetura sem manifest, tag ainda publicando, pacote privado: #1060/#1143).
+# Com ela presente, a causa da falha é outra — porta ocupada, dependência que
+# não ficou saudável, volume — e o caminho é parar e dizer qual. O gatilho
+# continua sendo o código de saída do `up -d`; o que se acrescenta é perguntar
+# ao DISCO, nunca ao texto do erro, se faltou imagem.
+#
+# → 0 = a imagem do app desta versão está no disco (não construa).
+imagem_do_app_no_disco() {
+  [ -n "${APP_IMAGE:-}" ] || return 1
+  docker image inspect "$APP_IMAGE" >/dev/null 2>&1
+}
+
+# Explica a falha de subida que NÃO é de imagem. A porta é a única causa que o
+# texto do Docker identifica com segurança (as duas formas que ele usa), e é a
+# que mais engana: o contêiner fica `Created`, o `docker ps` não mostra nada
+# rodando, e quem segura a porta é um processo de FORA do Docker. Por isso a
+# saída diz qual processo a ocupa (`ss -ltnp`), em vez de mandar procurar.
+explicar_falha_da_subida() {  # explicar_falha_da_subida <arquivo com a saída do up -d>
+  local saida="${1:-}" porta=""
+  if [ -f "$saida" ] && grep -qE 'address already in use|port is already allocated' "$saida"; then
+    porta="$(grep -oE '(:|0\.0\.0\.0:|\]:)[0-9]{2,5}(/tcp| failed| )' "$saida" | grep -oE '[0-9]{2,5}' | head -1 || true)"
+  fi
+  c_red "$(t "✖ A atualização não terminou: as imagens desta versão chegaram, mas um serviço não subiu.")"
+  c_ylw "$(t "  Não é problema de imagem nem de arquitetura — construir aqui não resolveria.")"
+  if [ -n "$porta" ]; then
+    c_ylw "$(t "  A porta {1} já está ocupada por outro programa deste servidor:" "$porta")"
+    ss -ltnp 2>/dev/null | awk -v p=":$porta" '$4 ~ p"$"' | grep -v docker-proxy | sed 's/^/    /' || true
+    c_ylw "$(t "  Libere a porta {1} (ou mude o outro programa para outra porta) e rode a atualização de novo." "$porta")"
+  else
+    c_ylw "$(t "  O motivo está logo acima, na saída do Docker.")"
+  fi
+  c_ylw "$(t "  A versão anterior volta sozinha no fim desta saída.")"
+}
+
 # ── As imagens da versão nova descem COM O CRM NO AR (#5580) ────────────────
 #
 # MEDIDO em duas VPS atualizando para a v1.132.0: ~3 min de CRM fora do ar, e o
@@ -1730,12 +1777,17 @@ conferir_config_do_proxy() {
 # e é justamente esse o caso em que a imagem nova recusa o arquivo do operador.
 # A lista vem do `config --services`, que só lista serviço de profile ativo
 # (nomear à mão ligaria profile desligado).
+#
+# A saída do `up -d` vai à tela e, quando quem chama define SAIDA_DO_UP, também a
+# esse arquivo: é de lá que `explicar_falha_da_subida` lê a porta ocupada.
 subir_o_parque() {
-  [ -n "${PROXY_RECUSA:-}" ] || { dc up -d; return; }
-  local servicos
-  servicos="$(dc config --services | grep -vx caddy)" || return 1
-  # shellcheck disable=SC2086  # um nome de serviço por palavra
-  dc up -d $servicos
+  local registro="${SAIDA_DO_UP:-/dev/null}" servicos=""
+  if [ -n "${PROXY_RECUSA:-}" ]; then
+    servicos="$(dc config --services | grep -vx caddy)" || return 1
+  fi
+  # shellcheck disable=SC2086  # um nome de serviço por palavra (vazio = todos)
+  dc up -d $servicos 2>&1 | tee "$registro"
+  return "${PIPESTATUS[0]}"
 }
 
 # Recria o Caddy, que lê o Caddyfile por bind mount de arquivo e por isso não
