@@ -2,11 +2,11 @@
  * GET /api/v1/contacts/[id]/para-a-agenda-do-celular — o contato da ficha vai
  * para a agenda do celular (#5011).
  *
- * ─── Por que um arquivo, e não o `PUT /contacts/{chatId}` do WAHA ───────────
+ * ─── Por que um arquivo, e não a escrita na agenda pelo transporte ─────────
  *
- * A issue sugeriu gravar direto na agenda pelo transporte (`PUT
- * /api/{session}/contacts/{chatId}`), que só funciona em contas que já
- * receberam a atualização do WhatsApp para gerenciar contatos. Enquanto o
+ * A issue sugeriu gravar direto na agenda pelo transporte (um PUT de contato
+ * por sessão), que só funciona em contas que já receberam a atualização do
+ * WhatsApp para gerenciar contatos. Enquanto o
  * número não tem essa atualização, o caminho não devolve NADA — e o produto não
  * tem como saber, antes do clique, se a conta está nela. O vCard é o formato
  * que Android e iOS importam de fábrica, não depende de atualização do
