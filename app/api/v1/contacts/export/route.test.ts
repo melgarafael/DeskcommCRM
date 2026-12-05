@@ -261,6 +261,25 @@ describe("o vCard", () => {
   });
 });
 
+describe("contact export download filenames", () => {
+  it.each(["csv", "vcf"])("marks a %s file as partial only if a contact was omitted", async (format) => {
+    const contacts = Array.from({ length: TETO_DO_EXPORT + 1 }, (_, i) => contato(i + 1));
+    const datedName = String.raw`^attachment; filename="contatos-\d{4}-\d{2}-\d{2}`;
+
+    devolvePaginas(contacts.slice(0, TETO_DO_EXPORT));
+    const complete = await chamar(`?formato=${format}`);
+    expect(complete.headers.get("Content-Disposition")).toMatch(
+      new RegExp(String.raw`${datedName}\.${format}"$`),
+    );
+
+    devolvePaginas(contacts);
+    const partial = await chamar(`?formato=${format}`);
+    expect(partial.headers.get("Content-Disposition")).toMatch(
+      new RegExp(String.raw`${datedName}-parcial\.${format}"$`),
+    );
+  });
+});
+
 describe("bordas", () => {
   it("formato desconhecido é 422 com a frase que ensina o certo", async () => {
     const res = await chamar("?formato=xlsx");

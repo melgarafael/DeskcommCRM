@@ -58,4 +58,16 @@ describe("detalhe da auditoria", () => {
     expect(screen.queryByText("Metadata")).toBeNull();
     expect(screen.queryByText("Request ID")).toBeNull();
   });
+
+  it("em português e espanhol, o bloco Actor aparece traduzido", () => {
+    renderDetail("pt-BR");
+    expect(screen.getByRole("heading", { name: "Quem fez" })).toBeInTheDocument();
+    expect(screen.queryByText("Actor")).toBeNull();
+
+    cleanup();
+
+    renderDetail("es");
+    expect(screen.getByRole("heading", { name: "Quién lo hizo" })).toBeInTheDocument();
+    expect(screen.queryByText("Actor")).toBeNull();
+  });
 });

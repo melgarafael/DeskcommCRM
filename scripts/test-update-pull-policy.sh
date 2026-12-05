@@ -20,7 +20,11 @@
 # A2. O MESMO `never`, sem atualização pedida (a tag instalada é a alvo): nada é
 #     puxado e o `never` do operador continua no `.env`. Sem este caso, "puxar
 #     sempre" passaria em A1 e ninguém notaria.
-# A4. Sabotagem: tirar a releitura dos `*_PULL_POLICY` derruba A1 (e só A1).
+# A4. Sabotagem: tirar o `APP_PULL_POLICY=always` do download antecipado
+#     (`baixar_imagens_da_versao`, #5580) devolve o `never` do `.env` ao pull
+#     do app e derruba A1 (e só A1). Até a #5580 o pull vinha DEPOIS de
+#     `gravar_imagens`, e quem o protegia era a releitura dos `*_PULL_POLICY`
+#     (`reexportar_pull_policies`) — que segue valendo para o `up -d`.
 #     O `diff` do fim prova que a cópia sabotada difere da original em UM
 #     arquivo, e que o resto continua byte a byte igual.
 #
@@ -249,8 +253,10 @@ caso_a1() {  # caso_a1 <kit> <raiz> → as provas são contadas nos contadores g
 
   igual "A1 · update.sh terminou com rc=0" 0 "$RC"
   contem "A1 · o pull do APP foi feito na versão alvo (1.122.0)" "app" "$log"
-  afirmar "A1 · o app foi BAIXADO com policy=missing" \
-    grep -qE 'pull  app +[^ ]*deskcommcrm:1\.122\.0 +policy=missing +→ BAIXADA' "$log"
+  # A política do pull é a do download antecipado (#5580), e não a do `.env`:
+  # o que se mede é que ela NÃO é o `never` herdado.
+  afirmar "A1 · o app foi BAIXADO na versão alvo (policy diferente de never)" \
+    grep -qE 'pull  app +[^ ]*deskcommcrm:1\.122\.0 +policy=(missing|always) +→ BAIXADA' "$log"
   negar "A1 · o app NÃO foi pulado (Skipped)" \
     grep -qE 'pull  app .*→ SKIPPED' "$log"
   afirmar "A1 · o .env ficou coerente com o que foi puxado (APP_IMAGE=1.122.0)" \
@@ -258,9 +264,9 @@ caso_a1() {  # caso_a1 <kit> <raiz> → as provas são contadas nos contadores g
   afirmar "A1 · o .env ficou coerente com o pull (APP_PULL_POLICY=missing)" \
     grep -qx "APP_PULL_POLICY=missing" "$proj/.env"
   afirmar "A1 · worker e scheduler também vieram (o sandbox mede o todo)" \
-    grep -qE 'pull  worker .*:1\.122\.0 +policy=missing +→ BAIXADA' "$log"
+    grep -qE 'pull  worker .*:1\.122\.0 +policy=(missing|always) +→ BAIXADA' "$log"
   afirmar "A1 · e o scheduler" \
-    grep -qE 'pull  scheduler .*:1\.122\.0 +policy=missing +→ BAIXADA' "$log"
+    grep -qE 'pull  scheduler .*:1\.122\.0 +policy=(missing|always) +→ BAIXADA' "$log"
   # O .env que ficou no disco, para quem lê o log não precisar abrir o sandbox:
   # é ele que o Compose usaria na PRÓXIMA execução.
   printf '      .env depois da atualização:\n'
@@ -303,13 +309,13 @@ caso_a2() {
 sabotar() {  # sabotar <kit novo> <original>
   local novo="$1" original="$2"
   cp -RL "$original" "$novo"
-  sed -i '/^  reexportar_pull_policies "\$envfile"$/d' "$novo/_common.sh"
+  sed -i 's/^\(    export APP_IMAGE="\${IMG_APP}:\${versao}"\) APP_PULL_POLICY=always$/\1/' "$novo/_common.sh"
   [ "$(diff -rq "$original" "$novo" | wc -l)" = 1 ] \
     || { echo "FATAL: a sabotagem mexeu em mais de um arquivo: $(diff -rq "$original" "$novo")" >&2; exit 1; }
   # A chamada TEM de ter saído — `sed` que não casa não muda nada, e o
   # "vermelho" seguinte seria o do kit consertado.
-  if grep -q 'reexportar_pull_policies "\$envfile"' "$novo/_common.sh"; then
-    echo "FATAL: a sabotagem não pegou (a chamada continua em _common.sh)" >&2
+  if grep -qE '^    export APP_IMAGE=.* APP_PULL_POLICY=always$' "$novo/_common.sh"; then
+    echo "FATAL: a sabotagem não pegou (o always do app continua em _common.sh)" >&2
     exit 1
   fi
   echo "  (_common.sh difere da original em exatamente 1 arquivo)"
@@ -328,25 +334,25 @@ echo
 
 if [ "$SABOTAGEM" != "0" ]; then
   echo "── A4 · sabotagem numa cópia do kit"
-  sabotar "$TMP/kit-reexportar" "$KIT"
+  sabotar "$TMP/kit-sem-always" "$KIT"
   # Cada rodada de sabotagem vai num SUBSHELL: as provas dela aparecem na tela
   # (é o vermelho que se quer ver), mas o veredito da sabotagem é o dela — o
   # contador do arquivo conta só as provas do kit consertado.
-  echo "   sem a releitura dos *_PULL_POLICY → A1 tem de cair, e só A1"
-  if ( caso_a1 "$TMP/kit-reexportar" "$TMP/s1a1" ); then
-    nao "A4 · A1 caiu sem a releitura" "A1 passou — a cerca de A1 não mede o conserto"
+  echo "   sem o always do app no download antecipado → A1 tem de cair, e só A1"
+  if ( caso_a1 "$TMP/kit-sem-always" "$TMP/s1a1" ); then
+    nao "A4 · A1 caiu sem o always" "A1 passou — a cerca de A1 não mede o conserto"
   else
-    ok "A4 · A1 caiu sem a releitura (o teste mede o conserto)"
+    ok "A4 · A1 caiu sem o always (o teste mede o conserto)"
   fi
-  if ( caso_a2 "$TMP/kit-reexportar" "$TMP/s1a2" ); then
-    ok "A4 · A2 continua passando sem a releitura (a sabotagem não virou 'sempre puxa')"
+  if ( caso_a2 "$TMP/kit-sem-always" "$TMP/s1a2" ); then
+    ok "A4 · A2 continua passando sem o always (a sabotagem não virou 'sempre puxa')"
   else
-    nao "A4 · A2 continua passando sem a releitura" "A2 caiu também — a sabotagem derrubou mais que A1"
+    nao "A4 · A2 continua passando sem o always" "A2 caiu também — a sabotagem derrubou mais que A1"
   fi
   echo
   echo "   restore: a cópia sabotada nunca foi a árvore de trabalho. Ela difere em:"
   printf '     '
-  { diff -rq "$KIT" "$TMP/kit-reexportar" 2>/dev/null || true; } | awk '{print $2}' | tr '\n' ' '
+  { diff -rq "$KIT" "$TMP/kit-sem-always" 2>/dev/null || true; } | awk '{print $2}' | tr '\n' ' '
   printf '\n'
   echo "   sha256 da árvore de trabalho (a que vai no PR):"
   ( cd "$KIT" && sha256sum update.sh _common.sh | sed 's/^/     /' )

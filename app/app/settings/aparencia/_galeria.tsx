@@ -9,7 +9,7 @@
  * NESTE navegador — o mesmo marcador que o layout de `/app` escreve a partir do
  * banco —, então o sistema inteiro em volta (menu, topo, fundo, cartões) já
  * aparece como ficaria. Nada é gravado até "Salvar"; sair da tela devolve o
- * marcador ao que está salvo. O CSS dos dez templates está na página
+ * marcador ao que está salvo. O CSS dos templates do catálogo está na página
  * (`page.tsx`), escopado pelo id, e só pinta o id que o marcador carregar.
  *
  * ── O modo claro/escuro é de cada pessoa ───────────────────────────────────
