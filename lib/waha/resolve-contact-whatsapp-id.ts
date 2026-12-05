@@ -204,3 +204,36 @@ export async function resolveCanonicalCusChatId(
   }
   return (resposta.conta && sendChatIdFromCheckResult(resposta.conta)) || chatId;
 }
+
+/**
+ * O telefone tem WhatsApp? Três respostas, porque elas pedem ações diferentes:
+ * - `sim`: alguma grafia (com e sem o nono dígito) existe — pode mandar;
+ * - `nao`: o WAHA respondeu e NENHUMA grafia existe — não mande: mensagem para
+ *   número sem WhatsApp volta como `ack_error` e é sinal forte de disparo em
+ *   massa para o WhatsApp (o que derruba o número que manda);
+ * - `incerto`: a consulta falhou — quem chama decide (a prospecção segue, como antes).
+ */
+export async function numeroTemWhatsapp(client: WahaClient, session: string, phone: string): Promise<"sim" | "nao" | "incerto"> {
+  const chave = `${session} ${phone.replace(/\D/g, "")}`;
+  const memo = _memoCheckExists.get(chave);
+  if (memo && Date.now() - memo.at < TTL_DO_MEMO_CHECK_EXISTS_MS) return "sim";
+  const tried = new Set<string>();
+  let falhou = false;
+  for (const variant of phoneLookupVariants(phone)) {
+    const digits = variant.replace(/\D/g, "");
+    if (!digits || tried.has(digits)) continue;
+    tried.add(digits);
+    try {
+      const r = await client.checkContactExists(session, digits);
+      if (r.numberExists && (sendChatIdFromCheckResult(r) || whatsappIdFromCheckResult(r))) {
+        if (_memoCheckExists.size >= TETO_DO_MEMO_CHECK_EXISTS) _memoCheckExists.delete(_memoCheckExists.keys().next().value!);
+        _memoCheckExists.set(chave, { at: Date.now(), r });
+        return "sim";
+      }
+    } catch {
+      falhou = true;
+    }
+  }
+  if (tried.size === 0) return "incerto";
+  return falhou ? "incerto" : "nao";
+}

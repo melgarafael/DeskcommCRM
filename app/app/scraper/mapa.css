@@ -1,0 +1,114 @@
+.azy-mapa {
+  background: var(--background);
+}
+
+/* O mapa claro do OpenStreetMap, invertido e puxado para o verde da marca. */
+.azy-mapa .leaflet-tile-pane {
+  filter: invert(1) grayscale(1) brightness(0.74) contrast(1.28) sepia(0.45) hue-rotate(38deg) saturate(1.7);
+}
+
+.azy-pino {
+  display: block;
+  width: 13px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--primary);
+  border: 1.5px solid var(--background);
+  transform: skewX(-22deg);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.55);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.azy-pino--sem-telefone {
+  background: var(--muted-foreground);
+}
+
+.leaflet-marker-icon:hover .azy-pino {
+  transform: skewX(-22deg) scale(1.3);
+}
+
+.azy-centro {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+  border: 3px solid var(--background);
+  filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.7));
+}
+
+.azy-mapa .leaflet-popup-content-wrapper,
+.azy-mapa .leaflet-popup-tip {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+.azy-mapa .leaflet-popup-content-wrapper {
+  border-radius: 12px;
+}
+
+.azy-mapa .leaflet-popup-content {
+  margin: 12px 14px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.azy-mapa .leaflet-popup-close-button {
+  color: var(--muted-foreground) !important;
+}
+
+.azy-popup__nome {
+  margin: 0 28px 2px 0;
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.azy-popup__linha {
+  margin: 0;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.azy-popup__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.azy-mapa .azy-popup__acoes a {
+  color: var(--primary);
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+
+.azy-mapa .leaflet-bar {
+  border: 0;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+}
+
+.azy-mapa .leaflet-bar a {
+  width: 38px;
+  height: 38px;
+  line-height: 38px;
+  background: var(--card);
+  color: var(--foreground);
+  border-bottom-color: var(--border);
+}
+
+.azy-mapa .leaflet-bar a:hover {
+  background: var(--muted);
+}
+
+.azy-mapa .leaflet-control-attribution {
+  background: rgb(10 12 10 / 0.8);
+  color: var(--muted-foreground);
+}
+
+.azy-mapa .leaflet-control-attribution a {
+  color: var(--primary);
+}

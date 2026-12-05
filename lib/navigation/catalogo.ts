@@ -409,6 +409,19 @@ export const NAV_CATALOG = [
     modulo: "cold_call",
   },
   {
+    // Busca de empresas por nicho e região, executada pela ponte (scripts/scraper-ponte.ts).
+    // A régua está em lib/scraper/regras.ts.
+    href: "/app/scraper",
+    label: "Scraper",
+    description: "Ache empresas por nicho e região e leve as melhores para o funil.",
+    icon: "MagnifyingGlass",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "agent",
+    // Módulo opcional da instalação, desligado por padrão.
+    modulo: "scraper",
+  },
+  {
     // ⚠️ Esta tela nasceu porque a FERRAMENTA já existia sem ela. O agente de IA
     // vinha com "procurar produto na loja" ligada por padrão, lendo uma tabela
     // que ninguém nunca preencheu — e o efeito não era silêncio: era o agente

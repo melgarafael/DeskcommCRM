@@ -51,7 +51,7 @@ import type pg from "pg";
 import { logger } from "@/lib/logger";
 
 /**
- * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias` e `catalogo_por_feed` ligam/desligam por uma linha em `platform_config`
+ * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `scraper`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias` e `catalogo_por_feed` ligam/desligam por uma linha em `platform_config`
  * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo` e `catalogo_servicos` são MÓDULOS DE TABELA (ADR-0002): a fonte da
  * verdade é `modulos_instalados`, escrita só por `fn_modulo_instalar` (`lib/modulos/service.ts`),
  * nunca por esta tela. Os dois mecanismos convivem na mesma lista porque é isso que
@@ -89,6 +89,7 @@ export const MODULOS_OPCIONAIS = [
   "conferir_whatsapp",
   "mcp_por_agente",
   "cold_call",
+  "scraper",
   "status_whatsapp",
   "painel_atendimento",
   "reservas_de_lugar",
@@ -134,6 +135,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "conferir_whatsapp",
   "mcp_por_agente",
   "cold_call",
+  "scraper",
   "status_whatsapp",
   "painel_atendimento",
   "reservas_de_lugar",
@@ -181,6 +183,7 @@ export const MODULOS_POR_EMPRESA = [
   "conferir_whatsapp",
   "mcp_por_agente",
   "cold_call",
+  "scraper",
   "catalogo_por_feed",
   "canal_webchat",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
@@ -234,6 +237,10 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // (régua do núcleo enxuto): quem não prospecta por telefone não carrega a tela
   // nem as rotas. Desligado, a porta some, a tela e as rotas respondem 404.
   cold_call: "MODULO_COLD_CALL",
+  // A busca de empresas por nicho e região (aba Scraper). Prospecção ativa é coisa
+  // de nicho e depende de uma ponte fora do app (`scripts/scraper-ponte.ts`).
+  // Desligado, a porta some, a tela e as rotas respondem 404.
+  scraper: "MODULO_SCRAPER",
   // #3397: publicar Status por token é peça de marketing de quem integra outro
   // sistema, não atendimento (régua do núcleo enxuto). O contrato do canal fica
   // no núcleo; a porta é a ferramenta MCP, e desligada ela não é oferecida.

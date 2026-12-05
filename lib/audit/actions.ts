@@ -37,6 +37,7 @@ export const AUDIT_ACTIONS = [
   "amigo.synced",
   "cold_call.result",
   "cold_call.script_updated",
+  "scraper.search_requested",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
   "auth.login_success",

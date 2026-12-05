@@ -361,6 +361,13 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
       "Ligado, cada empresa ganha no CRM a tela Cold Call: um funil próprio, a importação da lista e a ligação para um lead por vez, pelo canal de voz quando ele está pareado ou pelo discador do aparelho. Quem pediu para não ser incomodado, contato pessoal e contato anonimizado não recebem ligação. Desligado, a tela e o menu somem.",
   },
   {
+    modulo: "scraper",
+    id: "modulo-scraper",
+    rotulo: "Scraper (busca de empresas)",
+    descricao:
+      "Ligado, cada empresa ganha no CRM a tela Scraper: busca empresas por nicho e região no Google Maps (pelo programa de busca local ou pela Serper), mostra telefone, site, redes e e-mail de cada uma e leva as escolhidas para um funil. Nenhuma mensagem sai sozinha. A busca é executada pela ponte (scripts/scraper-ponte.ts), que roda fora do app. Desligado, a tela e o menu somem.",
+  },
+  {
     modulo: "status_whatsapp",
     id: "modulo-status-whatsapp",
     rotulo: "Status do WhatsApp por integração",
