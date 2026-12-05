@@ -112,7 +112,10 @@ describe("aplicaGatilhoDeEtapa — o que NÃO dispara", () => {
     const reg = registro();
     const s = await aplicaGatilhoDeEtapa(
       { db: fakeDb({ pointers: [pointerArmado], registro: reg }), gateDb: fakeGate([]), clock: CLOCK },
-      evento({ event_type: "lead.created" }),
+      // `lead.created` deixou de ser "outro tipo": desde #5501 ele é o segundo
+      // evento deste motor (nascimento já na etapa). "Outro" passa a ser um
+      // fato de lead que não descreve etapa nenhuma.
+      evento({ event_type: "lead.won" }),
     );
     expect(s.matched).toBe(false);
     expect(reg.enrollments).toHaveLength(0);

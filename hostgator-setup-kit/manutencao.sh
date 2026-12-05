@@ -91,6 +91,10 @@ manutencao_sobe() {
     # Sem dominio nao ha rota possivel. Calar aqui e melhor que subir um
     # conteiner que nunca sera alcancado e que alguem tera de limpar a mao.
     [ -n "$dom" ] || return 0
+    # O nome da rota acompanha o do app (docker-compose.traefik.yml) —
+    # TRAEFIK_ROTA, senão o nome do projeto —, para duas instalações na mesma
+    # VPS não disputarem a mesma rota de manutenção.
+    local rota="${TRAEFIK_ROTA:-$(nome_do_projeto_atual)}"
     args+=(
       --network "$rede"
       --label "traefik.enable=true"
@@ -98,19 +102,19 @@ manutencao_sobe() {
       # Prioridade 500: acima de qualquer regra `Host(...)` (a prioridade padrao
       # do Traefik e o TAMANHO da regra) e abaixo do 1000 do bloqueio do webhook
       # global do WAHA, que continua tendo de barrar durante a atualizacao.
-      --label "traefik.http.routers.deskcomm-manutencao.rule=Host(\`$dom\`)"
-      --label "traefik.http.routers.deskcomm-manutencao.entrypoints=$ep"
-      --label "traefik.http.routers.deskcomm-manutencao.tls.certresolver=$cr"
-      --label "traefik.http.routers.deskcomm-manutencao.priority=500"
-      --label "traefik.http.routers.deskcomm-manutencao.service=deskcomm-manutencao"
+      --label "traefik.http.routers.${rota}-manutencao.rule=Host(\`$dom\`)"
+      --label "traefik.http.routers.${rota}-manutencao.entrypoints=$ep"
+      --label "traefik.http.routers.${rota}-manutencao.tls.certresolver=$cr"
+      --label "traefik.http.routers.${rota}-manutencao.priority=500"
+      --label "traefik.http.routers.${rota}-manutencao.service=${rota}-manutencao"
       # O redirecionamento http→https vive nos labels do APP, e o app esta
       # parado — o Traefik so enxerga conteiner em execucao, entao aquela regra
       # some junto. Por isso o aviso atende nas duas portas em vez de redirecionar.
-      --label "traefik.http.routers.deskcomm-manutencao-http.rule=Host(\`$dom\`)"
-      --label "traefik.http.routers.deskcomm-manutencao-http.entrypoints=$ep_http"
-      --label "traefik.http.routers.deskcomm-manutencao-http.priority=500"
-      --label "traefik.http.routers.deskcomm-manutencao-http.service=deskcomm-manutencao"
-      --label "traefik.http.services.deskcomm-manutencao.loadbalancer.server.port=3000"
+      --label "traefik.http.routers.${rota}-manutencao-http.rule=Host(\`$dom\`)"
+      --label "traefik.http.routers.${rota}-manutencao-http.entrypoints=$ep_http"
+      --label "traefik.http.routers.${rota}-manutencao-http.priority=500"
+      --label "traefik.http.routers.${rota}-manutencao-http.service=${rota}-manutencao"
+      --label "traefik.http.services.${rota}-manutencao.loadbalancer.server.port=3000"
     )
   else
     args+=(--network "$(nome_do_projeto_atual)_internal")
