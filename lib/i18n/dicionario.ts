@@ -21858,6 +21858,16 @@ export const DICIONARIO: Traducoes = {
   "A ação precisa de um setor de destino: só uma pessoa pode deixar a conversa sem setor.": { es: "La acción necesita un sector de destino: solo una persona puede dejar la conversación sin sector." },
   "Não foi possível gravar o setor da conversa. Tente de novo; se persistir, veja o log da automação.": { es: "No fue posible guardar el sector de la conversación. Inténtalo de nuevo; si persiste, revisa el log de la automatización." },
   "Os setores de atendimento estão desligados nesta instalação. Nada mudou.": { es: "Los sectores de atención están desactivados en esta instalación. Nada cambió." },
+  // #5619 — a ação `archive_conversation`: o rótulo, a descrição da caixa e os
+  // dois motivos de pulo (aba Atividade). A frase do formulário diz os DOIS
+  // lados do contrato: a conversa sai da Fila/Todas e o card NÃO muda de etapa.
+  "Arquivar a conversa do cliente (o negócio não muda de etapa)": { es: "Archivar la conversación del cliente (el negocio no cambia de etapa)" },
+  "Arquivar conversa": { es: "Archivar conversación" },
+  "Arquivar a conversa do cliente": { es: "Archivar la conversación del cliente" },
+  "A conversa do contato vai para Arquivadas e sai da Fila e de Todas. A etapa do negócio não muda. Se o cliente escrever de novo, a conversa volta.": { es: "La conversación del contacto pasa a Archivadas y sale de la Cola y de Todas. La etapa del negocio no cambia. Si el cliente vuelve a escribir, la conversación vuelve." },
+  "Conversa do cliente vai para Arquivadas": { es: "La conversación del cliente pasa a Archivadas" },
+  "A conversa não foi arquivada: o contato deste evento não tem conversa em andamento. Nada mudou.": { es: "La conversación no se archivó: el contacto de este evento no tiene conversación en curso. Nada cambió." },
+  "A conversa já estava em Arquivadas. Nada mudou e nenhum rastro novo foi gravado.": { es: "La conversación ya estaba en Archivadas. Nada cambió y no se guardó ningún rastro nuevo." },
   // #3881 — o desfecho da ação na Atividade (`detail.explicacao`) e o 409 da rota.
   "A conversa foi classificada no setor da regra.": { es: "La conversación fue clasificada en el sector de la regla." },
   "A conversa já estava neste setor — nada mudou.": { es: "La conversación ya estaba en este sector — nada cambió." },

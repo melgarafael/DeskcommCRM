@@ -239,6 +239,11 @@ export function tabToFilter(
       // marcar alguém.
       return { pessoais: true };
     case "all":
+      // #5619 — a aba Todas é o fluxo VIVO, não o arquivo. A conversa dada como
+      // perdida e arquivada pela automação some daqui e fica em "Arquivadas"
+      // (com o botão Reabrir). `exclude_finished` não serve: ele esconderia
+      // também as fechadas, que continuam sendo histórico de atendimento.
+      return { exclude_archived: true };
     default:
       return {};
   }
