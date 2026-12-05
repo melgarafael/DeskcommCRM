@@ -312,3 +312,24 @@ describe("conversasVisiveisDosCasos pergunta ao banco quem vê o quê", () => {
     expect(consultas.map((c) => c.tabela)).not.toContain("conversations");
   });
 });
+
+it("separa o caso técnico do caso comum na mesma conversa e no contador", async () => {
+  const { cliente } = bancoFake({
+    agent_cases: [
+      { ...casoFixture(CASO_MEU, CONV_MINHA, "Contato"), somente_admin: false },
+      { ...casoFixture(CASO_ALHEIO, CONV_MINHA, "Contato"), somente_admin: true },
+    ],
+    agent_case_events: [],
+  });
+  const opcoes = { visiveisPara: [CONV_MINHA], incluirAdministrativos: false };
+  const atendente = await listarChamados(cliente, ORG, { estado: "abertos", ...opcoes });
+  expect(atendente.chamados.map((caso) => caso.id)).toEqual([CASO_MEU]);
+  expect(atendente.abertos).toBe(1);
+  expect(await lerChamado(cliente, ORG, CASO_ALHEIO, opcoes)).toBeNull();
+  const admin = await listarChamados(cliente, ORG, {
+    estado: "abertos",
+    ...opcoes,
+    incluirAdministrativos: true,
+  });
+  expect(admin.abertos).toBe(2);
+});

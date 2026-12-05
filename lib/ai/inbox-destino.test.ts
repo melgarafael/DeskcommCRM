@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { KIND_LABEL } from "./agent-inbox-copy";
-import { POLITICAS_DE_AVISO, REFERENCIAS_DE_AVISO, resolverDestinosDosAvisos } from "./inbox-destino";
+import { POLITICAS_DE_AVISO, REFERENCIAS_DE_AVISO, avisoVisivelPara, resolverDestinosDosAvisos } from "./inbox-destino";
 import { DICIONARIO } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
@@ -241,4 +241,21 @@ it('reparo do agente legado tem destino tipado somente para admin e entidade vis
  }
  const [foreign]=await resolverDestinosDosAvisos(leitor([]).client,ORG,'admin',[item]);
  expect(foreign?.destination.estado).toBe('indisponivel');
+});
+
+describe("avisoVisivelPara", () => {
+  const escopoPessoal = `para_user_id.is.null,para_user_id.eq.${ID}`;
+
+  it("preserva o destinatário pessoal para administradores", () => {
+    expect(avisoVisivelPara(ID, "admin")).toBe(escopoPessoal);
+  });
+
+  it.each(["agent", "ai_operator", "manager"] as const)(
+    "limita os avisos para o papel %s sem mudar o escopo pessoal",
+    (papel) => {
+      expect(avisoVisivelPara(ID, papel)).toBe(
+        `and(somente_admin.eq.false,or(${escopoPessoal}))`,
+      );
+    },
+  );
 });

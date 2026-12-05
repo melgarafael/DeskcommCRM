@@ -59,6 +59,7 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
     chamado = await lerChamado(createAdminClient(), org.orgId, id, {
       visiveisPara,
       contatoSeparado: authz.via === "token",
+      incluirAdministrativos: authz.via === "token" || authz.papelDaSessao === "admin",
     });
   } catch (erro) {
     // Mesma correção da lista (ver o `catch` de `app/api/v1/ai/cases/route.ts`):

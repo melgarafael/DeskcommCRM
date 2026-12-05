@@ -350,6 +350,7 @@ export async function listarChamados(
     visiveisPara: ConversasVisiveis;
     /** Ramo do token: sem embed, contato juntado por consulta própria da organização. */
     contatoSeparado?: boolean;
+    incluirAdministrativos?: boolean;
   },
 ): Promise<ResultadoDaLista> {
   const estados = opts.estado === "abertos" ? ESTADOS_ABERTOS : ESTADOS_FECHADOS;
@@ -358,22 +359,26 @@ export async function listarChamados(
   // contagens dos lotes sem contar um caso duas vezes.
   const conversas = recortado === null ? null : [...new Set(recortado)];
 
-  const daLista = () =>
-    supabase
+  const daLista = () => {
+    const consulta = supabase
       .from("agent_cases")
       .select(opts.contatoSeparado ? COLUNAS_LISTA_SEM_EMBED : COLUNAS_LISTA)
       .eq("organization_id", organizationId)
       .in("status", estados as unknown as string[]);
+    return opts.incluirAdministrativos === false ? consulta.eq("somente_admin", false) : consulta;
+  };
 
   // O contador recebe o MESMO recorte: ele é o crachá da navegação, e dizer
   // "2 em aberto" sobre uma lista de um manda a pessoa procurar um caso que ela
   // nunca vai achar.
-  const daContagem = () =>
-    supabase
+  const daContagem = () => {
+    const consulta = supabase
       .from("agent_cases")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .in("status", ESTADOS_ABERTOS as unknown as string[]);
+    return opts.incluirAdministrativos === false ? consulta.eq("somente_admin", false) : consulta;
+  };
 
   let data: unknown[];
   let abertos: number;
@@ -431,18 +436,19 @@ export async function lerChamado(
   supabase: SupabaseClient,
   organizationId: string,
   caseId: string,
-  opts: { visiveisPara: ConversasVisiveis; contatoSeparado?: boolean },
+  opts: { visiveisPara: ConversasVisiveis; contatoSeparado?: boolean; incluirAdministrativos?: boolean },
 ): Promise<ChamadoDetalhado | null> {
   // `opts?` embora o tipo o exija: quem esquecer o argumento inteiro tem de
   // cair na mensagem de `recorte`, não num "cannot read properties of
   // undefined" que não diz a quem ler o log o que faltou declarar.
   const conversas = recorte(opts?.visiveisPara);
 
-  const consulta = supabase
+  const caso = supabase
     .from("agent_cases")
     .select(opts?.contatoSeparado ? COLUNAS_DETALHE_SEM_EMBED : COLUNAS_DETALHE)
     .eq("id", caseId)
     .eq("organization_id", organizationId);
+  const consulta = opts.incluirAdministrativos === false ? caso.eq("somente_admin", false) : caso;
   const { data: caseRow, error: caseErr } = await (conversas === null
     ? consulta
     : consulta.in("conversation_id", conversas)
