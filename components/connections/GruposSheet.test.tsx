@@ -11,6 +11,8 @@ const resposta = (data: unknown, status = 200) =>
   Promise.resolve(
     new Response(JSON.stringify(status < 400 ? { data } : { error: data }), { status }),
   );
+const respostaComMeta = (data: unknown, meta: unknown) =>
+  Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }));
 
 describe("GruposSheet", () => {
   it("lista os grupos com o estado de cada um", async () => {
@@ -105,10 +107,37 @@ describe("GruposSheet", () => {
     expect(await screen.findByText("Nenhum grupo encontrado")).toBeInTheDocument();
   });
 
-  it("mostra 'Nenhum grupo encontrado' quando a lista do WhatsApp vem vazia", async () => {
+  it("lista vazia sem causa declarada mostra 'Nenhum grupo encontrado'", async () => {
     fetchMock.mockReturnValueOnce(resposta([]));
     render(<GruposSheet channelId="s1" onClose={() => {}} />);
     expect(await screen.findByText("Nenhum grupo encontrado")).toBeInTheDocument();
+  });
+
+  it("#5365: lista vazia com causa declarada diz que ignore.groups está ligado e como consertar", async () => {
+    fetchMock.mockReturnValueOnce(
+      respostaComMeta([], {
+        causa: {
+          codigo: "ignore_groups_ligado",
+          mensagem:
+            "A sessão deste número está com ignore.groups ligado no canal: os grupos não são lidos. Não é que o número não esteja em grupo nenhum.",
+          passos: [
+            'No painel do canal, abra a sessão deste número e desligue "ignorar grupos" (ignore.groups = false).',
+            "Reinicie a sessão para o canal reler a configuração.",
+            'Volte aqui e clique em "Atualizar lista".',
+          ],
+          doc: "docs/grupos-vazio-ignore-groups.md",
+        },
+      }),
+    );
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    expect(await screen.findByText(/ignore\.groups ligado/)).toBeInTheDocument();
+    // Não pode voltar a culpar o número quando a causa é conhecida.
+    expect(screen.queryByText("Nenhum grupo encontrado")).not.toBeInTheDocument();
+    // O caminho do doc aparece como texto: link relativo apontaria para a rota
+    // da própria tela, e o host de quem hospeda o código não embarca (#266).
+    expect(
+      screen.getByText("docs/grupos-vazio-ignore-groups.md"),
+    ).toBeInTheDocument();
   });
 
   it("mostra o contador de grupos ligados", async () => {

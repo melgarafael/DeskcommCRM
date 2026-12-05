@@ -376,6 +376,7 @@ export const DICIONARIO: Traducoes = {
   "Cold Call": { es: "Cold Call" },
   "Cold Calls": { es: "Cold Calls" },
   "Como configurar": { es: "Cómo configurar" },
+  "Como consertar (passo a passo)": { es: "Cómo repararlo (paso a paso)" },
   "Como deixar o Cold Call funcionando": { es: "Cómo dejar el Cold Call funcionando" },
   "Conecte o canal de voz": { es: "Conecta el canal de voz" },
   "Contato Informações": { es: "Información del contacto" },

@@ -97,6 +97,15 @@ export interface DepsDeGrupos {
   db: GruposDb;
   listGroups(provider: ChannelProvider, sessionRef: string): Promise<ChannelGroup[]>;
   /**
+   * O filtro da sessão, só leitura (#5365). Opcional porque nem todo canal
+   * expõe config; ausente = "não sei", e "não sei" não vira causa declarada.
+   * Pode lançar/rejeitar: quem chama trata como `null`.
+   */
+  lerFiltroDeGrupos?(
+    provider: ChannelProvider,
+    sessionRef: string,
+  ): Promise<{ ignoreGroups: boolean; storeEnabled: boolean } | null>;
+  /**
    * PODE LANÇAR (timeout/rede) mesmo declarando `Promise<boolean>` — o contrato
    * é "eu tento" e a exceção é um resultado, não um bug de tipo. Quem chama
    * (`alternarGrupo`) trata a exceção exatamente como `false`: nada fica ligado
@@ -121,11 +130,45 @@ async function sessaoComGrupos(deps: DepsDeGrupos, org: string, sessionId: strin
   return s;
 }
 
-export async function listarGruposDoNumero(
+/** O que a rota declara quando a lista vem vazia e a sessão explica o vazio. */
+export interface CausaDoVazioDeGrupos {
+  codigo: "ignore_groups_ligado";
+  mensagem: string;
+  passos: string[];
+  doc: string;
+}
+
+/**
+ * O conserto é do CLIENTE, no canal — o CRM não desliga `ignore.groups` por
+ * conta própria: esse filtro decide se o número recebe mensagem de grupo, e
+ * mudá-lo sem ninguém pedir trocaria um vazio explicado por um fluxo de
+ * mensagem que não foi autorizado. O passo a passo está no doc.
+ *
+ * O endereço é o CAMINHO dentro do repositório, não uma URL absoluta: o host
+ * de quem hospeda o código não viaja no bundle (catraca de host de terceiro,
+ * `tests/unit/branding.test.ts` — o #266 foi exatamente um endereço de fora
+ * que embarcou na imagem). Quem mostra o caminho é a tela; a instalação que
+ * publica o doc num endereço próprio pode mandar a URL em `doc` pelo `meta`.
+ */
+export const DOC_DO_CONSERTO_DE_GRUPOS = "docs/grupos-vazio-ignore-groups.md";
+
+const CAUSA_IGNORE_GROUPS: CausaDoVazioDeGrupos = {
+  codigo: "ignore_groups_ligado",
+  mensagem:
+    "A sessão deste número está com ignore.groups ligado no canal: os grupos não são lidos. Não é que o número não esteja em grupo nenhum.",
+  passos: [
+    'No painel do canal, abra a sessão deste número e desligue "ignorar grupos" (ignore.groups = false).',
+    "Reinicie a sessão para o canal reler a configuração.",
+    'Volte aqui e clique em "Atualizar lista".',
+  ],
+  doc: DOC_DO_CONSERTO_DE_GRUPOS,
+};
+
+async function montarListaDeGrupos(
   deps: DepsDeGrupos,
   e: { organizationId: string; channelSessionId: string },
+  s: Awaited<ReturnType<typeof sessaoComGrupos>>,
 ): Promise<GrupoDoNumero[]> {
-  const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
   const [doCanal, gravados] = await Promise.all([
     deps.listGroups(s.provider, s.sessionRef),
     deps.db.listarLinhas(e.organizationId, e.channelSessionId),
@@ -162,6 +205,35 @@ export async function listarGruposDoNumero(
       iaResponde: l.ia_responde === true,
     }));
   return [...daLista, ...orfaos];
+}
+
+export async function listarGruposDoNumero(
+  deps: DepsDeGrupos,
+  e: { organizationId: string; channelSessionId: string },
+): Promise<GrupoDoNumero[]> {
+  const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
+  return montarListaDeGrupos(deps, e, s);
+}
+
+/**
+ * A lista + a CAUSA do vazio, quando a causa é conhecida.
+ *
+ * A tela não pode concluir "este número não está em grupo nenhum" a partir de
+ * uma lista vazia: com `ignore.groups` ligado o canal devolve vazio mesmo com o
+ * número em grupos (#5365). Aqui a causa é LIDA da sessão; se a leitura falhar
+ * (`null`), não se declara nada — o vazio continua vazio, sem culpado inventado.
+ */
+export async function listarGruposComCausa(
+  deps: DepsDeGrupos,
+  e: { organizationId: string; channelSessionId: string },
+): Promise<{ grupos: GrupoDoNumero[]; causa: CausaDoVazioDeGrupos | null }> {
+  const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
+  const grupos = await montarListaDeGrupos(deps, e, s);
+  const lerFiltro = deps.lerFiltroDeGrupos;
+  if (grupos.length > 0 || !lerFiltro) return { grupos, causa: null };
+  const estado = await lerFiltro(s.provider, s.sessionRef).catch(() => null);
+  if (estado?.ignoreGroups !== true) return { grupos, causa: null };
+  return { grupos, causa: { ...CAUSA_IGNORE_GROUPS, passos: [...CAUSA_IGNORE_GROUPS.passos] } };
 }
 
 /**
@@ -426,6 +498,10 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
     async setGroupIntake(provider, sessionRef, receive) {
       const adapter = getAdapter(provider);
       return adapter.setGroupIntake ? adapter.setGroupIntake({ sessionRef, receive }) : false;
+    },
+    async lerFiltroDeGrupos(provider, sessionRef) {
+      const adapter = getAdapter(provider);
+      return adapter.lerFiltroDeGrupos ? adapter.lerFiltroDeGrupos({ sessionRef }) : null;
     },
     async audit(entry) {
       await auditReal({
