@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 describe("#4325 — contagens com a aba do navegador oculta", () => {
-  it("CONTROLE: visível, o intervalo continua de 30 s (2 requisições por minuto)", async () => {
+  it("CONTROLE: visível, o relógio é só a rede de segurança (1 requisição por 5 min)", async () => {
     const { unmount } = montar();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -81,9 +81,12 @@ describe("#4325 — contagens com a aba do navegador oculta", () => {
     expect(h.get).toHaveBeenCalledTimes(1); // a primeira carga
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
     });
-    // 1 (carga) + 2 (30 s e 60 s) — o polling que a tela já tinha, preservado.
+    // #4325 (terceira fatia): 1 (carga) + 2 (5 min e 10 min). O relógio de 30 s
+    // deixou de ser o motor: quem atualiza o badge é o evento de
+    // `conversations` (ver `contagens-seguem-o-evento.test.tsx`), e a tela
+    // parada só é ressincronizada pela rede de segurança a cada 5 minutos.
     expect(h.get).toHaveBeenCalledTimes(3);
     unmount();
   });
@@ -110,7 +113,7 @@ describe("#4325 — contagens com a aba do navegador oculta", () => {
     unmount();
   });
 
-  it("ao voltar para a aba, nada sai na hora e a próxima contagem chega aos 30 s", async () => {
+  it("ao voltar para a aba, nada sai na hora e a próxima contagem chega aos 5 min", async () => {
     const { unmount } = montar();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -128,10 +131,10 @@ describe("#4325 — contagens com a aba do navegador oculta", () => {
     });
 
     // Nenhuma chamada na hora: `refetchOnWindowFocus` é `false` no cliente da
-    // produção, e a volta só rearma o intervalo.
+    // produção, e a volta só rearma o relógio de segurança.
     expect(h.get.mock.calls.length).toBe(antesDeVoltar);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(300_000);
     });
     expect(h.get.mock.calls.length).toBe(antesDeVoltar + 1);
     unmount();
