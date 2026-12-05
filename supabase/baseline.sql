@@ -96157,6 +96157,18 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
+-- ---- mensagem do Meet no tipo de agendamento (migration 5062) ----
+-- A entrega do link e a remarcação deixam de usar frase fixa no TypeScript.
+-- NULL = a frase de fábrica, o comportamento anterior; nenhum backfill.
+alter table public.calendar_event_types
+  add column if not exists meeting_delivery_body text,
+  add column if not exists meeting_rescheduled_body text;
+
+comment on column public.calendar_event_types.meeting_delivery_body is
+  'Texto da entrega do link do Meet (primeiro envio). NULL = a frase de fábrica. Variáveis {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.';
+comment on column public.calendar_event_types.meeting_rescheduled_body is
+  'Texto da entrega do link do Meet quando o horário muda. NULL = a frase de remarcação de fábrica. Variáveis {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

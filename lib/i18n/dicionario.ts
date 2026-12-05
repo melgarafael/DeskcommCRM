@@ -13261,6 +13261,12 @@ export const DICIONARIO: Traducoes = {
   "A mensagem do lembrete cabe em 1000 caracteres.": {
     es: "El mensaje del recordatorio puede tener hasta 1000 caracteres.",
   },
+  "A mensagem do link do Meet cabe em 1000 caracteres.": {
+    es: "El mensaje del enlace de Meet puede tener hasta 1000 caracteres.",
+  },
+  "A mensagem da remarcação cabe em 1000 caracteres.": {
+    es: "El mensaje de la reprogramación puede tener hasta 1000 caracteres.",
+  },
   "No máximo 20 lembretes adicionais por tipo.": {
     es: "Como máximo 20 recordatorios adicionales por tipo.",
   },
