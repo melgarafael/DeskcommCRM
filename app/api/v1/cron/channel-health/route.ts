@@ -17,10 +17,13 @@
  *
  * ─── O que ele NÃO faz ─────────────────────────────────────────────────────
  *
- * Não reinicia sessão. Religar sozinho uma conexão que caiu por bloqueio da
- * plataforma é a receita para transformar uma suspensão temporária em definitiva
- * — e reconectar exige, com frequência, um humano com o celular na mão. O vigia
- * informa; a decisão é de quem lê.
+ * Não reinicia sessão derrubada pela plataforma (`FAILED`/`SCAN_QR_CODE`);
+ * reinicia só a sessão que diz `WORKING` e está muda (#5557). Religar sozinho
+ * uma conexão que caiu por bloqueio da plataforma é a receita para transformar
+ * uma suspensão temporária em definitiva — e reconectar exige, com frequência,
+ * um humano com o celular na mão. A exceção é a sessão que AFIRMA estar
+ * conectada, tem envio sem ack e não recebe entrada: aí o transporte está vivo
+ * e o canal é que ficou mudo; o restart do transporte não desloga nem pede QR.
  *
  * ─── E o watchdog do worker, que RELIGA? ───────────────────────────────────
  *
@@ -59,6 +62,7 @@ import {
   sincronizarSaudeDaConexao,
 } from "@/lib/channels/health";
 import { restartsEsgotados } from "@/lib/channels/starting-preso";
+import { sincronizarSessaoTravada } from "@/lib/channels/sessao-travada";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { ehNomeDeSessaoE2E } from "@/lib/channels/sessoes-e2e";
 import { logger } from "@/lib/logger";
@@ -70,6 +74,13 @@ export const dynamic = "force-dynamic";
 
 /** Teto por rodada. Cada sessão é uma chamada de rede ao transporte. */
 const LIMITE = 50;
+
+/**
+ * Teto de RESTARTS por rodada (#5557). Cada restart é uma chamada de escrita ao
+ * transporte e uma janela de segundos sem canal; uma varredura que reinicia
+ * todas as sessões de uma vez transformaria um problema local num apagão.
+ */
+const LIMITE_DE_REINICIOS_POR_RODADA = 2;
 
 type LinhaDeSessao = ChannelSessionRef & {
   id: string;
@@ -295,6 +306,49 @@ async function handle(req: NextRequest): Promise<Response> {
         defeitoDoNumero(saude.detail) ? await idiomaDaOrganizacao(admin, s.organization_id) : "pt-BR",
       );
       desfechos[desfecho] = (desfechos[desfecho] ?? 0) + 1;
+
+      // ─── A SESSÃO QUE DIZ `WORKING` E ESTÁ MUDA (#5557) ──────────────────
+      //
+      // Roda DEPOIS de `sincronizarSaudeDaConexao`: a saúde já atualizou o
+      // status desta rodada, e é sobre ele que a regra decide.
+      //
+      // O restart é uma CAPACIDADE do canal, não do provider: quem sabe
+      // reiniciar sem exigir novo pareamento implementa `restartSession`, e
+      // quem não implementa (a sessão oficial, por exemplo) não entra aqui —
+      // mesmo idioma do `checkHealth` acima, e nenhum nome de transporte nesta
+      // rota (invariante 1 da doutrina de canal).
+      //
+      // `isConfigured()` é o mesmo portão que existia como `if (cliente)`: sem
+      // credencial no ambiente não há sessão para reiniciar, e tentar mesmo
+      // assim gravaria um `warn` por sessão a cada rodada — o ruído que a
+      // categoria de voz já evita.
+      if (
+        adapter.restartSession &&
+        adapter.isConfigured() &&
+        (desfechos.reiniciada ?? 0) < LIMITE_DE_REINICIOS_POR_RODADA
+      ) {
+        const reiniciarSessao = adapter.restartSession.bind(adapter);
+        const desfechoTravada = await sincronizarSessaoTravada(
+          {
+            admin,
+            reiniciar: (nome) =>
+              reiniciarSessao({ organizationId: s.organization_id, sessionRef: nome }),
+            // O aviso é GRAVADO e lido depois por quem opera esta organização:
+            // o idioma dela é resolvido só no ramo que escreve o aviso.
+            idiomaDaOrganizacao: () => idiomaDaOrganizacao(admin, s.organization_id),
+          },
+          {
+            id: s.id,
+            organization_id: s.organization_id,
+            sessionRef,
+            status: statusFinal,
+            apelido,
+          },
+        );
+        if (desfechoTravada !== "sem_mudanca") {
+          desfechos[desfechoTravada] = (desfechos[desfechoTravada] ?? 0) + 1;
+        }
+      }
     } catch (err) {
       // Uma sessão problemática não derruba o lote — as outras ainda precisam
       // ser vigiadas, e é justamente numa rodada assim que alguma pode ter caído.

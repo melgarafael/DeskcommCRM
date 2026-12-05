@@ -654,6 +654,22 @@ export interface ChannelAdapter {
   checkHealth?(input: ChannelTenantScope & { sessionRef: string }): Promise<ChannelHealth>;
 
   /**
+   * Reinicia a sessão do transporte SEM deslogar e SEM pedir novo pareamento —
+   * o gesto que destrava a sessão que diz `WORKING` e está muda (#5557).
+   *
+   * Existe no seam pela mesma razão que `checkHealth`: QUANDO reiniciar é
+   * decisão do vigia, mas COMO reiniciar é conhecimento do transporte, e
+   * nomeá-lo fora de `lib/channels/` é o que o lint de canal proíbe. Só quem
+   * tem sessão viva para reiniciar implementa; quem chama testa a presença do
+   * método em vez de perguntar QUAL provider é.
+   *
+   * LANÇA quando o transporte recusa — quem chamou acabou de decidir que a
+   * sessão está muda, e devolver "nada aconteceu" faria o teto contar um
+   * restart que nunca chegou.
+   */
+  restartSession?(input: ChannelTenantScope & { sessionRef: string }): Promise<void>;
+
+  /**
    * Uma PÁGINA da agenda de contatos do APARELHO pareado — o que o número da
    * empresa salvou no celular (`limit`/`offset`, com ordenação fixa lá dentro
    * para o offset não pular nem repetir linha).
