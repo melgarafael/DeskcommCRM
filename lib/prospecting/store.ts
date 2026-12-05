@@ -608,6 +608,11 @@ export async function importarPlanilha(
  *
  * As contagens SOMAM (`result_count`/`skipped_count`), nunca sobrescrevem: o
  * cartão da campanha conta o que ela tinha mais o que acabou de entrar.
+ *
+ * As empresas entram como `new` e SÓ a retomada as põe na fila: é lá que a
+ * campanha devolve os candidatos novos a `enfileirarCandidatos` — a MESMA
+ * triagem (`triarCandidato`) e o mesmo `on_start`/`on_send` da ativação. Sem
+ * isso a planilha adicionada ficaria `new` para sempre: o tick só lê `queued`.
  */
 export const MSG_ADICIONAR_EMPRESAS_NAO_ENCONTRADA = "Campanha não encontrada.";
 export const MSG_ADICIONAR_EMPRESAS_ARQUIVADA =
