@@ -4356,6 +4356,9 @@ export const DICIONARIO: Traducoes = {
   "Depois de 24 horas sem resposta do cliente, só um modelo aprovado no WhatsApp chega até ele.": {
     es: "Después de 24 horas sin respuesta del cliente, solo le llega una plantilla aprobada en WhatsApp.",
   },
+  "Se o modelo escolhido for uma Resposta rápida com imagem ou áudio, o arquivo vai junto com o texto. Áudio sai como mensagem de voz e não leva legenda: o texto vai numa mensagem antes dele.": {
+    es: "Si el modelo elegido es una Respuesta rápida con imagen o audio, el archivo va junto con el texto. El audio sale como mensaje de voz y no lleva leyenda: el texto va en un mensaje antes de él.",
+  },
   "De onde sai cada variável": { es: "De dónde sale cada variable" },
   "no cabeçalho": { es: "en el encabezado" },
   "Escolha a origem": { es: "Elegí el origen" },
