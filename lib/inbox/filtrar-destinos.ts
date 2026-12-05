@@ -22,12 +22,14 @@
  * A filtragem morava dentro de um `useMemo` de um componente que abre diálogo,
  * depende de i18n e de rede. Fora do componente, ela é testável sem DOM.
  */
+import { phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 
 /** O que a lista oferece: a conversa e o rótulo já resolvido por `rotuloDoContato`. */
 export interface DestinoDeEncaminhamento {
   id: string;
   rotulo: string;
+  telefone?: string | null;
 }
 
 /**
@@ -41,5 +43,11 @@ export function filtrarDestinos(
 ): DestinoDeEncaminhamento[] {
   const termo = termoSemAcento(busca.trim());
   if (!termo) return destinos;
-  return destinos.filter((destino) => termoSemAcento(destino.rotulo).includes(termo));
+  const digitos = /^[+\d\s().-]+$/.test(termo) ? termo.replace(/\D/g, "") : "";
+  return destinos.filter((destino) =>
+    termoSemAcento(destino.rotulo).includes(termo) ||
+    (digitos.length >= 4 && phoneLookupVariants(destino.telefone ?? "").some((numero) =>
+      numero.includes(digitos),
+    )),
+  );
 }

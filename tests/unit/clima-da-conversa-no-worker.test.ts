@@ -97,6 +97,7 @@ interface Consulta {
   not(coluna: string, operador: string, valor: unknown): Consulta;
   filter(coluna: string, operador: string, valor: unknown): Consulta;
   gte(coluna: string, valor: unknown): Consulta;
+  lt(coluna: string, valor: unknown): Consulta;
   order(coluna: string, opcoes?: { ascending?: boolean }): Consulta;
   limit(n: number): Consulta;
   maybeSingle(): Promise<{ data: Linha | null; error: null }>;
@@ -184,6 +185,7 @@ function fazerAdmin(banco: Banco, rpcs: Linha[]) {
         return (filtros.push((l) => (l[col] ?? null) !== val), c);
       },
       gte: (col, val) => (filtros.push((l) => (l[col] as never) >= (val as never)), c),
+      lt: (col, val) => (filtros.push((l) => (l[col] as never) < (val as never)), c),
       order: (col, opcoes) => ((ordem = { coluna: col, asc: opcoes?.ascending !== false }), c),
       limit: (n) => ((limite = n), c),
       maybeSingle: () => Promise.resolve({ data: filtradas()[0] ?? null, error: null }),
@@ -1678,5 +1680,60 @@ describe("o aviso do Jev com o título antigo", () => {
     const { banco: depois } = await rodar(cenario, banco);
     expect(depois.agent_inbox_items).toHaveLength(1);
     expect(depois.agent_inbox_items[0]).toMatchObject({ title: AVISO_DO_JEV.titulo, status: "open" });
+  });
+});
+
+describe("o clima lê a última fala da equipe na conversa (#5561)", () => {
+  // Função, não constante: `credencial()` carimba o ORG do caso, que só nasce no beforeEach.
+  const cenario = (): Cenario => ({
+    settings: { llm: { provider: "anthropic" } },
+    credenciais: [credencial(CRED_ANTHROPIC, "anthropic", "sk-ant-da-tela")],
+  });
+  const QUANDO = "2026-12-01T10:00:00.000Z";
+  const PERGUNTA = "Você já é nosso cliente?";
+
+  function mundo(outras: Linha[]): Banco {
+    const banco = montarBanco(cenario());
+    Object.assign(banco.messages[0]!, { body: "Nao", created_at: QUANDO });
+    banco.messages.push(...outras);
+    return banco;
+  }
+  function saida(body: string, extra: Linha = {}): Linha {
+    return { id: randomUUID(), organization_id: ORG, conversation_id: CONV, direction: "outbound", sent_via: "ai", body, metadata: {}, ...extra };
+  }
+  function promptEnviado(): string {
+    const chamada = vi.mocked(generateObject).mock.calls[0]?.[0] as { prompt?: unknown } | undefined;
+    return String(chamada?.prompt ?? "");
+  }
+
+  it("a última outbound ANTERIOR, da mesma conversa e organização, vai junto ao classificador", async () => {
+    const banco = mundo([
+      saida("Bom dia! Como posso ajudar?", { created_at: "2026-12-01T09:50:00.000Z" }),
+      saida(PERGUNTA, { created_at: "2026-12-01T09:59:00.000Z" }),
+      saida("fala de DEPOIS da mensagem medida", { created_at: "2026-12-01T10:01:00.000Z" }),
+      saida("fala de OUTRA conversa", { conversation_id: randomUUID(), created_at: "2026-12-01T09:59:30.000Z" }),
+      saida("fala de OUTRA organização", { organization_id: randomUUID(), created_at: "2026-12-01T09:59:40.000Z" }),
+      { id: randomUUID(), organization_id: ORG, conversation_id: CONV, direction: "inbound", body: "fala do CLIENTE", metadata: {}, created_at: "2026-12-01T09:59:50.000Z" },
+    ]);
+
+    const { resultado } = await rodar(cenario(), banco);
+
+    expect(resultado, `o worker desistiu: ${resultado.reason ?? "-"}`).toMatchObject({ skipped: false });
+    expect(generateObject).toHaveBeenCalledTimes(1);
+    const prompt = promptEnviado();
+    expect(prompt.startsWith("Nao")).toBe(true);
+    expect(prompt).toContain(PERGUNTA);
+    for (const intrusa of ["Bom dia!", "DEPOIS", "OUTRA conversa", "OUTRA organização", "fala do CLIENTE"]) {
+      expect(prompt, `entrou no contexto: ${intrusa}`).not.toContain(intrusa);
+    }
+  });
+
+  it("sem fala da equipe antes, o prompt é a mensagem, byte a byte", async () => {
+    const banco = mundo([saida("fala de DEPOIS", { created_at: "2026-12-01T10:05:00.000Z" })]);
+
+    await rodar(cenario(), banco);
+
+    expect(generateObject).toHaveBeenCalledTimes(1);
+    expect(promptEnviado()).toBe("Nao");
   });
 });
