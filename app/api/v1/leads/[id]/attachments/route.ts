@@ -15,7 +15,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
-import { MAX_MEDIA_BYTES, MENSAGEM_ACIMA_DO_TETO, recusaDeAnexoGrande } from "@/lib/messaging/media/types";
+import {
+  MAX_MEDIA_BYTES,
+  MENSAGEM_ACIMA_DO_ANEXO,
+  MENSAGEM_ACIMA_DO_TETO,
+  recusaDeAnexoGrande,
+} from "@/lib/messaging/media/types";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 
 export const dynamic = "force-dynamic";
@@ -184,7 +189,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const recusa = recusaDeAnexoGrande(file.size);
   if (recusa) {
-    return fail("payload_too_large", t(recusa), 413, { requestId });
+    return fail("payload_too_large", t(MENSAGEM_ACIMA_DO_ANEXO), 413, { requestId });
   }
 
   if (!ALLOWED_MIMES.has(file.type.toLowerCase())) {

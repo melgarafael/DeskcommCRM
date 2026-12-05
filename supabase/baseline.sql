@@ -95497,6 +95497,21 @@ before insert or update of status on public.conversations
 for each row
 execute function public.fn_conversation_apply_channel_sector();
 
+-- ---- anexo de 100 MB: o CHECK de `crm_materiais` (migration 9598, #5305) ----
+-- Espelho da 9598. O dump acima criou a constraint com o número antigo (50 MiB,
+-- migration 9222) e a cadeia a recria com o teto novo. Sem este bloco, quem
+-- instala pelo kit self-host — que aplica SÓ o baseline — recusaria o material
+-- de 100 MB no INSERT, depois de o arquivo já estar no bucket: a rejeição
+-- inesperada entre camadas que a #5305 pede para não repetir. Idempotente
+-- (derruba antes de recriar) e nomeado, então a varredura de CHECK o compara
+-- com a cadeia.
+alter table public.crm_materiais
+  drop constraint if exists crm_materiais_tamanho_check;
+
+alter table public.crm_materiais
+  add constraint crm_materiais_tamanho_check
+  check (tamanho > 0 and tamanho <= 104857600);
+
 notify pgrst, 'reload schema';
 
 -- ---- auth.uid() uma vez por consulta nas 20 policies do lint auth_rls_initplan (migration 9517) ----

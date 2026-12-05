@@ -16,8 +16,18 @@ export const MAX_MEDIA_MB = MAX_MEDIA_BYTES / (1024 * 1024);
 /**
  * A frase do guard de CORPO (`lerCorpoComTeto`), antes de o multipart ser lido:
  * o teto é o mesmo, e a chave do dicionário é esta string literal.
+ *
+ * LITERAL, e não template com `MAX_MEDIA_MB`: `traduzir()` usa a frase em
+ * português como chave, e chave montada em runtime não está em dicionário
+ * nenhum — quem escolheu espanhol receberia português
+ * (tests/unit/i18n-espanhol-cobre-a-tela.test.ts). O número aparece escrito
+ * aqui uma vez; `tests/unit/anexo-de-100-mb.test.ts` reprova quem subir
+ * `MAX_MEDIA_BYTES` sem atualizar esta frase.
  */
-export const MENSAGEM_ACIMA_DO_TETO = `Arquivo acima de ${MAX_MEDIA_MB}MB.`;
+export const MENSAGEM_ACIMA_DO_TETO = "Arquivo acima de 100MB.";
+
+/** A frase da recusa de anexo — mesma regra de literal da de cima. */
+export const MENSAGEM_ACIMA_DO_ANEXO = "O arquivo excede o limite de 100 MB.";
 
 /**
  * A régua de recusa, usada pelo CLIENTE antes de subir e pelo SERVIDOR antes de
@@ -27,7 +37,7 @@ export const MENSAGEM_ACIMA_DO_TETO = `Arquivo acima de ${MAX_MEDIA_MB}MB.`;
  */
 export function recusaDeAnexoGrande(sizeBytes: number): string | null {
   if (sizeBytes <= MAX_MEDIA_BYTES) return null;
-  return `O arquivo excede o limite de ${MAX_MEDIA_MB} MB.`;
+  return MENSAGEM_ACIMA_DO_ANEXO;
 }
 
 export interface FetchedMedia {

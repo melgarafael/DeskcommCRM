@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_MEDIA_BYTES,
   MAX_MEDIA_MB,
+  MENSAGEM_ACIMA_DO_ANEXO,
   MENSAGEM_ACIMA_DO_TETO,
   recusaDeAnexoGrande,
 } from "@/lib/messaging/media/types";
@@ -85,6 +86,17 @@ describe("#5305 — servidor recusa acima do teto, aceita até ele", () => {
     expect(recusaDeAnexoGrande(100 * MB)).toBeNull();
     expect(recusaDeAnexoGrande(100 * MB + 1)).toBe("O arquivo excede o limite de 100 MB.");
     expect(MENSAGEM_ACIMA_DO_TETO).toBe("Arquivo acima de 100MB.");
+    expect(MENSAGEM_ACIMA_DO_ANEXO).toBe("O arquivo excede o limite de 100 MB.");
+  });
+
+  it("as frases que vão ao dicionário são LITERAIS e acompanham o teto", () => {
+    // `traduzir()` usa a frase em português como chave: template com
+    // interpolação não está em dicionário nenhum e quem escolheu espanhol
+    // receberia português (tests/unit/i18n-espanhol-cobre-a-tela.test.ts).
+    // Este par reprova quem subir o teto sem atualizar as duas frases.
+    expect(MENSAGEM_ACIMA_DO_TETO).toBe(`Arquivo acima de ${MAX_MEDIA_MB}MB.`);
+    expect(MENSAGEM_ACIMA_DO_ANEXO).toBe(`O arquivo excede o limite de ${MAX_MEDIA_MB} MB.`);
+    expect(recusaDeAnexoGrande(MAX_MEDIA_BYTES + 1)).toBe(MENSAGEM_ACIMA_DO_ANEXO);
   });
 });
 
@@ -136,7 +148,7 @@ describe("#5305 — o WhatsApp tem teto MENOR, e a rota recusa antes do upload",
   it("a rota de mídia do inbox aplica a régua do canal e responde 413", () => {
     const rota = ler("app/api/v1/conversations/[id]/media/route.ts");
     expect(rota).toContain("recusaDoEnvioPeloWhatsApp(verdict.kind, file.size)");
-    expect(rota).toContain('fail("payload_too_large", t(recusaDoCanal), 413');
+    expect(rota).toContain('fail("payload_too_large", t(MENSAGEM_DE_LIMITE_DO_CANAL), 413');
   });
 
   it("a tela recusa antes de enfileirar — não sobe para falhar no envio", () => {

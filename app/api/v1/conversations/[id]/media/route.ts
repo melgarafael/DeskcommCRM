@@ -16,6 +16,7 @@ import { extFromMime, MAX_MEDIA_BYTES, MENSAGEM_ACIMA_DO_TETO } from "@/lib/mess
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
 import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
 import {
+  MENSAGEM_DE_LIMITE_DO_CANAL,
   recusaDoEnvioPeloWhatsApp,
   TETO_DO_WHATSAPP_POR_TIPO,
 } from "@/lib/waha/limites-de-envio";
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // do CRM.
   const recusaDoCanal = recusaDoEnvioPeloWhatsApp(verdict.kind, file.size);
   if (recusaDoCanal) {
-    return fail("payload_too_large", t(recusaDoCanal), 413, {
+    return fail("payload_too_large", t(MENSAGEM_DE_LIMITE_DO_CANAL), 413, {
       requestId,
       details: { canal: "whatsapp", teto_bytes: TETO_DO_WHATSAPP_POR_TIPO[verdict.kind] },
     });
