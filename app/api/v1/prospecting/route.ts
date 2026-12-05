@@ -45,12 +45,14 @@ import {
   desarquivarCampanha,
   descartarDesmarcadas,
   editBriefing,
+  enfileirarCandidatos,
   exigirAprovacaoAntesDoPrimeiroContato,
   moverListaParaNovaCampanha,
   selecionarNaFila,
   validateConfig,
   withProspectingLock,
   type Campaign,
+  type Candidate,
 } from "@/lib/prospecting/store";
 
 export const dynamic = "force-dynamic";
@@ -598,6 +600,22 @@ export async function POST(req: NextRequest) {
         if (arquivadaEm(c.config))
           throw new ProspectingError("Desarquive a campanha antes de retomar.", 409);
         const config = await validateConfig(db, org, c.config);
+        // #4359, item 2: a campanha pausada pode ter recebido empresas novas
+        // (`/api/v1/prospecting/adicionar`), que nascem `new`. RETOMAR é o
+        // momento de colocá-las na fila com a MESMA triagem da ativação — sem
+        // isto a planilha adicionada nunca seria abordada, porque o tick só lê
+        // `queued`. A prévia pendente é conferida ANTES de enfileirar: quem
+        // exige aprovação não retoma com empresa nova sem revisão.
+        const novas = (
+          await db.query<Candidate>(
+            "select * from prospecting_candidates where organization_id=$1 and campaign_id=$2 and status='new' order by created_at,id",
+            [org, body.id],
+          )
+        ).rows;
+        if (novas.length) {
+          exigirAprovacaoAntesDoPrimeiroContato(novas, config);
+          await enfileirarCandidatos(db, admin, org, c, config, novas);
+        }
         // Aprovação da prévia é OPÇÃO da campanha (desligada por padrão): só com
         // ela ligada a retomada confere quem ainda não recebeu o primeiro contato.
         if (config.exigir_aprovacao_da_previa) {

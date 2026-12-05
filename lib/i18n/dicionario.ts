@@ -20669,6 +20669,16 @@ export const DICIONARIO: Traducoes = {
   "Levar a lista": { es: "Llevar la lista" },
   "Lista levada para uma campanha nova:": { es: "Lista llevada a una campaña nueva:" },
   "empresas. Escolha a conexão e o agente nela.": { es: "empresas. Elige la conexión y el agente en ella." },
+  // #4359, item 2: adicionar empresas a uma campanha pausada.
+  "Adicionar empresas": { es: "Agregar empresas" },
+  "Adicionar à campanha": { es: "Agregar a la campaña" },
+  "As empresas da planilha entram nesta campanha, com a mesma triagem de uma campanha nova. Quem já é contato, quem pediu para não ser abordado e linhas repetidas ficam de fora.":
+    {
+      es: "Las empresas de la planilla entran en esta campaña, con la misma selección de una campaña nueva. Quien ya es contacto, quien pidió no ser contactado y las líneas repetidas quedan fuera.",
+    },
+  "empresas entraram nesta campanha.": { es: "empresas entraron en esta campaña." },
+  "ficaram de fora.": { es: "quedaron fuera." },
+  "Não foi possível adicionar as empresas.": { es: "No se pudo agregar las empresas." },
   "Prévia de outra abordagem: a campanha mudou a fonte. Abra Ver detalhes e gere outra.": { es: "Vista previa de otro enfoque: la campaña cambió la fuente. Abre Ver detalles y genera otra." },
   "A voz assina as mensagens; o vocabulário traduz o nicho para a dor dele. Vale para todas as campanhas.": { es: "La voz firma los mensajes; el vocabulario traduce el nicho a su dolor. Vale para todas las campañas." },
   "Detalhes da empresa": { es: "Detalles de la empresa" },
