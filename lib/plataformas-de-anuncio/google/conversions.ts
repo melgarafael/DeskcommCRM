@@ -36,7 +36,7 @@ import { enviarDataManager, consultarDataManager } from "./data-manager";
 import { logger } from "@/lib/logger";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
-import { telefoneCriptografado } from "./telefone";
+import { telefoneDoEvento } from "./telefone";
 import { VERSAO_DA_API_DO_GOOGLE_ADS } from "./versao-da-api";
 import type {
   ConversaoOffline,
@@ -204,7 +204,7 @@ async function enviar(
 
   const customerId = soDigitos(google.customerId);
   // Opt-in da organização (0436): o telefone vai criptografado, nunca em claro.
-  const telefone = google.enviarTelefone ? telefoneCriptografado(conversao.telefone) : null;
+  const telefone = telefoneDoEvento(google.enviarTelefone, conversao.telefone);
   const corpo = {
     conversions: [
       {
@@ -269,10 +269,30 @@ async function enviar(
   return classificaErro(resposta.status, corpoErro);
 }
 
+/**
+ * Quais identificadores do vocabulário o evento leva DE FATO no Google (#5391).
+ *
+ * Hoje o único é `ph`, e a resposta vem da MESMA função que monta o payload
+ * (`telefoneDoEvento`), usada pelos dois caminhos — upload legado e Data
+ * Manager. `gclid`/`gbraid`/`wbraid` são identificador de CLIQUE, não estão no
+ * vocabulário da etapa. E-mail, nome e endereço ainda não são enviados por
+ * este transporte: a resposta honesta deles aqui é "ausente", que faz a etapa
+ * que os exige pular com motivo em vez de mandar um evento sem eles.
+ */
+export function identificadoresNoEventoGoogle(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): string[] {
+  const google = credencial.google;
+  if (!google) return [];
+  return telefoneDoEvento(google.enviarTelefone, conversao.telefone) ? ["ph"] : [];
+}
+
 export const transporteGoogle: TransporteDeConversao = {
   plataforma: "google_ads",
   enviar,
   consultar: consultarDataManager,
+  identificadoresNoEvento: identificadoresNoEventoGoogle,
 };
 
 /** Exportados para o teste vigiar as regras sem falar com a rede. */

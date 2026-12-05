@@ -24080,6 +24080,29 @@ export const DICIONARIO: Traducoes = {
   "A tarefa escolhida não está mais neste fluxo — o nó foi apagado. Escolha outra.": {
     es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
   },
+  // #5391 — os identificadores do contato que cada etapa pode pedir ao enviar
+  // a conversão. A chave é o `rotulo` de
+  // `lib/conversoes/identificadores-da-conversao.ts`; um teste do vocabulário
+  // reprova se algum rótulo novo ficar sem espanhol.
+  "Telefone do contato": { es: "Teléfono del contacto" },
+  "Sobrenome do contato": { es: "Apellido del contacto" },
+  "Data de nascimento do contato": { es: "Fecha de nacimiento del contacto" },
+  "Cidade do contato": { es: "Ciudad del contacto" },
+  "Estado do contato": { es: "Estado del contacto" },
+  "CEP do contato": { es: "Código postal del contacto" },
+  "País do contato": { es: "País del contacto" },
+  "Id do contato no CRM": { es: "Id del contacto en el CRM" },
+  "IP do clique": { es: "IP del clic" },
+  "Navegador do clique": { es: "Navegador del clic" },
+  "Cookie _fbc do clique": { es: "Cookie _fbc del clic" },
+  "Cookie _fbp do navegador": { es: "Cookie _fbp del navegador" },
+  "Identificador de conversão desconhecido": { es: "Identificador de conversión desconocido" },
+  "A lista de identificadores da conversão precisa ser uma lista": {
+    es: "La lista de identificadores de la conversión tiene que ser una lista",
+  },
+  "O identificador exigido não está entre os que esta etapa envia": {
+    es: "El identificador exigido no está entre los que esta etapa envía",
+  },
 };
 
 /**
