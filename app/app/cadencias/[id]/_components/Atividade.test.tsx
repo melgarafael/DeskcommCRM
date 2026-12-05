@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Atividade } from "./Atividade";
 const t = (s: string) => s;
@@ -41,4 +41,27 @@ it("falha da página seguinte preserva linhas e cursor para tentar de novo", asy
   fireEvent.click(screen.getByRole("button", { name: "Carregar mais inscrições" }));
   expect(await screen.findByText("Negócio segunda")).toBeInTheDocument();
   expect(http.mock.calls[2]![0]).toContain("cursor=p2");
+});
+
+it("keeps the refreshed enrollment cursor when an older page finishes late", async () => {
+  let completeOldPage!: (response: Response) => void;
+  const oldPage = new Promise<Response>((resolve) => { completeOldPage = resolve; });
+  const http = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(pagina([linha("primeira")], "old-cursor"))
+    .mockReturnValueOnce(oldPage)
+    .mockResolvedValueOnce(pagina([linha("nova")], "new-cursor"))
+    .mockResolvedValueOnce(pagina([linha("primeira"), linha("antiga")], null));
+  vi.stubGlobal("fetch", http);
+  render(<Atividade id="cad-1" ativa />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Carregar mais inscrições" }));
+  fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+  expect(await screen.findByText("Negócio nova")).toBeInTheDocument();
+  await act(async () => completeOldPage(pagina([linha("antiga")], null)));
+
+  expect(screen.queryByText("Negócio antiga")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Carregar mais inscrições" }));
+  expect(await screen.findByText("Negócio primeira")).toBeInTheDocument();
+  expect(screen.getByText("Negócio antiga")).toBeInTheDocument();
+  expect(http.mock.calls[3]![0]).toContain("cursor=new-cursor");
 });
