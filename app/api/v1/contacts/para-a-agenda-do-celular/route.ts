@@ -39,6 +39,7 @@ import {
   type ContatoParaAAgenda,
 } from "@/lib/contacts/para-a-agenda-do-celular";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +59,13 @@ function nomeDoArquivoDoLote(hoje: Date = new Date()): string {
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
+  // A guarda de EFEITO do acompanhamento (support_readonly não baixa arquivo em
+  // nome do cliente). POST por causa do corpo com os ids, mas a ação continua
+  // sendo leitura — o piso é o mesmo da ficha; `requireSupportWrite` não
+  // substitui o `requireRole` abaixo, soma-se a ele.
+  const supportDenied = await requireSupportWrite();
+  if (supportDenied) return supportDenied;
+
   const requestId = randomUUID();
 
   const authz = await requireRole("agent", { requestId, resource: "contacts" });
