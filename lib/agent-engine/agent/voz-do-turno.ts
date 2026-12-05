@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import type { ChannelCapabilities } from '@/lib/channels/types';
 import { formatoDaVozParaCanal, type FormatoDaVoz } from '@/lib/ai/voz/formato';
 import { lerPedidoDeAudio } from './pedido-de-audio';
+import { z } from 'zod';
 
 export type VozQuando = 'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide';
 
@@ -152,6 +153,22 @@ export const BLOCO_DA_RESPOSTA_FALADA =
   '- sem listas, tópicos, emojis, siglas nem símbolos; números e preços escritos como se falam;\n' +
   '- se fizer sentido, termine com UMA pergunta.\n' +
   'Link, endereço longo ou dado para copiar não cabem em áudio: se precisar mandar, mande por escrito.';
+
+/**
+ * O campo que o modo `agente_decide` (#4228) acrescenta ao `send_message` — e SÓ
+ * ele: fora desse modo o campo não vai ao modelo, e o prefixo de todo outro
+ * agente fica do tamanho de sempre (mesmo padrão do `CAMPO_ENCERRA_TURNO`).
+ */
+export const CAMPO_FALAR = {
+  falar: z
+    .boolean()
+    .optional()
+    .describe(
+      'true envia ESTA resposta como nota de voz (fale em explicação do produto, resposta a quem ' +
+        'mandou áudio, acolhimento depois de uma objeção); sem o campo ou false, a resposta sai em ' +
+        'texto (o certo para link, número para copiar, saudação ou confirmação curta).',
+    ),
+};
 
 /** O BLOCO DO MODO `agente_decide` (#4228) — a escolha é do modelo, por envio.
  *

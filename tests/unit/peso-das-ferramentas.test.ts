@@ -205,7 +205,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_draft_proposal": { tokens: 1059, motivo: BASE },
   "crm_request_human_handoff": { tokens: 583, motivo: BASE },
   "get_lead_context": { tokens: 46, motivo: BASE },
-  "send_message": { tokens: 512, motivo: "Medição do merge (#4129 + Spec 25 R4): `material_id` e a descrição do anexo da empresa entram no envio nativo ANTES da `imagem_url`, cujo bloco já estava na main — 422 é o peso real dos dois, não a soma dos dois tetos. +90 do campo `falar` (#4228): no modo `agente_decide` é ele que o modelo lê para escolher, envio a envio, entre nota de voz e texto — medido pelo próprio teste, não somado à mão" },
+  "send_message": { tokens: 422, motivo: "Medição do merge (#4129 + Spec 25 R4): `material_id` e a descrição do anexo da empresa entram no envio nativo ANTES da `imagem_url`, cujo bloco já estava na main — 422 é o peso real dos dois, não a soma dos dois tetos" },
   "update_lead_state": { tokens: 240, motivo: BASE },
   "schedule_followup": { tokens: 200, motivo: BASE },
   "save_lead_note": { tokens: 229, motivo: BASE },
@@ -319,12 +319,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
 // só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
 // não somado à mão: 49408 = 48818 + 228 + 362.
-// +113 com o modo `agente_decide` (#4228): +90 do campo `falar` no `send_message` (é
-// ele que o modelo lê a cada envio para escolher voz ou texto) e +23 de `agente_decide`
-// no enum de `voz_quando` do rascunho. MEDIDO pelo próprio teste na árvore deste PR:
-// 49546 = 49433 (medido na main) + 113 — o teto anterior, 49437, já estava 4 acima da
-// medição da main.
-const TETO_TOTAL = 49546;
+// +23 de `agente_decide` no enum de `voz_quando` do rascunho (#4228). O campo `falar`
+// do `send_message` NÃO conta aqui: ele só entra no turno do agente em modo
+// `agente_decide` (`CAMPO_FALAR`, fora de `AGENT_TOOL_DEFS`). MEDIDO pelo próprio teste
+// na árvore do PR, não somado à mão: 49456 = 49433 (medido na main) + 23.
+const TETO_TOTAL = 49456;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

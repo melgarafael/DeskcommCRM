@@ -169,15 +169,31 @@ describe("a superfície do modo novo", () => {
     ).toBe(true);
   });
 
-  it("o schema do send_message publica o campo `falar`", () => {
+  it("o `falar` vai ao modelo só no `agente_decide`: fora do schema base, composto com a parada", () => {
     const fonte = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
     const inicio = fonte.indexOf("send_message: {");
     const fim = fonte.indexOf("update_lead_state: {", inicio);
     expect(inicio).toBeGreaterThan(-1);
     expect(
       fonte.slice(inicio, fim),
-      "o `send_message` precisa publicar `falar: boolean` — é por ele que o modelo escolhe a nota de voz",
-    ).toMatch(/falar:\s*z\s*\.boolean\(\)/);
+      "o `falar` no schema base do `send_message` vai no prompt de TODO turno de todo agente, inclusive de voz desligada",
+    ).not.toMatch(/\bfalar\s*:/);
+
+    expect(vozDoTurno.CAMPO_FALAR.falar.safeParse(true).success).toBe(true);
+    expect(vozDoTurno.CAMPO_FALAR.falar.safeParse(undefined).success).toBe(true);
+
+    // Os dois campos opcionais saem do MESMO extend: partir do base para a parada
+    // apagaria o `falar` nos turnos de inbound com a parada ligada.
+    const composicao = fonte.indexOf("...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),");
+    expect(composicao, "o `falar` precisa entrar no schema do envio só quando `agenteDecide`").toBeGreaterThan(-1);
+    expect(fonte.slice(composicao - 120, composicao)).toContain(
+      "AGENT_TOOL_DEFS.send_message.inputSchema.extend({",
+    );
+    expect(
+      fonte.slice(composicao, composicao + 200),
+      "o `encerra_turno` da parada precisa se compor com o `falar`, no mesmo extend",
+    ).toContain("CAMPO_ENCERRA_TURNO");
+    expect(fonte).not.toContain("AGENT_TOOL_DEFS.send_message.inputSchema.extend(CAMPO_ENCERRA_TURNO)");
   });
 
   it("o turno consulta a decisão por envio e entrega o `falar` do modelo", () => {
