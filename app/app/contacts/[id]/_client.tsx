@@ -425,7 +425,13 @@ export function ContactDetailClient({
               <PencilSimple size={16} weight="bold" aria-hidden />
               <span>{t("Editar")}</span>
             </Button>
-            {/* O caminho de SAÍDA para a agenda do aparelho (#5011). A
+            {/* O caminho de SAÍDA para a agenda do aparelho (#5011). ÍCONE com
+                nome acessível, e não rótulo: a barra da ficha já tem seis
+                botões rotulados e o sétimo empurrava o `<h1>` do nome para
+                largura zero (medido no e2e `qa-l12-agenda-contatos`: nome
+                quebrado letra por letra). O rótulo continua no `title` e no
+                `aria-label`, e a ação em lote na tela de Contatos leva o texto
+                inteiro. A
                 sincronização só ia do celular para o CRM (#2736); com o nome
                 dado no CRM, o cliente continuava sendo um número no celular.
                 A rota devolve o vCard com o nome do CRM — `N`/`FN` escapados
@@ -434,8 +440,11 @@ export function ContactDetailClient({
                 atendimento, do mesmo jeito que cadastrar. */}
             <Button
               variant="outline"
+              size="icon"
               className="shrink-0"
               data-testid="salvar-na-agenda-do-celular"
+              title={t("Salvar na agenda do celular")}
+              aria-label={t("Salvar na agenda do celular")}
               // Botão, e não `<a>`: a resposta vem com `Content-Disposition:
               // attachment`, então atribuir a URL já dispara o download, e a
               // ficha continua com ZERO links (`queryAllByRole("link")` é o
@@ -445,7 +454,6 @@ export function ContactDetailClient({
               }}
             >
               <AddressBook size={16} weight="bold" aria-hidden />
-              <span>{t("Salvar na agenda do celular")}</span>
             </Button>
           </div>
         )}
