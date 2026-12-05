@@ -42,6 +42,11 @@ export type RoutingOutcome =
   | "skipped_already_assigned"
   | "skipped_unsupported_mode"
   | "requeued_no_eligible"
+  /**
+   * #3916: as tentativas autorizadas acabaram e o pedido TERMINOU. A conversa
+   * continua sem dono na fila — o aviso `routing_unassigned` sai uma vez, aqui.
+   */
+  | "exhausted_no_eligible"
   | "skipped_invalid_channel"
   | "skipped_invalid_sector"
   | "skipped_conv_missing"
@@ -91,6 +96,7 @@ const EMPTY_OUTCOMES = (): Record<RoutingOutcome, number> => ({
   skipped_already_assigned: 0,
   skipped_unsupported_mode: 0,
   requeued_no_eligible: 0,
+  exhausted_no_eligible: 0,
   skipped_invalid_channel: 0,
   skipped_invalid_sector: 0,
   skipped_conv_missing: 0,
@@ -473,9 +479,17 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
         ) {
           throw new Error("routing_claim_invalid_result");
         }
-        await requeueEvent(event, now, Math.min(event.attempts + 1, config.max_retries), {
-          reason: result,
-        });
+        // O MESMO TETO DE PARADA vale para o claim recusado (#3916). Antes, o
+        // `Math.min` daqui prendia `attempts` no teto e o evento voltava para a
+        // fila para sempre — a conversa girava a cada minuto sem que ninguém
+        // pudesse recebê-la. Agora `attempts` só cresce enquanto há tentativa
+        // autorizada; na última, o pedido termina como o de "sem elegível".
+        if (event.attempts >= config.max_retries) {
+          return await esgotarTentativas(event, orgId, conversationId, String(result), now);
+        }
+        const tentativa = event.attempts + 1;
+        const proxima = new Date(now.getTime() + config.backoff_seconds * 1000).toISOString();
+        await requeueEvent(event, now, tentativa, { reason: result }, proxima);
         return "requeued_no_eligible";
       }
       const leads = await adotarLeadsDoContato(
@@ -517,7 +531,6 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
       return outcome;
     }
     case "requeue": {
-      if (action.attempts >= config.max_retries) await notice(orgId, conversationId, "no_eligible");
       await requeueEvent(
         event,
         now,
@@ -526,6 +539,17 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
         action.nextAttemptAt,
       );
       return "requeued_no_eligible";
+    }
+    case "exhausted": {
+      // O TETO DE VERDADE (#3916). O pedido TERMINA aqui: `markDone` fecha o
+      // evento (a linha deixa de ser `pending`) e a conversa NÃO é tocada —
+      // continua `open`, sem dono, no Inbox e na fila. O aviso sai UMA vez, na
+      // transição; antes ele saía a cada rodada porque o evento voltava sempre.
+      // Quem trouxer a conversa de volta é um dos gatilhos de distribuição
+      // (mensagem nova do cliente — migration 9347 —, disponibilidade,
+      // reabertura, regra do número, abertura da jornada): todos reemitem um
+      // pedido NOVO, que nasce com `attempts = 0`.
+      return await esgotarTentativas(event, orgId, conversationId, action.reason, now);
     }
     case "wait_ai": {
       // Um reagendamento só, para o PRAZO — não a cada minuto. O pedido some da
@@ -674,6 +698,45 @@ async function notice(orgId: string, conversationId: string, reason: string): Pr
     p_reason: reason,
   });
   if (error) throw new Error(error.message);
+}
+
+/**
+ * O aviso "uma conversa aguarda um responsável" da TRANSIÇÃO para o teto
+ * (#3916). Não lança de propósito: se o aviso falhar, o pedido ainda tem de
+ * terminar. Deixar a exceção subir devolveria o evento para a fila genérica
+ * (`attempts + 1`, no catch da rodada) e o laço eterno voltaria pela porta dos
+ * fundos — o defeito que este PR fecha. A função do banco já deduplica por
+ * conversa (`agent_inbox_routing_unique`), então chamá-la uma vez basta.
+ */
+async function avisarSemElegivel(orgId: string, conversationId: string): Promise<void> {
+  try {
+    await notice(orgId, conversationId, "no_eligible");
+  } catch (error) {
+    logger.warn("[routing-worker] não consegui avisar o teto de tentativas", {
+      organization_id: orgId,
+      conversation_id: conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Fecha o pedido por teto de tentativas (#3916): avisa uma vez, grava o
+ * desfecho auditável em `metadata.outcome` e deixa o evento `done`. A conversa
+ * não muda de estado — continua sem dono, esperando alguém ou um gatilho novo.
+ */
+async function esgotarTentativas(
+  event: EventRow,
+  orgId: string,
+  conversationId: string,
+  motivo: string,
+  now: Date,
+): Promise<RoutingOutcome> {
+  await avisarSemElegivel(orgId, conversationId);
+  await markDone(event, "exhausted_no_eligible", {
+    exhausted: { reason: motivo, attempts: event.attempts, at: now.toISOString() },
+  });
+  return "exhausted_no_eligible";
 }
 
 function strOrNull(v: unknown): string | null {

@@ -23281,7 +23281,7 @@ begin
  insert into public.agent_inbox_items(organization_id,kind,severity,title,body,ref_kind,ref_id)
  values(p_org,'routing_unassigned','warn','Uma conversa aguarda um responsável',
   case when p_reason='invalid_channel' then 'Confira o canal de origem desta conversa nas Conexões.'
-   else 'Confira os responsáveis do canal em Configurações → Atendimento e a disponibilidade da equipe. A distribuição continuará tentando.' end,
+   else 'Confira os responsáveis do canal em Configurações → Atendimento e a disponibilidade da equipe. A conversa fica na fila esperando alguém.' end,
   'conversation',p_conversation)
  on conflict(organization_id,ref_id,kind) where kind='routing_unassigned'
  do update set status='open',body=excluded.body;
