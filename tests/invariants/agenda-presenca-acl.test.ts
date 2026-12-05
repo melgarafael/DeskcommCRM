@@ -251,6 +251,23 @@ describe("agenda: superfícies humanas e recibo privado têm autorização compo
     }
   });
 
+  it("a régua booleana responde false, sem lançar, para quem é de OUTRA org; a regra continua recusando com 42501 (migration 9654)", async () => {
+    const a = tenants[0]!, b = tenants[1]!;
+    // O helper mora dentro das policies de SELECT: lançar ali derrubaria a
+    // leitura inteira se o AND do predicado fosse reordenado.
+    expect(
+      (await asRole("authenticated", a.agent, "select fn_colegas_podem_mexer_na_agenda($1) v", [b.org])).rows[0].v,
+    ).toBe(false);
+    // Controle positivo: na própria org (opção no padrão, ligada) responde true.
+    expect(
+      (await asRole("authenticated", a.agent, "select fn_colegas_podem_mexer_na_agenda($1) v", [a.org])).rows[0].v,
+    ).toBe(true);
+    // A recusa barulhenta segue onde protege o setor de quem pede.
+    await expect(
+      asRole("authenticated", a.agent, "select fn_regra_dos_colegas_na_agenda($1) r", [b.org]),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
   it("RPC de presença exige JWT com papel e org próprios, nos dois sentidos A/B, e preserva autoria humana", async () => {
     for (const tenant of tenants) {
       const other = tenants.find((t) => t.org !== tenant.org)!;
