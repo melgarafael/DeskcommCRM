@@ -119,6 +119,8 @@ export function buildVcard(name: string, phone: string, whatsappId?: string): st
   return [
     "BEGIN:VCARD",
     "VERSION:3.0",
+    // Sem `N`, a agenda do iPhone reparte o `FN` na vírgula (#5662).
+    `N:${escaparTextoDeVcard(safeName)};;;;`,
     `FN:${escaparTextoDeVcard(safeName)}`,
     `TEL;type=CELL;type=VOICE;waid=${waid}:${telDisplay}`,
     "END:VCARD",

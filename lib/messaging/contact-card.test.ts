@@ -19,6 +19,7 @@ describe("contact-card", () => {
   it("buildVcard escapa `;` e `,` do nome e o parse desescapa na volta", () => {
     const vcard = buildVcard("Silva; Filhos, Ltda.", "+551****7766");
     expect(vcard).toContain(String.raw`FN:Silva\; Filhos\, Ltda.`);
+    expect(vcard).toContain(String.raw`N:Silva\; Filhos\, Ltda.;;;;`);
     expect(parseVcard(vcard)?.name).toBe("Silva; Filhos, Ltda.");
   });
 
