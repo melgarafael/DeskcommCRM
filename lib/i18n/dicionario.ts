@@ -11668,6 +11668,17 @@ export const DICIONARIO: Traducoes = {
     es: "Esto trae todos los contactos guardados en el celular, incluidos los personales. Solo envía campañas a quien autorizó recibirlas.",
   },
   "Agenda do celular": { es: "Agenda del celular" },
+  // ── Salvar na agenda do celular (#5011) ───────────────────────────────────
+  "Salvar na agenda do celular": { es: "Guardar en la agenda del celular" },
+  "Salvar na agenda do celular vai até {teto} contatos por vez. Selecione menos e repita.": {
+    es: "Guardar en la agenda del celular va hasta {teto} contactos por vez. Selecciona menos y repite.",
+  },
+  "Selecione pelo menos um contato para salvar na agenda do celular.": {
+    es: "Selecciona al menos un contacto para guardar en la agenda del celular.",
+  },
+  "Não foi possível preparar os contatos para a agenda do celular.": {
+    es: "No se pudieron preparar los contactos para la agenda del celular.",
+  },
   // ── Juntar contatos duplicados ──────────────────────────────────────────
   "Duplicados": { es: "Duplicados" },
   "Contatos duplicados": { es: "Contactos duplicados" },
