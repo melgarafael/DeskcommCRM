@@ -1,7 +1,7 @@
 "use client";
 import { useSyncExternalStore } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import {
   type ModoDeEtiqueta,
@@ -46,6 +46,28 @@ export interface ConversationCounts {
    * mesma razão dos de cima, e vazio quando a organização não usa setores.
    */
   por_fila?: Record<string, number>;
+}
+
+/**
+ * O recorte que o crachá da Fila lê (#4326, item 2).
+ *
+ * O modo `?somente=fila` devolve SÓ estes dois campos — `unassigned` é o nome
+ * antigo de `fila`, mantido pela rota versionada. Um tipo separado evita a
+ * mentira de prometer `mine`/`all` a quem pediu o modo leve: aqui o que não vem
+ * não existe no tipo.
+ */
+export type ContagemDaFila = Pick<ConversationCounts, "fila" | "unassigned">;
+
+/** Como a contagem é pedida. Ausente = a resposta completa, das abas todas. */
+export interface OpcoesDaContagem {
+  /**
+   * #4326, item 2: pede SÓ a Fila (`?somente=fila`).
+   *
+   * O contador da Fila desenha um número e, sem isto, pagava as outras cinco
+   * contagens, as duas pastas de histórico e o mapa por setor na mesma
+   * requisição — 12 consultas por 30 s, em toda tela. O modo leve roda 4.
+   */
+  somenteFila?: boolean;
 }
 
 /** Os filtros auxiliares ligados na barra, que a contagem tem de aplicar junto. */
@@ -116,12 +138,43 @@ function useDocumentoVisivel(): boolean {
 }
 
 /**
+ * A chave do react-query da contagem (#4326, item 2).
+ *
+ * As duas leituras — a completa, das abas, e a leve, do crachá — têm entradas
+ * SEPARADAS (uma resposta não pode servir de cache para a outra, porque o
+ * recorte é outro), mas obrigatoriamente da MESMA família: sete invalidações do
+ * inbox buscam por prefixo `["conversation-counts"]` e o contador tem de cair na
+ * hora em que a pessoa lê uma conversa. Por isso o discriminador do modo leve é
+ * o ÚLTIMO elemento, e não o primeiro.
+ */
+export function chaveDaContagem(orgId: string | null, sufixo: string, somenteFila: boolean) {
+  return somenteFila
+    ? (["conversation-counts", orgId, sufixo, "fila"] as const)
+    : (["conversation-counts", orgId, sufixo] as const);
+}
+
+/**
  * Contagens por visão do inbox (G4-02). O endpoint usa o client RLS-scoped —
  * um agent em modo own* recebe a contagem do seu escopo, não o total da org.
+ *
+ * O terceiro argumento escolhe o RECORTE (#4326, item 2): sem ele a resposta é a
+ * completa, das abas do Inbox; com `somenteFila: true` é só o número do crachá.
+ * Os tipos dizem isso — o leve não promete `mine`/`all`.
  */
 export function useConversationCounts(
   orgId: string | null,
+  filtros?: FiltrosDaContagem,
+  opcoes?: OpcoesDaContagem & { somenteFila?: false },
+): UseQueryResult<ConversationCounts>;
+export function useConversationCounts(
+  orgId: string | null,
+  filtros: FiltrosDaContagem | undefined,
+  opcoes: OpcoesDaContagem & { somenteFila: true },
+): UseQueryResult<ContagemDaFila>;
+export function useConversationCounts(
+  orgId: string | null,
   filtros: FiltrosDaContagem = {},
+  opcoes: OpcoesDaContagem = {},
 ) {
   const documentoVisivel = useDocumentoVisivel();
   const qs = new URLSearchParams();
@@ -137,12 +190,25 @@ export function useConversationCounts(
   if (filtros.assigned_to) qs.set("assigned_to", filtros.assigned_to);
   if (filtros.sector_id) qs.set("sector_id", filtros.sector_id);
   const sufixo = qs.toString();
+  const somenteFila = opcoes.somenteFila === true;
+  // O `?somente=fila` viaja DEPOIS dos filtros, e é o único parâmetro que o
+  // crachá acrescenta: os filtros auxiliares (não lidos, marcador, canal) são os
+  // mesmos, porque a Fila tem de contar o mesmo que a aba mostra.
+  const parametros = [sufixo, somenteFila ? "somente=fila" : ""].filter(Boolean).join("&");
 
-  return useQuery({
+  return useQuery<ConversationCounts | ContagemDaFila>({
     // ⚠️ OS FILTROS ENTRAM NA CHAVE. Sem isso o react-query devolveria a contagem
     // guardada para OUTRO conjunto de filtros, sem ir ao servidor — e o badge
     // voltaria a mentir, agora pelo cache. Seria o mesmo defeito por outra porta.
-    queryKey: ["conversation-counts", orgId, sufixo],
+    //
+    // O modo leve tem chave PRÓPRIA, e ela começa pelo MESMO prefixo
+    // (`conversation-counts`): as sete invalidações do inbox
+    // (`useMarkAsRead`, `useBulkConversations`, `useParticipacoesRealtime`…)
+    // buscam por prefixo, e um primeiro segmento diferente deixaria o crachá com
+    // o número velho até o próximo tique de 30 s — depois de ler uma conversa, o
+    // contador tem de cair na hora. O discriminador vai no FIM, para a chave do
+    // modo completo ficar byte a byte como era.
+    queryKey: chaveDaContagem(orgId, sufixo, somenteFila),
     enabled: !!orgId,
     // #4325: nada de refazer as cegas. Com o documento oculto o intervalo é
     // `false` (desarmado), e a garantia não fica dependendo de default de
@@ -151,8 +217,8 @@ export function useConversationCounts(
     refetchInterval: documentoVisivel ? INTERVALO_DAS_CONTAGENS_MS : false,
     queryFn: () =>
       apiClient
-        .get<{ data: ConversationCounts }>(
-          `/api/v1/conversations/counts${sufixo ? `?${sufixo}` : ""}`,
+        .get<{ data: ContagemDaFila }>(
+          `/api/v1/conversations/counts${parametros ? `?${parametros}` : ""}`,
         )
         .then((r) => r.data),
   });

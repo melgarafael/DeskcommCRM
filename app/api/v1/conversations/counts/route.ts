@@ -163,6 +163,22 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const org = activeOrg.orgId;
   const sp = req.nextUrl.searchParams;
+  /**
+   * #4326, item 2 — `?somente=fila`: quem só quer o número da Fila pede só ele.
+   *
+   * O contador da Fila (Sidebar e BarraInferior) desenha UM número e chama esta
+   * rota inteira: as outras cinco contagens, as duas pastas de histórico (cem
+   * linhas cada) e o mapa por setor vinham na mesma resposta, a cada 30 s, em
+   * toda tela, para toda pessoa logada — medido em 12 consultas ao PostgREST por
+   * requisição, das quais uma serve ao crachá.
+   *
+   * O modo leve NÃO tem régua própria: a contagem da Fila é a MESMA fábrica
+   * (`countExact` + `comPreFiltroDoComando`) e os MESMOS filtros auxiliares da
+   * resposta completa, na mesma ordem de montagem. A tela do Inbox continua
+   * pedindo o modo completo (`tests/unit/getuser-do-proxy-nao-faz-carga-fixa.test.ts`
+   * guarda os dois lados: 4 consultas no leve, e as abas todas no completo).
+   */
+  const somenteFila = sp.get("somente") === "fila";
   const auxiliares = filtrosAuxiliaresDaContagem(sp);
   const soNaoLidas = contagemSoNaoLidas(sp);
   // ⚠️ O badge conta o MESMO que a lista mostra, então o marcador é lido com
@@ -255,6 +271,26 @@ export async function GET(req: NextRequest): Promise<Response> {
   // pontas: o `.in(...)` da contagem e o pré-filtro (#4325), que só vale quando
   // todos os comandos pedidos são `aguardando`/`automatico`.
   const comandosFila = comandosDaFila(automaticoDaOrg);
+
+  /**
+   * O crachá da Fila responde AQUI, com a consulta que ele já pagava — só ela.
+   *
+   * Tudo o que vem depois (convites de conversa, pessoal visível, as cinco
+   * contagens restantes, as duas pastas e o mapa por setor) existe para as abas
+   * do Inbox. O crachá não lê nenhum desses campos, então no modo leve eles não
+   * são buscados — e a resposta tem a MESMA forma de `fila` + `unassigned` que a
+   * versão completa devolve para esses dois campos, inclusive o nome antigo.
+   */
+  if (somenteFila) {
+    const fila = await comPreFiltroDoComando(
+      countExact().in("comando_da_conversa", comandosFila),
+      comandosFila,
+    );
+    if (fila.error) {
+      return fail("internal_error", fila.error.message, 500, { requestId });
+    }
+    return ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId });
+  }
 
   // O badge de "Minhas" precisa contar o MESMO que a aba lista (#2848): a aba
   // passou a trazer as conversas em que eu PARTICIPO (convite é da conversa), e
