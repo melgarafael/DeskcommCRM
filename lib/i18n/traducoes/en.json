@@ -1,4 +1,6 @@
 {
+  "Dono da carteira dos contatos criados": "Owner of the created contacts' portfolio",
+  "Eu (quem importa)": "Me (who imports)",
   "Já cadastrado como": "Already registered as",
   "De quem é": "Belongs to",
   "Conferindo…": "Checking…",
@@ -4996,6 +4998,8 @@
   "Rede social que limita a resposta (como o TikTok): só sai o que ela aceita, dentro do prazo e do número de mensagens permitidos.": "A social network that limits replies (like TikTok): only what it accepts goes out, within the allowed time and number of messages.",
   "Quem impõe é a rede social, não nós. Desligar aqui não libera nada: a mensagem seria recusada lá.": "The social network enforces it, not us. Turning it off here frees nothing: the message would be refused there.",
   "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real": "depends on how many messages the conversation already got from the company and when the customer last wrote — the agent test is not a real conversation",
+  "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": "Could not check the portfolio: review the owner of the batch contacts.",
+  "contatos ficaram sem dono na carteira.": "contacts were left without an owner in the portfolio.",
   "primeira ligação recebida": "first call received",
   "cliente conhecido voltou a escrever": "a known customer wrote again",
   "Mudou de estágio": "Changed stage",
@@ -9528,6 +9532,7 @@
   "Nenhum e-mail está configurado nesta instalação: ligue o servidor em Admin › E-mail ou conecte o serviço externo de envio.": "No email is configured on this install: turn on the server in Admin › Email or connect the external sending service.",
   "O servidor de e-mail recusou a mensagem. O detalhe técnico abaixo traz o motivo que o provedor devolveu.": "The mail server rejected the message. The technical detail below carries the reason the provider returned.",
   "O provedor de e-mail limitou os envios por causa do volume. Tente de novo mais tarde.": "The email provider capped sending because of volume. Try again later.",
+  "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.": "The mail server rejected the recipient. Check the recipient address for this automation.",
   "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.": "The server rejected the sender address. Check the sender in Admin › Email.",
   "O domínio do remetente não está verificado na Resend. Verifique o domínio na conta Resend e tente de novo.": "The sender domain is not verified on Resend. Verify the domain in the Resend account and try again.",
   "Informe o endereço de e-mail que recebe os envios desta regra.": "Enter the email address that receives this rule's sends.",

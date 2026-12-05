@@ -34,6 +34,13 @@ globalThis.ResizeObserver = class {
  */
 
 const push = vi.fn();
+// #5469: a página do funil abre o `CoresDosCanaisProvider`, que lê a lista de
+// números por react-query. Este teste não monta QueryClient nem mede a cor do
+// número: o provider vira passagem, e o rótulo do canal some do card.
+vi.mock("@/hooks/channels/useCoresDosCanais", () => ({
+  CoresDosCanaisProvider: ({ children }: { children?: unknown }) => children,
+  useCoresDosCanais: () => null,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push }),
   usePathname: () => "/app/pipelines/p-1",

@@ -27,6 +27,7 @@ import { ensureHandlersRegistered } from "@/lib/event-log/register-handlers";
 import { pinoReintentoHandler } from "@/lib/channels/zernio/pino-reintento.handler";
 import { reenvioDesaceleradoHandler } from "@/lib/messaging/reenvio-desacelerado.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
+import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
 import { campanhaRespostaHandler } from "@/lib/campanhas/resposta.handler";
 import { cobrancaSinalHandler } from "@/lib/cobranca/sinal.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
@@ -120,6 +121,8 @@ const PULA: EventHandler[] = [
   reenvioDesaceleradoHandler,
   // Retomar ao devolver: o desfecho é um turno que fala com o cliente.
   retomadaAoDevolverHandler,
+  // Passar a conversa para o agente da etapa muda quem fala com o cliente.
+  agenteDaEtapaHandler,
 ];
 
 const PREFIXO_DE_TESTE = "teste-org-parada";

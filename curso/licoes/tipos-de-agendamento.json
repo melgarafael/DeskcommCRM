@@ -1040,7 +1040,7 @@
         {
           "id": "p4",
           "titulo": "Agenda dos colegas e Google Meet",
-          "texto": "\"Atendentes podem mexer na agenda dos colegas\" vem ligado: qualquer atendente vê, cancela e remarca o horário de qualquer colega, e mexe nas tarefas da equipe. Desligado, cada um mexe só nos próprios; gerentes e administradores continuam mexendo em tudo. Essa regra vale assim que você clica. Logo abaixo, \"O Meet da reunião nasce com o acesso aberto\" deixa entrar quem tiver o link, sem pedir licença. Ela precisa da agenda do Google conectada, e quem já estava conectado precisa reconectar a agenda para a opção passar a valer.",
+          "texto": "\"Quem pode mexer na agenda dos colegas\" tem três posições. \"Todos os atendentes\" vem marcada: qualquer atendente vê, cancela e remarca o horário de qualquer colega, e mexe nas tarefas da equipe. \"Ninguém\" deixa cada um só com a própria agenda. \"Só os setores escolhidos\" libera quem está nos setores marcados em Equipe → Atendimento, e quem está fora, ou sem setor, fica como em \"Ninguém\". Gerentes e administradores mexem em tudo em qualquer posição. A escolha vale assim que você clica; em \"Só os setores escolhidos\", pelo menos um setor precisa estar marcado para a regra ser gravada. Logo abaixo, \"O Meet da reunião nasce com o acesso aberto\" deixa entrar quem tiver o link, sem pedir licença. Ela precisa da agenda do Google conectada, e quem já estava conectado precisa reconectar a agenda para a opção passar a valer.",
           "antes": [
             {
               "acao": "press",
@@ -1056,9 +1056,16 @@
           "destaques": [
             {
               "alvo": {
-                "testid": "agenda-dos-colegas-interruptor"
+                "testid": "agenda-dos-colegas"
               },
               "rotulo": "Agenda dos colegas",
+              "tipo": "caixa"
+            },
+            {
+              "alvo": {
+                "testid": "agenda-dos-colegas-modo-setores"
+              },
+              "rotulo": "Só os setores escolhidos",
               "tipo": "seta"
             },
             {

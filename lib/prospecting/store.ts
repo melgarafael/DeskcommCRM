@@ -94,9 +94,9 @@ export interface Campaign {
    * `null` = não está esperando. É gravado no primeiro adiamento por reconexão
    * (`coalesce(channel_down_since, now())`) e LIMPO quando o tick observa o canal
    * em `WORKING` (ou ao iniciar/retomar a campanha). É esta a régua do teto do
-   * adiamento — `channel_sessions.last_status_change_at` não serve: a ingestão a
-   * regrava a cada evento, então um canal que alterna `STARTING`↔`STOPPED`
-   * reiniciaria o relógio a cada volta.
+   * adiamento — `channel_sessions.last_status_change_at` não serve: ele reinicia
+   * a cada TRANSIÇÃO de status (#5522), então um canal que alterna
+   * `STARTING`↔`STOPPED` reiniciaria o relógio a cada volta.
    */
   channel_down_since: Date | null;
 
