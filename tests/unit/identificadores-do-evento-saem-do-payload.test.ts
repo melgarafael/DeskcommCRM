@@ -18,7 +18,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { transporteMeta } from "@/lib/plataformas-de-anuncio/meta/conversions";
+import { identificadoresQueFaltam } from "@/lib/conversoes/identificadores-da-conversao";
 import { transporteGoogle } from "@/lib/plataformas-de-anuncio/google/conversions";
+import { montarEvento } from "@/lib/plataformas-de-anuncio/google/data-manager";
 import type { ConversaoOffline, CredencialDeConversao } from "@/lib/plataformas-de-anuncio/types";
 
 const ORG = "11111111-1111-1111-1111-111111111111";
@@ -114,5 +116,50 @@ describe("o que o evento leva é respondido pela montagem do payload (#5391)", (
       "em",
     );
     expect(transporteMeta.identificadoresNoEvento(credencialMeta, conversao())).not.toContain("em");
+  });
+});
+
+describe("GOOGLE pela Data Manager: a guarda responde pela montagem DELA (#5494)", () => {
+  const credencialDataManager: CredencialDeConversao = {
+    ...credencialGoogle(true),
+    google: { ...credencialGoogle(true).google!, api: "data_manager" },
+  };
+  const comEmail = (identificadores: readonly string[]) =>
+    conversao({
+      identificadores,
+      dadosDoContato: { telefone: "5511988887777", email: "maria@exemplo.com" },
+    });
+
+  it("etapa que escolhe e exige e-mail: a guarda vê o e-mail AUSENTE, porque ele não sai", () => {
+    // A montagem da Data Manager só leva telefone. Responder pelo upload
+    // legado contaria `em` como presente e o evento sairia `sent` sem ele.
+    const conversaoDaEtapa = comEmail(["ph", "em"]);
+    const noEvento = transporteGoogle.identificadoresNoEvento(credencialDataManager, conversaoDaEtapa);
+
+    expect(noEvento).toEqual(["ph"]);
+    expect(identificadoresQueFaltam(["em"], noEvento)).toEqual(["em"]);
+    expect(JSON.stringify(montarEvento(credencialDataManager, conversaoDaEtapa))).not.toContain(
+      "emailAddress",
+    );
+  });
+
+  it("etapa que não escolheu o telefone: ele não sai, e a guarda não o conta", () => {
+    const conversaoDaEtapa = comEmail(["em"]);
+
+    expect(
+      transporteGoogle.identificadoresNoEvento(credencialDataManager, conversaoDaEtapa),
+    ).toEqual([]);
+    const evento = montarEvento(credencialDataManager, conversaoDaEtapa);
+    expect(evento.events[0]).not.toHaveProperty("userData");
+    expect(evento).not.toHaveProperty("encoding");
+  });
+
+  it("sem escolha, o telefone do opt-in sai como hoje", () => {
+    const evento = montarEvento(credencialDataManager, conversao());
+
+    expect(transporteGoogle.identificadoresNoEvento(credencialDataManager, conversao())).toEqual([
+      "ph",
+    ]);
+    expect(evento.events[0]?.userData?.userIdentifiers).toHaveLength(1);
   });
 });
