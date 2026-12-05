@@ -1243,6 +1243,32 @@ export function CRMSidePanel({
    * de "não consegui ler" é a diferença entre informar e mentir.
    */
   const [erro, setErro] = useState(false);
+  /**
+   * A RELEITURA QUE FALHA NÃO É MOTIVO PARA APAGAR A LEITURA QUE DEU CERTO (#4508).
+   *
+   * O efeito abaixo relê o resumo por vários motivos que NÃO trocam de contato
+   * — recebeu mensagem, o dono mudou, o caso foi pausado, alguém apertou
+   * "Tentar de novo". Com o REST lento, essa releitura estoura o tempo e o
+   * `catch` zerava TODAS as seções: quem estava lendo o histórico de um cliente
+   * via "Não consegui ler estes dados." em cada bloco, com o dado que já tinha
+   * na mão indo embora junto. `desatualizado` diz a verdade oposta — o painel
+   * continua mostrando a última leitura DESTE contato e AVISA que ela é velha.
+   *
+   * `erro` segue significando o outro caso, o único em que não há o que
+   * mostrar: falhou e não há leitura anterior deste contato.
+   */
+  const [desatualizado, setDesatualizado] = useState(false);
+  /**
+   * De QUEM é a última leitura que deu certo — a memória que separa "releitura
+   * do mesmo contato falhou" (mantém) de "troquei de contato e falhou" (apaga).
+   *
+   * `useRef`, e não estado: é lida dentro do `catch` do efeito, e virar
+   * dependência faria o efeito rodar de novo só porque a leitura terminou — o
+   * segundo pedido que este painel não pode fazer. Não é `summaryContactId`
+   * pelo mesmo motivo: aquele é estado de RENDERIZAÇÃO (`summaryContactId ===
+   * contactId` decide o que pintar), este é memória de execução.
+   */
+  const contatoLido = useRef<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
   /**
    * Os ids de negócio da ÚLTIMA leitura — a régua para achar o negócio NOVO de
@@ -1285,11 +1311,17 @@ export function CRMSidePanel({
       setLeadAtivoId(null);
       idsDeNegocioVistos.current.clear();
       procurarNovoNegocio.current = false;
+      // Sem contato não há "leitura anterior deste contato" para preservar: a
+      // memória morre junto com a tela, senão voltar para a MESMA pessoa depois
+      // de sair da conversa mostraria o aviso de desatualizado sobre seções
+      // vazias.
+      contatoLido.current = null;
       return;
     }
     const controller = new AbortController();
 
     setErro(false);
+    setDesatualizado(false);
 
     // Pela ROTA, não pelo cliente de navegador: o cookie de sessão é httpOnly,
     // então o supabase-js do browser não vê a sessão e consultava como `anon`
@@ -1313,6 +1345,7 @@ export function CRMSidePanel({
           };
         }>(`/api/v1/contacts/${contactId}/crm-summary`, { signal: controller.signal });
         if (controller.signal.aborted) return;
+        contatoLido.current = contactId;
         setSummaryContactId(contactId);
         setEnrichment(r.data.enrichment ?? null);
         setEnrichmentError(r.data.enrichment_error ?? false);
@@ -1342,8 +1375,21 @@ export function CRMSidePanel({
         setRecusaDeOfertas(r.data.recusa_de_ofertas);
       } catch {
         if (controller.signal.aborted) return;
+        // ─── RELEITURA DO MESMO CONTATO QUE FALHOU: MANTÉM E AVISA (#4508) ──
+        //
+        // O que está na tela é deste contato e veio de uma leitura que deu
+        // certo. Apagar aqui é trocar um problema de rede por perda de dados na
+        // mão de quem atende — e é o que fazia o painel inteiro virar "Não
+        // consegui ler estes dados." a cada solavanco da REST. Desatualizado e
+        // dito em voz alta é melhor que sumido.
+        if (contatoLido.current === contactId) {
+          setDesatualizado(true);
+          return;
+        }
         // Falha NÃO vira lista vazia. Os dados ficam `null` e o painel diz que
-        // não conseguiu ler — nunca que não há.
+        // não conseguiu ler — nunca que não há. Sem leitura anterior deste
+        // contato não há o que preservar: apagar é o certo, e é o que impede o
+        // CRM de um cliente aparecer na conversa de outro.
         setErro(true);
         setLeads(null);
         setOrders(null);
@@ -1955,6 +2001,30 @@ export function CRMSidePanel({
           <span aria-hidden />
         )}
       </div>
+
+      {/*
+        O AVISO DA RELEITURA QUE FALHOU (#4508) — `role="status"` e não
+        `alert`, pelo mesmo critério da faixa da lista (`ConversationList`): ele
+        CONVIVE com o conteúdo, não substitui a tela. O painel segue mostrando
+        a última leitura deste contato; o botão relê pelo mesmo caminho do
+        "Tentar de novo" das seções, sem recarregar a página (o que perderia
+        conversa aberta, filtro e posição na lista).
+      */}
+      {desatualizado && (
+        <div
+          data-testid="painel-desatualizado"
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-col gap-1 rounded-md border border-warning-border bg-warning-bg/40 p-2 text-xs"
+        >
+          <p className="text-foreground">
+            {t("A última leitura deste contato falhou. Os dados abaixo são da leitura anterior.")}
+          </p>
+          <Button size="sm" variant="outline" className="mt-1 self-start" onClick={recarregar}>
+            {t("Tentar de novo")}
+          </Button>
+        </div>
+      )}
 
       {/* Montado sempre, fora da ordem: o botão que o abre mora no módulo
           Contato, e ele não pode depender de outro módulo estar visível. */}
