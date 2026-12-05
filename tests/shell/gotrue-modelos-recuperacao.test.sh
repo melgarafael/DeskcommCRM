@@ -295,11 +295,18 @@ check "idioma: instalação em espanhol grava o assunto da confirmação em espa
   grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirma tu correo" "$IDIOMA_ES/supabase/.env"
 check "idioma: instalação em espanhol grava o assunto da recuperação em espanhol" \
   grep -qxF "GOTRUE_MAILER_SUBJECTS_RECOVERY=Restablecer tu contraseña" "$IDIOMA_ES/supabase/.env"
-printf 'GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail\n' >> "$IDIOMA_ES/supabase/.env"
+# Quem já instalou: um .env do Supabase NOVO com só a semente em português.
+# Acrescentar a semente ao .env acima não prova nada — ele já tem a linha em
+# espanhol, e `valor_do_env` lê a primeira ocorrência da chave.
+SEMENTE_PT="$WORK/idioma-es-semente"
+mkdir -p "$SEMENTE_PT"
+printf 'DISABLE_SIGNUP=false\nGOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail\n' > "$SEMENTE_PT/.env"
 bash -c 'KIT_DIR="$1"; . "$KIT_DIR/_common.sh"; gravar_modelos_do_gotrue "$2" "http://app:3000" "$3"' \
-  _ "$KIT" "$IDIOMA_ES/supabase/.env" "$IDIOMA_ES/app/.env" > /dev/null 2>&1
+  _ "$KIT" "$SEMENTE_PT/.env" "$IDIOMA_ES/app/.env" > /dev/null 2>&1
 check "idioma: a semente em português de quem já instalou é corrigida" \
-  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirma tu correo" "$IDIOMA_ES/supabase/.env"
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirma tu correo" "$SEMENTE_PT/.env"
+check "idioma: e a linha em português não fica para trás" \
+  bash -c '! grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail" "$1"' _ "$SEMENTE_PT/.env"
 
 if [[ "$FAILS" -ne 0 ]]; then
   printf '\n%d teste(s) falharam.\n' "$FAILS"
