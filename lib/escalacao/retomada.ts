@@ -60,10 +60,38 @@ import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/act
 import { logger } from "@/lib/logger";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
 import { limparSetorDaIaNaDevolucao } from "@/lib/atendimento/setor-da-conversa";
-import { CHAVE_DA_RETOMADA_DA_IA, marcaDeRetomada } from "@/lib/routing/retomada-da-ia";
+import {
+  CHAVE_DA_RETOMADA_DA_IA,
+  marcaDeRetomada,
+  type QuemDevolveu,
+} from "@/lib/routing/retomada-da-ia";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { lerContinuidadeHumana, type ContinuidadeHumana } from "./continuidade";
+
+/**
+ * Os campos que TODA devolução ao automático grava na conversa, num lugar só.
+ *
+ * #5568: a tela já escrevia `metadata.ia_retomada`; o caminho por token e o MCP
+ * só limpavam `bot_silenced_until`, e a amostra do #4714 voltava a enxergar as
+ * mensagens que causaram o silêncio. A função devolve os dois campos JUNTOS para
+ * que cada caminho os ponha na sua própria update, sem copiar o merge do jsonb.
+ */
+export function camposDaRetomadaDaConversa(
+  metadata: unknown,
+  por: QuemDevolveu,
+  agora: Date,
+): { bot_silenced_until: null; metadata: Record<string, unknown> } {
+  return {
+    bot_silenced_until: null,
+    metadata: {
+      ...(metadata && typeof metadata === "object"
+        ? (metadata as Record<string, unknown>)
+        : {}),
+      [CHAVE_DA_RETOMADA_DA_IA]: marcaDeRetomada(por, agora),
+    },
+  };
+}
 
 export interface RetomadaDeps {
   /** Admin client (service role) OU client do request — os dois filtram org aqui. */
@@ -272,28 +300,25 @@ export async function devolverAtendimentoAoAgente(
   const proximoStatus = STATUS_REATIVAVEIS.has(conv.status ?? "")
     ? "ai_handling"
     : (conv.status ?? "open");
+  // A marca que segura a distribuição automática enquanto a IA atende e a
+  // conversa não passa para humano de novo (`lib/routing/retomada-da-ia.ts`).
+  // Na MESMA escrita da devolução: gravada depois, um "oi" do cliente no meio
+  // já pediria — e ganharia — a distribuição. `camposDaRetomadaDaConversa` é a
+  // regra única que o token e o MCP também usam (#5568).
+  const camposDaRetomada = camposDaRetomadaDaConversa(
+    conv.metadata,
+    input.limparClassificacaoDaIa ? "pessoa" : "automatica",
+    new Date(),
+  );
   let devolucao = supabase
     .from("conversations")
     .update({
-      bot_silenced_until: null,
+      ...camposDaRetomada,
       last_handoff_at: null,
       last_handoff_reason: null,
       assignee_kind: "ai",
       status: proximoStatus,
       status_changed_at: new Date().toISOString(),
-      // A marca que segura a distribuição automática enquanto a IA atende e a
-      // conversa não passa para humano de novo (`lib/routing/retomada-da-ia.ts`).
-      // Na MESMA escrita da devolução: gravada depois, um "oi" do cliente no meio
-      // já pediria — e ganharia — a distribuição.
-      metadata: {
-        ...(conv.metadata && typeof conv.metadata === "object"
-          ? (conv.metadata as Record<string, unknown>)
-          : {}),
-        [CHAVE_DA_RETOMADA_DA_IA]: marcaDeRetomada(
-          input.limparClassificacaoDaIa ? "pessoa" : "automatica",
-          new Date(),
-        ),
-      },
     })
     .eq("id", input.conversationId)
     .eq("organization_id", organizationId)
