@@ -96197,4 +96197,29 @@ alter policy user_orgs_select on public.user_organizations
 -- divergente de novo, e a próxima seria a que quebra.
 do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
+-- ---- padrão da OpenAI é o GPT-6.1 Terra (migration 9655) ----
+-- O padrão do provedor mora no seed (`ai_models.is_default_for_provider`), e o
+-- kit self-host aplica SÓ este arquivo: sem o apêndice, instalação nova na
+-- OpenAI continua nascendo no gpt-5.6-terra, que custa o dobro na entrada.
+-- Os dois updates são os da migration 9655, com a mesma guarda: a limpeza do
+-- padrão antigo só acontece quando o gpt-6.1-terra existe e está vigente —
+-- sem isso, catálogo sem a linha ficaria com a OpenAI SEM padrão nenhum.
+-- Idempotente; não toca em `organizations.settings.llm.default_model`.
+-- Cabeçalho da migration: por que a troca é deste PR e o que fica de fora.
+update public.ai_models set is_default_for_provider = false
+ where provider = 'openai'
+   and is_default_for_provider
+   and model_id <> 'gpt-6.1-terra'
+   and exists (
+     select 1 from public.ai_models novo
+      where novo.provider = 'openai'
+        and novo.model_id = 'gpt-6.1-terra'
+        and novo.deprecated_at is null
+   );
+
+update public.ai_models set is_default_for_provider = true
+ where provider = 'openai'
+   and model_id = 'gpt-6.1-terra'
+   and deprecated_at is null;
+
 notify pgrst, 'reload schema';
