@@ -84,12 +84,15 @@ describe("o limite multipart pertence ao degrau OpenRouter", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("aceita o limite exato, preservando o teto global de 50 MiB", async () => {
+  it("aceita o limite exato, preservando o teto global de 100 MiB", async () => {
     const decisao = await escolher();
     await expect(decisao.transcriber!.transcribe(AUDIO_GRANDE.subarray(0, LIMITE_DOCUMENTADO_BYTES), "audio/ogg"))
       .resolves.toBe("frase sintética");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(MAX_MEDIA_BYTES).toBe(50 * 1024 * 1024);
+    // O degrau OpenRouter continua em 25 MB; o teto GLOBAL carrega o da #5305
+    // (100 MiB). Se um dos dois mudar sozinho, é aqui que aparece.
+    expect(MAX_MEDIA_BYTES).toBe(100 * 1024 * 1024);
+    expect(MAX_MEDIA_BYTES).toBeGreaterThan(LIMITE_DOCUMENTADO_BYTES);
   });
 
   it("a prioridade OpenAI continua anterior e não recebe a restrição deste degrau", async () => {

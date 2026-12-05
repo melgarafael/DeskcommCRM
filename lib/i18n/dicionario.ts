@@ -13960,7 +13960,7 @@ export const DICIONARIO: Traducoes = {
   },
   "Só manager+ altera template compartilhado.": { es: "Solo manager+ modifica la plantilla compartida." },
   "Apenas versões 'draft' podem ser editadas.": { es: "Solo se pueden editar las versiones 'draft'." },
-  "Arquivo acima de 50MB.": { es: "El archivo supera los 50MB." },
+  "Arquivo acima de 100MB.": { es: "El archivo supera los 100MB." },
   "Arquivo excede o limite de 20MB.": { es: "El archivo supera el límite de 20MB." },
   "Atendente não encontrado na organização.": { es: "Asesor no encontrado en la organización." },
   "Atualização não encontrada.": { es: "Actualización no encontrada." },
@@ -22354,8 +22354,8 @@ export const DICIONARIO: Traducoes = {
   "Arraste arquivos aqui ou clique para selecionar": {
     es: "Arrastra archivos aquí o haz clic para seleccionar",
   },
-  "PDF, PNG, JPG ou WebP (até 50 MB)": {
-    es: "PDF, PNG, JPG o WebP (hasta 50 MB)",
+  "PDF, PNG, JPG ou WebP (até 100 MB)": {
+    es: "PDF, PNG, JPG o WebP (hasta 100 MB)",
   },
   "Baixar arquivo": {
     es: "Descargar archivo",
@@ -22385,8 +22385,11 @@ export const DICIONARIO: Traducoes = {
   "Arquivo não informado.": {
     es: "Arquivo no informado.",
   },
-  "O arquivo excede o limite de 50 MB.": {
-    es: "El archivo supera el límite de 50 MB.",
+  "O arquivo excede o limite de 100 MB.": {
+    es: "El archivo supera el límite de 100 MB.",
+  },
+  "O WhatsApp não envia vídeo, imagem ou áudio acima de 16 MB. O arquivo continua salvo no CRM — para o cliente, compartilhe por link.": {
+    es: "WhatsApp no envía video, imagen ni audio de más de 16 MB. El archivo sigue guardado en el CRM; para el cliente, comparte un enlace.",
   },
   "Formato inválido. Envie PDF ou imagem (PNG, JPG, WebP).": {
     es: "Formato no válido. Envía PDF o imagen (PNG, JPG, WebP).",

@@ -30,7 +30,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
-import { extFromMime, MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+import { extFromMime, MAX_MEDIA_BYTES, MENSAGEM_ACIMA_DO_TETO } from "@/lib/messaging/media/types";
 import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const corpo = await lerCorpoComTeto(req, MAX_MEDIA_BYTES + 1_048_576, {
     requestId,
     idioma: authz.idioma ?? IDIOMA_PADRAO,
-    acimaDoTeto: t("Arquivo acima de 50MB."),
+    acimaDoTeto: t(MENSAGEM_ACIMA_DO_TETO),
   });
   if (!corpo.ok) return corpo.response;
   const form = await corpo.corpo.formData().catch(() => null);
