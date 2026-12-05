@@ -3825,6 +3825,7 @@ export type Database = {
           reminder_template_name: string | null;
           requires_confirmation: boolean;
           service_capacity: number | null;
+          teto_de_vagas_por_dia: number | null;
           service_enabled: boolean;
           service_publication_mode: string;
           service_revision: number;
@@ -3869,6 +3870,7 @@ export type Database = {
           reminder_template_name?: string | null;
           requires_confirmation?: boolean;
           service_capacity?: number | null;
+          teto_de_vagas_por_dia?: number | null;
           service_enabled?: boolean;
           service_publication_mode?: string;
           service_revision?: number;
@@ -3912,6 +3914,7 @@ export type Database = {
           reminder_template_name?: string | null;
           requires_confirmation?: boolean;
           service_capacity?: number | null;
+          teto_de_vagas_por_dia?: number | null;
           service_enabled?: boolean;
           service_publication_mode?: string;
           service_revision?: number;

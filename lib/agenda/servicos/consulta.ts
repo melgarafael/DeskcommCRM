@@ -3,10 +3,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { googleRpc } from "../google/sync-store";
 import { syncCalendar } from "../google/calendar-executor";
 import { candidatosDoServico, horarioDoServicoSchema, MODOS_DE_RESERVA, type CandidatoDoServico } from "./regras";
+import { aplicarTetoDeVagas } from "./teto-de-vagas";
 
 const dadosDoServicoSchema = z.object({
   event_type_id: z.uuid(), name: z.string(), slug: z.string(), is_active: z.boolean(), service_enabled: z.boolean(),
   booking_mode: z.enum(MODOS_DE_RESERVA), service_capacity: z.number().int().nullable(), service_timezone: z.string(),
+  /** Cota de vagas por DIA do serviço (#5369). Nulo/ausente = sem teto, como antes da coluna. */
+  teto_de_vagas_por_dia: z.number().int().positive().nullable().optional(),
   duration_minutes: z.number().int().positive(), slot_interval_minutes: z.number().int().positive().nullable(),
   service_revision: z.number().int().positive(), requires_confirmation: z.boolean(), destination_calendar_id: z.uuid().nullable(),
   service_publication_mode: z.enum(["none", "service", "professional"]),
@@ -73,6 +76,23 @@ export async function consultarServico(
   params: { de: Date; ate: Date; agora: Date; ownerUserId?: string | null; spaceId?: string | null; partySize?: number | null },
 ): Promise<{ candidates: CandidatoDoServico[]; availability: DisponibilidadeDoServico[] }> {
   const candidates = candidatosDoServico(service, service.schedule, params.de, params.ate);
+  const linhas = await previasDoServico(db, organizationId, service, candidates, params);
+
+  // O teto do dia entra DEPOIS da prévia: a prévia diz quantas vagas o horário
+  // ainda tem, e o teto diz quantas o DIA aceita. Aplicado aqui, o caminho do
+  // agente de IA e o da tela leem a mesma lista de vagas (#5369).
+  return {
+    candidates,
+    availability: aplicarTetoDeVagas(linhas, service.service_timezone, service.teto_de_vagas_por_dia),
+  };
+}
+
+/** As prévias cruas do serviço, na ordem de `candidates` (uma linha por horário). */
+async function previasDoServico(
+  db: SupabaseClient, organizationId: string, service: DadosDoServico,
+  candidates: CandidatoDoServico[],
+  params: { agora: Date; ownerUserId?: string | null; spaceId?: string | null; partySize?: number | null },
+): Promise<DisponibilidadeDoServico[]> {
   const lugares = lugaresDoServico(service);
 
   if (params.spaceId) {
@@ -83,7 +103,7 @@ export async function consultarServico(
       p_space: params.spaceId,
       ...(params.partySize ? { p_party: params.partySize } : {}),
     });
-    return { candidates, availability: z.array(disponibilidadeDoServicoSchema).parse(raw) };
+    return z.array(disponibilidadeDoServicoSchema).parse(raw);
   }
 
   // Sem lugar pedido e o serviço tem lugar: uma chamada por lugar, em paralelo.
@@ -98,7 +118,7 @@ export async function consultarServico(
       })),
     ));
     const availability = juncaoPreviasPorLugar(candidates, porLugar, lugares);
-    return { candidates, availability: z.array(disponibilidadeDoServicoSchema).parse(availability) };
+    return z.array(disponibilidadeDoServicoSchema).parse(availability);
   }
 
   // Sem lugar: uma chamada só, sem p_space (igual a hoje).
@@ -107,7 +127,7 @@ export async function consultarServico(
     p_owner: params.ownerUserId ?? null, p_now: params.agora.toISOString(),
     ...(params.partySize ? { p_party: params.partySize } : {}),
   });
-  return { candidates, availability: z.array(disponibilidadeDoServicoSchema).parse(raw) };
+  return z.array(disponibilidadeDoServicoSchema).parse(raw);
 }
 
 /** Junta as prévias de vários lugares numa linha por horário (índice por posição).
