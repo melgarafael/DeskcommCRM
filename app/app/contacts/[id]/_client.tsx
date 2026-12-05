@@ -239,7 +239,12 @@ export function ContactDetailClient({
       )}
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0">
+        {/* O nome tem piso de largura e a barra de ações é que cede e quebra
+            linha (sem `shrink-0`): com a barra inteira do admin, ela tomava
+            toda a linha e o `<h1>` quebrava letra por letra em 1280 px. O piso
+            é menor abaixo de `lg` porque, com o menu lateral aberto em 768 px,
+            sobram ~480 px para o nome e o botão mais largo juntos. */}
+        <div className="min-w-0 sm:min-w-40 sm:flex-1 lg:min-w-60">
           {/* Sem truncar: nome é dado que a tela existe pra mostrar, e cortar
               com reticências sem um jeito de ver o resto violaria o princípio
               de nunca esconder informação crítica. Deixa quebrar linha. */}
@@ -273,7 +278,7 @@ export function ContactDetailClient({
           </div>
         </div>
         {!contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {/* O CAMINHO DE VOLTA do descadastro. Sem ele, o contato que pediu
                 para sair — ou que caiu num falso positivo — ficava preso para
                 sempre: `before-send` recusa todo envio, o funil não cria lead,
