@@ -97,12 +97,23 @@ function job(payload: Record<string, unknown>): JobRow {
 }
 
 const CORPO = "Olá! Ainda pensando na cafeteira? Sai por R$ 169,90. Quer que a gente reserve?";
+const CABECALHO = "Oferta da semana";
 
 interface Cenario {
   /** corpo em `message_templates` (texto pronto) */
   texto?: string;
   /** a linha do modelo do canal, ou ausente */
-  modelo?: { status: string; texto?: string; botoes?: string[] };
+  modelo?: {
+    status: string;
+    texto?: string;
+    botoes?: string[];
+    /** #4835 — `meta_templates.category`; ausente = coluna nula */
+    categoria?: string;
+    /** #4835 — HEADER do modelo: TEXT entra no texto; LOCATION, não */
+    cabecalho?: "TEXT" | "LOCATION";
+    /** #4835 — texto do FOOTER, se houver */
+    rodape?: string;
+  };
   /** último inbound da conversa, em horas atrás (`null` = nunca escreveu) */
   ultimoInboundHa?: number | null;
   /** o contato, para as variáveis de nome */
@@ -119,12 +130,18 @@ function fakePool(c: Cenario) {
     // A ordem importa: a definição da conexão e a janela citam outras tabelas no corpo.
     if (/from meta_templates t/.test(sql)) {
       if (!c.modelo) return { rows: [] };
-      const componentes: Array<Record<string, unknown>> = [{ type: "BODY", text: c.modelo.texto ?? CORPO }];
+      const componentes: Array<Record<string, unknown>> = [];
+      if (c.modelo.cabecalho === "TEXT") componentes.push({ type: "HEADER", format: "TEXT", text: CABECALHO });
+      if (c.modelo.cabecalho === "LOCATION") componentes.push({ type: "HEADER", format: "LOCATION" });
+      componentes.push({ type: "BODY", text: c.modelo.texto ?? CORPO });
+      if (c.modelo.rodape !== undefined) componentes.push({ type: "FOOTER", text: c.modelo.rodape });
       // #4835 — modelo com botão: o corpo sozinho perderia o que o cliente toca.
       if ((c.modelo.botoes ?? []).length > 0) {
         componentes.push({ type: "BUTTONS", buttons: (c.modelo.botoes ?? []).map((text) => ({ type: "QUICK_REPLY", text })) });
       }
-      return { rows: [{ components: componentes, parameter_format: "POSITIONAL", status: c.modelo.status }] };
+      return {
+        rows: [{ components: componentes, parameter_format: "POSITIONAL", status: c.modelo.status, category: c.modelo.categoria ?? null }],
+      };
     }
     if (/select name, language from meta_templates/.test(sql)) {
       return c.modelo ? { rows: [{ name: "lembrete_cafeteira", language: "es" }] } : { rows: [] };
@@ -514,17 +531,24 @@ describe("carência antes do modelo pago (#4835), pelo handler", () => {
  * não pode ser pulado (o cliente ficaria sem a mensagem), então ele sai como
  * TEXTO — UM envio só, sem `template` na chamada do canal.
  *
- * Sabotagem prevista: devolver `enviar` sempre no ramo da janela aberta de
+ * Só modelo de MARKETING troca de via, e só sem botão, carrossel, mídia no
+ * cabeçalho ou rodapé.
+ *
+ * Sabotagens previstas: devolver `enviar` sempre no ramo da janela aberta de
  * `decidirAntesDoModeloPago` deixa o primeiro caso vermelho (o canal recebe
- * `template`).
+ * `template`); tirar a condição de categoria de `resolveModeloAprovado` deixa
+ * vermelhos os casos de utilidade e sem categoria; tirar o `HEADER`/`FOOTER` de
+ * `modeloPerdeAlgoComoTexto` deixa vermelhos os de localização e de rodapé.
  */
 describe("janela de 24 h já aberta: o modelo pago não é cobrado (#4835)", () => {
   const eventos = (pool: { query: ReturnType<typeof vi.fn> }) =>
     pool.query.mock.calls.filter((c) => /modelo_pago_dispensado/.test(String(c[0])));
 
-  it("⭐ janela aberta, modelo sem botão: sai como TEXTO LIVRE, uma vez, e nenhum template", async () => {
+  it("⭐ janela aberta, modelo de MARKETING só com corpo: sai como TEXTO LIVRE, uma vez, e nenhum template", async () => {
     const { d, send, completeFollowupTurn } = deps();
-    const pool = fakePool({ modelo: { status: "APPROVED" }, ultimoInboundHa: 2, primeiroContato: true }) as never as { query: ReturnType<typeof vi.fn> };
+    const pool = fakePool({ modelo: { status: "APPROVED", categoria: "MARKETING" }, ultimoInboundHa: 2, primeiroContato: true }) as never as {
+      query: ReturnType<typeof vi.fn>;
+    };
     await criarHandler(d)(job({ template_id: MODELO_ID }), pool as never, { workerId: "w1" });
 
     expect(send).toHaveBeenCalledTimes(1);
@@ -536,16 +560,57 @@ describe("janela de 24 h já aberta: o modelo pago não é cobrado (#4835)", () 
     expect(eventos(pool)[0]![1]![3]).toMatchObject({ motivo: "janela_aberta" });
   });
 
-  it("janela aberta, modelo COM botão: continua modelo aprovado — o texto perderia o que se toca", async () => {
+  it("janela aberta, modelo de marketing COM botão: continua modelo aprovado — o texto perderia o que se toca", async () => {
     const { d, send, completeFollowupTurn } = deps();
     await criarHandler(d)(
       job({ template_id: MODELO_ID }),
-      fakePool({ modelo: { status: "APPROVED", botoes: ["Quero", "Depois"] }, ultimoInboundHa: 2, primeiroContato: true }),
+      fakePool({ modelo: { status: "APPROVED", categoria: "MARKETING", botoes: ["Quero", "Depois"] }, ultimoInboundHa: 2, primeiroContato: true }),
       { workerId: "w1" },
     );
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]![0].template).toEqual({ name: "lembrete_cafeteira", language: "es", values: {} });
+    expect(resultado(completeFollowupTurn).kind).toBe("sent");
+  });
+
+  const continuaModelo = async (modelo: NonNullable<Cenario["modelo"]>) => {
+    const { d, send, completeFollowupTurn } = deps();
+    const pool = fakePool({ modelo, ultimoInboundHa: 2, primeiroContato: true }) as never as { query: ReturnType<typeof vi.fn> };
+    await criarHandler(d)(job({ template_id: MODELO_ID }), pool as never, { workerId: "w1" });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0].template).toEqual({ name: "lembrete_cafeteira", language: "es", values: {} });
+    expect(runBeforeSend.mock.calls[0]![0].isTemplate).toBe(true);
+    expect(resultado(completeFollowupTurn).kind).toBe("sent");
+    expect(eventos(pool)).toHaveLength(0);
+  };
+
+  // A utilidade dentro da janela é cobrada, mas o texto livre só é grátis até
+  // 1.000 por mês: trocar a via ali não economiza com certeza.
+  it("janela aberta, modelo de UTILIDADE: continua modelo", () => continuaModelo({ status: "APPROVED", categoria: "UTILITY" }));
+
+  it("janela aberta, modelo SEM categoria: continua modelo", () => continuaModelo({ status: "APPROVED" }));
+
+  // Cabeçalho de imagem, vídeo ou documento nem chega aqui: é variável que o
+  // passo não tem de onde tirar, e o modelo é recusado antes. A localização não
+  // tem variável, passa por esse filtro, e é ela que este caso prende.
+  it("janela aberta, marketing com LOCALIZAÇÃO no cabeçalho: continua modelo — o texto não leva o mapa", () =>
+    continuaModelo({ status: "APPROVED", categoria: "MARKETING", cabecalho: "LOCATION" }));
+
+  it("janela aberta, marketing com RODAPÉ: continua modelo — o texto não leva o rodapé", () =>
+    continuaModelo({ status: "APPROVED", categoria: "MARKETING", rodape: "Responda SAIR para não receber" }));
+
+  it("janela aberta, marketing com cabeçalho de TEXTO: vira texto, com o cabeçalho no corpo", async () => {
+    const { d, send, completeFollowupTurn } = deps();
+    await criarHandler(d)(
+      job({ template_id: MODELO_ID }),
+      fakePool({ modelo: { status: "APPROVED", categoria: "marketing", cabecalho: "TEXT" }, ultimoInboundHa: 2, primeiroContato: true }),
+      { workerId: "w1" },
+    );
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0].template).toBeUndefined();
+    expect(send.mock.calls[0]![0].body).toBe(`${CABECALHO}\n\n${CORPO}`);
     expect(resultado(completeFollowupTurn).kind).toBe("sent");
   });
 

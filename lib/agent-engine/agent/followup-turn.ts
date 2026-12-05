@@ -1064,7 +1064,7 @@ async function runFlowDrivenTurn(
       // o modelo diria (o mesmo que os gates de conteúdo avaliam).
       const corpoDoModelo = passo.body;
       const nomeDoModelo = passo.modelo.name;
-      const podeDegradarParaTextoLivre = corpoDoModelo.trim().length > 0 && !passo.modelo.temBotoes;
+      const podeDegradarParaTextoLivre = corpoDoModelo.trim().length > 0 && passo.modelo.podeVirarTexto;
       const decisaoDoModelo = decidirAntesDoModeloPago({
         passoEhModeloPago: true,
         // A reserva da IA tem texto livre no lugar; o passo de modelo puro, não.
@@ -1175,7 +1175,7 @@ async function runFlowDrivenTurn(
       try {
         desfecho = await sendFixedOutbound(
           deps, job, pool, ctx, clock, target, passo.body, false,
-          // #4835 — o modelo sai SEM `temBotoes`: esse campo é régua interna da
+          // #4835 — o modelo sai SEM `podeVirarTexto`: esse campo é régua interna da
           // decisão de degradar, e não pode vazar para o que o canal recebe.
           passo.tipo === 'modelo_aprovado' ? { name: passo.modelo.name, language: passo.modelo.language, values: passo.modelo.values } : undefined,
           passo.tipo === 'texto' ? passo.midias : undefined,
@@ -1498,11 +1498,11 @@ type PassoSemIa =
       tipo: 'modelo_aprovado';
       body: string;
       /**
-       * #4835 — o modelo tem botão ou carrossel. Decide se o corpo pode sair
-       * como TEXTO LIVRE com a janela aberta: degradar um modelo com botão
-       * entregaria um texto que manda tocar em algo que não veio.
+       * #4835 — o corpo pode sair como TEXTO LIVRE com a janela aberta: só
+       * modelo de MARKETING (o único em que a troca economiza com certeza) e sem
+       * nada que o texto não carrega (`modeloPerdeAlgoComoTexto`).
        */
-      modelo: { name: string; language: string; values: Record<string, string>; temBotoes: boolean };
+      modelo: { name: string; language: string; values: Record<string, string>; podeVirarTexto: boolean };
     }
   | { tipo: 'recusado'; motivo: string };
 
@@ -1652,9 +1652,14 @@ async function resolveModeloAprovado(
   );
   const alvo = rows[0];
   if (alvo === undefined) return null;
-  const linha = await definicaoNaConexao<{ components: unknown; parameter_format: string; status: string }>(
+  const linha = await definicaoNaConexao<{
+    components: unknown;
+    parameter_format: string;
+    status: string;
+    category: string | null;
+  }>(
     pool,
-    ['components', 'parameter_format', 'status'],
+    ['components', 'parameter_format', 'status', 'category'],
     { organizationId: tenantId, name: alvo.name, language: alvo.language, channelSessionId },
   );
   if (linha === null) {
@@ -1688,25 +1693,40 @@ async function resolveModeloAprovado(
   return {
     tipo: 'modelo_aprovado',
     body: renderTemplateBody(linha.components, values, meta),
-    modelo: { name: alvo.name, language: alvo.language, values, temBotoes: modeloInterativo(linha.components) },
+    modelo: {
+      name: alvo.name,
+      language: alvo.language,
+      values,
+      // #4835 — só MARKETING troca de via: a utilidade dentro da janela é cobrada
+      // desde 01/10/2026 e o texto livre só é grátis até 1.000 por mês, então ali
+      // a economia não é certa. Categoria ausente fica como modelo.
+      podeVirarTexto:
+        linha.category?.toUpperCase() === 'MARKETING' && !modeloPerdeAlgoComoTexto(linha.components),
+    },
   };
 }
 
 /**
- * #4835 — o modelo tem algo que o texto livre não carrega: botão ou carrossel.
+ * #4835 — o modelo tem algo que o texto livre não carrega.
  *
- * `BUTTONS` com pelo menos um botão, ou qualquer componente de carrossel, conta.
- * É a régua do degradar-para-texto: com botão, o texto do corpo sozinho mandaria
- * o cliente tocar em algo que não existe, e aí o modelo pago é o único envio
- * honesto. Sem botão, o corpo renderizado é a mensagem inteira.
+ * Conta: `BUTTONS` com pelo menos um botão; carrossel; `HEADER` de mídia
+ * (imagem, vídeo, documento, localização); qualquer `FOOTER`. O texto enviado é
+ * `renderTemplateBody` — cabeçalho de TEXTO e corpo —, então essas partes
+ * sumiriam e o cliente receberia menos do que o operador configurou. Com
+ * qualquer uma delas, o modelo pago é o único envio honesto.
  */
-function modeloInterativo(components: unknown): boolean {
+function modeloPerdeAlgoComoTexto(components: unknown): boolean {
   if (!Array.isArray(components)) return false;
   return components.some((componente) => {
     if (componente === null || typeof componente !== 'object') return false;
-    const c = componente as { type?: unknown; buttons?: unknown; cards?: unknown };
+    const c = componente as { type?: unknown; format?: unknown; buttons?: unknown; cards?: unknown };
     const tipo = typeof c.type === 'string' ? c.type.toUpperCase() : '';
     if (tipo === 'BUTTONS' && Array.isArray(c.buttons) && c.buttons.length > 0) return true;
+    if (tipo === 'FOOTER') return true;
+    if (tipo === 'HEADER') {
+      const formato = typeof c.format === 'string' ? c.format.toUpperCase() : 'TEXT';
+      return formato !== 'TEXT';
+    }
     return tipo === 'CAROUSEL' || (Array.isArray(c.cards) && c.cards.length > 0);
   });
 }

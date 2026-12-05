@@ -44,16 +44,25 @@
  * ─── A JANELA JÁ ABERTA (item 4 da issue) ───────────────────────────────────
  *
  * A carência só existe para o caso em que a janela está FECHADA e pode abrir. Se
- * ela já está aberta, o modelo aprovado é gasto sem necessidade e o cliente
- * recebe o mesmo texto por dinheiro: aí o corpo RENDERIZADO do modelo (o mesmo
- * que os gates de conteúdo já avaliam) sai como TEXTO LIVRE. Só não degrada
- * quando o modelo tem botão ou carrossel — o texto perderia o que o cliente
- * precisa tocar —, e aí o modelo pago sai, declarado.
+ * ela já está aberta e o modelo é de MARKETING, a tarifa do modelo é gasta sem
+ * necessidade: aí o corpo RENDERIZADO do modelo (o mesmo que os gates de
+ * conteúdo já avaliam) sai como TEXTO LIVRE.
+ *
+ * Por que só marketing: desde 01/10/2026 o modelo de UTILIDADE dentro da janela
+ * também é cobrado, mas a mensagem de serviço (o texto livre) só é grátis até
+ * 1.000 por mês — passou disso, a troca pode custar o mesmo ou mais. No
+ * marketing a economia é certa. Categoria ausente fica como modelo.
+ *
+ * E só sem nada que o texto não leva: botão, carrossel, mídia no cabeçalho ou
+ * rodapé. O texto é cabeçalho de TEXTO + corpo; com qualquer uma dessas partes o
+ * cliente receberia menos do que o operador configurou, e o modelo pago sai,
+ * declarado.
  *
  * O que fica FORA: (a) o cliente que escreve depois de N — aí o modelo pago sai
- * como hoje, e é o preço declarado da espera; (b) o modelo com botão/carrossel
- * na janela aberta, que continua saindo como modelo; (c) o caminho inline do
- * texto fixo (`enviar-texto-fixo.ts`), que não manda modelo pago.
+ * como hoje, e é o preço declarado da espera; (b) com a janela aberta, o modelo
+ * que não é de marketing, ou que tem botão, carrossel, mídia no cabeçalho ou
+ * rodapé — continua saindo como modelo; (c) o caminho inline do texto fixo
+ * (`enviar-texto-fixo.ts`), que não manda modelo pago.
  *
  * Puro e síncrono onde dá; quem lê banco é `lerJanelaDaConversa`.
  */
@@ -126,9 +135,11 @@ export function decidirAntesDoModeloPago(input: {
   /** O passo tem texto livre no lugar do modelo (reserva da IA) — `false` no passo de modelo puro. */
   temTextoLivreNoLugar: boolean;
   /**
-   * O corpo RENDERIZADO do modelo pode sair como texto livre: tem corpo e não
-   * tem botão nem carrossel. `false`/ausente quando degradar mudaria o que o
-   * cliente recebe — e aí o modelo pago é o único jeito.
+   * O corpo RENDERIZADO do modelo pode sair como texto livre: tem corpo, é de
+   * MARKETING (o único caso de economia certa — a utilidade na janela é cobrada,
+   * e o texto livre só é grátis até 1.000 por mês) e não tem botão, carrossel,
+   * mídia no cabeçalho nem rodapé. `false`/ausente quando degradar mudaria o que
+   * o cliente recebe ou não economizaria com certeza — e aí o modelo pago sai.
    */
   podeDegradarParaTextoLivre?: boolean;
   carenciaMs: number;
@@ -150,8 +161,9 @@ export function decidirAntesDoModeloPago(input: {
       : { acao: 'dispensar', motivo: MOTIVO_DO_MODELO_DISPENSADO };
   }
   if (!input.janela.fechada) {
-    // #4835, item 4 da issue — JANELA ABERTA: aqui texto livre é de graça, e o
-    // modelo aprovado é dinheiro jogado fora. O passo não é "pulado" (o cliente
+    // #4835, item 4 da issue — JANELA ABERTA: no modelo de marketing que o texto
+    // carrega inteiro (quem decide é `podeDegradarParaTextoLivre`), a tarifa do
+    // modelo é dinheiro jogado fora. O passo não é "pulado" (o cliente
     // não pode ficar sem a mensagem): o corpo renderizado do modelo que já está
     // na mão sai como texto. Isto NÃO vale na volta da carência, tratada acima:
     // ali o cliente acabou de escrever e o turno do inbound é quem responde —
