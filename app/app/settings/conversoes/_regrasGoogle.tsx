@@ -61,6 +61,8 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   forbidden_role: "Só um administrador da organização pode mudar estas regras.",
   mfa_required: "Confirme o segundo fator para salvar esta mudança.",
   etapa_invalida: "Uma das etapas não existe mais ou foi fechada. Atualize a página.",
+  conta_fora_da_autorizacao:
+    "A conta de destino não é alcançada pela autorização de envio de conversões.",
   erro_ao_gravar: "Não consegui gravar agora. Tente de novo em instantes.",
 };
 
@@ -132,6 +134,35 @@ export function RegrasDeConversaoGoogle({
   contasSugeridas?: ContaSugeridaGoogle[];
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
+
+  /**
+   * A recusa de conta em VALORES: a frase é literal (pt e es, no dicionário) e
+   * só o número da conta, o da conta de envio e o do MCC entram por
+   * placeholder. Traduzir o texto pronto do servidor não funciona — chave
+   * montada em runtime não está em dicionário nenhum e o espanhol cairia no
+   * português (#5393). O nome da conta recusada continua na frase.
+   */
+  function mensagemDaRecusa(recusa: { conta: string; envio: string | null; mcc: string | null }) {
+    if (!recusa.envio) {
+      return t(
+        "A conta {conta} não pode ser gravada: não há autorização de envio de conversões conectada. Conectar uma conta para relatórios não autoriza o envio.",
+      ).replace("{conta}", recusa.conta);
+    }
+    if (recusa.mcc) {
+      return t(
+        "A conta {conta} não é alcançada pela autorização de envio de conversões — ela envia pela conta {envio} e pelo MCC {mcc}. Conectar uma conta para relatórios não autoriza o envio; use a conta da conexão ou uma conta sob o MCC dela.",
+      )
+        .replace("{conta}", recusa.conta)
+        .replace("{envio}", recusa.envio)
+        .replace("{mcc}", recusa.mcc);
+    }
+    return t(
+      "A conta {conta} não é alcançada pela autorização de envio de conversões — ela envia pela conta {envio}. Conectar uma conta para relatórios não autoriza o envio; use a conta da conexão ou uma conta sob o MCC dela.",
+    )
+      .replace("{conta}", recusa.conta)
+      .replace("{envio}", recusa.envio);
+  }
+
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -241,7 +272,26 @@ export function RegrasDeConversaoGoogle({
         router.refresh();
         return;
       }
-      toast.error(t(ERRO_EM_PORTUGUES[resultado.error] ?? "Não consegui salvar agora."));
+      // A recusa vem em VALORES (conta recusada, conta de envio, MCC): a frase
+      // é literal no dicionário e o nome da conta entra por interpolação.
+      const detalhe = (
+        resultado.details as
+          | { recusa?: { conta?: unknown; envio?: unknown; mcc?: unknown } }
+          | undefined
+      )?.recusa;
+      const recusa =
+        typeof detalhe?.conta === "string"
+          ? {
+              conta: detalhe.conta,
+              envio: typeof detalhe.envio === "string" ? detalhe.envio : null,
+              mcc: typeof detalhe.mcc === "string" ? detalhe.mcc : null,
+            }
+          : null;
+      toast.error(
+        recusa
+          ? mensagemDaRecusa(recusa)
+          : t(ERRO_EM_PORTUGUES[resultado.error] ?? "Não consegui salvar agora."),
+      );
     });
   }
 
