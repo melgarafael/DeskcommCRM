@@ -38,6 +38,7 @@ import { allTools } from "@/lib/mcp/tools";
 const BASE = "linha de base, medida quando a cerca nasceu (2026-10-31)";
 /** Módulo opcional `amigo` (#4227): só entram no catálogo com o módulo instalado. */
 const AMIGO = "módulo amigo, fora do catálogo de quem não instalou";
+const FEEGOW = "módulo opcional Feegow (#4783), medido no catálogo com o módulo instalado";
 /** Editar os assistentes de IA pelo ChatGPT: só admin, nunca montadas no turno do agente. */
 const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conectado); nunca montada no turno do agente";
 
@@ -244,6 +245,21 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_amigo_patient_update": { tokens: 648, motivo: AMIGO },
   "crm_amigo_places": { tokens: 158, motivo: AMIGO },
   "crm_amigo_specialties": { tokens: 144, motivo: AMIGO },
+  "crm_feegow_consultar_unidades": { tokens: 96, motivo: FEEGOW },
+  "crm_feegow_consultar_locais": { tokens: 98, motivo: FEEGOW },
+  "crm_feegow_consultar_profissionais": { tokens: 96, motivo: FEEGOW },
+  "crm_feegow_consultar_especialidades": { tokens: 98, motivo: FEEGOW },
+  "crm_feegow_consultar_procedimentos": { tokens: 99, motivo: FEEGOW },
+  "crm_feegow_consultar_convenios": { tokens: 101, motivo: FEEGOW },
+  "crm_feegow_consultar_planos": { tokens: 99, motivo: FEEGOW },
+  "crm_feegow_consultar_buscar_paciente": { tokens: 237, motivo: FEEGOW },
+  "crm_feegow_consultar_cadastro_paciente": { tokens: 232, motivo: FEEGOW },
+  "crm_feegow_consultar_medicos_paciente": { tokens: 532, motivo: FEEGOW },
+  "crm_feegow_consultar_consultas_paciente": { tokens: 531, motivo: FEEGOW },
+  "crm_feegow_consultar_profissionais_disponiveis": { tokens: 374, motivo: FEEGOW },
+  "crm_feegow_consultar_calendario": { tokens: 467, motivo: FEEGOW },
+  "crm_feegow_consultar_vagas": { tokens: 479, motivo: FEEGOW },
+  "crm_feegow_marcar_consulta": { tokens: 829, motivo: FEEGOW },
 };
 
 // 29952 até 2026-11-05; +142 com `ler_documento` (#4133), que só é montada no
@@ -319,7 +335,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
 // só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
 // não somado à mão: 49408 = 48818 + 228 + 362.
-const TETO_TOTAL = 49437;
+// Com o Feegow (#4783), o teste mediu 53801 tokens no catálogo mesclado com a main 5c34b7f1e.
+const TETO_TOTAL = 53801;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

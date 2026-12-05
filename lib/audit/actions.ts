@@ -31,6 +31,9 @@
 export const AUDIT_ACTIONS = [
   // Módulo opcional `amigo` (#4227).
   "amigo.configured",
+  "feegow.configured",
+  "feegow.appointment_created",
+  "feegow.patient_created",
   "amigo.disconnected",
   "amigo.operation",
   "amigo.patient_linked",

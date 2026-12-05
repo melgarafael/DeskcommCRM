@@ -104,7 +104,9 @@ export function serializeSteps(steps: ReadonlyArray<MinimalStep>): SerializedSte
       const resumido = TOOL_RESULTADO_RESUMIDO.has(toolName);
       return {
         tool_name: toolName,
-        args: resumido
+        args: toolName === "crm_feegow_marcar_consulta"
+          ? {}
+          : resumido
           ? typeof call.input === "object" && call.input !== null
             ? redigirArgsReceita(call.input)
             : "[omitido]"

@@ -575,7 +575,12 @@ describe("o bloco de dados alcança o que ficou para trás", () => {
       join(process.cwd(), "supabase", "migrations", "20261111031952_9243_anonimizar_alcanca_fichas_fundidas.sql"),
       "utf8",
     );
-    const noBaseline = baseline.slice(baseline.indexOf(INICIO), baseline.indexOf("-- ---- VARREDURA anon:"));
+    // O bloco termina neste GRANT, antes dos apêndices de outras migrations.
+    const FIM = "grant select on table public.storage_redaction_queue to authenticated;";
+    const inicio = baseline.indexOf(INICIO);
+    const fim = baseline.indexOf(FIM, inicio);
+    expect(fim, "CONTROLE: o fim do trecho foi achado").toBeGreaterThan(inicio);
+    const noBaseline = baseline.slice(inicio, fim + FIM.length);
     const naMigration = migration.slice(migration.indexOf(INICIO), migration.indexOf(`do ${TAG}`));
     expect(noBaseline.length, "CONTROLE: o trecho foi achado").toBeGreaterThan(1000);
     expect(noBaseline.trim()).toBe(naMigration.trim());

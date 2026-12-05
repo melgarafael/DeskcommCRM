@@ -44,6 +44,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withServiceJob, guardServiceTools } from "@/lib/atendimento/fronteira-server";
 import type { JobRow, Queryable } from "@/lib/agent-engine/queue/queue";
+import type * as Modulos from "@/lib/instalacao/modulos";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -52,6 +53,10 @@ import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async () => undefined),
   isServiceRoleConfigured: vi.fn(() => true),
+}));
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
+  ...(await importOriginal<typeof Modulos>()),
+  modulosLigados: vi.fn(async () => []),
 }));
 
 const { alterarAgendamentoHandler, marcarAgendamentoHandler, podeMarcarForaDaGrade } = await import(
