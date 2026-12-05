@@ -24,6 +24,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { STATUS_SAUDAVEL } from "@/lib/channels/health";
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 
 /** O envio só é "sem ack" depois do mesmo prazo de `recover-stuck-messages`. */
@@ -157,6 +159,12 @@ export interface DependenciasDaSessaoTravada {
     sessao: SessaoTravada,
     agoraMs: number,
   ) => Promise<Omit<EvidenciasDaSessaoTravada, "status" | "agoraMs">>;
+  /**
+   * Idioma da organização dona da sessão (`organizations.locale`). Resolvido SOB
+   * DEMANDA, e só no ramo do aviso: a rodada comum (que reinicia ou não faz
+   * nada) não paga uma consulta a mais por sessão. Ausente = padrão do produto.
+   */
+  idiomaDaOrganizacao?: () => Promise<Idioma>;
 }
 
 export type DesfechoDaSessaoTravada =
@@ -176,10 +184,22 @@ interface LinhaDeCarimbo {
   created_at: string | null;
 }
 
-/** Data legível, tolerante a carimbo inválido — o aviso não pode morrer por isso. */
-function horaCurta(ms: number | null): string | null {
+/**
+ * Data legível, tolerante a carimbo inválido — o aviso não pode morrer por isso.
+ *
+ * O idioma vem de fora porque o texto é GRAVADO em `agent_inbox_items` e vai ser
+ * lido depois por quem opera aquela organização. Medido: para `HH:mm`, `pt-BR`
+ * e `es` devolvem a MESMA string — o locale não muda a saída HOJE. O que muda é
+ * a origem: a etiqueta BCP-47 sai de `tagDeIdioma`, a camada de data, e não de
+ * um literal aqui. Um idioma de 12 h que entrar depois já acha o aviso passando
+ * pela camada, em vez de exigir outro passe de tradução.
+ */
+function horaCurta(ms: number | null, idioma: Idioma): string | null {
   if (ms === null || !Number.isFinite(ms)) return null;
-  return new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return new Intl.DateTimeFormat(tagDeIdioma(idioma), {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(ms));
 }
 
 async function coletarEvidencias(
@@ -321,7 +341,8 @@ export async function sincronizarSessaoTravada(
 
   if (decisao.acao === "avisar") {
     if (aviso) return "ja_avisado";
-    const desde = horaCurta(evidencias.ultimaEntradaEm);
+    const idioma = deps.idiomaDaOrganizacao ? await deps.idiomaDaOrganizacao() : IDIOMA_PADRAO;
+    const desde = horaCurta(evidencias.ultimaEntradaEm, idioma);
     const { error } = await deps.admin.from("agent_inbox_items").insert({
       organization_id: sessao.organization_id,
       kind: KIND_DO_AVISO,

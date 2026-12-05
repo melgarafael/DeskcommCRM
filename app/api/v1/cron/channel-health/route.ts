@@ -23,7 +23,7 @@
  * uma suspensão temporária em definitiva — e reconectar exige, com frequência,
  * um humano com o celular na mão. A exceção é a sessão que AFIRMA estar
  * conectada, tem envio sem ack e não recebe entrada: aí o transporte está vivo
- * e o canal é que ficou mudo; o restart do WAHA não desloga nem pede QR.
+ * e o canal é que ficou mudo; o restart do transporte não desloga nem pede QR.
  *
  * ─── E o watchdog do worker, que RELIGA? ───────────────────────────────────
  *
@@ -63,7 +63,6 @@ import {
 } from "@/lib/channels/health";
 import { restartsEsgotados } from "@/lib/channels/starting-preso";
 import { sincronizarSessaoTravada } from "@/lib/channels/sessao-travada";
-import { getWahaClient } from "@/lib/waha/client";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { ehNomeDeSessaoE2E } from "@/lib/channels/sessoes-e2e";
 import { logger } from "@/lib/logger";
@@ -311,34 +310,43 @@ async function handle(req: NextRequest): Promise<Response> {
       // ─── A SESSÃO QUE DIZ `WORKING` E ESTÁ MUDA (#5557) ──────────────────
       //
       // Roda DEPOIS de `sincronizarSaudeDaConexao`: a saúde já atualizou o
-      // status desta rodada, e é sobre ele que a regra decide. Só WAHA tem
-      // restart; a sessão oficial não tem esse transporte. O `try/catch` do
-      // laço continua valendo — uma sessão que falha aqui não cega as outras —
-      // e o teto por rodada impede que uma varredura vire um apagão.
+      // status desta rodada, e é sobre ele que a regra decide.
+      //
+      // O restart é uma CAPACIDADE do canal, não do provider: quem sabe
+      // reiniciar sem exigir novo pareamento implementa `restartSession`, e
+      // quem não implementa (a sessão oficial, por exemplo) não entra aqui —
+      // mesmo idioma do `checkHealth` acima, e nenhum nome de transporte nesta
+      // rota (invariante 1 da doutrina de canal).
+      //
+      // `isConfigured()` é o mesmo portão que existia como `if (cliente)`: sem
+      // credencial no ambiente não há sessão para reiniciar, e tentar mesmo
+      // assim gravaria um `warn` por sessão a cada rodada — o ruído que a
+      // categoria de voz já evita.
       if (
-        (s.provider ?? DEFAULT_CHANNEL_PROVIDER) === DEFAULT_CHANNEL_PROVIDER &&
+        adapter.restartSession &&
+        adapter.isConfigured() &&
         (desfechos.reiniciada ?? 0) < LIMITE_DE_REINICIOS_POR_RODADA
       ) {
-        const waha = getWahaClient();
-        if (waha) {
-          const desfechoTravada = await sincronizarSessaoTravada(
-            {
-              admin,
-              reiniciar: async (nome) => {
-                await waha.restartSession(nome);
-              },
-            },
-            {
-              id: s.id,
-              organization_id: s.organization_id,
-              sessionRef,
-              status: statusFinal,
-              apelido,
-            },
-          );
-          if (desfechoTravada !== "sem_mudanca") {
-            desfechos[desfechoTravada] = (desfechos[desfechoTravada] ?? 0) + 1;
-          }
+        const reiniciarSessao = adapter.restartSession.bind(adapter);
+        const desfechoTravada = await sincronizarSessaoTravada(
+          {
+            admin,
+            reiniciar: (nome) =>
+              reiniciarSessao({ organizationId: s.organization_id, sessionRef: nome }),
+            // O aviso é GRAVADO e lido depois por quem opera esta organização:
+            // o idioma dela é resolvido só no ramo que escreve o aviso.
+            idiomaDaOrganizacao: () => idiomaDaOrganizacao(admin, s.organization_id),
+          },
+          {
+            id: s.id,
+            organization_id: s.organization_id,
+            sessionRef,
+            status: statusFinal,
+            apelido,
+          },
+        );
+        if (desfechoTravada !== "sem_mudanca") {
+          desfechos[desfechoTravada] = (desfechos[desfechoTravada] ?? 0) + 1;
         }
       }
     } catch (err) {

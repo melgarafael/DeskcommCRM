@@ -63,25 +63,25 @@ class FalsoAdmin {
   avisoAberto = false;
 
   from(tabela: string) {
-    const fake = this;
     return {
-      select: () => fake.cadeia(tabela, "select"),
-      insert: (payload: unknown) => fake.cadeia(tabela, "insert", payload),
-      update: (payload: unknown) => fake.cadeia(tabela, "update", payload),
+      select: () => this.cadeia(tabela, "select"),
+      insert: (payload: unknown) => this.cadeia(tabela, "insert", payload),
+      update: (payload: unknown) => this.cadeia(tabela, "update", payload),
     };
   }
 
   private cadeia(tabela: string, op: string, payload?: unknown) {
-    const fake = this;
     const registro: Op = { tabela, op, payload, filtros: [] };
-    fake.ops.push(registro);
+    this.ops.push(registro);
     const proxy: Record<string, unknown> = new Proxy(
       {},
       {
-        get(_t, prop) {
+        // `this` (o dublê) fica capturado pela arrow: sem alias local, que o
+        // `@typescript-eslint/no-this-alias` recusa.
+        get: (_t, prop) => {
           if (prop === "maybeSingle") {
             return async () => ({
-              data: op === "select" && fake.avisoAberto ? { id: "aviso-1" } : null,
+              data: op === "select" && this.avisoAberto ? { id: "aviso-1" } : null,
               error: null,
             });
           }
@@ -267,5 +267,46 @@ describe("sincronizarSessaoTravada — o efeito", () => {
     const filtros = Object.fromEntries(atualizacao?.filtros ?? []);
     expect(filtros).toMatchObject({ ref_id: "sess-1", status: "open", kind: KIND_DO_AVISO });
     expect(chamadas).toEqual([]);
+  });
+
+  it("(f) o idioma da organização é perguntado UMA vez, e só no ramo que GRAVA o aviso", async () => {
+    // O aviso é texto gravado e vai ser lido por quem opera aquela organização;
+    // a hora sai pela camada de data, com o idioma DELE. Custa uma consulta —
+    // por isso ela não pode acontecer na rodada comum, que é a maioria.
+    const chamadas: string[] = [];
+    let consultas = 0;
+    const deps = {
+      ...dependencias(
+        new FalsoAdmin(),
+        chamadas,
+        evidencias({
+          restartsNaJanela: TETO_DE_RESTARTS,
+          ultimoRestartEm: AGORA.getTime() - ESPERA_ENTRE_RESTARTS_MS - minutos(1),
+        }),
+      ),
+      idiomaDaOrganizacao: async () => {
+        consultas++;
+        return "es" as const;
+      },
+    };
+
+    expect(await sincronizarSessaoTravada(deps, sessao)).toBe("avisada");
+    expect(consultas).toBe(1);
+
+    const reinicia = dependencias(new FalsoAdmin(), chamadas);
+    let consultasNoReinicio = 0;
+    expect(
+      await sincronizarSessaoTravada(
+        {
+          ...reinicia,
+          idiomaDaOrganizacao: async () => {
+            consultasNoReinicio++;
+            return "pt-BR" as const;
+          },
+        },
+        sessao,
+      ),
+    ).toBe("reiniciada");
+    expect(consultasNoReinicio).toBe(0);
   });
 });
