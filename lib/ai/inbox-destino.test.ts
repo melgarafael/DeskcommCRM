@@ -231,6 +231,70 @@ describe("destinos da Central", () => {
   });
 });
 
+describe("aviso de negócio parado nomeia cada negócio (#5238)", () => {
+  const LEAD_A = ID;
+  const LEAD_B = "00000000-0000-4000-8000-000000000005";
+  const LEAD_C = "00000000-0000-4000-8000-000000000006";
+  const negocios = [
+    { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação" },
+    { id: LEAD_B, nome: "Empresa Beta", etapa: "Proposta enviada" },
+    { id: LEAD_C, nome: "Empresa Gama", etapa: null },
+  ];
+
+  it("um negócio só leva direto a ele e carrega nome e etapa", async () => {
+    const l = leitor([LEAD_A]);
+    const [item] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "lead", ref_id: LEAD_A, negocios: [negocios[0]] },
+    ]);
+    expect(item?.destination).toMatchObject({
+      estado: "disponivel",
+      rotulo: "Abrir negócio",
+      href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}`,
+    });
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+    ]);
+  });
+
+  it("agrupado lista cada negócio com nome, etapa e o PRÓPRIO link", async () => {
+    const l = leitor([LEAD_A, LEAD_B, LEAD_C]);
+    const [item] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios },
+    ]);
+    expect(item?.destination).toMatchObject({ estado: "disponivel", rotulo: "Abrir Radar", href: "/app/radar" });
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+      { id: LEAD_B, nome: "Empresa Beta", etapa: "Proposta enviada", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_B}` },
+      { id: LEAD_C, nome: "Empresa Gama", etapa: null, href: `/app/pipelines/${PIPELINE}?lead=${LEAD_C}` },
+    ]);
+    // A conferência é a MESMA do `ref_kind='lead'`: os ids citados passam pela
+    // leitura autenticada, não entram por confiança no texto do aviso.
+    expect(l.queries.some((q) => q.table === "crm_leads" && q.ids?.includes(LEAD_B))).toBe(true);
+  });
+
+  it("negócio fora do alcance da sessão não vira link", async () => {
+    const l = leitor([LEAD_A]); // B e C não voltam da leitura autenticada
+    const [item] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios },
+    ]);
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+    ]);
+  });
+
+  it("lista corrompida no banco não derruba o destino do aviso", async () => {
+    const [item] = await resolverDestinosDosAvisos(leitor().client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios: [{ id: "não-é-uuid" }] },
+    ]);
+    expect(item?.destination).toMatchObject({ estado: "disponivel", rotulo: "Abrir Radar" });
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : undefined).toBeUndefined();
+  });
+});
+
 it('reparo do agente legado tem destino tipado somente para admin e entidade visível',async()=>{
  const item=aviso('other','ai_agent');
  const [admin]=await resolverDestinosDosAvisos(leitor().client,ORG,'admin',[item]);

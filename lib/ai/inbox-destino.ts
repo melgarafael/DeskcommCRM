@@ -6,10 +6,34 @@ import { logger } from "@/lib/logger";
 
 /** DTO projetado no servidor. O browser nunca deriva URLs de referências livres. */
 export type DestinoDoAviso =
-  | { estado: "disponivel"; rotulo: string; href: string; orientacao?: string }
+  | {
+      estado: "disponivel";
+      rotulo: string;
+      href: string;
+      orientacao?: string;
+      /** Negócios citados por um aviso agrupado, cada um com o SEU link. */
+      negocios?: NegocioComDestino[];
+    }
   | { estado: "sem_permissao" | "indisponivel" | "sem_destino"; orientacao: string };
 
-interface ReferenciaDoAviso { kind: string; ref_kind: string | null; ref_id: string | null }
+/**
+ * Um negócio citado por um aviso da Central (issue #5238).
+ *
+ * `nome` e `etapa` são o que a pessoa lê para saber QUAL demanda esfriou; o
+ * `href` é a URL direta para ela. O produtor grava `{ id, nome, etapa }` em
+ * `agent_inbox_items.negocios`; o `href` nasce AQUI, depois da conferência de
+ * visibilidade — o browser nunca deriva URL de referência livre.
+ */
+export interface NegocioCitado { id: string; nome: string; etapa: string | null }
+export interface NegocioComDestino extends NegocioCitado { href: string }
+
+interface ReferenciaDoAviso {
+  kind: string;
+  ref_kind: string | null;
+  ref_id: string | null;
+  /** Lista gravada pelo produtor do aviso agrupado — jsonb, então `unknown`. */
+  negocios?: unknown;
+}
 interface Alvo { tabela: string; papel: Role; rotulo: string; href: (id: string, pipelineId?: string) => string; ativo?: boolean }
 
 /** Apenas entidades que têm produtor e superfície atual; agenda nasce com a Task 6. */
@@ -257,6 +281,27 @@ const ROTULO_POR_KIND: Record<string, string> = {
 const SEM_DESTINO: DestinoDoAviso = { estado: "sem_destino", orientacao: "Este aviso não tem um contexto que possa ser aberto nesta versão." };
 const INDISPONIVEL: DestinoDoAviso = { estado: "indisponivel", orientacao: "Este contexto não está disponível para você. Ele pode ter sido removido ou seu acesso pode ter mudado." };
 const uuid = z.uuid();
+/**
+ * A lista que o produtor gravou em `agent_inbox_items.negocios`.
+ *
+ * Falha fechada: item sem id válido é descartado, e a lista inteira inválida
+ * vira lista vazia (o aviso continua abrindo pelo destino que ele já tinha).
+ * O teto de 200 é o mesmo teto prático da Central, não um número mágico novo:
+ * acima disso o aviso já não cabe em uma linha de tela.
+ */
+const NEGOCIOS_DO_AVISO = z
+  .array(
+    z.object({
+      id: z.uuid(),
+      nome: z.string().min(1).max(500),
+      etapa: z.string().min(1).max(200).nullable(),
+    }),
+  )
+  .max(200);
+function negociosCitados(item: ReferenciaDoAviso): NegocioCitado[] {
+  const lido = NEGOCIOS_DO_AVISO.safeParse(item.negocios);
+  return lido.success ? lido.data : [];
+}
 function politica(item: ReferenciaDoAviso): Politica | undefined {
   return Object.hasOwn(POLITICAS_DE_AVISO, item.kind) ? POLITICAS_DE_AVISO[item.kind as InboxKind] : undefined;
 }
@@ -279,8 +324,19 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
 ): Promise<Array<T & { destination: DestinoDoAviso }>> {
   const grupos = new Map<string, Set<string>>();
   for (const item of itens) {
-    const p = politica(item), a = alvo(item.ref_kind);
-    if (!p || !a || !p.refs.includes(item.ref_kind as InboxRefKind) || !permite(papel, a.papel) || !uuid.safeParse(item.ref_id).success) continue;
+    const p = politica(item);
+    if (!p) continue;
+    // Aviso agrupado cita N negócios, mas a conferência é a MESMA do
+    // `ref_kind='lead'`: RLS do leitor autenticado + funil da organização.
+    // Sem isto, a lista seria um atalho para id de negócio alheio.
+    const citados = p.refs.includes("lead") ? negociosCitados(item) : [];
+    if (citados.length > 0 && permite(papel, REFERENCIAS_DE_AVISO.lead.papel)) {
+      const ids = grupos.get("lead") ?? new Set<string>();
+      for (const n of citados) ids.add(n.id);
+      grupos.set("lead", ids);
+    }
+    const a = alvo(item.ref_kind);
+    if (!a || !p.refs.includes(item.ref_kind as InboxRefKind) || !permite(papel, a.papel) || !uuid.safeParse(item.ref_id).success) continue;
     const ids = grupos.get(item.ref_kind!) ?? new Set<string>();
     ids.add(item.ref_id!);
     grupos.set(item.ref_kind!, ids);
@@ -314,6 +370,17 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
   }));
   return itens.map((item) => {
     const p = politica(item);
+    // Só os negócios que a leitura autenticada provou visíveis (RLS + funil)
+    // ganham link; os demais somem da lista como somem de qualquer destino.
+    const negocios: NegocioComDestino[] =
+      p?.refs.includes("lead") && permite(papel, REFERENCIAS_DE_AVISO.lead.papel)
+        ? negociosCitados(item)
+            .filter((n) => visiveis.get("lead")?.has(n.id))
+            .map((n) => ({
+              ...n,
+              href: REFERENCIAS_DE_AVISO.lead.href(n.id, funilPorLead.get(n.id)),
+            }))
+        : [];
     let destination: DestinoDoAviso = SEM_DESTINO;
     if (p) {
       if (item.ref_kind === null && item.ref_id === null) {
@@ -327,13 +394,25 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
         if (a) {
           destination = !permite(papel, a.papel) ? semPermissao(a.papel)
             : visiveis.get(item.ref_kind!)?.has(item.ref_id!)
-              ? { estado: "disponivel", rotulo: ROTULO_POR_KIND[item.kind] ?? a.rotulo, href: a.href(item.ref_id!, funilPorLead.get(item.ref_id!)) }
+              ? {
+                  estado: "disponivel",
+                  rotulo: ROTULO_POR_KIND[item.kind] ?? a.rotulo,
+                  href: a.href(item.ref_id!, funilPorLead.get(item.ref_id!)),
+                  ...(negocios.length > 0 ? { negocios } : {}),
+                }
               : INDISPONIVEL;
         } else if (item.ref_kind === "ai_budget" || item.ref_kind === "organization") {
           destination = item.ref_id !== organizationId ? INDISPONIVEL
             : item.kind === "contact_proposal_expired" ? { estado: "sem_destino", orientacao: p.orientacao }
             : !permite(papel, item.ref_kind === "ai_budget" ? "manager" : "agent") ? semPermissao("manager")
-            : { estado: "disponivel", href: item.ref_kind === "ai_budget" ? "/app/ai/usage" : "/app/radar", rotulo: item.ref_kind === "ai_budget" ? "Abrir uso de IA" : "Abrir Radar" };
+            : {
+                estado: "disponivel",
+                href: item.ref_kind === "ai_budget" ? "/app/ai/usage" : "/app/radar",
+                rotulo: item.ref_kind === "ai_budget" ? "Abrir uso de IA" : "Abrir Radar",
+                // O aviso agrupado continua levando ao Radar, mas cada negócio
+                // citado carrega o próprio link — a lista deixa de ser um beco.
+                ...(negocios.length > 0 ? { negocios } : {}),
+              };
         } else if (item.ref_kind === "plano") {
           // Plano é assunto do ADMIN (a entrada de Configurações é `minRole: "admin"`).
           destination = item.ref_id !== organizationId ? INDISPONIVEL

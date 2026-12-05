@@ -96188,6 +96188,16 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
+-- ---- aviso de negócio parado nomeia o negócio (migration 9600, #5238) ----
+-- O aviso agrupado guarda a lista `[{id, nome, etapa}]` dos negócios que o
+-- geraram: um item continua sendo UM aviso, mas a Central passa a nomear e
+-- linkar cada negócio. Não cria função, então pode ficar depois da VARREDURA anon.
+alter table public.agent_inbox_items
+  add column if not exists negocios jsonb not null default '[]'::jsonb;
+
+comment on column public.agent_inbox_items.negocios is
+  'Negócios citados por um aviso da Central (#5238), no formato [{id, nome, etapa}]. Um aviso agrupado cita todos (nome e etapa de cada um); vazio quando o alvo único já está em ref_kind/ref_id. É a lista que a Central usa para linkar cada negócio direto, em vez de mandar a pessoa procurá-lo no Radar.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

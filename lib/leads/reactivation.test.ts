@@ -13,8 +13,10 @@ vi.mock("@/lib/leads/activity-write-failure", () => ({
 const ORG = "00000000-0000-4000-8000-000000000001";
 const LEAD_1 = "00000000-0000-4000-8000-000000000011";
 const LEAD_2 = "00000000-0000-4000-8000-000000000012";
+const LEAD_3 = "00000000-0000-4000-8000-000000000013";
 const PROP_1 = "00000000-0000-4000-8000-000000000021";
 const PROP_2 = "00000000-0000-4000-8000-000000000022";
+const PROP_3 = "00000000-0000-4000-8000-000000000023";
 
 interface PropostaMock {
   id: string;
@@ -31,9 +33,27 @@ interface AvisoAbertoMock {
   id: string;
   ref_kind: string;
   ref_id: string;
+  negocios?: unknown;
 }
 
-function criarAdminMock(propostas: PropostaMock[], jaAberto: AvisoAbertoMock | null = null) {
+/** O que a consulta de `crm_leads` devolve: nome e etapa de cada negócio. */
+type LojaMock = { nome: string; etapa: string | null };
+
+function proposta(id: string, leadId: string, titulo: string): PropostaMock {
+  return {
+    id,
+    lead_id: leadId,
+    organization_id: ORG,
+    expires_at: "2026-01-01T00:00:00Z",
+    crm_leads: { title: titulo, contact_id: null },
+  };
+}
+
+function criarAdminMock(
+  propostas: PropostaMock[],
+  jaAberto: AvisoAbertoMock | null = null,
+  lojas: Record<string, LojaMock> = {},
+) {
   const insertsInbox: Array<Record<string, unknown>> = [];
   const updatesInbox: Array<{ id: string; payload: Record<string, unknown> }> = [];
   const client = {
@@ -50,6 +70,23 @@ function criarAdminMock(propostas: PropostaMock[], jaAberto: AvisoAbertoMock | n
           update: () => ({
             eq: () => ({
               eq: async () => ({ error: null }),
+            }),
+          }),
+        };
+      }
+      if (tabela === "crm_leads") {
+        return {
+          select: () => ({
+            eq: () => ({
+              in: async (_coluna: string, ids: string[]) => ({
+                data: ids.flatMap((id) => {
+                  const loja = lojas[id];
+                  return loja
+                    ? [{ id, title: loja.nome, crm_stages: loja.etapa ? { name: loja.etapa } : null }]
+                    : [];
+                }),
+                error: null,
+              }),
             }),
           }),
         };
@@ -97,87 +134,78 @@ function criarAdminMock(propostas: PropostaMock[], jaAberto: AvisoAbertoMock | n
   return { client, insertsInbox, updatesInbox };
 }
 
+const LOJAS: Record<string, LojaMock> = {
+  [LEAD_1]: { nome: "Empresa Alpha", etapa: "Em negociação" },
+  [LEAD_2]: { nome: "Empresa Beta", etapa: "Proposta enviada" },
+  [LEAD_3]: { nome: "Empresa Gama", etapa: "Qualificação" },
+};
+
 describe("venceReativacoes", () => {
-  it("para 1 negócio parado, aponta o aviso direto para o lead sem gravar o título no corpo", async () => {
-    const { client, insertsInbox } = criarAdminMock([
-      {
-        id: PROP_1,
-        lead_id: LEAD_1,
-        organization_id: ORG,
-        expires_at: "2026-01-01T00:00:00Z",
-        crm_leads: {
-          title: "Empresa Alpha",
-          contact_id: null,
-        },
-      },
-    ]);
+  it("para 1 negócio parado, nomeia o negócio no título e leva direto a ele", async () => {
+    const { client, insertsInbox } = criarAdminMock(
+      [proposta(PROP_1, LEAD_1, "Empresa Alpha")],
+      null,
+      LOJAS,
+    );
 
     const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
     expect(res).toEqual({ vencidas: 1, itensDeCaixa: 1, falhasDeAtividade: 0 });
     expect(insertsInbox).toHaveLength(1);
-    expect(insertsInbox[0]).toMatchObject({
+    const aviso = insertsInbox[0]!;
+    expect(aviso).toMatchObject({
       organization_id: ORG,
       kind: "reactivation_expired",
       ref_kind: "lead",
       ref_id: LEAD_1,
     });
-    expect(String(insertsInbox[0]?.body)).not.toContain("Empresa Alpha");
+    // O TÍTULO carrega o nome e a etapa: é o que a pessoa lê na fila.
+    expect(String(aviso.title)).toContain("Empresa Alpha");
+    expect(String(aviso.title)).toContain("Em negociação");
+    expect(String(aviso.title)).toContain("a sugestão de retomar venceu");
+    // A identidade também vai ESTRUTURADA — é dela que nasce o link direto.
+    expect(aviso.negocios).toEqual([
+      { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
+    ]);
+    // O corpo é prosa e continua sem repetir o nome (a lista é o lugar do dado).
+    expect(String(aviso.body)).not.toContain("Empresa Alpha");
   });
 
-  it("para vários negócios parados, agrupa na organização mantendo apenas a contagem", async () => {
-    const { client, insertsInbox } = criarAdminMock([
-      {
-        id: PROP_1,
-        lead_id: LEAD_1,
-        organization_id: ORG,
-        expires_at: "2026-01-01T00:00:00Z",
-        crm_leads: {
-          title: "Empresa Alpha",
-          contact_id: null,
-        },
-      },
-      {
-        id: PROP_2,
-        lead_id: LEAD_2,
-        organization_id: ORG,
-        expires_at: "2026-01-01T00:00:00Z",
-        crm_leads: {
-          title: "Empresa Beta",
-          contact_id: null,
-        },
-      },
-    ]);
+  it("para 3 negócios parados, lista cada um com nome e etapa e mantém o lote único", async () => {
+    const { client, insertsInbox } = criarAdminMock(
+      [
+        proposta(PROP_1, LEAD_1, "Empresa Alpha"),
+        proposta(PROP_2, LEAD_2, "Empresa Beta"),
+        proposta(PROP_3, LEAD_3, "Empresa Gama"),
+      ],
+      null,
+      LOJAS,
+    );
 
     const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
-    expect(res).toEqual({ vencidas: 2, itensDeCaixa: 1, falhasDeAtividade: 0 });
+    expect(res).toEqual({ vencidas: 3, itensDeCaixa: 1, falhasDeAtividade: 0 });
     expect(insertsInbox).toHaveLength(1);
-    expect(insertsInbox[0]).toMatchObject({
+    const aviso = insertsInbox[0]!;
+    expect(aviso).toMatchObject({
       organization_id: ORG,
       kind: "reactivation_expired",
       ref_kind: "organization",
       ref_id: ORG,
     });
-    expect(String(insertsInbox[0]?.title)).toContain("2 negócios");
-    expect(String(insertsInbox[0]?.body)).toContain("2 negócios");
-    expect(String(insertsInbox[0]?.body)).not.toContain("Empresa Alpha");
-    expect(String(insertsInbox[0]?.body)).not.toContain("Empresa Beta");
+    expect(String(aviso.title)).toContain("3 negócios");
+    expect(String(aviso.body)).toContain("3 negócios");
+    // Cada negócio com o SEU id, nome e etapa — sem perder nenhum no caminho.
+    expect(aviso.negocios).toEqual([
+      { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
+      { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
+      { id: LEAD_3, nome: "Empresa Gama", etapa: "Qualificação" },
+    ]);
   });
 
-  it("quando já existe aviso aberto apontando para 1 negócio e outro vence, passa para organization e atualiza a contagem", async () => {
+  it("quando já existe aviso aberto apontando para 1 negócio e outro vence, a lista guarda os dois", async () => {
     const { client, insertsInbox, updatesInbox } = criarAdminMock(
-      [
-        {
-          id: PROP_2,
-          lead_id: LEAD_2,
-          organization_id: ORG,
-          expires_at: "2026-01-01T00:00:00Z",
-          crm_leads: {
-            title: "Empresa Beta",
-            contact_id: null,
-          },
-        },
-      ],
-      { id: "open-1", ref_kind: "lead", ref_id: LEAD_1 },
+      [proposta(PROP_2, LEAD_2, "Empresa Beta")],
+      { id: "open-1", ref_kind: "lead", ref_id: LEAD_1, negocios: [] },
+      LOJAS,
     );
 
     const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
@@ -189,10 +217,53 @@ describe("venceReativacoes", () => {
       payload: {
         ref_kind: "organization",
         ref_id: ORG,
+        negocios: [
+          { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
+          { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
+        ],
       },
     });
     expect(String(updatesInbox[0]?.payload.title)).toContain("2 negócios");
     expect(String(updatesInbox[0]?.payload.body)).toContain("2 negócios");
-    expect(String(updatesInbox[0]?.payload.body)).not.toContain("Empresa Beta");
+  });
+
+  it("quando o aviso agrupado já lista 2 negócios e um terceiro vence, o terceiro entra na lista", async () => {
+    const { client, insertsInbox, updatesInbox } = criarAdminMock(
+      [proposta(PROP_3, LEAD_3, "Empresa Gama")],
+      {
+        id: "open-2",
+        ref_kind: "organization",
+        ref_id: ORG,
+        negocios: [
+          { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
+          { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
+        ],
+      },
+      LOJAS,
+    );
+
+    const res = await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+    expect(res).toEqual({ vencidas: 1, itensDeCaixa: 0, falhasDeAtividade: 0 });
+    expect(insertsInbox).toHaveLength(0);
+    expect(updatesInbox).toHaveLength(1);
+    expect(updatesInbox[0]?.payload.negocios).toEqual([
+      { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
+      { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
+      { id: LEAD_3, nome: "Empresa Gama", etapa: "Qualificação" },
+    ]);
+    expect(String(updatesInbox[0]?.payload.title)).toContain("3 negócios");
+  });
+
+  it("negócio sem etapa nomeia só o nome — sem marcador vazando no título", async () => {
+    const { client, insertsInbox } = criarAdminMock(
+      [proposta(PROP_1, LEAD_1, "Empresa Alpha")],
+      null,
+      { [LEAD_1]: { nome: "Empresa Alpha", etapa: null } },
+    );
+
+    await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
+    const aviso = insertsInbox[0]!;
+    expect(String(aviso.title)).toBe("Decida sobre «Empresa Alpha» — a sugestão de retomar venceu");
+    expect(aviso.negocios).toEqual([{ id: LEAD_1, nome: "Empresa Alpha", etapa: null }]);
   });
 });
