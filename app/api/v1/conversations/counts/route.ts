@@ -272,6 +272,15 @@ export async function GET(req: NextRequest): Promise<Response> {
   // todos os comandos pedidos são `aguardando`/`automatico`.
   const comandosFila = comandosDaFila(automaticoDaOrg);
 
+  // UMA construção só: o crachá (modo leve) e a contagem da Fila no caminho
+  // completo consomem esta mesma consulta. Construir nos dois lugares fazia o
+  // pré-filtro aparecer duas vezes no arquivo — e o espelho badge/aba
+  // (`pre-filtro-do-comando`) passaria a vigiar DUAS cópias que podem divergir.
+  const consultaDaFila = comPreFiltroDoComando(
+    countExact().in("comando_da_conversa", comandosFila),
+    comandosFila,
+  );
+
   /**
    * O crachá da Fila responde AQUI, com a consulta que ele já pagava — só ela.
    *
@@ -282,10 +291,7 @@ export async function GET(req: NextRequest): Promise<Response> {
    * versão completa devolve para esses dois campos, inclusive o nome antigo.
    */
   if (somenteFila) {
-    const fila = await comPreFiltroDoComando(
-      countExact().in("comando_da_conversa", comandosFila),
-      comandosFila,
-    );
+    const fila = await consultaDaFila;
     if (fila.error) {
       return fail("internal_error", fila.error.message, 500, { requestId });
     }
@@ -332,10 +338,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     // condição NECESSÁRIA do comando, então ele não muda o número — só evita
     // avaliar a função em linha que ela recusaria. Ver
     // `comPreFiltroDoComando`.
-    comPreFiltroDoComando(
-      countExact().in("comando_da_conversa", comandosFila),
-      comandosFila,
-    ),
+    consultaDaFila,
     // A aba "Automático". Antes ela pedia `status='ai_handling'`, escrito por UM
     // caminho só em produção — por isso vivia quase vazia.
     comPreFiltroDoComando(countExact().eq("comando_da_conversa", "automatico"), "automatico"),
