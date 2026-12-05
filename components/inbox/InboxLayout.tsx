@@ -130,8 +130,10 @@ const MARCA_DO_INBOX = "inboxProfundidade";
  * Abrir a partir da lista empilha uma entrada com profundidade 1; abrir outra
  * conversa a partir dessa soma 1 (o "Transferir para outro número", o aviso de
  * número fora do ar, o j/k). Voltar anda a profundidade inteira para trás, e o
- * `popstate` devolve a lista pelo efeito de `idNaUrl` — o gesto do sistema e o
- * botão "‹ Conversas" passam a concordar.
+ * `popstate` devolve a lista lendo o `location` do navegador (ver o efeito
+ * `aoAndarNaHistoria`, mais abaixo: o `useSearchParams` só alcança a URL nova
+ * depois do RSC, e o gesto não pode esperar o servidor) — o gesto do sistema e
+ * o botão "‹ Conversas" passam a concordar.
  *
  * Sem marca (deep-link, clique no aviso) voltar troca a entrada no lugar, e
  * trocar de conversa também: a pilha não cresce, e o gesto do sistema não
@@ -699,11 +701,49 @@ function InboxNoEscopo({
     setEncaminhando(null);
   }, [selectedId, acessoEncerrado]);
 
+  /**
+   * O GESTO DO SISTEMA NÃO ESPERA O SERVIDOR (#5619, medido no e2e A-5).
+   *
+   * `idNaUrl` vem de `useSearchParams()`, e o Next aplica a troca de URL do
+   * `popstate` numa TRANSIÇÃO: até o RSC da rota chegar, o valor conhecido pelo
+   * componente continua o ANTIGO. Medido no CI do #5619: depois do gesto de
+   * voltar, a conversa seguia aberta (a lista fica `max-md:invisible` enquanto
+   * há `selectedId`) até o servidor responder — e o e2e `atender-pelo-celular`
+   * A-5, que é a guarda do gesto, reprovou com a linha "hidden" e
+   * `aria-current="true"` por 5s. Numa máquina com o RSC lento isso é a pessoa
+   * voltando e ficando presa na conversa.
+   *
+   * O `location` do navegador, esse, já está CERTO no instante do `popstate` —
+   * é ele que a barra de endereço mostra. Ler dali devolve a lista no GESTO, sem
+   * depender de o Next ter processado a volta. Vale para a frente também
+   * (`popstate` cobre as duas direções): quem lê é sempre a URL de destino.
+   */
+  const trocarSelecaoRef = useRef(trocarSelecao);
+  useEffect(() => {
+    trocarSelecaoRef.current = trocarSelecao;
+  }, [trocarSelecao]);
+  useEffect(() => {
+    const aoAndarNaHistoria = () => {
+      const id = new URL(window.location.href).searchParams.get("id");
+      if (ultimoIdNaUrl.current === id) return;
+      // Marca ANTES de trocar: o efeito abaixo, que roda quando o `searchParams`
+      // alcança a mesma URL, encontra a marca e não repete a troca.
+      ultimoIdNaUrl.current = id;
+      trocarSelecaoRef.current(id);
+    };
+    window.addEventListener("popstate", aoAndarNaHistoria);
+    return () => window.removeEventListener("popstate", aoAndarNaHistoria);
+  }, []);
+
   useEffect(() => {
     if (ultimoIdNaUrl.current === idNaUrl) return;
     ultimoIdNaUrl.current = idNaUrl;
-    trocarSelecao(idNaUrl);
-  }, [idNaUrl, trocarSelecao]);
+    // Pelo REF, e não pela identidade de `trocarSelecao`: esta função nasce de
+    // novo a cada `selectedId`, e com ela na lista de dependências o efeito
+    // rodaria de novo carregando o `idNaUrl` AINDA velho — reabrindo a conversa
+    // que o `popstate` acabou de fechar.
+    trocarSelecaoRef.current(idNaUrl);
+  }, [idNaUrl]);
 
   useLayoutEffect(() => {
     if (estado === "sessao-expirada") rascunhosPorConversa.current.clear();
