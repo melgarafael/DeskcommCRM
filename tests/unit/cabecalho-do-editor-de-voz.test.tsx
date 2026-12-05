@@ -67,10 +67,9 @@ import type { AgentRow } from "@/hooks/ai/useAgent";
  */
 // `vi.mock` é içado acima dos imports: o dublê do hook só pode ler objetos
 // criados por `vi.hoisted`, nunca consts deste módulo — nem o nome.
-const { NOME_LONGO, AGENTE } = vi.hoisted(() => {
+const { AGENTE } = vi.hoisted(() => {
   const nome = "RecepçãoPorVozDaClínicaOdontológica";
   return {
-    NOME_LONGO: nome,
     AGENTE: {
   id: "55555555-5555-4555-8555-555555555555",
   organization_id: "33333333-3333-4333-8333-333333333333",
