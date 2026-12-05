@@ -49,6 +49,7 @@ import { TimelineView } from "@/components/contacts/TimelineView";
 import { EditContactDialog } from "@/components/contacts/EditContactDialog";
 import { JuntarComOutraFicha } from "@/components/contacts/JuntarComOutraFicha";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
+import { CamposPersonalizadosDaFicha } from "@/components/contacts/CamposPersonalizadosDaFicha";
 import { AnonymizeDialog } from "@/components/contacts/AnonymizeDialog";
 import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
 import { PropostasDeDado } from "@/components/contacts/PropostasDeDado";
@@ -68,6 +69,7 @@ import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
 import { PessoaDoContato } from "@/components/crm-b2b/PessoaDoContato";
 import { linksParaExibir } from "@/lib/leads/links-de-contato";
 import { useTiposDeLink } from "@/hooks/leads/useTiposDeLink";
+import { MOEDA_PADRAO } from "@/lib/money";
 import { DiagnosticoDoContato } from "@/components/contacts/DiagnosticoDoContato";
 import { podeEditarDiagnostico } from "@/lib/contacts/diagnostico-do-contato";
 
@@ -168,6 +170,15 @@ export function ContactDetailClient({
   const perfilDoPaisDaOrg = perfilDoPais(activeOrg?.country);
   const linksDoContato = linksParaExibir(contact.custom_fields).filter(({ tipo }) =>
     tiposDeLink.includes(tipo),
+  );
+  // Os campos personalizados do CONTATO (#5256): as MESMAS definições que o
+  // diálogo de edição recebe (funil padrão, escopo `contato`, na ordem
+  // declarada) — uma derivação só, usada pela leitura e pela edição. O valor
+  // mora em `contacts.custom_fields`; a régua de formatação em
+  // `lib/contacts/campos-do-contato-em-leitura`.
+  const camposDoContato = camposPorEscopo(
+    camposDoFunil(pipelineQuery.data?.pipeline.settings ?? null),
+    "contato",
   );
   const isAdmin =
     (user.is_platform_admin && !user.support) || (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin);
@@ -588,6 +599,18 @@ export function ContactDetailClient({
               </div>
             </dl>
           </Card>
+          {/*
+            OS CAMPOS PERSONALIZADOS, EM LEITURA (#5256). O valor já morava em
+            `contacts.custom_fields`, mas só aparecia ao abrir o diálogo de
+            edição — quem consulta a ficha não devia ter de pedir para editar.
+            Aqui é texto, um campo por linha, na ordem do funil; vazio não
+            aparece e sem nenhum preenchido a seção inteira some.
+          */}
+          <CamposPersonalizadosDaFicha
+            campos={camposDoContato}
+            valores={contact.custom_fields}
+            moeda={activeOrg?.currency ?? MOEDA_PADRAO}
+          />
           {/* DE QUEM É ESTE TELEFONE (issue #3198): só com o módulo "Empresas e
               pessoas" ligado. Desligado, nada é montado e nenhuma rota B2B é
               chamada — a ficha fica exatamente como era. Logo abaixo dos dados do
@@ -758,10 +781,7 @@ export function ContactDetailClient({
         contact={contact}
         open={editOpen}
         onOpenChange={setEditOpen}
-        customFieldDefs={camposPorEscopo(
-          camposDoFunil(pipelineQuery.data?.pipeline.settings ?? null),
-          "contato",
-        )}
+        customFieldDefs={camposDoContato}
         funilDosCampos={pipelineQuery.data?.pipeline ?? null}
         vocabulario={vocabularioDeEtiquetas.data}
         canonicalTags={canonicalTags}

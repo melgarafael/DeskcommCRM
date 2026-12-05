@@ -312,7 +312,9 @@ UP="$(cat "$RAIZ/hostgator-setup-kit/update.sh")"
 declare -F religar_o_supabase >/dev/null 2>&1   && ok "religar_o_supabase esta declarada"   || nao "religar_o_supabase existe" "declarada em _common.sh" "ausente"
 
 pos_religa="$(printf '%s' "$UP" | grep -n "religar_o_supabase" | head -1 | cut -d: -f1)"
-pos_app="$(printf '%s' "$UP" | grep -n "Baixando a versao nova do app\|Baixando a versão nova do app" | head -1 | cut -d: -f1)"
+# O passo 5 se chamava "Baixando a versão nova do app e reiniciando"; desde a
+# #5580 o download sai dele (vem antes da pausa) e ele só reinicia.
+pos_app="$(printf '%s' "$UP" | grep -n 'step "Reiniciando o app na versão nova"' | head -1 | cut -d: -f1)"
 if [ -n "$pos_religa" ] && [ -n "$pos_app" ] && [ "$pos_religa" -lt "$pos_app" ]; then
   ok "religa ANTES de baixar a imagem nova"
 else

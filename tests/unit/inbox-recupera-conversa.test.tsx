@@ -285,16 +285,41 @@ describe("Inbox depois de reassinar as participações (#4508)", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("mantém o editor na navegação normal entre conversas da lista", async () => {
+  // O texto digitado para um contato NÃO pode seguir no campo do próximo: era
+  // assim antes (o mesmo editor ficava montado), e um Enter distraído mandava a
+  // mensagem para a pessoa errada. Agora o rascunho fica na conversa, como no
+  // WhatsApp, também na navegação comum, sem rodada de reconexão.
+  it("na navegação normal, o campo do outro contato abre vazio e o rascunho volta para onde foi digitado", async () => {
     montar();
     await abrirDaLista();
-    const campo = screen.getByRole("textbox", { name: "Resposta" });
-    fireEvent.change(campo, { target: { value: "Rascunho aberto" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Resposta" }), { target: { value: "Rascunho de A" } });
     fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
     expect(await screen.findByRole("heading", { name: "Outra conversa" })).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Resposta" })).toBe(campo);
+    const campoB = screen.getByRole("textbox", { name: "Resposta" });
+    expect(campoB).toHaveValue("");
+    fireEvent.change(campoB, { target: { value: "Rascunho de B" } });
     fireEvent.click(screen.getByRole("button", { name: "Abrir Nome da lista antiga" }));
-    expect(campo).toHaveValue("Rascunho aberto");
+    await screen.findByRole("heading", { name: "Nome da lista antiga" });
+    expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("Rascunho de A");
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
+    await screen.findByRole("heading", { name: "Outra conversa" });
+    expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("Rascunho de B");
+  });
+
+  it("rascunho apagado à mão não volta ao reabrir a conversa", async () => {
+    montar();
+    await abrirDaLista();
+    fireEvent.change(screen.getByRole("textbox", { name: "Resposta" }), { target: { value: "Texto provisório" } });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
+    await screen.findByRole("heading", { name: "Outra conversa" });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Nome da lista antiga" }));
+    await screen.findByRole("heading", { name: "Nome da lista antiga" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Resposta" }), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
+    await screen.findByRole("heading", { name: "Outra conversa" });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Nome da lista antiga" }));
+    await screen.findByRole("heading", { name: "Nome da lista antiga" });
+    expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("");
   });
 
 

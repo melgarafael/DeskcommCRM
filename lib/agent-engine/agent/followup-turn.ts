@@ -99,7 +99,9 @@ import { consultarJevNoFollowup } from '@/lib/ai/decisao/followup';
 import { enviarComSaidaConfiguravel } from "@/lib/prospecting/saida-configuravel";
 import { redacaoQuePassaNaJanela } from "@/lib/followup/variacoes-do-passo";
 import { loadRecentCopies, loadSpinningKnobs } from "../spinning/store";
+import { chaveDaCopia } from "../spinning/chave-da-copia";
 import { carregarBlocoDoNegocio } from './negocio-do-followup';
+import { semACitacao } from './citacao-da-bolha';
 
 
 const DAY_MS = 86_400_000;
@@ -438,7 +440,7 @@ async function idDaResposta(
         and sent_at >= $4::timestamptz and sent_at < $4::timestamptz + interval '1 second'
       order by sent_at desc, id desc
       limit 1`,
-    [orgId, conversationId, resposta.body, resposta.sent_at],
+    [orgId, conversationId, semACitacao(resposta.body), resposta.sent_at],
   );
   return rows[0]?.id ?? null;
 }
@@ -1792,8 +1794,24 @@ async function sendFixedOutbound(
    * (`MAX_ADIAMENTOS_POR_REPETICAO`), para nenhuma inscrição perseguir para sempre
    * uma janela que só anda com outros envios.
    */
+  /**
+   * #5475 — NO PASSO DE ÁUDIO O TEXTO NÃO SAI. A mensagem é de VOZ, sem legenda
+   * (`lib/waha/media-send.ts` → `sendVoice`), então este `body` — que o editor
+   * exige — não chega ao cliente. Duas consequências aqui:
+   *
+   *  - a escolha da redação pela janela (abaixo) não tem o que escolher: as
+   *    redações do passo não são enviadas, e a escolha só podia ADIAR o passo
+   *    por um texto que ninguém leria;
+   *  - a chave da trava de repetição é o ARQUIVO, não o texto
+   *    (`chaveDaCopia`): áudios diferentes com o mesmo texto deixam de colidir,
+   *    e o MESMO áudio reenviado continua vetado.
+   *
+   * Imagem, vídeo e documento saem COM legenda — nesses o `body` chega ao
+   * cliente e o caminho segue exatamente o de antes.
+   */
+  const textoVaiAoCliente = midia === undefined || midia.type !== 'audio';
   let corpo = body;
-  if (variacoes !== undefined) {
+  if (variacoes !== undefined && textoVaiAoCliente) {
     const knobsDoNumero = await loadSpinningKnobs(pool, tenantId, channelSessionId, runLog);
     const janela = await loadRecentCopies(pool, tenantId, channelSessionId, knobsDoNumero.windowSize);
     const escolhida = redacaoQuePassaNaJanela(variacoes, janela, knobsDoNumero);
@@ -1817,6 +1835,8 @@ async function sendFixedOutbound(
     jobId: job.id,
     channelSessionId,
     body: corpo,
+    // #5475 — só o áudio troca a chave; nos demais a cadeia usa o `body` final.
+    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia }) }),
     optedOutThisTurn,
     crmDailyLimit: null,
     now: clock(),
