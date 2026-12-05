@@ -87309,7 +87309,7 @@ exception when duplicate_object then null; end $$;
 comment on column public.crm_stages.agent_id is
   'Agente de IA que passa a atender a conversa do contato quando um negócio entra nesta etapa (A15). Nulo = a etapa não troca o agente: o roteador decide, como sempre.';
 
--- ---- batimento da espera de automação (migration 9594, #5278) ----
+-- ---- batimento da espera de automação (migration 9646, #5278) ----
 -- manifest: **`automation_rule_runs.last_seen_at` — o batimento da espera viva (#5278).** Desde o #5099 a espera de uma regra para o mesmo evento é UMA linha: `created_at` é desde quando ela espera e `retry_at` é a próxima rechecagem; sem batimento, a lista ordenada por `created_at` afunda a espera longa e viva atrás das execuções novas. A coluna nasce SEM DEFAULT (default `now()` reescreveria o histórico) e o backfill copia `created_at` das linhas antigas; a rechecagem atualiza `last_seen_at` na MESMA escrita. Espelho no `baseline.sql`, idempotente.
 --
 -- Aditiva e retrocompatível: base que ainda não aplicou a migration tem a
