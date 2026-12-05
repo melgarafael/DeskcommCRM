@@ -155,6 +155,18 @@ export function SidebarContent({
   // Só quando NINGUÉM — nem a instalação, nem a organização — pôs marca própria:
   // é a condição de `lib/branding.ts`, avaliada sobre o que a barra vai mostrar.
   const marcaDoProduto = marcaEhADoProduto({ name: nome, logoUrl: logo ?? null });
+  /**
+   * O símbolo do trilho recolhido (64px), onde o logotipo inteiro não cabe.
+   *
+   * É o ícone da aba que a INSTALAÇÃO subiu (`platform_branding.favicon_path`,
+   * migration 0443) — o mesmo arquivo que o `<head>` já usa, entregue por prop
+   * do servidor junto do resto da marca. Por isso só vale quando a barra está
+   * mostrando a marca da instalação: uma organização com nome ou logo próprios
+   * (cliente de revendedor) veria o símbolo do revendedor ao lado do nome dela,
+   * e recolher o menu trocaria a marca — nesse caso, a inicial, como antes.
+   */
+  const marcaDaOrganizacao = Boolean(activeOrg?.marca?.nome || activeOrg?.marca?.logoUrl);
+  const simbolo = marcaDaOrganizacao ? null : brand.simboloUrl || null;
 
   return (
     <>
@@ -243,7 +255,18 @@ export function SidebarContent({
             {nome}
           </span>
         )}
-        {collapsed && !marcaDoProduto && (
+        {collapsed && !marcaDoProduto && simbolo ? (
+          // `alt=""` + `aria-hidden`: o nome já está no `<span className="sr-only">`
+          // acima; repetir no `alt` faria o leitor de tela dizer a marca duas vezes.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={simbolo}
+            alt=""
+            aria-hidden
+            data-simbolo-da-marca=""
+            className="h-8 w-8 object-contain"
+          />
+        ) : collapsed && !marcaDoProduto ? (
           <span aria-hidden className="text-lg font-bold text-primary">
             {/* Spread e não `[0]`: nome começando com emoji ou acento composto
                 quebraria no meio do code point. Mesma regra de `resolveBranding`
@@ -251,7 +274,7 @@ export function SidebarContent({
                 recolher o menu troca a marca. */}
             {[...nome][0]?.toUpperCase() ?? brand.initial}
           </span>
-        )}
+        ) : null}
         {/* Issue #2722 — o controle de recolher mora no ALTO, como no
             mercado: na linha da logo, à direita, quando a barra está aberta. */}
         {showCollapseControl && !collapsed && (
