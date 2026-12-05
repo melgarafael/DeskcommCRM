@@ -1036,18 +1036,7 @@ esac
 # de ERRO, onde este ponto aqui nunca chega a ser alcancado.
 manutencao_desce
 CONSTRUIU_AQUI=""
-# A saída do `up -d` vai à tela E a este arquivo (ver `subir_o_parque`): com a
-# imagem do app já no disco a falha não é de imagem, e quem explica a causa
-# (porta ocupada, sobretudo) lê daqui — ver `imagem_do_app_no_disco`.
-SAIDA_DO_UP="$(mktemp)"
 if ! subir_o_parque; then
-  # Quem pediu a construção DE PROPÓSITO (DESKCOMM_BUILD_LOCAL=1) continua tendo
-  # o que pediu; a guarda vale para a decisão que o script toma sozinho.
-  if ! build_local_pedido && imagem_do_app_no_disco; then
-    explicar_falha_da_subida "$SAIDA_DO_UP"
-    rm -f "$SAIDA_DO_UP"
-    exit 1
-  fi
   # ── O PORTÃO DO BUILD LOCAL (#1955, critério 2) ─────────────────────────
   # O gatilho continua sendo o CÓDIGO DE SAÍDA do `up -d` (nunca o texto do
   # erro — arquitetura, tag publicando, pacote privado e registro fora caem no
@@ -1077,7 +1066,6 @@ if ! subir_o_parque; then
     exit 1
   fi
 fi
-rm -f "$SAIDA_DO_UP"
 
 # O Caddyfile entra no container por bind mount de UM ARQUIVO, e bind mount de
 # arquivo fica preso ao inode. O `git pull` não edita o arquivo: escreve outro e

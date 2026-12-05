@@ -192,23 +192,13 @@ ENV
   ) >/dev/null 2>&1
 }
 
-# rodar_update <raiz> <arch> <0|1 sem imagem publicada> <saída> → RC global
+# rodar_update <raiz> <arch> <imagem no disco 0|1> <porta ocupada 0|1> <saída> → RC global
 #
 # A invocação é RELATIVA (`bash deskcommcrm/hostgator-setup-kit/update.sh`) de
 # propósito: com o caminho absoluto o `cd` do `enter_project` não mudaria nada
 # e a prova mediria menos. `--to v0.9.0 --force` fixa o alvo, para o teste não
 # depender de nenhum tag novo. `< /dev/null` evita travar num `read -p`.
 rodar_update() {
-  local raiz="$1" arch="$2" sem_imagem="$3" saida="$4"
-  : > "$DOCKER_LOG"
-  RC=0
-  ( cd "$raiz" && \
-    env FAKE_ARCH="$arch" ARM_SEM_IMAGEM="$sem_imagem" \
-        bash deskcommcrm/hostgator-setup-kit/update.sh --to v0.9.0 --force \
-  ) > "$saida" 2>&1 < /dev/null || RC=$?
-}
-
-rodar_update() {  # rodar_update <raiz> <arch> <imagem no disco 0|1> <porta ocupada 0|1> <saída>
   local raiz="$1" arch="$2" disco="$3" porta="$4" saida="$5"
   : > "$DOCKER_LOG"
   RC=0

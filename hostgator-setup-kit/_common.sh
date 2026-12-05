@@ -1778,16 +1778,29 @@ conferir_config_do_proxy() {
 # A lista vem do `config --services`, que só lista serviço de profile ativo
 # (nomear à mão ligaria profile desligado).
 #
-# A saída do `up -d` vai à tela e, quando quem chama define SAIDA_DO_UP, também a
-# esse arquivo: é de lá que `explicar_falha_da_subida` lê a porta ocupada.
+# Falha com a imagem do app JÁ no disco não é de imagem: aqui mesmo a função
+# explica a causa e ENCERRA a atualização (`exit 1`; a volta para a versão
+# anterior é do `trap` do update.sh), em vez de devolver 1 ao portão do build.
+# Mora AQUI, e não numa linha do update.sh, pelo motivo do #1653: na
+# atualização que traz o conserto quem executa é o update.sh ANTIGO, que relê
+# este arquivo e chama `if ! subir_o_parque` (toda versão desde a v1.85.0).
+# Quem pediu a construção DE PROPÓSITO (DESKCOMM_BUILD_LOCAL=1) continua tendo
+# o que pediu; a guarda vale para a decisão que o script toma sozinho.
 subir_o_parque() {
-  local registro="${SAIDA_DO_UP:-/dev/null}" servicos=""
+  local servicos="" saida rc=0
   if [ -n "${PROXY_RECUSA:-}" ]; then
     servicos="$(dc config --services | grep -vx caddy)" || return 1
   fi
+  saida="$(mktemp)"
   # shellcheck disable=SC2086  # um nome de serviço por palavra (vazio = todos)
-  dc up -d $servicos 2>&1 | tee "$registro"
-  return "${PIPESTATUS[0]}"
+  dc up -d $servicos 2>&1 | tee "$saida" || rc="${PIPESTATUS[0]}"
+  if [ "$rc" -ne 0 ] && ! build_local_pedido && imagem_do_app_no_disco; then
+    explicar_falha_da_subida "$saida"
+    rm -f "$saida"
+    exit 1
+  fi
+  rm -f "$saida"
+  return "$rc"
 }
 
 # Recria o Caddy, que lê o Caddyfile por bind mount de arquivo e por isso não
