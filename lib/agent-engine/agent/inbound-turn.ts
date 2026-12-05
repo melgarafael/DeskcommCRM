@@ -3738,9 +3738,10 @@ async function executarTurnoDoAgente(
   // real; é cinto e suspensório, não redundância morta).
   // O tipo da mensagem que DISPAROU o turno decide duas coisas: o espelho do
   // `espelhar` e, no `agente_decide` (#4228), o áudio que fala sem o modelo
-  // pedir. Lido uma vez, fora do resolver, porque o envio também consulta.
+  // pedir. Lido uma vez, fora do resolver, porque o envio também consulta — e
+  // só com a voz ligada: sem ela ninguém lê o tipo, e a ida ao banco é à toa.
   const inboundTypeDoTurno =
-    input.inboundMessageId === undefined
+    preview || !agentConfig?.vozEnabled || input.inboundMessageId === undefined
       ? null
       : await loadInboundTypeForJob(pool, {
           tenantId,
