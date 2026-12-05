@@ -172,6 +172,7 @@ import {
   aplicarGateDasFerramentasDeConhecimento,
   planejarConhecimentoDoTurno,
 } from './modo-de-conhecimento';
+import { consultarAntesDeResponder } from './consulta-obrigatoria';
 import { buildOrigemBlock } from './abertura/origem-do-contato';
 import { agendaNoFechamento } from './abertura/agenda-no-fechamento';
 import { applyScheduleFollowup, type FollowupWindowKnobs } from './schedule-followup';
@@ -7603,6 +7604,47 @@ async function executarTurnoDoAgente(
       await lerFeriadoDoTurno(pool, tenantId, clock(), fusoDaOrg, runLog),
       { fechadoEmFeriado: agentConfig?.naoAtenderEmFeriadoNacional === true },
     );
+    // ── #4358, saída 3: a consulta à base ANTES de responder ────────────────
+    //
+    // Hoje quem decide chamar `search_knowledge` é o MODELO, a cada mensagem. Com
+    // `consultar_base_sempre` ligado no agente, o CÓDIGO consulta com a última
+    // mensagem do cliente antes de a chamada de modelo sair, e os trechos entram
+    // no sufixo por-lead (abaixo) como material de trabalho. Determinístico de
+    // propósito — `toolChoice` no primeiro passo depende de o provedor obedecer
+    // e, quando o modelo devolve texto, o SDK lança e o turno inteiro morre. A
+    // régua inteira mora em `consulta-obrigatoria.ts`; aqui é só o I/O do turno.
+    const consultaObrigatoriaDoTurno = await consultarAntesDeResponder(
+      {
+        config: agentConfig?.config ?? null,
+        plano: planoDeConhecimento,
+        consulta: textoDoClienteNaUltimaMensagem(effectiveContext.messages),
+        organizationId: tenantId,
+        knowledgeSourceIds: agentConfig?.knowledgeSourceIds ?? [],
+        kbVersionId: agentConfig?.activeKbVersionId ?? null,
+        topK: agentConfig?.ragTopK ?? 5,
+        threshold: agentConfig?.ragSimilarityThreshold ?? 0.4,
+        jobId: job?.id ?? null,
+        agentId: agentConfig?.agentId ?? null,
+      },
+      { pool, embed: deps.embed, log: runLog },
+    );
+    // A consulta obrigatória é uma busca DE VERDADE: as citações e a evidência
+    // comercial saem dela como sairiam da ferramenta — a resposta que usa o
+    // material tem de chegar à tela com a fonte, e o gate de promessa tem de ver
+    // o trecho.
+    if (consultaObrigatoriaDoTurno !== null) {
+      const { resultado } = consultaObrigatoriaDoTurno;
+      if (resultado.ok && resultado.results.length > 0) {
+        evidenciasComerciais.registrarConhecimento(resultado);
+        pendingCitations = citationsFromHits(resultado.results);
+      }
+      runLog.info('consulta à base feita antes de responder (#4358)', {
+        modo: planoDeConhecimento.modo,
+        trechos: resultado.ok ? resultado.results.length : 0,
+        erro: resultado.ok ? null : resultado.error.code,
+      });
+    }
+    const consultaObrigatoriaBlock = consultaObrigatoriaDoTurno?.bloco ?? '';
     const openingSuffixes = [
       agoraBlock,
       feriadoBlock,
@@ -7614,6 +7656,9 @@ async function executarTurnoDoAgente(
       // No SUFIXO por-lead: ele muda quando o acervo muda, e um bloco volátil no
       // prefixo estável derrubaria o cache de prompt de todo mundo.
       indiceDeConhecimentoBlock,
+      // #4358: os trechos da consulta obrigatória, quando o agente a ligou. Vazio
+      // (e portanto fora do prompt) no caminho de sempre.
+      consultaObrigatoriaBlock,
       roteiro?.bloco ?? '',
       preview?.feedback ? '## Revisão humana deste atendimento\n' + preview.feedback : '',
     ].filter((b) => b !== '');
