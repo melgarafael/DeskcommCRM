@@ -129,9 +129,11 @@ export type NegocioDoAviso = NegocioCitado;
  *
  * ⚠️ UMA consulta para o lote, nunca uma por negócio: o Radar já tem N alertas
  * demais para a Central gastar N idas ao banco no caminho do vencimento.
- * `crm_stages(name)` vem pelo FK `crm_leads_stage_id_fkey`, e o filtro de
- * organização é o mesmo da leitura que trouxe as propostas — id de negócio de
- * outro tenant não entra na lista.
+ * `crm_stages!crm_leads_stage_id_fkey(name)` nomeia a FK porque desde a 0426
+ * existem DUAS de `crm_leads` para `crm_stages` (`stage_id` e
+ * `lost_from_stage_id`) — sem a dica o PostgREST responde PGRST201 e a Central
+ * inteira cai com 500. O filtro de organização é o mesmo da leitura que trouxe
+ * as propostas — id de negócio de outro tenant não entra na lista.
  */
 async function nomesDosNegocios(
   admin: SupabaseClient,
@@ -144,7 +146,7 @@ async function nomesDosNegocios(
   if (unicos.length === 0) return porId;
   const { data } = await admin
     .from("crm_leads")
-    .select("id, title, crm_stages(name)")
+    .select("id, title, crm_stages!crm_leads_stage_id_fkey(name)")
     .eq("organization_id", organizationId)
     .in("id", unicos);
   for (const linha of (data ?? []) as unknown as Array<{
