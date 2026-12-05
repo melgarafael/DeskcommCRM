@@ -5041,6 +5041,11 @@ export const DICIONARIO: Traducoes = {
   "Nunca (desligado, sem apagar a configuração)": {
     es: "Nunca (desactivado, sin borrar la configuración)",
   },
+  "O agente decide quando falar": { es: "El agente decide cuándo hablar" },
+  "O agente escolhe a cada resposta: fala em explicações, acolhimento e respostas a áudio; responde em texto em links, números para copiar, saudações e confirmações curtas. Quem manda áudio continua recebendo áudio.":
+    {
+      es: "El agente elige en cada respuesta: habla en explicaciones, acogida y respuestas a audio; responde con texto en enlaces, números para copiar, saludos y confirmaciones cortas. Quien envía audio sigue recibiendo audio.",
+    },
   "Voz salva:": { es: "Voz guardada:" },
   "Voz do agente": { es: "Voz del agente" },
   "Qual voz sai quando um agente responde em áudio — ligado por versão, no editor do agente. Precisa de uma credencial do ElevenLabs validada.":

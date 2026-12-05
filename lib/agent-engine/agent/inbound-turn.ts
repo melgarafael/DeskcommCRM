@@ -80,7 +80,7 @@ import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
 // applySendOutcome é disposição de FILA (cancel/reschedule + cache de opt-out), não
 // egress de canal — o envio em si vai pelo adapter (ChannelAdapter). Ver F2-25.
 import { applySendOutcome } from '../edge/crm/send-message';
-import { blocoDaRespostaFalada, resolverVozDoTurno } from './voz-do-turno';
+import { blocoDaRespostaFalada, deveFalarNesteEnvio, resolverVozDoTurno } from './voz-do-turno';
 import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import { extensaoDoMime } from '@/lib/ai/voz/formato';
 import {
@@ -573,6 +573,15 @@ export const AGENT_TOOL_DEFS = {
         .describe(
           'URL de imagem (jpg, png, webp) copiada de um resultado de dados deste turno; outra URL não é ' +
             'buscada. O texto vira a legenda. Não use com produto_codigo.',
+        ),
+      falar: z
+        .boolean()
+        .optional()
+        .describe(
+          'só no modo de voz "o agente decide": true envia ESTA resposta como nota de voz (fale em ' +
+            'explicação do produto, resposta a quem mandou áudio, acolhimento depois de uma objeção); ' +
+            'sem o campo ou false, a resposta sai em texto (o certo para link, número para copiar, ' +
+            'saudação ou confirmação curta). Nos outros modos este campo é ignorado.',
         ),
     }),
   },
@@ -3736,6 +3745,17 @@ async function executarTurnoDoAgente(
   // MODO PRÉVIA fica de fora: `!preview` — prévia é teste, nunca vira nota de
   // voz de verdade (e `agent_preview` nem está no menu de `send_message`
   // real; é cinto e suspensório, não redundância morta).
+  // O tipo da mensagem que DISPAROU o turno decide duas coisas: o espelho do
+  // `espelhar` e, no `agente_decide` (#4228), o áudio que fala sem o modelo
+  // pedir. Lido uma vez, fora do resolver, porque o envio também consulta.
+  const inboundTypeDoTurno =
+    input.inboundMessageId === undefined
+      ? null
+      : await loadInboundTypeForJob(pool, {
+          tenantId,
+          conversationId: input.conversationId,
+          inboundMessageId: input.inboundMessageId,
+        });
   const vozParaEsteTurno =
     !preview && agentConfig?.vozEnabled
       ? await resolverVozDoTurno({
@@ -3762,14 +3782,7 @@ async function executarTurnoDoAgente(
           // Mantido para quem lê um texto só; a decisão de `'quando_pede'` usa
           // `inboundTexts` (acima).
           inboundText: currentInboundText,
-          inboundType:
-            input.inboundMessageId === undefined
-              ? null
-              : await loadInboundTypeForJob(pool, {
-                  tenantId,
-                  conversationId: input.conversationId,
-                  inboundMessageId: input.inboundMessageId,
-                }),
+          inboundType: inboundTypeDoTurno,
         })
       : null;
 
@@ -5245,6 +5258,10 @@ async function executarTurnoDoAgente(
         material_id,
         cliente_pediu,
         imagem_url,
+        // #4228: no modo `agente_decide` é o modelo que pede a nota de voz,
+        // envio a envio. Nos outros modos o campo existe e é ignorado — a
+        // decisão já veio do turno (`deveFalarNesteEnvio`).
+        falar,
       }) => {
         const numeroDaCandidata = ++tentativasDeEnvio;
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
@@ -5630,9 +5647,13 @@ async function executarTurnoDoAgente(
           // bolha cai na régua antiga (`seq >= $3`) sozinho, misturando turno.
           const enviarVoz = (texto: string, envioSeqDoEnvio: number): Promise<ChannelSendResult> | null => {
             const voz = vozParaEsteTurno;
+            // #4228: no `agente_decide` a voz resolvida é DISPONIBILIDADE; este
+            // envio só fala se o modelo pediu (`falar: true`) ou se o cliente
+            // mandou áudio. Nos demais modos a resposta é a do turno.
+            if (!voz || !deveFalarNesteEnvio(voz, agentConfig?.vozQuando ?? 'nunca', inboundTypeDoTurno, falar)) return null;
             // Link ou resposta longa: `null` e o texto segue em bolhas (ver `textoParaFalar`).
-            const falado = voz ? textoParaFalar(texto) : null;
-            if (!voz || falado === null) return null;
+            const falado = textoParaFalar(texto);
+            if (falado === null) return null;
             return (async (): Promise<ChannelSendResult> => {
               if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
               seq += 1;
