@@ -8,6 +8,10 @@
  *  3. consentimento retirado entre duas chamadas ⇒ a segunda recusa (nada em cache);
  *  4. a área é conferida ANTES do escopo e do papel (a recusa de área vem mesmo com escopo certo);
  *  5. SEM módulo, nada muda: sessão e token de pessoa/agente não tocam o banco do módulo.
+ *  6. ESCRITA consentida passa com o token REAL do módulo (só `mcp:read`, `role:viewer`): o escopo
+ *     da porta é atendido pela decisão de área e modo (spec 33), e é isto que o token nunca teve;
+ *  7. escrita fora do consentido, e poder separado (`conversations:write`, `config:write`), seguem
+ *     recusados COM motivo, e a TENTATIVA vai para o audit (`authz.denied`) com token e módulo.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +21,7 @@ import type { AuthUser } from "@/lib/auth/types";
 
 import { resolveAuthDual } from "./auth-dual";
 
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ session: true })) }));
 
@@ -35,6 +40,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       c.maybeSingle = async () => ({ data: banco.linhas[tabela] ?? null, error: null });
       return c;
     },
+    // Acompanhamento de suporte: `true` = nenhuma restrição (o padrão da organização).
+    rpc: async () => ({ data: true, error: null }),
   })),
 }));
 
@@ -43,6 +50,7 @@ vi.mock("@/lib/mcp/auth", async () => {
   return { ...actual, validateBearerToken: vi.fn() };
 });
 const { validateBearerToken } = await import("@/lib/mcp/auth");
+const { audit } = await import("@/lib/audit");
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const TOKEN = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -58,7 +66,11 @@ function req(metodo: string, caminho: string) {
   });
 }
 
-function moduloAutenticado(scopes = ["mcp:read", "mcp:write", "role:viewer", "actor:module:acme/comanda"]) {
+/**
+ * O token como ele NASCE (`fn_module_issue_token`): `mcp:read`, `role:viewer` e o ator. Não há
+ * `mcp:write` — era o fixture com escopo inventado que escondia o defeito da #5306.
+ */
+function moduloAutenticado(scopes = ["mcp:read", "role:viewer", "actor:module:acme/comanda"]) {
   vi.mocked(validateBearerToken).mockResolvedValue({
     organizationId: ORG,
     role: "viewer",
@@ -68,7 +80,15 @@ function moduloAutenticado(scopes = ["mcp:read", "mcp:write", "role:viewer", "ac
   });
 }
 
-function pacote(consentidas: string[]) {
+const AREAS_DECLARADAS = [
+  "area.contatos.leitura",
+  "area.contatos.escrita",
+  "area.funis.leitura",
+  "area.conversas.escrita",
+  "area.configuracao.leitura",
+];
+
+function pacote(consentidas: string[], declaradas: string[] = AREAS_DECLARADAS) {
   banco.linhas = {
     api_tokens: { extension_installation_id: INST, module_slug: "acme/comanda", revoked_at: null },
     extension_installations: {
@@ -80,7 +100,7 @@ function pacote(consentidas: string[]) {
         manifest: {
           profile: "connected",
           host_api: { min: 2, max: 2 },
-          permissions: ["area.contatos.leitura", "area.contatos.escrita", "area.funis.leitura"],
+          permissions: declaradas,
         },
       },
     },
@@ -202,6 +222,108 @@ describe("resolveAuthDual — token de módulo", () => {
       portaModelo: "/api/v1/messages",
     });
     expect(r.ok).toBe(false);
+  });
+});
+
+const ESCRITA = {
+  requestId: "req-1",
+  resource: "contacts",
+  role: "agent" as const,
+  scope: "mcp:write",
+};
+
+describe("resolveAuthDual — escrita de módulo (Spec 33)", () => {
+  it("área de escrita consentida não basta sem PESSOA: o papel efetivo `viewer` ainda recusa", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura", "area.contatos.escrita"]);
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts"), ESCRITA);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(await codigoDe(r.response)).toBe("forbidden_role");
+    // A escrita que a área libera é provada com o JWT de contexto em `auth-dual-contexto.test.ts`.
+  });
+
+  it("escrita em área só de LEITURA: 403 `module_area_not_granted`, com motivo na resposta", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura"]);
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts"), ESCRITA);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.response.status).toBe(403);
+      expect(await codigoDe(r.response)).toBe("module_area_not_granted");
+    }
+  });
+
+  it("a tentativa recusada vai para o audit com o TOKEN do módulo e o módulo (nada em silêncio)", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura"]);
+    await resolveAuthDual(req("POST", "/api/v1/contacts"), ESCRITA);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "authz.denied",
+        actorUserId: null,
+        actorApiTokenId: TOKEN,
+        organizationId: ORG,
+        resourceType: "contacts",
+        requestId: "req-1",
+        metadata: expect.objectContaining({
+          via: "module",
+          motivo: "module_area_not_granted",
+          metodo: "POST",
+          porta: "/api/v1/contacts",
+          escopo: "mcp:write",
+          module: "acme/comanda",
+        }),
+      }),
+    );
+  });
+
+  it("poder separado `conversations:write` continua exigido: 403 `forbidden_role` e tentativa registrada", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura", "area.contatos.escrita", "area.conversas.escrita"]);
+    const r = await resolveAuthDual(req("POST", `/api/v1/conversations/${USER_ID}/close`), {
+      requestId: "req-1",
+      resource: "conversations",
+      role: "agent",
+      scope: "conversations:write",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.response.status).toBe(403);
+      expect(await codigoDe(r.response)).toBe("forbidden_role");
+    }
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "authz.denied",
+        actorApiTokenId: TOKEN,
+        resourceType: "conversations",
+        metadata: expect.objectContaining({ motivo: "forbidden_role", escopo: "conversations:write" }),
+      }),
+    );
+  });
+
+  it("escopo de CONFIGURAÇÃO continua exigido do token: 403 `forbidden_role`", async () => {
+    moduloAutenticado();
+    pacote(["area.contatos.leitura", "area.contatos.escrita", "area.configuracao.leitura"]);
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts"), {
+      ...ESCRITA,
+      resource: "config",
+      scope: "config:write",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(await codigoDe(r.response)).toBe("forbidden_role");
+  });
+
+  it("a dispensa do escopo é SÓ do módulo: token comum sem `mcp:write` continua recusado", async () => {
+    vi.mocked(validateBearerToken).mockResolvedValue({
+      organizationId: ORG,
+      role: "agent",
+      actor: { type: "api_token", id: "tok-2", role: "agent" },
+      apiTokenId: "tok-2",
+      scopes: ["mcp:read"],
+    });
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts"), ESCRITA);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(await codigoDe(r.response)).toBe("forbidden_role");
   });
 });
 

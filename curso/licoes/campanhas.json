@@ -508,7 +508,7 @@
             },
             {
               "alvo": {
-                "texto": "Já está em outra campanha ainda não concluída"
+                "texto": "Já está em outra campanha ainda não concluída (pausada também conta)"
               },
               "rotulo": "O motivo",
               "tipo": "caixa"

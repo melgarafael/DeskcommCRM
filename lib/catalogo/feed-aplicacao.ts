@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { CamposDoProduto, PlanoDaRodada } from "@/lib/catalogo/feed";
+import { caminhoJaGuardado, nomeDaFotoDoFeed } from "@/lib/catalogo/foto-do-feed";
 import { apagarDoBucket } from "@/lib/catalogo/fotos-no-bucket";
 import { guardarFotosPorUrl } from "@/lib/catalogo/fotos-por-url";
 
@@ -46,6 +47,8 @@ export interface LinhaDoProduto {
   origem: string;
   id_externo: string;
   ativo: boolean;
+  /** `false` quando o feed não mandou quantidade: sem isso o default (`true`, saldo 0) vira "sem estoque" (#5605). */
+  controla_estoque: boolean;
   fotos?: string[];
   quantidade?: number;
 }
@@ -58,6 +61,7 @@ export interface CamposDoUpdate {
   /** CAMINHOS no bucket — já baixados, nunca URLs. */
   fotos?: string[];
   quantidade?: number;
+  controla_estoque?: true;
   ativo?: true;
 }
 
@@ -100,14 +104,30 @@ export async function aplicarPlano(
 ): Promise<ResultadoDaAplicacao> {
   const resultado: ResultadoDaAplicacao = { criados: [], atualizados: [], desativados: [], falhas: [] };
 
-  /** Baixa as fotos e devolve os CAMINHOS, ou o motivo da recusa. */
+  /**
+   * Devolve os CAMINHOS na ordem das URLs, ou o motivo da recusa. A URL que já
+   * tem foto gravada no produto reaproveita o caminho; só a nova é baixada
+   * (#5604) — trocar a capa não baixa nada.
+   */
   const guardarFotos = async (
     produtoId: string,
     urls: readonly string[],
+    atuais: readonly string[] | null = null,
   ): Promise<{ ok: true; caminhos: string[] } | { ok: false; motivo: string }> => {
-    const guardadas = await guardarFotosPorUrl({ orgId: ctx.orgId, produtoId, urls, t: ctx.t });
+    const novas = urls.filter((url) => caminhoJaGuardado(atuais, url) === null);
+    const guardadas = await guardarFotosPorUrl({
+      orgId: ctx.orgId,
+      produtoId,
+      urls: novas,
+      t: ctx.t,
+      nomear: nomeDaFotoDoFeed,
+    });
     if (!guardadas.ok) return { ok: false, motivo: guardadas.motivo };
-    return { ok: true, caminhos: guardadas.caminhos };
+    const baixadas = guardadas.caminhos;
+    return {
+      ok: true,
+      caminhos: urls.map((url) => caminhoJaGuardado(atuais, url) ?? baixadas[novas.indexOf(url)]!),
+    };
   };
 
   for (const item of plano.criar) {
@@ -134,6 +154,7 @@ export async function aplicarPlano(
       id_externo: item.id_externo,
       ativo: true,
       ...(caminhos && caminhos.length > 0 ? { fotos: caminhos } : {}),
+      controla_estoque: item.quantidade !== null,
       ...(item.quantidade !== null ? { quantidade: item.quantidade } : {}),
     });
 
@@ -155,9 +176,10 @@ export async function aplicarPlano(
     if (item.campos.descricao !== undefined) campos.descricao = item.campos.descricao;
     if (item.campos.preco_cents !== undefined) campos.preco_cents = item.campos.preco_cents;
     if (item.campos.quantidade !== undefined) campos.quantidade = item.campos.quantidade;
+    if (item.campos.controla_estoque) campos.controla_estoque = true;
 
     if (item.campos.fotos !== undefined) {
-      const fotos = await guardarFotos(item.id, item.campos.fotos);
+      const fotos = await guardarFotos(item.id, item.campos.fotos, item.fotosAtuais);
       if (!fotos.ok) {
         resultado.falhas.push({ referencia: item.id_externo, motivo: fotos.motivo });
         continue;
@@ -199,4 +221,5 @@ export const CAMPOS_QUE_O_FEED_ESCREVE: (keyof CamposDoProduto)[] = [
   "preco_cents",
   "fotos",
   "quantidade",
+  "controla_estoque",
 ];
