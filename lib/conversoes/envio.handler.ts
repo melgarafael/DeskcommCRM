@@ -101,8 +101,18 @@ export interface EventoDeEtapa {
   destinoGoogle?: DestinoGoogle;
   googleDestinationExplicit?: boolean;
   /**
+   * Os identificadores que a regra da etapa ESCOLHEU (#5391), no vocabulário
+   * de `identificadores-do-envio.ts`. É a lista que diz o que o payload PODE
+   * carregar — a escolha, não a obrigação. Ausente = padrão de hoje.
+   */
+  identificadores?: readonly string[];
+  /**
    * O MÍNIMO da etapa (#5391): o que o evento PRECISA carregar para sair.
    * Vazio/ausente = sem mínimo, que é o comportamento de antes da coluna.
+   *
+   * NÃO é sinônimo de `identificadores`: a escolha diz o que a etapa manda; o
+   * mínimo diz o subconjunto dela que não pode faltar no evento. Um evento pode
+   * escolher `em` e não exigir nada — ou escolher vários e exigir só o `ph`.
    */
   identificadoresExigidos?: string[];
 }
@@ -205,6 +215,7 @@ export async function processarConversao(
     cliqueDeOrigem,
     telefone,
     identidadeDoNavegador,
+    dadosDoContato,
     identificadoresGoogle,
     contaGoogleDoClique,
     googleDoContatoLegado,
@@ -578,12 +589,19 @@ export async function processarConversao(
     if (qualificacao?.eventoMeta) {
       if (!salvo?.event_occurred_at || !salvo.meta_event_name)
         throw new Error("Snapshot do evento de etapa ausente.");
-      qualificacao = { ocorridoEm: salvo.event_occurred_at, eventoMeta: salvo.meta_event_name };
+      // A escolha e o mínimo da etapa (#5391) que o consumidor passou seguem:
+      // o retrato só repõe o evento e a hora.
+      qualificacao = {
+        ...qualificacao,
+        ocorridoEm: salvo.event_occurred_at,
+        eventoMeta: salvo.meta_event_name,
+      };
     } else {
       if (!salvo?.event_occurred_at || !salvo.google_action_id)
         throw new Error("Snapshot da qualificação ausente.");
       if (qualificacao)
         qualificacao = {
+          ...qualificacao,
           ocorridoEm: salvo.event_occurred_at,
           googleActionId: salvo.google_action_id,
         };
@@ -639,7 +657,9 @@ export async function processarConversao(
     ),
     cliqueDeOrigem,
     identidadeDoNavegador,
+    dadosDoContato,
     identificadoresGoogle,
+    identificadores: qualificacao?.identificadores,
     telefone,
     // A coluna tem `DEFAULT 'BRL'` e um CHECK de ISO-4217; o fallback só cobre a
     // linha que teve a moeda apagada à mão.

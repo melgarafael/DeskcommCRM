@@ -64,11 +64,15 @@ describe("nada muda no que já saía (os hashes que a main mandava)", () => {
   // este módulo. Se um destes mudar, o telefone de TODO contato passa a sair
   // com outro hash, e a plataforma deixa de reconhecer quem já reconhecia.
   //
-  // O mesmo contato sai hoje para a Meta com DOIS hashes de telefone, conforme
-  // o caminho. O banco guarda `contacts.phone_number` sempre com `+`. Etapa e
-  // venda passam por `lerAtribuicao`, que tira o `+`; os dois `LeadSubmitted`
+  // O mesmo contato saía com DOIS hashes de telefone, conforme o caminho. O
+  // banco guarda `contacts.phone_number` sempre com `+`. Etapa e venda passam
+  // por `lerAtribuicao`, que tira o `+`; os dois `LeadSubmitted`
   // (`clique-meta.handler.ts` e `nascimento-meta.handler.ts`) passam o valor
-  // cru. Os dois hashes ficam travados porque este PR não muda nenhum deles.
+  // cru. O #5494 ligou o seletor da etapa ao fio e, com ele, o `ph` passa por
+  // `identificadorEmHash` (só dígitos): o `+` deixa de entrar no hash do
+  // `LeadSubmitted`, e é essa a única mudança de vetor — autorizada pelo
+  // revisor no #5494. `INTERNOS.hash` NÃO mudou: segue aparando e pondo em
+  // minúsculas, e é ele que trava o preparo histórico abaixo.
   const META_PH = "fde042094c292fe26c1752aa7760e8090d8dbc01a0f464054c0da6b72d18e8ad";
   const META_PH_COM_MAIS = "0385b8568246d41d6bff25864c095f6cebb52c7e273ee7f88e5ff1b2c426e169";
   const GOOGLE_PH = "5df0490aaa3fc91a1c05363e24bd74e3e10c270ee7b5032ea7a24f505e58dbd5";
@@ -139,8 +143,11 @@ describe("nada muda no que já saía (os hashes que a main mandava)", () => {
       expect(await phNoFio("Purchase", "5511988887777")).toEqual([META_PH]);
     });
 
-    it("o LeadSubmitted chega com o `+` do banco, e o `+` sai dentro do hash", async () => {
-      expect(await phNoFio("LeadSubmitted", "+5511988887777")).toEqual([META_PH_COM_MAIS]);
+    it("o LeadSubmitted chega com o `+` do banco, e o transporte manda o hash dos dígitos", async () => {
+      // O valor CRU do banco continua com `+` (e `INTERNOS.hash` dele é
+      // META_PH_COM_MAIS); o transporte, desde o #5494, normaliza o `ph` por
+      // `identificadorEmHash` antes do hash, então o fio leva só dígitos.
+      expect(await phNoFio("LeadSubmitted", "+5511988887777")).toEqual([META_PH]);
     });
   });
 });

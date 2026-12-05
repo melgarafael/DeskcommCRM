@@ -720,6 +720,26 @@ describe("qualificação por etapa", () => {
     );
   });
 
+  it("a nova tentativa da mesma mudança de etapa leva a escolha da regra (#5391)", async () => {
+    // O primeiro envio falha de passagem; a mesma `lead.stage_changed` roda de
+    // novo e cai no ramo de registro existente. A escolha vem da regra de
+    // agora — sem ela a nova tentativa sairia com o padrão.
+    config = { ...config!, identificadores: ["ph", "em"] };
+    mocks.enviar.mockResolvedValueOnce({ tipo: "transitorio", detalhe: "rede" });
+    expect(await conversaoDeQualificacaoHandler.handle(row)).toMatchObject({ status: "retry" });
+    expect(mocks.enviar).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ identificadores: ["ph", "em"] }),
+    );
+
+    expect(await conversaoDeQualificacaoHandler.handle(row)).toMatchObject({ status: "ok" });
+    expect(mocks.enviar).toHaveBeenCalledTimes(2);
+    expect(mocks.enviar).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ identificadores: ["ph", "em"] }),
+    );
+  });
+
   it("um movimento novo não envia o snapshot A pausado só porque a regra B está ativa", async () => {
     config = { ...config!, google_customer_id: "1234567890", google_login_customer_id: null };
     mocks.enviar.mockResolvedValueOnce({ tipo: "transitorio", detalhe: "rede" });

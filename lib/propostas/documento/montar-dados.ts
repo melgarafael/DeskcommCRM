@@ -1,6 +1,8 @@
 // lib/propostas/documento/montar-dados.ts
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
+import { FUSO_PADRAO } from "@/lib/tempo/fusos";
+import { dataIsoNoFuso } from "../data-no-fuso";
 
 export interface DadosDaPropostaParaDocumento {
   briefing_json: unknown;
@@ -22,8 +24,10 @@ export interface ContatoParaDocumento {
   display_name: string | null;
 }
 
-function diasEntre(inicio: string, fim: string): number {
-  return Math.round((new Date(fim).getTime() - new Date(inicio).getTime()) / 86_400_000);
+function diasDeValidade(criadaEm: string, validade: string, fuso: string): number {
+  // Both values are calendar dates before measuring the number of days between them.
+  const dataDaCriacao = dataIsoNoFuso(new Date(criadaEm), fuso);
+  return (Date.parse(validade) - Date.parse(dataDaCriacao)) / 86_400_000;
 }
 
 /**
@@ -52,6 +56,7 @@ export function montarDadosDoDocumento(
   proposta: DadosDaPropostaParaDocumento,
   contato: ContatoParaDocumento | null,
   negocio?: Record<string, unknown> | null,
+  fuso = FUSO_PADRAO,
 ): Record<string, unknown> {
   const briefing =
     proposta.briefing_json && typeof proposta.briefing_json === "object" && !Array.isArray(proposta.briefing_json)
@@ -83,7 +88,7 @@ export function montarDadosDoDocumento(
     schedule: { estimated_days: proposta.prazo_dias_uteis },
     commercial_terms: {
       ...briefingCommercialTerms,
-      validity_days: proposta.valid_until ? diasEntre(proposta.created_at, proposta.valid_until) : null,
+      validity_days: proposta.valid_until ? diasDeValidade(proposta.created_at, proposta.valid_until, fuso) : null,
     },
     approval: { date: LINHA_EM_BRANCO },
   };

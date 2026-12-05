@@ -2389,6 +2389,9 @@ export const DICIONARIO: Traducoes = {
   "Buscar cliente": { es: "Buscar cliente" },
   "Quem será atendido": { es: "Quién será atendido" },
   "Compromisso pessoal, sem cliente": { es: "Cita personal, sin cliente" },
+  "Este é um serviço: a reserva precisa de um cliente salvo. Escolha na lista ou crie o contato — um nome digitado e não salvo não conta.": {
+    es: "Este es un servicio: la reserva necesita un cliente guardado. Elígelo en la lista o crea el contacto — un nombre escrito y no guardado no cuenta.",
+  },
   "Conversa vinculada (opcional)": { es: "Conversación vinculada (opcional)" },
   "Sem conversa vinculada": { es: "Sin conversación vinculada" },
   "Não foi possível carregar os vínculos. Tente novamente.": { es: "No se pudieron cargar los vínculos. Inténtalo de nuevo." },
@@ -5041,6 +5044,11 @@ export const DICIONARIO: Traducoes = {
   "Nunca (desligado, sem apagar a configuração)": {
     es: "Nunca (desactivado, sin borrar la configuración)",
   },
+  "O agente decide quando falar": { es: "El agente decide cuándo hablar" },
+  "O agente escolhe a cada resposta: fala em explicações, acolhimento e respostas a áudio; responde em texto em links, números para copiar, saudações e confirmações curtas. Quem manda áudio continua recebendo áudio.":
+    {
+      es: "El agente elige en cada respuesta: habla en explicaciones, acogida y respuestas a audio; responde con texto en enlaces, números para copiar, saludos y confirmaciones cortas. Quien envía audio sigue recibiendo audio.",
+    },
   "Voz salva:": { es: "Voz guardada:" },
   "Voz do agente": { es: "Voz del agente" },
   "Qual voz sai quando um agente responde em áudio — ligado por versão, no editor do agente. Precisa de uma credencial do ElevenLabs validada.":
@@ -13260,6 +13268,12 @@ export const DICIONARIO: Traducoes = {
   "texto próprio": { es: "texto propio" },
   "A mensagem do lembrete cabe em 1000 caracteres.": {
     es: "El mensaje del recordatorio puede tener hasta 1000 caracteres.",
+  },
+  "A mensagem do link do Meet cabe em 1000 caracteres.": {
+    es: "El mensaje del enlace de Meet puede tener hasta 1000 caracteres.",
+  },
+  "A mensagem da remarcação cabe em 1000 caracteres.": {
+    es: "El mensaje de la reprogramación puede tener hasta 1000 caracteres.",
   },
   "No máximo 20 lembretes adicionais por tipo.": {
     es: "Como máximo 20 recordatorios adicionales por tipo.",
@@ -24139,6 +24153,20 @@ export const DICIONARIO: Traducoes = {
   "A tarefa escolhida não está mais neste fluxo — o nó foi apagado. Escolha outra.": {
     es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
   },
+  // #5545 — o aviso de follow-up que não nasceu por origem obsoleta. A Central
+  // mostra título e corpo como foram GRAVADOS, então a tradução precisa existir
+  // aqui: sem ela, a organização em espanhol lê português no aviso.
+  "Follow-up não iniciado porque o atendimento mudou": {
+    es: "Follow-up no iniciado porque la atención cambió",
+  },
+  "O contato entrou numa etapa que inscreve o follow-up, mas a inscrição não foi feita: o atendimento dele estava encerrado (ou mudou depois que o card foi movido), e um follow-up não começa sobre um atendimento encerrado. Se quiser que ele comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.":
+    {
+      es: "El contacto entró en una etapa que inscribe el follow-up, pero la inscripción no se hizo: su atención estaba cerrada (o cambió después de mover la tarjeta), y un follow-up no empieza sobre una atención cerrada. Si quieres que empiece, inscribe el contacto desde su panel en la conversación; marca como resuelto para descartar.",
+    },
+  "O contato entrou numa etapa com {quantas} follow-ups armados, mas nenhuma inscrição foi feita: o atendimento dele estava encerrado (ou mudou depois que o card foi movido), e um follow-up não começa sobre um atendimento encerrado. Se quiser que eles comecem, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.":
+    {
+      es: "El contacto entró en una etapa con {quantas} follow-ups armados, pero no se hizo ninguna inscripción: su atención estaba cerrada (o cambió después de mover la tarjeta), y un follow-up no empieza sobre una atención cerrada. Si quieres que empiecen, inscribe el contacto desde su panel en la conversación; marca como resuelto para descartar.",
+    },
   // #5391 — os identificadores do contato que cada etapa pode pedir ao enviar
   // a conversão. A chave é o `rotulo` de
   // `lib/conversoes/identificadores-da-conversao.ts`; um teste do vocabulário

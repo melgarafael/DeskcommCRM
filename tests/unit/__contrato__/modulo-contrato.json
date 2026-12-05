@@ -562,7 +562,7 @@
         {
           "nome": "alterarSchema",
           "origem": "@/lib/agenda/tipos-de-agendamento",
-          "hash": "8b29d78104f1e902"
+          "hash": "2fe3d519c3f10e07"
         },
         {
           "nome": "criarComRascunhoSchema",
