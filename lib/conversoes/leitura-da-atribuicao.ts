@@ -42,7 +42,7 @@ export interface AtribuicaoParaEnvio {
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
   /**
    * Os dados do contato que os identificadores escolhidos pela etapa podem
-   * usar (#5391). Contato restringido (anonimizado, bloqueado ou que recusou
+   * usar (#5391). Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
    * marketing) leva SÓ o telefone: o que já saía continua saindo, e o dado novo
    * nunca sai. Ligar a guarda ao telefone mudaria um envio que já existe — é
    * decisão do mantenedor, declarada no PR.
@@ -96,8 +96,8 @@ export async function lerAtribuicao(
     .from("contacts")
     .select(
       negocioDaEtapaGoogle && !venda
-        ? "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, consent"
-        : "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, consent, source_metadata",
+        ? "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, is_personal, consent"
+        : "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, is_personal, consent, source_metadata",
     )
     .eq("id", contactId)
     .eq("organization_id", organizationId)
@@ -111,6 +111,7 @@ export async function lerAtribuicao(
       state?: string | null;
       is_anonymized?: boolean;
       is_blocked?: boolean;
+      is_personal?: boolean;
       consent?: unknown;
       source_metadata?: unknown;
     }>();

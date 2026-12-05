@@ -177,20 +177,30 @@ describe("o que a etapa escolheu chega ao fio, no formato da Meta", () => {
 describe("o envio ao Google obedece à mesma escolha", () => {
   const hasheadoDoTelefone = sha("+5511988887777");
 
-  it("e-mail e nome escolhidos vão hasheados; telefone fora da lista", () => {
+  it("e-mail escolhido vai hasheado; nome não é campo do UserIdentifier; telefone fora da lista", () => {
     const identificadores = montarUserIdentifiersDoGoogle(
       normalizarEscolhidos(["em", "fn", "ln"], IDENTIFICADORES_DO_GOOGLE, ["ph"]),
       CONTATO,
       hasheadoDoTelefone,
     );
 
+    expect(identificadores).toEqual([{ hashedEmail: sha("maria.silva@exemplo.com") }]);
+  });
+
+  it("um UserIdentifier por identificador: telefone e e-mail em objetos separados", () => {
+    // O `UserIdentifier` da API é um `oneof`: um campo por objeto. Dois campos
+    // no mesmo objeto é payload que a API não descreve.
+    const identificadores = montarUserIdentifiersDoGoogle(
+      normalizarEscolhidos(["ph", "em"], IDENTIFICADORES_DO_GOOGLE, ["ph"]),
+      CONTATO,
+      hasheadoDoTelefone,
+    );
+
     expect(identificadores).toEqual([
-      {
-        hashedEmail: sha("maria.silva@exemplo.com"),
-        hashedFirstName: sha("maria"),
-        hashedLastName: sha("silva"),
-      },
+      { hashedPhoneNumber: hasheadoDoTelefone },
+      { hashedEmail: sha("maria.silva@exemplo.com") },
     ]);
+    for (const identificador of identificadores) expect(Object.keys(identificador)).toHaveLength(1);
   });
 
   it("com só telefone escolhido, é o único identificador do upload", () => {
@@ -232,7 +242,7 @@ describe("o vocabulário do transporte", () => {
       "fbc",
       "fbp",
     ]);
-    expect([...IDENTIFICADORES_DO_GOOGLE]).toEqual(["ph", "em", "fn", "ln"]);
+    expect([...IDENTIFICADORES_DO_GOOGLE]).toEqual(["ph", "em"]);
   });
 
   it("endereço só entra quando o contato tem o dado", () => {
@@ -310,23 +320,42 @@ describe("nome e e-mail com a régua da Meta (#5391, fatia 2)", () => {
     expect(contatoValido.em).toEqual([sha("maria.souza@exemplo.com")]);
   });
 
-  it("no Google: acento e espaço preservados, e-mail torto fora do upload", () => {
-    const comAcento = montarUserIdentifiersDoGoogle(
+  it("no Google: e-mail torto fora do upload, e nome nunca entra", () => {
+    const upload = montarUserIdentifiersDoGoogle(
       normalizarEscolhidos(["fn", "ln", "em"], IDENTIFICADORES_DO_GOOGLE, ["ph"]),
       NOME_COMPOSTO,
       null,
     );
-    // O e-mail torto não entra; o nome entra com a régua nova, sem o hash
-    // antigo de `jose`.
-    expect(comAcento).toEqual([
-      {
-        hashedFirstName: "d994e1d001886fe5b45b1267bd1fa2b752ac50742579bd3dad7b2a2aa0ed6866",
-        hashedLastName: "e62fb6ac8faced33b88bfcf2b6c63f37d2898c345c9a24c033506509471a53bf",
-      },
-    ]);
-    expect(JSON.stringify(comAcento)).not.toContain(
-      "5589c2f9491b75ebeee977e3e5e2f9a6692eea91b60e165f57fbb16fce9b061c",
-    ); // sha256("maria@maria") — o que a régua antiga mandava
+    // O e-mail torto não entra, e nome/sobrenome não são campo do
+    // `UserIdentifier` (só existem dentro de `addressInfo`).
+    expect(upload).toEqual([]);
+  });
+});
+
+describe("o clique-para-WhatsApp não leva a identidade da página (#5494, item 1)", () => {
+  it("com `ctwa_clid`, `fbc`/`fbp` ficam fora mesmo vindo no retrato do contato", async () => {
+    // `lerAtribuicao` põe os cookies no `dadosDoContato` também no ramo do
+    // clique; quem tem `ctwa_clid` veio de uma conversa, e o cookie não é dele.
+    const userData = await userDataNoFio({
+      cliqueDeOrigem: "ARctwaClid123",
+      dadosDoContato: CONTATO,
+    });
+
+    expect(userData.ctwa_clid).toBe("ARctwaClid123");
+    expect(userData.ph).toEqual([sha("5511988887777")]);
+    expect(userData).not.toHaveProperty("fbc");
+    expect(userData).not.toHaveProperty("fbp");
+  });
+
+  it("nem quando a etapa os escolhe explicitamente", async () => {
+    const userData = await userDataNoFio({
+      cliqueDeOrigem: "ARctwaClid123",
+      identificadores: ["ph", "fbc", "fbp"],
+      dadosDoContato: CONTATO,
+    });
+
+    expect(userData).not.toHaveProperty("fbc");
+    expect(userData).not.toHaveProperty("fbp");
   });
 });
 
@@ -409,6 +438,9 @@ describe("o endereço do contato chega ao fio pelo caminho de leitura (#5391)", 
     expect(selects[0]).toContain("zip_code");
     expect(selects[0]).toContain("city");
     expect(selects[0]).toContain("state");
+    // `contatoRestringido` olha `is_personal`: sem a coluna no `select`, a
+    // marca de pessoal nunca chega à guarda.
+    expect(selects[0]).toContain("is_personal");
 
     const userData = await userDataNoFio({
       identificadores: ["ct", "st", "zp"],
@@ -439,5 +471,20 @@ describe("o endereço do contato chega ao fio pelo caminho de leitura (#5391)", 
     expect(userData.ph).toEqual([sha("5511988887777")]);
     expect(userData).not.toHaveProperty("ct");
     expect(userData).not.toHaveProperty("zp");
+  });
+
+  it("contato marcado como pessoal também não leva e-mail nem endereço", async () => {
+    const { cliente, selects } = adminDeContato({
+      ...CONTATO_COM_ENDERECO,
+      email: "maria@exemplo.com",
+      is_personal: true,
+    });
+
+    const leitura = await lerAtribuicao(cliente as never, ORG, ID);
+    expect(leitura.temAtribuicao).toBe(true);
+    if (!leitura.temAtribuicao) return;
+
+    expect(selects[0]).toContain("is_personal");
+    expect(leitura.atribuicao.dadosDoContato).toEqual({ telefone: "5511988887777" });
   });
 });

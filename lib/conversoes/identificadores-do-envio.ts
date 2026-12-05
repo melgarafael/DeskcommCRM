@@ -71,12 +71,14 @@ export const IDENTIFICADORES_DA_META = [
 export type IdentificadorDaMeta = (typeof IDENTIFICADORES_DA_META)[number];
 
 /**
- * Os identificadores que o upload de clique do Google aceita como
- * `userIdentifiers`. Endereço fica de fora: o `userIdentifiers` do upload de
- * clique não tem campo de cidade, estado nem CEP — o contato pode ter os três
- * na base, mas aqui não há para onde ir.
+ * Os identificadores que o upload de clique do Google leva como
+ * `userIdentifiers`. Cada `UserIdentifier` da API carrega UM campo só (é um
+ * `oneof`: `hashedEmail`, `hashedPhoneNumber`, `addressInfo`...), e nome e
+ * sobrenome não são campos dele — só existem dentro de `addressInfo`, que
+ * este transporte não monta. Por isso ficam só telefone e e-mail: `fn`/`ln`
+ * escolhidos na etapa não saem, e a etapa que os EXIGIR pula com motivo.
  */
-export const IDENTIFICADORES_DO_GOOGLE = ["ph", "em", "fn", "ln"] as const;
+export const IDENTIFICADORES_DO_GOOGLE = ["ph", "em"] as const;
 
 export type IdentificadorDoGoogle = (typeof IDENTIFICADORES_DO_GOOGLE)[number];
 
@@ -198,42 +200,29 @@ export function montarUserDataDaMeta(
 }
 
 /**
- * Os `userIdentifiers` do Google, com SÓ os identificadores pedidos.
+ * Os `userIdentifiers` do Google, com SÓ os identificadores pedidos — um
+ * objeto por identificador, como a API pede.
  *
  * O telefone chega JÁ hasheado pelo transporte: ele sai do mesmo
  * `telefoneCriptografado` de hoje (E.164 com `+`), e trocar a régua aqui
  * mudaria o hash de um envio que já funciona — o módulo tem a régua da Meta
- * (`telefoneSoDigitos`, sem `+`), que é outra de propósito. E-mail e nome
- * seguem `identificadorEmHash`, a mesma régua da Meta, que é a que o Google
- * documenta.
+ * (`telefoneSoDigitos`, sem `+`), que é outra de propósito. O e-mail segue
+ * `identificadorEmHash("em")`, a régua da Meta: o passo a mais que o Google
+ * pede para `gmail.com`/`googlemail.com` (ver `normalizarEmail`) ainda não é
+ * aplicado aqui.
  */
 export function montarUserIdentifiersDoGoogle(
   escolhidos: readonly string[],
   dados: DadosDoContato | undefined,
   telefoneHasheado: string | null,
 ): Record<string, string>[] {
-  const d = dados ?? {};
-  const { fn, ln } = nomes(d);
-  const identificador: Record<string, string> = {};
+  const identificadores: Record<string, string>[] = [];
   for (const id of escolhidos) {
-    if (id === "ph") {
-      if (telefoneHasheado) identificador.hashedPhoneNumber = telefoneHasheado;
-      continue;
-    }
+    if (id === "ph" && telefoneHasheado) identificadores.push({ hashedPhoneNumber: telefoneHasheado });
     if (id === "em") {
-      const email = identificadorEmHash("em", d.email);
-      if (email) identificador.hashedEmail = email;
-      continue;
-    }
-    if (id === "fn") {
-      const nome = identificadorEmHash("fn", fn);
-      if (nome) identificador.hashedFirstName = nome;
-      continue;
-    }
-    if (id === "ln") {
-      const sobrenome = identificadorEmHash("ln", ln);
-      if (sobrenome) identificador.hashedLastName = sobrenome;
+      const email = identificadorEmHash("em", dados?.email);
+      if (email) identificadores.push({ hashedEmail: email });
     }
   }
-  return Object.keys(identificador).length > 0 ? [identificador] : [];
+  return identificadores;
 }

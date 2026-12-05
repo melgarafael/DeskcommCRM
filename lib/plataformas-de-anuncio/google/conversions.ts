@@ -32,7 +32,7 @@
  */
 import { z } from "zod";
 import { identificadorParaUpload } from "./identificadores";
-import { enviarDataManager, consultarDataManager } from "./data-manager";
+import { enviarDataManager, consultarDataManager, telefoneDaDataManager } from "./data-manager";
 import { logger } from "@/lib/logger";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
@@ -217,7 +217,7 @@ async function enviar(
   //
   // `userIdentifiers` só com o que a regra escolheu. Sem lista, o padrão é o
   // envio de hoje (telefone, ainda sob o opt-in acima). O telefone continua
-  // saindo do MESMO hash; e-mail e nome entram normalizados e hasheados, nunca
+  // saindo do MESMO hash; o e-mail entra normalizado e hasheado, nunca
   // em claro — o Google não aceita claro neste endpoint.
   const escolhidos = normalizarEscolhidos(
     conversao.identificadores,
@@ -297,19 +297,18 @@ async function enviar(
 const IDENTIFICADOR_NO_FIO: Record<string, string> = {
   hashedPhoneNumber: "ph",
   hashedEmail: "em",
-  hashedFirstName: "fn",
-  hashedLastName: "ln",
 };
 
 /**
  * Quais identificadores do vocabulário o evento leva DE FATO no Google (#5391).
  *
- * A resposta vem da MESMA montagem do payload (`montarUserIdentifiersDoGoogle`,
- * com o telefone saindo de `telefoneDoEvento`) — a lição do CR da #5391 é que
- * uma lista paralela envelhece calada. `gclid`/`gbraid`/`wbraid` são
- * identificador de CLIQUE, não estão no vocabulário da etapa. Endereço não tem
- * campo neste endpoint: a resposta honesta dele aqui é "ausente", e a etapa que
- * o exigir pula com motivo em vez de mandar um evento sem o dado.
+ * A resposta vem da MESMA montagem do payload de cada caminho — upload legado
+ * (`montarUserIdentifiersDoGoogle`) ou Data Manager (`telefoneDaDataManager`)
+ * —, porque a lição do CR da #5391 é que uma lista paralela envelhece calada.
+ * `gclid`/`gbraid`/`wbraid` são identificador de CLIQUE, não estão no
+ * vocabulário da etapa. Nome e endereço não saem por nenhum dos dois: a
+ * resposta honesta deles aqui é "ausente", e a etapa que os exigir pula com
+ * motivo em vez de mandar um evento sem o dado.
  */
 export function identificadoresNoEventoGoogle(
   credencial: CredencialDeConversao,
@@ -317,6 +316,10 @@ export function identificadoresNoEventoGoogle(
 ): string[] {
   const google = credencial.google;
   if (!google) return [];
+  // A Data Manager tem montagem própria (`data-manager.ts`), que só leva o
+  // telefone: responder pelo upload legado contaria um e-mail que não sai.
+  if (google.api === "data_manager")
+    return telefoneDaDataManager(credencial, conversao) ? ["ph"] : [];
   const telefone = telefoneDoEvento(google.enviarTelefone, conversao.telefone);
   const escolhidos = normalizarEscolhidos(
     conversao.identificadores,
@@ -328,7 +331,8 @@ export function identificadoresNoEventoGoogle(
     conversao.dadosDoContato,
     telefone,
   );
-  return Object.keys(identificadores[0] ?? {})
+  return identificadores
+    .flatMap((identificador) => Object.keys(identificador))
     .map((campo) => IDENTIFICADOR_NO_FIO[campo])
     .filter((valor): valor is string => valor !== undefined);
 }
