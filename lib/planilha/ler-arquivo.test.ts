@@ -148,6 +148,34 @@ describe("parseImportFile — CSV com os dois separadores", () => {
  * telefone gravado como NÚMERO (o Excel converte 11999990000 em número sem avisar).
  */
 describe("parseImportFile — XLSX", () => {
+  it("keeps missing numeric formula results blank and reads saved values literally", async () => {
+    const cachedValues = ["<v/>", "<v></v>", "<v>  </v>", "<v>0</v>", "<v>40</v>"];
+    const result = await parseImportFile(
+      xlsx({
+        abas: [{ nome: "Prices", arquivo: "sheet1.xml" }],
+        celulas: () =>
+          '<sheetData><row><c t="inlineStr"><is><t>Price</t></is></c>' +
+          '<c t="inlineStr"><is><t>Description</t></is></c></row>' +
+          cachedValues.map((cache) =>
+            `<row><c><f>30+10</f>${cache}</c><c t="str"><f>"Follow-up"</f><v>Follow-up</v></c></row>`,
+          ).join("") + "</sheetData>",
+      }),
+      "prices.xlsx",
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      sheet: {
+        rows: [
+          ["", "Follow-up"],
+          ["", "Follow-up"],
+          ["", "Follow-up"],
+          ["0", "Follow-up"],
+          ["40", "Follow-up"],
+        ],
+      },
+    });
+  });
+
   it("preserva a posição de linhas esparsas sem contar as lacunas no teto", async () => {
     const r = await parseImportFile(
       xlsx({
