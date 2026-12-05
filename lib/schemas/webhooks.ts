@@ -739,6 +739,15 @@ const acoesFixas = [
   // O e-mail para uma pessoa da equipe não mora mais nesta ação: ele é o
   // destinatário `membro_da_equipe` do `send_email`, com o teto de envios por
   // organização valendo e a variável `{{resumo}}` disponível no modelo.
+  // #5619 — a ação que tira a conversa da frente quando o negócio foi dado como
+  // perdido. Config vazia DE PROPÓSITO: não há destino, número nem texto a
+  // escolher. O que a regra declara é o GESTO (arquivar), e o alvo é a conversa
+  // do contato do próprio evento. Qualquer campo aqui seria uma segunda decisão
+  // escondida numa ação que a issue pediu explícita.
+  z.object({
+    type: z.literal("archive_conversation"),
+    config: z.object({}),
+  }),
   z.object({
     type: z.literal("notify_team"),
     // `strictObject` SÓ aqui, entre as ações: é o único destino que a regra não
