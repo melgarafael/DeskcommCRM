@@ -87309,6 +87309,86 @@ exception when duplicate_object then null; end $$;
 comment on column public.crm_stages.agent_id is
   'Agente de IA que passa a atender a conversa do contato quando um negócio entra nesta etapa (A15). Nulo = a etapa não troca o agente: o roteador decide, como sempre.';
 
+-- ---- batimento da espera de automação (migration 9646, #5278) ----
+-- manifest: **`automation_rule_runs.last_seen_at` — o batimento da espera viva (#5278).** Desde o #5099 a espera de uma regra para o mesmo evento é UMA linha: `created_at` é desde quando ela espera e `retry_at` é a próxima rechecagem; sem batimento, a lista ordenada por `created_at` afunda a espera longa e viva atrás das execuções novas. A coluna nasce SEM DEFAULT (default `now()` reescreveria o histórico) e o backfill copia `created_at` das linhas antigas; a rechecagem atualiza `last_seen_at` na MESMA escrita. Espelho no `baseline.sql`, idempotente.
+--
+-- Aditiva e retrocompatível: base que ainda não aplicou a migration tem a
+-- coluna nula, e a leitura da lista cai para `created_at`. Fica antes da
+-- cascata da 9243, como todo bloco novo do apêndice. Gate:
+-- app/api/v1/automation-rules/[id]/runs/route.test.ts e
+-- lib/automation/batimento-da-espera.test.ts.
+
+alter table public.automation_rule_runs
+  add column if not exists last_seen_at timestamptz;
+
+-- Sem DEFAULT de propósito: `add column ... default now()` carimbaria o INSTANTE
+-- da migration em todo o histórico, e uma execução de três meses atrás passaria
+-- a parecer de agora. A linha antiga recebe o único valor que ela de fato
+-- conhece: quando nasceu.
+update public.automation_rule_runs
+   set last_seen_at = created_at
+ where last_seen_at is null;
+
+comment on column public.automation_rule_runs.last_seen_at is
+  'Quando esta linha foi vista pela última vez (#5278). Na espera consolidada (#5099), avança a cada rechecagem, junto com `retry_at` — created_at continua sendo desde quando a regra espera. Nas demais, o instante da execução. NULL só em base que ainda não aplicou esta migration (a leitura cai para created_at).';
+
+create index if not exists idx_automation_rule_runs_rule_last_seen
+  on public.automation_rule_runs (organization_id, rule_id, last_seen_at desc nulls last);
+
+-- A timeline da organização (aba Atividade, `GET /automation-rules/runs`)
+-- também ordena por esta coluna, sem filtro de regra: o índice acima não a
+-- serve, e sem este ela ordenaria todas as execuções da organização a cada
+-- carga da tela.
+create index if not exists idx_automation_rule_runs_org_last_seen
+  on public.automation_rule_runs (organization_id, last_seen_at desc nulls last);
+
+notify pgrst, 'reload schema';
+
+-- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9647, #5326) ----
+-- Espelho de supabase/migrations/20261205023642_9647_material_aceita_video.sql.
+-- A 9222/9356 deixaram o bucket `crm-materiais` com documento, imagem e XML.
+-- Sem MIME de vídeo o upload de MP4 morre no Storage, antes do código rodar —
+-- o material da empresa (#5326) precisa do depoimento em vídeo como ARQUIVO.
+-- O teto do vídeo é o do CANAL (16 MB, `MAX_VIDEO_BYTES`), não o do bucket: o
+-- CHECK é a última linha de defesa de quem grava a linha pelo PostgREST.
+-- Idempotente: reaplicar reescreve a mesma lista e recria a mesma constraint.
+-- A troca da constraint vai num bloco DO: o update.sh roda sem ON_ERROR_STOP,
+-- e um add que falhasse depois do drop solto deixaria a tabela sem guarda.
+-- Fica antes da cascata da 9243, como todo bloco novo do apêndice.
+update storage.buckets
+   set allowed_mime_types = array[
+     'image/jpeg',
+     'image/png',
+     'image/webp',
+     'image/gif',
+     'application/pdf',
+     'application/msword',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+     'application/vnd.ms-excel',
+     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     'application/vnd.ms-powerpoint',
+     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+     'text/plain',
+     'text/csv',
+     'application/zip',
+     'application/xml',
+     'text/xml',
+     'video/mp4',
+     'video/3gpp',
+     'video/quicktime'
+   ]
+ where id = 'crm-materiais';
+
+do $video5326$
+begin
+  alter table public.crm_materiais
+    drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
+  alter table public.crm_materiais
+    add constraint crm_materiais_video_no_teto_do_whatsapp
+    check (mime not like 'video/%' or tamanho <= 16777216);
+end
+$video5326$;
+
 -- ---- identificadores da conversão por etapa (migration 9596) ----
 -- #5391/#5484: as colunas `identificadores` e `identificadores_exigidos` das regras
 -- de conversão da Meta e do Google. Ficam AQUI, e não dentro do `create table if
