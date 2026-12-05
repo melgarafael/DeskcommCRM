@@ -100,6 +100,7 @@ const TELAS_COM_SELETOR: { arquivo: string; fonte: string }[] = [
   { arquivo: "app/app/ai/followups/[id]/_components/forms/ActionForm.tsx", fonte: "automacao" },
   { arquivo: "app/app/campaigns/new/_client.tsx", fonte: "campanha" },
   { arquivo: "app/app/campaigns/[id]/edit/_client.tsx", fonte: "campanha" },
+  { arquivo: "app/app/campaigns/_components/ConteudoDoEmail.tsx", fonte: "campanha" },
   { arquivo: "app/app/templates/_components/TemplateFormDialog.tsx", fonte: "inbox" },
 ];
 

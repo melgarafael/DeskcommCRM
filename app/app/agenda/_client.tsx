@@ -141,6 +141,16 @@ export function AgendaClient({
     nome: string;
     duracaoMin: number;
     donoId: string | null;
+    /**
+     * QUEM ATENDE ESTE TIPO (#5291) — ids de `calendar_service_professionals`,
+     * servidos por `page.tsx` na primeira pintura.
+     *
+     * Opcional de propósito: tipo sem ninguém configurado chega com lista vazia
+     * (ou sem a chave), e aí o Quadro desenha a organização inteira — que é o
+     * comportamento de antes. Ler vazio como "ninguém atende" apagaria o quadro
+     * de toda instalação anterior ao serviço.
+     */
+    profissionais?: string[];
     servicoColetivo?: boolean;
     /**
      * Qualquer serviço (`service_enabled`), individual ou coletivo. Nele a
@@ -455,12 +465,39 @@ export function AgendaClient({
   // comentário que afirma o contrário é o defeito de novo.
   const { data: pessoas = [] } = usePessoasDaAgenda();
 
+  /**
+   * O QUADRO, COM TIPO ESCOLHIDO, SÓ DESENHA QUEM ATENDE AQUELE TIPO (#5291).
+   *
+   * `pessoas` é a lista da ORGANIZAÇÃO inteira — `/api/v1/agenda/pessoas` é o
+   * piso `agent`, e numa empresa com vendas e pós-venda no mesmo CNPJ ela traz
+   * vendedor, gerente e administrador. Desenhar todos no Quadro da oficina é o
+   * defeito que a issue relata: quem não tem agenda de serviço ocupava linha.
+   *
+   * A regra: o tipo escolhido em "Horários livres de" diz quem está habilitado
+   * (`calendar_service_professionals`). Lista VAZIA não restringe — organização
+   * anterior ao serviço não tem linha naquela tabela e continua vendo o quadro
+   * de sempre. Só o Quadro usa esta lista; a grade de Dia/Semana/Mês continua
+   * com as colunas de todo mundo, e o filtro de pessoas (`isolada`) continua
+   * mandando por cima dela.
+   */
+  const habilitadosNoTipo = React.useMemo(() => {
+    const ids = tipoSelecionado?.profissionais ?? [];
+    return ids.length > 0 ? new Set(ids) : null;
+  }, [tipoSelecionado]);
+  const pessoasDoQuadro = React.useMemo(
+    () => (habilitadosNoTipo ? pessoas.filter((p) => habilitadosNoTipo.has(p.id)) : pessoas),
+    [pessoas, habilitadosNoTipo],
+  );
+
   // O QUADRO SÓ APARECE COM DOIS OU MAIS PROFISSIONAIS COM AGENDA (doc 307). A
-  // conta sai da MESMA lista do filtro de pessoas. Se a escolha "quadro" ficar
-  // órfã — a equipe encolheu com a tela aberta, ou a lista ainda não chegou —,
-  // a tela mostra a visão padrão em vez de um quadro de uma linha só. A escolha
-  // não é apagada: quando a lista volta a ter dois, o quadro volta sozinho.
-  const temQuadro = quadroDisponivel(pessoas.length);
+  // conta sai da MESMA lista do filtro de pessoas — e, com um tipo escolhido,
+  // da lista FILTRADA por ele: um consultor só habilitado no tipo faria do
+  // quadro a visão Dia deitada, que é o que o doc 307 recusa. Se a escolha
+  // "quadro" ficar órfã — a equipe encolheu com a tela aberta, o tipo mudou, ou
+  // a lista ainda não chegou —, a tela mostra a visão padrão em vez de um
+  // quadro de uma linha só. A escolha não é apagada: quando a lista volta a ter
+  // dois, o quadro volta sozinho.
+  const temQuadro = quadroDisponivel(pessoasDoQuadro.length);
   const visao: VisaoDaAgenda =
     visaoEscolhida === "quadro" && !temQuadro ? "semana" : visaoEscolhida;
 
@@ -1693,6 +1730,7 @@ export function AgendaClient({
         ancora={ancora}
         agora={new Date()}
         pessoas={pessoas}
+        pessoasDoQuadro={pessoasDoQuadro}
         agendamentos={agendamentosDaGrade}
         ocupacao={ocupacaoDaGrade}
         fechamentos={fechamentosDaGrade}

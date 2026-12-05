@@ -137,6 +137,11 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
     expect(payload.media_storage_path).toBe("org1/conv1/voz-agente-job1-1.mp3");
     expect(payload.media_mime).toBe("audio/mpeg");
     expect(ctx.aiVoiceDerivedText).toBe("Texto original 🎉");
+    // #5302 — a nota de voz CONTINUA saindo com `body`: o gate anti-robô do
+    // before-send (interlocutor-automatico), o lastro comercial (inbound-turn) e
+    // o RAG por conversa leem `messages.body` de saída. A repetição no balão é
+    // resolvida na tela (MessageBubble esconde o corpo com a transcrição pronta).
+    expect(payload.body).toBe("texto falado já limpo");
 
     // sintetizouAgora:true — a chamada ao ElevenLabs de fato aconteceu agora,
     // então o custo precisa entrar no orçamento. `jobId` incluso: achado na
