@@ -12,9 +12,8 @@ import {
  * término opcional) e o que fazer se o número estiver fora do ar. Contato e número
  * NÃO vêm do corpo: saem da conversa, lida pela sessão.
  *
- * O horário vem como hora de parede (`inicio_local`, `YYYY-MM-DDTHH:mm`) no fuso
- * do navegador (`tz`). O servidor calcula o instante da primeira ocorrência; o
- * cliente nunca manda `scheduled_at`.
+ * The client sends wall time (`inicio_local`, `YYYY-MM-DDTHH:mm`) with its IANA
+ * time zone (`tz`). The server calculates the resulting instant.
  */
 const dataLocal = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "data_local_invalida");
 

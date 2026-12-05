@@ -66,6 +66,7 @@ export function ContactsListClient() {
   // a lista de um — o que faz "nenhuma escolha" e "vip escolhida" passarem pelo
   // mesmo caminho, e impede a segunda forma de nascer daqui.
   const [tags, setTags] = useState<string[]>([]);
+  const [opcoesDaSelecao, setOpcoesDaSelecao] = useState<string[]>([]);
   const [tagMode, setTagMode] = useState<ModoDeEtiqueta | undefined>(undefined);
   const [source, setSource] = useState<string | undefined>(undefined);
   // Só pessoais (spec 21, etapa 15 — filtro "Pessoais"): ligado lista SÓ
@@ -130,9 +131,15 @@ export function ContactsListClient() {
     [q.data],
   );
 
-  const tagOptions = useMemo(() => {
-    const set = new Set<string>();
+  const tagsDosContatos = useMemo(() => {
+    // The first tag can hide every contact carrying the second tag in an OR filter.
+    const set = new Set(opcoesDaSelecao);
     for (const c of allContacts) for (const tag of c.tags) set.add(tag);
+    return Array.from(set);
+  }, [allContacts, opcoesDaSelecao]);
+
+  const tagOptions = useMemo(() => {
+    const set = new Set([...tagsDosContatos, ...tags]);
     // `cliente` na lista mesmo que nenhum contato da página carregada a tenha —
     // COM A REGRA LIGADA. As demais opções saem do que já foi paginado — o que
     // basta para etiqueta que a equipe criou e usa em bloco, e falha justamente
@@ -142,7 +149,7 @@ export function ContactsListClient() {
     // roda; quem já tem a etiqueta continua aparecendo pela linha de cima.
     if (clientesLigado) set.add(TAG_DE_CLIENTE);
     return Array.from(set).sort();
-  }, [allContacts, clientesLigado]);
+  }, [tagsDosContatos, tags, clientesLigado]);
 
   const handleSort = useCallback(
     (column: ContactOrderBy) => {
@@ -298,6 +305,7 @@ export function ContactsListClient() {
             <DropdownMenuItem
               onClick={() => {
                 setTags([]);
+                setOpcoesDaSelecao([]);
                 setTagMode(undefined);
               }}
             >
@@ -333,6 +341,7 @@ export function ContactsListClient() {
                     ? tags.filter((et) => et !== tagOption)
                     : [...tags, tagOption];
                   setTags(proximas);
+                  setOpcoesDaSelecao(proximas.length > 0 ? tagsDosContatos : []);
                   // O modo so faz sentido com DUAS: com uma so ele nao muda o
                   // resultado, e o `&modo=ou` na URL seria ruido.
                   setTagMode(proximas.length > 1 ? tagMode : undefined);
@@ -399,6 +408,7 @@ export function ContactsListClient() {
               setSearchInput("");
               setSearch("");
               setTags([]);
+              setOpcoesDaSelecao([]);
               setTagMode(undefined);
               setSource(undefined);
               setSoPessoais(false);

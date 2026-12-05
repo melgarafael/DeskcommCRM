@@ -80,7 +80,7 @@ import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
 // applySendOutcome é disposição de FILA (cancel/reschedule + cache de opt-out), não
 // egress de canal — o envio em si vai pelo adapter (ChannelAdapter). Ver F2-25.
 import { applySendOutcome } from '../edge/crm/send-message';
-import { blocoDaRespostaFalada, resolverVozDoTurno } from './voz-do-turno';
+import { blocoDaRespostaFalada, CAMPO_FALAR, deveFalarNesteEnvio, resolverVozDoTurno } from './voz-do-turno';
 import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import { extensaoDoMime } from '@/lib/ai/voz/formato';
 import {
@@ -3740,6 +3740,18 @@ async function executarTurnoDoAgente(
   // MODO PRÉVIA fica de fora: `!preview` — prévia é teste, nunca vira nota de
   // voz de verdade (e `agent_preview` nem está no menu de `send_message`
   // real; é cinto e suspensório, não redundância morta).
+  // O tipo da mensagem que DISPAROU o turno decide duas coisas: o espelho do
+  // `espelhar` e, no `agente_decide` (#4228), o áudio que fala sem o modelo
+  // pedir. Lido uma vez, fora do resolver, porque o envio também consulta — e
+  // só com a voz ligada: sem ela ninguém lê o tipo, e a ida ao banco é à toa.
+  const inboundTypeDoTurno =
+    preview || !agentConfig?.vozEnabled || input.inboundMessageId === undefined
+      ? null
+      : await loadInboundTypeForJob(pool, {
+          tenantId,
+          conversationId: input.conversationId,
+          inboundMessageId: input.inboundMessageId,
+        });
   const vozParaEsteTurno =
     !preview && agentConfig?.vozEnabled
       ? await resolverVozDoTurno({
@@ -3766,14 +3778,7 @@ async function executarTurnoDoAgente(
           // Mantido para quem lê um texto só; a decisão de `'quando_pede'` usa
           // `inboundTexts` (acima).
           inboundText: currentInboundText,
-          inboundType:
-            input.inboundMessageId === undefined
-              ? null
-              : await loadInboundTypeForJob(pool, {
-                  tenantId,
-                  conversationId: input.conversationId,
-                  inboundMessageId: input.inboundMessageId,
-                }),
+          inboundType: inboundTypeDoTurno,
         })
       : null;
 
@@ -5238,6 +5243,10 @@ async function executarTurnoDoAgente(
     }),
     send_message: tool({
       ...AGENT_TOOL_DEFS.send_message,
+      // Declarado COM o `falar` para o execute lê-lo tipado; o schema que vai ao
+      // modelo é recomposto mais abaixo (junto da parada), e só o `agente_decide`
+      // (#4228) o mantém — nos outros turnos o zod descarta a chave.
+      inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend(CAMPO_FALAR),
       // A lista de materiais entra na DESCRIÇÃO, e não no prompt: é aqui que o
       // modelo procura o argumento desta ferramenta (#4129). Só o que passou
       // pela lista do agente e pela régua do canal chega ao texto.
@@ -5249,6 +5258,9 @@ async function executarTurnoDoAgente(
         material_id,
         cliente_pediu,
         imagem_url,
+        // #4228: no modo `agente_decide` é o modelo que pede a nota de voz,
+        // envio a envio. Nos outros modos o campo nem chega ao modelo.
+        falar,
       }) => {
         const numeroDaCandidata = ++tentativasDeEnvio;
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
@@ -5634,9 +5646,13 @@ async function executarTurnoDoAgente(
           // bolha cai na régua antiga (`seq >= $3`) sozinho, misturando turno.
           const enviarVoz = (texto: string, envioSeqDoEnvio: number): Promise<ChannelSendResult> | null => {
             const voz = vozParaEsteTurno;
+            // #4228: no `agente_decide` a voz resolvida é DISPONIBILIDADE; este
+            // envio só fala se o modelo pediu (`falar: true`) ou se o cliente
+            // mandou áudio. Nos demais modos a resposta é a do turno.
+            if (!voz || !deveFalarNesteEnvio(voz, agentConfig?.vozQuando ?? 'nunca', inboundTypeDoTurno, falar)) return null;
             // Link ou resposta longa: `null` e o texto segue em bolhas (ver `textoParaFalar`).
-            const falado = voz ? textoParaFalar(texto) : null;
-            if (!voz || falado === null) return null;
+            const falado = textoParaFalar(texto);
+            if (falado === null) return null;
             return (async (): Promise<ChannelSendResult> => {
               if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
               seq += 1;
@@ -6830,10 +6846,16 @@ async function executarTurnoDoAgente(
   // schema e o laço de sempre. Com o knob em 'off' nada aqui muda o prefixo.
   const modoDaParada: ModoDaParada = deps.knobs.paradaAposEnvioFinal ?? 'off';
   const paradaElegivel = !preview && job?.kind === 'inbound_turn';
-  if (modoDaParada !== 'off' && paradaElegivel && rawTools.send_message) {
+  // O schema do envio se COMPÕE: o base, + `falar` só no `agente_decide` (#4228),
+  // + `encerra_turno` só com a parada. Partir do base em cada extend apagaria o
+  // outro campo; sem nenhum dos dois, o prefixo é o de sempre.
+  if (rawTools.send_message) {
     rawTools.send_message = {
       ...rawTools.send_message,
-      inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend(CAMPO_ENCERRA_TURNO),
+      inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend({
+        ...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),
+        ...(modoDaParada !== 'off' && paradaElegivel ? CAMPO_ENCERRA_TURNO : {}),
+      }),
     };
   }
   // As nativas que saem do Conversador quando o Operador as assumiu (A CURA, mais
