@@ -122,6 +122,60 @@ describe("avisosDeSaldoDaIa no baseline", () => {
     expect(avisos.map((a) => a.provider)).not.toContain("deepseek");
   });
 
+  // O saldo da chave da instalação é um só: a faixa ficava presa em pontos raros
+  // (visão de imagem, juiz do volante) que só se apagavam rodando de novo com sucesso,
+  // mesmo com o atendimento e o roteador já respondendo pela mesma chave.
+  it("um sucesso em outro ponto pela mesma chave da instalação apaga o aviso dos pontos raros", async () => {
+    const orgChave = "5a1d0000-0000-4000-8000-000000005319";
+    const contatoChave = "5a1d0000-0000-4000-8000-00000000531a";
+    const jobErro = "5a1d0000-0000-4000-8000-00000000531b";
+    const jobOk = "5a1d0000-0000-4000-8000-00000000531c";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name, settings)
+       values ($1, 'aviso-saldo-chave', 'aviso-saldo-chave', 'aviso-saldo-chave', '{"llm":{"provider":"openai"}}'::jsonb)
+       on conflict (id) do nothing`,
+      [orgChave],
+    );
+    await pool.query(
+      `insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'c', '+5511900005319')`,
+      [contatoChave, orgChave],
+    );
+    for (const job of [jobErro, jobOk]) {
+      await pool.query(
+        `insert into job_queue (id, organization_id, contact_id, kind) values ($1, $2, $3, 'inbound_turn')`,
+        [job, orgChave, contatoChave],
+      );
+    }
+    const quota = '{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}';
+    await erro(orgChave, "openai", "transcricao_de_audio", quota, { http: 429 });
+    await erro(orgChave, "openai", "flywheel_judge", quota, { http: 429, job: jobErro, origem: "padrao_da_organizacao" });
+    expect(await avisosDeSaldoDaIa(pool, orgChave)).toContainEqual({ provider: "openai", atendimento: false });
+
+    await pool.query(
+      `insert into llm_calls (organization_id, job_id, purpose, provider, model, status, origem_da_escolha, created_at)
+       values ($1, $2, 'intent_router', 'openai', 'm', 'ok', 'padrao_da_organizacao', now() - interval '1 minute')`,
+      [orgChave, jobOk],
+    );
+    expect(await avisosDeSaldoDaIa(pool, orgChave)).toEqual([]);
+  });
+
+  it("um sucesso de outro provedor não apaga o aviso da OpenAI", async () => {
+    const orgOutro = "5a1d0000-0000-4000-8000-00000000531d";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name, settings)
+       values ($1, 'aviso-saldo-outro', 'aviso-saldo-outro', 'aviso-saldo-outro', '{"llm":{"provider":"openai"}}'::jsonb)
+       on conflict (id) do nothing`,
+      [orgOutro],
+    );
+    await erro(orgOutro, "openai", "transcricao_de_audio", "insufficient_quota", { http: 429 });
+    await pool.query(
+      `insert into llm_calls (organization_id, purpose, provider, model, status, created_at)
+       values ($1, 'transcricao_de_audio', 'google', 'm', 'ok', now() - interval '1 minute')`,
+      [orgOutro],
+    );
+    expect(await avisosDeSaldoDaIa(pool, orgOutro)).toContainEqual({ provider: "openai", atendimento: false });
+  });
+
   // Controle do escopo da regra acima: ela vale só para o clima. A visão de imagem
   // ainda grava sem origem, e quando a credencial do vínculo não resolve o worker
   // recua para o provedor da organização com o vínculo ligado

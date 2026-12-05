@@ -38,7 +38,11 @@ export async function avisosDeSaldoDaIa(
      ), eventos as (
        select l.provider, l.purpose, l.job_id, l.created_at, l.status,
               l.purpose = 'agent_turn' and j.kind = 'inbound_turn' as atendimento,
-              coalesce(c.id::text, concat('ponto:', l.purpose, ':', l.agent_id, ':', l.origem_da_escolha)) as conta
+              -- Sem credencial cadastrada, a chamada saiu pela chave da instalação (o .env): o saldo é
+              -- um só por provedor, e um sucesso em qualquer ponto dela prova que o saldo voltou. Agrupar
+              -- por ponto deixava a faixa presa em pontos raros (visão de imagem, juiz do volante) até o
+              -- erro sair da janela de 7 dias.
+              coalesce(c.id::text, concat('instalacao:', l.provider)) as conta
        from llm_calls l
        join organizations o on o.id = l.organization_id
        left join job_queue j on j.organization_id = l.organization_id and j.id = l.job_id
