@@ -77589,9 +77589,9 @@ create trigger trg_contacts_rotulo_sai_com_o_numero
   when (new.phone_number is null and new.phone_label is not null)
   execute function public.fn_contacts_rotulo_sai_com_o_numero();
 
--- ---- o cliente pode PEDIR voz e o agente pode DECIDIR (migrations 9338 e 9652, #4345/#4228) ----
+-- ---- o cliente pode PEDIR voz e o agente pode DECIDIR (migrations 9338 e 9657, #4345/#4228) ----
 -- Bloco ÚNICO da constraint (o porquê está nos cabeçalhos das migrations): a
--- 9338 trouxe 'quando_pede' e a 9652 trouxe 'agente_decide'. Nenhum valor
+-- 9338 trouxe 'quando_pede' e a 9657 trouxe 'agente_decide'. Nenhum valor
 -- renomeado, default continua 'espelhar'.
 -- Drop e add num bloco só: o update.sh aplica sem ON_ERROR_STOP, e um add que
 -- falhasse depois de um drop solto deixaria a coluna sem guarda.
@@ -77606,7 +77606,7 @@ end
 $voz_quando$;
 
 comment on column public.ai_agent_versions.voz_quando is
-  'Migration 9338/9652 (a coluna nasceu na 9052). ''nunca'' (nunca fala, mesmo '
+  'Migration 9338/9657 (a coluna nasceu na 9052). ''nunca'' (nunca fala, mesmo '
   'com voz_enabled=true — existe para desligar sem apagar a config), ''espelhar'' '
   '(fala só quando o CLIENTE mandou áudio nesta mensagem — o default), '
   '''sempre'', ''quando_pede'' (fala quando o cliente mandou áudio OU pediu '
