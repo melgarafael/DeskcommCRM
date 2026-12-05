@@ -70,12 +70,12 @@ import { describe, expect, it, vi } from "vitest";
 
 // `ingest.ts` importa `@/lib/audit` (→ supabase/server → env) e o pipeline local;
 // os dois mocks cortam a cadeia sem tocar no que está sob teste.
-vi.mock("@/lib/audit", async (importar) => {
-  const real = await importar<typeof import("@/lib/audit")>();
+vi.mock("@/lib/audit", async () => {
+  const real = await vi.importActual<Record<string, unknown>>("@/lib/audit");
   return { ...real, audit: vi.fn() };
 });
-vi.mock("@/lib/dev/kick-local-pipeline", async (importar) => {
-  const real = await importar<typeof import("@/lib/dev/kick-local-pipeline")>();
+vi.mock("@/lib/dev/kick-local-pipeline", async () => {
+  const real = await vi.importActual<Record<string, unknown>>("@/lib/dev/kick-local-pipeline");
   return { ...real, acelerarPipelineDeEventos: vi.fn() };
 });
 
@@ -191,7 +191,7 @@ function bancoDaMesmaLinha() {
    * Um `admin` com o rótulo da entrega (a contagem sai POR entrega) e a linha
    * que ele disputa — uma por chat, como a ficha do contato no banco.
    */
-  function adminDa(entrega: string, linha = "contato-do-chat") {
+  function adminDa(entrega: string, filaDaLinha = "contato-do-chat") {
     return {
       from: (nome: string) => ({
         select: () => consulta(nome),
@@ -202,9 +202,9 @@ function bancoDaMesmaLinha() {
               // A linha é tomada ANTES do unique: o INSERT passa pelo
               // `trg_message_service_lock` e, na mesma transação, pelo
               // `fn_emit_message_event` (o `57014` do relato).
-              const erroDeTrava = await entrarNaLinha("messages.insert", entrega, linha);
+              const erroDeTrava = await entrarNaLinha("messages.insert", entrega, filaDaLinha);
               if (erroDeTrava) {
-                donoDaLinha.set(linha, null);
+                donoDaLinha.set(filaDaLinha, null);
                 return { data: null, error: erroDeTrava };
               }
               const externo = linha.external_id as string;
@@ -215,7 +215,7 @@ function bancoDaMesmaLinha() {
                   m.external_id === externo,
               );
               if (colide) {
-                donoDaLinha.set(linha, null);
+                donoDaLinha.set(filaDaLinha, null);
                 return {
                   data: null,
                   error: {
@@ -226,7 +226,7 @@ function bancoDaMesmaLinha() {
               }
               const nova = { id: `msg-${messages.length + 1}`, ...linha } as LinhaMensagem;
               messages.push(nova);
-              donoDaLinha.set(linha, null);
+              donoDaLinha.set(filaDaLinha, null);
               return { data: { id: nova.id }, error: null };
             },
           }),
@@ -248,8 +248,8 @@ function bancoDaMesmaLinha() {
         ) {
           return { data: null, error: null };
         }
-        const erro = await entrarNaLinha(fn, entrega, linha);
-        donoDaLinha.set(linha, null);
+        const erro = await entrarNaLinha(fn, entrega, filaDaLinha);
+        donoDaLinha.set(filaDaLinha, null);
         if (erro) return { data: null, error: erro };
         if (fn === "fn_upsert_wa_contact") return { data: "contato-1", error: null };
         if (fn === "fn_upsert_wa_conversation") return { data: "conversa-1", error: null };
@@ -432,5 +432,30 @@ describe("o upsert da ingestão não escreve quando não há o que mudar (issue 
     expect(ramo, "a guarda tem de cobrir o notify_name, que é o que muda de verdade").toMatch(
       /source_metadata->>'notify_name'/,
     );
+  });
+
+  it("a função do contato continua a VIGENTE: a guarda corta escrita, não comportamento", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const ramo = migration.slice(migration.indexOf("function public.fn_upsert_wa_contact"));
+
+    // Reescrever `fn_upsert_wa_contact` "de memória", a partir de uma versão
+    // antiga do baseline, apaga em silêncio o que a main ganhou depois dela. O
+    // conserto é UMA condição no `where`; o resto do corpo tem de ser o de hoje.
+    const vigente: Array<[string, string]> = [
+      ["contact_phones", "a busca e a gravação do telefone EXTRA (Spec 31/B1)"],
+      ["phone_whatsapp", "o selo de WhatsApp da ficha"],
+      ["contact.phone_added", "a emissão na transição de telefone vazio (#3315)"],
+      ["tag_de_contato_novo", "a tag de contato novo da organização (9611)"],
+    ];
+    for (const [marca, porque] of vigente) {
+      expect(ramo, `o corpo perdeu ${porque}: a migration não pode encolher a função`).toContain(marca);
+    }
+
+    // E a leitura do "antes" não pode voltar a travar a linha: o `for update`
+    // aqui reintroduziria, em toda mensagem, a fila que o conserto tira.
+    expect(
+      ramo,
+      "`select … for update` antes do UPDATE pega a trava mesmo quando não há o que escrever",
+    ).not.toMatch(/select phone_number into v_telefone_antes\s+from public\.contacts where id = v_id for update/);
   });
 });
