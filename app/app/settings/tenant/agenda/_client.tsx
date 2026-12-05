@@ -4,6 +4,7 @@ import { AgendasConectadas } from "@/components/agenda/AgendasConectadas";
 import { AgendasDoOutlook } from "@/components/agenda/AgendasDoOutlook";
 import { PrazosDePresenca } from "@/components/agenda/PrazosDePresenca";
 import { AgendaDosColegas } from "@/components/agenda/AgendaDosColegas";
+import type { RegraDosColegasNaAgenda } from "@/lib/agenda/colegas-na-agenda";
 import { MeetComAcessoAberto } from "@/components/agenda/MeetComAcessoAberto";
 import { ClientePelaAgenda } from "@/components/agenda/ClientePelaAgenda";
 import { DiasBloqueados } from "@/components/agenda/DiasBloqueados";
@@ -217,7 +218,9 @@ function LembreteDoCompromisso({
    * a linha, e um interruptor ali não mudaria nada — por isso não aparece.
    */
   const temLinkDaReuniao =
-    tipo.location_kind === "google_meet" || tipo.location_kind === "video_link";
+    tipo.location_kind === "google_meet" ||
+    tipo.location_kind === "microsoft_teams" ||
+    tipo.location_kind === "video_link";
   const passos = cartoes.map((c) => ({
     minutes: minutosDe(c),
     body: c.body,
@@ -488,6 +491,8 @@ export function TiposDeAgendamentoClient({
   clientePelaAgendaLigado,
   podeLigarClientePelaAgenda,
   colegasPodemMexerNaAgendaLigado,
+  regraDosColegas,
+  setoresDaOrg = [],
   podeMudarAgendaDosColegas,
   meetAbertoLigado,
   podeMudarMeetAberto,
@@ -512,6 +517,10 @@ export function TiposDeAgendamentoClient({
   podeLigarClientePelaAgenda: boolean;
   /** `organizations.settings.colegas_podem_mexer_na_agenda` (migration 0343). */
   colegasPodemMexerNaAgendaLigado: boolean;
+  /** A regra inteira (#5304), já lida da organização pela página. */
+  regraDosColegas?: RegraDosColegasNaAgenda;
+  /** Setores de Equipe → Atendimento, para o modo por setor. */
+  setoresDaOrg?: Array<{ id: string; nome: string }>;
   podeMudarAgendaDosColegas: boolean;
   /** `organizations.settings.google_meet_acesso_aberto` (migration 0648, issue #2063). */
   meetAbertoLigado: boolean;
@@ -1046,6 +1055,8 @@ export function TiposDeAgendamentoClient({
           ela existe. */}
       <AgendaDosColegas
         ligadoInicial={colegasPodemMexerNaAgendaLigado}
+        regraInicial={regraDosColegas}
+        setoresDisponiveis={setoresDaOrg}
         podeMudar={podeMudarAgendaDosColegas}
       />
       <MeetComAcessoAberto ligadoInicial={meetAbertoLigado} podeMudar={podeMudarMeetAberto}/>

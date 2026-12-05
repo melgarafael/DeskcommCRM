@@ -14,6 +14,7 @@ import {
   nomeDoMaterialParaOCliente,
   tipoDeMaterial,
   TAMANHO_MAXIMO_DO_MATERIAL,
+  TAMANHO_MAXIMO_DO_VIDEO_DO_MATERIAL,
 } from "@/lib/materiais/materiais";
 
 const ORG = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -120,9 +121,21 @@ describe("tipoDeMaterial — PDF e imagem passam, o resto é recusado", () => {
     if (!r.ok) expect(r.motivo).toContain("não tem tipo identificável");
   });
 
-  it("vídeo e áudio declarados não são material de empresa", () => {
-    expect(tipoDeMaterial("m.mp4", "video/mp4")).toMatchObject({ ok: false });
-    expect(tipoDeMaterial("m.ogg", "audio/ogg")).toMatchObject({ ok: false });
+  it("vídeo MP4 é material: sai como VÍDEO (#5326)", () => {
+    expect(tipoDeMaterial("m.mp4", "video/mp4")).toEqual({
+      ok: true,
+      type: "video",
+      mime: "video/mp4",
+    });
+    // A extensão decide quando o MIME não veio — é o que o cadastro grava.
+    expect(tipoDeMaterial("m.mp4", null)).toMatchObject({ ok: true, type: "video" });
+    expect(tipoDeMaterial("m.mov", null)).toMatchObject({ ok: true, type: "video" });
+  });
+
+  it("áudio declarado continua RECUSADO — nota de voz não é material", () => {
+    const r = tipoDeMaterial("m.ogg", "audio/ogg");
+    expect(r).toMatchObject({ ok: false, code: "material_tipo_recusado" });
+    if (!r.ok) expect(r.motivo).toContain("nota de voz");
   });
 
   it("planilha e apresentação passam como documento", () => {
@@ -211,6 +224,13 @@ describe("listarMateriaisDoAgente — só ativo, permitido e compatível com o c
       storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.mp4`,
       mime: "video/mp4",
     },
+    {
+      ...MATERIAL_PRONTO,
+      id: "eeeeeeee-0000-4000-8000-000000000006",
+      nome: "Áudio",
+      storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.ogg`,
+      mime: "audio/ogg",
+    },
   ];
 
   function dbCom(rows: unknown[]) {
@@ -223,8 +243,10 @@ describe("listarMateriaisDoAgente — só ativo, permitido e compatível com o c
       agentId: AGENTE,
       canal: "whatsapp",
     });
-    expect(lista.map((m) => m.nome)).toEqual(["Catálogo 2026"]);
+    // O vídeo ENTRA (#5326); o áudio continua fora.
+    expect(lista.map((m) => m.nome)).toEqual(["Catálogo 2026", "Vídeo"]);
     expect(lista[0]).toMatchObject({ quandoEnviar: "quando pedirem o catálogo", type: "document" });
+    expect(lista[1]).toMatchObject({ type: "video", mime: "video/mp4" });
   });
 
   it("no Instagram a planilha não é oferecida, o PDF é", async () => {
@@ -258,7 +280,8 @@ describe("descreverMateriais — é o único lugar onde o modelo aprende", () =>
     expect(texto).toContain(MATERIAL);
     expect(texto).toContain("Catálogo 2026");
     expect(texto).toContain("quando pedirem preço");
-    expect(texto).toContain("DOCUMENTO");
+    expect(texto).toContain("vai como ARQUIVO");
+    expect(texto).toContain("vídeo");
   });
 
   it("uma frase longa não vira parágrafo no prompt", () => {
@@ -316,8 +339,8 @@ describe("prepararMaterialDaEmpresa — os freios", () => {
   it("tipo recusado → ENSINO, sem cópia", async () => {
     const { resultado, copiar } = preparar({
       ...MATERIAL_PRONTO,
-      storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.webm`,
-      mime: "video/webm",
+      storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.ogg`,
+      mime: "audio/ogg",
     });
     expect(await resultado).toMatchObject({ ok: false, code: "material_tipo_recusado" });
     expect(copiar).not.toHaveBeenCalled();
@@ -333,6 +356,57 @@ describe("prepararMaterialDaEmpresa — os freios", () => {
       ok: false,
       code: "material_tamanho_invalido",
     });
+  });
+
+  it("vídeo de 16 MB passa e sai como VÍDEO, na pasta da conversa", async () => {
+    const { resultado, copiar } = preparar({
+      ...MATERIAL_PRONTO,
+      storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.mp4`,
+      mime: "video/mp4",
+      tamanho: TAMANHO_MAXIMO_DO_VIDEO_DO_MATERIAL,
+    });
+    expect(await resultado).toMatchObject({
+      ok: true,
+      anexo: {
+        type: "video",
+        mime: "video/mp4",
+        storagePath: `${ORG}/${CONVERSA}/material-99999999-2222-4333-8444-555555555555.mp4`,
+      },
+    });
+    expect(copiar).toHaveBeenCalledTimes(1);
+  });
+
+  it("vídeo acima de 16 MB é RECUSADO com código e o número no texto (o bucket aceitaria 50 MB)", async () => {
+    const { resultado, copiar } = preparar({
+      ...MATERIAL_PRONTO,
+      storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.mp4`,
+      mime: "video/mp4",
+      tamanho: TAMANHO_MAXIMO_DO_VIDEO_DO_MATERIAL + 1,
+    });
+    const r = await resultado;
+    expect(r).toMatchObject({ ok: false, code: "material_grande_demais" });
+    if (!r.ok) expect(r.message).toContain("16 MB");
+    expect(copiar).not.toHaveBeenCalled();
+  });
+
+  it("PDF de 20 MB continua passando: o teto de 16 MB é só do vídeo", async () => {
+    expect(await preparar({ ...MATERIAL_PRONTO, tamanho: 20 * 1024 * 1024 }).resultado).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("Instagram recusa vídeo mesmo dentro do teto — o canal só leva PDF e imagem", async () => {
+    const { resultado, copiar } = preparar(
+      {
+        ...MATERIAL_PRONTO,
+        storage_path: `${ORG}/99999999-2222-4333-8444-555555555555.mp4`,
+        mime: "video/mp4",
+        tamanho: 1_000_000,
+      },
+      { canal: "instagram" },
+    );
+    expect(await resultado).toMatchObject({ ok: false, code: "material_incompativel_com_canal" });
+    expect(copiar).not.toHaveBeenCalled();
   });
 
   it("canal Instagram + planilha → ENSINO do canal", async () => {

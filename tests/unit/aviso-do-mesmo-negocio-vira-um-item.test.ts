@@ -26,6 +26,7 @@ function aviso(over: Partial<{
   severity: "critical" | "warn" | "info";
   ref_kind: string | null;
   ref_id: string | null;
+  negocio_id: string | null;
   created_at: string;
   title: string;
 }>) {
@@ -37,6 +38,8 @@ function aviso(over: Partial<{
     body: null,
     ref_kind: over.ref_kind === undefined ? "lead" : over.ref_kind,
     ref_id: over.ref_id === undefined ? NEGOCIO : over.ref_id,
+    // Resolvido pela rota (`lib/ai/inbox-negocio.ts`); ausente = não é de negócio.
+    negocio_id: over.negocio_id ?? null,
     status: "open" as const,
     created_at: over.created_at ?? "2026-11-27T12:00:00.000Z",
   };
@@ -126,5 +129,58 @@ describe("Central agrupada por negócio", () => {
     expect(new Set(grupo.grupo?.origens.map((o) => o.id)).size).toBe(2);
     expect(grupo.grupo?.origens.map((o) => o.status)).toEqual(["open", "open"]);
     expect(grupo.grupo?.origens.map((o) => o.title)).toEqual(["Etapa", "Espera"]);
+  });
+});
+
+/**
+ * A queixa da issue não é só de avisos: a MESMA parada nasce como aviso de
+ * etapa (`ref_kind = 'lead'`), tarefa de automação e tarefa de follow-up
+ * (`ref_kind = 'task'`) e alerta de espera (`ref_kind = 'conversation'`). A
+ * rota resolve o negócio de cada uma (`negocio_id`); aqui elas têm de cair no
+ * mesmo item, com a contagem certa e sem sumir nenhuma.
+ */
+describe("Central agrupada por negócio: avisos E tarefas", () => {
+  it("tarefa e conversa do mesmo negócio entram no item do negócio", () => {
+    const fila = [
+      aviso({ id: "a-etapa", kind: "lead_parado_na_etapa", title: "Negócio parado na etapa" }),
+      aviso({ id: "a-tarefa", kind: "tarefa_lead_parado", title: "Lead parado há 3 dias", ref_kind: "task", ref_id: "t-a", negocio_id: NEGOCIO }),
+      aviso({ id: "a-followup", kind: "tarefa_de_followup", title: "Ligar (follow-up)", ref_kind: "task", ref_id: "t-f", negocio_id: NEGOCIO }),
+      aviso({ id: "a-espera", kind: "esperando_resposta", title: "Cliente esperando resposta", ref_kind: "conversation", ref_id: "c-a", negocio_id: NEGOCIO }),
+    ];
+
+    const itens = agruparAvisosPorNegocio(fila);
+
+    expect(itens).toHaveLength(1);
+    expect(primeiro(itens).grupo?.total).toBe(4);
+    expect(primeiro(itens).grupo?.origens.map((o) => o.id)).toEqual([
+      "a-etapa",
+      "a-tarefa",
+      "a-followup",
+      "a-espera",
+    ]);
+  });
+
+  it("dois negócios misturados: cada grupo com a sua contagem e a fila inteira preservada", () => {
+    const fila = [
+      aviso({ id: "a-etapa", title: "A · etapa" }),
+      aviso({ id: "a-tarefa", ref_kind: "task", ref_id: "t-a", negocio_id: NEGOCIO }),
+      aviso({ id: "a-espera", ref_kind: "conversation", ref_id: "c-a", negocio_id: NEGOCIO }),
+      aviso({ id: "b-etapa", title: "B · etapa", ref_id: OUTRO_NEGOCIO }),
+      aviso({ id: "b-tarefa", ref_kind: "task", ref_id: "t-b", negocio_id: OUTRO_NEGOCIO }),
+      aviso({ id: "sem-negocio", ref_kind: null, ref_id: null }),
+    ];
+
+    const itens = agruparAvisosPorNegocio(fila);
+
+    // Dois grupos (A com 3, B com 2) e o aviso sem negócio solto.
+    expect(itens).toHaveLength(3);
+    expect(itens.map((i) => i.grupo?.lead_id)).toEqual([NEGOCIO, OUTRO_NEGOCIO, undefined]);
+    expect(itens.map((i) => i.grupo?.total)).toEqual([3, 2, undefined]);
+    expect(primeiro(itens.slice(2)).id).toBe("sem-negocio");
+
+    // Nada foi descartado: a soma das origens é a fila inteira, id por id.
+    const origens = itens.flatMap((i) => (i.grupo ? i.grupo.origens.map((o) => o.id) : [i.id]));
+    expect(origens).toHaveLength(fila.length);
+    expect([...origens].sort()).toEqual(fila.map((a) => a.id).sort());
   });
 });

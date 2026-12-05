@@ -344,6 +344,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "O servidor de e-mail recusou a mensagem. O detalhe técnico abaixo traz o motivo que o provedor devolveu.",
   email_limite_atingido:
     "O provedor de e-mail limitou os envios por causa do volume. Tente de novo mais tarde.",
+  destinatario_recusado:
+    "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.",
   remetente_recusado:
     "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.",
   dominio_nao_verificado:

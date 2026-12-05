@@ -20,6 +20,9 @@ import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-d
 import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { contatoRestringido } from "@/lib/cadencias/guarda-do-contato";
+import type { DadosDoContato } from "./identificadores-do-envio";
+
 import { ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
 import type { PlataformaDeAnuncio } from "@/lib/plataformas-de-anuncio/types";
 
@@ -37,6 +40,14 @@ export interface AtribuicaoParaEnvio {
    * e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
    */
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
+  /**
+   * Os dados do contato que os identificadores escolhidos pela etapa podem
+   * usar (#5391). Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
+   * marketing) leva SÓ o telefone: o que já saía continua saindo, e o dado novo
+   * nunca sai. Ligar a guarda ao telefone mudaria um envio que já existe — é
+   * decisão do mantenedor, declarada no PR.
+   */
+  dadosDoContato?: DadosDoContato;
   identificadoresGoogle?: IdentificadoresGoogle;
   /** Customer ID estampado junto com o clique que será enviado. */
   contaGoogleDoClique?: string;
@@ -83,10 +94,27 @@ export async function lerAtribuicao(
 
   const { data: linha, error } = await admin
     .from("contacts")
-    .select(negocioDaEtapaGoogle && !venda ? "phone_number" : "phone_number, source_metadata")
+    .select(
+      negocioDaEtapaGoogle && !venda
+        ? "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, is_personal, consent"
+        : "phone_number, name, email, birthdate, zip_code, city, state, is_anonymized, is_blocked, is_personal, consent, source_metadata",
+    )
     .eq("id", contactId)
     .eq("organization_id", organizationId)
-    .maybeSingle<{ phone_number: string | null; source_metadata?: unknown }>();
+    .maybeSingle<{
+      phone_number: string | null;
+      name?: string | null;
+      email?: string | null;
+      birthdate?: string | null;
+      zip_code?: string | null;
+      city?: string | null;
+      state?: string | null;
+      is_anonymized?: boolean;
+      is_blocked?: boolean;
+      is_personal?: boolean;
+      consent?: unknown;
+      source_metadata?: unknown;
+    }>();
 
   if (error) throw new Error("Não foi possível ler a origem do contato.");
   if (!linha) return { temAtribuicao: false, motivo: "sem_contato" };
@@ -102,9 +130,10 @@ export async function lerAtribuicao(
         // Este JSON também guarda dados operacionais (canal, movimentação de
         // funil). Só um carimbo de origem impede a compatibilidade legada.
         if (
-          ["ad_platform", "ad_source_id", "utm_source", "google_customer_id"].some((chave) =>
-            Object.hasOwn(origemDoNegocio, chave),
-          )
+          ["ad_platform", "ad_source_id", "utm_source", "google_customer_id"].some((chave) => {
+            const valor = origemDoNegocio[chave];
+            return typeof valor === "string" ? valor.trim() !== "" : valor != null;
+          })
         )
           return { temAtribuicao: false, motivo: "origem_google_do_negocio_ausente" };
         googleDoContatoLegado = true;
@@ -148,6 +177,30 @@ export async function lerAtribuicao(
         ));
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
 
+  // O retrato que acompanha a atribuição. Os campos do clique (IP, navegador)
+  // só existem depois da captura da fatia 4; hoje vêm do metadado quando uma
+  // instalação já os grava, e ausentes não viram hash de string vazia.
+  const texto = (valor: unknown) =>
+    typeof valor === "string" && valor.trim() !== "" ? valor.trim() : null;
+  const dadosDoContato: DadosDoContato = contatoRestringido(linha)
+    ? { telefone }
+    : {
+        telefone,
+        email: linha.email ?? null,
+        nome: linha.name ?? null,
+        nascimento: linha.birthdate ?? null,
+        // Endereço do contato (#5391): o `zp`/`ct`/`st` da Meta só existe se a
+        // leitura trouxer estas três colunas — sem elas o campo nunca sai.
+        cep: linha.zip_code ?? null,
+        cidade: linha.city ?? null,
+        estado: linha.state ?? null,
+        idContato: contactId,
+        ip: texto(meta.client_ip_address),
+        userAgent: texto(meta.client_user_agent),
+        fbc,
+        fbp,
+      };
+
   // Quem chegou pela PÁGINA é reportado SEM clique — o `ctwa_clid` é o formato
   // do anúncio clique-pro-WhatsApp e não descreve este lead. Dois casos, um
   // caminho só:
@@ -172,6 +225,7 @@ export async function lerAtribuicao(
         plataforma: "meta_ads",
         cliqueDeOrigem: "",
         telefone,
+        dadosDoContato,
         ...(fbc || fbp ? { identidadeDoNavegador: { fbc, fbp } } : {}),
       },
     };
@@ -212,6 +266,7 @@ export async function lerAtribuicao(
       // Só dígitos: a plataforma exige E.164 sem `+` nem separadores ANTES do
       // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
       telefone,
+      dadosDoContato,
     },
   };
 }

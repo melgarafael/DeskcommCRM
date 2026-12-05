@@ -44,6 +44,30 @@ describe("elegibilidade com origem explícita", () => {
     expect(filters).toContainEqual(["conversation_assignment_events", "conversations.organization_id", "org"]);
     expect(filters).not.toContainEqual(["conversations", "channel_session_id", "channel"]);
   });
+  it("capacidade cheia tira o atendente; `capacity_unlimited` o mantém mesmo com a carga acima do limite (A29)", async () => {
+    const tresConversas = [1, 2, 3].map(() => ({ assigned_to_user_id: "ana" }));
+    const cheio = fixture({ conversations: tresConversas });
+    expect(await loadEligibleAttendants(cheio.db, "org", now, scope)).toEqual([]);
+
+    const semLimite = fixture({
+      conversations: tresConversas,
+      attendant_availability: [{ user_id: "ana", capacity: 2, capacity_unlimited: true, schedule: {} }],
+    });
+    expect(await loadEligibleAttendants(semLimite.db, "org", now, scope)).toMatchObject([
+      { userId: "ana", currentLoad: 3 },
+    ]);
+  });
+  it("fora da jornada tira o atendente; `online_any_time` o mantém (A29 parte 2)", async () => {
+    // `now` é um domingo; a jornada só tem janela na segunda.
+    const jornada = { timezone: "America/Sao_Paulo", windows: [{ dow: 1, start: "09:00", end: "17:00" }] };
+    const segueAJornada = fixture({ attendant_availability: [{ user_id: "ana", capacity: 2, schedule: jornada }] });
+    expect(await loadEligibleAttendants(segueAJornada.db, "org", now, scope)).toEqual([]);
+
+    const aQualquerHora = fixture({
+      attendant_availability: [{ user_id: "ana", capacity: 2, online_any_time: true, schedule: jornada }],
+    });
+    expect(await loadEligibleAttendants(aQualquerHora.db, "org", now, scope)).toMatchObject([{ userId: "ana" }]);
+  });
   it("resumo global não consulta política", async () => {
     const { db, filters } = fixture();
     await loadEligibleAttendants(db, "org", now, { kind: "organization_summary" });

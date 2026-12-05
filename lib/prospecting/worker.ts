@@ -91,8 +91,8 @@ const TETO_DE_BOLHAS_DA_ABORDAGEM = 3;
  * now())`) e zerado quando ela o vê em `WORKING`. Conta, portanto, desde o
  * PRIMEIRO adiamento desta espera (até um tick depois do último `WORKING` que o
  * tick observou). O relógio do PRÓPRIO canal
- * (`channel_sessions.last_status_change_at`) NÃO serve: a ingestão o regrava a
- * cada evento de status, então um canal que alterna `STARTING`↔`STOPPED`
+ * (`channel_sessions.last_status_change_at`) NÃO serve: ele reinicia a cada
+ * TRANSIÇÃO de status (#5522), então um canal que alterna `STARTING`↔`STOPPED`
  * reiniciaria a contagem a cada volta.
  *
  * 30 minutos, e o número sai da cadência MEDIDA da campanha, não do gosto:

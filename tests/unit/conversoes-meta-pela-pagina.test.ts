@@ -123,7 +123,27 @@ describe("quem veio da página com UTM da Meta conta como anúncio", () => {
       );
       expect(r).toEqual({
         temAtribuicao: true,
-        atribuicao: { plataforma: "meta_ads", cliqueDeOrigem: "", telefone: "5511988887777" },
+        atribuicao: {
+          plataforma: "meta_ads",
+          cliqueDeOrigem: "",
+          telefone: "5511988887777",
+          // Retrato do contato (#5391): o fixture da página só traz telefone e
+          // source_metadata, então todo dado pessoal sai null.
+          dadosDoContato: {
+            telefone: "5511988887777",
+            email: null,
+            nome: null,
+            nascimento: null,
+            cep: null,
+            cidade: null,
+            estado: null,
+            idContato: CONTATO,
+            ip: null,
+            userAgent: null,
+            fbc: null,
+            fbp: null,
+          },
+        },
       });
     },
   );
@@ -467,6 +487,22 @@ describe("o `fbc` de quem veio pelo link da página", () => {
         cliqueDeOrigem: "",
         telefone: "5511988887777",
         identidadeDoNavegador: { fbc, fbp: null },
+        // Retrato do contato (#5391): o `fbc` gravado pela estampa sai também
+        // dentro de `dadosDoContato`; o fixture não traz os demais campos.
+        dadosDoContato: {
+          telefone: "5511988887777",
+          email: null,
+          nome: null,
+          nascimento: null,
+          cep: null,
+          cidade: null,
+          estado: null,
+          idContato: CONTATO,
+          ip: null,
+          userAgent: null,
+          fbc,
+          fbp: null,
+        },
       },
     });
   });
@@ -495,7 +531,27 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     );
     expect(r).toEqual({
       temAtribuicao: true,
-      atribuicao: { plataforma: "meta_ads", cliqueDeOrigem: "", telefone: "5511988887777" },
+      atribuicao: {
+        plataforma: "meta_ads",
+        cliqueDeOrigem: "",
+        telefone: "5511988887777",
+        // `fbclid` cortado em 200 não monta `fbc`: o retrato sai todo nulo
+        // menos o telefone, exatamente como o `dadosDoContato` da estampa.
+        dadosDoContato: {
+          telefone: "5511988887777",
+          email: null,
+          nome: null,
+          nascimento: null,
+          cep: null,
+          cidade: null,
+          estado: null,
+          idContato: CONTATO,
+          ip: null,
+          userAgent: null,
+          fbc: null,
+          fbp: null,
+        },
+      },
     });
   });
 
