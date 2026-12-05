@@ -48,7 +48,11 @@ const conversao = (parcial: Partial<ConversaoOffline> = {}): ConversaoOffline =>
   leadId: LEAD,
   evento: "Purchase",
   eventoId: `${LEAD}:Purchase`,
-  ocorridoEm: new Date("2026-11-27T12:00:00Z"),
+  // Recente, e não uma data fixa: o transporte recusa evento com mais de 7
+  // dias (`IDADE_MAXIMA_MS`), então uma data cravada no teste vira bomba de
+  // tempo — ele reprova sozinho uma semana depois de escrito, sem ninguém
+  // tocar no código.
+  ocorridoEm: new Date(Date.now() - 60_000),
   cliqueDeOrigem: "",
   identidadeDoNavegador: { fbc: "fb.1.1700000000.FBC", fbp: "fb.1.1700000000.FBP" },
   telefone: "5511988887777",

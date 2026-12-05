@@ -604,6 +604,14 @@ export const DICIONARIO: Traducoes = {
   },
   "Tag para contato novo": { es: "Etiqueta para contacto nuevo" },
   "Sem limite": { es: "Sin límite" },
+  "A qualquer hora": { es: "A cualquier hora" },
+  "Agente que atende nesta etapa": { es: "Agente que atiende en esta etapa" },
+  "Agente que atende em": { es: "Agente que atiende en" },
+  "O roteador decide": { es: "El enrutador decide" },
+  "Vale nos números com roteador de agentes que mantém o agente da conversa, para agentes que fazem parte dele.":
+    {
+      es: "Vale en los números con enrutador de agentes que mantiene el agente de la conversación, para agentes que forman parte de él.",
+    },
   "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Contatos que já existem não são tocados.":
     {
       es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular o del historial de conversaciones. Los contactos que ya existen no se modifican.",
@@ -1847,6 +1855,9 @@ export const DICIONARIO: Traducoes = {
   "O provedor de e-mail limitou os envios por causa do volume. Tente de novo mais tarde.": {
     es: "El proveedor de correo limitó los envíos por el volumen. Inténtalo de nuevo más tarde.",
   },
+  "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.": {
+    es: "El servidor de correo rechazó al destinatario. Revisa la dirección del destinatario de esta automatización.",
+  },
   "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.": {
     es: "El servidor rechazó la dirección de quien envía. Revisa el remitente en Admin › Correo.",
   },
@@ -2609,9 +2620,12 @@ export const DICIONARIO: Traducoes = {
   "Ativos:": { es: "Activos:" },
   "Busca": { es: "Búsqueda" },
   "Etiqueta": { es: "Etiqueta" },
-  "Buscar por nome, telefone ou última mensagem…": {
-    es: "Buscar por nombre, teléfono o último mensaje…",
+  // #1355 — a busca passou a alcançar o TEXTO das mensagens: o placeholder e o
+  // rótulo do trecho casado mudam juntos, porque um promete o que o outro mostra.
+  "Buscar por nome, telefone ou texto das mensagens…": {
+    es: "Buscar por nombre, teléfono o texto de los mensajes…",
   },
+  "Encontrado numa mensagem anterior": { es: "Encontrado en un mensaje anterior" },
   "Buscar mensagens…": { es: "Buscar mensajes…" },
   "Todos os números": { es: "Todos los números" },
   "Todas as tags": { es: "Todas las etiquetas" },
@@ -11419,6 +11433,8 @@ export const DICIONARIO: Traducoes = {
   "Quem impõe é a rede social, não nós. Desligar aqui não libera nada: a mensagem seria recusada lá.": { es: "Lo impone la red social, no nosotros. Desactivar aquí no libera nada: el mensaje sería rechazado allá." },
   "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real": { es: "depende de cuántos mensajes la conversación ya recibió de la empresa y de cuándo escribió el cliente por última vez — la prueba del agente no es una conversación real" },
   "primeira ligação recebida": { es: "primera llamada recibida" },
+  "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": { es: "No se pudo verificar la cartera: revise el dueño de los contactos del lote." },
+  "contatos ficaram sem dono na carteira.": { es: "contactos quedaron sin dueño en la cartera." },
   "cliente conhecido voltou a escrever": { es: "un cliente conocido volvió a escribir" },
   "Mudou de estágio": { es: "Cambió de etapa" },
   "Correção do que o assistente tinha feito": { es: "Corrección de lo que había hecho el asistente" },
@@ -19415,6 +19431,8 @@ export const DICIONARIO: Traducoes = {
   "Sem telefone no cadastro": { es: "Sin teléfono en el registro" },
   "Telefone fora do formato de envio": { es: "Teléfono con formato no válido para envío" },
   "Pediu para não receber mensagens": { es: "Pidió no recibir mensajes" },
+  "Dono da carteira dos contatos criados": { es: "Dueño de la cartera de los contactos creados" },
+  "Eu (quem importa)": { es: "Yo (quien importa)" },
   "Já cadastrado como": { es: "Ya registrado como" },
   "De quem é": { es: "De quién es" },
   "Conferir arquivo": { es: "Revisar archivo" },
@@ -20541,6 +20559,7 @@ export const DICIONARIO: Traducoes = {
   "Referência (opcional)": { es: "Referencia (opcional)" },
   "Pagamento registrado.": { es: "Pago registrado." },
   "Pagamento registrado. A assinatura vale até {data}.": { es: "Pago registrado. La suscripción vale hasta {data}." },
+  "Pago até": { es: "Pagado hasta" },
   "Sem provedor conectado: registre a transferência ou o Pix que você recebeu. O acesso fica liberado até o fim do período pago.": { es: "Sin proveedor conectado: registre la transferencia o el Pix que recibió. El acceso queda liberado hasta el final del período pagado." },
   "Prazo concedido.": { es: "Plazo concedido." },
   "Tornar isenta": { es: "Dejar exenta" },
@@ -20952,6 +20971,7 @@ export const DICIONARIO: Traducoes = {
   "Cole o endereço inteiro da barra do navegador (começa com http://localhost:1455/auth/callback), não só o código.": { es: "Pega la dirección completa de la barra del navegador (empieza con http://localhost:1455/auth/callback), no solo el código." },
   "Este endereço não veio do link desta tela, aberto por você nesta empresa — ou o link venceu (vale 10 minutos e uma vez só). Recarregue a página, abra o link de novo e cole o endereço novo.": { es: "Esta dirección no proviene del enlace de esta pantalla, abierto por ti en esta empresa, o el enlace venció (es válido por 10 minutos y una sola vez). Recarga la página, abre el enlace de nuevo y pega la dirección nueva." },
   "Antes de ligar": { es: "Antes de activar" },
+  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": { es: "OpenAI puede sugerir “{nome}” en el campo “Nombre”. Si quieres otro nombre, cámbialo en el propio campo antes de continuar." },
   "O client_id e o redirect_uri (http://localhost:1455/auth/callback) são os do Codex, não os nossos, e nada disso é contrato público da OpenAI: os dois podem mudar sem aviso.": { es: "El client_id y el redirect_uri (http://localhost:1455/auth/callback) son los de Codex, no los nuestros, y nada de esto es un contrato público de OpenAI: ambos pueden cambiar sin aviso." },
   "Este recurso vem desligado por padrão; só quem administra a instalação pode ligá-lo, em Recursos opcionais. Ligado, cada empresa conecta a própria conta aqui.": { es: "Este recurso viene desactivado por defecto; solo quien administra la instalación puede activarlo, en Recursos opcionales. Activado, cada empresa conecta su propia cuenta aquí." },
   "Se a assinatura falhar, a chamada cai na reserva: a chave de API da organização, como sempre.": { es: "Si la suscripción falla, la llamada cae a la reserva: la clave de API de la organización, como siempre." },

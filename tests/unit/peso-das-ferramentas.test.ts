@@ -43,7 +43,7 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 859, motivo: BASE },
+  "crm_find_free_slots": { tokens: 888, motivo: "#5620: a descrição passou a dizer que `motivo: data_no_passado` é data que já passou, e não reserva; sem isso uma lista vazia de dia passado virou \"já reservada por outro cliente\"" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -140,9 +140,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "+6 da dica do argumento (o contact_id do item), devolvida quando o nome da ferramenta de retorno saiu da descrição: o Operador e o MCP externo dependem dela",
   },
   "crm_list_available_attendants": {
-    tokens: 183,
+    tokens: 187,
     motivo:
-      "+4 do campo capacity_unlimited na descrição (#5601): o agente e o MCP externo precisam saber que capacity não vale para quem está sem limite",
+      "+4 do campo capacity_unlimited (#5601) e +4 do campo online_any_time (A29 parte 2): o agente e o MCP externo precisam saber que capacity não vale para quem está sem limite e que a jornada não vale para quem recebe a qualquer hora",
   },
   "crm_list_human_cases": { tokens: 149, motivo: BASE },
   "crm_get_human_case": { tokens: 208, motivo: BASE },
@@ -319,7 +319,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
 // só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
 // não somado à mão: 49408 = 48818 + 228 + 362.
-const TETO_TOTAL = 49408;
+const TETO_TOTAL = 49437;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

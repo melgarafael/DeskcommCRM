@@ -45,7 +45,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Teste de isolamento (cria 2 tenants, verifica não-vazamento) é obrigatório no CI antes de merge
 
 ### Idempotência & event sourcing leve
-- Mensagens WhatsApp e eventos externos: `unique (organization_id, external_id)` + captura `code === '23505'` no INSERT
+- Mensagens WhatsApp e eventos externos: `unique (organization_id, channel_session_id, external_id)` (por sessão de canal: dois números da mesma org no mesmo grupo recebem a mesma mensagem — doc de decisão 454, #5612) + captura `code === '23505'` no INSERT
 - POSTs de criação na API aceitam header `Idempotency-Key: <uuid>` (TTL 24h). O recibo mora no **Postgres** (`public.idempotency_keys`, único por organização + chave + endpoint), não no Upstash — ver `lib/api/idempotency.ts`. Quais rotas leem o header: `grep -rln 'Idempotency-Key' app/api/v1 --include='route.ts'`
 - **Trigger Postgres NUNCA faz HTTP.** Trigger emite linha em `event_log`; worker (cron / Realtime listener) consome e dispara side effect
 

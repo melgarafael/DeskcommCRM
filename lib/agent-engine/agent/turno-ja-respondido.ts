@@ -108,11 +108,30 @@ export async function anotarUltimaInboundVista(
 export async function ultimaInboundJaRespondida(
   db: Queryable,
   alvo: AlvoDoTurno,
+  /**
+   * #5309 — o turno TARDIO autorizado pela marca de "respondeu sem o texto".
+   *
+   * A régua existe para não responder duas vezes a mesma mensagem, e o turno
+   * que respondeu "não consigo ouvir" a viu e respondeu — então ele calaria
+   * justamente o turno que precisa falar agora que a transcrição chegou. A
+   * autorização é estreita e vem do banco, não de quem chama: só quando a marca
+   * `resposta_sem_texto` da conversa aponta para ESTA mensagem, e só a linha de
+   * `send_ledger` do job que a própria marca nomeia deixa de contar. Qualquer
+   * outro turno que tenha respondido continua calando — inclusive o tardio
+   * anterior, que já falou. Sem `inboundMessageId`, nada muda.
+   */
+  opcoes: { inboundMessageId?: string } = {},
 ): Promise<boolean> {
   const { rows } = await db.query<{ respondida: boolean }>(
     `with ultima as (
        select max(created_at) as em from messages
         where organization_id = $1 and conversation_id = $2 and direction = 'inbound'
+     ),
+     autorizada as (
+       select metadata->'resposta_sem_texto'->>'message_id' as message_id,
+              metadata->'resposta_sem_texto'->>'job_id' as job_id
+         from conversations
+        where organization_id = $1 and id = $2
      )
      select exists (
        select 1
@@ -120,6 +139,7 @@ export async function ultimaInboundJaRespondida(
          join job_queue j on j.id = s.job_id and j.organization_id = s.organization_id
          join messages o on o.id = s.crm_message_id and o.organization_id = s.organization_id
          cross join ultima u
+         cross join autorizada a
         where s.organization_id = $1
           and s.contact_id = $3
           and s.job_id <> $4
@@ -128,8 +148,19 @@ export async function ultimaInboundJaRespondida(
           and o.conversation_id = $2
           and u.em is not null
           and (j.payload->>'ultima_inbound_vista_em')::timestamptz >= u.em
+          -- #5309: o turno que respondeu SEM o texto não cala o turno tardio
+          -- que a marca autorizou para ESTA mensagem. Todo o resto conta.
+          and (a.message_id is distinct from $5::text
+               or a.job_id is null
+               or s.job_id::text <> a.job_id)
      ) as respondida`,
-    [alvo.organizationId, alvo.conversationId, alvo.contactId, alvo.jobId],
+    [
+      alvo.organizationId,
+      alvo.conversationId,
+      alvo.contactId,
+      alvo.jobId,
+      opcoes.inboundMessageId ?? null,
+    ],
   );
   return rows[0]?.respondida === true;
 }
