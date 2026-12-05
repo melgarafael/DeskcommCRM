@@ -291,7 +291,7 @@ async function withConversas(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("conversations")
-      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags")
+      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id")
       .eq("organization_id", organizationId)
       .in("contact_id", lote)
       .order("last_message_at", { ascending: false, nullsFirst: false }),
@@ -307,6 +307,7 @@ async function withConversas(
     last_message_at: string | null;
     unread_count_for_assignee: number | null;
     tags: string[] | null;
+    channel_session_id: string | null;
   }>) {
     // Os marcadores somam TODAS as conversas; a linha do card é só a mais recente.
     for (const tag of row.tags ?? []) {
@@ -321,6 +322,9 @@ async function withConversas(
       preview: row.last_message_preview,
       last_message_at: row.last_message_at,
       unread: row.unread_count_for_assignee ?? 0,
+      // #5469: o card do funil pinta o rótulo do canal pela cor do número; o id
+      // é o que liga o card à lista de canais (mesma cor da Inbox).
+      channel_session_id: row.channel_session_id ?? null,
     });
   }
 
@@ -426,30 +430,34 @@ async function withNextActions(
   ];
   if (contactIds.length === 0) return { leads, error: null };
 
-  const [{ data: estados, error: estadosErr }, { data: candidatos, error: candErr }] =
-    await Promise.all([
-      buscaEmLotes(contactIds, (lote) =>
-        supabase
-          .from("lead_state")
-          .select("contact_id, next_action, next_action_seq, updated_at")
-          .eq("organization_id", organizationId)
-          .in("contact_id", lote)
-          .not("next_action", "is", null),
-      ),
-      buscaEmLotes(contactIds, (lote) =>
-        supabase
-          .from("crm_leads")
-          .select(
-            "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
-          )
-          .eq("organization_id", organizationId)
-          .eq("status", "open")
-          .in("contact_id", lote),
-      ),
-    ]);
+  const { data: estados, error: estadosErr } = await buscaEmLotes(contactIds, (lote) =>
+    supabase
+      .from("lead_state")
+      .select("contact_id, next_action, next_action_seq, updated_at")
+      .eq("organization_id", organizationId)
+      .in("contact_id", lote)
+      .not("next_action", "is", null),
+  );
   if (estadosErr) return { leads, error: estadosErr.message };
+  if (estados.length === 0) return { leads, error: null };
+
+  // Os candidatos SÓ de quem tem proposta (#4321): o roteador só olha os
+  // negócios do contato que está em `estados`. Pedi-los para o quadro inteiro
+  // custava uma consulta de `crm_leads` a cada 100 contatos em toda carga, para
+  // quase sempre descartar tudo.
+  const { data: candidatos, error: candErr } = await buscaEmLotes(
+    [...new Set((estados as EstadoDoContato[]).map((e) => e.contact_id))],
+    (lote) =>
+      supabase
+        .from("crm_leads")
+        .select(
+          "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
+        )
+        .eq("organization_id", organizationId)
+        .eq("status", "open")
+        .in("contact_id", lote),
+  );
   if (candErr) return { leads, error: candErr.message };
-  if (!estados || estados.length === 0) return { leads, error: null };
 
   const { porLead, ambiguas } = roteiaProximasAcoes(
     estados as EstadoDoContato[],

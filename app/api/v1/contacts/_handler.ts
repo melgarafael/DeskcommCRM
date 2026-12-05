@@ -351,6 +351,7 @@ export async function listContactsHandler(
   // opt-out. Só o opt-out: exclusão de campanha e anonimizados não entram aqui.
   if (q.blocked) query = query.eq("is_blocked", q.blocked === "yes");
   if (soContato) query = query.eq("id", soContato);
+  if (q.ids?.length) query = query.in("id", q.ids);
   // Pessoal fora da lista por padrão; `?pessoais=true` lista SÓ pessoais
   // (spec 21, etapa 13 — a tela do filtro e o desmarcar). Sem esta linha a
   // lista de Contatos furava pelo outro lado o esconderijo que o inbox

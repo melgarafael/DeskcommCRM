@@ -38,6 +38,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ALVO_DE_CONTATO, VINCULO_DE_CONTATO } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import { camposDoFunil, camposPorEscopo, settingsDoEmbed } from "@/lib/leads/campos-do-funil";
+import { motivoDeGanhoExigido, motivosDeGanhoDoFunil } from "@/lib/leads/motivo-do-ganho-do-funil";
 import { motivosDoFunil } from "@/lib/leads/motivos-de-perda-do-funil";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
@@ -422,21 +423,28 @@ async function anunciosDoContato(
 
 function comCamposDoFunil(row: Record<string, unknown>) {
   const { crm_pipelines, crm_stages, ...lead } = row;
+  const settings = settingsDoEmbed(crm_pipelines);
   return {
     ...lead,
-    field_defs: camposPorEscopo(camposDoFunil(settingsDoEmbed(crm_pipelines)), "negocio"),
+    field_defs: camposPorEscopo(camposDoFunil(settings), "negocio"),
     funil_nome: nomeDoEmbed(crm_pipelines),
     etapa_nome: nomeDoEmbed(crm_stages),
     etapas_do_funil: etapasDoEmbed(crm_pipelines),
     // O painel da conversa não tem o quadro em cache; sem isto a janela de perda cairia no padrão do produto.
-    motivos_de_perda: motivosDoFunil(settingsDoEmbed(crm_pipelines)),
+    motivos_de_perda: motivosDoFunil(settings),
+    // A REGRA DO GANHO (#5181, item 2): o painel do Inbox escolhe a etapa de
+    // ganho sem o quadro carregado, então a rota manda a lista e a
+    // obrigatoriedade do MESMO `settings` que o quadro lê — sem inventar uma
+    // segunda leitura no navegador.
+    won_reasons: motivosDeGanhoDoFunil(settings),
+    won_reason_required: motivoDeGanhoExigido(settings),
     // OS ATALHOS DO CARD (#3487). Vai o MODELO de link como está no `settings`,
     // não o link montado: quem monta é o navegador de quem clica, com os dados
     // que essa pessoa já vê (`encodeURIComponent` por valor, allowlist de
     // esquema na renderização). Montar aqui exigiria trazer telefone e campos
     // para o servidor só para devolver string — e o link pronto no JSON é dado
     // do cliente viajando a mais, sem uso.
-    atalhos: atalhosDoFunil(settingsDoEmbed(crm_pipelines)),
+    atalhos: atalhosDoFunil(settings),
   };
 }
 

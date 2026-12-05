@@ -10,11 +10,16 @@
  * `fn_conversation_assign`, na MESMA transação (migration 9208). Num `claim`
  * (Assumir e Iniciar conversa) ela só dá dono a negócio SEM responsável: nunca
  * tira o card de um colega (decisão do #3216, reafirmada no doc 267).
+ *
+ * A CARTEIRA do cliente é outro dono, e `fn_conversation_assign` não a toca: quem
+ * assume a conversa de um cliente SEM carteira passa a ser o dono dele
+ * (`preencherCarteiraVaziaAoAssumir`, que não mexe em carteira já preenchida).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
 import type { Actor } from "@/lib/api/handlers/types";
+import { preencherCarteiraVaziaAoAssumir } from "@/lib/carteira/preenche-ao-assumir";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import type { Conversation } from "@/lib/types/messaging";
 
@@ -84,6 +89,13 @@ export async function assumirConversaComEfeitos(
     // Canônico em português: quem traduz é a LEITURA (`t(item.reason)`). Ver o
     // bloco "vocabulario de dominio persistido" em `lib/i18n/dicionario.ts`.
     motivo: "Assumiu o atendimento desta conversa",
+  });
+
+  await preencherCarteiraVaziaAoAssumir({
+    organizationId: conv.organization_id,
+    contactId: conv.contact_id,
+    atorId: p.actor.id,
+    requestId: p.requestId,
   });
 
   return { conversation: conv, error: null };
