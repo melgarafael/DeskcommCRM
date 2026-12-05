@@ -10250,6 +10250,9 @@ export const DICIONARIO: Traducoes = {
     es: "No hay ningún embudo configurado en esta organización.",
   },
   "Não consegui ler estes dados.": { es: "No pude leer estos datos." },
+  "A última leitura deste contato falhou. Os dados abaixo são da leitura anterior.": {
+    es: "La última lectura de este contacto falló. Los datos de abajo son de la lectura anterior.",
+  },
   "Selecione uma conversa para ver detalhes do contato.": {
     es: "Selecciona una conversación para ver los detalles del contacto.",
   },
