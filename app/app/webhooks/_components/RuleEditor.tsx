@@ -234,6 +234,9 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // #4365 — as condições são as do CONTATO: quem monta a regra quer filtrar
   // QUEM ligou (tags, nome), e o fato em si (a ligação perdida) já é o gatilho.
   "voice_call.missed": CONTACT_FIELDS,
+  // A nota é a condição própria do gatilho ("só nota 4 ou 5", "só nota até 2"):
+  // é ela que separa o pedido de avaliação pública da tarefa para o gestor.
+  "satisfaction.rated": [...CONTACT_FIELDS, { value: "event.nota", label: "Nota (1 a 5)", op: "gte" }],
 };
 
 export const OP_LABELS: Record<Op, string> = {

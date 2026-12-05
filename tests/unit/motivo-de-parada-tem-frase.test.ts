@@ -79,6 +79,13 @@ const COMO_CONSERTAR =
  */
 const ORIGENS: DeclaracaoDeOrigem[] = [
   {
+    arquivo: "lib/automation/actions/request-satisfaction.ts",
+    expressao: "guarda.reason",
+    porque:
+      "a ação de pedir nota usa a MESMA guarda das ações que falam com o cliente: o código do bloqueio chega pelo `reason` do resultado, e o produtor é o mesmo arquivo",
+    produtor: { arquivo: "lib/automation/guarda-do-contato.ts" },
+  },
+  {
     arquivo: "lib/automation/actions/send-ai-message.ts",
     expressao: "guarda.reason",
     porque:
