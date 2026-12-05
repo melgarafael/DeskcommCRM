@@ -409,6 +409,19 @@ export const NAV_CATALOG = [
     modulo: "cold_call",
   },
   {
+    // Campanha de prospecção repartida entre vários números, com meta diária por
+    // número. O envio é do motor de campanhas (lib/campanhas/rodada.ts).
+    href: "/app/multi-inbox",
+    label: "Multi-inbox",
+    description: "Prospecte por vários números de WhatsApp, com meta por número e ritmo seguro.",
+    icon: "Megaphone",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "agent",
+    // Módulo opcional da instalação, desligado por padrão.
+    modulo: "multi_inbox",
+  },
+  {
     // ⚠️ Esta tela nasceu porque a FERRAMENTA já existia sem ela. O agente de IA
     // vinha com "procurar produto na loja" ligada por padrão, lendo uma tabela
     // que ninguém nunca preencheu — e o efeito não era silêncio: era o agente

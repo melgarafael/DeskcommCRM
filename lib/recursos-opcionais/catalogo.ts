@@ -178,6 +178,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     oQueFaz:
       "Cada agente conecta os próprios servidores de ferramentas externas, e o cliente pode autorizar, pela conversa, o acesso à conta dele num sistema de terceiro.",
   },
+  multi_inbox: {
+    nome: "Multi-inbox (campanha por vários números)",
+    oQueFaz: "Uma campanha de prospecção que reparte os leads entre vários números de WhatsApp, com meta diária por número, intervalo sorteado entre mensagens e pausa automática do número que começa a falhar.",
+  },
   cold_call: {
     nome: "Cold Call (fila de ligações)",
     oQueFaz: "Uma fila para ligar para uma lista de leads, um por vez, com roteiro e o resultado de cada ligação movendo o lead no funil.",

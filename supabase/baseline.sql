@@ -96188,6 +96188,16 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
+-- ---- campanha multi-inbox: meta por número, intervalo sorteado, sem janela (migration 9658) ----
+-- Espelho de supabase/migrations/20261205170000_9658_campanha_multi_inbox.sql.
+--
+-- `metas_por_inbox` é a lista ordenada [{channel_session_id, meta}]: o motor enche o primeiro
+-- número até a meta do dia e passa para o próximo. O número do lead é o da conversa dele.
+alter table public.campaigns add column if not exists metas_por_inbox jsonb;
+alter table public.campaigns add column if not exists intervalo_min_segundos integer;
+alter table public.campaigns add column if not exists intervalo_max_segundos integer;
+alter table public.campaigns add column if not exists sem_janela boolean not null default false;
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
