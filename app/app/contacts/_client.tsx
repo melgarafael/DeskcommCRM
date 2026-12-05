@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+
 import { useT } from "@/hooks/i18n/useT";
 import { Plus, DownloadSimple, MagnifyingGlass, UploadSimple, UsersThree, ArrowsClockwise } from "@/lib/ui/icons";
 import { Input } from "@/components/ui/input";
@@ -183,6 +185,47 @@ export function ContactsListClient() {
     },
     [search, tags, tagMode, source, soPessoais, orderBy, orderDir],
   );
+
+  /**
+   * Salvar na agenda do celular os contatos MARCADOS (#5011).
+   *
+   * `POST` com os ids no corpo, e não um link com filtros como o export: a
+   * seleção passa de 30 UUIDs e não cabe numa URL. A resposta é o `.vcf`, que
+   * vira download pelo mesmo gesto do export — o celular, ao abrir o arquivo,
+   * oferece salvar na agenda com o nome que o CRM deu ao contato.
+   */
+  const salvarNaAgendaDoCelular = useCallback(async () => {
+    const ids = Array.from(selecao.selecionados);
+    if (ids.length === 0) return;
+    const falhou = t("Não foi possível preparar os contatos para a agenda do celular.");
+    try {
+      const resposta = await fetch("/api/v1/contacts/para-a-agenda-do-celular", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!resposta.ok) {
+        const corpo = (await resposta.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
+        toast.error(corpo?.error?.message ?? falhou);
+        return;
+      }
+      const arquivo = await resposta.blob();
+      const disposicao = resposta.headers.get("Content-Disposition") ?? "";
+      const nome = /filename="([^"]+)"/.exec(disposicao)?.[1] ?? "contatos.vcf";
+      const url = URL.createObjectURL(arquivo);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error(falhou);
+    }
+  }, [selecao.selecionados, t]);
 
   return (
     <div className="space-y-4 md:p-6">
@@ -422,6 +465,7 @@ export function ContactsListClient() {
               : undefined
           }
           onPreencherCampo={(chave, valor) => rodarLote({ action: "custom-field", chave, valor })}
+          onSalvarNaAgenda={() => void salvarNaAgendaDoCelular()}
           onLimpar={selecao.limpar}
         />
       )}

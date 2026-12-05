@@ -5,7 +5,7 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useState } from "react";
 import { format } from "date-fns";
-import { ShieldCheck, PencilSimple, LockOpen } from "@/lib/ui/icons";
+import { ShieldCheck, PencilSimple, LockOpen, AddressBook } from "@/lib/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { FichasDoModulo } from "@/components/modulos/FichasDoModulo";
@@ -424,6 +424,22 @@ export function ContactDetailClient({
             <Button variant="outline" onClick={() => setEditOpen(true)} className="shrink-0">
               <PencilSimple size={16} weight="bold" aria-hidden />
               <span>{t("Editar")}</span>
+            </Button>
+            {/* O caminho de SAÍDA para a agenda do aparelho (#5011). A
+                sincronização só ia do celular para o CRM (#2736); com o nome
+                dado no CRM, o cliente continuava sendo um número no celular.
+                A rota devolve o vCard com o nome do CRM — `N`/`FN` escapados
+                como o RFC 6350 manda — e o celular, ao abrir o arquivo,
+                oferece salvar na agenda. `agent+` é o piso: é rotina de
+                atendimento, do mesmo jeito que cadastrar. */}
+            <Button variant="outline" asChild className="shrink-0">
+              <a
+                href={`/api/v1/contacts/${contactId}/para-a-agenda-do-celular`}
+                data-testid="salvar-na-agenda-do-celular"
+              >
+                <AddressBook size={16} weight="bold" aria-hidden />
+                <span>{t("Salvar na agenda do celular")}</span>
+              </a>
             </Button>
           </div>
         )}
