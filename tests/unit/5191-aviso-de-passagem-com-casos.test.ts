@@ -122,9 +122,16 @@ describe("#5191 ponto 1 — o gate aponta a passagem como destino (e só ela)", 
     expect(v).toMatchObject({ pass: false, code: "case_promise_without_case" });
   });
 
-  it("com casos DESLIGADOS, o aviso passa como sempre passou (controle)", () => {
+  it("com casos DESLIGADOS, o aviso de PASSAGEM deixou de passar: exige a chamada (#5525)", () => {
+    // Este controle afirmava `pass: true` — e codificava exatamente o defeito do
+    // #5525: a promessa explícita de passagem saía sem `request_human_handoff`
+    // com os casos desligados. Agora veta até a passagem acontecer no turno.
     const v = casePromiseGate.evaluate(baseCtx({ body: AVISOS_MEDIDOS[0], casesEnabled: false }));
-    expect(v).toEqual({ pass: true });
+    expect(v).toMatchObject({
+      pass: false,
+      code: "handoff_promise_without_handoff",
+      reason: RAZAO_DE_PASSAGEM_SEM_CASO,
+    });
   });
 
   it("caso já aberto continua liberando (controle do caminho antigo)", () => {

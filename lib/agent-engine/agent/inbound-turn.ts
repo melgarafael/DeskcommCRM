@@ -4505,6 +4505,18 @@ async function executarTurnoDoAgente(
   // tente de novo o que a cadeia proíbe — ver `VETOS_IRREVOGAVEIS`.
   let vetoIrrevogavel = false;
   let passouParaAEquipe = false;
+  // #5525 — A FALA DO MODELO QUE ANUNCIAVA A PASSAGEM E FOI VETADA POR NÃO VIR
+  // ACOMPANHADA DA TOOL. O `casePromiseGate` veta a promessa que sairia sozinha
+  // (casos desligados, sem `request_human_handoff` no turno) e a devolve ao modelo
+  // como erro de ensino. Mas a frase não é lixo: ela é o aviso que o cliente devia
+  // ler, e a ordem que o produto prescreve é avisar ANTES e só então passar. Aqui
+  // ela fica guardada e sai NA HORA da passagem, pela mesma cadeia do aviso de
+  // escalação (`avisarLeadDaEscalacao`, `corpo`) — antes de `performHumanHandoff`
+  // armar o `force_human`. Sem isso o cliente recebia a frase genérica do piso no
+  // lugar da que o modelo escreveu, ou (pior) nada, e o aviso da Central diria que
+  // ele não foi avisado. Nunca sai sozinha: se o modelo nunca chamar a tool, o
+  // corpo morre com o turno e o cliente não ouve promessa que ninguém cumpre.
+  let avisoDePassagemPendente: string | null = null;
   // Teto de mensagens físicas por turno (F2-15b) — `seq` JÁ é a contagem certa: ele só
   // avança quando o envio de fato sai pro canal (send_message + send_template, bolhas
   // incluídas), nunca em veto de gate. Checar `seq` antes de tentar o próximo envio
@@ -5729,6 +5741,13 @@ async function executarTurnoDoAgente(
             // vez de abrir caso ao lado da passagem. Lido do conjunto REAL, não da
             // coluna: o turno pode ter removido a ferramenta (`handoff_tool_enabled`).
             handoffDisponivel: rawTools.request_human_handoff !== undefined,
+            // #5525 — a PASSAGEM foi acionada nesta rodada? `passouParaAEquipe` é
+            // setado no `execute` de `request_human_handoff` (antes de a passagem
+            // concluir) e lido aqui na hora do envio, depois de as tools rodarem.
+            // O `casePromiseGate` usa o FATO da chamada para não vetar quem JÁ
+            // passou: com casos desligados, a promessa explícita de passagem saía
+            // sem a chamada que a cumpre e o cliente ficava esperando.
+            handoffFeitoNesteTurno: passouParaAEquipe,
             // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
             // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
             // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
@@ -6126,6 +6145,16 @@ async function executarTurnoDoAgente(
             });
           }
           if (chain.status === 'vetoed') {
+            // #5525 — a promessa de PASSAGEM barrada porque a tool não foi chamada
+            // não é descartada: ela vira o aviso que sai JUNTO da passagem, quando
+            // (e se) o modelo chamar `request_human_handoff` neste turno. Ver
+            // `avisoDePassagemPendente`.
+            if (chain.code === 'handoff_promise_without_handoff') {
+              avisoDePassagemPendente = body;
+              runLog.info('promessa de passagem retida — sai junto da tool, se ela vier', {
+                job_id: job?.id ?? null,
+              });
+            }
             // Cap de warm-up/diário: reescrever o texto não resolve (é rate limit, não
             // conteúdo) — ensinar o modelo a "tentar de novo" só gasta passo. Guardamos
             // pra reagendar o JOB inteiro depois que o turno terminar (mesmo padrão de
@@ -6516,13 +6545,30 @@ async function executarTurnoDoAgente(
           // em cima seria o robô dizendo duas vezes a mesma coisa, com palavras
           // diferentes. Confiamos na fala dele e registramos que o piso não foi
           // preciso.
-          const aviso =
-            seq === 0
+          // #5525 — a promessa de passagem que o gate reteve neste turno é ELA que
+          // o cliente lê agora: o modelo avisou, mas o aviso não podia sair antes
+          // da tool que o cumpre. Sai pela mesma cadeia do piso — e, como ele,
+          // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
+          // a fala do modelo para a frase genérica (ou para o silêncio).
+          const avisoRetido = avisoDePassagemPendente;
+          avisoDePassagemPendente = null;
+          const desfechoDoRetido =
+            avisoRetido !== null
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
+                  corpo: avisoRetido,
                 })
-              : ({ avisado: true } as const);
+              : null;
+          const aviso =
+            desfechoDoRetido?.avisado === true
+              ? desfechoDoRetido
+              : seq === 0
+                ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
+                    ...avisoDaEscalacao().base,
+                    motivo: 'pediu_humano',
+                  })
+                : ({ avisado: true } as const);
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o
           // checkpoint durável e `inboundsPendentes` é o que o cliente disse e
           // ainda não foi respondido — os dois já estão em memória, então o

@@ -109,6 +109,16 @@ export interface AvisoDeEscalacaoOpts {
    * chamador do turno: esta função não faz consulta a mais para uma frase.
    */
   fraseConfigurada?: string | null;
+  /**
+   * #5525 — o CORPO que sai no lugar da frase do produto.
+   *
+   * Existe para o turno devolver ao cliente a fala do PRÓPRIO modelo que prometeu a
+   * passagem e foi retida pelo `casePromiseGate` até a tool ser chamada: a promessa
+   * é verdadeira agora (a passagem acontece na linha seguinte), e trocá-la pela
+   * frase genérica seria perder o que o cliente já ia ler. Ausente = a frase do
+   * produto (`textoDoAviso`), como sempre.
+   */
+  corpo?: string;
   disclosureMode?: 'inject' | 'veto';
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -151,8 +161,14 @@ export async function avisarLeadDaEscalacao(
     idioma = null;
   }
   try {
-    const { quem } = await expectativaDeAtendimento(pool, ids.tenantId, opts.now);
-    body = textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    // #5525 — corpo entregue pelo turno (a fala do modelo que prometeu a passagem):
+    // não há frase a montar, e ler a disponibilidade seria uma consulta para um texto
+    // que não usa o resultado.
+    const quem =
+      opts.corpo === undefined
+        ? (await expectativaDeAtendimento(pool, ids.tenantId, opts.now)).quem
+        : null;
+    body = opts.corpo ?? textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
   } catch (err) {
     // `expectativaDeAtendimento` já tem rede própria; se ainda assim quebrar,
     // a frase conservadora (sem prazo) é a certa — nunca a ausência de frase.
@@ -188,6 +204,13 @@ export async function avisarLeadDaEscalacao(
       // julga. Sem o `false`, a cadeia leria a escolha da organização — e o aviso
       // que a própria passagem comercial manda poderia ser barrado por ela.
       enforceCommercialRestriction: false,
+      // #5525 — esta mensagem PROMETE a passagem e a passagem é o que vem na linha
+      // seguinte do chamador (`performHumanHandoff`): o `casePromiseGate` exige o
+      // FATO da passagem no turno, e aqui ele é verdadeiro por construção. Sem isto
+      // o gate vetava exatamente o aviso que este arquivo existe para garantir, e o
+      // cliente que PEDIU uma pessoa não era avisado de nada (o desfecho ainda
+      // diria à Central "motivo desconhecido") — a regressão que o #5525 mediu.
+      handoffFeitoNesteTurno: true,
       // Mesmo débito declarado no caminho do agente e no da re-entrada: o
       // daily_message_limit do CRM ainda não é lido no runtime.
       crmDailyLimit: null,
