@@ -1012,7 +1012,7 @@ async function runFlowDrivenTurn(
       });
     }
     // #4835 — O GANHO, MEDIDO: cada linha destas é um modelo pago que não saiu.
-    const registrarModeloDispensado = (motivo: 'texto_livre' | 'dispensar'): Promise<void> =>
+    const registrarModeloDispensado = (motivo: 'texto_livre' | 'dispensar' | 'janela_aberta'): Promise<void> =>
       pool
         .query(
           `insert into followup_enrollment_events
@@ -1023,7 +1023,7 @@ async function runFlowDrivenTurn(
             target.tenantId,
             enrollmentId,
             nodeId,
-            { job_id: job.id, motivo, no_do_payload: nodeId, tem_texto_livre: motivo === 'texto_livre' },
+            { job_id: job.id, motivo, no_do_payload: nodeId, tem_texto_livre: motivo !== 'dispensar' },
             `${job.id}:modelo_pago_dispensado`,
           ],
         )
@@ -1059,10 +1059,17 @@ async function runFlowDrivenTurn(
     // dentro do POST e o claim vem ~2–4 s depois; sem esta carência, a
     // conferência que já existia (`janelaFechada`, acima) chega tarde.
     if (passo !== null && passo.tipo === 'modelo_aprovado') {
+      // O corpo renderizado e o nome do modelo ficam à mão: a decisão de hoje
+      // pode transformar este passo em texto livre, e o texto é exatamente o que
+      // o modelo diria (o mesmo que os gates de conteúdo avaliam).
+      const corpoDoModelo = passo.body;
+      const nomeDoModelo = passo.modelo.name;
+      const podeDegradarParaTextoLivre = corpoDoModelo.trim().length > 0 && passo.modelo.podeVirarTexto;
       const decisaoDoModelo = decidirAntesDoModeloPago({
         passoEhModeloPago: true,
         // A reserva da IA tem texto livre no lugar; o passo de modelo puro, não.
         temTextoLivreNoLugar: input.fallbackTemplateId !== undefined && input.templateId === undefined,
+        podeDegradarParaTextoLivre,
         carenciaMs: carenciaDoAmbiente(deps.knobs.carenciaDoModeloMs),
         janela: await lerJanelaDaConversa(pool, {
           organizationId: target.tenantId,
@@ -1091,6 +1098,20 @@ async function runFlowDrivenTurn(
           node_id: nodeId,
         });
         throw new JobSettledError('carência antes do modelo pago — job devolvido à fila');
+      }
+      if (decisaoDoModelo.acao === 'texto_do_modelo') {
+        // #4835, item 4 — A JANELA JÁ ESTAVA ABERTA: o modelo aprovado seria
+        // cobrado para dizer exatamente o que o texto livre do próprio passo diz.
+        // O passo NÃO é pulado (o cliente não pode ficar sem a mensagem): ele
+        // deixa de ser modelo e vira o texto do corpo renderizado, que segue
+        // pelo envio fixo logo abaixo, com os mesmos gates de conteúdo. É UM
+        // envio — nunca o texto e o modelo.
+        await registrarModeloDispensado('janela_aberta');
+        runLog.info('modelo pago dispensado — a janela já estava aberta; o corpo do modelo sai como texto livre', {
+          node_id: nodeId,
+          modelo: nomeDoModelo,
+        });
+        passo = { tipo: 'texto', body: corpoDoModelo };
       }
       if (decisaoDoModelo.acao === 'texto_livre' || decisaoDoModelo.acao === 'dispensar') {
         // O GANHO, MEDIDO: cada linha destas é um modelo pago que não saiu. É o
@@ -1154,7 +1175,9 @@ async function runFlowDrivenTurn(
       try {
         desfecho = await sendFixedOutbound(
           deps, job, pool, ctx, clock, target, passo.body, false,
-          passo.tipo === 'modelo_aprovado' ? passo.modelo : undefined,
+          // #4835 — o modelo sai SEM `podeVirarTexto`: esse campo é régua interna da
+          // decisão de degradar, e não pode vazar para o que o canal recebe.
+          passo.tipo === 'modelo_aprovado' ? { name: passo.modelo.name, language: passo.modelo.language, values: passo.modelo.values } : undefined,
           passo.tipo === 'texto' ? passo.midias : undefined,
           // #4429, segunda metade — as OUTRAS redações do passo. `undefined` no
           // passo de uma redação só: o envio segue sem escolha, como antes.
@@ -1474,7 +1497,12 @@ type PassoSemIa =
   | {
       tipo: 'modelo_aprovado';
       body: string;
-      modelo: { name: string; language: string; values: Record<string, string> };
+      /**
+       * #4835 — o corpo pode sair como TEXTO LIVRE com a janela aberta: só
+       * modelo de MARKETING (o único em que a troca economiza com certeza) e sem
+       * nada que o texto não carrega (`modeloPerdeAlgoComoTexto`).
+       */
+      modelo: { name: string; language: string; values: Record<string, string>; podeVirarTexto: boolean };
     }
   | { tipo: 'recusado'; motivo: string };
 
@@ -1624,9 +1652,14 @@ async function resolveModeloAprovado(
   );
   const alvo = rows[0];
   if (alvo === undefined) return null;
-  const linha = await definicaoNaConexao<{ components: unknown; parameter_format: string; status: string }>(
+  const linha = await definicaoNaConexao<{
+    components: unknown;
+    parameter_format: string;
+    status: string;
+    category: string | null;
+  }>(
     pool,
-    ['components', 'parameter_format', 'status'],
+    ['components', 'parameter_format', 'status', 'category'],
     { organizationId: tenantId, name: alvo.name, language: alvo.language, channelSessionId },
   );
   if (linha === null) {
@@ -1660,8 +1693,42 @@ async function resolveModeloAprovado(
   return {
     tipo: 'modelo_aprovado',
     body: renderTemplateBody(linha.components, values, meta),
-    modelo: { name: alvo.name, language: alvo.language, values },
+    modelo: {
+      name: alvo.name,
+      language: alvo.language,
+      values,
+      // #4835 — só MARKETING troca de via: a utilidade dentro da janela é cobrada
+      // desde 01/10/2026 e o texto livre só é grátis até 1.000 por mês, então ali
+      // a economia não é certa. Categoria ausente fica como modelo.
+      podeVirarTexto:
+        linha.category?.toUpperCase() === 'MARKETING' && !modeloPerdeAlgoComoTexto(linha.components),
+    },
   };
+}
+
+/**
+ * #4835 — o modelo tem algo que o texto livre não carrega.
+ *
+ * Conta: `BUTTONS` com pelo menos um botão; carrossel; `HEADER` de mídia
+ * (imagem, vídeo, documento, localização); qualquer `FOOTER`. O texto enviado é
+ * `renderTemplateBody` — cabeçalho de TEXTO e corpo —, então essas partes
+ * sumiriam e o cliente receberia menos do que o operador configurou. Com
+ * qualquer uma delas, o modelo pago é o único envio honesto.
+ */
+function modeloPerdeAlgoComoTexto(components: unknown): boolean {
+  if (!Array.isArray(components)) return false;
+  return components.some((componente) => {
+    if (componente === null || typeof componente !== 'object') return false;
+    const c = componente as { type?: unknown; format?: unknown; buttons?: unknown; cards?: unknown };
+    const tipo = typeof c.type === 'string' ? c.type.toUpperCase() : '';
+    if (tipo === 'BUTTONS' && Array.isArray(c.buttons) && c.buttons.length > 0) return true;
+    if (tipo === 'FOOTER') return true;
+    if (tipo === 'HEADER') {
+      const formato = typeof c.format === 'string' ? c.format.toUpperCase() : 'TEXT';
+      return formato !== 'TEXT';
+    }
+    return tipo === 'CAROUSEL' || (Array.isArray(c.cards) && c.cards.length > 0);
+  });
 }
 
 /**
