@@ -75,8 +75,8 @@ const duble = vi.hoisted(() => {
 
   function criarCadeia(tabela: string) {
     let colunas = "*";
-    let filtros: Array<(l: Linha) => boolean> = [];
-    let ordens: Array<{ col: string; asc: boolean; nullsFirst: boolean }> = [];
+    const filtros: Array<(l: Linha) => boolean> = [];
+    const ordens: Array<{ col: string; asc: boolean; nullsFirst: boolean }> = [];
     let de = 0;
     let ate: number | null = null;
     let patch: Linha | null = null;
