@@ -274,6 +274,7 @@
       "GET /api/v1/contacts/[id]/crm-summary",
       "GET /api/v1/contacts/[id]/empresa-da-prospeccao",
       "GET /api/v1/contacts/[id]/hierarquia-do-anuncio",
+      "GET /api/v1/contacts/[id]/para-a-agenda-do-celular",
       "GET /api/v1/contacts/[id]/person",
       "GET /api/v1/contacts/[id]/proposals",
       "GET /api/v1/contacts/[id]/roteiros",
@@ -306,6 +307,7 @@
       "POST /api/v1/contacts/duplicates/dismiss",
       "POST /api/v1/contacts/import",
       "POST /api/v1/contacts/import/agenda",
+      "POST /api/v1/contacts/para-a-agenda-do-celular",
       "POST /api/v1/tags/vocabulario"
     ],
     "conversas": [
@@ -1163,6 +1165,16 @@
           "nome": "corpoSchema",
           "origem": "local",
           "hash": "55d557991946c579"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/contacts/para-a-agenda-do-celular": {
+      "corpo": [
+        {
+          "nome": "corpoSchema",
+          "origem": "local",
+          "hash": "ee0a5869748c98cb"
         }
       ],
       "resposta": []
