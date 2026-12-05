@@ -1,5 +1,6 @@
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { protecaoAgendaPg } from "@/lib/agenda/protecao-followup";
+import { eventoDeMudancaDeFaixa } from "@/lib/automation/gatilho-de-faixa";
 import { calculaScore, type SinaisDoLead } from "@/lib/leads/score-formula";
 import { classifyRisk, resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
@@ -139,6 +140,45 @@ export async function recalculaScoreDoLead(
       calculado.band,
     ],
   );
+
+  // ── O ACONTECIMENTO: A FAIXA MUDOU (#5354) ────────────────────────────────
+  //
+  // O evento nasce AQUI, depois do upsert, por dois motivos que se completam:
+  // (1) a faixa anterior e a nova são as mesmas que o upsert acabou de
+  // comparar para mover `band_since` — uma fonte, não duas; (2) só se emite o
+  // que foi GRAVADO: se a escrita falhou, não houve mudança de faixa de
+  // verdade, e a regra não pode disparar sobre um fato que o banco não tem.
+  //
+  // Recálculo sem mudança NÃO emite — é o caso comum, e é o que separa "a
+  // faixa mudou" de "a nota foi recalculada". Na próxima chamada a faixa lida
+  // já é a nova, então a mesma faixa nunca é reemitida.
+  //
+  // Falha na emissão estoura, de propósito: o chamador (o turno, em
+  // `inbound-turn.ts`) já trata "nota é derivado, não derruba o turno" — e um
+  // `catch` mudo aqui viraria evento perdido sem rastro. Não há transação
+  // envolvendo as duas escritas porque o score já está coerente sozinho; o
+  // evento é consequência dele.
+  const evento = eventoDeMudancaDeFaixa({
+    leadId,
+    contactId: lead.contact_id,
+    bandAnterior: lead.band_anterior,
+    bandNova: calculado.band,
+    score: calculado.score,
+  });
+  if (evento) {
+    await db.query(
+      `insert into event_log (organization_id, event_type, entity_kind, entity_id, payload)
+       values ($1, $2, $3, $4, $5::jsonb)`,
+      [
+        organizationId,
+        evento.eventType,
+        evento.entityKind,
+        evento.entityId,
+        JSON.stringify(evento.payload),
+      ],
+    );
+  }
+
   return { leadId, gravou: true };
 }
 
