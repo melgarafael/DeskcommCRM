@@ -136,6 +136,12 @@ describe("avisosDeSaldoDaIa no baseline", () => {
        on conflict (id) do nothing`,
       [orgChave],
     );
+    // O insert não basta: a org nasce com o provedor padrão (anthropic) e o aviso de "padrão da
+    // organização" só vale para o provedor da org. Fixa a OpenAI depois de criada.
+    await pool.query(
+      `update organizations set settings = jsonb_set(settings, '{llm,provider}', '"openai"') where id = $1`,
+      [orgChave],
+    );
     await pool.query(
       `insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'c', '+5511900005319')`,
       [contatoChave, orgChave],
