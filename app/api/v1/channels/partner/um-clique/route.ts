@@ -45,7 +45,16 @@ export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
 
 const corpoSchema = z.discriminatedUnion("acao", [
-  z.object({ acao: z.literal("iniciar"), coexistencia: z.boolean() }).strict(),
+  z
+    .object({
+      acao: z.literal("iniciar"),
+      coexistencia: z.boolean(),
+      /** `true` = adicionar um número novo, sem concluir no número que já existe. */
+      adicionar: z.boolean().optional(),
+      /** Reconectar ESTA conexão (o cartão do número), não "a da organização". */
+      sessao_id: z.string().uuid().optional(),
+    })
+    .strict(),
   z
     .object({
       acao: z.literal("concluir"),
@@ -123,6 +132,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         coexistencia: corpo.coexistencia,
         marca: marca.nome,
         cor: marca.accent,
+        adicionar: corpo.adicionar === true,
+        sessaoId: corpo.sessao_id,
       });
       if (inicio.tipo === "pagina") return ok({ url: inicio.url }, { requestId, headers });
       auditarConexao(
