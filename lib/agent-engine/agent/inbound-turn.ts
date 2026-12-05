@@ -2606,6 +2606,47 @@ export async function deteccoesDeterministicasDoAssistido(
 }
 
 /**
+ * QUEM e QUAL execução deram origem a uma chamada de modelo do turno (#4664).
+ *
+ * Ponto ÚNICO do elo. A chamada principal da prévia (`agent_preview`) e a
+ * correção já passavam os dois campos; o fechamento (`checkpoint`) e os três
+ * auxiliares (`promise_semantic`, `stage_classifier`, `jailbreak_detect`)
+ * montavam o pedido à mão e deixavam `llm_calls.preview_run_id` NULO — o custo
+ * deles ficava fora da soma do run de `ai_agent_runs` e a aba "Execuções" não
+ * achava a chamada. `agentId` também faltava, e é ele que faz a chamada
+ * aparecer na tela do agente.
+ *
+ * O turno REAL continua sem elo de prévia (`previewRunId: null`): a chave dele
+ * é `job_id`. Herdar o run só quando existe prévia evita que um turno de
+ * WhatsApp se passe por teste em toda consulta que separa os dois.
+ */
+export interface RastroDaChamadaDoTurno {
+  tenantId: string;
+  leadId: string | null;
+  jobId?: string;
+  agentId: string | null;
+  previewRunId: string | null;
+}
+
+export function rastroDaChamadaDoTurno(entrada: {
+  tenantId: string;
+  leadId: string | null;
+  jobId?: string;
+  agentConfig: { agentId?: string | null } | null;
+  preview?: { runId?: string | null; agent?: { agentId?: string | null } | null } | null;
+}): RastroDaChamadaDoTurno {
+  return {
+    tenantId: entrada.tenantId,
+    leadId: entrada.leadId,
+    jobId: entrada.jobId,
+    // Na prévia o agente publicado pode vir pelo `preview.agent` (rascunho da
+    // versão em teste); o `agentConfig` é a mesma config quando ela existe.
+    agentId: entrada.agentConfig?.agentId ?? entrada.preview?.agent?.agentId ?? null,
+    previewRunId: entrada.preview?.runId ?? null,
+  };
+}
+
+/**
  * O NÚCLEO DO TURNO, SEMPRE SOB A ESCOLTA DO ORÇAMENTO.
  *
  * Esta função é o único ponto do produto por onde os três kinds de turno de
@@ -4561,7 +4602,15 @@ async function executarTurnoDoAgente(
         classifyPromise(
           pool,
           deps.llmCfg,
-          { tenantId, leadId: leadId || null, jobId: job?.id },
+          {
+            ...rastroDaChamadaDoTurno({
+              tenantId,
+              leadId: leadId || null,
+              jobId: job?.id,
+              agentConfig,
+              preview,
+            }),
+          },
           {
             candidate,
             commercialEvidence: evidenciasComerciais.ler(candidate),
@@ -7349,7 +7398,15 @@ async function executarTurnoDoAgente(
         ? classifyStage(
             pool,
             deps.llmCfg,
-            { tenantId, leadId: leadId || null, jobId: job?.id },
+            {
+              ...rastroDaChamadaDoTurno({
+                tenantId,
+                leadId: leadId || null,
+                jobId: job?.id,
+                agentConfig,
+                preview,
+              }),
+            },
             {
               context: effectiveContext,
               currentStage,
@@ -7367,7 +7424,15 @@ async function executarTurnoDoAgente(
         ? classifyJailbreak(
             pool,
             deps.llmCfg,
-            { tenantId, leadId: leadId || null, jobId: job?.id },
+            {
+              ...rastroDaChamadaDoTurno({
+                tenantId,
+                leadId: leadId || null,
+                jobId: job?.id,
+                agentConfig,
+                preview,
+              }),
+            },
             {
               message: skillSignal,
               // Knob ausente + organização ligando = roda com o modelo padrão dela,
@@ -7712,17 +7777,17 @@ async function executarTurnoDoAgente(
       pool,
       deps.llmCfg,
       {
-        tenantId,
-        leadId: leadId || null,
-        jobId: job?.id,
-        // De quem é esta execução. Vai para `llm_calls.agent_id` e é o que permite
-        // a aba "Execuções" da tela do agente mostrar o que ELE fez — antes ela
-        // lia `ai_agent_runs`, tabela que motor nenhum vivo escreve, e dizia
-        // "Nenhuma execução ainda" com o agente respondendo no WhatsApp.
-        agentId: agentConfig?.agentId ?? null,
-        // #4426: na prévia, o run que guarda a pergunta e a resposta do teste.
-        // É o que liga esta linha de custo ao texto que a aba "Execuções" mostra.
-        previewRunId: preview?.runId ?? null,
+        // De quem é esta execução e qual run da prévia a causou (#4664): um
+        // ponto único, para o turno, a correção e o fechamento não divergirem.
+        // `agentId` vai para `llm_calls.agent_id` (é o que a aba "Execuções" lê)
+        // e `previewRunId` é o elo com `ai_agent_runs` (#4426).
+        ...rastroDaChamadaDoTurno({
+          tenantId,
+          leadId: leadId || null,
+          jobId: job?.id,
+          agentConfig,
+          preview,
+        }),
         // O follow-up é o mesmo turno com o próprio ponto — e por isso com o
         // próprio binding (o seam o lê por `purpose`) e a própria linha de custo.
         // Literais no próprio `purpose:`, de propósito: é aqui que a cerca de
@@ -7919,11 +7984,13 @@ async function executarTurnoDoAgente(
         pool,
         deps.llmCfg,
         {
-          tenantId,
-          leadId: leadId || null,
-          jobId: job?.id,
-          agentId: agentConfig?.agentId ?? null,
-          previewRunId: preview?.runId ?? null,
+          ...rastroDaChamadaDoTurno({
+            tenantId,
+            leadId: leadId || null,
+            jobId: job?.id,
+            agentConfig,
+            preview,
+          }),
           purpose: preview ? 'agent_preview' : 'agent_turn',
           system,
           messages: [...openingMessages, ...turn.result.responseMessages, pedidoDeCorrecao],
@@ -8259,9 +8326,16 @@ async function executarTurnoDoAgente(
         pool,
         deps.llmCfg,
         {
-          tenantId,
-          leadId: leadId || null,
-          jobId: job?.id,
+          // O fechamento carrega o MESMO rastro da chamada principal: sem ele, a
+          // linha do checkpoint nasce com `preview_run_id` nulo e o custo dela
+          // fica fora da soma do run de `ai_agent_runs` (#4664).
+          ...rastroDaChamadaDoTurno({
+            tenantId,
+            leadId: leadId || null,
+            jobId: job?.id,
+            agentConfig,
+            preview,
+          }),
           purpose: 'checkpoint',
           ...(agentConfig !== null
             ? {
