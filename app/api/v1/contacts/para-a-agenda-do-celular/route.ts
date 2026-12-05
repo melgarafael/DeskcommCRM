@@ -26,6 +26,12 @@
  * está falando continua saindo pela ficha com `agent`
  * (`[id]/para-a-agenda-do-celular`). A tela só oferece o item de lote a quem já
  * vê "Exportar" (`podeExportar`), então as duas portas batem.
+ *
+ * ─── Mesmas fichas da lista ────────────────────────────────────────────────
+ *
+ * Só pessoa (`kind='person'`) e só ficha viva (`is_merged_into is null`), os
+ * filtros de `listContactsHandler` (`../_handler.ts`) — que o export herda. Sem
+ * eles, o id de um placeholder de grupo ou da lápide de uma fusão virava cartão.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -98,7 +104,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     .from("contacts")
     .select(COLUNAS)
     .in("id", corpo.data.ids)
-    .eq("organization_id", authz.org.orgId);
+    .eq("organization_id", authz.org.orgId)
+    .eq("kind", "person")
+    .is("is_merged_into", null);
 
   if (error) {
     return fail(
