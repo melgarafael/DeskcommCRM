@@ -164,12 +164,24 @@ export type BolhaDoPasso = { body: string; media?: MidiaDoPasso };
  * o texto é a legenda da primeira imagem e os demais arquivos vão sem corpo,
  * na ordem gravada, como o Inbox já faz.
  *
+ * `textoAntesDoAudio` é SÓ da Resposta rápida: o texto dela é conteúdo que o
+ * operador escreveu para o cliente ler. No passo de áudio do NÓ (mídia por URL,
+ * #2734) o texto é o que o editor exige e NÃO sai (#5475): continua uma bolha
+ * só, com o corpo como legenda que o envio de voz descarta, como antes.
+ *
  * Sem mídia nenhuma a lista é UMA bolha com o texto inteiro: o passo de texto
  * segue byte a byte como antes.
  */
-export function bolhasDoPasso(texto: string, midias: readonly MidiaDoPasso[] = []): BolhaDoPasso[] {
+export function bolhasDoPasso(
+  texto: string,
+  midias: readonly MidiaDoPasso[] = [],
+  textoAntesDoAudio = false,
+): BolhaDoPasso[] {
   if (midias.length === 0) return [{ body: texto }];
   const indiceDaLegenda = midias.findIndex((midia) => midia.type !== "audio");
+  if (indiceDaLegenda === -1 && !textoAntesDoAudio) {
+    return midias.map((media, indice) => ({ body: indice === 0 ? texto : "", media }));
+  }
   if (indiceDaLegenda === -1) {
     const textoEmBolhaPropria = texto.trim() === "" ? [] : [{ body: texto }];
     return [...textoEmBolhaPropria, ...midias.map((media) => ({ body: "", media }))];

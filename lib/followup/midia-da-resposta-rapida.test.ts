@@ -143,13 +143,19 @@ describe("bolhasDoPasso — o payload do envio", () => {
   });
 
   it("só áudio: o texto sai ANTES, em bolha própria — áudio não leva legenda (#3151)", () => {
-    expect(bolhasDoPasso("Segue o áudio", [soAudio])).toEqual([
+    expect(bolhasDoPasso("Segue o áudio", [soAudio], true)).toEqual([
       { body: "Segue o áudio" },
       { body: "", media: soAudio },
     ]);
   });
 
   it("só áudio e sem texto: uma bolha, a nota de voz", () => {
-    expect(bolhasDoPasso("", [soAudio])).toEqual([{ body: "", media: soAudio }]);
+    expect(bolhasDoPasso("", [soAudio], true)).toEqual([{ body: "", media: soAudio }]);
+  });
+
+  it("controle: áudio do NÓ (sem `textoAntesDoAudio`) continua UMA bolha — o texto do editor não sai (#5475)", () => {
+    expect(bolhasDoPasso("Texto que o editor exige", [soAudio])).toEqual([
+      { body: "Texto que o editor exige", media: soAudio },
+    ]);
   });
 });

@@ -1159,6 +1159,7 @@ async function runFlowDrivenTurn(
           // #4429, segunda metade — as OUTRAS redações do passo. `undefined` no
           // passo de uma redação só: o envio segue sem escolha, como antes.
           passo.tipo === 'texto' ? passo.variacoes : undefined,
+          passo.tipo === 'texto' && passo.textoAntesDoAudio === true,
         );
       } catch (err) {
         // #3813 — CORRIDA: o compromisso nasceu entre a leitura acima e o
@@ -1457,6 +1458,12 @@ type PassoSemIa =
        */
       midias?: readonly MidiaComLegenda[];
       /**
+       * #5277 — SÓ a Resposta rápida: o texto dela é conteúdo para o cliente e,
+       * com áudio (que não leva legenda), sai numa bolha própria antes da voz.
+       * Ausente no passo de áudio do NÓ, cujo texto não sai (#5475).
+       */
+      textoAntesDoAudio?: true;
+      /**
        * #4429 — as redações do MESMO passo na ordem da vez (a primeira é o
        * `body`). Presente só quando o passo tem mais de uma; ausente no passo de
        * uma redação e no job antigo, e aí a escolha do envio não tem por onde
@@ -1567,6 +1574,7 @@ async function resolveFlowSendBody(
           ? interpolarVoltaDoPayload(body, input.voltaIndex, input.voltaTotal, contexto)
           : '',
       midias: preparadas.midias,
+      textoAntesDoAudio: true,
     };
   }
   if (body !== undefined && body.length > 0) {
@@ -1768,6 +1776,8 @@ async function sendFixedOutbound(
    * ausente = passo de uma redação só e job antigo, byte a byte como antes.
    */
   variacoes?: readonly string[],
+  /** #5277 — ver `PassoSemIa.textoAntesDoAudio`. */
+  textoAntesDoAudio = false,
 ): Promise<EnvioFixoDesfecho> {
   const { tenantId, leadId, channelSessionId, conversationId } = target;
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: leadId });
@@ -1869,7 +1879,13 @@ async function sendFixedOutbound(
    * Imagem, vídeo e documento saem COM legenda — nesses o `body` chega ao
    * cliente e o caminho segue exatamente o de antes.
    */
-  const textoVaiAoCliente = midia === undefined || midia.type !== 'audio';
+  // As bolhas que o passo vai emitir (a mesma régua do envio, abaixo): o texto
+  // chega ao cliente se alguma bolha o leva fora de um áudio. Modelo aprovado
+  // nunca leva mídia.
+  const midiasDoEnvio = modelo === undefined ? (midias ?? []) : [];
+  const textoVaiAoCliente = bolhasDoPasso(body, midiasDoEnvio, textoAntesDoAudio).some(
+    (bolha) => bolha.body.trim() !== '' && bolha.media?.type !== 'audio',
+  );
   let corpo = body;
   if (variacoes !== undefined && textoVaiAoCliente) {
     const knobsDoNumero = await loadSpinningKnobs(pool, tenantId, channelSessionId, runLog);
@@ -1896,7 +1912,7 @@ async function sendFixedOutbound(
     channelSessionId,
     body: corpo,
     // #5475 — só o áudio troca a chave; nos demais a cadeia usa o `body` final.
-    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia }) }),
+    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasDoEnvio[0] }) }),
     optedOutThisTurn,
     crmDailyLimit: null,
     now: clock(),
@@ -1938,12 +1954,28 @@ async function sendFixedOutbound(
           // legenda da primeira que a aceita — áudio não aceita (#3151), então
           // uma resposta só de áudio leva o texto antes, em bolha própria.
           // Modelo aprovado nunca leva mídia: o corpo aprovado pelo canal manda.
-          const bolhas = bolhasDoPasso(corpoFinal, modelo === undefined ? (midias ?? []) : []);
+          const bolhas = bolhasDoPasso(corpoFinal, midiasDoEnvio, textoAntesDoAudio);
+          // Bolhas são mensagens físicas: entre elas, o throttle + jitter anti-ban
+          // da CONEXÃO (0499), a mesma régua do turno de entrada. Lido só quando há
+          // mais de uma — o texto puro não paga a ida ao banco.
+          const pausaEntreBolhas =
+            bolhas.length > 1
+              ? (await loadChannelKnobs(pool, tenantId, channelSessionId, runLog)).knobs
+              : null;
+          const dormir = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
           let ultimo: Awaited<ReturnType<typeof channel.send>> | undefined;
           for (let indice = 0; indice < bolhas.length; indice += 1) {
             const bolha = bolhas[indice]!;
+            if (indice > 0 && pausaEntreBolhas !== null) {
+              await dormir(
+                pausaEntreBolhas.throttleMs + Math.floor(Math.random() * pausaEntreBolhas.jitterMaxMs),
+              );
+            }
             ultimo = await channel.send({
-              tenantId, leadId, jobId: job.id, jobClaim: claimOfJob(job), seq: indice + 1, conversationId, body: bolha.body,
+              tenantId, leadId, jobId: job.id, jobClaim: claimOfJob(job), seq: indice + 1,
+              // #4370 — a fronteira do envio: a âncora `mensagem.seq` da saída configurável.
+              envioSeq: 1,
+              conversationId, body: bolha.body,
               ...(modelo !== undefined ? { template: modelo } : {}),
               // #2734/#5277 — a mídia da bolha: o `body` dela é a LEGENDA.
               ...(bolha.media !== undefined

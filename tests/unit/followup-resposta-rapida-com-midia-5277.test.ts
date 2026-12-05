@@ -148,6 +148,9 @@ function deps(arquivosNoStorage: readonly string[] = [CAMINHO_IMAGEM, CAMINHO_AU
   const assinador = vi.fn(async (caminho: string) =>
     arquivosNoStorage.includes(caminho) ? `https://storage.exemplo/${caminho}?assinado=1` : null,
   );
+  // A pausa anti-ban entre bolhas passa por `deps.sleep`: sem ela o teste
+  // dormiria de verdade o throttle + jitter do número.
+  const sleep = vi.fn(async (_ms: number) => undefined);
   const d = {
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     crmCfg: {},
@@ -156,8 +159,9 @@ function deps(arquivosNoStorage: readonly string[] = [CAMINHO_IMAGEM, CAMINHO_AU
     channel: () => ({ send }),
     completeFollowupTurn,
     assinadorDeMidiaDaResposta: assinador,
+    sleep,
   } as never;
-  return { d, send, completeFollowupTurn, assinador };
+  return { d, send, completeFollowupTurn, assinador, sleep };
 }
 
 function resultado(completeFollowupTurn: ReturnType<typeof vi.fn>): { kind: string; reason?: string } {
@@ -276,6 +280,49 @@ describe("#5277 — Resposta rápida escolhida no passo (modo Modelo)", () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[0]![0]).toMatchObject({ seq: 1, body: TEXTO, media: { type: "image" } });
     expect(send.mock.calls[1]![0]).toMatchObject({ seq: 2, body: "", media: { type: "audio" } });
+  });
+
+  it("entre as bolhas: a pausa anti-ban da conexão (throttle + jitter), e todas levam `envioSeq: 1` (#4370)", async () => {
+    const { d, send, sleep } = deps();
+    await criarHandler(d)(
+      job({ template_id: TEMPLATE }),
+      fakePool({
+        resposta: {
+          texto: TEXTO,
+          midias: [
+            { storage_path: CAMINHO_IMAGEM, media_mime: "image/png", media_size_bytes: 1234 },
+            { storage_path: CAMINHO_AUDIO, media_mime: "audio/ogg", media_size_bytes: 4321 },
+          ],
+        },
+        ultimoInboundHa: 2,
+      }),
+      { workerId: "w1" },
+    );
+
+    expect(send).toHaveBeenCalledTimes(2);
+    // Sem `channel_knobs` gravado vale o padrão do número: 1200 ms + até 800 de jitter.
+    expect(sleep).toHaveBeenCalledTimes(1);
+    const pausa = sleep.mock.calls[0]![0];
+    expect(pausa).toBeGreaterThanOrEqual(1200);
+    expect(pausa).toBeLessThan(2000);
+    expect(send.mock.calls.map((c) => (c[0] as Record<string, unknown>).envioSeq)).toEqual([1, 1]);
+  });
+
+  it("controle (#5475): o passo de ÁUDIO do nó, sem Resposta rápida, continua UMA bolha — o texto do editor não sai", async () => {
+    const { d, send, sleep } = deps();
+    await criarHandler(d)(
+      job({ fixed_body: "Texto que o editor exige", fixed_media_url: "https://cdn.exemplo.com/voz.ogg" }),
+      fakePool({ resposta: null, ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      seq: 1,
+      envioSeq: 1,
+      media: { url: "https://cdn.exemplo.com/voz.ogg", type: "audio" },
+    });
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   it("o arquivo sumiu do Storage: passo RECUSADO com motivo, sem envio — o texto não sai sozinho", async () => {
