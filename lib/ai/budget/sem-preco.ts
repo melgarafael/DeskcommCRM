@@ -33,7 +33,7 @@
 import { PONTO_TRANSCRICAO_DE_AUDIO } from "@/lib/ai/pontos/registro";
 import { ORIGENS_DA_TRANSCRICAO_POR_SERVICO } from "@/lib/messaging/media/transcription";
 
-/** Uma coluna da linha e a condição que a torna "sem preço legítimo". */
+/** Uma coluna da linha e a condição que faz a falta de preço CONTAR (não ser legítima). */
 export type TermoDeChamadaSemPreco =
   | { tipo: "neq"; coluna: "purpose"; valor: string }
   | { tipo: "is"; coluna: "origem_da_escolha"; valor: null }
@@ -48,7 +48,7 @@ export const TERMOS_DE_CHAMADA_SEM_PRECO: readonly TermoDeChamadaSemPreco[] = [
   { tipo: "neq", coluna: "purpose", valor: PONTO_TRANSCRICAO_DE_AUDIO },
   // Transcrição sem origem gravada: na dúvida, conta.
   { tipo: "is", coluna: "origem_da_escolha", valor: null },
-  // Transcrição por um serviço que cobra por conta própria, sem custo informado.
+  // Transcrição que NÃO foi feita por serviço que cobra por conta própria.
   {
     tipo: "not.in",
     coluna: "origem_da_escolha",
