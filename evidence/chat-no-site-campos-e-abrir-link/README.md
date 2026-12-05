@@ -5,9 +5,9 @@ real, num Chromium dirigido por Playwright, com as rotas `/api/v1/webchat/*` sim
 380×600 (tamanho do iframe). `antes-*` usa os dois arquivos da `upstream/main` (2929dcb122);
 `depois-*`, os desta branch.
 
-1. `*-1-coleta.png` — depois de "Aceitar e continuar"
-2. `*-2-foco.png` — com o foco no telefone
-3. `*-3-erro.png` — "Continuar" com nome e telefone obrigatórios vazios
+1. Depois de "Aceitar e continuar": `evidence/chat-no-site-campos-e-abrir-link/antes-1-coleta.png` e `evidence/chat-no-site-campos-e-abrir-link/depois-1-coleta.png`
+2. Com o foco no telefone: `evidence/chat-no-site-campos-e-abrir-link/antes-2-foco.png` e `evidence/chat-no-site-campos-e-abrir-link/depois-2-foco.png`
+3. "Continuar" com nome e telefone obrigatórios vazios: `evidence/chat-no-site-campos-e-abrir-link/antes-3-erro.png` e `evidence/chat-no-site-campos-e-abrir-link/depois-3-erro.png`
 
 Medida do campo nome por `getComputedStyle`, na tela 3:
 
