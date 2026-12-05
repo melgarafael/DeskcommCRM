@@ -22,6 +22,10 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   const venceEmDias = typeof config.vence_em_dias === "number" ? config.vence_em_dias : null;
   const prioridade = typeof config.prioridade === "string" ? config.prioridade : null;
   const atribuirA = atribuicao(config.atribuir_a);
+  // Opção POR REGRA (#5357), desligada por padrão: só o `true` explícito liga.
+  // Qualquer outro valor (ausente, `"true"` string, lixo de importação) mantém o
+  // comportamento antigo — criar a tarefa, mesmo que já exista uma pendente.
+  const anexarAPendente = config.anexar_a_pendente === true;
 
   const lead = ctx.context.lead as { id: string } | undefined;
   const contact = ctx.context.contact as { id: string } | undefined;
@@ -43,6 +47,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     contactId: contact?.id ?? null,
     descricao: `Regra: ${ctx.ruleName}`,
     origem: `automation:${ctx.ruleId}`,
+    anexarAoTarefaPendente: anexarAPendente,
     requestId: ctx.requestId,
   });
 
@@ -64,7 +69,13 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   return {
     type: "create_task",
     status: "success",
-    detail: { task_id: resultado.tarefa_id, assigned_to: resultado.assigned_to },
+    detail: {
+      task_id: resultado.tarefa_id,
+      assigned_to: resultado.assigned_to,
+      // `anexada` só aparece quando foi anexo: quem lê o resultado da regra
+      // precisa distinguir "criei" de "acrescentei à pendente" (#5357).
+      ...(resultado.anexada ? { anexada: true } : {}),
+    },
   };
 }
 

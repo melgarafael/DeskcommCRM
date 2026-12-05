@@ -112,6 +112,21 @@ export interface PedidoDeTarefa {
    * ocorrência de uma série solta é o caso legítimo de desligá-la.
    */
   alvoOpcional?: boolean;
+  /**
+   * ANEXAR À TAREFA PENDENTE DO MESMO NEGÓCIO (#5357) — opção POR REGRA,
+   * desligada por padrão.
+   *
+   * O defeito que isto conserta: um cliente parado recebia uma tarefa por
+   * origem (automação de lead parado, "ligar" do follow-up, outra da Central),
+   * e a fila ficava com o mesmo negócio repetido três vezes. Ligada, a segunda
+   * origem não cria linha nova: acrescenta o título e a origem DELA ao
+   * `description` da pendente que já existe.
+   *
+   * Desligada (o padrão) nada muda — é o comportamento que as regras de hoje
+   * conhecem, e virar o padrão sem pedido trocaria duplicata por anexo invisível
+   * em toda a base de uma vez.
+   */
+  anexarAoTarefaPendente?: boolean;
   /** Quem criou. A ocorrência herda o autor da série. */
   createdBy?: string | null;
   /** De onde veio: `automation:create_task`, `followup:internal_task`, … */
@@ -133,7 +148,12 @@ export interface PedidoDeTarefa {
 }
 
 export type ResultadoDaTarefa =
-  | { ok: true; tarefa_id: string; assigned_to: string | null }
+  /**
+   * `anexada` distingue "criei uma tarefa" de "acrescentei à que já existia"
+   * (#5357): o id devolvido é o da PENDENTE nos dois casos, e quem chama (a
+   * ação de automação) precisa poder dizer isso no `detail` sem adivinhar.
+   */
+  | { ok: true; tarefa_id: string; assigned_to: string | null; anexada?: boolean }
   | {
       ok: false;
       /**
@@ -316,6 +336,92 @@ export async function criarTarefaInterna(
       : pedido.venceEmDias !== undefined
         ? new Date(agora.getTime() + pedido.venceEmDias * 86_400_000).toISOString()
         : null;
+
+  // ═══ ANEXAR À PENDENTE EM VEZ DE CRIAR OUTRA (#5357) ═══
+  //
+  // A procura é pela tarefa `pending` do MESMO negócio — não pela mesma origem:
+  // o que atolava a fila era justamente a segunda origem abrindo a sua própria
+  // linha sobre o mesmo cliente. A mais próxima de vencer fica como dona do
+  // prazo (`due_date asc nulls last`) e o responsável atual é preservado: as
+  // duas decisões que a issue deixou abertas, resolvidas pelo lado que não
+  // reescreve o combinado que alguém já fez com o cliente.
+  //
+  // `status = 'pending'` com o filtro de organização em SQL: o pool não passa
+  // por RLS (mesma regra de todas as leituras deste arquivo).
+  if (pedido.anexarAoTarefaPendente && lead?.id) {
+    const pendente = await lerLinha<{ id: string; assigned_to: string | null }>(
+      db,
+      `select id, assigned_to
+         from crm_tasks
+        where organization_id = $1
+          and lead_id = $2
+          and status = 'pending'
+        order by due_date asc nulls last, created_at asc
+        limit 1`,
+      [pedido.organizationId, lead.id],
+    );
+
+    if (pendente) {
+      // A origem de CADA anexo fica no texto e na linha do tempo: sem isso o
+      // operador veria uma tarefa com três parágrafos e não saberia qual regra
+      // escreveu qual — o mesmo problema que a duplicata criava, só que dentro
+      // de uma linha só.
+      const anexo = `[${agora.toISOString().slice(0, 10)}] ${pedido.origem}: ${titulo}`;
+      try {
+        await db.query(
+          `update crm_tasks
+              set description = concat_ws(E'\n\n', nullif(btrim(description), ''), $3),
+                  updated_at = now()
+            where id = $1
+              and organization_id = $2`,
+          [pendente.id, pedido.organizationId, anexo],
+        );
+      } catch (err) {
+        return { ok: false, codigo: "falha", erro: mensagemDoErro(err) };
+      }
+
+      await audit({
+        action: "crm_task.updated",
+        resourceType: "crm_task",
+        resourceId: pendente.id,
+        organizationId: pedido.organizationId,
+        metadata: {
+          origem: pedido.origem,
+          anexada_a: pendente.id,
+          lead_id: lead.id,
+          contact_id: contactId,
+          assigned_to: pendente.assigned_to,
+          prioridade: pedido.prioridade,
+          vence_em_dias: pedido.venceEmDias ?? null,
+        },
+        ...(pedido.requestId ? { requestId: pedido.requestId } : {}),
+      });
+
+      await registraAtividadeDaTarefa(db, {
+        organizationId: pedido.organizationId,
+        tarefa: {
+          id: pendente.id,
+          title: titulo,
+          due_date: dueDate,
+          priority: pedido.prioridade,
+          lead_id: lead.id,
+          contact_id: contactId,
+        },
+        tipo: "task_attached",
+        origem: pedido.origem,
+        actor: { type: "webhook_source", id: pedido.origem },
+      });
+
+      // Sem push: nada foi atribuído a mais ninguém. Avisar "Nova tarefa" para
+      // uma linha que já estava na lista treinaria o time a ignorar o aviso.
+      return {
+        ok: true,
+        tarefa_id: pendente.id,
+        assigned_to: pendente.assigned_to,
+        anexada: true,
+      };
+    }
+  }
 
   // INSERT … RETURNING id: o `.insert().select("id").maybeSingle()` do
   // PostgREST devolvia a linha criada numa segunda ida (Prefer: return=

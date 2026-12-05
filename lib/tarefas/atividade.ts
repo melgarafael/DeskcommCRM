@@ -91,8 +91,13 @@ export async function registraAtividadeDaTarefa(
   args: {
     organizationId: string;
     tarefa: Pick<Tarefa, "id" | "title" | "due_date" | "priority" | "lead_id" | "contact_id">;
-    tipo: "task_created" | "task_completed";
+    tipo: "task_created" | "task_completed" | "task_attached";
     actor: Actor;
+    /**
+     * De onde veio o anexo (`automation:<regra>`, #5357). Vai no `payload`
+     * porque é ele que a timeline mostra como procedência daquela linha.
+     */
+    origem?: string;
   },
 ): Promise<{ ok: boolean; error?: string }> {
   // Sem negócio não há linha do tempo onde escrever: `crm_lead_activities.lead_id`
@@ -115,6 +120,9 @@ export async function registraAtividadeDaTarefa(
     payload: {
       due_date: args.tarefa.due_date,
       priority: args.tarefa.priority,
+      // Procedência do anexo (#5357): a linha do tempo mostra QUAL regra
+      // acrescentou isto à tarefa que já existia.
+      ...(args.origem ? { origem: args.origem } : {}),
     },
   });
 }
