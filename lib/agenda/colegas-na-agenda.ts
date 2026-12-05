@@ -22,7 +22,7 @@
  * jsonb é `fn_regra_dos_colegas_na_agenda`, e quem decide, no servidor, é
  * `fn_colegas_podem_mexer_na_agenda` — a função que as policies de
  * `calendar_appointments` e `crm_tasks` e os núcleos já consultam (migration
- * 9599). Esta cópia existe para a ROTA responder a mesma coisa ANTES de tentar
+ * 9650). Esta cópia existe para a ROTA responder a mesma coisa ANTES de tentar
  * gravar (a frase em português é dela) e para a tela mostrar o modo escolhido.
  * Se as duas divergirem, quem manda é o banco: a rota recusa a mais, nunca a
  * menos.

@@ -14,7 +14,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 /**
  * AGENDA DOS COLEGAS — a opção da migration 0343 (issue #978) e a terceira
- * posição por SETOR da #5304 (migration 9599).
+ * posição por SETOR da #5304 (migration 9650).
  *
  * Mora em Configurações › Tipos de agendamento, ao lado de "Clientes pela
  * agenda" e dos prazos da agenda: é a tela das regras de comportamento da
