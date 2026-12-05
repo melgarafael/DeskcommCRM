@@ -110,6 +110,15 @@ begin
           where d.classid = 'pg_class'::regclass
             and d.objid = c.oid
             and d.deptype = 'e')
+       -- Sequência de identity/serial acompanha a tabela no `alter table … owner`, e sozinha o
+       -- Postgres a recusa com 0A000 (`cannot change owner of sequence … linked to table`) ANTES de
+       -- checar privilégio: se a tabela dela foi recusada, mover a sequência abortaria a varredura.
+       and not exists (
+         select 1 from pg_depend d2
+          where d2.classid = 'pg_class'::regclass
+            and d2.objid = c.oid
+            and d2.refclassid = 'pg_class'::regclass
+            and d2.deptype in ('a', 'i'))
      order by c.relname
   loop
     begin

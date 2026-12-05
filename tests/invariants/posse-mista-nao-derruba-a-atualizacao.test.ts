@@ -162,6 +162,46 @@ describe("posse misturada de public não derruba a atualização (#5537)", () =>
     expect(linha).toBe(`${DONO_VELHO}|0`);
   });
 
+  it("tabela com identity recusada é contada, e a sequência dela não aborta a varredura", () => {
+    // O caminho `recusadas` com uma tabela que tem identity: o aplicador é membro do dono atual
+    // (passa o "must be owner") mas não pode dar a tabela ao alvo, então o `alter table` sai 42501.
+    // A sequência da identity, movida sozinha logo depois, o Postgres recusa com 0A000
+    // (`cannot change owner of sequence … linked to table`) ANTES de checar privilégio — e a
+    // handler só pega insufficient_privilege. Se a varredura tentar a sequência, a atualização cai.
+    const aplicador = "aplicador_5546";
+    const alheio = "alheio_5546";
+    const tabela = "identidade_recusada_5546";
+    sql(`
+      do $f$ begin
+        if not exists (select 1 from pg_roles where rolname = '${aplicador}') then
+          create role ${aplicador} nologin;
+        end if;
+        if not exists (select 1 from pg_roles where rolname = '${alheio}') then
+          create role ${alheio} nologin;
+        end if;
+      end $f$;
+      grant ${alheio} to ${aplicador};
+      grant create, usage on schema public to ${aplicador}, ${alheio};
+      grant execute on function public.fn_normalizar_posse_do_public(text) to ${aplicador};
+      drop table if exists public.${tabela};
+      create table public.${tabela} (id bigint generated always as identity primary key);
+      alter table public.${tabela} owner to ${alheio};
+    `);
+
+    let linha = "";
+    expect(() => {
+      linha = sql(`set role ${aplicador};
+                   select relacoes || '|' || recusadas
+                     from public.fn_normalizar_posse_do_public('${DONO_VELHO}');`);
+    }, "a varredura lançou: a sequência da identity foi tentada sozinha e o 0A000 abortou o DO").not.toThrow();
+    // `set role` imprime a etiqueta SET numa linha própria; o retorno é a última.
+    const [, recusadas] = (linha.split("\n").pop() ?? "").split("|");
+    expect(Number(recusadas)).toBeGreaterThanOrEqual(1);
+    expect(donoDe(tabela)).toBe(alheio);
+
+    sql(`drop table public.${tabela};`);
+  });
+
   it("o baseline CHAMA a varredura antes de reaplicar os módulos e de novo no fim", () => {
     // A varredura existir não basta: quem impede a falha em produção é a CHAMADA, e ela precisa
     // estar ANTES de `fn_reaplicar_modulos_instalados()` — é a provisionadora desse passo que faz
