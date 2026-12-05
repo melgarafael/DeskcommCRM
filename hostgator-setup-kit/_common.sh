@@ -642,8 +642,48 @@ sincronizar_signup_mode_do_gotrue() {
 # kit, `SITE_URL` + caminho, que o próprio kit gravou antes do #2587: esse é
 # reescrito para a base nova, e é assim que quem já instalou recebe o conserto.
 BASE_INTERNA_DO_APP="http://app:3000"
-gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP>
-  local env_sb="$1" base="${2:-}" site chave caminho valor atual
+
+# ── O IDIOMA do assunto dos e-mails de acesso (#4302) ──────────────────────
+#
+# O CORPO do molde já sai no idioma da instalação: quem o serve é o app
+# (`/email-templates/...`), que lê `APP_LOCALE`. O ASSUNTO, não: o GoTrue o lê
+# de `GOTRUE_MAILER_SUBJECTS_*`, e quem grava essa chave é este kit. Enquanto
+# ela era português fixo, uma instalação em espanhol recebia « Confirma tu
+# correo » no corpo e « Confirme seu e-mail » na caixa de entrada — meio e-mail
+# traduzido, que é o defeito relatado na issue.
+idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
+  local env_app="${1:-${PROJECT_DIR:-$PWD}/.env}" valor
+  valor="$(valor_do_env "$env_app" APP_LOCALE)"
+  case "$valor" in
+    es|es-*) printf 'es' ;;
+    2)       printf 'es' ;;
+    *)       printf 'pt-BR' ;;
+  esac
+}
+
+# A frase LITERAL de cada idioma — nunca um molde com variável. Chave que falta
+# no dicionário cai no português em silêncio, e é assim que o espanhol vira
+# português; por isso cada idioma tem a sua linha, e o texto é o mesmo título
+# do molde no dicionário da interface (`lib/i18n/dicionario.ts`), cobrado por
+# `tests/unit/email-do-sistema-segue-o-idioma.test.ts`.
+assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recovery> <idioma> [marca]
+  local modelo="$1" idioma="$2" marca="${3:-}" frase
+  case "$modelo:$idioma" in
+    confirmation:es) frase="Confirma tu correo" ;;
+    confirmation:*)  frase="Confirme seu e-mail" ;;
+    recovery:es)     frase="Restablecer tu contraseña" ;;
+    recovery:*)      frase="Redefinir sua senha" ;;
+    *) return 1 ;;
+  esac
+  if [ -n "${marca//[[:space:]]/}" ]; then
+    printf '%s — %s' "$frase" "$marca"
+  else
+    printf '%s' "$frase"
+  fi
+}
+
+gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP> [.env do app]
+  local env_sb="$1" base="${2:-}" env_app="${3:-${PROJECT_DIR:-$PWD}/.env}" site chave caminho valor atual idioma modelo semente semente_pt
   [ -f "$env_sb" ] || return 0
   case "$base" in https://?*|"$BASE_INTERNA_DO_APP") base="${base%/}" ;; *) return 0 ;; esac
   site="$(valor_do_env "$env_sb" SITE_URL)"; site="${site%/}"
@@ -673,15 +713,29 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # produto vazaria nos e-mails dele. O texto é o título do molde
   # (`lib/email/templates/acesso-gotrue.ts`). Valor já presente manda, como no
   # molde: o assunto que o operador escreveu fica.
+  #
+  # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
+  # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
+  # presente manda" é a semente que este próprio kit gravou em português antes
+  # deste conserto: numa instalação hoje em espanhol ela é reescrita, e o que o
+  # operador digitou (qualquer outro texto) continua intocado.
+  idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
-    [ -z "$(valor_do_env "$env_sb" "$chave")" ] || continue
-    valor="${!chave:-}"
-    if [ -z "$valor" ]; then
-      case "$chave" in
-        *CONFIRMATION) valor="Confirme seu e-mail" ;;
-        *) valor="Redefinir sua senha" ;;
-      esac
+    case "$chave" in
+      *CONFIRMATION) modelo=confirmation ;;
+      *)             modelo=recovery ;;
+    esac
+    semente="$(assunto_do_email_de_acesso "$modelo" "$idioma")"
+    semente_pt="$(assunto_do_email_de_acesso "$modelo" pt-BR)"
+    atual="$(valor_do_env "$env_sb" "$chave")"
+    if [ -n "$atual" ]; then
+      if [ "$idioma" = "es" ] && [ "$atual" = "$semente_pt" ]; then
+        set_env_var "$env_sb" "$chave" "$semente"
+      fi
+      continue
     fi
+    valor="${!chave:-}"
+    [ -n "$valor" ] || valor="$semente"
     set_env_var "$env_sb" "$chave" "$valor"
   done
   return 0
@@ -781,7 +835,7 @@ atualizar_supabase_single_server() {
   # #2109 — no corpo desta função, e não numa linha do update.sh, pelo mesmo
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
-  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP"
+  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
   dc_supabase up -d --wait || return 1
   # #1653 — a sincronização do modo de cadastro mora AQUI, no corpo desta
   # função, e não numa linha do update.sh. Na atualização que traz este
