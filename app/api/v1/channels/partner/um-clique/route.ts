@@ -128,12 +128,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     if (corpo.acao === "iniciar") {
       const marca = await marcaDaSaida(orgId);
+      // `adicionar`/`sessaoId` só viajam quando pedidos: a rota já é consumida
+      // por telas e testes que comparam o objeto de opções inteiro, e uma
+      // chave nova com `false`/`undefined` mudaria o contrato sem necessidade.
       const inicio = await iniciarConexaoUmClique(admin, ctx, {
         coexistencia: corpo.coexistencia,
         marca: marca.nome,
         cor: marca.accent,
-        adicionar: corpo.adicionar === true,
-        sessaoId: corpo.sessao_id,
+        ...(corpo.adicionar === true ? { adicionar: true } : {}),
+        ...(corpo.sessao_id ? { sessaoId: corpo.sessao_id } : {}),
       });
       if (inicio.tipo === "pagina") return ok({ url: inicio.url }, { requestId, headers });
       auditarConexao(

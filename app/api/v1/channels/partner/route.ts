@@ -31,6 +31,7 @@ import { audit } from "@/lib/audit";
 import { umCliqueDisponivel } from "@/lib/channels/conexao-um-clique";
 import {
   PARTNER_CHANNEL_LABEL,
+  findPartnerSession,
   findPartnerSessionByAccount,
   listPartnerSessions,
   partnerEndpoint,
@@ -155,7 +156,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // A conexão é a DESTE número, não "a da organização": com dois números, a
   // busca por organização é ambígua — e era ela que fazia o segundo número
   // sobrescrever o primeiro (a linha existente era atualizada com a conta nova).
-  const existente = await findPartnerSessionByAccount(admin, orgId, parsed.data.account_id.trim());
+  // A exceção é a linha antiga que ainda não tem conta do provedor gravada: ela
+  // É a "conexão da organização" de antes, e adotá-la evita uma segunda linha
+  // com o mesmo número na primeira gravação.
+  const contaDoCorpo = parsed.data.account_id.trim();
+  const porConta = await findPartnerSessionByAccount(admin, orgId, contaDoCorpo);
+  const principal = porConta ? null : await findPartnerSession(admin, orgId);
+  const existente = porConta ?? (principal && !principal.accountId ? principal : null);
   // A conexão por um clique fala pela conta da INSTALAÇÃO, e o número está na
   // fatura dela: gravar uma chave própria por cima deixaria esse número e o
   // webhook dele órfãos lá. Excluir a conexão primeiro desfaz os dois.

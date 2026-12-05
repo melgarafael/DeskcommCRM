@@ -213,8 +213,9 @@ export function CanalParceiroClient() {
           // Sem sessão alvo e com número já conectado, o clique ADICIONA: o
           // perfil do número que já existe está ocupado, e o provedor aceita um
           // WhatsApp por perfil. Sem isso, o "adicionar" voltava concluído no
-          // número antigo.
-          adicionar: !sessaoId && (estado?.connected ?? false),
+          // número antigo. A chave só vai quando é `true` — a rota é consumida
+          // por telas e testes que comparam o corpo inteiro.
+          ...(!sessaoId && (estado?.connected ?? false) ? { adicionar: true } : {}),
           ...(sessaoId ? { sessao_id: sessaoId } : {}),
         },
       );
@@ -264,19 +265,19 @@ export function CanalParceiroClient() {
   const conexoes: ConexaoDoParceiro[] =
     estado?.connections && estado.connections.length > 0
       ? estado.connections
-      : conectado && estado?.channel_session_id
+      : conectado
         ? [
             {
-              channel_session_id: estado.channel_session_id,
-              account_id: estado.account_id,
-              phone_number: estado.phone_number,
-              display_name: estado.display_name,
-              status: estado.status,
-              status_reason: estado.status_reason,
-              has_api_key: estado.has_api_key,
-              pela_instalacao: estado.pela_instalacao ?? false,
-              webhook_url: estado.webhook_url,
-              webhook_automatico: estado.webhook_automatico ?? false,
+              channel_session_id: estado?.channel_session_id ?? "",
+              account_id: estado?.account_id ?? null,
+              phone_number: estado?.phone_number ?? null,
+              display_name: estado?.display_name ?? t("Número conectado"),
+              status: estado?.status ?? null,
+              status_reason: estado?.status_reason,
+              has_api_key: estado?.has_api_key ?? false,
+              pela_instalacao: estado?.pela_instalacao ?? false,
+              webhook_url: estado?.webhook_url ?? null,
+              webhook_automatico: estado?.webhook_automatico ?? false,
             },
           ]
         : [];
@@ -330,13 +331,20 @@ export function CanalParceiroClient() {
             <div className="empty:hidden">
               <DefeitoDoNumero status={c.status} motivo={c.status_reason} />
             </div>
-            <ChannelAiAccess channelId={c.channel_session_id} />
-            <FunilDeEntradaDoNumero channelId={c.channel_session_id} />
-            <RenomearConexao
-              channelId={c.channel_session_id}
-              currentName={c.display_name}
-              onSaved={carregar}
-            />
+            {/* Sem `channel_session_id` (instalação antiga respondendo só a
+                conexão principal), o cartão mostra o número mas não as ações
+                que precisam do id. */}
+            {c.channel_session_id ? (
+              <>
+                <ChannelAiAccess channelId={c.channel_session_id} />
+                <FunilDeEntradaDoNumero channelId={c.channel_session_id} />
+                <RenomearConexao
+                  channelId={c.channel_session_id}
+                  currentName={c.display_name}
+                  onSaved={carregar}
+                />
+              </>
+            ) : null}
           </div>
         ))}
         {concluindo && (

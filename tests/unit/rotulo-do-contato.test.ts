@@ -227,6 +227,13 @@ describe("a sétima cópia não nasce", () => {
       motivo: "nome do CANAL conectado",
     },
     {
+      arquivo: "components/connections/CanalParceiroClient.tsx",
+      // Reserva para instalação que ainda responde só a conexão principal, sem
+      // a lista `connections`: o cartão é montado dela. Mesmo nome de CANAL.
+      trecho: 'estado?.display_name ?? t("Número conectado")',
+      motivo: "nome do CANAL conectado, na reserva sem lista",
+    },
+    {
       arquivo: "components/connections/RedesSociaisClient.tsx",
       trecho: "{orfao.display_name ?? orfao.account_id}",
       motivo: "rótulo do CANAL órfão (channel_sessions), não de contato",
