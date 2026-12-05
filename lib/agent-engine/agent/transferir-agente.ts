@@ -48,12 +48,15 @@
  * A passagem grava também `active_agent_transfer_at`, com o MESMO `now()` de
  * `active_agent_set_at`. Enquanto os dois carimbos forem iguais, a passagem está
  * PENDENTE e o turno a trata como mais forte que o sticky comum: uma intenção
- * diferente, com confiança acima do mínimo, NÃO desfaz a passagem — o turno
- * seguinte é de quem recebeu a conversa. O primeiro turno roteado reescreve
- * `active_agent_set_at` (`inbound-turn.ts`) e consome a marca; do segundo turno
- * em diante vale a régua de sempre, e o roteador volta a corrigir roteamento.
- * É o "vale até a primeira mensagem de outro assunto" que a issue pediu, sem
- * perder quem foi escolhido de propósito.
+ * diferente, com confiança acima do mínimo, NÃO desfaz a passagem. O turno só
+ * reescreve `active_agent_set_at` quando o agente EFETIVO muda
+ * (`gravarAgenteDoTurno`, em `aderencia-da-conversa.ts`): enquanto quem recebeu
+ * a conversa segue atendendo, os dois carimbos ficam iguais e a passagem vale
+ * no turno seguinte, e no outro. Ela só cai quando alguém a desfaz de propósito:
+ * outra passagem explícita, um humano assumindo (`human-handoff.ts` zera os
+ * dois), ou o destino deixando de responder (pausado, sem versão publicada,
+ * fora do roteador) — aí o agente muda, o carimbo é reescrito e a marca se
+ * consome.
  *
  * A fronteira entre números é "membro do roteador ativo deste número": o turno
  * carrega o membro pelo id, sem olhar em que número ele está publicado, então
