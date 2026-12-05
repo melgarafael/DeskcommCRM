@@ -1,5 +1,5 @@
 ---
-impacto: capacidade_nova
+impacto: exige_acao
 secao: adicionado
 titulo: Provedor personalizado ganha "Este modelo enxerga imagens" por modelo
 ---
@@ -33,6 +33,17 @@ sem binding de visão, e o aviso da Central deixa de mandar a pessoa "escolher u
 modelo do catálogo" — num gateway próprio, o caminho é o interruptor.
 
 Nenhuma migration foi necessária: a marca mora no jsonb `settings.llm` que já
-existe, e a escrita não altera o modelo padrão nem os pontos.
+existe. Ligar ou desligar o interruptor não altera o modelo padrão nem os
+pontos, mas o motor passa a ler só essa marca para o provedor personalizado —
+veja o aviso abaixo.
 
 Contribuição de @webtecnica, a partir da issue #5523.
+
+## Requer atenção
+
+Se você gravou à mão, no banco, uma linha em `ai_models` com `provider = custom`
+e `supports_vision = true` para o provedor personalizado ler fotos (o contorno
+descrito na #5523), essa linha deixa de valer nesta versão: a marca agora é da
+organização. Depois de atualizar, abra **Agente de IA → Provedores** e ligue
+**"Este modelo enxerga imagens"** no modelo. Até lá, as fotos não são lidas e a
+Central avisa.
