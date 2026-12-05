@@ -34,7 +34,8 @@ import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { CHANNEL_PROVIDER_WACALLS } from "./capabilities";
 import {
   PARTNER_CHANNEL_LABEL,
-  findPartnerSession,
+  findPartnerSessionByAccount,
+  listPartnerSessions,
   registrarNoWebhookDaInstalacao,
   savePartnerSession,
   segredoAtualDoWebhook,
@@ -45,6 +46,7 @@ import {
   ID_DO_PROVEDOR,
   contaConectadaNoPerfil,
   garantirPerfil,
+  garantirPerfilLivre,
   motivoDaVolta,
   urlDaPaginaDeConexao,
   whatsappDoPerfil,
@@ -210,24 +212,74 @@ export type InicioDaConexao =
   { tipo: "pagina"; url: string } | ({ tipo: "concluida" } & ConexaoConcluida);
 
 /**
+ * A conexão alvo do clique: a sessão escolhida (`sessaoId`), a principal da
+ * organização, ou nenhuma — quando a pessoa está ADICIONANDO um número.
+ *
+ * `adicionar` não é detalhe de tela: sem ele, o segundo número era resolvido
+ * contra a MESMA sessão do primeiro (`garantirPerfil` devolvia o perfil da
+ * organização, `whatsappDoPerfil` achava o número que já estava lá e a conexão
+ * "concluía" naquele número) — o operador pedia um número novo e recebia o
+ * antigo. Adicionar é, por definição, sem sessão alvo.
+ */
+async function sessaoAlvo(
+  admin: SupabaseClient,
+  ctx: ContextoDaConexao,
+  opcoes: { adicionar?: boolean; sessaoId?: string },
+): Promise<PartnerSession | null> {
+  if (opcoes.adicionar) return null;
+  const sessoes = await listPartnerSessions(admin, ctx.organizationId);
+  const ativas = sessoes.filter((s) => !s.archivedAt);
+  if (opcoes.sessaoId) {
+    const escolhida = ativas.find((s) => s.id === opcoes.sessaoId);
+    if (!escolhida) {
+      throw new ErroDaConexaoUmClique(
+        "Esta conexão não existe mais nesta organização. Atualize a tela e tente de novo.",
+        404,
+        "not_found",
+      );
+    }
+    return escolhida;
+  }
+  return ativas[0] ?? sessoes[0] ?? null;
+}
+
+/**
  * Começa a conexão: devolve a página de cadastro do provedor — ou, quando o
- * perfil já tem o número, conclui na hora.
+ * perfil da conexão já tem o número, conclui na hora.
+ *
+ * `adicionar` pede um perfil LIVRE (o provedor aceita um WhatsApp por perfil) e
+ * nunca conclui com o número de outra conexão; `sessaoId` reconecta UMA
+ * conexão específica, que é o que permite ter duas e mexer em cada uma.
  */
 export async function iniciarConexaoUmClique(
   admin: SupabaseClient,
   ctx: ContextoDaConexao,
-  opcoes: { coexistencia: boolean; marca: string; cor: string | null },
+  opcoes: {
+    coexistencia: boolean;
+    marca: string;
+    cor: string | null;
+    adicionar?: boolean;
+    sessaoId?: string;
+  },
 ): Promise<InicioDaConexao> {
   const chave = await chaveOuRecusa();
-  const existente = await findPartnerSession(admin, ctx.organizationId);
+  const existente = await sessaoAlvo(admin, ctx, opcoes);
   recusarSeHaChavePropria(existente);
   await conferirVagaDoPlano(admin, ctx, existente);
-  const profileId = await garantirPerfil(chave, {
-    id: ctx.organizationId,
-    nome: ctx.organizationNome,
-    marca: await marcaDaInstalacaoParaOProvedor(),
-    perfilGravado: existente?.profileId ?? null,
-  });
+  const marca = await marcaDaInstalacaoParaOProvedor();
+  const profileId =
+    opcoes.adicionar === true
+      ? await garantirPerfilLivre(chave, {
+          id: ctx.organizationId,
+          nome: ctx.organizationNome,
+          marca,
+        })
+      : await garantirPerfil(chave, {
+          id: ctx.organizationId,
+          nome: ctx.organizationNome,
+          marca,
+          perfilGravado: existente?.profileId ?? null,
+        });
   const jaNoPerfil = await whatsappDoPerfil(chave, profileId);
   if (jaNoPerfil) {
     return {
@@ -292,7 +344,10 @@ export async function concluirConexaoUmClique(
       "O provedor não confirmou este número no perfil da organização. Conecte de novo.",
     );
   }
-  const existente = await findPartnerSession(admin, ctx.organizationId);
+  // A conexão é a DESTE número: com dois na mesma organização, procurar "a
+  // sessão da organização" devolveria a do primeiro e a volta sobrescreveria
+  // o Comercial com o Suporte. Sem sessão para esta conta, é conexão nova.
+  const existente = await findPartnerSessionByAccount(admin, ctx.organizationId, volta.accountId);
   recusarSeHaChavePropria(existente);
   return gravarConexao(admin, ctx, chave, estado.profileId, conta, existente);
 }

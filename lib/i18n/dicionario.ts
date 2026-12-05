@@ -23060,6 +23060,12 @@ export const DICIONARIO: Traducoes = {
   "Continua funcionando no celular. A Meta mostra um QR para escanear com o app.": { es: "Sigue funcionando en el celular. Meta muestra un QR para escanear con la app." },
   "Número novo, ou que já está na API oficial": { es: "Número nuevo, o que ya está en la API oficial" },
   "Só pelo CRM, sem o app no celular.": { es: "Solo por el CRM, sin la app en el celular." },
+  "Adicionar número": {
+    es: "Agregar número",
+  },
+  "Uma conta diferente da que já está conectada vira um número NOVO: a conexão atual continua com o histórico dela.": {
+    es: "Una cuenta distinta de la que ya está conectada se convierte en un número NUEVO: la conexión actual conserva su historial.",
+  },
   "Reconectar meu WhatsApp": { es: "Reconectar mi WhatsApp" },
   "Conectar meu WhatsApp": { es: "Conectar mi WhatsApp" },
   "Já tenho conta no": { es: "Ya tengo cuenta en" },
