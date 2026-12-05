@@ -96,16 +96,39 @@ function tituloDoAviso(canal: CanalLido, idioma: Idioma): string {
  * Em rede social a lista é de contas, e mandar "autorizar números" mandaria
  * procurar um campo que aquela conexão não tem.
  */
-const corpoDoAviso = (idioma: Idioma, social: boolean): string =>
-  social
+function corpoDoAviso(canal: CanalLido | undefined, idioma: Idioma): string {
+  const social = ehCanalSocial(canal);
+  // #4909: o corpo nomeia o canal, como o título. É aqui que está a INSTRUÇÃO —
+  // e, com dois canais, "este canal" manda a pessoa para o principal, que
+  // responde normalmente. Sem nome gravado, a frase de antes continua valendo.
+  const nome = canal === undefined ? null : nomeDoCanal(canal);
+  if (social) {
+    return nome === null
+      ? traduzir(
+          "Este canal está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize as contas de teste ou abra o canal ao público.",
+          idioma,
+        )
+      : preencher(
+          traduzir(
+            "O canal «{canal}» está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize as contas de teste ou abra o canal ao público.",
+            idioma,
+          ),
+          { canal: nome },
+        );
+  }
+  return nome === null
     ? traduzir(
-        "Este canal está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize as contas de teste ou abra o canal ao público.",
-        idioma,
-      )
-    : traduzir(
         "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize os números de teste ou abra o canal ao público.",
         idioma,
+      )
+    : preencher(
+        traduzir(
+          "O canal «{canal}» está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize os números de teste ou abra o canal ao público.",
+          idioma,
+        ),
+        { canal: nome },
       );
+}
 
 const MOTIVO_LEGIVEL: Record<MotivoDaResolucao, string> = {
   ganhou_numero: "o canal ganhou número autorizado",
@@ -182,6 +205,7 @@ async function handle(req: NextRequest): Promise<Response> {
     motivo: MotivoDaResolucao,
     canal?: CanalLido,
   ): Promise<void> => {
+    // O motivo legível segue a mesma regra de lista do corpo (número × conta).
     const social = ehCanalSocial(canal);
     const idioma = await idiomaDoAviso(admin, aviso.organization_id, idiomas);
     const { data } = await admin
@@ -189,7 +213,7 @@ async function handle(req: NextRequest): Promise<Response> {
       .update({
         status: "resolved",
         body:
-          `${corpoDoAviso(idioma, social)}\n\n` +
+          `${corpoDoAviso(canal, idioma)}\n\n` +
           preencher(traduzir("Resolvido pelo sistema: {motivo}.", idioma), {
             motivo: traduzir(motivoLegivel(motivo, social), idioma),
           }),
@@ -226,7 +250,7 @@ async function handle(req: NextRequest): Promise<Response> {
         severity: "warn",
         title: tituloDoAviso(canal, idioma),
         body:
-          `${corpoDoAviso(idioma, ehCanalSocial(canal))}\n\n` +
+          `${corpoDoAviso(canal, idioma)}\n\n` +
           preencher(traduzir("Assim há {dias} dia(s).", idioma), { dias: desfecho.diasMudo }),
         ref_kind: "channel_session",
         ref_id: canal.id,
