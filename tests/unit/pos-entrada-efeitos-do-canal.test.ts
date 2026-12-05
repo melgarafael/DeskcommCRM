@@ -183,8 +183,11 @@ const admin = {
        * resposta inventada para as vizinhas mudaria o que os outros casos veem.
        */
       select(_colunas: string, _opcoes?: unknown) {
+        /** Os filtros DESTA consulta, para o dublê responder o que foi perguntado. */
+        const filtros: Array<[string, unknown]> = [];
         const consulta = {
           eq(coluna: string, valor: unknown) {
+            filtros.push([coluna, valor]);
             if (tabela === "messages") filtrosDeMessages.push([coluna, valor]);
             if (tabela === "crm_leads") filtrosDeLeads.push([coluna, valor]);
             if (tabela === "demandas") filtrosDeDemandas.push([coluna, valor]);
@@ -201,6 +204,13 @@ const admin = {
               return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
             }
             if (tabela !== "messages") return { data: null, count: null, error: null };
+            // A pergunta por UMA mensagem (`external_id`) não é a pergunta pelo
+            // histórico do contato: o `historicoDoContato` responde a segunda.
+            // Quem pergunta pelo `external_id` é o dedup da reentrega (#5219),
+            // e aqui a resposta honesta é "esta mensagem ainda não existe".
+            if (filtros.some(([coluna]) => coluna === "external_id")) {
+              return { data: null, count: null, error: null };
+            }
             sequencia.push("select:messages");
             return {
               data: historicoDoContato.id ? { id: historicoDoContato.id } : null,
