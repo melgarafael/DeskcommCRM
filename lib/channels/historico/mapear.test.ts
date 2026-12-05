@@ -5,7 +5,7 @@
  * vem como `@lid`, a linha nasce `false_<lid>@lid_<mensagem>`; o acervo pode
  * entregar a MESMA mensagem como `false_<telefone>@c.us_<mensagem>`. A
  * importação só reconhece a duplicata se a lista de candidatos contiver a forma
- * `@lid` do contato — e só quando o `contact_phones.wa_lid` é conhecido.
+ * `@lid` do contato — e só quando um lid do contato é conhecido.
  *
  * O que estes casos provam:
  *
@@ -37,7 +37,7 @@ function entrada(id: string, extra: Partial<WahaPayload> = {}): WahaPayload {
 
 describe("candidatosDeExternalId", () => {
   it("com o lid do contato, a entrada ganha a forma @lid que o ao vivo grava", () => {
-    const lista = candidatosDeExternalId(entrada(`false_${TEL}_${MSG}`), { lidDoContato: LID });
+    const lista = candidatosDeExternalId(entrada(`false_${TEL}_${MSG}`), { lidsDoContato: [LID] });
 
     expect(lista).toEqual([
       `false_${TEL}_${MSG}`,
@@ -47,21 +47,30 @@ describe("candidatosDeExternalId", () => {
     ]);
   });
 
+  it("principal e extra com lids diferentes: um candidato @lid por lid, sem repetir", () => {
+    const EXTRA = "999999999999999";
+    const lista = candidatosDeExternalId(entrada(`false_${TEL}_${MSG}`), {
+      lidsDoContato: [LID, `${EXTRA}@lid`, LID, " "],
+    });
+
+    expect(lista.filter((c) => c.includes("@lid"))).toEqual([`false_${LID}@lid_${MSG}`, `false_${EXTRA}@lid_${MSG}`]);
+  });
+
   it("sem lid conhecido, a lista é exatamente a de hoje e não tem @lid", () => {
     const semOpcoes = candidatosDeExternalId(entrada(`false_${TEL}_${MSG}`));
-    const comLidNulo = candidatosDeExternalId(entrada(`false_${TEL}_${MSG}`), {
-      lidDoContato: null,
+    const comListaVazia = candidatosDeExternalId(entrada(`false_${TEL}_${MSG}`), {
+      lidsDoContato: [],
     });
 
     expect(semOpcoes).toEqual([`false_${TEL}_${MSG}`, `false_5511900000001@c.us_${MSG}`, MSG]);
-    expect(comLidNulo).toEqual(semOpcoes);
+    expect(comListaVazia).toEqual(semOpcoes);
     expect(semOpcoes.some((c) => c.includes("@lid"))).toBe(false);
   });
 
   it("acervo (@c.us) e ao vivo (@lid) da mesma mensagem compartilham o mesmo bare", () => {
     const doAcervo = `false_511900000001@c.us_${MSG}`;
     const doAoVivo = `false_${LID}@lid_${MSG}`;
-    const lista = candidatosDeExternalId(entrada(doAcervo), { lidDoContato: LID });
+    const lista = candidatosDeExternalId(entrada(doAcervo), { lidsDoContato: [LID] });
 
     expect(bareWaMessageId(doAcervo)).toBe(MSG);
     expect(bareWaMessageId(doAoVivo)).toBe(MSG);
@@ -77,7 +86,7 @@ describe("candidatosDeExternalId", () => {
   it("id de grupo com 4º segmento não vira candidato @lid cortado no participante", () => {
     const doGrupo = `false_120363000000000001@g.us_${MSG}_5511900000009@s.whatsapp.net`;
     const lista = candidatosDeExternalId(entrada(doGrupo, { from: "120363000000000001@g.us" }), {
-      lidDoContato: LID,
+      lidsDoContato: [LID],
     });
 
     // A cauda do id de grupo é o participante, não a mensagem: por isso o
@@ -89,7 +98,7 @@ describe("candidatosDeExternalId", () => {
 
   it("saída não ganha variante @lid (o lid é do chat de entrada do contato)", () => {
     const lista = candidatosDeExternalId(entrada(`true_${TEL}_${MSG}`, { fromMe: true }), {
-      lidDoContato: LID,
+      lidsDoContato: [LID],
     });
 
     expect(lista).toEqual([MSG, `true_${TEL}_${MSG}`]);

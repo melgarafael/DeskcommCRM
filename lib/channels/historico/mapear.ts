@@ -97,15 +97,15 @@ export function mapearMensagemDoAcervo(
  * Saída: o bare primeiro (forma que o ao vivo grava) e o completo. Entrada: o
  * completo, as variantes de sufixo de telefone e o bare. Sem duplicatas.
  *
- * `lidDoContato` (opcional) é o `contact_phones.wa_lid` do contato, SEM o sufixo
- * `@lid`. Quando o webhook recebe o chat como `@lid`, o ao vivo grava
+ * `lidsDoContato` (opcional) são os lids do contato — o `contacts.wa_lid` do
+ * principal e o `contact_phones.wa_lid` de cada extra —, SEM o sufixo `@lid`. Quando o webhook recebe o chat como `@lid`, o ao vivo grava
  * `false_<lid>@lid_<mensagem>` para a MESMA mensagem que o acervo entrega como
  * `false_<telefone>@c.us_<mensagem>` (#5574): sem essa variante a importação
  * consulta outro id, não reconhece a linha que já existe e duplica. Sem lid
  * conhecido, a lista é EXATAMENTE a de antes — nunca inventar `@lid`.
  */
 export interface OpcoesDosCandidatos {
-  lidDoContato?: string | null;
+  lidsDoContato?: readonly string[];
 }
 
 /** O `wa_lid` guardado sem o sufixo de chat; aceita a forma completa por engano do chamador. */
@@ -130,8 +130,12 @@ export function candidatosDeExternalId(p: WahaPayload, opcoes: OpcoesDosCandidat
     // Só o id individual tem exatamente 3 segmentos (`{fromMe}_{chat}_{mensagem}`):
     // no grupo o 4º segmento é o participante, e cortar ali daria um `@lid` falso.
     const segmentos = id.split("_");
-    const lid = lidSemSufixo(opcoes.lidDoContato);
-    if (lid && segmentos.length === 3) lista.push(`false_${lid}@lid_${segmentos[2]}`);
+    if (segmentos.length === 3) {
+      for (const bruto of opcoes.lidsDoContato ?? []) {
+        const lid = lidSemSufixo(bruto);
+        if (lid) lista.push(`false_${lid}@lid_${segmentos[2]}`);
+      }
+    }
   }
   return [...new Set(lista)];
 }
