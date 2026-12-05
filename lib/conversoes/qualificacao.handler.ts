@@ -47,15 +47,17 @@ async function enviar(
   ocorridoEm: string,
   googleActionId: string,
   regra?: RegraDeConversaoGoogle,
-  identificadoresExigidos?: string[],
 ): Promise<HandlerResult> {
   const resultado = await processarConversao(row, {
     ocorridoEm,
     googleActionId,
     evento: evento as NomeDoEvento,
-    // O MÍNIMO da etapa (#5391): o reenvio usa a regra de agora SÓ para esta
-    // trava — o evento e o instante continuam vindo do retrato gravado.
-    identificadoresExigidos: identificadoresExigidos ?? regra?.identificadoresExigidos,
+    // A ESCOLHA e o MÍNIMO da etapa (#5391) vêm da regra de agora, em todos os
+    // ramos (primeiro envio, nova tentativa e reenvio) — o evento e o instante
+    // continuam vindo do retrato gravado. Sem regra (qualificação legada), vale
+    // o padrão e não há mínimo.
+    ...(regra ? { identificadores: regra.identificadores } : {}),
+    identificadoresExigidos: regra?.identificadoresExigidos,
     ...(regra
       ? {
           googleDestinationExplicit: regra.googleCustomerId != null,
