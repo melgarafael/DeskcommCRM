@@ -76,6 +76,8 @@ const PIPELINE_A = "a3333333-3333-4333-8333-aaaaaaaaaaaa";
 const PIPELINE_B = "b3333333-3333-4333-8333-bbbbbbbbbbbb";
 /** Um SEGUNDO funil da organização A: destino do clone (o da B não serve a A). */
 const PIPELINE_A_DESTINO = "a3333333-3333-4333-8333-aaaaaaaaaac2";
+/** A cópia que a transação do clone devolve, no funil de destino de A. */
+const CLONE_A = "a1111111-1111-4111-8111-aaaaaaaaac10";
 const ETAPA_A = "a4444444-4444-4444-8444-aaaaaaaaaaaa";
 const ETAPA_B = "b4444444-4444-4444-8444-bbbbbbbbbbbb";
 const ETAPA_A_DESTINO = "a4444444-4444-4444-8444-aaaaaaaaaac3";
@@ -260,8 +262,13 @@ const ATTACHMENTS: Linha[] = [
   { id: ANEXO_A, organization_id: ORG_A, lead_id: LEAD_A, field_key: "contrato", file_name: "c.pdf", storage_path: `${ORG_A}/leads/${LEAD_A}/contrato/${ANEXO_A}.pdf`, file_size: 1234, mime_type: "application/pdf", created_at: "2026-11-01T10:00:00.000Z" },
   { id: "b5555555-5555-4555-8555-bbbbbbbbbbbb", organization_id: ORG_B, lead_id: LEAD_B, field_key: "contrato", file_name: "s.pdf", storage_path: `${ORG_B}/leads/${LEAD_B}/contrato/b5555555-5555-4555-8555-bbbbbbbbbbbb.pdf`, file_size: 1234, mime_type: "application/pdf", created_at: "2026-11-01T10:00:00.000Z" },
 ];
+// Prazo sempre no futuro, medido a partir de agora. A data fixa "2026-12-01T10:00Z" que
+// morava aqui venceu no próprio calendário e a rota passou a responder 409 proposal_expired,
+// derrubando a main sem nenhuma mudança de código.
+const PRAZO_EM_ABERTO = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
 const PROPOSALS: Linha[] = [
-  { id: PROPOSTA_A, lead_id: LEAD_A, campo: "nome", valor_proposto: "Novo Nome", status: "pending", expires_at: "2026-12-01T10:00:00.000Z", attachment_id: null, organization_id: ORG_A, decided_at: null, decided_by_user_id: null, motivo_recusa: null, valor_anterior: "Nome Antigo" },
+  { id: PROPOSTA_A, lead_id: LEAD_A, campo: "nome", valor_proposto: "Novo Nome", status: "pending", expires_at: PRAZO_EM_ABERTO, attachment_id: null, organization_id: ORG_A, decided_at: null, decided_by_user_id: null, motivo_recusa: null, valor_anterior: "Nome Antigo" },
 ];
 const LINKS: Linha[] = [
   { id: LINK_A, organization_id: ORG_A, lead_id: LEAD_A, target_id: CONTATO_A, target_kind: "contact", link_kind: "related", metadata: {}, created_at: "2026-11-01T10:00:00.000Z" },
@@ -270,7 +277,7 @@ const ACTIVITIES: Linha[] = [
   { id: "a8888888-8888-4888-8888-aaaaaaaaaaaa", organization_id: ORG_A, lead_id: LEAD_A, contact_id: CONTATO_A, type: "stage_changed", source_module: "crm", source_id: LEAD_A, actor: { type: "user", id: PESSOA_DA_SESSAO }, reason: "mudou de etapa", payload: {}, performed_at: "2026-11-01T10:00:00.000Z" },
 ];
 const REACTIVATIONS: Linha[] = [
-  { id: "a9999999-9999-4999-8999-aaaaaaaaaaaa", organization_id: ORG_A, lead_id: LEAD_A, expires_at: "2026-12-01T10:00:00.000Z", status: "pending", created_at: "2026-11-01T10:00:00.000Z", decided_at: null, decided_by_user_id: null },
+  { id: "a9999999-9999-4999-8999-aaaaaaaaaaaa", organization_id: ORG_A, lead_id: LEAD_A, expires_at: PRAZO_EM_ABERTO, status: "pending", created_at: "2026-11-01T10:00:00.000Z", decided_at: null, decided_by_user_id: null },
 ];
 const EVENTS: Linha[] = [
   { id: "a0000000-0000-4000-8000-aaaaaaaaaaaa", organization_id: ORG_A, event_type: "lead.won", entity_id: LEAD_A, entity_kind: "lead", payload: {}, created_at: "2026-11-01T10:00:00.000Z" },
@@ -553,6 +560,21 @@ const CASOS: readonly Caso[] = [
     papelDoToken: undefined,
     recurso: "crm_leads",
     recursoDoTeto: "leads_clone",
+    // A cópia, os vínculos e o fecho da origem são uma transação no banco (#5229).
+    // A consulta (sem linha e sem fecho) não acha cópia aberta; a gravação devolve a nova.
+    rpc: {
+      fn_levar_negocio_para_funil: (args: Record<string, unknown>) =>
+        args.p_linha == null && args.p_fechamento == null
+          ? { data: null }
+          : {
+              data: {
+                clone: { ...(args.p_linha as Record<string, unknown>), id: CLONE_A },
+                origem: { ...LEADS.find((l) => l.id === LEAD_A), status: "lost" },
+                criou: true,
+                fechou: true,
+              },
+            },
+    },
     status: 201,
     cria: true,
     audita: true,
@@ -899,6 +921,11 @@ async function comoSessao(c: Caso) {
     auth: {
       getUser: vi.fn().mockResolvedValue({
         data: { user: { id: PESSOA_DA_SESSAO, idioma: "pt-BR" } },
+        error: null,
+      }),
+      // O clone repassa as claims da sessão à transação (#5229).
+      getClaims: vi.fn().mockResolvedValue({
+        data: { claims: { sub: PESSOA_DA_SESSAO, session_id: "sessao-1", aal: "aal1", role: "authenticated" } },
         error: null,
       }),
     },

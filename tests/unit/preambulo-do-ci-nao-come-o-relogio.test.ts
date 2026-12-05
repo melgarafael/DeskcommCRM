@@ -72,14 +72,16 @@ const TETOS: Record<string, { minutos: number; razao: string }> = {
   // lê o desfecho de `needs`. O teto que denuncia a suíte crescendo vive na perna
   // que a roda.
   "ci.yml::invariants-majors": {
-    minutos: 45,
+    minutos: 60,
     razao:
       "a perna deixou de ser UMA passada: agora é `test:db` + `test:db:update`, e cada uma sobe " +
       "Postgres e aplica o baseline (p90 medido de uma passada: 325s). O 30 era DECLARADO, não " +
       "medido. Em 10/11/2026 ele passou a cortar por relógio: pg15 e pg17 cancelados aos 30 min, " +
       "também na `main`, e o #3590, pronto e provado pela tela, cortado três vezes seguidas. " +
-      "45 com ok do dono (doc de decisão 302). Se voltar a bater no teto, a pergunta é por que a " +
-      "passada cresceu, não subir de novo",
+      "45 com ok do dono (doc de decisão 302). Em 26/11/2026 voltou a cortar: de 25/11 em diante, 60 " +
+      "rodadas, verde de 28 a 44 min e 10 cortes aos 45 (8 no runner da GitHub, 2 na VPS). 60 com ok " +
+      "do dono (doc 421, issue #1149). Se o 60 também apertar, a saída é dividir a perna " +
+      "(`test:db` e `test:db:update` em jobs separados), não subir de novo",
   },
 };
 
@@ -251,8 +253,8 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
   });
 
   it("o orçamento vale para TODAS as partes da matrix, não só para uma", () => {
-    // `verify-parte` é uma `matrix` (9 partes desde 16/11/2026; 8 de 03/11 a
-    // 16/11), e o
+    // `verify-parte` é uma `matrix` (10 partes desde 01/12/2026; 9 de 16/11 a
+    // 01/12; 8 de 03/11 a 16/11), e o
     // `ORCAMENTO_MIN` vive num passo ÚNICO que todas as partes executam. Os passos vizinhos (`Cercas`,
     // `Typecheck`, `Lint`, `Kit self-host`) são todos `if: matrix.parte == N` —
     // então pôr um `if:` de parte neste aqui é uma edição de uma linha, natural
@@ -309,8 +311,8 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
     // VERDES: `--shard=N/3` com matrix [1, 2] deixa um terço da suíte sem rodar,
     // e `if: matrix.parte == 3` com matrix [1, 2] deixa o passo sem parte.
     // Desde 08/10/2026 há parte SEM unit (as últimas — 4 até 23/10/2026, 7 até 03/11/2026;
-    // 7 e 8 até 16/11/2026; hoje 8 e 9: cercas + as duas fatias do kit), excluídas por
-    // `if: matrix.parte != 8 && matrix.parte != 9` no passo de unit — então o N do shard é o número de
+    // 7 e 8 até 16/11/2026; 8 e 9 até 01/12/2026; hoje 9 e 10: cercas + as duas fatias do kit),
+    // excluídas por `if: matrix.parte != 9 && matrix.parte != 10` no passo de unit — então o N do shard é o número de
     // partes que RODAM unit, não o tamanho da matrix. Os dois erros verdes novos:
     // tirar a exclusão (a parte 7 roda `--shard=7/6`, que o vitest recusa ou
     // duplica) e excluir uma parte do meio (um sexto da suíte sem rodar).

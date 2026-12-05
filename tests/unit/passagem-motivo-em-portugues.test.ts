@@ -75,10 +75,28 @@ function separadorPosix(relativo: string): string {
  */
 const USO_COMO_CHAVE: Array<{ arquivo: string; codigo: string; razao: string }> = [
   {
+    arquivo: "app/app/imports/_client.tsx",
+    codigo: "sem_telefone",
+    razao:
+      "chave do contador da prévia de importação (`previa.previa.sem_telefone`, vem de lib/crm-b2b/import-previa.ts) — o número vai para a tela, o código não: o texto é t(\"sem telefone\")",
+  },
+  {
     arquivo: "components/connections/ChannelAiAccess.tsx",
     codigo: "pre_go_live",
     razao:
       "`channel_ai_access.mode` — comparação, não exibição: a tela mostra t(\"IA em modo de teste\")",
+  },
+  {
+    arquivo: "app/app/campaigns/[id]/_client.tsx",
+    codigo: "pre_go_live",
+    razao:
+      "`codigo_da_falha` do destinatário (#5386) — comparação, não exibição: a tela mostra t(\"O número {numero} desta campanha está em modo de teste: …\")",
+  },
+  {
+    arquivo: "hooks/campanhas/useCampanhas.ts",
+    codigo: "pre_go_live",
+    razao:
+      "comentário do tipo `Destinatario.codigo_da_falha` (#5386) que documenta o contrato do payload — nada é exibido",
   },
   // `orcamento_de_ia` é o caso OPOSTO ao de `pre_go_live` acima: lá o literal é
   // o MESMO conceito nas duas pontas; aqui é colisão de verdade. Na passagem ele
@@ -126,6 +144,12 @@ describe("o motivo da passagem tem frase em português", () => {
     // o verde vácuo que este repo já pagou várias vezes.
     expect(MOTIVOS_DA_PASSAGEM.length).toBeGreaterThanOrEqual(9);
     expect(MOTIVOS_DO_AVISO.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("teto do visitante anônimo entra no vocabulário da passagem", () => {
+    // Sem esta linha, o motivo existe no dicionário do gate mas nunca chega à
+    // passagem — e o cartão de quem assume fica sem o porquê.
+    expect(MOTIVOS_DA_PASSAGEM).toContain("teto_do_visitante_anonimo");
   });
 
   it("todo motivo tem frase, e nenhuma frase é vazia nem o próprio código", () => {

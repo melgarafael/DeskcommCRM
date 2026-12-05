@@ -30,7 +30,8 @@ interface ListResponse {
 
 interface Props {
   /** Query já montada no pai — evita duplicar subscription Realtime + refetch. */
-  listQuery: UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>;
+  listQuery: Pick<UseInfiniteQueryResult<InfiniteData<ListResponse>, Error>,
+    "data" | "error" | "fetchNextPage" | "hasNextPage" | "isError" | "isFetchingNextPage" | "isPending" | "refetch">;
   filters: ConversationsFilters;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -52,6 +53,7 @@ interface Props {
    * controle: o leitor veria um botão que só devolve 403.
    */
   podeMarcarExemplo?: boolean;
+  podeAgirNaLinha?: (id: string) => boolean;
 }
 
 export function ConversationList({
@@ -65,6 +67,7 @@ export function ConversationList({
   onAlternarSelecao,
   onSelecionarTodosVisiveis,
   podeMarcarExemplo = false,
+  podeAgirNaLinha,
 }: Props) {
   const t = useT();
   /**
@@ -274,7 +277,19 @@ export function ConversationList({
           </Button>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto">
+      {/* A folga do botão flutuante "Nova conversa" (#5465) fica no FIM do
+          conteúdo que rola, e não no contêiner da coluna — lá ela virava uma
+          faixa fixa em branco acima da barra de baixo (#5583). Os 64px somam
+          a área segura do rodapé: o botão já se afasta por
+          `env(safe-area-inset-bottom)` e a barra medida por
+          `--rodape-ocupado` também a inclui, então sem essa soma o último
+          cartão ficava sob o botão em iPhone de tela cheia. */}
+      <div
+        // `data-selecionando`: com alguma conversa marcada, as caixas de todos
+        // os cartões ficam à vista (#5472, "ou no modo seleção").
+        data-selecionando={selecionados && selecionados.size > 0 ? "" : undefined}
+        className="group/lista flex-1 overflow-y-auto max-md:pb-[calc(4rem_+_env(safe-area-inset-bottom,0px))]"
+      >
         {/* Vazio por FILTRO: fica DENTRO do return, nunca como `return` precoce —
             e por isso o bloco do `hasNextPage` abaixo continua sendo alcancado. */}
         {items.length === 0 && filtrosAtivos.length > 0 && (
@@ -296,7 +311,14 @@ export function ConversationList({
             está na tela. Some com a lista vazia — oferecer "selecionar todas"
             quando não há nenhuma é botão de mentira. */}
         {onAlternarSelecao && items.length > 0 && (
-          <div className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5">
+          <div
+            // A linha fixa em cima de toda a lista era o segundo peso de
+            // formulário da coluna (#5472). Ela continua no DOM e ocupa o
+            // mesmo espaço; só aparece com o ponteiro sobre a lista, com o
+            // foco dentro dela, no toque (sem ponteiro de mouse: celular e
+            // tablet) ou com uma seleção em curso.
+            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
+          >
             <button
               type="button"
               role="checkbox"
@@ -318,23 +340,28 @@ export function ConversationList({
             <span className="text-xs text-text-muted">{t("Selecionar todas")}</span>
           </div>
         )}
-        {items.map((c, i) => (
-          <ConversationListItem
+        {items.map((c, i) => {
+          const podeAgir = podeAgirNaLinha?.(c.id) ?? true;
+          return <ConversationListItem
             key={c.id}
             conversation={c}
+            ocultarPrevia={!podeAgir}
             isSelected={c.id === selectedId}
             onSelect={abrirConversa}
             mencionado={mencionadas.has(c.id)}
-            queuePosition={isQueue ? i + 1 : undefined}
+            termoDaBusca={filters.search ?? ""}
+            // Na ordem "Mais recentes" o índice não é a posição na fila: o
+            // número "1º" diria que quem acabou de chegar é o próximo a ser atendido.
+            queuePosition={isQueue && filters.ordem_fila !== "recentes" ? i + 1 : undefined}
             mostrarCanal={maisDeUmCanal}
             mostrarAtendente={mostrarAtendente}
             mostrarAutomatico={mostrarAutomatico}
             automaticoDaOrg={automaticoDaOrg.data}
             selecionado={selecionados?.has(c.id)}
-            onAlternarSelecao={onAlternarSelecao}
-            onAlternarExemplo={podeMarcarExemplo ? alternarExemplo : undefined}
-          />
-        ))}
+            onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
+            onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
+          />;
+        })}
         {q.hasNextPage && (
           <div className="flex justify-center p-3">
             <Button

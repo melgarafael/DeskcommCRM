@@ -40,7 +40,8 @@ describe("API Central projeta destinos com sessão", () => {
     // Fila aberta: uma consulta por gravidade + a contagem de abertos.
     expect(calls.filter(c => c[0] === "admin")).toEqual(Array(4).fill(["admin", "agent_inbox_items"]));
     expect(calls).toContainEqual(["authenticated", "conversations"]);
-    expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(5).fill(["organization_id", org]));
+    // #5351: 4 da fila + a conversa do destino + a conversa do negócio.
+    expect(calls.filter(c => c[0] === "organization_id")).toEqual(Array(6).fill(["organization_id", org]));
     expect(requireRole).toHaveBeenCalledWith("agent", expect.any(Object));
     expect(audit).not.toHaveBeenCalled();
   });
@@ -107,5 +108,33 @@ describe("Central: fila aberta por gravidade", () => {
     const daLista = consultas.filter(c => c.status === "resolved");
     expect(daLista).toHaveLength(1);
     expect(daLista[0]).not.toHaveProperty("severity");
+  });
+});
+
+describe("Central: a rota devolve aviso por aviso (issue #5351)", () => {
+  // O sino (useSonsDaCentral) e o cartão de proposta leem ESTA resposta. Com o
+  // agrupamento por negócio dentro da rota, o aviso de etapa (`info`) sumia
+  // atrás de um `warn` do mesmo negócio e o som de venda não tocava. Agrupar é
+  // da tela (AgentInboxList); aqui a lista segue 1:1 com agent_inbox_items.
+  const lead = "33333333-3333-4333-8333-333333333333";
+  const linhas = [
+    { id: "parada", severity: "warn", created_at: "2026-11-28T10:00:00Z" },
+    { id: "etapa", severity: "info", created_at: "2026-11-28T11:00:00Z" },
+  ].map(l => ({ ...l, kind: "other", ref_kind: "lead", ref_id: lead, status: "open" }));
+  beforeEach(() => {
+    vi.mocked(createAdminClient).mockReturnValue({ from() {
+      const filtros: Record<string, string> = {};
+      const chain = {
+        select: () => chain, order: () => chain, limit: () => chain, or: () => chain, in: () => chain,
+        eq: (k: string, v: string) => { filtros[k] = v; return chain; },
+        then: (resolve: (d: unknown) => unknown) =>
+          Promise.resolve({ data: linhas.filter(l => !filtros.severity || l.severity === filtros.severity), error: null, count: linhas.length }).then(resolve),
+      }; return chain;
+    } } as unknown as ReturnType<typeof createAdminClient>);
+  });
+  it("dois avisos do mesmo negócio chegam como dois itens, sem grupo", async () => {
+    const items = (await (await GET(new NextRequest("http://localhost/api/v1/ai/inbox"))).json()).data.items as Record<string, unknown>[];
+    expect(items.map(i => i.id)).toEqual(["parada", "etapa"]);
+    expect(items.some(i => "grupo" in i)).toBe(false);
   });
 });

@@ -17,6 +17,7 @@ import { AgentTabs } from "./_components/AgentTabs";
 import { AgentEditorClient } from "./_client";
 import type { FunilDaResposta } from "@/hooks/pipelines/usePipelines";
 import { coberturaDoFunil, type EtapaDoMapa } from "@/lib/leads/agent-mapping";
+import { entradasDoAgente } from "@/lib/leads/entrada-dos-numeros-do-agente";
 import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -105,7 +106,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
   }
 
   // mcp_agent: busca versions + lookups.
-  const [versionsRes, credentialsRes, channelSessions, routerMemberRes, funisRes, acervoRes] =
+  const [versionsRes, credentialsRes, channelSessions, routerMemberRes, funisRes, acervoRes, orgRes] =
     await Promise.all([
       supabase
         .from("ai_agent_versions")
@@ -143,7 +144,13 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         .eq("organization_id", activeOrg.orgId)
         .eq("is_active", true)
         .order("created_at", { ascending: true }),
+      // O par provedor/modelo da organização: agente que usa outro abre o
+      // editor no modo avançado (doc 434).
+      supabase.from("organizations").select("settings").eq("id", activeOrg.orgId).maybeSingle(),
     ]);
+  const llmDaOrg = (
+    orgRes.data?.settings as { llm?: { provider?: string; default_model?: string } } | null
+  )?.llm;
 
   const versions = (versionsRes.data ?? []) as unknown as AgentVersionRow[];
   const funis = (funisRes.data ?? []) as unknown as FunilDaResposta[];
@@ -167,6 +174,15 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
     const c = coberturaDoFunil(etapasPorFunil.get(f.id) ?? []);
     cobertura[f.id] = { traduzidos: c.traduzidos, total: c.total, mudo: c.mudo };
   }
+  // Onde nascem os cards das conversas novas de cada número e quais números
+  // chegam a este agente por roteador (#4940) — pela mesma régua do nascimento
+  // do lead, para o aviso do funil de entrada não discordar do que acontece.
+  const { funilDeEntradaPorNumero, numerosDoRoteador } = await entradasDoAgente(
+    supabase,
+    activeOrg.orgId,
+    id,
+    channelSessions,
+  );
   const credentials = (credentialsRes.data ?? []) as CredentialRow[];
   const routerMemberRow = routerMemberRes.data as {
     router_id: string;
@@ -243,9 +259,13 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
+        provedorPadrao={llmDaOrg?.provider}
+        modeloPadrao={llmDaOrg?.default_model}
         channelSessions={channelSessions}
         funis={funis}
         cobertura={cobertura}
+        funilDeEntradaPorNumero={funilDeEntradaPorNumero}
+        numerosDoRoteador={numerosDoRoteador}
         materiais={materiais}
         skills={await skillsDisponiveis(createAdminClient(), activeOrg.orgId)}
         routerMembership={routerMembership}

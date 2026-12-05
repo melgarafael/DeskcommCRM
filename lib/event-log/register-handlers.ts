@@ -11,6 +11,7 @@ import { aiResponseHandler } from "@/workers/ai-response-worker.handler";
 import { aiSentimentHandler } from "@/workers/ai-sentiment-worker.handler";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
+import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
 import { lgpdExportHandler } from "@/workers/lgpd-export-worker.handler";
 import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
@@ -21,6 +22,7 @@ import { followupSaidaDaEtapaHandler } from "@/lib/followup/saida-da-etapa.handl
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
 import { casoNaCentralHandler } from "@/lib/escalacao/caso-na-central.handler";
+import { retomadaAoDevolverHandler } from "@/lib/escalacao/retomada-ao-devolver.handler";
 import { mediaPersistHandler } from "@/workers/media-persist-worker.handler";
 import { mediaDeriveHandler } from "@/workers/media-derive-worker.handler";
 import { CONSUMIDORES_DOS_CANAIS } from "@/lib/channels/consumidores";
@@ -31,6 +33,7 @@ import { conversaoDeNascimentoMetaHandler } from "@/lib/conversoes/nascimento-me
 import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { avisoDeEtapaHandler } from "@/lib/leads/aviso-de-etapa.handler";
+import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
 import { avisoAoDonoDaCarteira } from "@/lib/carteira/aviso-ao-dono";
 import { comandaDoGanhoHandler } from "@/lib/financeiro/comanda-do-ganho.handler";
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
@@ -75,6 +78,9 @@ export function ensureHandlersRegistered(): void {
   // Escrita curta no banco (um item na Central), vizinha do gatilho de etapa
   // que consome o mesmo evento.
   registerHandler(avisoDeEtapaHandler);
+  // A15: a etapa escolhe QUEM fala — passa a conversa para o agente da etapa quando o
+  // turno que moveu o card já terminou (ver o cabeçalho do handler).
+  registerHandler(agenteDaEtapaHandler);
   // Aviso ao vendedor dono (#2591): escrita curta no banco (uma tarefa com
   // push ao responsável), ao lado do outro consumidor que só escreve, e antes
   // de tudo que sai por rede de terceiro.
@@ -85,6 +91,10 @@ export function ensureHandlersRegistered(): void {
   // lado do outro consumidor de `ai.case_opened` que só escreve no banco, e
   // longe do aviso ao suporte, que sai por rede de terceiro.
   registerHandler(casoNaCentralHandler);
+  // Retomar ao devolver: escrita curta no banco (um job na fila do agente).
+  // DEPOIS da reatividade, que consome o MESMO `ai.handoff_resolved` e retoma o
+  // follow-up pausado — a decisão cede a vez a ele (uma voz só).
+  registerHandler(retomadaAoDevolverHandler);
   // Escrita curta no banco, idempotente pelo vínculo do lead: abre a comanda
   // do negócio ganho (#1477). Antes de todo consumidor que sai por rede de
   // terceiro, pelo mesmo critério dos vizinhos de cima.
@@ -92,6 +102,13 @@ export function ensureHandlersRegistered(): void {
   registerHandler(followupGatilhoPresencaHandler);
   registerHandler(mediaPersistHandler);
   registerHandler(mediaDeriveHandler);
+  // #5435 — o pedido que o webhook da Nuvemshop recebe vira linha em `orders`.
+  // Desde a correção do #5435 ele LÊ o pedido na API da loja: sai por rede de
+  // terceiro, então anda depois de todos os consumidores que só escrevem no
+  // banco (inclusive a exportação de LGPD, que é a que mais precisa ser
+  // rápida). O intervalo mínimo por loja está em
+  // `lib/nuvemshop/limite-de-requisicoes.ts`.
+  registerHandler(nuvemshopOrderHandler);
   // Os consumidores dos canais (ex.: o pino que entrou sem coordenadas).
   for (const consumidor of CONSUMIDORES_DOS_CANAIS) registerHandler(consumidor);
   registerHandler(webPushInboundHandler);

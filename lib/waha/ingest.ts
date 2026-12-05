@@ -17,6 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import { descartarSessaoQueNuncaPareou } from "@/lib/channels/descartar-sem-parear";
 import { sincronizarSaudeDaConexao } from "@/lib/channels/health";
+import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { gravarReacaoDeMensagem } from "@/lib/channels/reacao";
 import { aplicarEfeitosPosEntrada } from "@/lib/channels/pos-entrada";
@@ -31,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { getWahaClient } from "@/lib/waha/client";
+import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { estamparAtribuicaoDoContato, metadataDoAnuncio } from "@/lib/leads/atribuicao-de-anuncio";
@@ -58,6 +60,9 @@ import {
   type ChatIdentidade,
 } from "@/lib/escalacao/numero-interno-de-aviso";
 import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-whatsapp-ao-caso";
+import { pularPausaDaProspeccaoSemResposta } from "@/lib/prospecting/pausa-antes-da-resposta";
+import { MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
+import { aparelhoIgnoraEstaMensagem } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 
@@ -176,11 +181,20 @@ async function ehEcoDeEnvioNosso(
   organizationId: string,
   conversationId: string,
   p: WahaPayload,
+  estado?: { institucional: boolean },
+  /**
+   * O id da linha que ESTA ingestão acabou de gravar, quando já a gravou. Uma linha
+   * `automation` (a do aviso ignorado pela lista do canal) tem o mesmo corpo e o mesmo
+   * `external_id` da mensagem que chegou, e é exatamente o que as duas marcas abaixo
+   * procuram: sem excluí-la, ela se lê como "o eco de um envio nosso" — o eco de si
+   * mesma. Quem passa o id diz "esta linha não pode servir de álibi para ela própria".
+   */
+  exceto?: string,
 ): Promise<boolean> {
   const desde = new Date(Date.now() - JANELA_DO_ECO_MS).toISOString();
-  const { data, error } = await admin
+  let consulta = admin
     .from("messages")
-    .select("id, body, type, external_id, status")
+    .select("id, body, type, external_id, status, metadata")
     .eq("organization_id", organizationId)
     .eq("conversation_id", conversationId)
     .eq("direction", "outbound")
@@ -215,8 +229,9 @@ async function ehEcoDeEnvioNosso(
     // põe na fila uma linha criada há muito tempo, e o eco dele tem de casar do
     // mesmo jeito. Para o envio novo dá no mesmo (`updated_at` nasce igual a
     // `created_at` e só cresce), então a janela só fica mais larga, nunca mais estreita.
-    .gte("updated_at", desde)
-    .limit(20);
+    .gte("updated_at", desde);
+  if (exceto) consulta = consulta.neq("id", exceto);
+  const { data, error } = await consulta.limit(20);
 
   if (error) {
     // Falha de leitura não pode virar "é eco": na dúvida, silencia — o
@@ -243,6 +258,7 @@ async function ehEcoDeEnvioNosso(
       type?: string | null;
       external_id?: string | null;
       status?: string | null;
+      metadata?: unknown;
     };
 
     // ── MARCA 2 (#3165): o CARIMBO do envio já está NESTA linha, com o id do
@@ -254,7 +270,10 @@ async function ehEcoDeEnvioNosso(
     // pergunta e a comparação de corpo abaixo leem o MESMO retrato: o carimbo que
     // cair no meio da ingestão aparece aqui, e não escapa para o lado de fora da
     // janela como escapava quando o filtro era `.is("external_id", null)` no SQL.
-    if (l.external_id != null && idsDaMensagem.includes(l.external_id)) return true;
+    if (l.external_id != null && idsDaMensagem.includes(l.external_id)) {
+      if (estado) estado.institucional = ehMensagemInstitucional(l.metadata);
+      return true;
+    }
 
     // ── MARCA 1: linha ainda SEM id, num status de `STATUS_DE_ENVIO_NOSSO` (o
     // filtro do SQL acima; `sent` sem id é o #3138). Linha com id que NÃO é desta mensagem (outro envio
@@ -265,14 +284,20 @@ async function ehEcoDeEnvioNosso(
     if (p.type && p.type !== "chat") {
       // Mídia: sem corpo para comparar, a existência do envio em voo é a prova
       // possível. Mais fraco, e escrito para ninguém supor o contrário.
-      if ((l.type ?? "chat") !== "chat") return true;
+      if ((l.type ?? "chat") !== "chat") {
+        if (estado) estado.institucional = ehMensagemInstitucional(l.metadata);
+        return true;
+      }
       continue;
     }
     // Com a assinatura do emissor ligada (#2066), o eco traz `*Nome*\ntexto` e a
     // linha guarda `texto`: sem tirar a linha do nome, o eco do próprio envio
     // assinado seria lido como digitação no celular e calaria a IA.
     const gravado = (l.body ?? "").trim();
-    if (corpo.length > 0 && (gravado === corpo || gravado === semAssinatura(corpo).trim())) return true;
+    if (corpo.length > 0 && (gravado === corpo || gravado === semAssinatura(corpo).trim())) {
+      if (estado) estado.institucional = ehMensagemInstitucional(l.metadata);
+      return true;
+    }
   }
   return false;
 }
@@ -999,12 +1024,14 @@ async function markConversation(
 async function mensagemIngeridaPorExternalId(
   admin: Admin,
   orgId: string,
+  channelSessionId: string,
   externalId: string,
 ): Promise<{ id: string; contact_id: string; body: string | null } | null> {
   const { data, error } = await admin
     .from("messages")
     .select("id, contact_id, body")
     .eq("organization_id", orgId)
+    .eq("channel_session_id", channelSessionId)
     .eq("external_id", externalId)
     .eq("direction", "inbound")
     .maybeSingle();
@@ -1205,6 +1232,8 @@ async function handleInbound(
   // dispara o pedido de rodízio pelo banco. Cortar depois já teria criado
   // contato, conversa e uma "conversa do suporte" na fila de um atendente — e o
   // "cancelar" que alguém da equipe digitasse bloquearia esse contato.
+  // Resposta citando o aviso de caso (#5257): o id citado casa com a entrega.
+  const citacaoDoAviso = citacaoDoPayload(p);
   if (await consumirRespostaDoSuporteNoWhatsApp(admin, {
     organizationId: session.organization_id,
     channelSessionId: session.id,
@@ -1212,6 +1241,9 @@ async function handleInbound(
     direction: "inbound",
     texto,
     externalId: p.id,
+    citacao: citacaoDoAviso
+      ? { idsDoAviso: wahaEchoExternalIds(citacaoDoAviso.id, chatId) }
+      : null,
   })) {
     return;
   }
@@ -1319,7 +1351,7 @@ async function handleInbound(
     // A 1ª entrega pode ter gravado a mensagem e estourado o tempo ANTES de
     // `aplicarEfeitosPosEntrada` — a reentrega cai aqui. Reacelerar só o
     // pipeline (sem re-despachar o agente) destrava o match_reply.
-    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, p.id);
+    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
     if (existente) {
       try {
         await acelerarPipelineDeEventos(admin, {
@@ -1527,6 +1559,7 @@ async function nascerLeadDaConversaPeloCelular(
       // batiza é o cadastro (`rotuloDoContato`), como no caminho recebido.
       nomeDoContato: null,
       origem: ORIGEM_DO_WHATSAPP_OPERADOR,
+      channelSessionId: session.id,
     });
     logger.info(
       nascimento.criado
@@ -1715,6 +1748,30 @@ async function handleOutboundFromUserPhone(
   // quem decide se vale é o interruptor do agente, lá embaixo.
   const comando = lerComandoDeControle(bodyOf(p));
 
+  // A MENSAGEM AUTOMÁTICA DE OUTRO SISTEMA LIGADO AO MESMO CELULAR. O texto casa com
+  // a lista "Mensagens do aparelho a ignorar" deste canal? Então não é uma pessoa
+  // assumindo: grava como `automation` (que nenhum leitor de "fala humana" conta —
+  // rodízio, handoff técnico, retomada, atrito) e, mais abaixo, NÃO pausa a IA.
+  // Lista vazia ou leitura falha = `false` = o comportamento de sempre.
+  // Ver `lib/channels/mensagens-do-aparelho-ignoradas.ts`.
+  //
+  // ⚠️ O ECO É DECIDIDO ANTES DO INSERT, e só para quem casou. `ehEcoDeEnvioNosso` lê
+  // `sent_via in ('ai','user','automation','system')` com o MESMO corpo e o MESMO
+  // `external_id` — e a linha que esta ingestão grava como `automation` é exatamente
+  // isso: depois do insert, ela se lê como "o eco de um envio nosso" e a decisão
+  // inverte (carimba a conversa como respondida e faz nascer lead). Antes do insert a
+  // linha ainda não existe; eco de verdade (envio nosso em voo, mesmo texto) segue o
+  // caminho de sempre.
+  const casouComALista = await aparelhoIgnoraEstaMensagem(
+    admin,
+    session.organization_id,
+    session.id,
+    bodyOf(p),
+  );
+  const aparelhoIgnorado =
+    casouComALista &&
+    !(await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p, { institucional: false }));
+
   const now = new Date().toISOString();
   const nomeDoArquivo = mediaFilenameOf(p);
   const { data: insertedOutbound, error: insertErr } = await admin
@@ -1732,12 +1789,14 @@ async function handleOutboundFromUserPhone(
       body: bodyOf(p),
       media_url: mediaUrlOf(p),
       media_mime: mediaMimeOf(p),
-      sent_via: "external_device",
+      sent_via: aparelhoIgnorado ? "automation" : "external_device",
       sent_at: dataDoTimestamp(p.timestamp, now),
       reply_to_message_id: citadaId,
       metadata: {
         raw_type: p.type,
         fromMe: true,
+        // Rastro de POR QUE esta fala não conta como pessoa: o inbox mostra "Automação".
+        ...(aparelhoIgnorado ? { ignorada_pela_lista_do_canal: true } : {}),
         // O pino que o dono mandou do celular: mesma chave do inbound.
         ...(localizacaoDoPayload(p) ? { location: localizacaoDoPayload(p) } : {}),
         // Mesmo critério do inbound: cópia do texto só quando não há ponteiro.
@@ -1801,8 +1860,6 @@ async function handleOutboundFromUserPhone(
     }
   }
 
-  await markConversation(admin, session.organization_id, conversationId, "outbound", previewFromMessage(p), now);
-
   // ── CONTROLE DO AUTOMÁTICO NESTA CONVERSA ─────────────────────────────────
   //
   // Três desfechos para uma mensagem `fromMe` que NÃO é eco:
@@ -1828,15 +1885,22 @@ async function handleOutboundFromUserPhone(
   //   mexer no automa. -> ESTRITO   (na dúvida NÃO age; calar/ligar a IA por
   //                                  engano é pior que não agir)
   // Quem reaproveitar esta condição para pular o INSERT reabre o #108.
-  const ehEco = await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p);
+  //
+  // #5179: motivo pelo qual a pausa foi DISPENSADA nesta fala (só a prospecção sem
+  // resposta do lead). Vai no `audit` no fim — a trilha diz por que a IA seguiu ligada.
+  // Fica ANTES da guarda porque só é preenchido DENTRO dela; nada aqui decide nada.
+  let pausaPulada: string | null = null;
   let comandoAplicado: typeof comando = null;
+  const ecoEstado = { institucional: false };
+  const ehEco = await ehEcoDeEnvioNosso(admin, session.organization_id, conversationId, p, ecoEstado, insertedOutbound?.id);
   if (!ehEco) {
     let revogar = true;
     // C-076: o interruptor é do agente que atende ESTA conversa
     // (`ai_agents.config.aceita_comandos_celular`, ligado na tela). FAIL-CLOSED:
     // falha de leitura ⇒ desligado ⇒ o comportamento de antes do recurso.
     const aceita = await agenteAceitaComandoDeCelular(admin, session.organization_id, conversationId);
-    comandoAplicado = aceita ? comando : null;
+    // Aviso de outro sistema (lista do canal) nunca é comando `#on`/`#off`.
+    comandoAplicado = aceita && !aparelhoIgnorado ? comando : null;
     if (comandoAplicado === "off") {
       await pausarIaDuravelmente(admin, {
         organizationId: session.organization_id,
@@ -1853,7 +1917,8 @@ async function handleOutboundFromUserPhone(
           actor: { type: "webhook_source", id: session.id },
           requestId,
         },
-        { conversationId },
+        // `#on` é a pessoa devolvendo pelo celular (`limparClassificacaoDaIa`).
+        { conversationId, limparClassificacaoDaIa: true },
       );
       if (!devolucao.ok) {
         // O `#on` fica VISÍVEL no chat: é o único sinal de que o atendente
@@ -1867,17 +1932,36 @@ async function handleOutboundFromUserPhone(
         });
       }
     } else {
-      // #534: o aviso é o que impede a falha da pausa de virar um `false` mudo.
-      await pausarIaPorAtendimentoManual(admin, {
-        organizationId: session.organization_id,
-        conversationId,
-        canal: "waha",
-        duravel: aceita,
-        avisar: avisarPausaNaoGravada,
-      });
+      // #5179: prospecção sem resposta do lead não pausa (opção por organização,
+      // padrão desligado). Fora dessa janela, a pausa é a de sempre.
+      pausaPulada = aparelhoIgnorado
+        ? MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA
+        : await pularPausaDaProspeccaoSemResposta(admin, session.organization_id, conversationId);
+      if (!pausaPulada) {
+        // #534: o aviso é o que impede a falha da pausa de virar um `false` mudo.
+        await pausarIaPorAtendimentoManual(admin, {
+          organizationId: session.organization_id,
+          conversationId,
+          canal: "waha",
+          duravel: aceita,
+          avisar: avisarPausaNaoGravada,
+        });
+      }
     }
     // O comando não é fala de atendimento: esconde do cliente depois de aplicar.
     if (comandoAplicado && revogar) await revogarComando(session, chatId, p.id);
+  }
+  // Mensagem institucional não pode alterar last_outbound_at/last_message_at/
+  // last_message_preview/contacts.last_activity_at mesmo quando o webhook de
+  // eco chega na janela anterior ao carimbo do external_id.
+  //
+  // O aviso IGNORADO também não carimba a conversa como respondida: o carimbo de saída
+  // zera a fila "cliente esperando" (`awaiting_since`) e as não lidas, e grava
+  // `last_outbound_at` — que a carência antes do modelo lê como "já houve 1º contato" e a
+  // espera de saldo lê como "já respondida". O aviso não respondeu ninguém. Ele fica no
+  // histórico da conversa; a prévia segue sendo a da última mensagem de verdade.
+  if (!aparelhoIgnorado && !(ehEco && ecoEstado.institucional)) {
+    await markConversation(admin, session.organization_id, conversationId, "outbound", previewFromMessage(p), now);
   }
 
   // ── A CONVERSA QUE COMEÇA PELO CELULAR NASCE NO FUNIL (#2448) ────────────
@@ -1886,7 +1970,7 @@ async function handleOutboundFromUserPhone(
   // PRÓPRIO CRM (composer, IA, regra), cuja conversa não nasceu nesta fala do
   // aparelho. Toda a razão — e a idempotência — está em
   // `nascerLeadDaConversaPeloCelular`.
-  if (!ehEco) {
+  if (!ehEco && !aparelhoIgnorado) {
     await nascerLeadDaConversaPeloCelular(admin, session, contactId, conversationId);
   }
 
@@ -1901,6 +1985,7 @@ async function handleOutboundFromUserPhone(
       external_id: p.id,
       from_user_phone: true,
       ...(comandoAplicado ? { control_command: comandoAplicado } : {}),
+      ...(pausaPulada ? { pausa_pulada: pausaPulada } : {}),
     },
   });
 
@@ -2078,6 +2163,13 @@ async function aquecimentoTerminou(admin: Admin, session: Session): Promise<bool
 }
 
 interface SessionStatusRow extends Session {
+  /**
+   * O status que está no banco quando a rota leu a linha — o termo de comparação
+   * do carimbo (#5522). Todas as rotas de webhook e o replay o incluem no select;
+   * é opcional só porque as linhas falsas dos testes vizinhos não o trazem, e
+   * ausente cai no mesmo ramo do nulo: primeiro carimbo.
+   */
+  status?: string | null;
   is_warmup_complete: boolean | null;
   warmup_started_at: string | null;
 }
@@ -2144,7 +2236,29 @@ async function handleSessionStatus(
     // sempre, que ainda assim não abre aviso — sessão sem número não avisa.
   }
 
-  const update: Record<string, unknown> = { status, last_status_change_at: now };
+  // O carimbo é do STATUS, não do evento (#5522). `last_status_change_at` é o
+  // relógio do vigia de `STARTING` PRESO (`lib/channels/starting-preso.ts`):
+  // reescrevê-lo a cada `session.status` fazia um laço de reconexão do WAHA
+  // (~180 eventos em 1h35) manter a idade abaixo do prazo de 5 min para sempre,
+  // e nem o aviso nem o restart automático disparavam. `session` é a linha que a
+  // rota leu ANTES deste UPDATE — o replay também relê antes, a cada evento —,
+  // então comparar com `session.status` compara com o banco. Ausente ou nulo
+  // conta como mudança: é o primeiro carimbo. `status` continua sendo gravado
+  // SEMPRE; só o carimbo é condicional, e o espelho nunca congela.
+  //
+  // Duas ressalvas, para quem for mexer nisto:
+  //   - as rotas de webhook memorizam a linha por 30 s
+  //     (`lib/waha/sessao-do-webhook.ts`). Dentro da janela `session.status` pode
+  //     estar velho: um status repetido ainda carimba — atrasa a idade em até
+  //     30 s, nunca a esconde — e um evento fora de ordem (raro, nunca medido no
+  //     WAHA) pode bater num status velho e não carimbar uma transição real;
+  //   - ninguém hoje chama `dispatchWahaEvent` com a linha já relida DEPOIS do
+  //     UPDATE. Se passar a chamar, o carimbo para de andar nesse caminho — que
+  //     é o certo: a transição já foi carimbada pelo evento que a trouxe.
+  const mudouDeStatus = session.status == null || status !== session.status;
+  const update: Record<string, unknown> = mudouDeStatus
+    ? { status, last_status_change_at: now }
+    : { status };
   if (status === "WORKING" && !session.is_warmup_complete) {
     if (!session.warmup_started_at) {
       // O escritor que a spec 03 descreveu e nunca foi implementado (#2432): a
@@ -2459,6 +2573,53 @@ async function handleReaction(admin: Admin, session: Session, p: WahaPayload): P
 }
 
 /**
+ * Chamada de voz que chegou no número (`call.received`).
+ *
+ * Com "Bloquear chamadas recebidas" ligado na empresa, a ligação é recusada na
+ * hora; desligado (o padrão), o evento não faz nada — a chamada toca como antes.
+ *
+ * NUNCA lança: a ligação já está tocando, e relançar faria o WAHA reentregar um
+ * evento que só tem sentido agora. Na dúvida (leitura da chave falhou, WAHA
+ * fora do ar) a ligação fica como estava — recusar por engano é pior que não
+ * recusar. Chamada de grupo não é recusada: a chave fala de ligação ao número.
+ */
+async function handleCallReceived(
+  admin: Admin,
+  session: Session,
+  p: WahaPayload,
+): Promise<void> {
+  const extra = p as Record<string, unknown>;
+  const sessionName = session.waha_session_name;
+  const callId = typeof p.id === "string" ? p.id : "";
+  const from = typeof p.from === "string" ? p.from : "";
+  if (!sessionName || !callId || !from || extra.isGroup === true) return;
+
+  try {
+    if (!(await lerBloqueioDeChamadas(admin, session.organization_id))) return;
+    const waha = getWahaClient();
+    if (!waha) {
+      logger.warn("waha.ingest: bloqueio de chamada ligado, mas o WAHA não está configurado", {
+        organization_id: session.organization_id,
+      });
+      return;
+    }
+    await waha.rejectCall(sessionName, from, callId);
+    logger.info("waha.ingest: chamada recebida recusada pelo bloqueio da empresa", {
+      organization_id: session.organization_id,
+      channel_session_id: session.id,
+      call_id: callId,
+    });
+  } catch (err) {
+    logger.warn("waha.ingest: não consegui recusar a chamada recebida", {
+      organization_id: session.organization_id,
+      channel_session_id: session.id,
+      call_id: callId,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
  * Roteador único de eventos WAHA. Os dois route handlers convergem aqui após
  * resolver a sessão e validar HMAC.
  */
@@ -2485,6 +2646,8 @@ export async function dispatchWahaEvent(
     await handleMessageRevoked(admin, session, payload, requestId);
   } else if (eventType === "message.reaction") {
     await handleReaction(admin, session, payload);
+  } else if (eventType === "call.received") {
+    await handleCallReceived(admin, session, payload);
   } else if (eventType === "session.status" || eventType === "state.change") {
     await handleSessionStatus(admin, session, payload);
   }
