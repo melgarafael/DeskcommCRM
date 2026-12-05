@@ -962,6 +962,28 @@ export function processNode(input: {
               wake_status: "waiting_reply",
             };
           }
+          // #5659 — MÍDIA É RESPOSTA. Áudio, foto, figurinha e vídeo do lead
+          // acordam a espera (`inbound_woke`), mas chegam sem `body`; cair no
+          // fim do case mandava quem respondeu por mídia para `no_reply` — o
+          // toque de "não respondeu" em cima de quem acabou de responder.
+          // Sem `save_to`, a mídia sai pelo ALWAYS, como um texto que não casa
+          // ramo nenhum. Nó de captação (`save_to`) segue esperando texto: o
+          // nome/campo não vem na mídia.
+          if (node.config.save_to) {
+            return {
+              kind: "wait",
+              next_eval_at: new Date(clock().getTime() + node.config.grace_timeout_ms),
+              wake_status: "waiting_reply",
+            };
+          }
+          const sempre = selectEdge(edges, node.id, { type: "always" });
+          if (!sempre) {
+            return {
+              kind: "fail",
+              error: `match_reply node "${node.id}" recebeu mídia do lead mas não tem aresta "always" (mídia não é no_reply)`,
+            };
+          }
+          return { kind: "advance", next_node_id: sempre.target, next_eval_at: clock() };
         } else {
           const hit =
             node.config.save_to !== undefined
