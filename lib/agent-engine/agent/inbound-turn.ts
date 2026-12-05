@@ -1978,6 +1978,13 @@ export interface InboundTurnDeps {
    * organização e o egress com allowlist (`lib/ai/decisao/ponto.ts`).
    */
   jev?: DependenciasDoPonto;
+  /**
+   * #5277 — assinador da mídia da Resposta rápida escolhida no passo do
+   * follow-up (imagem/áudio gravados em `message_templates.midias`). Injetável
+   * só para teste: o default assina pelo Storage com a service role no instante
+   * do envio (`lib/followup/midia-da-resposta-rapida.ts`).
+   */
+  assinadorDeMidiaDaResposta?: (caminho: string) => Promise<string | null>;
 }
 
 /** Checkpoint mais recente do lead — a memória que atravessa sessões. */
@@ -5214,6 +5221,14 @@ async function executarTurnoDoAgente(
         );
         // Desfechos (`documento_nao_encontrado`, `documento_vazio`,
         // `internal_error`) são ENSINO — nunca exceção, que mataria o turno.
+        //
+        // #5516: o material lido é evidência do turno. No `leitura_direta` o
+        // índice não gera trechos, então sem este registro o preço e as
+        // condições do PRÓPRIO material chegavam ao `promise_semantic` sem
+        // lastro e a resposta verdadeira era vetada. A permissão (material
+        // habilitado do agente) fica no registrador, não aqui — e ele nunca
+        // lança.
+        evidenciasComerciais.registrarDocumento(out, source_id);
         return out;
       },
     }),
@@ -7610,6 +7625,10 @@ async function executarTurnoDoAgente(
             model: escolhaDoFollowup?.model_id ?? agentConfig?.model ?? '',
             multimodalInput: agentConfig?.multimodalInput ?? false,
             verImagens: agentConfig?.imageVisionEnabled ?? true,
+            // A marca de visão do provedor personalizado é da ORGANIZAÇÃO
+            // (#5523): sem esta linha, o turno não teria como ler a única
+            // fonte que responde por um gateway próprio.
+            organizationId: tenantId,
             admin: deps.crmCfg.supabase,
           });
     const openingTextOnly: ModelMessage[] = [{ role: 'user', content: openingText }];

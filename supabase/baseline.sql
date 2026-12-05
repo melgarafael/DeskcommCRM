@@ -68334,6 +68334,23 @@ alter table public.contacts
 
 notify pgrst, 'reload schema';
 
+-- ---- busca de contatos pelo endereço (migration 9649, #3494) ----
+-- A coluna gerada que a busca usa para achar a pessoa pela RUA/BAIRRO/CIDADE,
+-- na mesma forma da `busca_sem_acento` acima. Número, complemento e UF ficam
+-- fora de propósito (ruído em busca textual); o CEP entra pela rota de 8
+-- dígitos no handler. Cabeçalho completo na migration 9649.
+alter table public.contacts
+  add column if not exists endereco_sem_acento text
+  generated always as (
+    lower(public.f_unaccent(
+      coalesce(street, '') || ' ' || coalesce(district, '') || ' ' || coalesce(city, '')
+    ))
+  ) stored;
+
+create index if not exists idx_contacts_endereco_sem_acento_trgm
+  on public.contacts using gin (endereco_sem_acento public.gin_trgm_ops);
+
+
 -- ---- o molde de IA das empresas novas: as funções e o gatilho (migration 9096) ----
 --
 -- A PRIMEIRA metade da 9096, aqui porque cria FUNÇÃO e a VARREDURA anon (logo
@@ -87174,7 +87191,488 @@ create trigger trg_limite_da_rede_na_insercao
   for each row execute function public.fn_limite_da_rede_na_insercao();
 
 notify pgrst, 'reload schema';
--- ---- posse dos objetos de public converge antes de reaplicar os módulos (migration 9638) ----
+
+-- ---- atendente recebe conversa online a qualquer hora (migration 9641) ----
+-- Espelho de supabase/migrations/20261204173752_9641_atendente_recebe_conversa_a_qualquer_hora.sql.
+-- A coluna, idempotente. Sem backfill: o padrão (false) é o comportamento de antes.
+alter table public.attendant_availability
+  add column if not exists online_any_time boolean not null default false;
+comment on column public.attendant_availability.online_any_time is
+  'true = o roteamento (rodízio e passagem da IA) ignora a jornada `schedule` desta pessoa: ela recebe conversa online a qualquer hora, desde que a chave is_available esteja ligada. A jornada continua valendo para a Agenda (visitas). false (padrão) = o roteamento segue a jornada (A29 parte 2).';
+-- Ligar ou desligar "A qualquer hora" muda quem pode receber, como mudar `schedule`:
+-- a chave acorda o rodízio. Troca do gatilho num bloco só (o update.sh reaplica sem
+-- ON_ERROR_STOP), e DEPOIS do $p5601$, que é a definição anterior dele.
+do $p5602$ begin
+  drop trigger if exists trg_routing_availability_changed on public.attendant_availability;
+  create trigger trg_routing_availability_changed after insert or update of is_available,capacity,capacity_unlimited,online_any_time,schedule on public.attendant_availability
+   for each row execute function public.fn_routing_availability_changed();
+end $p5602$;
+
+-- ---- busca no TEXTO das mensagens (migration 9643, #1355 fatia 1) ----
+-- A busca do Inbox deixa de alcançar só `last_message_preview` (a última
+-- mensagem) e passa a casar `body`. O índice é o que tira o `ILIKE '%termo%'`
+-- do seq scan: como dono da tabela, 77 ms → 0,42 ms num termo raro, com 200.000
+-- mensagens (heap de 49 MB, índice de 24 MB). ⚠️ Esse par NÃO é o que a rota
+-- vê: sob `authenticated` o `ilike` não vira condição de índice (não é
+-- `leakproof`) e a mesma consulta custa 2.110 ms — quem faz o índice ser usado
+-- no caminho de verdade é `fn_mensagens_da_busca` (migration 9644), que levou o
+-- termo raro a 4,3 ms como `authenticated`. Trigrama e não full-text: o caso é
+-- SUBSTRING, e `pg_trgm` já é a fundação do schema. Cabeçalho completo na 9643.
+create index if not exists idx_messages_body_trgm
+  on public.messages using gin (body public.gin_trgm_ops);
+
+-- ---- o casamento de texto da busca sai de dentro da RLS (migration 9644) ----
+-- `ilike`/`like`/regex não são `leakproof`, e com RLS na tabela o planejador
+-- não pode usá-los como condição de índice: a busca pagava a política linha por
+-- linha (2.110 ms para devolver 3 mensagens em 200.000). A função roda como
+-- dono (fora da política), confere a organização contra `fn_user_org_ids()`,
+-- repete `organization_id`/`revoked_at`/`crm_hidden_at` e devolve SÓ ids; o
+-- módulo relê as linhas sob RLS por `id in (...)` (igualdade de uuid é
+-- `leakproof`), então a visibilidade continua sendo a da policy. Medido como
+-- `authenticated`: 4,3 ms no termo raro e 39,2 ms no termo que casa 10%.
+-- O RECORTE de visibilidade acontece DENTRO da função, ANTES do `limit`
+-- (item 1 do parecer de 28/11): antes, as `p_limite` mensagens mais novas eram
+-- cortadas na organização inteira e a RLS só era aplicada na releitura, então
+-- uma atendente restrita recebia zero com mensagem visível mais antiga. A régua
+-- é `fn_can_view_conversation` (a escada de `conversations_select`) mais as
+-- disjunções aditivas de participante e setor. Cabeçalho completo na 9644.
+create or replace function public.fn_mensagens_da_busca(
+  p_org uuid,
+  p_termo text default null,
+  p_limite integer default 200
+) returns table (message_id uuid)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_limite integer := greatest(1, least(coalesce(p_limite, 200), 1000));
+  v_padrao text;
+begin
+  if p_org is null or coalesce(p_termo, '') = '' then
+    return;
+  end if;
+  if auth.uid() is not null and p_org not in (select public.fn_user_org_ids()) then
+    return;
+  end if;
+  v_padrao := '%' || p_termo || '%';
+  return query
+    select m.id
+      from public.messages m
+     where m.organization_id = p_org
+       and m.body ilike v_padrao
+       and m.revoked_at is null
+       and m.metadata->>'crm_hidden_at' is null
+       and (
+         auth.uid() is null
+         or exists (
+           select 1
+             from public.conversations c
+            where c.id = m.conversation_id
+              and c.organization_id = p_org
+              and (
+                public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id)
+                or (
+                  c.sector_id is not null
+                  and (c.organization_id, c.sector_id) in (
+                       select s.organization_id, s.sector_id
+                         from public.fn_conversation_sector_scope() s
+                     )
+                  and not exists (
+                       select 1 from public.contacts pc
+                        where pc.id = c.contact_id
+                          and pc.organization_id = c.organization_id
+                          and pc.is_personal
+                     )
+                )
+                or exists (
+                  select 1
+                    from public.conversation_participants cp
+                   where cp.conversation_id = c.id
+                     and cp.organization_id = c.organization_id
+                     and cp.user_id = auth.uid()
+                     and cp.left_at is null
+                     and not exists (
+                       select 1 from public.contacts pc
+                        where pc.id = c.contact_id
+                          and pc.organization_id = c.organization_id
+                          and pc.is_personal
+                     )
+                )
+              )
+         )
+       )
+     order by m.sent_at desc
+     limit v_limite;
+end;
+$$;
+
+revoke all on function public.fn_mensagens_da_busca(uuid, text, integer) from public, anon;
+grant execute on function public.fn_mensagens_da_busca(uuid, text, integer) to authenticated, service_role;
+
+-- ---- agente da etapa do funil (migration 9645) ----
+-- Espelho de supabase/migrations/20261204224150_9645_agente_da_etapa.sql.
+-- Coluna aditiva + chave estrangeira composta (mesma organização), idempotentes. Sem backfill: nulo = como antes.
+alter table public.crm_stages
+  add column if not exists agent_id uuid;
+do $$ begin
+  alter table public.crm_stages
+    add constraint crm_stages_agent_mesma_org
+    foreign key (organization_id, agent_id)
+    references public.ai_agents (organization_id, id)
+    on delete set null (agent_id);
+exception when duplicate_object then null; end $$;
+comment on column public.crm_stages.agent_id is
+  'Agente de IA que passa a atender a conversa do contato quando um negócio entra nesta etapa (A15). Nulo = a etapa não troca o agente: o roteador decide, como sempre.';
+
+-- ---- batimento da espera de automação (migration 9646, #5278) ----
+-- manifest: **`automation_rule_runs.last_seen_at` — o batimento da espera viva (#5278).** Desde o #5099 a espera de uma regra para o mesmo evento é UMA linha: `created_at` é desde quando ela espera e `retry_at` é a próxima rechecagem; sem batimento, a lista ordenada por `created_at` afunda a espera longa e viva atrás das execuções novas. A coluna nasce SEM DEFAULT (default `now()` reescreveria o histórico) e o backfill copia `created_at` das linhas antigas; a rechecagem atualiza `last_seen_at` na MESMA escrita. Espelho no `baseline.sql`, idempotente.
+--
+-- Aditiva e retrocompatível: base que ainda não aplicou a migration tem a
+-- coluna nula, e a leitura da lista cai para `created_at`. Fica antes da
+-- cascata da 9243, como todo bloco novo do apêndice. Gate:
+-- app/api/v1/automation-rules/[id]/runs/route.test.ts e
+-- lib/automation/batimento-da-espera.test.ts.
+
+alter table public.automation_rule_runs
+  add column if not exists last_seen_at timestamptz;
+
+-- Sem DEFAULT de propósito: `add column ... default now()` carimbaria o INSTANTE
+-- da migration em todo o histórico, e uma execução de três meses atrás passaria
+-- a parecer de agora. A linha antiga recebe o único valor que ela de fato
+-- conhece: quando nasceu.
+update public.automation_rule_runs
+   set last_seen_at = created_at
+ where last_seen_at is null;
+
+comment on column public.automation_rule_runs.last_seen_at is
+  'Quando esta linha foi vista pela última vez (#5278). Na espera consolidada (#5099), avança a cada rechecagem, junto com `retry_at` — created_at continua sendo desde quando a regra espera. Nas demais, o instante da execução. NULL só em base que ainda não aplicou esta migration (a leitura cai para created_at).';
+
+create index if not exists idx_automation_rule_runs_rule_last_seen
+  on public.automation_rule_runs (organization_id, rule_id, last_seen_at desc nulls last);
+
+-- A timeline da organização (aba Atividade, `GET /automation-rules/runs`)
+-- também ordena por esta coluna, sem filtro de regra: o índice acima não a
+-- serve, e sem este ela ordenaria todas as execuções da organização a cada
+-- carga da tela.
+create index if not exists idx_automation_rule_runs_org_last_seen
+  on public.automation_rule_runs (organization_id, last_seen_at desc nulls last);
+
+notify pgrst, 'reload schema';
+
+-- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9647, #5326) ----
+-- Espelho de supabase/migrations/20261205023642_9647_material_aceita_video.sql.
+-- A 9222/9356 deixaram o bucket `crm-materiais` com documento, imagem e XML.
+-- Sem MIME de vídeo o upload de MP4 morre no Storage, antes do código rodar —
+-- o material da empresa (#5326) precisa do depoimento em vídeo como ARQUIVO.
+-- O teto do vídeo é o do CANAL (16 MB, `MAX_VIDEO_BYTES`), não o do bucket: o
+-- CHECK é a última linha de defesa de quem grava a linha pelo PostgREST.
+-- Idempotente: reaplicar reescreve a mesma lista e recria a mesma constraint.
+-- A troca da constraint vai num bloco DO: o update.sh roda sem ON_ERROR_STOP,
+-- e um add que falhasse depois do drop solto deixaria a tabela sem guarda.
+-- Fica antes da cascata da 9243, como todo bloco novo do apêndice.
+update storage.buckets
+   set allowed_mime_types = array[
+     'image/jpeg',
+     'image/png',
+     'image/webp',
+     'image/gif',
+     'application/pdf',
+     'application/msword',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+     'application/vnd.ms-excel',
+     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     'application/vnd.ms-powerpoint',
+     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+     'text/plain',
+     'text/csv',
+     'application/zip',
+     'application/xml',
+     'text/xml',
+     'video/mp4',
+     'video/3gpp',
+     'video/quicktime'
+   ]
+ where id = 'crm-materiais';
+
+do $video5326$
+begin
+  alter table public.crm_materiais
+    drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
+  alter table public.crm_materiais
+    add constraint crm_materiais_video_no_teto_do_whatsapp
+    check (mime not like 'video/%' or tamanho <= 16777216);
+end
+$video5326$;
+
+-- ---- identificadores da conversão por etapa (migration 9648) ----
+-- #5391/#5484: as colunas `identificadores` e `identificadores_exigidos` das regras
+-- de conversão da Meta e do Google. Ficam AQUI, e não dentro do `create table if
+-- not exists` das duas tabelas: numa instalação que já existe o update.sh pula o
+-- create, e a coluna nunca nasceria (os leitores e o envio cairiam em 42703).
+-- Um bloco só: o update.sh roda sem ON_ERROR_STOP, e drop/add de CHECK soltos
+-- podiam deixar a tabela sem a guarda.
+do $ident5484$ begin
+  alter table public.meta_ads_conversion_rules
+    add column if not exists identificadores jsonb not null default '["ph","fbc","fbp"]'::jsonb;
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_identificadores_conhecidos;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_identificadores_conhecidos
+    check (
+      jsonb_typeof(identificadores) = 'array'
+      and identificadores <@
+        '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
+    );
+
+  comment on column public.meta_ads_conversion_rules.identificadores is
+    'Identificadores do contato que esta etapa pede à Meta (#5391). Vocabulário em lib/conversoes/identificadores-da-conversao.ts. Default ["ph","fbc","fbp"] = o payload que já existia (telefone + cookies do clique da página); dado que não sai hoje nasce desligado.';
+
+  alter table public.google_ads_conversion_rules
+    add column if not exists identificadores jsonb not null default '["ph"]'::jsonb;
+
+  alter table public.google_ads_conversion_rules
+    drop constraint if exists google_ads_conversion_rules_identificadores_conhecidos;
+  alter table public.google_ads_conversion_rules
+    add constraint google_ads_conversion_rules_identificadores_conhecidos
+    check (
+      jsonb_typeof(identificadores) = 'array'
+      and identificadores <@
+        '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
+    );
+
+  comment on column public.google_ads_conversion_rules.identificadores is
+    'Identificadores do contato que esta etapa pede ao Google Ads (#5391). Default ["ph"] = o telefone que já sai hoje quando a conexão tem google_send_hashed_phone; sem o opt-in o padrão não acrescenta campo nenhum.';
+
+  -- ─── O MÍNIMO PARA O EVENTO SAIR (#5391) ────────────────────────────────────
+  --
+  -- A issue pede DUAS escolhas por etapa: QUAIS identificadores vão e qual é o
+  -- MÍNIMO para o evento sair. Sem a segunda, o evento sai só com o telefone, a
+  -- plataforma não casa e o livro-razão o registra como enviado — sucesso falso.
+  --
+  -- `[]` (o default) = sem mínimo = exatamente o comportamento de hoje.
+  --
+  -- O CHECK de subconjunto não é redundância do da aplicação: ele impede a regra
+  -- IMPOSSÍVEL (exigir `em` numa etapa que não manda `em`), que só falharia
+  -- depois, no envio, como um evento que nunca sai. `<@` sobre arrays jsonb é a
+  -- contenção de conjuntos do próprio Postgres.
+
+  alter table public.meta_ads_conversion_rules
+    add column if not exists identificadores_exigidos jsonb not null default '[]'::jsonb;
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_identificadores_exigidos_conhecidos;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_identificadores_exigidos_conhecidos
+    check (
+      jsonb_typeof(identificadores_exigidos) = 'array'
+      and identificadores_exigidos <@
+        '["ph","em","fn","ln","db","ct","st","zp","country","external_id","client_ip_address","client_user_agent","fbc","fbp"]'::jsonb
+    );
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_identificadores_exigidos_subconjunto;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_identificadores_exigidos_subconjunto
+    check (identificadores_exigidos <@ identificadores);
+
+  comment on column public.meta_ads_conversion_rules.identificadores_exigidos is
+    'Mínimo para o evento desta etapa sair (#5391): subconjunto de `identificadores`. Default [] = sem mínimo, o comportamento anterior.';
+
+  alter table public.google_ads_conversion_rules
+    add column if not exists identificadores_exigidos jsonb not null default '[]'::jsonb;
+
+  alter table public.google_ads_conversion_rules
+    drop constraint if exists google_ads_conversion_rules_identificadores_exigidos_conhecidos;
+  alter table public.google_ads_conversion_rules
+    add constraint google_ads_conversion_rules_identificadores_exigidos_conhecidos
+    check (
+      jsonb_typeof(identificadores_exigidos) = 'array'
+      and identificadores_exigidos <@
+        '["ph","em","fn","ln","ct","st","zp","country","external_id","client_ip_address","client_user_agent"]'::jsonb
+    );
+
+  alter table public.google_ads_conversion_rules
+    drop constraint if exists google_ads_conversion_rules_identificadores_exigidos_subconjunto;
+  alter table public.google_ads_conversion_rules
+    add constraint google_ads_conversion_rules_identificadores_exigidos_subconjunto
+    check (identificadores_exigidos <@ identificadores);
+
+  comment on column public.google_ads_conversion_rules.identificadores_exigidos is
+    'Mínimo para o evento desta etapa sair (#5391): subconjunto de `identificadores`. Default [] = sem mínimo, o comportamento anterior.';
+end $ident5484$;
+
+-- ---- a agenda dos colegas por setor (migration 9650, #5304) ----
+-- Espelho de supabase/migrations/20261205062347_9650_agenda_dos_colegas_por_setor.sql.
+-- As DUAS posições de sempre não mudam de forma: a chave continua booleana
+-- (ausente/`true` = todos, `false` = ninguém) e a leitura aceita as duas. A
+-- terceira é o objeto {"modo":"setores","setores":[ids]}, respondida POR
+-- CHAMADOR — por isso a função abaixo deixou de ser `sql` e passou a `plpgsql`.
+create or replace function public.fn_regra_dos_colegas_na_agenda(p_org uuid)
+returns jsonb language plpgsql stable security definer set search_path=public as $$
+declare v jsonb; v_setor uuid;
+begin
+ -- A ORGANIZAÇÃO DO ARGUMENTO É CONFERIDA CONTRA A DE QUEM CHAMA (0149). Sem
+ -- esta linha, um usuário do tenant A chamaria com o id do tenant B e leria a
+ -- regra dele — inclusive o próprio setor, que é dado de gente. Sessão de
+ -- serviço (auth.uid() nulo: rota interna, worker) segue passando; é a mesma
+ -- guarda de `emit_event` e `retrieve_top_k_chunks`.
+ if auth.uid() is not null and not public.fn_role_at_least(p_org,'viewer') then
+  raise exception 'caller_not_authorized_for_org' using errcode='42501';
+ end if;
+ -- plpgsql, e não sql, pelo mesmo motivo da 0801: no baseline
+ -- `attendant_sector_members` só nasce no apêndice, e o corpo de uma função
+ -- `language sql` é resolvido na criação — na ordem do baseline ela não existiria.
+ select o.settings->'colegas_podem_mexer_na_agenda' into v
+   from public.organizations o where o.id = p_org;
+ select m.sector_id into v_setor
+   from public.attendant_sector_members m
+  where m.organization_id = p_org and m.user_id = auth.uid();
+ return jsonb_build_object(
+   'modo',
+   case
+     when v is null then 'todos'
+     when jsonb_typeof(v) = 'boolean' then case when v = 'false'::jsonb then 'ninguem' else 'todos' end
+     when jsonb_typeof(v) <> 'object' then 'todos'
+     when v->>'modo' in ('todos','ninguem','setores') then v->>'modo'
+     else 'todos'
+   end,
+   'setores',
+   case
+     when jsonb_typeof(v) = 'object' and v->>'modo' = 'setores' and jsonb_typeof(v->'setores') = 'array'
+       then v->'setores'
+     else '[]'::jsonb
+   end,
+   'setor', v_setor
+ );
+end; $$;
+
+revoke all on function public.fn_regra_dos_colegas_na_agenda(uuid) from public,anon;
+grant execute on function public.fn_regra_dos_colegas_na_agenda(uuid) to authenticated,service_role;
+
+comment on function public.fn_regra_dos_colegas_na_agenda(uuid) is
+  'A regra de "Atendentes podem mexer na agenda dos colegas" (#978) com a terceira posição por SETOR (#5304): {modo: todos|ninguem|setores, setores: [uuid], setor: setor de quem pede}. Ausente ou lixo = todos; só o booleano false explícito desliga; {"modo":"setores"} exige que o chamador esteja num dos setores.';
+
+create or replace function public.fn_colegas_podem_mexer_na_agenda(p_org uuid)
+returns boolean language plpgsql stable security definer set search_path=public as $$
+declare v_regra jsonb; v_modo text; v_setor uuid;
+begin
+ v_regra := public.fn_regra_dos_colegas_na_agenda(p_org);
+ v_modo := v_regra->>'modo';
+ if v_modo = 'todos' then return true; end if;
+ if v_modo <> 'setores' then return false; end if;
+ v_setor := (v_regra->>'setor')::uuid;
+ -- Sem setor não se entra: quem não está em Equipe → Atendimento fica como com
+ -- a opção desligada, que é o lado conservador da mesma frase.
+ return v_setor is not null and (v_regra->'setores') ? v_setor::text;
+end; $$;
+
+revoke all on function public.fn_colegas_podem_mexer_na_agenda(uuid) from public,anon;
+grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authenticated,service_role;
+
+comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
+  'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = só quem está num dos setores. As policies de calendar_appointments e crm_tasks e os núcleos leem esta função.';
+
+create or replace function public.fn_definir_regra_dos_colegas_na_agenda(
+  p_org uuid, p_modo text, p_setores uuid[] default '{}'::uuid[])
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare v_ids uuid[]; v_atuais uuid[]; v_encontrados int; v_atual jsonb;
+begin
+ if p_modo is null or p_modo not in ('todos','ninguem','setores') then
+  raise exception 'agenda_dos_colegas_invalido' using errcode='22023';
+ end if;
+ if auth.uid() is null
+    or not public.fn_role_at_least(p_org,'manager')
+    or not public.fn_support_write_allowed(p_org) then
+  raise exception 'agenda_dos_colegas_forbidden' using errcode='42501';
+ end if;
+ if not public.fn_session_mfa_proven() then raise exception 'mfa_required' using errcode='42501'; end if;
+ if p_setores is not null and array_position(p_setores,null) is not null then
+  raise exception 'agenda_dos_colegas_invalido' using errcode='22023';
+ end if;
+
+ if p_modo = 'setores' then
+  select coalesce(array_agg(distinct x order by x),'{}'::uuid[]) into v_ids
+    from unnest(coalesce(p_setores,'{}'::uuid[])) x;
+  -- Sem setor escolhido o modo não quer dizer nada — e gravar vazio viraria
+  -- "ninguém" com outro nome, que é uma opção que já existe.
+  if cardinality(v_ids) = 0 then raise exception 'agenda_dos_colegas_setor_obrigatorio' using errcode='22023'; end if;
+  if cardinality(v_ids) > 50 then raise exception 'agenda_dos_colegas_invalido' using errcode='22023'; end if;
+  -- Setor de OUTRA organização (ou apagado) não entra: a tela só oferece os da
+  -- casa, mas a função é endpoint e não confia na tela.
+  perform 1 from public.attendant_sectors s
+    where s.organization_id = p_org and s.id = any(v_ids);
+  get diagnostics v_encontrados = row_count;
+  if v_encontrados <> cardinality(v_ids) then
+   raise exception 'agenda_dos_colegas_setor_invalido' using errcode='22023';
+  end if;
+ else
+  v_ids := '{}'::uuid[];
+ end if;
+
+ v_atual := public.fn_regra_dos_colegas_na_agenda(p_org);
+ select coalesce(array_agg(distinct (t.value)::uuid order by (t.value)::uuid),'{}'::uuid[]) into v_atuais
+   from jsonb_array_elements_text(coalesce(v_atual->'setores','[]'::jsonb)) t;
+ if (v_atual->>'modo') = p_modo and v_atuais = v_ids then
+  return jsonb_build_object('modo',p_modo,'setores',to_jsonb(v_ids),'ligado',p_modo='todos','mudou',false);
+ end if;
+
+ update public.organizations
+    set settings = coalesce(settings,'{}'::jsonb) || jsonb_build_object(
+      'colegas_podem_mexer_na_agenda',
+      case p_modo
+        when 'todos' then 'true'::jsonb
+        when 'ninguem' then 'false'::jsonb
+        else jsonb_build_object('modo','setores','setores',to_jsonb(v_ids))
+      end)
+  where id = p_org;
+ get diagnostics v_encontrados = row_count;
+ if v_encontrados = 0 then raise exception 'agenda_dos_colegas_sem_organizacao' using errcode='P0002'; end if;
+ return jsonb_build_object('modo',p_modo,'setores',to_jsonb(v_ids),'ligado',p_modo='todos','mudou',true);
+end; $$;
+
+revoke all on function public.fn_definir_regra_dos_colegas_na_agenda(uuid,text,uuid[]) from public,anon;
+grant execute on function public.fn_definir_regra_dos_colegas_na_agenda(uuid,text,uuid[]) to authenticated,service_role;
+
+comment on function public.fn_definir_regra_dos_colegas_na_agenda(uuid,text,uuid[]) is
+  'Grava a regra de "Atendentes podem mexer na agenda dos colegas" nos três modos (#5304): todos, ninguem e setores. Gerente ou acima, suporte de escrita e MFA comprovado; setores validados contra a organização do pedido. Devolve {modo,setores,ligado,mudou}.';
+
+-- O booleano antigo continua valendo e delega: duas funções que gravam a mesma
+-- chave divergiriam no primeiro ajuste.
+create or replace function public.fn_definir_colegas_podem_mexer_na_agenda(p_org uuid,p_ligado boolean)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare v_res jsonb;
+begin
+ if p_ligado is null then raise exception 'agenda_dos_colegas_invalido' using errcode='22023'; end if;
+ -- O PORTÃO DA 0343, DERIVADO DA VERSÃO EM VIGOR — não reescrito da original.
+ -- `create or replace` troca o corpo inteiro, e a primeira versão desta
+ -- migration deixou cair a linha de MFA que a 0343 tinha posto aqui (o teste
+ -- `mfa-nao-some-em-funcao-recriada` pegou). O corpo novo DELEGA para a função
+ -- de três modos, que também confere; repetir aqui não é redundância decorativa:
+ -- é a definição que vale neste nome, e o portão não pode depender de quem ela
+ -- chama hoje. A ordem (papel/suporte antes do MFA) é a da 0343, para a recusa
+ -- de quem nem é gerente continuar sendo `forbidden`, e não `mfa_required`.
+ if auth.uid() is null
+    or not public.fn_role_at_least(p_org,'manager')
+    or not public.fn_support_write_allowed(p_org) then
+  raise exception 'agenda_dos_colegas_forbidden' using errcode='42501';
+ end if;
+ if not public.fn_session_mfa_proven() then raise exception 'mfa_required' using errcode='42501'; end if;
+ v_res := public.fn_definir_regra_dos_colegas_na_agenda(
+   p_org, case when p_ligado then 'todos' else 'ninguem' end, '{}'::uuid[]);
+ return jsonb_build_object('ligado',coalesce((v_res->>'ligado')::boolean,false),'mudou',coalesce((v_res->>'mudou')::boolean,false));
+end; $$;
+
+revoke all on function public.fn_definir_colegas_podem_mexer_na_agenda(uuid,boolean) from public,anon;
+grant execute on function public.fn_definir_colegas_podem_mexer_na_agenda(uuid,boolean) to authenticated,service_role;
+
+comment on function public.fn_definir_colegas_podem_mexer_na_agenda(uuid,boolean) is
+  'Liga/desliga "Atendentes podem mexer na agenda dos colegas" (#978) — o booleano de sempre. Delega para fn_definir_regra_dos_colegas_na_agenda (#5304) e devolve {ligado,mudou}; para o modo por setor, use a função de três modos.';
+
+notify pgrst, 'reload schema';
+-- ---- posse dos objetos de public converge antes de reaplicar os módulos (migration 9651) ----
 
 -- manifest: numa instalação com Supabase próprio em que a `SUPABASE_DB_ADMIN_URL` foi declarada DEPOIS de o banco existir, cada atualização que cria tabela deixa essa tabela com dono `supabase_admin` enquanto as funções antigas seguem com dono `postgres` (`create or replace` mantém o dono), e a `security definer` de dono `postgres` que faz `drop`/`create policy` numa tabela do outro dono derruba a atualização com `must be owner of table …` e suspende o módulo `financeiro` em silêncio — esta migration acrescenta `public.fn_normalizar_posse_do_public()`, varredura idempotente que alinha o dono das tabelas/views/sequências de `public` ao dono MAJORITÁRIO do schema (o que a instalação já tinha antes de a ADMIN_URL entrar, e o que ela tem de volta depois), rodada duas vezes pelo `baseline.sql`: antes de `fn_reaplicar_modulos_instalados()` e de novo no fim do arquivo.
 -- A POSSE MISTURADA DE `public` — a divergência que derruba a atualização (issue #5537).
@@ -89221,7 +89719,6 @@ create policy tenant_isolation_lead_field_proposals_select on public.lead_field_
 -- A escrita é instalada somente na definição final da 0807, abaixo. Recriar
 -- aqui a policy intermediária da 0772 reabriria o WITH CHECK mais largo a
 -- cada update até a correção final. A migration histórica permanece intacta.
-
 
 -- ---- módulos instalados são reaplicados, depois de toda tabela do núcleo (migration 0340) ----
 --
@@ -95651,8 +96148,7 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
-
--- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9638) ----
+-- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
 -- Os blocos de apêndice que vêm DEPOIS dela criam tabela como quem aplica o schema — e numa

@@ -487,6 +487,13 @@ export function custoPorPassosComFaixaLonga(model: string, result: {
  * `undefined` quando nenhum passo passa do degrau (ou o modelo não o tem): aí
  * vale o `costCents` do turno, o mesmo número de antes. A gravação de cache de
  * cada passo é dividida por TTL pelo `usage` cru do PRÓPRIO passo, como no turno.
+ *
+ * Compactação no servidor: quando a Anthropic roda a compactação de contexto, a
+ * MESMA requisição devolve `usage.iterations` com a iteração de compactação e a
+ * de mensagem; o `usage.inputTokens` que o SDK entrega já é a SOMA delas
+ * (`convertAnthropicUsage` do provider). O degrau incide sobre essa soma — uma
+ * requisição, um degrau — e nunca iteração a iteração, que cobraria 1× de cada
+ * metade de um prompt que passou do limite (#5239).
  */
 export function custoPorPassosComDegrauDoHaiku(
   model: string,

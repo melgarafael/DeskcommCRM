@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RegrasDeConversaoGoogle } from "@/app/app/settings/conversoes/_regrasGoogle";
 import { HistoricoDeEnvios } from "@/app/app/settings/conversoes/_historico";
 import type { RegraDeConversaoGoogle } from "@/lib/conversoes/regras-google";
+import { regraDeConversaoGoogle } from "@/tests/helpers/regra-de-conversao";
 import { lerFiltros, type LinhaDoHistorico } from "@/lib/conversoes/historico";
 
 const mock = vi.hoisted(() => ({ salvar: vi.fn(), criar: vi.fn() }));
@@ -21,20 +22,15 @@ const ETAPA = { id: "et1", nome: "Qualificado", funil: "Vendas", primeira: false
 const PADRAO = "1111111111";
 const CONTA = "2222222222";
 const MCC = "9999999999";
-const regra = (id: string, customerId: string | null, enabled = true): RegraDeConversaoGoogle => ({
-  id,
-  stageId: ETAPA.id,
-  eventName: `Etapa:${ETAPA.id}`,
-  label: `Lead ${id}`,
-  googleActionId: id === "global" ? "11" : "22",
-  googleCustomerId: customerId,
-  googleLoginCustomerId: null,
-  category: "QUALIFIED_LEAD",
-  includedInConversions: true,
-  channel: "todos",
-  enabled,
-  configuredAt: "2026-11-25T12:00:00Z",
-});
+const regra = (id: string, customerId: string | null, enabled = true): RegraDeConversaoGoogle =>
+  regraDeConversaoGoogle({
+    id,
+    stageId: ETAPA.id,
+    label: `Lead ${id}`,
+    googleActionId: id === "global" ? "11" : "22",
+    googleCustomerId: customerId,
+    enabled,
+  });
 function abrir(regras: RegraDeConversaoGoogle[] = []) {
   render(
     <RegrasDeConversaoGoogle

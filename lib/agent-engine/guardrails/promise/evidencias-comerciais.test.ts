@@ -178,6 +178,67 @@ describe("evidências comerciais do turno", () => {
   });
 });
 
+describe("documento lido como evidência da promessa (#5516)", () => {
+  // A forma de `DocumentoLido` (`lib/agent-engine/agent/ler-documento.ts`) NÃO é
+  // a de `results[]`: sem um registrador próprio, o material aberto no
+  // `leitura_direta` nunca virava lastro e o turno terminava em `blocked`.
+  const documento = {
+    ok: true as const,
+    source_id: "fonte-a",
+    nome: "Tabela de preços 2026",
+    origem: "documento" as const,
+    conteudo: "Matrícula R$ 100,00. Mensalidade R$ 264,00 no plano anual.",
+    total: 1,
+    truncado: false,
+    motivo: null,
+  };
+
+  it("material habilitado entra como conhecimento, com o id na referência e o nome no título", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    expect(e.registrarDocumento(documento, "fonte-a")).toBe(true);
+    expect(e.ler()).toEqual([
+      {
+        origem: "conhecimento",
+        referencia: "fonte-a",
+        titulo: "Tabela de preços 2026",
+        conteudo: documento.conteudo,
+      },
+    ]);
+    // É material da organização: sustenta a concessão, não só o relato.
+    expect(e.materialDaOrganizacao()).toContain("R$ 264,00");
+  });
+
+  it("material fora da lista do agente não entra", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    expect(
+      e.registrarDocumento({ ...documento, source_id: "fonte-b", nome: "Outro agente" }, "fonte-b"),
+    ).toBe(false);
+    expect(e.ler()).toEqual([]);
+  });
+
+  it("desfecho de erro (documento_nao_encontrado/documento_vazio) não entra", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    e.registrarDocumento(
+      {
+        ok: false,
+        error: { code: "documento_nao_encontrado", message: "não há material com esse id" },
+      },
+      "fonte-a",
+    );
+    e.registrarDocumento(
+      { ok: false, error: { code: "documento_vazio", message: "este material não tem texto" } },
+      "fonte-a",
+    );
+    expect(e.ler()).toEqual([]);
+  });
+
+  it("conteúdo vazio não entra", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    expect(e.registrarDocumento({ ...documento, conteudo: "   " }, "fonte-a")).toBe(false);
+    expect(e.ler()).toEqual([]);
+  });
+});
+
 describe("qual material do agente pode provar uma oferta", () => {
   it("aceita perguntas e respostas, documento e catálogo, inclusive com nome legado", () => {
     const aceitos = ["faq", "documento", "policy", "catalogo", "catalog", "nuvemshop_catalog"];
