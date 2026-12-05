@@ -86,6 +86,15 @@ describe("GET /api/v1/contacts — sessão de navegador", () => {
     });
   });
 
+  it("passes each requested contact ID to the list handler", async () => {
+    sessaoOk();
+    const ids = ["aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"];
+    const { GET } = await import("./route");
+    const res = await GET(req(`http://localhost/api/v1/contacts?id=${ids.join("&id=")}`));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(listContactsHandler).mock.calls[0]?.[2]).toMatchObject({ ids });
+  });
+
   it("sem sessão e sem Bearer → 401, repassa a resposta de requireRole", async () => {
     vi.mocked(requireRole).mockResolvedValue({
       ok: false,

@@ -516,6 +516,7 @@ describe("GET /api/v1/agenda/tipos", () => {
           lembreteMensagem: "Oi {{nome}}, te espero {{dia}} às {{hora}}.",
           lembreteMensagens: {},
           precoPadraoCents: null,
+          professionals: [],
         },
       ],
     });
@@ -540,6 +541,58 @@ describe("GET /api/v1/agenda/tipos", () => {
     expect(corpo.data[0]?.reminder_body).toBe("Oi {{nome}}, te espero {{dia}} às {{hora}}.");
     expect(corpo.data[0]?.reminder_bodies).toEqual({});
     expect(corpo.data[0]?.reminder_sem_link_offsets_minutes).toEqual([180]);
+  });
+
+  /**
+   * QUEM ATENDE O TIPO (#5291). A visão Quadro da agenda desenha uma linha por
+   * pessoa e, sem esta lista no wire, só sabia desenhar os membros da
+   * ORGANIZAÇÃO inteira — vendedor, gerente e administrador nas linhas de quem
+   * atende serviço. A lista mora em `calendar_service_professionals`; o que se
+   * prende aqui é que ela ATRAVESSA a projeção da rota, porque campo que o
+   * coletor lê e a borda esquece é a mesma tela sem como decidir.
+   */
+  it("publica os profissionais habilitados do tipo", async () => {
+    const OUTRO_USUARIO = "88888888-8888-4888-8888-888888888888";
+    authOk();
+    makeAdmin([]);
+    vi.mocked(listaTiposDeAtendimento).mockResolvedValue({
+      ok: true,
+      tipos: [
+        {
+          id: TIPO_DA_ORG,
+          nome: "Consulta",
+          slug: "consulta",
+          descricao: null,
+          categoria: "consulta",
+          duracaoMin: 30,
+          localKind: "in_person",
+          localDetalhes: null,
+          precisaConfirmacao: false,
+          ativo: true,
+          donoPadraoId: USER,
+          bufferAntesMin: 0,
+          bufferDepoisMin: 0,
+          antecedenciaMinimaMin: 120,
+          janelaDeAgendamentoDias: 60,
+          lembreteLigado: false,
+          levarDadosDoNegocio: false,
+          lembreteAntecedenciaMin: 1440,
+          lembreteDegrausExtras: [],
+          lembreteDegrausSemLink: [],
+          lembreteMensagem: null,
+          lembreteMensagens: {},
+          precoPadraoCents: null,
+          professionals: [USER, OUTRO_USUARIO],
+        },
+      ],
+    });
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/agenda/tipos"));
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: Array<{ professionals?: string[] }> };
+    expect(corpo.data[0]?.professionals).toEqual([USER, OUTRO_USUARIO]);
   });
 });
 
