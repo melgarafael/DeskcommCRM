@@ -190,7 +190,7 @@ describe("o banco espelha o vocabulário", () => {
     const casamento = arquivo.match(/^(\d{14})_(\d{4})_/);
     const timestamp = casamento?.[1] ?? "";
     const numero = casamento?.[2] ?? "";
-    expect(numero).toBe("9596");
+    expect(numero).toBe("9648");
     expect(migrations.filter((f) => f.slice(15, 19) === numero)).toHaveLength(1);
     expect(migrations.filter((f) => f.startsWith(timestamp))).toHaveLength(1);
   });

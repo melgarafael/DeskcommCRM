@@ -87389,7 +87389,7 @@ begin
 end
 $video5326$;
 
--- ---- identificadores da conversão por etapa (migration 9596) ----
+-- ---- identificadores da conversão por etapa (migration 9648) ----
 -- #5391/#5484: as colunas `identificadores` e `identificadores_exigidos` das regras
 -- de conversão da Meta e do Google. Ficam AQUI, e não dentro do `create table if
 -- not exists` das duas tabelas: numa instalação que já existe o update.sh pula o
