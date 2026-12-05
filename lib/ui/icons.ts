@@ -110,6 +110,7 @@ export {
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
+  ChatText,
   TiktokLogo,
   Phone,
   PhoneIncoming,

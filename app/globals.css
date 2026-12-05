@@ -59,6 +59,7 @@
   --color-canal-telegram: #0088cc;
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
+  --color-canal-sms: #b45309;
 
   /* Accent — Sage (11 stops) */
   --color-accent-50: #f3f6f1;
@@ -300,6 +301,7 @@
   --color-canal-telegram: #0088cc;
   --color-canal-webchat: #6d28d9;
   --color-canal-tiktok: #111111;
+  --color-canal-sms: #b45309;
   --color-accent: var(--color-accent-600);
   --color-accent-fg: #ffffff;
   --color-accent-soft: var(--color-accent-100);
@@ -396,6 +398,7 @@
   --color-canal-telegram: #38bdf8;
   --color-canal-webchat: #a78bfa;
   --color-canal-tiktok: #f1f1f2;
+  --color-canal-sms: #fbbf24;
 
   /* Accent stays same hex stops; default shifts up for dark contrast */
   --color-accent-50: #f3f6f1;
