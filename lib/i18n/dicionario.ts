@@ -4356,6 +4356,9 @@ export const DICIONARIO: Traducoes = {
   "Depois de 24 horas sem resposta do cliente, só um modelo aprovado no WhatsApp chega até ele.": {
     es: "Después de 24 horas sin respuesta del cliente, solo le llega una plantilla aprobada en WhatsApp.",
   },
+  "Se o modelo escolhido for uma Resposta rápida com imagem ou áudio, o arquivo vai junto com o texto. Áudio sai como mensagem de voz e não leva legenda: o texto vai numa mensagem antes dele.": {
+    es: "Si el modelo elegido es una Respuesta rápida con imagen o audio, el archivo va junto con el texto. El audio sale como mensaje de voz y no lleva leyenda: el texto va en un mensaje antes de él.",
+  },
   "De onde sai cada variável": { es: "De dónde sale cada variable" },
   "no cabeçalho": { es: "en el encabezado" },
   "Escolha a origem": { es: "Elegí el origen" },
@@ -4950,6 +4953,19 @@ export const DICIONARIO: Traducoes = {
   },
   "Este endereço não respondeu em /models. Confira a base URL: ela deve apontar para a raiz de uma API compatível com a OpenAI.": {
     es: "Esta dirección no respondió en /models. Revisa la base URL: debe apuntar a la raíz de una API compatible con OpenAI.",
+  },
+  // ─── Provedor personalizado: o modelo enxerga imagens? (#5523) ───
+  "Este modelo enxerga imagens": { es: "Este modelo ve imágenes" },
+  "Agora este modelo enxerga imagens.": { es: "Ahora este modelo ve imágenes." },
+  "Este modelo não enxerga imagens.": { es: "Este modelo no ve imágenes." },
+  "Marque só se o seu endpoint aceita imagens neste modelo. Desmarcado, fotos e comprovantes que o cliente enviar não são lidos.": {
+    es: "Márcalo solo si tu endpoint acepta imágenes en este modelo. Sin marcar, las fotos y comprobantes que envíe el cliente no se leen.",
+  },
+  "O modelo \"{modelo}\" não está configurado no provedor personalizado — escolha o modelo em um ponto ou no padrão antes de marcar a capacidade": {
+    es: "El modelo \"{modelo}\" no está configurado en el proveedor personalizado: elige el modelo en un punto o en el predeterminado antes de marcar la capacidad",
+  },
+  "só o provedor personalizado declara se o modelo enxerga imagens — nos demais provedores a capacidade vem do catálogo sincronizado": {
+    es: "solo el proveedor personalizado declara si el modelo ve imágenes: en los demás proveedores la capacidad viene del catálogo sincronizado",
   },
   "Uma chave só para centenas de modelos de chat de vários fabricantes (OpenAI, Anthropic, Google, DeepSeek e outros), com cobrança por uso numa conta só. Bom para comparar modelos sem abrir conta em cada provedor.": {
     es: "Una sola clave para cientos de modelos de chat de varios fabricantes (OpenAI, Anthropic, Google, DeepSeek y otros), con cobro por uso en una sola cuenta. Útil para comparar modelos sin abrir una cuenta con cada proveedor.",
@@ -5599,9 +5615,9 @@ export const DICIONARIO: Traducoes = {
   "Linha do tempo do aprendizado": { es: "Línea de tiempo del aprendizaje" },
   "Marcar resolvido": { es: "Marcar resuelto" },
   "Marcar todos resolvidos": { es: "Marcar todos como resueltos" },
-  "avisos deste negócio": { es: "avisos de este negocio" },
-  "Ocultar os avisos": { es: "Ocultar los avisos" },
-  "Ver os avisos": { es: "Ver los avisos" },
+  "itens deste negócio": { es: "elementos de este negocio" },
+  "Ocultar os itens": { es: "Ocultar los elementos" },
+  "Ver os itens": { es: "Ver los elementos" },
   "Os mais graves primeiro; entre iguais, os mais recentes.": { es: "Los más graves primero; entre iguales, los más recientes." },
   "Não foi possível resolver todos os avisos. Confira a lista e tente novamente.": {
     es: "No se pudieron resolver todos los avisos. Revisa la lista e inténtalo de nuevo.",
@@ -18340,6 +18356,42 @@ export const DICIONARIO: Traducoes = {
   "Atendentes podem mexer na agenda dos colegas": {
     es: "Los asesores pueden modificar la agenda de sus colegas",
   },
+  "Quem pode mexer na agenda dos colegas": {
+    es: "Quién puede modificar la agenda de sus colegas",
+  },
+  "Ninguém: cada atendente mexe só na própria agenda": {
+    es: "Nadie: cada asesor solo modifica su propia agenda",
+  },
+  "Só os setores escolhidos": {
+    es: "Solo los sectores elegidos",
+  },
+  "Setores que mexem na agenda de todos": {
+    es: "Sectores que modifican la agenda de todos",
+  },
+  "Nenhum setor cadastrado em Equipe → Atendimento.": {
+    es: "Ningún sector registrado en Equipo → Atención.",
+  },
+  "Escolha pelo menos um setor.": {
+    es: "Elige al menos un sector.",
+  },
+  "Quem está liberado vê, cancela e remarca o compromisso de qualquer colega, e vê e mexe nas tarefas da equipe. Gerentes e administradores mexem em tudo em qualquer posição.": {
+    es: "Quien está habilitado ve, cancela y reprograma las citas de cualquier colega, y ve y modifica las tareas del equipo. Los gerentes y administradores lo modifican todo en cualquier posición.",
+  },
+  "Todos: qualquer atendente mexe na agenda e nas tarefas de qualquer colega.": {
+    es: "Todos: cualquier asesor modifica la agenda y las tareas de cualquier colega.",
+  },
+  "Ninguém: cada atendente mexe só na própria agenda, e a agenda e as tarefas seguem o que ele enxerga. Gerentes e administradores continuam mexendo em tudo.": {
+    es: "Nadie: cada asesor solo modifica su propia agenda, y la agenda y las tareas siguen lo que él ve. Los gerentes y administradores siguen modificándolo todo.",
+  },
+  "Por setor: quem está num dos setores escolhidos mexe na agenda e nas tarefas de todos; quem está fora fica como em “Ninguém”. Gerentes e administradores continuam mexendo em tudo.": {
+    es: "Por sector: quien está en uno de los sectores elegidos modifica la agenda y las tareas de todos; quien está fuera queda como en “Nadie”. Los gerentes y administradores siguen modificándolo todo.",
+  },
+  "Por setor: escolha pelo menos um setor para a regra valer.": {
+    es: "Por sector: elige al menos un sector para que la regla valga.",
+  },
+  "Fora de “Todos”, a agenda e as tarefas também seguem “O que cada atendente enxerga”: em “Só os seus” ou “Os seus, mais os que ainda não têm dono”, a pessoa vê e mexe só nos próprios compromissos e nas próprias tarefas, mais as que ela criou (e, no segundo modo, o que ainda não tem dono). Em “Todos veem tudo”, ela continua vendo tudo.": {
+    es: "Fuera de “Todos”, la agenda y las tareas también siguen “Lo que ve cada asesor”: en “Solo los suyos” o “Los suyos, más los que aún no tienen dueño”, la persona ve y modifica solo sus propios compromisos y sus propias tareas, más las que ella creó (y, en el segundo modo, lo que aún no tiene dueño). En “Todos ven todo”, sigue viéndolo todo.",
+  },
   "Com isto ligado, qualquer atendente vê, cancela e remarca o compromisso de qualquer colega, e vê e mexe nas tarefas da equipe — é o comportamento de sempre. Desligado, cada atendente mexe só no compromisso de que é o responsável; gerentes e administradores seguem mexendo em tudo.": {
     es: "Con esta opción activada, cualquier asesor puede ver, cancelar y reprogramar las citas de cualquier colega, y ver y modificar las tareas del equipo, como siempre ha sido. Si la desactivas, cada asesor solo puede modificar las citas de las que es responsable. Los gerentes y administradores pueden seguir modificándolo todo.",
   },
@@ -21775,6 +21827,17 @@ export const DICIONARIO: Traducoes = {
   "Ficou com {nome}, o dono da carteira do cliente.": { es: "Quedó con {nome}, el dueño de la cartera del cliente." },
   "Nenhum destino do negócio serviu: ficou com {nome}, a pessoa fixa do fallback.": { es: "Ningún destino del negocio sirvió: quedó con {nome}, la persona fija del respaldo." },
   "Ninguém pôde receber este negócio: o responsável e a carteira do cliente não existem ou estão fora da equipe, e o fallback também não pôde atender. O negócio ficou sem responsável.": { es: "Nadie pudo recibir este negocio: el responsable y la cartera del cliente no existen o están fuera del equipo, y el respaldo tampoco pudo atender. El negocio quedó sin responsable." },
+  // #3804 item 3 — a MESMA decisão, agora na passagem para humano, e a tela que
+  // a liga (`settings.atendimento.destino_do_handoff`).
+  "Quando a IA passa a conversa para uma pessoa, para quem ela vai?": { es: "Cuando la IA pasa la conversación a una persona, ¿a quién va?" },
+  "Desligado, a conversa cai na fila da Central e alguém a assume — o de sempre. Ligado, ela vai direto para quem já é dono do assunto: o responsável do negócio e, se não houver, o dono da carteira do cliente.": { es: "Desactivado, la conversación cae en la cola de la Central y alguien la toma — lo de siempre. Activado, va directo a quien ya es dueño del tema: el responsable del negocio y, si no lo hay, el dueño de la cartera del cliente." },
+  "Entregar a quem é o responsável do negócio ou o dono da carteira": { es: "Entregar a quien es el responsable del negocio o el dueño de la cartera" },
+  "O pós-venda de quem vendeu: uma configuração só para a equipe toda, sem uma pessoa escolhida na regra.": { es: "El posventa de quien vendió: una sola configuración para todo el equipo, sin una persona elegida en la regla." },
+  "Quem não puder receber (saiu da equipe ou é só leitor) é pulado, e a entrega segue para o próximo. A Atividade mostra qual destino decidiu.": { es: "Quien no pueda recibir (salió del equipo o solo puede leer) se salta, y la entrega pasa al siguiente. La Actividad muestra qué destino decidió." },
+  "Se nenhum destino servir": { es: "Si ningún destino sirve" },
+  "Mandar para o rodízio de atendentes": { es: "Enviar a la rotación de asesores" },
+  "Deixar na fila da Central": { es: "Dejar en la cola de la Central" },
+  "Sem nenhum dos dois, ninguém recebe e a conversa fica na fila. Nada vai para uma pessoa escolhida no escuro.": { es: "Sin ninguno de los dos, nadie recibe y la conversación queda en la cola. Nada va a una persona elegida a ciegas." },
   // #3881 — a ação `define_sector` e o seletor da automação: a conversa vai
   // para um SETOR de atendimento. A frase da paleta diz o efeito (o setor da
   // conversa), e a caixa de sobrescrita diz a precedência do trabalho manual.
@@ -24065,6 +24128,43 @@ export const DICIONARIO: Traducoes = {
   },
   "A tarefa escolhida não está mais neste fluxo — o nó foi apagado. Escolha outra.": {
     es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
+  },
+  // #5545 — o aviso de follow-up que não nasceu por origem obsoleta. A Central
+  // mostra título e corpo como foram GRAVADOS, então a tradução precisa existir
+  // aqui: sem ela, a organização em espanhol lê português no aviso.
+  "Follow-up não iniciado porque o atendimento mudou": {
+    es: "Follow-up no iniciado porque la atención cambió",
+  },
+  "O contato entrou numa etapa que inscreve o follow-up, mas a inscrição não foi feita: o atendimento dele estava encerrado (ou mudou depois que o card foi movido), e um follow-up não começa sobre um atendimento encerrado. Se quiser que ele comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.":
+    {
+      es: "El contacto entró en una etapa que inscribe el follow-up, pero la inscripción no se hizo: su atención estaba cerrada (o cambió después de mover la tarjeta), y un follow-up no empieza sobre una atención cerrada. Si quieres que empiece, inscribe el contacto desde su panel en la conversación; marca como resuelto para descartar.",
+    },
+  "O contato entrou numa etapa com {quantas} follow-ups armados, mas nenhuma inscrição foi feita: o atendimento dele estava encerrado (ou mudou depois que o card foi movido), e um follow-up não começa sobre um atendimento encerrado. Se quiser que eles comecem, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.":
+    {
+      es: "El contacto entró en una etapa con {quantas} follow-ups armados, pero no se hizo ninguna inscripción: su atención estaba cerrada (o cambió después de mover la tarjeta), y un follow-up no empieza sobre una atención cerrada. Si quieres que empiecen, inscribe el contacto desde su panel en la conversación; marca como resuelto para descartar.",
+    },
+  // #5391 — os identificadores do contato que cada etapa pode pedir ao enviar
+  // a conversão. A chave é o `rotulo` de
+  // `lib/conversoes/identificadores-da-conversao.ts`; um teste do vocabulário
+  // reprova se algum rótulo novo ficar sem espanhol.
+  "Telefone do contato": { es: "Teléfono del contacto" },
+  "Sobrenome do contato": { es: "Apellido del contacto" },
+  "Data de nascimento do contato": { es: "Fecha de nacimiento del contacto" },
+  "Cidade do contato": { es: "Ciudad del contacto" },
+  "Estado do contato": { es: "Estado del contacto" },
+  "CEP do contato": { es: "Código postal del contacto" },
+  "País do contato": { es: "País del contacto" },
+  "Id do contato no CRM": { es: "Id del contacto en el CRM" },
+  "IP do clique": { es: "IP del clic" },
+  "Navegador do clique": { es: "Navegador del clic" },
+  "Cookie _fbc do clique": { es: "Cookie _fbc del clic" },
+  "Cookie _fbp do navegador": { es: "Cookie _fbp del navegador" },
+  "Identificador de conversão desconhecido": { es: "Identificador de conversión desconocido" },
+  "A lista de identificadores da conversão precisa ser uma lista": {
+    es: "La lista de identificadores de la conversión tiene que ser una lista",
+  },
+  "O identificador exigido não está entre os que esta etapa envia": {
+    es: "El identificador exigido no está entre los que esta etapa envía",
   },
 };
 

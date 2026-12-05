@@ -48,11 +48,18 @@ describe("saída configurável ligada nos envios automáticos", () => {
     const src = fonte("lib/agent-engine/agent/followup-turn.ts");
     const idx = src.indexOf("enviarComSaidaConfiguravel(");
     expect(idx).toBeGreaterThan(-1);
-    const trecho = src.slice(idx, idx + 900);
+    // #5277 — a janela cresceu junto com o miolo: o passo passou a montar as
+    // bolhas (texto + mídia da Resposta rápida) entre a chamada e o `channel.send`.
+    const trecho = src.slice(idx, idx + 2400);
     expect(trecho).toContain("modelo === undefined ? conversationId : null");
     // A MESMA intenção do `channel.send` (seq: 1): o `queued` re-tenta o job.
     expect(trecho).toContain("mensagem: { jobId: job.id, seq: 1 }");
-    expect(trecho).toContain("jobId: job.id, jobClaim: claimOfJob(job), seq: 1,");
+    // #5277 — o `channel.send` virou um laço: cada bolha leva o `seq` dela na
+    // MESMA identidade `(job_id, seq)`. A intenção do `seq: 1` continua a mesma —
+    // a PRIMEIRA bolha é a do índice 0; trocar `indice + 1` por `indice` faria a
+    // primeira nascer com seq 0 e a contagem de envio deixaria de bater.
+    expect(trecho).toContain("jobId: job.id, jobClaim: claimOfJob(job), seq: indice + 1,");
+    expect(trecho).toContain("for (let indice = 0; indice < bolhas.length; indice += 1)");
   });
 
   it("saida-configuravel.ts: enviarComSaidaConfiguravel chama contarEnvioAutomatico, comSaida, desfazerContagem e audita", () => {
