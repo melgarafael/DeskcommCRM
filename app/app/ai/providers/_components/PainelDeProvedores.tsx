@@ -286,14 +286,17 @@ function semAposentados(modelos: Modelo[], provider: string, salvo: string | nul
  * "Este modelo enxerga imagens" — o interruptor do provedor PERSONALIZADO.
  *
  * O motor trata `custom` como roteador e não adivinha capacidade pelo nome do
- * modelo (`capabilities.ts`); quem decide é a linha de `ai_models`
- * (`capacidade-em-vigor.ts`). Até aqui não havia onde gravar essa linha pela
- * tela — só o ajuste à mão no banco da issue #5523. Sem a marca, toda foto do
- * cliente vira "[o cliente enviou uma mídia que não consegui interpretar]".
+ * modelo (`capabilities.ts`); quem decide é a marca que o operador dá — e ela
+ * é POR ORGANIZAÇÃO (`settings.llm.vision_models`, #5523): o endpoint de um
+ * gateway próprio é de cada empresa, não do catálogo da instalação. Até aqui
+ * não havia onde gravar essa marca pela tela — só o ajuste à mão no banco.
+ * Sem ela, toda foto do cliente vira "[o cliente enviou uma mídia que não
+ * consegui interpretar]".
  *
- * O estado vem do GET (que já passa `supports_vision` pela MESMA régua do
- * motor): depois do POST a lista é revalidada, e o interruptor mostra o que
- * ficou gravado — não o clique otimista.
+ * O estado vem do GET (que passa `supports_vision` pela MESMA régua do motor
+ * e lista os modelos do gateway desta empresa): depois do POST a lista é
+ * revalidada, e o interruptor mostra o que ficou gravado — não o clique
+ * otimista.
  */
 function ControleDeImagemDoModelo({
   modelId,
