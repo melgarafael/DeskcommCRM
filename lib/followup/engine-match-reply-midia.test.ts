@@ -19,8 +19,8 @@ const NOW = new Date("2026-09-20T17:03:00.000Z");
 const PARK = "2026-09-20T16:48:00.000Z";
 const WAKE_AT = "2026-09-20T17:02:48.380Z";
 
-function grafo(configExtra: Record<string, unknown> = {}): FlowGraph {
-  return {
+function grafo(configExtra: Record<string, unknown> = {}, semAlways = false): FlowGraph {
+  const g = {
     nodes: [
       {
         id: "match_reply-1",
@@ -40,7 +40,9 @@ function grafo(configExtra: Record<string, unknown> = {}): FlowGraph {
       { id: "e-sempre", source: "match_reply-1", target: "action-sempre", priority: 0, condition: { type: "always" } },
       { id: "e-sem-resposta", source: "match_reply-1", target: "action-sem-resposta", priority: 0, condition: { type: "branch", branch_id: "no_reply" } },
     ],
-  } as unknown as FlowGraph;
+  };
+  if (semAlways) g.edges = g.edges.filter((e) => e.condition.type !== "always");
+  return g as unknown as FlowGraph;
 }
 
 function enrollment(): EnrollmentRow {
@@ -71,6 +73,7 @@ function cenario(opts: {
   corpo: string | null;
   comInbound: boolean;
   salvaDestino?: boolean;
+  semAlways?: boolean;
 }): Promise<Array<Record<string, unknown>>> {
   const eventos: EnrollmentEventRef[] = [
     {
@@ -93,7 +96,7 @@ function cenario(opts: {
   const passos: Array<Record<string, unknown>> = [];
   const chaves = new Set(eventos.map((e) => e.idempotency_key).filter((k): k is string => !!k));
   const db = {
-    loadFlowGraph: vi.fn(async () => grafo(opts.salvaDestino ? { save_to: { kind: "contact_name" } } : {})),
+    loadFlowGraph: vi.fn(async () => grafo(opts.salvaDestino ? { save_to: { kind: "contact_name" } } : {}, opts.semAlways)),
     loadLeadFacts: vi.fn(async () => ({ lead_stage: null, tags: [], contact_name: null, custom_fields: {} })),
     loadEnrollmentEvents: vi.fn(async () => eventos),
     loadLastInboundBody: vi.fn(async () => opts.corpo),
@@ -134,6 +137,16 @@ describe("match_reply — mídia do lead conta como resposta (#5659)", () => {
     expect(passos.some((p) => p.current_node_id === "action-sim")).toBe(true);
     expect(passos.some((p) => p.current_node_id === "action-sempre")).toBe(false);
     expect(passos.some((p) => p.current_node_id === "action-sem-resposta")).toBe(false);
+  });
+
+  it("mídia num nó sem aresta always segue o mesmo destino do texto que não casa (1º ramo), sem fail nem no_reply", async () => {
+    const midia = await cenario({ corpo: null, comInbound: true, semAlways: true });
+    const texto = await cenario({ corpo: "talvez", comInbound: true, semAlways: true });
+
+    expect(texto.some((p) => p.current_node_id === "action-sim")).toBe(true);
+    expect(midia.some((p) => p.current_node_id === "action-sim")).toBe(true);
+    expect(midia.some((p) => p.current_node_id === "action-sem-resposta")).toBe(false);
+    expect(midia.some((p) => p.last_error !== undefined && p.last_error !== null)).toBe(false);
   });
 
   it("controle: espera vencida sem inbound nenhum continua caindo no no_reply", async () => {
