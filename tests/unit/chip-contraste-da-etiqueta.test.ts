@@ -34,7 +34,8 @@
  *     da captura da issue, medida pixel a pixel — precisa do mesmo piso.
  *  3. **O caminho único de render**, por CASO ESTRUTURAL e não por lista fixa:
  *     nenhum uso do chip pode passar `style=` ou classe de cor, e
- *     `estiloDoChip` só pode ser importado pelo próprio chip. Uma tela nova que
+ *     `estiloDoChip` só pode ser importado pelo próprio chip (e pelo rótulo do
+ *     canal, #5469, que usa a mesma régua para o número). Uma tela nova que
  *     use o chip é aceita automaticamente; uma que pinte cor sozinha reprova.
  *
  * Os tons saem com nome lido do `NOME_DO_TOM` da lib (desde a #2718), para que
@@ -280,12 +281,19 @@ describe("o caminho único de render do chip", () => {
     expect(usos, "nenhum uso de <ChipDeEtiqueta> encontrado — a varredura parou de funcionar").toBeGreaterThan(0);
   });
 
-  it("`estiloDoChip` é importado só pelo chip — ninguém mais pinta cor de etiqueta", () => {
+  it("`estiloDoChip` é importado só pelo chip e pelo rótulo do canal — ninguém mais pinta pela paleta", () => {
     const importadores: string[] = [];
     for (const arquivo of arquivosDaUi()) {
       const texto = readFileSync(join(raiz, arquivo), "utf8");
       if (texto.includes("estiloDoChip")) importadores.push(arquivo);
     }
-    expect(importadores.sort()).toEqual(["components/tags/ChipDeEtiqueta.tsx"]);
+    // O rótulo do canal (#5469) pinta a cor do NÚMERO com a mesma paleta e a
+    // mesma régua de frente. Ele não é chip de etiqueta (não lê o mapa de
+    // etiquetas nem tem nome de tag), e a frente continua vindo de
+    // `estiloDoChip`, nunca de classe: é o segundo usuário legítimo da régua.
+    expect(importadores.sort()).toEqual([
+      "components/channels/RotuloDoCanal.tsx",
+      "components/tags/ChipDeEtiqueta.tsx",
+    ]);
   });
 });

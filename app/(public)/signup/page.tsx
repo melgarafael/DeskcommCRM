@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { EntrarComGoogle } from "@/components/auth/EntrarComGoogle";
+import { SeOGoogleNaoEstiverDesligado } from "@/components/auth/SeOGoogleNaoEstiverDesligado";
 import { SignupForm } from "@/components/auth/SignupForm";
 import { Button } from "@/components/ui/button";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -142,16 +144,20 @@ export default async function SignupPage({
       )}
       <SignupForm convite={convite} planos={planos} planoInicial={selecao.planoInicial} />
       {/* O convite atravessa o Google na URL de retorno: sem ele, quem foi
-          convidado e cria a conta com Google ganharia uma empresa própria. */}
+          convidado e cria a conta com Google ganharia uma empresa própria.
+          Com o provedor desligado no GoTrue (#5504), o botão some e a frase do
+          plano padrão some junto — sem botão, ela não teria do que falar. */}
       {googleSemPlano ? (
         <p className="text-center text-xs text-muted-foreground">{t("Para garantir que o plano selecionado seja contratado, conclua o cadastro com e-mail e senha.")}</p>
       ) : (
-        <>
-          <EntrarComGoogle convite={convite?.token} />
-          {planos.length > 0 && (
-            <p className="text-center text-xs text-muted-foreground">{t("Com o Google, a empresa começa no plano padrão. Para escolher outro, use e-mail e senha.")}</p>
-          )}
-        </>
+        <Suspense fallback={null}>
+          <SeOGoogleNaoEstiverDesligado>
+            <EntrarComGoogle convite={convite?.token} />
+            {planos.length > 0 && (
+              <p className="text-center text-xs text-muted-foreground">{t("Com o Google, a empresa começa no plano padrão. Para escolher outro, use e-mail e senha.")}</p>
+            )}
+          </SeOGoogleNaoEstiverDesligado>
+        </Suspense>
       )}
 
       <p className="text-center text-sm text-muted-foreground">

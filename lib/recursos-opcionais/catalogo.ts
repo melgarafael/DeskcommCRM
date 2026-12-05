@@ -37,7 +37,7 @@ import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
+import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
@@ -471,6 +471,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
     quemDecide: "manager",
     href: "/app/settings/atendimento",
     ler: peloSettings((s) => conversaFicaComQuemAtendeu(s)),
+  },
+  {
+    id: "assumir_preenche_carteira",
+    nome: "Assumir a conversa dá a carteira ao cliente sem dono",
+    oQueFaz: "Quem assume a conversa de um cliente sem carteira passa a ser o dono dele.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "manager",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => assumirPreencheCarteira(s)),
   },
   {
     id: "ia_volta_sozinha",

@@ -59,6 +59,11 @@ export const PUBLISH_ERROR_CODES = [
   // hora torta — o motor não teria como obedecer e terminaria a espera na
   // duração crua, calado (`espera-no-horario.ts` falha aberta).
   'horario_da_espera_invalido',
+  // #5346 — espera por data (`until_lead_date`) apontando para um campo que não
+  // é de data no funil: a régua de calendário leria qualquer texto como ausência
+  // e o fluxo seguiria calado pela `sem_data`, com a tela prometendo "retomar no
+  // dia". Quem existe em `pipelines.settings.fields` com `type: 'date'`.
+  'campo_de_data_inexistente',
 ] as const;
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
 
@@ -144,6 +149,14 @@ export interface ContextoDoPublish {
    * existem na organização (`carregaModelosCitados`). Ausente = não confere.
    */
   modelos?: ModelosDaConta;
+  /**
+   * #5346 — as CHAVES dos campos de data declarados nos funis da organização
+   * (`pipelines.settings.fields`, `type: 'date'`). Com ela, publicar uma espera
+   * por data apontando para campo que não existe é recusado; sem ela a
+   * conferência de existência não roda (mesma doutrina de `etapas`: o que só o
+   * banco sabe chega injetado, nunca adivinhado).
+   */
+  camposDeData?: ReadonlySet<string>;
 }
 
 /** Chave do dicionário (a rota traduz): a frase não cita id, que a pessoa não lê. */
@@ -433,13 +446,24 @@ export const CONTA_NO_TETO: Record<NodeType, boolean> = {
 };
 
 function waitMs(config: Extract<FlowNode, { type: 'wait' }>['config']): number {
-  return config.mode === 'fixed' ? config.duration_ms : config.max_ms;
+  if (config.mode === 'fixed') return config.duration_ms;
+  // #5346 — a espera por data não tem teto em ms dentro do grafo: o alvo é a
+  // data do lead. Contá-la como espera LONGA é o conservador da régua (toda
+  // ação por IA depois dela precisa do plano B de template), e é o que a
+  // feature é: "me chama em 15 dias" nunca é um toque curto.
+  if (config.mode === 'until_lead_date') return LONG_WAIT_THRESHOLD_MS;
+  return config.max_ms;
 }
 
 /** A wait node whose duration meets the 5min floor required to break a cycle. */
 function isSufficientWaitNode(node: FlowNode): boolean {
   if (node.type === 'match_reply') return node.config.grace_timeout_ms >= MIN_CYCLE_WAIT_MS;
   if (node.type !== 'wait') return false;
+  // #5346 — a espera por data NÃO quebra ciclo sozinha: sem data no campo (ou
+  // com data passada) ela avança no mesmo tick, e um ciclo que contasse com ela
+  // giraria a cada passo até o teto do motor. Quem liga o loop põe uma espera
+  // com duração garantida dentro dele.
+  if (node.config.mode === 'until_lead_date') return false;
   return node.config.mode === 'fixed'
     ? node.config.duration_ms >= MIN_CYCLE_WAIT_MS
     : node.config.min_ms >= MIN_CYCLE_WAIT_MS;
@@ -923,10 +947,18 @@ function conferirTags(
  * Vale nos DOIS modos do nó: nenhuma destas formas funciona em fluxo antigo
  * também, então recusá-las não reprova nada que esteja decidindo de verdade.
  */
+/**
+ * As faixas que existem no banco (`crm_lead_scores.ai_probability_band`). O
+ * código de erro é o mesmo de "valor não numérico" de propósito: para quem lê o
+ * publish, o que importa é que a regra não decide — não uma taxonomia nova.
+ */
+const FAIXAS_PUBLICAVEIS = new Set(['frio', 'morno', 'quente']);
+
 function conferirRegras(
   node: Extract<FlowNode, { type: 'condition' }>,
   contexto: ContextoDoPublish,
-  errors: PublishValidationError[]
+  errors: PublishValidationError[],
+  nosDeTarefa: ReadonlySet<string>,
 ): void {
   node.config.checks.forEach((check, i) => {
     const regra = `Regra ${i + 1}`;
@@ -962,6 +994,38 @@ function conferirRegras(
       return;
     }
 
+    // A tarefa do fluxo (#5345): `key` é o nó `internal_task` que criou a
+    // tarefa, e sem ele a regra não tem QUAL tarefa perguntar — ela publicaria
+    // sempre falsa, e o envio que ela deveria barrar sairia calado.
+    if (check.field === 'task_status') {
+      if ((check.key ?? '').trim() === '') {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: escolha qual tarefa do fluxo esta regra consulta.`,
+        });
+        return;
+      }
+      // O nó da tarefa foi apagado (ou nunca foi `internal_task`): a regra
+      // perguntaria por uma tarefa que este fluxo nunca cria e responderia
+      // sempre falso.
+      if (!nosDeTarefa.has((check.key ?? '').trim())) {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: a tarefa escolhida não é mais de um nó «Lembrete interno» deste fluxo — escolha outra.`,
+        });
+        return;
+      }
+      if (valor !== 'sim' && valor !== 'nao') {
+        errors.push({
+          ...ancora,
+          code: 'empty_check_value',
+          message: `${regra}: a tarefa do fluxo se responde com “sim” ou “não”.`,
+        });
+      }
+    }
+
     if (valor === '') {
       errors.push({ ...ancora, code: 'empty_check_value', message: `${regra} sem valor: preencha ou remova a regra.` });
       return;
@@ -974,6 +1038,27 @@ function conferirRegras(
         ...ancora,
         code: 'check_value_not_number',
         message: `${regra}: “${valor}” não é um número de passos.`,
+      });
+      return;
+    }
+    // A nota é 0..100 no banco (`condicao-por-nota.ts` responde `false` fora
+    // disso): publicar "sessenta" daria uma regra que nunca é verdadeira.
+    if (check.field === 'ai_probability') {
+      const nota = Number(valor);
+      if (!Number.isFinite(nota) || nota < 0 || nota > 100) {
+        errors.push({
+          ...ancora,
+          code: 'check_value_not_number',
+          message: `${regra}: a nota de chance de compra é um número de 0 a 100.`,
+        });
+        return;
+      }
+    }
+    if (check.field === 'ai_probability_band' && !FAIXAS_PUBLICAVEIS.has(valor)) {
+      errors.push({
+        ...ancora,
+        code: 'check_value_not_number',
+        message: `${regra}: escolha a faixa (frio, morno ou quente).`,
       });
       return;
     }
@@ -1156,6 +1241,37 @@ export function validateFlowForPublish(
     });
   }
 
+  // #5346 — espera por data: a chave é obrigatória no publish (mesma régua de
+  // `lead_date.key` na condição: rascunho com campo em branco salva, publicado
+  // não tem o que ler), e se a organização informou os campos de data dos seus
+  // funis, a chave precisa existir entre eles com tipo `date`.
+  for (const node of [...nodes].sort(byId)) {
+    if (node.type !== 'wait' || node.config.mode !== 'until_lead_date') continue;
+    const chave = (node.config.key ?? '').trim();
+    if (chave === '') {
+      errors.push({
+        node_id: node.id,
+        code: 'campo_de_data_ausente',
+        message: `Nó "${node.id}": escolha o campo do negócio que guarda a data da retomada.`,
+      });
+      continue;
+    }
+    if (contexto.camposDeData !== undefined && !contexto.camposDeData.has(chave)) {
+      errors.push({
+        node_id: node.id,
+        code: 'campo_de_data_inexistente',
+        message: `Nó "${node.id}": o campo «${chave}» não é um campo de data dos funis desta conta — escolha outro.`,
+      });
+    }
+    if (node.config.ate_o_horario !== undefined && !horarioDaEsperaValido(node.config.ate_o_horario)) {
+      errors.push({
+        node_id: node.id,
+        code: 'horario_da_espera_invalido',
+        message: `Nó "${node.id}": o horário da espera precisa de pelo menos um dia e de um início antes do fim.`,
+      });
+    }
+  }
+
   // Cobertura por ramo — SÓ no modo 'per_check'. É deliberado que o modo
   // combinado fique de fora: hoje nenhuma regra exige aresta por resultado num
   // nó de condição, e passar a exigir reprovaria no publish fluxos v1 que estão
@@ -1167,8 +1283,9 @@ export function validateFlowForPublish(
     cobrirRamos(node, outgoing, errors, nomes);
   }
 
+  const nosDeTarefa = new Set(nodes.filter((n) => n.type === 'internal_task').map((n) => n.id));
   for (const node of [...nodes].sort(byId)) {
-    if (node.type === 'condition') conferirRegras(node, contexto, errors);
+    if (node.type === 'condition') conferirRegras(node, contexto, errors, nosDeTarefa);
   }
 
   // #2065 — os nós de ação nascem sem destino (o rascunho valida só a forma) e
