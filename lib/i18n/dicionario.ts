@@ -24129,6 +24129,20 @@ export const DICIONARIO: Traducoes = {
   "A tarefa escolhida não está mais neste fluxo — o nó foi apagado. Escolha outra.": {
     es: "La tarea elegida ya no está en este flujo: el nodo fue eliminado. Elige otra.",
   },
+  // #5545 — o aviso de follow-up que não nasceu por origem obsoleta. A Central
+  // mostra título e corpo como foram GRAVADOS, então a tradução precisa existir
+  // aqui: sem ela, a organização em espanhol lê português no aviso.
+  "Follow-up não iniciado porque o atendimento mudou": {
+    es: "Follow-up no iniciado porque la atención cambió",
+  },
+  "O contato entrou numa etapa que inscreve o follow-up, mas a inscrição não foi feita: o atendimento dele estava encerrado (ou mudou depois que o card foi movido), e um follow-up não começa sobre um atendimento encerrado. Se quiser que ele comece, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.":
+    {
+      es: "El contacto entró en una etapa que inscribe el follow-up, pero la inscripción no se hizo: su atención estaba cerrada (o cambió después de mover la tarjeta), y un follow-up no empieza sobre una atención cerrada. Si quieres que empiece, inscribe el contacto desde su panel en la conversación; marca como resuelto para descartar.",
+    },
+  "O contato entrou numa etapa com {quantas} follow-ups armados, mas nenhuma inscrição foi feita: o atendimento dele estava encerrado (ou mudou depois que o card foi movido), e um follow-up não começa sobre um atendimento encerrado. Se quiser que eles comecem, inscreva o contato pelo painel dele na conversa; marque como resolvido para descartar.":
+    {
+      es: "El contacto entró en una etapa con {quantas} follow-ups armados, pero no se hizo ninguna inscripción: su atención estaba cerrada (o cambió después de mover la tarjeta), y un follow-up no empieza sobre una atención cerrada. Si quieres que empiecen, inscribe el contacto desde su panel en la conversación; marca como resuelto para descartar.",
+    },
   // #5391 — os identificadores do contato que cada etapa pode pedir ao enviar
   // a conversão. A chave é o `rotulo` de
   // `lib/conversoes/identificadores-da-conversao.ts`; um teste do vocabulário
