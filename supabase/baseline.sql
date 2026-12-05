@@ -80975,43 +80975,6 @@ update storage.buckets
    ]
  where id = 'crm-materiais';
 
--- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9597) ----
--- A 9222/9356 deixaram o bucket `crm-materiais` com documento, imagem e XML.
--- Sem MIME de vídeo o upload de MP4 morre no Storage, antes do código rodar —
--- o material da empresa (#5326) precisa do depoimento em vídeo como ARQUIVO.
--- O teto do vídeo é o do CANAL (16 MB, `MAX_VIDEO_BYTES`), não o do bucket: o
--- CHECK é a última linha de defesa de quem grava a linha pelo PostgREST.
--- Idempotente: reaplicar reescreve a mesma lista e recria a mesma constraint.
-update storage.buckets
-   set allowed_mime_types = array[
-     'image/jpeg',
-     'image/png',
-     'image/webp',
-     'image/gif',
-     'application/pdf',
-     'application/msword',
-     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-     'application/vnd.ms-excel',
-     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-     'application/vnd.ms-powerpoint',
-     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-     'text/plain',
-     'text/csv',
-     'application/zip',
-     'application/xml',
-     'text/xml',
-     'video/mp4',
-     'video/3gpp',
-     'video/quicktime'
-   ]
- where id = 'crm-materiais';
-
-alter table public.crm_materiais
-  drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
-alter table public.crm_materiais
-  add constraint crm_materiais_video_no_teto_do_whatsapp
-  check (mime not like 'video/%' or tamanho <= 16777216);
-
 -- ---- tabela de valores de negociação: partida e limite por procedimento (migration 9386, #4612) ----
 -- Espelho de supabase/migrations/20261115043147_9386_tabela_de_valores_negociacao.sql.
 -- manifest: Tabela de valores de negociação — por organização, procedimento com código e descrição, valor em US e em reais com valor de PARTIDA e valor LIMITE (a faixa é conferida pelo próprio banco), mais o registro de cada importação por chave do arquivo, para a mesma planilha não gravar duas vezes.
@@ -87380,6 +87343,51 @@ create index if not exists idx_automation_rule_runs_org_last_seen
   on public.automation_rule_runs (organization_id, last_seen_at desc nulls last);
 
 notify pgrst, 'reload schema';
+
+-- ---- o material da empresa aceita vídeo no teto do WhatsApp (migration 9647, #5326) ----
+-- Espelho de supabase/migrations/20261205023642_9647_material_aceita_video.sql.
+-- A 9222/9356 deixaram o bucket `crm-materiais` com documento, imagem e XML.
+-- Sem MIME de vídeo o upload de MP4 morre no Storage, antes do código rodar —
+-- o material da empresa (#5326) precisa do depoimento em vídeo como ARQUIVO.
+-- O teto do vídeo é o do CANAL (16 MB, `MAX_VIDEO_BYTES`), não o do bucket: o
+-- CHECK é a última linha de defesa de quem grava a linha pelo PostgREST.
+-- Idempotente: reaplicar reescreve a mesma lista e recria a mesma constraint.
+-- A troca da constraint vai num bloco DO: o update.sh roda sem ON_ERROR_STOP,
+-- e um add que falhasse depois do drop solto deixaria a tabela sem guarda.
+-- Fica antes da cascata da 9243, como todo bloco novo do apêndice.
+update storage.buckets
+   set allowed_mime_types = array[
+     'image/jpeg',
+     'image/png',
+     'image/webp',
+     'image/gif',
+     'application/pdf',
+     'application/msword',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+     'application/vnd.ms-excel',
+     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     'application/vnd.ms-powerpoint',
+     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+     'text/plain',
+     'text/csv',
+     'application/zip',
+     'application/xml',
+     'text/xml',
+     'video/mp4',
+     'video/3gpp',
+     'video/quicktime'
+   ]
+ where id = 'crm-materiais';
+
+do $video5326$
+begin
+  alter table public.crm_materiais
+    drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
+  alter table public.crm_materiais
+    add constraint crm_materiais_video_no_teto_do_whatsapp
+    check (mime not like 'video/%' or tamanho <= 16777216);
+end
+$video5326$;
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.

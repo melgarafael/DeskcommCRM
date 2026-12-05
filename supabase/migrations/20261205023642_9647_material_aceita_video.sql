@@ -49,8 +49,16 @@ update storage.buckets
    ]
  where id = 'crm-materiais';
 
-alter table public.crm_materiais
-  drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
-alter table public.crm_materiais
-  add constraint crm_materiais_video_no_teto_do_whatsapp
-  check (mime not like 'video/%' or tamanho <= 16777216);
+-- A troca da constraint vai num bloco DO, igual ao espelho no baseline.sql: lá
+-- o update.sh roda sem ON_ERROR_STOP, e drop/add soltos podiam deixar a tabela
+-- sem guarda se o add falhasse. Aqui a transação do runner já cobriria; o bloco
+-- mantém os dois artefatos com o mesmo texto.
+do $video5326$
+begin
+  alter table public.crm_materiais
+    drop constraint if exists crm_materiais_video_no_teto_do_whatsapp;
+  alter table public.crm_materiais
+    add constraint crm_materiais_video_no_teto_do_whatsapp
+    check (mime not like 'video/%' or tamanho <= 16777216);
+end
+$video5326$;
