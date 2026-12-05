@@ -69,6 +69,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
+import { logger } from "@/lib/logger";
 import { resumirErroDaImportacao } from "@/lib/channels/historico/resumo-do-erro";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { getWahaClient } from "@/lib/waha/client";
@@ -796,6 +797,41 @@ async function garantirConversaDoContato(
 }
 
 /**
+ * O `wa_lid` do contato, UMA leitura por página (não por mensagem). O caminho ao
+ * vivo grava o `external_id` de entrada com o chat que o webhook recebeu — no
+ * `@lid`, `false_<lid>@lid_<mensagem>` —, enquanto o acervo pode entregar a MESMA
+ * mensagem com o telefone (`false_<telefone>@c.us_<mensagem>`). Sem esta leitura,
+ * a consulta de candidatos nunca acha a linha viva e a importação duplica (#5574).
+ * Falha vira `null` com `warn`, como em `chatIdDaUltimaRecebida`: o dedupe a mais
+ * não pode derrubar a importação, e sem lid os candidatos são os de antes.
+ */
+async function waLidDoContato(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await admin
+      .from("contact_phones")
+      .select("wa_lid")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .not("wa_lid", "is", null)
+      .limit(1);
+    if (error) throw error;
+    const lid = (data?.[0] as { wa_lid?: unknown } | undefined)?.wa_lid;
+    return typeof lid === "string" && lid.trim() !== "" ? lid : null;
+  } catch (erro) {
+    logger.warn("historico: wa_lid do contato não lido; dedupe sem @lid", {
+      organization_id: organizationId,
+      contact_id: contactId,
+      erro: mensagemDeErro(erro),
+    });
+    return null;
+  }
+}
+
+/**
  * Consulta antes (por TODOS os candidatos de `external_id`, porque o sufixo do
  * chat muda entre o acervo e o webhook) e insere o resto em lote. O unique
  * `(organization_id, external_id)` é DEFERRABLE e não serve para `on conflict`:
@@ -810,7 +846,13 @@ async function gravarMensagens(
   mensagens: WahaPayload[],
   conta: { gravadas: number; existentes: number },
 ): Promise<MensagemGravadaDaRodada[]> {
-  const candidatos = mensagens.map(candidatosDeExternalId);
+  // Uma leitura por página: o `wa_lid` do contato vale para todas as mensagens
+  // dela. Sem entrada na página não há candidato `@lid` a acrescentar.
+  const temEntrada = mensagens.some((p) => p.fromMe !== true && p.id);
+  const lidDoContato = temEntrada
+    ? await waLidDoContato(admin, imp.organization_id, alvo.contactId)
+    : null;
+  const candidatos = mensagens.map((p) => candidatosDeExternalId(p, { lidDoContato }));
   const { data: achadas, error: erroDaConsulta } = await buscaEmLotes(
     [...new Set(candidatos.flat())],
     (lote) =>

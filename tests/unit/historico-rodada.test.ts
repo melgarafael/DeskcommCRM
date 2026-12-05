@@ -212,6 +212,18 @@ function bancoDeMentira() {
           },
         };
       }
+      if (tabela === "contact_phones") {
+        // Leitura do `wa_lid` do contato, UMA por página (#5574). Sem linha, o
+        // contato não tem lid e os candidatos ficam os de antes.
+        const q = {
+          select: () => q,
+          eq: () => q,
+          not: () => q,
+          limit: () => q,
+          then: (ok: (v: unknown) => unknown) => Promise.resolve(ok({ data: [], error: null })),
+        };
+        return q;
+      }
       if (tabela === "messages") {
         return {
           select: () => {
@@ -568,7 +580,9 @@ describe("rodarUmaRodada", () => {
       "fn_upsert_wa_contact",
       "fn_upsert_wa_conversation_importada",
     ]);
-    expect(new Set(db.tabelasTocadas)).toEqual(new Set(["importacoes_de_historico", "channel_sessions", "messages"]));
+    expect(new Set(db.tabelasTocadas)).toEqual(
+      new Set(["importacoes_de_historico", "channel_sessions", "contact_phones", "messages"]),
+    );
   });
 
   it("LGPD (doc 186, B): quem foi apagado a pedido não volta — nem contato, nem conversa, nem mensagem", async () => {
