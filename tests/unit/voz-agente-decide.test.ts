@@ -212,11 +212,15 @@ describe("a superfície do modo novo", () => {
     expect(readFileSync(caminho, "utf8")).toContain("'agente_decide'");
 
     const baseline = readFileSync(join(process.cwd(), "supabase/baseline.sql"), "utf8");
-    const bloco = baseline.indexOf("ai_agent_versions_voz_quando_check");
+    // A ÚLTIMA, não a primeira (CLAUDE.md, item 10): o bloco é `drop constraint if
+    // exists` seguido de `add constraint` no MESMO `do`, então o primeiro casamento
+    // é o drop — o nome da definição morta que o arquivo derruba antes de instalar a
+    // nova. O `add` (o que o banco fica tendo) é o último.
+    const bloco = baseline.lastIndexOf("ai_agent_versions_voz_quando_check");
     expect(bloco).toBeGreaterThan(-1);
     expect(
       baseline.slice(bloco, bloco + 600),
-      "o bloco ÚNICO da constraint no baseline precisa do valor novo — um segundo bloco quebraria o update.sh",
+      "a definição viva da constraint no baseline (o `add`, o último casamento) precisa do valor novo — um segundo bloco `add` quebraria o update.sh",
     ).toContain("'agente_decide'");
   });
 });
