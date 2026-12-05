@@ -358,7 +358,7 @@ describe("worker real contra PostgreSQL — ponte SQL, sem HTTP PostgREST", () =
     // O aviso sai UMA vez, na transição — não a cada rodada.
     const avisos=async()=>(await query("select count(*)::int n from agent_inbox_items where organization_id=$1 and kind='routing_unassigned' and ref_id=$2",[org,conv])).rows[0].n;
     expect(await avisos()).toBe(1);
-    // E o corpo não promete mais a retentativa que deixou de existir (9651).
+    // E o corpo não promete mais a retentativa que deixou de existir (9653).
     const corpo=(await query("select body from agent_inbox_items where organization_id=$1 and kind='routing_unassigned' and ref_id=$2",[org,conv])).rows[0].body as string;
     expect(corpo).toContain("A conversa fica na fila esperando alguém.");
     expect(corpo).not.toContain("continuará tentando");
