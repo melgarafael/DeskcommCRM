@@ -437,24 +437,27 @@ export function ContactDetailClient({
                 A rota devolve o vCard com o nome do CRM — `N`/`FN` escapados
                 como o RFC 6350 manda — e o celular, ao abrir o arquivo,
                 oferece salvar na agenda. `agent+` é o piso: é rotina de
-                atendimento, do mesmo jeito que cadastrar. */}
-            <Button
-              variant="outline"
-              size="icon"
-              className="shrink-0"
-              data-testid="salvar-na-agenda-do-celular"
-              title={t("Salvar na agenda do celular")}
-              aria-label={t("Salvar na agenda do celular")}
-              // Botão, e não `<a>`: a resposta vem com `Content-Disposition:
-              // attachment`, então atribuir a URL já dispara o download, e a
-              // ficha continua com ZERO links (`queryAllByRole("link")` é o
-              // contrato de `ficha-mostra-os-links`).
-              onClick={() => {
-                window.location.href = `/api/v1/contacts/${contactId}/para-a-agenda-do-celular`;
-              }}
-            >
-              <AddressBook size={16} weight="bold" aria-hidden />
-            </Button>
+                atendimento, do mesmo jeito que cadastrar; quem só lê
+                não vê o ícone, porque a rota lhe devolveria 403. */}
+            {roleAtLeast(activeOrg?.role, "agent") && (
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                data-testid="salvar-na-agenda-do-celular"
+                title={t("Salvar na agenda do celular")}
+                aria-label={t("Salvar na agenda do celular")}
+                // Botão, e não `<a>`: a resposta vem com `Content-Disposition:
+                // attachment`, então atribuir a URL já dispara o download, e a
+                // ficha continua com ZERO links (`queryAllByRole("link")` é o
+                // contrato de `ficha-mostra-os-links`).
+                onClick={() => {
+                  window.location.href = `/api/v1/contacts/${contactId}/para-a-agenda-do-celular`;
+                }}
+              >
+                <AddressBook size={16} weight="bold" aria-hidden />
+              </Button>
+            )}
           </div>
         )}
       </header>
