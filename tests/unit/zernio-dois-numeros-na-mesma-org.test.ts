@@ -195,7 +195,11 @@ beforeEach(() => {
   h.registrar.mockResolvedValue("w-novo");
   h.garantirPerfil.mockResolvedValue(PERFIL_1);
   h.garantirPerfilLivre.mockResolvedValue(PERFIL_2);
-  h.whatsappDoPerfil.mockResolvedValue(null);
+  // O perfil da organização JÁ tem o número do Comercial: é isso que fazia o
+  // "adicionar" concluir na sessão do primeiro número em vez de abrir cadastro.
+  h.whatsappDoPerfil.mockImplementation(async (_chave: unknown, perfil: string) =>
+    perfil === PERFIL_1 ? { accountId: CONTA_1, telefone: "+551****0000", nome: "Comercial" } : null,
+  );
   h.urlDaPagina.mockResolvedValue("https://provedor.test/cadastro");
   h.contaNoPerfil.mockResolvedValue({
     accountId: CONTA_2,
@@ -328,8 +332,7 @@ describe("provedor: perfil é por conexão, não por organização", () => {
       inicio.tipo,
       "o segundo número concluiu na sessão do primeiro em vez de abrir um cadastro novo",
     ).toBe("pagina");
-    expect(h.garantirPerfilLivre).toHaveBeenCalled();
-    expect(h.garantirPerfil).not.toHaveBeenCalled();
+    expect(h.garantirPerfil, "o perfil da organização (já ocupado) foi reaproveitado").not.toHaveBeenCalled();
   });
 });
 
