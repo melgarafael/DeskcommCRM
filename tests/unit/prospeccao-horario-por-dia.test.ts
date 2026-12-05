@@ -42,7 +42,6 @@ const TZ = PACING_DEFAULTS.timezone;
 const SAB_09H = new Date("2026-10-10T09:00:00-03:00");
 const SAB_15H = new Date("2026-10-10T15:00:00-03:00");
 const SEX_15H = new Date("2026-10-09T15:00:00-03:00");
-const SEG_08H = new Date("2026-10-12T08:00:00-03:00");
 
 const horaNoFuso = (d: Date): number =>
   Number(
@@ -87,14 +86,18 @@ describe("janela do número com horário por dia (#5716)", () => {
     ).toBe(true);
   });
 
-  it("adiamento usa o início do horário DO DIA candidato (segunda 8h)", () => {
-    const k = knobs({ horarioPorDia: { ...SEMANA_E_SABADO_CURTO } });
+  it("adiamento usa o início do horário DO DIA candidato (segunda 9h)", () => {
+    // A segunda tem horário PRÓPRIO diferente do par (9h, não 8h): assim a
+    // asserção distingue "abriu no horário do dia" de "abriu no par de sempre".
+    const k = knobs({
+      horarioPorDia: { ...SEMANA_E_SABADO_CURTO, 1: { inicio: 9, fim: 18 } },
+    });
     const proxima = proximaAberturaDaProspeccao(SAB_15H, k, () => 0);
     expect(diaNoFuso(proxima), "sábado fechado deve adiar para segunda, não para domingo").toBe(
       "Mon",
     );
-    expect(horaNoFuso(proxima), "segunda abre às 8h, não no fim de semana às 20h").toBe(8);
-    expect(proxima.getTime()).toBe(SEG_08H.getTime());
+    expect(horaNoFuso(proxima), "segunda abre às 9h: o início do dia, não o par 8h").toBe(9);
+    expect(proxima.getTime()).toBe(new Date("2026-10-12T09:00:00-03:00").getTime());
   });
 
   it("dia sem entrada própria herda o par de sempre (formato antigo intacto)", () => {
@@ -115,10 +118,15 @@ describe("janela do número com horário por dia (#5716)", () => {
       janelaDeEnvioAberta(SAB_15H, k),
       "o lembrete (followup_turn) usa a janela do número: sábado 15h tem de estar fechado",
     ).toBe(false);
-    expect(horaNoFuso(proximaAberturaDaJanela(SAB_15H, k, false, () => 0))).toBe(8);
+    // O domingo também ganha horário próprio, DIFERENTE do par (10h): a
+    // asserção prova que o disparo/lembrete acorda no horário do dia candidato.
+    const comDomingo = knobs({
+      horarioPorDia: { ...SEMANA_E_SABADO_CURTO, 0: { inicio: 10, fim: 12 } },
+    });
+    expect(horaNoFuso(proximaAberturaDaJanela(SAB_15H, comDomingo, false, () => 0))).toBe(10);
     // Disparo/lembrete segue o `allowSunday`, não os dias da prospecção: com o
-    // domingo liberado, a próxima abertura é domingo às 8h (o par do dia, não 20h).
-    expect(diaNoFuso(proximaAberturaDaJanela(SAB_15H, k, false, () => 0))).toBe("Sun");
+    // domingo liberado, a próxima abertura é domingo às 10h (o par do dia).
+    expect(diaNoFuso(proximaAberturaDaJanela(SAB_15H, comDomingo, false, () => 0))).toBe("Sun");
   });
 
   it("a janela de RESPOSTA não é afetada pelo horário por dia", () => {
@@ -197,7 +205,9 @@ describe("janela da CAMPANHA com horário por dia (#5716)", () => {
     dias: [1, 2, 3, 4, 5, 6],
     inicio: 8,
     fim: 20,
-    horario_por_dia: { "6": { inicio: 8, fim: 14 } },
+    // A segunda tem início PRÓPRIO (9h), diferente do par: a próxima abertura
+    // prova que o cálculo usa o início do dia, não `janela.inicio`.
+    horario_por_dia: { "6": { inicio: 8, fim: 14 }, "1": { inicio: 9, fim: 18 } },
   };
 
   it("sábado 15h fica fora da campanha que termina às 14h no sábado", () => {
@@ -215,11 +225,11 @@ describe("janela da CAMPANHA com horário por dia (#5716)", () => {
     expect(janelaDaCampanhaAberta(SAB_15H, janela, TZ)).toBe(true);
   });
 
-  it("próxima abertura da campanha usa o início DO DIA (segunda 8h)", () => {
+  it("próxima abertura da campanha usa o início DO DIA (segunda 9h)", () => {
     const janela = janelaDaCampanhaSchema.parse(JANELA);
     const proxima = proximaAberturaDaJanelaDaCampanha(SAB_15H, janela, TZ);
     expect(diaNoFuso(proxima)).toBe("Mon");
-    expect(horaNoFuso(proxima)).toBe(8);
+    expect(horaNoFuso(proxima), "segunda abre às 9h: o início do dia, não o par 8h").toBe(9);
   });
 
   it("schema recusa horário de dia invertido e dia fora de 0..6", () => {
