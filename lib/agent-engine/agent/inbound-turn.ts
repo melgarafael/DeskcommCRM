@@ -247,6 +247,7 @@ import { adiadoPorJanela } from '../pacing/adiados-da-janela';
 import { loadChannelKnobs } from '../pacing/store';
 import { avisarJanelaFechada, resolverAvisoDeJanela } from '../pacing/aviso-de-janela';
 import { resolveConversationTurn, type TurnAgentResolution } from './resolve-turn-agent';
+import { gravarAgenteDoTurno } from './aderencia-da-conversa';
 import {
   SEQ_DA_PASSAGEM_AO_CLIENTE,
   avisarClienteDaTrocaDeAgente,
@@ -3435,12 +3436,15 @@ async function executarTurnoDoAgente(
       // sticky dele aqui inventaria estado para o dia em que o número ganhar
       // um roteador (#4340).
       if (agentConfig !== null && routed.routerId !== null) {
-        await pool.query(
-          `update conversations
-           set active_ai_agent_id = $3, active_intent = $4, active_agent_set_at = now()
-           where organization_id = $1 and id = $2`,
-          [tenantId, input.conversationId, agentConfig.agentId, routed.intentName],
-        );
+        // #4318 — a escrita mora em `aderencia-da-conversa.ts`: é ela que decide
+        // se a passagem explícita sobrevive ao classificador, e por isso é
+        // medida pela MESMA função que o turno chama (nunca por cópia do SQL).
+        await gravarAgenteDoTurno(pool, {
+          organizationId: tenantId,
+          conversationId: input.conversationId,
+          agentId: agentConfig.agentId,
+          intentName: routed.intentName,
+        });
       }
       // A intenção e a confiança que ROTEARAM — do classificador, ou do Jev
       // quando a tarefa do roteador dele decide (`resolve-turn-agent.ts`). Quem

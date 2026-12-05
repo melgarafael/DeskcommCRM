@@ -11,12 +11,14 @@
  *      só troca se a intenção vier DIFERENTE da sticky E confiança >= min;
  *      senão mantém o agente sticky.
  *   2b. a PASSAGEM EXPLÍCITA (#4318) é mais forte que o sticky comum: quando a
- *      conversa foi passada de propósito (`transferir-agente`/`transfer_to_agent`)
- *      e a marca dela ainda está pendente, a intenção diferente com confiança
- *      NÃO troca de agente — o turno seguinte à passagem é atendido por quem
- *      recebeu a conversa. A marca é consumida pelo primeiro turno roteado
- *      (`passagemExplicitaPendente`); do segundo em diante vale a regra 2, para
- *      o roteador continuar corrigindo roteamento em vez de virar inerte.
+ *      conversa foi passada de propósito (`transferir-agente`/`transfer_to_agent`),
+ *      a intenção diferente com confiança NÃO troca de agente — quem recebeu a
+ *      conversa continua atendendo, turno após turno. A proteção não expira: ela
+ *      só cai quando a passagem é desfeita de propósito (outra passagem
+ *      explícita, o humano assumindo, ou o agente passado deixando de responder
+ *      — ver `passagemExplicitaPendente` e `aderencia-da-conversa.ts`). Antes
+ *      ela valia um turno só, e era isso que fazia a passagem "durar até o
+ *      classificador" (o defeito que a issue mede).
  *   3. sem sticky: classifica; intenção não-nula + confiança >= min ⇒ agente
  *      do membro.
  *   4. classificador falhou (null) COM sticky elegível ⇒ mantém o sticky
@@ -254,17 +256,21 @@ export function vereditoConfiavelDoRoteador(router: LoadedRouter, verdict: Inten
  * A ação `transferir-agente` e a ferramenta `transfer_to_agent` gravam o agente
  * de destino e a intenção dele em `conversations` — e, junto, carimbam
  * `active_agent_transfer_at` com o MESMO `now()` de `active_agent_set_at`. Os
- * dois iguais significam "esta conversa foi passada de propósito e o agente
- * passado ainda não atendeu nenhum turno roteado". O primeiro turno roteado
- * depois da passagem reescreve `active_agent_set_at` (`inbound-turn.ts`), e é o
- * que CONSOME a passagem: do segundo turno em diante os carimbos divergem e o
- * classificador volta a mandar. Sem escrita extra, sem cron, sem expiração
- * inventada.
+ * dois iguais significam "esta conversa foi passada de propósito para o agente
+ * ativo".
  *
- * O que isto protege é exatamente o turno que a issue #4318 mediu: a primeira
- * mensagem do cliente que o classificador entende, com confiança, como OUTRO
- * assunto — e que hoje desfazia a passagem que uma pessoa (ou o próprio agente)
- * pediu.
+ * O turno NÃO consome essa marca só por ter acontecido: `gravarAgenteDoTurno`
+ * (`aderencia-da-conversa.ts`) preserva `active_agent_set_at` enquanto o agente
+ * é o mesmo — só a TROCA de agente reescreve o carimbo. Enquanto a igualdade
+ * durar, o classificador não desfaz a passagem; ela só cai quando alguém a
+ * desfaz de propósito (outra passagem explícita, o humano assumindo, ou o
+ * agente passado deixando de responder). Sem escrita extra, sem cron, sem
+ * expiração inventada.
+ *
+ * O que isto protege é exatamente o que a issue #4318 mediu: a mensagem do
+ * cliente que o classificador entende, com confiança, como OUTRO assunto — e que
+ * antes desfazia a passagem que uma pessoa (ou o próprio agente) pediu, no turno
+ * seguinte ou em qualquer outro.
  */
 export function passagemExplicitaPendente(
   activeAgentSetAt: string | Date | null,
@@ -352,11 +358,11 @@ export async function resolveTurnAgent(
     stickyAgentId: string | null;
     stickyIntent: string | null;
     /**
-     * A passagem EXPLÍCITA (#4318) ainda vale para este turno: a conversa foi
-     * passada de propósito para o agente sticky e ele ainda não atendeu nenhum
-     * turno roteado. Lido do banco por `resolveConversationTurn`
-     * (`passagemExplicitaPendente`); default `false` — quem chama
-     * `resolveTurnAgent` direto (prévia, harness) tem a régua de sempre.
+     * A passagem EXPLÍCITA (#4318) vale para este turno: a conversa foi passada
+     * de propósito para o agente sticky e nada a desfez desde então. Lido do
+     * banco por `resolveConversationTurn` (`passagemExplicitaPendente`); default
+     * `false` — quem chama `resolveTurnAgent` direto (prévia, harness) tem a
+     * régua de sempre.
      */
     passagemExplicita?: boolean;
     /** Mensagens anteriores ao signal, mais antiga → mais recente. Default []. */
