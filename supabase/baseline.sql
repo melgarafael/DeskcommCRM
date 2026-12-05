@@ -6590,6 +6590,12 @@ create table if not exists channel_knobs (
   health_knobs jsonb
     constraint channel_knobs_health_is_object
     check (health_knobs is null or jsonb_typeof(health_knobs) = 'object'),
+  -- horário próprio por dia da semana (#5716): {"6":{"inicio":8,"fim":14}}.
+  -- NULL (ou dia ausente) = window_*_hour, o formato antigo. CHECK só garante
+  -- "é objeto"; cada dia é validado no load (parseHorarioPorDia).
+  horario_por_dia jsonb
+    constraint channel_knobs_horario_por_dia_is_object
+    check (horario_por_dia is null or jsonb_typeof(horario_por_dia) = 'object'),
   number_activated_at timestamptz not null default now(), -- idade do número p/ warm-up
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -91649,6 +91655,31 @@ end $dias$;
 
 comment on column public.channel_knobs.prospeccao_dias is
   'Dias da semana em que a PROSPECÇÃO pode abordar (0=domingo … 6=sábado). Só a prospecção lê isto; resposta, disparo em massa e retomada seguem allow_sunday. Default = todos os dias (comportamento anterior).';
+
+-- ---- horário próprio por dia na janela do número (migration 5716) ----
+-- `window_start_hour`/`window_end_hour` são UM par para todos os dias, então
+-- sábado 8h–14h com seg–sex 8h–20h exigia encurtar a semana inteira (ou trocar
+-- os valores no banco por cron, fora do CRM). `horario_por_dia` guarda
+-- {"6":{"inicio":8,"fim":14}}; dia AUSENTE usa o par de sempre — retrocompatível
+-- por construção, sem backfill e sem reescrever escolha de ninguém. Vale para a
+-- janela de DISPARO (prospecção, massa, retomada e lembrete); a de RESPOSTA
+-- (#0495) segue com o par único dela. O CHECK garante só "é objeto" (mesma régua
+-- de spinning/health knobs); chave e horas são validadas no load, que falha
+-- fechado para o par único.
+do $horario_por_dia$
+begin
+  alter table public.channel_knobs
+    add column if not exists horario_por_dia jsonb;
+
+  alter table public.channel_knobs
+    drop constraint if exists channel_knobs_horario_por_dia_is_object;
+  alter table public.channel_knobs
+    add constraint channel_knobs_horario_por_dia_is_object
+    check (horario_por_dia is null or jsonb_typeof(horario_por_dia) = 'object');
+end $horario_por_dia$;
+
+comment on column public.channel_knobs.horario_por_dia is
+  'Horário próprio por dia da semana na janela de DISPARO: {"6":{"inicio":8,"fim":14}} (0=domingo … 6=sábado). Dia ausente usa window_start_hour/window_end_hour — o formato antigo. Vale para prospecção, disparo em massa, retomada e lembrete; a janela de RESPOSTA segue com o par único dela. Shape validado no load; inválido = par único.';
 
 -- ---- catálogo: GPT-6 Luna, GPT-6.1 Sol e GPT-6 Astra (migration 0646) ----
 -- O dump --schema-only não traz seed pós-snapshot. Sem este apêndice, clones

@@ -16,6 +16,27 @@ export interface WarmupStep {
   cap: number | null;
 }
 
+/**
+ * Horário de UM dia da semana, na convenção do pedido: `inicio` inclusive,
+ * `fim` exclusivo, ambos em hora local do tenant (0..24).
+ */
+export interface HorarioDoDia {
+  inicio: number;
+  fim: number;
+}
+
+/**
+ * Horário próprio por dia da semana (#5716): `{ 6: { inicio: 8, fim: 14 } }`
+ * para o sábado. Dia AUSENTE = o par de sempre (`windowStartHour/windowEndHour`
+ * no disparo, `janela.inicio/fim` na campanha) — é o que mantém o formato antigo
+ * valendo igual, sem migração de dados.
+ *
+ * Só a janela de DISPARO lê isto (prospecção, massa, retomada e lembrete). A
+ * janela de RESPOSTA (#0495) continua com um par único: são decisões separadas,
+ * e mudar a resposta sem pedido mudaria comportamento que já existe.
+ */
+export type HorarioPorDia = Partial<Record<number, HorarioDoDia>>;
+
 export interface PacingKnobs {
   /** Intervalo mínimo entre envios do MESMO número (ms). */
   throttleMs: number;
@@ -87,6 +108,13 @@ export interface PacingKnobs {
    * continuam as de disparo (`window*`).
    */
   prospeccaoDias: number[];
+  /**
+   * Horário PRÓPRIO por dia da semana (#5716). Ausente/null = o par de sempre em
+   * todos os dias — o formato antigo, sem migração. Dia sem entrada também cai
+   * no par de sempre. Vale para o disparo (prospecção, massa, retomada e
+   * lembrete); a janela de RESPOSTA segue com o par único dela.
+   */
+  horarioPorDia?: HorarioPorDia | null;
   /** IANA timezone do tenant — a janela é avaliada NELA. */
   timezone: string;
   /**

@@ -13,7 +13,12 @@ import {
   type PacingKnobs,
 } from "@/lib/agent-engine/pacing/defaults";
 import { warmupCapFor } from "@/lib/agent-engine/pacing/engine";
-import { fusoDaJanela, parseDiasDaProspeccao, parseWarmupCaps } from "@/lib/agent-engine/pacing/store";
+import {
+  fusoDaJanela,
+  parseDiasDaProspeccao,
+  parseHorarioPorDia,
+  parseWarmupCaps,
+} from "@/lib/agent-engine/pacing/store";
 
 function isValidTimezone(tz: string): boolean {
   try {
@@ -140,6 +145,26 @@ export const pacingKnobsUpdateSchema = z
      * cheia, e ela se declara marcando todos os dias na ficha.
      */
     prospeccao_dias: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+    /**
+     * Horário próprio por dia (#5716): `{"6":{"inicio":8,"fim":14}}`. Omitido =
+     * mantém o gravado; `null` = volta ao par único (window_*). O load valida o
+     * shape de novo (`parseHorarioPorDia`) — esta é a porta de entrada.
+     */
+    horario_por_dia: z
+      .partialRecord(
+        z.enum(["0", "1", "2", "3", "4", "5", "6"]),
+        z
+          .object({
+            inicio: z.number().int().min(0).max(KNOB_BOUNDS.hourLastStart),
+            fim: z.number().int().min(1).max(KNOB_BOUNDS.hourEnd),
+          })
+          .strict()
+          .refine((h) => h.inicio < h.fim, {
+            message: "O horário do dia precisa começar antes de terminar (ex.: 8h às 14h).",
+          }),
+      )
+      .nullable()
+      .optional(),
     timezone: z
       .string()
       .refine(isValidTimezone, "timezone IANA inválida (ex.: America/Sao_Paulo)")
@@ -204,6 +229,8 @@ export interface ChannelKnobsRow {
   followup_daily_cap?: number | null;
   /** Dias da prospecção (0642). Ausente/null = default (todos os dias). */
   prospeccao_dias?: number[] | null;
+  /** Horário próprio por dia (#5716). Ausente/null = par único (window_*). */
+  horario_por_dia?: unknown;
   timezone: string | null;
   warmup_daily_caps: unknown;
   /** idade do número p/ warm-up (linha ausente = engine trata como idade 0). */
@@ -246,6 +273,8 @@ export function effectiveKnobs(row: ChannelKnobsRow | null, fusoDaOrg?: string |
     // Dias próprios da prospecção (0642). Inválido/vazio = todos os dias, que
     // é o default do banco e o comportamento de antes — display não veta.
     prospeccaoDias: parseDiasDaProspeccao(row?.prospeccao_dias) ?? PACING_DEFAULTS.prospeccaoDias,
+    // Horário próprio por dia (#5716). Ausente/inválido = par único, como antes.
+    horarioPorDia: parseHorarioPorDia(row?.horario_por_dia),
     timezone: fusoDaJanela(row?.timezone, fusoDaOrg),
     warmupDailyCaps: parseWarmupCaps(row?.warmup_daily_caps) ?? PACING_DEFAULTS.warmupDailyCaps,
   };
