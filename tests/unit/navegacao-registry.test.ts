@@ -200,6 +200,8 @@ describe("hubSections", () => {
       "/app/calls",
       // #3933: a fila de ligações ativas, ao lado do histórico de chamadas. Só com o módulo ligado.
       "/app/cold-call",
+      // Módulo opcional Scraper: busca de empresas por nicho e região. Só com o módulo ligado.
+      "/app/scraper",
       "/app/comandas",
       // #4227: o módulo opcional Amigo (agenda da clínica). Só com o módulo instalado.
       "/app/integrations/amigo",

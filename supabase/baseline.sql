@@ -96188,8 +96188,8 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
--- ---- aba Scraper: fila de buscas de empresas (migration 9655) ----
--- Espelho de supabase/migrations/20261205140000_9655_scraper_buscas.sql.
+-- ---- aba Scraper: fila de buscas de empresas (migration 9659) ----
+-- Espelho de supabase/migrations/20261205180000_9659_scraper_buscas.sql.
 --
 -- A tela grava o pedido (`na_fila`); a ponte (`scripts/scraper-ponte.ts`) pega, executa e grava
 -- `empresas` (jsonb) e `situacao`. O app nunca chama o buscador direto: o programa de busca não

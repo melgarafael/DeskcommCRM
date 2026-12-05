@@ -879,6 +879,22 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "API do sistema de clínicas Amigo, origem FIXA do transporte (`lib/amigo/transport.ts`): só é chamada com o módulo `amigo` instalado e um token cadastrado pela empresa. Não há campo para URL livre — o host fixo é o que impede a credencial de ir a outro destino.",
   },
+  // ── Módulo opcional `scraper`: busca de empresas e o mapa da tela ──
+  "google.serper.dev": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API de busca da Serper (`lib/scraper/serper.ts`), chamada só pela ponte `scripts/scraper-ponte.ts` quando o operador põe `SERPER_API_KEY` no ambiente dela. Com o módulo `scraper` desligado ou sem a chave, ninguém fala com este host.",
+  },
+  "nominatim.openstreetmap.org": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "geocodificação do OpenStreetMap que o NAVEGADOR consulta na tela do Scraper (`app/app/scraper/_mapa.tsx`): o texto do local vira ponto no mapa, e o clique no mapa vira nome de bairro. Só existe com o módulo `scraper` ligado; o servidor não chama.",
+  },
+  "tile.openstreetmap.org": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "servidor de blocos do mapa do OpenStreetMap que o NAVEGADOR baixa para desenhar o mapa da tela do Scraper (`app/app/scraper/_mapa.tsx`). Só com o módulo `scraper` ligado; o servidor não chama.",
+  },
   // ── Web Push: o serviço de push do navegador, destino do envio ──
   "fcm.googleapis.com": {
     categoria: "FORNECEDOR",

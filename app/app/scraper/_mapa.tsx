@@ -149,7 +149,7 @@ export function MapaDoScraper({
         if (!vivo || !caixa.current) return;
         const mapa = L.map(caixa.current, { zoomControl: false }).setView(CENTRO_INICIAL, 12);
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          attribution: "&copy; OpenStreetMap",
           referrerPolicy: "strict-origin-when-cross-origin",
           maxZoom: 19,
         }).addTo(mapa);

@@ -54,7 +54,7 @@ export function lugarParaEmpresa(l: LugarDaSerper): EmpresaEncontrada | null {
     {
       title: l.title ?? "",
       address: l.address ?? "",
-      link: l.cid ? `https://maps.google.com/?cid=${l.cid}` : l.placeId ? `https://www.google.com/maps/place/?q=place_id:${l.placeId}` : "",
+      link: l.cid ? `https://maps.google.com/?cid=${l.cid}` : l.placeId ? `https://maps.google.com/maps/place/?q=place_id:${l.placeId}` : "",
       category: l.type ?? l.types?.[0] ?? "",
       phone: l.phoneNumber ?? "",
       website: l.website ?? "",
