@@ -68334,11 +68334,11 @@ alter table public.contacts
 
 notify pgrst, 'reload schema';
 
--- ---- busca de contatos pelo endereço (migration 9403, #3494) ----
+-- ---- busca de contatos pelo endereço (migration 9649, #3494) ----
 -- A coluna gerada que a busca usa para achar a pessoa pela RUA/BAIRRO/CIDADE,
 -- na mesma forma da `busca_sem_acento` acima. Número, complemento e UF ficam
 -- fora de propósito (ruído em busca textual); o CEP entra pela rota de 8
--- dígitos no handler. Cabeçalho completo na migration 9403.
+-- dígitos no handler. Cabeçalho completo na migration 9649.
 alter table public.contacts
   add column if not exists endereco_sem_acento text
   generated always as (

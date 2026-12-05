@@ -294,7 +294,7 @@ export async function listContactsHandler(
       // usa para procurar.
       //
       // A coluna é GERADA e sem acento pela mesma régua do nome (migration
-      // 9403): `ilike` na `street` crua repetiria o defeito da #3924 — "sao
+      // 9649): `ilike` na `street` crua repetiria o defeito da #3924 — "sao
       // paulo" não acharia "São Paulo". Número, complemento e UF ficam fora da
       // coluna (ruído textual); o CEP entra abaixo, pelos dígitos.
       `endereco_sem_acento.like.*${s}*`,

@@ -13,7 +13,7 @@
  *   1. criar contato com endereço grava os SETE campos (o insert é o mesmo que
  *      o handler de criação emite, como o agente da organização);
  *   2. a busca acha pela RUA digitada sem acento — a coluna `endereco_sem_acento`
- *      (migration 9403) é quem casa, não um `ilike` cru;
+ *      (migration 9649) é quem casa, não um `ilike` cru;
  *   3. a busca acha pelo CEP nas DUAS grafias (`80000-000` e `80000000`);
  *   4. o contato de OUTRA organização não é alcançável por nenhuma dessas
  *      portas — a policy de linha continua valendo para a coluna nova;

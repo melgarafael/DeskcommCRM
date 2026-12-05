@@ -234,7 +234,7 @@ describe("busca de contatos: o termo é normalizado pela régua do repo (#1835, 
       expect(filtro).not.toMatch(/[()]/);
       const colunas = filtro.split(",").map((cond) => cond.split(".")[0]);
       // A lista é a das PORTAS da busca, e o endereço é uma delas desde a #3494:
-      // `endereco_sem_acento` (coluna gerada da 9403) entra no mesmo `or=` do
+      // `endereco_sem_acento` (coluna gerada da 9649) entra no mesmo `or=` do
       // nome, e-mail e telefone. Ela é a quarta condição e a última do OR, na
       // ordem em que o handler as monta.
       expect(colunas).toEqual([

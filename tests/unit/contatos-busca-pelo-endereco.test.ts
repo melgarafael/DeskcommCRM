@@ -16,7 +16,7 @@
  * `tests/invariants/contato-endereco-busca-e-exportacao.test.ts` (`test:db`).
  *
  * A coluna do endereço é GERADA e sem acento (`endereco_sem_acento`, migration
- * 9403), pela MESMA régua da `busca_sem_acento` do nome: `ilike` na `street`
+ * 9649), pela MESMA régua da `busca_sem_acento` do nome: `ilike` na `street`
  * crua repetiria o defeito da #3924 — "sao paulo" não acharia "São Paulo".
  */
 import { describe, expect, it } from "vitest";
