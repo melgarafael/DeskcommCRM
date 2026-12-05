@@ -88709,7 +88709,7 @@ create trigger trg_contacts_fusao_e_anonimizacao_so_pelo_servidor_ao_criar
 revoke all on table public.storage_redaction_queue from authenticated;
 grant select on table public.storage_redaction_queue to authenticated;
 
--- ---- o upsert da ingestão não escreve a toa: conversa é lida antes de inserir, contato só quando muda (migration 9655) ----
+-- ---- o upsert da ingestão não escreve a toa: conversa é lida antes de inserir, contato só quando muda (migration 9656) ----
 
 -- manifest: o upsert da ingestão deixa de escrever a linha quando o payload não muda nada — `fn_upsert_wa_conversation` lê antes de inserir e `fn_upsert_wa_contact` só atualiza o que mudou. É o que tira duas posições de fila por mensagem da rajada que estourava o `lock_timeout` (`55P03`, issue #5219).
 --

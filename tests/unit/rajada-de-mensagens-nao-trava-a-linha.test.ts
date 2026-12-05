@@ -391,7 +391,7 @@ describe("a rajada de reentregas não abre transação que trava a linha (issue 
 describe("o upsert da ingestão não escreve quando não há o que mudar (issue #5219)", () => {
   const MIGRATION = join(
     RAIZ,
-    "supabase/migrations/20261205150000_9655_upsert_da_ingestao_nao_escreve_a_toa.sql",
+    "supabase/migrations/20261205160000_9656_upsert_da_ingestao_nao_escreve_a_toa.sql",
   );
   const BASELINE = join(RAIZ, "supabase/baseline.sql");
 
