@@ -43,7 +43,7 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 888, motivo: "#5620: a descrição passou a dizer que `motivo: data_no_passado` é data que já passou, e não reserva; sem isso uma lista vazia de dia passado virou \"já reservada por outro cliente\"" },
+  "crm_find_free_slots": { tokens: 941, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -319,7 +319,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
 // só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
 // não somado à mão: 49408 = 48818 + 228 + 362.
-const TETO_TOTAL = 49437;
+// +53 de `crm_find_free_slots` (#2889: cada horário passa a trazer `dia` completo, e `dia`/
+// `dias_a_frente` aceitam null do modelo). MEDIDO pelo próprio teste neste head: a soma sem
+// esta mudança media 49433 (o teto anterior, 49437, já estava 4 acima da medida), e 49486.
+const TETO_TOTAL = 49486;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
