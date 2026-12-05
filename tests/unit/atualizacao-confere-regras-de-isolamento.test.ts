@@ -525,8 +525,7 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       for (const r of regras) expect(noBanco).toContain(r);
 
       // O ambiente que reproduz o defeito, quando existe. Onde não existe (uma
-      // imagem sem locale UTF-8 gerado), o caso do pin segue de pé, e o PR
-      // declara o que não foi medido.
+      // imagem sem locale UTF-8 gerado), o caso de SABOTAGEM abaixo reprova.
       const locais = hostil ? [hostil, undefined] : [undefined];
 
       for (const loc of locais) {

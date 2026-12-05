@@ -9,9 +9,10 @@
  * ─── O que se mede, e por quê ───────────────────────────────────────────────
  *
  * 1. A coluna existe E a SESSÃO não grava: a escrita de `contacts` era uma
- *    única `tenant_isolation_contacts_write` `for all`, cega a papel — hoje são
- *    `_insert`/`_update`/`_delete` (9614, #5422), e nenhuma vale para SELECT. Na
- *    época, era essa `for all` que deixava um Atendente se pôr como dono pela
+ *    única `tenant_isolation_contacts_write` `for all`, cega a papel — hoje ela
+ *    vale só para UPDATE, ao lado de `tenant_isolation_contacts_insert` e
+ *    `_delete` (9614, #5422), e nenhuma das três vale para SELECT. Na época,
+ *    era essa `for all` que deixava um Atendente se pôr como dono pela
  *    REST. Se o gatilho 42501 não estiver lá, esta prova falha com a gravação
  *    passando.
  * 2. A porta cobra `manager`+ OU `agent` com POSSE (#3746: contato já na
