@@ -335,17 +335,60 @@ describe("fronteiras de política e reserva", () => {
 
 
 describe("worker real contra PostgreSQL — ponte SQL, sem HTTP PostgREST", () => {
-  it("timestamp do trigger permite persistir requeue/attempts/aviso; payload inválido fica terminal", async () => {
+  it("no teto o pedido TERMINA e o tick seguinte não reagenda a conversa (#3916)", async () => {
     await policy([]);
     await query("update organizations set settings=jsonb_set(settings,'{routing}','{\"mode\":\"round_robin\",\"max_retries\":1,\"backoff_seconds\":1}') where id=$1",[org]);
     await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'",[org]);
+    await query("delete from agent_inbox_items where organization_id=$1 and kind='routing_unassigned'",[org]);
     await query("select fn_request_channel_routing($1,$2)",[org,conv]);
     await query("update event_log set attempts=1,next_attempt_at=null where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv]);
     const adapter=routingPgSupabase(pool);vi.mocked(createAdminClient).mockReturnValue(adapter.client as never);
     const now=new Date(); const result=await runRoutingWorker({now});
+    // O evento CHEGOU no teto: antes daqui ele saía `pending` com
+    // `next_attempt_at = now + 900 s` e voltava a cada rodada, para sempre.
+    expect(result.outcomes.exhausted_no_eligible, JSON.stringify(result)).toBe(1);
+    expect(result.outcomes.requeued_no_eligible).toBe(0);
+    expect(adapter.errors).toEqual([]);
+    const evento=(await query("select status,attempts,next_attempt_at,metadata,updated_at from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0];
+    expect(evento.status).toBe("done");
+    expect(evento.attempts).toBe(1);
+    expect(evento.metadata.outcome).toBe("exhausted_no_eligible");
+    expect(evento.metadata.exhausted).toMatchObject({ reason: "no_eligible_exhausted", attempts: 1 });
+
+    // O aviso sai UMA vez, na transição — não a cada rodada.
+    const avisos=async()=>(await query("select count(*)::int n from agent_inbox_items where organization_id=$1 and kind='routing_unassigned' and ref_id=$2",[org,conv])).rows[0].n;
+    expect(await avisos()).toBe(1);
+    // E o corpo não promete mais a retentativa que deixou de existir (9649).
+    const corpo=(await query("select body from agent_inbox_items where organization_id=$1 and kind='routing_unassigned' and ref_id=$2",[org,conv])).rows[0].body as string;
+    expect(corpo).toContain("A conversa fica na fila esperando alguém.");
+    expect(corpo).not.toContain("continuará tentando");
+
+    // PROVA DA PARADA: o tick seguinte não encontra nada a fazer e não escreve
+    // na linha. `updated_at` é o mesmo ⇒ nenhum UPDATE, e não há requeue.
+    const proximo=await runRoutingWorker({now:new Date(now.getTime()+60_000)});
+    expect(proximo.batch_size).toBe(0);
+    expect(proximo.outcomes.exhausted_no_eligible).toBe(0);
+    expect(proximo.outcomes.requeued_no_eligible).toBe(0);
+    const depois=(await query("select status,attempts,next_attempt_at,updated_at from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0];
+    expect(depois.status).toBe("done");
+    expect(depois.attempts).toBe(1);
+    expect(depois.updated_at).toEqual(evento.updated_at);
+    expect(await avisos()).toBe(1);
+  });
+
+  it("abaixo do teto o pedido é reagendado com o backoff da config; payload inválido fica terminal", async () => {
+    await policy([]);
+    await query("update organizations set settings=jsonb_set(settings,'{routing}','{\"mode\":\"round_robin\",\"max_retries\":2,\"backoff_seconds\":5}') where id=$1",[org]);
+    await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'",[org]);
+    await query("select fn_request_channel_routing($1,$2)",[org,conv]);
+    await query("update event_log set attempts=0,next_attempt_at=null where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv]);
+    const adapter=routingPgSupabase(pool);vi.mocked(createAdminClient).mockReturnValue(adapter.client as never);
+    const now=new Date(); const result=await runRoutingWorker({now});
     expect(result.outcomes.requeued_no_eligible).toBe(1);expect(adapter.errors).toEqual([]);
     const pending=(await query("select status,attempts,next_attempt_at from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0];
-    expect(pending.status).toBe("pending");expect(pending.attempts).toBe(1);expect(new Date(pending.next_attempt_at).getTime()).toBe(now.getTime()+900000);
+    expect(pending.status).toBe("pending");expect(pending.attempts).toBe(1);
+    // O backoff é o DA CONFIG (5 s) — o piso de 900 s era o passo do laço.
+    expect(new Date(pending.next_attempt_at).getTime()).toBe(now.getTime()+5000);
     await query("update event_log set payload=jsonb_build_object('conversation_id','not-a-uuid','organization_id',$1::text),next_attempt_at=null where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv]);
     expect((await runRoutingWorker()).outcomes.skipped_invalid_payload).toBe(1);
     expect((await query("select status from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0].status).toBe("done");
