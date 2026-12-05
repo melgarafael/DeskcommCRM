@@ -2163,6 +2163,13 @@ async function aquecimentoTerminou(admin: Admin, session: Session): Promise<bool
 }
 
 interface SessionStatusRow extends Session {
+  /**
+   * O status que está no banco quando a rota leu a linha — o termo de comparação
+   * do carimbo (#5522). Todas as rotas de webhook e o replay o incluem no select;
+   * é opcional só porque as linhas falsas dos testes vizinhos não o trazem, e
+   * ausente cai no mesmo ramo do nulo: primeiro carimbo.
+   */
+  status?: string | null;
   is_warmup_complete: boolean | null;
   warmup_started_at: string | null;
 }
@@ -2229,7 +2236,29 @@ async function handleSessionStatus(
     // sempre, que ainda assim não abre aviso — sessão sem número não avisa.
   }
 
-  const update: Record<string, unknown> = { status, last_status_change_at: now };
+  // O carimbo é do STATUS, não do evento (#5522). `last_status_change_at` é o
+  // relógio do vigia de `STARTING` PRESO (`lib/channels/starting-preso.ts`):
+  // reescrevê-lo a cada `session.status` fazia um laço de reconexão do WAHA
+  // (~180 eventos em 1h35) manter a idade abaixo do prazo de 5 min para sempre,
+  // e nem o aviso nem o restart automático disparavam. `session` é a linha que a
+  // rota leu ANTES deste UPDATE — o replay também relê antes, a cada evento —,
+  // então comparar com `session.status` compara com o banco. Ausente ou nulo
+  // conta como mudança: é o primeiro carimbo. `status` continua sendo gravado
+  // SEMPRE; só o carimbo é condicional, e o espelho nunca congela.
+  //
+  // Duas ressalvas, para quem for mexer nisto:
+  //   - as rotas de webhook memorizam a linha por 30 s
+  //     (`lib/waha/sessao-do-webhook.ts`). Dentro da janela `session.status` pode
+  //     estar velho: um status repetido ainda carimba — atrasa a idade em até
+  //     30 s, nunca a esconde — e um evento fora de ordem (raro, nunca medido no
+  //     WAHA) pode bater num status velho e não carimbar uma transição real;
+  //   - ninguém hoje chama `dispatchWahaEvent` com a linha já relida DEPOIS do
+  //     UPDATE. Se passar a chamar, o carimbo para de andar nesse caminho — que
+  //     é o certo: a transição já foi carimbada pelo evento que a trouxe.
+  const mudouDeStatus = session.status == null || status !== session.status;
+  const update: Record<string, unknown> = mudouDeStatus
+    ? { status, last_status_change_at: now }
+    : { status };
   if (status === "WORKING" && !session.is_warmup_complete) {
     if (!session.warmup_started_at) {
       // O escritor que a spec 03 descreveu e nunca foi implementado (#2432): a
