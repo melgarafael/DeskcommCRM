@@ -38,11 +38,19 @@ export async function avisosDeSaldoDaIa(
      ), eventos as (
        select l.provider, l.purpose, l.job_id, l.created_at, l.status,
               l.purpose = 'agent_turn' and j.kind = 'inbound_turn' as atendimento,
-              -- Sem credencial cadastrada, a chamada saiu pela chave da instalação (o .env): o saldo é
-              -- um só por provedor, e um sucesso em qualquer ponto dela prova que o saldo voltou. Agrupar
+              -- Sem nenhuma credencial do provedor, o resolvedor só tem a chave da instalação (o .env):
+              -- o saldo é um só, e um sucesso em qualquer ponto dela prova que o saldo voltou. Agrupar
               -- por ponto deixava a faixa presa em pontos raros (visão de imagem, juiz do volante) até o
-              -- erro sair da janela de 7 dias.
-              coalesce(c.id::text, concat('instalacao:', l.provider)) as conta
+              -- erro sair da janela de 7 dias. Fora disso a conta segue por ponto: com 2+ credenciais
+              -- e c nulo não se sabe qual chave saiu, e o serviço de transcrição da instalação usa
+              -- TRANSCRIPTION_API_KEY, outra chave gravada como 'openai' (o protocolo, #4697).
+              coalesce(
+                c.id::text,
+                case when l.origem_da_escolha is distinct from 'servico_da_instalacao'
+                       and not exists (select 1 from credenciais k where k.provider = l.provider)
+                  then concat('instalacao:', l.provider) end,
+                concat('ponto:', l.purpose, ':', l.agent_id, ':', l.origem_da_escolha)
+              ) as conta
        from llm_calls l
        join organizations o on o.id = l.organization_id
        left join job_queue j on j.organization_id = l.organization_id and j.id = l.job_id

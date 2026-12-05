@@ -182,6 +182,93 @@ describe("avisosDeSaldoDaIa no baseline", () => {
     expect(await avisosDeSaldoDaIa(pool, orgOutro)).toContainEqual({ provider: "openai", atendimento: false });
   });
 
+  // Controles da regra acima: ela só junta por provedor quando a chave da instalação é a
+  // única chave possível. O serviço de transcrição da instalação sai por TRANSCRIPTION_API_KEY
+  // (outra chave, às vezes outro fornecedor) e grava provider 'openai' como protocolo (#4697).
+  it("o sucesso pela chave da instalação não apaga a falha de saldo do serviço de transcrição", async () => {
+    const orgServico = "5a1d0000-0000-4000-8000-00000000531e";
+    const contatoServico = "5a1d0000-0000-4000-8000-00000000531f";
+    const jobOk = "5a1d0000-0000-4000-8000-000000005320";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name) values ($1, 'aviso-saldo-servico', 'aviso-saldo-servico', 'aviso-saldo-servico')
+       on conflict (id) do nothing`,
+      [orgServico],
+    );
+    await pool.query(
+      `update organizations set settings = jsonb_set(settings, '{llm,provider}', '"openai"') where id = $1`,
+      [orgServico],
+    );
+    await pool.query(
+      `insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'c', '+5511900005320')`,
+      [contatoServico, orgServico],
+    );
+    await pool.query(
+      `insert into job_queue (id, organization_id, contact_id, kind) values ($1, $2, $3, 'inbound_turn')`,
+      [jobOk, orgServico, contatoServico],
+    );
+    await erro(orgServico, "openai", "transcricao_de_audio", "insufficient_quota", {
+      http: 429,
+      origem: "servico_da_instalacao",
+    });
+    await pool.query(
+      `insert into llm_calls (organization_id, job_id, purpose, provider, model, status, origem_da_escolha, created_at)
+       values ($1, $2, 'agent_turn', 'openai', 'm', 'ok', 'padrao_da_organizacao', now() - interval '1 minute')`,
+      [orgServico, jobOk],
+    );
+    expect(await avisosDeSaldoDaIa(pool, orgServico)).toContainEqual({ provider: "openai", atendimento: false });
+  });
+
+  // Com 2+ credenciais do provedor, `c` fica nulo sem dizer qual chave saiu: a visão usa a
+  // credencial do vínculo (workers/media-derive-worker.ts) e grava sem origem, e o padrão da
+  // organização sai pela credencial mais recente. O sucesso de uma não prova o saldo da outra.
+  it("com duas credenciais do provedor, o sucesso pelo padrão da organização não apaga a falha da visão", async () => {
+    const orgDuas = "5a1d0000-0000-4000-8000-000000005321";
+    const contatoDuas = "5a1d0000-0000-4000-8000-000000005322";
+    const jobOk = "5a1d0000-0000-4000-8000-000000005323";
+    const credVinculo = "5a1d0000-0000-4000-8000-000000005324";
+    const credRecente = "5a1d0000-0000-4000-8000-000000005325";
+    await pool.query(
+      `insert into organizations (id, slug, legal_name, display_name) values ($1, 'aviso-saldo-duas', 'aviso-saldo-duas', 'aviso-saldo-duas')
+       on conflict (id) do nothing`,
+      [orgDuas],
+    );
+    await pool.query(
+      `update organizations set settings = jsonb_set(settings, '{llm,provider}', '"openai"') where id = $1`,
+      [orgDuas],
+    );
+    for (const [id, label, criada] of [
+      [credVinculo, "vinculo", "2 days"],
+      [credRecente, "recente", "1 day"],
+    ]) {
+      await pool.query(
+        `insert into ai_provider_credentials (id, organization_id, provider, label, api_key_encrypted, api_key_iv,
+                                              api_key_tag, api_key_last4, validated_at, created_at)
+         values ($1, $2, 'openai', $3, '\\x00', '\\x00', '\\x00', '0000', now() - $4::interval, now() - $4::interval)`,
+        [id, orgDuas, label, criada],
+      );
+    }
+    await pool.query(
+      `insert into ai_purpose_bindings (organization_id, purpose, provider, model_id, credential_id, is_enabled, updated_at)
+       values ($1, 'visao_de_imagem', 'openai', 'm', $2, true, now() - interval '1 day')`,
+      [orgDuas, credVinculo],
+    );
+    await pool.query(
+      `insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'c', '+5511900005323')`,
+      [contatoDuas, orgDuas],
+    );
+    await pool.query(
+      `insert into job_queue (id, organization_id, contact_id, kind) values ($1, $2, $3, 'inbound_turn')`,
+      [jobOk, orgDuas, contatoDuas],
+    );
+    await erro(orgDuas, "openai", "visao_de_imagem", "insufficient_quota", { http: 429 });
+    await pool.query(
+      `insert into llm_calls (organization_id, job_id, purpose, provider, model, status, origem_da_escolha, created_at)
+       values ($1, $2, 'agent_turn', 'openai', 'm', 'ok', 'padrao_da_organizacao', now() - interval '1 minute')`,
+      [orgDuas, jobOk],
+    );
+    expect(await avisosDeSaldoDaIa(pool, orgDuas)).toContainEqual({ provider: "openai", atendimento: false });
+  });
+
   // Controle do escopo da regra acima: ela vale só para o clima. A visão de imagem
   // ainda grava sem origem, e quando a credencial do vínculo não resolve o worker
   // recua para o provedor da organização com o vínculo ligado
