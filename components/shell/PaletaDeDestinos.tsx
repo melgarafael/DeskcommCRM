@@ -186,7 +186,7 @@ function Resultados({
         if (idioma === "pt-BR") return casaPortugues ? 0 : -1;
         if (casaEmAlgum([d.label, t(d.label)])) return 0;
         if (casaPortugues) return 1;
-        return casaEmAlgum([t(d.description), t(grupo)]) ? 2 : -1;
+        return casaEmAlgum([t(d.description), t(rotuloGrupo.get(d.group) ?? "")]) ? 2 : -1;
       };
       return daCategoria
         .map((d) => ({ d, p: posto(d) }))
