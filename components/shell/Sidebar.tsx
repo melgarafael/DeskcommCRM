@@ -264,7 +264,7 @@ export function SidebarContent({
             alt=""
             aria-hidden
             data-simbolo-da-marca=""
-            className="h-8 w-8 object-contain"
+            className="h-8 w-8 max-w-none shrink-0 object-contain"
           />
         ) : collapsed && !marcaDoProduto ? (
           <span aria-hidden className="text-lg font-bold text-primary">
