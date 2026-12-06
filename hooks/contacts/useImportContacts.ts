@@ -24,9 +24,16 @@ export interface ImportContactsResult {
   errors: Array<{ linha: number; motivo: string }>;
 }
 
-export async function enviarLoteDeContatos(texto: string): Promise<ImportContactsResult> {
+export async function enviarLoteDeContatos(
+  texto: string,
+  /** #5649: etiqueta aplicada a TODOS os contatos do lote (a leva da planilha). */
+  etiquetaDaLeva?: string | null,
+): Promise<ImportContactsResult> {
   const form = new FormData();
   form.append("file", new File([texto], "lote.csv", { type: "text/csv" }));
+  // Cada lote leva a MESMA etiqueta: a campanha filtra por ela, e um lote sem a
+  // marca sumiria da lista sem ninguém ver.
+  if (etiquetaDaLeva) form.append("tag", etiquetaDaLeva);
   // Fetch cru não passa pelo `apiClient`, que carimba a organização da aba:
   // carimbamos aqui. Uma importação longa atravessa uma troca de organização
   // feita em outra aba, e o lote seguinte deve ser recusado (409), não gravado

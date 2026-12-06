@@ -32,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { getWahaClient } from "@/lib/waha/client";
+import { chaveDaConversa, naFilaDaConversa } from "@/lib/waha/fila-da-conversa";
 import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
@@ -1026,10 +1027,10 @@ async function mensagemIngeridaPorExternalId(
   orgId: string,
   channelSessionId: string,
   externalId: string,
-): Promise<{ id: string; contact_id: string; body: string | null } | null> {
+): Promise<{ id: string; contact_id: string; conversation_id: string; body: string | null } | null> {
   const { data, error } = await admin
     .from("messages")
-    .select("id, contact_id, body")
+    .select("id, contact_id, conversation_id, body")
     .eq("organization_id", orgId)
     .eq("channel_session_id", channelSessionId)
     .eq("external_id", externalId)
@@ -1223,6 +1224,53 @@ async function handleInbound(
   // um registro, e log que enche sozinho é log que ninguém lê.
   if (!ehEnderecavel(parsed)) {
     await avisarChatNaoReconhecido(admin, session.organization_id, session.id, chatId, "inbound");
+    return;
+  }
+
+  // ── A REENTREGA DA RAJADA NÃO ABRE TRANSAÇÃO QUE TRAVA A LINHA (#5219) ─────
+  //
+  // O dedup por `external_id` morava só no INSERT, lá embaixo. Só que chegar
+  // até ele custa DUAS transações que pegam trava exclusiva na ficha do contato
+  // e na conversa (`fn_upsert_wa_contact`, `fn_upsert_wa_conversation`), e a
+  // reentrega do MESMO evento paga esse pedágio de novo — sem ter nada para
+  // escrever. Medido no relato da #5219: uma única mensagem inbound reentregue
+  // SEIS vezes num minuto, cada reentrega na fila da mesma linha, até o
+  // `lock_timeout` de 4 s do papel `authenticator` estourar (`55P03`), o WAHA
+  // reentregar, e a reentrega voltar para a MESMA fila.
+  //
+  // O caminho de SAÍDA já faz exatamente isto desde o #196 — lê por
+  // `external_id` e sai antes de qualquer RPC (`handleOutboundFromUserPhone`,
+  // "ECO DO PRÓPRIO ENVIO"). Aqui é a mesma leitura, no mesmo lugar do caminho
+  // de entrada: antes de resolver contato e conversa.
+  //
+  // O `23505` do INSERT continua sendo a rede de segurança para a corrida que
+  // esta leitura não fecha (duas entregas simultâneas veem "não existe" juntas);
+  // ele fica onde estava, com o mesmo rastro.
+  const jaGravada = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
+  if (jaGravada) {
+    logger.info("waha.ingest: inbound ja ingerido, dedup por external_id", {
+      organization_id: session.organization_id,
+      conversation_id: jaGravada.conversation_id ?? null,
+      external_id: p.id,
+      direcao: "inbound",
+    });
+    // Mesmo motivo do ramo do `23505`: a 1ª entrega pode ter gravado a mensagem
+    // e estourado o tempo ANTES de `aplicarEfeitosPosEntrada`. Reacelerar só o
+    // pipeline (sem re-despachar o agente) destrava o match_reply.
+    try {
+      await acelerarPipelineDeEventos(admin, {
+        organizationId: session.organization_id,
+        contactId: jaGravada.contact_id,
+        messageId: jaGravada.id,
+        texto: jaGravada.body,
+      });
+    } catch (err) {
+      logger.warn("waha.ingest: dedup nao reacelerou pipeline", {
+        organization_id: session.organization_id,
+        external_id: p.id,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
     return;
   }
 
@@ -2633,11 +2681,26 @@ export async function dispatchWahaEvent(
   const payload: WahaPayload = envelope.payload ?? {};
 
   if (eventType === "message" || eventType === "message.any") {
-    if (payload.fromMe) {
-      await handleOutboundFromUserPhone(admin, session, payload, requestId);
-    } else {
-      await handleInbound(admin, session, payload, requestId);
-    }
+    // ── A FILA DA CONVERSA (#5219) ──────────────────────────────────────────
+    //
+    // A rajada do mesmo chat chega como N requisições concorrentes e cada uma
+    // abria a sua transação na mesma linha do banco: quem ficava atrás estourava
+    // o `lock_timeout` de 4 s (`55P03`), a rota devolvia 503 e o WAHA reentregava
+    // — realimentando a fila. Aqui a segunda entrega da mesma conversa espera a
+    // primeira ACABAR dentro do processo, sem abrir transação; o banco vê um
+    // escritor só por conversa. Ver `lib/waha/fila-da-conversa.ts`.
+    //
+    // A chave é o chat do OUTRO lado: `from` no inbound, `to` no eco do envio —
+    // os dois disputam a mesma linha, então caem na mesma fila.
+    const chatDaConversa = payload.fromMe ? payload.to : payload.from;
+    const vez = naFilaDaConversa(chaveDaConversa(session, chatDaConversa), async () => {
+      if (payload.fromMe) {
+        await handleOutboundFromUserPhone(admin, session, payload, requestId);
+      } else {
+        await handleInbound(admin, session, payload, requestId);
+      }
+    });
+    await vez;
   } else if (eventType === "message.ack") {
     await handleAck(admin, session, payload);
   } else if (eventType === "message.edited") {

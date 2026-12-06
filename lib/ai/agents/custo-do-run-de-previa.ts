@@ -26,12 +26,13 @@
  *
  * ─── O que fica FORA da soma, de propósito ─────────────────────────────────
  *
- * As chamadas do teste que não carregam o elo — hoje o `checkpoint` do turno de
- * prévia nasce com `preview_run_id` nulo (`inbound-turn.ts`). Ligá-las é o item
- * 2 da #4664, em outro arquivo. Somar por horário para "não perder" essas
- * linhas reintroduziria exatamente a mistura entre testes simultâneos que este
- * módulo existe para impedir: aqui o número é o das chamadas PROVADAMENTE deste
- * run, e a ausência das outras é medida, não adivinhada.
+ * Desde a #4664, o `checkpoint` e os classificadores do turno de prévia carregam
+ * o elo (`rastroDaChamadaDoTurno`, em `inbound-turn.ts`) e entram na soma. Fica
+ * fora só a chamada que não tem `preview_run_id`. Somar por horário para "não
+ * perder" alguma linha reintroduziria exatamente a mistura entre testes
+ * simultâneos que este módulo existe para impedir: aqui o número é o das
+ * chamadas PROVADAMENTE deste run, e a ausência das outras é medida, não
+ * adivinhada.
  */
 import type pg from "pg";
 
