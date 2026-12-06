@@ -14034,6 +14034,26 @@ export const DICIONARIO: Traducoes = {
   "Agent não encontrado nesta organização.": { es: "Agente no encontrado en esta organización." },
   "Agent não tem versão para duplicar.": { es: "El agente no tiene versión para duplicar." },
   "A imagem precisa ter até 5 MB.": { es: "La imagen no debe superar los 5 MB." },
+  // #5277 — o vídeo MP4 nas Respostas rápidas.
+  "O vídeo precisa ter até 16 MB.": { es: "El video no debe superar los 16 MB." },
+  "A mídia precisa ser uma imagem JPG/PNG ou um vídeo MP4.": {
+    es: "El archivo debe ser una imagen JPG/PNG o un video MP4.",
+  },
+  "Imagens e vídeos (opcional)": { es: "Imágenes y videos (opcional)" },
+  "JPG/PNG até 5 MB por imagem ou um vídeo MP4 de até 16 MB. A mídia vai junto com o texto.": {
+    es: "JPG/PNG hasta 5 MB por imagen o un video MP4 de hasta 16 MB. El archivo va junto con el texto.",
+  },
+  "Vídeo da resposta rápida": { es: "Video de la respuesta rápida" },
+  "Prévia do vídeo": { es: "Vista previa del video" },
+  "Adicionar imagem ou vídeo": { es: "Agregar imagen o video" },
+  "Resposta rápida de vídeo": { es: "Respuesta rápida de video" },
+  "Respostas rápidas: o texto cai no campo editável do Inbox; a imagem, o vídeo e o áudio entram na fila de anexos, com prévia, e você revisa antes de enviar.":
+    {
+      es: "Respuestas rápidas: el texto va al campo editable de la Bandeja de entrada; la imagen, el video y el audio entran en la cola de adjuntos, con vista previa, y los revisas antes de enviar.",
+    },
+  "Texto, imagem, vídeo e áudio são opcionais: preencha o que a resposta leva.": {
+    es: "Texto, imagen, video y audio son opcionales: completa lo que lleva la respuesta.",
+  },
   "Imagens (opcional)": { es: "Imágenes (opcional)" },
   "JPG ou PNG, até 5 MB por imagem. A imagem vai junto com o texto.": { es: "JPG o PNG, hasta 5 MB por imagen. La imagen va junto con el texto." },
   "Imagem da resposta rápida": { es: "Imagen de la respuesta rápida" },
