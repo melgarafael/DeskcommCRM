@@ -389,9 +389,11 @@ describe("a rajada de reentregas não abre transação que trava a linha (issue 
 });
 
 describe("o upsert da ingestão não escreve quando não há o que mudar (issue #5219)", () => {
+  const RELEITURA_TRAVADA =
+    /if v_phone is not null and v_telefone_antes is null then\s+select phone_number into v_telefone_antes\s+from public\.contacts where id = v_id for update;\s+end if;/;
   const MIGRATION = join(
     RAIZ,
-    "supabase/migrations/20261205160000_9656_upsert_da_ingestao_nao_escreve_a_toa.sql",
+    "supabase/migrations/20261206120002_9664_upsert_da_ingestao_nao_escreve_a_toa.sql",
   );
   const BASELINE = join(RAIZ, "supabase/baseline.sql");
 
@@ -453,9 +455,30 @@ describe("o upsert da ingestão não escreve quando não há o que mudar (issue 
 
     // E a leitura do "antes" não pode voltar a travar a linha: o `for update`
     // aqui reintroduziria, em toda mensagem, a fila que o conserto tira.
+    expect(ramo, "a primeira leitura do telefone de antes vai sem trava").toMatch(
+      /select phone_number into v_telefone_antes\s+from public\.contacts where id = v_id;/,
+    );
+    expect(
+      ramo.replace(RELEITURA_TRAVADA, ""),
+      "`select … for update` fora da releitura pega a trava mesmo quando não há o que escrever",
+    ).not.toMatch(/for update\s*;/i);
+  });
+
+  it("(#3315) a ficha vazia que pode ganhar telefone é relida com a linha travada", () => {
+    const migration = readFileSync(MIGRATION, "utf8");
+    const ramo = migration.slice(migration.indexOf("function public.fn_upsert_wa_contact"));
+
+    // Dois escritores na mesma ficha vazia liam os dois "vazio" sem trava, e o
+    // segundo emitia `contact.phone_added` de novo depois do primeiro gravar. A
+    // releitura travada só roda quando há transição possível, então não volta a
+    // pôr a rajada na fila.
     expect(
       ramo,
-      "`select … for update` antes do UPDATE pega a trava mesmo quando não há o que escrever",
-    ).not.toMatch(/select phone_number into v_telefone_antes\s+from public\.contacts where id = v_id for update/);
+      "sem a releitura travada, dois escritores simultâneos emitem contact.phone_added duas vezes",
+    ).toMatch(RELEITURA_TRAVADA);
+    const releitura = ramo.search(RELEITURA_TRAVADA);
+    expect(releitura, "a releitura tem de vir antes do UPDATE que decide a emissão").toBeLessThan(
+      ramo.indexOf("update public.contacts set\n      -- Promove"),
+    );
   });
 });

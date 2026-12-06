@@ -88039,10 +88039,8 @@ $x$;
 comment on column public.contacts.avatar_source is
   'Origem da foto de perfil: whatsapp = baixada pelo cron de refresh (padrão); manual = enviada pela equipe. O cron só revisita quem está em whatsapp.';
 
--- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
--- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
--- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
--- ---- o upsert da ingestão não escreve a toa: conversa é lida antes de inserir, contato só quando muda (migration 9656) ----
+-- ---- o upsert da ingestão não escreve a toa: conversa é lida antes de inserir, contato só quando muda (migration 9664) ----
+-- Espelho de supabase/migrations/20261206120002_9664_upsert_da_ingestao_nao_escreve_a_toa.sql. Fica antes da cascata da 9243 e da VARREDURA anon, porque recria função.
 
 -- manifest: o upsert da ingestão deixa de escrever a linha quando o payload não muda nada — `fn_upsert_wa_conversation` lê antes de inserir e `fn_upsert_wa_contact` só atualiza o que mudou. É o que tira duas posições de fila por mensagem da rajada que estourava o `lock_timeout` (`55P03`, issue #5219).
 --
@@ -88080,8 +88078,8 @@ comment on column public.contacts.avatar_source is
 --      conteúdo no `where`. Se o payload não muda telefone, `phone_whatsapp`,
 --      nome, `waha_lid`, `waha_chat_id`, `notify_name` nem o registro de
 --      conflito de telefone, o UPDATE casa ZERO linhas — e o Postgres não pega
---      trava nenhuma. O `updated_at` passa a andar quando a ficha muda de
---      verdade, e não a cada webhook.
+--      trava nenhuma. Assim as duas funções deixam de reescrever a ficha e a
+--      conversa quando o aviso não traz nada novo.
 --
 -- ⚠️ O corpo das duas funções é o VIGENTE na `main` (última definição do
 -- `baseline.sql`), copiado inteiro: esta migration só corta a escrita que não
@@ -88248,13 +88246,26 @@ begin
     -- grafia de 12 para a canônica de 13, do MESMO número que já estava na
     -- ficha, e não "um contato ganhou telefone".
     --
-    -- SEM `for update`: esta leitura é só para decidir a emissão. Quem
-    -- serializa é o UPDATE abaixo, e ele só pede a trava quando tem o que
-    -- escrever. A transição é confirmada pelo `found` da própria gravação — um
-    -- SELECT travado aqui reintroduziria, em toda mensagem, exatamente a fila
-    -- que esta migration tira (issue #5219).
+    -- A primeira leitura vai SEM `for update`: travar aqui reintroduziria, em
+    -- toda mensagem, exatamente a fila que esta migration tira (issue #5219).
+    -- Ficha que já tem telefone não volta a ficar vazia por esta função, então
+    -- a leitura sem trava basta para decidir que NÃO há transição.
     select phone_number into v_telefone_antes
       from public.contacts where id = v_id;
+
+    -- (#3315) Só quando PODE haver transição — o payload traz telefone e a
+    -- ficha parece vazia — a leitura se repete com a linha travada. Sem isso,
+    -- dois escritores na mesma ficha vazia (a agenda do celular, o histórico,
+    -- Meta ou Zernio, ou um chat `@lid` e um `@c.us` da mesma pessoa, que não
+    -- dividem a fila da conversa) liam os dois "vazio": o primeiro gravava e
+    -- emitia, e o UPDATE do segundo, reavaliado na versão nova, passava pela
+    -- guarda com outro `notify_name`/`waha_chat_id`/`waha_lid` e emitia de
+    -- novo. Esta releitura espera o primeiro terminar e enxerga o telefone já
+    -- gravado. Não é o caminho da rajada: acontece uma vez por ficha.
+    if v_phone is not null and v_telefone_antes is null then
+      select phone_number into v_telefone_antes
+        from public.contacts where id = v_id for update;
+    end if;
 
     update public.contacts set
       -- Promove 12→13 quando é a MESMA pessoa e o canônico está livre.
@@ -88361,6 +88372,9 @@ grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, te
 
 notify pgrst, 'reload schema';
 
+-- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
+-- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
+-- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
 -- Põe um arquivo na fila de remoção. Quem chama já provou pela forma do caminho que
 -- ele é desta organização, então a linha que exista com o mesmo caminho passa a ser
 -- dela, pendente: sem isso o ponteiro sairia e o arquivo ficaria.
