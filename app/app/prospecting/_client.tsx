@@ -435,6 +435,12 @@ export function ProspectingClient() {
   const [adicionando, setAdicionando] = useState<string | null>(null);
   const [arquivoAdicionar, setArquivoAdicionar] = useState<File | null>(null);
   const [arquivoAdicionarKey, setArquivoAdicionarKey] = useState(0);
+  // O recibo mora NO CARTÃO, onde o formulário estava: o aviso do topo da página
+  // fica fora da vista depois do envio (medido na prova de tela do #5730).
+  const [reciboAdicionar, setReciboAdicionar] = useState<{
+    campaignId: string;
+    texto: string;
+  } | null>(null);
   const campaign = data?.campaigns.find((c) => c.id === selected) ?? data?.campaigns[0];
   // #4359: a lista principal e o filtro das arquivadas são as duas metades do MESMO
   // conjunto. Uma campanha arquivada sai da principal e aparece no filtro — nunca
@@ -700,6 +706,7 @@ export function ProspectingClient() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    setReciboAdicionar(null);
     try {
       const form = new FormData();
       form.set("campanha_id", campaignId);
@@ -718,11 +725,13 @@ export function ProspectingClient() {
         return;
       }
       const r = corpo.data;
-      setNotice(
-        `${r.inseridos} ${t("empresas entraram nesta campanha.")}${
+      // Sem empresa nova não há o que pôr na fila: o recibo não pede o Retomar.
+      setReciboAdicionar({
+        campaignId,
+        texto: `${r.inseridos} ${t("empresas entraram nesta campanha.")}${
           r.total_recusadas > 0 ? ` ${r.total_recusadas} ${t("ficaram de fora.")}` : ""
-        } ${t("Retome a campanha para que elas entrem na fila.")}`,
-      );
+        }${r.inseridos > 0 ? ` ${t("Retome a campanha para que elas entrem na fila.")}` : ""}`,
+      });
       setArquivoAdicionar(null);
       setArquivoAdicionarKey((k) => k + 1);
       setAdicionando(null);
@@ -1919,6 +1928,12 @@ export function ProspectingClient() {
                     {campaign.status === "paused" && aprovacoesPendentes > 0 && (
                       <p className="mt-3 text-sm text-amber-700">
                         {t("Revise e aprove as prévias pendentes antes de retomar a fila.")} ({aprovacoesPendentes})
+                      </p>
+                    )}
+                    {/* Só enquanto pausada: depois do Retomar, "retome" seria mentira. */}
+                    {reciboAdicionar?.campaignId === campaign.id && campaign.status === "paused" && (
+                      <p role="status" className="mt-4 rounded-md border bg-muted/30 p-3 text-sm">
+                        {reciboAdicionar.texto}
                       </p>
                     )}
                     {adicionando === campaign.id &&

@@ -1650,6 +1650,7 @@ export const DICIONARIO: Traducoes = {
   "Sem telefone.": { es: "Sin teléfono." },
   "Telefone repetido na planilha.": { es: "Teléfono repetido en la planilla." },
   "Já é contato do CRM.": { es: "Ya es un contacto del CRM." },
+  "Já está numa campanha.": { es: "Ya está en una campaña." },
   "Excluído a pedido do titular (LGPD).": { es: "Excluido a pedido del titular (LGPD)." },
   "Conferir a lista antes de importar": { es: "Revisar la lista antes de importar" },
   "entram": { es: "entran" },

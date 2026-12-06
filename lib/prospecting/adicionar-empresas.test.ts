@@ -42,6 +42,8 @@ const OUTRA = "44444444-4444-4444-8444-444444444444";
 const FONE_ENTRA = "+5511900001001";
 const FONE_CONTATO = "+5511900001002";
 const FONE_SUPRIMIDO = "+5511900001003";
+/** Já é candidato de uma campanha da organização: o `unique` de telefone barra o insert. */
+const FONE_EM_CAMPANHA = "+5511900001004";
 
 function prospect(phone: string): Prospect {
   return {
@@ -85,6 +87,7 @@ function banco(
   linhas: Linha[] = [
     { id: CAMPANHA, status: "paused", config: {}, result_count: 2, skipped_count: 0 },
   ],
+  jaCandidatos: ReadonlySet<string> = new Set(),
 ) {
   const estado = new Map(linhas.map((l) => [l.id, { ...l }]));
   const chamadas: Chamada[] = [];
@@ -103,7 +106,9 @@ function banco(
     // A supressão da LGPD: uma das três linhas foi apagada a pedido do titular.
     if (sql.includes("from unnest($2::text[])"))
       return { rows: [{ phone: FONE_SUPRIMIDO }], rowCount: 1 };
-    if (sql.startsWith("insert into prospecting_candidates")) return { rows: [], rowCount: 1 };
+    // `on conflict do nothing`: o telefone que já é candidato volta com rowCount 0.
+    if (sql.startsWith("insert into prospecting_candidates"))
+      return { rows: [], rowCount: jaCandidatos.has(params[3] as string) ? 0 : 1 };
     if (sql.startsWith("update prospecting_campaigns")) {
       const linha = estado.get(params[1] as string);
       if (linha) {
@@ -196,6 +201,40 @@ describe("adicionarEmpresasDaPlanilha: a campanha que recebe", () => {
     expect(update!.params).toEqual([ORG, CAMPANHA, 1, 2]);
     // 2 + 1 entra; 0 + 2 fica de fora — somou, não zerou o histórico.
     expect(estado.get(CAMPANHA)).toMatchObject({ result_count: 3, skipped_count: 2 });
+  });
+
+  it("a linha que o unique de telefone barra (já candidata de uma campanha) entra nas recusadas com motivo", async () => {
+    // Prova de tela do #5730: a linha repetida de outra lista sumia do recibo —
+    // contava em `ja_na_base`, mas não em `fora`, que é de onde sai a tela.
+    const planilha = {
+      candidatos: [
+        ...PLANILHA.candidatos,
+        { linha: 5, prospect: prospect(FONE_EM_CAMPANHA) },
+      ] as CandidatoNaPlanilha[],
+      erros: [],
+    };
+    const { pool } = banco(undefined, new Set([FONE_EM_CAMPANHA]));
+    const r = await adicionarEmpresasDaPlanilha(pool, ORG, CAMPANHA, planilha);
+    expect(r).toMatchObject({ inseridos: 1, ja_na_base: 3, total_linhas: 4 });
+    expect(r.fora.map((f) => [f.linha, f.codigo])).toEqual([
+      [3, "contato_do_crm"],
+      [4, "suprimido_lgpd"],
+      [5, "ja_em_campanha"],
+    ]);
+    expect(r.fora[2]).toMatchObject({ telefone: FONE_EM_CAMPANHA, motivo: "Já está numa campanha." });
+    expect(r.resumo.ja_em_campanha).toBe(1);
+    // Toda linha que não entrou tem motivo: o recibo e o cartão contam o mesmo número.
+    expect(r.fora).toHaveLength(r.ja_na_base);
+  });
+
+  it("planilha de 1 linha só, já candidata: 0 entram e a linha volta com o motivo", async () => {
+    const { pool } = banco(undefined, new Set([FONE_EM_CAMPANHA]));
+    const r = await adicionarEmpresasDaPlanilha(pool, ORG, CAMPANHA, {
+      candidatos: [{ linha: 2, prospect: prospect(FONE_EM_CAMPANHA) }] as CandidatoNaPlanilha[],
+      erros: [],
+    });
+    expect(r).toMatchObject({ inseridos: 0, ja_na_base: 1 });
+    expect(r.fora.map((f) => f.codigo)).toEqual(["ja_em_campanha"]);
   });
 
   it("campanha pausada pela JANELA vira pausa da pessoa: só o Retomar, que enfileira, a reativa", async () => {

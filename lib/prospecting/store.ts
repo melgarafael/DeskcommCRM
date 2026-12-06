@@ -33,7 +33,7 @@ import type {
   MotivoDeExclusao,
   PreviaDaImportacao,
 } from "./importacao-previa";
-import { montarPrevia, motivosDe, resumoVazio } from "./importacao-previa";
+import { montarPrevia, motivosDe, resumoVazio, TEXTO_DO_MOTIVO } from "./importacao-previa";
 import { audit } from "@/lib/audit";
 import { vereditoPuro } from "./site-classify";
 import { linksDoCandidato } from "./links-do-candidato";
@@ -272,18 +272,20 @@ export async function createSearch(
  * resolvidos em `data.site`. O `website` cru é preservado — é a URL que a fase de rede vai
  * buscar. O `on conflict do nothing` e o gatilho de supressão da LGPD (`return null`) são
  * indistinguíveis por `rowCount`: quem chama conta "não entrou", sem separar o motivo.
- * Não abre transação: quem chama decide.
+ * `naoGravados` devolve os índices (em `prospects`) do que não entrou, para a planilha dizer
+ * QUAL linha ficou de fora. Não abre transação: quem chama decide.
  */
 export async function gravarCandidatos(
   db: pg.PoolClient,
   org: string,
   campaignId: string,
   prospects: Prospect[],
-): Promise<{ inseridos: number; classesPuras: Record<string, number> }> {
+): Promise<{ inseridos: number; classesPuras: Record<string, number>; naoGravados: number[] }> {
   let inseridos = 0;
   const classesPuras: Record<string, number> = {};
+  const naoGravados: number[] = [];
   const agoraIso = new Date().toISOString();
-  for (const p of prospects) {
+  for (const [i, p] of prospects.entries()) {
     const puro = vereditoPuro(p.website, agoraIso);
     const data = puro ? { ...p, site: puro } : p;
     const result = await db.query(
@@ -292,11 +294,12 @@ export async function gravarCandidatos(
     );
     const gravou = result.rowCount ?? 0;
     inseridos += gravou;
+    if (gravou === 0) naoGravados.push(i);
     if (gravou > 0 && puro) {
       classesPuras[puro.classe] = (classesPuras[puro.classe] ?? 0) + 1;
     }
   }
-  return { inseridos, classesPuras };
+  return { inseridos, classesPuras, naoGravados };
 }
 export async function synchronizeSearch(db: pg.PoolClient, admin: SupabaseClient, c: Campaign) {
   if (!c.run_id) return;
@@ -506,6 +509,29 @@ function carimbarContextoDaEquipe(p: Prospect, importadoPor: string | null, em: 
 }
 
 /**
+ * Quem ficou de fora de uma planilha: o que a prévia explicou MAIS o que a prévia deixou entrar
+ * e o `unique` de telefone por organização barrou na escrita (`naoGravados`) — a empresa que já
+ * é candidata desta ou de outra campanha. Sem esta segunda parte, a linha some do recibo.
+ * ponytail: o gatilho da LGPD também devolve rowCount 0, mas a prévia roda sob o lock e já
+ * tirou os suprimidos; só uma supressão gravada no meio da escrita cairia aqui com este motivo.
+ */
+function foraDaPlanilha(
+  previa: PreviaDaImportacao,
+  naoGravados: number[],
+): LinhaExcluida[] {
+  const barradas = naoGravados.map((i): LinhaExcluida => {
+    const c = previa.entram[i]!;
+    return {
+      linha: c.linha,
+      telefone: c.prospect.phone,
+      codigo: "ja_em_campanha",
+      motivo: TEXTO_DO_MOTIVO.ja_em_campanha,
+    };
+  });
+  return [...previa.fora, ...barradas].sort((a, b) => a.linha - b.linha);
+}
+
+/**
  * Cria a campanha a partir da planilha já lida e validada (`lerPlanilhaDeProspeccao`).
  *
  * A campanha nasce `succeeded`, sem `run_id`: não há busca a sincronizar, e daí em diante é o
@@ -559,7 +585,7 @@ export async function importarPlanilha(
         [org, requestId, campos.name, search],
       );
       const campaign = rows[0]!;
-      const { inseridos, classesPuras } = await gravarCandidatos(
+      const { inseridos, classesPuras, naoGravados } = await gravarCandidatos(
         db,
         org,
         campaign.id,
@@ -573,14 +599,15 @@ export async function importarPlanilha(
         [org, campaign.id, inseridos, foraDaBase],
       );
       await db.query("commit");
+      const fora = foraDaPlanilha(previa, naoGravados);
       return {
         campaign,
         inseridos,
         ja_na_base: foraDaBase,
         classesPuras,
         repetida: false,
-        fora: previa.fora,
-        resumo: motivosDe(previa.fora),
+        fora,
+        resumo: motivosDe(fora),
         total_linhas: previa.total_linhas,
       };
     } catch (error) {
@@ -660,7 +687,7 @@ export async function adicionarEmpresasDaPlanilha(
     const adicionadoEm = new Date().toISOString();
     await db.query("begin");
     try {
-      const { inseridos } = await gravarCandidatos(
+      const { inseridos, naoGravados } = await gravarCandidatos(
         db,
         org,
         campaignId,
@@ -678,12 +705,13 @@ export async function adicionarEmpresasDaPlanilha(
         [org, campaignId, inseridos, foraDaBase],
       );
       await db.query("commit");
+      const fora = foraDaPlanilha(previa, naoGravados);
       return {
         campaign_id: campaignId,
         inseridos,
         ja_na_base: foraDaBase,
-        fora: previa.fora,
-        resumo: motivosDe(previa.fora),
+        fora,
+        resumo: motivosDe(fora),
         total_linhas: previa.total_linhas,
       };
     } catch (error) {
