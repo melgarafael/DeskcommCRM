@@ -40,6 +40,7 @@ import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 import { lerRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { useHierarquiaDoAnuncio } from "@/hooks/contacts/useHierarquiaDoAnuncio";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
+import { AvatarDoContato } from "@/components/contacts/AvatarDoContato";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
@@ -245,6 +246,20 @@ export function ContactDetailClient({
             é menor abaixo de `lg` porque, com o menu lateral aberto em 768 px,
             sobram ~480 px para o nome e o botão mais largo juntos. */}
         <div className="min-w-0 sm:min-w-40 sm:flex-1 lg:min-w-60">
+          {/* Foto de perfil (migration 9663). Fica ACIMA do nome porque é o que
+              identifica antes de ler: contato sem foto no WhatsApp (prospecção,
+              formulário, fornecedor) passa a ter rosto — e o selo diz se a
+              imagem é do cliente ou escolhida pela equipe. */}
+          <div className="mb-3">
+            <AvatarDoContato
+              contactId={contact.id}
+              nome={displayName}
+              origem={contact.avatar_source}
+              versao={contact.avatar_updated_at}
+              podeEditar={!contact.is_anonymized && user.support?.access_mode !== "support_readonly"}
+              onMudou={() => void q.refetch()}
+            />
+          </div>
           {/* Sem truncar: nome é dado que a tela existe pra mostrar, e cortar
               com reticências sem um jeito de ver o resto violaria o princípio
               de nunca esconder informação crítica. Deixa quebrar linha. */}
