@@ -289,6 +289,41 @@ function knownSessionConflict(body: unknown, status: number, operation: SessionO
   return false;
 }
 
+const cacheSessaoVerificada = new Map<string, { expira: number; leitura: Promise<WahaSessionSnapshot | null> }>();
+
+/**
+ * Colapsa leituras concorrentes/repetidas de `getVerifiedSession` pelo MESMO
+ * nome de sessão DENTRO do `ttlMs` pedido por quem chama — guarda a Promise
+ * (não o valor resolvido), então chamadas que chegam enquanto a 1ª ainda está
+ * em voo também esperam ELA, em vez de abrir uma 2ª requisição ao WAHA. Erro
+ * não fica em cache (a entrada é removida), para não travar a tela numa falha
+ * passageira pelo TTL inteiro.
+ *
+ * `ttlMs` É OPT-IN (default 0 = sem cache, o comportamento de sempre): onboarding
+ * (`app/api/v1/onboarding/whatsapp/session/route.ts`) e pareamento por código
+ * (`lib/channels/pairing-code.ts`) fazem polling ESPERANDO a transição de
+ * estado em tempo real (QR escaneado → WORKING) — cachear ali faria a tela
+ * parecer travada por até `ttlMs`. Só a tela de Conexões, que dispara 1
+ * leitura POR CANAL a cada abertura/refetch, pede cache (ver chamada em
+ * `app/api/v1/channel-sessions/[id]/route.ts`).
+ */
+function cacheDeSessaoVerificada(
+  name: string,
+  ttlMs: number,
+  ler: () => Promise<WahaSessionSnapshot | null>,
+): Promise<WahaSessionSnapshot | null> {
+  if (ttlMs <= 0) return ler();
+  const agora = Date.now();
+  const atual = cacheSessaoVerificada.get(name);
+  if (atual && atual.expira > agora) return atual.leitura;
+  const leitura = ler().catch((err) => {
+    cacheSessaoVerificada.delete(name);
+    throw err;
+  });
+  cacheSessaoVerificada.set(name, { expira: agora + ttlMs, leitura });
+  return leitura;
+}
+
 export class WahaClient {
   private readonly tetoMs: number;
 
@@ -346,9 +381,14 @@ export class WahaClient {
     return parsed.data;
   }
 
-  /** Leitura de identidade exata para sincronização local, incluindo ausência estruturada. */
-  async getVerifiedSession(name: string): Promise<WahaSessionSnapshot | null> {
-    return this.sessionAfter(name, "start", 502);
+  /**
+   * Leitura de identidade exata para sincronização local, incluindo ausência estruturada.
+   *
+   * `cacheMs` é opt-in (default 0, sem cache) — ver `cacheDeSessaoVerificada`
+   * para por que a maioria dos chamadores NÃO deve passar isto.
+   */
+  async getVerifiedSession(name: string, cacheMs = 0): Promise<WahaSessionSnapshot | null> {
+    return cacheDeSessaoVerificada(name, cacheMs, () => this.sessionAfter(name, "start", 502));
   }
 
   private async compatibleSession(session: WahaSessionSnapshot): Promise<boolean> {

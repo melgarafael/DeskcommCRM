@@ -237,7 +237,13 @@ async function responderGet(
   let liveStatus = session.status as string;
   let phoneNumber = session.phone_number as string | null;
   try {
-    const remote = await waha.getVerifiedSession(nomeSessao);
+    // `cache=1` é opt-in do refetch em lote da tela de Conexões
+    // (`ConnectionsClient.tsx`, 1 chamada por canal a cada abertura): sem
+    // isto, N canais abrem N round-trips simultâneos ao WAHA. Qualquer OUTRO
+    // chamador desta rota (ex.: depois de "Reconectar") não manda o
+    // parâmetro e continua lendo em tempo real, sem cache.
+    const cacheMs = req.nextUrl.searchParams.get("cache") === "1" ? 10_000 : 0;
+    const remote = await waha.getVerifiedSession(nomeSessao, cacheMs);
     liveStatus = remote?.status ?? "STOPPED";
     // O número vem do JID (`<phone>@c.us`), e a regra de quando ele VALE mora
     // em `numeroObservadoDaSessao` — inclusive por que não basta gravar sempre.

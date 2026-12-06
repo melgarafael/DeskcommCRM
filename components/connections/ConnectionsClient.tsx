@@ -308,7 +308,7 @@ export function ConnectionsClient({
       setChecking(true);
       try {
         await Promise.allSettled(
-          list.map((c) => apiClient.get(`/api/v1/channel-sessions/${c.id}`)),
+          list.map((c) => apiClient.get(`/api/v1/channel-sessions/${c.id}?cache=1`)),
         );
         invalidate();
       } finally {

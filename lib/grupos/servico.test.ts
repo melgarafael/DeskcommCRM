@@ -60,7 +60,7 @@ function deps(
         // (desligada); upsert de linha existente não toca nela.
         const anterior = linhas.get(row.group_chat_id);
         linhas.set(row.group_chat_id, { ...row, ia_responde: anterior?.ia_responde ?? false });
-        return { id: "row-" + row.group_chat_id };
+        return { id: "row-" + row.group_chat_id, contact_id: null, conversation_id: null };
       }),
       definirIa: vi.fn(async (_o, _s, chatId, valor) => {
         const l = linhas.get(chatId);
@@ -76,6 +76,7 @@ function deps(
       { chatId: G2, subject: "Família" },
     ]),
     setGroupIntake: vi.fn(async () => opts.confirma ?? true),
+    garantirContatoEConversa: vi.fn(async () => {}),
     audit: vi.fn(async () => {}),
     agora: () => new Date("2026-09-23T12:00:00.000Z"),
   };
@@ -136,6 +137,18 @@ describe("alternarGrupo", () => {
     expect(d.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "channel.group_enabled", organizationId: ORG, actorUserId: "u1" }),
     );
+  });
+  it("ligar o grupo cria contato+conversa na hora, sem esperar a 1ª mensagem", async () => {
+    const d = deps();
+    await alternarGrupo(d, { ...base, groupChatId: G1, ligar: true });
+    expect(d.garantirContatoEConversa).toHaveBeenCalledWith(
+      ORG, SESS, "row-" + G1, G1, "Cliente A", null, null,
+    );
+  });
+  it("ligar o grupo falha silenciosamente se a conversa não puder ser criada — fica ligado, a 1ª mensagem resolve", async () => {
+    const d = deps();
+    d.garantirContatoEConversa = vi.fn(async () => { throw new Error("db fora"); });
+    await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: true })).resolves.toEqual({ enabled: true });
   });
   it("I1: ligar um SEGUNDO grupo TAMBÉM confere o filtro — cura o filtro que derivou (sessão recriada)", async () => {
     const d = deps({ ligados: [G2] });

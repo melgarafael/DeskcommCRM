@@ -21,6 +21,8 @@ import { resolveSessionRef, CHANNEL_SESSION_REF_COLUMNS, type ChannelSessionRef 
 import type { ChannelGroup, ChannelProvider } from "@/lib/channels/types";
 import { logger } from "@/lib/logger";
 
+import { criarIngestDeGrupoDb } from "./ingest";
+
 export class GrupoError extends Error {
   constructor(
     public readonly code: "sessao_nao_encontrada" | "canal_sem_grupos" | "filtro_nao_confirmado" | "grupo_desligado",
@@ -84,7 +86,11 @@ export interface GruposDb {
   ): Promise<{ provider: ChannelProvider; sessionRef: string; groupsCapability: "full" | "limited" | "none" } | null>;
   listarLinhas(org: string, sessionId: string): Promise<LinhaDeGrupo[]>;
   contarLigados(org: string, sessionId: string): Promise<number>;
-  gravarLinha(org: string, sessionId: string, row: LinhaDeGravacao): Promise<{ id: string }>;
+  gravarLinha(
+    org: string,
+    sessionId: string,
+    row: LinhaDeGravacao,
+  ): Promise<{ id: string; contact_id: string | null; conversation_id: string | null }>;
   /**
    * #2729 — grava a chave por grupo SEM passar pelo transporte: atualiza só
    * linha LIGADA (um `update ... where enabled = true`). `null` = o grupo não
@@ -103,6 +109,22 @@ export interface DepsDeGrupos {
    * sem estar confirmado.
    */
   setGroupIntake(provider: ChannelProvider, sessionRef: string, receive: boolean): Promise<boolean>;
+  /**
+   * Cria contato + conversa do grupo NO ATO de ligar o filtro, se ainda não
+   * existirem (idempotente — no-op quando os dois já estão gravados). Antes
+   * disto, só a 1ª mensagem recebida criava os dois (`gravarMensagemDeGrupo`,
+   * lib/grupos/ingest.ts), e por isso um grupo recém-ligado ficava invisível
+   * na Inbox até alguém escrever nele.
+   */
+  garantirContatoEConversa(
+    org: string,
+    sessionId: string,
+    groupId: string,
+    groupChatId: string,
+    subject: string | null,
+    contactId: string | null,
+    conversationId: string | null,
+  ): Promise<void>;
   audit(entry: {
     action: string;
     organizationId: string;
@@ -229,6 +251,26 @@ async function ligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: AlternarInp
     enabled_at: agora,
     enabled_by_user_id: e.actorUserId,
   });
+  // Sem isto, o grupo só aparecia na Inbox depois da 1ª mensagem recebida —
+  // ligar o filtro, sozinho, não criava contato nem conversa. Falha aqui NÃO
+  // desfaz o "ligado": a mensagem seguinte cria os dois do jeito de sempre
+  // (`gravarMensagemDeGrupo`), então o pior efeito é o mesmo atraso de antes.
+  try {
+    await deps.garantirContatoEConversa(
+      e.organizationId,
+      e.channelSessionId,
+      row.id,
+      e.groupChatId,
+      e.subject,
+      row.contact_id,
+      row.conversation_id,
+    );
+  } catch (err) {
+    logger.warn("[grupos.servico] conversa do grupo não criada ao ligar; 1ª mensagem resolve", {
+      organization_id: e.organizationId,
+      causa: err instanceof Error ? err.message : String(err),
+    });
+  }
   await deps.audit({
     action: "channel.group_enabled",
     organizationId: e.organizationId,
@@ -394,10 +436,10 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
         const { data, error } = await admin
           .from("channel_session_groups")
           .upsert({ organization_id: org, channel_session_id: sessionId, ...row }, { onConflict: "organization_id,channel_session_id,group_chat_id" })
-          .select("id")
+          .select("id, contact_id, conversation_id")
           .single();
         if (error) throw error;
-        return data as { id: string };
+        return data as { id: string; contact_id: string | null; conversation_id: string | null };
       },
       async definirIa(org, sessionId, groupChatId, valor) {
         // O `enabled = true` no WHERE é o que faz a atualização devolver
@@ -426,6 +468,16 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
     async setGroupIntake(provider, sessionRef, receive) {
       const adapter = getAdapter(provider);
       return adapter.setGroupIntake ? adapter.setGroupIntake({ sessionRef, receive }) : false;
+    },
+    async garantirContatoEConversa(org, sessionId, groupId, groupChatId, subject, contactId, conversationId) {
+      if (contactId && conversationId) return;
+      // Mesmo db do ingest (criarContatoDoGrupo/criarConversaDoGrupo/vincular) —
+      // o dedup de 23505 por grupo já vive lá e não é duplicado aqui.
+      const ingestDb = criarIngestDeGrupoDb(admin);
+      const cId = contactId ?? (await ingestDb.criarContatoDoGrupo(org, groupChatId, subject));
+      const convId =
+        conversationId ?? (await ingestDb.criarConversaDoGrupo(org, sessionId, cId, groupChatId, new Date().toISOString()));
+      if (!contactId || !conversationId) await ingestDb.vincular(org, groupId, cId, convId);
     },
     async audit(entry) {
       await auditReal({
