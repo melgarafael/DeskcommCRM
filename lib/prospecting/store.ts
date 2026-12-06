@@ -670,8 +670,11 @@ export async function adicionarEmpresasDaPlanilha(
       // `unique` de telefone/identificador barrou (a mesma empresa numa planilha
       // nova). `coalesce` porque campanha antiga pode ter a coluna nula.
       const foraDaBase = previa.total_linhas - inseridos;
+      // A volta automática da janela (`retomarCampanhasNaJanela`) não enfileira as
+      // empresas `new`: a pausa da janela vira pausa da pessoa, como na ação `pause`
+      // (sai também o aviso "volta sozinha"), e só o Retomar, que enfileira, reativa.
       await db.query(
-        "update prospecting_campaigns set result_count=coalesce(result_count,0)+$3,skipped_count=coalesce(skipped_count,0)+$4,updated_at=now() where organization_id=$1 and id=$2",
+        "update prospecting_campaigns set result_count=coalesce(result_count,0)+$3,skipped_count=coalesce(skipped_count,0)+$4,pausada_pela_janela=false,error=case when pausada_pela_janela then null else error end,updated_at=now() where organization_id=$1 and id=$2",
         [org, campaignId, inseridos, foraDaBase],
       );
       await db.query("commit");

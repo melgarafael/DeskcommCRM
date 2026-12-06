@@ -198,6 +198,17 @@ describe("adicionarEmpresasDaPlanilha: a campanha que recebe", () => {
     expect(estado.get(CAMPANHA)).toMatchObject({ result_count: 3, skipped_count: 2 });
   });
 
+  it("campanha pausada pela JANELA vira pausa da pessoa: só o Retomar, que enfileira, a reativa", async () => {
+    // A volta automática da janela (`retomarCampanhasNaJanela`) só muda o status;
+    // as empresas `new` ficariam fora da fila para sempre se a marca sobrevivesse.
+    const { pool, chamadas } = banco();
+    await adicionarEmpresasDaPlanilha(pool, ORG, CAMPANHA, PLANILHA);
+    const update = chamadas.find((c) => c.sql.startsWith("update prospecting_campaigns"));
+    expect(update!.sql).toContain("pausada_pela_janela=false");
+    // O aviso "volta sozinha na próxima abertura" sai junto, como na ação `pause`.
+    expect(update!.sql).toContain("error=case when pausada_pela_janela then null else error end");
+  });
+
   it("CONTROLE: adicionar não apaga nem toca negócio, conversa ou candidato já gravado", async () => {
     const { pool, chamadas } = banco();
     await adicionarEmpresasDaPlanilha(pool, ORG, CAMPANHA, PLANILHA);

@@ -20703,6 +20703,7 @@ export const DICIONARIO: Traducoes = {
     },
   "empresas entraram nesta campanha.": { es: "empresas entraron en esta campaña." },
   "ficaram de fora.": { es: "quedaron fuera." },
+  "Retome a campanha para que elas entrem na fila.": { es: "Reanuda la campaña para que entren en la cola." },
   "Não foi possível adicionar as empresas.": { es: "No se pudo agregar las empresas." },
   "Prévia de outra abordagem: a campanha mudou a fonte. Abra Ver detalhes e gere outra.": { es: "Vista previa de otro enfoque: la campaña cambió la fuente. Abre Ver detalles y genera otra." },
   "A voz assina as mensagens; o vocabulário traduz o nicho para a dor dele. Vale para todas as campanhas.": { es: "La voz firma los mensajes; el vocabulario traduce el nicho a su dolor. Vale para todas las campañas." },

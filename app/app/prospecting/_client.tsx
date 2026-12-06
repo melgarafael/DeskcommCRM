@@ -721,7 +721,7 @@ export function ProspectingClient() {
       setNotice(
         `${r.inseridos} ${t("empresas entraram nesta campanha.")}${
           r.total_recusadas > 0 ? ` ${r.total_recusadas} ${t("ficaram de fora.")}` : ""
-        }`,
+        } ${t("Retome a campanha para que elas entrem na fila.")}`,
       );
       setArquivoAdicionar(null);
       setArquivoAdicionarKey((k) => k + 1);
