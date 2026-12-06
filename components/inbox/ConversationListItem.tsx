@@ -1,5 +1,7 @@
 "use client";
 
+import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -112,6 +114,15 @@ interface Props {
    * = o trecho (se houver) aparece sem destaque — adivinhar palavra seria pior.
    */
   termoDaBusca?: string;
+  /**
+   * TOQUE LONGO no cartão (#5589). Presente no celular, liga o modo seleção e
+   * marca ESTA conversa — o gesto que substitui a caixa sempre visível.
+   *
+   * Vem por prop (e não de um estado interno) porque quem manda na seleção é a
+   * lista/layout, que é quem conhece `selecionados` e desenha a barra de lote.
+   * Ausente = a linha não reage a toque longo, como era.
+   */
+  onToqueLongo?: (id: string) => void;
 }
 
 /**
@@ -149,6 +160,18 @@ const COR_DO_COMANDO: Record<string, string> = {
  * muda um número, não caça dois literais `2` soltos na função.
  */
 const LIMITE_DE_TAGS_NA_LISTA = 4;
+/**
+ * QUANTAS ETIQUETAS CABEM NO CARTÃO DO CELULAR (#5589).
+ *
+ * Abaixo do `md` o cartão divide 414 px com avatar, nome, hora e prévia — as
+ * quatro etiquetas do computador quebravam a faixa em duas linhas em boa parte
+ * dos cartões, e a linha inteira crescia. Duas devolvem a altura sem perder o
+ * funil: o resto continua no `+N`, com o nome das escondidas no `title`.
+ *
+ * O teto do computador NÃO muda (`LIMITE_DE_TAGS_NA_LISTA`, #5212): a regra é
+ * `max-md:` na classe, não um `slice` menor para todo mundo.
+ */
+const LIMITE_DE_TAGS_NO_CELULAR = 2;
 
 function initials(name: string | null | undefined, fallback: string): string {
   const v = (name ?? "").trim();
@@ -196,6 +219,7 @@ export function ConversationListItem({
   onAlternarExemplo,
   mencionado = false,
   termoDaBusca = "",
+  onToqueLongo,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -204,8 +228,12 @@ export function ConversationListItem({
   const phoneFallback = c?.phone_number ? phoneForDisplay(c.phone_number) : "??";
   const tags = [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])];
   const visibleTags = tags.slice(0, LIMITE_DE_TAGS_NA_LISTA);
-  const overflow = tags.length - visibleTags.length;
   const hiddenTags = tags.slice(LIMITE_DE_TAGS_NA_LISTA);
+  const overflow = tags.length - visibleTags.length;
+  // O celular tem teto próprio (#5589): as duas primeiras ficam, o resto vira
+  // "+N" — e o `+N` do computador continua contando a partir de 4.
+  const overflowNoCelular = Math.max(0, tags.length - LIMITE_DE_TAGS_NO_CELULAR);
+  const tagsEscondidasNoCelular = tags.slice(LIMITE_DE_TAGS_NO_CELULAR);
   const preview = ocultarPrevia ? "" : conversation.last_message_preview?.trim() || t("Sem mensagens");
   const truncated = preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
   const naFila = queuePosition !== undefined;
@@ -231,6 +259,43 @@ export function ConversationListItem({
     : conversation.last_message_at;
   const time = relativeTime(horaDaOrdem, localeDaData);
   const unread = conversation.unread_count_for_assignee ?? 0;
+
+  /**
+   * TOQUE LONGO (#5589): ~450 ms com o dedo parado no cartão entra no modo
+   * seleção e marca ESTA conversa, sem abrir.
+   *
+   * O clique disparado no fim do toque tem de ser engolido: sem o `ref`
+   * `toqueLongoDisparado`, soltar o dedo abria a conversa que a pessoa acabou
+   * de marcar. O `pointerType === "mouse"` é o que deixa o computador como
+   * estava: lá o gesto de marcar continua sendo a caixa e o atalho de teclado.
+   * `pointerType` indefinido (navegador sem PointerEvent) entra no toque — a
+   * ausência não pode desligar a função no celular.
+   */
+  const timerDoToque = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toqueLongoDisparado = useRef(false);
+
+  const cancelarToqueLongo = useCallback(() => {
+    if (timerDoToque.current !== null) {
+      clearTimeout(timerDoToque.current);
+      timerDoToque.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelarToqueLongo, [cancelarToqueLongo]);
+
+  const iniciarToqueLongo = useCallback(
+    (evento: ReactPointerEvent<HTMLButtonElement>) => {
+      if (!onToqueLongo || evento.pointerType === "mouse") return;
+      cancelarToqueLongo();
+      toqueLongoDisparado.current = false;
+      timerDoToque.current = setTimeout(() => {
+        timerDoToque.current = null;
+        toqueLongoDisparado.current = true;
+        onToqueLongo(conversation.id);
+      }, 450);
+    },
+    [onToqueLongo, conversation.id, cancelarToqueLongo],
+  );
 
 
   /**
@@ -333,14 +398,14 @@ export function ConversationListItem({
           onClick={() => onAlternarSelecao(conversation.id)}
           className={cn(
             "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
-            // SÓ AO PASSAR O PONTEIRO (#5472): a caixa em todo cartão dava à
-            // coluna da lista o mesmo peso de formulário da conversa. Três
-            // saídas para não esconder função de ninguém — foco de teclado
-            // (`focus-visible`), toque (`pointer-coarse`: sem ponteiro de
-            // mouse, celular e tablet) e seleção em curso (alguma conversa
-            // marcada mostra todas as caixas). `opacity` e não `hidden`: o Tab
-            // continua chegando nela.
-            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
+            // SÓ AO PASSAR O PONTEIRO OU NO MODO SELEÇÃO (#5472, revisto no
+            // #5589): a caixa em todo cartão de celular dava à lista o peso de
+            // formulário que a fatia 2 tirou. As saídas continuam sendo foco de
+            // teclado (`focus-visible`), hover e seleção em curso — no celular
+            // quem liga a seleção é o toque longo, que publica
+            // `data-selecionando` na lista. `opacity` e não `hidden`: o Tab
+            // continua chegando na caixa mesmo escondida.
+            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 group-data-[selecionando]/lista:opacity-100",
             selecionado && "opacity-100",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             selecionado
@@ -354,7 +419,19 @@ export function ConversationListItem({
       <button
         type="button"
         data-conversation-id={conversation.id}
-        onClick={() => onSelect(conversation.id)}
+        onClick={() => {
+          // O clique que fecha um toque longo não abre (#5589): marcar e abrir
+          // são gestos diferentes, e o dedo solto não escolheu o segundo.
+          if (toqueLongoDisparado.current) {
+            toqueLongoDisparado.current = false;
+            return;
+          }
+          onSelect(conversation.id);
+        }}
+        onPointerDown={iniciarToqueLongo}
+        onPointerUp={cancelarToqueLongo}
+        onPointerLeave={cancelarToqueLongo}
+        onPointerCancel={cancelarToqueLongo}
         className={cn(
           "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-surface-elevated",
           "focus-visible:outline-hidden focus-visible:bg-surface-elevated",
@@ -560,16 +637,47 @@ export function ConversationListItem({
                 badge de canal só as mostra porque tem um `<span truncate>`
                 dentro). `leading-none` centra os 10px de texto no `h-4`. O
                 `title` devolve o nome inteiro para quem passa o mouse. */}
-            {visibleTags.map((t) => (
-              <ChipDeEtiqueta
-                key={t}
-                tag={t}
-                title={t}
-                className="h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 text-[10px] leading-none"
-              />
-            ))}
-            {overflow > 0 && (
-              <span className="text-[10px] text-text-muted" title={hiddenTags.join(", ")}>+{overflow}</span>
+            {(visibleTags.length > 0 || overflow > 0) && (
+              <div
+                data-testid="faixa-de-etiquetas"
+                // A faixa de ETIQUETAS tem o próprio contêiner: o `nowrap` do
+                // celular (#5589) não pode esconder os selos que não são
+                // etiqueta — canal, atendente e bloqueio continuam na linha de
+                // baixo do cartão, fora deste recorte.
+                className="flex min-w-0 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-hidden"
+              >
+                {visibleTags.map((tag, indice) => (
+                  <ChipDeEtiqueta
+                    key={tag}
+                    tag={tag}
+                    title={tag}
+                    className={cn(
+                      "h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 text-[10px] leading-none",
+                      // Do terceiro em diante some no celular: o `+N` abaixo é
+                      // quem devolve os nomes.
+                      indice >= LIMITE_DE_TAGS_NO_CELULAR && "max-md:hidden",
+                    )}
+                  />
+                ))}
+                {overflow > 0 && (
+                  <span
+                    data-testid="tags-a-mais"
+                    className="max-md:hidden text-[10px] text-text-muted"
+                    title={hiddenTags.join(", ")}
+                  >
+                    +{overflow}
+                  </span>
+                )}
+                {overflowNoCelular > 0 && (
+                  <span
+                    data-testid="tags-a-mais-no-celular"
+                    className="md:hidden text-[10px] text-text-muted"
+                    title={tagsEscondidasNoCelular.join(", ")}
+                  >
+                    +{overflowNoCelular}
+                  </span>
+                )}
+              </div>
             )}
             {mostrarAtendente && comando.quem === "humano" && (
               <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} compacto />

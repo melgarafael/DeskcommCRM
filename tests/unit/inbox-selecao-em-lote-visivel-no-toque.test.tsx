@@ -1,15 +1,15 @@
 /**
- * A SELEÇÃO EM LOTE DA INBOX NÃO SOME EM TABLET NEM NO MEIO DE UMA SELEÇÃO (#5472).
+ * A SELEÇÃO EM LOTE DA INBOX SÓ APARECE NO MODO SELEÇÃO (#5472, revisto no #5589).
  *
  * O #5497 escondeu a caixa de cada cartão e a linha "Selecionar todas" até o
- * ponteiro passar por cima. A saída para toque nasceu como `max-md:opacity-100`
- * — só abaixo do `md`. Tablet tem largura de `md` para cima e não tem hover:
- * ali as duas ficavam invisíveis, e a seleção em lote sumia da tela.
+ * ponteiro passar por cima. O #5472 acrescentou `pointer-coarse:opacity-100`
+ * para o tablet, que tem largura de `md` para cima e não tem hover.
  *
- * A saída certa é `pointer-coarse` (sem ponteiro de mouse: celular E tablet),
- * a mesma que o kanban usa (`components/kanban/StageColumn.tsx`). E, como a
- * issue pede ("ou no modo seleção"), com alguma conversa marcada a lista
- * publica `data-selecionando` e TODAS as caixas aparecem.
+ * O #5589 reverteu a porta no celular por decisão de produto: a caixa em todo
+ * cartão era um dos pesos que faziam caber quatro conversas por tela. Agora o
+ * modo seleção — ligado pelo TOQUE LONGO no cartão — publica
+ * `data-selecionando` na lista, e é ele que revela TODAS as caixas. No
+ * computador nada mudou: hover e foco continuam mostrando.
  *
  * O jsdom não aplica Tailwind, então o teste lê a classe e o atributo — que é
  * exatamente o que o navegador usa para decidir a opacidade.
@@ -62,14 +62,19 @@ function montar(selecionados: Set<string>) {
 
 afterEach(() => cleanup());
 
-describe("seleção em lote da Inbox à vista onde não há hover (#5472)", () => {
-  it("caixa e 'Selecionar todas' aparecem sem ponteiro de mouse, em qualquer largura", () => {
+describe("seleção em lote da Inbox só no modo seleção (#5472, revisto no #5589)", () => {
+  it("sem seleção, a caixa e o 'Selecionar todas' não se revelam pelo toque", () => {
     const { caixa, cabecalho } = montar(new Set());
     for (const el of [caixa, cabecalho]) {
-      expect(el.className).toContain("pointer-coarse:opacity-100");
-      // `max-md:` deixava o tablet (>= md, sem hover) sem a caixa.
-      expect(el.className).not.toContain("max-md:opacity-100");
+      // A regra do #5472 (`pointer-coarse:opacity-100`) mostrava as duas em
+      // todo cartão de celular e tablet. É justamente o peso que o #5589 tirou.
+      expect(el.className).not.toContain("pointer-coarse:opacity-100");
+      // Quem revela agora é o modo seleção, ligado pelo toque longo.
+      expect(el.className).toContain("group-data-[selecionando]/lista:opacity-100");
     }
+    // O computador não mudou: hover e foco continuam sendo as portas.
+    expect(caixa.className).toContain("group-hover/linha:opacity-100");
+    expect(cabecalho.className).toContain("group-hover/lista:opacity-100");
   });
 
   it("com uma conversa marcada a lista entra em modo seleção e mostra todas as caixas", () => {
