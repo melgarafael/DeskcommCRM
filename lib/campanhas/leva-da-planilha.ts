@@ -42,8 +42,9 @@ function doisDigitos(n: number): string {
  * A etiqueta da leva: `planilha-AAAAMMDD-xxxxxx`.
  *
  * `agora` e `sufixo` existem para o teste fixar a saída — em produção os dois
- * saem do relógio e do acaso. O sufixo é reduzido a `[a-z0-9]`, então um
- * `crypto.randomUUID()` cru serve.
+ * saem do relógio e do acaso. O sufixo é reduzido a `[a-z0-9]`, então qualquer
+ * UUID serve: `randomId` é quem o produz, porque em self-host sem TLS o browser
+ * não expõe o gerador de UUID do `crypto`.
  */
 export function etiquetaDaLeva(agora: Date = new Date(), sufixo?: string): string {
   const data = `${agora.getFullYear()}${doisDigitos(agora.getMonth() + 1)}${doisDigitos(agora.getDate())}`;
