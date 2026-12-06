@@ -13920,17 +13920,20 @@ export const DICIONARIO: Traducoes = {
   },
   "Resposta rápida de imagem": { es: "Respuesta rápida de imagen" },
   "Resposta rápida sem conteúdo": { es: "Respuesta rápida sin contenido" },
-  "A resposta rápida não tem conteúdo: escreva um texto, escolha uma imagem ou um áudio.": {
-    es: "La respuesta rápida no tiene contenido: escribe un texto, elige una imagen o un audio.",
+  "A resposta rápida não tem conteúdo: escreva um texto, escolha uma imagem, um vídeo ou um áudio.": {
+    es: "La respuesta rápida no tiene contenido: escribe un texto, elige una imagen, un video o un audio.",
   },
   "Uma resposta rápida leva no máximo um áudio. O restante vai em texto ou em imagem.": {
     es: "Una respuesta rápida lleva como máximo un audio. El resto va en texto o en imagen.",
   },
+  "Uma resposta rápida leva no máximo um vídeo. O restante vai em texto ou em imagem.": {
+    es: "Una respuesta rápida lleva como máximo un video. El resto va en texto o en imagen.",
+  },
   "A mídia passou do tamanho máximo aceito.": {
     es: "El medio supera el tamaño máximo aceptado.",
   },
-  "A mídia precisa ser JPG, PNG ou áudio (OGG, MP3, AAC, AMR ou WAV).": {
-    es: "El medio debe ser JPG, PNG o audio (OGG, MP3, AAC, AMR o WAV).",
+  "A mídia precisa ser JPG, PNG, MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV).": {
+    es: "El medio debe ser JPG, PNG, MP4 o audio (OGG, MP3, AAC, AMR o WAV).",
   },
   "Este recurso não tem áudio.": { es: "Este recurso no tiene audio." },
   "Erro ao ler o recurso.": { es: "Error al leer el recurso." },
