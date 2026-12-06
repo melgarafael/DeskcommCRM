@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { CORES_DE_CANAL } from "@/lib/channels/cor-do-canal";
+import { isColumnMissing } from "@/lib/channels/archived";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizarCorDeEtiqueta } from "@/lib/tags/cor-da-etiqueta";
@@ -75,17 +76,46 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
   }
 
   const db = createAdminClient();
-  const { data: before, error: readError } = await db
-    .from("channel_sessions")
-    .select("display_name, label_color")
-    .eq("organization_id", auth.org.orgId)
-    .eq("id", id)
-    .is("archived_at", null)
-    .maybeSingle();
+  // Literais: o Supabase infere o tipo da linha do TEXTO do `select`; uma
+  // coluna por parâmetro cairia em `GenericStringError`.
+  const lerComCor = () =>
+    db
+      .from("channel_sessions")
+      .select("display_name, label_color")
+      .eq("organization_id", auth.org.orgId)
+      .eq("id", id)
+      .is("archived_at", null)
+      .maybeSingle();
+  const lerSemCor = () =>
+    db
+      .from("channel_sessions")
+      .select("display_name")
+      .eq("organization_id", auth.org.orgId)
+      .eq("id", id)
+      .is("archived_at", null)
+      .maybeSingle();
+
+  const comCor = await lerComCor();
+  let before = comCor.data;
+  let readError = comCor.error;
+  // Banco sem a migration 9660 (código subiu antes dela): a LEITURA cai para a
+  // coluna que já existia — renomear continua funcionando. Pedir COR nesse
+  // estado é recusado com o motivo, não com um 500 mudo.
+  if (isColumnMissing(readError, "label_color")) {
+    if (corPedida !== undefined)
+      return fail(
+        "schema_outdated",
+        "A cor do rótulo ainda não está disponível nesta instalação: rode as migrations.",
+        503,
+        { requestId },
+      );
+    const semCor = await lerSemCor();
+    before = semCor.data ? { ...semCor.data, label_color: null } : null;
+    readError = semCor.error;
+  }
   if (readError)
     return fail("internal_error", "Não foi possível ler o nome da conexão.", 500, { requestId });
   if (!before) return fail("not_found", "Canal não encontrado.", 404, { requestId });
-
   const displayName = parsed.data.display_name;
   const corAtual = before.label_color ?? null;
   const corFinal = corPedida === undefined ? corAtual : corPedida;

@@ -162,4 +162,52 @@ describe("PATCH …/channel-sessions/[id]/name", () => {
     expect(response.status).toBe(422);
     expect(createAdminClient).not.toHaveBeenCalled();
   });
+
+  it("banco sem a coluna: renomear continua, escolher cor é recusado com o motivo", async () => {
+    // Código subiu antes da migration 9660: o `select` com a coluna volta 42703.
+    const builder: Record<string, unknown> = {
+      select: (colunas: string) => {
+        if (colunas.includes("label_color"))
+          return {
+            eq: () => ({
+              eq: () => ({
+                is: () => ({
+                  maybeSingle: async () => ({
+                    data: null,
+                    error: {
+                      code: "42703",
+                      message: "column channel_sessions_1.label_color does not exist",
+                    },
+                  }),
+                }),
+              }),
+            }),
+          };
+        const semCor: Record<string, unknown> = {
+          eq: () => semCor,
+          is: () => semCor,
+          maybeSingle: async () => ({ data: { display_name: "Antigo" }, error: null }),
+        };
+        return semCor;
+      },
+      update: () => ({
+        eq: () => ({
+          eq: () => ({
+            is: () => ({
+              select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+            }),
+          }),
+        }),
+      }),
+    };
+    vi.mocked(createAdminClient).mockReturnValue({ from: () => builder } as never);
+
+    const comCor = await PATCH(pedido({ label_color: "#cf3716" }), {
+      params: Promise.resolve({ id: CANAL }),
+    });
+    expect(comCor.status).toBe(503);
+    const corpo = (await comCor.json()) as { error: { code: string; message: string } };
+    expect(corpo.error.code).toBe("schema_outdated");
+    expect(corpo.error.message).toContain("migrations");
+  });
 });
