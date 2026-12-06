@@ -696,6 +696,8 @@ const acoesFixas = [
       vence_em_dias: z.number().int().min(0).max(365),
       atribuir_a: z.union([
         z.literal("dono_do_lead"),
+        // A32: o dono da carteira do contato (`contacts.carteira_user_id`), o mesmo nome do `assign_owner`.
+        z.literal("dono_da_carteira"),
         z.object({ usuario_id: z.string().uuid() }),
       ]),
       prioridade: z.enum(["low", "medium", "high", "urgent"]),

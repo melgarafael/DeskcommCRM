@@ -1489,6 +1489,11 @@ export function AgentForm(props: Props) {
                   modoInicial={
                     props.mode === "edit" ? (props.agent.config ?? {}).knowledge_mode : undefined
                   }
+                  consultaObrigatoriaInicial={
+                    props.mode === "edit"
+                      ? (props.agent.config ?? {}).consultar_base_sempre
+                      : undefined
+                  }
                   disabled={disabled}
                 />
                 {isEdit && !readOnly ? (
@@ -2030,6 +2035,9 @@ export function AgentForm(props: Props) {
               agentId={props.mode === "edit" ? props.agent.id : undefined}
               modoInicial={
                 props.mode === "edit" ? (props.agent.config ?? {}).knowledge_mode : undefined
+              }
+              consultaObrigatoriaInicial={
+                props.mode === "edit" ? (props.agent.config ?? {}).consultar_base_sempre : undefined
               }
               disabled={disabled}
             />

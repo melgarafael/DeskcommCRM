@@ -122,6 +122,13 @@ export interface PublishedAgentConfig {
    */
   knowledgeMode?: 'busca' | 'leitura_direta';
   /**
+   * O `ai_agents.config` CRU (#4358). O turno lê dele a chave
+   * `consultar_base_sempre` (`lerConsultaObrigatoria`), do mesmo jeito que
+   * `knowledgeMode` sai de `knowledge_mode`. Opcional porque nasce depois das
+   * fixtures que montam este tipo à mão; ausente = desligado, o lado seguro.
+   */
+  config?: Record<string, unknown> | null;
+  /**
    * LEGADO: a KB ativa do agente (`ai_agents.active_kb_version_id`).
    *
    * Só é usada quando `knowledgeSourceIds` vem vazio — o clone que ainda não
@@ -394,6 +401,10 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // `?? 'busca'` (dentro de `lerModoDeConhecimento`): o modo novo (#4133) não
     // se liga por acidente — config ausente/torta mantém o caminho de sempre.
     knowledgeMode: lerModoDeConhecimento(r.config),
+    // #4358: o turno lê `consultar_base_sempre` daqui. Copiar o jsonb cru
+    // (nunca a referência da linha) mantém a leitura no mesmo lugar das outras
+    // guardas e deixa a decisão em `consulta-obrigatoria.ts`.
+    config: r.config ? { ...r.config } : null,
     skillNames: r.skill_names ?? null,
     activeKbVersionId: r.active_kb_version_id,
     ragTopK,
