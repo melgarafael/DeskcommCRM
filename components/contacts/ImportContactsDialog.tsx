@@ -27,6 +27,19 @@ import {
 interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
+  /**
+   * #5649 — a etiqueta da LEVA: aplicada pelo servidor a todos os contatos
+   * importados por este diálogo. A tela Nova campanha passa a etiqueta que ela
+   * gerou e, ao terminar, filtra o público por ela. Ausente, o diálogo é o de
+   * sempre (Contatos › Importar CSV).
+   */
+  etiquetaDaLeva?: string;
+  /** #5649 — o desfecho da leva, para quem abriu o diálogo contar quem entrou. */
+  aoImportar?: (desfecho: {
+    importados: number;
+    jaExistiam: number;
+    etiqueta: string | null;
+  }) => void;
 }
 
 interface Resumo {
@@ -53,7 +66,7 @@ const RESUMO_VAZIO: Resumo = { total_linhas: 0, imported: 0, skipped_duplicates:
  * em que linha parou e oferece continuar dali. Reenviar é seguro porque a rota
  * pula contato que já existe; após falha, o resultado do lote é incerto.
  */
-export function ImportContactsDialog({ open, onOpenChange }: Props) {
+export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImportar }: Props) {
   const t = useT();
   const { enviarLote, aoTerminar } = useImportContacts();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -85,32 +98,41 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
     setParada(null);
     cancelarRef.current = false;
     let acumulado = base;
-    const desfecho = await enviarEmLotes(alvo.lotes, (lote) => enviarLote(lote.texto), {
-      reenviarComSeguranca: false,
-      // Recusa da rota não grava nada que fique sem confirmação; só falha de rede/servidor.
-      aoFalhar: (_i, falha) => {
-        if (!falhaRecusada(falha)) setResultadoIncerto(true);
+    const desfecho = await enviarEmLotes(
+      alvo.lotes,
+      (lote) => enviarLote(lote.texto, etiquetaDaLeva),
+      {
+        reenviarComSeguranca: false,
+        // Recusa da rota não grava nada que fique sem confirmação; só falha de rede/servidor.
+        aoFalhar: (_i, falha) => {
+          if (!falhaRecusada(falha)) setResultadoIncerto(true);
+        },
+        aPartirDe,
+        cancelado: () => cancelarRef.current,
+        aoConcluirLote: (i, r) => {
+          const lote = alvo.lotes[i]!;
+          acumulado = {
+            total_linhas: acumulado.total_linhas + r.total_linhas,
+            imported: acumulado.imported + r.imported,
+            skipped_duplicates: acumulado.skipped_duplicates + r.skipped_duplicates,
+            errors: [
+              ...acumulado.errors,
+              ...r.errors.map((e) => ({ linha: linhaNaPlanilha(lote, e.linha), motivo: e.motivo })),
+            ],
+          };
+          setResumo(acumulado);
+          setLotesFeitos(i + 1);
+        },
       },
-      aPartirDe,
-      cancelado: () => cancelarRef.current,
-      aoConcluirLote: (i, r) => {
-        const lote = alvo.lotes[i]!;
-        acumulado = {
-          total_linhas: acumulado.total_linhas + r.total_linhas,
-          imported: acumulado.imported + r.imported,
-          skipped_duplicates: acumulado.skipped_duplicates + r.skipped_duplicates,
-          errors: [
-            ...acumulado.errors,
-            ...r.errors.map((e) => ({ linha: linhaNaPlanilha(lote, e.linha), motivo: e.motivo })),
-          ],
-        };
-        setResumo(acumulado);
-        setLotesFeitos(i + 1);
-      },
-    });
+    );
     setEnviando(false);
     setResumo(acumulado);
     aoTerminar();
+    aoImportar?.({
+      importados: acumulado.imported,
+      jaExistiam: acumulado.skipped_duplicates,
+      etiqueta: etiquetaDaLeva ?? null,
+    });
 
     if (desfecho.parouNoLote !== undefined) {
       setParada({
@@ -168,6 +190,15 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
               "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags. Excel: use “Salvar como” → “CSV UTF-8”. Planilhas grandes são enviadas em lotes de 500 linhas, automaticamente.",
             )}
           </DialogDescription>
+          {etiquetaDaLeva && (
+            <p className="text-sm text-muted-foreground" data-testid="etiqueta-da-leva">
+              {t("Todos os contatos desta planilha entram com a etiqueta")}{" "}
+              <code className="rounded-sm bg-surface px-1 py-0.5 font-mono text-xs">
+                {etiquetaDaLeva}
+              </code>
+              {t(" — é por ela que a campanha acha esta lista.")}
+            </p>
+          )}
         </DialogHeader>
 
         <form onSubmit={onSubmit} className="space-y-4">
