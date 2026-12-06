@@ -71,6 +71,55 @@ const JANELA_DAS_CONTAGENS_MS = 10_000;
 const agendadas = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 const contagensAgendadas = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 
+/**
+ * O CANAL DA LISTA ESTÁ MONTADO NESTA ÁRVORE? (CR do mantenedor no #5403)
+ *
+ * O badge da fila vive no SHELL (`components/shell/ContadorDaFila.tsx`, menu
+ * lateral e barra inferior) e aparece em toda tela; o canal que entrega os
+ * eventos de `conversations` só é montado em `components/inbox/InboxLayout.tsx`.
+ * Fora do Inbox não existe evento para acelerar o número — e a cadência de 5
+ * min (rede de segurança) deixaria o aviso "conversas esperando uma pessoa"
+ * mais lento do que os 30 s que ele tinha antes, justamente nas telas em que
+ * ele existe para mostrar a passagem da IA. Com canal montado o evento é o
+ * motor e o relógio pode ser lento; sem canal, a cadência antiga continua.
+ *
+ * Registro de MONTAGEM, não de status do socket: canal caído continua sendo
+ * canal (para esse caso existe a cura por divergência, em
+ * `useConversationsRealtime`), e o que muda a cadência é ele estar ou não na
+ * árvore. `Set` de marcas, e não um booleano, porque uma tela pode montar mais
+ * de uma lista: a primeira que desmonta não pode desligar o modo evento das
+ * outras.
+ */
+const canaisDaLista = new Set<symbol>();
+const ouvintesDeMontagem = new Set<() => void>();
+
+function avisarMontagem(): void {
+  for (const avisar of ouvintesDeMontagem) avisar();
+}
+
+/** Chamado por `useConversationsRealtime`; devolve o desregistro. */
+export function marcarCanalDaListaMontado(): () => void {
+  const marca = Symbol("canal-da-lista");
+  canaisDaLista.add(marca);
+  avisarMontagem();
+  return () => {
+    if (!canaisDaLista.delete(marca)) return;
+    avisarMontagem();
+  };
+}
+
+export function lerCanalDaListaMontado(): boolean {
+  return canaisDaLista.size > 0;
+}
+
+/** Para `useSyncExternalStore`: o badge precisa REDESENHAR quando o canal entra ou sai. */
+export function assinarCanalDaLista(aoMudar: () => void): () => void {
+  ouvintesDeMontagem.add(aoMudar);
+  return () => {
+    ouvintesDeMontagem.delete(aoMudar);
+  };
+}
+
 /** Uma página da lista, do jeito que o `useInfiniteQuery` a guarda. */
 type PaginaDaLista = unknown;
 
@@ -95,7 +144,10 @@ export function cortarParaPrimeiraPagina(qc: QueryClient): void {
 
 export function agendarRecargaDasConversas(qc: QueryClient): void {
   if (agendadas.has(qc)) return;
-  agendadas.set(qc, setTimeout(() => descarregar(qc), JANELA_MS));
+  agendadas.set(
+    qc,
+    setTimeout(() => descarregar(qc), JANELA_MS),
+  );
 }
 
 /**
@@ -124,7 +176,10 @@ function descarregar(qc: QueryClient): void {
   // ponytail: espera por polling na janela; sem teto — uma busca que nunca
   // termina adia a recarga até ela falhar, que é o que o cancelamento fazia pior.
   if (qc.isFetching({ queryKey: ["conversations"] }) > 0) {
-    agendadas.set(qc, setTimeout(() => descarregar(qc), JANELA_MS));
+    agendadas.set(
+      qc,
+      setTimeout(() => descarregar(qc), JANELA_MS),
+    );
     return;
   }
   agendadas.delete(qc);

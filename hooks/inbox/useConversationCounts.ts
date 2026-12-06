@@ -2,7 +2,9 @@
 import { useSyncExternalStore } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+
 import { apiClient } from "@/lib/api/client";
+import { assinarCanalDaLista, lerCanalDaListaMontado } from "@/hooks/inbox/recargaDasConversas";
 import {
   type ModoDeEtiqueta,
   marcadoresEscolhidos,
@@ -89,12 +91,30 @@ export interface FiltrosDaContagem {
  * `conversation-counts` junto com a lista, agrupado numa janela própria.
  *
  * Este intervalo continua armado, agora a 5 minutos, por um único motivo: o
- * Realtime pode cair sem a pessoa saber (o `refetchDeSeguranca` da lista cobre
- * a lista, não o badge). Ele é o piso de defasagem do número com o canal
- * MORTO; com o canal vivo, quem atualiza é o evento. 30 s → 5 min corta em
- * dez vezes o polling exato e não muda o que o operador vê numa tela viva.
+ * Realtime pode cair sem a pessoa saber. Ele é o piso de defasagem do número
+ * com o canal MORTO; com o canal vivo, quem atualiza é o evento. 30 s → 5 min
+ * corta em dez vezes o polling exato e não muda o que o operador vê numa tela
+ * viva.
+ *
+ * ─── Só vale ONDE o canal está montado (CR do mantenedor no #5403) ─────────
+ * O mesmo número aparece fora do Inbox: `components/shell/ContadorDaFila.tsx`
+ * usa este hook no menu lateral e na barra inferior, em TODA tela, e o canal
+ * só existe dentro de `InboxLayout`. No Kanban e na Agenda não há evento para
+ * acelerar o número, e o aviso "conversas esperando uma pessoa" — pedido
+ * justamente para quem está fora do Inbox ver a passagem da IA — não pode
+ * demorar mais que os 30 s de hoje. Por isso a cadência é escolhida pela
+ * montagem do canal (`lerCanalDaListaMontado`): com canal, 5 min; sem canal,
+ * os `INTERVALO_SEM_CANAL_MS` de sempre.
  */
 export const INTERVALO_DE_SEGURANCA_MS = 300_000;
+
+/**
+ * A cadência de hoje, preservada para quem NÃO tem o canal da lista montado —
+ * ou seja, o badge do shell em qualquer tela fora do Inbox (#5403). Quem
+ * garante que ela não se aplica dentro do Inbox é `useConversationsRealtime`,
+ * que registra a montagem do canal em `recargaDasConversas`.
+ */
+export const INTERVALO_SEM_CANAL_MS = 30_000;
 
 /**
  * "A aba do navegador está à vista?" — como ESTADO, não como leitura solta.
@@ -140,6 +160,22 @@ export function useConversationCounts(
   filtros: FiltrosDaContagem = {},
 ) {
   const documentoVisivel = useDocumentoVisivel();
+  /**
+   * COM o canal da lista na árvore, o motor do número é o evento e o relógio
+   * pode ser a rede de 5 min. SEM ele (badge do shell no Kanban, na Agenda, em
+   * qualquer tela fora do Inbox), não há evento que chegue até aqui: a cadência
+   * volta a ser a de hoje, 30 s (#5403).
+   *
+   * `useSyncExternalStore` pela mesma razão da visibilidade: o snapshot do
+   * servidor é determinístico (`false`) e o do cliente só é lido depois da
+   * montagem — inicializador de estado que lê o navegador divergiria do HTML.
+   */
+  const canalDaListaMontado = useSyncExternalStore(
+    assinarCanalDaLista,
+    lerCanalDaListaMontado,
+    () => false,
+  );
+  const intervalo = canalDaListaMontado ? INTERVALO_DE_SEGURANCA_MS : INTERVALO_SEM_CANAL_MS;
   const qs = new URLSearchParams();
   if (filtros.unread) qs.set("unread", "true");
   for (const marcador of marcadoresEscolhidos(
@@ -162,11 +198,11 @@ export function useConversationCounts(
     enabled: !!orgId,
     // #4325 (terceira fatia): o relógio deixou de ser o motor do badge. O evento
     // de `conversations` que a lista já recebe invalida esta família por
-    // prefixo (`recargaDasConversas`); aqui só fica a rede de segurança de 5
-    // min, para o caso de o canal realtime estar morto. Com o documento oculto
-    // o intervalo é `false` (desarmado) — segunda fatia, preservada.
+    // prefixo (`recargaDasConversas`); aqui só fica a rede de segurança — 5 min
+    // com o canal montado, 30 s sem ele (#5403). Com o documento oculto o
+    // intervalo é `false` (desarmado) — segunda fatia, preservada.
     refetchIntervalInBackground: false,
-    refetchInterval: documentoVisivel ? INTERVALO_DE_SEGURANCA_MS : false,
+    refetchInterval: documentoVisivel ? intervalo : false,
     queryFn: () =>
       apiClient
         .get<{ data: ConversationCounts }>(

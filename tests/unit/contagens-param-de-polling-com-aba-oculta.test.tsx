@@ -15,8 +15,17 @@
  * `false` (DESARMADO, não só "sem buscar"), e `refetchIntervalInBackground` é
  * declarado `false` para a garantia não depender de default de biblioteca. Ao
  * voltar, o intervalo é rearmado: o cliente da produção (`makeQueryClient`) tem
- * `refetchOnWindowFocus: false`, então nada sai na hora, e a próxima contagem
- * chega 30 s depois da volta.
+ * `refetchOnWindowFocus: false`, então nada sai na hora.
+ *
+ * ─── A cadência depois do CR do mantenedor (PR #5403) ─────────────────────
+ *
+ * Este arquivo monta SÓ o hook, sem o canal da lista — é o caso do badge do
+ * shell fora do Inbox (Kanban, Agenda, barra inferior). Ali a cadência é a de
+ * hoje, 30 s: o número de "conversas esperando uma pessoa" existe justamente
+ * para essas telas verem a passagem da IA, e não pode ficar mais lento. Quem
+ * troca o relógio pelo evento é o Inbox, onde `useConversationsRealtime` está
+ * montado — a prova dos dois lados está em
+ * `hooks/inbox/contagens-seguem-o-evento.test.tsx`.
  *
  * O que este teste mede é o NÚMERO DE REQUISIÇÕES, com relógio falso e com o
  * MESMO cliente da produção: um `QueryClient` montado à mão ligaria o refetch
@@ -73,7 +82,7 @@ afterEach(() => {
 });
 
 describe("#4325 — contagens com a aba do navegador oculta", () => {
-  it("CONTROLE: visível, o relógio é só a rede de segurança (1 requisição por 5 min)", async () => {
+  it("CONTROLE: visível e sem canal (fora do Inbox), a cadência é a de hoje — 30 s", async () => {
     const { unmount } = montar();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -83,11 +92,10 @@ describe("#4325 — contagens com a aba do navegador oculta", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
     });
-    // #4325 (terceira fatia): 1 (carga) + 2 (5 min e 10 min). O relógio de 30 s
-    // deixou de ser o motor: quem atualiza o badge é o evento de
-    // `conversations` (ver `contagens-seguem-o-evento.test.tsx`), e a tela
-    // parada só é ressincronizada pela rede de segurança a cada 5 minutos.
-    expect(h.get).toHaveBeenCalledTimes(3);
+    // 1 (carga) + 20 tiques de 30 s. Este arquivo monta o hook SEM o canal da
+    // lista, que é o badge do shell nas telas fora do Inbox: ali o número não
+    // pode ficar mais lento do que já era (CR do mantenedor no PR #5403).
+    expect(h.get).toHaveBeenCalledTimes(21);
     unmount();
   });
 
@@ -113,7 +121,7 @@ describe("#4325 — contagens com a aba do navegador oculta", () => {
     unmount();
   });
 
-  it("ao voltar para a aba, nada sai na hora e a próxima contagem chega aos 5 min", async () => {
+  it("ao voltar para a aba, nada sai na hora e a próxima contagem chega aos 30 s", async () => {
     const { unmount } = montar();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -131,10 +139,10 @@ describe("#4325 — contagens com a aba do navegador oculta", () => {
     });
 
     // Nenhuma chamada na hora: `refetchOnWindowFocus` é `false` no cliente da
-    // produção, e a volta só rearma o relógio de segurança.
+    // produção, e a volta só rearma o relógio.
     expect(h.get.mock.calls.length).toBe(antesDeVoltar);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(300_000);
+      await vi.advanceTimersByTimeAsync(30_000);
     });
     expect(h.get.mock.calls.length).toBe(antesDeVoltar + 1);
     unmount();
