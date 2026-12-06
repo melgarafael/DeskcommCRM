@@ -18,7 +18,6 @@ const h = vi.hoisted(() => ({
   classificadas: [] as LinhaClassificada[],
   processar: vi.fn(),
   carteira: vi.fn(),
-  contatoNovo: vi.fn(),
   papel: "manager" as string | undefined,
   /** O que o cliente de serviço devolve para "o dono escolhido é membro ativo?". */
   membro: { data: { user_id: "x" }, error: null } as { data: unknown; error: unknown },
@@ -68,9 +67,6 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/crm-b2b/import-carteira", () => ({
   definirCarteiraDoLote: (...args: unknown[]) => h.carteira(...args),
 }));
-vi.mock("@/lib/crm-b2b/import-contato-novo", () => ({
-  anunciarContatosNovosDoLote: (...args: unknown[]) => h.contatoNovo(...args),
-}));
 vi.mock("@/lib/users/nome-do-atendente", () => ({
   nomesDosAtendentes: vi.fn(async () => new Map([["u-dono", "Carla Dono"]])),
 }));
@@ -90,8 +86,6 @@ beforeEach(() => {
   h.from.mockReset();
   h.carteira.mockReset();
   h.carteira.mockResolvedValue({ definidos: 1, falhas: 0 });
-  h.contatoNovo.mockReset();
-  h.contatoNovo.mockResolvedValue({ anunciados: 0, falhas: 0 });
   h.papel = "manager";
   h.membro = { data: { user_id: "x" }, error: null };
   h.filtrosDoMembro = [];
@@ -194,26 +188,6 @@ describe("POST /api/v1/imports sem previa", () => {
       expect.objectContaining({ batchId: "lote-1", atorId: ATOR, donoId: ATOR }),
     );
     expect(corpo.data.carteira).toMatchObject({ dono_user_id: ATOR, definidos: 1 });
-  });
-
-  it("A31: os contatos novos são anunciados DEPOIS da carteira, para o lote e a organização certos", async () => {
-    bancoDoLote();
-    const res = await POST(pedido() as never);
-
-    expect(res.status).toBe(201);
-    expect(h.contatoNovo).toHaveBeenCalledWith(
-      expect.objectContaining({ admin: true }),
-      expect.objectContaining({ batchId: "lote-1" }),
-    );
-    // A tarefa "para o dono da carteira" precisa encontrar a carteira já gravada.
-    expect(h.carteira.mock.invocationCallOrder[0]).toBeLessThan(h.contatoNovo.mock.invocationCallOrder[0]!);
-  });
-
-  it("A31: lote em que nada entrou não anuncia ninguém", async () => {
-    bancoDoLote();
-    h.processar.mockResolvedValue({ successful_rows: 0, failed_rows: 3, conflict_rows: 0, processed_rows: 3 });
-    await POST(pedido() as never);
-    expect(h.contatoNovo).not.toHaveBeenCalled();
   });
 
   it("gerente escolhe outro dono: a escolha vai para a carteira", async () => {

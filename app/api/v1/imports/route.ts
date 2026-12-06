@@ -7,7 +7,6 @@ import { processCompaniesPeopleImport } from "@/lib/crm-b2b/import-process";
 import { previaDaImportacao, totaisDaPrevia, type LinhaClassificada } from "@/lib/crm-b2b/import-previa";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { definirCarteiraDoLote } from "@/lib/crm-b2b/import-carteira";
-import { anunciarContatosNovosDoLote } from "@/lib/crm-b2b/import-contato-novo";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { donoDaImportacaoSchema, importColumnMappingSchema } from "@/lib/crm-b2b/schemas";
 import {
@@ -266,18 +265,6 @@ export async function POST(req: NextRequest): Promise<Response> {
           })
         : null;
 
-    // A31: DEPOIS da carteira, os contatos criados com a etiqueta de contato novo
-    // anunciam `contact.tag_added` — o gatilho que uma automação "tag adicionada → criar
-    // tarefa" escuta. Só ligado quando a empresa configurou a etiqueta; não cria tarefa.
-    const contatosNovos =
-      summary.successful_rows > 0
-        ? await anunciarContatosNovosDoLote(createAdminClient(), {
-            organizationId: authz.organizationId,
-            batchId: batch.id,
-            requestId,
-          })
-        : null;
-
     await audit({
       organizationId: authz.organizationId,
       actorUserId: autorId,
@@ -286,11 +273,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "import_batches",
       resourceId: batch.id,
       requestId,
-      metadata: {
-        ...summary,
-        ...(carteira ? { carteira_dono: donoId, carteira } : {}),
-        ...(contatosNovos && contatosNovos.anunciados + contatosNovos.falhas !== 0 ? { contatos_novos: contatosNovos } : {}),
-      } as unknown as Record<string, unknown>,
+      metadata: { ...summary, ...(carteira ? { carteira_dono: donoId, carteira } : {}) } as unknown as Record<string, unknown>,
     });
 
     return ok(
