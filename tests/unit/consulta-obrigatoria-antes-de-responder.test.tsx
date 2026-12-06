@@ -252,7 +252,9 @@ describe("a consulta feita pelo código, antes do modelo", () => {
       INSTRUCAO_DA_CONSULTA_ANTES_DE_RESPONDER,
       consultarAntesDeResponder,
     } = await motor();
-    const buscar = vi.fn(async () => COM_TRECHOS);
+    // Dois parâmetros: `consultarAntesDeResponder` chama `buscar(pool, args)`,
+    // e a prova inspeciona o SEGUNDO argumento (a régua de materiais/topK).
+    const buscar = vi.fn(async (_pool: unknown, _args: unknown) => COM_TRECHOS);
 
     const saida = await consultarAntesDeResponder(bancadaDoMotor(), {
       pool: {} as never,

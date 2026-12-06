@@ -46,10 +46,17 @@ import type pg from 'pg';
 
 import type { Logger } from '../obs/logger';
 import type { PlanoDeConhecimentoDoTurno } from './modo-de-conhecimento';
+import { deveConsultarAntesDeResponder } from './regra-da-consulta-obrigatoria';
 import { searchKnowledge, type SearchKnowledgeResult } from './search-knowledge';
 
-/** O nome da chave em `ai_agents.config` — a tela grava aqui e o turno lê daqui. */
-export const CHAVE_DA_CONSULTA_OBRIGATORIA = 'consultar_base_sempre';
+// A chave e as duas leituras moram em `regra-da-consulta-obrigatoria.ts`, que é
+// PURO: a tela (client) importa de lá. Reexportado aqui para o motor e a prova
+// continuarem falando com um módulo só.
+export {
+  CHAVE_DA_CONSULTA_OBRIGATORIA,
+  deveConsultarAntesDeResponder,
+  lerConsultaObrigatoria,
+} from './regra-da-consulta-obrigatoria';
 
 /** Cabeçalho do bloco injetado no sufixo do turno. Exportado: a prova cobra o literal. */
 export const CABECALHO_DA_CONSULTA_ANTES_DE_RESPONDER =
@@ -79,29 +86,6 @@ export const LIMITE_DE_CHARS_POR_TRECHO = 1_200;
 
 /** Menor pergunta que vale uma consulta — `search_knowledge` exige 2 caracteres. */
 export const CONSULTA_MINIMA = 2;
-
-/**
- * Lê `ai_agents.config.consultar_base_sempre` com a direção segura: só o literal
- * `true` liga. Config ausente, `"sim"`, `1` ou qualquer outra coisa mantém o
- * comportamento de hoje — a opção não se liga por acidente.
- */
-export function lerConsultaObrigatoria(config: unknown): boolean {
-  if (config === null || typeof config !== 'object') return false;
-  return (config as Record<string, unknown>)[CHAVE_DA_CONSULTA_OBRIGATORIA] === true;
-}
-
-/**
- * A decisão do turno: a chave precisa estar ligada E o plano do turno precisa
- * montar a busca. No `leitura_direta` (`montaBusca: false`) não há o que forçar —
- * o índice já entra em todo turno e a busca nem é montada.
- */
-export function deveConsultarAntesDeResponder(entrada: {
-  config: unknown;
-  plano: Pick<PlanoDeConhecimentoDoTurno, 'montaBusca'>;
-}): boolean {
-  if (!lerConsultaObrigatoria(entrada.config)) return false;
-  return entrada.plano.montaBusca;
-}
 
 /** Corta o texto do trecho no teto, marcando o corte (nunca um fim silencioso). */
 function trechoDoBloco(texto: string): string {

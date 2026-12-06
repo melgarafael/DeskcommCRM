@@ -44,7 +44,7 @@ import {
   lerModoDeConhecimento,
   type ModoDeConhecimento,
 } from "@/lib/agent-engine/agent/modo-de-conhecimento";
-import { lerConsultaObrigatoria } from "@/lib/agent-engine/agent/consulta-obrigatoria";
+import { lerConsultaObrigatoria } from "@/lib/agent-engine/agent/regra-da-consulta-obrigatoria";
 
 export interface MaterialDoAcervo {
   id: string;
