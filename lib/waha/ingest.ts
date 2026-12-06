@@ -11,6 +11,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { lancarFalhaDeIngestao } from "@/lib/waha/falha-transitoria";
+import { CHAVE_ARQUIVO_WAHA, retomarPosEntradaWaha, type MensagemGravadaWaha } from "@/lib/waha/retomar-pos-entrada";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -1027,10 +1028,11 @@ async function mensagemIngeridaPorExternalId(
   orgId: string,
   channelSessionId: string,
   externalId: string,
-): Promise<{ id: string; contact_id: string; conversation_id: string; body: string | null } | null> {
+  arquivoDuravel?: string | null,
+): Promise<MensagemGravadaWaha | null> {
   const { data, error } = await admin
     .from("messages")
-    .select("id, contact_id, conversation_id, body")
+    .select("id, contact_id, body, conversation_id, channel_session_id, sent_at, metadata")
     .eq("organization_id", orgId)
     .eq("channel_session_id", channelSessionId)
     .eq("external_id", externalId)
@@ -1038,6 +1040,7 @@ async function mensagemIngeridaPorExternalId(
     .maybeSingle();
   if (error) {
     logger.warn("waha.ingest: dedup sem ler mensagem existente", { detail: error.message });
+    if (arquivoDuravel) lancarFalhaDeIngestao("dedup leitura WAHA", error);
     return null;
   }
   return data ?? null;
@@ -1200,6 +1203,7 @@ async function handleInbound(
   session: Session,
   p: WahaPayload,
   requestId: string,
+  arquivoDuravel?: string | null,
 ): Promise<void> {
   // Reação não é mensagem: o ramo `message.reaction` do roteador grava a linha
   // LIGADA ao alvo (#2797). Ver `ehReacao` — sem este corte o `message.any`
@@ -1215,6 +1219,7 @@ async function handleInbound(
     return;
   }
   if (!p.id) return;
+  const externalId = p.id;
   // WAHA emite eventos vazios p/ status/read-receipt/presence — não viram mensagem.
   const texto = bodyOf(p);
   if (!texto && !mediaUrlOf(p) && !p.hasMedia) return;
@@ -1246,7 +1251,30 @@ async function handleInbound(
   // O `23505` do INSERT continua sendo a rede de segurança para a corrida que
   // esta leitura não fecha (duas entregas simultâneas veem "não existe" juntas);
   // ele fica onde estava, com o mesmo rastro.
-  const jaGravada = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
+  async function retomarSeInterrompida(existente: MensagemGravadaWaha) {
+    if (arquivoDuravel) {
+      await retomarPosEntradaWaha(admin as unknown as SupabaseClient, {
+        organizationId: session.organization_id, channelSessionId: session.id, arquivoAtual: arquivoDuravel, externalId,
+      }, existente, async () => {
+        // Carimbo somente se esta mensagem ainda nao tiver sido contada.
+        const { data: conv, error } = await admin.from("conversations").select("last_inbound_at")
+          .eq("organization_id", session.organization_id).eq("id", existente.conversation_id).maybeSingle();
+        if (error) lancarFalhaDeIngestao("retomar conversa WAHA", error);
+        if (!conv?.last_inbound_at || Date.parse(conv.last_inbound_at) < Date.parse(existente.sent_at)) {
+          await markConversation(admin, session.organization_id, existente.conversation_id, "inbound", previewFromMessage(p), existente.sent_at);
+        }
+        await aplicarEfeitosPosEntrada(admin, {
+          organizationId: session.organization_id, contactId: existente.contact_id,
+          conversationId: existente.conversation_id, messageId: existente.id,
+          channelSessionId: session.id, texto: existente.body, nomeDoContato: notifyNameOf(p),
+          atribuicaoGoogleDaMensagem: null, requestId, origem: "waha_webhook",
+          aoFalharDespacho: (erro) => lancarFalhaDeIngestao("emit ai_agent.dispatch_requested", erro),
+        });
+      });
+    }
+  }
+
+  const jaGravada = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id, arquivoDuravel);
   if (jaGravada) {
     logger.info("waha.ingest: inbound ja ingerido, dedup por external_id", {
       organization_id: session.organization_id,
@@ -1271,6 +1299,7 @@ async function handleInbound(
         detail: err instanceof Error ? err.message : String(err),
       });
     }
+    await retomarSeInterrompida(jaGravada);
     return;
   }
 
@@ -1369,6 +1398,7 @@ async function handleInbound(
         // gravada vazia, e gravação é de linha NOVA (o INSERT é o único caminho
         // que escreve `metadata` aqui), então nada do que já está é sobrescrito.
         ...(nomeDoArquivo ? { media_filename: nomeDoArquivo } : {}),
+        ...(arquivoDuravel ? { [CHAVE_ARQUIVO_WAHA]: arquivoDuravel } : {}),
       },
     })
     .select("id")
@@ -1397,9 +1427,10 @@ async function handleInbound(
       direcao: "inbound",
     });
     // A 1ª entrega pode ter gravado a mensagem e estourado o tempo ANTES de
-    // `aplicarEfeitosPosEntrada` — a reentrega cai aqui. Reacelerar só o
-    // pipeline (sem re-despachar o agente) destrava o match_reply.
-    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
+    // `aplicarEfeitosPosEntrada` — a reentrega cai aqui. Reacelerar o
+    // pipeline destrava o match_reply; o marco durável abaixo decide se
+    // falta o despacho, sem refazer mensagem já atendida.
+    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id, arquivoDuravel);
     if (existente) {
       try {
         await acelerarPipelineDeEventos(admin, {
@@ -1415,6 +1446,7 @@ async function handleInbound(
           detail: err instanceof Error ? err.message : String(err),
         });
       }
+      await retomarSeInterrompida(existente);
     }
     return;
   }
@@ -1456,6 +1488,10 @@ async function handleInbound(
     nomeDoContato: notifyNameOf(p),
     requestId,
     origem: "waha_webhook",
+    ...(arquivoDuravel ? {
+      aoFalharDespacho: (erro: { code?: string | null; message?: string | null }) =>
+        lancarFalhaDeIngestao("emit ai_agent.dispatch_requested", erro),
+    } : {}),
   });
 
   // ── POR QUE NÃO SE EMITE `message.received` AQUI ────────────────────────────
@@ -2676,6 +2712,7 @@ export async function dispatchWahaEvent(
   session: SessionStatusRow,
   envelope: WahaEnvelope,
   requestId: string,
+  arquivoDuravel?: string | null,
 ): Promise<void> {
   const eventType = envelope.event ?? "unknown";
   const payload: WahaPayload = envelope.payload ?? {};
@@ -2697,7 +2734,7 @@ export async function dispatchWahaEvent(
       if (payload.fromMe) {
         await handleOutboundFromUserPhone(admin, session, payload, requestId);
       } else {
-        await handleInbound(admin, session, payload, requestId);
+        await handleInbound(admin, session, payload, requestId, arquivoDuravel);
       }
     });
     await vez;

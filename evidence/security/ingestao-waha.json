@@ -1,0 +1,377 @@
+{
+  "kind": "focused-security-regression",
+  "base_commit": "0e2c123efc4792c0a8fa60e623e185cef40f3928",
+  "measured_at_utc": "2026-12-06T19:45:26.236000+00:00",
+  "node_version": "v22.23.3",
+  "test_command": [
+    "corepack",
+    "pnpm",
+    "exec",
+    "vitest",
+    "run",
+    "tests/unit/env-ingestao-waha.test.ts",
+    "tests/unit/recuperacao-waha-atravessa-a-ingestao.test.ts",
+    "tests/unit/branding.test.ts",
+    "tests/unit/env-example-sync.test.ts",
+    "tests/unit/env-template-sem-comentario-inline.test.ts",
+    "tests/unit/env-vazia-no-exemplo-nao-usa-coalescencia-nula.test.ts",
+    "lib/waha/webhook-auth.test.ts",
+    "lib/waha/retomar-pos-entrada.test.ts",
+    "lib/waha/ingest-falha-do-banco.test.ts",
+    "tests/unit/waha-ingest-atendimento-manual.test.ts",
+    "tests/unit/dedup-external-id-waha.test.ts",
+    "lib/waha/sessao-do-webhook.test.ts",
+    "tests/unit/webhook-waha-pede-reentrega.test.ts",
+    "tests/unit/recusa-do-webhook-waha-deixa-rastro.test.ts",
+    "tests/unit/pos-entrada-efeitos-do-canal.test.ts",
+    "tests/unit/assumir-interrompe-turno.test.ts",
+    "tests/unit/contrato-do-webhook-waha.test.ts",
+    "--maxWorkers=1",
+    "--reporter=default",
+    "--reporter=json",
+    "--outputFile=<arquivo-temporario>"
+  ],
+  "command_note": "Somente o caminho temporário de saída foi omitido; seleção e opções são as executadas.",
+  "execution": {
+    "workers": 1,
+    "heap_mb": 1024,
+    "exit_code": 0,
+    "test_files": 17,
+    "passed": 288,
+    "failed": 0,
+    "skipped": 0
+  },
+  "sources_sha256": {
+    ".env.example": "d310552554440f15042c9784e90051dc6791a001710831c9696bedd8a62db3ed",
+    ".github/workflows/ci.yml": "8efa30edccb69c876c588ba14219b24d9f5da68eebd6e3b80866333cf2423f22",
+    "app/api/v1/webhooks/waha/[token]/route.ts": "e8774a15118969a13d7678dfa3094ce872e6286ca1c6ceadf257534602d0035e",
+    "app/api/v1/webhooks/waha/route.ts": "a71cd3d3e30bf827d272c2e1d5c51f84569aaa761c1d71d8de1ce095d08f880b",
+    "lib/channels/pos-entrada.ts": "f436f3ded73ef27338831b2e0210b4e4a65672134b32458f31def4583f4cd955",
+    "lib/channels/reprocessar-arquivo-de-webhook.ts": "b83f6575df930ab8dce9e9e494be4199c0f01dea07db3ae5f664929e4bce49d5",
+    "lib/env.ts": "114009014d81df383c124561cf2981aebda73361d82bcb349068c2eda2f84b2e",
+    "lib/waha/controle-de-ingestao.ts": "11ca6d62ce758b0012e297ddb1a7cc619c869dc916a877323bb7357baef91440",
+    "lib/waha/desfecho-do-webhook.ts": "a1c627a4eda4a03eaac9054064cfe4759409514c4eb9cc8734f6e10f58884c6e",
+    "lib/waha/ingest-falha-do-banco.test.ts": "9b91b20cc2483f9765d7183a0232f91074716dfa5e7a918edb98e258eb49039c",
+    "lib/waha/ingest.ts": "d7a1d46b8fd1332db6b8d5ecca47fdef887ca0dea60ebfa79164f20469fa154c",
+    "lib/waha/retomar-pos-entrada.test.ts": "a00f64d6dfb87b6e12ea2eae1ff2e08acd7bb84e6c6cdbcd0df17e2c4e36de99",
+    "lib/waha/retomar-pos-entrada.ts": "0c3c3aae7d2bf1cbdefbe368573c0153d2b966818c3842d73e9af9bcea674879",
+    "lib/waha/sessao-do-webhook.test.ts": "4892c2eb4211d3eaa99246b3e90ddcbff0c11a839c08666770f1ebe824894ba8",
+    "lib/waha/webhook-auth.test.ts": "261d6de78adde99624b798ac7f1648f4896f00a75264fddf39052df513bf0417",
+    "tests/unit/assumir-interrompe-turno.test.ts": "2ea91924963118ea880f5bc2728236fd66fc94ce4d495a1e3503ba0c732334ac",
+    "tests/unit/branding.test.ts": "35889932c913e0106d1859186b4210444a39d6f5d3a3d330137076a37af669d2",
+    "tests/unit/contrato-do-webhook-waha.test.ts": "b221c7a92e7e77ca4480dd5821a8b9769bcdb3a172b63e3d32be346c9feb7d17",
+    "tests/unit/dedup-external-id-waha.test.ts": "6a7ef7f04417ce0534f2b469fc6029a3ef450cd45f77e3cc10733a27e3e48cea",
+    "tests/unit/env-example-sync.test.ts": "f724e99884b7637a216ca5d3ef3ecf98a749cccf4c1609bf37fcb8195f85ceb3",
+    "tests/unit/env-ingestao-waha.test.ts": "03809dc2d3e7e32666a317a1af37ee0a7ef451fb725c5cdab17848a939f7096b",
+    "tests/unit/env-template-sem-comentario-inline.test.ts": "6d37eae7d6f6f4f09f5d7449019e5102a12438e13c38b4953173e2060cbeb45a",
+    "tests/unit/env-vazia-no-exemplo-nao-usa-coalescencia-nula.test.ts": "d649bc2b6c8b00c0aa75359c73e46250b9cb8a1068d5b02db8c281a63c88efd8",
+    "tests/unit/pos-entrada-efeitos-do-canal.test.ts": "8efa36578165f1f024e513a614ab9809f3cec4c273a30ee7f1ce1febcf3ba817",
+    "tests/unit/recuperacao-waha-atravessa-a-ingestao.test.ts": "d1627673362d1a5f7791dfe377f35f72ae7fb729972a54fedcab761b74154503",
+    "tests/unit/recusa-do-webhook-waha-deixa-rastro.test.ts": "ab83dcf6b26e9207df52a796d6e9cc9469fbc1c1d532c02327c43c229e04c127",
+    "tests/unit/waha-ingest-atendimento-manual.test.ts": "1d47c365035460b3c2b35f16fa95fba1db1647aca4c4c2d935c80dbd28fa329f",
+    "tests/unit/webhook-waha-pede-reentrega.test.ts": "40889306a6d9e30ea36f5f8301fb34babdabb26ffbcf36f64ebba3725cd3d8e9",
+    "vitest.config.ts": "288217743b1acdf03e702c85cd35094cde390342af50b225dfdcaafea4de5834"
+  },
+  "files": [
+    {
+      "path": "tests/unit/env-example-sync.test.ts",
+      "status": "passed",
+      "passed": 2
+    },
+    {
+      "path": "tests/unit/env-template-sem-comentario-inline.test.ts",
+      "status": "passed",
+      "passed": 1
+    },
+    {
+      "path": "tests/unit/env-vazia-no-exemplo-nao-usa-coalescencia-nula.test.ts",
+      "status": "passed",
+      "passed": 4
+    },
+    {
+      "path": "lib/waha/ingest-falha-do-banco.test.ts",
+      "status": "passed",
+      "passed": 20
+    },
+    {
+      "path": "lib/waha/retomar-pos-entrada.test.ts",
+      "status": "passed",
+      "passed": 17
+    },
+    {
+      "path": "lib/waha/sessao-do-webhook.test.ts",
+      "status": "passed",
+      "passed": 8
+    },
+    {
+      "path": "lib/waha/webhook-auth.test.ts",
+      "status": "passed",
+      "passed": 8,
+      "cases": [
+        {
+          "name": "authenticateWahaWebhook REJEITA assinatura errada — o buraco que deixava injetar mensagem falsa",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook REJEITA assinatura quando não há segredo para conferir",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook aceita assinatura correta com o segredo do ambiente",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook prefere o segredo da sessão quando ele é real",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook ignora segredo de sessão curto demais (o placeholder de 1 byte)",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook sem assinatura: aceita, mas diz que NÃO verificou (o log grava a verdade)",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook com REQUIRE_SIGNATURE=true, sem assinatura é rejeitado",
+          "status": "passed"
+        },
+        {
+          "name": "authenticateWahaWebhook corpo adulterado com assinatura do corpo original é rejeitado",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "path": "tests/unit/assumir-interrompe-turno.test.ts",
+      "status": "passed",
+      "passed": 10
+    },
+    {
+      "path": "tests/unit/branding.test.ts",
+      "status": "passed",
+      "passed": 39
+    },
+    {
+      "path": "tests/unit/contrato-do-webhook-waha.test.ts",
+      "status": "passed",
+      "passed": 16
+    },
+    {
+      "path": "tests/unit/dedup-external-id-waha.test.ts",
+      "status": "passed",
+      "passed": 4
+    },
+    {
+      "path": "tests/unit/env-ingestao-waha.test.ts",
+      "status": "passed",
+      "passed": 16,
+      "cases": [
+        {
+          "name": "configuração da ingestão no boot instalação existente sem as opções preserva paralelismo e todo o acervo",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot aceita a escolha explícita true",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot aceita a escolha explícita false",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa opção inválida \"TRUE\" antes do cron",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa opção inválida \"1\" antes do cron",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa opção inválida \"sim\" antes do cron",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa opção inválida \"\" antes do cron",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot aceita corte vazio ou instante inequívoco \"\"",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot aceita corte vazio ou instante inequívoco \"2026-12-01T10:00:00Z\"",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot aceita corte vazio ou instante inequívoco \"2026-12-01T07:00:00-03:00\"",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa corte inválido ou ambíguo \"ontem\" no boot",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa corte inválido ou ambíguo \"2026-12-01\" no boot",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa corte inválido ou ambíguo \"2026-12-01T10:00:00\" no boot",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa corte inválido ou ambíguo \"2026-02-30T10:00:00Z\" no boot",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot recusa corte inválido ou ambíguo \"2026-13-01T10:00:00Z\" no boot",
+          "status": "passed"
+        },
+        {
+          "name": "configuração da ingestão no boot o build sem as opções não precisa de configuração de recuperação",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "path": "tests/unit/pos-entrada-efeitos-do-canal.test.ts",
+      "status": "passed",
+      "passed": 85
+    },
+    {
+      "path": "tests/unit/recuperacao-waha-atravessa-a-ingestao.test.ts",
+      "status": "passed",
+      "passed": 15,
+      "cases": [
+        {
+          "name": "recuperação pela rota e pelo replay reais depois de gravar a mensagem e perder o despacho, recupera UMA vez e aceita nova reentrega sem duplicar",
+          "status": "passed"
+        },
+        {
+          "name": "recuperação pela rota e pelo replay reais sem o marco durável, a reentrega não inventa autorização para retomar",
+          "status": "passed"
+        },
+        {
+          "name": "recuperação pela rota e pelo replay reais despacho já persistido impede repetir o efeito mesmo com o arquivo ainda em erro",
+          "status": "passed"
+        },
+        {
+          "name": "recuperação pela rota e pelo replay reais um marco de arquivo em outro organization_id não autoriza retomar a mensagem",
+          "status": "passed"
+        },
+        {
+          "name": "recuperação pela rota e pelo replay reais um marco de arquivo em outro channel_session_id não autoriza retomar a mensagem",
+          "status": "passed"
+        },
+        {
+          "name": "recuperação pela rota e pelo replay reais uma resposta humana posterior impede o replay de reabrir o turno antigo",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'global' sem assinatura não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'global' assinatura incorreta não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'global' corpo adulterado não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'global' sem segredo não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'por token' sem assinatura não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'por token' assinatura incorreta não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'por token' corpo adulterado não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "segurança da recuperação pela rota 'por token' sem segredo não arquiva, não ingere e não autoriza replay",
+          "status": "passed"
+        },
+        {
+          "name": "a rota por token usa o escopo da sessão, mesmo com outra organização declarada no corpo",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "path": "tests/unit/recusa-do-webhook-waha-deixa-rastro.test.ts",
+      "status": "passed",
+      "passed": 15
+    },
+    {
+      "path": "tests/unit/waha-ingest-atendimento-manual.test.ts",
+      "status": "passed",
+      "passed": 3
+    },
+    {
+      "path": "tests/unit/webhook-waha-pede-reentrega.test.ts",
+      "status": "passed",
+      "passed": 25
+    }
+  ],
+  "lint": {
+    "command": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "eslint",
+      "lib/env.ts",
+      "lib/waha/controle-de-ingestao.ts",
+      "lib/channels/reprocessar-arquivo-de-webhook.ts",
+      "tests/unit/env-ingestao-waha.test.ts",
+      "tests/unit/recuperacao-waha-atravessa-a-ingestao.test.ts"
+    ],
+    "exit_code": 0,
+    "output_empty": true
+  },
+  "gate": {
+    "workflow": ".github/workflows/ci.yml",
+    "test_step": "pnpm test:unit --project produto --shard=${{ matrix.parte }}/8",
+    "aggregate": "verify exige success de todas as partes",
+    "new_pr_ci_result": "not_measured"
+  },
+  "signature_policy": "Os casos sem assinatura usam exigência habilitada. Sem exigência, o comportamento padrão aceita sem assinatura e registra valid_signature=false. Assinatura presente inválida é recusada.",
+  "limits": [
+    "Banco em memória com filtros; não prova SQL/RLS, triggers ou baseline completo.",
+    "Auditoria e ativação de outros workers são dublês.",
+    "Sem envio real, modelo, tela, queda física de processo ou retorno após uma hora.",
+    "Assumir é medido pelo teste próprio do worker, separado da cadeia de replay.",
+    "Validação de ambiente medida ao importar lib/env.ts; não é partida de contêiner.",
+    "Recorte direcionado; não é scanner de vulnerabilidades, suíte completa ou aprovação do CI."
+  ],
+  "detail_note": "Contagens dos 17 arquivos; nomes e resultados individuais nos 39 casos de HMAC, cadeia integrada e contrato de ambiente. O relatório bruto local mediu os 288 casos.",
+  "negative_control": {
+    "test": "segurança da recuperação pela rota 'global' assinatura incorreta não arquiva, não ingere e não autoriza replay",
+    "changed_line": "Somente a condição de recusa HMAC da rota global foi temporariamente desativada.",
+    "source": "app/api/v1/webhooks/waha/route.ts",
+    "source_sha256_before_and_after": "a71cd3d3e30bf827d272c2e1d5c51f84569aaa761c1d71d8de1ce095d08f880b",
+    "negative": {
+      "exit_code": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 14
+    },
+    "restored": {
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 14
+    },
+    "restored_exact_bytes": true,
+    "working_tree_clean": true,
+    "local_code_commit": "6769bf674b3f9ce7fb637d95894a73f1d8b553ad",
+    "expected_failure": "Com a recusa desativada, a rota retornou 503 da falha de despacho injetada em vez do 401 exigido pelo teste."
+  }
+}
