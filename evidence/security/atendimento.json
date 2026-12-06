@@ -1,0 +1,866 @@
+{
+  "kind": "focused-security-regression",
+  "status": "partial-pass-with-known-failures-and-pending-sql-invariants",
+  "base_commit": "0e2c123efc4792c0a8fa60e623e185cef40f3928",
+  "measured_code_commit": "b0e84875d378e91291e228561d57732b30d1d596",
+  "measured_code_tree": "2b29c7636aaa7d27c77af22001ccd32d2d790962",
+  "node_major": 22,
+  "scanner_executed": false,
+  "global_ci_approval": false,
+  "command_note": "Arguments and file selections are those executed. Only temporary output/configuration paths are replaced by placeholders. Environment values and host paths are omitted.",
+  "measurement_note": "Initial unit run preceded moving only the terminal-guard comment. The two affected source-text files were rerun. Final code snapshot also received focused typecheck; the negative control ran after the measured code commit.",
+  "unit_runs": [
+    {
+      "id": "unit",
+      "started_at_utc": "2026-12-06T20:05:01.397000+00:00",
+      "command": [
+        "corepack",
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "--maxWorkers=1",
+        "--reporter=json",
+        "--outputFile=<relatorio-temporario>",
+        "lib/agent-engine/agent/lead-state-operation.test.ts",
+        "lib/agent-engine/agent/operator-catalog-match.test.ts",
+        "lib/agent-engine/agent/operator-evidence.test.ts",
+        "lib/agent-engine/agent/operator-state-tools.test.ts",
+        "lib/agent-engine/agent/previa-desfecho-sem-candidato.test.ts",
+        "lib/agent-engine/agent/turno-mudo.test.ts",
+        "lib/agent-engine/edge/crm/move-lead-stage.test.ts",
+        "lib/agent-engine/edge/llm/run-model-call.test.ts",
+        "tests/unit/agent-stage-sync.test.ts",
+        "tests/unit/aviso-do-espelho-aponta-o-negocio.test.ts",
+        "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+        "tests/unit/entrega-de-capacidade.test.ts",
+        "tests/unit/etapa-de-perda-avisa-o-humano.test.ts",
+        "tests/unit/leitores-da-descricao-de-midia.test.ts",
+        "tests/unit/operador-assistido-operator-turn.test.ts",
+        "tests/unit/operador-nao-rascunha-proposta.test.tsx",
+        "tests/unit/ponte-do-agente-passa-o-escopo.test.ts",
+        "tests/unit/saida-truncada-nao-vai-parcial.test.ts",
+        "tests/unit/turno-mudo-pede-correcao.test.ts"
+      ],
+      "workers": 1,
+      "heap_mb": 1024,
+      "exit_code": 1,
+      "total": 341,
+      "passed": 337,
+      "failed": 4,
+      "pending": 0,
+      "success": false
+    },
+    {
+      "id": "guardas-finais",
+      "started_at_utc": "2026-12-06T20:10:48.098000+00:00",
+      "command": [
+        "corepack",
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "--maxWorkers=1",
+        "--reporter=json",
+        "--outputFile=<relatorio-temporario>",
+        "tests/unit/saida-truncada-nao-vai-parcial.test.ts",
+        "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts"
+      ],
+      "workers": 1,
+      "heap_mb": 1024,
+      "exit_code": 1,
+      "total": 24,
+      "passed": 23,
+      "failed": 1,
+      "pending": 0,
+      "success": false
+    },
+    {
+      "id": "restaurado-veto",
+      "started_at_utc": "2026-12-06T20:13:57.368000+00:00",
+      "command": [
+        "corepack",
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "--maxWorkers=1",
+        "--reporter=json",
+        "--outputFile=<relatorio-temporario>",
+        "lib/agent-engine/agent/turno-mudo.test.ts"
+      ],
+      "workers": 1,
+      "heap_mb": 1024,
+      "exit_code": 0,
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "pending": 0,
+      "success": true
+    }
+  ],
+  "unit_consolidation": {
+    "method": "Latest report for each file; keep every parametrized assertion by ordinal, including repeated names. Do not add reruns or deliberate-negative failures to the total.",
+    "single_all_green_run": false,
+    "files": 19,
+    "total_cases": 341,
+    "passed": 339,
+    "failed": 2,
+    "skipped": 0,
+    "pending": 0,
+    "failures": [
+      {
+        "path": "tests/unit/operador-nao-rascunha-proposta.test.tsx",
+        "name": "o turno do Operador usa a mão filtrada monta as ferramentas com maoDoOperador, nunca com a lista crua",
+        "status": "failed",
+        "ownership": "maintainer accepted update of source-text guard; test unchanged from base"
+      },
+      {
+        "path": "tests/unit/saida-truncada-nao-vai-parcial.test.ts",
+        "name": "turno: detecção, retry limitado e falha terminal visível o desfecho terminal abre caso humano visível com causa própria",
+        "status": "failed",
+        "ownership": "maintainer accepted update of source-text guard; test unchanged from base"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "lib/agent-engine/agent/lead-state-operation.test.ts",
+      "last_run": "unit",
+      "total": 15,
+      "passed": 15,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-catalog-match.test.ts",
+      "last_run": "unit",
+      "total": 19,
+      "passed": 19,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "last_run": "unit",
+      "total": 52,
+      "passed": 52,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-state-tools.test.ts",
+      "last_run": "unit",
+      "total": 48,
+      "passed": 48,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/agent/previa-desfecho-sem-candidato.test.ts",
+      "last_run": "unit",
+      "total": 22,
+      "passed": 22,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "last_run": "restaurado-veto",
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/edge/crm/move-lead-stage.test.ts",
+      "last_run": "unit",
+      "total": 14,
+      "passed": 14,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "lib/agent-engine/edge/llm/run-model-call.test.ts",
+      "last_run": "unit",
+      "total": 31,
+      "passed": 31,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/agent-stage-sync.test.ts",
+      "last_run": "unit",
+      "total": 24,
+      "passed": 24,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/aviso-do-espelho-aponta-o-negocio.test.ts",
+      "last_run": "unit",
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "last_run": "guardas-finais",
+      "total": 16,
+      "passed": 16,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/entrega-de-capacidade.test.ts",
+      "last_run": "unit",
+      "total": 21,
+      "passed": 21,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/etapa-de-perda-avisa-o-humano.test.ts",
+      "last_run": "unit",
+      "total": 11,
+      "passed": 11,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/leitores-da-descricao-de-midia.test.ts",
+      "last_run": "unit",
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/operador-assistido-operator-turn.test.ts",
+      "last_run": "unit",
+      "total": 16,
+      "passed": 16,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/operador-nao-rascunha-proposta.test.tsx",
+      "last_run": "unit",
+      "total": 7,
+      "passed": 6,
+      "failed": 1,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/ponte-do-agente-passa-o-escopo.test.ts",
+      "last_run": "unit",
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/saida-truncada-nao-vai-parcial.test.ts",
+      "last_run": "guardas-finais",
+      "total": 8,
+      "passed": 7,
+      "failed": 1,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "path": "tests/unit/turno-mudo-pede-correcao.test.ts",
+      "last_run": "unit",
+      "total": 9,
+      "passed": 9,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  ],
+  "security_related_cases": [
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador usa a transcrição do áudio como fala real, sem moldura ou instrução fabricada",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador não atribui derivado sem sucesso (failed) ao cliente, mesmo se restou texto",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador não atribui derivado sem sucesso (skipped) ao cliente, mesmo se restou texto",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador não atribui derivado sem sucesso (pending) ao cliente, mesmo se restou texto",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador não atribui derivado sem sucesso (null) ao cliente, mesmo se restou texto",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador o marcador operacional não vira transcrição citável, inclusive no legado com status ready",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador o marcador operacional não vira transcrição citável, inclusive no legado com status failed",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador o marcador operacional não vira transcrição citável, inclusive no legado com status null",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador preserva legenda real quando a leitura do áudio falhou, sem atribuir o aviso ao cliente",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador não aplica heurística linguística à fala legítima de uma transcrição pronta",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador descarta a descrição visual; preserva somente legenda real: null",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador descarta a descrição visual; preserva somente legenda real: Segue a foto que enviei.",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mídia audio sem fala/legenda não fornece referência autorizadora",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mídia image sem fala/legenda não fornece referência autorizadora",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mantém autoria de 'cliente'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mantém autoria de 'IA'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mantém autoria de 'humano no CRM'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mantém autoria de 'envio em nome de humano'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "projeção da evidência do operador mantém autoria de 'saída sem autor conhecido'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "validação de referências antes da atualização recusa 'ID de outra fonte'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "validação de referências antes da atualização recusa 'citação inventada'",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-evidence.test.ts",
+      "name": "validação de referências antes da atualização qualificação exige referência inbound; o preço enviado pela IA não basta",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-state-tools.test.ts",
+      "name": "a nova escrita não atravessa a fonte nem o humano Assumir depois de montar a mão é relido antes da escrita",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-state-tools.test.ts",
+      "name": "a nova escrita não atravessa a fonte nem o humano fronteira vencida impede a operação compartilhada",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/operator-state-tools.test.ts",
+      "name": "resultado real e autoridade da atualização canônica Assumir após a montagem fica registrado como recusa, sem efeito",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo silêncio explícito encerra no primeiro passo com parada após envio off, sem escritas",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo silêncio explícito encerra no primeiro passo com parada após envio shadow, sem escritas",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo texto solto do provedor retorna sem lançar e é omissão, não silêncio nem envio",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo consulta na primeira etapa não exige ferramenta depois, nem declara uma resposta que não saiu",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo tentativa vetada dentro da correção impede declarar silêncio",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo declaração e envio vetado no mesmo passo não abafam a tentativa paralela",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "decisão explícita da correção do turno mudo motivo livre é recusado pelo schema, sem registrar texto arbitrário",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "omissão da correção respeita os controles de silêncio ausência de envio e decisão, sem tentativa anterior, é falha mensurável",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "omissão da correção respeita os controles de silêncio #2938/#4665: veto anterior e silêncio normal na correção não é omissão",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "omissão da correção respeita os controles de silêncio resposta entregue não é omissão",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "omissão da correção respeita os controles de silêncio candidato da prévia não é omissão",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/agent/turno-mudo.test.ts",
+      "name": "omissão da correção respeita os controles de silêncio decisão explícita não é omissão",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/edge/llm/run-model-call.test.ts",
+      "name": "o seam mantém a decisão de ferramenta compatível com o provedor generateText não força toolChoice nem prepareStep no turno ou fechamento",
+      "status": "passed"
+    },
+    {
+      "path": "lib/agent-engine/edge/llm/run-model-call.test.ts",
+      "name": "o seam mantém a decisão de ferramenta compatível com o provedor streamText conserva o mesmo contrato sem exigir ferramenta",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "recuperação limitada do turno mudo (preservada) a correção é pedida sob as condições do pedido e o valor é capturado ANTES de rodar",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "recuperação limitada do turno mudo (preservada) a correção continua UMA só — um único runModelCall, steps limitados",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "o pedido humano (#3281) ocupa a vaga da correção — não é um passo a mais teto da região correção→decisão: UMA chamada de modelo, nunca duas",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "decisão terminal: DEPOIS da correção, com os flags re-avaliados a ordem é: pedir correção → executar → medir a falha → decidir o desfecho",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "decisão terminal: DEPOIS da correção, com os flags re-avaliados os sinais de falha da correção: truncada (length), tentou enviar, teto de passos",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "decisão terminal: DEPOIS da correção, com os flags re-avaliados silêncio sem razão legítima: nada despachado, primeira passada, sem veto irrevogável",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "decisão terminal: DEPOIS da correção, com os flags re-avaliados isenta silêncio legítimo: descartado, handoff da equipe e teto de pacing",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "decisão terminal: DEPOIS da correção, com os flags re-avaliados só escala com sinal de FALHA — nunca por ter corrigido",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "desfecho distinto, caso humano único, nunca duplica causa vira código próprio: truncada ≠ correção truncada (truncamento preservado)",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "desfecho distinto, caso humano único, nunca duplica caso com `kind` de TIPOS_DE_CASO e copy em português simples (sem código de máquina)",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "desfecho distinto, caso humano único, nunca duplica casesEnabled gateia o caso — mesma régua dos fail-safes clínico e de promessa",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "desfecho distinto, caso humano único, nunca duplica um caso por turno: `caso.ok` gateia o move do funil e a falha fica visível",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "desfecho distinto, caso humano único, nunca duplica o bloco terminal não despacha nada — nunca duplica mensagem nem re-tenta envio",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "autoridade antes do efeito terminal revalida o claim antes do log e dos catches de caso/aviso",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "contrato explícito só na recuperação a ferramenta de silêncio pertence à correção, sem forçar o provedor",
+      "status": "passed"
+    },
+    {
+      "path": "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "name": "contrato explícito só na recuperação provider sem decisão entra na falha existente, sem reenviar texto solto",
+      "status": "passed"
+    }
+  ],
+  "sources_sha256": {
+    ".github/workflows/ci.yml": "8efa30edccb69c876c588ba14219b24d9f5da68eebd6e3b80866333cf2423f22",
+    "lib/agent-engine/agent/desfecho-da-previa.ts": "fe9f51c724ca6fb8d49dd411eae69672203740238f5beddbe136443864131663",
+    "lib/agent-engine/agent/entrega-de-capacidade.ts": "4b5663c350464f74eebed736b4003c9bda3f6029f6b3a099b99669ace0335c32",
+    "lib/agent-engine/agent/inbound-turn.ts": "eba07585350e724d0df90e51c59c0668d39f1348c0d902399a276fcb84f23030",
+    "lib/agent-engine/agent/lead-state-operation.test.ts": "2133485c8ced0e1eb07a5ec9737ac675a17ac80eb77d1511593034275580aac0",
+    "lib/agent-engine/agent/lead-state-operation.ts": "8d923d839a8bbf2865ea57dcfbfc6c486b2087cd942adf3b1de1863c84283c06",
+    "lib/agent-engine/agent/operator-catalog-match.test.ts": "009eb38116ca9db91cc6b54d1bd9c8cc3ed366c4ce27c5ff55cef39cb238db18",
+    "lib/agent-engine/agent/operator-catalog-match.ts": "9fbc9c065c9b318422df42617519e548cab961e7cb8643e4fbf3126cacce5776",
+    "lib/agent-engine/agent/operator-evidence.test.ts": "d3afccd4f1de10589abd6788c3f2ae770c3397c7956d6bedcda25e716b75faf0",
+    "lib/agent-engine/agent/operator-evidence.ts": "e7652e2fcbd38a50d954c2113edb8cfe5980213bd494cd0e545dab6153ab6546",
+    "lib/agent-engine/agent/operator-state-tools.test.ts": "463b23223e86c8538ba67bb2f716f93db6f8fc12d42b18df45e0db6a958a56f2",
+    "lib/agent-engine/agent/operator-state-tools.ts": "611e92a5fda264ae75b75905fadaf6fcf8b39a9c136fa0299c57fd26e38a4c48",
+    "lib/agent-engine/agent/operator-turn.ts": "4ee0adda3535492bae9f93fea5782e09477e69cca0001affee08c2c23f46cf11",
+    "lib/agent-engine/agent/previa-desfecho-sem-candidato.test.ts": "64c0723c16b121f4c9a416b43042529024b290f368cb5c1aa789194252d4eff9",
+    "lib/agent-engine/agent/traco-do-turno.ts": "30dcfb965629f6371cd521eef83b4d38ff6d4c7c02f1bc869aae1182bbc9c481",
+    "lib/agent-engine/agent/turno-mudo.test.ts": "fa92a6bb202e2f2d9ef2d1aaa584fc3c4edc094c0e3c6c23dc72c4d6d818cc76",
+    "lib/agent-engine/agent/turno-mudo.ts": "48ed40f417a30bb55bdcef055626fe4f4abab63a34f455141989aed674210c4d",
+    "lib/agent-engine/db/repository.ts": "71a385b4654eee1ff0479e541ac0c6636b646d88f57bd27fb7204a3daa6bc7e7",
+    "lib/agent-engine/edge/crm/move-lead-stage.test.ts": "88b7e3d974a52cdd5b7aca46311bb759591ecd9d4013548643884fe1877ebd89",
+    "lib/agent-engine/edge/crm/move-lead-stage.ts": "12d7f4f3143fd6bf493045f3beef42992cc907adb71e57951a82ed236079449e",
+    "lib/agent-engine/edge/llm/run-model-call.test.ts": "8d3c0aa3e4b06a1ccd6c7f6aae13c45872c298a43633adf8f61866c1fa5fe04a",
+    "lib/agent-engine/edge/llm/run-model-call.ts": "b34da4ea7cd28bf635254a5c7043fe14a1ecb1ce3a34b01c25f3bbc81f1955e9",
+    "lib/i18n/avisos-da-central.ts": "b1381e258aa696f5a9b1a57dd1e98ba2b9de4ff9e5f04b4b81940212e40f2ac6",
+    "lib/leads/agent-stage-sync.ts": "2be4e313b6d99dac77d215acf1f9a00d448c580f4a77d02a9768e11991515a6c",
+    "lib/mcp/tools/ferramentas-do-harness.ts": "ea3d9e5d6ea7bdf5a33cf6b14a59b07b9128088adf375a884a47a38c9a13e25c",
+    "lib/messaging/media/leitura-adiada.ts": "d43c1579cda62f1bd6adfdde47699bb3cb903935e7cc5f0775010bb36ae8a542",
+    "tests/unit/agent-stage-sync.test.ts": "2e894e8ea1b9e8f363e764c594639c4c78a9bbeae15d7b6bf4932fe1beed16fa",
+    "tests/unit/aviso-do-espelho-aponta-o-negocio.test.ts": "80168a9ce3c509625ad90efef0380b499f061c4f9cee19e79fb7369f58e49b88",
+    "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts": "8884b1d62f07ced0c134a814b93222fbc7774936c301f7ebbb7f6838e5ec90ca",
+    "tests/unit/entrega-de-capacidade.test.ts": "bc566da47ca588101b0fd5b9d2de304b9108fc04dab79dbb0ad306893bcbe670",
+    "tests/unit/etapa-de-perda-avisa-o-humano.test.ts": "348f11962dc70a53b86018d90991d10d2c95050d41139f887c396fe6cc800992",
+    "tests/unit/leitores-da-descricao-de-midia.test.ts": "f765fea464d7fa9c591d502d8639bc182d3cc7706ecc589334aa818023883682",
+    "tests/unit/operador-assistido-operator-turn.test.ts": "952264adb576b8ff5af32c8b4d247b8b27e29fd57d79c800e1e5626a1fc61306",
+    "tests/unit/operador-nao-rascunha-proposta.test.tsx": "0ef2fd62f3c286ea78350040742a40f8a07af5c9fb284a0b54c610f9dd703b3a",
+    "tests/unit/ponte-do-agente-passa-o-escopo.test.ts": "3a76360e6dccca62ded9a4ba4547bb6824a5e129bbe8e1170dc6e79a7e3e78f1",
+    "tests/unit/saida-truncada-nao-vai-parcial.test.ts": "004e0fce249edd8452af3ea03615637a47906d20da938e0ae06c77e16a55841b",
+    "tests/unit/turno-mudo-pede-correcao.test.ts": "82ec2eafcf670ce22f77dde926a0e6ab98f01f1ece79f6b65c45e6cabae81148",
+    "tsconfig.json": "143ff4431efca97b486b1c64d1de1fc674e74db976336fa84bda597cc679bd89",
+    "tsconfig.typecheck.json": "7482e5c3dc7c316f1be7f927c9cc171b4db4c8435d2ab503040e7a2c13917e31",
+    "types/public-env.d.ts": "a87cc810621b48a48f1dff426b1379ca74ac472be67e1e67cf7c6ce274b61538",
+    "vitest.config.ts": "288217743b1acdf03e702c85cd35094cde390342af50b225dfdcaafea4de5834"
+  },
+  "hash_note": "Hashes identify the measured code snapshot, not coverage of every branch. The SQL fixtures are listed separately as not executed. Evidence artifacts and their containing documentation commit are excluded to avoid circular references.",
+  "lint": {
+    "command": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "eslint",
+      "lib/agent-engine/agent/desfecho-da-previa.ts",
+      "lib/agent-engine/agent/entrega-de-capacidade.ts",
+      "lib/agent-engine/agent/inbound-turn.ts",
+      "lib/agent-engine/agent/lead-state-operation.test.ts",
+      "lib/agent-engine/agent/lead-state-operation.ts",
+      "lib/agent-engine/agent/operator-catalog-match.test.ts",
+      "lib/agent-engine/agent/operator-catalog-match.ts",
+      "lib/agent-engine/agent/operator-evidence.test.ts",
+      "lib/agent-engine/agent/operator-evidence.ts",
+      "lib/agent-engine/agent/operator-state-tools.test.ts",
+      "lib/agent-engine/agent/operator-state-tools.ts",
+      "lib/agent-engine/agent/operator-turn.ts",
+      "lib/agent-engine/agent/previa-desfecho-sem-candidato.test.ts",
+      "lib/agent-engine/agent/turno-mudo.test.ts",
+      "lib/agent-engine/agent/turno-mudo.ts",
+      "lib/agent-engine/db/repository.ts",
+      "lib/agent-engine/edge/crm/move-lead-stage.test.ts",
+      "lib/agent-engine/edge/crm/move-lead-stage.ts",
+      "lib/agent-engine/edge/llm/run-model-call.test.ts",
+      "lib/i18n/avisos-da-central.ts",
+      "lib/leads/agent-stage-sync.ts",
+      "lib/mcp/tools/ferramentas-do-harness.ts",
+      "lib/messaging/media/leitura-adiada.ts",
+      "tests/invariants/turno-mudo-pede-uma-correcao.test.ts",
+      "tests/unit/agent-stage-sync.test.ts",
+      "tests/unit/aviso-do-espelho-aponta-o-negocio.test.ts",
+      "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+      "tests/unit/entrega-de-capacidade.test.ts",
+      "tests/unit/etapa-de-perda-avisa-o-humano.test.ts",
+      "tests/unit/operador-assistido-operator-turn.test.ts",
+      "tests/unit/ponte-do-agente-passa-o-escopo.test.ts",
+      "tests/unit/turno-mudo-pede-correcao.test.ts"
+    ],
+    "exit_code": 0,
+    "errors": 0,
+    "warnings": [
+      {
+        "path": "lib/agent-engine/agent/inbound-turn.ts",
+        "line": 1963,
+        "column": 18,
+        "rule": "@typescript-eslint/consistent-type-imports"
+      },
+      {
+        "path": "tests/unit/agent-stage-sync.test.ts",
+        "line": 18,
+        "column": 25,
+        "rule": "@typescript-eslint/consistent-type-imports"
+      }
+    ],
+    "followup": {
+      "command": [
+        "corepack",
+        "pnpm",
+        "exec",
+        "eslint",
+        "lib/agent-engine/agent/inbound-turn.ts",
+        "tests/invariants/turno-mudo-pede-uma-correcao.test.ts"
+      ],
+      "exit_code": 0
+    }
+  },
+  "focused_typecheck": {
+    "command": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "tsc",
+      "--pretty",
+      "false",
+      "--noEmit",
+      "-p",
+      "<configuracao-temporaria>"
+    ],
+    "config_normalized_to_repo_relative_paths": {
+      "extends": "tsconfig.typecheck.json",
+      "compilerOptions": {
+        "incremental": false,
+        "noEmit": true
+      },
+      "include": [
+        "lib/agent-engine/agent/inbound-turn.ts",
+        "lib/agent-engine/agent/turno-mudo.test.ts",
+        "lib/agent-engine/agent/turno-mudo.ts",
+        "lib/agent-engine/edge/llm/run-model-call.test.ts",
+        "lib/agent-engine/edge/llm/run-model-call.ts",
+        "lib/messaging/media/leitura-adiada.ts",
+        "tests/invariants/turno-mudo-pede-uma-correcao.test.ts",
+        "tests/unit/correcao-do-turno-mudo-so-escala-com-falha.test.ts",
+        "types/public-env.d.ts"
+      ],
+      "exclude": []
+    },
+    "revised_typescript_files": 8,
+    "supporting_global_type_files": [
+      "types/public-env.d.ts"
+    ],
+    "dependencies": "real project graph; no stub replacement",
+    "attempts": [
+      {
+        "heap_mb": 1024,
+        "exit_code": 1,
+        "outcome": "V8 heap out of memory; no typecheck verdict"
+      },
+      {
+        "heap_mb": 2048,
+        "exit_code": 0,
+        "outcome": "passed; no diagnostics"
+      }
+    ]
+  },
+  "negative_control": {
+    "after_commit": "b0e84875d378e91291e228561d57732b30d1d596",
+    "changed_path": "lib/agent-engine/agent/turno-mudo.ts",
+    "mutation": "Temporarily remove only t.tentativasAntesDaCorrecao === 0 from correcaoTerminouSemDecisao.",
+    "prediction": "Only the #2938/#4665 prior-veto unit case fails; the other eleven pass.",
+    "command": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "--maxWorkers=1",
+      "--reporter=json",
+      "--outputFile=<relatorio-temporario>",
+      "lib/agent-engine/agent/turno-mudo.test.ts"
+    ],
+    "observed": {
+      "exit": 1,
+      "total": 12,
+      "passed": 11,
+      "failed": 1,
+      "failures": [
+        "omissão da correção respeita os controles de silêncio #2938/#4665: veto anterior e silêncio normal na correção não é omissão"
+      ]
+    },
+    "restored": {
+      "exit": 0,
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "failures": []
+    },
+    "sha256_before": "48ed40f417a30bb55bdcef055626fe4f4abab63a34f455141989aed674210c4d",
+    "sha256_after_restore": "48ed40f417a30bb55bdcef055626fe4f4abab63a34f455141989aed674210c4d",
+    "clean_after_restore": true,
+    "counts_added_to_selection": 0
+  },
+  "sql_invariants_not_executed": {
+    "status": "pending canonical CI",
+    "required_postgres_matrix": [
+      15,
+      17
+    ],
+    "harness_dependencies": [
+      "Docker",
+      "pgvector"
+    ],
+    "files": [
+      {
+        "path": "tests/invariants/agent-send-template-turn.test.ts",
+        "sha256": "a28d86c5bdaa015c826ab2a16e287cd7dfdde9dbaac9c04e7e9839ac8e34f047",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/restricao-comercial-no-send-template.test.ts",
+        "sha256": "6c14ccd3a223770af42a47c11f56948579390a4934b633fef15a432bd0608896",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/mcp-previa-composta.test.ts",
+        "sha256": "bbf3f6ccd4d9b31ce013b73b01ba3b9130b52c26771b7b6039dde875e934976f",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/previa-assistida-propoe-sob-pedido.test.ts",
+        "sha256": "12d85ad864a7e95ccdfc37c4e50afaaf2bac04a12ad7d3c472581f510fe9e997",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/parada-apos-envio-final.test.ts",
+        "sha256": "5a9f162a0d7d6d97f3e5d58c6e6c91eac9190f98b656d0b4f6c980396c22320b",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/handoff-avisa-o-lead.test.ts",
+        "sha256": "2854eaa3ba0b0db4f7a0574ce2cb7908d24262a78904a51c67c4f2d72e054963",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/turno-nao-responde-duas-vezes.test.ts",
+        "sha256": "756ed15aa875031c4fe16a8771f0e10baf104ea9714c88661a034ac880249a0c",
+        "executed_locally": false,
+        "included_in_focused_typecheck": false
+      },
+      {
+        "path": "tests/invariants/turno-mudo-pede-uma-correcao.test.ts",
+        "sha256": "bf032aa2e89ade256a930db6c861aa25c1dd578c6ae00d1ef08ee65f9bf12770",
+        "executed_locally": false,
+        "included_in_focused_typecheck": true
+      }
+    ],
+    "new_cases": "Omission without prior attempt with human cases enabled/disabled; Assumir during correction returning no tools in both modes.",
+    "canonical_fixture": "Real service-boundary snapshot, claimJobs, withServiceJob and fn_conversation_assign RPC. Typechecked, not executed against PostgreSQL locally.",
+    "terminal_authority_proof_available_locally": "Executed source-structure assertion verifies guardServiceEffect before log/try/openCase/insertInboxItem. This is not proof of SQL claim revocation."
+  },
+  "limitations": [
+    "Two source-text guard failures remain and are included in the reported nonzero exits.",
+    "No full repository test suite, global typecheck, build or E2E was run for this reviewed tree.",
+    "Unit tests use real SDK/runtime functions with model/database/service doubles where applicable; they do not prove PostgreSQL, RLS, triggers, real channel delivery or remote provider behavior.",
+    "No production deployment or scanner execution. New PR CI results must be assessed independently."
+  ],
+  "maintainer_review_sources": [
+    "https://github.com/melgarafael/DeskcommCRM/pull/5757#issuecomment-7462420929",
+    "https://github.com/melgarafael/DeskcommCRM/pull/5757#issuecomment-7463262955"
+  ]
+}

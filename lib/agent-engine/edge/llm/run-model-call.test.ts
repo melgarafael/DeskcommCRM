@@ -948,3 +948,34 @@ describe("o uso dos passos concluídos sobrevive à falha do laço (#5019)", () 
   });
 });
 
+describe("o seam mantém a decisão de ferramenta compatível com o provedor", () => {
+  it("generateText não força toolChoice nem prepareStep no turno ou fechamento", async () => {
+    for (const purpose of ["agent_turn", "agent_checkpoint"]) {
+      generateTextDuble([], 0);
+      const { pool } = poolDaAnthropic();
+      await runModelCall(
+        pool,
+        { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+        { tenantId: ORG, purpose, messages: [{ role: "user", content: "corrija" }], maxSteps: 6 },
+        { registry: registryDaAnthropic },
+      );
+      const opcoes = vi.mocked(generateText).mock.calls.at(-1)![0];
+      expect(opcoes).not.toHaveProperty("prepareStep");
+      expect(opcoes).not.toHaveProperty("toolChoice");
+    }
+  });
+
+  it("streamText conserva o mesmo contrato sem exigir ferramenta", async () => {
+    streamDuble();
+    const { pool } = poolDaAssinatura();
+    await runModelCall(
+      pool,
+      { openaiApiKey: "chave-openai-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_turn", messages: [{ role: "user", content: "corrija" }], maxSteps: 6 },
+      { registry },
+    );
+    const opcoes = vi.mocked(streamText).mock.calls.at(-1)![0];
+    expect(opcoes).not.toHaveProperty("prepareStep");
+    expect(opcoes).not.toHaveProperty("toolChoice");
+  });
+});

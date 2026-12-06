@@ -122,7 +122,7 @@
       "col": 3,
       "type": "backend",
       "label": "Turno IA",
-      "sublabel": "contexto + RAG · 2 chamadas: resposta + fechamento · kinds: inbound_turn, followup_turn, case_reply_turn",
+      "sublabel": "contexto + RAG · resposta + fechamento · turno mudo: 1 correção, até 6 passos; omissão avaliada sem forçar provedor; veto/silêncio preservado · inbound_turn, followup_turn, case_reply_turn",
       "tag": "runAgentTurn"
     },
     {
@@ -278,7 +278,7 @@
       "col": 5,
       "type": "database",
       "label": "Declaração",
-      "sublabel": "lead_checkpoints.declaracao — ausente ≠ vazia"
+      "sublabel": "lead_checkpoints do job de origem · ausente ≠ vazia · interpretação, não prova"
     },
     {
       "id": "operador",
@@ -286,7 +286,7 @@
       "col": 5,
       "type": "backend",
       "label": "Operador",
-      "sublabel": "sem send_message no toolset · kind: operator_turn",
+      "sublabel": "sem send_message · fonte conferida · update_lead_state compartilhado · kind: operator_turn",
       "tag": "operator_turn"
     },
     {
@@ -403,6 +403,24 @@
       "type": "screen",
       "label": "Execuções e prévia",
       "sublabel": "conteudo_bloqueado; revisão pelo operador"
+    },
+    {
+      "id": "fontesOperador",
+      "lane": "contrato",
+      "col": 3,
+      "type": "backend",
+      "label": "Fontes do Operador",
+      "sublabel": "checkpoint exato · autoria · mensagens até o corte · funil autorizado",
+      "tag": "loadOperatorEvidence"
+    },
+    {
+      "id": "estadoCanonico",
+      "lane": "operacao",
+      "col": 3,
+      "type": "database",
+      "label": "Estado canônico",
+      "sublabel": "lead_state + transitions · FSM · espelho só com transição",
+      "tag": "applyLeadStateUpdateAndMirror"
     }
   ],
   "edges": [
@@ -642,7 +660,7 @@
       "id": "stagehint-turn",
       "from": "stagehint",
       "to": "turn",
-      "label": "o card anda para a etapa escolhida (mirrorLeadStageToCrm)",
+      "label": "mapeamento consultado pelo espelho somente após transição canônica válida",
       "variant": "dashed",
       "fromSide": "right",
       "toSide": "right",
@@ -685,7 +703,7 @@
       "id": "declaracao-operador",
       "from": "declaracao",
       "to": "operador",
-      "label": "ausente OU vazia decide se há chamada de modelo (lida pela chave do turno)",
+      "label": "ausente ≠ vazia decide chamada · leitura pelo origin_job_id, não pelo último checkpoint do contato",
       "fromSide": "bottom",
       "toSide": "top",
       "route": "drop",
@@ -720,7 +738,7 @@
       "id": "handoff-operador",
       "from": "handoff",
       "to": "operador",
-      "label": "lead com pessoa: o Operador não mexe",
+      "label": "Assumir bloqueia o turno e é relido antes da escrita nativa",
       "variant": "security",
       "fromSide": "right",
       "toSide": "right",
@@ -918,6 +936,80 @@
       "from": "bloqueioProvedor",
       "to": "execucoesFalhas",
       "label": "llm_calls e mensagem sanitizada no teste"
+    },
+    {
+      "id": "declaracao-fontes-operador",
+      "from": "declaracao",
+      "to": "fontesOperador",
+      "label": "checkpoint do job fixa fronteira e corte",
+      "variant": "dashed"
+    },
+    {
+      "id": "ingest-fontes-operador",
+      "from": "ingest",
+      "to": "fontesOperador",
+      "label": "mensagens do atendimento; ASR real e autoria",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "route": "drop"
+    },
+    {
+      "id": "stagehint-fontes-operador",
+      "from": "stagehint",
+      "to": "fontesOperador",
+      "label": "etapas não arquivadas do pipeline autorizado",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "route": "drop"
+    },
+    {
+      "id": "fontes-operador-operador",
+      "from": "fontesOperador",
+      "to": "operador",
+      "label": "referências conferíveis; origem não prova semântica",
+      "fromSide": "right",
+      "toSide": "left",
+      "route": "drop"
+    },
+    {
+      "id": "turn-estado-canonico",
+      "from": "turn",
+      "to": "estadoCanonico",
+      "label": "executor canônico compartilhado",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "left",
+      "route": "return-left"
+    },
+    {
+      "id": "operador-estado-canonico",
+      "from": "operador",
+      "to": "estadoCanonico",
+      "label": "evidência + mapeamento + guardas → mesma FSM",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "estado-canonico-operador",
+      "from": "estadoCanonico",
+      "to": "operador",
+      "label": "estado atual e próximos passos no briefing",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "route": "drop"
+    },
+    {
+      "id": "estado-canonico-inbox",
+      "from": "estadoCanonico",
+      "to": "inbox",
+      "label": "recusa do espelho: política existente de avisos",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "route": "drop"
     }
   ],
   "cards": [
@@ -970,7 +1062,8 @@
         "Turno 1 (Conversador): responde ao cliente e, no fechamento, DECLARA o que entendeu — duas chamadas de modelo, purpose 'agent_turn' (ou 'followup_turn' quando o job é um follow-up — ponto próprio, com modelo escolhível no painel de provedores; sem escolha, o da versão publicada) e 'checkpoint' (três quando o fechamento volta fora do contrato: uma correção só do fechamento, antes de a fila repetir o turno — fecharOTurno; e, se quem recusou de novo foi o modelo do ponto (binding de 'checkpoint'), uma 4ª chamada no modelo do agente, origem 'reserva_de_formato')",
         "Turno 2 (Operador): job próprio na fila, purpose 'operator_turn', modelo e capacidades próprios — roda DEPOIS do envio, o lead nunca espera o CRM",
         "O disparo é do RUNTIME, não do modelo: o Conversador nunca chama o Operador — se chamasse, o turno em que ele 'não achasse necessário' seria um lead parado em silêncio. Mas NÃO é incondicional: o job nasce depois de o checkpoint existir e SÓ com o papel ligado (decidirSeEnfileiraOperador), porque enfileirar com o papel desligado gastava fila e a vaga do lead para escrever uma linha de log",
-        "A declaração ausente e a declaração vazia NÃO se confundem: vazia poupa a 2ª chamada; ausente a EXIGE, porque ausente significa que ninguém avaliou"
+        "A declaração ausente e a declaração vazia NÃO se confundem: vazia poupa a 2ª chamada; ausente a EXIGE, porque ausente significa que ninguém avaliou",
+        "Para atualizar estado, o Operador lê mensagens do job de origem e o estado canônico atual. A declaração sozinha não autoriza escrita: referências, mapeamento, FSM e posse humana são conferidos; correção sem transição não reposiciona o card."
       ]
     },
     {
