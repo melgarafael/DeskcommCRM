@@ -948,3 +948,54 @@ describe("o uso dos passos concluídos sobrevive à falha do laço (#5019)", () 
   });
 });
 
+describe("a correção exige ferramenta só no primeiro passo", () => {
+  it("generateText recebe required no passo zero e volta ao padrão depois", async () => {
+    generateTextDuble([], 0);
+    const { pool } = poolDaAnthropic();
+    await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_turn", messages: [{ role: "user", content: "corrija" }], firstStepToolChoice: "required", maxSteps: 6 },
+      { registry: registryDaAnthropic },
+    );
+    const opcoes = vi.mocked(generateText).mock.calls.at(-1)![0];
+    expect(opcoes.toolChoice).toBeUndefined();
+    expect(opcoes.prepareStep).toBeTypeOf("function");
+    const preparar = opcoes.prepareStep!;
+    expect(await preparar({ stepNumber: 0 } as never)).toEqual({ toolChoice: "required" });
+    expect(await preparar({ stepNumber: 1 } as never)).toBeUndefined();
+    expect(await preparar({ stepNumber: 5 } as never)).toBeUndefined();
+  });
+
+  it("streamText recebe o mesmo contrato apenas no passo zero", async () => {
+    streamDuble();
+    const { pool } = poolDaAssinatura();
+    await runModelCall(
+      pool,
+      { openaiApiKey: "chave-openai-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_turn", messages: [{ role: "user", content: "corrija" }], firstStepToolChoice: "required", maxSteps: 6 },
+      { registry },
+    );
+    const opcoes = vi.mocked(streamText).mock.calls.at(-1)![0];
+    expect(opcoes.toolChoice).toBeUndefined();
+    expect(opcoes.prepareStep).toBeTypeOf("function");
+    expect(await opcoes.prepareStep!({ stepNumber: 0 } as never)).toEqual({ toolChoice: "required" });
+    expect(await opcoes.prepareStep!({ stepNumber: 1 } as never)).toBeUndefined();
+  });
+
+  it("turno normal e fechamento não ganham prepareStep nem toolChoice", async () => {
+    for (const purpose of ["agent_turn", "agent_checkpoint"]) {
+      generateTextDuble([], 0);
+      const { pool } = poolDaAnthropic();
+      await runModelCall(
+        pool,
+        { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+        { tenantId: ORG, purpose, messages: [{ role: "user", content: "normal" }], maxSteps: 6 },
+        { registry: registryDaAnthropic },
+      );
+      const opcoes = vi.mocked(generateText).mock.calls.at(-1)![0];
+      expect(opcoes).not.toHaveProperty("prepareStep");
+      expect(opcoes).not.toHaveProperty("toolChoice");
+    }
+  });
+});

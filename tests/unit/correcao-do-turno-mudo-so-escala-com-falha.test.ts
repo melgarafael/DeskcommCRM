@@ -3,9 +3,8 @@
  * deliberado (#2938).
  *
  * O defeito que este gate cobre: o CORRECAO_DO_TURNO_MUDO autoriza o modelo a
- * responder "nada a dizer", então um turno que termina em silêncio mesmo com a
- * correção rodada NÃO é defeito — e era exatamente isso que um caso humano
- * falso-positive marcava para o time. O desfecho terminal passou a exigir um
+ * declarar que não há nada a dizer. Essa declaração explícita não é defeito;
+ * omitir as ferramentas novamente, porém, não comprova uma decisão de silêncio. O desfecho terminal passou a exigir um
  * sinal de falha: a saída truncada (length), a correção que TAMBÉM terminou
  * truncada, a correção que TENTOU enviar e nada saiu, ou a correção que gastou
  * o teto de passos sem responder. Erro da chamada de correção propaga e o job
@@ -178,15 +177,15 @@ describe("decisão terminal: DEPOIS da correção, com os flags re-avaliados", (
   it("os sinais de falha da correção: truncada (length), tentou enviar, teto de passos", () => {
     const bloco = blocoCorrecao();
     expect(bloco).toContain("correcaoTruncou = correcao.result.finishReason === 'length';");
-    // "Tentou" é medido SÓ dentro da correção: as tentativas da primeira chamada
-    // já pediram a correção, e contá-las de novo escalaria o silêncio escolhido.
+    // "Tentou" identifica o veto dentro da correção. Tentativa anterior também
+    // impede finish_without_reply; sem envio nem decisão válida, há outra falha.
     const antes = bloco.indexOf("const tentativasAntesDaCorrecao = tentativasDeEnvio;");
     const chamada = bloco.indexOf("await runModelCall(");
     const depois = bloco.indexOf("correcaoTentouEnviar = tentativasDeEnvio > tentativasAntesDaCorrecao;");
     expect(antes).toBeGreaterThan(-1);
     expect(antes).toBeLessThan(chamada);
     expect(depois).toBeGreaterThan(chamada);
-    expect(bloco).toContain("tetoNaCorrecao = tetoDePassosAtingido({");
+    expect(bloco).toContain("tetoNaCorrecao = !silencioDeclarado && tetoDePassosAtingido({");
   });
 
   it("silêncio sem razão legítima: nada despachado, primeira passada, sem veto irrevogável", () => {
@@ -207,12 +206,13 @@ describe("decisão terminal: DEPOIS da correção, com os flags re-avaliados", (
     expect(bloco).toContain("!turnoDescartado");
     expect(bloco).toContain("!passouParaAEquipe");
     expect(bloco).toContain("!capDeEnvioAtingido()");
+    expect(bloco).toContain("(!silencioDeclarado || saidaTruncada || correcaoTruncou)");
   });
 
   it("só escala com sinal de FALHA — nunca por ter corrigido", () => {
     const bloco = blocoTerminal();
     expect(bloco).toContain(
-      "if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao)) {",
+      "if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao || correcaoSemDesfecho)) {",
     );
     // O gatilho antigo — correção apenas PEDIDA — é exatamente o regresso que
     // fazia silêncio deliberado abrir caso à toa.
@@ -229,9 +229,10 @@ describe("desfecho distinto, caso humano único, nunca duplica", () => {
     expect(bloco).toContain("? 'output_truncated_recovered_failed'");
     expect(bloco).toContain("? 'correction_truncated_failed'");
     expect(bloco).toContain("? 'correction_send_blocked_failed'");
-    expect(bloco).toContain(": 'correction_step_cap_failed';");
+    expect(bloco).toContain("? 'correction_step_cap_failed'");
+    expect(bloco).toContain(": 'correction_no_decision_failed';");
     // Cada causa tem o seu "Por que a IA travou" na tela do time.
-    for (const c of ["output_truncated_recovered_failed", "correction_truncated_failed", "correction_send_blocked_failed", "correction_step_cap_failed"]) {
+    for (const c of ["output_truncated_recovered_failed", "correction_truncated_failed", "correction_send_blocked_failed", "correction_step_cap_failed", "correction_no_decision_failed"]) {
       expect(bloco).toContain(`${c}:\n`);
     }
     // O mesmo mecanismo suportado de caso humano, com a causa no snapshot.
@@ -278,5 +279,31 @@ describe("desfecho distinto, caso humano único, nunca duplica", () => {
     expect(bloco).not.toContain("await runModelCall(");
     expect(bloco).not.toContain("runBeforeSend");
     expect(bloco).not.toContain("sendTurnMessage");
+  });
+});
+
+
+describe("contrato explícito só na recuperação", () => {
+  it("a ferramenta de silêncio e required pertencem apenas à correção", () => {
+    const bloco = blocoCorrecao();
+    expect(bloco).toContain("tools: ferramentasDaCorrecao");
+    expect(bloco).toContain("...envolverFerramentasComTraco(");
+    expect(bloco).toContain("{ finish_without_reply: encerramentoSemResposta.ferramenta }");
+    expect(bloco).toContain("input.tracoDoTurno?.coletor");
+    expect(bloco).toContain("firstStepToolChoice: 'required'");
+    expect(turno.split("firstStepToolChoice: 'required'").length - 1).toBe(1);
+    expect(bloco).toContain("encerramentoSemResposta.declarado() ||");
+    expect(bloco).toContain("paradaDoLaco.pararQuando?.(estado)");
+    expect(bloco).toContain("criarEncerramentoSemResposta(() => tentativasDeEnvio)");
+  });
+
+  it("provider sem decisão entra na falha existente, sem reenviar texto solto", () => {
+    const bloco = blocoCorrecao();
+    expect(bloco).toContain("silencioDeclarado = encerramentoSemResposta.declarado();");
+    expect(bloco).toContain("correcaoSemDesfecho = outcomes.length === 0");
+    expect(bloco).toContain("(preview?.result.candidates.length ?? 0) === 0 && !silencioDeclarado");
+    expect(blocoTerminal()).toContain("correction_no_decision_failed");
+    expect(blocoTerminal()).not.toContain("await runModelCall(");
+    expect(blocoTerminal()).not.toContain("sendTurnMessage");
   });
 });

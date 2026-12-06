@@ -132,10 +132,22 @@ describe("o aviso gravado referencia o negócio", () => {
 describe("a fiação no turno do agente", () => {
   it("o turno passa o negócio do espelho ao aviso, e não o `leadId` (contact_id)", () => {
     const fonte = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
-    const i = fonte.indexOf("await abreAvisoDoEspelhoRecusado(pool, tenantId, {");
+    const inicio = fonte.indexOf("update_lead_state: tool({");
+    const fim = fonte.indexOf("// F3-11:", inicio);
+    expect(inicio).toBeGreaterThan(-1);
+    expect(fim).toBeGreaterThan(inicio);
+    expect(fonte.slice(inicio, fim)).toMatch(/await applyLeadStateUpdateAndMirror\(\s*pool,\s*deps\.crmCfg,\s*\{ tenantId, leadId, jobId: liveJob\(\)\.id \},/);
+
+    const operacao = readFileSync(
+      join(process.cwd(), "lib/agent-engine/agent/lead-state-operation.ts"),
+      "utf8",
+    );
+    const i = operacao.indexOf("await abreAvisoDoEspelhoRecusado(db, ids.tenantId, {");
     expect(i).toBeGreaterThan(-1);
-    const chamada = fonte.slice(i, fonte.indexOf("});", i));
+    const chamada = operacao.slice(i, operacao.indexOf("});", i));
+    expect(chamada).toMatch(/mirror\.negocioId !== undefined \? \{ negocioId: mirror\.negocioId \} : \{\}/);
     expect(chamada).toMatch(/negocioId: mirror\.negocioId/);
     expect(chamada).not.toMatch(/^\s*leadId,?\s*$/m);
+    expect(chamada).not.toMatch(/negocioId:\s*(?:ids\.)?(?:leadId|contactId)\b/);
   });
 });

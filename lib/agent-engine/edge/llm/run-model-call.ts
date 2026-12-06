@@ -334,6 +334,8 @@ export interface RunModelCallInput {
   system?: string;
   messages: ModelMessage[];
   tools?: ToolSet;
+  /** Exige uma decisão por ferramenta só na primeira etapa da correção do turno. */
+  firstStepToolChoice?: 'required';
   /**
    * Override do modelo default da org — é como classificador/compaction usam um
    * modelo pequeno pela MESMA camada. Sujeito a enabled_models quando a lista
@@ -1332,6 +1334,12 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       tools: guardServiceTools(prefix.tools),
       // Prompt antigo que chama a ferramenta do catálogo coberta pela nativa: vai para a nativa.
       repairToolCall: chamadaPeloNomeDoCatalogo,
+      // A exigência vale só para iniciar a recuperação. Depois de uma ferramenta,
+      // o modelo volta ao padrão do SDK e pode encerrar normalmente.
+      ...(input.firstStepToolChoice === 'required'
+        ? { prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+            stepNumber === 0 ? { toolChoice: 'required' as const } : undefined }
+        : {}),
       stopWhen:
         input.maxSteps === undefined
           ? undefined

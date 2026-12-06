@@ -23,7 +23,8 @@ import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
  *
  * #2938 — CASO HUMANO SÓ COM SINAL DE FALHA (decisão (b) do mantenedor): o
  * CORRECAO_DO_TURNO_MUDO autoriza o modelo a escolher o silêncio ("nada a
- * dizer"), então silêncio deliberado NÃO abre caso humano; abre quando a
+ * dizer") com finish_without_reply, então silêncio deliberado NÃO abre caso humano;
+ * a omissão da ferramenta é falha de correção, inclusive com stop normal. Abre quando a
  * SAÍDA veio truncada (length), quando a PRÓPRIA correção também truncou, ou
  * quando a correção TENTOU responder e a cadeia barrou de novo.
  * Esses três cenários rodam numa sessão com agente publicado e
@@ -96,9 +97,13 @@ const enviar = (body: string) => ({
   usage: USO,
   warnings: [],
 });
+const naoResponder = () => ({
+  ...enviar(""),
+  content: [{ type: "tool-call" as const, toolCallId: "silencio", toolName: "finish_without_reply", input: JSON.stringify({ reason: "acknowledgement_only" }) }],
+});
 /** Resposta cortada no teto de tokens — o seam devolve `finishReason: 'length'`. */
-const cortado = (t: string) => ({
-  content: [{ type: "text" as const, text: t }],
+const cortado = (t: string, comDeclaracao = false) => ({
+  content: comDeclaracao ? naoResponder().content : [{ type: "text" as const, text: t }],
   finishReason: { unified: "length" as const, raw: undefined },
   usage: USO,
   warnings: [],
@@ -110,11 +115,13 @@ type Resposta = ReturnType<typeof texto> | ReturnType<typeof enviar> | ReturnTyp
 /** Roteiro por chamada; guarda o prompt de cada uma para conferir a correção. */
 function modelo(roteiro: Resposta[]) {
   const prompts: string[] = [];
-  const fake = async (options: { prompt: unknown }) => {
+  const escolhas: unknown[] = [];
+  const fake = async (options: { prompt: unknown; toolChoice?: unknown }) => {
     prompts.push(JSON.stringify(options.prompt));
+    escolhas.push(options.toolChoice);
     return roteiro[prompts.length - 1] ?? texto(FECHAMENTO);
   };
-  return { fake, prompts };
+  return { fake, prompts, escolhas };
 }
 
 async function turno(
@@ -339,7 +346,7 @@ afterAll(async () => {
 
 describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
   it("⭐ texto solto: a 2ª chamada leva a correção e a resposta SAI para o cliente", async () => {
-    const { fake, prompts } = modelo([
+    const { fake, prompts, escolhas } = modelo([
       texto("¿Me pasás tu apellido completo?"), // o caso medido: pergunta fora de send_message
       enviar("¿Me pasás tu apellido completo? 😊"), // a correção
       texto("listo"),
@@ -351,6 +358,9 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     ]);
     expect(prompts[1], "a 2ª chamada não levou o pedido de correção").toContain(MARCA_DA_CORRECAO);
     expect(prompts[0]).not.toContain(MARCA_DA_CORRECAO);
+    expect(escolhas[0]).toEqual({ type: "auto" });
+    expect(escolhas[1]).toEqual({ type: "required" });
+    expect(escolhas[2]).toEqual({ type: "auto" });
   });
 
   it("controle: o turno que já enviou não recebe correção nem chamada a mais", async () => {
@@ -363,14 +373,15 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(prompts.some((p) => p.includes(MARCA_DA_CORRECAO))).toBe(false);
   });
 
-  it("o silêncio que insiste recebe UMA correção — nunca um laço", async () => {
-    const { fake, prompts } = modelo([texto("(nada a dizer)"), texto("(continuo sem nada a dizer)")]);
-    await turno(fake);
+  it("provider que ignora required recebe UMA correção e falha explicitamente — nunca um laço", async () => {
+    const { fake, prompts, escolhas } = modelo([texto("(nada a dizer)"), texto("(continuo sem nada a dizer)")]);
+    await expect(turno(fake)).rejects.toMatchObject({ name: "AI_ToolChoiceViolationError" });
 
     expect(enviados).toEqual([]);
-    // turno + UMA correção + fechamento.
-    expect(prompts).toHaveLength(3);
+    // turno + UMA correção; erro segue a falha já existente da chamada, sem fechamento.
+    expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
+    expect(escolhas[1]).toEqual({ type: "required" });
   });
 
   it("⭐ veto + texto solto: tentativa vetada, nada entregue, a correção recupera", async () => {
@@ -431,7 +442,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
   it("⭐ silêncio deliberado NÃO abre caso humano (#2938)", async () => {
     // Mantenedor: o modelo escolheu não responder (autorizado pela correção) —
     // isso é resposta, não defeito. Antes disto o caso abria à toa.
-    const { fake } = modelo([texto("(nada a dizer)"), texto("(decidi não responder)")]);
+    const { fake } = modelo([texto("(nada a dizer)"), naoResponder()]);
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_CASOS, conversa });
 
@@ -445,7 +456,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
   it("⭐ saída truncada (length) sem envio abre caso para o time", async () => {
     // Mantenedor: a 1ª chamada cortou no teto de tokens, a correção tentou e
     // nada saiu → sinal de falha → UM caso humano.
-    const { fake } = modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]);
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_CASOS, conversa });
 
@@ -453,10 +464,18 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(await contarCasos(conversa), "truncamento sem envio não virou caso").toBe(1);
   });
 
+  it("declaração de silêncio não apaga length já detectado no turno", async () => {
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
+    const conversa = crypto.randomUUID();
+    await turno(fake, { sessao: SESSION_CASOS, conversa });
+    expect(enviados).toEqual([]);
+    expect(await contarCasos(conversa)).toBe(1);
+  });
+
   it("saída truncada numa sessão SEM casos ligados não abre caso (régua casesEnabled)", async () => {
     // Controle do gate: a sessão base não tem agente com `cases_enabled=true`
     // (e a conversa é a 1:1 do contato nela, a CONV).
-    const { fake } = modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]);
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     await turno(fake);
 
     expect(enviados).toEqual([]);
@@ -482,11 +501,11 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(await contarCasos(conversa), "o cliente ficou sem resposta e ninguém do time soube").toBe(1);
   });
 
-  it("controle: veto e depois silêncio ESCOLHIDO na correção não abre caso (#2938)", async () => {
+  it("veto anterior não pode ser ocultado por finish_without_reply na correção", async () => {
     const { fake, prompts } = modelo([
       enviar("Seu agendamento está confirmado para amanhã às 9h"),
       texto("(o envio foi barrado; encerro)"),
-      texto("(decidi não responder)"),
+      naoResponder(),
     ]);
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_VETO_CASOS, conversa });
@@ -495,14 +514,14 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(prompts[2]).toContain(MARCA_DA_CORRECAO);
     expect(
       await contarCasos(conversa),
-      "a correção não tentou enviar: o silêncio foi escolha, não falha",
-    ).toBe(0);
+      "tentativa anterior vetada foi ocultada pela declaração de silêncio",
+    ).toBe(1);
   });
 
   it("a correção que TAMBÉM trunca é sinal de falha — abre caso", async () => {
     // Decisão (b): a 1ª chamada parou em silêncio normal, mas a correção
     // limitada bateu no mesmo teto (length) → a recuperação falhou → caso.
-    const { fake } = modelo([texto("(nada a dizer)"), cortado("(tentei corrigir mas a resposta cortou")]);
+    const { fake } = modelo([texto("(nada a dizer)"), cortado("(tentei corrigir mas a resposta cortou", true)]);
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_CASOS, conversa });
 
@@ -539,7 +558,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
   });
 
   it("#4665 saída truncada numa sessão SEM casos ligados também avisa a Central", async () => {
-    const { fake } = modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]);
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     await turno(fake);
 
     expect(enviados).toEqual([]);
@@ -566,22 +585,20 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     ).toEqual([]);
   });
 
-  it("#4665 controle: silêncio ESCOLHIDO na correção, casos desligados, não avisa a Central", async () => {
-    const { fake, prompts } = modelo([
-      enviar("Seu agendamento está confirmado para amanhã às 9h"),
-      texto("(o envio foi barrado; encerro)"),
-      texto("(decidi não responder)"),
-    ]);
+  it("#4665 controle: silêncio explícito sem tentativa vetada, casos desligados, não avisa a Central", async () => {
+    const { fake, prompts, escolhas } = modelo([texto("(nada a dizer)"), naoResponder()]);
     const conversa = crypto.randomUUID();
-    await turno(fake, { sessao: SESSION_VETO, conversa });
+    await turno(fake, { conversa });
 
-    expect(prompts[2]).toContain(MARCA_DA_CORRECAO);
+    expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
+    expect(escolhas[1]).toEqual({ type: "required" });
+    expect(prompts).toHaveLength(3);
     expect(await avisosDaConversa(conversa), "silêncio escolhido virou aviso à toa").toEqual([]);
   });
 
   it("#4665 o mesmo turno de novo na mesma conversa não empilha um segundo aviso", async () => {
     const roteiro = () =>
-      modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]).fake;
+      modelo([cortado("Claro, o seu pedido fica"), naoResponder()]).fake;
     await turno(roteiro());
     await turno(roteiro());
 

@@ -193,4 +193,5 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "O turno terminou sem mensagem para o cliente e a correção automática da IA também veio cortada no limite de tamanho.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA también salió cortada en el límite de tamaño." },
   "A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.": { es: "La IA intentó responder, las reglas de seguridad bloquearon el mensaje, y la respuesta de la corrección automática también fue bloqueada." },
   "O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA gastó todas las etapas en consultas, sin llegar a responder." },
+  "A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.": { es: "La corrección automática terminó sin enviar una respuesta y sin declarar una decisión válida de no responder." },
 } as const;
