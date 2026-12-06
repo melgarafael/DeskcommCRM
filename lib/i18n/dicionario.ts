@@ -11859,6 +11859,23 @@ export const DICIONARIO: Traducoes = {
   "linha(s) com problema": { es: "fila(s) con problema" },
   "Não foi possível importar o arquivo.": { es: "No se pudo importar el archivo." },
   "Importar contatos de planilha": { es: "Importar contactos de una hoja de cálculo" },
+  // #5649 — a planilha sobe dentro da tela Nova campanha e vira a lista da campanha.
+  "Lista de fora? Suba a planilha aqui": { es: "¿Lista de fuera? Sube la planilla aquí" },
+  "O CSV entra pela mesma importação de Contatos — mesma validação, telefone normalizado, sem repetir quem já existe — e estes contatos passam a ser a lista desta campanha.": {
+    es: "El CSV entra por la misma importación de Contactos — misma validación, teléfono normalizado, sin repetir a quien ya existe — y estos contactos pasan a ser la lista de esta campaña.",
+  },
+  "Carregar planilha CSV": { es: "Cargar planilla CSV" },
+  "Etiqueta desta lista:": { es: "Etiqueta de esta lista:" },
+  "contatos desta planilha entraram nesta lista": {
+    es: "contactos de esta planilla entraron en esta lista",
+  },
+  "já existiam no CRM e não entraram por esta lista": {
+    es: "ya existían en el CRM y no entraron por esta lista",
+  },
+  "Todos os contatos desta planilha entram com a etiqueta": {
+    es: "Todos los contactos de esta planilla entran con la etiqueta",
+  },
+  " — é por ela que a campanha acha esta lista.": { es: " — es por ella que la campaña encuentra esta lista." },
   "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags. Excel: use “Salvar como” → “CSV UTF-8”. Máximo de 500 linhas por arquivo.": {
     es: "Envía un archivo .csv con encabezado — columnas reconocidas: nombre, teléfono, email, cpf, nacimiento, tags. Excel: usa “Guardar como” → “CSV UTF-8”. Máximo 500 líneas por archivo.",
   },
