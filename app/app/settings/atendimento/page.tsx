@@ -27,7 +27,7 @@ import { createClient } from "@/lib/supabase/server";
 import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
-import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado } from "@/lib/schemas/settings";
+import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado, esconderContatosDeOutrosVendedoresLigado } from "@/lib/schemas/settings";
 import { AssinaturaForm } from "./_assinatura-form";
 import { ClientePelaVenda } from "./_clientePelaVenda";
 import { ChannelRoutingForm } from "./_channels-form";
@@ -92,6 +92,10 @@ export default async function AtendimentoSettingsPage() {
   // da varredura aplica (`duplicadosPorNomeLigado`): a tela não pode dizer
   // ligado o que a lista trata como desligado.
   const duplicadosPorNome = duplicadosPorNomeLigado({ crm: settings.crm });
+  // #4381 — a opção de recortar Contatos no modo "Só os seus", lida pela MESMA
+  // régua que a policy aplica (`fn_can_view_contact`): a caixa não pode mostrar
+  // desmarcado o que a RLS trata como marcado.
+  const contatosSoOsSeus = esconderContatosDeOutrosVendedoresLigado({ crm: settings.crm });
   // #4023 — a pesquisa lida pela MESMA régua do encerramento
   // (`lerOpcaoDaSatisfacao`), e o resultado pela MESMA função da rota
   // `/api/v1/metrics/satisfacao`, com a varredura de vencidos antes.
@@ -132,6 +136,7 @@ export default async function AtendimentoSettingsPage() {
         initial={{
           ...routing,
           visibility_mode: settings.visibility_mode ?? DEFAULT_VISIBILITY_MODE,
+          esconder_contatos_de_outros_vendedores: contatosSoOsSeus,
           // #3804 item 3 — o destino do handoff da IA, lido pela mesma régua da
           // rota: a tela não pode mostrar desligado o que o handoff pratica.
           destino_do_handoff: destinoDoHandoffDaOrg(settings),

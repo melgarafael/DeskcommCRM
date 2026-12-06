@@ -36,6 +36,11 @@ export interface AtendimentoConfig {
   max_retries: number;
   backoff_seconds: number;
   visibility_mode: VisibilityMode;
+  /**
+   * #4381 — no modo "Só os seus", esconde da lista de Contatos as fichas que já
+   * são de outro vendedor. Desligado é o padrão do produto.
+   */
+  esconder_contatos_de_outros_vendedores: boolean;
   /** `null` = nunca devolve sozinho (o padrão do produto). */
   handoff_return_after_minutes: number | null;
   /** "A conversa fica com quem atendeu" — desligado é o padrão do produto. */
@@ -104,8 +109,10 @@ export const MODO_COPY: Record<RoutingMode, { titulo: string; corpo: string }> =
  *
  * Era a linha de `contacts` que faltava: o texto antigo prometia "vê apenas o que
  * foi direcionado a ele" sem ressalva, e quem lia concluía que ver Contatos era
- * falha de permissão. Esconder contatos por RLS é decisão de produto (issue
- * #4381, saída 2), não deste texto.
+ * falha de permissão. O padrão continua sendo Contatos visíveis; a OPÇÃO que
+ * recorta no modo "Só os seus" é a saída 2 da issue (#4381), entregue pela
+ * migration 9661, e o texto estrito aponta para ela em vez de prometer
+ * ocultação incondicional.
  */
 const VISIBILIDADE_COPY: Record<VisibilityMode, { titulo: string; corpo: string }> = {
   all: {
@@ -125,9 +132,9 @@ const VISIBILIDADE_COPY: Record<VisibilityMode, { titulo: string; corpo: string 
     titulo: "Só os seus",
     corpo:
       "O atendente vê apenas as conversas e os negócios direcionados a ele — nem a fila. " +
-      "Contatos, empresas e pessoas continuam visíveis para a empresa toda: a lista de " +
-      "Contatos não é recortada por este modo. Combine com o rodízio: sem alguém distribuindo, " +
-      "ninguém recebe nada e as telas ficam vazias.",
+      "Contatos, empresas e pessoas continuam visíveis para a empresa toda; com a opção abaixo ligada, " +
+      "a lista de Contatos esconde as fichas que já são de outro vendedor. Combine com o rodízio: sem " +
+      "alguém distribuindo, ninguém recebe nada e as telas ficam vazias.",
   },
   own_and_sector: {
     titulo: "Os seus e os do seu setor",
@@ -313,6 +320,36 @@ export function AtendimentoForm({
             />
           ))}
         </div>
+
+        {form.visibility_mode === "own" ? (
+          <label
+            className="flex cursor-pointer items-start gap-3 border-t pt-4"
+            data-testid="esconder-contatos-de-outros-vendedores"
+          >
+            <input
+              type="checkbox"
+              checked={form.esconder_contatos_de_outros_vendedores}
+              disabled={isPending}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  esconder_contatos_de_outros_vendedores: e.target.checked,
+                }))
+              }
+              className="mt-1 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span className="space-y-1">
+              <span className="block text-sm font-medium">
+                {t("Esconder também os contatos de outros vendedores")}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {t(
+                  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.",
+                )}
+              </span>
+            </span>
+          </label>
+        ) : null}
 
         {form.visibility_mode === "own_and_sector" ? (
           <p

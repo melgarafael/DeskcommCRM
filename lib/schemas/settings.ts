@@ -924,6 +924,27 @@ export const crmSettingsSchema = z
      */
     duplicados_por_nome: z.boolean().catch(false),
     /**
+     * `esconder_contatos_de_outros_vendedores` (#4381): no modo "Só os seus",
+     * a lista de Contatos também passa a esconder as fichas que já são de outro
+     * vendedor.
+     *
+     * ⚠️ NASCE DESLIGADA em toda organização — e a régua é a das vizinhas: só
+     * o booleano `true` liga. Ausente, `false`, a string `"true"` ou lixo é
+     * DESLIGADO; quem atualiza o produto não vê a lista de contatos mudar sem
+     * alguém marcar a caixa.
+     *
+     * A opção só age quando as DUAS condições valem: `visibility_mode = 'own'`
+     * E a chave é `true`. Nos outros modos ela é inerte. A decisão de quem é o
+     * "contato do vendedor" mora na RLS (`fn_can_view_contact`, migration
+     * 9661): criador da ficha, responsável por algum negócio do contato ou
+     * responsável por alguma conversa dele. Contato sem dono continua visível.
+     *
+     * Lida pela tela/rota de Distribuição de atendimento
+     * (`esconderContatosDeOutrosVendedoresLigado`) e pelo banco na policy de
+     * leitura de `contacts`; as duas pontas usam a mesma régua.
+     */
+    esconder_contatos_de_outros_vendedores: z.boolean().catch(false),
+    /**
      * `tag_de_contato_novo` (doc 436, opção B; ideia do #5441): a etiqueta que
      * a ficha recebe ao NASCER de uma conversa ou importação. Quem a aplica é o
      * banco, no ramo de INSERT de `fn_upsert_wa_contact` (migration 9611), que
@@ -945,6 +966,7 @@ export const crmSettingsSchema = z
     cliente_pela_venda: false,
     pos_venda_dias: 0,
     duplicados_por_nome: false,
+    esconder_contatos_de_outros_vendedores: false,
     tag_de_contato_novo: undefined,
   });
 
@@ -1133,6 +1155,28 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
       ? (settings as Record<string, unknown>).crm
       : undefined;
   return crmSettingsSchema.parse(crm ?? {}).duplicados_por_nome === true;
+}
+
+/**
+ * A OPÇÃO "ESCONDER TAMBÉM OS CONTATOS DE OUTROS VENDEDORES" está ligada nesta
+ * organização? **Desligada por padrão**, e nunca lança (#4381).
+ *
+ * A régua é a mesma das outras chaves de `settings.crm`: só o booleano `true`
+ * liga. Ausente — toda organização que já existia antes desta opção —, `false`,
+ * a string `"true"` ou lixo é DESLIGADO, e a leitura de `contacts` continua
+ * sendo a da organização inteira.
+ *
+ * A opção só AGE quando o `visibility_mode` é `'own'`; quem decide isso é a
+ * policy (`fn_can_view_contact`, migration 9661), que lê a MESMA chave no
+ * banco. Esta função serve à tela e à rota, para as duas mostrarem o estado que
+ * a RLS pratica.
+ */
+export function esconderContatosDeOutrosVendedoresLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).esconder_contatos_de_outros_vendedores === true;
 }
 
 /**
