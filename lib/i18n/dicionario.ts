@@ -11633,6 +11633,15 @@ export const DICIONARIO: Traducoes = {
   // ─── Contacts: lista, ficha, timeline, LGPD ───
   "Erro ao carregar contato.": { es: "Error al cargar el contacto." },
   "Contato anonimizado (LGPD)": { es: "Contacto anonimizado (LGPD)" },
+  // Foto de perfil do contato colocada pela equipe (migration 9663).
+  "Foto do contato": { es: "Foto del contacto" },
+  "Enviada pela equipe": { es: "Enviada por el equipo" },
+  "Enviar imagem": { es: "Subir imagen" },
+  "A imagem precisa ter até 2 MB.": { es: "La imagen debe tener hasta 2 MB." },
+  "Imagem do contato atualizada.": { es: "Imagen del contacto actualizada." },
+  "Imagem removida. O contato volta a usar a foto do WhatsApp.": {
+    es: "Imagen quitada. El contacto vuelve a usar la foto de WhatsApp.",
+  },
   "edição bloqueada.": { es: "edición bloqueada." },
   "Visão geral": { es: "Resumen" },
   "Última atividade": { es: "Última actividad" },
