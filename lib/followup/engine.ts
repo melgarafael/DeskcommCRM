@@ -1082,11 +1082,13 @@ async function processEnrollment(
     // retorno: o atendimento que o originou ACABOU. Quem espera dias volta e
     // encontra a inscrição cancelada com um motivo que parece rotina.
     //
-    // Reancorar aqui não é opção: `beginServiceAtOrigin` é explícito em
-    // "nunca usado por job/tick/retry", e fronteira nula é recusada de
-    // propósito (`assertCurrentServiceBoundary`, e o teste que a vigia). Enquanto
-    // a decisão de arquitetura não vem, o dever é tornar a perda VISÍVEL — um
-    // acompanhamento que some sem aviso é a ilha que a doutrina proíbe.
+    // Reancorar aqui não é opção: `beginServiceAtOrigin` abre atendimento no
+    // momento da INSCRIÇÃO (à mão ou pelo gatilho de evento — doc 478), nunca
+    // para renovar a fronteira de uma inscrição que já existe; e fronteira nula
+    // é recusada de propósito (`assertCurrentServiceBoundary`, e o teste que a
+    // vigia). Reancorar no tick seria outra decisão; até lá, o dever é tornar a
+    // perda VISÍVEL — um acompanhamento que some sem aviso é a ilha que a
+    // doutrina proíbe.
     // O MOTIVO NOMEIA A CAUSA (as duas guardas lançam o MESMO erro). Para o
     // `dormente` o ramo abaixo só alcança a FRONTEIRA — a guarda de agenda é
     // pulada para ele, acima — mas a frase sai da mesma tabela, para que

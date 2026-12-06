@@ -336,6 +336,16 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     if (!llm) {
       try {
         llm = await resolveOrgLlmConfig(derivePool(), llmCfg, row.organization_id);
+        // ⚠️ O ENDEREÇO DA CREDENCIAL DA ORGANIZAÇÃO TAMBÉM VAI PARA A
+        // DERIVAÇÃO (#5523, item 3 do mantenedor). Antes, `baseUrlDaVisao` só
+        // era preenchida pelo binding de `visao_de_imagem`: uma empresa em
+        // provedor personalizado, com o endpoint na PRÓPRIA credencial e sem
+        // binding de visão, mandava a imagem para o endpoint DEFAULT do
+        // provedor — o factory caía no endereço genérico e a leitura falhava
+        // num gateway que estava correto. `resolveOrgLlmConfig` já devolve a
+        // `base_url` da credencial `custom` (`OrgLlmConfig.baseUrl`); só
+        // faltava entregá-la a quem monta a chamada.
+        baseUrlDaVisao = llm.baseUrl;
       } catch (err) {
         // Só a FALTA de credencial deixa áudio e vídeo seguirem com `llm`
         // nulo: o serviço de transcrição da instalação (degrau 1) não precisa
@@ -713,7 +723,22 @@ async function lerBindingDoPonto(
 }
 
 function buildDeriveDeps(
-  llm: Pick<OrgLlmConfig, "provider" | "apiKey" | "defaultModel" | "orcamento" | "orcamentoIndisponivelPorque" | "origemDaChave" | "params"> | null,
+  llm:
+    | Pick<
+        OrgLlmConfig,
+        | "provider"
+        | "apiKey"
+        | "defaultModel"
+        | "orcamento"
+        | "orcamentoIndisponivelPorque"
+        | "origemDaChave"
+        | "params"
+        // A marca de visão da ORGANIZAÇÃO (#5523) desce até a derivação por
+        // aqui: é ela que responde por `custom`, e o worker não tem outra
+        // fonte (o catálogo é da instalação).
+        | "visionModels"
+      >
+    | null,
   decisao: DecisaoDeTranscricao,
   orgId: string,
   admin: ReturnType<typeof createAdminClient>,
@@ -810,10 +835,20 @@ function buildDeriveDeps(
     // a pergunta ia direto ao registro, que num roteador responde pelo prefixo
     // do fabricante: `openai/gpt-3.5-turbo` era dado como capaz de ver, a
     // chamada de visão saía e o aviso ao operador nunca abria.
+    // A MARCA DA ORGANIZAÇÃO (#5523): no provedor de endpoint próprio a
+    // resposta não está no catálogo da instalação — cada empresa aponta o
+    // próprio gateway, e a marca mora em `settings.llm.vision_models`. Ela já
+    // vem no config resolvido, sem query nova. Lista vazia = "não sei": o
+    // aviso abaixo não pode afirmar "não enxerga" o que ninguém declarou.
+    // `?? []`: config montada à mão (testes, chamador antigo) não traz o campo.
+    const marcasDaVisao = llm.visionModels ?? [];
+    const modeloDaChamada = llm.defaultModel ?? "";
     const visao = await visaoEmVigor({
       provider: llm.provider,
-      modelId: llm.defaultModel ?? "",
+      modelId: modeloDaChamada,
       catalogo,
+      marcaDaOrganizacao: async () =>
+        marcasDaVisao.length === 0 ? null : marcasDaVisao.includes(modeloDaChamada),
     });
     const visionCapable = visao.enxerga;
     // ─── Falha VISÍVEL, não string vazia ────────────────────────────────────
@@ -836,11 +871,21 @@ function buildDeriveDeps(
       const modeloDaVisao = llm.defaultModel ?? { traduzivel: "configurado" };
       const motivo: FraseDoAviso = visao.sabemos
         ? { chave: "o modelo {modelo} não enxerga imagens", valores: { modelo: modeloDaVisao } }
-        : {
-            chave:
-              "não sei se o modelo {modelo} enxerga imagens, então não arrisquei enviar a foto — escolha um modelo do catálogo em Agente de IA → Provedores",
-            valores: { modelo: modeloDaVisao },
-          };
+        : llm.provider === "custom"
+          ? {
+              // No gateway próprio não existe "modelo do catálogo" para escolher:
+              // a capacidade é a marca da organização, e o caminho é o
+              // interruptor. Mandar a pessoa ao catálogo aqui era mandá-la a um
+              // lugar onde o modelo dela nunca vai aparecer (#5523).
+              chave:
+                "não sei se o modelo {modelo} enxerga imagens no provedor personalizado, então não arrisquei enviar a foto — ligue \"Este modelo enxerga imagens\" em Agente de IA → Provedores",
+              valores: { modelo: modeloDaVisao },
+            }
+          : {
+              chave:
+                "não sei se o modelo {modelo} enxerga imagens, então não arrisquei enviar a foto — escolha um modelo do catálogo em Agente de IA → Provedores",
+              valores: { modelo: modeloDaVisao },
+            };
       await avisar(orgId, "imagem", motivo);
       return MARCADOR_NAO_LIDA;
     }

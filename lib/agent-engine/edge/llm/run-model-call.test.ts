@@ -681,9 +681,13 @@ describe("o custo gravado na OpenRouter é o que ela cobrou (T8)", () => {
   it("o custo informado lê o endereço da chamada que RODOU (o código-fonte)", () => {
     const fonte = readFileSync("lib/agent-engine/edge/llm/run-model-call.ts", "utf8");
     expect(fonte).toContain("baseUrlDaChamadaEfetiva = baseUrlDaChamada;");
+    // A decisão mora em `usoECustoDaResposta` desde a #5019 — o MESMO caminho
+    // resolve o custo do sucesso e o acumulado da linha de erro.
     expect(fonte).toMatch(
-      /config\.provider === 'openrouter' && ehOpenRouterOficial\(baseUrlDaChamadaEfetiva\)\s*\?\s*custoInformadoPeloOpenRouter\(result\)/,
+      /cfgUsada\.provider === 'openrouter' && ehOpenRouterOficial\(baseUrl\)\s*\?\s*custoInformadoPeloOpenRouter\(resultado\)/,
     );
+    // E o sucesso entrega a ela o endereço da chamada que de fato rodou.
+    expect(fonte).toContain("usoECustoDaResposta(result, config, model, baseUrlDaChamadaEfetiva)");
   });
 
   it("um passo sem usage.cost: vale a tabela, como antes, sem custo_origem", async () => {
@@ -778,6 +782,169 @@ describe("a chamada de prévia aponta para o run que a causou (#4664)", () => {
 
     expect(inserts).toHaveLength(1);
     expect(inserts[0]?.params.at(-1)).toBeNull();
+  });
+});
+
+/**
+ * O USO DOS PASSOS QUE TERMINARAM NÃO SOME NA FALHA (#5019).
+ *
+ * O turno é um laço de ferramentas: cada passo é uma requisição paga. Quando o
+ * passo 2 ou 3 falha (timeout, 5xx, recusa, abort), o SDK lança sem o `usage` do
+ * turno e `registrarFalha` gravava tudo em zero — o gasto já cobrado pelo
+ * provedor desaparecia de `llm_calls`. O dublê abaixo imita o SDK: entrega o
+ * passo 1 pelo `onStepEnd` e só então lança.
+ *
+ * `params[14..18]` são input/output/cache_read/cache_write/cost da linha de
+ * erro (ver `registrarFalha`); os campos do erro continuam em 8..13.
+ */
+describe("o uso dos passos concluídos sobrevive à falha do laço (#5019)", () => {
+  const PASSO_DE_10_MIL = {
+    usage: {
+      inputTokens: 10_000,
+      outputTokens: 0,
+      inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+    },
+    response: { body: {} },
+  };
+
+  function registroDaAnthropic() {
+    return {
+      anthropic: () => ({
+        specificationVersion: "v3",
+        provider: "anthropic.messages",
+        modelId: "claude-sonnet-5",
+        doGenerate: async () => {
+          throw new Error("SENTINELA: o dublê do generateText não foi usado");
+        },
+        doStream: async () => {
+          throw new Error("SENTINELA: stream fora do dublê");
+        },
+      }),
+    } as never;
+  }
+
+  function erro502() {
+    return Object.assign(new Error("502 Bad Gateway"), { statusCode: 502 });
+  }
+
+  function linhaDeErro(inserts: Array<{ sql: string; params: unknown[] }>) {
+    return inserts.find((i) => i.sql.includes("'erro'"));
+  }
+
+  it("⭐ passo 1 com 10 mil tokens e queda no passo 2: a linha `erro` cobra o passo 1", async () => {
+    // O dublê do SDK: responde o passo 1 (onStepEnd) e lança no passo 2, sem
+    // devolver `usage` do turno — exatamente o que `generateText` faz.
+    vi.mocked(generateText).mockImplementation((async (opcoes: Record<string, unknown>) => {
+      const aoTerminarPasso = opcoes.onStepEnd as ((passo: unknown) => void) | undefined;
+      aoTerminarPasso?.(PASSO_DE_10_MIL);
+      throw erro502();
+    }) as never);
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    await expect(
+      runModelCall(
+        pool,
+        { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+        { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+        { registry: registroDaAnthropic() },
+      ),
+    ).rejects.toThrow("502");
+
+    const erro = linhaDeErro(inserts);
+    expect(erro, "a falha tinha de continuar virando linha").toBeDefined();
+    // 10 mil de entrada do passo concluído, provados PELO VALOR da linha.
+    expect(erro!.params[14]).toBe(10_000);
+    // claude-sonnet-5: US$ 2,00/milhão de entrada ⇒ 10 mil = 2 centavos.
+    expect(erro!.params[18]).toBeCloseTo(2, 6);
+    // E cada parâmetro cai na SUA coluna: input/output/cache_read/cache_write/
+    // cost_cents na ordem da lista de colunas. Trocar $15 por $16 passaria nos
+    // índices acima e gravaria a entrada como saída.
+    expect(erro!.sql).toContain("$7, $15, $16, $17, $18, $19, $8");
+  });
+
+  it("⭐ queda já no passo 1: zero token e custo NULL — não houve uso, não é 'de graça'", async () => {
+    vi.mocked(generateText).mockImplementation((async () => {
+      // Nenhum passo termina: o SDK lança antes de qualquer `onStepEnd`.
+      throw erro502();
+    }) as never);
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    await expect(
+      runModelCall(
+        pool,
+        { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+        { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+        { registry: registroDaAnthropic() },
+      ),
+    ).rejects.toThrow("502");
+
+    const erro = linhaDeErro(inserts);
+    expect(erro).toBeDefined();
+    expect(erro!.params.slice(14, 19)).toEqual([0, 0, 0, 0, null]);
+  });
+
+  it("⭐ queda para a reserva (#4600): a linha do principal leva o acumulado, e a reserva grava a dela", async () => {
+    let chamadas = 0;
+    vi.mocked(generateText).mockImplementation((async (opcoes: Record<string, unknown>) => {
+      chamadas += 1;
+      if (chamadas === 1) {
+        // Principal: terminou o passo 1 (10 mil) e estourou a cota no passo 2.
+        const aoTerminarPasso = opcoes.onStepEnd as ((passo: unknown) => void) | undefined;
+        aoTerminarPasso?.(PASSO_DE_10_MIL);
+        throw Object.assign(new Error("429 Too Many Requests"), { statusCode: 429 });
+      }
+      // Reserva: responde normalmente.
+      return {
+        text: "ok pela reserva",
+        usage: {
+          inputTokens: 5,
+          outputTokens: 1,
+          inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+        },
+        steps: [{ usage: { inputTokens: 5, outputTokens: 1 } }],
+        response: { id: "resp-reserva", modelId: "gpt-6.1-terra" },
+        responseMessages: [],
+        toolCalls: [],
+        finishReason: "stop",
+      };
+    }) as never);
+
+    const registry = {
+      anthropic: () => ({
+        specificationVersion: "v3",
+        provider: "anthropic.messages",
+        modelId: "claude-sonnet-5",
+      }),
+      openai: () => ({ specificationVersion: "v3", provider: "openai.responses", modelId: "gpt-6.1-terra" }),
+    } as never;
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    const resultado = await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", openaiApiKey: "sk-de-teste", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_preview",
+        messages: [{ role: "user", content: "oi" }],
+        llmOverride: {
+          provider: "anthropic",
+          reservaDeModelo: { provider: "openai", model: "gpt-6.1-terra" },
+        },
+      },
+      { registry },
+    );
+
+    // A reserva atendeu…
+    expect(resultado.provider).toBe("openai");
+    // …e o principal não sumiu: uma linha de erro com o passo concluído, mais a
+    // linha `ok` da reserva — nunca duas linhas da reserva.
+    const erros = inserts.filter((i) => i.sql.includes("'erro'"));
+    const oks = inserts.filter((i) => i.sql.includes("'ok'"));
+    expect(oks).toHaveLength(1);
+    expect(erros).toHaveLength(1);
+    expect(erros[0]!.params[5]).toBe("anthropic");
+    expect(erros[0]!.params[14]).toBe(10_000);
+    expect(erros[0]!.params[18]).toBeCloseTo(2, 6);
   });
 });
 

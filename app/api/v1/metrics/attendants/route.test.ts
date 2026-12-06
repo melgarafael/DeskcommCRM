@@ -233,29 +233,32 @@ describe("GET /api/v1/metrics/attendants — mediana e recorte por etiqueta", ()
 });
 
 describe("GET /api/v1/metrics/attendants — nome e e-mail do atendente", () => {
-  it("só membro da organização ativa ganha nome e e-mail", async () => {
+  it("só membro da organização ativa ganha nome e e-mail, numa consulta só (zero GoTrue)", async () => {
     permitido();
     servico.ligado = true;
     const FORA = "44444444-4444-4444-8444-444444444444";
-    const usuarios: Record<string, { email: string; user_metadata: Record<string, unknown> }> = {
-      [OWNER]: { email: "ana@exemplo.com", user_metadata: { full_name: "Ana" } },
-      [FORA]: { email: "carol@exemplo.com", user_metadata: { full_name: "Carol" } },
-    };
-    let orgConsultada: unknown = null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const vinculos: any = {
-      select: () => vinculos,
-      eq: (_col: string, v: unknown) => ((orgConsultada = v), vinculos),
-      in: async () => ({
-        data: orgConsultada === ORG_ID ? [{ user_id: OWNER }] : [],
-        error: null,
-      }),
-    };
+    const chamadasGetUser: string[] = [];
+    const chamadasRpc: Array<{ funcao: string; args: Record<string, unknown> }> = [];
+    // O dublê da função SQL reproduz a REGRA dela: só quem tem vínculo com a
+    // `p_org` ganha linha; `FORA` não tem, então não aparece no mapa.
     servico.admin.mockReturnValue({
-      from: () => vinculos,
+      rpc: async (funcao: string, args: Record<string, unknown>) => {
+        chamadasRpc.push({ funcao, args });
+        if (funcao !== "fn_nomes_dos_membros") {
+          return { data: null, error: { message: `rpc inesperado: ${funcao}` } };
+        }
+        const ids = (args.p_ids ?? []) as string[];
+        const linhas = ids
+          .filter((id) => id === OWNER)
+          .map((id) => ({ user_id: id, full_name: "Ana", email: "ana@exemplo.com" }));
+        return { data: linhas, error: null };
+      },
       auth: {
         admin: {
-          getUserById: async (id: string) => ({ data: { user: usuarios[id] ?? null }, error: null }),
+          getUserById: async (id: string) => {
+            chamadasGetUser.push(id);
+            return { data: { user: null }, error: null };
+          },
         },
       },
     });
@@ -272,5 +275,15 @@ describe("GET /api/v1/metrics/attendants — nome e e-mail do atendente", () => 
     const porId = new Map(linhas.map((l) => [l.user_id, l]));
     expect(porId.get(OWNER)).toMatchObject({ name: "Ana", email: "ana@exemplo.com" });
     expect(porId.get(FORA)).toMatchObject({ name: null, email: null });
+
+    // #4326 (item 3): nome E e-mail saem de UMA consulta, não de uma ida ao
+    // GoTrue por atendente (a rota pedia e-mail a `/admin/users/{id}`).
+    expect(
+      chamadasGetUser,
+      `a rota pediu ${chamadasGetUser.length} e-mails ao GoTrue; deveria ser 0, com uma consulta a fn_nomes_dos_membros`,
+    ).toHaveLength(0);
+    expect(chamadasRpc).toHaveLength(1);
+    expect(chamadasRpc[0]?.funcao).toBe("fn_nomes_dos_membros");
+    expect(chamadasRpc[0]?.args).toMatchObject({ p_org: ORG_ID });
   });
 });

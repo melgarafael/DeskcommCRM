@@ -642,8 +642,48 @@ sincronizar_signup_mode_do_gotrue() {
 # kit, `SITE_URL` + caminho, que o próprio kit gravou antes do #2587: esse é
 # reescrito para a base nova, e é assim que quem já instalou recebe o conserto.
 BASE_INTERNA_DO_APP="http://app:3000"
-gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP>
-  local env_sb="$1" base="${2:-}" site chave caminho valor atual
+
+# ── O IDIOMA do assunto dos e-mails de acesso (#4302) ──────────────────────
+#
+# O CORPO do molde já sai no idioma da instalação: quem o serve é o app
+# (`/email-templates/...`), que lê `APP_LOCALE`. O ASSUNTO, não: o GoTrue o lê
+# de `GOTRUE_MAILER_SUBJECTS_*`, e quem grava essa chave é este kit. Enquanto
+# ela era português fixo, uma instalação em espanhol recebia « Confirma tu
+# correo » no corpo e « Confirme seu e-mail » na caixa de entrada — meio e-mail
+# traduzido, que é o defeito relatado na issue.
+idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
+  local env_app="${1:-${PROJECT_DIR:-$PWD}/.env}" valor
+  valor="$(valor_do_env "$env_app" APP_LOCALE)"
+  case "$valor" in
+    es|es-*) printf 'es' ;;
+    2)       printf 'es' ;;
+    *)       printf 'pt-BR' ;;
+  esac
+}
+
+# A frase LITERAL de cada idioma — nunca um molde com variável. Chave que falta
+# no dicionário cai no português em silêncio, e é assim que o espanhol vira
+# português; por isso cada idioma tem a sua linha, e o texto é o mesmo título
+# do molde no dicionário da interface (`lib/i18n/dicionario.ts`), cobrado por
+# `tests/unit/email-do-sistema-segue-o-idioma.test.ts`.
+assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recovery> <idioma> [marca]
+  local modelo="$1" idioma="$2" marca="${3:-}" frase
+  case "$modelo:$idioma" in
+    confirmation:es) frase="Confirma tu correo" ;;
+    confirmation:*)  frase="Confirme seu e-mail" ;;
+    recovery:es)     frase="Restablecer tu contraseña" ;;
+    recovery:*)      frase="Redefinir sua senha" ;;
+    *) return 1 ;;
+  esac
+  if [ -n "${marca//[[:space:]]/}" ]; then
+    printf '%s — %s' "$frase" "$marca"
+  else
+    printf '%s' "$frase"
+  fi
+}
+
+gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP> [.env do app]
+  local env_sb="$1" base="${2:-}" env_app="${3:-${PROJECT_DIR:-$PWD}/.env}" site chave caminho valor atual idioma modelo semente semente_pt
   [ -f "$env_sb" ] || return 0
   case "$base" in https://?*|"$BASE_INTERNA_DO_APP") base="${base%/}" ;; *) return 0 ;; esac
   site="$(valor_do_env "$env_sb" SITE_URL)"; site="${site%/}"
@@ -673,15 +713,29 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # produto vazaria nos e-mails dele. O texto é o título do molde
   # (`lib/email/templates/acesso-gotrue.ts`). Valor já presente manda, como no
   # molde: o assunto que o operador escreveu fica.
+  #
+  # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
+  # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
+  # presente manda" é a semente que este próprio kit gravou em português antes
+  # deste conserto: numa instalação hoje em espanhol ela é reescrita, e o que o
+  # operador digitou (qualquer outro texto) continua intocado.
+  idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
-    [ -z "$(valor_do_env "$env_sb" "$chave")" ] || continue
-    valor="${!chave:-}"
-    if [ -z "$valor" ]; then
-      case "$chave" in
-        *CONFIRMATION) valor="Confirme seu e-mail" ;;
-        *) valor="Redefinir sua senha" ;;
-      esac
+    case "$chave" in
+      *CONFIRMATION) modelo=confirmation ;;
+      *)             modelo=recovery ;;
+    esac
+    semente="$(assunto_do_email_de_acesso "$modelo" "$idioma")"
+    semente_pt="$(assunto_do_email_de_acesso "$modelo" pt-BR)"
+    atual="$(valor_do_env "$env_sb" "$chave")"
+    if [ -n "$atual" ]; then
+      if [ "$idioma" = "es" ] && [ "$atual" = "$semente_pt" ]; then
+        set_env_var "$env_sb" "$chave" "$semente"
+      fi
+      continue
     fi
+    valor="${!chave:-}"
+    [ -n "$valor" ] || valor="$semente"
     set_env_var "$env_sb" "$chave" "$valor"
   done
   return 0
@@ -781,7 +835,7 @@ atualizar_supabase_single_server() {
   # #2109 — no corpo desta função, e não numa linha do update.sh, pelo mesmo
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
-  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP"
+  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
   dc_supabase up -d --wait || return 1
   # #1653 — a sincronização do modo de cadastro mora AQUI, no corpo desta
   # função, e não numa linha do update.sh. Na atualização que traz este
@@ -1465,6 +1519,53 @@ build_local_permitido() {  # build_local_permitido <versão alvo>
   [ "$(veredito_das_imagens_da_release "${1:-}")" != "indisponivel" ]
 }
 
+# ── O `up -d` falhou com a imagem do app JÁ no disco: construir não conserta ─
+#
+# MEDIDO numa VPS x86_64 atualizando da 1.122.0 para a 1.136.0 (05/12/2026): as
+# imagens publicadas desceram inteiras, mas o Caddy recriado não conseguiu a
+# porta 443 (`failed to bind host port 0.0.0.0:443/tcp: address already in
+# use` — um `tailscale serve` a ocupava na interface da tailnet). O `up -d`
+# saiu com erro, o update.sh leu isso como "as imagens não servem para esta
+# VPS", anunciou um problema de ARQUITETURA e passou 15 minutos construindo as
+# três imagens na VPS. O app quebrou no `pnpm build`, o worker e o scheduler
+# ficaram rodando imagens feitas ali, e o CRM seguiu fora do ar porque a porta
+# continuava ocupada — nenhuma construção libera porta.
+#
+# A construção local só existe para quando a imagem do app NÃO chegou ao disco
+# (arquitetura sem manifest, tag ainda publicando, pacote privado: #1060/#1143).
+# Com ela presente, a causa da falha é outra — porta ocupada, dependência que
+# não ficou saudável, volume — e o caminho é parar e dizer qual. O gatilho
+# continua sendo o código de saída do `up -d`; o que se acrescenta é perguntar
+# ao DISCO, nunca ao texto do erro, se faltou imagem.
+#
+# → 0 = a imagem do app desta versão está no disco (não construa).
+imagem_do_app_no_disco() {
+  [ -n "${APP_IMAGE:-}" ] || return 1
+  docker image inspect "$APP_IMAGE" >/dev/null 2>&1
+}
+
+# Explica a falha de subida que NÃO é de imagem. A porta é a única causa que o
+# texto do Docker identifica com segurança (as duas formas que ele usa), e é a
+# que mais engana: o contêiner fica `Created`, o `docker ps` não mostra nada
+# rodando, e quem segura a porta é um processo de FORA do Docker. Por isso a
+# saída diz qual processo a ocupa (`ss -ltnp`), em vez de mandar procurar.
+explicar_falha_da_subida() {  # explicar_falha_da_subida <arquivo com a saída do up -d>
+  local saida="${1:-}" porta=""
+  if [ -f "$saida" ] && grep -qE 'address already in use|port is already allocated' "$saida"; then
+    porta="$(grep -oE '(:|0\.0\.0\.0:|\]:)[0-9]{2,5}(/tcp| failed| )' "$saida" | grep -oE '[0-9]{2,5}' | head -1 || true)"
+  fi
+  c_red "$(t "✖ A atualização não terminou: as imagens desta versão chegaram, mas um serviço não subiu.")"
+  c_ylw "$(t "  Não é problema de imagem nem de arquitetura — construir aqui não resolveria.")"
+  if [ -n "$porta" ]; then
+    c_ylw "$(t "  A porta {1} já está ocupada por outro programa deste servidor:" "$porta")"
+    ss -ltnp 2>/dev/null | awk -v p=":$porta" '$4 ~ p"$"' | grep -v docker-proxy | sed 's/^/    /' || true
+    c_ylw "$(t "  Libere a porta {1} (ou mude o outro programa para outra porta) e rode a atualização de novo." "$porta")"
+  else
+    c_ylw "$(t "  O motivo está logo acima, na saída do Docker.")"
+  fi
+  c_ylw "$(t "  A versão anterior volta sozinha no fim desta saída.")"
+}
+
 # ── As imagens da versão nova descem COM O CRM NO AR (#5580) ────────────────
 #
 # MEDIDO em duas VPS atualizando para a v1.132.0: ~3 min de CRM fora do ar, e o
@@ -1676,12 +1777,30 @@ conferir_config_do_proxy() {
 # e é justamente esse o caso em que a imagem nova recusa o arquivo do operador.
 # A lista vem do `config --services`, que só lista serviço de profile ativo
 # (nomear à mão ligaria profile desligado).
+#
+# Falha com a imagem do app JÁ no disco não é de imagem: aqui mesmo a função
+# explica a causa e ENCERRA a atualização (`exit 1`; a volta para a versão
+# anterior é do `trap` do update.sh), em vez de devolver 1 ao portão do build.
+# Mora AQUI, e não numa linha do update.sh, pelo motivo do #1653: na
+# atualização que traz o conserto quem executa é o update.sh ANTIGO, que relê
+# este arquivo e chama `if ! subir_o_parque` (toda versão desde a v1.85.0).
+# Quem pediu a construção DE PROPÓSITO (DESKCOMM_BUILD_LOCAL=1) continua tendo
+# o que pediu; a guarda vale para a decisão que o script toma sozinho.
 subir_o_parque() {
-  [ -n "${PROXY_RECUSA:-}" ] || { dc up -d; return; }
-  local servicos
-  servicos="$(dc config --services | grep -vx caddy)" || return 1
-  # shellcheck disable=SC2086  # um nome de serviço por palavra
-  dc up -d $servicos
+  local servicos="" saida rc=0
+  if [ -n "${PROXY_RECUSA:-}" ]; then
+    servicos="$(dc config --services | grep -vx caddy)" || return 1
+  fi
+  saida="$(mktemp)"
+  # shellcheck disable=SC2086  # um nome de serviço por palavra (vazio = todos)
+  dc up -d $servicos 2>&1 | tee "$saida" || rc="${PIPESTATUS[0]}"
+  if [ "$rc" -ne 0 ] && ! build_local_pedido && imagem_do_app_no_disco; then
+    explicar_falha_da_subida "$saida"
+    rm -f "$saida"
+    exit 1
+  fi
+  rm -f "$saida"
+  return "$rc"
 }
 
 # Recria o Caddy, que lê o Caddyfile por bind mount de arquivo e por isso não

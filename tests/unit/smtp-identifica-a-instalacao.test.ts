@@ -17,6 +17,7 @@ let servidor: Server;
 let sockets: Set<Socket>;
 let saudacoes: string[];
 let mensagens: string[];
+let rejection: { command: string; response: string } | undefined;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -25,6 +26,7 @@ beforeEach(async () => {
   sockets = new Set();
   saudacoes = [];
   mensagens = [];
+  rejection = undefined;
   servidor = createServer((socket) => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
@@ -51,6 +53,10 @@ beforeEach(async () => {
           // Anuncia PIPELINING como os provedores reais: desde o 10.1 o Nodemailer
           // manda MAIL FROM, RCPT TO e DATA num lote só quando o servidor anuncia.
           socket.write("250-smtp.example.test\r\n250 PIPELINING\r\n");
+        } else if (rejection && linha.startsWith(rejection.command)) {
+          socket.write(`${rejection.response}\r\n`);
+        } else if (linha === "DATA" && rejection) {
+          socket.write("503 5.5.1 No valid envelope\r\n");
         } else if (linha === "DATA") {
           emDados = true;
           socket.write("354 End with a dot\r\n");
@@ -133,6 +139,24 @@ describe("identidade SMTP da instalação", () => {
     expect(await sendEmail(convite)).toEqual({ ok: false, error: "not_configured" });
     expect(await checkSmtpConfiguration()).toEqual({ ok: false, reason: "not_configured" });
     expect(saudacoes).toEqual([]);
+    expect(mensagens).toEqual([]);
+  });
+});
+
+describe("SMTP envelope and message rejections", () => {
+  it.each([
+    ["MAIL FROM:", "550 5.1.7 Sender rejected", "sender_rejected"],
+    ["RCPT TO:", "550 5.1.1 Unknown mailbox", "recipient_rejected"],
+    ["RCPT TO:", "553 5.1.3 Mailbox name not allowed", "recipient_rejected"],
+    ["DATA", "550 5.7.1 Message refused", "send_failed"],
+  ])("%s returning %s yields %s", async (command, response, error) => {
+    rejection = { command, response };
+    const { sendEmail } = await import("@/lib/email/smtp");
+    expect(await sendEmail(convite)).toMatchObject({
+      ok: false,
+      error,
+      details: expect.stringContaining(response),
+    });
     expect(mensagens).toEqual([]);
   });
 });

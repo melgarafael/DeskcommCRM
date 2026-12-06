@@ -88,7 +88,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         }
         return cadeia;
       };
-      cadeia.limit = async () => ({ data: linhas, error: null });
+      // A varredura ordena (a fila da vez) e pagina; o dublê devolve o lote
+      // inteiro em qualquer recorte, e a rota para de paginar quando a página
+      // não traz linha nova.
+      cadeia.order = () => cadeia;
+      cadeia.range = async () => ({ data: linhas, error: null });
       return cadeia;
     },
   }),
