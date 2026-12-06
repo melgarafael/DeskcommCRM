@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { resolverPaisPadraoDoTelefone } from "@/lib/channels/phone-variants";
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -26,6 +27,7 @@ interface OrgRow {
   legal_name: string;
   cnpj: string | null;
   country: string | null;
+  default_phone_country: string | null;
   timezone: string;
   locale: string;
   currency: string;
@@ -51,7 +53,7 @@ export default async function TenantSettingsPage() {
   const { data } = await supabase
     .from("organizations")
     .select(
-      "display_name, legal_name, cnpj, country, timezone, locale, currency, media_retention_days, media_retention_enforced, dpo_email, privacy_policy_url, interface_settings, settings",
+      "display_name, legal_name, cnpj, country, default_phone_country, timezone, locale, currency, media_retention_days, media_retention_enforced, dpo_email, privacy_policy_url, interface_settings, settings",
     )
     .eq("id", activeOrg.orgId)
     .maybeSingle();
@@ -91,6 +93,7 @@ export default async function TenantSettingsPage() {
             // lei, mesmo calendário; o que muda é a linha deixar de depender
             // do default implícito.
             country: row.country ?? "BR",
+            default_phone_country: resolverPaisPadraoDoTelefone(row.default_phone_country),
             timezone: row.timezone,
             // `en-US` saiu da lista (nunca teve tradução). Uma linha antiga
             // com ele cai no padrão em vez de quebrar a tela.

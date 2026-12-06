@@ -12525,6 +12525,7 @@ export type Database = {
         Row: {
           cnpj: string | null;
           country: string | null;
+          default_phone_country: string;
           created_at: string;
           created_by: string | null;
           currency: string;
@@ -12562,6 +12563,7 @@ export type Database = {
         Insert: {
           cnpj?: string | null;
           country?: string | null;
+          default_phone_country?: string;
           created_at?: string;
           created_by?: string | null;
           currency?: string;
@@ -12598,6 +12600,7 @@ export type Database = {
         Update: {
           cnpj?: string | null;
           country?: string | null;
+          default_phone_country?: string;
           created_at?: string;
           created_by?: string | null;
           currency?: string;
@@ -15142,6 +15145,7 @@ export type Database = {
           path_token: string;
           redirect_to: string | null;
           reuse_open_lead_on_capture: boolean;
+          default_country: string | null;
           secret_encrypted: string | null;
           update_existing_lead_on_capture: boolean;
           updated_at: string;
@@ -15166,6 +15170,7 @@ export type Database = {
           path_token: string;
           redirect_to?: string | null;
           reuse_open_lead_on_capture?: boolean;
+          default_country?: string | null;
           secret_encrypted?: string | null;
           update_existing_lead_on_capture?: boolean;
           updated_at?: string;
@@ -15189,6 +15194,7 @@ export type Database = {
           path_token?: string;
           redirect_to?: string | null;
           reuse_open_lead_on_capture?: boolean;
+          default_country?: string | null;
           secret_encrypted?: string | null;
           update_existing_lead_on_capture?: boolean;
           updated_at?: string;

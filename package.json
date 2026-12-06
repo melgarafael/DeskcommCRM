@@ -93,6 +93,7 @@
     "ipaddr.js": "^2.5.0",
     "jose": "^6.2.18",
     "jsonc-parser": "^3.3.1",
+    "libphonenumber-js": "^1.13.18",
     "lucide-react": "^1.80.0",
     "mysql2": "3.24.6",
     "next": "^16.4.6",

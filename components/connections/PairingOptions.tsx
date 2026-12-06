@@ -2,31 +2,34 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
+import { resolverPaisPadraoDoTelefone } from "@/lib/channels/phone-variants";
 
 /**
  * Both entry points share the form; the parent keeps polling for WORKING.
  *
- * O exemplo do telefone é do país da organização (`perfil.telefoneExemplo`), não « +55 » em duro.
- * O onboarding, que não tem `AuthProvider`, o entrega por `telefoneExemplo`; Conexões o lê do contexto.
+ * O telefone é o campo com país (`PhoneInput`): o exemplo é o do país escolhido no combo, e o combo abre
+ * no país padrão da organização (Brasil onde não há `AuthProvider`, como no onboarding).
  */
 export function PairingOptions({
   sessionId,
   qr,
-  telefoneExemplo,
+  paisDoTelefone: paisDaPagina,
 }: {
   sessionId: string;
   qr: ReactNode;
-  telefoneExemplo?: string;
+  /** País padrão do telefone quando não há `AuthProvider` (onboarding); a página o lê da organização. */
+  paisDoTelefone?: string | null;
 }) {
   const t = useT();
-  const exemploDoPais = useTelefoneExemplo();
   const id = useId();
   const [mode, setMode] = useState<"qr" | "code">("qr");
+  const paisDoContexto = usePaisPadraoDoTelefone();
+  const paisDoTelefone = paisDaPagina ? resolverPaisPadraoDoTelefone(paisDaPagina) : paisDoContexto;
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,17 +114,14 @@ export function PairingOptions({
           <label htmlFor={id} className="block text-sm font-medium">
             {t("Telefone com código do país e DDD")}
           </label>
-          <Input
+          <PhoneInput
             id={id}
-            type="tel"
-            autoComplete="tel"
-            placeholder={telefoneExemplo ?? exemploDoPais}
+            defaultCountry={paisDoTelefone}
             required
-            maxLength={32}
             value={phone}
             disabled={busy}
-            onChange={(event) => {
-              setPhone(event.target.value);
+            onChange={(e164) => {
+              setPhone(e164);
               setCode(null);
               setError(null);
             }}

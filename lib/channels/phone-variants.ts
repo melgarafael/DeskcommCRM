@@ -1,3 +1,5 @@
+import { getCountries, parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js/min";
+
 /**
  * Nono dígito brasileiro: a mesma pessoa chega com 12 ou 13 dígitos.
  *
@@ -100,17 +102,73 @@ export function mesmoTelefoneNaLista(
   return numeros.find((n): n is string => Boolean(n) && samePhone(n as string, numero));
 }
 
-/** Normaliza telefone BR para E.164 com o nono dígito no celular. */
-export function normalizePhoneBR(raw: unknown): string | null {
+/** Código de país ISO-3166 alfa-2 (`BR`, `PY`, `US`…). */
+export type CodigoDoPais = CountryCode;
+
+/** País padrão do produto: quem não escolheu nada continua lendo número como brasileiro. */
+export const PAIS_PADRAO_DO_TELEFONE: CodigoDoPais = "BR";
+
+/** `true` quando é um país que a biblioteca de numeração conhece (ISO-2, maiúsculo). */
+export function ehCodigoDePais(valor: unknown): valor is CodigoDoPais {
+  return typeof valor === "string" && /^[A-Z]{2}$/.test(valor) && getCountries().includes(valor as CountryCode);
+}
+
+/**
+ * Resolve o país padrão dos números sem DDI. Ordem do produto:
+ * país explícito → padrão da fonte/importação → padrão da organização → `BR`.
+ * Valor ausente, vazio ou que não é um país conhecido é PULADO, nunca vira erro.
+ */
+export function resolverPaisPadraoDoTelefone(
+  ...candidatos: ReadonlyArray<string | null | undefined>
+): CodigoDoPais {
+  for (const c of candidatos) {
+    const iso = typeof c === "string" ? c.trim().toUpperCase() : "";
+    if (ehCodigoDePais(iso)) return iso;
+  }
+  return PAIS_PADRAO_DO_TELEFONE;
+}
+
+/**
+ * Normaliza telefone para E.164, lendo número SEM DDI como do `defaultCountry`.
+ *
+ * Brasil (padrão): ramos históricos, intactos — 10 a 11 dígitos viram `+55`; 12 a 13 só
+ * passam se já começam por 55; o resto é `null`. Qualquer outro país usa a biblioteca,
+ * que conhece o zero de tronco (`0981…` no Paraguai) e o tamanho de cada plano de numeração.
+ * O resultado passa por `canonicalPhoneBR`, que só mexe em número +55.
+ */
+export function normalizePhone(
+  raw: unknown,
+  defaultCountry: CodigoDoPais = PAIS_PADRAO_DO_TELEFONE,
+): string | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
-  const digits = raw.replace(/\D/g, "");
+  const texto = raw.trim();
+  const digits = texto.replace(/\D/g, "");
   let e164: string | null = null;
-  if (raw.trim().startsWith("+")) {
+  if (texto.startsWith("+")) {
     e164 = /^\d{8,15}$/.test(digits) ? `+${digits}` : null;
-  } else if (digits.length === 12 || digits.length === 13) {
-    e164 = digits.startsWith("55") ? `+${digits}` : null;
-  } else if (digits.length === 10 || digits.length === 11) {
-    e164 = `+55${digits}`;
+  } else if (/^00\d{8,15}$/.test(digits) && /^[\d\s().-]*$/.test(texto)) {
+    // Prefixo internacional de discagem: `00595…` é `+595…`.
+    e164 = `+${digits.slice(2)}`;
+  } else if (defaultCountry === PAIS_PADRAO_DO_TELEFONE) {
+    if (digits.length === 12 || digits.length === 13) {
+      e164 = digits.startsWith("55") ? `+${digits}` : null;
+    } else if (digits.length === 10 || digits.length === 11) {
+      e164 = `+55${digits}`;
+    }
+  } else {
+    const nacional = parsePhoneNumberFromString(texto, defaultCountry);
+    if (nacional?.isValid()) {
+      e164 = nacional.number;
+    } else {
+      // Quem colou o DDI sem o `+` (`595981123456`).
+      const comDdi = parsePhoneNumberFromString(`+${digits}`);
+      if (comDdi?.isValid()) e164 = comDdi.number;
+    }
   }
   return e164 ? canonicalPhoneBR(e164) : null;
+}
+
+/** Normaliza telefone BR para E.164 com o nono dígito no celular. Alias de `normalizePhone(raw, "BR")`. */
+export function normalizePhoneBR(raw: unknown): string | null {
+  return normalizePhone(raw, "BR");
 }

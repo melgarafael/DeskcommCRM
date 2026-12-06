@@ -24,9 +24,17 @@ export interface ImportContactsResult {
   errors: Array<{ linha: number; motivo: string }>;
 }
 
-export async function enviarLoteDeContatos(texto: string): Promise<ImportContactsResult> {
+/**
+ * `paisDoTelefone` (ISO-2) é como a rota lê um número SEM DDI da planilha; ausente, vale o padrão
+ * do telefone da organização. Vai em TODO lote: cada lote é uma requisição à parte.
+ */
+export async function enviarLoteDeContatos(
+  texto: string,
+  paisDoTelefone?: string,
+): Promise<ImportContactsResult> {
   const form = new FormData();
   form.append("file", new File([texto], "lote.csv", { type: "text/csv" }));
+  if (paisDoTelefone) form.append("phone_country", paisDoTelefone);
   // Fetch cru não passa pelo `apiClient`, que carimba a organização da aba:
   // carimbamos aqui. Uma importação longa atravessa uma troca de organização
   // feita em outra aba, e o lote seguinte deve ser recusado (409), não gravado

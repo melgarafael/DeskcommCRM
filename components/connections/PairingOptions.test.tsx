@@ -21,7 +21,7 @@ it("keeps QR available and only generates a code after an explicit request", asy
   await screen.findByText("ABCD-1234");
   expect(h.post).toHaveBeenCalledWith(
     "/api/v1/channel-sessions/channel/pairing-code",
-    { phone_number: "+55 11 99999-1234" },
+    { phone_number: "+5511999991234" },
     expect.anything(),
   );
   expect(screen.queryByText("Conectado!")).toBeNull();

@@ -52,6 +52,7 @@ export async function GET(
       created_at,
       settings,
       country,
+      default_phone_country,
       timezone,
       locale,
       currency,

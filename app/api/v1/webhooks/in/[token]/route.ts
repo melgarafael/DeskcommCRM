@@ -25,6 +25,8 @@ import {
 } from "@/lib/leads/atribuicao-de-anuncio";
 import { classificarLeadInicial, type ResultadoClassificacaoInicial } from "@/lib/leads/classificacao-inicial";
 import type { CreateLeadInput } from "@/lib/schemas";
+import { paisPadraoDoTelefoneDaOrganizacao } from "@/lib/channels/pais-padrao-do-telefone";
+import { resolverPaisPadraoDoTelefone } from "@/lib/channels/phone-variants";
 import { mapInboundPayload, extrairAtribuicaoDoInbound, verifyInboundSignature, type FieldMap } from "@/lib/webhooks/inbound";
 import { HEADER_ASSINATURA_DE_ENTRADA } from "@/lib/webhooks/assinatura";
 import { encontrarContatoPorTelefoneComNome } from "@/lib/channels/contato-por-telefone";
@@ -184,7 +186,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const admin = createAdminClient();
   const { data: source, error: srcErr } = await admin
     .from("webhook_sources")
-    .select("id, name, organization_id, secret_encrypted, default_pipeline_id, default_stage_id, field_map, form_fields, redirect_to, is_active, authorize_ai_on_capture, update_existing_lead_on_capture, reuse_open_lead_on_capture")
+    .select("id, name, organization_id, secret_encrypted, default_pipeline_id, default_stage_id, field_map, form_fields, redirect_to, is_active, authorize_ai_on_capture, update_existing_lead_on_capture, reuse_open_lead_on_capture, default_country")
     .eq("path_token", token)
     .maybeSingle();
   if (srcErr) return fail("internal_error", srcErr.message, 500, { requestId });
@@ -289,8 +291,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // níveis aninhados que o mapeador genérico descarta por desenho (ele só lê
   // chave de topo). Detecta a forma UMA vez aqui; `respondiMapped` alimenta
   // tanto o idempotency key quanto o mapeamento de campos mais abaixo.
+  //
+  // País dos números SEM DDI: o da fonte; sem ele, o da organização; sem ele, BR.
+  // A consulta à organização só acontece quando a fonte não decidiu.
+  const paisDoTelefone = source.default_country
+    ? resolverPaisPadraoDoTelefone(source.default_country as string)
+    : await paisPadraoDoTelefoneDaOrganizacao(admin, source.organization_id as string);
   const respondiMapped: RespondiMapped | null = isRespondiPayload(payload)
-    ? mapRespondiPayload(payload)
+    ? mapRespondiPayload(payload, paisDoTelefone)
     : null;
 
   // RD Station manda `{ leads: [ {...} ] }` — mesmo problema do Respondi (o
@@ -303,7 +311,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const fieldMap = (source.field_map ?? {}) as FieldMap;
   const rdStationMapped: RdStationMapped | null =
     respondiMapped === null && isRdStationPayload(payload)
-      ? mapRdStationPayload(payload, fieldMap)
+      ? mapRdStationPayload(payload, fieldMap, paisDoTelefone)
       : null;
 
   // Elementor Pro manda `fields[<id>][value]` (colchetes, uma linha por
@@ -312,7 +320,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // payload é de duas origens.
   const elementorMapped: ElementorMapped | null =
     respondiMapped === null && rdStationMapped === null && isElementorPayload(payload)
-      ? mapElementorPayload(payload)
+      ? mapElementorPayload(payload, paisDoTelefone)
       : null;
 
   // Idempotência (spec §5): `external_id` é campo reservado do envio — quem
@@ -456,7 +464,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     respondiMapped ??
     rdStationMapped ??
     elementorMapped ??
-    mapInboundPayload(externalId ? payloadForMapping : payload, fieldMap);
+    mapInboundPayload(externalId ? payloadForMapping : payload, fieldMap, paisDoTelefone);
   if (!mapped.phone) {
     const rawPhone = findRawPhoneIfUnnormalized(payload, fieldMap);
     if (rawPhone) mapped.source_metadata.raw_phone = rawPhone;

@@ -125,7 +125,7 @@ describe("TelefonesDaFicha — a mensagem do servidor chega à tela (#4242)", ()
     );
 
     render(<TelefonesDaFicha contato={ficha()} podeEditar />);
-    await adicionarNumero("912345678");
+    await adicionarNumero("11987654321");
 
     const alerta = screen.getByRole("alert");
     expect(alerta.textContent).toContain("Telefone deve estar em formato E.164 (+351912345678)");
@@ -140,7 +140,7 @@ describe("TelefonesDaFicha — a mensagem do servidor chega à tela (#4242)", ()
     );
 
     render(<TelefonesDaFicha contato={ficha()} podeEditar />);
-    await adicionarNumero("912345678");
+    await adicionarNumero("11987654321");
 
     const alerta = screen.getByRole("alert");
     expect(alerta.textContent).toContain("formato E.164");

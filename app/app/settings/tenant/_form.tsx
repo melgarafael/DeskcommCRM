@@ -20,6 +20,8 @@ import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import { IDIOMAS_VISIVEIS } from "@/lib/i18n/registro";
 import { MOEDAS_SERVIDAS, simboloDaMoeda, type MoedaServida } from "@/lib/money";
 import { paisesOferecidos, perfilDoPais } from "@/lib/legal/perfil-do-pais";
+import { CountrySelect } from "@/components/ui/country-select";
+import { resolverPaisPadraoDoTelefone } from "@/lib/channels/phone-variants";
 import { tenantSchema, type Locale, type TenantInput } from "@/lib/schemas/settings";
 import { FUSOS_OFERECIDOS } from "@/lib/tempo/fusos";
 
@@ -207,6 +209,23 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
                 )}
               </p>
             )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="default_phone_country">{t("País padrão dos telefones")}</Label>
+            <div>
+              <CountrySelect
+                id="default_phone_country"
+                value={resolverPaisPadraoDoTelefone(form.default_phone_country)}
+                label={t("País padrão dos telefones")}
+                mostrarNome
+                onChange={(iso) => set("default_phone_country", iso)}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "É o país que os campos de telefone abrem escolhido e com que um número sem o código do país é lido (formulário do site, planilha, API). Não muda o documento nem a lei do país da empresa.",
+              )}
+            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="media_retention_days">{t("Retenção de mídia (dias)")}</Label>

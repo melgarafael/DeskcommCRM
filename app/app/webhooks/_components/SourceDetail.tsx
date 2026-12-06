@@ -1,5 +1,8 @@
 "use client";
 
+import { CountrySelect } from "@/components/ui/country-select";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
+import { resolverPaisPadraoDoTelefone } from "@/lib/channels/phone-variants";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -145,6 +148,15 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
     reusoDoCardAberto?.id === source.id
       ? reusoDoCardAberto.ativa
       : source.reuse_open_lead_on_capture;
+  /**
+   * O país com que um telefone SEM DDI desta fonte é lido. Mesmo cuidado de estado das opções
+   * irmãs (a resposta do PATCH é o dado mais fresco; o id evita pintar a fonte errada). `null` =
+   * a fonte herda o padrão da organização.
+   */
+  const paisDaOrganizacao = usePaisPadraoDoTelefone();
+  const [paisDaFonteAlterado, setPaisDaFonteAlterado] = React.useState<{ id: string; pais: string | null } | null>(null);
+  const paisDaFonte =
+    paisDaFonteAlterado?.id === source.id ? paisDaFonteAlterado.pais : (source.default_country ?? null);
   const [testing, setTesting] = React.useState(false);
   const [testOk, setTestOk] = React.useState(false);
   const [formFields, setFormFields] = React.useState<WebhookFormField[]>(source.form_fields ?? []);
@@ -448,6 +460,49 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
             {!temAssinatura && <p className="text-sm text-muted-foreground">
               {t("Configure a assinatura da fonte antes de reaproveitar o card aberto do contato. Para remover a assinatura, desligue primeiro o reaproveitamento do card aberto.")}
             </p>}
+          </section>
+
+          <section className="space-y-2 rounded-sm border border-border p-3">
+            <label htmlFor="source-default-country" className="block text-sm font-medium text-text">
+              {t("País padrão dos telefones")}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <CountrySelect
+                id="source-default-country"
+                value={resolverPaisPadraoDoTelefone(paisDaFonte, paisDaOrganizacao)}
+                defaultCountry={paisDaOrganizacao}
+                label={t("País padrão dos telefones")}
+                mostrarNome
+                disabled={!podeGerirWebhooks || update.isPending}
+                onChange={(iso) =>
+                  update.mutate(
+                    { id: source.id, default_country: iso },
+                    { onSuccess: (res) => setPaisDaFonteAlterado({ id: source.id, pais: res.data.default_country ?? null }) },
+                  )
+                }
+              />
+              {paisDaFonte ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!podeGerirWebhooks || update.isPending}
+                  onClick={() =>
+                    update.mutate(
+                      { id: source.id, default_country: null },
+                      { onSuccess: (res) => setPaisDaFonteAlterado({ id: source.id, pais: res.data.default_country ?? null }) },
+                    )
+                  }
+                >
+                  {t("Usar o padrão da organização")}
+                </Button>
+              ) : (
+                <span className="text-xs text-muted-foreground">{t("Herdando o padrão da organização")}</span>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {t("Um telefone que chega sem o código do país (por exemplo 0981 123 456) é lido neste país. Telefone com + ou 00 na frente já traz o próprio país e não é afetado.")}
+            </p>
           </section>
 
           <LeadAdsDaMeta source={source} />

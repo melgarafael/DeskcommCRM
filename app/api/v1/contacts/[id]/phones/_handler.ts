@@ -15,11 +15,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import type { AuditAction } from "@/lib/audit/actions";
 import { ApiError } from "@/lib/api/types";
-import { canonicalPhoneBR, normalizePhoneBR } from "@/lib/channels/phone-variants";
-import { PAIS_PADRAO, perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import { paisPadraoDoTelefoneDaOrganizacao } from "@/lib/channels/pais-padrao-do-telefone";
+import { type CodigoDoPais, canonicalPhoneBR, normalizePhone } from "@/lib/channels/phone-variants";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import {
   mensagemDoTelefone,
-  PHONE_REGEX,
   type TelefoneExtraCreate,
   type TelefoneExtraPatch,
 } from "@/lib/schemas/contacts";
@@ -129,23 +129,21 @@ async function fichaViva(ctx: TelefoneCtx): Promise<{ id: string; phone_number: 
  * organização estrangeira `1123456789` virava `+551123456789`, e o telefone de outro país
  * era gravado como brasileiro.
  */
-async function numeroCanonico(ctx: TelefoneCtx, bruto: string): Promise<string> {
+async function numeroCanonico(ctx: TelefoneCtx, bruto: string, paisDoCorpo?: CodigoDoPais): Promise<string> {
   const perfil = await perfilDaOrganizacao(ctx.supabase, ctx.organizationId);
-  const brasileiro = perfil.codigo === PAIS_PADRAO;
-  const e164 = brasileiro
-    ? normalizePhoneBR(bruto)
-    : PHONE_REGEX.test(bruto.trim())
-      ? bruto.trim()
-      : null;
+  // País com que um número SEM DDI é lido: o do corpo (`phone_country`) e, sem ele, o padrão do
+  // telefone da organização. O país LEGAL (`perfil`) segue mandando só no documento e na mensagem.
+  const pais = paisDoCorpo ?? (await paisPadraoDoTelefoneDaOrganizacao(ctx.supabase, ctx.organizationId));
+  const e164 = normalizePhone(bruto, pais);
   if (!e164) {
     throw new ApiError(
       422,
       "invalid_phone",
       undefined,
       ctx.requestId,
-      brasileiro
+      pais === "BR"
         ? traduzir("Telefone inválido. Informe DDD e número.", idioma(ctx))
-        : mensagemDoTelefone(perfil, idioma(ctx)),
+        : mensagemDoTelefone(perfil, idioma(ctx), pais),
     );
   }
   return e164;
@@ -193,7 +191,7 @@ export async function adicionarTelefone(
   input: TelefoneExtraCreate,
 ): Promise<{ became_primary: true } | TelefoneExtraApi> {
   const ficha = await fichaViva(ctx);
-  const numero = await numeroCanonico(ctx, input.phone_number);
+  const numero = await numeroCanonico(ctx, input.phone_number, input.phone_country as CodigoDoPais | undefined);
 
   if (!ficha.phone_number) {
     // Só os campos que vieram: o que não veio, o gatilho do banco preenche.

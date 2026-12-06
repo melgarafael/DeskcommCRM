@@ -4,7 +4,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { normalizePhoneBR } from "@/lib/channels/phone-variants";
+import { normalizePhone, normalizePhoneBR, type CodigoDoPais } from "@/lib/channels/phone-variants";
 import type {
   AtribuicaoDeAnuncio,
   PlataformaDeAnuncio,
@@ -106,7 +106,7 @@ export function ehChaveDeAnuncio(chave: string): boolean {
 
 // A regra mora em `lib/channels/phone-variants.ts`, que o componente de cliente
 // também importa (este módulo carrega `node:crypto`).
-export { normalizePhoneBR };
+export { normalizePhone, normalizePhoneBR };
 
 function firstMatch(payload: Record<string, unknown>, aliases: string[]): { key: string; value: string } | null {
   const lowered = new Map(Object.keys(payload).map((k) => [k.toLowerCase(), k]));
@@ -123,6 +123,8 @@ function firstMatch(payload: Record<string, unknown>, aliases: string[]): { key:
 export function mapInboundPayload(
   payload: Record<string, unknown>,
   fieldMap: FieldMap = {},
+  /** País dos números sem DDI. Ausente = Brasil, como sempre foi. */
+  defaultCountry?: CodigoDoPais,
 ): MappedLead {
   const map: Required<FieldMap> = {
     name: [...(fieldMap.name ?? []), ...DEFAULT_FIELD_MAP.name],
@@ -153,7 +155,7 @@ export function mapInboundPayload(
 
   return {
     name: nameHit?.value ?? null,
-    phone: normalizePhoneBR(phoneHit?.value),
+    phone: normalizePhone(phoneHit?.value, defaultCountry),
     email: emailHit?.value ?? null,
     custom_fields,
     source_metadata,

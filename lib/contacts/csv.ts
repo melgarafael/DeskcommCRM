@@ -1,5 +1,5 @@
 import { perfilDoPais, type DocumentoDoTitular } from "@/lib/legal/perfil-do-pais";
-import { normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { type CodigoDoPais, normalizePhone } from "@/lib/channels/phone-variants";
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { decodificarBytesDeTexto, parseCsvComLinhas } from "@/lib/csv/texto";
 
@@ -167,7 +167,7 @@ export interface LinhaNormalizada {
 /**
  * Telephone → E.164 **assumindo Brasil quando não há DDI**.
  *
- * A regra NÃO mora aqui: é `normalizePhoneBR` (`lib/webhooks/inbound.ts`), a
+ * A regra NÃO mora aqui: é `normalizePhone` (`lib/channels/phone-variants.ts`), a
  * mesma que a ingestão de webhook usa desde sempre. Reusar em vez de reescrever
  * é o ponto — a versão anterior deste arquivo tinha uma TERCEIRA regra, e ela
  * produzia número quebrado: `"(11) 99999-8888"` virava `+11999998888`, em que o
@@ -180,9 +180,13 @@ export interface LinhaNormalizada {
  *
  * Decisão do dono do produto, 2026-08-24: o público é brasileiro, então assumir
  * `+55` é a leitura certa de uma planilha sem DDI — e é o que a ingestão já fazia.
+ *
+ * O país é o argumento `pais` (padrão: Brasil). Quem importa uma planilha de outro país
+ * o escolhe na importação, ou herda o padrão do telefone da organização: o resto da regra
+ * é a mesma (`normalizePhone`).
  */
-export function normalizaTelefone(raw: string): string | null {
-  return normalizePhoneBR(raw);
+export function normalizaTelefone(raw: string, pais?: CodigoDoPais): string | null {
+  return normalizePhone(raw, pais);
 }
 
 /**
@@ -225,6 +229,8 @@ export function mapLinha(
   /** O exemplo de telefone do PAÍS da organização; sem ele, a mensagem de erro
    *  ensinava o DDI brasileiro a quem importa uma planilha de Lisboa. */
   telefoneExemplo?: string,
+  /** O país com que um número SEM DDI da planilha é lido; sem ele, Brasil. */
+  paisDoTelefone?: CodigoDoPais,
 ): { contato: LinhaNormalizada; motivo: string | null } {
   const _t = t || ((x) => x);
   const doc = documento ?? perfilDoPais(null).documento;
@@ -251,7 +257,7 @@ export function mapLinha(
 
   const phoneRaw = get("phone_number");
   if (phoneRaw !== "") {
-    const phone = normalizaTelefone(phoneRaw);
+    const phone = normalizaTelefone(phoneRaw, paisDoTelefone);
     if (phone === null) {
       return {
         contato: {},

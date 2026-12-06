@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -12,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useAdicionarTelefone } from "@/hooks/contacts/useAdicionarTelefone";
 import { useEditarTelefone } from "@/hooks/contacts/useEditarTelefone";
@@ -162,6 +164,7 @@ export function TelefonesDaFicha({
   podeEditar: boolean;
 }) {
   const t = useT();
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   const contactId = contato.id;
   const extras = (contato.additional_phones ?? []) as TelefoneExtraDaFicha[];
   const temExtra = extras.length > 0;
@@ -281,12 +284,11 @@ export function TelefonesDaFicha({
         {modo === "adicionar" && (
           <div className="flex flex-col gap-1">
             <Label htmlFor="telefone-novo-numero">{t("Número")}</Label>
-            <Input
+            <PhoneInput
               id="telefone-novo-numero"
-              type="tel"
-              autoComplete="tel"
+              defaultCountry={paisDoTelefone}
               value={rascunho.numero}
-              onChange={(e) => setRascunho({ ...rascunho, numero: e.target.value })}
+              onChange={(numero) => setRascunho({ ...rascunho, numero })}
             />
           </div>
         )}

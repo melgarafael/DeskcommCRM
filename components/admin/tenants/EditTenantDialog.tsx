@@ -26,6 +26,8 @@ function valoresIniciais(o: TenantOrganization): TenantInput {
     legal_name: o.legal_name ?? "",
     cnpj: o.cnpj,
     country: o.country ?? "BR",
+    // Ausente (fixture antiga) não reescreve a coluna: só entra quando a organização o trouxe.
+    ...(o.default_phone_country ? { default_phone_country: o.default_phone_country } : {}),
     timezone: o.timezone ?? "America/Sao_Paulo",
     locale: (o.locale ?? "pt-BR") as TenantInput["locale"],
     currency: (o.currency ?? "BRL") as TenantInput["currency"],

@@ -6,7 +6,6 @@ import { nomeCurtoDaSessao } from "@/lib/channels/nome-da-sessao";
 import { getWahaClient } from "@/lib/waha/client";
 import { ConnectWhatsappClient } from "./_client";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +45,7 @@ export default async function ConnectWhatsappPage() {
         wahaConfigured={wahaConfigured}
         sessionName={nomeCurtoDaSessao(activeOrg.orgId)}
         oficialPodeReceber={oficialPodeReceber}
-        telefoneExemplo={perfilDoPais(activeOrg.country).telefoneExemplo}
+        paisDoTelefone={activeOrg.default_phone_country ?? null}
       />
     </div>
   );

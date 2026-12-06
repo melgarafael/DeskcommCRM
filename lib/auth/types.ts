@@ -175,6 +175,13 @@ export interface UserOrgMembership {
   currency?: string | null;
   country?: string | null;
   /**
+   * `organizations.default_phone_country` (ISO-2): o país com que o campo de
+   * telefone abre e com que um número SEM DDI é lido. NÃO é `country` (o país
+   * legal): uma empresa brasileira que atende o Paraguai tem os dois diferentes.
+   * Nulo/ausente = Brasil.
+   */
+  default_phone_country?: string | null;
+  /**
    * `organizations.status` da empresa. Quem decide se ela opera é `ehOperante`
    * (`lib/organizacao/operante.ts`); ausente ou nulo = NÃO operante.
    */
@@ -263,6 +270,8 @@ export interface ActiveOrg {
   currency?: string | null;
   /** País da organização (ISO-3166 alpha-2); nulo = Brasil. */
   country?: string | null;
+  /** País (ISO-2) do campo de telefone e dos números sem DDI; nulo = Brasil. NÃO é o país legal. */
+  default_phone_country?: string | null;
   /** Status da org ativa (`orgAtivaSemPortao` sempre preenche). Ausente/nulo = não operante. */
   org_status?: string | null;
   /** Tipo da suspensão — só significa algo com status 'suspended'. */

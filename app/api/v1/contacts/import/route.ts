@@ -18,6 +18,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * (org+phone/org+email/org+cpf) e um insert em lote viraria tudo-ou-nada —
  * o 23505 de UM conflito descartaria as outras centenas criadas.
  */
+import { paisPadraoDoTelefoneDaOrganizacao } from "@/lib/channels/pais-padrao-do-telefone";
+import { type CodigoDoPais, ehCodigoDePais } from "@/lib/channels/phone-variants";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
@@ -84,7 +86,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   // vem da coluna da organização — nunca do arquivo enviado.
   const perfil = await perfilDaOrganizacao(supabase, orgId);
   const doc = perfil.documento;
-  const schemaDoPais = contactCreateSchemaDoPais(perfil);
+  // O país dos números SEM DDI da planilha: o escolhido na importação (`phone_country`, abaixo) e,
+  // sem ele, o padrão do telefone da organização — resolvido depois de ler o formulário.
+  let schemaDoPais = contactCreateSchemaDoPais(perfil);
+  let paisDoTelefone: CodigoDoPais = await paisPadraoDoTelefoneDaOrganizacao(supabase, orgId);
 
   // 64 KB de folga para o envelope multipart; o file.size abaixo é o check do CSV.
   const corpo = await lerCorpoComTeto(req, CSV_MAX_BYTES + 64 * 1024, {
@@ -100,6 +105,19 @@ export async function POST(req: NextRequest): Promise<Response> {
     const f = form.get("file");
     if (!(f instanceof File)) throw new Error("sem arquivo");
     file = f;
+    const escolhido = form.get("phone_country");
+    if (typeof escolhido === "string" && escolhido.trim() !== "") {
+      const iso = escolhido.trim().toUpperCase();
+      if (!ehCodigoDePais(iso)) {
+        return fail(
+          "validation_failed",
+          t("País dos números inválido. Use o código de dois caracteres, por exemplo PY."),
+          422,
+          { requestId },
+        );
+      }
+      paisDoTelefone = iso;
+    }
   } catch {
     return fail(
       "validation_failed",
@@ -108,6 +126,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       { requestId },
     );
   }
+
+  schemaDoPais = contactCreateSchemaDoPais(perfil, paisDoTelefone);
 
   const nome = file.name ?? "";
   const tipoOk =
@@ -167,7 +187,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   for (let i = 0; i < dataRows.length; i++) {
     const linha = i + 2; // 1-based contando o cabeçalho — bate com o editor de planilhas.
-    const { contato, motivo } = mapLinha(dataRows[i]!, indices, t, doc, perfil.telefoneExemplo);
+    const { contato, motivo } = mapLinha(dataRows[i]!, indices, t, doc, perfil.telefoneExemplo, paisDoTelefone);
     if (motivo !== null) {
       errors.push({ linha, motivo });
       continue;

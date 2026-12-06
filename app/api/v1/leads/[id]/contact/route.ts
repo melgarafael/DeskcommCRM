@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { paisDoTelefoneDaRequisicao } from "@/lib/channels/pais-padrao-do-telefone";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -36,7 +37,8 @@ export async function POST(
 
   let input;
   try {
-    input = await validateRequest(contactCreateSchemaDoPais(perfil), req);
+    const paisDoTelefone = await paisDoTelefoneDaRequisicao(req, supabase, activeOrg.orgId);
+    input = await validateRequest(contactCreateSchemaDoPais(perfil, paisDoTelefone), req);
   } catch (err) {
     if (err instanceof ApiError) {
       return fail(err.code, err.message, err.status, {

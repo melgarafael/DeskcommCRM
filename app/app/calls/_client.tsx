@@ -5,7 +5,6 @@ import { useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -26,7 +25,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { useT } from "@/hooks/i18n/useT";
 import { useCallsQuery, useDialCall, type CallRow } from "@/hooks/calls/useCallsQuery";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -73,8 +73,8 @@ function counterpartLabel(call: CallRow): string {
 
 function DialerDialog() {
   const t = useT();
-  // O exemplo do número é do país da organização, não « +55 » em duro.
-  const telefoneExemplo = useTelefoneExemplo();
+  // O combo abre no país padrão do telefone da organização, e o exemplo é o do país escolhido.
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   const [open, setOpen] = useState(false);
   const [toNumber, setToNumber] = useState("");
   const dial = useDialCall();
@@ -107,15 +107,13 @@ function DialerDialog() {
           </DialogHeader>
           <div className="grid gap-2 py-4">
             <Label htmlFor="dialer-number">{t("Número")}</Label>
-            <Input
+            <PhoneInput
               id="dialer-number"
-              type="tel"
-              placeholder={telefoneExemplo}
+              defaultCountry={paisDoTelefone}
               value={toNumber}
-              onChange={(e) => setToNumber(e.target.value)}
+              onChange={setToNumber}
               autoFocus
               required
-              minLength={8}
             />
           </div>
           <DialogFooter>
