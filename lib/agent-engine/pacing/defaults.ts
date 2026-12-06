@@ -199,6 +199,12 @@ export const PACING_DEFAULTS: PacingKnobs = {
   // é ligado). Quem tinha `allow_sunday = false` recebe seg–sáb no backfill da
   // 0642, não aqui — default de fallback nunca reescreve escolha de ninguém.
   prospeccaoDias: [0, 1, 2, 3, 4, 5, 6],
+  // Sem entrada por dia = o par `window*` vale para todos os dias, que é o
+  // formato de antes da #5716. Presente aqui para que o caminho do banco (que
+  // devolve `null` quando a coluna está vazia) e o de fallback devolvam a MESMA
+  // forma de knob — as invariantes comparam o objeto inteiro.
+  horarioPorDia: null,
+
   timezone: 'America/Sao_Paulo',
   // Desligado: o teto do dia mede todo disparo (abordagem + follow-up de quem já
   // foi abordado), como sempre mediu. Ligar é decisão do dono do canal, um por um.
