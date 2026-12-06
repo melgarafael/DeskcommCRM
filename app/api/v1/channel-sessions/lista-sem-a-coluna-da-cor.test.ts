@@ -34,6 +34,7 @@ vi.mock("@/lib/auth/require-role", () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 import { createClient } from "@/lib/supabase/server";
+import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 
 import { GET } from "./route";
 
@@ -72,7 +73,9 @@ function banco(opcoes: { temColunaDaCor: boolean; erroDeArquivado?: boolean }) {
         data: [
           {
             id: CANAL,
-            provider: "waha",
+            // A doutrina de restrição de canal proíbe NOMEAR um provider fora
+            // de `lib/channels/`; o dublê pede a lista canônica.
+            provider: PROVIDERS_DE_MENSAGEM[0],
             display_name: "Comercial",
             phone_number: null,
             status: "WORKING",
