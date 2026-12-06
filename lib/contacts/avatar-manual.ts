@@ -16,9 +16,11 @@
  *
  * 2. **O bucket é o `whatsapp-media`, e reusar é o caminho seguro.** Ele já é
  *    privado, e a varredura de órfãos (`fn_enfileirar_midia_vencida`, passo 2) já
- *    alcança `<org>/avatars/…` — a pasta `manual/` inclusive. Na anonimização, a
- *    cascata do app (`lib/lgpd/redact-cascade.ts`) enfileira o arquivo manual
- *    pelo mesmo `podeApagarAvatarManual` daqui. Um bucket novo exigiria policy
+ *    alcança `<org>/avatars/…` — a pasta `manual/` inclusive. Na anonimização, os
+ *    dois caminhos enfileiram o arquivo manual: o pedido formal, pela cascata do
+ *    app (`lib/lgpd/redact-cascade.ts`), com o `podeApagarAvatarManual` daqui; o
+ *    botão da ficha, pela `fn_lgpd_cascade_redact_contact` (passo 0b, migration
+ *    9663), que confere a mesma forma no banco. Um bucket novo exigiria policy
  *    própria e entrada nas duas pontas; esquecer uma seria pior que o defeito.
  *
  * 3. **Tipo decidido pelos BYTES, nunca pelo `file.type`.** O cliente escolhe

@@ -9,3 +9,5 @@ Todo contato com foto no WhatsApp já aparecia com imagem; quem não tem foto �
 A foto enviada pela equipe ganha o selo **Enviada pela equipe**, porque ela não é a que o cliente escolheu para si: quem abrir a ficha sabe de onde a imagem veio. O botão **Remover imagem** desfaz a escolha manual e devolve o contato ao estado anterior — se o WhatsApp tiver foto, ela volta sozinha na próxima varredura.
 
 A varredura que mantém as fotos do WhatsApp atualizadas **não toca** em quem recebeu imagem manual: sem essa separação, a foto colocada de propósito sumiria dias depois, sem ninguém ter pedido.
+
+Ao anonimizar o contato — pelo botão da ficha ou pelo pedido formal de LGPD — a foto enviada pela equipe entra na mesma fila de remoção da foto do WhatsApp e sai do armazenamento junto com o resto.
