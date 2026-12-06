@@ -97,6 +97,7 @@ export const O_QUE_FICA = {
   cadencias_eventos: "os envios, aberturas e paradas registrados sobre ele, sem metadados internos do provedor",
   amigo_vinculos: "o vínculo dele com o cadastro de paciente no sistema da clínica (Amigo), sem o cadastro em si",
   hotelaria_reservas: "as reservas dele nos hotéis da empresa (datas, quarto, valores e observações)",
+  hotelaria_amostras: "a entrega do sistema do hotel guardada para configurar a integração, quando ele aparece nela",
   lead_field_proposals:
     "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",

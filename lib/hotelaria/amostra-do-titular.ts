@@ -1,0 +1,53 @@
+/**
+ * A AMOSTRA capturada de uma propriedade (`hotelaria_propriedades.amostra`) é a
+ * entrega crua que o PMS mandou enquanto o administrador montava o tradutor.
+ * Pode trazer um hóspede. A anonimização a apaga (`fn_hotelaria_redigir_titular`,
+ * migration 9636); o que se apaga a pedido do titular se entrega a pedido dele
+ * (Art. 18 II, cerca `tests/unit/lgpd-exporta-o-que-redige.test.ts`).
+ *
+ * Mas a amostra é da ORGANIZAÇÃO, não do titular: entregar todas seria mandar a
+ * ele o dado de outro hóspede. Então ela só entra na cópia quando o próprio
+ * titular aparece nela: um valor igual ao e-mail dele, ou um número que é o
+ * telefone dele (com ou sem DDI, com ou sem o nono dígito).
+ */
+import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+
+export interface IdentificacaoDoTitular {
+  emails: readonly string[];
+  telefones: readonly string[];
+}
+
+/** Menor número que ainda identifica alguém sem DDI: DDD + 8 dígitos. */
+const MINIMO_SEM_DDI = 10;
+
+function digitos(valor: string): string {
+  return valor.replace(/\D/g, "");
+}
+
+function folhas(valor: unknown, saida: string[], profundidade = 0): void {
+  if (profundidade > 32) return;
+  if (typeof valor === "string") saida.push(valor);
+  else if (typeof valor === "number" && Number.isFinite(valor)) saida.push(String(valor));
+  else if (Array.isArray(valor)) for (const v of valor) folhas(v, saida, profundidade + 1);
+  else if (valor !== null && typeof valor === "object") {
+    for (const v of Object.values(valor as Record<string, unknown>)) folhas(v, saida, profundidade + 1);
+  }
+}
+
+export function amostraMencionaTitular(amostra: unknown, titular: IdentificacaoDoTitular): boolean {
+  const emails = titular.emails.map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@"));
+  const telefones = [
+    ...new Set(titular.telefones.flatMap((t) => phoneLookupVariants(t)).map(digitos)),
+  ].filter((t) => t.length >= MINIMO_SEM_DDI);
+  if (emails.length === 0 && telefones.length === 0) return false;
+
+  const valores: string[] = [];
+  folhas(amostra, valores);
+  return valores.some((bruto) => {
+    const texto = bruto.toLowerCase();
+    if (emails.some((e) => texto.includes(e))) return true;
+    const d = digitos(bruto);
+    if (d.length < MINIMO_SEM_DDI) return false;
+    return telefones.some((t) => t === d || t.endsWith(d));
+  });
+}

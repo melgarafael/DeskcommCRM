@@ -24,6 +24,7 @@ import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
 import { maskPhone } from "@/lib/lgpd/mask";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { amostraMencionaTitular } from "@/lib/hotelaria/amostra-do-titular";
 import type { Json } from "@/lib/database.types";
 
 // ---------------------------------------------------------------------------
@@ -172,10 +173,18 @@ export interface HotelariaReservaRow {
   adultos: number | null;
   criancas: number | null;
   valor_total_cents: number | null;
-  saldo_cents: number | null;
+  valor_em_aberto_cents: number | null;
   currency: string;
   canal: string | null;
   observacoes: string | null;
+}
+
+/** Amostra capturada de uma propriedade `hotelaria` que menciona o titular. */
+export interface HotelariaAmostraRow {
+  propriedade_id: string;
+  nome: string;
+  amostra_em: string | null;
+  amostra: unknown;
 }
 
 export interface OrderRow {
@@ -839,6 +848,8 @@ export interface ExportPayload {
   amigo_vinculos?: { connection_id: string; patient_id: number; lead_id: string | null }[];
   /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
   hotelaria_reservas?: HotelariaReservaRow[];
+  /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
+  hotelaria_amostras?: HotelariaAmostraRow[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
@@ -1751,16 +1762,35 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   // observações que o hotel mandou.
   let hotelariaInstalada = false;
   let hotelaria_reservas: NonNullable<ExportPayload["hotelaria_reservas"]> = [];
+  let hotelaria_amostras: NonNullable<ExportPayload["hotelaria_amostras"]> = [];
   if (contactId) {
     const { data: moduloHotelaria, error: erroModuloHotelaria } = await admin.from("modulos_instalados").select("modulo").eq("modulo", "hotelaria").maybeSingle();
     if (erroModuloHotelaria) throw new Error("hotelaria_export_module_read_failed");
     if (moduloHotelaria) {
       hotelariaInstalada = true;
       const { data: reservas, error: erroReservas } = await admin.from("hotelaria_reservas")
-        .select("propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, saldo_cents, currency, canal, observacoes")
+        .select("propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, valor_em_aberto_cents, currency, canal, observacoes")
         .eq("organization_id", organizationId).eq("contact_id", contactId).order("chegada", { ascending: false }).limit(500);
       if (erroReservas) throw new Error("hotelaria_export_load_failed");
       if (reservas) { conferirTeto("hotelaria_reservas", reservas, 500); hotelaria_reservas = reservas; }
+
+      // A amostra em captura é da organização e é apagada quando o titular pede
+      // anonimização (`fn_hotelaria_redigir_titular`). Entra na cópia só a que
+      // o menciona — as outras seriam o dado de outro hóspede.
+      const { data: amostras, error: erroAmostras } = await admin.from("hotelaria_propriedades")
+        .select("id, nome, amostra_em, amostra")
+        .eq("organization_id", organizationId).not("amostra", "is", null).limit(100);
+      if (erroAmostras) throw new Error("hotelaria_export_load_failed");
+      const titular = {
+        emails: contact?.email ? [contact.email] : [],
+        telefones: [
+          ...(contact?.phone_number ? [contact.phone_number] : []),
+          ...telefonesExtras.map((t) => t.phone_number),
+        ],
+      };
+      hotelaria_amostras = (amostras ?? [])
+        .filter((p) => amostraMencionaTitular(p.amostra, titular))
+        .map((p) => ({ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: p.amostra }));
     }
   }
 
@@ -2813,7 +2843,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // (inclusive suspenso), entrega suas seções, mesmo sem linhas do titular.
     ...(cadenciasInstaladas ? { cadencias_inscricoes, cadencias_eventos } : {}),
     ...(amigoInstalado ? { amigo_vinculos } : {}),
-    ...(hotelariaInstalada ? { hotelaria_reservas } : {}),
+    ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
     orders,
     activities,
     checkpoints,
