@@ -57,7 +57,9 @@ const EVENTO = {
   created_at: new Date().toISOString(),
 };
 
-let fonte: Record<string, unknown>;
+let fonte: Record<string, unknown> | null;
+let sourceReadError: { code: string } | null;
+const insertSource = vi.fn();
 let modeloDaVersaoAtiva: string;
 let carimbos: Array<Record<string, unknown>> = [];
 
@@ -88,23 +90,26 @@ async function indexarUmaVez(): Promise<string> {
 beforeEach(() => {
   vi.clearAllMocks();
   fonte = fonteBase();
+  sourceReadError = null;
+  insertSource.mockReset();
   modeloDaVersaoAtiva = "openai/text-embedding-3-small";
   carimbos = [];
 
   vi.mocked(createAdminClient).mockReturnValue({
     from: (tabela: string) => {
-      const leitura = (dado: () => unknown) => {
+      const leitura = (dado: () => unknown, error: { code: string } | null = null) => {
         const cadeia = {
           select: () => cadeia,
           eq: () => cadeia,
           order: () => Promise.resolve({ data: dado(), error: null }),
-          maybeSingle: () => Promise.resolve({ data: dado(), error: null }),
+          maybeSingle: () => Promise.resolve({ data: error ? null : dado(), error }),
         };
         return cadeia;
       };
       if (tabela === "ai_knowledge_sources") {
         return {
-          ...leitura(() => fonte),
+          ...leitura(() => fonte, sourceReadError),
+          insert: () => ({ select: () => ({ single: insertSource }) }),
           update: (campos: Record<string, unknown>) => {
             carimbos.push(campos);
             const escrita = { eq: () => escrita, then: (ok: (v: unknown) => void) => ok({ error: null }) };
@@ -223,5 +228,53 @@ describe("rag-indexer — pulo incremental por hash do conteúdo", () => {
     expect(createKnowledgeVersion).not.toHaveBeenCalled();
     expect(embedTexts).not.toHaveBeenCalled();
     expect(carimbos).toEqual([]);
+  });
+});
+
+describe("source resolution before indexing", () => {
+  const catalogEvent = {
+    ...EVENTO,
+    event_type: "nuvemshop.product_synced",
+    payload: { catalogo_inteiro: true },
+  };
+
+  it("can process the same edit after a failed source query", async () => {
+    sourceReadError = { code: "57014" };
+
+    const failed = await processRagIndexer(EVENTO as never);
+    expect(failed).toMatchObject({ status: "error", detail: expect.stringContaining("57014") });
+    expect(acquireDebounce).not.toHaveBeenCalled();
+
+    sourceReadError = null;
+    const recovered = await processRagIndexer(EVENTO as never);
+    expect(recovered.status).toBe("ok");
+    expect(createKnowledgeVersion).toHaveBeenCalledOnce();
+  });
+
+  it("still consumes an edit to a source that no longer exists", async () => {
+    fonte = null;
+    await expect(processRagIndexer(EVENTO as never)).resolves.toMatchObject({
+      status: "skipped",
+      detail: "fonte_nao_encontrada",
+    });
+    expect(acquireDebounce).not.toHaveBeenCalled();
+  });
+
+  it("does not create a catalog source after a failed lookup", async () => {
+    sourceReadError = { code: "57014" };
+    insertSource.mockResolvedValue({ data: null, error: { code: "23505" } });
+
+    const failed = await processRagIndexer(catalogEvent as never);
+    expect(insertSource).not.toHaveBeenCalled();
+    expect(failed).toMatchObject({ status: "error", detail: expect.stringContaining("57014") });
+  });
+
+  it("keeps the initial catalog sync eligible if source creation fails", async () => {
+    fonte = null;
+    insertSource.mockResolvedValue({ data: null, error: { code: "40001" } });
+
+    const failed = await processRagIndexer(catalogEvent as never);
+    expect(insertSource).toHaveBeenCalledOnce();
+    expect(failed).toMatchObject({ status: "error", detail: expect.stringContaining("40001") });
   });
 });

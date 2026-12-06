@@ -187,16 +187,34 @@ const getUserByIdEspiao = vi.fn(async (id: string) => ({
   },
 }));
 
+/**
+ * Ids que o `auth.admin` recebeu — pela consulta única (#4326) ou, em rotas
+ * antigas, pelo `getUserById` por pessoa. O teste vigia os DOIS caminhos: o que
+ * importa é que nenhum id da outra organização seja pedido a ninguém.
+ */
+const consultadosNaRpc: string[] = [];
+
 function clienteAdminComNomes(clienteFalso: unknown) {
   const base = clienteFalso as { from: (tabela: string) => unknown };
   return {
     from: (tabela: string) => base.from(tabela),
+    // #4326: nome E e-mail numa consulta só, sem um GET ao GoTrue por pessoa.
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      if (nome !== "fn_nomes_dos_membros") return { data: null, error: null };
+      const ids = (args.p_ids as string[] | undefined) ?? [];
+      consultadosNaRpc.push(...ids);
+      return {
+        // a função devolve `full_name` (nome) e `email` na mesma linha
+      data: ids.map((id) => ({ user_id: id, full_name: `Nome ${id.slice(0, 4)}`, email: null })),
+        error: null,
+      };
+    },
     auth: { admin: { getUserById: getUserByIdEspiao } },
   };
 }
 
 function consultadosNoAuth(): string[] {
-  return getUserByIdEspiao.mock.calls.map(([id]) => id);
+  return [...getUserByIdEspiao.mock.calls.map(([id]) => id), ...consultadosNaRpc];
 }
 
 function tokenDe(org: string, token: string, role: Role, scopes: string[] = TODOS_OS_ESCOPOS): void {
@@ -245,6 +263,7 @@ function afirmarChavesDoTeto(caso: Caso, token: string, org: string): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  consultadosNaRpc.length = 0;
   falso = novoFalso();
   vi.mocked(isServiceRoleConfigured).mockReturnValue(true);
   vi.mocked(createAdminClient).mockReturnValue(clienteAdminComNomes(falso.cliente) as never);
@@ -279,7 +298,7 @@ for (const caso of CASOS) {
       for (const id of caso.doB) expect(texto).not.toContain(id);
       // Viewer nunca entra no roster nem na lista de destinos.
       expect(texto).not.toContain(VIEWER_A);
-      // Nome vem do auth.admin (o dublê põe "Nome <4 primeiros caracteres do id>").
+      // Nome vem da consulta única fn_nomes_dos_membros (o dublê põe "Nome <4 primeiros>").
       expect(texto).toContain(`Nome ${ANA_A.slice(0, 4)}`);
       expect(texto).toContain(`Nome ${BRUNO_A.slice(0, 4)}`);
       // E-mail de login não sai no token (a sessão continua recebendo).

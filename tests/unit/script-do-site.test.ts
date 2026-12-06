@@ -104,6 +104,26 @@ describe("script público do site", () => {
     const { link } = site(`?utm_campaign=${"a".repeat(201)}`);
     expect(new URL(link.href).searchParams.get("utm_campaign")).toBe("a".repeat(200));
   });
+  // #5190: o fbclid é identificador de clique. Cortado em 200 ele virava um
+  // `fbc` que não casa com clique nenhum na Meta.
+  it("fbclid passa inteiro quando tem mais de 200 caracteres", () => {
+    const fbclid = `IwZXh0bgNhZW0_aem_${"A1b2".repeat(60)}xy`;
+    const { link } = site(`?utm_source=an&fbclid=${fbclid}`);
+    const enviado = new URL(link.href).searchParams;
+    expect(link.href).toContain("/anuncios/meta/loja?");
+    expect(enviado.get("fbclid")).toBe(fbclid);
+    expect(enviado.get("fbclid")).toHaveLength(260);
+  });
+  it("fbclid vai até 512 inteiro; com 513 não vai (nunca cortado), e as UTMs seguem", () => {
+    const noTeto = site(`?utm_source=ig&fbclid=${"a".repeat(512)}`);
+    expect(new URL(noTeto.link.href).searchParams.get("fbclid")).toBe("a".repeat(512));
+    const acima = site(`?utm_source=ig&fbclid=${"a".repeat(513)}`);
+    expect(Object.fromEntries(new URL(acima.link.href).searchParams)).toEqual({ utm_source: "ig" });
+  });
+  it("fbclid com caractere que identificador não tem é descartado", () => {
+    const { link } = site(`?utm_source=ig&fbclid=${encodeURIComponent("abc def")}`);
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({ utm_source: "ig" });
+  });
   it("não mistura campanhas novas com um clique antigo", () => {
     const { link } = site(
       "?wbraid=novo",

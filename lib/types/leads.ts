@@ -121,6 +121,12 @@ export interface Lead {
     preview: string | null;
     last_message_at: string | null;
     unread: number;
+    /**
+     * O número por onde a conversa entrou (#5469) — a fonte da cor do rótulo no
+     * card do funil. Opcional porque resposta antiga em cache não o traz: sem
+     * ele o card simplesmente não mostra o rótulo, como antes.
+     */
+    channel_session_id?: string | null;
   } | null;
   score?: {
     probability: number;

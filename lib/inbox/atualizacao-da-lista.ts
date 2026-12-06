@@ -178,6 +178,9 @@ export function julgarAtualizacao(
   // rota NÃO esconde — tirar aqui seria sumir com a linha até o próximo refetch.
   const terminais: readonly string[] = CONVERSATION_TERMINAL_STATUSES;
   if (filtros.exclude_finished && terminais.includes(atual.status)) return "sai";
+  // `exclude_archived` (aba Todas, #5619): a rota faz `neq("status", "archived")`,
+  // então só a arquivada sai — a fechada continua.
+  if (filtros.exclude_archived && atual.status === "archived") return "sai";
 
   if (filtros.assigned_to === "me") {
     // A lista já era a minha. Dono trocado não decide daqui: "Minhas" também traz

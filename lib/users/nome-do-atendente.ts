@@ -90,13 +90,42 @@ export async function nomesDosAtendentesCom(
   orgId: string,
   userIds: Array<string | null | undefined>,
 ): Promise<Map<string, string | null>> {
+  const dados = await dadosDosAtendentesCom(admin, orgId, userIds);
+  const nomes = new Map<string, string | null>();
+  for (const [id, dado] of dados) nomes.set(id, dado.nome);
+  return nomes;
+}
+
+/** O par que o leitor de métricas por atendente expõe — nome E e-mail. */
+export interface DadosDoMembro {
+  nome: string | null;
+  email: string | null;
+}
+
+/**
+ * O MESMO caminho de `nomesDosAtendentesCom`, para quem precisa de mais que o
+ * nome: `fn_nomes_dos_membros` já devolve `email` na mesma linha (a função foi
+ * criada para os dois leitores), então as métricas por atendente também deixam
+ * de pedir e-mail ao GoTrue pessoa a pessoa — UMA consulta resolve nome e
+ * e-mail de todos os ids.
+ *
+ * A regra de vínculo é a da função: só quem tem (ou teve) vínculo com `p_org`
+ * ganha linha. Todo id pedido começa no mapa com `{ nome: null, email: null }`,
+ * para o chamador distinguir "sem dado" de "id não pedido" — a mesma escolha de
+ * `nomesDosAtendentesCom`. Falha de leitura degrada o mapa inteiro para nulo,
+ * com uma linha de log, nunca um mapa parcial silencioso.
+ */
+export async function dadosDosAtendentesCom(
+  admin: SupabaseClient,
+  orgId: string,
+  userIds: Array<string | null | undefined>,
+): Promise<Map<string, DadosDoMembro>> {
   const unicos = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
   if (unicos.length === 0) return new Map();
 
-  // Todo id começa SEM nome — quem não tem (nem teve) vínculo com a organização
-  // não ganha linha na função, e o mapa continua com a chave para o chamador
-  // distinguir "sem nome" de "id não pedido".
-  const nomes = new Map<string, string | null>(unicos.map((id) => [id, null]));
+  const dados = new Map<string, DadosDoMembro>(
+    unicos.map((id) => [id, { nome: null, email: null }]),
+  );
 
   try {
     const { data, error } = await admin.rpc("fn_nomes_dos_membros", {
@@ -104,25 +133,32 @@ export async function nomesDosAtendentesCom(
       p_ids: unicos,
     });
     if (error) {
-      // Falha de leitura degrada para "ninguém tem nome" (o chamador já trata a
+      // Falha de leitura degrada para "ninguém tem dado" (o chamador já trata a
       // ausência), com uma linha de log — nunca um mapa parcial silencioso.
       logger.warn("[nome-do-atendente] nomes não lidos: nenhum nome resolvido", {
         organizationId: orgId,
         erro: error.message,
       });
-      return nomes;
+      return dados;
     }
-    for (const linha of (data ?? []) as Array<{ user_id?: string; full_name?: string | null }>) {
+    for (const linha of (data ?? []) as Array<{
+      user_id?: string;
+      full_name?: string | null;
+      email?: string | null;
+    }>) {
       if (typeof linha.user_id !== "string") continue;
-      nomes.set(linha.user_id, linha.full_name ?? null);
+      dados.set(linha.user_id, {
+        nome: linha.full_name ?? null,
+        email: linha.email ?? null,
+      });
     }
-    return nomes;
+    return dados;
   } catch (err) {
     logger.warn("[nome-do-atendente] leitura de nomes lançou", {
       organizationId: orgId,
       erro: err instanceof Error ? err.message : String(err),
     });
-    return nomes;
+    return dados;
   }
 }
 

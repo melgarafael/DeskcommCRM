@@ -166,12 +166,6 @@ const ESTEIRAS: readonly { caminho: string; motivo: string }[] = [
       "O Asterisk entrega só o id do canal. A linha de voice_calls é achada por " +
       "ele, e as escritas seguintes usam o id que essa leitura devolveu.",
   },
-  {
-    caminho: "lib/lgpd/storage-redaction-queue.ts",
-    motivo:
-      "Fila de remoção de mídia: cada item é processado pelo id que o próprio " +
-      "processador acabou de reivindicar.",
-  },
 ];
 
 /**

@@ -23,6 +23,10 @@ import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { extractBearer } from "@/lib/mcp/auth";
 import { loadAuthUser } from "@/lib/auth/server";
+import { navegacaoDeFora } from "@/lib/auth/navegacao-de-fora";
+import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
+import { safeNext } from "@/lib/auth/safe-next";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { logger } from "@/lib/logger";
 import { cabecalhoDeDownload, urlAssinadaParaDownload } from "@/lib/messaging/media/download-com-nome";
@@ -397,6 +401,29 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     error: authErr,
   } = await supabase.auth.getUser();
   if (authErr || !user) {
+    // #5466 — o PDF do Inbox no CELULAR.
+    //
+    // O cartão de documento abre a mídia em aba nova
+    // (`components/inbox/media/DocumentCard.tsx`). No app instalado no Android
+    // essa aba é um Custom Tab: navegação "de fora", e sob `SameSite=Strict` o
+    // navegador RETÉM o cookie. Sem sessão, esta rota devolvia o JSON de 401 e a
+    // pessoa via uma aba escura — enquanto no computador o mesmo PDF abria,
+    // porque lá a aba é iniciada pelo nosso documento.
+    //
+    // A saída é a mesma das telas desde o #1646 (`lib/auth/ponte-de-volta.ts`):
+    // um documento NOSSO, sem mídia nenhuma, que refaz a MESMA URL same-origin
+    // — aí o cookie viaja e a rota decide com a sessão e a RLS de sempre. Nada
+    // é afrouxado: sem cookie, a segunda navegação cai aqui de novo e recebe o
+    // 401; `fetch`/`cors` de outro site nem entram nesta exceção. Quem não tem a
+    // conversa continua barrado pelo filtro de organização e pela RLS.
+    if (navegacaoDeFora(req)) {
+      const marca = await marcaDaSaida(null);
+      return respostaDePonte(
+        safeNext(req.nextUrl.pathname + req.nextUrl.search, "/app"),
+        marca.nome,
+        "Abrindo…",
+      );
+    }
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
   const authUser = await loadAuthUser();
