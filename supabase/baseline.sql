@@ -1334,6 +1334,7 @@ CREATE TABLE IF NOT EXISTS "public"."channel_sessions" (
     "status_reason" "text",
     "phone_number" "text",
     "display_name" "text",
+    "label_color" "text",
     "last_health_check_at" timestamp with time zone,
     "last_status_change_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "consecutive_health_fails" integer DEFAULT 0 NOT NULL,
@@ -9569,6 +9570,23 @@ alter table public.channel_sessions
 alter table public.channel_sessions
   add column if not exists webchat_public_key text,
   add column if not exists webchat_allowed_origins text[] not null default '{}';
+
+-- cor ESCOLHIDA do rótulo do canal (#5469): o tom que a tela de Conexões gravou
+-- para aquele número. Nula = comportamento de antes da coluna existir (a cor
+-- derivada do id, da #5500). A paleta é conferida na ROTA; aqui o CHECK só
+-- impede lixo no formato — hex de seis dígitos minúsculos.
+alter table public.channel_sessions
+  add column if not exists label_color text;
+
+do $x$
+begin
+alter table public.channel_sessions
+  drop constraint if exists channel_sessions_label_color_check;
+
+alter table public.channel_sessions
+  add constraint channel_sessions_label_color_check
+  check (label_color is null or label_color ~ '^#[0-9a-f]{6}$');
+end $x$;
 
 create or replace function public.fn_webchat_origens_validas(origens text[])
 returns boolean

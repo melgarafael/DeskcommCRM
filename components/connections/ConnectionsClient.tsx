@@ -667,6 +667,17 @@ export function ConnectionsClient({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <Phone size={16} className="text-muted-foreground" aria-hidden />
+                      {c.label_color && (
+                        // A cor ESCOLHIDA (#5469) à vista também na lista de
+                        // Conexões: o mesmo tom que o rótulo da Inbox usa. O
+                        // nome ao lado continua sendo a informação.
+                        <span
+                          aria-hidden
+                          data-cor-do-canal={c.label_color}
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: c.label_color }}
+                        />
+                      )}
                       <span className="truncate text-sm font-medium">{channelLabel(c, t)}</span>
                       {ehCanalOficial(c) && (
                         <Badge variant="default" className="shrink-0">
@@ -729,6 +740,7 @@ export function ConnectionsClient({
                   <RenomearConexao
                     channelId={c.id}
                     currentName={c.display_name}
+                    currentColor={c.label_color ?? null}
                     onSaved={() => qc.invalidateQueries({ queryKey: ["channel-sessions"] })}
                   />
                   {/* Some no canal oficial em vez de aparecer desabilitado: não é

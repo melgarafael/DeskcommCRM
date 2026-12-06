@@ -30,7 +30,7 @@ import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
 export const dynamic = "force-dynamic";
 
 export const CHANNEL_COLUMNS =
-  "id, provider, waha_session_name, display_name, phone_number, status, status_reason, last_health_check_at, last_status_change_at, daily_message_limit, is_warmup_complete, created_at, metadata";
+  "id, provider, waha_session_name, display_name, phone_number, status, status_reason, last_health_check_at, last_status_change_at, daily_message_limit, is_warmup_complete, created_at, metadata, label_color";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
