@@ -17884,6 +17884,24 @@ export const DICIONARIO: Traducoes = {
     es: "Permite usar RESPONDER o PERGUNTAR en el número que recibe los avisos. Está desactivado por defecto.",
   },
   "Recebido. A IA vai seguir com o cliente.": { es: "Recibido. La IA continuará con el cliente." },
+  "Orientação registrada no caso de {cliente} — {assunto}. A IA continuará o atendimento.": {
+    es: "Orientación registrada en el caso de {cliente} — {asunto}. La IA continuará la atención.",
+  },
+  "Orientação registrada no caso de {cliente}. A IA continuará o atendimento.": {
+    es: "Orientación registrada en el caso de {cliente}. La IA continuará la atención.",
+  },
+  "Orientação registrada no caso — {assunto}. A IA continuará o atendimento.": {
+    es: "Orientación registrada en el caso — {asunto}. La IA continuará la atención.",
+  },
+  "Pedido de informação registrado no caso de {cliente} — {assunto}. A IA vai perguntar ao cliente.": {
+    es: "Solicitud de información registrada en el caso de {cliente} — {asunto}. La IA preguntará al cliente.",
+  },
+  "Pedido de informação registrado no caso de {cliente}. A IA vai perguntar ao cliente.": {
+    es: "Solicitud de información registrada en el caso de {cliente}. La IA preguntará al cliente.",
+  },
+  "Pedido de informação registrado no caso — {assunto}. A IA vai perguntar ao cliente.": {
+    es: "Solicitud de información registrada en el caso — {asunto}. La IA preguntará al cliente.",
+  },
   "Não consegui: esse caso já foi respondido ou não existe.": {
     es: "No pude hacerlo: el caso ya fue respondido o no existe.",
   },
