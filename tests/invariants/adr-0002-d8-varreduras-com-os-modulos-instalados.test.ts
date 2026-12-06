@@ -710,7 +710,14 @@ describe("D8 — as varreduras de RLS, security definer e cascata de LGPD com os
       const comOrg = comOrganizationId(TABELAS_DE_MODULO);
       expect(comOrg.length).toBeGreaterThanOrEqual(2);
       for (const tabela of comOrg) {
-        const podeLer = booleano(sql(`select has_table_privilege('authenticated', 'public.${tabela}', 'select');`));
+        // `has_any_column_privilege`, não `has_table_privilege`: a tabela que a sessão lê por
+        // grant de COLUNA (para esconder um segredo, como `hotelaria_propriedades`) é legível,
+        // e a prova dela é a contagem pela RLS. `has_table_privilege` dava falso para ela e a
+        // mandava ao ramo "fechada", onde o `count(*)` passava e a régua reprovava o certo.
+        // Grant de tabela também conta aqui: para as outras tabelas nada muda.
+        const podeLer = booleano(
+          sql(`select has_any_column_privilege('authenticated', 'public.${tabela}', 'select');`),
+        );
         if (podeLer) {
           const esperado = Number(
             sql(`select count(*) from public.${tabela} where organization_id = '${GOV_ORG}';`),
