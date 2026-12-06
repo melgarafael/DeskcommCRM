@@ -96205,7 +96205,7 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
--- ---- país padrão dos telefones sem DDI (migration 9655) ----
+-- ---- país padrão dos telefones sem DDI (migration 9661) ----
 
 -- A coluna nasce UMA vez, e é só nesse instante que o país legal é copiado: a organização que
 -- já declarou um país diferente do Brasil (`country = 'PT'`) continua lendo número sem DDI no
