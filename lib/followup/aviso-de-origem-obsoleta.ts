@@ -21,14 +21,21 @@
  *      `detail` quando o desfecho é `ok`. Nem Central, nem timeline: o card
  *      fica parado na etapa, o cliente não recebe retomada e ninguém sabe.
  *
- * ─── Por que AVISAR, e não abrir atendimento novo ───────────────────────────
+ * ─── Por que AVISAR — e por que, nos gatilhos de negócio, o aviso virou resíduo ─
  *
- * Abrir um atendimento novo ao mover o card muda a regra da fronteira do
- * atendimento — é decisão do mantenedor, não de um conserto de bug. Avisar é
- * aditivo: nada que hoje inscreve deixa de inscrever, e o caso que não inscreve
- * passa a ter dono visível. É a opção 2 da issue, e o mesmo desenho do aviso de
- * sequência parada no modo assistido (`lib/automation/parada-no-assistido.ts`,
- * `avisarSequenciaParada`), que também nasce no handler do gatilho.
+ * Abrir um atendimento novo ao mover o card mudava a regra da fronteira do
+ * atendimento, e por isso era decisão do mantenedor. Avisar era aditivo: o caso
+ * que não inscrevia passava a ter dono visível — a opção 2 da issue, no mesmo
+ * desenho do aviso de sequência parada no modo assistido
+ * (`lib/automation/parada-no-assistido.ts`, `avisarSequenciaParada`).
+ *
+ * A decisão veio (doc 478 = A, #5745): os gatilhos «Etapa do funil» e «Negócio
+ * criado» passam a ABRIR o atendimento quando a origem do evento não serve
+ * (`lib/followup/fronteira-do-enrollment.ts`), como a inscrição manual. Os
+ * adaptadores de produção desses dois gatilhos não devolvem mais
+ * `stale_origin`; a chamada a este aviso nos handlers deles ficou como resíduo,
+ * guardada pelo contrato (`reason` ainda admite o valor). Os gatilhos de caso e
+ * de retorno seguem devolvendo `stale_origin`, mas não chamam este aviso.
  *
  * ─── As escolhas ────────────────────────────────────────────────────────────
  *
