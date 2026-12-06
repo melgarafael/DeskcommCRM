@@ -291,7 +291,7 @@ async function withConversas(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("conversations")
-      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags")
+      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id")
       .eq("organization_id", organizationId)
       .in("contact_id", lote)
       .order("last_message_at", { ascending: false, nullsFirst: false }),
@@ -307,6 +307,7 @@ async function withConversas(
     last_message_at: string | null;
     unread_count_for_assignee: number | null;
     tags: string[] | null;
+    channel_session_id: string | null;
   }>) {
     // Os marcadores somam TODAS as conversas; a linha do card é só a mais recente.
     for (const tag of row.tags ?? []) {
@@ -321,6 +322,9 @@ async function withConversas(
       preview: row.last_message_preview,
       last_message_at: row.last_message_at,
       unread: row.unread_count_for_assignee ?? 0,
+      // #5469: o card do funil pinta o rótulo do canal pela cor do número; o id
+      // é o que liga o card à lista de canais (mesma cor da Inbox).
+      channel_session_id: row.channel_session_id ?? null,
     });
   }
 

@@ -163,6 +163,22 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const org = activeOrg.orgId;
   const sp = req.nextUrl.searchParams;
+  /**
+   * #4326, item 2 — `?somente=fila`: quem só quer o número da Fila pede só ele.
+   *
+   * O contador da Fila (Sidebar e BarraInferior) desenha UM número e chama esta
+   * rota inteira: as outras cinco contagens, as duas pastas de histórico (cem
+   * linhas cada) e o mapa por setor vinham na mesma resposta, a cada 30 s, em
+   * toda tela, para toda pessoa logada — medido em 12 consultas ao PostgREST por
+   * requisição, das quais uma serve ao crachá.
+   *
+   * O modo leve NÃO tem régua própria: a contagem da Fila é a MESMA fábrica
+   * (`countExact` + `comPreFiltroDoComando`) e os MESMOS filtros auxiliares da
+   * resposta completa, na mesma ordem de montagem. A tela do Inbox continua
+   * pedindo o modo completo (`tests/unit/getuser-do-proxy-nao-faz-carga-fixa.test.ts`
+   * guarda os dois lados: 4 consultas no leve, e as abas todas no completo).
+   */
+  const somenteFila = sp.get("somente") === "fila";
   const auxiliares = filtrosAuxiliaresDaContagem(sp);
   const soNaoLidas = contagemSoNaoLidas(sp);
   // ⚠️ O badge conta o MESMO que a lista mostra, então o marcador é lido com
@@ -256,6 +272,32 @@ export async function GET(req: NextRequest): Promise<Response> {
   // todos os comandos pedidos são `aguardando`/`automatico`.
   const comandosFila = comandosDaFila(automaticoDaOrg);
 
+  // UMA construção só: o crachá (modo leve) e a contagem da Fila no caminho
+  // completo consomem esta mesma consulta. Construir nos dois lugares fazia o
+  // pré-filtro aparecer duas vezes no arquivo — e o espelho badge/aba
+  // (`pre-filtro-do-comando`) passaria a vigiar DUAS cópias que podem divergir.
+  const consultaDaFila = comPreFiltroDoComando(
+    countExact().in("comando_da_conversa", comandosFila),
+    comandosFila,
+  );
+
+  /**
+   * O crachá da Fila responde AQUI, com a consulta que ele já pagava — só ela.
+   *
+   * Tudo o que vem depois (convites de conversa, pessoal visível, as cinco
+   * contagens restantes, as duas pastas e o mapa por setor) existe para as abas
+   * do Inbox. O crachá não lê nenhum desses campos, então no modo leve eles não
+   * são buscados — e a resposta tem a MESMA forma de `fila` + `unassigned` que a
+   * versão completa devolve para esses dois campos, inclusive o nome antigo.
+   */
+  if (somenteFila) {
+    const fila = await consultaDaFila;
+    if (fila.error) {
+      return fail("internal_error", fila.error.message, 500, { requestId });
+    }
+    return ok({ fila: fila.count ?? 0, unassigned: fila.count ?? 0 }, { requestId });
+  }
+
   // O badge de "Minhas" precisa contar o MESMO que a aba lista (#2848): a aba
   // passou a trazer as conversas em que eu PARTICIPO (convite é da conversa), e
   // um badge que só conta `assigned_to=me` mandaria a convidada procurar
@@ -296,10 +338,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     // condição NECESSÁRIA do comando, então ele não muda o número — só evita
     // avaliar a função em linha que ela recusaria. Ver
     // `comPreFiltroDoComando`.
-    comPreFiltroDoComando(
-      countExact().in("comando_da_conversa", comandosFila),
-      comandosFila,
-    ),
+    consultaDaFila,
     // A aba "Automático". Antes ela pedia `status='ai_handling'`, escrito por UM
     // caminho só em produção — por isso vivia quase vazia.
     comPreFiltroDoComando(countExact().eq("comando_da_conversa", "automatico"), "automatico"),
@@ -319,7 +358,10 @@ export async function GET(req: NextRequest): Promise<Response> {
           user.id,
         ))
       .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`),
-    countExact(),
+    // #5619 — "Todas" é o fluxo vivo e não lista arquivadas, então o badge não
+    // pode contá-las. Espelha `tabToFilter("all")`: um número a mais mandaria o
+    // atendente procurar na lista uma conversa que a lista não mostra.
+    countExact().not("status", "eq", "archived"),
     // A aba "Fechadas" existia SEM número nenhum. Num inbox antigo, é o número
     // que diz o tamanho do arquivo — e a sua ausência fazia a aba parecer um
     // lugar vazio. Mesma fábrica: herda organização e filtros.

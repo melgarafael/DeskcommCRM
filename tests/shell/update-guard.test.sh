@@ -97,7 +97,14 @@ case " $* " in
   # (AVISO_PRESO=1), e a imagem local é a mesma do registro (IMAGEM_EM_DIA=1) —
   # a combinação que leva o update.sh à saída "nada a atualizar".
   *" ps "*) [ "${AVISO_PRESO:-0}" = "1" ] && printf 'deskcomm-manutencao\n' ;;
-  *" image inspect "*) [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'x@sha256:aaa\n' ;;
+  # Com ARQ_DIFERENTE=1 (caso 12) o pull não trouxe nada, então a imagem do app
+  # também NÃO está no disco até o build local — é o que o update.sh pergunta
+  # antes de construir (`imagem_do_app_no_disco`).
+  *" image inspect "*)
+    if [ "${ARQ_DIFERENTE:-0}" = "1" ] && [ ! -f "${DOCKER_BUILD_FEITO:-/nao-existe}" ]; then
+      exit 1
+    fi
+    [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'x@sha256:aaa\n' ;;
   *" imagetools inspect "*) [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'Digest: sha256:aaa\n' ;;
   # Aplicação do baseline. Só com BASELINE_ROTEIRO no ambiente (caso 4c): cada
   # chamada imprime a próxima passada do roteiro. Fora dele, sai limpa como antes.

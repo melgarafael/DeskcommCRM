@@ -241,6 +241,9 @@ describe("uso sem corte em mil registros", () => {
           input_tokens: 2,
           output_tokens: 3,
           cost_cents: i === 1500 ? null : 1,
+          // `status` é `not null default 'ok'` no schema: sem ele a linha não
+          // existe no banco, e a 1501ª é a única "ok sem preço" do caso.
+          status: "ok",
         })),
       }) as never,
     );

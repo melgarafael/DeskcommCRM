@@ -259,7 +259,9 @@ function InboxRow({
  *
  * A linha do grupo é a MAIS GRAVE das origens, e o detalhe de cada uma continua
  * a um clique: abrir o grupo devolve cada aviso inteiro, com o seu botão de
- * resolver. Agrupar não é descartar — resolver uma origem não toca nas outras.
+ * resolver. A tarefa do negócio entra no mesmo grupo (a rota resolve
+ * `crm_tasks.lead_id` em `negocio_id`), por isso a contagem fala em ITENS e não
+ * em avisos. Agrupar não é descartar — resolver uma origem não toca nas outras.
  */
 function InboxGrupo({
   item,
@@ -290,11 +292,11 @@ function InboxGrupo({
         <div className="min-w-0 flex-1 basis-48 break-words">
           <p className="text-sm font-medium">{item.title}</p>
           <p className="text-xs text-muted-foreground">
-            {grupo.total} {t("avisos deste negócio")} · {when}
+            {grupo.total} {t("itens deste negócio")} · {when}
           </p>
         </div>
         <Button size="sm" variant="outline" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
-          {aberto ? t("Ocultar os avisos") : t("Ver os avisos")}
+          {aberto ? t("Ocultar os itens") : t("Ver os itens")}
         </Button>
       </div>
       {aberto ? (

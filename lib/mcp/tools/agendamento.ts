@@ -179,7 +179,9 @@ const horariosLivresShape = {
     .int()
     .min(1)
     .max(MAXIMO_DE_DIAS)
-    .optional()
+    // Mesma razão do `dia`: o GPT manda `null` no opcional que não usa, e a
+    // recusa de validação mataria o turno antes do handler (#2889).
+    .nullish()
     .describe(
       `quantos dias olhar a partir de agora (padrão ${DIAS_PADRAO}). Use ESTE campo se você não sabe a data de hoje. ` +
         `Se 'dia' também for informado, o período começa em 'dia' e cobre ESTE número de dias.`,
@@ -193,10 +195,17 @@ const horariosLivresShape = {
   dia: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "dia deve estar em YYYY-MM-DD")
-    .optional()
+    // `nullish` e não `optional`: modelos GPT preenchem TODO campo opcional, e
+    // a forma de "não tenho esse dado" deles é `null` — não a omissão. Com
+    // `.optional()` puro o zod recusa a chamada inteira antes do handler
+    // ("expected string, received null") e o turno perde a consulta (#2889).
+    // O handler normaliza `null` para ausência; a descrição segue dizendo o
+    // formato porque é o que o modelo deve mandar quando tem a data.
+    .nullish()
     .describe(
       "dia civil pedido pelo cliente, em YYYY-MM-DD. Use para uma data específica; o servidor aplica o fuso da agenda. " +
-        "Sozinho, recorta a resposta nesse dia; junto com 'dias_a_frente', é o PRIMEIRO dia do período.",
+        "Sozinho, recorta a resposta nesse dia; junto com 'dias_a_frente', é o PRIMEIRO dia do período. " +
+        "Em pedido aberto, OMITA este campo — não mande null nem a data de hoje.",
     ),
   owner_user_id: z.string().uuid().optional(),
   limite: z
@@ -302,6 +311,22 @@ function payloadDeHorarios(
   const escolhidos = espalhaPorDia(slotsDoPeriodo, consulta.fusoDaRegra, limite);
   return {
     horarios: escolhidos.map((s) => ({
+      /**
+       * A DATA CIVIL COMPLETA do horário (#2889), no fuso da REGRA — a mesma
+       * régua de `quando` e do filtro de `dia` sozinho.
+       *
+       * ⚠️ Não é redundância com `inicio`/`quando`, e a falta dele custou
+       * caro: `inicio` é instante UTC (o modelo teria de converter para o fuso
+       * da agenda antes de dizer o dia — exatamente o cálculo que ele erra) e
+       * `quando` é FALA ("quinta-feira 04/09 às 14:00"), sem ano, porque se
+       * repete uma vez por horário. Numa janela de 62 dias, "04/09" pode ser
+       * deste ano ou do próximo; modelos GPT, que releem o payload em vez de
+       * raciocinar sobre `inicio`, devolviam à pessoa um dia sem data.
+       *
+       * `YYYY-MM-DD` é o MESMO formato que `dia` aceita na entrada: o modelo
+       * copia daqui para perguntar de novo, ou fala a data completa.
+       */
+      dia: diaLocalISO(s.inicio, consulta.fusoDaRegra),
       // `inicio` é o que volta em `starts_at` — copie, não reescreva.
       inicio: s.inicio.toISOString(),
       fim: s.fim.toISOString(),
@@ -374,9 +399,9 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     "do atendente, folgas, o que ele já tem marcado e a agenda externa dele. " +
     "Use ANTES de oferecer horário ao cliente: oferecer um horário que não existe e depois voltar " +
     "atrás é pior do que demorar um instante a mais para responder. " +
-    "Cada horário vem em dois formatos: `inicio` é o instante que você COPIA para `starts_at` de " +
-    "`crm_book_appointment`, sem reescrever; `quando` já está na hora local da agenda e é o que você " +
-    "fala com a pessoa. " +
+    "Cada horário traz `dia` (data civil completa, AAAA-MM-DD, no fuso da agenda — use com ano ao falar), " +
+    "`inicio` (o instante que você COPIA para `starts_at` de `crm_book_appointment`, sem reescrever) " +
+    "e `quando` (a hora local, para falar com a pessoa). " +
     "A lista vem cortada no `limite` e espalhada ao longo do período: `total_de_horarios` diz quantos " +
     "existem e `ha_mais` avisa que sobraram — lista cortada NÃO é agenda cheia. " +
     "QUANDO: informe `dias_a_frente` (a partir de agora — ex.: 7 para a próxima semana). " +
@@ -422,20 +447,25 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     // enquanto esta cópia seguia inline — duas fontes para a mesma janela, que
     // divergem no primeiro ajuste.
     const DIA_MS = 86_400_000;
-    const comPeriodo = input.dias_a_frente !== undefined;
-    const janela = input.dia === undefined ? null : faixaAmplaDoDia(input.dia);
+    // `null` (o jeito do GPT de dizer "não tenho esse dado") é ausência, não
+    // valor: normalizado UMA vez aqui, para nenhum ramo abaixo comparar com
+    // `undefined` e deixar o `null` seguir para `faixaAmplaDoDia` (#2889).
+    const diaPedido = input.dia ?? undefined;
+    const diasAFrente = input.dias_a_frente ?? undefined;
+    const comPeriodo = diasAFrente !== undefined;
+    const janela = diaPedido === undefined ? null : faixaAmplaDoDia(diaPedido);
     let de = agora;
-    let ate = new Date(agora.getTime() + (input.dias_a_frente ?? DIAS_PADRAO) * DIA_MS);
+    let ate = new Date(agora.getTime() + (diasAFrente ?? DIAS_PADRAO) * DIA_MS);
     if (janela !== null && !comPeriodo) {
       de = janela.de;
       ate = janela.ate;
-    } else if (janela !== null && input.dias_a_frente !== undefined) {
+    } else if (janela !== null && diasAFrente !== undefined) {
       // Começa no dia pedido (nunca antes de agora) e cobre `dias_a_frente` dias
       // CIVIS inteiros a partir dele: o fim da faixa larga do dia mais N−1 dias.
       // O `max` com `de + N` só pesa quando `dia` é hoje e `agora` já passou dele.
       de = new Date(Math.max(janela.de.getTime(), agora.getTime()));
       ate = new Date(
-        Math.max(de.getTime() + input.dias_a_frente * DIA_MS, janela.ate.getTime() + (input.dias_a_frente - 1) * DIA_MS),
+        Math.max(de.getTime() + diasAFrente * DIA_MS, janela.ate.getTime() + (diasAFrente - 1) * DIA_MS),
       );
     }
 
@@ -467,7 +497,6 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     // `dia` sozinho recorta naquele dia local; com `dias_a_frente`, recorta só o
     // que vem ANTES dele (a faixa larga alcança a véspera em fusos a leste).
     // YYYY-MM-DD compara como string na ordem do calendário.
-    const diaPedido = input.dia;
     const slotsDoPeriodo =
       diaPedido === undefined
         ? consulta.slots
@@ -483,7 +512,7 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
             diaPedido,
             agora,
             consulta.fusoDaRegra,
-            input.dias_a_frente === undefined ? diaPedido : somarDias(diaPedido, input.dias_a_frente - 1),
+            diasAFrente === undefined ? diaPedido : somarDias(diaPedido, diasAFrente - 1),
           );
     return {
       ...payloadDeHorarios(consulta, slotsDoPeriodo, input.limite ?? HORARIOS_PADRAO),
@@ -1261,6 +1290,9 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       // O horário que ESTA chamada usou, explícito: o modelo não precisa deduzir
       // de dentro de `compromisso` o que ele mesmo pediu.
       inicio: achado.inicio.toISOString(),
+      // A data CIVIL completa do horário marcado, pela mesma régua de
+      // `crm_find_free_slots`: `quando` é fala e não tem ano (#2889).
+      dia: diaLocalISO(achado.inicio, consulta.fusoDaRegra),
       quando: rotuloLocal(achado.inicio, consulta.fusoDaRegra),
       agenda_externa_nunca_lida: consulta.agendaExternaNuncaLida,
       // ⚠️ A ressalva vai JUNTO da confirmação, e concatenada — não por cima. O

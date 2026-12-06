@@ -42,6 +42,7 @@ function chamada(over: Record<string, unknown> = {}) {
     cost_cents: 1.5,
     latency_ms: 14354,
     created_at: "2026-08-30T16:58:38.199Z",
+    preview_run_id: null,
     ...over,
   } as never;
 }
@@ -113,6 +114,48 @@ describe("aba de Execuções — llm_calls traduzido para a tela", () => {
   it("propósito ausente ou desconhecido não vira dry-run por acidente", () => {
     expect(paraLinhaDeExecucao(chamada({ purpose: null }))["is_dry_run"]).toBe(false);
     expect(paraLinhaDeExecucao(chamada({ purpose: "classify_stage" }))["is_dry_run"]).toBe(false);
+  });
+
+  it("as outras chamadas do teste (checkpoint, classificadores) também saem como teste (#4664)", () => {
+    // Desde a #4664 o checkpoint e os classificadores da prévia gravam o agente e
+    // o run do teste: entram na aba, e entrar sem o selo diria ao operador que um
+    // ensaio foi atendimento real.
+    const RUN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    expect(
+      paraLinhaDeExecucao(chamada({ purpose: "checkpoint", preview_run_id: RUN }))["is_dry_run"],
+    ).toBe(true);
+    expect(
+      paraLinhaDeExecucao(chamada({ purpose: "stage_classifier", preview_run_id: RUN }))["is_dry_run"],
+    ).toBe(true);
+    // O assistido: contato real e `preview_run_id` = id do rascunho. Continua real.
+    expect(
+      paraLinhaDeExecucao(
+        chamada({
+          purpose: "stage_classifier",
+          contact_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          preview_run_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        }),
+      )["is_dry_run"],
+    ).toBe(false);
+    // Sem o elo do teste, não há o que provar: não vira teste por acidente.
+    expect(paraLinhaDeExecucao(chamada({ purpose: "checkpoint" }))["is_dry_run"]).toBe(false);
+  });
+
+  it("o texto e as ações do teste ficam só na chamada principal, não no checkpoint", () => {
+    const RUN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const texto = {
+      input_text: "qual o horário?",
+      output_text: "das 8h às 18h",
+      tool_calls: [{ name: "move_stage" }],
+    } as never;
+    const principal = paraLinhaDeExecucao(chamada({ purpose: "agent_preview", preview_run_id: RUN }), texto);
+    expect(principal["input_text"]).toBe("qual o horário?");
+    expect(principal["tool_calls"]).toEqual([{ name: "move_stage" }]);
+    // Mesmo run, mas o checkpoint não propôs a ação nem respondeu a pergunta.
+    const checkpoint = paraLinhaDeExecucao(chamada({ purpose: "checkpoint", preview_run_id: RUN }), texto);
+    expect(checkpoint["input_text"]).toBeNull();
+    expect(checkpoint["output_text"]).toBeNull();
+    expect(checkpoint["tool_calls"]).toBeNull();
   });
 
   it("a execução carrega o agente — é o que permite a aba filtrar", () => {
