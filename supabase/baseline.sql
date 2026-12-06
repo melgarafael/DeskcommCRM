@@ -97494,6 +97494,21 @@ create policy tenant_isolation_contacts_read on public.contacts
     public.fn_can_view_contact(organization_id, id, created_by_user_id)
   );
 
+-- ---- a vez da varredura de saúde mora em coluna própria (migration 9666) ----
+-- Espelho de supabase/migrations/20261206160000_9666_fila_da_varredura_de_saude.sql.
+-- A varredura lia 50 sessões sem ordenação nem carimbo; `health_probe_at` é a
+-- posição na fila (carimbada a cada TENTATIVA, NULLS FIRST) e `last_health_check_at`
+-- continua sendo só a última verificação BEM-SUCEDIDA.
+alter table public.channel_sessions
+  add column if not exists health_probe_at timestamp with time zone;
+
+create index if not exists idx_channel_sessions_probe_fila
+  on public.channel_sessions (health_probe_at, id)
+  where archived_at is null;
+
+comment on column public.channel_sessions.health_probe_at is
+  'A vez da sessão na fila da varredura de saúde: carimbada a cada TENTATIVA de sonda (inclusive a que lança ou não responde). NULL = nunca sondada, a cabeça da fila. NÃO é "última verificação bem-sucedida" — essa é last_health_check_at.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

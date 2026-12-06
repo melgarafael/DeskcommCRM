@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { assinarCanalDaLista, lerCanalDaListaMontado } from "@/hooks/inbox/recargaDasConversas";
 import {
   type ModoDeEtiqueta,
   marcadoresEscolhidos,
@@ -95,12 +96,29 @@ export interface FiltrosDaContagem {
 }
 
 /**
- * De quanto em quanto tempo o badge se refaz com a aba do navegador VISÍVEL.
+ * A cadência de quem NÃO tem o canal da lista montado — o badge do shell em
+ * qualquer tela fora do Inbox (Kanban, Agenda, barra inferior).
  *
  * 30 s é a cadência que a tela já tinha. O que mudou (#4325) é o que acontece
  * quando ninguém está olhando: nada.
+ *
+ * ─── Por que ele voltou a valer só FORA do Inbox (#5403) ───────────────────
+ * O mesmo número aparece no shell inteiro (`components/shell/ContadorDaFila.tsx`)
+ * e o canal que entrega os eventos de `conversations` só é montado em
+ * `components/inbox/InboxLayout.tsx`. Onde não há evento, a rede de segurança
+ * lenta deixaria o aviso "conversas esperando uma pessoa" mais devagar do que
+ * era — e ele existe justamente para quem está fora do Inbox ver a passagem da
+ * IA. A escolha é feita em `lerCanalDaListaMontado`, abaixo.
  */
 export const INTERVALO_DAS_CONTAGENS_MS = 30_000;
+
+/**
+ * A REDE DE SEGURANÇA de quem TEM o canal montado (o Inbox): o evento é o
+ * motor do número, este relógio só cobre o caso de o Realtime cair sem a pessoa
+ * perceber. Com o canal morto em silêncio quem cura o badge é o vigia de 45 s
+ * da lista (ver `useConversationsRealtime`), não este intervalo.
+ */
+export const INTERVALO_DE_SEGURANCA_MS = 300_000;
 
 /**
  * "A aba do navegador está à vista?" — como ESTADO, não como leitura solta.
@@ -177,6 +195,24 @@ export function useConversationCounts(
   opcoes: OpcoesDaContagem = {},
 ) {
   const documentoVisivel = useDocumentoVisivel();
+  /**
+   * O CANAL DA LISTA ESTÁ MONTADO? (#5403)
+   *
+   * COM ele (dentro do Inbox), o motor do número é o evento e o relógio pode
+   * ser a rede de 5 min. SEM ele (badge do shell no Kanban, na Agenda, em
+   * qualquer tela fora do Inbox), não há evento que chegue até aqui: a cadência
+   * volta a ser a de hoje, 30 s.
+   *
+   * `useSyncExternalStore` pela mesma razão da visibilidade: o snapshot do
+   * servidor é determinístico (`false`) e o do cliente só é lido depois da
+   * montagem — inicializador de estado que lê o navegador divergiria do HTML.
+   */
+  const canalDaListaMontado = useSyncExternalStore(
+    assinarCanalDaLista,
+    lerCanalDaListaMontado,
+    () => false,
+  );
+  const intervalo = canalDaListaMontado ? INTERVALO_DE_SEGURANCA_MS : INTERVALO_DAS_CONTAGENS_MS;
   const qs = new URLSearchParams();
   if (filtros.unread) qs.set("unread", "true");
   for (const marcador of marcadoresEscolhidos(
@@ -213,8 +249,10 @@ export function useConversationCounts(
     // #4325: nada de refazer as cegas. Com o documento oculto o intervalo é
     // `false` (desarmado), e a garantia não fica dependendo de default de
     // biblioteca: `refetchIntervalInBackground: false` é declarado aqui.
+    // Com o canal montado a rede é de 5 min (o evento é o motor); sem ele, os
+    // 30 s de sempre (#5403).
     refetchIntervalInBackground: false,
-    refetchInterval: documentoVisivel ? INTERVALO_DAS_CONTAGENS_MS : false,
+    refetchInterval: documentoVisivel ? intervalo : false,
     queryFn: () =>
       apiClient
         .get<{ data: ContagemDaFila }>(
