@@ -17,6 +17,10 @@
  *  3. nenhum trecho da rota fabrica um `requestId` novo (`requestId: algo(...)`) — é assim que a
  *     atribuição registrada na autenticação deixa de ser encontrada pelo escritor de audit.
  *
+ * Rota que delega o `audit(...)` a um `_handler.ts` ou a um módulo de `lib/` é seguida pelos
+ * imports até esse módulo, e cada `audit(...)` dele tem de levar o `requestId` que recebeu
+ * (caso por módulo; sabotagem medida: `requestId: undefined` reprova o caso daquele módulo).
+ *
  * A cadeia completa fica: a rota usa o mesmo `requestId` nas duas pontas (aqui, caso por rota),
  * `resolveAuthDual` registra a atribuição na escrita de módulo aprovada
  * (`lib/api/auth-dual-modulo.test.ts`) e o escritor de audit a colhe pela requisição (os quatro
@@ -26,7 +30,7 @@
  * asserção nomeia o `route.ts`. Sabotagem medida: trocar `requestId,` por `requestId: randomUUID(),`
  * na chamada de `resolveAuthDual` de uma rota reprova o caso DAQUELA rota.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -303,6 +307,125 @@ describe("cerca: cada rota entrega a resolveAuthDual o MESMO requestId que usa n
       expect(fabricados, `${rota.modelo}: fabrica requestId novo em vez de usar o da requisição (${onde})`).toEqual(
         [],
       );
+    },
+  );
+});
+
+/**
+ * Uma rota coberta nem sempre audita no próprio `route.ts`: muitas delegam a escrita (e o
+ * `audit(...)`) a um `_handler.ts` ou a um módulo de `lib/`. Ali o `requestId` chega por parâmetro
+ * (`ctx.requestId`, `entrada.requestId`…), e a checagem por rota não o enxerga. Esta parte segue
+ * os imports DE VALOR de cada rota coberta, transitivamente, dentro de `app/` e `lib/`, até todo
+ * módulo que importa `audit` de `@/lib/audit`, e exige de cada `audit(...)` encontrado um
+ * `requestId` que venha de fora: um caminho de propriedade (`ctx.requestId`), nunca ausente,
+ * `undefined`, `null` ou fabricado (`algo(...)`).
+ */
+function arquivoDoImport(de: string, especificador: string): string | null {
+  let base: string;
+  if (especificador.startsWith("@/")) base = join(RAIZ, especificador.slice(2));
+  else if (especificador.startsWith(".")) base = join(dirname(de), especificador);
+  else return null;
+  for (const candidato of [`${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
+    if (existsSync(candidato) && statSync(candidato).isFile()) return candidato;
+  }
+  return null;
+}
+
+function importsDeValor(arquivo: string): string[] {
+  const fonte = semComentarios(readFileSync(arquivo, "utf8"));
+  const alvos: string[] = [];
+  for (const m of fonte.matchAll(/(?:^|[;\n])\s*(import|export)\s+(type\s+)?[^;]*?\sfrom\s+["']([^"']+)["']/g)) {
+    if (m[2]) continue;
+    const alvo = arquivoDoImport(arquivo, m[3]!);
+    if (!alvo) continue;
+    const relativo = alvo.replace(`${RAIZ}/`, "");
+    if (!/^(?:app|lib)\//.test(relativo) || /\.test\.tsx?$/.test(relativo)) continue;
+    alvos.push(alvo);
+  }
+  return alvos;
+}
+
+const ESCRITOR_DE_AUDIT = /import\s*\{[^}]*\baudit\b[^}]*\}\s*from\s*["']@\/lib\/audit["']/;
+
+/**
+ * Módulos alcançados cujo `audit(...)` NÃO é o da escrita da rota — e por isso não levam o
+ * `requestId` dela. Cada entrada diz por quê; a lista só encolhe (uma entrada que deixou de ser
+ * alcançada reprova abaixo).
+ */
+const AUDIT_QUE_NAO_E_DA_ESCRITA: Record<string, string> = {
+  // Revoga no terceiro a credencial MCP de um contato que foi encerrado, anonimizado ou excluído.
+  // É efeito da rodada do cron `mcp-oauth-revogacao` e da exclusão, sem ator: não grava quem
+  // escreveu, então não há atribuição de módulo a colher.
+  "lib/mcp/servidor-externo/do-agente/revogacao.ts":
+    "revogação de credencial de terceiro, efeito sem ator (cron mcp-oauth-revogacao e exclusão do contato)",
+};
+
+/** Módulos com `audit(...)` alcançados pelas rotas cobertas, MEDIDO e declarado aqui. */
+const MODULOS_DECLARADOS = 14;
+
+const MODULOS_QUE_AUDITAM: string[] = (() => {
+  const cobertas = new Set(ROTAS_COBERTAS.map((rota) => rota.arquivo));
+  const vistos = new Set<string>();
+  const fila = [...cobertas];
+  while (fila.length > 0) {
+    const arquivo = fila.pop()!;
+    if (vistos.has(arquivo)) continue;
+    vistos.add(arquivo);
+    for (const alvo of importsDeValor(arquivo)) if (!vistos.has(alvo)) fila.push(alvo);
+  }
+  return [...vistos]
+    .filter((arquivo) => !cobertas.has(arquivo))
+    .filter((arquivo) => ESCRITOR_DE_AUDIT.test(readFileSync(arquivo, "utf8")))
+    .map((arquivo) => arquivo.replace(`${RAIZ}/`, ""))
+    .sort();
+})();
+
+/** `audit(` e `deps.audit(`: o nome da função, solto ou como membro. */
+function chamadasDeAudit(fonte: string): string[] {
+  const texto: string[] = [];
+  for (const achado of fonte.matchAll(/(?<![\w$])(?:[\w$]+\.)*audit\s*\(/g)) {
+    const abre = (achado.index ?? 0) + achado[0].length - 1;
+    let profundidade = 0;
+    for (let i = abre; i < fonte.length; i += 1) {
+      if (fonte[i] === "(") profundidade += 1;
+      else if (fonte[i] === ")") {
+        profundidade -= 1;
+        if (profundidade === 0) {
+          texto.push(fonte.slice(abre, i + 1));
+          break;
+        }
+      }
+    }
+  }
+  return texto;
+}
+
+const REQUEST_ID_DE_FORA = /^[A-Za-z_$][\w$]*(?:\??\.[\w$]+)*(?:\s*\?\?\s*null)?$/;
+
+describe("cerca: o audit dos módulos que as rotas chamam leva o requestId da requisição", () => {
+  it(`a varredura de imports alcança ${MODULOS_DECLARADOS} módulos que auditam`, () => {
+    expect(MODULOS_QUE_AUDITAM.length, MODULOS_QUE_AUDITAM.join(" | ")).toBe(MODULOS_DECLARADOS);
+  });
+
+  it("toda exceção declarada ainda é alcançada (a lista só encolhe)", () => {
+    expect(Object.keys(AUDIT_QUE_NAO_E_DA_ESCRITA).filter((m) => !MODULOS_QUE_AUDITAM.includes(m))).toEqual([]);
+  });
+
+  it.each(MODULOS_QUE_AUDITAM.filter((m) => !(m in AUDIT_QUE_NAO_E_DA_ESCRITA)).map((m) => [m] as const))(
+    "%s",
+    (modulo) => {
+      const fonte = semComentarios(readFileSync(join(RAIZ, modulo), "utf8"));
+      const auditorias = chamadasDeAudit(fonte);
+      // Importa `audit` e nenhuma chamada casou: o módulo a chama por outro nome e a cerca ficou cega.
+      expect(auditorias.length, `${modulo}: importa audit, mas a cerca não achou a chamada`).toBeGreaterThan(0);
+      for (const chamada of auditorias) {
+        const expressao = expressaoDoRequestId(chamada);
+        expect(
+          expressao !== null && expressao !== "undefined" && expressao !== "null" && REQUEST_ID_DE_FORA.test(expressao),
+          `${modulo}: audit() com requestId "${expressao}" — sem o requestId da requisição, a atribuição ` +
+            `do módulo não é colhida`,
+        ).toBe(true);
+      }
     },
   );
 });
