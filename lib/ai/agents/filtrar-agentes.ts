@@ -62,8 +62,6 @@ export function filtrarAgentes<T extends AgenteBuscavel>(agentes: T[], busca: st
   const literal = agentes.filter(casaTermoInteiro);
   if (literal.length > 0) return literal;
   return agentes.filter((agente) =>
-    [agente.name, agente.description].some((texto) =>
-      casaTodasAsPalavras(palavras, [texto]),
-    ),
+    [agente.name, agente.description].some((texto) => casaTodasAsPalavras(palavras, [texto])),
   );
 }
