@@ -3810,6 +3810,8 @@ export type Database = {
           location_details: string | null;
           levar_dados_do_negocio: boolean;
           location_kind: string;
+          meeting_delivery_body: string | null;
+          meeting_rescheduled_body: string | null;
           minimum_notice_minutes: number;
           name: string;
           organization_id: string;
@@ -3854,6 +3856,8 @@ export type Database = {
           location_details?: string | null;
           levar_dados_do_negocio?: boolean;
           location_kind?: string;
+          meeting_delivery_body?: string | null;
+          meeting_rescheduled_body?: string | null;
           minimum_notice_minutes?: number;
           name: string;
           organization_id: string;
@@ -3897,6 +3901,8 @@ export type Database = {
           location_details?: string | null;
           levar_dados_do_negocio?: boolean;
           location_kind?: string;
+          meeting_delivery_body?: string | null;
+          meeting_rescheduled_body?: string | null;
           minimum_notice_minutes?: number;
           name?: string;
           organization_id?: string;
@@ -6549,6 +6555,7 @@ export type Database = {
           ai_authorized_reason: string | null;
           ai_opt_out: boolean;
           anonymized_at: string | null;
+          avatar_source: string;
           avatar_storage_path: string | null;
           avatar_updated_at: string | null;
           birthdate: string | null;
@@ -6613,6 +6620,7 @@ export type Database = {
           ai_authorized_reason?: string | null;
           ai_opt_out?: boolean;
           anonymized_at?: string | null;
+          avatar_source?: string;
           avatar_storage_path?: string | null;
           avatar_updated_at?: string | null;
           birthdate?: string | null;
@@ -6676,6 +6684,7 @@ export type Database = {
           ai_authorized_reason?: string | null;
           ai_opt_out?: boolean;
           anonymized_at?: string | null;
+          avatar_source?: string;
           avatar_storage_path?: string | null;
           avatar_updated_at?: string | null;
           birthdate?: string | null;

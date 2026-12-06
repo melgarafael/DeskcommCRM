@@ -301,6 +301,32 @@ describe("PATCH /api/v1/agenda/tipos — ligar e desligar depois", () => {
     expect(db.escritas.at(-1)?.campos).toMatchObject({ reminder_body: null });
   });
 
+  it("grava a mensagem do Meet por tipo, e string em branco volta ao padrão", async () => {
+    // #5062: o texto da entrega do link sai do tipo. Antes deste campo, a rota
+    // descartava a chave em silêncio e a tela dizia "Tipo alterado." sem ter
+    // gravado nada — o mesmo defeito que o `is_active` já teve aqui.
+    authOk();
+    const linhas = [linha({ id: TIPO_DA_ORG, organization_id: ORG })];
+    const db = makeAdmin(linhas);
+    const { PATCH } = await import("./route");
+
+    const gravou = await PATCH(
+      req("PATCH", {
+        id: TIPO_DA_ORG,
+        meeting_delivery_body: "  Seu diagnóstico é {{data}} às {{hora}}.  ",
+        meeting_rescheduled_body: "Mudou para {{data}} às {{hora}}.",
+      }),
+    );
+    expect(gravou.status).toBe(200);
+    expect(linhas[0]?.meeting_delivery_body).toBe("Seu diagnóstico é {{data}} às {{hora}}.");
+    expect(linhas[0]?.meeting_rescheduled_body).toBe("Mudou para {{data}} às {{hora}}.");
+
+    const limpou = await PATCH(req("PATCH", { id: TIPO_DA_ORG, meeting_delivery_body: "   " }));
+    expect(limpou.status).toBe(200);
+    expect(linhas[0]?.meeting_delivery_body).toBeNull();
+    expect(db.escritas.at(-1)?.campos).toMatchObject({ meeting_delivery_body: null });
+  });
+
   it("recusa texto maior que 1000 caracteres sem escrever", async () => {
     authOk();
     const linhas = [linha({ id: TIPO_DA_ORG, organization_id: ORG })];

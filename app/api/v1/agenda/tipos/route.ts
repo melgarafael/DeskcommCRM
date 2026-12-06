@@ -150,6 +150,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       reminder_extra_offsets_minutes: t.lembreteDegrausExtras,
       reminder_body: t.lembreteMensagem,
       reminder_bodies: t.lembreteMensagens,
+      meeting_delivery_body: t.entregaDoMeetMensagem ?? null,
+      meeting_rescheduled_body: t.remarcacaoDoMeetMensagem ?? null,
       reminder_sem_link_offsets_minutes: t.lembreteDegrausSemLink,
       default_price_cents: t.precoPadraoCents,
       // #5291: quem está habilitado no tipo, para clientes da API. A visão Quadro

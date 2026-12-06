@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import {
+  Archive,
   Bell,
   Brain,
   CalendarCheck,
@@ -74,6 +75,10 @@ export const VISUAL_DA_ACAO: Record<ActionType, VisualDaCaixa> = {
   // aponta para onde a conversa vai, e INFO porque é escrita no card (como
   // atribuir e mover de etapa), não mensagem.
   define_sector: { icon: Signpost, paleta: "Setor da conversa", ...INFO },
+  // #5619 — a caixa que GUARDA em vez de falar: Archive, e AVISO porque o
+  // gesto tira a conversa da frente (a família do "Tarefa interna", não a das
+  // mensagens).
+  archive_conversation: { icon: Archive, paleta: "Arquivar conversa", ...AVISO },
 };
 
 /** A ordem da paleta: a mesma do seletor "Adicionar ação" do editor de hoje. */

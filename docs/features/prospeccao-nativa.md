@@ -26,6 +26,14 @@ A busca usa o mesmo segmento e local do formulário e devolve até 20 empresas p
 
 Ao trocar de provedor, salve de novo a chave do provedor novo. A Scavio recusa, sem chamar a rede, uma chave que não é dela (as chaves da Scavio começam com `sk_`), e uma busca iniciada pela Apify antes da troca para com um aviso em vez de ser lida pela Scavio.
 
+### Buscar pela Serper
+
+A Serper é outra fonte por API, no mesmo desenho da Scavio: escolha `serper` em `settings.prospecting.provider` (o mesmo `update` acima, com `"serper"`) e salve a chave da Serper no mesmo campo.
+
+- Cada página traz até 20 empresas, então uma busca de 100 empresas usa no máximo 5 páginas. A Serper cobra 3 créditos por página de Mapas (medido em 27/11/2026).
+- A chave é conferida por uma busca web mínima, que gasta 1 crédito, só quando você a salva. A Serper não tem uma rota gratuita para conferir a chave.
+- A chave de outro provedor (`apify_api_…`, `sk_…`) é recusada sem chamar a rede, e uma busca iniciada por outro provedor para com um aviso.
+
 ### Lista própria (planilha)
 
 Se você já tem a lista de empresas (de uma feira, de uma associação, de uma planilha antiga), não precisa pagar uma busca: em **CRM → Prospecção**, no cartão "1. Encontrar empresas", abra a aba **Usar minha planilha**. Essa aba não depende da chave Apify nem de qualquer provedor de busca.
