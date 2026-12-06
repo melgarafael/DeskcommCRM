@@ -49,3 +49,39 @@ describe("create_task: status da recusa", () => {
     expect(r).toEqual({ type: "create_task", status: "skipped", detail: { reason: "sem_dono" } });
   });
 });
+
+// A32 — "dono da carteira": o responsável é o dono do CONTATO, sem negócio no meio.
+describe("create_task: atribuir_a = dono_da_carteira", () => {
+  beforeEach(() => criar.mockReset());
+  const CARTEIRA = { ...CONFIG, atribuir_a: "dono_da_carteira" };
+  const DONO = "9b1d3a52-1a4e-4a77-9a0e-0d2f6a1c7e10";
+  const comContato = (contact: Record<string, unknown> | undefined) => ({
+    ...ctx(),
+    context: contact ? { contact } : {},
+  });
+
+  it("usa a carteira do contato como responsável fixo, sem negócio", async () => {
+    criar.mockResolvedValue({ ok: true, tarefa_id: "t-1", assigned_to: DONO });
+    const r = await getAction("create_task")!.execute(comContato({ id: "c-1", carteira_user_id: DONO }), CARTEIRA);
+    expect(r.status).toBe("success");
+    expect(criar.mock.calls[0]?.[1]).toMatchObject({ atribuirA: { usuario_id: DONO }, contactId: "c-1", leadId: null });
+  });
+
+  it("contato sem dono: skipped sem_dono, e nada é gravado", async () => {
+    const r = await getAction("create_task")!.execute(comContato({ id: "c-1", carteira_user_id: null }), CARTEIRA);
+    expect(r).toEqual({ type: "create_task", status: "skipped", detail: { reason: "sem_dono" } });
+    expect(criar).not.toHaveBeenCalled();
+  });
+
+  it("gatilho sem contato (só negócio): skipped sem_dono, não inventa responsável", async () => {
+    const r = await getAction("create_task")!.execute(ctx(), CARTEIRA);
+    expect(r).toEqual({ type: "create_task", status: "skipped", detail: { reason: "sem_dono" } });
+    expect(criar).not.toHaveBeenCalled();
+  });
+
+  it("dono_do_lead segue igual: não lê a carteira do contato", async () => {
+    criar.mockResolvedValue({ ok: true, tarefa_id: "t-2", assigned_to: null });
+    await getAction("create_task")!.execute(comContato({ id: "c-1", carteira_user_id: DONO }), CONFIG);
+    expect(criar.mock.calls[0]?.[1]).toMatchObject({ atribuirA: "dono_do_lead" });
+  });
+});

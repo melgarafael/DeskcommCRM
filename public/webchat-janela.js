@@ -738,6 +738,8 @@
         var primeiroComErro = null;
         campos.forEach(function (campo) {
           erros[campo].textContent = resultado.erros[campo] || "";
+          if (resultado.erros[campo]) entradas[campo].setAttribute("aria-invalid", "true");
+          else entradas[campo].removeAttribute("aria-invalid");
           if (resultado.erros[campo] && primeiroComErro === null) primeiroComErro = entradas[campo];
         });
         if (!resultado.ok) {

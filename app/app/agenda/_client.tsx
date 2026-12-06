@@ -36,6 +36,7 @@ import { erroComNomeDoResponsavel } from "@/lib/agenda/erro-de-responsavel";
 import { ancoraAoFecharPainel } from "@/lib/agenda/ancora-depois-de-marcar";
 import { ancoraLocalDoDia } from "@/lib/agenda/semana-semente";
 import { dataDeParede, diaLocalISO, partesNoFuso } from "@/lib/agenda/fuso";
+import { ApiError } from "@/lib/api/types";
 import { janelaDoMesVisivel } from "@/lib/agenda/janela-do-mes-visivel";
 import type { EscolhaDaCamada } from "@/lib/agenda/preferencia-da-camada";
 import { definirCamadaDatasDosNegocios } from "@/app/actions/settings/definirCamadaDatasDosNegocios";
@@ -371,6 +372,27 @@ export function AgendaClient({
   const tipo =
     (remarcandoId ? tiposIniciais.find((t) => t.id === tipoDaRemarcacaoId) : undefined) ??
     tipoSelecionado;
+  /**
+   * SERVIÇO EXIGE CLIENTE — e a tela precisava dizer isso (#5661).
+   *
+   * `fn_calendar_service_book` recusa com `service_contact_not_found` quando o
+   * corpo chega sem contato (`baseline.sql`, `if contact is null …`). Num tipo
+   * comum isso não existe: "Compromisso pessoal, sem cliente" é estado legítimo.
+   *
+   * No serviço, a tela abria o campo vazio, aceitava o horário e só descobria a
+   * recusa no Confirmar — com a frase genérica. Medido no fio: quem DIGITOU um
+   * nome sem clicar em "Criar" via o nome no campo, sem contato nenhum
+   * selecionado, e a reserva falhava sem explicar.
+   *
+   * A recusa local NÃO substitui a do banco (que continua sendo a autoridade):
+   * ela evita o caminho em que a pessoa escolhe o horário para ouvir "faltou o
+   * cliente". Remarcar fica de fora: ali o contato já é do compromisso, e o
+   * PATCH não passa pelo `book`.
+   */
+  const servicoSemCliente = Boolean(tipo?.servico) && !remarcandoId && !contactId;
+  const fraseServicoSemCliente = t(
+    "Este é um serviço: a reserva precisa de um cliente salvo. Escolha na lista ou crie o contato — um nome digitado e não salvo não conta.",
+  );
   /**
    * ESCOLHER O TIPO GRAVA NA URL — a outra metade do `useState` acima.
    *
@@ -1087,6 +1109,18 @@ export function AgendaClient({
                   conversationId={conversationId}
                   onChange={(contact, conversation) => escolherVinculo({ contact, conversation })}
                 />
+                {/* O aviso mora AO LADO do campo que precisa ser corrigido, e não
+                    no fim do painel: num serviço, "Compromisso pessoal, sem
+                    cliente" não é uma escolha válida (#5661). */}
+                {servicoSemCliente ? (
+                  <p
+                    data-testid="servico-exige-cliente"
+                    role="status"
+                    className="mt-2 rounded-sm border border-warning/40 bg-warning-bg p-2.5 text-xs leading-4 text-text"
+                  >
+                    {fraseServicoSemCliente}
+                  </p>
+                ) : null}
               </div>
             ) : null}
             {tiposIniciais.length > 1 && (
@@ -1396,6 +1430,18 @@ export function AgendaClient({
                   // sair. O campo já está vermelho e explicado quando isto corta.
                   if (emailConvidadoInvalido) {
                     return Promise.reject(new Error(t("e-mail do convidado inválido")));
+                  }
+                  // SERVIÇO SEM CLIENTE (#5661): recusa AQUI, com o motivo, em
+                  // vez de gastar o POST para receber `service_contact_not_found`
+                  // do banco — que é a autoridade, mas chegava como frase
+                  // genérica. `ApiError` de propósito: é o tipo que o painel
+                  // mostra ao lado do horário (`recusa-da-marcacao`); um `Error`
+                  // cairia no "Não foi marcado. Tente de novo.", que esconde a
+                  // causa de novo.
+                  if (servicoSemCliente) {
+                    return Promise.reject(
+                      new ApiError(422, "service_contact_not_found", undefined, "", fraseServicoSemCliente),
+                    );
                   }
                   // `|| undefined` e não a string vazia: campo em branco tem de
                   // ficar FORA do corpo, senão o PATCH leria "" como "apague o

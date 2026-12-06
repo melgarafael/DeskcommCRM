@@ -33,7 +33,12 @@ export function CoresDosCanaisProvider({ children }: { children: ReactNode }) {
     // Sem lista não há mapa: o certo é não pintar (e não um palpite por id, que
     // trocaria de cor quando a lista chegasse).
     if (!data) return null;
-    return { cores: coresDosCanais(data.map((c) => c.id)), canais: data };
+    // A cor ESCOLHIDA na tela de Conexões vem por `label_color`; o número que
+    // não tem escolha continua com a cor derivada do id (#5500). A regra de
+    // precedência mora em `coresDosCanais`, junto do desempate de colisão.
+    const escolhidas: Record<string, string | null> = {};
+    for (const canal of data) escolhidas[canal.id] = canal.label_color ?? null;
+    return { cores: coresDosCanais(data.map((c) => c.id), escolhidas), canais: data };
   }, [data]);
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }

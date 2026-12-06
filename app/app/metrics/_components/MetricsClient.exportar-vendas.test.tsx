@@ -37,6 +37,9 @@ vi.mock("@/hooks/metrics/useChannelMetrics", () => ({
 vi.mock("@/hooks/metrics/useSerieTemporal", () => ({
   useSerieTemporal: () => ({ data: undefined, isLoading: true, isError: false }),
 }));
+vi.mock("@/hooks/metrics/useContatosNovos", () => ({
+  useContatosNovos: () => ({ data: undefined, isLoading: true, isError: false }),
+}));
 
 import { useAttendantMetrics } from "@/hooks/metrics/useAttendantMetrics";
 import { useMetasDoMes } from "@/hooks/metrics/useMetasDoMes";

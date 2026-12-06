@@ -221,8 +221,17 @@ describe("a sétima cópia não nasce", () => {
     },
     {
       arquivo: "components/connections/CanalParceiroClient.tsx",
-      trecho: 'estado?.display_name ?? t("Número conectado")',
+      // O mesmo cartão virou um por número (dois WhatsApp na mesma organização):
+      // a leitura é a mesma coluna de CANAL, agora dentro do `map`.
+      trecho: 'c.display_name ?? t("Número conectado")',
       motivo: "nome do CANAL conectado",
+    },
+    {
+      arquivo: "components/connections/CanalParceiroClient.tsx",
+      // Reserva para instalação que ainda responde só a conexão principal, sem
+      // a lista `connections`: o cartão é montado dela. Mesmo nome de CANAL.
+      trecho: 'estado?.display_name ?? t("Número conectado")',
+      motivo: "nome do CANAL conectado, na reserva sem lista",
     },
     {
       arquivo: "components/connections/RedesSociaisClient.tsx",

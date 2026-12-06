@@ -58,6 +58,10 @@ export interface TipoRow {
   reminder_extra_offsets_minutes: number[] | null;
   reminder_body: string | null;
   reminder_bodies: Record<string, string> | null;
+  /** Texto da entrega do link do Meet. null = a frase de fábrica (#5062). */
+  meeting_delivery_body?: string | null;
+  /** Texto da remarcação do Meet. null = a frase de fábrica (#5062). */
+  meeting_rescheduled_body?: string | null;
   /** #5154: degraus (minutos) cujo aviso sai sem a linha do link. Vazio = todos levam. */
   reminder_sem_link_offsets_minutes?: number[] | null;
   default_price_cents: number | null;
@@ -905,6 +909,14 @@ export function TiposDeAgendamentoClient({
                           return cents === null ? null : cents;
                         })(),
                         reminder_enabled: dados.get("reminder_enabled") === "on",
+                        // Vazio vira `null` para o tipo VOLTAR à frase de
+                        // fábrica — o mesmo contrato de `reminder_body`. Se o
+                        // campo sumisse do corpo, apagar o texto não teria
+                        // efeito e a tela mentiria.
+                        meeting_delivery_body:
+                          String(dados.get("meeting_delivery_body") ?? "").trim() || null,
+                        meeting_rescheduled_body:
+                          String(dados.get("meeting_rescheduled_body") ?? "").trim() || null,
                         levar_dados_do_negocio: dados.get("levar_dados_do_negocio") === "on",
                         // O campo desabilitado também não aparece, e omitir é o
                         // certo: desligar o aviso não pode apagar a lista que
@@ -1018,6 +1030,44 @@ export function TiposDeAgendamentoClient({
                     </span>
                   </span>
                 </label>
+                {/* A mensagem que acompanha o link do Meet (#5062). Fica fora
+                    da grade de identidade de propósito: é texto ao CLIENTE,
+                    como os cartões de lembrete logo abaixo. */}
+                <div
+                  data-testid={`form-meet-${tipo.id}`}
+                  className="flex flex-col gap-3 border-t border-border pt-3"
+                >
+                  <span className="text-xs font-medium text-text">
+                    {t("Mensagem do link do Google Meet")}
+                  </span>
+                  <label className="flex flex-col gap-1 text-xs text-text-muted">
+                    {t("Quando o compromisso é marcado")}
+                    <textarea
+                      name="meeting_delivery_body"
+                      rows={2}
+                      defaultValue={tipo.meeting_delivery_body ?? ""}
+                      placeholder={t("Vazio = a mensagem padrão")}
+                      data-testid={`editar-meet-entrega-${tipo.id}`}
+                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-text-muted">
+                    {t("Quando o horário muda")}
+                    <textarea
+                      name="meeting_rescheduled_body"
+                      rows={2}
+                      defaultValue={tipo.meeting_rescheduled_body ?? ""}
+                      placeholder={t("Vazio = a mensagem padrão")}
+                      data-testid={`editar-meet-remarcacao-${tipo.id}`}
+                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+                    />
+                  </label>
+                  <span className="text-[11px] text-text-muted">
+                    {t(
+                      "Vazio usa a mensagem padrão. Variáveis: {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.",
+                    )}
+                  </span>
+                </div>
                 <LembreteDoCompromisso
                   tipo={tipo}
                   canais={canais}
