@@ -11,8 +11,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { mensagemDeErro } from "@/components/crm-b2b/BuscarEEscolher";
 import { telefoneOuEmail } from "@/components/crm-b2b/telefone-ou-email";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useT } from "@/hooks/i18n/useT";
 
 export interface ContatoInicial {
@@ -43,6 +45,8 @@ export function NovoContato({
   onCriado: () => void;
 }) {
   const t = useT();
+  const paisDoTelefone = usePaisPadraoDoTelefone();
+  const [telefoneInvalido, setTelefoneInvalido] = useState(false);
   const [telefone, setTelefone] = useState(inicial?.telefone ?? "");
   const [email, setEmail] = useState(inicial?.email ?? "");
   const [salvando, setSalvando] = useState(false);
@@ -51,8 +55,8 @@ export function NovoContato({
   async function criar() {
     const fone = telefone.trim() ? telefoneOuEmail(telefone) : null;
     const mail = email.trim() ? telefoneOuEmail(email) : null;
-    if (telefone.trim() && !(fone && "phone_number" in fone)) {
-      setErro(t("Telefone inválido: use DDD e número."));
+    if (telefoneInvalido || (telefone.trim() && !(fone && "phone_number" in fone))) {
+      setErro(t("Telefone inválido: confira o país, o DDD e o número."));
       return;
     }
     if (email.trim() && !(mail && "email" in mail)) {
@@ -106,12 +110,12 @@ export function NovoContato({
         <div className="grid gap-3 py-1">
           <div className="grid gap-1.5">
             <Label htmlFor="novo-contato-telefone">{t("Telefone")}</Label>
-            <Input
+            <PhoneInput
               id="novo-contato-telefone"
+              defaultCountry={paisDoTelefone}
               value={telefone}
-              inputMode="tel"
-              placeholder="(16) 99999-0001"
-              onChange={(e) => setTelefone(e.target.value)}
+              onChange={setTelefone}
+              onInvalidChange={setTelefoneInvalido}
             />
           </div>
           <div className="grid gap-1.5">

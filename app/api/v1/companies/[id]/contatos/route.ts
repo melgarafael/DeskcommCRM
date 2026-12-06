@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 
+import { paisPadraoDoTelefoneDaOrganizacao } from "@/lib/channels/pais-padrao-do-telefone";
 import { requireRole } from "@/lib/auth/require-role";
 import {
   corpoDoContatoDaEmpresa,
@@ -41,7 +42,8 @@ export async function POST(req: NextRequest, { params }: Ctx): Promise<Response>
     const supabase = await createClient();
     // O telefone segue a régua do PAÍS da organização, nunca o corpo da requisição.
     const perfil = await perfilDaOrganizacao(supabase, authz.org.orgId);
-    const telefone = contactCreateSchemaDoPais(perfil).shape.phone_number;
+    const paisDoTelefone = await paisPadraoDoTelefoneDaOrganizacao(supabase, authz.org.orgId);
+    const telefone = contactCreateSchemaDoPais(perfil, paisDoTelefone).shape.phone_number;
     const body = corpoDoContatoDaEmpresa(telefone).parse(await req.json()) as ContatoDaEmpresaInput;
     const data = await createCompanyContactHandler(
       supabase,

@@ -26,6 +26,8 @@ export interface TenantOrganization {
   settings: Record<string, unknown> | null;
   // Dados cadastrais editáveis (os mesmos de Configurações › Empresa).
   country: string | null;
+  // País padrão dos telefones sem DDI. Opcional: fixtures antigas não o têm (ausente = Brasil).
+  default_phone_country?: string | null;
   timezone: string | null;
   locale: string | null;
   currency: string | null;

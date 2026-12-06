@@ -53,7 +53,7 @@ describe("FormPessoaComContato", () => {
     await waitFor(() => expect(onSalvo).toHaveBeenCalledTimes(1));
     const [url, init] = fetchFalso.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/v1/companies/emp-1/contatos");
-    expect(JSON.parse(init.body as string)).toMatchObject({ full_name: "Ana Souza", phone_number: "11999998888" });
+    expect(JSON.parse(init.body as string)).toMatchObject({ full_name: "Ana Souza", phone_number: "+5511999998888" });
   });
 
   it("validação recusada: mostra a frase do campo, não o texto genérico", async () => {

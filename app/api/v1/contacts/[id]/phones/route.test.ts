@@ -148,7 +148,7 @@ describe("POST /api/v1/contacts/[id]/phones", () => {
   it("organização fora do Brasil: número nacional é recusado (não vira +55) e nada é gravado", async () => {
     vi.mocked(createClient).mockResolvedValue(
       fakeSupabase({
-        organizations: { data: { country: "PT" } },
+        organizations: { data: { country: "PT", default_phone_country: "PT" } },
         "contacts.select": { data: FICHA_SEM_PRINCIPAL },
       }) as never,
     );
@@ -165,7 +165,7 @@ describe("POST /api/v1/contacts/[id]/phones", () => {
   it("organização fora do Brasil: número já em E.164 é aceito como veio", async () => {
     vi.mocked(createClient).mockResolvedValue(
       fakeSupabase({
-        organizations: { data: { country: "PT" } },
+        organizations: { data: { country: "PT", default_phone_country: "PT" } },
         "contacts.select": { data: FICHA_SEM_PRINCIPAL },
         "contacts.update": { data: { id: CONTATO } },
       }) as never,
@@ -320,13 +320,13 @@ describe("POST /api/v1/contacts/[id]/phones", () => {
     } as never);
     vi.mocked(createClient).mockResolvedValue(
       fakeSupabase({
-        organizations: { data: { country: "PT" } },
+        organizations: { data: { country: "PT", default_phone_country: "PT" } },
         "contacts.select": { data: FICHA_SEM_PRINCIPAL },
       }) as never,
     );
     const { POST } = await import("./route");
 
-    const res = await POST(reqPost({ phone_number: "912345678" }), CONTEXTO);
+    const res = await POST(reqPost({ phone_number: "12345" }), CONTEXTO);
     const corpo = (await res.json()) as { error: { code: string; message: string } };
 
     expect(res.status).toBe(422);

@@ -3,7 +3,7 @@
  * prova pela tela (issue #1):
  *
  * 1. "Enviar teste" diz que foi também para o grupo, e qual grupo;
- * 2. o número sem +55 ganha um aviso que não bloqueia;
+ * 2. o número de outro país aparece no seletor de país, sem pergunta e sem bloquear;
  * 3. o botão "Receber avisos" travado diz o que falta.
  *
  * As regras puras estão em `lib/agenda/rascunho-do-aviso-de-agendamento.test.ts`
@@ -140,16 +140,17 @@ describe("'Enviar teste' diz para onde foi", () => {
   });
 });
 
-describe("o número sem +55 ganha um aviso que não bloqueia", () => {
-  it("número de outro país mostra a pergunta e o Salvar continua livre", () => {
+describe("o número de outro país não é mais uma pergunta — o campo tem o seletor de país", () => {
+  it("número de outro país aparece no país dele, sem a pergunta, e o Salvar continua livre", () => {
     montar(estado({ telefone: "+15551234567" }));
-    expect(screen.getByTestId("telefone-fora-do-brasil").textContent).toContain("Ele é de fora do Brasil?");
+    expect(screen.queryByTestId("telefone-fora-do-brasil")).toBeNull();
+    expect(screen.getByRole("button", { name: "País do telefone" }).textContent).toContain("+1");
     expect(screen.getByRole("button", { name: "Salvar" })).not.toHaveProperty("disabled", true);
   });
 
-  it("controle: número com +55 não mostra a pergunta", () => {
+  it("controle: número com +55 mostra o Brasil", () => {
     montar();
-    expect(screen.queryByTestId("telefone-fora-do-brasil")).toBeNull();
+    expect(screen.getByRole("button", { name: "País do telefone" }).textContent).toContain("+55");
   });
 });
 

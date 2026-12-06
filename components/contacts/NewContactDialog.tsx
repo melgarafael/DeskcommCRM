@@ -1,10 +1,12 @@
 "use client";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { roleAtLeast } from "@/lib/auth/types";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { PAIS_PADRAO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import {
   Dialog,
@@ -89,6 +91,8 @@ export function NewContactDialog({
   const org = useActiveOrg();
   const perfil = perfilDoPais(org?.country);
   const create = useCreateContact(leadId);
+  const paisDoTelefone = usePaisPadraoDoTelefone();
+  const [telefoneInvalido, setTelefoneInvalido] = useState(false);
   // Mesma definição da ficha: campos do contato no funil padrão, sem defaults de nicho.
   const pipeline = useDefaultPipeline(open && Boolean(org));
   const campos = camposPorEscopo(camposDoFunil(pipeline.data?.pipeline?.settings), "contato");
@@ -216,6 +220,12 @@ export function NewContactDialog({
    */
   async function salvar(values: FormShape, abrir: boolean) {
     setServerError(null);
+    // Telefone digitado que não fecha como número NÃO vira "contato sem telefone": o campo emite
+    // vazio, e salvar assim apagaria o que a pessoa escreveu sem avisar.
+    if (telefoneInvalido) {
+      setServerError(t("Telefone inválido: confira o país, o DDD e o número."));
+      return;
+    }
     // A MESMA normalização da API (lib/contacts/tag-normalizada): o que a ficha
     // grava é o que o filtro `?tag=` casa (issue #1224).
     const tags = normalizarTags([
@@ -241,7 +251,7 @@ export function NewContactDialog({
 
     // A MESMA régua do servidor: a tela que mostra 'Bilhete' não pode
     // recusá-lo como CPF antes de chegar lá.
-    const parsed = contactCreateSchemaDoPais(perfil).safeParse(payload);
+    const parsed = contactCreateSchemaDoPais(perfil, paisDoTelefone).safeParse(payload);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
       setServerError(first?.message ?? t("Dados inválidos"));
@@ -311,13 +321,20 @@ export function NewContactDialog({
             <Input id="email" type="email" {...form.register("email")} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="phone_number">
-              {perfil.codigo === PAIS_PADRAO ? t("Telefone (DDD + número)") : t("Telefone (E.164)")}
-            </Label>
-            <Input
-              id="phone_number"
-              placeholder={perfil.telefoneExemplo}
-              {...form.register("phone_number")}
+            <Label htmlFor="phone_number">{t("Telefone")}</Label>
+            <Controller
+              control={form.control}
+              name="phone_number"
+              render={({ field }) => (
+                <PhoneInput
+                  id="phone_number"
+                  defaultCountry={paisDoTelefone}
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  onInvalidChange={setTelefoneInvalido}
+                />
+              )}
             />
           </div>
           <div className="space-y-2">

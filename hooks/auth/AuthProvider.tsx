@@ -1,4 +1,5 @@
 "use client";
+import { PaisDoTelefoneProvider } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import {
   createContext,
   useContext,
@@ -103,7 +104,9 @@ export function AuthProvider({
   );
 
   return <Ctx.Provider value={value}>
-    <Providers key={`${user.id}:${activeOrg?.orgId ?? "none"}:${user.support?.id ?? "normal"}:${user.support?.access_mode ?? ""}`}>{children}</Providers>
+    <PaisDoTelefoneProvider pais={activeOrg?.default_phone_country}>
+      <Providers key={`${user.id}:${activeOrg?.orgId ?? "none"}:${user.support?.id ?? "normal"}:${user.support?.access_mode ?? ""}`}>{children}</Providers>
+    </PaisDoTelefoneProvider>
   </Ctx.Provider>;
 }
 

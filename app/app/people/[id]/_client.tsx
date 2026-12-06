@@ -11,6 +11,7 @@ import { EditarVinculo, type VinculoEmEdicao } from "@/components/crm-b2b/Editar
 import { NovoContato, type ContatoInicial } from "@/components/crm-b2b/NovoContato";
 import { JuntarEmailAoContato } from "@/components/crm-b2b/JuntarEmailAoContato";
 import { useAuth } from "@/hooks/auth/AuthProvider";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
@@ -39,6 +40,7 @@ function opcaoDeContato(linha: Record<string, unknown>): Opcao {
 
 export function PersonDetailClient({ id }: { id: string }) {
   const t = useT();
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   const { user, activeOrg } = useAuth();
   const [data, setData] = useState<{
     person: Record<string, unknown>;
@@ -117,7 +119,7 @@ export function PersonDetailClient({ id }: { id: string }) {
    * contato nascer com os dois de uma vez.
    */
   function abrirNovoContato(texto: string) {
-    const dado = telefoneOuEmail(texto);
+    const dado = telefoneOuEmail(texto, paisDoTelefone);
     const emailLivre =
       data?.person.email &&
       !data.contacts.some(
@@ -126,7 +128,8 @@ export function PersonDetailClient({ id }: { id: string }) {
         ? String(data.person.email)
         : "";
     setNovoContato({
-      telefone: dado && "phone_number" in dado ? texto.trim() : "",
+      // E.164, que é o que o campo de telefone do diálogo entende.
+      telefone: dado && "phone_number" in dado ? dado.phone_number : "",
       email: dado && "email" in dado ? dado.email : emailLivre,
     });
     return Promise.resolve(null);
@@ -350,7 +353,7 @@ export function PersonDetailClient({ id }: { id: string }) {
         criarNovo={{
           rotulo: t("Criar contato"),
           acao: abrirNovoContato,
-          aceita: (texto) => telefoneOuEmail(texto) !== null,
+          aceita: (texto) => telefoneOuEmail(texto, paisDoTelefone) !== null,
         }}
       />
 

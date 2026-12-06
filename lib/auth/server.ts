@@ -64,6 +64,7 @@ interface OrgJoin {
   timezone: string | null;
   currency: string | null;
   country: string | null;
+  default_phone_country?: string | null;
   status?: string;
   suspended_kind?: string | null;
 }
@@ -240,7 +241,7 @@ async function lerPermissoes(
           // issue #1341 acabou de engordar), e o alias traz só as portas da EMPRESA.
           // `timezone` veio do main (fuso da organização nas listas, #1290) e convive
           // com o alias: um embed por relação, sem renomear o que já existia.
-          "organization_id, role, interface_settings, senha_provisoria, accepted_at, organizations!user_organizations_organization_id_fkey(display_name, locale, timezone, currency, country, status, suspended_kind), interface_da_empresa:organizations!user_organizations_organization_id_fkey(interface_settings)",
+          "organization_id, role, interface_settings, senha_provisoria, accepted_at, organizations!user_organizations_organization_id_fkey(display_name, locale, timezone, currency, country, default_phone_country, status, suspended_kind), interface_da_empresa:organizations!user_organizations_organization_id_fkey(interface_settings)",
         )
         .eq("user_id", userId)
         .is("revoked_at", null)
@@ -303,6 +304,7 @@ async function lerPermissoes(
       timezone: org?.timezone ?? null,
       currency: org?.currency ?? null,
       country: org?.country ?? null,
+      default_phone_country: org?.default_phone_country ?? null,
       org_status: org?.status ?? null,
       suspended_kind: org?.suspended_kind ?? null,
       // #3876: só `true` obriga a troca. Nulo (linha anterior a qualquer
@@ -561,7 +563,7 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
     // errado.
     const { data: orgDoSuporte } = await createAdminClient()
       .from("organizations")
-      .select("timezone, currency, country")
+      .select("timezone, currency, country, default_phone_country")
       .eq("id", authUser.support.organization_id)
       .maybeSingle();
     return {
@@ -571,6 +573,7 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
       timezone: orgDoSuporte?.timezone ?? null,
       currency: orgDoSuporte?.currency ?? null,
       country: orgDoSuporte?.country ?? null,
+      default_phone_country: orgDoSuporte?.default_phone_country ?? null,
       // `fn_support_context` só devolve status 'active' com a org em 'active'
       // (`o.status <> 'active'` vira 'revoked'), e a linha acima já saiu.
       org_status: STATUS_OPERANTE,
@@ -588,6 +591,7 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
     timezone: ativo.timezone ?? null,
     currency: ativo.currency ?? null,
     country: ativo.country ?? null,
+    default_phone_country: ativo.default_phone_country ?? null,
     org_status: ativo.org_status ?? null,
     suspended_kind: ativo.suspended_kind ?? null,
   };

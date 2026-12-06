@@ -39,6 +39,10 @@ import { EditContactDialog } from "@/components/contacts/EditContactDialog";
 import { NewContactDialog } from "@/components/contacts/NewContactDialog";
 import { LeadFieldsForm } from "@/components/kanban/LeadFieldsForm";
 import { NewLeadDialog } from "@/components/kanban/NewLeadDialog";
+import { PaisDoTelefoneProvider } from "@/hooks/contacts/PaisDoTelefoneProvider";
+
+/** O país do TELEFONE é uma coluna própria da organização — não o país legal (documento). */
+const comPais = (pais: string, ui: React.ReactElement) => <PaisDoTelefoneProvider pais={pais}>{ui}</PaisDoTelefoneProvider>;
 
 const XISTAO: PerfilDoPais = {
   codigo: "XI",
@@ -151,9 +155,10 @@ describe("o valor do negócio usa a moeda certa — e o eco embaixo do campo tam
 describe("o documento e o exemplo de telefone seguem o país da organização", () => {
   it("país com documento próprio: o rótulo e os dois exemplos são dele", () => {
     orgAtiva.atual = { currency: "EUR", country: "XI" };
-    render(<NewContactDialog open onOpenChange={() => {}} />);
+    render(comPais("PT", <NewContactDialog open onOpenChange={() => {}} />));
     expect(screen.getByText(/Bilhete \(opcional\)/)).toBeTruthy();
-    expect(screen.getByPlaceholderText("+999123456789")).toBeTruthy();
+    // O exemplo do telefone é o do país do TELEFONE (aqui PT), na forma nacional.
+    expect(screen.getByPlaceholderText("912 345 678")).toBeTruthy();
     expect(screen.getByPlaceholderText("003862011LA042")).toBeTruthy();
   });
 
@@ -165,7 +170,7 @@ describe("o documento e o exemplo de telefone seguem o país da organização", 
     const usuario = userEvent.setup();
     render(<NewContactDialog open onOpenChange={() => {}} />);
 
-    await usuario.type(screen.getByLabelText(/Telefone/i), "+351912345678");
+    await usuario.type(screen.getByLabelText(/^Telefone/i), "+351912345678");
     await usuario.type(screen.getByLabelText(/Bilhete/i), "003862011LA042");
     await usuario.click(screen.getByRole("button", { name: /Criar contato/i }));
 
@@ -175,53 +180,62 @@ describe("o documento e o exemplo de telefone seguem o país da organização", 
   it("e o erro de telefone ensina o DDI do país, não o do Brasil", async () => {
     orgAtiva.atual = { currency: "EUR", country: "XI" };
     const usuario = userEvent.setup();
-    render(<NewContactDialog open onOpenChange={() => {}} />);
+    render(comPais("PT", <NewContactDialog open onOpenChange={() => {}} />));
 
-    await usuario.type(screen.getByLabelText(/Telefone/i), "912345678");
+    await usuario.type(screen.getByLabelText(/^Telefone/i), "12345");
     await usuario.click(screen.getByRole("button", { name: /Criar contato/i }));
 
-    expect(await screen.findByText(/\+999123456789/)).toBeTruthy();
-    expect(screen.queryByText(/\+5511999998888/)).toBeNull();
+    // A frase nomeia o país e dá o exemplo DELE; nada de DDD nem de exemplo brasileiro.
+    expect(await screen.findByText(/Número inválido para Portugal\. Exemplo: 912 345 678/)).toBeTruthy();
+    expect(screen.queryByText(/\(11\)/)).toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("a EDIÇÃO do contato usa a mesma régua, e não a brasileira", async () => {
     orgAtiva.atual = { currency: "EUR", country: "XI" };
     const usuario = userEvent.setup();
     render(
-      <EditContactDialog
-        open
-        onOpenChange={() => {}}
-        contact={{ id: "c1", display_name: "Rita", name: "Rita", phone_number: null, email: null, tags: [], custom_fields: {} } as never}
-      />,
+      comPais(
+        "PT",
+        <EditContactDialog
+          open
+          onOpenChange={() => {}}
+          contact={{ id: "c1", display_name: "Rita", name: "Rita", phone_number: null, email: null, tags: [], custom_fields: {} } as never}
+        />,
+      ),
     );
 
-    const telefone = screen.getByLabelText(/Telefone/i);
+    const telefone = screen.getByLabelText(/^Telefone/i);
     await usuario.clear(telefone);
-    await usuario.type(telefone, "912345678");
+    await usuario.type(telefone, "12345");
     await usuario.click(screen.getByRole("button", { name: /Salvar/i }));
 
-    expect(await screen.findByText(/\+999123456789/)).toBeTruthy();
-    expect(screen.queryByText(/\+5511999998888/)).toBeNull();
+    expect(await screen.findByText(/Número inválido para Portugal\. Exemplo: 912 345 678/)).toBeTruthy();
+    expect(screen.queryByText(/\(11\)/)).toBeNull();
+    expect(api.patch).not.toHaveBeenCalled();
   });
 
   it("o campo personalizado de telefone também mostra o exemplo do país", () => {
     orgAtiva.atual = { currency: "EUR", country: "XI" };
     render(
-      <CustomFieldsEditor
-        mode="contact"
-        fields={[{ key: "tel", label: "Telemóvel", type: "phone" } as never]}
-        value={{}}
-        onChange={() => {}}
-      />,
+      comPais(
+        "PT",
+        <CustomFieldsEditor
+          mode="contact"
+          fields={[{ key: "tel", label: "Telemóvel", type: "phone" } as never]}
+          value={{}}
+          onChange={() => {}}
+        />,
+      ),
     );
-    expect(screen.getByPlaceholderText("+999123456789")).toBeTruthy();
+    expect(screen.getByPlaceholderText("912 345 678")).toBeTruthy();
   });
 
   it("sem país declarado, vale o Brasil — nada muda para quem já usa", () => {
     orgAtiva.atual = { currency: "BRL", country: null };
     render(<NewContactDialog open onOpenChange={() => {}} />);
     expect(screen.getByText(/CPF \(opcional\)/)).toBeTruthy();
-    expect(screen.getByPlaceholderText("+5511999998888")).toBeTruthy();
+    expect(screen.getByPlaceholderText("(11) 96123-4567")).toBeTruthy();
   });
 });
 
@@ -235,7 +249,7 @@ describe("o documento e o exemplo de telefone seguem o país da organização", 
 describe("a organização ativa leva moeda e país ao cliente", () => {
   it("o embed da membership pede as duas colunas", () => {
     const fonte = readFileSync("lib/auth/server.ts", "utf8");
-    expect(fonte).toMatch(/organizations!user_organizations_organization_id_fkey\(display_name, locale, timezone, currency, country, status, suspended_kind\)/);
+    expect(fonte).toMatch(/organizations!user_organizations_organization_id_fkey\(display_name, locale, timezone, currency, country, default_phone_country, status, suspended_kind\)/);
     expect(fonte).toContain("currency: org?.currency ?? null");
     expect(fonte).toContain("country: org?.country ?? null");
   });

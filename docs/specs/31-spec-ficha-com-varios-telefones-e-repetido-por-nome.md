@@ -316,6 +316,23 @@ Função nova em `public` com `revoke execute ... from public, anon`. O número 
 - Tela: adicionar um extra `celular` com `WhatsApp = sim`, mandar mensagem por ele (receiver real),
   ver cair na mesma ficha e a resposta sair pelo mesmo número.
 
+## País do telefone (DDI) — adendo
+
+O formato gravado continua E.164. O que mudou é COMO um número **sem DDI** é lido: pelo **país
+padrão do telefone**, resolvido nesta ordem — país explícito → padrão da fonte/importação →
+`organizations.default_phone_country` → `BR`. É coluna própria e **não** `organizations.country`
+(o país legal: documento, lei). A regra pura é `normalizePhone(raw, pais)` em
+`lib/channels/phone-variants.ts`; `normalizePhoneBR` é o alias de `normalizePhone(raw, "BR")`, e o
+Brasil não mudou uma linha (10–11 dígitos → `+55`; 12–13 só com `55`; nono dígito canônico).
+
+API (`POST` e `PATCH /api/v1/contacts`, `POST /api/v1/contacts/{id}/phones`, importação por
+planilha): o campo opcional **`phone_country`** (ISO-3166 alfa-2, ex.: `PY`) escolhe o país só para
+ler o número. Código que não é país conhecido responde `422`. `+` e `00` na frente trazem o próprio
+país e não são afetados. A importação aceita `phone_country` como campo do formulário multipart.
+
+Vigiado por `lib/channels/phone-internacional.test.ts`, `lib/schemas/contacts-telefone-por-pais.test.ts`
+e `tests/unit/captacao-le-o-telefone-no-pais-da-fonte.test.ts`.
+
 ## Destino
 
 **Núcleo.** Telefone e fusão de ficha servem a todo nicho; nenhuma extensão consegue mudar o

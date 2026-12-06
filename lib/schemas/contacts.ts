@@ -16,6 +16,8 @@ import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
   MODOS_DE_ETIQUETA,
 } from "@/lib/inbox/marcador-da-conversa";
+import { exemploDeCelularE164 } from "@/lib/channels/phone-countries";
+import { type CodigoDoPais, ehCodigoDePais, normalizePhone } from "@/lib/channels/phone-variants";
 import { isValidCpf, PAIS_PADRAO, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
 
 export const PHONE_REGEX = /^\+\d{8,15}$/;
@@ -124,6 +126,17 @@ export type ContactPatch = z.infer<typeof contactPatchSchema>;
  */
 export const telefoneExtraCreateSchema = z.object({
   phone_number: z.string().trim().min(1).max(40),
+  /**
+   * O país (ISO-3166 alfa-2) com que um número SEM DDI é lido — opcional. Sem ele
+   * vale o padrão do telefone da organização. Escolhe só COMO ler o número; não
+   * muda de quem é o dado.
+   */
+  phone_country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((v): boolean => ehCodigoDePais(v), "Código de país desconhecido (use ISO-2, ex.: PY).")
+    .optional(),
   type: telefoneTipoSchema.optional(),
   whatsapp: telefoneWhatsappSchema.optional(),
   label: z.string().trim().max(60).optional(),
@@ -161,13 +174,13 @@ export type TelefoneExtraPatch = z.infer<typeof telefoneExtraPatchSchema>;
  * o país — quem decide é a organização, pela coluna dela (mesma doutrina da
  * moeda em `lib/catalogo/moeda-da-org.ts`).
  */
-export function contactCreateSchemaDoPais(perfil: PerfilDoPais) {
+export function contactCreateSchemaDoPais(perfil: PerfilDoPais, paisDoTelefone?: CodigoDoPais) {
   return contactCreateSchema.extend({
     cpf: z
       .string()
       .refine(perfil.documento.valida, perfil.documento.mensagemInvalido)
       .optional(),
-    phone_number: telefoneDoPais(perfil),
+    phone_number: telefoneDoPais(perfil, paisDoTelefone),
   });
 }
 
@@ -230,26 +243,48 @@ function telefoneNacionalE164(valor: string): string | null {
  * régua E.164, e o que ele recusa é o valor que, depois de normalizado,
  * continua não sendo E.164.
  */
-function telefoneDoPais(perfil: PerfilDoPais) {
-  const brasileiro = perfil.codigo === PAIS_PADRAO;
+function telefoneDoPais(perfil: PerfilDoPais, paisDoTelefone?: CodigoDoPais) {
+  const pais = paisEfetivoDoTelefone(perfil, paisDoTelefone);
   return z
     .string()
-    .transform((valor) => (brasileiro ? normalizarTelefoneBR(valor) : valor))
-    .refine((valor) => PHONE_REGEX.test(valor), { message: mensagemDoTelefone(perfil) })
+    .transform((valor) => (pais ? normalizarTelefoneDoPais(valor, pais) : valor))
+    .refine((valor) => PHONE_REGEX.test(valor), { message: mensagemDoTelefone(perfil, "pt-BR", paisDoTelefone) })
     .optional();
 }
 
-/** O que já é E.164 passa intacto; o nacional brasileiro ganha o `+55`. O resto segue para o `refine` recusar. */
-function normalizarTelefoneBR(valor: string): string {
+/**
+ * O país com que um número SEM DDI é lido. Quem passa o país do telefone da
+ * organização (`organizations.default_phone_country`) decide por ele; quem não
+ * passa fica com a régua de antes — Brasil aceita o nacional, os demais só o
+ * E.164 completo. `undefined` = "só E.164".
+ */
+function paisEfetivoDoTelefone(perfil: PerfilDoPais, paisDoTelefone?: CodigoDoPais): CodigoDoPais | undefined {
+  if (paisDoTelefone) return paisDoTelefone;
+  return perfil.codigo === PAIS_PADRAO ? "BR" : undefined;
+}
+
+/**
+ * O que já é E.164 passa intacto; `+` declara o DDI; o nacional ganha o DDI do país.
+ * O resto segue para o `refine` recusar.
+ *
+ * Quem escreveu o `+` declarou o DDI: `+1 (415) 555-1234` é os Estados Unidos, e a
+ * régua nacional o leria como DDD 14 + celular — `+5514155551234`, o número de
+ * outra pessoa. É a mesma leitura de `normalizePhone` (lib/channels/phone-variants.ts):
+ * quem vem com `+` é respeitado. Só a máscara (espaço, parêntese, ponto, traço) sai;
+ * letra e ramal ficam, e o `refine` os recusa.
+ *
+ * O país decide ANTES de qualquer régua nacional: Brasil usa a de sempre
+ * (`telefoneNacionalE164`, DDD de 1 a 9); qualquer outro lê pelo plano de
+ * numeração dele (`normalizePhone`) — o mesmo do webhook, do CSV e do campo com combo.
+ * Ler o número de uma organização paraguaia pela régua do DDD brasileiro faria
+ * `1198765432` virar `+55 11 98765432`.
+ */
+function normalizarTelefoneDoPais(valor: string, pais: CodigoDoPais): string {
   if (PHONE_REGEX.test(valor)) return valor;
-  // Quem escreveu o `+` declarou o DDI: `+1 (415) 555-1234` é os Estados
-  // Unidos, e a régua nacional o leria como DDD 14 + celular — `+5514155551234`,
-  // o número de outra pessoa. É a mesma leitura de `normalizePhoneBR`
-  // (lib/channels/phone-variants.ts): quem vem com `+` é respeitado. Só a
-  // máscara (espaço, parêntese, ponto, traço) sai; letra e ramal ficam, e o
-  // `refine` os recusa.
   if (valor.trim().startsWith("+")) return `+${valor.trim().slice(1).replace(/[\s().-]/g, "")}`;
-  return telefoneNacionalE164(valor) ?? valor;
+  // `00` é o prefixo de discagem internacional em qualquer país, inclusive no Brasil.
+  if (pais === "BR" && !/^\s*00\d/.test(valor)) return telefoneNacionalE164(valor) ?? valor;
+  return normalizePhone(valor, pais) ?? valor;
 }
 
 /**
@@ -260,14 +295,21 @@ function normalizarTelefoneBR(valor: string): string {
  * do E.164 do perfil (sem o `+55`), em vez de escrito à mão: um exemplo
  * cravado envelhece calado no dia em que o perfil mudar.
  */
-export function mensagemDoTelefone(perfil: PerfilDoPais, idioma: Idioma = "pt-BR"): string {
+export function mensagemDoTelefone(
+  perfil: PerfilDoPais,
+  idioma: Idioma = "pt-BR",
+  paisDoTelefone?: CodigoDoPais,
+): string {
   // #4242, item 1: a frase é a MESMA nos dois lados (schema e API), e passa pelo
   // dicionário para a interface de quem opera em espanhol não receber português.
-  if (perfil.codigo !== PAIS_PADRAO) {
-    return traduzir("Telefone deve estar em formato E.164 ({exemplo})", idioma).replace(
-      "{exemplo}",
-      perfil.telefoneExemplo,
-    );
+  //
+  // O país do telefone, quando a organização o declara e ele não é o Brasil, dá o
+  // exemplo (o celular DAQUELE país, da biblioteca de numeração). Sem ele, o
+  // exemplo segue sendo o do perfil legal, como antes.
+  const fora = paisDoTelefone ? paisDoTelefone !== "BR" : perfil.codigo !== PAIS_PADRAO;
+  if (fora) {
+    const exemplo = (paisDoTelefone && exemploDeCelularE164(paisDoTelefone)) || perfil.telefoneExemplo;
+    return traduzir("Telefone deve estar em formato E.164 ({exemplo})", idioma).replace("{exemplo}", exemplo);
   }
   const exemploNacional = perfil.telefoneExemplo.replace(/^\+55/, "");
   return traduzir(
@@ -285,13 +327,13 @@ export function mensagemDoTelefone(perfil: PerfilDoPais, idioma: Idioma = "pt-BR
  * principal, que o handler recusa com `primary_phone_has_extras` quando a ficha
  * tem extra. A string vazia continua recusada, como sempre.
  */
-export function contactPatchSchemaDoPais(perfil: PerfilDoPais) {
+export function contactPatchSchemaDoPais(perfil: PerfilDoPais, paisDoTelefone?: CodigoDoPais) {
   return contactPatchSchema.extend({
     cpf: z
       .string()
       .refine(perfil.documento.valida, perfil.documento.mensagemInvalido)
       .optional(),
-    phone_number: telefoneDoPais(perfil).or(z.null()),
+    phone_number: telefoneDoPais(perfil, paisDoTelefone).or(z.null()),
   });
 }
 

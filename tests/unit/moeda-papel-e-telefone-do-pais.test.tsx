@@ -228,9 +228,9 @@ describe("3. o exemplo de telefone é do país da organização", () => {
 
   it("o pareamento por código usa o exemplo que a página entrega — o onboarding, que não tem o provider", () => {
     h.org = null;
-    render(<PairingOptions sessionId="s1" qr={null} telefoneExemplo="+351912345678" />);
+    render(<PairingOptions sessionId="s1" qr={null} paisDoTelefone="PT" />);
     fireEvent.click(screen.getByRole("button", { name: "Conectar por código" }));
-    expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("+351912345678");
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toMatch(/^9\d{2} \d{3} \d{3}$/);
   });
 
   it("nenhuma tela escreve um telefone de exemplo em duro", () => {

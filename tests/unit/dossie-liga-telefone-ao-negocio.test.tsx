@@ -110,7 +110,7 @@ describe("dossiê — os outros números do cliente", () => {
 
     await waitFor(() =>
       expect(ligarPeloTelefone).toHaveBeenCalledWith({
-        telefone: "(11) 3322-4455",
+        telefone: "+551133224455",
         nome: "Loja Centro",
         papel: "Loja",
       }),
@@ -132,7 +132,7 @@ describe("dossiê — os outros números do cliente", () => {
         "O contato que já tinha este número foi ligado ao negócio.",
       ),
     );
-    expect(ligarPeloTelefone).toHaveBeenCalledWith({ telefone: "11987654321", nome: null, papel: null });
+    expect(ligarPeloTelefone).toHaveBeenCalledWith({ telefone: "+5511987654321", nome: null, papel: null });
   });
 
   it("sem número, não chama nada e diz o que falta", () => {
@@ -150,12 +150,12 @@ describe("dossiê — os outros números do cliente", () => {
     montar();
     fireEvent.click(screen.getByTestId("adicionar-pelo-telefone"));
     const form = screen.getByTestId("formulario-do-telefone");
-    fireEvent.change(within(form).getByLabelText("Telefone"), { target: { value: "123" } });
+    fireEvent.change(within(form).getByLabelText("Telefone"), { target: { value: "11987654321" } });
     fireEvent.click(within(form).getByRole("button", { name: "Ligar ao negócio" }));
 
     await waitFor(() => expect(ligarPeloTelefone).toHaveBeenCalled());
     expect(screen.getByTestId("formulario-do-telefone")).toBeInTheDocument();
-    expect(within(screen.getByTestId("formulario-do-telefone")).getByLabelText("Telefone")).toHaveValue("123");
+    expect(within(screen.getByTestId("formulario-do-telefone")).getByLabelText("Telefone")).toHaveValue("(11) 98765-4321");
     expect(toast.success).not.toHaveBeenCalled();
   });
 });

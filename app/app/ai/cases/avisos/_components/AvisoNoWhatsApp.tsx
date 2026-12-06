@@ -41,6 +41,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -53,7 +54,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
-import { usePaisDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import {
   useAvisoDeCaso,
@@ -295,7 +296,7 @@ export function AvisoNoWhatsApp() {
 function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
   const t = useT();
   const telefoneExemplo = useTelefoneExemplo();
-  const noBrasil = perfilDoPais(usePaisDaOrgAtiva()).codigo === "BR";
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   const salvar = useSalvarAvisoDeCaso();
   const salvarMarcas = useSalvarMarcasDoAviso();
   const testar = useTestarAvisoDeCaso();
@@ -551,28 +552,16 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="telefone">{t("Número que recebe os avisos")}</Label>
-        <Input
+        <PhoneInput
           id="telefone"
-          inputMode="tel"
-          className="w-full sm:w-72"
-          placeholder={telefoneExemplo}
+          className="w-full sm:w-96"
+          defaultCountry={paisDoTelefone}
           value={rascunho.telefone}
-          onChange={(e) =>
-            setRascunho((r) => ({ ...r, telefone: normalizarTelefoneDeAviso(e.target.value) }))
-          }
-          aria-invalid={rascunho.telefone !== "" && !telefoneOk}
+          onChange={(telefone) => setRascunho((r) => ({ ...r, telefone }))}
         />
         <p className="text-xs text-muted-foreground">
-          {/* A explicação brasileira fica para o Brasil; fora dele, o exemplo do país da organização. */}
-          {noBrasil
-            ? t("Comece pelo código do país. Um celular do Brasil fica assim: +55, DDD e o número.")
-            : t("Comece pelo código do país, por exemplo {exemplo}.").replace("{exemplo}", () => telefoneExemplo)}
+          {t("Escolha o país e digite o número com DDD.")}
         </p>
-        {rascunho.telefone !== "" && !telefoneOk ? (
-          <p className="text-xs text-destructive" data-testid="telefone-invalido">
-            {t("Esse número ainda não está completo.")}
-          </p>
-        ) : null}
       </div>
 
       {/* ── PARA QUEM VAI O AVISO (#3803) ────────────────────────────────

@@ -7,6 +7,7 @@
  * - pipelineConfigPatchSchema: pipeline vocabulary + settings.fields + settings.lost_reasons
  */
 import { z } from "zod";
+import { ehCodigoDePais } from "@/lib/channels/phone-variants";
 
 import { ehHexValido } from "@/lib/branding/rampa";
 import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
@@ -122,6 +123,18 @@ export const tenantSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal("").transform(() => null)),
+  /**
+   * O país com que o campo de telefone abre e com que um número SEM DDI é lido
+   * (`organizations.default_phone_country`, ISO-2). NÃO é o país legal acima: uma
+   * empresa brasileira que atende o Paraguai tem `country = BR` e este em `PY`.
+   * Opcional para quem grava os dados cadastrais sem mexer nele (ausente = a
+   * coluna fica como está); um código que não é país conhecido é recusado aqui.
+   */
+  default_phone_country: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .refine((v): boolean => ehCodigoDePais(v), "Código de país desconhecido (use ISO-2, ex.: PY).")
+    .optional(),
   timezone: z.string().min(1).max(64),
   locale: z.enum(LOCALES),
   currency: z.enum(MOEDAS),

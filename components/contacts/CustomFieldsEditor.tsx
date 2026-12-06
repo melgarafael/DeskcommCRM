@@ -12,10 +12,11 @@ import { useEffect, useId, useState } from "react";
  * `tests/unit/campo-condicional-nos-pontos-de-renderizacao.test.ts`.
  */
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { exemploDoCampoDeMoeda, lerCampoDeMoeda, semAMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { MOEDA_PADRAO } from "@/lib/money";
 import { Input } from "@/components/ui/input";
-import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -128,7 +129,7 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
   // O campo é do mesmo caminho do contato: o exemplo segue o país da
   // organização, e não o DDI brasileiro em duro.
   const org = useActiveOrg();
-  const telefoneExemplo = perfilDoPais(org?.country).telefoneExemplo;
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   // O campo de moeda na moeda da organização (`lib/leads/campo-de-moeda.ts`).
   const moedaDoCampo = org?.currency ?? MOEDA_PADRAO;
   function set(key: string, v: unknown) {
@@ -532,15 +533,13 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
             return (
               <div key={f.key} className="space-y-2">
                 {labelEl}
-                <Input
+                <PhoneInput
                   id={id}
-                  type="tel"
-                  placeholder={telefoneExemplo}
+                  defaultCountry={paisDoTelefone}
                   value={typeof v === "string" ? v : ""}
-                  onChange={(e) => set(f.key, e.target.value)}
+                  onChange={(e164) => set(f.key, e164)}
                   disabled={disabled}
                 />
-                <p className="text-xs text-muted-foreground">{t("Formato E.164")}</p>
               </div>
             );
           case "file":

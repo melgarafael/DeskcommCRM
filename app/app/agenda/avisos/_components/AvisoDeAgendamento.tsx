@@ -24,7 +24,6 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,13 +34,13 @@ import {
   useSalvarAvisoDeAgendamento,
   useTestarAvisoDeAgendamento,
 } from "@/hooks/agenda/useAvisoDeAgendamento";
-import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { useT } from "@/hooks/i18n/useT";
 import {
   SEM_GRUPO,
   conexaoQueEnviaDoRascunho,
   mudarRascunhoDoAviso,
-  numeroPareceDeForaDoBrasil,
   oQueFaltaParaLigar,
   type RascunhoDoAvisoDeAgendamento,
 } from "@/lib/agenda/rascunho-do-aviso-de-agendamento";
@@ -51,7 +50,7 @@ import {
   type StatusDaEntregaDeAgendamento,
 } from "@/lib/agenda/vocabulario-do-aviso-de-agendamento";
 import { ApiError } from "@/lib/api/types";
-import { normalizarTelefoneDeAviso, telefoneDeAvisoValido } from "@/lib/escalacao/estado-do-aviso";
+import { telefoneDeAvisoValido } from "@/lib/escalacao/estado-do-aviso";
 import { FRASE_DO_ERRO_DO_AVISO } from "@/lib/escalacao/vocabulario-do-aviso";
 import { CheckCircle, PaperPlaneTilt, WarningOctagon } from "@/lib/ui/icons";
 
@@ -139,7 +138,7 @@ function FormularioDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendament
   const t = useT();
   const salvar = useSalvarAvisoDeAgendamento();
   const testar = useTestarAvisoDeAgendamento();
-  const telefoneExemplo = useTelefoneExemplo();
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   const [rascunho, setRascunho] = useState<Rascunho>(() => rascunhoDoEstado(estado));
   const [confirmarContato, setConfirmarContato] = useState<string | null>(null);
 
@@ -267,26 +266,19 @@ function FormularioDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendament
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="telefone">{t("Número que recebe os avisos")}</Label>
-            <Input
+            <PhoneInput
               id="telefone"
-              inputMode="tel"
-              className="w-full sm:w-72"
-              placeholder={telefoneExemplo}
+              className="w-full sm:w-96"
+              defaultCountry={paisDoTelefone}
               value={rascunho.telefone}
-              onChange={(e) => setRascunho((r) => ({ ...r, telefone: normalizarTelefoneDeAviso(e.target.value) }))}
-              aria-invalid={rascunho.telefone !== "" && !telefoneOk}
+              onChange={(telefone) => setRascunho((r) => ({ ...r, telefone }))}
             />
             <p className="text-xs text-muted-foreground">
-              {t("Comece pelo código do país. Um celular do Brasil fica assim: +55, DDD e o número.")}
+              {t("Escolha o país e digite o número com DDD.")}
             </p>
             {rascunho.telefone !== "" && !telefoneOk ? (
               <p className="text-xs text-destructive" data-testid="telefone-invalido">
                 {t("Esse número ainda não está completo.")}
-              </p>
-            ) : null}
-            {numeroPareceDeForaDoBrasil(rascunho.telefone, telefoneExemplo) ? (
-              <p className="text-xs text-warning-fg" data-testid="telefone-fora-do-brasil">
-                {t("Esse número não começa com +55. Ele é de fora do Brasil? Se for, pode seguir; se não, comece por +55 e o DDD.")}
               </p>
             ) : null}
           </div>

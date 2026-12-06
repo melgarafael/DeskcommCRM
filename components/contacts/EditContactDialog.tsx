@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { roleAtLeast } from "@/lib/auth/types";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { PAIS_PADRAO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import {
   Dialog,
@@ -128,6 +130,8 @@ export function EditContactDialog({
   const org = useActiveOrg();
   const perfil = perfilDoPais(org?.country);
   const update = useUpdateContact(contact.id);
+  const paisDoTelefone = usePaisPadraoDoTelefone();
+  const [telefoneInvalido, setTelefoneInvalido] = useState(false);
   const { definirCor } = useDefinirCorDaEtiqueta();
   // A cor da etiqueta é VOCABULÁRIO, não da linha: quem a escreve passa por
   // `POST /api/v1/tags/vocabulario`, que exige manager + MFA. Para os outros
@@ -263,6 +267,12 @@ export function EditContactDialog({
 
   async function onSubmit(values: FormShape) {
     setServerError(null);
+    // Telefone digitado que não fecha como número não pode virar "sem telefone": o campo emite
+    // vazio, e salvar assim descartaria o que a pessoa escreveu sem avisar.
+    if (telefoneInvalido) {
+      setServerError(t("Telefone inválido: confira o país, o DDD e o número."));
+      return;
+    }
 
     // ── O PADRÃO (#2730) ──────────────────────────────────────────────────
     //
@@ -331,7 +341,7 @@ export function EditContactDialog({
 
     // A MESMA régua do servidor (a rota usa `contactPatchSchemaDoPais`): a
     // tela não pode recusar, com exemplo brasileiro, o que lá passaria.
-    const parsed = contactPatchSchemaDoPais(perfil).safeParse(payload);
+    const parsed = contactPatchSchemaDoPais(perfil, paisDoTelefone).safeParse(payload);
     if (!parsed.success) {
       setServerError(parsed.error.issues[0]?.message ?? t("Dados inválidos"));
       return;
@@ -388,12 +398,21 @@ export function EditContactDialog({
             <Input id="ec-email" type="email" {...form.register("email")} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ec-phone">
-              {perfil.codigo === PAIS_PADRAO
-                ? t("Telefone (DDD + número)")
-                : t("Telefone (E.164)")}
-            </Label>
-            <Input id="ec-phone" {...form.register("phone_number")} />
+            <Label htmlFor="ec-phone">{t("Telefone")}</Label>
+            <Controller
+              control={form.control}
+              name="phone_number"
+              render={({ field }) => (
+                <PhoneInput
+                  id="ec-phone"
+                  defaultCountry={paisDoTelefone}
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  onInvalidChange={setTelefoneInvalido}
+                />
+              )}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="ec-birthdate">{t("Data de nascimento")}</Label>

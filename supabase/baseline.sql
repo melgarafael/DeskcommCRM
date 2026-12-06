@@ -96320,6 +96320,45 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
+-- ---- país padrão dos telefones sem DDI (migration 9661) ----
+
+-- A coluna nasce UMA vez, e é só nesse instante que o país legal é copiado: a organização que
+-- já declarou um país diferente do Brasil (`country = 'PT'`) continua lendo número sem DDI no
+-- país dela, como o schema do contato já fazia (só E.164 fora do Brasil). Reaplicar o baseline
+-- num `update.sh` NÃO refaz a cópia — senão desfaria a escolha de quem mudou o padrão na tela.
+do $f$ begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'organizations' and column_name = 'default_phone_country'
+  ) then
+    alter table public.organizations add column default_phone_country text not null default 'BR';
+    update public.organizations
+       set default_phone_country = upper(country)
+     where country ~ '^[A-Za-z]{2}$';
+  end if;
+end $f$;
+
+alter table public.webhook_sources
+  add column if not exists default_country text null;
+
+do $f$ begin
+  if not exists (select 1 from pg_constraint where conname = 'organizations_default_phone_country_check') then
+    alter table public.organizations
+      add constraint organizations_default_phone_country_check
+      check (default_phone_country ~ '^[A-Z]{2}$');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'webhook_sources_default_country_check') then
+    alter table public.webhook_sources
+      add constraint webhook_sources_default_country_check
+      check (default_country is null or default_country ~ '^[A-Z]{2}$');
+  end if;
+end $f$;
+
+comment on column public.organizations.default_phone_country is
+  'País (ISO-3166 alfa-2) com que um telefone SEM DDI é lido na captação, no CSV e na API. NÃO é o país legal (`country`).';
+comment on column public.webhook_sources.default_country is
+  'País (ISO-3166 alfa-2) dos telefones sem DDI desta fonte. Nulo = herda `organizations.default_phone_country`.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

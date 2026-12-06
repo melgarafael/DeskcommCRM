@@ -35,6 +35,8 @@ export async function gravarDadosCadastrais(
       legal_name: dados.legal_name,
       cnpj: dados.cnpj ?? null,
       country: pais,
+      // Só quando veio: quem grava os dados cadastrais sem mexer no telefone não o reescreve.
+      ...(dados.default_phone_country ? { default_phone_country: dados.default_phone_country } : {}),
       timezone: dados.timezone,
       locale: dados.locale,
       currency: dados.currency,

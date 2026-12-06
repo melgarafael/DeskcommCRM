@@ -146,6 +146,7 @@ describe("loadAuthUser — falha de permissão não vira 'sem organização'", (
         // `null`, e não um padrão inventado no meio do caminho.
         currency: null,
         country: null,
+        default_phone_country: null,
         // Status e tipo da suspensão da organização (spec da cobrança §4):
         // mesma carona, mesmo contrato — sem a coluna, `null`.
         org_status: null,

@@ -7,6 +7,7 @@
  * na primeira vez que alguém acrescentou um. Agora não há número a envelhecer.)
  */
 import { z } from "zod";
+import { resolverPaisPadraoDoTelefone } from "@/lib/channels/phone-variants";
 import { webhookFormFieldsSchema } from "@/lib/webhooks/formulario";
 
 import { ESCOLHAS_NO_ENVIO } from "@/lib/agenda/escolha-no-envio";
@@ -874,6 +875,18 @@ export const updateWebhookSourceSchema = createWebhookSourceSchema.partial().ext
    * sistemas.
    */
   reuse_open_lead_on_capture: z.boolean().optional(),
+  /**
+   * O país (ISO-3166 alfa-2) com que um telefone SEM DDI desta fonte é lido
+   * (`0981123456` + `PY` → `+595981123456`). `null` limpa e devolve a fonte a
+   * herdar o padrão da organização. Código que não é país conhecido é recusado
+   * aqui, e não engolido em silêncio na hora de normalizar.
+   */
+  default_country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((v): boolean => resolverPaisPadraoDoTelefone(v) === v, "Código de país desconhecido (use ISO-2, ex.: PY).")
+    .nullish(),
   /**
    * A PÁGINA da Meta que esta fonte representa (issue #3768, migration 9320).
    *

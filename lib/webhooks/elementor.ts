@@ -35,7 +35,8 @@
  * O Elementor não manda identificador único do envio, então não há `externalId`.
  */
 import type { MappedLead } from "@/lib/webhooks/inbound";
-import { ehChaveDeAnuncio, normalizePhoneBR } from "@/lib/webhooks/inbound";
+import type { CodigoDoPais } from "@/lib/channels/phone-variants";
+import { ehChaveDeAnuncio, normalizePhone } from "@/lib/webhooks/inbound";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -142,7 +143,7 @@ export interface ElementorMapped extends MappedLead {
 }
 
 /** Extrai identidade + campos extras do envio do Elementor. Puro, sem I/O. */
-export function mapElementorPayload(payload: unknown): ElementorMapped {
+export function mapElementorPayload(payload: unknown, defaultCountry?: CodigoDoPais): ElementorMapped {
   const envio = lerEnvio(payload) ?? { campos: [], formId: null, formName: null };
   const { campos } = envio;
   const idEm = (lista: string[]) => (c: CampoElementor) => lista.includes(c.id.toLowerCase());
@@ -175,7 +176,7 @@ export function mapElementorPayload(payload: unknown): ElementorMapped {
   if (envio.formId) custom_fields.elementor_form_id = envio.formId;
   if (envio.formName) custom_fields.elementor_form_name = envio.formName;
 
-  const phone = normalizePhoneBR(telefone?.value);
+  const phone = normalizePhone(telefone?.value, defaultCountry);
   // Telefone digitado que não normaliza não some: fica como rastro, igual ao caminho genérico.
   if (!phone && telefone?.value) source_metadata.raw_phone = telefone.value;
 

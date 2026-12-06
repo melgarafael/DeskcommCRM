@@ -10,10 +10,12 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useContact } from "@/hooks/contacts/useContact";
 import { useContactList } from "@/hooks/contacts/useContactList";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { chaveDoQuadro } from "@/hooks/kanban/useBoard";
 import { useEditLead } from "@/hooks/kanban/useUpdateLead";
@@ -523,6 +525,8 @@ function AdicionarPeloTelefone({ leadId }: { leadId: string }) {
 
 function FormularioDoTelefone({ leadId, onFechar }: { leadId: string; onFechar: () => void }) {
   const t = useT();
+  const paisDoTelefone = usePaisPadraoDoTelefone();
+  const [telefoneInvalido, setTelefoneInvalido] = useState(false);
   const [telefone, setTelefone] = useState("");
   const [nome, setNome] = useState("");
   const [papel, setPapel] = useState("");
@@ -531,7 +535,7 @@ function FormularioDoTelefone({ leadId, onFechar }: { leadId: string; onFechar: 
   async function salvar(e: FormEvent) {
     e.preventDefault();
     if (!telefone.trim()) {
-      toast.error(t("Digite o telefone."));
+      toast.error(telefoneInvalido ? t("Telefone inválido: confira o país, o DDD e o número.") : t("Digite o telefone."));
       return;
     }
     try {
@@ -563,12 +567,12 @@ function FormularioDoTelefone({ leadId, onFechar }: { leadId: string; onFechar: 
         <Label htmlFor="telefone-da-pessoa" className="text-xs">
           {t("Telefone")}
         </Label>
-        <Input
+        <PhoneInput
           id="telefone-da-pessoa"
-          type="tel"
-          inputMode="tel"
+          defaultCountry={paisDoTelefone}
           value={telefone}
-          onChange={(e) => setTelefone(e.target.value)}
+          onChange={setTelefone}
+          onInvalidChange={setTelefoneInvalido}
         />
       </div>
       <div className="space-y-1">

@@ -47,6 +47,8 @@ export interface FonteVisivel {
   update_existing_lead_on_capture: boolean;
   /** Opção do #3101 — reusar o card aberto do contato no funil da fonte. */
   reuse_open_lead_on_capture: boolean;
+  /** País (ISO-2) dos telefones sem DDI desta fonte. `null` herda o da organização. */
+  default_country: string | null;
   kind: string;
   path_token: string;
   default_pipeline_id: string;
@@ -82,7 +84,7 @@ const COLUNAS =
   "id, organization_id, name, is_active, kind, path_token, default_pipeline_id, default_stage_id, " +
   "redirect_to, field_map, form_fields, last_received_at, secret_encrypted, created_at, updated_at, " +
   "last_change_actor_kind, last_change_at, authorize_ai_on_capture, update_existing_lead_on_capture, " +
-  "reuse_open_lead_on_capture, meta_page_id, meta_lead_retrieval, meta_page_token_encrypted";
+  "reuse_open_lead_on_capture, default_country, meta_page_id, meta_lead_retrieval, meta_page_token_encrypted";
 
 function semSegredo(linha: Record<string, unknown>): FonteVisivel {
   const { secret_encrypted, meta_page_token_encrypted, ...resto } = linha;

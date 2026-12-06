@@ -30,7 +30,7 @@
  *
  * ─── O telefone digitado ────────────────────────────────────────────────────
  *
- * `normalizePhoneBR` (`lib/channels/phone-variants.ts`) é a régua do produto
+ * `normalizePhone` (`lib/channels/phone-variants.ts`) é a régua do produto
  * para o telefone que chega de fora: DDD + número ganha `+55`, o celular ganha
  * o nono dígito, quem veio com `+` passa direto. A mesma função lê o CSV de
  * contatos e o webhook de captação.
@@ -64,11 +64,14 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api/client";
-import { normalizePhoneBR, phoneForDisplay, samePhone } from "@/lib/channels/phone-variants";
+import { normalizePhone, phoneForDisplay, samePhone } from "@/lib/channels/phone-variants";
+import { CountrySelect } from "@/components/ui/country-select";
+import type { CountryCode } from "libphonenumber-js/min";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { assumirConversaAoAbrir } from "@/lib/inbox/assumir-conversa-ao-abrir";
 import { ChatCircle, UserCircle, Users } from "@/lib/ui/icons";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useContactList } from "@/hooks/contacts/useContactList";
 import { useT } from "@/hooks/i18n/useT";
 import { useMessageTemplates } from "@/hooks/inbox/useMessageTemplates";
@@ -121,7 +124,12 @@ function CorpoDoPainel({
     [busca.data],
   );
 
-  const telefone = normalizePhoneBR(termo);
+  // Número sem DDI é lido no país escolhido aqui (padrão: o da organização). `+`/`00` na frente
+  // trazem o próprio país, e o combo não os afeta.
+  const paisPadraoDoNumero = usePaisPadraoDoTelefone();
+  const [paisEscolhido, setPaisEscolhido] = useState<CountryCode | null>(null);
+  const paisDoNumero = paisEscolhido ?? paisPadraoDoNumero;
+  const telefone = normalizePhone(termo, paisDoNumero);
 
   /**
    * O número digitado já é de alguém da base? Então a ficha é DELA.
@@ -182,6 +190,12 @@ function CorpoDoPainel({
               <span className="min-w-0 flex-1 truncate">
                 {t("Novo contato")}: {phoneForDisplay(telefone)}
               </span>
+              <CountrySelect
+                value={paisDoNumero}
+                defaultCountry={paisPadraoDoNumero}
+                onChange={setPaisEscolhido}
+                label={t("País do número")}
+              />
             </div>
           ) : null}
 

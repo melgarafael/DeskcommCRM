@@ -5,6 +5,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * Thin wrapper: auth + Zod + ok/fail. Lógica em listContactsHandler/createContactHandler.
  */
+import { paisDoTelefoneDaRequisicao } from "@/lib/channels/pais-padrao-do-telefone";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -191,7 +192,9 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   let input;
   try {
-    input = await validateRequest(contactCreateSchemaDoPais(perfil), req);
+    // `phone_country` (opcional) escolhe só como ler um número sem DDI; sem ele, o padrão da organização.
+    const paisDoTelefone = await paisDoTelefoneDaRequisicao(req, supabase, activeOrg.orgId);
+    input = await validateRequest(contactCreateSchemaDoPais(perfil, paisDoTelefone), req);
   } catch (err) {
     if (err instanceof ApiError) {
       return fail(err.code, err.message, err.status, {

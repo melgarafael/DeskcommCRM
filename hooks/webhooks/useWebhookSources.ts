@@ -16,6 +16,8 @@ export interface WebhookSourceRow {
   update_existing_lead_on_capture: boolean;
   /** Opção do #3101: reusar o card aberto do contato no funil da fonte. */
   reuse_open_lead_on_capture: boolean;
+  /** País (ISO-2) dos telefones sem DDI; `null` herda o da organização. */
+  default_country: string | null;
   kind: string;
   last_received_at: string | null;
   default_pipeline_id: string;
@@ -106,6 +108,8 @@ export function useUpdateWebhookSource() {
       update_existing_lead_on_capture?: boolean;
       /** A opção do #3101 — reusar o card aberto do contato no funil da fonte. */
       reuse_open_lead_on_capture?: boolean;
+      /** País dos telefones sem DDI desta fonte; `null` herda o da organização. */
+      default_country?: string | null;
       secret?: string | null;
       form_fields?: WebhookFormField[];
       /** Formulário da Meta (#3768). O token vai de ida e nunca volta, como `secret`. */

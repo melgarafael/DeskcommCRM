@@ -6,9 +6,9 @@ import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 
 interface Props {
   empresaId: string;
@@ -36,10 +36,11 @@ export function FormPessoaComContato({
   onSalvandoChange,
 }: Props) {
   const t = useT();
-  const perfil = perfilDoPais(useActiveOrg()?.country);
+  const paisDoTelefone = usePaisPadraoDoTelefone();
   const [nome, setNome] = useState("");
   const [vinculo, setVinculo] = useState<Vinculo>(VINCULO_VAZIO);
   const [telefone, setTelefone] = useState("");
+  const [telefoneInvalido, setTelefoneInvalido] = useState(false);
   const [email, setEmail] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -52,6 +53,10 @@ export function FormPessoaComContato({
   async function salvar(e: FormEvent) {
     e.preventDefault();
     if (salvando || !nome.trim()) return;
+    if (telefoneInvalido) {
+      setErro(t("Corrija o telefone ou apague-o antes de salvar."));
+      return;
+    }
     mudaSalvando(true);
     setErro(null);
     try {
@@ -102,12 +107,12 @@ export function FormPessoaComContato({
       <CamposDoVinculo valor={vinculo} onChange={setVinculo} />
       <div className="grid gap-1.5">
         <Label htmlFor="pc-telefone">{t("Telefone / WhatsApp")}</Label>
-        <Input
+        <PhoneInput
           id="pc-telefone"
-          inputMode="tel"
-          placeholder={perfil.telefoneExemplo}
+          defaultCountry={paisDoTelefone}
           value={telefone}
-          onChange={(e) => setTelefone(e.target.value)}
+          onChange={setTelefone}
+          onInvalidChange={setTelefoneInvalido}
         />
       </div>
       <div className="grid gap-1.5">

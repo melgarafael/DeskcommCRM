@@ -15,6 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ProgressoDosLotes } from "@/components/importacao/ProgressoDosLotes";
 import { ErrosDaImportacao } from "@/components/importacao/ErrosDaImportacao";
+import { CountrySelect } from "@/components/ui/country-select";
+import { usePaisPadraoDoTelefone } from "@/hooks/contacts/PaisDoTelefoneProvider";
+import type { CountryCode } from "libphonenumber-js/min";
 import { useImportContacts } from "@/hooks/contacts/useImportContacts";
 import {
   enviarEmLotes,
@@ -56,6 +59,11 @@ const RESUMO_VAZIO: Resumo = { total_linhas: 0, imported: 0, skipped_duplicates:
 export function ImportContactsDialog({ open, onOpenChange }: Props) {
   const t = useT();
   const { enviarLote, aoTerminar } = useImportContacts();
+  // Como ler um número SEM DDI da planilha. Abre no padrão da organização; a pessoa troca aqui
+  // quando a planilha é de outro país.
+  const paisPadraoDosNumeros = usePaisPadraoDoTelefone();
+  const [paisEscolhido, setPaisEscolhido] = useState<CountryCode | null>(null);
+  const paisDosNumeros = paisEscolhido ?? paisPadraoDosNumeros;
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelarRef = useRef(false);
   const [file, setFile] = useState<File | null>(null);
@@ -85,7 +93,7 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
     setParada(null);
     cancelarRef.current = false;
     let acumulado = base;
-    const desfecho = await enviarEmLotes(alvo.lotes, (lote) => enviarLote(lote.texto), {
+    const desfecho = await enviarEmLotes(alvo.lotes, (lote) => enviarLote(lote.texto, paisDosNumeros), {
       reenviarComSeguranca: false,
       // Recusa da rota não grava nada que fique sem confirmação; só falha de rede/servidor.
       aoFalhar: (_i, falha) => {
@@ -187,6 +195,22 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
                     {file.name} · {(file.size / 1024).toFixed(1)} KB
                   </p>
                 )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="csv-pais">{t("País padrão dos números sem DDI")}</Label>
+                <div>
+                  <CountrySelect
+                    id="csv-pais"
+                    value={paisDosNumeros}
+                    defaultCountry={paisPadraoDosNumeros}
+                    onChange={setPaisEscolhido}
+                    label={t("País padrão dos números sem DDI")}
+                    mostrarNome
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("Número com + ou 00 na frente já traz o próprio país e não é afetado.")}
+                </p>
               </div>
               <DialogFooter>
                 <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
