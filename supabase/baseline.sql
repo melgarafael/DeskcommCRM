@@ -88726,6 +88726,71 @@ create trigger trg_contacts_fusao_e_anonimizacao_so_pelo_servidor_ao_criar
 revoke all on table public.storage_redaction_queue from authenticated;
 grant select on table public.storage_redaction_queue to authenticated;
 
+-- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — FUNÇÃO (migration 9661) ----
+-- A FUNÇÃO desta migration mora AQUI, e não junto da policy dela no fim do
+-- apêndice, porque `create function` DEPOIS do bloco da VARREDURA anon (logo
+-- abaixo) nasceria com EXECUTE para anon em quem ATUALIZA: o ALTER DEFAULT
+-- PRIVILEGES do corpo do baseline grava isso em `pg_default_acl`, e a varredura
+-- só cura o que veio antes dela. Corpo idêntico ao de
+-- supabase/migrations/20261205213000_9661_contatos_so_os_do_vendedor_por_opcao.sql;
+-- a policy `tenant_isolation_contacts_read`, que chama esta função, fica no bloco
+-- da 9661 do apêndice, depois do drop da versão por organização.
+
+create or replace function public.fn_can_view_contact(
+  p_org uuid,
+  p_contact_id uuid,
+  p_created_by_user_id uuid
+) returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select case
+    when public.fn_is_platform_admin() then true
+    when public.fn_user_role_in_org(p_org) is null then false            -- não é membro
+    when public.fn_user_role_in_org(p_org) in ('viewer','manager','admin') then true
+    -- role = 'agent': a opção só recorta no modo "Só os seus".
+    when p_created_by_user_id = auth.uid() then true                     -- criou a ficha
+    -- UMA leitura da organização decide as DUAS condições: fora do modo "Só os
+    -- seus" OU com a opção desligada/ausente, a leitura segue por organização.
+    when (
+      select (settings->>'visibility_mode' is distinct from 'own')
+          or (settings->'crm'->>'esconder_contatos_de_outros_vendedores' is distinct from 'true')
+        from public.organizations
+       where id = p_org
+    ) then true
+    when exists (
+           select 1 from public.crm_leads l
+            where l.organization_id = p_org
+              and l.contact_id = p_contact_id
+              and l.owner_user_id = auth.uid()) then true                -- dono de negócio
+    when exists (
+           select 1 from public.conversations c
+            where c.organization_id = p_org
+              and c.contact_id = p_contact_id
+              and c.assigned_to_user_id = auth.uid()) then true          -- dono de conversa
+    -- Sobrou: não é criador, não é dono de negócio/conversa. Só continua
+    -- visível se a ficha ainda NÃO tem dono nenhum (fila/importação).
+    else (
+      p_created_by_user_id is null
+      and not exists (
+        select 1 from public.crm_leads l
+         where l.organization_id = p_org
+           and l.contact_id = p_contact_id
+           and l.owner_user_id is not null)
+      and not exists (
+        select 1 from public.conversations c
+         where c.organization_id = p_org
+           and c.contact_id = p_contact_id
+           and c.assigned_to_user_id is not null)
+    )
+  end;
+$$;
+
+revoke all on function public.fn_can_view_contact(uuid, uuid, uuid) from public;
+revoke execute on function public.fn_can_view_contact(uuid, uuid, uuid) from anon;
+grant execute on function public.fn_can_view_contact(uuid, uuid, uuid)
+  to authenticated, service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -89836,7 +89901,10 @@ create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocation
 
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
-create policy "tenant_isolation_contacts_read" on "public"."contacts" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+-- `tenant_isolation_contacts_read` NÃO nasce aqui: desde a 9661 a leitura de
+-- `contacts` decide pela opção do modo "Só os seus" (bloco da 9661 do apêndice,
+-- no fim do arquivo). Reinstalar aqui a versão por organização seria redefinição
+-- intermediária valendo até a final chegar — o drop acima já limpa o clone antigo.
 -- A escrita de `contacts` é por comando desde a 9614 (apêndice, junto da 9613): não nasce nem é derrubada aqui.
 
 drop policy if exists "warmup_tenant_isolation_all" on "public"."channel_session_warmup";
@@ -96205,9 +96273,13 @@ alter policy push_subscriptions_own on public.push_subscriptions
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
 
--- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores (migration 9661) ----
--- Espelho exato de supabase/migrations/20261205213000_9661_contatos_so_os_do_vendedor_por_opcao.sql
--- (o cabeçalho `-- manifest:` fica só na migration; o resto vem inteiro).
+-- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — POLICY (migration 9661) ----
+-- Espelho de supabase/migrations/20261205213000_9661_contatos_so_os_do_vendedor_por_opcao.sql.
+-- A FUNÇÃO `fn_can_view_contact` está ACIMA, imediatamente antes do bloco da
+-- VARREDURA anon (0116): aqui, depois da varredura, ela nasceria com EXECUTE
+-- para anon em quem ATUALIZA. Só a policy que a chama fica neste ponto do
+-- apêndice — o `drop` logo abaixo cuida da versão por organização de qualquer
+-- banco antigo.
 --
 -- 9661_contatos_so_os_do_vendedor_por_opcao — #4381, saída 2: no modo
 -- "Só os seus" (`settings.visibility_mode = 'own'`), uma OPÇÃO que o admin liga
@@ -96265,61 +96337,6 @@ alter policy user_orgs_select on public.user_organizations
 --
 -- Idempotente: `create or replace` + `drop policy if exists` antes do `create`.
 -- Espelho no apêndice de `supabase/baseline.sql`.
-
-create or replace function public.fn_can_view_contact(
-  p_org uuid,
-  p_contact_id uuid,
-  p_created_by_user_id uuid
-) returns boolean
-language sql stable security definer
-set search_path = public
-as $$
-  select case
-    when public.fn_is_platform_admin() then true
-    when public.fn_user_role_in_org(p_org) is null then false            -- não é membro
-    when public.fn_user_role_in_org(p_org) in ('viewer','manager','admin') then true
-    -- role = 'agent': a opção só recorta no modo "Só os seus".
-    when p_created_by_user_id = auth.uid() then true                     -- criou a ficha
-    -- UMA leitura da organização decide as DUAS condições: fora do modo "Só os
-    -- seus" OU com a opção desligada/ausente, a leitura segue por organização.
-    when (
-      select (settings->>'visibility_mode' is distinct from 'own')
-          or (settings->'crm'->>'esconder_contatos_de_outros_vendedores' is distinct from 'true')
-        from public.organizations
-       where id = p_org
-    ) then true
-    when exists (
-           select 1 from public.crm_leads l
-            where l.organization_id = p_org
-              and l.contact_id = p_contact_id
-              and l.owner_user_id = auth.uid()) then true                -- dono de negócio
-    when exists (
-           select 1 from public.conversations c
-            where c.organization_id = p_org
-              and c.contact_id = p_contact_id
-              and c.assigned_to_user_id = auth.uid()) then true          -- dono de conversa
-    -- Sobrou: não é criador, não é dono de negócio/conversa. Só continua
-    -- visível se a ficha ainda NÃO tem dono nenhum (fila/importação).
-    else (
-      p_created_by_user_id is null
-      and not exists (
-        select 1 from public.crm_leads l
-         where l.organization_id = p_org
-           and l.contact_id = p_contact_id
-           and l.owner_user_id is not null)
-      and not exists (
-        select 1 from public.conversations c
-         where c.organization_id = p_org
-           and c.contact_id = p_contact_id
-           and c.assigned_to_user_id is not null)
-    )
-  end;
-$$;
-
-revoke all on function public.fn_can_view_contact(uuid, uuid, uuid) from public;
-revoke execute on function public.fn_can_view_contact(uuid, uuid, uuid) from anon;
-grant execute on function public.fn_can_view_contact(uuid, uuid, uuid)
-  to authenticated, service_role;
 
 drop policy if exists tenant_isolation_contacts_read on public.contacts;
 create policy tenant_isolation_contacts_read on public.contacts
