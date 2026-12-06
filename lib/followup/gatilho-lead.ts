@@ -1,4 +1,5 @@
 import { fronteiraDoEnrollment } from "@/lib/followup/fronteira-do-enrollment";
+import { lerContatosComInscricaoViva } from "@/lib/followup/inscricao-viva";
 /**
  * Gatilho LEAD CRIADO (`trigger_config.kind='lead_created'`).
  *
@@ -328,6 +329,12 @@ export function createSupabaseGatilhoLeadDb(admin: SupabaseClient): GatilhoLeadD
 
     async insereEnrollment(input) {
       const { service_origin: _origin, event_id, ...values } = input;
+      // Doc 478: abrir o atendimento só para inscrever. Com um follow-up vivo o
+      // índice `idx_followup_enrollments_one_live` recusaria o INSERT DEPOIS de
+      // `fn_service_begin` já ter reaberto a conversa encerrada — conversa aberta
+      // e nada inscrito. Pergunta antes; o 23505 abaixo segue cobrindo a corrida.
+      const vivos = await lerContatosComInscricaoViva(admin, input.organization_id, [input.contact_id]);
+      if (vivos.size > 0) return { inserted: false, id: null };
       // #5501: a MESMA régua do irmão de etapa (e da inscrição manual): a
       // fronteira do evento quando ela serve, senão o atendimento é aberto aqui.
       const boundary = await fronteiraDoEnrollment(admin, {

@@ -1,8 +1,12 @@
 ---
-impacto: nada_mudou
-secao: corrigido
-titulo: O gatilho «Etapa do funil» inscreve na fila mesmo quando a origem do atendimento não serve
+impacto: capacidade_nova
+secao: alterado
+titulo: O follow-up automático entra na fila mesmo depois de o atendimento ter sido encerrado
 ---
-Um negócio que entra na etapa de um fluxo de follow-up podia ficar fora da fila sem erro nenhum: o gatilho inscrevia o contato com a fronteira de atendimento **resolvida a partir do evento** (`fn_service_event_origin`), e quando essa resolução não servia — o retrato do atendimento anotado no evento já não era o vigente, a observação falhou, ou o evento é anterior ao número pareado —, o produtor desistia em silêncio. A fila ficava zerada com os negócios parados na etapa, e o único caminho que funcionava era inscrever à mão pelo painel do contato.
+Um negócio que entrava numa etapa com follow-up depois de o atendimento do contato ter sido encerrado (ou resolvido, arquivado, com a demanda fechada) ficava fora da fila. Os gatilhos «Etapa do funil» e «Negócio criado» desistiam, a Central avisava e o único caminho era inscrever o contato pelo painel dele na conversa.
 
-Agora a inscrição automática usa a **mesma regra da inscrição manual**: aproveita a fronteira do evento quando ela serve e, quando não serve, **abre o atendimento** e inscreve assim mesmo — um follow-up é uma sequência nova, não a continuação do atendimento que gerou o evento. Vale para os dois gatilhos automáticos que inscrevem por evento de negócio («Etapa do funil» e «Negócio criado»). Organização sem nenhum número conectado continua não inscrevendo, mas o motivo passa a ser contado no registro do evento (`sem_canal`), em vez de se confundir com "contato já está em outro fluxo". Nenhuma ação é necessária na atualização.
+Agora os dois gatilhos seguem a mesma regra da inscrição manual: aproveitam o atendimento do evento quando ele ainda vale e, quando não vale, abrem o atendimento e inscrevem. Se o contato já tem um follow-up em andamento, nada muda: a conversa não é reaberta e ele não é inscrito de novo. Organização sem nenhum número conectado continua sem inscrever, e o motivo passa a aparecer no registro do evento (`sem_canal`).
+
+**Atenção para quem opera:** a conversa encerrada volta a aparecer aberta na caixa de entrada no momento em que o card entra numa etapa com follow-up, antes do primeiro envio da sequência. A inscrição pelo painel do contato já se comportava assim. Nenhuma ação é necessária na atualização.
+
+Contribuição de @webtecnica (#5745), a partir da issue #5501.

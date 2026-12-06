@@ -4,6 +4,8 @@ import type { EventRow } from "@/lib/event-log/dispatcher";
 import type { FollowupGateDb } from "@/lib/followup/agent-followup-gate";
 import { aplicaGatilhoDeEtapa, createSupabaseGatilhoEtapaDb } from "@/lib/followup/gatilho-etapa";
 import type { GatilhoEtapaDb } from "@/lib/followup/gatilho-etapa";
+import { createSupabaseGatilhoLeadDb } from "@/lib/followup/gatilho-lead";
+import { STATUS_VIVOS } from "@/lib/followup/inscricao-viva";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CONTATO = "77777777-7777-4777-8777-777777777777";
@@ -35,12 +37,16 @@ function fronteira(conversationId: string) {
 function adminFalso(respostas: {
   origem: { data: unknown; error: { code?: string; message?: string } | null };
   abertura?: { data: unknown; error: { code?: string; message?: string } | null };
+  /** Contatos que JÁ têm follow-up vivo (a leitura de `inscricao-viva.ts`). */
+  vivos?: string[];
 }) {
   const chamadas: string[] = [];
   const inseridos: Array<Record<string, unknown>> = [];
+  const filtrosDaLeitura: Array<[string, string, unknown]> = [];
   return {
     chamadas,
     inseridos,
+    filtrosDaLeitura,
     rpc: async (nome: string) => {
       chamadas.push(nome);
       if (nome === "fn_service_event_origin") return respostas.origem;
@@ -57,6 +63,16 @@ function adminFalso(respostas: {
     from: (tabela: string) => {
       if (tabela !== "followup_enrollments") throw new Error(`tabela inesperada: ${tabela}`);
       return {
+        // A pergunta "já tem follow-up vivo?" — `.select().eq().in().in()`, aguardável.
+        select: () => {
+          const consulta = {
+            eq: (coluna: string, valor: unknown) => (filtrosDaLeitura.push(["eq", coluna, valor]), consulta),
+            in: (coluna: string, valor: unknown) => (filtrosDaLeitura.push(["in", coluna, valor]), consulta),
+            then: (resolve: (r: { data: unknown; error: null }) => unknown) =>
+              resolve({ data: (respostas.vivos ?? []).map((contact_id) => ({ contact_id })), error: null }),
+          };
+          return consulta;
+        },
         insert: (valores: Record<string, unknown>) => {
           inseridos.push(valores);
           return {
@@ -119,6 +135,46 @@ describe("inscrição do gatilho de etapa — a fila nasce com ou sem fronteira 
 
     expect(r).toEqual({ inserted: false, id: null, reason: "sem_canal" });
     expect(admin.inseridos).toEqual([]);
+  });
+
+  // Doc 478: a reabertura vinha ANTES do INSERT, e o INSERT caía no índice "um
+  // vivo por contato" — conversa reaberta e nada inscrito.
+  it.each([
+    ["etapa", createSupabaseGatilhoEtapaDb],
+    ["negócio criado", createSupabaseGatilhoLeadDb],
+  ] as const)("gatilho de %s: contato com follow-up VIVO não reabre a conversa nem insere", async (_nome, cria) => {
+    const admin = adminFalso({
+      origem: { data: null, error: { code: "40001", message: "service_stale" } },
+      abertura: { data: fronteira(CONVERSA_NOVA), error: null },
+      vivos: [CONTATO],
+    });
+    const db = cria(admin as never);
+
+    const r = await db.insereEnrollment(entrada);
+
+    expect(r).toEqual({ inserted: false, id: null });
+    expect(admin.chamadas).not.toContain("fn_service_begin");
+    expect(admin.inseridos).toEqual([]);
+    // A pergunta é a do índice: mesma org, mesmo contato, os mesmos estados.
+    expect(admin.filtrosDaLeitura).toEqual([
+      ["eq", "organization_id", ORG],
+      ["in", "status", [...STATUS_VIVOS]],
+      ["in", "contact_id", [CONTATO]],
+    ]);
+  });
+
+  it("gatilho de negócio criado: origem que não serve abre o atendimento e inscreve, como o de etapa", async () => {
+    const admin = adminFalso({
+      origem: { data: null, error: { code: "40001", message: "service_stale" } },
+      abertura: { data: fronteira(CONVERSA_NOVA), error: null },
+    });
+    const db = createSupabaseGatilhoLeadDb(admin as never);
+
+    const r = await db.insereEnrollment(entrada);
+
+    expect(r).toEqual({ inserted: true, id: "enrollment-1" });
+    expect(admin.chamadas).toEqual(["fn_service_event_origin", "fn_service_begin"]);
+    expect(admin.inseridos[0]).toMatchObject({ conversation_id: CONVERSA_NOVA });
   });
 });
 

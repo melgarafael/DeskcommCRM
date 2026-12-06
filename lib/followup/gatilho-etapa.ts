@@ -1,4 +1,5 @@
 import { fronteiraDoEnrollment } from "@/lib/followup/fronteira-do-enrollment";
+import { lerContatosComInscricaoViva } from "@/lib/followup/inscricao-viva";
 /**
  * Gatilho de ETAPA DO FUNIL (`trigger_config.kind='stage_change'`) — o
  * follow-up passa a nascer sozinho quando o negócio entra numa etapa escolhida.
@@ -425,6 +426,12 @@ export function createSupabaseGatilhoEtapaDb(admin: SupabaseClient): GatilhoEtap
 
     async insereEnrollment(input) {
       const { service_origin: _origin, event_id, ...values } = input;
+      // Doc 478: abrir o atendimento só para inscrever. Com um follow-up vivo o
+      // índice `idx_followup_enrollments_one_live` recusaria o INSERT DEPOIS de
+      // `fn_service_begin` já ter reaberto a conversa encerrada — conversa aberta
+      // e nada inscrito. Pergunta antes; o 23505 abaixo segue cobrindo a corrida.
+      const vivos = await lerContatosComInscricaoViva(admin, input.organization_id, [input.contact_id]);
+      if (vivos.size > 0) return { inserted: false, id: null };
       // #5501: a fronteira do evento quando ela serve; senão o atendimento é
       // ABERTO aqui — a mesma régua da inscrição manual (`enroll.ts`). Sem
       // número conectado não há por onde escrever: conta `sem_canal`, não cala.
