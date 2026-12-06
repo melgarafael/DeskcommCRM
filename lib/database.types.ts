@@ -3810,6 +3810,8 @@ export type Database = {
           location_details: string | null;
           levar_dados_do_negocio: boolean;
           location_kind: string;
+          meeting_delivery_body: string | null;
+          meeting_rescheduled_body: string | null;
           minimum_notice_minutes: number;
           name: string;
           organization_id: string;
@@ -3854,6 +3856,8 @@ export type Database = {
           location_details?: string | null;
           levar_dados_do_negocio?: boolean;
           location_kind?: string;
+          meeting_delivery_body?: string | null;
+          meeting_rescheduled_body?: string | null;
           minimum_notice_minutes?: number;
           name: string;
           organization_id: string;
@@ -3897,6 +3901,8 @@ export type Database = {
           location_details?: string | null;
           levar_dados_do_negocio?: boolean;
           location_kind?: string;
+          meeting_delivery_body?: string | null;
+          meeting_rescheduled_body?: string | null;
           minimum_notice_minutes?: number;
           name?: string;
           organization_id?: string;

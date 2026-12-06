@@ -127,10 +127,8 @@ export type LeituraDoBlueprintDeFunis =
 /**
  * Serializa os funis (já na ordem da tela) com as etapas agrupadas por funil.
  *
- * `etapas` chega na ordem do quadro (o `order by position` da rota) e é
- * consumida nessa ordem: o mesmo contrato de "a ordem é a ordem do array" do
- * envelope de respostas rápidas. Etapa de funil que não está na lista é
- * ignorada — a rota já filtrou por `pipeline_id in (...)`.
+ * The stage array keeps the board order supplied by the export route.
+ * Each pipeline takes only its own stages, in that order.
  */
 export function blueprintDeFunis(
   funis: readonly FunilExportavel[],

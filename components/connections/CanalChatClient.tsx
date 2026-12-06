@@ -755,9 +755,14 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
               <p className="text-xs text-muted-foreground">
                 {t("Abre a conversa numa página própria. Use quando não puder colar o código no site.")}
               </p>
-              <div>
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => copiar(link)}>
                   {t("Copiar link")}
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a href={link} target="_blank" rel="noopener noreferrer">
+                    {t("Abrir link")}
+                  </a>
                 </Button>
               </div>
             </div>

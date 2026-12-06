@@ -213,8 +213,8 @@ export interface PublishedAgentConfig {
    * não existe — Fase 7).
    */
   vozEnabled: boolean;
-  /** `'nunca' | 'espelhar' | 'sempre' | 'quando_pede'` — decidido em `voz-do-turno.ts`. */
-  vozQuando: 'nunca' | 'espelhar' | 'sempre' | 'quando_pede';
+  /** `'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide'` — decidido em `voz-do-turno.ts`. */
+  vozQuando: 'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide';
   /**
    * O PÚBLICO que a versão declara no `trigger_config` (#3722, fatia 2).
    * `null`/ausente = atende todo mundo.
@@ -433,12 +433,14 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // o resto do mapeamento — nunca deveria faltar (coluna NOT NULL), e um
     // valor fora do vocabulário (CHECK do banco impede, mas TS não confia
     // cegamente num texto livre) cai no mesmo default seguro. `quando_pede`
-    // (#4345) entra na lista: sem ele aqui, a versão que pede a leitura do
-    // turno voltaria a espelhar só o canal, em silêncio.
+    // (#4345) e `agente_decide` (#4228) entram na lista: sem eles aqui, a
+    // versão que pede a leitura do turno voltaria a espelhar só o canal, e a
+    // que escolhe por envio voltaria a falar sem pedir — em silêncio.
     vozQuando:
       r.voz_quando === 'nunca' ||
       r.voz_quando === 'sempre' ||
-      r.voz_quando === 'quando_pede'
+      r.voz_quando === 'quando_pede' ||
+      r.voz_quando === 'agente_decide'
         ? r.voz_quando
         : 'espelhar',
     // Mesma leitura defensiva de `janelaDeAtendimento`: lista torta ⇒ `null`

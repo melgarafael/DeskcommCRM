@@ -282,6 +282,12 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A data do atendimento não foi gravada: o campo escolhido não é mais um campo de data do negócio neste funil. Abra a automação e escolha o campo de novo.",
   sem_negocio:
     "A data do atendimento não foi gravada: o negócio não existe mais nesta organização.",
+  /* #5619 — a ação archive_conversation: os dois motivos de pulo nascem em
+     lib/automation/actions/archive-conversation.ts como `detail.reason`. */
+  no_conversation:
+    "A conversa não foi arquivada: o contato deste evento não tem conversa em andamento. Nada mudou.",
+  already_archived:
+    "A conversa já estava em Arquivadas. Nada mudou e nenhum rastro novo foi gravado.",
   /* #1970 — a ação ai_decide. Estes quatro nascem aqui em lib/automation/actions/ai-decide.ts
      e chegam ao run por `detail.reason`/`action.error` (mesmo casal de canais da guarda). */
   custo_de_token_nao_registrado:
