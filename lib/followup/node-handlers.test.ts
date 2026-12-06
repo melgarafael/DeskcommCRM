@@ -311,7 +311,26 @@ describe("processNode — wait (fixed)", () => {
     expect(result).toEqual({ kind: "advance", next_node_id: "n2", next_eval_at: NOW });
   });
 
-  it("resposta do lead (wokeEarly) corta o timer e avança na hora", () => {
+  it("resposta do lead (wokeEarly) corta o timer e avança na hora — com a espera já estacionada", () => {
+    const result = processNode({
+      node,
+      edges,
+      enrollment: enrollment(),
+      lead: lead(),
+      clock,
+      // #5752: o wake só vale depois do estacionamento (`waitElapsed`), que é o
+      // estado em que a resposta de verdade chega.
+      waitElapsed: true,
+      wokeEarly: true,
+    });
+    expect(result).toEqual({ kind: "advance", next_node_id: "n2", next_eval_at: NOW });
+  });
+
+  it("#5752: wake gravado ANTES de a espera estacionar não corta o timer — o nó estaciona a espera nova", () => {
+    // Corrida da classificação: o 2º inbound entra entre o avanço para o nó de
+    // espera e o 1º tick dele; a reatividade grava `inbound_woke` com a chave
+    // `${nó}:${passos}:wake` sem que exista `wait_started`. Aceitar esse wake
+    // fazia a espera de dias passar em 0 s e saírem duas mensagens seguidas.
     const result = processNode({
       node,
       edges,
@@ -321,7 +340,7 @@ describe("processNode — wait (fixed)", () => {
       waitElapsed: false,
       wokeEarly: true,
     });
-    expect(result).toEqual({ kind: "advance", next_node_id: "n2", next_eval_at: NOW });
+    expect(result).toEqual({ kind: "wait", next_eval_at: new Date(NOW.getTime() + 300_000) });
   });
 
   it("elapsed but no outbound edge: fails", () => {
