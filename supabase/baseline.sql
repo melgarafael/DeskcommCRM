@@ -9956,6 +9956,27 @@ comment on column public.contacts.avatar_storage_path is
 comment on column public.contacts.avatar_updated_at is
   'Quando a foto foi buscada pela última vez. NULL = nunca tentado. Usado pelo cron de refresh para escolher quem revisitar.';
 
+-- ---- origem da foto de perfil (migration 9662) ----
+-- 'manual' existe porque a equipe precisa poder colocar imagem em contato sem
+-- foto no WhatsApp (prospecção, formulário, fornecedor) — e porque sem a ORIGEM
+-- o cron de refresh apagaria essa imagem na varredura seguinte: ele grava num
+-- caminho estável por contato, com upsert, e não pergunta de quem é o arquivo.
+-- Default 'whatsapp' = estado de toda linha que já existia (nenhuma foto do
+-- produto tinha outra origem). Vocabulário fechado por CHECK; valor novo no
+-- futuro entra com migration própria.
+alter table public.contacts
+  add column if not exists avatar_source text not null default 'whatsapp';
+
+alter table public.contacts
+  drop constraint if exists contacts_avatar_source_check;
+
+alter table public.contacts
+  add constraint contacts_avatar_source_check
+  check (avatar_source in ('whatsapp', 'manual'));
+
+comment on column public.contacts.avatar_source is
+  'Origem da foto de perfil: whatsapp = baixada pelo cron de refresh (padrão); manual = enviada pela equipe. O cron só revisita quem está em whatsapp.';
+
 -- Índice PARCIAL, e não composto liderado por organization_id: a varredura do
 -- cron não filtra organização nenhuma (varre a plataforma inteira), então com a
 -- coluna líder irrestrita o planner não percorre em ordem de avatar_updated_at e
