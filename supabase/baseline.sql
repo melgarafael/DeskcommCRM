@@ -9577,23 +9577,6 @@ alter table public.channel_sessions
   add column if not exists webchat_public_key text,
   add column if not exists webchat_allowed_origins text[] not null default '{}';
 
--- cor ESCOLHIDA do rótulo do canal (#5469): o tom que a tela de Conexões gravou
--- para aquele número. Nula = comportamento de antes da coluna existir (a cor
--- derivada do id, da #5500). A paleta é conferida na ROTA; aqui o CHECK só
--- impede lixo no formato — hex de seis dígitos minúsculos.
-alter table public.channel_sessions
-  add column if not exists label_color text;
-
-do $x$
-begin
-alter table public.channel_sessions
-  drop constraint if exists channel_sessions_label_color_check;
-
-alter table public.channel_sessions
-  add constraint channel_sessions_label_color_check
-  check (label_color is null or label_color ~ '^#[0-9a-f]{6}$');
-end $x$;
-
 create or replace function public.fn_webchat_origens_validas(origens text[])
 returns boolean
 language sql
@@ -88389,6 +88372,27 @@ revoke execute on function public.fn_upsert_wa_contact(uuid, text, text, text, t
 grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) to service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- cor escolhida do rótulo do número (migration 9665, #5469) ----
+-- Espelho de supabase/migrations/20261206120003_9665_cor_escolhida_do_numero.sql.
+-- O tom que a tela de Conexões gravou para aquele número. Nula = comportamento de
+-- antes da coluna existir (a cor derivada do id, da #5500). A paleta é conferida na
+-- ROTA; aqui o CHECK só impede lixo no formato — hex de seis dígitos minúsculos.
+alter table public.channel_sessions
+  add column if not exists label_color text;
+
+do $x$
+begin
+alter table public.channel_sessions
+  drop constraint if exists channel_sessions_label_color_check;
+
+alter table public.channel_sessions
+  add constraint channel_sessions_label_color_check
+  check (label_color is null or label_color ~ '^#[0-9a-f]{6}$');
+end $x$;
+
+comment on column public.channel_sessions.label_color is
+  'Cor escolhida do rótulo deste número (#rrggbb da paleta das etiquetas). NULL = sem escolha: a tela usa a cor derivada do id.';
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.

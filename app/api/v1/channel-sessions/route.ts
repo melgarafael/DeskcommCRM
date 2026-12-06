@@ -74,7 +74,7 @@ async function listarCanais(
   // Os `select` são LITERAIS (e não uma coluna por parâmetro): o Supabase infere
   // o tipo da linha do texto, e uma string variável cai em `GenericStringError`.
   // O filtro de mensagem e arquivado é o mesmo nos dois; o que muda é a coluna
-  // da cor, que só existe depois da migration 9660.
+  // da cor, que só existe depois da migration 9665.
   const consultaComCor = () =>
     db
       .from("channel_sessions")
@@ -103,7 +103,7 @@ async function listarCanais(
     () => consultaComCor().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
     () => consultaComCor().order("created_at", { ascending: true }),
   );
-  // `label_color` chegou depois do código (migration 9660) e segue a mesma
+  // `label_color` chegou depois do código (migration 9665) e segue a mesma
   // ordem de deploy. Num banco sem ela, o `select` inteiro volta 42703 — e a
   // lista de números some de TODAS as telas, não só do rótulo. A segunda
   // tentativa é a lista de antes: sem a cor, o rótulo fica com a derivada do id.

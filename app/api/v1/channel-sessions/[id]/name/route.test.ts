@@ -164,7 +164,7 @@ describe("PATCH …/channel-sessions/[id]/name", () => {
   });
 
   it("banco sem a coluna: renomear continua, escolher cor é recusado com o motivo", async () => {
-    // Código subiu antes da migration 9660: o `select` com a coluna volta 42703.
+    // Código subiu antes da migration 9665: o `select` com a coluna volta 42703.
     const builder: Record<string, unknown> = {
       select: (colunas: string) => {
         if (colunas.includes("label_color"))

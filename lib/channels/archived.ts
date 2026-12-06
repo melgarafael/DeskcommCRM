@@ -60,7 +60,7 @@ export function isArchivedColumnMissing(error: DbErrorLike | null | undefined): 
  * A MESMA pergunta para qualquer coluna que tenha chegado depois do código.
  *
  * Existe porque `archived_at` não é a única: `label_color` (#5469, migration
- * 9660) segue a mesma ordem de deploy, e um `select` que a cite num banco sem
+ * 9665) segue a mesma ordem de deploy, e um `select` que a cite num banco sem
  * a migration devolve o mesmo 42703. Duplicar a checagem seria duplicar a
  * mensagem de erro que a torna estreita — o que identifica a coluna é o NOME
  * dela na mensagem, não o código sozinho (42703 também é coluna inexistente

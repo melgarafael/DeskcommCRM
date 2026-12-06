@@ -3,7 +3,7 @@
  *
  * ─── O defeito que este arquivo impede ─────────────────────────────────────
  *
- * `label_color` chegou com a migration 9660. Neste projeto o código vai por
+ * `label_color` chegou com a migration 9665. Neste projeto o código vai por
  * deploy e a migration é passo separado — já aconteceu de a versão nova subir
  * antes dela. Nesse estado, um `select` que cita a coluna volta 42703, e a
  * rota, se tratasse como erro comum, devolveria 500: TODAS as telas que leem

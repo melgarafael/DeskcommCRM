@@ -98,7 +98,7 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
   const comCor = await lerComCor();
   let before = comCor.data;
   let readError = comCor.error;
-  // Banco sem a migration 9660 (código subiu antes dela): a LEITURA cai para a
+  // Banco sem a migration 9665 (código subiu antes dela): a LEITURA cai para a
   // coluna que já existia — renomear continua funcionando. Pedir COR nesse
   // estado é recusado com o motivo, não com um 500 mudo.
   if (isColumnMissing(readError, "label_color")) {
