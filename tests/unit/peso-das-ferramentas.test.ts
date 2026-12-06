@@ -107,7 +107,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_ai_agents": { tokens: 115, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_version": { tokens: 294, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_turn": { tokens: 265, motivo: EDITAR_ASSISTENTES },
-  "crm_save_ai_agent_draft": { tokens: 1019, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum; nunca montada no turno do agente" },
+  "crm_save_ai_agent_draft": { tokens: 1042, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum, +23 com `agente_decide` no enum de `voz_quando` e a frase que diz ao modelo o que ele faz (#4228); nunca montada no turno do agente" },
   "crm_test_ai_agent_version": { tokens: 406, motivo: EDITAR_ASSISTENTES },
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
@@ -322,7 +322,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +53 de `crm_find_free_slots` (#2889: cada horário passa a trazer `dia` completo, e `dia`/
 // `dias_a_frente` aceitam null do modelo). MEDIDO pelo próprio teste neste head: a soma sem
 // esta mudança media 49433 (o teto anterior, 49437, já estava 4 acima da medida), e 49486.
-const TETO_TOTAL = 49486;
+// +23 de `agente_decide` no enum de `voz_quando` do rascunho (#4228). O campo `falar`
+// do `send_message` NÃO conta aqui: ele só entra no turno do agente em modo
+// `agente_decide` (`CAMPO_FALAR`, fora de `AGENT_TOOL_DEFS`). MEDIDO pelo próprio teste
+// na árvore do PR, não somado à mão: 49456 = 49433 (medido na main) + 23.
+// Os dois crescimentos convivem no merge da onda 3846: +53 do #2889 e +23 do #4228 sobre a
+// MESMA base (49433). MEDIDO pelo próprio teste na árvore mesclada (o total impresso na
+// falha do `TETO_TOTAL = 0` foi 49509), não somado à mão: 49509 = 49433 + 53 + 23.
+const TETO_TOTAL = 49509;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

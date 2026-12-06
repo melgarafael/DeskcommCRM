@@ -52,6 +52,7 @@ import {
   type ChannelProvider,
   type ChannelSessionRef,
 } from "@/lib/channels";
+import { PROVIDER_EM_QUE_O_NUMERO_E_A_CONEXAO } from "@/lib/channels/capabilities";
 import {
   defeitoDoNumero,
   julgarQueda,
@@ -79,6 +80,8 @@ type LinhaDeSessao = ChannelSessionRef & {
   status_reason: string | null;
   display_name: string | null;
   phone_number: string | null;
+  warmup_started_at: string | null;
+  is_warmup_complete: boolean;
   archived_at: string | null;
   /** Observações ruins SEGUIDAS — é onde o anti-pisco guarda a contagem. */
   consecutive_health_fails: number | null;
@@ -148,7 +151,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const { data, error } = await admin
     .from("channel_sessions")
     .select(
-      `id, organization_id, status, status_reason, display_name, phone_number, archived_at, consecutive_health_fails, last_status_change_at, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`,
+      `id, organization_id, status, status_reason, display_name, phone_number, warmup_started_at, is_warmup_complete, archived_at, consecutive_health_fails, last_status_change_at, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`,
     )
     .is("archived_at", null)
     .limit(LIMITE);
@@ -275,9 +278,20 @@ async function handle(req: NextRequest): Promise<Response> {
       }
 
       const apelido = s.display_name ?? s.phone_number ?? "sem nome";
+      // The first WORKING webhook starts warmup, even if the phone has yet to
+      // be mirrored. Those connections still need a reconnection alert.
+      const initialPairing = s.provider === PROVIDER_EM_QUE_O_NUMERO_E_A_CONEXAO
+        && s.warmup_started_at === null && s.is_warmup_complete === false
+        && saude.reachable && (saude.status === "SCAN_QR_CODE" || saude.status === "FAILED");
       const desfecho = await sincronizarSaudeDaConexao(
         admin,
-        { id: s.id, organization_id: s.organization_id, status: statusFinal, status_reason: s.status_reason },
+        {
+          id: s.id,
+          organization_id: s.organization_id,
+          status: statusFinal,
+          status_reason: s.status_reason,
+          phone_number: initialPairing ? s.phone_number : undefined,
+        },
         // A IDADE do status vai junto: é o que separa um boot de trinta segundos
         // de uma sessão presa em `STARTING` há três dias (#4870). O contador do
         // vigia (`vigia_starting.esgotado`) sobe o aviso para crítico quando as
