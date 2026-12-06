@@ -216,6 +216,68 @@ describe("crm_request_human_handoff v2 (INB-12 — roteamento G5 unificado)", ()
 });
 
 /**
+ * #3804, item 3 de 04/11 — o `target_user_id` explícito vence o dono configurado.
+ *
+ * Com `settings.atendimento.destino_do_handoff` ligado, o orquestrador entrega a
+ * conversa ao dono (negócio/carteira) ANTES de esta tool olhar o alvo — e o
+ * bloco que respeita `target_user_id` era pulado. O dublê do orquestrador só
+ * entrega ao dono quando NÃO recebe `pularEntregaAoDono`, que é exatamente o
+ * contrato: quem decide pular é a tool, com os mesmos elegíveis do rodízio G5.
+ */
+describe("crm_request_human_handoff · alvo explícito × dono configurado", () => {
+  const DONO = "55555555-5555-4555-8555-555555555555";
+
+  beforeEach(() => {
+    vi.mocked(triggerHandoff).mockImplementation(async (input) =>
+      input.pularEntregaAoDono
+        ? { triggered: true, reason: "requested_human", entrega: null }
+        : {
+            triggered: true,
+            reason: "requested_human",
+            entrega: { entregue: true, user_id: DONO, motivo: "dono_da_carteira", descartes: [] },
+          },
+    );
+  });
+
+  it("alvo elegível: o motor NÃO entrega ao dono e a conversa vai para o alvo", async () => {
+    const state = stubState({
+      attendants: [
+        { user_id: AGENT_ID, capacity: 5, schedule: {} },
+        { user_id: AGENT_B, capacity: 5, schedule: {} },
+      ],
+    });
+    const result = await crmRequestHumanHandoff.handler(
+      { ...baseInput, target_user_id: AGENT_B },
+      makeCtx(state),
+    );
+
+    expect(vi.mocked(triggerHandoff).mock.calls.at(-1)?.[0].pularEntregaAoDono).toBe(true);
+    expect(state.rpcCalls.find((c) => c.fn === "fn_channel_routing_claim")?.args.p_user).toBe(AGENT_B);
+    expect(result).toMatchObject({ assigned_to: AGENT_B, queued: false });
+  });
+
+  it("alvo inelegível: a entrega ao dono age, e o alvo não é atribuído", async () => {
+    const state = stubState();
+    const result = await crmRequestHumanHandoff.handler(
+      { ...baseInput, target_user_id: AGENT_B },
+      makeCtx(state),
+    );
+
+    expect(vi.mocked(triggerHandoff).mock.calls.at(-1)?.[0].pularEntregaAoDono).toBe(false);
+    expect(state.rpcCalls.some((c) => c.fn === "fn_channel_routing_claim")).toBe(false);
+    expect(result).toMatchObject({ assigned_to: DONO, queued: false });
+  });
+
+  it("sem alvo: nada é pulado e o dono recebe", async () => {
+    const state = stubState();
+    const result = await crmRequestHumanHandoff.handler(baseInput, makeCtx(state));
+
+    expect(vi.mocked(triggerHandoff).mock.calls.at(-1)?.[0].pularEntregaAoDono).toBe(false);
+    expect(result).toMatchObject({ assigned_to: DONO });
+  });
+});
+
+/**
  * O CONTEXTO QUE O AGENTE EXTERNO ESCREVE, E ONDE ELE PODE MORAR.
  *
  * Antes desta entrega a tool descartava tudo menos a intenção: `reason` era

@@ -193,6 +193,9 @@ function DescricaoDaAcao({ tipo, config }: { tipo: string; config: Record<string
     // #3727 — sem caso, a caixa cairia no `tipo` cru (« set_lead_date_field »).
     case "set_lead_date_field":
       return <DescricaoDaDataDoAtendimento config={config} />;
+    // #5619 — sem caso, a caixa diria « archive_conversation » cru.
+    case "archive_conversation":
+      return <>{t("Conversa do cliente vai para Arquivadas")}</>;
     // #3881 — mesmo defeito: sem caso, a caixa dizia « define_sector ».
     case "define_sector":
       return <DescricaoDoSetor config={config} />;

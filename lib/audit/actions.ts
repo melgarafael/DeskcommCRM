@@ -91,6 +91,12 @@ export const AUDIT_ACTIONS = [
   // Uma linha por empresa, em cada rodada que preencheu alguém dela — não uma por contato.
   "contact.address_book_name_filled",
   "contacts.imported",
+  // A foto do contato colocada pela EQUIPE (migration 9663). Par ligar/desligar:
+  // enviar audita o que a rota mediu (tipo declarado × tipo medido nos bytes,
+  // tamanho, se havia foto manual antes), nunca o conteúdo da imagem; remover
+  // audita se o que saiu era mesmo nosso ou foto do WhatsApp.
+  "contacts.avatar_uploaded",
+  "contacts.avatar_removed",
   "contact.anonymized",
   "contact.merge_pending",
   "contact.merged",
@@ -343,6 +349,8 @@ export const AUDIT_ACTIONS = [
   /** Provedor/modelo de um ponto do sistema que usa IA foi trocado no painel. */
   "ai.purpose_binding_updated",
   "ai.org_default_updated",
+  /** O operador declarou que um modelo do provedor personalizado enxerga imagens (#5523). */
+  "ai.model_vision_updated",
   /** Voz da organização (voice_id/model_id do ElevenLabs) trocada no painel — plano de voz, Fase 7. */
   "ai.voz_settings_updated",
   // Ligar/desligar uma das duas verificações que consultam modelo. Auditável
@@ -428,6 +436,9 @@ export const AUDIT_ACTIONS = [
   // Rótulo interno do canal (channel_sessions.display_name); nada vai ao
   // provedor. Emitida por app/api/v1/channel-sessions/[id]/name.
   "channel.renamed",
+  // Cor do rótulo do canal (channel_sessions.label_color, #5469). Separada de
+  // `renamed` para a trilha distinguir "mudou o nome" de "mudou a cor".
+  "channel.recolored",
   // Funil de entrada do número (migration 9430): onde a conversa nova daquele
   // número vira negócio. Emitida por app/api/v1/channel-sessions/[id]/entrada.
   "channel.entry_pipeline_changed",

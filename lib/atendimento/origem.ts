@@ -25,7 +25,13 @@ export async function readServiceBoundarySupabase(
     throw new Error("service_scope_mismatch");
   return { ...boundary, status: data.status, demanda_fechada_em: data.demanda_fechada_em };
 }
-/** Só chamadores internos autorizadores; nunca usado por job/tick/retry. */
+/**
+ * Abre (ou reabre) o atendimento: é o ato de quem INICIA uma conversa — envio,
+ * campanha, inscrição de follow-up à mão ou pelos gatilhos de evento de negócio
+ * (doc 478, #5745). Só chamadores internos autorizadores. Nunca para REANCORAR
+ * trabalho que já nasceu com fronteira (tick, retry): fronteira congelada que
+ * ficou velha é cancelada com aviso, não renovada (`lib/followup/engine.ts`).
+ */
 export async function beginServiceAtOrigin(
   admin: SupabaseClient,
   org: string,

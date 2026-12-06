@@ -31,6 +31,8 @@ const BASE = path.join(RAIZ, "app/api/v1");
 export const SO_SESSAO_POR_DESENHO: Record<string, string> = {
   "app/api/v1/prospecting/importar/route.ts":
     "recusa token de propósito (403), como reanalisar_site; ver o comentário da rota",
+  "app/api/v1/prospecting/adicionar/route.ts":
+    "adicionar empresas exige a tela (403 para token), como a importação que cria campanha",
   // Tabela de valores de negociação (#4612, fatia 1): a tabela é cadastro de
   // tela, e o token `dsk_…` recusa a escrita com 403 logo no handler. A porta
   // que o agente vai usar é a ferramenta da fatia 2, com escopo próprio.

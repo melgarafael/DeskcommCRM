@@ -1,4 +1,8 @@
 {
+  "Dono da carteira dos contatos criados": "Oluşturulan kişilerin portföy sahibi",
+  "Eu (quem importa)": "Ben (içe aktaran)",
+  "contatos ficaram sem dono na carteira.": "kişi portföyde sahipsiz kaldı.",
+  "Não foi possível conferir a carteira: confira o dono dos contatos do lote.": "Portföy kontrol edilemedi: partideki kişilerin sahibini kontrol edin.",
   "Já cadastrado como": "Zaten şu olarak kayıtlı",
   "De quem é": "Kime ait",
   "Conferindo…": "Kontrol ediliyor…",
@@ -7196,6 +7200,7 @@
   "O servidor recusou a compatibilidade desta versão.": "Sunucu bu sürümün uyumluluğunu reddetti.",
   "O servidor recusou a inscrição deste aparelho, então os avisos não vão chegar: o interruptor de Push voltou a ficar desligado.": "Sunucu bu cihazın kaydını reddetti, bu yüzden bildirimler ulaşmayacak: Push anahtarı yeniden kapalı konuma döndü.",
   "O servidor recusou estes campos: {campos}.": "Sunucu şu alanları reddetti: {campos}.",
+  "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.": "E-posta sunucusu alıcıyı reddetti. Bu otomasyonun alıcı adresini kontrol edin.",
   "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.": "Sunucu gönderenin adresini reddetti. Gönderen bilgisini Yönetim › E-posta bölümünde kontrol edin.",
   "O servidor respondeu com {n} ferramentas.": "Sunucu {n} araçla yanıt verdi.",
   "O servidor respondeu em um formato inesperado. Recarregue e tente novamente.": "Sunucu beklenmeyen bir biçimde yanıt verdi. Sayfayı yenileyip tekrar deneyin.",
@@ -11704,5 +11709,6 @@
   "Texto longo demais.": "Metin çok uzun.",
   "Entrada repetida.": "Yinelenen girdi.",
   "Use até 20 entradas, cada uma com um texto.": "Her biri bir metin içeren en fazla 20 girdi kullanın.",
-  "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "Liste kaydedilemedi. Veritabanının güncel olduğunu kontrol edin."
+  "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "Liste kaydedilemedi. Veritabanının güncel olduğunu kontrol edin.",
+  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI, “Ad” alanında “{nome}” önerebilir. Başka bir ad istiyorsanız, devam etmeden önce bu alanda değiştirin."
 }

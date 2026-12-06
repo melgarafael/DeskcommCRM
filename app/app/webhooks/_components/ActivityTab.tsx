@@ -282,6 +282,12 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A data do atendimento não foi gravada: o campo escolhido não é mais um campo de data do negócio neste funil. Abra a automação e escolha o campo de novo.",
   sem_negocio:
     "A data do atendimento não foi gravada: o negócio não existe mais nesta organização.",
+  /* #5619 — a ação archive_conversation: os dois motivos de pulo nascem em
+     lib/automation/actions/archive-conversation.ts como `detail.reason`. */
+  no_conversation:
+    "A conversa não foi arquivada: o contato deste evento não tem conversa em andamento. Nada mudou.",
+  already_archived:
+    "A conversa já estava em Arquivadas. Nada mudou e nenhum rastro novo foi gravado.",
   /* #1970 — a ação ai_decide. Estes quatro nascem aqui em lib/automation/actions/ai-decide.ts
      e chegam ao run por `detail.reason`/`action.error` (mesmo casal de canais da guarda). */
   custo_de_token_nao_registrado:
@@ -344,6 +350,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "O servidor de e-mail recusou a mensagem. O detalhe técnico abaixo traz o motivo que o provedor devolveu.",
   email_limite_atingido:
     "O provedor de e-mail limitou os envios por causa do volume. Tente de novo mais tarde.",
+  destinatario_recusado:
+    "O servidor de e-mail recusou o destinatário. Confira o endereço do destinatário desta automação.",
   remetente_recusado:
     "O servidor recusou o endereço de quem envia. Confira o remetente em Admin › E-mail.",
   dominio_nao_verificado:

@@ -55,12 +55,12 @@ const TELEFONE_MAXIMO = 15;
  * `telefoneE164`, de propósito: um contato não pode ter telefone válido para
  * uma plataforma e inválido para a outra.
  *
- * AINDA NÃO ESTÁ LIGADA AO ENVIO. O transporte da Meta segue fazendo o hash do
- * telefone como ele chega, e ele chega de dois jeitos: etapa e venda vêm só com
- * dígitos (`lerAtribuicao` tira o `+` que o banco guarda), e os dois
- * `LeadSubmitted` vêm com o `+`. Ligar esta função não muda o primeiro caso e
- * muda o segundo, que hoje sai fora do que a página pede. É mudança do que o
- * CRM envia, e por isso é de outra fatia, com a contagem dos eventos afetados.
+ * LIGADA AO ENVIO DA META desde o #5494: o transporte passa o `ph` por
+ * `identificadorEmHash`, e o telefone chega de dois jeitos. Etapa e venda vêm
+ * só com dígitos (`lerAtribuicao` tira o `+` que o banco guarda), e para elas
+ * nada mudou. Os dois `LeadSubmitted` vêm com o `+`, e passaram a sair com o
+ * hash dos dígitos, que é o que a página pede — e, pela mesma régua, número
+ * com zero à esquerda perde o zero e número fora de 8–15 dígitos não sai.
  */
 export function telefoneSoDigitos(bruto: unknown): string | null {
   const digitos = (typeof bruto === "string" ? bruto : "").replace(/\D/g, "").replace(/^0+/, "");

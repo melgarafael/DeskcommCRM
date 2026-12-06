@@ -9,6 +9,7 @@ import { Check, Robot, Sparkle } from "@/lib/ui/icons";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import {
@@ -21,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
+import { partesDoTrecho } from "@/lib/inbox/busca-em-mensagens";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
 /**
@@ -104,6 +106,12 @@ interface Props {
    * sozinha: o selo só aparece com `true` porque afirmar o contrário seria pior.
    */
   mencionado?: boolean;
+  /**
+   * O TERMO DA BUSCA DO INBOX (#1355). Chega quando a lista está filtrada por
+   * `?search=`: é ele que decide o destaque do trecho casado da mensagem. Vazio
+   * = o trecho (se houver) aparece sem destaque — adivinhar palavra seria pior.
+   */
+  termoDaBusca?: string;
 }
 
 /**
@@ -187,6 +195,7 @@ export function ConversationListItem({
   onAlternarSelecao,
   onAlternarExemplo,
   mencionado = false,
+  termoDaBusca = "",
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -301,7 +310,10 @@ export function ConversationListItem({
   return (
     <div
       className={cn(
-        "relative flex w-full items-start border-b border-border/70",
+        // `group/linha`: a caixa de seleção só aparece com o ponteiro sobre o
+        // cartão, com foco de teclado dentro dele, ou marcada (#5472). Ver a
+        // classe da própria caixa para as saídas de teclado e de toque.
+        "group/linha relative flex w-full items-start border-b border-border/70",
         selecionado && "bg-accent-soft",
       )}
     >
@@ -320,7 +332,16 @@ export function ConversationListItem({
           data-testid={`selecao-em-lote-${conversation.id}`}
           onClick={() => onAlternarSelecao(conversation.id)}
           className={cn(
-            "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-colors",
+            "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
+            // SÓ AO PASSAR O PONTEIRO (#5472): a caixa em todo cartão dava à
+            // coluna da lista o mesmo peso de formulário da conversa. Três
+            // saídas para não esconder função de ninguém — foco de teclado
+            // (`focus-visible`), toque (`pointer-coarse`: sem ponteiro de
+            // mouse, celular e tablet) e seleção em curso (alguma conversa
+            // marcada mostra todas as caixas). `opacity` e não `hidden`: o Tab
+            // continua chegando nela.
+            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
+            selecionado && "opacity-100",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             selecionado
               ? "border-accent bg-accent text-accent-foreground"
@@ -335,7 +356,7 @@ export function ConversationListItem({
         data-conversation-id={conversation.id}
         onClick={() => onSelect(conversation.id)}
         className={cn(
-          "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-elevated",
+          "group relative flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-surface-elevated",
           "focus-visible:outline-hidden focus-visible:bg-surface-elevated",
           // `accent-soft`, e não um degrau fixo da rampa: os degraus têm o MESMO
           // hex nos dois temas, e o `accent-50` (quase branco) no escuro deixava o
@@ -475,6 +496,43 @@ export function ConversationListItem({
           )}
         </div>
 
+        {/* ─── POR QUE ESTA LINHA APARECEU (#1355) ──────────────────────────
+            A busca do Inbox passou a casar o TEXTO das mensagens, e um resultado
+            que só mostra o nome do cliente obriga a abrir o tique para descobrir
+            o motivo — o mesmo rolar de antes, só que depois do clique. Aqui vai o
+            trecho da mensagem que casou, com a palavra em destaque.
+
+            Vem DEPOIS da prévia de propósito: a prévia continua sendo "o que
+            chegou por último", e o trecho é "onde o termo está" — são respostas
+            diferentes, e esconder a primeira para mostrar a segunda faria a linha
+            mentir sobre o estado da conversa.
+
+            O rótulo mora na PRÓPRIA linha, fora do `line-clamp-2`: na coluna de
+            272 px (xl) ele sozinho ocupa quase uma linha, e dentro do clamp
+            empurrava o termo para a 3ª linha, cortada. */}
+        {conversation.busca_em_mensagem?.trecho ? (
+          <>
+            <span className="mt-0.5 block truncate text-[11px] font-medium text-accent">
+              {t("Encontrado numa mensagem anterior")}:
+            </span>
+            <p
+              data-testid={`trecho-da-busca-${conversation.id}`}
+              className="line-clamp-2 text-[12px] leading-snug text-text-muted"
+            >
+              {partesDoTrecho(conversation.busca_em_mensagem.trecho, termoDaBusca).map(
+                (parte, indice) =>
+                  parte.casa ? (
+                    <strong key={indice} className="font-semibold text-text">
+                      {parte.texto}
+                    </strong>
+                  ) : (
+                    <span key={indice}>{parte.texto}</span>
+                  ),
+              )}
+            </p>
+          </>
+        ) : null}
+
         {temSelos && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
             {/* O SELO DO EXEMPLO vem ANTES das etiquetas de propósito: a faixa
@@ -522,13 +580,15 @@ export function ConversationListItem({
                 lista (critério de aceite: layout utilizável com nomes maiores).
                 O `title` devolve o texto inteiro para quem passa o mouse. */}
             {mostrarCanal && rotuloCanal && (
-              <Badge
-                variant="outline"
-                className="h-4 min-w-0 max-w-[9rem] gap-1 truncate px-1.5 text-[10px] font-normal text-text-muted"
+              // #5469: a cor vem do ID do canal (`RotuloDoCanal`), estável entre
+              // telas e recarregamentos. O nome continua no rótulo — quem não
+              // distingue os tons lê o mesmo texto de antes.
+              <RotuloDoCanal
+                canalId={conversation.channel_session_id}
+                nome={rotuloCanal}
                 title={`${t("Entrou por")} ${rotuloCanal}`}
-              >
-                <span className="truncate">{rotuloCanal}</span>
-              </Badge>
+                testid="canal-da-conversa-linha"
+              />
             )}
             {c?.is_blocked && (
               <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">

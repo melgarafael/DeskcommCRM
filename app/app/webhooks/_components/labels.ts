@@ -28,7 +28,9 @@ export type ActionType =
   | "define_sector"
   // A pesquisa de satisfação aberta por uma regra (o check-out do hotel, o
   // fim da consulta): a resposta volta como o gatilho `satisfaction.rated`.
-  | "request_satisfaction";
+  | "request_satisfaction"
+  // #5619 — arquiva a conversa do contato (o funil não é tocado).
+  | "archive_conversation";
 
 export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "lead.created": "Quando entrar um contato novo (webhook)",
@@ -119,6 +121,8 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   define_sector: "Definir o setor da conversa",
   // A frase diz o que o CLIENTE recebe — uma pergunta de nota —, não "pesquisa".
   request_satisfaction: "Pedir nota de 1 a 5 ao cliente",
+  // #5619 — a frase diz o GESTO e o alcance: arquiva a conversa, não o card.
+  archive_conversation: "Arquivar a conversa do cliente (o negócio não muda de etapa)",
 };
 
 /**

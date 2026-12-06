@@ -94,7 +94,9 @@ esac
 # o caso de amd64 prova que aquele caminho não mudou.
 if [ "${ARM_SEM_IMAGEM:-0}" = 1 ]; then
   case " $* " in
-    *" pull"*|*" up -d"*) exit 1 ;;
+    # Sem pull, a imagem do app também não está no disco: é a pergunta que o
+    # update.sh faz antes de construir (`imagem_do_app_no_disco`).
+    *" pull"*|*" up -d"*|*" image inspect "*) exit 1 ;;
   esac
 fi
 case " $* " in
