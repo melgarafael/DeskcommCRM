@@ -6590,6 +6590,12 @@ create table if not exists channel_knobs (
   health_knobs jsonb
     constraint channel_knobs_health_is_object
     check (health_knobs is null or jsonb_typeof(health_knobs) = 'object'),
+  -- horário próprio por dia da semana (#5716): {"6":{"inicio":8,"fim":14}}.
+  -- NULL (ou dia ausente) = window_*_hour, o formato antigo. CHECK só garante
+  -- "é objeto"; cada dia é validado no load (parseHorarioPorDia).
+  horario_por_dia jsonb
+    constraint channel_knobs_horario_por_dia_is_object
+    check (horario_por_dia is null or jsonb_typeof(horario_por_dia) = 'object'),
   number_activated_at timestamptz not null default now(), -- idade do número p/ warm-up
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -24990,6 +24996,7 @@ as $$
     'agent.activity_unrouted',
     -- canal e conversa
     'channel_session.status_changed',
+    'conversation.archived',
     'conversation.claimed',
     'conversation.closed',
     'conversation.transferred',
@@ -87878,6 +87885,133 @@ grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authe
 comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
   'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = só quem está num dos setores. As policies de calendar_appointments e crm_tasks e os núcleos leem esta função. Nunca lança: para quem não é membro da organização devolve false (migration 9654).';
 
+-- ---- mensagem do Meet no tipo de agendamento (migration 9658) ----
+-- A entrega do link e a remarcação deixam de usar frase fixa no TypeScript.
+-- NULL = a frase de fábrica, o comportamento anterior; nenhum backfill.
+alter table public.calendar_event_types
+  add column if not exists meeting_delivery_body text,
+  add column if not exists meeting_rescheduled_body text;
+
+comment on column public.calendar_event_types.meeting_delivery_body is
+  'Texto da entrega do link do Meet (primeiro envio). NULL = a frase de fábrica. Variáveis {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.';
+comment on column public.calendar_event_types.meeting_rescheduled_body is
+  'Texto da entrega do link do Meet quando o horário muda. NULL = a frase de remarcação de fábrica. Variáveis {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.';
+
+-- ---- a distribuição acorda sem mensagem nova do cliente (migration 9660, #5684) ----
+-- Espelho da 9660 (o porquê inteiro está no cabeçalho dela). Fica ANTES da
+-- cascata da 9243 — o trecho dali até a VARREDURA é comparado byte a byte com
+-- a migration 9243 por lgpd-alcanca-fichas-fundidas —, portanto ACIMA da
+-- VARREDURA anon (função criada depois dela volta a nascer exposta para quem
+-- ATUALIZA), e DEPOIS de tudo que ele lê
+-- (`conversations`, `agent_cases`, `channel_routing_policies`, `organizations`,
+-- `event_log`). O que ela cobre são os
+-- dois eventos que o teto do #5683 deixou fora: a PASSAGEM PARA HUMANO sem
+-- mensagem nova do cliente (a IA passa, e o caso volta a pedir pessoa) e a VAGA
+-- LIBERADA AO FECHAR uma conversa.
+--
+-- A régua é uma só, a mesma do gatilho da mensagem nova (9347) e do worker: o
+-- destino padrão do número entrega em qualquer modo; sem ele, vale o modo do
+-- número e, se o número não tem modo próprio, o da organização (manual por
+-- padrão). Fora do rodízio e da menor carga o pedido não nasce — o worker
+-- fecharia sem entregar.
+create or replace function public.fn_roteamento_automatico_vale(p_org uuid,p_channel_session uuid)
+returns boolean language sql stable security definer set search_path=public as $$
+  select coalesce((
+    select p.default_assignee_user_id is not null
+        or coalesce(p.distribution_mode,o.settings->'routing'->>'mode','manual') in('round_robin','load')
+      from public.organizations o
+      left join public.channel_routing_policies p
+        on p.organization_id=o.id and p.channel_session_id=p_channel_session
+     where o.id=p_org),false);
+$$;
+revoke all on function public.fn_roteamento_automatico_vale(uuid,uuid) from public,anon,authenticated;
+
+-- A conversa DO EVENTO (passagem e caso): pula dono, grupo e status terminal —
+-- e é a porta que o código da passagem chama depois de entregar ao dono, porque
+-- conversa já atribuída não pede rodízio.
+create or replace function public.fn_pedir_roteamento_da_conversa(p_org uuid,p_conversation uuid)
+returns boolean language plpgsql security definer set search_path=public as $$
+declare c public.conversations;
+begin
+  select * into c from public.conversations where organization_id=p_org and id=p_conversation;
+  if not found then return false; end if;
+  if c.assigned_to_user_id is not null or c.is_group
+     or c.status not in('open','pending','claimed','ai_handling') then return false; end if;
+  if not public.fn_roteamento_automatico_vale(c.organization_id,c.channel_session_id) then return false; end if;
+  perform public.fn_request_channel_routing(c.organization_id,c.id);
+  return true;
+end;
+$$;
+revoke all on function public.fn_pedir_roteamento_da_conversa(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.fn_pedir_roteamento_da_conversa(uuid,uuid) to service_role;
+
+-- As SEM DONO do número (vaga liberada). Quem fechou não entra: o status dela é
+-- terminal. `fn_request_channel_routing` continua sendo a única que grava o
+-- pedido, e o índice único parcial deduplica os dois gatilhos no mesmo evento.
+create or replace function public.fn_pedir_roteamento_das_sem_dono(p_org uuid,p_channel_session uuid)
+returns integer language plpgsql security definer set search_path=public as $$
+declare r record; pedidos integer := 0;
+begin
+  if not public.fn_roteamento_automatico_vale(p_org,p_channel_session) then return 0; end if;
+  for r in select c.id from public.conversations c
+            where c.organization_id=p_org and c.channel_session_id=p_channel_session
+              and c.assigned_to_user_id is null and c.is_group=false
+              and c.status in('open','pending','claimed','ai_handling')
+  loop
+    perform public.fn_request_channel_routing(p_org,r.id);
+    pedidos := pedidos + 1;
+  end loop;
+  return pedidos;
+end;
+$$;
+revoke all on function public.fn_pedir_roteamento_das_sem_dono(uuid,uuid) from public,anon,authenticated;
+
+-- O CASO que volta a pedir pessoa: nasce em `awaiting_human`, é escalado, ou
+-- volta de `awaiting_lead` porque o cliente respondeu. Os três são "alguém
+-- precisa de uma pessoa nesta conversa".
+create or replace function public.fn_pedir_roteamento_no_caso()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  perform public.fn_pedir_roteamento_da_conversa(new.organization_id,new.conversation_id);
+  return null;
+end;
+$$;
+revoke all on function public.fn_pedir_roteamento_no_caso() from public,anon,authenticated;
+
+drop trigger if exists trg_routing_caso_pede_pessoa on public.agent_cases;
+create trigger trg_routing_caso_pede_pessoa
+  after update of status on public.agent_cases
+  for each row
+  when (old.status is distinct from new.status and new.status in('awaiting_human','escalated'))
+  execute function public.fn_pedir_roteamento_no_caso();
+
+drop trigger if exists trg_routing_caso_aberto_pede_pessoa on public.agent_cases;
+create trigger trg_routing_caso_aberto_pede_pessoa
+  after insert on public.agent_cases
+  for each row
+  when (new.status in('awaiting_human','escalated'))
+  execute function public.fn_pedir_roteamento_no_caso();
+
+-- A VAGA liberada ao FECHAR: pede para as conversas que esperam no mesmo número.
+create or replace function public.fn_vaga_liberada_pede_roteamento()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  perform public.fn_pedir_roteamento_das_sem_dono(new.organization_id,new.channel_session_id);
+  return null;
+end;
+$$;
+revoke all on function public.fn_vaga_liberada_pede_roteamento() from public,anon,authenticated;
+
+drop trigger if exists trg_routing_vaga_liberada on public.conversations;
+create trigger trg_routing_vaga_liberada
+  after update of status on public.conversations
+  for each row
+  -- Só a conversa COM DONO libera vaga: sem dono ela não ocupava a capacidade
+  -- de ninguém, e fechar em lote (arquivar) não vira uma rajada de pedidos.
+  when (new.status='closed' and old.status is distinct from 'closed'
+        and old.assigned_to_user_id is not null)
+  execute function public.fn_vaga_liberada_pede_roteamento();
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -91636,6 +91770,31 @@ end $dias$;
 
 comment on column public.channel_knobs.prospeccao_dias is
   'Dias da semana em que a PROSPECÇÃO pode abordar (0=domingo … 6=sábado). Só a prospecção lê isto; resposta, disparo em massa e retomada seguem allow_sunday. Default = todos os dias (comportamento anterior).';
+
+-- ---- horário próprio por dia na janela do número (migration 9662) ----
+-- `window_start_hour`/`window_end_hour` são UM par para todos os dias, então
+-- sábado 8h–14h com seg–sex 8h–20h exigia encurtar a semana inteira (ou trocar
+-- os valores no banco por cron, fora do CRM). `horario_por_dia` guarda
+-- {"6":{"inicio":8,"fim":14}}; dia AUSENTE usa o par de sempre — retrocompatível
+-- por construção, sem backfill e sem reescrever escolha de ninguém. Vale para a
+-- janela de DISPARO (prospecção, massa, retomada e lembrete); a de RESPOSTA
+-- (#0495) segue com o par único dela. O CHECK garante só "é objeto" (mesma régua
+-- de spinning/health knobs); chave e horas são validadas no load, que falha
+-- fechado para o par único.
+do $horario_por_dia$
+begin
+  alter table public.channel_knobs
+    add column if not exists horario_por_dia jsonb;
+
+  alter table public.channel_knobs
+    drop constraint if exists channel_knobs_horario_por_dia_is_object;
+  alter table public.channel_knobs
+    add constraint channel_knobs_horario_por_dia_is_object
+    check (horario_por_dia is null or jsonb_typeof(horario_por_dia) = 'object');
+end $horario_por_dia$;
+
+comment on column public.channel_knobs.horario_por_dia is
+  'Horário próprio por dia da semana na janela de DISPARO: {"6":{"inicio":8,"fim":14}} (0=domingo … 6=sábado). Dia ausente usa window_start_hour/window_end_hour — o formato antigo. Vale para prospecção, disparo em massa, retomada e lembrete; a janela de RESPOSTA segue com o par único dela. Shape validado no load; inválido = par único.';
 
 -- ---- catálogo: GPT-6 Luna, GPT-6.1 Sol e GPT-6 Astra (migration 0646) ----
 -- O dump --schema-only não traz seed pós-snapshot. Sem este apêndice, clones
