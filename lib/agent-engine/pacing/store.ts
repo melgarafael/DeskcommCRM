@@ -9,7 +9,7 @@ import { fusoValido } from '@/lib/tempo/fusos';
 
 import type { Logger } from '../obs/logger';
 import type { Queryable } from '../queue/queue';
-import { PACING_DEFAULTS, type PacingKnobs, type WarmupStep } from './defaults';
+import { PACING_DEFAULTS, type HorarioPorDia, type PacingKnobs, type WarmupStep } from './defaults';
 import { dayStartInTz, type PacingState } from './engine';
 
 interface ChannelKnobsRow {
@@ -32,6 +32,8 @@ interface ChannelKnobsRow {
   followup_daily_cap: number | null;
   /** Dias da prospecção (0642, `smallint[]`, 0=dom … 6=sáb). Coluna NOT NULL. */
   prospeccao_dias: number[] | null;
+  /** Horário próprio por dia (#5716, jsonb). NULL = par único, o formato antigo. */
+  horario_por_dia: unknown;
   timezone: string | null;
   warmup_daily_caps: unknown; // jsonb — shape validado em parseWarmupCaps (nunca confiado)
   /** Nulo quando o número não tem linha em channel_knobs (o `left join` da leitura). */
@@ -104,6 +106,33 @@ export function parseDiasDaProspeccao(value: unknown): number[] | null {
 }
 
 /**
+ * Horário por dia da semana vindo do banco (#5716, `channel_knobs.horario_por_dia`
+ * jsonb): `{"6":{"inicio":8,"fim":14}}`.
+ *
+ * FECHADO de propósito: qualquer chave fora de 0..6, qualquer entrada que não
+ * seja `{inicio,fim}` inteiros com `0 <= inicio < fim <= 24`, ou objeto vazio →
+ * `null`, e o load cai no par de sempre (com warn). Meia configuração aplicada
+ * seria pior que nenhuma: o sábado fecharia às 14h e a segunda abriria às 10h
+ * por um campo que ninguém consegue ver na tela. Nunca exceção no caminho de envio.
+ */
+export function parseHorarioPorDia(value: unknown): HorarioPorDia | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const horario: HorarioPorDia = {};
+  for (const [chave, bruto] of Object.entries(value as Record<string, unknown>)) {
+    // JSON sempre traz chave em texto; só "0".."6" (sem zero à esquerda) vale.
+    if (!/^[0-6]$/.test(chave)) return null;
+    if (typeof bruto !== "object" || bruto === null || Array.isArray(bruto)) return null;
+    const { inicio, fim } = bruto as { inicio?: unknown; fim?: unknown };
+    if (typeof inicio !== "number" || !Number.isInteger(inicio) || inicio < 0 || inicio > 23)
+      return null;
+    if (typeof fim !== "number" || !Number.isInteger(fim) || fim < 1 || fim > 24) return null;
+    if (inicio >= fim) return null;
+    horario[Number(chave)] = { inicio, fim };
+  }
+  return Object.keys(horario).length > 0 ? horario : null;
+}
+
+/**
  * O teto do follow-up vindo do banco (#4063): inteiro positivo ou o default.
  *
  * Não é preciosismo de validação: a coluna é escrita pela ficha do canal (e por
@@ -151,7 +180,8 @@ export async function loadChannelKnobs(
     `select k.throttle_ms, k.jitter_max_ms, k.window_start_hour, k.window_end_hour,
             k.resposta_start_hour, k.resposta_end_hour,
             k.atraso_notar_ms, k.ms_por_caractere, k.atraso_minimo_ms, k.atraso_maximo_ms,
-            k.allow_sunday, k.teto_so_abordagem, k.followup_daily_cap, k.prospeccao_dias, k.timezone,
+            k.allow_sunday, k.teto_so_abordagem, k.followup_daily_cap, k.prospeccao_dias,
+            k.horario_por_dia, k.timezone,
             k.warmup_daily_caps, k.number_activated_at,
             o.timezone as org_timezone
      from organizations o
@@ -218,6 +248,19 @@ export async function loadChannelKnobs(
         }
         const domingo = row.allow_sunday ?? PACING_DEFAULTS.allowSunday;
         return domingo ? [...PACING_DEFAULTS.prospeccaoDias] : [1, 2, 3, 4, 5, 6];
+      })(),
+      // Horário próprio por dia (#5716). Ausente/null = par único, o formato
+      // antigo. Inválido cai no par único com warn — fail-closed, sem exceção.
+      horarioPorDia: (() => {
+        const horario = parseHorarioPorDia(row.horario_por_dia);
+        if (horario) return horario;
+        if (row.horario_por_dia !== null && row.horario_por_dia !== undefined) {
+          logger?.warn('horario_por_dia inválido em channel_knobs — usando o par único', {
+            tenantId,
+            channelSessionId,
+          });
+        }
+        return null;
       })(),
       timezone: fusoDaJanela(row.timezone, row.org_timezone),
       warmupDailyCaps,

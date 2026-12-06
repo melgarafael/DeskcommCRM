@@ -68,6 +68,25 @@ export const janelaDaCampanhaSchema = z
       .transform((dias) => [...new Set(dias)].sort((a, b) => a - b)),
     inicio: z.number().int().min(0).max(23),
     fim: z.number().int().min(1).max(24),
+    /**
+     * Horário PRÓPRIO por dia (#5716): `{"6":{"inicio":8,"fim":14}}`. Dia
+     * ausente = `inicio`/`fim` — o formato antigo vale igual, sem migração de
+     * `config`. `.strict()` no objeto de horas impede campo de enfeite.
+     */
+    horario_por_dia: z
+      .partialRecord(
+        z.enum(["0", "1", "2", "3", "4", "5", "6"]),
+        z
+          .object({
+            inicio: z.number().int().min(0).max(23),
+            fim: z.number().int().min(1).max(24),
+          })
+          .strict()
+          .refine((h) => h.inicio < h.fim, {
+            message: "O horário do dia precisa começar antes de terminar (ex.: 8h às 14h).",
+          }),
+      )
+      .optional(),
   })
   .strict()
   .superRefine((janela, ctx) => {
@@ -92,6 +111,22 @@ export function janelaDa(config: unknown): JanelaDaCampanha | null {
   return lida.success ? lida.data : null;
 }
 
+/**
+ * O par de horas que vale PARA ESTE DIA (#5716): o horário próprio, se houver,
+ * senão `inicio`/`fim` — que é o formato antigo e continua valendo igual.
+ */
+function horasDoDiaDaCampanha(
+  janela: JanelaDaCampanha,
+  weekday: string,
+): { inicio: number; fim: number } {
+  // O schema tipa as chaves como "0".."6"; aqui elas já vêm de `getDay`, então
+  // a leitura é pelo mapa textual (JSON não tem chave numérica).
+  const mapa = janela.horario_por_dia as Record<string, { inicio: number; fim: number }> | undefined;
+  const dia = DIA_POR_NOME[weekday];
+  const horas = dia === undefined ? undefined : mapa?.[String(dia)];
+  return horas ?? { inicio: janela.inicio, fim: janela.fim };
+}
+
 /** A campanha pode disparar AGORA pela janela dela? Sem janela = sempre. */
 export function janelaDaCampanhaAberta(
   now: Date,
@@ -100,7 +135,8 @@ export function janelaDaCampanhaAberta(
 ): boolean {
   const w = wallClock(now, timezone);
   if (!janela.dias.includes(DIA_POR_NOME[w.weekday] ?? -1)) return false;
-  return w.h >= janela.inicio && w.h < janela.fim;
+  const horas = horasDoDiaDaCampanha(janela, w.weekday);
+  return w.h >= horas.inicio && w.h < horas.fim;
 }
 
 /** Próxima abertura da janela ESTRITAMENTE depois de `now`, no fuso dado. */
@@ -112,10 +148,15 @@ export function proximaAberturaDaJanelaDaCampanha(
   const w = wallClock(now, timezone);
   // 8 dias cobrem qualquer combinação de dias (o pior caso é hoje + 7).
   for (let add = 0; add <= 7; add += 1) {
-    const candidate = instantFromWall(w.y, w.mo, w.d + add, janela.inicio, timezone);
-    if (candidate.getTime() <= now.getTime()) continue;
-    const dia = wallClock(candidate, timezone).weekday;
+    // O dia é descoberto ao MEIO-DIA de parede: a hora de início do dia
+    // candidato (#5716) só é conhecida depois de saber que dia é, e a
+    // meia-noite local não existe em fuso que pula a hora zero (DST).
+    const meioDia = instantFromWall(w.y, w.mo, w.d + add, 12, timezone);
+    const dia = wallClock(meioDia, timezone).weekday;
     if (!janela.dias.includes(DIA_POR_NOME[dia] ?? -1)) continue;
+    const horas = horasDoDiaDaCampanha(janela, dia);
+    const candidate = instantFromWall(w.y, w.mo, w.d + add, horas.inicio, timezone);
+    if (candidate.getTime() <= now.getTime()) continue;
     return candidate;
   }
   // Inalcançável com `dias` não vazio (o schema garante); devolve a próxima

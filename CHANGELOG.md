@@ -8,6 +8,319 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.138.0] — 2026-12-06
+
+### Adicionado
+
+- **O agente pode ser obrigado a consultar a base antes de responder** Até aqui quem decidia chamar a busca da base de conhecimento era o modelo, a cada mensagem: com material marcado e a tela dizendo que ele consultava, o agente podia responder de memória sobre preço, prazo e política que estavam escritos no acervo. A tela do agente ganhou a opção «Consultar a base sempre antes de responder». Ligada, o sistema consulta a base com a última mensagem do cliente ANTES de chamar o modelo, em todo turno, e leva os trechos encontrados para o prompt — a resposta passa a sair do material, e as citações chegam à conversa como chegariam de uma busca feita pelo próprio modelo. Sem trecho encontrado, ou com a busca fora do ar, o agente é instruído a dizer que vai confirmar em vez de completar de memória. A opção nasce desligada e é por agente: custa uma busca por mensagem. A ferramenta de busca continua disponível para o modelo refinar a consulta, e no modo de leitura direta a opção fica indisponível, porque ali o índice dos materiais já entra em toda mensagem.
+
+  Contribuição de @webtecnica (#5727), a partir da issue #4358.
+
+- **A campanha pausada de Prospecção recebe as empresas de uma planilha nova sem precisar criar outra campanha** Campanha que já existe — pausada — agora recebe mais empresas direto do arquivo .csv/.xlsx. Antes, quem arrumava uma lista nova tinha de criar outra campanha e escolher conexão, agente, funil e instrução de novo; agora o botão «Adicionar empresas» no cartão da campanha pausada acrescenta as linhas à campanha que já está lá, com a MESMA triagem da importação que cria campanha: quem já é contato do CRM, quem pediu para não ser abordado, as linhas repetidas e a empresa que já está numa campanha da organização ficam de fora, com o motivo de cada uma na resposta e no recibo, que aparece no próprio cartão. A importação que cria campanha também passa a listar, com o motivo «Já está numa campanha», a linha que antes saía da conta sem explicação. Nada é reconfigurado e nenhum negócio, conversa ou custo é apagado; as contagens do cartão somam o que entrou e o que ficou de fora. Só campanha pausada e não arquivada aceita empresas: com a campanha rodando o tick está lendo a fila no mesmo instante, e campanha arquivada saiu da lista para não receber nada escondida. As empresas adicionadas entram na fila quando a campanha é retomada, e campanha que a janela de horário pausou passa a esperar o Retomar depois de receber empresas.
+
+  Contribuição de @webtecnica (#5730), a partir da issue #4359.
+
+- **O contato do CRM vai para a agenda do celular com o nome que a equipe deu** A ficha do contato ganhou o botão "Salvar na agenda do celular", e a tela de Contatos ganhou a mesma ação em lote para os selecionados (até 500 por vez, como a sincronização da agenda). O arquivo é um vCard 3.0 com o nome do CRM — não o nome de perfil do WhatsApp — e com `;` e `,` escapados em `N` e `FN`, como o RFC 6350 manda, para a agenda do aparelho não cortar "Silva; Filhos" em "Silva". Ao abrir o arquivo no celular, o sistema oferece salvar o contato na agenda. Contato anonimizado a pedido não sai (LGPD) e quem não tem nome nem telefone não gera cartão. O botão da ficha é de atendente (agent), como cadastrar contato; a ação em lote é de gerente, o mesmo papel de exportar a base, porque baixar centenas de contatos de uma vez é levar a base em arquivo.
+
+  Contribuição de @webtecnica (#5723), a partir da issue #5011.
+
+- **Dois números Zernio na mesma organização, cada um com a sua conexão** A tela de Conexões do provedor parceiro passa a tratar cada número como uma conexão própria: com um WhatsApp já conectado, "Adicionar número" abre o cadastro da Meta para um número novo em vez de concluir na conexão existente. Cada número tem o seu perfil no provedor, o seu webhook e as suas ações (renomear, funil de entrada, acesso da IA), e reconectar um não afeta o outro. A leitura das conexões deixou de assumir uma por organização — era isso que fazia a organização aparecer como "não conectada" assim que o segundo número existisse.
+
+  Contribuição de @webtecnica (#5724), a partir da issue #5547.
+
+- **Automação arquiva a conversa de quem foi dado como perdido, e ela sai da Fila e de Todas** Quem perde um negócio deixa de lotar a Fila: a automação ganhou a ação **Arquivar a conversa do cliente**. Numa regra como “quando o negócio for perdido → arquivar a conversa”, a conversa do contato vai para **Arquivadas** pelo mesmo caminho do botão Arquivar, e some da Fila e da aba Todas. A etapa do negócio **não muda** — arquivar é sobre a conversa, não sobre o funil; quem move o card continua sendo o fluxo ou o atendente. Se o cliente escrever de novo, a conversa volta, e o botão Reabrir continua à mão em Arquivadas. A ação fica registrada na Atividade da automação e deixa o rastro `conversation.archived` no histórico de eventos, com a regra que mandou arquivar. Configuração necessária: nenhuma — a ação nova aparece na paleta de automações depois da atualização.
+
+  Para quem escreve **módulo conectado**: `GET /api/v1/conversations` ganhou o parâmetro **opcional** `exclude_archived=true`, que esconde só as arquivadas (fechada continua na lista — é histórico, não descarte). É acréscimo, então o `HOST_API_VERSION` **não** subiu; o instantâneo do contrato foi regenerado.
+
+  Contribuição de @webtecnica (#5688), a partir da issue #5619.
+
+- **A janela de envio do número e a da campanha aceitam horário diferente por dia da semana** As duas janelas que valem para a prospecção passam a aceitar um horário próprio por dia da semana: o exemplo que abriu o pedido — segunda a sexta das 8h às 20h e sábado das 8h às 14h — deixa de exigir que o sábado abra até as 20h ou que a semana inteira encolha. Dia sem horário próprio continua usando o início e o fim de sempre, então toda janela já gravada vale exatamente como antes, sem migração de dados e sem ninguém reabrir a tela.
+
+  Na janela do número, o horário por dia também governa os lembretes, que já usavam essa mesma janela: no sábado, o lembrete respeita o fim do horário do sábado. A janela de resposta do agente continua com o horário único dela, como estava — são decisões separadas. O aviso de "fora da janela" e o cálculo de "próximo horário aberto" mostram e usam o horário do dia, não o par genérico. Por enquanto a entrada é a API: `horario_por_dia` no `PUT /api/v1/ai/pacing`, para a janela do número, e `config.janela.horario_por_dia`, para a janela da campanha. As telas ainda não mostram a grade de sete dias.
+
+  Contribuição de @webtecnica (#5741), a partir da issue #5716.
+
+- **A ficha do contato aceita foto de perfil enviada pela equipe, com selo dizendo que a imagem não é do WhatsApp** Todo contato com foto no WhatsApp já aparecia com imagem; quem não tem foto — prospecção, lead vindo de formulário, fornecedor, número novo — ficava condenado às iniciais, mesmo com o operador sabendo exatamente quem é a pessoa. Agora a ficha do contato tem a foto de perfil acima do nome, com o botão **Enviar imagem** (JPG ou PNG até 2 MB). A imagem passa a valer na hora, sem esperar nenhuma varredura.
+
+  A foto enviada pela equipe ganha o selo **Enviada pela equipe**, porque ela não é a que o cliente escolheu para si: quem abrir a ficha sabe de onde a imagem veio. O botão **Remover imagem** desfaz a escolha manual e devolve o contato ao estado anterior — se o WhatsApp tiver foto, ela volta sozinha na próxima varredura.
+
+  A varredura que mantém as fotos do WhatsApp atualizadas **não toca** em quem recebeu imagem manual: sem essa separação, a foto colocada de propósito sumiria dias depois, sem ninguém ter pedido.
+
+  Ao anonimizar o contato — pelo botão da ficha ou pelo pedido formal de LGPD — a foto enviada pela equipe entra na mesma fila de remoção da foto do WhatsApp e sai do armazenamento junto com o resto.
+
+  Contribuição de @webtecnica (#5751).
+
+- **A importação de empresas e pessoas aplica a etiqueta de contato novo** Se a sua empresa configurou a etiqueta de contato novo (Configurações › Tags), os contatos que a importação de empresas e pessoas cria agora já nascem com ela, como os que chegam por uma conversa. Sem a etiqueta configurada, nada muda, e contato que já existia não é tocado. A importação não avisa as automações: uma regra "Quando um contato ganhar uma tag" não dispara para os contatos do arquivo, pelo mesmo motivo que a importação por planilha fica fora dos gatilhos de follow-up, para que um arquivo grande não vire centenas de mensagens de uma vez. A importação continua sem criar card, conversa ou tarefa.
+
+  Contribuição de @xofrd (#5748).
+
+- **A automação "Criar tarefa" pode atribuir a tarefa ao dono da carteira do contato** Na ação "Criar tarefa" das automações, o campo "Atribuir a" ganhou a opção "Dono da carteira do contato". Ela serve para regras que olham só o contato, sem negócio (por exemplo, uma etiqueta que acaba de ser aplicada): a tarefa vai para quem é dono do contato, sem precisar escolher uma pessoa fixa nem depender de um negócio aberto. Se o contato não tem dono, a tarefa não é criada e a execução da regra mostra "sem dono". As regras que já existem não mudam.
+
+  Contribuição de @xofrd (#5749).
+
+- **A prospecção pode buscar empresas do Google Maps pela API da Serper** A organização pode apontar a busca da prospecção para a Serper, ao lado da Apify e da Scavio: escolhe `serper` em `settings.prospecting.provider` e salva a chave da Serper em **CRM → Prospecção**. A busca usa o mesmo segmento e local do formulário, traz até 20 empresas por página e segue o idioma da organização. A visita aos sites e a conferência de WhatsApp continuam com as guardas de sempre. Quem não escolhe nada continua na Apify, e nenhuma ação é necessária.
+
+  Contribuição de @arthurbarreto07 (#5731).
+
+### Alterado
+
+- **A barra lateral recolhida mostra o ícone da aba da marca própria no lugar da inicial** Uma instalação que subiu o próprio logotipo e o próprio ícone da aba em Administração › Marca via a arte certa com o menu aberto, mas, ao recolher a barra, o trilho de 64 px virava a primeira letra do nome — a instalação «CRM FLUXO» mostrava um «C» azul no lugar do símbolo.
+
+  Agora, com a barra recolhida, o trilho desenha o ícone da aba que a instalação subiu, no mesmo arquivo que já alimenta a aba do navegador: nenhuma configuração nova, nenhuma coluna e nenhuma migração. Sem ícone subido, o trilho continua com a inicial, exatamente como antes.
+
+  O símbolo é da instalação: uma organização com nome ou logo próprios (cliente de um revendedor) continua vendo a própria inicial ao recolher o menu, para não misturar a marca dela com a de quem hospeda.
+
+  Contribuição de @webtecnica (#5740), a partir da issue #5591.
+
+### Corrigido
+
+- **A IA que consulta horários livres recebe o dia com a data completa, com qualquer modelo** Pedido aberto do tipo "quais datas livres você tem?" com modelo GPT voltava sem
+  data: a ferramenta de horários livres entregava o instante em UTC e o rótulo de
+  fala ("quinta-feira 04/09 às 14:00"), que **não tem ano** porque se repete uma
+  vez por horário. O modelo devolvia à pessoa um dia solto, e numa janela de dois
+  meses "04/09" pode ser deste ano ou do próximo.
+
+  Agora **cada horário traz `dia` em AAAA-MM-DD**, no fuso da agenda — a mesma
+  régua do rótulo e do filtro por dia. É a data pronta para falar e também o
+  formato que a própria ferramenta aceita na entrada, então o modelo copia daqui
+  quando precisa consultar de novo. A ferramenta que consulta e marca na mesma
+  chamada devolve o mesmo campo para o horário marcado.
+
+  O mesmo modelo mandava `null` no campo opcional que não usava, e a validação
+  recusava a chamada inteira antes da consulta — o turno ficava sem resposta e o
+  agente repetia a chamada até desistir. `dia` e `dias_a_frente` agora aceitam
+  ausência também nessa forma, e a descrição ensina a OMITIR o `dia` no pedido
+  aberto em vez de repetir a data de hoje.
+
+  Nada muda para quem não usa modelo GPT: a resposta válida é a mesma, só com um
+  campo a mais. Sem migration.
+
+  Contribuição de @webtecnica (#5692), a partir da issue #2889.
+
+- **Os blocos internos do turno falam o idioma da organização, inclusive o da nota de voz** Com a organização em espanhol, o agente ainda recebia blocos de instrução interna escritos em português, porque eles entraram no prompt depois do primeiro conserto de idioma e não tinham tradução: o bloco que ensina a registrar um item do banco de dados externo, o bloco que avisa que a resposta vai sair como nota de voz (ElevenLabs) e o bloco do modo em que o próprio agente decide falar (`falar: true`). Prosa em português no meio de um prompt em espanhol é justamente o que puxava o modelo de volta para o português no meio da conversa.
+
+  Os blocos agora passam pelo dicionário como os demais. Em espanhol, o texto chega no idioma do atendimento; em português, as frases continuam exatamente as de hoje, byte a byte. Nada muda para quem já atende em português e nenhuma configuração precisa ser refeita.
+
+  O bloco da agenda que monta a lista de ferramentas por ramo continua em português, exceção declarada no módulo de idioma do turno; ele fica para uma fatia própria.
+
+  Contribuição de @webtecnica (#5725), a partir da issue #4260.
+
+- **O painel do contato mantém o que já leu quando a API demora, e avisa em vez de esvaziar** Com a API REST lenta ou fora (tempo esgotado, 502/504/522 do gateway), o painel lateral da conversa apagava todas as seções e passava a mostrar "Não consegui ler estes dados." em cada uma — inclusive quando ele já tinha lido aquele contato segundos antes. Qualquer releitura (mensagem nova, troca de responsável, pausa do robô ou o botão "Tentar de novo") esvaziava o que estava na tela, e quem atendia perdia o histórico, os negócios e as demandas do cliente no meio do atendimento.
+
+  Agora a releitura que falha só apaga quando o painel ainda não tinha nada **daquele** contato: se a leitura anterior é do mesmo contato, o conteúdo continua na tela e um aviso no topo diz "A última leitura deste contato falhou. Os dados abaixo são da leitura anterior.", com o botão "Tentar de novo" que relê sem recarregar a página. A primeira leitura que falha continua dizendo que não conseguiu ler — nada de esqueleto eterno nem de "Sem negócios" em cima de um erro —, e trocar de contato durante a falha não mostra o painel do contato anterior.
+
+  Não há nada a fazer na atualização.
+
+  Contribuição de @webtecnica (#5691), a partir da issue #4508.
+
+- **A busca de Agentes e a do ⌘K acham por palavras mesmo quando elas vêm separadas** Quem digita «pre vendas» na lista de Agentes agora encontra o agente pela descrição, mesmo que ela esteja escrita «pré-vendas» com hífen. A busca do topo (⌘K) faz o mesmo com «prospeccao site»: encontra o funil «Prospecção (Site)» mesmo com o parêntese entre as duas palavras. Em ambas, cada palavra digitada precisa aparecer, em qualquer ordem, dentro do mesmo texto do item — nome, descrição ou grupo. O termo inteiro continua tendo preferência quando acha, então quem já buscava «Pós Venda» vê o mesmo resultado de antes. Nenhuma configuração é necessária.
+
+  Contribuição de @webtecnica (#5742), a partir da issue #4593.
+
+- **O fechamento da prévia e os classificadores do turno gravam de quem é a chamada e qual run da prévia a causou** As chamadas de modelo que fecham o turno da prévia (o «checkpoint») e as que classificam estágio, promessa e manipulação nasciam sem duas informações que a tela e o fechamento do teste já sabiam usar: o agente dono da execução e o run de `ai_agent_runs` que a prévia abriu. A linha do checkpoint era gravada com essas duas colunas nulas, então o custo dela ficava fora do total que o teste mostra e a chamada não aparecia na aba Execuções do agente. Os testes simultâneos do mesmo agente também não conseguiam separar o que era de cada um por esse caminho.
+
+  Agora todo pedido de modelo do turno monta dono e elo num ponto único, e o fechamento e os três classificadores herdam os mesmos valores da chamada principal. Na prévia, a linha aponta para o run do teste e para o agente; no atendimento real continua sem elo de prévia, porque lá a chave é o job. Nada muda para quem opera: nenhuma coluna, tabela ou configuração nova, e o comportamento do agente é o mesmo.
+
+  Contribuição de @webtecnica (#5704), a partir da issue #4664.
+
+- **O cabeçalho do editor do agente de voz tem prova medida de que cabe a 320 px** O topo do editor do agente de voz já não passa da tela em celular estreito desde o conserto de `flex-wrap` + `min-w-0` + `break-words`, mas nada no repositório impedia a volta do defeito: o teste que existia só conferia o idioma dos rótulos. Agora `tests/unit/cabecalho-do-editor-de-voz.test.tsx` prende o contrato de classes que faz o nome comprido quebrar em vez de empurrar «Descartar»/«Salvar» para fora e, com `SONDA_CABECALHO_DE_VOZ=1`, mede o DOM real num Chromium com o Tailwind e a fonte do produto: a 320 px a tela não rola (`scrollWidth` 320 contra `clientWidth` 320), «Salvar» termina em 171 px e os botões descem de fileira; a 1280 px o topo continua numa fileira só. Sem o `min-w-0` a mesma medição acusa 332 px numa tela de 320 px. Nenhuma mudança de comportamento para quem já roda a instalação.
+
+  Contribuição de @webtecnica (#5739), a partir da issue #5566.
+
+- **Sonda de locale e sabotagem de RLS medem de verdade e não deixam rastro** Os testes que provam a conferência de isolamento da atualização voltaram a medir. A sonda de locale monta listas sintéticas, que um locale UTF-8 ordena diferente de `LC_ALL=C`, em vez de depender das regras do baseline do dia — com as regras reais nenhum locale deste host embaralhava a ordenação, e o caso de sabotagem saía cedo sem medir nada.
+
+  O caso de sabotagem da leitura de contatos, que recria a regra de escrita como `for all` para contar as chamadas por linha, termina em `rollback` e confere que a regra original voltou. Antes ele confirmava a transação, e a regra sabotada ficava no banco de teste para os casos e arquivos seguintes.
+
+  Comentários que ainda descreviam `contacts` e `organizations` com uma única regra `for all` passam a dizer o que existe hoje: as regras separadas de INSERT, UPDATE e DELETE.
+
+  Contribuição de @webtecnica (#5734), a partir da issue #5570.
+
+- **A passagem para humano e a vaga liberada ao fechar a conversa voltam a acordar a distribuição** Depois do teto de tentativas da distribuição, uma conversa sem dono só volta à fila quando um evento pede de novo. Faltavam dois: a passagem para humano que não nasce de mensagem do cliente — a IA passa o atendimento, ou um caso volta a pedir uma pessoa — e a vaga liberada ao fechar uma conversa. Agora os dois emitem o pedido para as conversas sem dono do mesmo número, e continuam sem tocar em conversa que já tem dono, em grupo ou em número com distribuição manual.
+
+  Contribuição de @webtecnica (#5737), a partir da issue #5684.
+
+- **O catálogo da Nuvemshop continua inteiro quando uma página falha sem mensagem** Se a loja retorna uma falha HTTP sem mensagem durante a leitura dos produtos, a sincronização registra o erro e pode tentar de novo. O agente continua consultando o catálogo anterior enquanto a nova leitura não termina.
+
+  Contribuição de @samirhvbr (#5705).
+
+- **A indexação volta a tentar quando o banco falha ao localizar o material** Se o banco falhar durante a leitura da fonte de conhecimento ou a criação da fonte de catálogo da Nuvemshop, a atualização volta para a fila de tentativas. Antes, a edição podia ser encerrada como se o material tivesse sido excluído. Uma fonte que foi de fato excluída continua sendo ignorada.
+
+  Contribuição de @samirhvbr (#5709).
+
+- **O calendário de tarefas mostra todas as tarefas do dia** Quando um dia tem mais de três tarefas, clique na contagem de tarefas adicionais para ver e abrir as demais. Clique em “Recolher” para voltar à lista curta.
+
+  Contribuição de @samirhvbr (#5708).
+
+- **Editar uma tarefa preserva a repetição e o horário da série** Ao editar o título ou a descrição de uma tarefa, a série mantém o horário da empresa mesmo quando quem edita está em outro fuso. Mudar apenas os dias da repetição também preserva o horário. Uma série pausada mantém sua regra ao editar os dados da tarefa.
+
+  Contribuição de @samirhvbr (#5710).
+
+- **A atualização com uma porta ocupada para e diz qual programa a ocupa, em vez de construir as imagens na VPS** Quando a atualização baixava as imagens da versão nova, mas um serviço não conseguia subir — o caso mais comum é a porta 443 ou 80 já tomada por outro programa do servidor, como um `tailscale serve` —, o `update.sh` concluía, errado, que as imagens "não serviam para esta VPS", anunciava um problema de arquitetura e passava de 15 a 25 minutos construindo as três imagens ali. A construção não libera porta: o CRM seguia fora do ar, e o worker e o scheduler podiam ficar rodando imagens feitas na própria VPS. Agora, se a imagem do app da versão nova já está no disco, a atualização não constrói nada: diz que um serviço não subiu, nomeia a porta ocupada e mostra qual processo a segura, e devolve a versão anterior como antes. A construção local continua acontecendo quando a imagem de fato não chega (arquitetura sem imagem publicada). Nenhuma ação é necessária na atualização.
+
+  Contribuição de @mbiero (#5736).
+
+- **O teste de uma fonte de captação abre o negócio recebido** Em **Webhooks → Receber dados**, o link **Ver no Kanban** que aparece após enviar um lead de teste abre o negócio no funil em que ele está. Antes, o link levava à lista de todos os funis.
+
+  Contribuição de @samirhvbr (#5707).
+
+## [1.137.0] — 2026-12-05
+
+### Adicionado
+
+- **O agente decide quando responder por nota de voz** No cartão "Responder falando", o seletor "Quando falar" ganha a opção "O agente decide quando falar". Nela a voz fica pronta no turno, mas quem escolhe é o próprio agente, resposta a resposta: ele fala quando a explicação rende mais ouvida — explicação do produto, acolhimento depois de uma objeção, resposta a quem mandou áudio — e responde em texto em link, número para copiar, saudação e confirmação curta. Quem mandou áudio continua recebendo áudio, como na opção "Só quando o cliente mandar áudio". Os freios de custo continuam os mesmos: link e resposta acima de 600 caracteres saem em texto, e o orçamento de IA da organização vale para a síntese. É para quem tem agentes de venda que não querem áudio em toda resposta, nem ficar presos ao áudio do cliente. A opção nasce desligada (o padrão segue "Só quando o cliente mandar áudio"), e a atualização só amplia o vocabulário da coluna que já existe — nenhuma ação é necessária.
+
+  Contribuição de @webtecnica (#5686), a partir da issue #4228.
+
+- **Mensagem do link do Meet editável por tipo de agendamento** A mensagem que acompanha o link do Google Meet deixou de ser frase fixa. Cada tipo de agendamento agora tem dois textos próprios: um para a entrega do link e outro para quando o horário muda. Antes, quem atende "diagnóstico rápido" recebia "Sua reunião está marcada para" — a mensagem automática contradizia o vocabulário que o agente acabou de usar na conversa — e todo cliente via o nome técnico do fuso, como `(America/Sao_Paulo)`.
+
+  Os textos ficam na tela do tipo de agendamento, em Editar, e também podem ser gravados pela API de tipos (`PATCH /api/v1/agenda/tipos`). Aceitam as variáveis `{{data}}`, `{{hora}}`, `{{dia_da_semana}}`, `{{quando}}`, `{{link}}` e `{{fuso}}`. Campo vazio mantém a mensagem de sempre, palavra por palavra: quem nunca configurou nada não vê diferença, e o compromisso sem link continua sem falar de link.
+
+  Com o link da reunião pronto, ele sempre vai na mensagem, mesmo quando o texto do tipo não usa `{{link}}`: entra numa linha própria no fim, como já acontece no lembrete. Quem escreveu o texto sem a variável não deixa o cliente sem como entrar na sala.
+
+  A remarcação tem texto separado porque repetir a frase de primeiro envio, com outra data, faz o cliente achar que o sistema errou.
+
+  Organizações que já rodam o sistema recebem as duas colunas na atualização; nenhum dado existente muda.
+
+  Contribuição de @webtecnica (#5687), a partir da issue #5062.
+
+### Alterado
+
+- **Chat no site com campos de nome e telefone estilizados, e botão Abrir link na configuração** Na janela do chat no site, os campos que pedem nome, telefone e e-mail antes da conversa agora têm o mesmo visual da caixa de mensagem: borda, cantos arredondados, largura inteira e destaque na cor do chat ao clicar. Um campo obrigatório deixado em branco fica com a borda vermelha. Em Conexões › Chat no site, ao lado de "Copiar link" há agora "Abrir link", que abre o link direto numa nova aba para conferir a janela como o visitante a vê.
+
+  Contribuição de @seax-trophy (#5715).
+
+### Corrigido
+
+- **O assunto dos e-mails de acesso acompanha o idioma da instalação** Numa instalação em espanhol (`APP_LOCALE=es`), o corpo dos e-mails de
+  confirmação de conta e de redefinição de senha já saía em espanhol, porque quem
+  o serve é o próprio app. O **assunto** continuava em português: o GoTrue o lê de
+  `GOTRUE_MAILER_SUBJECTS_*`, e os dois pontos do kit que gravam essa chave — o
+  `.env` do servidor único (`gravar_modelos_do_gotrue`) e o envio à nuvem
+  (`marca-emails.sh`) — escreviam a frase em português fixo. O resultado era meio
+  e-mail traduzido: « Confirma tu correo » no corpo, « Confirme seu e-mail » na
+  caixa de entrada.
+
+  Agora a frase de cada idioma é literal (`Confirma tu correo`,
+  `Restablecer tu contraseña`) e vem do mesmo lugar nos dois caminhos, escolhida
+  pelo `APP_LOCALE` do `.env` da instalação. O assunto que o operador escreveu à
+  mão continua intocado; só a semente em português que o próprio kit gravou numa
+  instalação hoje em espanhol é corrigida. Em português, nada muda — nem uma
+  palavra —, exceto o assunto de recuperação do `marca-emails.sh`, que passa a ser
+  o título do molde (« Redefinir sua senha »), igual ao do servidor único.
+
+  Quem já instalou: a atualização regrava o assunto no próximo `update.sh`; não é
+  preciso nenhuma ação.
+
+  Contribuição de @webtecnica (#5711).
+
+- **Passagem explícita de conversa entre agentes de IA deixa de ser desfeita pelo classificador** Com o roteador de intenção ligado, passar uma conversa de um agente de IA para outro — pela ação de transferir ou pela ferramenta que o próprio agente chama — valia até o classificador discordar. O turno seguinte já regravava o carimbo que marcava a passagem, então a primeira mensagem que o classificador entendesse, com confiança, como outro assunto devolvia a conversa para outro agente: a decisão de quem transferiu era desfeita por um palpite, no turno seguinte ou alguns turnos depois.
+
+  Agora a passagem explícita é mantida enquanto o agente de destino for o mesmo, turno após turno, mesmo que o classificador leia outro assunto com confiança alta. Ela só cai quando alguém a desfaz de propósito: uma nova passagem explícita, a assunção por uma pessoa, ou o agente de destino deixar de responder (pausado, arquivado ou fora do roteador) — nesse último caso vale o classificador, para a conversa não ficar em silêncio. Conversas sem passagem explícita seguem exatamente como antes: o classificador continua trocando o agente quando o assunto muda, e a primeira mensagem de uma conversa nova continua sendo classificada normalmente.
+
+  Nenhuma ação é necessária na atualização: a mudança é só de comportamento do roteador, sem migração nem ajuste de configuração.
+
+  Contribuição de @webtecnica (#5703), a partir da issue #4318.
+
+- **Seletor de responsável e métricas por atendente deixam de pedir nome e e-mail ao Auth pessoa a pessoa** O seletor de responsável (funil e Inbox) e as métricas por atendente ainda resolviam o nome — e, nas métricas, o e-mail — com uma chamada HTTP ao endpoint admin do GoTrue **por pessoa**. A rota já sabia quem é da equipe numa consulta a `user_organizations`; o resto era uma ida de rede por membro só para ler um `full_name` (e um e-mail) que o banco já tem. Com 50 pessoas na equipe, abrir o seletor custava 50 chamadas; a fatia 3 da #4326 já tinha criado `fn_nomes_dos_membros(p_org, p_ids)` para os demais leitores.
+
+  Agora as duas rotas usam a mesma função numa consulta só: **50 → 0 chamadas HTTP**, uma RPC por requisição. Quem tem (ou teve) vínculo com a organização ganha nome/e-mail; quem não tem continua sem — a regra é a da função, não a do cliente. Sem service role, a degradação declarada (nome e e-mail nulos) continua igual. Nada muda na resposta das rotas e nenhuma ação é necessária para atualizar.
+
+  Contribuição de @webtecnica (#5702), a partir da issue #4326.
+
+- **O contador da Fila no menu para de consultar as outras abas** O número ao lado de "Inbox" no menu continua o mesmo, contado pela mesma regra da aba Fila. O que muda é o custo de buscá-lo: antes, cada atualização — a cada 30 segundos, em toda tela e para cada pessoa logada — pedia ao banco também as contagens de Automático, Minhas, Todas, Fechadas, Arquivadas e Pessoal, mais o mapa por setor. Eram 12 consultas para desenhar um número; agora são 4.
+
+  As abas do Inbox continuam com todos os números, sem mudança: elas pedem a leitura completa, como antes.
+
+  Contribuição de @webtecnica (#5701), a partir da issue #4326.
+
+- **O corpo do aviso de modo de teste também nomeia o canal** Quem tem mais de uma conexão lia "este canal" no corpo do aviso e mexia na principal — que respondia normalmente. Agora o corpo nomeia a conexão (nome dado em Conexões, ou o número, com a frase anterior como reserva quando não há nenhum dos dois), no mesmo texto que já traz a instrução para liberar.
+
+  Contribuição de @webtecnica (#5717).
+
+- **As colunas Ação e Quem fez da auditoria da plataforma acompanham o idioma da tela** No painel da plataforma, em Auditoria, os cabeçalhos "Action" e "Actor" estavam escritos
+  direto no código, em inglês, enquanto as colunas vizinhas ("Quando", "Recurso") seguiam o
+  idioma da tela. Agora eles passam pela tradução, na tabela e no esqueleto que aparece
+  enquanto a lista carrega: em português as colunas se chamam "Ação" e "Quem fez"; em
+  espanhol, "Acción" e "Quién lo hizo". A coluna "Tenant" continua como está.
+
+  Nada muda em quem já opera uma instalação: é só o texto da tela.
+
+  Contribuição de @Mittalnew (#5685), a partir da issue #5476.
+
+- **Follow-up › quando a etapa não inscreve porque o atendimento mudou, a Central avisa** Mover o card para uma etapa de follow-up logo depois de encerrar o atendimento é o caso comum de quem trabalha o funil — e era o caso em que o follow-up não nascia em silêncio. A sequência não começa sobre um atendimento encerrado: a portaria da origem recusa a inscrição e o gatilho só deixava um contador interno. Nem a Central, nem a timeline do negócio diziam que faltou uma inscrição, então o contato ficava parado na etapa sem retomada e sem ninguém saber.
+
+  Agora esse desfecho abre um aviso na Central, apontando o negócio, com o motivo (o atendimento estava encerrado ou mudou depois do movimento do card) e a saída: se o contato deve receber o follow-up, inscreva-o pelo painel dele na conversa. Vale para os dois gatilhos que inscrevem por etapa (movimento do card e negócio criado já na etapa).
+
+  A decisão de NÃO abrir um atendimento novo ao mover o card continua do time: o aviso não muda a regra da fronteira, só torna visível o que já era recusado. Nenhuma ação é necessária para atualizar.
+
+  Contribuição de @webtecnica (#5678), a partir da issue #5545.
+
+- **O clima lê a última fala da equipe e não trata resposta curta como irritação** O classificador de sentimento recebia só a mensagem do cliente, sem nenhum turno anterior. Uma resposta curta a uma pergunta do próprio agente — «Nao» depois de «Você já é nosso cliente?» — chegava seca, era lida como frieza com o atendimento, caía abaixo do limiar e passava a conversa para a equipe no meio do roteiro. Agora o worker busca, antes de classificar, a última mensagem enviada pela equipe naquela conversa e manda o corpo junto de um bloco curto de contexto: a fala a que a mensagem pode estar respondendo e a regra de que responder o que foi perguntado — «sim», «não», «não sei», um nome, uma data — é neutro e não é hostilidade. Sem turno anterior, ou se essa consulta falhar, o classificador recebe exatamente o mesmo prompt de antes e nada muda. As faixas de nota, o limiar e o esquema de saída continuam iguais.
+
+  Contribuição de @webtecnica (#5677), a partir da issue #5561.
+
+- **Nota de voz gravada no Chrome do celular deixa de chegar com silêncio no começo** Uma nota de voz gravada pelo microfone do Inbox no Chrome do Android chegava ao destinatário com dezenas de segundos de silêncio antes da fala: 2 s falados saíam com 29 s, e uma gravação curta chegou com 6 minutos. O arquivo gravado no computador saía certo.
+
+  O `MediaRecorder` do celular entrega o primeiro pedaço do áudio perto do zero e os seguintes depois de um salto no tempo, e a conversão para ogg preenchia esse salto com silêncio. Agora as amostras são renumeradas antes da conversão, então o salto deixa de existir e o arquivo sai com a duração gravada. A garantia de que a nota começa no instante zero, que evita a recusa por `131053` no canal oficial, continua valendo — inclusive para as gravações que começam alguns milissegundos antes do zero. Gravação sem salto nenhum sai igual a antes.
+
+  Contribuição de @webtecnica (#5681), a partir da issue #5637.
+
+- **Reserva de serviço na Agenda diz por que foi recusada** Com um tipo de agendamento que usa a programação de serviço, a Agenda abria "Quem será atendido" em "Compromisso pessoal, sem cliente" e aceitava o horário — mas a reserva só existe com um cliente, e o banco recusava. A recusa chegava como "Não foi possível concluir a reserva. Confira o pedido e consulte os horários novamente", sem dizer o que faltava: quem estava com o cliente na frente trocava horário e excluía agenda procurando um problema de disponibilidade que não existia. Quem digitava um nome no campo sem clicar em "Criar" via o nome escrito e a reserva falhava do mesmo jeito, porque um nome digitado não é um contato.
+
+  Agora a tela avisa ao lado do campo, no momento em que o serviço é escolhido, que a reserva precisa de um cliente salvo — e recusa o Confirmar ali mesmo, com esse motivo, em vez de gastar a requisição para ouvir a recusa do banco. As recusas da gravação de serviço que ainda chegam do servidor passaram a ter frase própria com o próximo passo (escolher o cliente, conferir o vínculo da conversa, consultar os horários de novo e assim por diante), em vez da frase única. Motivo sem frase continua genérico, mas leva o código técnico junto, e toda recusa fica registrada no log do servidor com o mesmo identificador que a tela mostra. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#5679).
+
+- **A agenda não oferece mais horário que sobrepõe um compromisso do Google quando a busca termina no meio dele** Na consulta de horários, o fim do período pedido corta os **inícios** dos horários oferecidos, mas o último horário possível termina depois desse fim (a duração do atendimento). A leitura da ocupação do Google parava no mesmo ponto do pedido — então um compromisso que começava nesse pedaço final não era lido, e a agenda oferecia um horário que a reserva recusava. O conserto é na **janela de leitura da ocupação**: ela passa a ir até o fim do último horário possível (fim pedido + duração + folga depois), com o mesmo teto da janela de reserva do tipo, e o aviso de cobertura do Google declara exatamente essa janela. O corte dos horários oferecidos não muda, e nada muda na tela.
+
+  Refs #5667.
+
+  Contribuição de @webtecnica (#5673).
+
+- **Atualizar as inscrições de uma cadência mantém a lista completa** Na aba **Atividade**, se você clicar em **Atualizar** enquanto carrega mais inscrições, a lista atualizada mantém o botão e a página corretos. Antes, uma resposta atrasada podia misturar os resultados e esconder inscrições.
+
+  Contribuição de @samirhvbr (#5719).
+
+- **Contatos permite combinar etiquetas que estão em fichas diferentes** Na lista de Contatos, escolher a primeira etiqueta mantém as demais opções disponíveis. Agora é possível escolher duas etiquetas mesmo quando nenhuma ficha tem as duas, e usar “Qualquer uma (OU)” para ver os contatos de ambos os grupos.
+
+  Contribuição de @samirhvbr (#5718).
+
+- **Falha no backup diário do banco deixa de publicar um arquivo incompleto** No backup diário do guia de instalação própria, o arquivo `.dump` só aparece depois que a cópia termina. Se a conexão falhar ou a cópia for interrompida, uma nova tentativa no mesmo segundo também preserva o backup que já tinha terminado.
+
+  Contribuição de @samirhvbr (#5706).
+
+- **Editar uma mensagem agendada em outro fuso mantém o horário de envio** Na Inbox, corrigir o texto de uma mensagem agendada mantém o horário de envio mesmo quando quem a edita está em outro fuso. Nesse caso, o formulário mostra o fuso do agendamento junto ao campo **Hora**. A mesma regra vale para mensagens com repetição.
+
+  Contribuição de @samirhvbr (#5700).
+
+- **Encaminhar mensagem encontra pelo telefone mesmo quem tem nome salvo** Na Inbox, ao **Encaminhar mensagem**, você pode buscar um destino pelos últimos quatro dígitos ou colar o telefone com DDD. A busca encontra o contato entre as conversas já carregadas mesmo que a lista mostre o nome dele. Isso ajuda a escolher a pessoa certa quando duas têm o mesmo nome.
+
+  Contribuição de @samirhvbr (#5698).
+
+- **A faixa «Saldo insuficiente em uma etapa da IA» sai quando a chave da instalação volta a responder** Quem usa a chave do provedor da instalação (a do `.env`, sem credencial cadastrada em Provedores de IA) continuava vendo a faixa amarela de saldo depois de recarregar a conta. A faixa agrupava as falhas por ponto da IA, então um ponto raro, como a leitura de foto ou o juiz do volante, só a apagava rodando de novo com sucesso, e podia ficar dias com o atendimento e o roteador já respondendo pela mesma chave. Como o saldo é um só por chave, um sucesso em qualquer ponto que usa a chave da instalação, depois da falha, agora apaga o aviso. Isso vale quando a organização não tem nenhuma credencial daquele provedor, que é quando a chave da instalação é a única possível. Credencial cadastrada segue por credencial, o sucesso de outro provedor não apaga o aviso, e a falha do serviço de transcrição da instalação (`TRANSCRIPTION_API_KEY`, outra chave) só sai com um sucesso dele mesmo. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @xofrd (#5680).
+
+- **A limpeza de mídia avisa quando o banco não consegue registrar o resultado** Se o armazenamento responde mas o banco falha ao atualizar a fila de remoção de mídia, a rodada agora informa a falha ao agendador. O item continua pendente para a próxima tentativa.
+
+  Contribuição de @samirhvbr (#5699).
+
+- **A exportação de funis preserva as etapas quando o total passa de mil** Ao baixar os funis da organização, algumas das últimas colunas podiam faltar no arquivo se as etapas dos vários funis somassem mais de mil. Cada funil agora leva todas as suas etapas ativas na ordem do quadro, respeitando o limite de 200 por funil.
+
+  Contribuição de @samirhvbr (#5721).
+
+- **A validade da proposta no PDF segue o calendário da empresa** A prévia e o PDF contam os dias da validade a partir da data de criação no fuso da empresa. Uma proposta com prazo de 15 dias, criada às 21h30 em São Paulo, podia informar 14 dias no texto mesmo com a data de vencimento correta.
+
+  Contribuição de @samirhvbr (#5697).
+
+- **Abrir o primeiro QR ou deixá-lo expirar não gera aviso de desconexão na Central** Enquanto o primeiro QR aguarda leitura, a verificação periódica do WhatsApp podia pedir para reconectar um número que ainda não tinha sido conectado. A Central continua avisando quando um número já pareado precisa ler o QR novamente.
+
+  Contribuição de @samirhvbr (#5720).
+
+- **Fórmula sem resultado em planilha XLSX deixa de virar preço zero** Se a planilha trouxer fórmulas de preço sem resultado salvo, a importação trata essas células como vazias. A prévia sinaliza o valor que falta e continua aceitando um preço zero quando esse é o valor gravado na planilha.
+
+  Contribuição de @samirhvbr (#5696).
+
 ## [1.136.0] — 2026-12-05
 
 ### ⚠️ Requer atenção
@@ -21008,7 +21321,9 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.136.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.138.0...HEAD
+[1.138.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.137.0...v1.138.0
+[1.137.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.136.0...v1.137.0
 [1.136.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.135.0...v1.136.0
 [1.135.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.134.0...v1.135.0
 [1.134.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.133.0...v1.134.0

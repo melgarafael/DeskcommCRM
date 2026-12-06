@@ -5,7 +5,7 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useState } from "react";
 import { format } from "date-fns";
-import { ShieldCheck, PencilSimple, LockOpen } from "@/lib/ui/icons";
+import { ShieldCheck, PencilSimple, LockOpen, AddressBook } from "@/lib/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { FichasDoModulo } from "@/components/modulos/FichasDoModulo";
@@ -40,6 +40,7 @@ import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 import { lerRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { useHierarquiaDoAnuncio } from "@/hooks/contacts/useHierarquiaDoAnuncio";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
+import { AvatarDoContato } from "@/components/contacts/AvatarDoContato";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
@@ -239,7 +240,26 @@ export function ContactDetailClient({
       )}
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0">
+        {/* O nome tem piso de largura e a barra de ações é que cede e quebra
+            linha (sem `shrink-0`): com a barra inteira do admin, ela tomava
+            toda a linha e o `<h1>` quebrava letra por letra em 1280 px. O piso
+            é menor abaixo de `lg` porque, com o menu lateral aberto em 768 px,
+            sobram ~480 px para o nome e o botão mais largo juntos. */}
+        <div className="min-w-0 sm:min-w-40 sm:flex-1 lg:min-w-60">
+          {/* Foto de perfil (migration 9663). Fica ACIMA do nome porque é o que
+              identifica antes de ler: contato sem foto no WhatsApp (prospecção,
+              formulário, fornecedor) passa a ter rosto — e o selo diz se a
+              imagem é do cliente ou escolhida pela equipe. */}
+          <div className="mb-3">
+            <AvatarDoContato
+              contactId={contact.id}
+              nome={displayName}
+              origem={contact.avatar_source}
+              versao={contact.avatar_updated_at}
+              podeEditar={!contact.is_anonymized && user.support?.access_mode !== "support_readonly"}
+              onMudou={() => void q.refetch()}
+            />
+          </div>
           {/* Sem truncar: nome é dado que a tela existe pra mostrar, e cortar
               com reticências sem um jeito de ver o resto violaria o princípio
               de nunca esconder informação crítica. Deixa quebrar linha. */}
@@ -273,7 +293,7 @@ export function ContactDetailClient({
           </div>
         </div>
         {!contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {/* O CAMINHO DE VOLTA do descadastro. Sem ele, o contato que pediu
                 para sair — ou que caiu num falso positivo — ficava preso para
                 sempre: `before-send` recusa todo envio, o funil não cria lead,
@@ -425,6 +445,39 @@ export function ContactDetailClient({
               <PencilSimple size={16} weight="bold" aria-hidden />
               <span>{t("Editar")}</span>
             </Button>
+            {/* O caminho de SAÍDA para a agenda do aparelho (#5011). ÍCONE com
+                nome acessível, e não rótulo: a barra da ficha já tem seis
+                botões rotulados e o sétimo empurrava o `<h1>` do nome para
+                largura zero (medido no e2e `qa-l12-agenda-contatos`: nome
+                quebrado letra por letra). O rótulo continua no `title` e no
+                `aria-label`, e a ação em lote na tela de Contatos leva o texto
+                inteiro. A
+                sincronização só ia do celular para o CRM (#2736); com o nome
+                dado no CRM, o cliente continuava sendo um número no celular.
+                A rota devolve o vCard com o nome do CRM — `N`/`FN` escapados
+                como o RFC 6350 manda — e o celular, ao abrir o arquivo,
+                oferece salvar na agenda. `agent+` é o piso: é rotina de
+                atendimento, do mesmo jeito que cadastrar; quem só lê
+                não vê o ícone, porque a rota lhe devolveria 403. */}
+            {roleAtLeast(activeOrg?.role, "agent") && (
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                data-testid="salvar-na-agenda-do-celular"
+                title={t("Salvar na agenda do celular")}
+                aria-label={t("Salvar na agenda do celular")}
+                // Botão, e não `<a>`: a resposta vem com `Content-Disposition:
+                // attachment`, então atribuir a URL já dispara o download, e a
+                // ficha continua com ZERO links (`queryAllByRole("link")` é o
+                // contrato de `ficha-mostra-os-links`).
+                onClick={() => {
+                  window.location.href = `/api/v1/contacts/${contactId}/para-a-agenda-do-celular`;
+                }}
+              >
+                <AddressBook size={16} weight="bold" aria-hidden />
+              </Button>
+            )}
           </div>
         )}
       </header>
