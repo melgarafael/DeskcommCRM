@@ -612,9 +612,9 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Vale en los números con enrutador de agentes que mantiene el agente de la conversación, para agentes que forman parte de él.",
     },
-  "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular ou do histórico de conversas. Contatos que já existem não são tocados.":
+  "Toda ficha nova recebe esta tag ao nascer: de uma conversa nova no WhatsApp, Instagram ou Messenger, e da importação da agenda do celular, do histórico de conversas ou de empresas e pessoas. Contatos que já existem não são tocados.":
     {
-      es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular o del historial de conversaciones. Los contactos que ya existen no se modifican.",
+      es: "Toda ficha nueva recibe esta etiqueta al crearse: de una conversación nueva en WhatsApp, Instagram o Messenger, y de la importación de la agenda del celular, del historial de conversaciones o de empresas y personas. Los contactos que ya existen no se modifican.",
     },
   "Deixe em branco para desligar — o comportamento de antes.": {
     es: "Déjalo en blanco para desactivarla — el comportamiento de antes.",
