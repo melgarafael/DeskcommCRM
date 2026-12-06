@@ -255,6 +255,7 @@ export function ContactDetailClient({
               contactId={contact.id}
               nome={displayName}
               origem={contact.avatar_source}
+              versao={contact.avatar_updated_at}
               podeEditar={!contact.is_anonymized && user.support?.access_mode !== "support_readonly"}
               onMudou={() => void q.refetch()}
             />

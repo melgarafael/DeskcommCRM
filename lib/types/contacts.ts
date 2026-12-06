@@ -35,6 +35,8 @@ export interface Contact {
    * do WhatsApp é a que o cliente escolheu, a manual é decisão da operação.
    */
   avatar_source?: "whatsapp" | "manual" | null;
+  /** Versão da foto: muda a cada envio, refresh, remoção e anonimização. A ficha versiona a URL por ela. */
+  avatar_updated_at?: string | null;
   /** Nome salvo na agenda do celular. SÓ A EQUIPE vê (`rotuloParaAEquipe`); nunca vai em mensagem. */
   address_book_name?: string | null;
   // Endereço da pessoa física (issue 3494), espelhando `companies`.

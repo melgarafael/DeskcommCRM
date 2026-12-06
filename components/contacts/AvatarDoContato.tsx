@@ -40,6 +40,13 @@ interface Props {
   nome: string;
   /** `contacts.avatar_source`: 'whatsapp' (padrão) | 'manual'. */
   origem: string | null | undefined;
+  /**
+   * `contacts.avatar_updated_at`, a versão da foto. É o SERVIDOR que a muda:
+   * envio da equipe e refresh do WhatsApp gravam `now()`, remover zera, e
+   * anonimizar (pela cascata do app e pela função SQL) grava `now()` de novo.
+   * Nulo = nunca houve foto ou ela foi removida: não há o que pedir.
+   */
+  versao: string | null | undefined;
   /** Falso em contato anonimizado ou em sessão de suporte só-leitura. */
   podeEditar: boolean;
   /** Chamado depois de enviar/remover, para a ficha recarregar o contato. */
@@ -56,13 +63,20 @@ function iniciaisDe(nome: string): string {
   return (primeira + ultima).toUpperCase();
 }
 
-export function AvatarDoContato({ contactId, nome, origem, podeEditar, onMudou }: Props) {
+export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, onMudou }: Props) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [ocupado, setOcupado] = useState(false);
-  const [semArquivo, setSemArquivo] = useState(false);
-  // Cada envio muda a URL para o browser não servir a foto anterior do cache.
-  const [versao, setVersao] = useState(0);
+  // A URL leva a versão do SERVIDOR, não um contador local. A rota responde
+  // 307 com `Cache-Control: private, max-age=240`, então o browser guarda o
+  // redirect por URL. Um contador por montagem (o que havia aqui) repetia
+  // `?v=0` a cada vez que a ficha abria, e a foto removida ou trocada voltava
+  // do cache — medido na prova pela tela do #5751. Com a versão do banco, toda
+  // troca de foto é uma URL que o browser nunca viu.
+  const src = versao ? `/api/v1/contacts/${contactId}/avatar?v=${encodeURIComponent(versao)}` : null;
+  // A falha fica presa à URL que falhou: quando a versão muda, tenta de novo.
+  const [srcSemArquivo, setSrcSemArquivo] = useState<string | null>(null);
+  const semArquivo = srcSemArquivo === src;
 
   const manual = origem === "manual";
 
@@ -92,8 +106,7 @@ export function AvatarDoContato({ contactId, nome, origem, podeEditar, onMudou }
           corpo === null,
         );
       }
-      setVersao((v) => v + 1);
-      setSemArquivo(false);
+      // A versão nova chega pelo `onMudou` (a ficha relê o contato).
       toast.success(t("Imagem do contato atualizada."));
       onMudou?.();
     } catch (err) {
@@ -123,8 +136,8 @@ export function AvatarDoContato({ contactId, nome, origem, podeEditar, onMudou }
           corpo === null,
         );
       }
-      setSemArquivo(true);
-      setVersao((v) => v + 1);
+      // Iniciais já, sem esperar a releitura: a URL atual não tem mais arquivo.
+      setSrcSemArquivo(src);
       toast.success(t("Imagem removida. O contato volta a usar a foto do WhatsApp."));
       onMudou?.();
     } catch (err) {
@@ -137,7 +150,7 @@ export function AvatarDoContato({ contactId, nome, origem, podeEditar, onMudou }
   return (
     <div className="flex items-center gap-3">
       <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
-        {semArquivo ? (
+        {src === null || semArquivo ? (
           <span className="text-sm font-semibold text-muted-foreground" aria-hidden>
             {iniciaisDe(nome)}
           </span>
@@ -145,10 +158,10 @@ export function AvatarDoContato({ contactId, nome, origem, podeEditar, onMudou }
           // A rota devolve 404 quando não há foto; o `onError` cai nas iniciais.
           // eslint-disable-next-line @next/next/no-img-element -- imagem de 56px vinda de rota autenticada; next/image exigiria otimizador e allowlist
           <img
-            src={`/api/v1/contacts/${contactId}/avatar?v=${versao}`}
+            src={src}
             alt={t("Foto do contato")}
             className="h-full w-full object-cover"
-            onError={() => setSemArquivo(true)}
+            onError={() => setSrcSemArquivo(src)}
           />
         )}
       </div>
@@ -184,7 +197,10 @@ export function AvatarDoContato({ contactId, nome, origem, podeEditar, onMudou }
               type="file"
               accept="image/png,image/jpeg"
               className="sr-only"
-              aria-label={t("Enviar imagem")}
+              // O botão acima é o controle; sem isto o leitor de tela e o Tab
+              // achavam dois "Enviar imagem".
+              aria-hidden
+              tabIndex={-1}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void enviar(file);
