@@ -13386,6 +13386,20 @@ export const DICIONARIO: Traducoes = {
   "Por canal": { es: "Por canal" },
   "Sem atividade no período.": { es: "Sin actividad en el período." },
   "Erro ao carregar os canais.": { es: "Error al cargar los canales." },
+  // #5627 — cartão "Contatos novos" no Desempenho, com a linha sem anúncio.
+  "Contatos novos": { es: "Contactos nuevos" },
+  "Sem anúncio": { es: "Sin anuncio" },
+  "Nenhum contato novo no período.": { es: "Ningún contacto nuevo en el período." },
+  "Erro ao carregar os contatos novos.": { es: "Error al cargar los contactos nuevos." },
+  "Janela de {dias} dias: o relatório de contatos novos cobre no máximo {maximo} dias.": {
+    es: "Ventana de {dias} días: el informe de contactos nuevos cubre como máximo {maximo} días.",
+  },
+  "O período tem {total} contatos novos; este relatório lê no máximo {limite} contatos. Escolha um período menor.": {
+    es: "El período tiene {total} contactos nuevos; este informe lee como máximo {limite} contactos. Elige un período más corto.",
+  },
+  "O período tem mais contatos novos do que este relatório consegue medir; leia no máximo {limite} contatos. Escolha um período menor.": {
+    es: "El período tiene más contactos nuevos de los que este informe puede medir; lee como máximo {limite} contactos. Elige un período más corto.",
+  },
   "Janela de {dias} dias: o relatório por canal cobre no máximo {maximo} dias.": {
     es: "Ventana de {dias} días: el informe por canal cubre como máximo {maximo} días.",
   },
