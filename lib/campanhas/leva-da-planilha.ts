@@ -53,6 +53,9 @@ export function etiquetaDaLeva(agora: Date = new Date(), sufixo?: string): strin
   return normalizarTag(`${PREFIXO_DA_LEVA}-${data}-${final}`);
 }
 
+/** O teto de `com_alguma_tag` no filtro de audiência (`filtroDeAudienciaSchema`). */
+export const MAXIMO_DE_ETIQUETAS_NO_FILTRO = 10;
+
 /**
  * Acrescenta a etiqueta da leva ao campo "Com alguma destas etiquetas" sem
  * perder o que a pessoa já tinha digitado.
@@ -60,12 +63,18 @@ export function etiquetaDaLeva(agora: Date = new Date(), sufixo?: string): strin
  * O campo é texto separado por vírgula (a tela o converte em lista), então a
  * comparação é pelo item já aparado — `vip, vip` viraria duas entradas iguais
  * na consulta.
+ *
+ * No teto de 10 do filtro, a etiqueta da leva ENTRA e a lista cede o último
+ * item digitado: a leva é o critério que esta tela acabou de criar, e o
+ * servidor recusaria a campanha com 11 etiquetas. A troca é visível — o campo
+ * mostra o que vai ser enviado.
  */
 export function acrescentarEtiqueta(atuais: string, etiqueta: string): string {
   const itens = atuais
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  if (!itens.includes(etiqueta)) itens.push(etiqueta);
-  return itens.join(",");
+  if (itens.includes(etiqueta)) return itens.join(",");
+  const comEspaco = [...itens.slice(0, MAXIMO_DE_ETIQUETAS_NO_FILTRO - 1), etiqueta];
+  return comEspaco.join(",");
 }

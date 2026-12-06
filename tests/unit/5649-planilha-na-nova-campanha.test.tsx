@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NovaCampanha } from "@/app/app/campaigns/new/_client";
+import { acrescentarEtiqueta, etiquetaDaLeva } from "@/lib/campanhas/leva-da-planilha";
 
 const estado = vi.hoisted(() => ({
   previa: {
@@ -72,6 +73,30 @@ beforeEach(() => {
 
 const campoDasEtiquetas = () =>
   screen.getByLabelText("Com alguma destas etiquetas") as HTMLInputElement;
+
+describe("#5649 — a etiqueta da leva", () => {
+  it("carrega a data da planilha e cabe no teto de 40 da etiqueta de contato", () => {
+    expect(etiquetaDaLeva(new Date(2026, 11, 5), "ab12f9")).toBe("planilha-20261205-ab12f9");
+    expect(etiquetaDaLeva().length).toBeLessThanOrEqual(40);
+  });
+
+  it("entra no campo sem repetir e sem perder o que já estava digitado", () => {
+    expect(acrescentarEtiqueta("vip, recorrente", "planilha-20261205-ab12f9")).toBe(
+      "vip,recorrente,planilha-20261205-ab12f9",
+    );
+    expect(
+      acrescentarEtiqueta("vip,planilha-20261205-ab12f9", "planilha-20261205-ab12f9"),
+    ).toBe("vip,planilha-20261205-ab12f9");
+  });
+
+  it("no teto de 10 do filtro, a leva entra e a lista cede o último item", () => {
+    const cheio = Array.from({ length: 10 }, (_, i) => `tag${i}`).join(",");
+    expect(acrescentarEtiqueta(cheio, "planilha-20261205-ab12f9").split(",")).toEqual([
+      ...Array.from({ length: 9 }, (_, i) => `tag${i}`),
+      "planilha-20261205-ab12f9",
+    ]);
+  });
+});
 
 describe("#5649 — planilha direto no público da nova campanha", () => {
   it("o botão abre o diálogo de importação com a etiqueta da leva gerada", async () => {
