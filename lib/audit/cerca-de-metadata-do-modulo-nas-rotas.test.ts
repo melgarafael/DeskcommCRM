@@ -491,6 +491,20 @@ describe("cerca: o escritor de audit colhe a atribuição da requisição", () =
     expect(fake.inseridas.at(-1)?.metadata).toEqual({});
   });
 
+  it("a atribuição não serve a audit de pessoa autenticada sem token", async () => {
+    registrarAtribuicaoDoModulo("req-mesma", { type: "module", id: TOKEN, slug: "acme/comanda", pessoaId: PESSOA });
+    await audit({
+      action: "contact.updated",
+      actorUserId: PESSOA,
+      actorApiTokenId: null,
+      organizationId: "org",
+      resourceType: "contact",
+      requestId: "req-mesma",
+      metadata: {},
+    });
+    expect(fake.inseridas.at(-1)?.metadata).toEqual({});
+  });
+
   it("a atribuição não serve a outro token", async () => {
     registrarAtribuicaoDoModulo("req-a", { type: "module", id: TOKEN, slug: "acme/comanda" });
     await audit({

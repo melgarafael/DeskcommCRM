@@ -15,6 +15,8 @@
  * Regras:
  *  - só entra ator com `type === "module"` (token, slug e pessoa do JWT quando houver);
  *  - a colheita casa `requestId` E `actor_api_token_id` quando o audit informa o token;
+ *  - audit de pessoa autenticada sem token nunca recebe a atribuição: a escrita do módulo grava
+ *    `actor_user_id` nulo, então quem tem pessoa e não tem token não é o módulo;
  *  - a entrada vale 60 s e o mapa tem teto: uma rota que esqueça de auditar não vaza memória;
  *  - colher não SOBRESCREVE metadata explícita: quem já espalhou `metadataDoModulo` manda.
  */
@@ -59,13 +61,16 @@ export function registrarAtribuicaoDoModulo(requestId: string, ator: Actor): voi
 
 /**
  * A metadata que o audit deve gravar para esta requisição. `{}` quando não há atribuição, ela
- * venceu, ou o token do audit não é o mesmo da decisão de área (nunca atribui a outro ator).
+ * venceu, o token do audit não é o mesmo da decisão de área, ou o audit é de uma pessoa
+ * autenticada sem token (nunca atribui a outro ator).
  */
 export function metadataDaAtribuicaoDoModulo(
   requestId?: string | null,
   actorApiTokenId?: string | null,
+  actorUserId?: string | null,
 ): Record<string, unknown> {
   if (!requestId) return {};
+  if (actorUserId && !actorApiTokenId) return {};
   const entrada = porRequisicao.get(requestId);
   if (!entrada) return {};
   if (entrada.expiraEm <= Date.now()) {

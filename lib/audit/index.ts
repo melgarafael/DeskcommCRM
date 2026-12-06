@@ -130,7 +130,7 @@ export async function audit(entry: AuditEntry): Promise<void> {
       metadata: {
         // Atribuição do módulo conectado (#5306): quem não montou a metadata à mão recebe aqui o
         // token, o módulo e a pessoa do JWT de contexto; quem montou mantém o que escreveu.
-        ...metadataDaAtribuicaoDoModulo(entry.requestId, entry.actorApiTokenId),
+        ...metadataDaAtribuicaoDoModulo(entry.requestId, entry.actorApiTokenId, entry.actorUserId),
         ...entry.metadata,
         ...supportMetadata,
       },
