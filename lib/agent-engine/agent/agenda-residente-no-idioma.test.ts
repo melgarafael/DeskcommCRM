@@ -68,6 +68,12 @@ describe("o bloco residente da agenda fala o idioma da organização (#4260)", (
     expect(sistema, VAZOU_AGENDA).not.toContain("Checar e marcar horário");
     expect(sistema, VAZOU_AGENDA).not.toContain("EXCEÇÃO");
     expect(sistema, VAZOU_AGENDA).not.toContain("para remarcação");
+    // Os três parágrafos condicionais: cada um é uma chave própria no
+    // dicionário, e uma edição do texto em português sem a chave devolveria
+    // o parágrafo em português em silêncio.
+    expect(sistema, VAZOU_AGENDA).not.toContain("Isso NÃO é desculpa para procrastinar");
+    expect(sistema, VAZOU_AGENDA).not.toContain("Se o lead escolheu um horário");
+    expect(sistema, VAZOU_AGENDA).not.toContain("Se o lead já disse DIA e HORA");
     // A conjunção dos nomes de ferramenta não pode sair em português.
     expect(sistema, VAZOU_AGENDA).not.toContain(" ou `crm_");
   });
