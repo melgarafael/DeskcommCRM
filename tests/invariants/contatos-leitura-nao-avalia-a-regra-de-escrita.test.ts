@@ -21,7 +21,9 @@ import { beforeAll, describe, expect, it } from "vitest";
  *   2. o ALCANCE é idêntico por comando, provado por COMPARAÇÃO das expressões
  *      sobre o mesmo universo de linhas — não por leitura do SQL;
  *   3. o número de chamadas ao helper, CONTADO (não cronometrado), é zero com o
- *      conserto e volta a crescer por linha com a `for all` de volta.
+ *      conserto e volta a crescer por linha com a `for all` de volta — numa
+ *      transação que termina em `rollback`, com o caso conferindo que a regra
+ *      sabotada NÃO ficou no banco para quem rodar depois.
  *
  * Conectar como `postgres` mediria NADA (rolbypassrls = t): tudo roda como
  * `authenticated` com o JWT do usuário.
@@ -326,6 +328,13 @@ describe("9614 — a leitura dos contatos e da organização não paga a regra d
     // anterior — um zero por instrumento quebrado não passaria aqui. A sonda é
     // `contacts` lida de FORA da organização: a leitura é `A or pure`, a escrita
     // `A or _full`, então não há absorção possível e `_full` roda por linha.
+    //
+    // ⚠️ A transação termina em ROLLBACK, e o fim do caso confere o banco. Com
+    // `commit` — o que este caso fazia — a regra sabotada ficava no banco de
+    // teste e contaminava todo caso e todo arquivo que rodasse depois; a suíte
+    // é embaralhada por ARQUIVO, então o estrago não tinha ordem previsível. O
+    // contador não se perde: `pg_stat_get_xact_function_calls` é lido DENTRO da
+    // transação, antes do desfecho.
     const ddl = `
       begin;
       drop policy if exists tenant_isolation_contacts_write on public.contacts;
@@ -347,7 +356,7 @@ describe("9614 — a leitura dos contatos e da organização não paga a regra d
       select 'X:' || pg_stat_get_xact_function_calls(p.oid)
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where p.proname = 'fn_is_platform_admin_full' and n.nspname = 'public';
-      commit;`;
+      rollback;`;
     const saida = dados(ddl);
     // Nenhuma linha visível (a sonda é de fora), mas as 300 foram qualificadas.
     expect(saida.find((l) => l.startsWith("L:"))).toBe("L:0");
@@ -364,5 +373,25 @@ describe("9614 — a leitura dos contatos e da organização não paga a regra d
       Math.max(naTransacao, coletor),
       `chamadas por linha com a for all de volta (xact=${naTransacao}, coletor=${coletor})`,
     ).toBeGreaterThanOrEqual(LINHAS);
+
+    // E o banco DEPOIS do caso: a `for all` da sabotagem não sobreviveu.
+    // Medir não pode deixar rastro — com `commit` esta conferência acusava a
+    // regra sabotada ainda no lugar, e era ela que contaminava quem rodasse
+    // depois. Aqui ela é a prova de que o `rollback` desfez tudo: a policy
+    // voltou a ser de UPDATE, e `contacts` não tem nenhuma policy para ALL.
+    expect(
+      noBanco(
+        `select count(*) from pg_policies where schemaname = 'public' and tablename = 'contacts'
+           and policyname = 'tenant_isolation_contacts_write' and cmd = 'UPDATE';`,
+      ),
+      "a regra de escrita original não voltou depois do rollback",
+    ).toBe("1");
+    expect(
+      noBanco(
+        `select count(*) from pg_policies where schemaname = 'public' and tablename = 'contacts'
+           and cmd = 'ALL';`,
+      ),
+      "a for all da sabotagem sobreviveu ao fim do caso",
+    ).toBe("0");
   });
 });
