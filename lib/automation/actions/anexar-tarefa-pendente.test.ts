@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Db, Parametros } from "@/lib/db";
 import type { ActionCtx } from "@/lib/automation/types";
@@ -97,6 +97,15 @@ describe("#5357 — anexar à tarefa pendente do mesmo negócio", () => {
   beforeEach(() => {
     vi.mocked(audit).mockClear();
     ambiente.banco = null;
+    // O anexo carimba o dia real no texto (`[AAAA-MM-DD]`). O caso da AÇÃO não
+    // passa `agora`, então o relógio é fixado aqui: sem isso o teste vale só no
+    // dia em que foi escrito, e a borda do dia 28/11 vira falha sem regressão.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-28T12:00:00.000Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("⭐ com a opção ligada, a segunda origem NÃO vira segunda tarefa", async () => {
