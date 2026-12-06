@@ -98,6 +98,25 @@ const PAGINA = 100;
  */
 const PAGINAS_MAX = 20;
 
+/**
+ * O teto de UMA organização nesta rodada (#5722).
+ *
+ * A fila por antiguidade de sonda já garante que toda linha sai da cabeça, mas
+ * não garante que uma organização com muitas sessões MUDAS não ocupe todas as
+ * vagas de uma rodada: as mudas voltam para a cabeça a cada batida (o anti-pisco
+ * precisa observá-las de novo) e a oficial da outra organização fica esperando.
+ * Com `organizações` orgs elegíveis na janela lida, cada uma leva no máximo
+ * `LIMITE - (organizações - 1)` linhas: sobra pelo menos um lugar para cada
+ * outra, e a dominante continua usando o orçamento quando está sozinha.
+ *
+ * O piso é 1: uma instalação com mais organizações do que lugares dá a vez a
+ * `LIMITE` delas por rodada, e as demais entram nas seguintes — a fila carimba
+ * quem foi sondado, então ninguém fica de fora para sempre.
+ */
+function tetoDaOrganizacao(organizacoes: number): number {
+  return Math.max(1, LIMITE - Math.max(0, organizacoes - 1));
+}
+
 type LinhaDeSessao = ChannelSessionRef & {
   id: string;
   organization_id: string;
@@ -113,8 +132,11 @@ type LinhaDeSessao = ChannelSessionRef & {
   consecutive_health_fails: number | null;
   /** Quando a sessão entrou no status atual — é a idade que o aviso de `STARTING` usa. */
   last_status_change_at: string | null;
-  /** A VEZ da sessão na fila: a varredura ordena por esta coluna e a carimba. */
-  last_health_check_at: string | null;
+  /**
+   * A VEZ da sessão na fila: a varredura ordena por esta coluna e a carimba a
+   * cada TENTATIVA. `null` = nunca sondada — a cabeça.
+   */
+  health_probe_at: string | null;
   /** Onde o vigia do worker guarda as tentativas de restart (`vigia_starting`). */
   metadata: Record<string, unknown> | null;
 };
@@ -177,10 +199,16 @@ async function idiomaDaOrganizacao(
  */
 const PASSOS_DEPOIS_DO_PORTAO = [
   "const admin",
-  "const sessoes",
+  "const lidas",
   "const vistas",
-  "let comVez",
+  "let brutos",
   "for",
+  "const organizacoes",
+  "const teto",
+  "const porOrganizacao",
+  "const sessoes",
+  "let comVez",
+  "for (l of lidas)",
   "let verificadas",
   "const desfechos",
   "let ignoradas",
@@ -210,28 +238,34 @@ async function handle(req: NextRequest): Promise<Response> {
   //
   // ─── A FILA: quem foi sondado há mais tempo vem primeiro (#5722) ──────────
   //
-  // `last_health_check_at` ordena a varredura (nulos primeiro: quem nunca foi
+  // `health_probe_at` ordena a varredura (nulos primeiro: quem nunca foi
   // sondado é a cabeça) e `id` desempata, para a ordem ser ESTÁVEL entre
   // rodadas. Sem ordenação nenhuma, o Postgres devolve o mesmo lote de 50 toda
   // vez: a sessão oficial de outra organização ficou com o transporte em
   // `FAILED` e a coluna em `WORKING` por três rodadas seguidas, porque o vigia
   // nunca chegou a perguntar por ela. Com a fila nas LINHAS (e não num cursor em
-  // memória) a vez sobrevive ao reinício do agendador, e o índice parcial que já
-  // existe (`idx_channel_sessions_health`) cobre a fatia `WORKING`.
-  const sessoes: LinhaDeSessao[] = [];
+  // memória) a vez sobrevive ao reinício do agendador.
+  //
+  // A coluna é PRÓPRIA de propósito. `last_health_check_at` significa "última
+  // verificação BEM-SUCEDIDA": a tela de Conexões mostra a idade dela e a
+  // ferramenta MCP `crm_get_channel_status` a entrega aos agentes — carimbá-la
+  // numa pergunta sem resposta faria um transporte fora do ar aparecer como
+  // "Verificado agora". E a fila precisa carimbar a TENTATIVA, inclusive a que
+  // lança: a linha que só é carimbada no sucesso fica na cabeça para sempre.
+  const lidas: LinhaDeSessao[] = [];
   const vistas = new Set<string>();
-  let comVez = 0;
+  let brutos = 0;
 
-  for (let pagina = 0; pagina < PAGINAS_MAX && comVez < LIMITE; pagina++) {
+  for (let pagina = 0; pagina < PAGINAS_MAX && brutos < LIMITE; pagina++) {
     const { data, error } = await admin
       .from("channel_sessions")
       // A string do select fica LITERAL (com o template do seam) para o cliente
       // tipado inferir as colunas; por constante, ele devolve `GenericStringError`.
       .select(
-        `id, organization_id, status, status_reason, display_name, phone_number, warmup_started_at, is_warmup_complete, archived_at, consecutive_health_fails, last_status_change_at, last_health_check_at, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`,
+        `id, organization_id, status, status_reason, display_name, phone_number, warmup_started_at, is_warmup_complete, archived_at, consecutive_health_fails, last_status_change_at, health_probe_at, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`,
       )
       .is("archived_at", null)
-      .order("last_health_check_at", { ascending: true, nullsFirst: true })
+      .order("health_probe_at", { ascending: true, nullsFirst: true })
       .order("id", { ascending: true })
       .range(pagina * PAGINA, pagina * PAGINA + PAGINA - 1);
 
@@ -240,23 +274,49 @@ async function handle(req: NextRequest): Promise<Response> {
       return fail("internal_error", error.message, 500, { requestId });
     }
 
-    const lidas = (data ?? []) as LinhaDeSessao[];
-    const novas = lidas.filter((l) => !vistas.has(l.id));
+    const paginaDeLinhas = (data ?? []) as LinhaDeSessao[];
+    const novas = paginaDeLinhas.filter((l) => !vistas.has(l.id));
 
     for (const l of novas) {
       vistas.add(l.id);
-      sessoes.push(l);
-      // O recorte da página (100) atravessa o teto (50): para na 50ª linha com
-      // vez, senão a rodada sondaria o lote inteiro e o teto de rede viraria
-      // decoração.
-      if (temVez(l)) comVez++;
-      if (comVez >= LIMITE) break;
+      lidas.push(l);
+      if (temVez(l)) brutos++;
     }
 
     // Página incompleta = fim da tabela. Nenhuma linha nova = o recorte não
     // andou (offset ignorado, ou a tabela mudando sob a leitura): para em vez de
     // reler a mesma página até o teto e sondar a mesma sessão vinte vezes.
-    if (lidas.length < PAGINA || novas.length === 0) break;
+    if (paginaDeLinhas.length < PAGINA || novas.length === 0) break;
+  }
+
+  // ─── A FATIA POR ORGANIZAÇÃO (#5722) ──────────────────────────────────────
+  //
+  // A leitura já trouxe as linhas na ordem da fila. A seleção respeita o teto
+  // por organização (ver `tetoDaOrganizacao`): as linhas de categoria entram na
+  // lista (é delas que sai `ignoradas`), mas não consomem lugar; a linha que
+  // passa do teto da própria organização espera a rodada seguinte, e a fila
+  // garante que a espera não é permanente.
+  const organizacoes = new Set(
+    lidas.filter((l) => temVez(l)).map((l) => l.organization_id),
+  );
+  const teto = tetoDaOrganizacao(organizacoes.size);
+  const porOrganizacao = new Map<string, number>();
+  const sessoes: LinhaDeSessao[] = [];
+  let comVez = 0;
+
+  for (const l of lidas) {
+    if (!temVez(l)) {
+      sessoes.push(l);
+      continue;
+    }
+    if (comVez >= LIMITE) break;
+
+    const usadas = porOrganizacao.get(l.organization_id) ?? 0;
+    if (usadas >= teto) continue;
+
+    porOrganizacao.set(l.organization_id, usadas + 1);
+    sessoes.push(l);
+    comVez++;
   }
 
   let verificadas = 0;
@@ -270,16 +330,19 @@ async function handle(req: NextRequest): Promise<Response> {
     }
 
     try {
+      const agora = new Date().toISOString();
+
       // O CARIMBO DA VEZ vem antes da pergunta, e é ele que faz a fila andar: a
-      // leitura ordena por `last_health_check_at`, então a linha carimbada sai
-      // da cabeça e a rodada seguinte começa onde esta parou. Antes da pergunta,
-      // e não depois, porque a sonda que LANÇA — provider que o banco aceita e
-      // esta imagem não conhece, transporte que estoura — também precisa sair:
-      // carimbada só no sucesso, uma linha problemática ocuparia um dos 50
-      // lugares em toda rodada, e o bloqueio seria permanente e silencioso.
+      // leitura ordena por `health_probe_at`, então a linha carimbada sai da
+      // cabeça e a rodada seguinte começa onde esta parou. Antes da pergunta, e
+      // não depois, porque a sonda que LANÇA — provider que o banco aceita e
+      // esta imagem não conhece, transporte que estoura —, a que volta
+      // `reachable:false` e a que sai pelo `continue` abaixo também precisam
+      // sair: carimbada só no sucesso, uma linha muda ocuparia um dos 50 lugares
+      // em toda rodada, e o bloqueio seria permanente e silencioso.
       await admin
         .from("channel_sessions")
-        .update({ last_health_check_at: new Date().toISOString() })
+        .update({ health_probe_at: agora })
         .eq("id", s.id)
         .eq("organization_id", s.organization_id);
 
@@ -305,6 +368,18 @@ async function handle(req: NextRequest): Promise<Response> {
         sessionRef,
       });
       verificadas++;
+
+      // `last_health_check_at` continua querendo dizer "última verificação
+      // BEM-SUCEDIDA" — é a idade que a tela de Conexões e o MCP mostram. Só a
+      // resposta que chegou (`reachable:true`) carimba; a sonda que voltou
+      // `reachable:false` anda na fila pela coluna da vez, não por esta.
+      if (saude.reachable) {
+        await admin
+          .from("channel_sessions")
+          .update({ last_health_check_at: agora })
+          .eq("id", s.id)
+          .eq("organization_id", s.organization_id);
+      }
 
       // ─── UMA pergunta que falha não é uma conexão caída ──────────────────
       //

@@ -15,15 +15,30 @@
  *
  *   1. SEM FILA: 51 linhas elegíveis e teto de 50 → a 51ª nunca é sondada, roda
  *      após rodada. A correção é a vez por ANTIGUIDADE DE SONDA
- *      (`last_health_check_at`, que já existe e já tem índice parcial): quem foi
- *      sondado há mais tempo vem primeiro, a linha carimbada sai da cabeça, e a
- *      51ª entra na rodada seguinte — inclusive depois de reiniciar o agendador,
- *      porque a fila mora nas LINHAS, não na memória do processo.
+ *      (`health_probe_at`, a coluna própria da fila): quem foi sondado há mais
+ *      tempo vem primeiro, a linha carimbada sai da cabeça, e a 51ª entra na
+ *      rodada seguinte — inclusive depois de reiniciar o agendador, porque a
+ *      fila mora nas LINHAS, não na memória do processo.
  *   2. FILTRO DEPOIS DO TETO: voz (`canalConhecidoSemMensagem`) e sessão de
  *      teste (`ehNomeDeSessaoE2E`) eram descartadas DENTRO do laço, depois do
  *      `limit`. Cinquenta linhas de seed enchiam os 50 lugares e a instalação
  *      inteira ficava sem sonda. A correção lê em PÁGINAS e só para quando tem
  *      50 linhas SONDÁVEIS: categoria não consome lugar.
+ *   3. CARIMBO ERRADO: a fila não pode morar em `last_health_check_at`. Essa
+ *      coluna significa "última verificação BEM-SUCEDIDA" — a tela de Conexões
+ *      mostra a idade dela e a ferramenta MCP `crm_get_channel_status` a
+ *      entrega aos agentes. Carimbá-la ANTES da pergunta faz um transporte
+ *      fora do ar aparecer como "Verificado há 2 min"; carimbá-la só no sucesso
+ *      faz a sessão que nunca responde parar na cabeça da fila e monopolizar as
+ *      50 vagas. A vez é da TENTATIVA (inclusive a que lança, a que volta
+ *      `reachable:false` e a que sai pelo `continue`), e `last_health_check_at`
+ *      só é gravada com `reachable:true`.
+ *   4. UMA ORGANIZAÇÃO TOMA TODAS AS VAGAS: com 50 sessões mudas da organização
+ *      A na frente da fila, a oficial da B esperava a vez seguinte — e se as
+ *      mudas se recarimbassem, esperava para sempre. Nenhuma organização leva o
+ *      lote inteiro quando há outra com sessão elegível na janela: a fatia de
+ *      cada uma é no máximo `LIMITE - (organizações - 1)`, então a B entra já na
+ *      primeira rodada.
  *
  * ─── Por que este teste EXECUTA a rota ──────────────────────────────────────
  *
@@ -49,6 +64,8 @@ const duble = vi.hoisted(() => {
   const estado = {
     linhas: [] as Linha[],
     sondadas: [] as string[],
+    /** Session refs cujo transporte não responde (`reachable:false`) — o canal caído. */
+    semResposta: new Set<string>(),
     ops: [] as { tabela: string; op: string; payload?: unknown }[],
   };
 
@@ -193,6 +210,12 @@ vi.mock("@/lib/channels", async (importOriginal) => {
       return {
         checkHealth: async ({ sessionRef }: { organizationId: string; sessionRef: string }) => {
           duble.estado.sondadas.push(sessionRef);
+          // A sessão muda: o transporte não respondeu. É a conexão que o
+          // anti-pisco precisa perguntar de novo na rodada seguinte — e que não
+          // pode ser carimbada como "verificada".
+          if (duble.estado.semResposta.has(sessionRef)) {
+            return { reachable: false, status: null, detail: "transport_timeout" };
+          }
           // A realidade do defeito: o transporte da organização B responde
           // FAILED enquanto a coluna dela segue dizendo WORKING.
           const status = sessionRef.startsWith("oficial-") ? "FAILED" : "WORKING";
@@ -219,6 +242,8 @@ function sessaoWaha(id: string, org: string): Linha {
     phone_number: null,
     archived_at: null,
     last_health_check_at: null,
+    /** A vez na fila da varredura: `null` = nunca sondada (a cabeça). */
+    health_probe_at: null,
     provider: "waha",
     waha_session_name: `org_${org}_${id}`,
     meta_phone_number_id: null,
@@ -238,6 +263,8 @@ const OFICIAL_DA_B: Linha = {
   phone_number: null,
   archived_at: null,
   last_health_check_at: null,
+  /** A vez na fila da varredura: `null` = nunca sondada (a cabeça). */
+  health_probe_at: null,
   provider: "meta_cloud",
   waha_session_name: null,
   meta_phone_number_id: "oficial-phone-id-da-b",
@@ -263,6 +290,7 @@ async function rodar(): Promise<{ sessoes: number; verificadas: number; ignorada
 beforeEach(() => {
   duble.estado.linhas = [];
   duble.estado.sondadas = [];
+  duble.estado.semResposta = new Set();
   duble.estado.ops = [];
 });
 
@@ -283,24 +311,79 @@ describe("a varredura de saúde dá a vez a todas as sessões", () => {
     ).toHaveLength(50);
     expect(
       sondadasNaPrimeira,
-      "com 50 lugares e 51 linhas, alguma fica para a rodada seguinte — não é falha",
-    ).not.toContain("oficial-phone-id-da-b");
+      "com 50 lugares e 51 linhas, um lugar é da organização B: nenhuma organização leva o lote inteiro",
+    ).toContain("oficial-phone-id-da-b");
+    expect(
+      sondadasNaPrimeira,
+      "e o lugar da B sai de uma linha da A, não do teto: a rodada continua com 50 sondas",
+    ).toHaveLength(50);
 
     const segunda = await rodar();
     const sondadasNaSegunda = duble.estado.sondadas.slice(50);
 
-    expect(segunda.verificadas, "a segunda rodada também gasta o teto").toBe(50);
     expect(
       sondadasNaSegunda,
-      "a sessão oficial da organização B tem de ser sondada na rodada seguinte: a varredura " +
-        "repetiu as mesmas 50 (sem ordenação nem carimbo da vez, a fila não anda)",
-    ).toContain("oficial-phone-id-da-b");
+      "a rodada seguinte sonda a linha que ficou de fora (a fila anda pelo carimbo da vez)",
+    ).toContain("org_org-a_a-50");
+    expect(sondadasNaSegunda, "e continua gastando o teto de 50").toHaveLength(50);
 
     const distintas = new Set(duble.estado.sondadas);
     expect(
       distintas.size,
       `duas rodadas têm de cobrir as 51 sessões elegíveis; cobriram ${distintas.size}`,
     ).toBe(51);
+  });
+
+  it("sessão muda não é carimbada como VERIFICADA — só a tentativa é que anda na fila", async () => {
+    duble.estado.linhas = [
+      sessaoWaha("a-muda", "org-a"),
+      sessaoWaha("b-viva", "org-b"),
+    ];
+    duble.estado.semResposta = new Set(["org_org-a_a-muda"]);
+
+    const rodada = await rodar();
+
+    expect(rodada.verificadas, "as duas foram perguntadas").toBe(2);
+    expect(
+      duble.estado.linhas.find((l) => l.id === "a-muda")?.health_probe_at,
+      "a sessão muda tem de sair da cabeça da fila: a vez é da TENTATIVA",
+    ).not.toBeNull();
+    expect(
+      duble.estado.linhas.find((l) => l.id === "a-muda")?.last_health_check_at,
+      "transporte que não respondeu NÃO pode aparecer como \"Verificado agora\": " +
+        "last_health_check_at é a última verificação bem-sucedida, e a tela de Conexões mostra a idade dela",
+    ).toBeNull();
+    expect(
+      duble.estado.linhas.find((l) => l.id === "b-viva")?.last_health_check_at,
+      "a que respondeu é carimbada como verificada",
+    ).not.toBeNull();
+  });
+
+  it("50 sessões mudas de uma organização não tomam todas as vagas — a outra organização é sondada já na primeira rodada", async () => {
+    const mudas = Array.from({ length: 50 }, (_, i) => sessaoWaha(`a-muda-${String(i + 1).padStart(2, "0")}`, "org-a"));
+    duble.estado.linhas = [...mudas, OFICIAL_DA_B];
+    duble.estado.semResposta = new Set(mudas.map((l) => `org_org-a_${String(l.id)}`));
+
+    const primeira = await rodar();
+
+    expect(
+      duble.estado.sondadas,
+      "com 50 mudas da A na frente da fila, a oficial da B fica sem sonda: uma organização não pode " +
+        "ocupar as 50 vagas quando outra tem sessão elegível",
+    ).toContain("oficial-phone-id-da-b");
+    expect(duble.estado.sondadas.length, "e o teto de 50 continua de pé").toBeLessThanOrEqual(50);
+
+    const segunda = await rodar();
+    const distintas = new Set(duble.estado.sondadas);
+
+    expect(
+      distintas.size,
+      `as 51 sessões têm de ser sondadas em duas rodadas; foram ${distintas.size}`,
+    ).toBe(51);
+    expect(
+      duble.estado.linhas.filter((l) => l.organization_id === "org-a").every((l) => l.last_health_check_at === null),
+      "nenhuma muda foi carimbada como verificada, em rodada nenhuma",
+    ).toBe(true);
   });
 
   it("voz e sessão de teste não consomem os 50 lugares — e a página seguinte é lida", async () => {
@@ -343,9 +426,13 @@ describe("a varredura de saúde dá a vez a todas as sessões", () => {
 
     expect(primeira.verificadas, "o provider desconhecido não derruba a rodada").toBe(1);
     expect(
-      duble.estado.linhas.find((l) => l.id === "a-futuro")?.last_health_check_at,
-      "a sessão que lançou tem de sair da cabeça da fila: sem o carimbo, ela ocupa um dos 50 " +
-        "lugares em toda rodada e a sonda que falha vira bloqueio permanente",
+      duble.estado.linhas.find((l) => l.id === "a-futuro")?.health_probe_at,
+      "a sessão que lançou tem de sair da cabeça da fila: sem o carimbo da tentativa, ela ocupa um " +
+        "dos 50 lugares em toda rodada e a sonda que falha vira bloqueio permanente",
     ).not.toBeNull();
+    expect(
+      duble.estado.linhas.find((l) => l.id === "a-futuro")?.last_health_check_at,
+      "e ela NÃO foi verificada: a que lançou não tem resposta do transporte",
+    ).toBeNull();
   });
 });
