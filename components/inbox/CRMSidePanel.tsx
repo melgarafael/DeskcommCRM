@@ -1390,6 +1390,9 @@ export function CRMSidePanel({
         // não conseguiu ler — nunca que não há. Sem leitura anterior deste
         // contato não há o que preservar: apagar é o certo, e é o que impede o
         // CRM de um cliente aparecer na conversa de outro.
+        // Apagou: não há mais leitura de ninguém na tela. Sem zerar, voltar ao
+        // contato lido antes cairia no ramo de cima sobre seções vazias.
+        contatoLido.current = null;
         setErro(true);
         setLeads(null);
         setOrders(null);

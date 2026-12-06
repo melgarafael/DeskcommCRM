@@ -193,4 +193,17 @@ describe("painel da conversa · releitura que falha (#4508)", () => {
     expect(screen.queryByText(/Negócio do Zé/)).toBeNull();
     expect(screen.queryByTestId("painel-desatualizado")).toBeNull();
   });
+
+  it("voltar ao contato lido depois de a falha num OUTRO contato ter apagado o painel diz que não conseguiu ler", async () => {
+    const painel = montar(conversaDe(CONTATO, "Oficina do Zé", null));
+    expect(await screen.findByText(/Negócio do Zé/)).toBeInTheDocument();
+
+    cenario.resumoFalha = true;
+    painel.rerenderCom(conversaDe(OUTRO_CONTATO, "Padaria da Ana", null));
+    expect((await screen.findAllByText("Não consegui ler estes dados.")).length).toBeGreaterThan(0);
+
+    painel.rerenderCom(conversaDe(CONTATO, "Oficina do Zé", null));
+    expect((await screen.findAllByText("Não consegui ler estes dados.")).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("painel-desatualizado")).toBeNull();
+  });
 });
