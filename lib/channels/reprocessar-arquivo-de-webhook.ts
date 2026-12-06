@@ -22,7 +22,7 @@
  *   - a cada falha transitória soma uma tentativa; em `MAX_TENTATIVAS` a linha
  *     vira `dead` e a organização recebe UM aviso na Central (família
  *     `MENSAGEM_QUE_NAO_ENTROU`) — desistir calado recriaria o defeito;
- *   - para na terceira falha transitória seguida da rodada: se o banco ainda não
+ *   - para na terceira falha transitória seguida (na primeira em contenção): se o banco ainda não
  *     voltou, martelar as outras linhas só gasta o banco que está se recuperando.
  *
  * A ordem e o corte usam `received_at`: `webhook_events_log` não tem
@@ -35,6 +35,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { processarEventoWaha } from "@/lib/waha/desfecho-do-webhook";
 import { conferirContratoWaha, type WahaRoteamento } from "@/lib/waha/envelope";
 import { PREFIXO_TRANSITORIA } from "@/lib/waha/falha-transitoria";
+import { contencaoDeReplicaUnica, podeIngerirMensagem, tentarIniciarReplay } from "@/lib/waha/controle-de-ingestao";
 
 import { marcarArquivoDoWebhookComoMorto } from "./arquivo-de-webhook";
 
@@ -42,8 +43,7 @@ import { marcarArquivoDoWebhookComoMorto } from "./arquivo-de-webhook";
 export const ESPERA_MS = 2 * 60 * 1000;
 /** Com o cron a cada minuto, ~20 min de banco fora antes de desistir. */
 export const MAX_TENTATIVAS = 20;
-const LOTE = 50;
-const FALHAS_SEGUIDAS_PARA_PARAR = 3;
+
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -128,16 +128,37 @@ export async function reprocessarArquivoDeWebhooks(
   now: Date,
   requestId: string,
 ): Promise<ResultadoDoReplay> {
+  if (!contencaoDeReplicaUnica()) return executarReplay(admin, now, requestId);
+  const liberar = tentarIniciarReplay();
+  if (!liberar) return { lidas: 0, processadas: 0, ainda_falhando: 0, desistidas: 0 };
+  try {
+    return await executarReplay(admin, now, requestId);
+  } finally {
+    liberar();
+  }
+}
+
+async function executarReplay(admin: Admin, now: Date, requestId: string): Promise<ResultadoDoReplay> {
   const corte = new Date(now.getTime() - ESPERA_MS).toISOString();
-  const { data, error } = await admin
+  // Durante uma implantacao controlada, preserve o acervo anterior para
+  // revisao humana. O corte e configurado no servidor, nao pelo webhook.
+  const contencao = contencaoDeReplicaUnica();
+  const desde = contencao ? process.env.WAHA_REPLAY_NOT_BEFORE : undefined;
+  if (desde && !Number.isFinite(Date.parse(desde))) {
+    throw new Error("invalid WAHA_REPLAY_NOT_BEFORE");
+  }
+  const consulta = admin
     .from("webhook_events_log")
     .select("id, organization_id, channel_session_id, payload_parsed, attempts, error_message")
     .eq("provider", "waha")
     .eq("status", "error")
     .like("error_message", `${PREFIXO_TRANSITORIA}%`)
-    .lt("received_at", corte)
+    .lt("received_at", corte);
+  const { data, error } = await (desde
+    ? consulta.gte("received_at", new Date(desde).toISOString())
+    : consulta)
     .order("received_at", { ascending: true })
-    .limit(LOTE);
+    .limit(contencao ? 5 : 50);
   if (error) throw new Error(`query_failed: ${error.message}`);
 
   const linhas = (data ?? []) as LinhaArquivada[];
@@ -145,7 +166,7 @@ export async function reprocessarArquivoDeWebhooks(
   let falhasSeguidas = 0;
 
   for (const linha of linhas) {
-    if (falhasSeguidas >= FALHAS_SEGUIDAS_PARA_PARAR) break;
+    if (falhasSeguidas >= (contencao ? 1 : 3) || (contencao && !podeIngerirMensagem())) break;
 
     const contrato = linha.payload_parsed
       ? conferirContratoWaha(linha.payload_parsed as WahaRoteamento)
@@ -190,6 +211,8 @@ export async function reprocessarArquivoDeWebhooks(
     }
 
     const desfecho = await processarEventoWaha(admin, session, contrato.envelope, requestId, linha.id);
+    // A disputa pelo portao nao e falha: preserve a linha e as tentativas.
+    if (desfecho === "adiado") break;
     if (desfecho === "tentar_de_novo") {
       falhasSeguidas += 1;
       const tentativas = linha.attempts + 1;

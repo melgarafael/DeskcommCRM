@@ -40,6 +40,8 @@ let arquivoPendente: Record<string, unknown>[] = [];
 let avisoAberto = false;
 /** Quando true, todo UPDATE devolve erro — o banco está fora. */
 let updateFalha = false;
+let arquivoFalha = false;
+let bloquearDespacho: Promise<void> | null = null;
 /** Erro que o INSERT de `agent_inbox_items` devolve (ex.: o índice único da 0491). */
 let insertAvisoErro: { code: string; message: string } | null = null;
 
@@ -55,13 +57,14 @@ function consulta(tabela: string, op: Op["op"], valores?: Record<string, unknown
     }
     if (op === "insert" && tabela === "agent_inbox_items" && insertAvisoErro)
       return { data: null, error: insertAvisoErro };
+    if (op === "insert" && tabela === "webhook_events_log" && arquivoFalha) return { data: null, error: { message: "timeout" } };
     if (op === "insert") return { data: { id: `${tabela}-novo` }, error: null };
     if (tabela === "webhook_events_log") return { data: arquivoPendente, error: null };
     if (tabela === "agent_inbox_items") return { data: avisoAberto ? { id: "aviso-1" } : null, error: null };
     return { data: null, error: null };
   };
   const q: Record<string, unknown> = {};
-  for (const f of ["eq", "neq", "like", "lt", "is", "in"]) {
+  for (const f of ["eq", "neq", "like", "lt", "gte", "is", "in"]) {
     q[f] = (col: string, v: unknown) => {
       registro.filtros.push([`${f}:${col}`, v]);
       return q;
@@ -110,6 +113,7 @@ vi.mock("@/lib/waha/ingest", async (original) => {
     ...(await original<Record<string, unknown>>()),
     dispatchWahaEvent: async () => {
       despachos += 1;
+      if (bloquearDespacho) await bloquearDespacho;
       const passo = roteiro.shift() ?? "ok";
       if (passo === "transitoria") {
         throw new ft.FalhaTransitoriaDeIngestao("messages.insert inbound", { code: "57014", message: "timeout" });
@@ -125,6 +129,7 @@ import { logger } from "@/lib/logger";
 import { POST as postGlobal } from "@/app/api/v1/webhooks/waha/route";
 import { POST as postPorToken } from "@/app/api/v1/webhooks/waha/[token]/route";
 import { limparMemoriaDeSessoes } from "@/lib/waha/sessao-do-webhook";
+import { limparControleDeIngestao, RECUO_INGESTAO_MS } from "@/lib/waha/controle-de-ingestao";
 import { MAX_TENTATIVAS, reprocessarArquivoDeWebhooks } from "@/lib/channels/reprocessar-arquivo-de-webhook";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MENSAGEM_QUE_NAO_ENTROU } from "@/lib/event-log/aviso-de-evento-morto";
@@ -151,6 +156,10 @@ const desfechosGravados = () =>
 beforeEach(() => {
   // A sessão `default` é reutilizada entre casos.
   limparMemoriaDeSessoes();
+  limparControleDeIngestao();
+  vi.stubEnv("WAHA_INGESTAO_REPLICA_UNICA", "true");
+  arquivoFalha = false;
+  bloquearDespacho = null;
   ops.length = 0;
   roteiro = [];
   despachos = 0;
@@ -161,7 +170,7 @@ beforeEach(() => {
   vi.spyOn(logger, "warn").mockImplementation(() => undefined);
   vi.spyOn(logger, "error").mockImplementation(() => undefined);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe.each(ROTAS)("rota $nome", ({ chamar }) => {
   it("banco fora por um instante → 503 com Retry-After, e o arquivo fica marcado para reprocessar", async () => {
@@ -209,6 +218,25 @@ const avisosAbertos = () =>
   ops.filter((o) => o.tabela === "agent_inbox_items" && o.op === "insert").map((o) => o.valores);
 
 describe("cron webhook-replay", () => {
+  it("corte de implantacao preserva o acervo anterior", async () => {
+    vi.stubEnv("WAHA_REPLAY_NOT_BEFORE", "2026-11-29T02:30:00Z");
+    try {
+      await replay();
+      const leitura = ops.find((o) => o.tabela === "webhook_events_log" && o.op === "select");
+      expect(leitura?.filtros).toContainEqual(["gte:received_at", "2026-11-29T02:30:00.000Z"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("corte invalido falha fechado sem consultar a fila", async () => {
+    vi.stubEnv("WAHA_REPLAY_NOT_BEFORE", "invalido");
+    try {
+      await expect(replay()).rejects.toThrow("invalid WAHA_REPLAY_NOT_BEFORE");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("só lê linhas `transitoria:` de WAHA em `error`, mais velhas que a espera", async () => {
     await replay();
     const leitura = ops.find((o) => o.tabela === "webhook_events_log" && o.op === "select");
@@ -300,11 +328,79 @@ describe("cron webhook-replay", () => {
     expect(avisosAbertos()).toHaveLength(1);
   });
 
-  it("três falhas seguidas na rodada → para de martelar o banco", async () => {
+  it("primeira falha na rodada → para de martelar o banco", async () => {
     arquivoPendente = [linha("l1", 0), linha("l2", 0), linha("l3", 0), linha("l4", 0), linha("l5", 0)];
     roteiro = ["transitoria", "transitoria", "transitoria", "transitoria", "transitoria"];
     const r = await replay();
-    expect(despachos).toBe(3);
-    expect(r.ainda_falhando).toBe(3);
+    expect(despachos).toBe(1);
+    expect(r.ainda_falhando).toBe(1);
+  });
+});
+
+describe("contenção e arquivo recuperável", () => {
+  it("processa novas mensagens normalmente após falha quando a contenção está desligada", async () => {
+    vi.stubEnv("WAHA_INGESTAO_REPLICA_UNICA", undefined);
+    roteiro = ["transitoria", "ok"];
+    expect((await ROTAS[0].chamar()).status).toBe(503);
+    const segunda = await ROTAS[1].chamar();
+    expect((await segunda.json()).data).toEqual({ accepted: true });
+    expect(despachos).toBe(2);
+  });
+
+  it("não confirma nem ingere mensagem sem arquivo durável", async () => {
+    arquivoFalha = true;
+    const res = await ROTAS[0].chamar();
+    expect(res.status).toBe(503);
+    expect(despachos).toBe(0);
+  });
+
+  it("duas rotas concorrentes: só uma ingere, a outra fica recuperável", async () => {
+    let liberar!: () => void;
+    bloquearDespacho = new Promise<void>((resolve) => { liberar = resolve; });
+    const primeira = ROTAS[0].chamar();
+    try {
+      await vi.waitFor(() => expect(despachos).toBe(1));
+      const segunda = await ROTAS[1].chamar();
+      expect(segunda.status).toBe(200);
+      expect((await segunda.json()).data.deferred).toBe(true);
+      expect(despachos).toBe(1);
+      const arquivos = ops.filter(o => o.tabela === "webhook_events_log" && o.op === "insert");
+      expect(arquivos).toHaveLength(2);
+      expect(arquivos[1]?.valores).toMatchObject({ status: "error", error_message: expect.stringMatching(/^transitoria:/) });
+      // O cron concorrente nao deve sequer ler o lote.
+      expect(await replay()).toEqual({ lidas: 0, processadas: 0, ainda_falhando: 0, desistidas: 0 });
+    } finally {
+      liberar();
+      expect((await primeira).status).toBe(200);
+    }
+    expect(despachos).toBe(1);
+  });
+
+  it("recuo após falha transitória não gasta outro despacho", async () => {
+    let agora = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => agora);
+    roteiro = ["transitoria", "ok"];
+    expect((await ROTAS[0].chamar()).status).toBe(503);
+    const adiado = await ROTAS[1].chamar();
+    expect((await adiado.json()).data.deferred).toBe(true);
+    expect(despachos).toBe(1);
+    agora += RECUO_INGESTAO_MS + 1;
+    expect((await ROTAS[0].chamar()).status).toBe(200);
+    expect(despachos).toBe(2);
+  });
+
+  it("duas rodadas do replay não processam a mesma linha simultaneamente", async () => {
+    arquivoPendente = [linha("l1", 0)];
+    let liberar!: () => void;
+    bloquearDespacho = new Promise<void>((resolve) => { liberar = resolve; });
+    const primeira = replay();
+    try {
+      await vi.waitFor(() => expect(despachos).toBe(1));
+      expect(await replay()).toEqual({ lidas: 0, processadas: 0, ainda_falhando: 0, desistidas: 0 });
+      expect(despachos).toBe(1);
+    } finally {
+      liberar();
+      expect((await primeira).processadas).toBe(1);
+    }
   });
 });
