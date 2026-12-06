@@ -436,6 +436,9 @@ export const AUDIT_ACTIONS = [
   // Rótulo interno do canal (channel_sessions.display_name); nada vai ao
   // provedor. Emitida por app/api/v1/channel-sessions/[id]/name.
   "channel.renamed",
+  // Cor do rótulo do canal (channel_sessions.label_color, #5469). Separada de
+  // `renamed` para a trilha distinguir "mudou o nome" de "mudou a cor".
+  "channel.recolored",
   // Funil de entrada do número (migration 9430): onde a conversa nova daquele
   // número vira negócio. Emitida por app/api/v1/channel-sessions/[id]/entrada.
   "channel.entry_pipeline_changed",

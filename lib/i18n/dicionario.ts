@@ -17568,6 +17568,9 @@ export const DICIONARIO: Traducoes = {
     es: "Revisa la etiqueta, el nombre nuevo y el color.",
   },
   "Cor da etiqueta": { es: "Color de la etiqueta" },
+  // #5469: a cor do rótulo do CANAL (número), não da etiqueta — mesmo seletor,
+  // vocabulário próprio.
+  "Cor do número no rótulo do canal": { es: "Color del número en la etiqueta del canal" },
   "nas listas e nos filtros:": { es: "en las listas y en los filtros:" },
   "Sem cor": { es: "Sin color" },
   "Prévia:": { es: "Vista previa:" },
