@@ -44,16 +44,21 @@ const TIMEOUT_MS = 25_000;
 export const POR_PAGINA = 20;
 const MARCA = "serper:";
 
-/** O conectivo entre nicho e local, no idioma da busca. */
+/**
+ * O conectivo entre nicho e local, no idioma da busca. `Record<Idioma, …>`:
+ * idioma novo no registro sem entrada aqui não compila.
+ */
 const CONECTIVO: Record<Idioma, string> = {
   "pt-BR": "em",
   es: "en",
+  en: "in",
 };
 
 /** O `hl` que a Serper entende para cada idioma da casa. */
 const HL: Record<Idioma, string> = {
   "pt-BR": "pt-br",
   es: "es",
+  en: "en",
 };
 
 interface BuscaCodificada {
