@@ -12,13 +12,20 @@ import { cn } from "@/lib/utils";
  * passou a conversa para a equipe (cliente irritado, pedido de atendente,
  * reclamação) ou alguém a devolveu à fila. Medido numa loja (26/09/2026): a IA
  * passou duas conversas numa manhã e o dono só soube abrindo o Inbox e
- * procurando; pediu para "ver as transferências no menu". Reusa a MESMA
- * contagem das abas do Inbox (sem filtros, a chave do React Query é a mesma).
+ * procurando; pediu para "ver as transferências no menu".
+ *
+ * ─── Um número, uma leitura (#4326, item 2) ─────────────────────────────────
+ *
+ * Ele lê a MESMA régua da aba Fila (`useConversationCounts`, sem filtros), mas
+ * pede só ela: `{ somenteFila: true }` → `?somente=fila`. Sem isso o crachá
+ * pagava, a cada 30 s e em toda tela, as outras cinco contagens, as duas pastas
+ * de histórico e o mapa por setor — 12 consultas ao PostgREST para desenhar um
+ * número (medido em `tests/unit/getuser-do-proxy-nao-faz-carga-fixa.test.ts`).
  */
 export function ContadorDaFila({ compacto }: { compacto: boolean }) {
   const t = useT();
   const { activeOrg } = useAuth();
-  const { data } = useConversationCounts(activeOrg?.orgId ?? null);
+  const { data } = useConversationCounts(activeOrg?.orgId ?? null, {}, { somenteFila: true });
   const esperando = data?.fila ?? data?.unassigned ?? 0;
   if (!esperando) return null;
   const rotulo =

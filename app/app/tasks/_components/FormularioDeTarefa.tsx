@@ -141,11 +141,11 @@ export function FormularioDeTarefa({
   // pai passa: ela muda a cada abertura, então o componente REMONTA e o
   // inicializador roda de novo. Efeito para sincronizar props com estado é
   // render em cascata e uma janela em que a tela mostra a tarefa anterior.
-  const prazo = separaPrazo(tarefa?.due_date);
+  const prazoInicial = separaPrazo(tarefa?.due_date);
   const [titulo, setTitulo] = useState(tarefa?.title ?? "");
   const [descricao, setDescricao] = useState(tarefa?.description ?? "");
-  const [dia, setDia] = useState(tarefa?.due_date ? prazo.dia : (prazoSugerido ?? ""));
-  const [hora, setHora] = useState(tarefa?.due_date ? prazo.hora : "09:00");
+  const [dia, setDia] = useState(tarefa?.due_date ? prazoInicial.dia : (prazoSugerido ?? ""));
+  const [hora, setHora] = useState(prazoInicial.hora);
   const [prioridade, setPrioridade] = useState<PrioridadeDaTarefa>(tarefa?.priority ?? "medium");
   const [situacao, setSituacao] = useState<SituacaoDaTarefa>(tarefa?.status ?? "pending");
   const responsavelInicial = (editando ? tarefa?.assigned_to : responsavelPadrao) ?? NINGUEM;
@@ -158,9 +158,8 @@ export function FormularioDeTarefa({
   // a HORA da série é o campo "Horário" acima: a pessoa já escolheu a hora da
   // tarefa, e pedir a mesma hora outra vez seria um campo a mais para errar.
   const regraDaTarefa = tarefa?.recurrence ?? null;
-  const [repeticao, setRepeticao] = useState<EscolhaDaRepeticao>(
-    regraDaTarefa?.ativa ? periodicidadeDaRegra(regraDaTarefa) : NAO_REPETE,
-  );
+  const repeticaoInicial = regraDaTarefa?.ativa ? periodicidadeDaRegra(regraDaTarefa) : NAO_REPETE;
+  const [repeticao, setRepeticao] = useState<EscolhaDaRepeticao>(repeticaoInicial);
   const [diasDaSerie, setDiasDaSerie] = useState<number[]>(regraDaTarefa?.dias ?? []);
   const [diaDoMes, setDiaDoMes] = useState<number>(regraDaTarefa?.dia_do_mes ?? 1);
 
@@ -192,6 +191,30 @@ export function FormularioDeTarefa({
       return;
     }
 
+    let recurrence: NovaTarefa["recurrence"];
+    if (repeticao === NAO_REPETE) {
+      if (regraDaTarefa?.ativa) recurrence = null;
+    } else {
+      // The deadline input uses the operator's clock. The series stores the
+      // organization's wall hour, which can differ even for the same instant.
+      const horaEscolhida = Number((hora || "09:00").slice(0, 2));
+      const horaMudou = horaEscolhida !== Number(prazoInicial.hora.slice(0, 2));
+      if (
+        repeticao !== repeticaoInicial ||
+        horaMudou ||
+        (repeticao === "semanal" && diasDaSerie.join() !== regraDaTarefa?.dias.join()) ||
+        (repeticao === "mensal" && diaDoMes !== regraDaTarefa?.dia_do_mes)
+      ) {
+        recurrence = {
+          tipo: repeticao,
+          dias: repeticao === "semanal" ? diasDaSerie : [],
+          dia_do_mes: repeticao === "mensal" ? diaDoMes : null,
+          hora: regraDaTarefa?.ativa && !horaMudou ? regraDaTarefa.hora : horaEscolhida,
+          ativa: true,
+        };
+      }
+    }
+
     setSalvando(true);
     setErro(null);
     try {
@@ -201,24 +224,7 @@ export function FormularioDeTarefa({
         due_date: prazo,
         priority: prioridade,
         status: situacao,
-        // `null` DESLIGA a série: a tarefa que repetia para de gerar e as
-        // ocorrências que já nasceram continuam na lista. Na criação, sem
-        // repetição o campo nem viaja — tarefa avulsa é o caso de hoje.
-        ...(repeticao !== NAO_REPETE
-          ? {
-              recurrence: {
-                tipo: repeticao,
-                // Só o campo do tipo escolhido viaja; o outro vai VAZIO para a
-                // regra não ficar ambígua entre "toda semana" e "todo dia 1".
-                dias: repeticao === "semanal" ? diasDaSerie : [],
-                dia_do_mes: repeticao === "mensal" ? diaDoMes : null,
-                hora: Number((hora || "09:00").slice(0, 2)),
-                ativa: true,
-              },
-            }
-          : editando && regraDaTarefa
-            ? { recurrence: null }
-            : {}),
+        ...(recurrence !== undefined ? { recurrence } : {}),
         lead_id: tarefa?.lead_id ?? leadId ?? null,
         contact_id: tarefa?.contact_id ?? contactId ?? null,
         // A demanda só viaja em CRIAÇÃO. Ao editar uma tarefa existente,

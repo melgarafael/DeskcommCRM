@@ -157,14 +157,22 @@ export const MOTIVO_LEGIVEL: Record<string, string> = {
   evento_de_teste:
     "Evento recebido em modo de teste. Desative o teste antes de reportar conversões reais.",
   sem_valor:
-    "A venda fechou sem valor preenchido. A Meta exige valor e moeda em uma compra — preencha o valor do negócio e use o botão de reprocessamento. No Google, você também pode escolher enviar a venda sem valor em \"Valor do negócio\".",
+    'A venda fechou sem valor preenchido. A Meta exige valor e moeda em uma compra — preencha o valor do negócio e use o botão de reprocessamento. No Google, você também pode escolher enviar a venda sem valor em "Valor do negócio".',
   sem_conexao:
     "Nenhuma conta de anúncios conectada nesta organização. Preencha o formulário acima.",
   conta_google_do_clique_ausente:
     "O clique não tem um ID de conta do Google Ads válido. Confira o parâmetro google_customer_id no link de rastreamento.",
   conta_google_do_clique_divergente:
-    "O clique pertence a outra conta do Google Ads. A conversão desta etapa não foi enviada.",
+    "O clique pertence a outra conta do Google Ads. A conversão não foi enviada a este destino.",
+  origem_google_do_negocio_ausente:
+    "Não foi possível ligar esta venda ao clique que originou o negócio. Confira a origem no negócio e o rastreamento; com vários destinos, a origem do contato não é usada como substituta.",
+  destino_google_venda_pausado:
+    "O destino de venda da conta deste clique está pausado. Confira Vendas por conta do Google Ads; a venda não é encaminhada a outra conta.",
+  anterior_a_configuracao:
+    "O evento ocorreu antes da configuração ou reativação deste destino. Não foi enviado automaticamente; confira a origem antes de solicitar reprocessamento.",
   evento_fora_do_canal: `Este evento de etapa não sai pelo canal da conversa. Para esta etapa, escolha ${EVENTOS_QUE_O_CANAL_REPASSA}, ou configure a conexão direta da Meta no formulário acima.`,
+  identificadores_exigidos_ausentes:
+    "A etapa exige identificadores que este evento não leva. Complete o contato ou reduza o mínimo exigido na regra da etapa; o evento não foi enviado.",
   conexao_desabilitada: "A conexão existe mas está desligada. Ligue o envio no formulário acima.",
   credencial_incompleta:
     "Falta o identificador do destino ou o token. Complete o formulário acima.",

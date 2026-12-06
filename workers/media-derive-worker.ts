@@ -24,6 +24,7 @@ import {
 import { normalizarChaveDeOrcamento } from "@/lib/agent-engine/edge/llm/orcamento";
 import { chaveDeOrcamentoDaInstalacao } from "@/lib/instalacao/comportamento";
 import {
+  LlmNotConfiguredError,
   resolveOrgLlmConfig,
   type LlmEdgeConfig,
   type OrgLlmConfig,
@@ -119,6 +120,12 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
 
   const msg = data as MessageRow | null;
   if (!msg) return { consumer_key, status: "skipped", detail: "no media" };
+
+  // O aviso da Central diz "o cliente enviou" e "o agente responde avisando":
+  // nenhuma das duas vale para a mídia que NÓS enviamos (áudio da equipe, #5585).
+  // A falha dela fica no status da linha; a do cliente segue abrindo o aviso.
+  const avisar: typeof avisarMidiaNaoLida =
+    msg.direction === "outbound" ? async () => {} : avisarMidiaNaoLida;
 
   // Desistir DE PROPÓSITO grava `skipped` (terminal em DERIVACAO_TERMINADA).
   // Sem a marca, a linha ficava com status null para sempre e o drain do turno,
@@ -327,7 +334,33 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     }
 
     if (!llm) {
-      llm = await resolveOrgLlmConfig(derivePool(), llmCfg, row.organization_id);
+      try {
+        llm = await resolveOrgLlmConfig(derivePool(), llmCfg, row.organization_id);
+        // ⚠️ O ENDEREÇO DA CREDENCIAL DA ORGANIZAÇÃO TAMBÉM VAI PARA A
+        // DERIVAÇÃO (#5523, item 3 do mantenedor). Antes, `baseUrlDaVisao` só
+        // era preenchida pelo binding de `visao_de_imagem`: uma empresa em
+        // provedor personalizado, com o endpoint na PRÓPRIA credencial e sem
+        // binding de visão, mandava a imagem para o endpoint DEFAULT do
+        // provedor — o factory caía no endereço genérico e a leitura falhava
+        // num gateway que estava correto. `resolveOrgLlmConfig` já devolve a
+        // `base_url` da credencial `custom` (`OrgLlmConfig.baseUrl`); só
+        // faltava entregá-la a quem monta a chamada.
+        baseUrlDaVisao = llm.baseUrl;
+      } catch (err) {
+        // Só a FALTA de credencial deixa áudio e vídeo seguirem com `llm`
+        // nulo: o serviço de transcrição da instalação (degrau 1) não precisa
+        // de chave de IA. Erro passageiro (banco fora, org inexistente) sobe e
+        // vira nova tentativa, como antes.
+        if (!(err instanceof LlmNotConfiguredError) || (msg.type !== "audio" && msg.type !== "video")) {
+          throw err;
+        }
+        logger.warn("[media-derive] org sem credencial LLM utilizavel, mas midia e audio/video; prosseguindo para escada de transcricao", {
+          organization_id: row.organization_id,
+          media_type: msg.type,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        llm = null;
+      }
     }
 
     // ─── DE QUEM É O OUVIDO: a escada, não a árvore de if (#2171) ──────────
@@ -365,7 +398,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     // Thunk, não valor: a credencial OpenAI só é LIDA se o serviço de
     // transcrição da instalação (degrau 1) não valer.
     const chaveOpenai = async (): Promise<string | null> => {
-      if (llm.provider === "openai") return llm.apiKey;
+      if (llm?.provider === "openai") return llm.apiKey;
       try {
         const oa = await resolveOrgLlmConfig(derivePool(), llmCfg, row.organization_id, {
           provider: "openai",
@@ -425,7 +458,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     // é terminal e com causa: `failed` + motivo, que é o item 2 da #2171.
     if (msg.type === "audio" && !decisao.transcriber) {
       await markFailed(decisao.motivo);
-      await avisarMidiaNaoLida(
+      await avisar(
         msg.organization_id,
         rotuloDoTipo,
         decisao.motivo,
@@ -456,11 +489,11 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     // escolheu a chave. Até aqui ela era deduzida comparando o plaintext com as
     // chaves do `.env` — uma segunda cópia da escada, que o chat não tinha e que
     // divergiria no primeiro degrau novo.
-    const chaveEhDaInstalacao = llm.origemDaChave === "chave_da_instalacao";
+    const chaveEhDaInstalacao = llm?.origemDaChave === "chave_da_instalacao";
 
     // O 5º argumento é a `base_url` do binding: o factory precisa dela para não
     // cair no endpoint padrão do provedor (ver o comentário lá em cima).
-    const deps = buildDeriveDeps(llm, decisao, row.organization_id, admin, baseUrlDaVisao, chaveEhDaInstalacao, origemDoModelo);
+    const deps = buildDeriveDeps(llm, decisao, row.organization_id, admin, baseUrlDaVisao, chaveEhDaInstalacao, origemDoModelo, avisar);
 
     const text = await deriveMediaText(msg.type, buffer, msg.media_mime ?? "application/octet-stream", deps);
 
@@ -474,7 +507,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       const motivo =
         `o modelo devolveu a transcrição do áudio vazia (${decisao.origem}: ${decisao.motivo})`;
       await markFailed(motivo);
-      await avisarMidiaNaoLida(
+      await avisar(
         msg.organization_id,
         rotuloDoTipo,
         {
@@ -561,7 +594,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       } catch {
         return { consumer_key, status: "error", detail: "failed_status_update_failed" };
       }
-      await avisarMidiaNaoLida(
+      await avisar(
         msg.organization_id, rotuloDoTipo, motivo,
         "Envie um áudio menor, de até 25 MB, para que o conteúdo possa ser transcrito.",
       );
@@ -636,7 +669,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       // "chave errada" de "modelo que sua conta não assina" — duas ações
       // diferentes para quem opera. Mas entra no FIM, como detalhe técnico:
       // é inglês de API, e quem lê a Central não programa.
-      await avisarMidiaNaoLida(
+      await avisar(
         msg.organization_id,
         rotuloDoTipo,
         "a leitura deu erro em todas as tentativas, ao abrir o arquivo ou ao chamar o provedor de IA",
@@ -690,7 +723,22 @@ async function lerBindingDoPonto(
 }
 
 function buildDeriveDeps(
-  llm: Pick<OrgLlmConfig, "provider" | "apiKey" | "defaultModel" | "orcamento" | "orcamentoIndisponivelPorque" | "origemDaChave" | "params">,
+  llm:
+    | Pick<
+        OrgLlmConfig,
+        | "provider"
+        | "apiKey"
+        | "defaultModel"
+        | "orcamento"
+        | "orcamentoIndisponivelPorque"
+        | "origemDaChave"
+        | "params"
+        // A marca de visão da ORGANIZAÇÃO (#5523) desce até a derivação por
+        // aqui: é ela que responde por `custom`, e o worker não tem outra
+        // fonte (o catálogo é da instalação).
+        | "visionModels"
+      >
+    | null,
   decisao: DecisaoDeTranscricao,
   orgId: string,
   admin: ReturnType<typeof createAdminClient>,
@@ -701,6 +749,7 @@ function buildDeriveDeps(
   // De onde veio o MODELO (issue #2377): o log da recusa de par precisa dizer
   // se veio do binding do ponto ou do padrao da organizacao.
   origemDoModelo = "padrao",
+  avisar: typeof avisarMidiaNaoLida = avisarMidiaNaoLida,
 ): DeriveDeps {
   const registry = createDefaultRegistry();
   // Thunk, não consulta: nada vai ao banco até a visão ser de fato perguntada,
@@ -715,6 +764,7 @@ function buildDeriveDeps(
   // torna o helper uma armadilha que só aparece no CI. O que precisava ser único
   // é a REGRA, e ela é: `visaoEmVigor` decide, aqui e em `media-parts.ts`.
   const catalogo = async (): Promise<boolean | null> => {
+    if (!llm) return null;
     const { data } = await admin
       .from("ai_models")
       .select("supports_vision")
@@ -739,6 +789,7 @@ function buildDeriveDeps(
     model: string;
     origem: string;
   }): Promise<boolean> => {
+    if (!llm) return false;
     try {
       await aplicarOrcamento({
         db: derivePool(),
@@ -759,7 +810,7 @@ function buildDeriveDeps(
       return false;
     } catch (err) {
       if (!(err instanceof LlmBudgetExceededError)) throw err;
-      await avisarMidiaNaoLida(
+      await avisar(
         orgId,
         d.tipo,
         {
@@ -775,15 +826,29 @@ function buildDeriveDeps(
     }
   };
   const describeImage: DeriveDeps["describeImage"] = async (buffer, mime) => {
+    // Sem credencial só chega aqui o quadro de um VÍDEO (imagem sem chave
+    // para antes, no resolvedor): vazio tira o quadro do texto e fica a
+    // transcrição, em vez de N marcadores de "não consegui interpretar".
+    if (!llm) return "";
     // ⚠️ A resposta é resolvida AQUI, não na montagem das deps, porque num
     // roteador ela depende do catálogo e a consulta é assíncrona. Antes disto
     // a pergunta ia direto ao registro, que num roteador responde pelo prefixo
     // do fabricante: `openai/gpt-3.5-turbo` era dado como capaz de ver, a
     // chamada de visão saía e o aviso ao operador nunca abria.
+    // A MARCA DA ORGANIZAÇÃO (#5523): no provedor de endpoint próprio a
+    // resposta não está no catálogo da instalação — cada empresa aponta o
+    // próprio gateway, e a marca mora em `settings.llm.vision_models`. Ela já
+    // vem no config resolvido, sem query nova. Lista vazia = "não sei": o
+    // aviso abaixo não pode afirmar "não enxerga" o que ninguém declarou.
+    // `?? []`: config montada à mão (testes, chamador antigo) não traz o campo.
+    const marcasDaVisao = llm.visionModels ?? [];
+    const modeloDaChamada = llm.defaultModel ?? "";
     const visao = await visaoEmVigor({
       provider: llm.provider,
-      modelId: llm.defaultModel ?? "",
+      modelId: modeloDaChamada,
       catalogo,
+      marcaDaOrganizacao: async () =>
+        marcasDaVisao.length === 0 ? null : marcasDaVisao.includes(modeloDaChamada),
     });
     const visionCapable = visao.enxerga;
     // ─── Falha VISÍVEL, não string vazia ────────────────────────────────────
@@ -806,12 +871,22 @@ function buildDeriveDeps(
       const modeloDaVisao = llm.defaultModel ?? { traduzivel: "configurado" };
       const motivo: FraseDoAviso = visao.sabemos
         ? { chave: "o modelo {modelo} não enxerga imagens", valores: { modelo: modeloDaVisao } }
-        : {
-            chave:
-              "não sei se o modelo {modelo} enxerga imagens, então não arrisquei enviar a foto — escolha um modelo do catálogo em Agente de IA → Provedores",
-            valores: { modelo: modeloDaVisao },
-          };
-      await avisarMidiaNaoLida(orgId, "imagem", motivo);
+        : llm.provider === "custom"
+          ? {
+              // No gateway próprio não existe "modelo do catálogo" para escolher:
+              // a capacidade é a marca da organização, e o caminho é o
+              // interruptor. Mandar a pessoa ao catálogo aqui era mandá-la a um
+              // lugar onde o modelo dela nunca vai aparecer (#5523).
+              chave:
+                "não sei se o modelo {modelo} enxerga imagens no provedor personalizado, então não arrisquei enviar a foto — ligue \"Este modelo enxerga imagens\" em Agente de IA → Provedores",
+              valores: { modelo: modeloDaVisao },
+            }
+          : {
+              chave:
+                "não sei se o modelo {modelo} enxerga imagens, então não arrisquei enviar a foto — escolha um modelo do catálogo em Agente de IA → Provedores",
+              valores: { modelo: modeloDaVisao },
+            };
+      await avisar(orgId, "imagem", motivo);
       return MARCADOR_NAO_LIDA;
     }
     // O endereço é escolhido por quem administra a instalação (o campo de
@@ -824,7 +899,7 @@ function buildDeriveDeps(
     // ANTES da checagem de destino, porque aqui nem o endereço mais público do
     // mundo torna a saída aceitável — o que está errado é de quem é a chave.
     if (baseUrlDaVisao && chaveEhDaInstalacao) {
-      await avisarMidiaNaoLida(
+      await avisar(
         orgId,
         "imagem",
         "o endereço de IA configurado para esta empresa só é usado com a credencial dela: cadastre a chave da empresa em Agente de IA e Provedores, ou tire o endereço próprio para voltar ao provedor padrão da instalação",
@@ -834,7 +909,7 @@ function buildDeriveDeps(
     if (baseUrlDaVisao) {
       const recusa = await motivoDaRecusaDeDestino(baseUrlDaVisao, "organizacao");
       if (recusa) {
-        await avisarMidiaNaoLida(
+        await avisar(
           orgId,
           "imagem",
           "o endereço configurado para a visão não foi aceito como destino, então não enviei a imagem nem a chave para lá — confira o endereço do provedor em Agente de IA e Provedores; endereço escolhido pela empresa não pode apontar para a rede interna do servidor",
@@ -846,7 +921,7 @@ function buildDeriveDeps(
     }
     const factory = registry[llm.provider];
     if (!factory) {
-      await avisarMidiaNaoLida(orgId, "imagem", {
+      await avisar(orgId, "imagem", {
         chave: "o provedor {provedor} não está disponível nesta instalação",
         valores: { provedor: llm.provider },
       });
@@ -870,7 +945,7 @@ function buildDeriveDeps(
         origem_da_configuracao: origemDoModelo,
         motivo: parDaVisao.motivo,
       });
-      await avisarMidiaNaoLida(orgId, "imagem", parDaVisao.motivo);
+      await avisar(orgId, "imagem", parDaVisao.motivo);
       return MARCADOR_NAO_LIDA;
     }
     const modelo = llm.defaultModel ?? "";
@@ -957,7 +1032,7 @@ function buildDeriveDeps(
       // como se ele não existisse. O aviso é o que dá ao operador a chance
       // de cadastrar a chave — sem ele, o sintoma é indistinguível de "o
       // agente é ruim".
-      await avisarMidiaNaoLida(orgId, "áudio", "falta uma chave da OpenAI para transcrever");
+      await avisar(orgId, "áudio", "falta uma chave da OpenAI para transcrever");
       return MARCADOR_NAO_LIDA;
     },
   };
@@ -973,7 +1048,7 @@ function buildDeriveDeps(
         ? await motivoDaRecusaDeDestino(enderecoDoServico, "instalacao")
         : null;
       if (recusa) {
-        await avisarMidiaNaoLida(
+        await avisar(
           orgId,
           "áudio",
           "o endereço configurado para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira TRANSCRIPTION_BASE_URL; se o serviço roda na rede interna, quem administra a instalação libera o endereço em Administração › Destinos internos",

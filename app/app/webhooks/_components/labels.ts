@@ -25,7 +25,9 @@ export type ActionType =
   // #2642 — o único destino que não é o lead: a EQUIPE.
   | "notify_team"
   // #3881 — a automação escolhe a FILA da conversa (módulo `setores`).
-  | "define_sector";
+  | "define_sector"
+  // #5619 — arquiva a conversa do contato (o funil não é tocado).
+  | "archive_conversation";
 
 export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "lead.created": "Quando entrar um contato novo (webhook)",
@@ -111,6 +113,8 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   // #3881 — a frase diz o que muda na operação (a conversa passa a ser
   // distribuída para quem atende aquele setor) e não fala em "sector_id".
   define_sector: "Definir o setor da conversa",
+  // #5619 — a frase diz o GESTO e o alcance: arquiva a conversa, não o card.
+  archive_conversation: "Arquivar a conversa do cliente (o negócio não muda de etapa)",
 };
 
 /**

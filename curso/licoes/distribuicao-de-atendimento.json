@@ -221,7 +221,7 @@
         {
           "id": "p2",
           "titulo": "Ligar o rodízio",
-          "texto": "Clique em \"Rodízio automático entre os atendentes\". Cada cliente novo vai para quem está há mais tempo sem receber, só entre os atendentes disponíveis, dentro do horário e com espaço na capacidade. Ao marcar, aparecem dois campos. \"Tentativas antes de desistir\" diz quantas vezes o sistema tenta de novo quando não há ninguém disponível. \"Espera entre tentativas (segundos)\" diz o intervalo entre uma tentativa e outra. Quando as tentativas acabam, a conversa fica na fila, aparece um aviso em \"Alertas\" e o sistema continua tentando, mais devagar, a cada 15 minutos.",
+          "texto": "Clique em \"Rodízio automático entre os atendentes\". Cada cliente novo vai para quem está há mais tempo sem receber, só entre os atendentes disponíveis, dentro do horário e com espaço na capacidade. Ao marcar, aparecem dois campos. \"Tentativas antes de desistir\" diz quantas vezes o sistema tenta de novo quando não há ninguém disponível. \"Espera entre tentativas (segundos)\" diz o intervalo entre uma tentativa e outra. Quando as tentativas acabam, a conversa fica na fila esperando alguém e aparece um aviso em \"Alertas\". Ela volta a ser distribuída sozinha quando o cliente escreve de novo, quando alguém fica disponível ou quando a jornada de atendimento abre.",
           "dica": "Ninguém começa disponível. Antes de ligar o rodízio, abra \"Equipe\", aba \"Atendimento\", e marque \"Disponível\" para quem vai receber clientes. Sem isso, ninguém recebe nada.",
           "antes": [
             {

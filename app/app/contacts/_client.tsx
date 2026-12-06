@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+
 import { useT } from "@/hooks/i18n/useT";
 import { Plus, DownloadSimple, MagnifyingGlass, UploadSimple, UsersThree, ArrowsClockwise } from "@/lib/ui/icons";
 import { Input } from "@/components/ui/input";
@@ -66,6 +68,7 @@ export function ContactsListClient() {
   // a lista de um — o que faz "nenhuma escolha" e "vip escolhida" passarem pelo
   // mesmo caminho, e impede a segunda forma de nascer daqui.
   const [tags, setTags] = useState<string[]>([]);
+  const [opcoesDaSelecao, setOpcoesDaSelecao] = useState<string[]>([]);
   const [tagMode, setTagMode] = useState<ModoDeEtiqueta | undefined>(undefined);
   const [source, setSource] = useState<string | undefined>(undefined);
   // Só pessoais (spec 21, etapa 15 — filtro "Pessoais"): ligado lista SÓ
@@ -130,9 +133,15 @@ export function ContactsListClient() {
     [q.data],
   );
 
-  const tagOptions = useMemo(() => {
-    const set = new Set<string>();
+  const tagsDosContatos = useMemo(() => {
+    // The first tag can hide every contact carrying the second tag in an OR filter.
+    const set = new Set(opcoesDaSelecao);
     for (const c of allContacts) for (const tag of c.tags) set.add(tag);
+    return Array.from(set);
+  }, [allContacts, opcoesDaSelecao]);
+
+  const tagOptions = useMemo(() => {
+    const set = new Set([...tagsDosContatos, ...tags]);
     // `cliente` na lista mesmo que nenhum contato da página carregada a tenha —
     // COM A REGRA LIGADA. As demais opções saem do que já foi paginado — o que
     // basta para etiqueta que a equipe criou e usa em bloco, e falha justamente
@@ -142,7 +151,7 @@ export function ContactsListClient() {
     // roda; quem já tem a etiqueta continua aparecendo pela linha de cima.
     if (clientesLigado) set.add(TAG_DE_CLIENTE);
     return Array.from(set).sort();
-  }, [allContacts, clientesLigado]);
+  }, [tagsDosContatos, tags, clientesLigado]);
 
   const handleSort = useCallback(
     (column: ContactOrderBy) => {
@@ -183,6 +192,47 @@ export function ContactsListClient() {
     },
     [search, tags, tagMode, source, soPessoais, orderBy, orderDir],
   );
+
+  /**
+   * Salvar na agenda do celular os contatos MARCADOS (#5011).
+   *
+   * `POST` com os ids no corpo, e não um link com filtros como o export: a
+   * seleção passa de 30 UUIDs e não cabe numa URL. A resposta é o `.vcf`, que
+   * vira download pelo mesmo gesto do export — o celular, ao abrir o arquivo,
+   * oferece salvar na agenda com o nome que o CRM deu ao contato.
+   */
+  const salvarNaAgendaDoCelular = useCallback(async () => {
+    const ids = Array.from(selecao.selecionados);
+    if (ids.length === 0) return;
+    const falhou = t("Não foi possível preparar os contatos para a agenda do celular.");
+    try {
+      const resposta = await fetch("/api/v1/contacts/para-a-agenda-do-celular", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!resposta.ok) {
+        const corpo = (await resposta.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
+        toast.error(corpo?.error?.message ?? falhou);
+        return;
+      }
+      const arquivo = await resposta.blob();
+      const disposicao = resposta.headers.get("Content-Disposition") ?? "";
+      const nome = /filename="([^"]+)"/.exec(disposicao)?.[1] ?? "contatos.vcf";
+      const url = URL.createObjectURL(arquivo);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error(falhou);
+    }
+  }, [selecao.selecionados, t]);
 
   return (
     <div className="space-y-4 md:p-6">
@@ -298,6 +348,7 @@ export function ContactsListClient() {
             <DropdownMenuItem
               onClick={() => {
                 setTags([]);
+                setOpcoesDaSelecao([]);
                 setTagMode(undefined);
               }}
             >
@@ -333,6 +384,7 @@ export function ContactsListClient() {
                     ? tags.filter((et) => et !== tagOption)
                     : [...tags, tagOption];
                   setTags(proximas);
+                  setOpcoesDaSelecao(proximas.length > 0 ? tagsDosContatos : []);
                   // O modo so faz sentido com DUAS: com uma so ele nao muda o
                   // resultado, e o `&modo=ou` na URL seria ruido.
                   setTagMode(proximas.length > 1 ? tagMode : undefined);
@@ -399,6 +451,7 @@ export function ContactsListClient() {
               setSearchInput("");
               setSearch("");
               setTags([]);
+              setOpcoesDaSelecao([]);
               setTagMode(undefined);
               setSource(undefined);
               setSoPessoais(false);
@@ -422,6 +475,8 @@ export function ContactsListClient() {
               : undefined
           }
           onPreencherCampo={(chave, valor) => rodarLote({ action: "custom-field", chave, valor })}
+          // O lote é export (até 500 por clique): mesmo piso de "Exportar".
+          onSalvarNaAgenda={podeExportar ? () => void salvarNaAgendaDoCelular() : undefined}
           onLimpar={selecao.limpar}
         />
       )}

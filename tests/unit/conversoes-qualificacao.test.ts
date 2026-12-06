@@ -135,7 +135,9 @@ beforeEach(() => {
           return q;
         },
         limit: () =>
-          tabela === "google_ads_reporting_accounts" || tabela === "google_ads_conversion_rules"
+          tabela === "google_ads_reporting_accounts" ||
+          tabela === "google_ads_conversion_rules" ||
+          tabela === "google_ads_purchase_destinations"
             ? q
             : { data: tabela === "crm_lead_links" ? links : [], error: null },
         then: (resolve: (v: unknown) => unknown) =>
@@ -145,6 +147,7 @@ beforeEach(() => {
           }).then(resolve),
         maybeSingle: async () => {
           if (erroLeitura) return { data: null, error: { message: "offline" } };
+          if (tabela === "google_ads_purchase_destinations") return { data: null, error: null };
           if (tabela === "google_ads_reporting_accounts") {
             if (erroLeituraContas) return { data: null, error: { message: "offline" } };
             const data = contasDeRelatorio.find(
@@ -714,6 +717,26 @@ describe("qualificação por etapa", () => {
         }),
       }),
       expect.anything(),
+    );
+  });
+
+  it("a nova tentativa da mesma mudança de etapa leva a escolha da regra (#5391)", async () => {
+    // O primeiro envio falha de passagem; a mesma `lead.stage_changed` roda de
+    // novo e cai no ramo de registro existente. A escolha vem da regra de
+    // agora — sem ela a nova tentativa sairia com o padrão.
+    config = { ...config!, identificadores: ["ph", "em"] };
+    mocks.enviar.mockResolvedValueOnce({ tipo: "transitorio", detalhe: "rede" });
+    expect(await conversaoDeQualificacaoHandler.handle(row)).toMatchObject({ status: "retry" });
+    expect(mocks.enviar).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ identificadores: ["ph", "em"] }),
+    );
+
+    expect(await conversaoDeQualificacaoHandler.handle(row)).toMatchObject({ status: "ok" });
+    expect(mocks.enviar).toHaveBeenCalledTimes(2);
+    expect(mocks.enviar).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ identificadores: ["ph", "em"] }),
     );
   });
 
