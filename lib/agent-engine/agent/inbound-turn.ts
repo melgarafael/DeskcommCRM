@@ -392,7 +392,7 @@ import { fatosDaOrganizacao } from './fatos-da-organizacao';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import { blocoDoFeriado, ehFeriadoNacionalNoFuso, lerFeriadoDoTurno } from './feriado-nacional';
-import { blocosNoIdioma, diretivaDeIdioma, ferramentasNoIdioma } from './idioma-do-turno';
+import { blocosNoIdioma, conjuncaoDeFerramentas, diretivaDeIdioma, falaDoMotor, ferramentasNoIdioma } from './idioma-do-turno';
 import type { Idioma } from './idioma-do-turno';
 import { renderAgora } from '@/lib/tempo/agora';
 import { decidirElegibilidadeDaConversa } from '@/lib/ai/elegibilidade/consulta-pg';
@@ -1373,7 +1373,7 @@ export const AUTORIA_SYSTEM_BLOCK =
  * pra essas outras decisões (aprovar desconto, exceção de política etc.),
  * porque este parágrafo só fala de checar/marcar horário.
  */
-function agendaSystemBlock(toolIds: readonly string[]): string {
+function agendaSystemBlock(toolIds: readonly string[], idioma: Idioma = 'pt-BR'): string {
   // ⚠️ Os nomes de ferramenta deste bloco saem TODOS da lista do PRÓPRIO agente —
   // nenhum vem escrito à mão. Desde a #831 as combinações são muitas (quem tem só a
   // conjunta, quem tem só a avulsa, quem tem as duas, com ou sem a consulta e a
@@ -1386,61 +1386,79 @@ function agendaSystemBlock(toolIds: readonly string[]): string {
   const tem = (nome: string): boolean => toolIds.includes(nome);
   const marcar = nomesDasFerramentas(
     ['crm_book_appointment', 'crm_find_and_book_appointment'].filter(tem),
+    // A conjunção ("ou"/"o") muda com o idioma; os nomes de ferramenta não.
+    conjuncaoDeFerramentas(idioma),
   );
   const remarcacao = tem('crm_reschedule_appointment')
-    ? ' (ou `crm_reschedule_appointment`, para remarcação)'
+    ? falaDoMotor(' (ou `crm_reschedule_appointment`, para remarcação)', idioma)
     : '';
 
   return (
-    '## Agenda — nunca confirme sem checar\n' +
-    'Você só pode dizer a um lead que um horário/consulta/visita está confirmado DEPOIS de chamar ' +
-    `${marcar}${remarcacao} e ver o retorno confirmando o ` +
-    'sucesso. Isso vale mesmo quando o lead já aceitou um horário que você ofereceu — aceite verbal não é ' +
-    'reserva. NUNCA diga "confirmado", "está marcado" ou equivalente baseado só no histórico da conversa. ' +
-    // ⚠️ A ressalva é obrigatória: sem ela este parágrafo ENSINA o erro. Num tipo
-    // que exige aprovação, marcar devolve `aguarda_confirmacao: true` e o
-    // compromisso nasce `pending` — dizer "confirmado" ali é afirmar o que
-    // ninguém aprovou, e o cliente aparece num horário que pode ser recusado.
-    '⚠️ EXCEÇÃO: se o retorno trouxer `aguarda_confirmacao: true`, o horário foi apenas RESERVADO e ' +
-    'ainda depende de alguém da equipe aprovar. Nesse caso NÃO diga que está confirmado: diga que ' +
-    'separou o horário e que a equipe confirma. ' +
-    'Se ainda não chamou a ferramenta neste turno, chame antes de responder; se a chamada falhar ou você não ' +
-    'tiver certeza do resultado, diga que vai verificar e NÃO afirme que está confirmado.\n' +
-    // Sem a ferramenta que só CONSULTA, este parágrafo não tem o que mandar
-    // chamar: mandar chamar uma que MARCA seria mandar reservar um horário que o
-    // lead só mencionou. Quem tem a conjunta recebe o parágrafo dela, abaixo, e o
-    // gate de agenda continua armado para os dois.
+    falaDoMotor(
+      '## Agenda — nunca confirme sem checar\nVocê só pode dizer a um lead que um horário/consulta/visita está confirmado DEPOIS de chamar ',
+      idioma,
+    ) +
+    `${marcar}${remarcacao}` +
+    falaDoMotor(
+      ' e ver o retorno confirmando o sucesso. Isso vale mesmo quando o lead já aceitou um horário que você ofereceu — aceite verbal não é reserva. NUNCA diga "confirmado", "está marcado" ou equivalente baseado só no histórico da conversa. ' +
+        // ⚠️ A ressalva é obrigatória: sem ela este parágrafo ENSINA o erro. Num tipo
+        // que exige aprovação, marcar devolve `aguarda_confirmacao: true` e o
+        // compromisso nasce `pending` — dizer "confirmado" ali é afirmar o que
+        // ninguém aprovou, e o cliente aparece num horário que pode ser recusado.
+        '⚠️ EXCEÇÃO: se o retorno trouxer `aguarda_confirmacao: true`, o horário foi apenas RESERVADO e ' +
+        'ainda depende de alguém da equipe aprovar. Nesse caso NÃO diga que está confirmado: diga que ' +
+        'separou o horário e que a equipe confirma. ' +
+        'Se ainda não chamou a ferramenta neste turno, chame antes de responder; se a chamada falhar ou você não ' +
+        'tiver certeza do resultado, diga que vai verificar e NÃO afirme que está confirmado.\n',
+      idioma,
+    ) +
     (tem('crm_find_free_slots')
-      ? 'Isso NÃO é desculpa para procrastinar: se o lead mencionou (agora ou em qualquer mensagem anterior da ' +
-        'conversa) um dia/horário específico que ainda não foi checado, chame `crm_find_free_slots` ' +
-        'NESTE turno antes de responder — não repita "vou verificar/confirmar e te aviso" sem ter chamado a ' +
-        'ferramenta. Um "vou verificar" só é aceitável na MESMA resposta em que você já chamou a ferramenta e ' +
-        'ela falhou ou não trouxe resultado; nunca como substituto de chamar.\n'
+      ? falaDoMotor(
+          // Sem a ferramenta que só CONSULTA, este parágrafo não tem o que mandar
+          // chamar: mandar chamar uma que MARCA seria mandar reservar um horário que o
+          // lead só mencionou. Quem tem a conjunta recebe o parágrafo dela, abaixo, e o
+          // gate de agenda continua armado para os dois.
+          'Isso NÃO é desculpa para procrastinar: se o lead mencionou (agora ou em qualquer mensagem anterior da ' +
+            'conversa) um dia/horário específico que ainda não foi checado, chame `crm_find_free_slots` ' +
+            'NESTE turno antes de responder — não repita "vou verificar/confirmar e te aviso" sem ter chamado a ' +
+            'ferramenta. Um "vou verificar" só é aceitável na MESMA resposta em que você já chamou a ferramenta e ' +
+            'ela falhou ou não trouxe resultado; nunca como substituto de chamar.\n',
+          idioma,
+        )
       : '') +
     // Preservar o `inicio` é o contrato de `crm_book_appointment` (`starts_at`). A
     // conjunta recebe dia e hora, não o instante — o parágrafo não se aplica a ela.
     (tem('crm_find_free_slots') && tem('crm_book_appointment')
-      ? 'Se o lead escolheu um horário que VOCÊ já ofereceu nesta conversa com `crm_find_free_slots`, ele já ' +
-        'foi checado: preserve o `inicio` que a ferramenta devolveu e chame `crm_book_appointment` ' +
-        'diretamente. ' +
-        'NÃO consulte de novo montando datas/horas em UTC; só consulte outra vez se a reserva recusar o horário.\n'
+      ? falaDoMotor(
+          'Se o lead escolheu um horário que VOCÊ já ofereceu nesta conversa com `crm_find_free_slots`, ele já ' +
+            'foi checado: preserve o `inicio` que a ferramenta devolveu e chame `crm_book_appointment` ' +
+            'diretamente. ' +
+            'NÃO consulte de novo montando datas/horas em UTC; só consulte outra vez se a reserva recusar o horário.\n',
+          idioma,
+        )
       : '') +
     // Issue #831: consultar e encerrar o turno é o meio-caminho que deixa o lead sem
     // agendamento. Quando a ferramenta conjunta existe, ela é o caminho PREFERIDO —
     // confirmar o horário e gravar deixa de ser decisão de duas etapas do modelo.
     (tem('crm_find_and_book_appointment')
-      ? 'Se o lead já disse DIA e HORA, use `crm_find_and_book_appointment`: ela ' +
-        'confere a disponibilidade e grava o compromisso na MESMA chamada. Ela é o caminho preferido nesse caso ' +
-        '— não consulte e pare por aí, deixando o lead sem horário marcado. Se o horário ' +
-        'pedido não estiver livre, ela devolve os horários do dia; ofereça um deles ao lead.\n'
+      ? falaDoMotor(
+          'Se o lead já disse DIA e HORA, use `crm_find_and_book_appointment`: ela ' +
+            'confere a disponibilidade e grava o compromisso na MESMA chamada. Ela é o caminho preferido nesse caso ' +
+            '— não consulte e pare por aí, deixando o lead sem horário marcado. Se o horário ' +
+            'pedido não estiver livre, ela devolve os horários do dia; ofereça um deles ao lead.\n',
+          idioma,
+        )
       : '') +
-    'Checar e marcar horário com as ferramentas de agenda está SEMPRE dentro da sua ' +
-    'autonomia quando essas ferramentas estão disponíveis para você — mesmo que as instruções da empresa ' +
-    'peçam para encaminhar decisões fora da sua autonomia a um gerente/responsável nomeado (ex.: "fale com o ' +
-    'Fulano"). Isso vale para OUTRAS decisões (desconto, exceção de política, algo que a ferramenta não ' +
-    'cobre) — nunca para simplesmente consultar ou marcar um horário que a ferramenta resolve sozinha. NÃO ' +
-    'diga "vou confirmar/verificar com [nome de pessoa/equipe]" para justificar não ter chamado a ferramenta: ' +
-    'chame primeiro, e só fale de encaminhar a alguém se a ferramenta genuinamente não resolver.'
+    falaDoMotor(
+      'Checar e marcar horário com as ferramentas de agenda está SEMPRE dentro da sua ' +
+        'autonomia quando essas ferramentas estão disponíveis para você — mesmo que as instruções da empresa ' +
+        'peçam para encaminhar decisões fora da sua autonomia a um gerente/responsável nomeado (ex.: "fale com o ' +
+        'Fulano"). Isso vale para OUTRAS decisões (desconto, exceção de política, algo que a ferramenta não ' +
+        'cobre) — nunca para simplesmente consultar ou marcar um horário que a ferramenta resolve sozinha. NÃO ' +
+        'diga "vou confirmar/verificar com [nome de pessoa/equipe]" para justificar não ter chamado a ferramenta: ' +
+        'chame primeiro, e só fale de encaminhar a alguém se a ferramenta genuinamente não resolver.',
+      idioma,
+    )
   );
 }
 
@@ -1553,20 +1571,21 @@ export function blocoDoModoDePrevia(kind: TurnPreview['kind']): string {
  * A régua é o que o agente TEM: os dois blocos de ensino nomeiam ferramentas, e
  * nomear uma ferramenta ausente faz o modelo tentar chamá-la.
  *
- * ⚠️ O bloco `agendaSystemBlock` (quem MARCA horário) segue em português por
- * exceção declarada em `idioma-do-turno.ts`: ele é composto ramo a ramo por
- * `tem(ferramenta)`, e traduzir exige um segundo texto por ramo — trabalho que
- * não cabe nesta fatia e que o bloco da cadeia (este sim traduzido) cobre no
- * caminho do turno.
+ * O bloco `agendaSystemBlock` (quem MARCA horário) é o ÚNICO residente composto
+ * ramo a ramo por `tem(ferramenta)`: o texto muda conforme as ferramentas do
+ * agente, então o bloco inteiro não cabe numa entrada do dicionário. Ele
+ * traduz os pedaços FIXOS por `falaDoMotor` (ver o corpo da função); os nomes
+ * de ferramenta viajam iguais em qualquer idioma. Antes da onda 3828 ficava em
+ * português em qualquer locale — era a exceção declarada em `idioma-do-turno.ts`.
  */
-export function blocosDeAgendaResidentes(toolIds: readonly string[]): string[] {
+export function blocosDeAgendaResidentes(toolIds: readonly string[], idioma: Idioma = 'pt-BR'): string[] {
   const blocos: string[] = [];
   // A regua de "quem marca" e a da main (#831): `temFerramentaDeMarcacao` conta
   // tambem `crm_find_and_book_appointment`, e o texto do bloco nomeia so as
   // ferramentas que ESTE agente tem — usar o texto fixo aqui desfaria a #831 no
   // caminho do turno.
   if (temFerramentaDeMarcacao(toolIds)) {
-    blocos.push(agendaSystemBlock(toolIds));
+    blocos.push(agendaSystemBlock(toolIds, idioma));
   } else if (toolIds.includes('crm_find_free_slots')) {
     // Só consulta: o bloco de cima nomeia uma ferramenta que ele não tem.
     blocos.push(AGENDA_CONSULTA_SYSTEM_BLOCK);
@@ -1678,7 +1697,7 @@ export interface BlocosDoSistemaDoTurno {
 export function blocosDoSistemaDoTurno(input: BlocosDoSistemaDoTurno): string[] {
   const blocos: string[] = [...BLOCOS_FIXOS_DA_PLATAFORMA];
   if (input.casosLigados) blocos.push(CASES_SYSTEM_BLOCK);
-  blocos.push(...blocosDeAgendaResidentes(input.toolIds));
+  blocos.push(...blocosDeAgendaResidentes(input.toolIds, input.idioma));
   blocos.push(...blocosDeInteresseExternoResidentes(input.toolIds));
   blocos.push(input.promptDoAgente);
   if (input.previewKind !== null) blocos.push(blocoDoModoDePrevia(input.previewKind));
