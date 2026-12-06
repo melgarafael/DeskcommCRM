@@ -12,6 +12,12 @@ import {
   PACING_DEFAULTS,
   type PacingKnobs,
 } from "@/lib/agent-engine/pacing/defaults";
+import {
+  SPINNING_DEFAULTS,
+  SPINNING_KNOB_BOUNDS,
+  type SpinningKnobs,
+} from "@/lib/agent-engine/spinning/defaults";
+import { parseSpinningKnobs } from "@/lib/agent-engine/spinning/knobs";
 import { warmupCapFor } from "@/lib/agent-engine/pacing/engine";
 import {
   fusoDaJanela,
@@ -110,6 +116,44 @@ export function diaDeclaradoJaComecou(iso: string, agora: Date = new Date()): bo
   return diaEmUtc(instante) <= diaEmUtc(agora.getTime() + MAIOR_ADIANTAMENTO_MS);
 }
 
+/**
+ * Os três números do gate de repetição que a ficha de Conexões edita (#4943).
+ *
+ * Semântica (a do motor, `lib/agent-engine/spinning/engine.ts`): a candidata é
+ * comparada com as últimas `windowSize` mensagens do NÚMERO; cada uma com
+ * similaridade Jaccard >= `similarityThreshold` conta como cópia; a partir de
+ * `repetitionThreshold` cópias a resposta é segurada. Por isso AFROUXAR é
+ * subir `similarityThreshold` (mais perto de 1 = só idêntica) e
+ * `repetitionThreshold` (mais repetições antes de segurar).
+ *
+ * `allowlistMaxLength`/`allowlistPatterns` não entram: são a isenção (mensagem
+ * curta, link de pagamento) e um regex livre na tela é o caminho mais curto
+ * para isentar tudo em silêncio.
+ */
+export const spinningKnobsUpdateSchema = z
+  .object({
+    windowSize: z
+      .number()
+      .int()
+      .min(SPINNING_KNOB_BOUNDS.windowSize.min)
+      .max(SPINNING_KNOB_BOUNDS.windowSize.max)
+      .optional(),
+    similarityThreshold: z
+      .number()
+      .min(SPINNING_KNOB_BOUNDS.similarityThreshold.min)
+      .max(SPINNING_KNOB_BOUNDS.similarityThreshold.max)
+      .optional(),
+    repetitionThreshold: z
+      .number()
+      .int()
+      .min(SPINNING_KNOB_BOUNDS.repetitionThreshold.min)
+      .max(SPINNING_KNOB_BOUNDS.repetitionThreshold.max)
+      .optional(),
+  })
+  .strict();
+
+export type SpinningKnobsUpdate = z.infer<typeof spinningKnobsUpdateSchema>;
+
 /** Campos editáveis pela tela — null = voltar ao default conservador do engine. */
 export const pacingKnobsUpdateSchema = z
   .object({
@@ -204,6 +248,18 @@ export const pacingKnobsUpdateSchema = z
      * assumindo o risco de banimento de um número que talvez não esteja pronto.
      */
     skip_warmup: z.boolean().optional(),
+    /**
+     * Limites da trava de repetição do NÚMERO (#4943) — o gate `spinning` que
+     * segura a resposta com o aviso "Resposta segurada pela proteção do número".
+     * Os mesmos três números que `lib/agent-engine/spinning/defaults.ts` declara
+     * e que `channel_knobs.spinning_knobs` sempre aceitou; até esta ficha só o
+     * banco sabia deles.
+     *
+     * `null` = voltar ao default conservador; ausente = não mexer. O intervalo
+     * (`SPINNING_KNOB_BOUNDS`) recusa o ajuste que desligaria a proteção — a
+     * decisão de desligar não é desta tela, e um typo não pode tomá-la.
+     */
+    spinning_knobs: spinningKnobsUpdateSchema.nullable().optional(),
   })
   .strict();
 
@@ -232,7 +288,10 @@ export interface ChannelKnobsRow {
   /** Horário próprio por dia (#5716). Ausente/null = par único (window_*). */
   horario_por_dia?: unknown;
   timezone: string | null;
+  /** `warmup_daily_caps` cru (jsonb) — o payload conta a idade, não os degraus. */
   warmup_daily_caps: unknown;
+  /** Limites do gate de repetição (#4943). Ausente/null = defaults do engine. */
+  spinning_knobs?: Partial<SpinningKnobs> | null;
   /** idade do número p/ warm-up (linha ausente = engine trata como idade 0). */
   number_activated_at?: string | null;
 }
@@ -278,6 +337,66 @@ export function effectiveKnobs(row: ChannelKnobsRow | null, fusoDaOrg?: string |
     timezone: fusoDaJanela(row?.timezone, fusoDaOrg),
     warmupDailyCaps: parseWarmupCaps(row?.warmup_daily_caps) ?? PACING_DEFAULTS.warmupDailyCaps,
   };
+}
+
+/**
+ * Knobs EFETIVOS do gate de repetição — a MESMA leitura de `loadSpinningKnobs`
+ * (o merge campo a campo vive em `spinning/knobs.ts`). A ficha mostra estes
+ * números no placeholder: campo vazio = o motor aplica ISTO, não um "padrão"
+ * abstrato.
+ */
+export function effectiveSpinningKnobs(
+  row: Pick<ChannelKnobsRow, "spinning_knobs"> | null,
+): SpinningKnobs {
+  return parseSpinningKnobs(row?.spinning_knobs ?? null) ?? { ...SPINNING_DEFAULTS };
+}
+
+/**
+ * O jsonb que a tela GRAVA — e a razão de ele não ser um merge cego.
+ *
+ * A ficha sempre envia os três campos que conhece (ou os omite, quando o
+ * operador limpou o campo). Fundir com o que está gravado ressuscitaria o valor
+ * que o operador acabou de apagar: limpar "cópias" e salvar mostraria o número
+ * antigo de volta no próximo GET. Por isso os três campos são os da tela —
+ * omitido = default.
+ *
+ * O que VEM do banco e a tela não edita (`allowlistMaxLength`,
+ * `allowlistPatterns`) é preservado: quem os ajustou direto no banco não perde
+ * a isenção por salvar a ficha para mexer no throttle.
+ *
+ * `undefined` = o payload não falou de repetição (não mexer); `null` = voltar
+ * ao default conservador.
+ */
+export function spinningParaGravar(
+  editado: SpinningKnobsUpdate | null | undefined,
+  gravado: unknown,
+): Partial<SpinningKnobs> | null | undefined {
+  if (editado === undefined) return undefined;
+  const atual =
+    typeof gravado === "object" && gravado !== null && !Array.isArray(gravado)
+      ? (gravado as Record<string, unknown>)
+      : {};
+  const herdado: Partial<SpinningKnobs> = {};
+  if (typeof atual.allowlistMaxLength === "number") {
+    herdado.allowlistMaxLength = atual.allowlistMaxLength;
+  }
+  if (Array.isArray(atual.allowlistPatterns)) {
+    herdado.allowlistPatterns = atual.allowlistPatterns as string[];
+  }
+  const daTela = editado === null ? {} : editado;
+  const objeto = { ...herdado, ...daTela };
+  return Object.keys(objeto).length > 0 ? objeto : null;
+}
+
+/**
+ * O ajuste RESULTANTE ainda pode disparar? `repetitionThreshold` acima da
+ * `windowSize` é a proteção virando enfeite: o máximo de cópias comparáveis é a
+ * própria janela, então a resposta repetida nunca seria segurada. Quem valida é
+ * a rota, sobre o efetivo (payload sobre o gravado) — a tela não é o único
+ * cliente da API.
+ */
+export function spinningIsValid(knobs: SpinningKnobs): boolean {
+  return knobs.repetitionThreshold <= knobs.windowSize;
 }
 
 /** Forma gravada em `warmup_daily_caps` quando o dono declara o número já aquecido. */
@@ -342,6 +461,16 @@ export function knobsView(
     overrides: row,
     defaults: PACING_DEFAULTS,
     bounds: { ...KNOB_BOUNDS, daily_limit: DAILY_LIMIT_BOUNDS },
+    /**
+     * Gate de repetição (#4943): os limites que o motor aplica a ESTE número e o
+     * intervalo editável. A ficha mostra o efetivo no placeholder e manda de
+     * volta só o que o operador preencheu.
+     */
+    spinning: {
+      effective: effectiveSpinningKnobs(row),
+      defaults: SPINNING_DEFAULTS,
+      bounds: SPINNING_KNOB_BOUNDS,
+    },
     warmup: {
       number_activated_at: row?.number_activated_at ?? null,
       age_days: dias,
