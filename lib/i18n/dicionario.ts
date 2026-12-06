@@ -8638,6 +8638,29 @@ export const DICIONARIO: Traducoes = {
   "Intervalo mínimo entre mensagens do mesmo número, mais uma variação aleatória — ritmo cravado parece robô para o WhatsApp.": {
     es: "Intervalo mínimo entre mensajes del mismo número, más una variación aleatoria. Un ritmo siempre igual hace que WhatsApp lo detecte como un robot.",
   },
+  "Trava de repetição (proteção do número)": {
+    es: "Bloqueo de repetición (protección del número)",
+  },
+  "Quando o mesmo texto sai várias vezes por este número, a resposta seguinte fica segurada no Inbox com o aviso “Resposta segurada pela proteção do número”. Estes são os números que decidem isso.": {
+    es: "Cuando el mismo texto sale varias veces por este número, la respuesta siguiente queda retenida en el Inbox con el aviso “Respuesta retenida por la protección del número”. Estos son los números que lo deciden.",
+  },
+  "Quantas mensagens recentes do número entram na comparação": {
+    es: "Cuántos mensajes recientes del número entran en la comparación",
+  },
+  "Semelhança": { es: "Similitud" },
+  "A partir de quanto duas mensagens contam como a mesma": {
+    es: "A partir de cuánto dos mensajes cuentan como el mismo",
+  },
+  "Cópias": { es: "Copias" },
+  "Quantas repetições seguram a próxima mensagem": {
+    es: "Cuántas repeticiones retienen el siguiente mensaje",
+  },
+  "Janela é quantas mensagens recentes do número entram na comparação; semelhança é a partir de quanto duas mensagens contam como a mesma, de 0,5 a 1 (1 = só texto idêntico); cópias é quantas repetições dentro da janela seguram a próxima. Mensagens curtas e links de pagamento não entram na conta.": {
+    es: "Ventana es cuántos mensajes recientes del número entran en la comparación; similitud es a partir de cuánto dos mensajes cuentan como el mismo, de 0,5 a 1 (1 = solo texto idéntico); copias es cuántas repeticiones dentro de la ventana retienen el siguiente. Los mensajes cortos y los enlaces de pago no entran en la cuenta.",
+  },
+  "Afrouxar estes limites — mais cópias, janela menor ou semelhança mais alta — aumenta o risco de bloqueio do WhatsApp. O caminho seguro é variar o texto no prompt do agente.": {
+    es: "Aflojar estos límites — más copias, ventana menor o similitud más alta — aumenta el riesgo de bloqueo de WhatsApp. El camino seguro es variar el texto en el prompt del agente.",
+  },
   "Atraso humano antes da primeira resposta (ms)": {
     es: "Retraso humano antes de la primera respuesta (ms)",
   },

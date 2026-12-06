@@ -10191,5 +10191,14 @@
   "Entrada repetida.": "Duplicate entry.",
   "Use até 20 entradas, cada uma com um texto.": "Use up to 20 entries, each with a text.",
   "Não foi possível salvar a lista. Verifique se o banco está atualizado.": "Could not save the list. Check that the database is up to date.",
-  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI may suggest “{nome}” in the “Name” field. If you want a different name, change it in that field before continuing."
+  "A OpenAI pode sugerir “{nome}” no campo “Nome”. Se quiser outro nome, troque no próprio campo antes de continuar.": "OpenAI may suggest “{nome}” in the “Name” field. If you want a different name, change it in that field before continuing.",
+  "Trava de repetição (proteção do número)": "Repetition guard (number protection)",
+  "Quando o mesmo texto sai várias vezes por este número, a resposta seguinte fica segurada no Inbox com o aviso “Resposta segurada pela proteção do número”. Estes são os números que decidem isso.": "When the same text goes out several times from this number, the next reply is held in the Inbox with the notice “Reply held by the number's protection”. These are the numbers that decide that.",
+  "Quantas mensagens recentes do número entram na comparação": "How many recent messages from this number enter the comparison",
+  "Semelhança": "Similarity",
+  "A partir de quanto duas mensagens contam como a mesma": "From how much two messages count as the same",
+  "Cópias": "Copies",
+  "Quantas repetições seguram a próxima mensagem": "How many repetitions hold the next message",
+  "Janela é quantas mensagens recentes do número entram na comparação; semelhança é a partir de quanto duas mensagens contam como a mesma, de 0,5 a 1 (1 = só texto idêntico); cópias é quantas repetições dentro da janela seguram a próxima. Mensagens curtas e links de pagamento não entram na conta.": "Window is how many recent messages from this number enter the comparison; similarity is from how much two messages count as the same, 0.5 to 1 (1 = only identical text); copies is how many repetitions inside the window hold the next one. Short messages and payment links don't count.",
+  "Afrouxar estes limites — mais cópias, janela menor ou semelhança mais alta — aumenta o risco de bloqueio do WhatsApp. O caminho seguro é variar o texto no prompt do agente.": "Loosening these limits — more copies, a smaller window or higher similarity — raises the risk of a WhatsApp block. The safe path is varying the text in the agent's prompt."
 }
