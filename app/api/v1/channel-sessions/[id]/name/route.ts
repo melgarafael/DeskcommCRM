@@ -123,7 +123,7 @@ export async function PATCH(req: NextRequest, { params }: Context): Promise<Resp
   const corMudou = corFinal !== corAtual;
 
   if (!nomeMudou && !corMudou)
-    return ok({ id, display_name: before.display_name ?? null, label_color: corAtual }, { requestId });
+    return ok({ id, ...before, label_color: corAtual }, { requestId });
 
   // Só os campos que MUDARAM vão no UPDATE: reescrever o nome quando o pedido
   // era só a cor faria a trilha dizer "renomeou" para quem não renomeou nada.
