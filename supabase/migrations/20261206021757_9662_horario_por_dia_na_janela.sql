@@ -1,6 +1,6 @@
 -- manifest: **Horário próprio por dia da semana na janela do número (#5716).** `window_start_hour`/`window_end_hour` são UM par para todos os dias, então abrir o sábado até as 14h exigia encurtar a semana inteira — ou trocar os valores no banco por cron, fora do CRM. `channel_knobs.horario_por_dia` (jsonb, NULL = par único) guarda `{"6":{"inicio":8,"fim":14}}`; dia ausente continua usando o par de sempre, então nenhuma linha existente muda de comportamento e não há backfill. A coluna vale para a janela de DISPARO (prospecção, massa, retomada e lembrete); a janela de RESPOSTA (#0495) segue com o par único dela. Column + CHECK de "é objeto" num bloco `DO` idempotente (reaplicável pelo `update.sh`); o shape campo a campo é validado no load (`parseHorarioPorDia`), que falha fechado para o par único.
 
--- 5716: horário por dia na janela do número.
+-- 9662: horário por dia na janela do número.
 --
 -- ─── O defeito ─────────────────────────────────────────────────────────────
 --

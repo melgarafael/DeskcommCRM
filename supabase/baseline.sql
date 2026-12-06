@@ -91771,7 +91771,7 @@ end $dias$;
 comment on column public.channel_knobs.prospeccao_dias is
   'Dias da semana em que a PROSPECÇÃO pode abordar (0=domingo … 6=sábado). Só a prospecção lê isto; resposta, disparo em massa e retomada seguem allow_sunday. Default = todos os dias (comportamento anterior).';
 
--- ---- horário próprio por dia na janela do número (migration 5716) ----
+-- ---- horário próprio por dia na janela do número (migration 9662) ----
 -- `window_start_hour`/`window_end_hour` são UM par para todos os dias, então
 -- sábado 8h–14h com seg–sex 8h–20h exigia encurtar a semana inteira (ou trocar
 -- os valores no banco por cron, fora do CRM). `horario_por_dia` guarda
