@@ -16,23 +16,38 @@
  * entrada recebida nela.
  *
  * O teto não usa schema novo: cada restart é registrado em `api_audit_log`
- * (`action = canal_sessao_reiniciada`, `resource_type = channel_session`,
+ * (`action = channel.session_restarted`, `resource_type = channel_session`,
  * `resource_id = <id>`), consultado pelo admin client. São 2 restarts por
  * sessão em 60 min, com 5 min de espera entre tentativas. Estourou, abre UM
  * aviso na Central; a sessão volta a receber, o MESMO aviso é resolvido.
+ *
+ * ─── A evidência é o SINAL compartilhado, não a consulta desta casa ────────
+ *
+ * Quem responde "há envio sem confirmação?" é
+ * `lib/channels/sinal-do-envio-sem-ack.ts`: o mesmo sinal que o aviso de número
+ * mudo do agendamento (#5405) usa, para os dois detectores da #5358 não
+ * divergirem. Foi o parecer do mantenedor no #5660 que separou as duas coisas:
+ * a DECISÃO (aqui) e a RÉGUA (lá).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { STATUS_SAUDAVEL } from "@/lib/channels/health";
+import {
+  JANELA_DO_SINAL_MS,
+  PRAZO_DO_ACK_MS,
+  medirEnvioSemAck,
+  type EnvioNoSinal,
+} from "@/lib/channels/sinal-do-envio-sem-ack";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
+import { FUSO_PADRAO, fusoUtilizavel } from "@/lib/tempo/fusos";
 
-/** O envio só é "sem ack" depois do mesmo prazo de `recover-stuck-messages`. */
-export const STUCK_AFTER_MS = 5 * 60_000;
+/** O envio só é "sem ack" depois do MESMO prazo de `recover-stuck-messages`. */
+export const STUCK_AFTER_MS = PRAZO_DO_ACK_MS;
 
-/** Janela em que um envio preso ainda conta como sinal do defeito. */
-export const JANELA_DOS_ENVIOS_MS = 60 * 60_000;
+/** A janela em que um envio preso ainda conta como sinal do defeito. */
+export const JANELA_DOS_ENVIOS_MS = JANELA_DO_SINAL_MS;
 
 /** Janela de silêncio: entrada mais recente que isto significa "está recebendo". */
 export const JANELA_DE_SILENCIO_MS = 60 * 60_000;
@@ -43,8 +58,15 @@ export const TETO_DE_RESTARTS = 2;
 /** Espaço mínimo entre duas tentativas do mesmo episódio. */
 export const ESPERA_ENTRE_RESTARTS_MS = 5 * 60_000;
 
-/** A ação gravada em `api_audit_log` — é dela que sai a contagem do teto. */
-export const ACAO_DE_AUDIT = "canal_sessao_reiniciada";
+/**
+ * A ação gravada em `api_audit_log` — é dela que sai a contagem do teto.
+ *
+ * Está no catálogo `lib/audit/actions.ts`: sem a entrada, a ação não aparece no
+ * filtro do painel de auditoria (o filtro é derivado do catálogo, não escrito à
+ * mão) e a reinicialização automática fica invisível justamente para quem
+ * precisa auditá-la.
+ */
+export const ACAO_DE_AUDIT = "channel.session_restarted";
 
 /**
  * O aviso usa um `kind` que JÁ existe no vocabulário fechado de
@@ -144,6 +166,22 @@ export interface SessaoTravada {
   sessionRef: string;
   status: string | null;
   apelido: string;
+  /**
+   * `channel_sessions.last_status_change_at` em epoch ms, quando o chamador tem
+   * a linha na mão. Uma reconexão abre EPISÓDIO novo: os envios presos de antes
+   * dela não são evidência do estado de agora.
+   */
+  mudancaDeStatusEm?: number | null;
+}
+
+/**
+ * O contexto em que o aviso vai ser LIDO: idioma e fuso da organização dona da
+ * conexão. Os dois saem da MESMA linha de `organizations`, numa consulta só.
+ */
+export interface ContextoDoAviso {
+  idioma: Idioma;
+  /** IANA de `organizations.timezone` — o contêiner roda em UTC. */
+  fuso: string;
 }
 
 /**
@@ -160,11 +198,12 @@ export interface DependenciasDaSessaoTravada {
     agoraMs: number,
   ) => Promise<Omit<EvidenciasDaSessaoTravada, "status" | "agoraMs">>;
   /**
-   * Idioma da organização dona da sessão (`organizations.locale`). Resolvido SOB
-   * DEMANDA, e só no ramo do aviso: a rodada comum (que reinicia ou não faz
-   * nada) não paga uma consulta a mais por sessão. Ausente = padrão do produto.
+   * Idioma e fuso da organização dona da sessão (`organizations.locale` e
+   * `organizations.timezone`). Resolvido SOB DEMANDA, e só no ramo do aviso: a
+   * rodada comum (que reinicia ou não faz nada) não paga uma consulta a mais por
+   * sessão. Ausente = padrão do produto.
    */
-  idiomaDaOrganizacao?: () => Promise<Idioma>;
+  contextoDaOrganizacao?: () => Promise<ContextoDoAviso>;
 }
 
 export type DesfechoDaSessaoTravada =
@@ -173,12 +212,6 @@ export type DesfechoDaSessaoTravada =
   | "ja_avisado"
   | "resolvido"
   | "sem_mudanca";
-
-interface LinhaDeEnvio {
-  status: string | null;
-  created_at: string | null;
-  error_code: string | null;
-}
 
 interface LinhaDeCarimbo {
   created_at: string | null;
@@ -193,12 +226,17 @@ interface LinhaDeCarimbo {
  * a origem: a etiqueta BCP-47 sai de `tagDeIdioma`, a camada de data, e não de
  * um literal aqui. Um idioma de 12 h que entrar depois já acha o aviso passando
  * pela camada, em vez de exigir outro passe de tradução.
+ *
+ * O FUSO também vem de fora, e não é detalhe: o contêiner roda em UTC. Sem
+ * `timeZone`, o aviso "não recebe desde 16:50" mostraria a hora do servidor, e
+ * não a do relógio de quem lê (`organizations.timezone`).
  */
-function horaCurta(ms: number | null, idioma: Idioma): string | null {
+function horaCurta(ms: number | null, contexto: ContextoDoAviso): string | null {
   if (ms === null || !Number.isFinite(ms)) return null;
-  return new Intl.DateTimeFormat(tagDeIdioma(idioma), {
+  return new Intl.DateTimeFormat(tagDeIdioma(contexto.idioma), {
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: fusoUtilizavel(contexto.fuso),
   }).format(new Date(ms));
 }
 
@@ -223,23 +261,26 @@ async function coletarEvidencias(
 
   const { data: envios } = await admin
     .from("messages")
-    .select("status, created_at, error_code")
+    .select("status, ack, created_at, error_code")
     .eq("organization_id", sessao.organization_id)
     .eq("channel_session_id", sessao.id)
     .eq("direction", "outbound")
-    .in("status", ["sending", "failed"])
+    // `sent` ENTRA: é o status do envio que o transporte ACEITOU e o aviso de
+    // entrega nunca confirmou — o caso da #5557. Sem ele, o detector só via o
+    // `sending` que nunca saiu e a consulta respondia "nenhum envio preso"
+    // justamente na sessão muda.
+    .in("status", ["sending", "sent", "failed"])
     .gte("created_at", inicioDosEnvios)
     .limit(200);
 
-  const corteDoStuck = agoraMs - STUCK_AFTER_MS;
-  const semAck = ((envios ?? []) as LinhaDeEnvio[]).filter((m) => {
-    const criada = Date.parse(m.created_at ?? "");
-    if (!Number.isFinite(criada)) return false;
-    if (m.status === "sending") return criada <= corteDoStuck;
-    // O `failed` só entra se foi o recover-stuck-messages que o marcou; falha
-    // por outro motivo (recusa da plataforma) não é evidência de sessão muda.
-    return m.status === "failed" && m.error_code === "send_timeout";
-  }).length;
+  // A régua é compartilhada (`sinal-do-envio-sem-ack.ts`): o aviso de número
+  // mudo do agendamento (#5405) usa a MESMA, com o mesmo prazo e o mesmo
+  // episódio. Duas cópias divergiriam na primeira mudança.
+  const sinal = medirEnvioSemAck(((envios ?? []) as EnvioNoSinal[]), {
+    agoraMs,
+    janelaMs: JANELA_DOS_ENVIOS_MS,
+    mudancaDeStatusEm: sessao.mudancaDeStatusEm ?? null,
+  });
 
   const { data: restarts } = await admin
     .from("api_audit_log")
@@ -255,7 +296,7 @@ async function coletarEvidencias(
   const msDoUltimoRestart = Date.parse(linhasDeRestart[0]?.created_at ?? "");
 
   return {
-    enviosSemAckNaJanela: semAck,
+    enviosSemAckNaJanela: sinal.enviosSemAck,
     ultimaEntradaEm: Number.isFinite(msDaEntrada) ? msDaEntrada : null,
     ultimoRestartEm: Number.isFinite(msDoUltimoRestart) ? msDoUltimoRestart : null,
     restartsNaJanela: linhasDeRestart.length,
@@ -341,8 +382,10 @@ export async function sincronizarSessaoTravada(
 
   if (decisao.acao === "avisar") {
     if (aviso) return "ja_avisado";
-    const idioma = deps.idiomaDaOrganizacao ? await deps.idiomaDaOrganizacao() : IDIOMA_PADRAO;
-    const desde = horaCurta(evidencias.ultimaEntradaEm, idioma);
+    const contexto = deps.contextoDaOrganizacao
+      ? await deps.contextoDaOrganizacao()
+      : { idioma: IDIOMA_PADRAO, fuso: FUSO_PADRAO };
+    const desde = horaCurta(evidencias.ultimaEntradaEm, contexto);
     const { error } = await deps.admin.from("agent_inbox_items").insert({
       organization_id: sessao.organization_id,
       kind: KIND_DO_AVISO,

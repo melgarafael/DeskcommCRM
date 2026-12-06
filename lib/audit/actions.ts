@@ -409,6 +409,10 @@ export const AUDIT_ACTIONS = [
   "channel.historico_import_failed",
   "channel.historico_analysis_started",
   "channel.reconnected",
+  // Restart automático da sessão que dizia `WORKING` e estava muda (#5557):
+  // feito pelo vigia (`cron/channel-health`), com teto por sessão. Aparece no
+  // filtro do painel porque este array É o filtro.
+  "channel.session_restarted",
   // Duas ações distintas de propósito: `deleted` apagou a linha (canal virgem),
   // `archived` só a escondeu porque conversas/mensagens ainda a referenciam.
   // A auditoria precisa distinguir o que sumiu do que continua no banco.

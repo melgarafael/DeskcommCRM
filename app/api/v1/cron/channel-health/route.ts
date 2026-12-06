@@ -49,6 +49,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
   DEFAULT_CHANNEL_PROVIDER,
+  capabilitiesOf,
   getAdapter,
   resolveSessionRef,
   canalConhecidoSemMensagem,
@@ -64,6 +65,7 @@ import {
 import { restartsEsgotados } from "@/lib/channels/starting-preso";
 import { sincronizarSessaoTravada } from "@/lib/channels/sessao-travada";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { ehNomeDeSessaoE2E } from "@/lib/channels/sessoes-e2e";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -99,6 +101,13 @@ type LinhaDeSessao = ChannelSessionRef & {
   metadata: Record<string, unknown> | null;
 };
 
+/** Epoch ms do carimbo, ou `null` quando ele não veio/é ilegível. */
+function msDoCarimbo(carimbo: string | null | undefined): number | null {
+  if (!carimbo) return null;
+  const ms = Date.parse(carimbo);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /** Segundos desde o carimbo, ou `null` quando ele não veio/é ilegível. */
 function segundosDesde(carimbo: string | null | undefined, agoraMs: number): number | null {
   if (!carimbo) return null;
@@ -114,6 +123,30 @@ async function idiomaDaOrganizacao(
 ): Promise<Idioma> {
   const { data } = await admin.from("organizations").select("locale").eq("id", organizationId).maybeSingle();
   return normalizarIdioma((data as { locale?: string | null } | null)?.locale);
+}
+
+/**
+ * Idioma E fuso da organização, numa consulta só.
+ *
+ * O aviso da sessão travada é GRAVADO e lido depois por quem opera aquela
+ * organização: a hora tem de sair no relógio dela. O contêiner roda em UTC, e
+ * sem `organizations.timezone` o "não recebe desde 16:50" mostraria a hora do
+ * servidor — o defeito que o parecer do #5660 apontou.
+ */
+async function contextoDaOrganizacao(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+): Promise<{ idioma: Idioma; fuso: string }> {
+  const { data } = await admin
+    .from("organizations")
+    .select("locale, timezone")
+    .eq("id", organizationId)
+    .maybeSingle();
+  const linha = data as { locale?: string | null; timezone?: string | null } | null;
+  return {
+    idioma: normalizarIdioma(linha?.locale),
+    fuso: fusoUtilizavel(linha?.timezone),
+  };
 }
 
 /**
@@ -218,7 +251,8 @@ async function handle(req: NextRequest): Promise<Response> {
       // antes de puxar a imagem nova — abortava `handle()` no meio do laço:
       // TODOS os tenants seguintes daquela rodada ficavam sem vigia, e o
       // operador via 500 no cron sem nenhuma pista de qual linha o derrubou.
-      const adapter = getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider);
+      const providerDoCanal = (s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider;
+      const adapter = getAdapter(providerDoCanal);
       if (!adapter.checkHealth || !sessionRef) continue;
 
       const saude = await adapter.checkHealth({
@@ -322,9 +356,15 @@ async function handle(req: NextRequest): Promise<Response> {
       // credencial no ambiente não há sessão para reiniciar, e tentar mesmo
       // assim gravaria um `warn` por sessão a cada rodada — o ruído que a
       // categoria de voz já evita.
+      // O sinal depende do `ack` POR MENSAGEM, que só a conexão com aparelho
+      // pareado grava. Perguntar isto — e não QUAL é o canal — é o invariante 1
+      // da doutrina; num canal sem `ack`, todo envio pareceria sem confirmação
+      // e o alarme dispararia em massa.
+      const confirmaAck = capabilitiesOf(providerDoCanal).confirmaAckPorMensagem;
       if (
         adapter.restartSession &&
         adapter.isConfigured() &&
+        confirmaAck &&
         (desfechos.reiniciada ?? 0) < LIMITE_DE_REINICIOS_POR_RODADA
       ) {
         const reiniciarSessao = adapter.restartSession.bind(adapter);
@@ -334,8 +374,8 @@ async function handle(req: NextRequest): Promise<Response> {
             reiniciar: (nome) =>
               reiniciarSessao({ organizationId: s.organization_id, sessionRef: nome }),
             // O aviso é GRAVADO e lido depois por quem opera esta organização:
-            // o idioma dela é resolvido só no ramo que escreve o aviso.
-            idiomaDaOrganizacao: () => idiomaDaOrganizacao(admin, s.organization_id),
+            // idioma E fuso dela são resolvidos só no ramo que escreve o aviso.
+            contextoDaOrganizacao: () => contextoDaOrganizacao(admin, s.organization_id),
           },
           {
             id: s.id,
@@ -343,6 +383,9 @@ async function handle(req: NextRequest): Promise<Response> {
             sessionRef,
             status: statusFinal,
             apelido,
+            // Uma reconexão abre EPISÓDIO novo: envio preso de antes dela não
+            // é evidência do estado de agora (ver o sinal compartilhado).
+            mudancaDeStatusEm: msDoCarimbo(s.last_status_change_at),
           },
         );
         if (desfechoTravada !== "sem_mudanca") {

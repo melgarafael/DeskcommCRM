@@ -158,6 +158,20 @@ export interface ChannelCapabilities {
    * trabalho jogado fora no caminho da resposta.
    */
   marcaLidasPorMensagem: boolean;
+  /**
+   * O canal grava o `ack` de entrega POR MENSAGEM na linha de `messages`?
+   *
+   * É a coluna que `lib/channels/sinal-do-envio-sem-ack.ts` lê para saber se um
+   * envio foi confirmado. Num canal que não a preenche (o `ack` fica nulo para
+   * sempre), todo envio pareceria sem confirmação: o sinal daria falso alarme em
+   * massa e o operador aprenderia a ignorá-lo. Por isso o detector pergunta
+   * isto em vez de perguntar QUAL é o canal (invariante 1 da doutrina).
+   *
+   * Medido: só o transporte com aparelho pareado devolve `ack` por mensagem
+   * (`lib/waha/ingest.ts`, `handleAck`). Os canais oficiais confirmam entrega
+   * por outro caminho (`delivered_at`), que este sinal não usa.
+   */
+  confirmaAckPorMensagem: boolean;
 }
 
 /**
