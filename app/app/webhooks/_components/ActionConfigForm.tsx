@@ -171,7 +171,7 @@ export type ActionItem =
       config: {
         titulo: string;
         vence_em_dias: number;
-        atribuir_a: "dono_do_lead" | { usuario_id: string };
+        atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
         prioridade: string;
       };
     }
@@ -1343,13 +1343,12 @@ function CreateTaskForm({
 }: FormProps<{
   titulo: string;
   vence_em_dias: number;
-  atribuir_a: "dono_do_lead" | { usuario_id: string };
+  atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
   prioridade: string;
 }>) {
   const t = useT();
   const { data: members } = useAssignableMembers(true);
-  const atribuido =
-    typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : "dono_do_lead";
+  const atribuido = typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : config.atribuir_a;
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
@@ -1389,7 +1388,10 @@ function CreateTaskForm({
         <Select
           value={atribuido}
           onValueChange={(v) =>
-            onChange({ ...config, atribuir_a: v === "dono_do_lead" ? "dono_do_lead" : { usuario_id: v } })
+            onChange({
+              ...config,
+              atribuir_a: v === "dono_do_lead" || v === "dono_da_carteira" ? v : { usuario_id: v },
+            })
           }
         >
           <SelectTrigger>
@@ -1397,6 +1399,7 @@ function CreateTaskForm({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="dono_do_lead">{t("Dono do negócio")}</SelectItem>
+            <SelectItem value="dono_da_carteira">{t("Dono da carteira do contato")}</SelectItem>
             {(members ?? []).map((m) => (
               <SelectItem key={m.user_id} value={m.user_id}>
                 {rotuloDoMembro(m, t)}
