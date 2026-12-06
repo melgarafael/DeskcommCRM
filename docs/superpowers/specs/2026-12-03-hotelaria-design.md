@@ -100,7 +100,7 @@ mapeamento (minimiza dado pessoal em repouso).
 `id, organization_id, propriedade_id FK cascade, external_id, contact_id FK contacts set null,
 lead_id FK crm_leads set null, status CHECK (pendente|confirmada|hospedada|finalizada|cancelada|
 nao_compareceu), chegada date, saida date (CHECK saida >= chegada), adultos, criancas, quarto,
-tipo_de_quarto, valor_total_cents bigint, saldo_cents bigint, currency char(3) default 'BRL', canal,
+tipo_de_quarto, valor_total_cents bigint, valor_em_aberto_cents bigint, currency char(3) default 'BRL', canal,
 observacoes, versao_externa timestamptz, checkin_em, checkout_em, cancelada_em, created_at,
 updated_at; unique (organization_id, propriedade_id, external_id)`.
 Dados do hóspede **não** são duplicados: a fonte da verdade é `contacts` (DIRC: referenciar).
@@ -115,7 +115,7 @@ propriedade_id, chave)` para `processado`. Retenção curta pelo cron de retenç
 
 `lib/hotelaria/contrato.ts` — `ReservaCanonica` (Zod): `id_externo, status, chegada, saida,
 hospede{nome, telefone?, email?}, quarto?, tipo_de_quarto?, adultos?, criancas?,
-valor_total_cents?, saldo_cents?, moeda?, canal?, observacoes?, atualizado_em?`.
+valor_total_cents?, valor_em_aberto_cents?, moeda?, canal?, observacoes?, atualizado_em?`.
 
 `lib/hotelaria/adaptadores/porta.ts` — `AdaptadorDePms { id, nome, descricao, credenciais?: Zod,
 receber?(ctx, entrega) → ReservaCanonica[] | {ignorar}, sincronizar?(ctx, desde) → AsyncIterable,

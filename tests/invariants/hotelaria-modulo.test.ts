@@ -110,7 +110,7 @@ describe("Hotelaria — SQL opcional e fronteira entre organizações", () => {
   });
 
   it("saldo negativo (crédito do hóspede) é aceito; valor total negativo não", () => {
-    expect(sql(`update public.hotelaria_reservas set saldo_cents=-5000 where id='${reservaA}'; select saldo_cents from public.hotelaria_reservas where id='${reservaA}';`)).toBe("-5000");
+    expect(sql(`update public.hotelaria_reservas set valor_em_aberto_cents=-5000 where id='${reservaA}'; select valor_em_aberto_cents from public.hotelaria_reservas where id='${reservaA}';`)).toBe("-5000");
     expect(sql(denied(`update public.hotelaria_reservas set valor_total_cents=-1 where id='${reservaA}'`, "23514"))).toBe("ok");
   });
 

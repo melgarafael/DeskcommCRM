@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const estado = vi.hoisted(() => ({ instalados: [] as string[], falha: false, lidas: [] as string[], filtros: [] as [string, unknown][] }));
 const RESERVA = {
   propriedade_id: "propriedade-a", external_id: "R-1", status: "confirmada", chegada: "2026-12-20", saida: "2026-12-23",
-  quarto: "214", tipo_de_quarto: "Duplo", adultos: 2, criancas: 0, valor_total_cents: 120000, saldo_cents: -5000,
+  quarto: "214", tipo_de_quarto: "Duplo", adultos: 2, criancas: 0, valor_total_cents: 120000, valor_em_aberto_cents: -5000,
   currency: "BRL", canal: "Booking", observacoes: "berço no quarto",
 };
 vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn() }));

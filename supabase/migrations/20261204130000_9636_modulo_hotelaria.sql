@@ -19,7 +19,7 @@
 -- `fn_hotelaria_gravar_reserva(p_org, p_propriedade, p_reserva, p_esperado, p_eventos)`:
 --   * `p_reserva` é a LINHA INTEIRA da reserva, com os nomes das colunas
 --     (external_id, contact_id, lead_id, status, chegada, saida, adultos,
---     criancas, quarto, tipo_de_quarto, valor_total_cents, saldo_cents, currency,
+--     criancas, quarto, tipo_de_quarto, valor_total_cents, valor_em_aberto_cents, currency,
 --     canal, observacoes, versao_externa, checkin_em, checkout_em, cancelada_em);
 --     chave ausente grava nulo (ou o padrão da coluna);
 --   * `p_esperado` nulo = só insere; não nulo = só atualiza se a `updated_at`
@@ -88,8 +88,11 @@ begin
     quarto text check (char_length(quarto) <= 200),
     tipo_de_quarto text check (char_length(tipo_de_quarto) <= 200),
     valor_total_cents bigint check (valor_total_cents >= 0),
-    -- Saldo negativo é crédito do hóspede, comum em PMS (decisão L9 do plano).
-    saldo_cents bigint,
+    -- O valor em aberto que o PMS informa (retrato, não saldo derivado de
+    -- lançamentos daqui). Negativo é crédito do hóspede, comum em PMS (decisão L9
+    -- do plano). Não se chama `saldo_*`: a cerca de comanda-invariantes-no-schema
+    -- recusa coluna de saldo gravado no baseline.
+    valor_em_aberto_cents bigint,
     currency char(3) not null default 'BRL' check (currency ~ '^[A-Z]{3}$'),
     canal text check (char_length(canal) <= 200),
     observacoes text check (char_length(observacoes) <= 5000),
@@ -222,14 +225,14 @@ begin
   if p_esperado is null then
     insert into public.hotelaria_reservas (
       organization_id, propriedade_id, external_id, contact_id, lead_id, status, chegada, saida,
-      adultos, criancas, quarto, tipo_de_quarto, valor_total_cents, saldo_cents, currency, canal,
+      adultos, criancas, quarto, tipo_de_quarto, valor_total_cents, valor_em_aberto_cents, currency, canal,
       observacoes, versao_externa, checkin_em, checkout_em, cancelada_em
     ) values (
       p_org, p_propriedade, p_reserva->>'external_id', (p_reserva->>'contact_id')::uuid,
       (p_reserva->>'lead_id')::uuid, p_reserva->>'status', (p_reserva->>'chegada')::date,
       (p_reserva->>'saida')::date, (p_reserva->>'adultos')::smallint, (p_reserva->>'criancas')::smallint,
       p_reserva->>'quarto', p_reserva->>'tipo_de_quarto', (p_reserva->>'valor_total_cents')::bigint,
-      (p_reserva->>'saldo_cents')::bigint, coalesce(p_reserva->>'currency', 'BRL'), p_reserva->>'canal',
+      (p_reserva->>'valor_em_aberto_cents')::bigint, coalesce(p_reserva->>'currency', 'BRL'), p_reserva->>'canal',
       p_reserva->>'observacoes', (p_reserva->>'versao_externa')::timestamptz,
       (p_reserva->>'checkin_em')::timestamptz, (p_reserva->>'checkout_em')::timestamptz,
       (p_reserva->>'cancelada_em')::timestamptz
@@ -248,7 +251,7 @@ begin
       quarto = p_reserva->>'quarto',
       tipo_de_quarto = p_reserva->>'tipo_de_quarto',
       valor_total_cents = (p_reserva->>'valor_total_cents')::bigint,
-      saldo_cents = (p_reserva->>'saldo_cents')::bigint,
+      valor_em_aberto_cents = (p_reserva->>'valor_em_aberto_cents')::bigint,
       currency = coalesce(p_reserva->>'currency', 'BRL'),
       canal = p_reserva->>'canal',
       observacoes = p_reserva->>'observacoes',

@@ -40,6 +40,9 @@ As lacunas L1–L10 do fim deste arquivo foram decididas assim. Onde uma tarefa 
   na Central: não (a 6ª regra cobre).
 - **L9 → corrigir um ponto:** saldo **negativo é aceito** (é crédito do hóspede, comum em PMS); o resto de L9 fica como
   o plano propõe.
+  Na T1 a coluna e o campo canônico passaram a se chamar **`valor_em_aberto_cents`** (antes `saldo_cents`): a cerca
+  `tests/unit/comanda-invariantes-no-schema.test.ts` recusa coluna `*saldo*` no baseline depois do bloco financeiro,
+  e o valor é um retrato do PMS, não um saldo derivado de lançamentos.
 
 ## Restrições globais
 
@@ -372,7 +375,7 @@ existindo como "Cliente Anonimizado #N" e a estadia sem dado pessoal é dado do 
   `href: "/app/settings/hotelaria"`, `capacidade: "hotelaria"`), ações de auditoria, códigos de erro, i18n.
 - [ ] **1.7 LGPD export.** `lib/lgpd/export-collector.ts`: bloco no molde do `amigo` (~1708): lê
   `modulos_instalados` com `modulo = 'hotelaria'`; instalado → `hotelaria_reservas` do titular (`contact_id` do
-  titular e dos gêmeos fundidos, como o coletor já resolve), colunas `propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, saldo_cents, currency, canal, observacoes`,
+  titular e dos gêmeos fundidos, como o coletor já resolve), colunas `propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, valor_em_aberto_cents, currency, canal, observacoes`,
   teto 500 (`conferirTeto`). Campo `hotelaria_reservas?` em `ExportPayload`; frase em `lib/lgpd/copia-do-titular.ts`:
   `"as reservas dele nos hotéis da empresa (datas, quarto, valores e observações)"`. Teste: `lib/lgpd/*.test.ts`
   que já cobre o `amigo` (`git grep -ln "amigo_vinculos" -- '*.test.ts'`) ganha o caso irmão.
@@ -398,11 +401,11 @@ Tudo aqui é **puro** (sem banco), testado à exaustão. O adaptador nunca receb
 **Interfaces:**
 - Produces (`contrato.ts`):
   - `STATUS_CANONICOS = ["pendente","confirmada","hospedada","finalizada","cancelada","nao_compareceu"] as const`; `type StatusCanonico`.
-  - `CAMPOS_CANONICOS = ["id_externo","status","chegada","saida","hospede.nome","hospede.telefone","hospede.email","quarto","tipo_de_quarto","adultos","criancas","valor_total_cents","saldo_cents","moeda","canal","observacoes","atualizado_em"] as const`; `type CampoCanonico`.
+  - `CAMPOS_CANONICOS = ["id_externo","status","chegada","saida","hospede.nome","hospede.telefone","hospede.email","quarto","tipo_de_quarto","adultos","criancas","valor_total_cents","valor_em_aberto_cents","moeda","canal","observacoes","atualizado_em"] as const`; `type CampoCanonico`.
   - `reservaCanonicaSchema` (Zod) e `type ReservaCanonica`: obrigatórios `id_externo` (1..200), `status`,
     `chegada`/`saida` (`YYYY-MM-DD`, `saida >= chegada`), `hospede.nome` (1..200); `hospede.telefone` E.164
     (`^\+\d{8,15}$`), `hospede.email`, `moeda` (`^[A-Z]{3}$`), `atualizado_em` (ISO-8601 com fuso), inteiros ≥ 0
-    para `adultos|criancas|valor_total_cents`; `saldo_cents` é inteiro e **pode ser negativo** (crédito do hóspede —
+    para `adultos|criancas|valor_total_cents`; `valor_em_aberto_cents` é inteiro e **pode ser negativo** (crédito do hóspede —
     decisão L9).
 - Produces (`mapeamento.ts`):
   - `FORMATOS = ["texto","numero","data_iso","data_br","dinheiro_decimal","telefone_br"] as const`.
@@ -861,7 +864,7 @@ não é criada e a resposta diz `"Cadastre o link de avaliação em Dados para c
     "Ver as reservas do hóspede" / "Consultar quartos disponíveis no hotel".
   - Handler `crm_hotelaria_reservas_do_hospede` input `{ contact_id: uuid }` — recusa `fora_da_conversa` quando
     `ctx.contatoDoTurno` existe e difere (molde `lib/mcp/tools/comercio.ts:54–66`); devolve até 10 reservas
-    `{ hotel, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, saldo_cents, currency }` — sem observações.
+    `{ hotel, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_em_aberto_cents, currency }` — sem observações.
   - Handler `crm_hotelaria_disponibilidade` input `{ propriedade_id?: uuid, chegada, saida, adultos (1..20), criancas (0..20) }`
     — propriedade da org (ou a única ativa); adaptador sem `disponibilidade` →
     `{ disponivel: false, motivo: "sem_consulta_automatica", orientacao: "Este hotel não tem consulta automática de quartos. Diga ao hóspede que a recepção confirma a disponibilidade e passe a conversa para a equipe." }`.
@@ -947,7 +950,7 @@ não é criada e a resposta diz `"Cadastre o link de avaliação em Dados para c
   6. `/app/hotelaria` mostra "Hóspede E2E" em "Chegam hoje";
   7. a conversa/contato do hóspede mostra o bloco Hospedagem (`[data-modulo="hospedagem"]`) com "Pousada Teste e2e";
   8. POST com `chegada` faltando → 422 e a aba Conexão lista o recebimento "recusado" com "chegada: obrigatório".
-  Medidas por ferramenta (`getBoundingClientRect`) só onde houver assert visual; screenshot em `.superpowers/evidence/hotelaria/`.
+  Medidas por ferramenta (`getBoundingClientRect`) só onde houver assert visual; screenshot em `evidence/hotelaria/` (versionado; `.superpowers/` é ignorado pelo git).
   Registrar em uma `SPECS_PARTE_*` de `.github/workflows/e2e.yml`; rodar `pnpm exec vitest run tests/unit/e2e-cobertura-completa.test.ts --maxWorkers=2` → PASS.
   A spec **roda só no CI** (job `e2e`).
 - [ ] **9.5 Mapa de jornadas** `docs/testing/user-journey-map.md`: jornada "Hotelaria" com casos `[P0]` (instalar, ligar,
