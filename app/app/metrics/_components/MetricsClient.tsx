@@ -13,6 +13,7 @@ import { urlDaExportacao } from "@/lib/relatorios/vendas-csv";
 import { DownloadSimple, WarningOctagon } from "@/lib/ui/icons";
 import { AtritoPanel } from "./AtritoPanel";
 import { CanaisPanel } from "./CanaisPanel";
+import { ContatosNovosPanel } from "./ContatosNovosPanel";
 import { MetaDoMesPanel, type EstadoDaMeta } from "./MetaDoMesPanel";
 import { PerdasPanel } from "./PerdasPanel";
 import { PeriodoDoDesempenho } from "./PeriodoDoDesempenho";
@@ -201,6 +202,11 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
           primary={{ label: t("Tentar de novo"), onClick: () => void refetch() }}
         />
       )}
+
+      {/* Contatos novos (#5627): a ENTRADA do período, por anúncio de primeiro
+          toque. Fica ao lado do "Por canal" porque é a mesma janela e a mesma
+          pergunta de operação — quantos chegaram e por onde. */}
+      <ContatosNovosPanel janela={janela} />
 
       {/* Relatório "Por canal" (issue #2390): o mesmo corte de período e de
           atendente da página, agora pelo NÚMERO — a unidade de trabalho da

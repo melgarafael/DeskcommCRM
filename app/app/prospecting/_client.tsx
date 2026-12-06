@@ -429,6 +429,18 @@ export function ProspectingClient() {
   // Levar a lista para outra campanha: confirmação + recibo (repetir não cria outra).
   const [confirmandoMover, setConfirmandoMover] = useState<string | null>(null);
   const moverAttempt = useRef<{ campaignId: string; id: string } | null>(null);
+  // Adicionar empresas a uma campanha PAUSADA (#4359, item 2): uma campanha por
+  // vez, e o arquivo é daquele formulário — trocar de campanha não reaproveita o
+  // arquivo da outra.
+  const [adicionando, setAdicionando] = useState<string | null>(null);
+  const [arquivoAdicionar, setArquivoAdicionar] = useState<File | null>(null);
+  const [arquivoAdicionarKey, setArquivoAdicionarKey] = useState(0);
+  // O recibo mora NO CARTÃO, onde o formulário estava: o aviso do topo da página
+  // fica fora da vista depois do envio (medido na prova de tela do #5730).
+  const [reciboAdicionar, setReciboAdicionar] = useState<{
+    campaignId: string;
+    texto: string;
+  } | null>(null);
   const campaign = data?.campaigns.find((c) => c.id === selected) ?? data?.campaigns[0];
   // #4359: a lista principal e o filtro das arquivadas são as duas metades do MESMO
   // conjunto. Uma campanha arquivada sai da principal e aparece no filtro — nunca
@@ -681,6 +693,53 @@ export function ProspectingClient() {
       moverAttempt.current = null;
       setConfirmandoMover(null);
       if (destino.id) setSelected(destino.id);
+    }
+  }
+  // #4359, item 2: a planilha nova entra na campanha que já existe, PAUSADA.
+  // A triagem e a escrita são do servidor (`/api/v1/prospecting/adicionar`); a
+  // tela só manda o arquivo e a campanha de destino.
+  async function adicionarEmpresas(campaignId: string) {
+    if (!arquivoAdicionar) {
+      setError(t("Escolha o arquivo da planilha."));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setReciboAdicionar(null);
+    try {
+      const form = new FormData();
+      form.set("campanha_id", campaignId);
+      form.set("file", arquivoAdicionar);
+      const res = await fetch("/api/v1/prospecting/adicionar", {
+        method: "POST",
+        body: form,
+        credentials: "same-origin",
+      });
+      const corpo = (await res.json().catch(() => null)) as {
+        data?: { campaign_id: string; inseridos: number; total_recusadas: number };
+        error?: { message?: string };
+      } | null;
+      if (!res.ok || !corpo?.data) {
+        setError(corpo?.error?.message ?? t("Não foi possível adicionar as empresas."));
+        return;
+      }
+      const r = corpo.data;
+      // Sem empresa nova não há o que pôr na fila: o recibo não pede o Retomar.
+      setReciboAdicionar({
+        campaignId,
+        texto: `${r.inseridos} ${t("empresas entraram nesta campanha.")}${
+          r.total_recusadas > 0 ? ` ${r.total_recusadas} ${t("ficaram de fora.")}` : ""
+        }${r.inseridos > 0 ? ` ${t("Retome a campanha para que elas entrem na fila.")}` : ""}`,
+      });
+      setArquivoAdicionar(null);
+      setArquivoAdicionarKey((k) => k + 1);
+      setAdicionando(null);
+      await query.refetch();
+    } catch {
+      setError(t("Não foi possível adicionar as empresas."));
+    } finally {
+      setBusy(false);
     }
   }
   // O modelo é gerado aqui, no navegador: `;` e BOM UTF-8 para o Excel em português abrir
@@ -1816,6 +1875,23 @@ export function ProspectingClient() {
                           >
                             {t("Editar instrução e critérios")}
                           </Button>
+                          {/* #4359, item 2: montar a lista de novo não precisa
+                              virar campanha nova — a planilha entra AQUI, com a
+                              mesma triagem. Some quando a campanha está
+                              arquivada: quem saiu da lista não recebe empresa. */}
+                          {arquivadaEm(campaign.config) === null && (
+                            <Button
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() =>
+                                setAdicionando((atual) =>
+                                  atual === campaign.id ? null : campaign.id,
+                                )
+                              }
+                            >
+                              {t("Adicionar empresas")}
+                            </Button>
+                          )}
                           {/* #4359: campanha arquivada NÃO retoma por aqui — retomar
                               a deixaria invisível e enviando, o pior desfecho. O
                               servidor recusa a retomada e a tela nem oferece. */}
@@ -1854,6 +1930,56 @@ export function ProspectingClient() {
                         {t("Revise e aprove as prévias pendentes antes de retomar a fila.")} ({aprovacoesPendentes})
                       </p>
                     )}
+                    {/* Só enquanto pausada: depois do Retomar, "retome" seria mentira. */}
+                    {reciboAdicionar?.campaignId === campaign.id && campaign.status === "paused" && (
+                      <p role="status" className="mt-4 rounded-md border bg-muted/30 p-3 text-sm">
+                        {reciboAdicionar.texto}
+                      </p>
+                    )}
+                    {adicionando === campaign.id &&
+                      campaign.status === "paused" &&
+                      arquivadaEm(campaign.config) === null && (
+                        <div
+                          role="region"
+                          aria-label={t("Adicionar empresas")}
+                          className="mt-4 space-y-3 rounded-md border p-4"
+                        >
+                          <p className="text-sm">
+                            {t(
+                              "As empresas da planilha entram nesta campanha, com a mesma triagem de uma campanha nova. Quem já é contato, quem pediu para não ser abordado e linhas repetidas ficam de fora.",
+                            )}
+                          </p>
+                          <div>
+                            <Label htmlFor="prospecting-adicionar-arquivo">
+                              {t("Arquivo da planilha")}
+                            </Label>
+                            <Input
+                              id="prospecting-adicionar-arquivo"
+                              key={arquivoAdicionarKey}
+                              type="file"
+                              accept=".csv,.xlsx"
+                              disabled={busy}
+                              onChange={(e) => setArquivoAdicionar(e.target.files?.[0] ?? null)}
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button disabled={busy} onClick={() => void adicionarEmpresas(campaign.id)}>
+                              {t("Adicionar à campanha")}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => {
+                                setAdicionando(null);
+                                setArquivoAdicionar(null);
+                              }}
+                            >
+                              {t("Cancelar")}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     {confirmandoMover === campaign.id &&
                       (campaign.status === "paused" || campaign.status === "completed") && (
                         <div
