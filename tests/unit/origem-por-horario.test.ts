@@ -330,15 +330,20 @@ describe("casarOrigemPorHorario — com banco", () => {
   it("contato que já estava na base ANTES do clique (importado) mantém o `source` que tinha", async () => {
     // Paciente importado há meses manda a primeira mensagem dois minutos depois
     // de um clique órfão de outra pessoa: a mensagem é "a primeira", mas o
-    // contato não nasceu daquele clique.
+    // contato não nasceu daquele clique. Desde a #5555 o clique é consultado —
+    // para registrar o RETORNO, não para trocar a origem.
     sourceDoContato = "importacao";
     contatoCriadoEm = new Date(Date.now() - 90 * 24 * 60 * 60_000).toISOString();
     await casarOrigemPorHorario(admin, ENTRADA);
 
     expect(updatesDeClique()).toHaveLength(0);
     expect(estampa()).toBeUndefined();
-    // Sai antes de consultar link e sessão: não há o que casar.
-    expect(operacoes.map((o) => o.tabela)).not.toContain("ad_tracking_links");
+    const escrita = operacoes.find((o) => o.tabela === "contacts" && o.tipo === "update");
+    expect(escrita?.payload).toEqual({
+      source_metadata: expect.objectContaining({
+        retorno_pelo_site: expect.objectContaining({ inferido_por: "horario" }),
+      }),
+    });
   });
 
   it("clique que aconteceu DEPOIS de o contato nascer não é o clique dele; o anterior é", async () => {

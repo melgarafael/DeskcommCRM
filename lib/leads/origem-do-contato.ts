@@ -72,6 +72,15 @@ export interface OrigemDoContato {
    * (`lib/leads/origem-por-horario.ts`). A ficha avisa, porque é inferência.
    */
   inferidaPorHorario: boolean;
+  /**
+   * Quando o cliente JÁ EXISTENTE voltou pelo site, deduzido pelo horário do
+   * clique (#5555). `null` quando não houve retorno, quando o contato nasceu do
+   * clique (aí a origem responde) ou quando o dado gravado não tem data legível.
+   *
+   * É um campo separado da origem de propósito: `source` e `ad_platform` não
+   * mudam no retorno, e o retorno nunca vira conversão.
+   */
+  retornoPeloSiteEm: string | null;
 }
 
 /** Texto não vazio, ou `null`. Número e booleano no jsonb não são rótulo. */
@@ -112,6 +121,14 @@ export function origemDoContato(
   const campanha = primeiro(meta, ["utm_campaign", "campaign_name"]);
   const conjunto = primeiro(meta, ["utm_adset", "adset_name"]);
   const anuncio = primeiro(meta, ["utm_ad", "ad_name", "ad_title"]);
+  // O retorno pelo site (#5555) mora num objeto próprio. Data ilegível é
+  // ausência, não "Invalid Date" na ficha.
+  const retorno = meta.retorno_pelo_site;
+  const retornoEm =
+    retorno && typeof retorno === "object" && !Array.isArray(retorno)
+      ? (retorno as Record<string, unknown>).em
+      : null;
+  const retornoPeloSiteEm = texto(retornoEm);
 
   return {
     origem: googleAds ? "google_ads" : primeiro(meta, CHAVES_DA_ORIGEM) ?? source,
@@ -126,5 +143,6 @@ export function origemDoContato(
     posicionamento,
     semPosicionamentoDeAnuncio: deAnuncio && !googleAds && posicionamento === null,
     inferidaPorHorario: meta.origem_inferida_por === "horario",
+    retornoPeloSiteEm,
   };
 }

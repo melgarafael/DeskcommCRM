@@ -8455,6 +8455,9 @@ export const DICIONARIO: Traducoes = {
   "Provável: deduzida pelo horário do clique. A mensagem chegou sem o código do link.": {
     es: "Probable: deducido por la hora del clic. El mensaje llegó sin el código del enlace.",
   },
+  "Voltou pelo site em {data} (provável)": {
+    es: "Volvió por el sitio el {data} (probable)",
+  },
   // Doc de decisão 259 (PR #3906): a chave da empresa, desligada de fábrica.
   "Deduzir a origem do site pelo horário do clique": {
     es: "Deducir el origen del sitio por la hora del clic",

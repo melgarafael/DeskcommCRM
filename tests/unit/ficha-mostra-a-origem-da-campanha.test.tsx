@@ -181,4 +181,28 @@ describe("a ficha do contato mostra a origem da campanha", () => {
     expect(valorDe("Campanha")).toBe("Landing · Verão");
     expect(screen.queryByText(AVISO)).toBeNull();
   });
+
+  it("cliente que voltou pelo site: mostra o retorno e NÃO troca a origem (#5555)", () => {
+    abrirFicha(
+      {
+        retorno_pelo_site: {
+          em: "2026-10-02T13:00:00.000Z",
+          inferido_por: "horario",
+          utm_source: "meta",
+        },
+      },
+      "importacao",
+    );
+
+    // A origem continua a que o contato tinha: o retorno não a substitui.
+    expect(valorDe("Origem")).toBe("importacao");
+    expect(
+      screen.getByText(/^Voltou pelo site em \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} \(provável\)$/),
+    ).toBeInTheDocument();
+  });
+
+  it("contato sem retorno não ganha a linha de retorno", () => {
+    abrirFicha({ ad_platform: "site", utm_source: "site" }, "site");
+    expect(screen.queryByText(/Voltou pelo site em/)).toBeNull();
+  });
 });

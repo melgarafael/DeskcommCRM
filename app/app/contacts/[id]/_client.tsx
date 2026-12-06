@@ -604,6 +604,21 @@ export function ContactDetailClient({
                     )}
                   </dd>
                 )}
+                {/*
+                  O retorno de um cliente que JÁ EXISTIA (#5555). Fica logo
+                  abaixo da origem, e não no lugar dela: `source` e
+                  `ad_platform` não mudaram. A data sai do clique, não de hoje.
+                */}
+                {origem.retornoPeloSiteEm && (
+                  <dd className="mt-1 text-sm text-muted-foreground">
+                    {t("Voltou pelo site em {data} (provável)").replace(
+                      "{data}",
+                      format(new Date(origem.retornoPeloSiteEm), "dd/MM/yyyy HH:mm", {
+                        locale: localeDaData,
+                      }),
+                    )}
+                  </dd>
+                )}
               </div>
               <NiveisDaOrigem origem={origem} />
               <div>
