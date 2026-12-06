@@ -11,7 +11,7 @@ import { ApiError } from "@/lib/api/types";
 import { Trash, UploadSimple } from "@/lib/ui/icons";
 
 /**
- * Foto de perfil do contato, com o caminho de troca manual (migration 9662).
+ * Foto de perfil do contato, com o caminho de troca manual (migration 9663).
  *
  * ─── POR QUE A TELA EXISTE ──────────────────────────────────────────────────
  *

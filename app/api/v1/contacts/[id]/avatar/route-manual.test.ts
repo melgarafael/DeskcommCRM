@@ -7,7 +7,7 @@
  * errado e reprovaria a rota por um motivo que não existe em produção.
  *
  * POST/DELETE /api/v1/contacts/{id}/avatar — a foto que a EQUIPE coloca
- * (migration 9662).
+ * (migration 9663).
  *
  * ─── O QUE ESTA SUÍTE PROVA, E POR QUÊ ──────────────────────────────────────
  *
@@ -73,6 +73,9 @@ interface ContatoFake {
 const UPLOADS: Array<{ bucket: string; path: string; contentType?: string }> = [];
 const REMOCOES: string[] = [];
 const UPDATES: Array<Record<string, unknown>> = [];
+const FILTROS_DO_UPDATE: Array<[string, unknown]> = [];
+/** Roda dentro do upload: é a janela entre a leitura do contato e o UPDATE. */
+let durante_o_upload: (() => void) | null = null;
 
 let CONTATO: ContatoFake | null = null;
 
@@ -89,11 +92,25 @@ function consultaFake() {
       return { data: bate ? CONTATO : null, error: null };
     },
     update: (payload: Record<string, unknown>) => {
+      // O UPDATE também filtra — e o que ele devolve depende do filtro, como no
+      // PostgREST: `.select()` traz só as linhas que bateram. `is_anonymized`
+      // ausente no fake vale `false`, que é o default da coluna.
+      const filtrosDoUpdate: Array<[string, unknown]> = [];
       const chain = {
-        eq: () => chain,
-        then: (resolve: (v: { error: null }) => unknown) => {
+        eq: (coluna: string, valor: unknown) => {
+          filtrosDoUpdate.push([coluna, valor]);
+          return chain;
+        },
+        select: () => chain,
+        then: (resolve: (v: { data: Array<{ id: string }>; error: null }) => unknown) => {
           UPDATES.push(payload);
-          return Promise.resolve({ error: null }).then(resolve);
+          FILTROS_DO_UPDATE.push(...filtrosDoUpdate);
+          const bate =
+            CONTATO !== null &&
+            filtrosDoUpdate.every(([c, v]) =>
+              (c === "is_anonymized" ? Boolean(CONTATO?.is_anonymized) : (CONTATO as never)[c]) === v,
+            );
+          return Promise.resolve({ data: bate ? [{ id: CONTATO_ID }] : [], error: null }).then(resolve);
         },
       };
       return chain;
@@ -109,6 +126,7 @@ function adminFake() {
       from: (bucket: string) => ({
         upload: async (path: string, _bytes: Uint8Array, opts?: { contentType?: string }) => {
           UPLOADS.push({ bucket, path, contentType: opts?.contentType });
+          durante_o_upload?.();
           return { data: { path }, error: null };
         },
         remove: async (paths: string[]) => {
@@ -175,6 +193,8 @@ beforeEach(() => {
   UPLOADS.length = 0;
   REMOCOES.length = 0;
   UPDATES.length = 0;
+  FILTROS_DO_UPDATE.length = 0;
+  durante_o_upload = null;
   CONTATO = { id: CONTATO_ID, organization_id: ORG_ID, avatar_source: "whatsapp" };
 
   vi.mocked(createAdminClient).mockReturnValue(adminFake());
@@ -233,6 +253,25 @@ describe("POST — alvo", () => {
 
     expect(res.status).toBe(409);
     expect(UPLOADS).toHaveLength(0);
+  });
+});
+
+describe("POST — anonimização no meio do upload", () => {
+  it("o UPDATE repete a condição: contato anonimizado durante o upload é 409 e o arquivo sai do bucket", async () => {
+    // A leitura de cima viu o contato vivo; a anonimização roda enquanto o
+    // arquivo sobe. Sem a condição no UPDATE, a foto entraria num contato que
+    // já foi anonimizado.
+    durante_o_upload = () => {
+      if (CONTATO) CONTATO.is_anonymized = true;
+    };
+
+    const res = await POST(reqDeUpload(BYTES_PNG), PARAMS);
+
+    expect(res.status).toBe(409);
+    expect(FILTROS_DO_UPDATE).toContainEqual(["is_anonymized", false]);
+    expect(UPLOADS).toHaveLength(1);
+    expect(REMOCOES).toEqual([UPLOADS[0]?.path]);
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 

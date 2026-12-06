@@ -246,7 +246,7 @@ export function ContactDetailClient({
             é menor abaixo de `lg` porque, com o menu lateral aberto em 768 px,
             sobram ~480 px para o nome e o botão mais largo juntos. */}
         <div className="min-w-0 sm:min-w-40 sm:flex-1 lg:min-w-60">
-          {/* Foto de perfil (migration 9662). Fica ACIMA do nome porque é o que
+          {/* Foto de perfil (migration 9663). Fica ACIMA do nome porque é o que
               identifica antes de ler: contato sem foto no WhatsApp (prospecção,
               formulário, fornecedor) passa a ter rosto — e o selo diz se a
               imagem é do cliente ou escolhida pela equipe. */}

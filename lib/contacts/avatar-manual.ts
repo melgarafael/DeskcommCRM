@@ -1,5 +1,5 @@
 /**
- * Foto de perfil do contato colocada pela EQUIPE (migration 9662).
+ * Foto de perfil do contato colocada pela EQUIPE (migration 9663).
  *
  * O produto já guardava a foto que o WhatsApp devolve: o cron `contact-avatars`
  * baixa a imagem e grava em `<org>/avatars/<contato>.jpg` — caminho estável por
@@ -9,16 +9,17 @@
  * Três decisões que este arquivo concentra, e todas são de contrato:
  *
  * 1. **O arquivo manual NÃO mora no caminho do cron.** O cron usa
- *    `<org>/avatars/<contato>.jpg`; aqui é `<org>/avatars/manual/<contato>-<uuid>.<ext>`.
+ *    `<org>/avatars/<contato>.jpg`; aqui é `<org>/avatars/manual/<uuid>.<ext>`.
  *    O `uuid` impede que duas trocas simultâneas se sobrescrevam, e a pasta
  *    separada garante que um contato que passou de 'manual' para 'whatsapp'
  *    (remoção) nunca faça o cron herdar um arquivo que não é dele.
  *
- * 2. **O bucket é o `whatsapp-media`, e reusar é o caminho seguro.** Criar bucket
- *    novo exigiria policy própria e entrada na cascata de redação da LGPD
- *    (`lib/lgpd/redact-cascade.ts`) — foto de contato é dado pessoal e precisa
- *    sumir na anonimização. O bucket que já guarda a mídia do WhatsApp já tem as
- *    duas coisas. Um bucket novo e esquecido na cascata seria pior que o defeito.
+ * 2. **O bucket é o `whatsapp-media`, e reusar é o caminho seguro.** Ele já é
+ *    privado, e a varredura de órfãos (`fn_enfileirar_midia_vencida`, passo 2) já
+ *    alcança `<org>/avatars/…` — a pasta `manual/` inclusive. Na anonimização, a
+ *    cascata do app (`lib/lgpd/redact-cascade.ts`) enfileira o arquivo manual
+ *    pelo mesmo `podeApagarAvatarManual` daqui. Um bucket novo exigiria policy
+ *    própria e entrada nas duas pontas; esquecer uma seria pior que o defeito.
  *
  * 3. **Tipo decidido pelos BYTES, nunca pelo `file.type`.** O cliente escolhe
  *    esse campo. `farejarTipo` (de `lib/branding/logo-arquivo.ts`) reconhece PNG
@@ -27,7 +28,7 @@
  */
 import { farejarTipo, podeApagar } from "@/lib/branding/logo-arquivo";
 
-/** Mesmo bucket da mídia do WhatsApp: já é privado e já está na cascata da LGPD. */
+/** Mesmo bucket da mídia do WhatsApp: já é privado e a varredura de órfãos já o alcança. */
 export const BUCKET_DO_AVATAR = "whatsapp-media";
 
 /**
@@ -84,7 +85,7 @@ export function caminhoDoAvatarManual(
 export function podeApagarAvatarManual(
   caminho: string | null | undefined,
   organizationId: string,
-): boolean {
+): caminho is string {
   return podeApagar(caminho, `${organizationId}/avatars/manual/`);
 }
 

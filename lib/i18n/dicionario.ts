@@ -11630,7 +11630,7 @@ export const DICIONARIO: Traducoes = {
   // ─── Contacts: lista, ficha, timeline, LGPD ───
   "Erro ao carregar contato.": { es: "Error al cargar el contacto." },
   "Contato anonimizado (LGPD)": { es: "Contacto anonimizado (LGPD)" },
-  // Foto de perfil do contato colocada pela equipe (migration 9662).
+  // Foto de perfil do contato colocada pela equipe (migration 9663).
   "Foto do contato": { es: "Foto del contacto" },
   "Enviada pela equipe": { es: "Enviada por el equipo" },
   "Enviar imagem": { es: "Subir imagen" },

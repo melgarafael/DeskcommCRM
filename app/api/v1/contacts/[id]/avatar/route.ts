@@ -300,7 +300,7 @@ export async function POST(
     return fail("internal_error", "Erro ao subir a imagem.", 500, { requestId });
   }
 
-  const { error: erroGravacao } = await admin
+  const { data: gravadas, error: erroGravacao } = await admin
     .from("contacts")
     .update({
       avatar_storage_path: caminho,
@@ -310,13 +310,30 @@ export async function POST(
       avatar_updated_at: new Date().toISOString(),
     })
     .eq("id", id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    // A conferência de `is_anonymized` lá em cima é uma LEITURA; entre ela e
+    // esta escrita cabe o upload inteiro, e a anonimização pode rodar nesse
+    // meio. Repetir a condição no próprio UPDATE é o que fecha a janela.
+    .eq("is_anonymized", false)
+    .select("id");
 
   if (erroGravacao) {
     // O banco recusou DEPOIS do upload: o arquivo novo é que vira órfão. Sem
     // `await`, como no upload de logo — o erro já foi respondido.
     void admin.storage.from(BUCKET_DO_AVATAR).remove([caminho]);
     return fail("internal_error", "Erro ao gravar a imagem no contato.", 500, { requestId });
+  }
+  if (!gravadas?.length) {
+    // Zero linhas: o contato foi anonimizado (ou apagado) durante o upload. O
+    // arquivo recém-enviado não pode ficar no bucket com o rosto de quem pediu
+    // remoção — sai na hora, e a resposta é a mesma da recusa de cima.
+    void admin.storage.from(BUCKET_DO_AVATAR).remove([caminho]);
+    return fail(
+      "contact_anonymized",
+      "Contato anonimizado não recebe imagem: a anonimização é irreversível.",
+      409,
+      { requestId },
+    );
   }
 
   // Só apaga o anterior se ele era NOSSO. Foto de origem 'whatsapp' pertence ao

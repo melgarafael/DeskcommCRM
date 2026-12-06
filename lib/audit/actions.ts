@@ -91,7 +91,7 @@ export const AUDIT_ACTIONS = [
   // Uma linha por empresa, em cada rodada que preencheu alguém dela — não uma por contato.
   "contact.address_book_name_filled",
   "contacts.imported",
-  // A foto do contato colocada pela EQUIPE (migration 9662). Par ligar/desligar:
+  // A foto do contato colocada pela EQUIPE (migration 9663). Par ligar/desligar:
   // enviar audita o que a rota mediu (tipo declarado × tipo medido nos bytes,
   // tamanho, se havia foto manual antes), nunca o conteúdo da imagem; remover
   // audita se o que saiu era mesmo nosso ou foto do WhatsApp.
