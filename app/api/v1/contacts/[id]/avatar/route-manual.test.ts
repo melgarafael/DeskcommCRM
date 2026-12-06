@@ -302,10 +302,10 @@ describe("POST — o que fica gravado", () => {
   it("audita o envio com o tipo medido, nunca com o conteúdo da imagem", async () => {
     await POST(reqDeUpload(BYTES_PNG, "falsa.png", "image/gif"), PARAMS);
 
-    const chamada = vi.mocked(audit).mock.calls[0]?.[0] as Record<string, unknown>;
+    const chamada = vi.mocked(audit).mock.calls[0]?.[0];
     expect(chamada?.action).toBe("contacts.avatar_uploaded");
-    expect((chamada?.metadata as Record<string, unknown>)?.tipo_medido).toBe("image/png");
-    expect((chamada?.metadata as Record<string, unknown>)?.tipo_declarado).toBe("image/gif");
+    expect(chamada?.metadata?.tipo_medido).toBe("image/png");
+    expect(chamada?.metadata?.tipo_declarado).toBe("image/gif");
   });
 
   it("troca de foto manual apaga o arquivo anterior — que é desta organização", async () => {

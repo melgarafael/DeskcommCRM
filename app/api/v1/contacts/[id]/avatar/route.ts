@@ -419,7 +419,7 @@ export async function DELETE(
     return fail("internal_error", "Erro ao remover a imagem do contato.", 500, { requestId });
   }
 
-  if (eraManual && podeApagarAvatarManual(caminhoAnterior, orgId)) {
+  if (eraManual && caminhoAnterior && podeApagarAvatarManual(caminhoAnterior, orgId)) {
     void admin.storage.from(BUCKET_DO_AVATAR).remove([caminhoAnterior]);
   }
 
