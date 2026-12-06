@@ -361,6 +361,13 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
       "Ligado, cada empresa ganha no CRM a tela Cold Call: um funil próprio, a importação da lista e a ligação para um lead por vez, pelo canal de voz quando ele está pareado ou pelo discador do aparelho. Quem pediu para não ser incomodado, contato pessoal e contato anonimizado não recebem ligação. Desligado, a tela e o menu somem.",
   },
   {
+    modulo: "multi_inbox",
+    id: "modulo-multi-inbox",
+    rotulo: "Multi-inbox (campanha por vários números)",
+    descricao:
+      "Ligado, cada empresa ganha no CRM a tela Multi-inbox: escolhe os nichos (etiquetas), escreve a mensagem, dá a cada número de WhatsApp uma meta de leads por dia e o intervalo entre envios. O motor de campanhas enche um número até a meta e passa ao próximo, respeita o aquecimento do número novo, confere se o telefone tem WhatsApp antes de mandar e tira do rodízio o número que começa a falhar. Só leads que nunca conversaram entram. Desligado, a tela e o menu somem.",
+  },
+  {
     modulo: "status_whatsapp",
     id: "modulo-status-whatsapp",
     rotulo: "Status do WhatsApp por integração",

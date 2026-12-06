@@ -38,7 +38,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
-import { decidePacing } from "@/lib/agent-engine/pacing/engine";
+import { decidePacing, dayStartInTz } from "@/lib/agent-engine/pacing/engine";
 import { loadChannelKnobs, loadPacingState, recordSend } from "@/lib/agent-engine/pacing/store";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
@@ -67,6 +67,10 @@ import { rodarCampanhaEmTransmissao } from "./transmissao";
 import { escolherNumero, poolDaCampanha, type NumeroDisponivel } from "./rodizio";
 import { podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { getWahaClient } from "@/lib/waha/client";
+import { numeroTemWhatsapp, resolveCanonicalCusChatId } from "@/lib/waha/resolve-contact-whatsapp-id";
+import { numeroDevePausar, tempoDigitando, variarAbertura } from "./anti-ban";
+import { decidirInbox, intervaloSorteado, lerMetas, resolverSpintax } from "./multi-inbox";
 import { TEXTO_DA_EXCLUSAO } from "./tipos";
 
 export interface ResultadoDaRodada {
@@ -177,6 +181,11 @@ interface CampanhaRow {
   midia_storage_path: string | null;
   midia_media_mime: string | null;
   midia_media_size_bytes: number | null;
+  /** Multi-inbox (migration 9658): meta por número, intervalo sorteado, sem janela. */
+  metas_por_inbox: unknown;
+  intervalo_min_segundos: number | null;
+  intervalo_max_segundos: number | null;
+  sem_janela: boolean;
   started_at: string | null;
   paused_at: string | null;
 }
@@ -186,7 +195,8 @@ const COLUNAS_DA_CAMPANHA =
   "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, provider_template_name, provider_template_language, velocidade, started_at, paused_at, " +
   "provider_template_variables, provider_broadcast_id, split_messages, " +
-  "midia_storage_path, midia_media_mime, midia_media_size_bytes";
+  "midia_storage_path, midia_media_mime, midia_media_size_bytes, " +
+  "metas_por_inbox, intervalo_min_segundos, intervalo_max_segundos, sem_janela";
 
 /**
  * O status da organização embutido com `!inner` no `select`, e filtrado na
@@ -645,7 +655,7 @@ async function rodarUmaCampanha(
   const ritmo: RitmoDaCampanha = {
     // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento, e um
     // intervalo de campanha a reduziria a uma mensagem por rodada.
-    intervaloSegundos: emRajada(campanha) ? null : campanha.intervalo_segundos,
+    intervaloSegundos: emRajada(campanha) ? null : (campanha.intervalo_min_segundos ?? campanha.intervalo_segundos),
     janelaInicioHora: campanha.janela_inicio_hora,
     janelaFimHora: campanha.janela_fim_hora,
     tetoDiario: campanha.teto_diario,
@@ -666,6 +676,14 @@ async function rodarUmaCampanha(
   const estado = usaEstado
     ? await estadoDeEnvio(admin, campanha.id, agora, knobsDoPrincipal.knobs.timezone)
     : { ultimoEnvio: null, enviadasHoje: 0, enviadasNaUltimaHora: 0 };
+  // Multi-inbox: o intervalo é sorteado a cada mensagem, na faixa escolhida.
+  if (campanha.intervalo_min_segundos !== null && campanha.intervalo_max_segundos !== null) {
+    ritmo.intervaloSegundos = intervaloSorteado(
+      campanha.intervalo_min_segundos,
+      campanha.intervalo_max_segundos,
+      estado.ultimoEnvio?.getTime() ?? 0,
+    );
+  }
   const doRitmo = podeMandarAgora(ritmo, estado, agora, knobsDoPrincipal.knobs.timezone);
   if (!doRitmo.pode) {
     // Espera não é falha: grava QUANDO tentar de novo para a fila não ser varrida
@@ -692,6 +710,9 @@ async function rodarUmaCampanha(
   // ─── O RODÍZIO: qual número fala com esta pessoa ───
   const disponiveis: NumeroDisponivel[] = [];
   const knobsPorNumero = new Map<string, Awaited<ReturnType<typeof loadChannelKnobs>>>();
+  let numeroDaMeta: string | null = null;
+  const metasDoInbox = lerMetas(campanha.metas_por_inbox);
+  const sessaoWahaDoNumero = new Map<string, string>();
   for (const sessionId of numeros) {
     const k =
       sessionId === campanha.channel_session_id
@@ -701,23 +722,46 @@ async function rodarUmaCampanha(
 
     const { data: canal } = await admin
       .from("channel_sessions")
-      .select("daily_message_limit, status, provider")
+      .select("daily_message_limit, status, provider, waha_session_name, created_at")
       .eq("organization_id", campanha.organization_id)
       .eq("id", sessionId)
       .maybeSingle();
-    const linha = canal as { daily_message_limit: number | null; status: string; provider: string | null } | null;
+    const linha = canal as {
+      daily_message_limit: number | null;
+      status: string;
+      provider: string | null;
+      waha_session_name: string | null;
+      created_at: string | null;
+    } | null;
     // Número fora do ar não entra no rodízio: mandar por ele seria fabricar uma
     // mensagem presa em `sending` que o recovery depois marca como falha.
     if (!linha || linha.status !== "WORKING") continue;
+    if (linha.waha_session_name) sessaoWahaDoNumero.set(sessionId, linha.waha_session_name);
+    // Multi-inbox: número que começou a falhar a entrega (restrição do WhatsApp)
+    // sai do rodízio até amanhã — insistir vira banimento.
+    if (
+      metasDoInbox &&
+      (await numeroFalhandoHoje(admin, campanha.organization_id, sessionId, agora, k.knobs.timezone))
+    ) {
+      continue;
+    }
 
     const estadoDoNumero = await loadPacingState(pool, campanha.organization_id, sessionId, {
       now: agora,
       timezone: k.knobs.timezone,
-      numberActivatedAt: k.numberActivatedAt,
+      // Multi-inbox sem data de ativação cadastrada: a idade do número é a de
+      // quando ele foi conectado ao CRM (senão seria idade 0 para sempre).
+      numberActivatedAt:
+        k.numberActivatedAt ?? (metasDoInbox && linha.created_at ? new Date(linha.created_at) : null),
     });
     const decisao = decidePacing({
       now: agora,
-      knobs: k.knobs,
+      // Multi-inbox: a meta escolhida na tela vale DENTRO do aquecimento do
+      // número (número novo começa devagar). A janela só sai se a campanha pediu.
+      knobs: {
+        ...k.knobs,
+        ...(campanha.sem_janela ? { windowStartHour: 0, windowEndHour: 24, allowSunday: true } : {}),
+      },
       // O último balão tem de caber no teto: conferir como se os anteriores já
       // tivessem saído. Com um balão só, é o estado de sempre.
       //
@@ -732,7 +776,8 @@ async function rodarUmaCampanha(
         abordagensToday:
           (estadoDoNumero.abordagensToday ?? estadoDoNumero.sentToday) + baloesPrevistos - 1,
       },
-      crmDailyLimit: linha.daily_message_limit ?? null,
+      // Multi-inbox: a meta por número substitui o limite diário do cadastro.
+      crmDailyLimit: metasDoInbox ? null : (linha.daily_message_limit ?? null),
       // Aquecimento e teto anti-ban são do número por QR. O oficial não é banido
       // por volume — quem limita ali é a plataforma (nível de mensagens) —, e o
       // ritmo próprio da campanha (intervalo, janela, tetos) continua valendo.
@@ -753,7 +798,43 @@ async function rodarUmaCampanha(
     });
   }
 
-  const escolha = escolherNumero(disponiveis, await numeroDoHistorico(admin, campanha, alvo.contact_id));
+  if (metasDoInbox) {
+    const fuso = knobsDoPrincipal.knobs.timezone;
+    const decisao = decidirInbox({
+      metas: metasDoInbox,
+      enviadosHoje: await enviadosHojePorInbox(admin, campanha, agora, fuso),
+      tentativasHoje: await tentativasHojePorInbox(admin, campanha, agora, fuso),
+      disponiveis,
+      dono: await inboxDoLead(admin, campanha, alvo.contact_id),
+    });
+    if (decisao.tipo === "pular") {
+      // O lead já conversa por outro número que não está nesta campanha: dois
+      // números falando com a mesma pessoa é o que o WhatsApp marca.
+      await admin
+        .from("campaign_recipients")
+        .update({ status: "skipped", eligibility_status: "excluded", exclusion_reason: "em_outro_inbox" })
+        .eq("id", alvo.id)
+        .eq("status", "pending");
+      return { enviadas: 0, pulados: 1, concluidas: 0, detalhe: "pulado:em_outro_inbox" };
+    }
+    if (decisao.tipo === "dono_cheio" || decisao.tipo === "todas_cheias") {
+      // Amanhã, sem varrer a fila a cada rodada. Todas cheias: a fila inteira espera junto.
+      const amanha = new Date(
+        dayStartInTz(new Date(agora.getTime() + 86_400_000), fuso).getTime() + 60_000,
+      ).toISOString();
+      let q = admin.from("campaign_recipients").update({ next_attempt_at: amanha }).eq("status", "pending");
+      q = decisao.tipo === "dono_cheio" ? q.eq("id", alvo.id) : q.eq("campaign_id", campanha.id);
+      await q;
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `meta_do_dia:${decisao.tipo}` };
+    }
+    if (decisao.tipo === "esperar") {
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "canal:aguardando_inbox" };
+    }
+    numeroDaMeta = decisao.sessionId;
+  }
+  const escolha = numeroDaMeta
+    ? { sessionId: numeroDaMeta, motivo: "folga" as const }
+    : escolherNumero(disponiveis, await numeroDoHistorico(admin, campanha, alvo.contact_id));
   if (!escolha) {
     // Nenhum número pode agora. Não é falha do destinatário: é o ritmo dos
     // números. Volta para a fila e tenta no próximo tique.
@@ -761,6 +842,25 @@ async function rodarUmaCampanha(
   }
   const sessionEscolhida = escolha.sessionId;
   const knobs = knobsPorNumero.get(sessionEscolhida)!.knobs;
+
+  // ─── Tem WhatsApp? ───
+  // O multi-inbox fala com desconhecidos: mandar para telefone sem WhatsApp volta
+  // `ack_error` e é sinal forte de disparo em massa. Pergunta ao WhatsApp antes;
+  // "não tem" sai da fila sem envio. Consulta que falha ("incerto") segue, para
+  // não travar a fila.
+  const clienteWaha = metasDoInbox ? getWahaClient() : null;
+  const sessaoWaha = sessaoWahaDoNumero.get(sessionEscolhida) ?? null;
+  if (clienteWaha && sessaoWaha && enderecoAtual) {
+    const tem = await numeroTemWhatsapp(clienteWaha, sessaoWaha, enderecoAtual);
+    if (tem === "nao") {
+      await admin
+        .from("campaign_recipients")
+        .update({ status: "failed", last_error_code: "sem_whatsapp", last_attempt_at: agora.toISOString() })
+        .eq("id", alvo.id)
+        .eq("status", "pending");
+      return { enviadas: 0, pulados: 1, concluidas: 0, detalhe: "pulado:sem_whatsapp" };
+    }
+  }
 
   // ─── O envio ───
   // O id da mensagem nasce AQUI, e não do insert: com ele, o destinatário já
@@ -796,7 +896,19 @@ async function rodarUmaCampanha(
   }
   const corpo = comModelo
     ? congelado
-    : renderizar(congelado, { nome: nomeDoContato(contato) }, { agora, fuso: knobs.timezone }).texto;
+    : renderizar(
+        // Multi-inbox: a abertura curta ("Boa tarde, tudo bem?") varia a cada lead —
+        // o mesmo texto idêntico para centenas de desconhecidos é o que o WhatsApp marca.
+        metasDoInbox
+          ? variarAbertura(resolverSpintax(congelado), {
+              nome: nomeDoContato(contato),
+              agora,
+              fuso: knobs.timezone,
+            })
+          : congelado,
+        { nome: nomeDoContato(contato) },
+        { agora, fuso: knobs.timezone },
+      ).texto;
   // ─── A mídia da campanha por QR (#5310) ───
   // A URL é assinada por destinatário (validade de 24 h), o arquivo é o mesmo
   // para a lista inteira. Falha de preparo FALHA o destinatário: entregar a
@@ -851,6 +963,19 @@ async function rodarUmaCampanha(
     // legenda no primeiro envio).
     const baloes =
       comModelo || midia ? [corpo] : baloesDaCampanha(corpo, dividir, baloesPrevistos);
+    // Multi-inbox: "digitando…" antes do primeiro contato, como uma pessoa faria.
+    // Falhar aqui nunca impede o envio (nem todo engine acende o indicador).
+    if (clienteWaha && sessaoWaha && enderecoAtual) {
+      try {
+        const digitos = enderecoAtual.replace(/\D/g, "");
+        const chat = await resolveCanonicalCusChatId(clienteWaha, sessaoWaha, `${digitos}@c.us`);
+        await clienteWaha.setPresence(sessaoWaha, chat, "typing");
+        await new Promise((ok) => setTimeout(ok, tempoDigitando(baloes[0] ?? corpo)));
+        await clienteWaha.setPresence(sessaoWaha, chat, "paused").catch(() => undefined);
+      } catch {
+        // sem "digitando" neste envio
+      }
+    }
     const relogioDosBaloes = Date.now();
     const { primeira, desfecho: mensagem, indiceDoDesfecho } = await enviarEmBaloes(baloes, {
       enviar: (texto, i) =>
@@ -1094,6 +1219,100 @@ async function numeroDoHistorico(
     .limit(1);
   const linha = (data ?? [])[0] as { channel_session_id: string } | undefined;
   return linha?.channel_session_id ?? null;
+}
+
+/** O número do lead: o da conversa mais recente num número ativo. Número arquivado não é dono de ninguém. */
+async function inboxDoLead(admin: SupabaseClient, campanha: CampanhaRow, contactId: string): Promise<string | null> {
+  const { data } = await admin
+    .from("conversations")
+    .select("channel_session_id, channel_sessions:channel_session_id(archived_at)")
+    .eq("organization_id", campanha.organization_id)
+    .eq("contact_id", contactId)
+    .order("last_message_at", { ascending: false, nullsFirst: false })
+    .limit(10);
+  for (const c of (data ?? []) as unknown as {
+    channel_session_id: string;
+    channel_sessions: { archived_at: string | null } | null;
+  }[]) {
+    if (c.channel_sessions && !c.channel_sessions.archived_at) return c.channel_session_id;
+  }
+  return null;
+}
+
+/**
+ * Quantos leads já saíram hoje por cada número (a meta conta leads, não balões).
+ *
+ * Conta TODAS as campanhas do dia, não só esta: a meta é do NÚMERO. Contar por
+ * campanha deixava cada campanha nova recomeçar do zero — medido na operação de
+ * origem: seis campanhas no mesmo dia, e um número com meta 5 mandou 11 numa hora.
+ */
+async function enviadosHojePorInbox(
+  admin: SupabaseClient,
+  campanha: CampanhaRow,
+  agora: Date,
+  fuso: string,
+): Promise<Map<string, number>> {
+  const inicio = dayStartInTz(agora, fuso).toISOString();
+  const { data } = await admin
+    .from("campaign_recipients")
+    .select("channel_session_id, status, sent_at")
+    .eq("organization_id", campanha.organization_id)
+    .not("channel_session_id", "is", null)
+    .or(`status.eq.sending,sent_at.gte.${inicio}`)
+    .limit(20000);
+  const contagem = new Map<string, number>();
+  for (const r of (data ?? []) as { channel_session_id: string; status: string }[]) {
+    if (r.status === "failed") continue;
+    contagem.set(r.channel_session_id, (contagem.get(r.channel_session_id) ?? 0) + 1);
+  }
+  return contagem;
+}
+
+/** Tentativas de hoje por número, de todas as campanhas (ver `enviadosHojePorInbox`). */
+async function tentativasHojePorInbox(
+  admin: SupabaseClient,
+  campanha: CampanhaRow,
+  agora: Date,
+  fuso: string,
+): Promise<Map<string, number>> {
+  const inicio = dayStartInTz(agora, fuso).toISOString();
+  const { data } = await admin
+    .from("campaign_recipients")
+    .select("channel_session_id, last_attempt_at, sent_at")
+    .eq("organization_id", campanha.organization_id)
+    .not("channel_session_id", "is", null)
+    .or(`last_attempt_at.gte.${inicio},sent_at.gte.${inicio}`)
+    .limit(20000);
+  const contagem = new Map<string, number>();
+  for (const r of (data ?? []) as { channel_session_id: string; last_attempt_at: string | null; sent_at: string | null }[]) {
+    if (r.last_attempt_at || r.sent_at) contagem.set(r.channel_session_id, (contagem.get(r.channel_session_id) ?? 0) + 1);
+  }
+  return contagem;
+}
+
+/** O número teve falhas de entrega seguidas hoje? (ver `numeroDevePausar`) */
+async function numeroFalhandoHoje(
+  admin: SupabaseClient,
+  organizacao: string,
+  sessionId: string,
+  agora: Date,
+  fuso: string,
+): Promise<boolean> {
+  const inicio = dayStartInTz(agora, fuso).toISOString();
+  const { data } = await admin
+    .from("campaign_recipients")
+    .select("status, last_error_code, last_attempt_at")
+    .eq("organization_id", organizacao)
+    .eq("channel_session_id", sessionId)
+    .gte("last_attempt_at", inicio)
+    .order("last_attempt_at", { ascending: false })
+    .limit(8);
+  return numeroDevePausar(
+    ((data ?? []) as { status: string; last_error_code: string | null }[]).map((r) => ({
+      status: r.status,
+      erro: r.last_error_code,
+    })),
+  );
 }
 
 /** Exportado só para a tela e o teste lerem a mesma frase do motivo. */

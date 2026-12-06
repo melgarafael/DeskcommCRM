@@ -104,6 +104,20 @@ const baseDaCampanha = {
    */
   channel_session_ids: z.array(z.string().uuid()).max(10).optional(),
   /**
+   * Multi-inbox (migration 9658): meta de leads por dia em cada número, na ordem
+   * de uso. Ausente = campanha comum, que segue o teto e o rodízio de sempre.
+   */
+  metas_por_inbox: z
+    .array(z.object({ channel_session_id: z.string().uuid(), meta: z.number().int().min(1).max(100_000) }))
+    .min(1)
+    .max(10)
+    .optional(),
+  /** Faixa do intervalo sorteado entre abordagens (migration 9658). */
+  intervalo_min_segundos: z.number().int().min(1).max(86_400).optional(),
+  intervalo_max_segundos: z.number().int().min(1).max(86_400).optional(),
+  /** Envia em qualquer horário e no domingo (migration 9658). */
+  sem_janela: z.boolean().optional(),
+  /**
    * Onde o card de quem responde nasce, e quem atende (migration 0378).
    * `null` devolve a decisão ao número, que é o comportamento de sempre.
    */
@@ -157,6 +171,13 @@ export const criarCampanhaSchema = z
         "perguntar com base em quê recebeu a mensagem.",
       path: ["lia_ref"],
     },
+  )
+  .refine(
+    (c) =>
+      c.intervalo_min_segundos == null ||
+      c.intervalo_max_segundos == null ||
+      c.intervalo_max_segundos >= c.intervalo_min_segundos,
+    { message: "O intervalo máximo não pode ser menor que o mínimo.", path: ["intervalo_max_segundos"] },
   )
   .refine((c) => c.stage_id == null || c.pipeline_id != null, {
     message: "Escolha o funil antes da etapa — etapa sem funil seria um card sem coluna.",

@@ -200,6 +200,8 @@ describe("hubSections", () => {
       "/app/calls",
       // #3933: a fila de ligações ativas, ao lado do histórico de chamadas. Só com o módulo ligado.
       "/app/cold-call",
+      // Módulo opcional Multi-inbox: campanha de prospecção por vários números. Só com o módulo ligado.
+      "/app/multi-inbox",
       "/app/comandas",
       // #4227: o módulo opcional Amigo (agenda da clínica). Só com o módulo instalado.
       "/app/integrations/amigo",
