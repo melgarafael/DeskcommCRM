@@ -377,7 +377,7 @@ export function RedesSociaisClient() {
             {state.accounts.map((account) => (
               <Card key={account.id} className="flex flex-col gap-3 p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                       {state.networks.find((n) => n.id === account.platform)?.label ??
                         account.platform}
@@ -387,23 +387,26 @@ export function RedesSociaisClient() {
                       <p className="text-xs text-muted-foreground">{account.username}</p>
                     )}
                   </div>
-                  <Badge variant={account.active ? "secondary" : "outline"}>
-                    {account.active ? t("Vinculada") : t("Reconectar")}
-                  </Badge>
-                  {account.channel && canalDesativado(account.channel.metadata) && (
-                    <Badge variant="neutral">{t("Pausado")}</Badge>
-                  )}
-                  {account.channel?.webhook && account.channel.webhook.status !== "alinhado" && (
-                    <Badge variant="destructive">
-                      {account.channel.webhook.status === "webhook_desalinhado"
-                        ? t("Webhook desalinhado")
-                        : account.channel.webhook.status === "webhook_sem_assinatura"
-                          ? t("Webhook sem assinatura")
-                          : account.channel.webhook.status === "webhook_desligado"
-                            ? t("Webhook desligado")
-                            : t("Webhook não verificado")}
+                  {/* Os selos quebram linha: com o de webhook, a 375 px a linha alargava o cartão. */}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Badge variant={account.active ? "secondary" : "outline"}>
+                      {account.active ? t("Vinculada") : t("Reconectar")}
                     </Badge>
-                  )}
+                    {account.channel && canalDesativado(account.channel.metadata) && (
+                      <Badge variant="neutral">{t("Pausado")}</Badge>
+                    )}
+                    {account.channel?.webhook && account.channel.webhook.status !== "alinhado" && (
+                      <Badge variant="destructive">
+                        {account.channel.webhook.status === "webhook_desalinhado"
+                          ? t("Webhook desalinhado")
+                          : account.channel.webhook.status === "webhook_sem_assinatura"
+                            ? t("Webhook sem assinatura")
+                            : account.channel.webhook.status === "webhook_desligado"
+                              ? t("Webhook desligado")
+                              : t("Webhook não verificado")}
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {account.channel && (
