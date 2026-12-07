@@ -62,12 +62,12 @@ function CelulaParametro({
   prefixo?: string;
 }) {
   if (!valor) {
-    return <span className="text-xs text-muted-foreground/60">{ausenteLabel}</span>;
+    return <span className="text-xs text-muted-foreground">{ausenteLabel}</span>;
   }
   const exibicao = prefixo ? `${prefixo}: ${valor}` : valor;
   return (
     <span
-      className="inline-block max-w-[160px] truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs"
+      className="inline-block max-w-[160px] truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs"
       title={exibicao}
     >
       {exibicao}
@@ -185,7 +185,7 @@ export function RaioXDeRastreamento({
                           {rotuloSemaforo(lead.semaforo, t)}
                         </span>
                         {lead.semSufixoDeUrl && (
-                          <span className="inline-flex w-fit rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                          <span className="inline-flex w-fit rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                             {t("Sem sufixo de URL")}
                           </span>
                         )}
@@ -205,7 +205,7 @@ export function RaioXDeRastreamento({
                       </div>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
-                      <span className="rounded border px-2 py-0.5 text-xs font-medium">
+                      <span className="rounded-md border px-2 py-0.5 text-xs font-medium">
                         {lead.canal === "whatsapp" ? t("WhatsApp") : t("Webhook")}
                       </span>
                     </td>

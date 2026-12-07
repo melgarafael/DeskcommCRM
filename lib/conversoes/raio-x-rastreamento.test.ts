@@ -132,6 +132,39 @@ describe("avaliarRastreamentoDoLead", () => {
     expect(res.motivo).toBe("sem_rastreamento");
     expect(res.semSufixoDeUrl).toBe(false);
   });
+
+  it("macro não resolvida não sai verde: {gclid} e {campaignid} não contam como chegados", () => {
+    const tudoMacro = avaliarRastreamentoDoLead({
+      gclid: "{gclid}",
+      utm_campaign: "{campaignid}",
+      campaignid: "{campaignid}",
+    });
+    expect(tudoMacro.semaforo).toBe("vermelho");
+
+    const campanhaMacro = avaliarRastreamentoDoLead({
+      gclid: "Cj0KCQiA123",
+      utm_campaign: "{campaignid}",
+      campaignid: "{campaignid}",
+    });
+    expect(campanhaMacro.semaforo).toBe("amarelo");
+    expect(campanhaMacro.motivo).toBe("sem_sufixo_de_url");
+  });
+
+  it("conta do clique segue o envio: só google_customer_id válido conta, o alias customerid não", () => {
+    const base = { gclid: "Cj0KCQiA123", utm_campaign: "promo" };
+    const opcoes = { exigirGoogleCustomerId: true };
+
+    const alias = avaliarRastreamentoDoLead({ ...base, customerid: "1234567890" }, opcoes);
+    expect(alias.semaforo).toBe("amarelo");
+    expect(alias.motivo).toBe("falta_google_customer_id");
+
+    const lixo = avaliarRastreamentoDoLead({ ...base, google_customer_id: "lixo" }, opcoes);
+    expect(lixo.semaforo).toBe("amarelo");
+    expect(lixo.motivo).toBe("falta_google_customer_id");
+
+    const comHifen = avaliarRastreamentoDoLead({ ...base, google_customer_id: "123-456-7890" }, opcoes);
+    expect(comHifen.semaforo).toBe("verde");
+  });
 });
 
 describe("lerRaioXDeRastreamento", () => {

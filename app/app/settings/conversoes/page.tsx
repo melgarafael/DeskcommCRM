@@ -259,7 +259,7 @@ export default async function ConversoesPage({
   const raioX =
     aba === "diagnostico"
       ? await lerRaioXDeRastreamento(admin, activeOrg.orgId, {
-          exigirGoogleCustomerId: Boolean(destinosVendaGoogle && destinosVendaGoogle.length > 0),
+          exigirGoogleCustomerId: Boolean(destinosVendaGoogle?.some((d) => d.enabled)),
         }).catch(() => null)
       : null;
 

@@ -7,6 +7,11 @@
  * alertando na hora quando um anúncio está rodando sem sufixo de URL.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lerIdentificadoresGoogle } from "@/lib/plataformas-de-anuncio/google/identificadores";
+import {
+  idDaContaGoogle,
+  normalizarMetadadosGoogle,
+} from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 
 export const LIMITE_RAIO_X = 20;
 
@@ -132,11 +137,21 @@ export function avaliarRastreamentoDoLead(
     utmSource,
   };
 
-  const temCliqueGoogle = Boolean(gclid || gbraid || wbraid);
+  // O semáforo usa as MESMAS réguas do envio (lib/conversoes/leitura-da-atribuicao.ts):
+  // macro não resolvida ({gclid}, {campaignid}) não conta como chegou, e a conta do
+  // clique é só a chave canônica `google_customer_id`. Os nulos saem antes porque o
+  // schema dos identificadores usa `.optional()`, que recusa null.
+  const idsGoogle = lerIdentificadoresGoogle(
+    Object.fromEntries(Object.entries({ gclid, gbraid, wbraid }).filter(([, v]) => v != null)),
+  );
+  const campanhaGoogle = normalizarMetadadosGoogle(meta);
+  const temContaGoogle = idDaContaGoogle.safeParse(meta.google_customer_id).success;
+
+  const temCliqueGoogle = Boolean(idsGoogle);
   const temCliqueMetaPagina = Boolean(fbclid || fbc);
   const temCliqueCtwa = Boolean(ctwaClid);
   const temClique = temCliqueGoogle || temCliqueMetaPagina || temCliqueCtwa;
-  const temCampanha = Boolean(utmCampaign || campaignId);
+  const temCampanha = Boolean(campanhaGoogle.utm_campaign || campanhaGoogle.google_campaign_id);
 
   // Auto-tagging (gclid) ou clique de página (fbclid/fbc) sem utm_campaign nem campaignid
   // indica que o anúncio está rodando sem modelo de rastreamento / sufixo de URL.
@@ -160,7 +175,7 @@ export function avaliarRastreamentoDoLead(
     };
   }
 
-  if (temCliqueGoogle && opcoes?.exigirGoogleCustomerId && !googleCustomerId) {
+  if (temCliqueGoogle && opcoes?.exigirGoogleCustomerId && !temContaGoogle) {
     return {
       semaforo: "amarelo",
       motivo: "falta_google_customer_id",
