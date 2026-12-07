@@ -46,6 +46,10 @@ interface Resumo {
   total_linhas: number;
   imported: number;
   skipped_duplicates: number;
+  /** #5296 — contatos que já existiam e receberam etiqueta nova (opção ligada). */
+  tagged_existing?: number;
+  /** #5296 — etiquetas somadas nesses contatos. */
+  tags_added?: number;
   errors: Array<{ linha: number; motivo: string }>;
 }
 
@@ -74,6 +78,8 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
   const [file, setFile] = useState<File | null>(null);
   const [planilha, setPlanilha] = useState<PlanilhaEmLotes | null>(null);
   const [enviando, setEnviando] = useState(false);
+  /** #5296 — desmarcada é o comportamento de sempre: duplicado é pulado. */
+  const [acrescentarEtiquetas, setAcrescentarEtiquetas] = useState(false);
   const [resultadoIncerto, setResultadoIncerto] = useState(false);
   const [lotesFeitos, setLotesFeitos] = useState(0);
   const [resumo, setResumo] = useState<Resumo | null>(null);
@@ -91,6 +97,7 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
     setParada(null);
     setLotesFeitos(0);
     setResultadoIncerto(false);
+    setAcrescentarEtiquetas(false);
   }
 
   async function rodar(alvo: PlanilhaEmLotes, aPartirDe: number, base: Resumo) {
@@ -100,7 +107,7 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
     let acumulado = base;
     const desfecho = await enviarEmLotes(
       alvo.lotes,
-      (lote) => enviarLote(lote.texto, etiquetaDaLeva),
+      (lote) => enviarLote(lote.texto, etiquetaDaLeva, acrescentarEtiquetas),
       {
         reenviarComSeguranca: false,
         // Recusa da rota não grava nada que fique sem confirmação; só falha de rede/servidor.
@@ -115,6 +122,8 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
             total_linhas: acumulado.total_linhas + r.total_linhas,
             imported: acumulado.imported + r.imported,
             skipped_duplicates: acumulado.skipped_duplicates + r.skipped_duplicates,
+            tagged_existing: (acumulado.tagged_existing ?? 0) + (r.tagged_existing ?? 0),
+            tags_added: (acumulado.tags_added ?? 0) + (r.tags_added ?? 0),
             errors: [
               ...acumulado.errors,
               ...r.errors.map((e) => ({ linha: linhaNaPlanilha(lote, e.linha), motivo: e.motivo })),
@@ -219,6 +228,26 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
                   </p>
                 )}
               </div>
+              {/* #5296 (saída 2) — opção explícita, DESMARCADA por padrão. */}
+              <label className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4"
+                  checked={acrescentarEtiquetas}
+                  onChange={(e) => setAcrescentarEtiquetas(e.target.checked)}
+                  data-testid="acrescentar-etiquetas"
+                />
+                <span>
+                  <span className="font-medium">
+                    {t("Acrescentar etiquetas aos contatos que já existem")}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {t(
+                      "Em vez de pular o contato que já está na base, as etiquetas da planilha somam às que ele já tem — nenhuma é removida.",
+                    )}
+                  </span>
+                </span>
+              </label>
               <DialogFooter>
                 <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                   {t("Cancelar")}
@@ -253,6 +282,12 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
                     {resumo.skipped_duplicates} {t("já existente(s)")}
                   </span>
                 )}
+                {resumo.tagged_existing ? (
+                  <span className="rounded-md bg-surface px-2 py-1" data-testid="resumo-etiquetas">
+                    {resumo.tagged_existing} {t("já existente(s) com etiqueta acrescentada")}
+                    {resumo.tags_added ? ` · ${resumo.tags_added} ${t("etiqueta(s) acrescentada(s)")}` : null}
+                  </span>
+                ) : null}
                 {resumo.errors.length > 0 && (
                   <span className="rounded-md px-2 py-1 font-medium">
                     {resumo.errors.length} {t("com erro")}

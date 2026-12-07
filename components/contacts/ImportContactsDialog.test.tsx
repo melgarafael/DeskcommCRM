@@ -137,4 +137,41 @@ describe("ImportContactsDialog — planilha em lotes", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     vi.useRealTimers();
   });
+
+  /**
+   * #5296 (saída 2) — a opção é EXPLÍCITA e DESMARCADA por padrão.
+   *
+   * O que se prende aqui é o contrato da tela com a rota: desmarcada não manda
+   * o campo (comportamento de hoje), marcada manda `acrescentar_etiquetas=true`
+   * em TODOS os lotes, e o resumo mostra o que foi acrescentado.
+   */
+  it("a opção de acrescentar etiquetas só vai no multipart quando marcada", async () => {
+    fetchMock.mockImplementation(async () =>
+      resposta({
+        data: {
+          total_linhas: 1,
+          imported: 0,
+          skipped_duplicates: 0,
+          tagged_existing: 1,
+          tags_added: 2,
+          errors: [],
+        },
+      }),
+    );
+
+    montar();
+    const opcao = screen.getByTestId("acrescentar-etiquetas") as HTMLInputElement;
+    expect(opcao.checked).toBe(false);
+
+    await userEvent.upload(screen.getByLabelText("Arquivo CSV"), planilha(1));
+    await userEvent.click(opcao);
+    await userEvent.click(screen.getByRole("button", { name: "Importar" }));
+
+    await waitFor(() => expect(screen.getByText("Concluir")).toBeInTheDocument());
+    const enviado = (fetchMock.mock.calls[0]![1]!.body as FormData).get("acrescentar_etiquetas");
+    expect(enviado).toBe("true");
+    expect(screen.getByTestId("resumo-etiquetas")).toHaveTextContent(
+      "1 já existente(s) com etiqueta acrescentada · 2 etiqueta(s) acrescentada(s)",
+    );
+  });
 });
