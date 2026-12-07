@@ -186,6 +186,13 @@ describe("por que o canal está mudo — agente e roteador (#4909, saída 2)", (
     expect(d).toMatchObject({ acao: "avisar", motivo: "sem_testador_autorizado" });
   });
 
+  it("agente pausado com roteador ATIVO: o roteador cobre, motivo de sempre", () => {
+    // Com o roteador ativo, quem responde é o membro escolhido; a pausa do agente
+    // da sessão não cala o canal, e autorizar testadores muda o resultado.
+    const d = avaliarCanal(comAtendimento({ agente: "parado", roteadorAtivo: true }), AGORA);
+    expect(d).toMatchObject({ acao: "avisar", motivo: "sem_testador_autorizado" });
+  });
+
   it("sem leitura do atendimento (cron antigo ou leitura que falhou), vale a régua de antes", () => {
     // O motivo novo é ADITIVO: ausência de dado nunca vira alarme de agente.
     expect(avaliarCanal(canal(), AGORA)).toMatchObject({

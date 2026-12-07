@@ -138,17 +138,19 @@ export function emModoDeTeste(metadata: Record<string, unknown> | null): boolean
  * QUAL bloqueio o canal tem hoje — `sem_testador_autorizado` quando não há
  * bloqueio novo (ou quando o cron não leu o atendimento).
  *
- * A ordem segue a distância da causa: agente pausado é o que PARA o turno
- * (`inbound-turn.ts` sai no `pausedAt`); roteador ativo cobre o canal mesmo sem
- * agente publicado nele (é ele quem escolhe entre os agentes membros); sem
- * agente e sem roteador, o canal não tem quem responda. Só então o bloqueio é
- * a lista de testadores — o caso de sempre.
+ * A ordem segue a distância da causa: roteador ativo cobre o canal mesmo com o
+ * agente do canal pausado ou sem agente publicado nele — ele escolhe entre os
+ * membros, e a pausa que cala o turno é a do agente ESCOLHIDO (`inbound-turn.ts`
+ * sai no `pausedAt` do agente resolvido), não a do agente da sessão. Sem
+ * roteador ativo, agente pausado é o que PARA o turno; sem agente e sem
+ * roteador, o canal não tem quem responda. Só então o bloqueio é a lista de
+ * testadores — o caso de sempre.
  */
 export function motivoDoAviso(atendimento?: AtendimentoDoCanal | null): MotivoDoAviso {
   if (atendimento == null) return "sem_testador_autorizado";
   if (atendimento.agente === "no_ar") return "sem_testador_autorizado";
-  if (atendimento.agente === "parado") return "agente_pausado";
   if (atendimento.roteadorAtivo === true) return "sem_testador_autorizado";
+  if (atendimento.agente === "parado") return "agente_pausado";
   if (atendimento.roteadorAtivo === false) return "roteador_inativo";
   return "sem_agente_no_canal";
 }
