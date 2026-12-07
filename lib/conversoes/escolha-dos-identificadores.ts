@@ -148,7 +148,26 @@ export function alternarEnviado(
   };
 }
 
-/** Liga/desliga o mínimo. Só aceita o que a etapa envia (invariante 1). */
+/**
+ * O que o transporte ENVIA quando tem, mas que nenhum código do CRM preenche
+ * ainda. Exigir um desses faz toda conversão da etapa sair pulada.
+ *
+ * ponytail: `country` está aqui porque `leitura-da-atribuicao.ts` não monta
+ * `pais` no `DadosDoContato`. Quando a leitura preencher o país, a trava sai
+ * desta lista — o teste de `escolha-dos-identificadores` acompanha.
+ */
+const EXIGENCIA_SEM_FONTE_NO_CRM: readonly string[] = ["country"];
+
+/** O dado pode entrar no mínimo? (Enviar continua livre para todos.) */
+export function podeSerExigido(valor: string): boolean {
+  return !EXIGENCIA_SEM_FONTE_NO_CRM.includes(valor);
+}
+
+/**
+ * Liga/desliga o mínimo. Só aceita o que a etapa envia (invariante 1) e o que o
+ * CRM consegue preencher. Desmarcar é sempre livre: uma exigência já gravada
+ * de um dado travado precisa poder sair.
+ */
 export function alternarExigido(
   escolha: EscolhaDosIdentificadores,
   valor: string,
@@ -156,6 +175,7 @@ export function alternarExigido(
 ): EscolhaDosIdentificadores {
   if (marcado) {
     if (!escolha.enviados.includes(valor)) return escolha;
+    if (!podeSerExigido(valor)) return escolha;
     if (escolha.exigidos.includes(valor)) return escolha;
     return { ...escolha, exigidos: [...escolha.exigidos, valor] };
   }

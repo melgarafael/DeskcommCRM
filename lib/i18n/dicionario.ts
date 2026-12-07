@@ -24405,6 +24405,10 @@ export const DICIONARIO: Traducoes = {
   "Marque Enviar para poder exigir este dado.": {
     es: "Marca Enviar para poder exigir este dato.",
   },
+  "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.":
+    {
+      es: "El CRM aún no conoce el país del contacto; exigir este dato haría que todas las conversiones de esta etapa se omitan.",
+    },
   "Sem nada em Exigir, o evento sai mesmo quando falta um dado — se o contato não tem e-mail, o telefone vai sozinho.":
     {
       es: "Sin nada en Exigir, el evento sale aunque falte un dato: si el contacto no tiene correo, el teléfono va solo.",

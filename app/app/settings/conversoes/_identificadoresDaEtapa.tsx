@@ -31,6 +31,7 @@ import {
   alternarExigido,
   ehEscolhaDeHoje,
   identificadoresOferecidos,
+  podeSerExigido,
   type EscolhaDosIdentificadores,
   type MotivoDeEscolhaInvalida,
 } from "@/lib/conversoes/escolha-dos-identificadores";
@@ -125,6 +126,8 @@ export function EscolhaDosDadosDaEtapa({
         {opcoes.map((opcao) => {
           const envia = escolha.enviados.includes(opcao.valor);
           const exige = escolha.exigidos.includes(opcao.valor);
+          // Exigência já gravada de dado travado continua desmarcável.
+          const semFonte = !exige && !podeSerExigido(opcao.valor);
           const rotulo = t(rotuloDoIdentificador(plataforma, opcao.valor));
           return (
             <li
@@ -155,10 +158,18 @@ export function EscolhaDosDadosDaEtapa({
                 type="checkbox"
                 className="mx-auto size-4"
                 checked={exige}
-                disabled={!envia}
+                disabled={!envia || semFonte}
                 aria-label={`${t("Exigir")}: ${rotulo}`}
                 data-testid={`exigir-${idBase}-${opcao.valor}`}
-                title={envia ? undefined : t("Marque Enviar para poder exigir este dado.")}
+                title={
+                  semFonte
+                    ? t(
+                        "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.",
+                      )
+                    : envia
+                      ? undefined
+                      : t("Marque Enviar para poder exigir este dado.")
+                }
                 onChange={(evento) =>
                   onChange(alternarExigido(escolha, opcao.valor, evento.target.checked))
                 }

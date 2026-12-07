@@ -39,6 +39,7 @@ import {
   escolhaInicial,
   identificadoresOferecidos,
   paraPayload,
+  podeSerExigido,
 } from "@/lib/conversoes/escolha-dos-identificadores";
 
 const valores = (plataforma: "meta" | "google") =>
@@ -109,6 +110,22 @@ describe("alternar caixas", () => {
   it("remover do mínimo mantém o dado no envio", () => {
     const comMinimo = alternarExigido({ enviados: ["ph"], exigidos: ["ph"] }, "ph", false);
     expect(comMinimo).toEqual({ enviados: ["ph"], exigidos: [] });
+  });
+
+  // Nenhum código preenche `DadosDoContato.pais` (leitura-da-atribuicao.ts):
+  // exigir país faz toda conversão da etapa sair pulada.
+  it("⭐ não deixa exigir o país enquanto o CRM não o preenche — enviar continua livre", () => {
+    const comPais = alternarEnviado(base, "country", true);
+    expect(comPais.enviados).toContain("country");
+    expect(podeSerExigido("country")).toBe(false);
+    expect(alternarExigido(comPais, "country", true).exigidos).toEqual([]);
+    // Controle: o mesmo caminho aceita um dado que o CRM preenche.
+    expect(alternarExigido(comPais, "ph", true).exigidos).toEqual(["ph"]);
+  });
+
+  it("exigência de país já gravada pode ser desmarcada", () => {
+    const gravada = { enviados: ["ph", "country"], exigidos: ["country"] };
+    expect(alternarExigido(gravada, "country", false).exigidos).toEqual([]);
   });
 });
 

@@ -186,6 +186,27 @@ describe("(b) a escolha por etapa chega à action", () => {
     abrirMeta();
     expect(exigir("meta-et1", "em")).toBeDisabled();
   });
+
+  it("⭐ o país pode ser enviado, mas Exigir fica travado com o motivo ao lado", () => {
+    abrirMeta();
+    fireEvent.click(enviar("meta-et1", "country"));
+    expect(enviar("meta-et1", "country")).toBeChecked();
+    expect(exigir("meta-et1", "country")).toBeDisabled();
+    expect(exigir("meta-et1", "country").getAttribute("title") ?? "").toMatch(/país do contato/);
+  });
+
+  it("exigência de país já gravada continua desmarcável", async () => {
+    abrirMeta([
+      regraMeta({ identificadores: ["ph", "country"], identificadoresExigidos: ["country"] }),
+    ]);
+    expect(exigir("meta-et1", "country")).toBeEnabled();
+    fireEvent.click(exigir("meta-et1", "country"));
+    expect(exigir("meta-et1", "country")).toBeDisabled();
+
+    salvar();
+    const [primeira] = await payloadMeta();
+    expect(primeira?.identificadores_exigidos).toEqual([]);
+  });
 });
 
 describe("(c) mínimo fora do escolhido é recusado na tela", () => {
