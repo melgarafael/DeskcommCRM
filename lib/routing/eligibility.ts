@@ -111,25 +111,85 @@ export function isWithinSchedule(
  * diziam — a tela lia presença e o roteador lia a jornada.
  */
 export function estaDePlantao(
-  input: { isAvailable: boolean; schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null },
+  input: {
+    isAvailable: boolean;
+    schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
+    /** `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada não vale. */
+    onlineAnyTime?: boolean;
+  },
   now: Date,
 ): boolean {
-  return input.isAvailable && isWithinSchedule(input.schedule ?? null, now);
+  return input.isAvailable && (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now));
+}
+
+/**
+ * A JORNADA **ABRIU AGORA**? — a porta 3 do roteamento (#3916).
+ *
+ * ─── O defeito que esta pergunta existe para consertar ──────────────────────
+ *
+ * A jornada é DERIVADA na leitura (`estaDePlantao`): ninguém escreve nada quando
+ * a janela vira, e por isso ninguém AVISA o roteamento de que ela virou. Uma
+ * conversa que não achou elegível volta para o `event_log` com backoff
+ * (`requeued_no_eligible`) e só é tentada de novo quando o backoff vence (até
+ * 15 minutos, ou mais com `backoff_seconds` alto). Numa fila que ABRIU agora
+ * não chega evento nenhum: o atendente entra de plantão, a conversa espera a
+ * próxima tentativa, e a tela mostra os dois disponíveis.
+ *
+ * A conta é a mesma de `isWithinSchedule`, feita nos DOIS instantes que
+ * interessam: o de um `janelaMs` atrás e o de agora. "Estava fora e passou para
+ * dentro" é a abertura.
+ *
+ * ─── Por que ela é idempotente SEM coluna de estado ─────────────────────────
+ *
+ * Não existe "já avisei" gravado em lugar nenhum — e não precisa: passado o
+ * primeiro tick dentro da janela, o instante de trás também está dentro e a
+ * resposta é `false` por CONSTRUÇÃO. Gravar a abertura exigiria uma coluna, uma
+ * migration e um cron para limpá-la; a derivação não tem estado para divergir.
+ *
+ * A `janelaMs` é a cadência de quem pergunta (o `routing-worker` roda `* * * * *`,
+ * então 60 s): com ela, exatamente UM tick por abertura responde `true`. Janela
+ * maior daria dois acordes na virada de um minuto para o outro; menor perderia a
+ * abertura quando o tick atrasa — e o atraso de um tick é o normal de um crond.
+ *
+ * `windows` vazio (24/7) NUNCA abre: sem restrição não há virada a avisar, e
+ * `isWithinSchedule` já responde `true` nos dois lados da conta.
+ */
+export function abriuOHorario(
+  schedule: Pick<AvailabilitySchedule, "timezone" | "windows"> | null | undefined,
+  agora: Date,
+  janelaMs: number,
+): boolean {
+  const antes = new Date(agora.getTime() - janelaMs);
+  return !isWithinSchedule(schedule, antes) && isWithinSchedule(schedule, agora);
 }
 
 export interface AttendantEligibilityInput {
   isAvailable: boolean;
   capacity: number;
+  /**
+   * `true` = sem limite de conversas abertas (A29): a conta de folga não vale.
+   * Ausente/`false` é o comportamento de sempre (carga < capacidade). Existe para
+   * quem vende com ciclo de meses ou anos (imóveis, consultoria, advocacia) e
+   * carrega centenas de clientes em atendimento ao mesmo tempo.
+   */
+  capacityUnlimited?: boolean;
   /** Conversas abertas atribuídas ao atendente (carga atual). */
   currentLoad: number;
+  /**
+   * `true` = recebe conversa online a qualquer hora (A29, parte 2): a jornada
+   * publicada serve à Agenda (visitas) e NÃO restringe o roteamento desta pessoa.
+   * Ausente/`false` é o de sempre (a jornada restringe). A chave `isAvailable`
+   * continua mandando.
+   */
+  onlineAnyTime?: boolean;
   schedule?: Pick<AvailabilitySchedule, "timezone" | "windows"> | null;
 }
 
-/** disponível ∧ com folga (carga < capacidade) ∧ dentro do horário (§5). */
+/** disponível ∧ com folga (carga < capacidade, ou sem limite) ∧ dentro do horário (§5), ou a qualquer hora se a pessoa optou. */
 export function isAttendantEligible(input: AttendantEligibilityInput, now: Date): boolean {
   return (
     input.isAvailable &&
-    input.currentLoad < input.capacity &&
-    isWithinSchedule(input.schedule ?? null, now)
+    (input.capacityUnlimited === true || input.currentLoad < input.capacity) &&
+    (input.onlineAnyTime === true || isWithinSchedule(input.schedule ?? null, now))
   );
 }

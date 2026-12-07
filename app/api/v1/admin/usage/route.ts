@@ -9,6 +9,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
 import { lerPaginasDeUso } from "@/lib/admin/usage-pages";
+import { chamadaSemPrecoConta } from "@/lib/ai/budget/sem-preco";
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -149,6 +150,11 @@ export async function GET(req: NextRequest) {
     input_tokens?: number | null;
     output_tokens?: number | null;
     cost_cents?: number | null;
+    /** `'ok'` | `'erro'` — a falha não custou nada e não é "sem preço". */
+    status?: string | null;
+    purpose?: string | null;
+    /** Por onde a transcrição foi feita; a régua de sem-preço olha esta coluna. */
+    origem_da_escolha?: string | null;
   }
   const lerUso = (tabela: "messages" | "conversations" | "llm_calls", colunas: string) =>
     lerPaginasDeUso<UsoLinha>((depois, tamanho) => {
@@ -177,7 +183,9 @@ export async function GET(req: NextRequest) {
         lerUso("conversations", "id, organization_id, created_at"),
         lerUso(
           "llm_calls",
-          "id, organization_id, created_at, input_tokens, output_tokens, cost_cents",
+          // `status`, `purpose` e `origem_da_escolha` só existem aqui pela
+          // contagem de "sem preço": ela usa a mesma régua do orçamento.
+          "id, organization_id, created_at, input_tokens, output_tokens, cost_cents, status, purpose, origem_da_escolha",
         ),
       ]);
     } catch {
@@ -209,7 +217,11 @@ export async function GET(req: NextRequest) {
     somar(aiTokensMap, row.organization_id, tokens);
     somar(aiTokensDayMap, dia, tokens);
     somar(aiCostMap, row.organization_id, row.cost_cents ?? 0);
-    if (row.cost_cents == null) somar(aiUnpricedMap, row.organization_id);
+    // "Sem preço" não é "custo nulo": falha não custou nada e transcrição feita
+    // por serviço próprio tem custo nulo legítimo — a régua é a mesma do
+    // orçamento (`chamadaSemPrecoConta`, em `lib/ai/budget/sem-preco.ts`), que
+    // `lib/ai/budget/check.ts` aplica no banco.
+    if (chamadaSemPrecoConta(row)) somar(aiUnpricedMap, row.organization_id);
     somar(aiCostDayMap, dia, row.cost_cents ?? 0);
   }
 

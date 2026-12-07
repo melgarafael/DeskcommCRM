@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A atualização confere as regras de isolamento antes de dizer "deu certo".
@@ -355,8 +355,6 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       comparacao: string,
       locale: string | undefined,
     ): { faltando: string[]; stderr: string } {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "colacao-"));
-      const err = path.join(dir, "err");
       // A linha REAL do script, com as listas que vierem — nunca uma cópia da
       // régua. `esperadas`/`existentes` são ordenadas antes, como no script.
       const script = [
@@ -378,20 +376,17 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
         env.LC_CTYPE = colacao;
       }
       env.LC_MESSAGES = "C";
-      try {
-        const out = execFileSync(BASH, ["-c", script], {
-          encoding: "utf8",
-          maxBuffer: 64 * 1024 * 1024,
-          env,
-          stdio: ["ignore", "pipe", fs.openSync(err, "w")],
-        });
-        return {
-          faltando: out.split("\n").map((l) => l.trim()).filter(Boolean),
-          stderr: fs.readFileSync(err, "utf8"),
-        };
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
+      const resultado = spawnSync(BASH, ["-c", script], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        env,
+      });
+      if (resultado.error) throw resultado.error;
+      if (resultado.status !== 0) throw new Error(`Collation check failed: ${resultado.stderr}`);
+      return {
+        faltando: resultado.stdout.split("\n").map((l) => l.trim()).filter(Boolean),
+        stderr: resultado.stderr,
+      };
     }
 
     /** As regras que a conferência ESPERA — a régua awk do próprio script. */
@@ -429,11 +424,44 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
     }
 
     /**
-     * Um locale que faz o `comm` reclamar, medido e não presumido: nem todo
-     * UTF-8 reproduz (o `C.UTF-8` ordena por bytes e é inofensivo), e a lista
-     * do que existe muda de máquina para máquina.
+     * As listas da sonda são SINTÉTICAS, e é isso que faz o caso medir.
+     *
+     * Antes elas eram as regras do baseline do dia, e não serviam: medido em
+     * 2026-11-30 neste host, nenhum par das ~150 regras reais é embaralhado
+     * pela colação dos três locales UTF-8 disponíveis. O `sort` ordena, o
+     * `comm` avisa "arquivo não está em ordem" e devolve `faltando` VAZIO — e
+     * `localeHostil()` devolvia `undefined`, então o caso de SABOTAGEM saía
+     * cedo. Verde sem ter medido nada, e o verde do caso anterior virava elogio
+     * ao ambiente, não à régua.
+     *
+     * O par abaixo é montado de propósito: nomes que só diferem pela posição do
+     * `_` (`a_b` contra `ab`, `a_aa` contra `aaa`). `LC_ALL=C` ordena por byte,
+     * e `sort` e `comm` concordam. Um locale UTF-8 pesa a pontuação de outro
+     * jeito e devolve OUTRA ordem: medido neste host (uutils), o `comm` então
+     * acusa regra que ESTÁ na segunda lista — que é o alarme falso do
+     * incidente, a tela mandando procurar regra que nunca faltou.
+     *
+     * A forma do par importa: listas iguais não reproduzem nada, por isso
+     * `existentes` é um SUPERCONJUNTO de `esperadas`, como o banco íntegro é
+     * (toda política do schema contra as que a régua espera). E o que o `comm`
+     * acusa existe de verdade em `existentes` — o caso de sabotagem cobra isso.
      */
-    function localeHostil(esperadas: string[], existentes: string[]): string | undefined {
+    const SONDA: { esperadas: string[]; existentes: string[] } = {
+      esperadas: ["a_b|t_t", "a_a|tt", "a_a|t_t", "a_aa|t", "ab|t_t"],
+      existentes: ["a_b|t_t", "a_a|tt", "a_a|t_t", "a_aa|t", "ab|t_t", "b|t2", "aaa|u"],
+    };
+
+    /**
+     * Um locale que faz o `comm` ACUSAR regra que existe — medido, não
+     * presumido: nem todo UTF-8 reproduz (o `C.UTF-8` ordena por bytes e é
+     * inofensivo), e a lista do que existe muda de máquina para máquina.
+     *
+     * A sonda é a SINTÉTICA (`SONDA`) justamente para não depender do baseline
+     * do dia: o ambiente hostil é uma propriedade da máquina, e tem de ser
+     * encontrado mesmo quando as regras reais não têm par que a colação
+     * embaralhe.
+     */
+    function localeHostil(): string | undefined {
       let disponiveis: string[] = [];
       try {
         disponiveis = execFileSync("locale", ["-a"], { encoding: "utf8" })
@@ -445,11 +473,28 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       }
       for (const loc of disponiveis) {
         // Sonda: a mesma comparação SEM o pin, com o locale candidato.
-        const r = comparar(esperadas, existentes, "sort -u", semPin(linhaDeComparacao()), loc);
-        if (reclamou(r.stderr) || r.faltando.length > 0) return loc;
+        const r = comparar(SONDA.esperadas, SONDA.existentes, "sort -u", semPin(linhaDeComparacao()), loc);
+        // ⚠️ O aviso do `comm` NÃO é reprodução do defeito. Medido em 2026-11-30
+        // neste host (uutils coreutils): os três locales avisam "arquivo não
+        // está em ordem" com as regras reais e devolvem `faltando` VAZIO.
+        // Aceitar o aviso como prova elegia um ambiente que não reproduz nada.
+        // Hostil é quem ACUSA regra que existe — o aviso sozinho não basta.
+        if (r.faltando.length > 0) return loc;
       }
       return undefined;
     }
+
+    let regras: string[];
+    let noBanco: string[];
+    let hostil: string | undefined;
+
+    // Sonda os locales uma vez, com as listas sintéticas; e lê o baseline real
+    // para o caso do banco íntegro.
+    beforeAll(() => {
+      regras = esperadas();
+      noBanco = todasAsPoliticasDePublic();
+      hostil = localeHostil();
+    }, 60_000);
 
     it("GUARDA DE VACUIDADE: o script tem o pin, e a linha foi achada", () => {
       // Sem este caso, um `match` que devolvesse o fallback sem pin faria os
@@ -474,17 +519,13 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
     });
 
     it("⛔ com o banco ÍNTEGRO, a conferência não acusa nada — em qualquer locale", () => {
-      const regras = esperadas();
-      const noBanco = todasAsPoliticasDePublic();
       expect(regras.length).toBeGreaterThan(50); // o baseline real tem centenas
       // A forma do banco íntegro: tudo que a régua espera ESTÁ lá, e há mais.
       expect(noBanco.length).toBeGreaterThan(regras.length);
       for (const r of regras) expect(noBanco).toContain(r);
 
-      const hostil = localeHostil(regras, noBanco);
       // O ambiente que reproduz o defeito, quando existe. Onde não existe (uma
-      // imagem sem locale UTF-8 gerado), o caso do pin segue de pé, e o PR
-      // declara o que não foi medido.
+      // imagem sem locale UTF-8 gerado), o caso de SABOTAGEM abaixo reprova.
       const locais = hostil ? [hostil, undefined] : [undefined];
 
       for (const loc of locais) {
@@ -498,23 +539,37 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       }
     });
 
-    it("⛔ SABOTAGEM: sem o pin, as mesmas listas acusam regra que existe", () => {
-      // A metade que importa: prova que o caso acima sabe ficar vermelho. Se
-      // aqui der vazio, este ambiente não exercita o defeito — e o verde do
-      // caso anterior não é prova de nada nele.
-      const regras = esperadas();
-      const noBanco = todasAsPoliticasDePublic();
-      const hostil = localeHostil(regras, noBanco);
-      if (!hostil) return; // declarado no PR: sem locale hostil, não medido
+    it("⛔ CONTROLE: com o pin do script, as listas SINTÉTICAS não acusam nada", () => {
+      // O MESMO par da sabotagem, medido com a régua como está no script. É
+      // este caso que fica vermelho se alguém tirar o pin: com `LC_ALL=C` as
+      // listas ordenam por byte e o `comm` fica calado; sem ele, a colação do
+      // ambiente devolve outra ordem e a conferência acusa regra que existe.
+      const locais = hostil ? [hostil, undefined] : [undefined];
+      for (const loc of locais) {
+        const r = comparar(SONDA.esperadas, SONDA.existentes, ordenacao(), linhaDeComparacao(), loc);
+        expect(r.stderr, `com o pin, o comm não tem do que reclamar (locale ${loc ?? "herdado"})`).toBe("");
+        expect(r.faltando, `com o pin, nada falta (locale ${loc ?? "herdado"})`).toEqual([]);
+      }
+    });
 
-      const r = comparar(regras, noBanco, "sort -u", semPin(linhaDeComparacao()), hostil);
+    it("⛔ SABOTAGEM: sem o pin, as MESMAS listas acusam regra que existe", () => {
+      // A metade que importa: prova que o caso acima sabe ficar vermelho.
+      //
+      // ⚠️ Sem locale hostil, este ambiente NÃO exercita o defeito — e o verde
+      // do caso anterior não é prova de nada nele. Por isso a guarda é falha, e
+      // não `return`: sonda vazia tem de aparecer como vermelho. Era exatamente
+      // isso que a sonda presa ao baseline do dia escondia.
+      expect(hostil, "nenhum locale deste host embaralhou a sonda sintética").toBeDefined();
+      if (!hostil) return; // o expect acima já derrubou o caso; aqui é só o tipo
+
+      const r = comparar(SONDA.esperadas, SONDA.existentes, "sort -u", semPin(linhaDeComparacao()), hostil);
       // O `comm` reclamou — em português aqui (uutils), em inglês no GNU.
       // Citar a frase de um dos dois amarraria o caso ao ambiente de quem roda.
-      expect(r.stderr.trim()).not.toBe("");
+      expect(reclamou(r.stderr)).toBe(true);
       expect(r.faltando.length).toBeGreaterThan(0);
-      // E o que ele acusa existe de verdade no banco — é alarme falso, que é o
-      // que dói: a tela manda procurar uma regra que nunca faltou.
-      for (const f of r.faltando) expect(noBanco).toContain(f);
+      // E o que ele acusa existe de verdade na segunda lista — é alarme falso,
+      // que é o que dói: a tela manda procurar uma regra que nunca faltou.
+      for (const f of r.faltando) expect(SONDA.existentes).toContain(f);
     });
   });
 

@@ -49,6 +49,15 @@ interface FormState {
   atraso_maximo_ms: string;
   daily_message_limit: string;
   allow_sunday: boolean;
+  /** Teto do dia só na abordagem (#3851). Default desligado = régua de sempre. */
+  teto_so_abordagem: boolean;
+  /**
+   * Trava de repetição do NÚMERO (#4943) — o gate `spinning`. '' = usar o
+   * padrão conservador do motor, que o placeholder anuncia.
+   */
+  repeticao_janela: string;
+  repeticao_semelhanca: string;
+  repeticao_copias: string;
   /** Dias da prospecção (0642, 0=dom … 6=sáb). Sempre explícito: sem "herdar". */
   prospeccao_dias: number[];
   timezone: string;
@@ -75,6 +84,20 @@ function fromItem(item: PacingKnobsItem): FormState {
         ? String(item.channel_session.daily_message_limit)
         : "",
     allow_sunday: o?.allow_sunday ?? item.defaults.allowSunday,
+    teto_so_abordagem: o?.teto_so_abordagem ?? item.defaults.tetoSoAbordagem,
+    // A trava de repetição só nasce preenchida quando há OVERRIDE gravado: com a
+    // coluna vazia o campo fica em branco e o placeholder diz o número que o
+    // motor aplica — a mesma gramática dos outros campos desta ficha.
+    repeticao_janela:
+      o?.spinning_knobs?.windowSize != null ? String(o.spinning_knobs.windowSize) : "",
+    repeticao_semelhanca:
+      o?.spinning_knobs?.similarityThreshold != null
+        ? String(o.spinning_knobs.similarityThreshold)
+        : "",
+    repeticao_copias:
+      o?.spinning_knobs?.repetitionThreshold != null
+        ? String(o.spinning_knobs.repetitionThreshold)
+        : "",
     // Dias nascem do EFETIVO (banco normalizado ou default todos os dias): a
     // ficha mostra o que o motor aplica, e salvar sem tocar aqui preserva o
     // comportamento — nunca congela nem solta dia por acidente.
@@ -181,9 +204,24 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
   };
 
   const handleSave = async () => {
+    // Trava de repetição (#4943): campo vazio = default conservador do motor —
+    // o mesmo número que o placeholder anuncia. Com os três vazios o jsonb vai
+    // `null`, para a linha não guardar um objeto que não diz nada.
+    const repeticao = {
+      ...(form.repeticao_janela.trim() !== ""
+        ? { windowSize: Math.round(Number(form.repeticao_janela)) }
+        : {}),
+      ...(form.repeticao_semelhanca.trim() !== ""
+        ? { similarityThreshold: Number(form.repeticao_semelhanca) }
+        : {}),
+      ...(form.repeticao_copias.trim() !== ""
+        ? { repetitionThreshold: Math.round(Number(form.repeticao_copias)) }
+        : {}),
+    };
     try {
       await update.mutateAsync({
         channel_session_id: item.channel_session.id,
+        spinning_knobs: Object.keys(repeticao).length > 0 ? repeticao : null,
         window_start_hour: intOrNull(form.window_start_hour),
         window_end_hour: intOrNull(form.window_end_hour),
         resposta_start_hour: intOrNull(form.resposta_start_hour),
@@ -199,6 +237,13 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
         // escolha permanente — foi assim que uma instalação ficou muda todo
         // domingo. Ver `valorDeOverride`.
         allow_sunday: valorDeOverride(form.allow_sunday, item.defaults.allowSunday),
+        // Mesma regra do domingo: só grava override quando o Switch DIVERGE do
+        // default. Salvar a ficha por outro motivo não pode congelar a régua de
+        // hoje como escolha permanente de amanhã.
+        teto_so_abordagem: valorDeOverride(
+          form.teto_so_abordagem,
+          item.defaults.tetoSoAbordagem,
+        ),
         // Dias sempre explícitos (coluna NOT NULL): o que está marcado é o que
         // grava — sem modo "herdar", sem surpresa para quem só mexeu no throttle.
         prospeccao_dias: [...form.prospeccao_dias].sort((a, b) => a - b),
@@ -404,6 +449,23 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
             />
           </fieldset>
 
+          <fieldset className="flex items-center justify-between gap-4">
+            <div>
+              <Label htmlFor="teto-so-abordagem">{t("Teto do dia só na abordagem")}</Label>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Ligado: o teto diário conta apenas a primeira mensagem a uma pessoa nova. Responder quem escreveu e retomar quem já foi abordado continua respeitando o intervalo e a janela, mas não gasta nem espera o teto.",
+                )}
+              </p>
+            </div>
+            <Switch
+              id="teto-so-abordagem"
+              checked={form.teto_so_abordagem}
+              onCheckedChange={(v) => set({ teto_so_abordagem: v })}
+              disabled={!canWrite}
+            />
+          </fieldset>
+
           <fieldset className="flex flex-col gap-2">
             <Label>{t("Ritmo entre envios (segundos)")}</Label>
             <div className="flex items-center gap-2">
@@ -437,6 +499,76 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
             <p className="text-xs text-muted-foreground">
               {t(
                 "Intervalo mínimo entre mensagens do mesmo número, mais uma variação aleatória — ritmo cravado parece robô para o WhatsApp.",
+              )}
+            </p>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-2" data-testid="repeticao-de-mensagens">
+            <Label>{t("Trava de repetição (proteção do número)")}</Label>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Quando o mesmo texto sai várias vezes por este número, a resposta seguinte fica segurada no Inbox com o aviso “Resposta segurada pela proteção do número”. Estes são os números que decidem isso.",
+              )}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <label className="flex flex-col gap-0.5">
+                <span className="text-xs text-muted-foreground">{t("Janela")}</span>
+                <Input
+                  type="number"
+                  min={item.spinning.bounds.windowSize.min}
+                  max={item.spinning.bounds.windowSize.max}
+                  inputMode="numeric"
+                  placeholder={String(item.spinning.effective.windowSize)}
+                  value={form.repeticao_janela}
+                  onChange={(e) => set({ repeticao_janela: e.target.value })}
+                  disabled={!canWrite}
+                  aria-label={t("Quantas mensagens recentes do número entram na comparação")}
+                  data-testid="repeticao-janela"
+                  className="w-24"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-xs text-muted-foreground">{t("Semelhança")}</span>
+                <Input
+                  type="number"
+                  min={item.spinning.bounds.similarityThreshold.min}
+                  max={item.spinning.bounds.similarityThreshold.max}
+                  step="0.05"
+                  inputMode="decimal"
+                  placeholder={String(item.spinning.effective.similarityThreshold)}
+                  value={form.repeticao_semelhanca}
+                  onChange={(e) => set({ repeticao_semelhanca: e.target.value })}
+                  disabled={!canWrite}
+                  aria-label={t("A partir de quanto duas mensagens contam como a mesma")}
+                  data-testid="repeticao-semelhanca"
+                  className="w-24"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-xs text-muted-foreground">{t("Cópias")}</span>
+                <Input
+                  type="number"
+                  min={item.spinning.bounds.repetitionThreshold.min}
+                  max={item.spinning.bounds.repetitionThreshold.max}
+                  inputMode="numeric"
+                  placeholder={String(item.spinning.effective.repetitionThreshold)}
+                  value={form.repeticao_copias}
+                  onChange={(e) => set({ repeticao_copias: e.target.value })}
+                  disabled={!canWrite}
+                  aria-label={t("Quantas repetições seguram a próxima mensagem")}
+                  data-testid="repeticao-copias"
+                  className="w-24"
+                />
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Janela é quantas mensagens recentes do número entram na comparação; semelhança é a partir de quanto duas mensagens contam como a mesma, de 0,5 a 1 (1 = só texto idêntico); cópias é quantas repetições dentro da janela seguram a próxima. Mensagens curtas e links de pagamento não entram na conta.",
+              )}
+            </p>
+            <p className="text-xs text-amber-600 dark:text-amber-500">
+              {t(
+                "Afrouxar estes limites — mais cópias, janela menor ou semelhança mais alta — aumenta o risco de bloqueio do WhatsApp. O caminho seguro é variar o texto no prompt do agente.",
               )}
             </p>
           </fieldset>

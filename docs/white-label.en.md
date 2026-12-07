@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@1a972883babb -->
+<!-- traduzido-de: docs/white-label.md@d122c4e69b55 -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -40,7 +40,19 @@ Example:
 }
 ```
 
-**Color per section of the side menu.** The menu has stable classes meant for this CSS. Every group has `nav-grupo`, and each one also has its own: `nav-grupo-atendimento`, `nav-grupo-crm`, `nav-grupo-ia`, `nav-grupo-canais`, `nav-grupo-analise` and `nav-grupo-organizacao` (the footer, with Settings and Help). Each destination has its own too: `nav-item-inbox`, `nav-item-kanban`, and so on. These classes are part of the screen contract and do not change between releases; the Tailwind utility classes do.
+**Color per section of the side menu.** The menu has stable classes meant for this CSS. Every group has `nav-grupo`, and each one also has its own: `nav-grupo-atendimento`, `nav-grupo-crm`, `nav-grupo-ia`, `nav-grupo-canais`, `nav-grupo-analise` and `nav-grupo-organizacao` (the footer, with Settings and Help), plus `nav-grupo-modulos` on the Modules group, which only shows up when the organization has an active connected module. Each destination has its own too: `nav-item-inbox`, `nav-item-kanban`, `nav-item-crm` (the "See all in CRM" link), and so on. The item of the open screen — and only it — also carries `nav-item-ativo`. These classes are part of the screen contract and do not change between releases; the Tailwind utility classes do.
+
+`nav-item-ativo` is what solves the contrast of the open item: it is the only one that already has a background in the accent color, and a rule that paints the whole menu (`.nav-grupo-crm .rounded-md:hover`) reaches it too. Since the validator accepts neither attribute selectors nor `:not()`, use the class: give the open item its own color, or repeat the menu's neutral background on it.
+
+```css
+.nav-grupo .rounded-md { background-color: #f4f1ea; }
+.nav-grupo .rounded-md:hover { background-color: #e9e4d8; }
+.nav-grupo .nav-item-ativo, .nav-grupo .nav-item-ativo:hover { background-color: #2f6f8f; color: #ffffff; }
+```
+
+Start the open item's selector with `.nav-grupo`, as in the group rule: with equal weight, the later rule wins; `.nav-item-ativo` alone loses to `.nav-grupo .rounded-md`, and the open item ends up with white text on the neutral background.
+
+**Color per section of the content.** Every screen's content container carries `tela-secao` and, when the route is in the navigation registry, the section's class too: `tela-secao-atendimento`, `tela-secao-crm`, `tela-secao-ia`, `tela-secao-canais`, `tela-secao-analise` and `tela-secao-organizacao` — with it, `.tela-secao-crm .rounded-lg { border-top-color: #1d4ed8; }` applies only on CRM screens. A route outside the registry keeps only `tela-secao`.
 
 To color the menu text, target `text-muted-foreground` inside the group, not `rounded-md`. The group title and the links have both, but the item of the open screen only has `rounded-md`: it already has a background in the accent color, and a text color chosen for the menu background can disappear on top of it. Since `text-muted-foreground` comes from Tailwind, check the menu after updating. The color in the example is for the light theme; for the dark one, repeat the rule in the **Dark theme CSS** field with a light color.
 
@@ -122,6 +134,7 @@ Straight to the point, so that you do not find out in front of the client. Each 
 - **The LGPD data-subject report does not carry your brand — and that is on purpose.** See its own section below.
 - **The AI budget alarm** still goes out with our brand. It is the only known leak, and it stays: today that alarm has no schedule wired to it at all, so fixing its brand would change nothing anyone sees. It goes out when the alarm gets a real cron.
 - **Two technical names do not change**: the `X-Deskcomm-Signature` header of outbound webhooks and the session cookie. The first is a contract with third-party systems that already check that name; renaming it would break a client's integration **silently** — the receiver raises no error, it merely stops recognizing.
+- **The suggested name in the ChatGPT subscription login.** In AI › Credentials › Connect the ChatGPT subscription, OpenAI's consent screen comes with the “Name” field filled in with “DeskcommCRM”. It is only a suggestion: whoever connects can change it to your brand's name in the field itself, before continuing. The connection panel says so right below the link.
 
 ---
 

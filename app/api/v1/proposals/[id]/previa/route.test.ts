@@ -14,6 +14,7 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
 
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/propostas/documento/pdf-do-documento", () => ({ renderDocumentoPdf: mocks.renderDocumentoPdf }));
 vi.mock("@/lib/propostas/marca-da-organizacao-para-pdf", () => ({ marcaDaOrganizacaoParaPdf: mocks.marcaDaOrganizacaoParaPdf }));
@@ -75,6 +76,15 @@ function montarMundo(opts: MundoOpts = {}) {
   const escritasEmPropostas: unknown[] = [];
   const admin = {
     from: vi.fn((tabela: string) => {
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { timezone: "America/Sao_Paulo" }, error: null }),
+            }),
+          }),
+        };
+      }
       if (tabela === "crm_proposals") {
         return {
           select: () => {

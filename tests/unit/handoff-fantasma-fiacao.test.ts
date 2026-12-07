@@ -22,8 +22,14 @@ const FONTE_INBOUND = fs.readFileSync(
  * `podeAbrirCasoNoFailsafe` (sem pedido explícito do cliente nem promessa
  * explícita de humano, o caso não abre) e o `summary` da conversa. O que a
  * asserção afirma não mudou: o caso aberto pelo fail-safe move o lead.
+ *
+ * #5191 subiu a janela de 2600 para 4200 pelo MESMO motivo: a guarda
+ * `passagemDispensaCasoHumano` (passagem explícita + ferramenta no turno → não
+ * abrir caso) entrou entre a checagem e o `openCase`, e o par
+ * `openedCaseThisTurn = true` + `moverParaHandoffBestEffort` continua depois do
+ * auto-abre-caso — que é o que a asserção afirma.
  */
-const JANELA_DO_FAILSAFE = 2600;
+const JANELA_DO_FAILSAFE = 4200;
 const FONTE_INGEST = fs.readFileSync(path.join(process.cwd(), "lib/waha/ingest.ts"), "utf8");
 
 describe("fiação — casePromiseGate recebe o nome do gerente do tenant", () => {
@@ -87,7 +93,9 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
     const j = FONTE_INGEST.indexOf("async function handleAck(", i);
     expect(j).toBeGreaterThan(i);
     const corpo = FONTE_INGEST.slice(i, j);
-    expect(corpo).toContain('sent_via: "external_device"');
+    // O DEFAULT continua sendo `external_device`; só a fala que casa com a lista "Mensagens
+    // do celular a ignorar" do canal vira `automation` (lib/channels/mensagens-do-aparelho-ignoradas.ts).
+    expect(corpo).toMatch(/sent_via: aparelhoIgnorado \? "automation" : "external_device"/);
     expect(corpo).toContain("pausarIaPorAtendimentoManual(admin, {");
     expect(corpo).toMatch(/pausarIaPorAtendimentoManual\(admin, \{[\s\S]{0,200}organizationId: session\.organization_id/);
   });
@@ -107,6 +115,12 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
    * guardar os três desfechos (`#off` durável / `#on` devolve / mensagem normal
    * pausa durável). O que a guarda protege continua o mesmo: TODA ação sobre o
    * automático somente acontece se `!ehEco`.
+   *
+   * Janela de 2000 → 2400 (#5179): a chamada da pausa passou a ser condicional —
+   * antes dela, `pularPausaDaProspeccaoSemResposta` decide se a fala do celular
+   * em conversa de campanha, ainda sem resposta do lead, dispensa a pausa. O que
+   * a asserção afirma não mudou: a pausa continua DENTRO da guarda de eco, nunca
+   * ao lado dela.
    */
   it("a ação sobre o automático acontece DENTRO da guarda de eco, nunca ao lado dela", () => {
     const i = FONTE_INGEST.indexOf("async function handleOutboundFromUserPhone(");
@@ -122,7 +136,7 @@ describe("fiação — resposta manual pelo WhatsApp silencia o bot temporariame
     expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,900}?devolverAtendimentoAoAgente\(/);
     // A pausa da mensagem comum também, e o interruptor do agente (que decide
     // se a pausa é durável) é lido DENTRO da guarda — nunca para o eco.
-    expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,2000}?pausarIaPorAtendimentoManual\(/);
+    expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,2400}?pausarIaPorAtendimentoManual\(/);
     expect(corpo).toMatch(/if \(!ehEco\) \{[\s\S]{0,400}?agenteAceitaComandoDeCelular\(/);
   });
 });

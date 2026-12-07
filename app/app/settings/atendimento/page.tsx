@@ -22,6 +22,7 @@ import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { DEFAULT_VISIBILITY_MODE, ROLE_RANK, type VisibilityMode } from "@/lib/auth/types";
 import { routingConfigSchema } from "@/lib/schemas";
+import { destinoDoHandoffDaOrg } from "@/lib/schemas/routing";
 import { createClient } from "@/lib/supabase/server";
 import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
 import { configAssinatura } from "@/lib/messaging/assinatura";
@@ -96,6 +97,13 @@ export default async function AtendimentoSettingsPage() {
   // `/api/v1/metrics/satisfacao`, com a varredura de vencidos antes.
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
   const admin = createAdminClient();
+  const setoresLigado = await moduloLigado(admin, "setores");
+  // Fila de entrada do número (ADR-0008): o seletor só existe com o módulo
+  // ligado e para quem pode defini-la (admin). Sem ele, a tela não manda o
+  // campo e a rota preserva a fila que já estava gravada.
+  const setores = setoresLigado && podeAdministrarEmpresa(user, activeOrg)
+    ? await supabase.from("attendant_sectors").select("id, name").eq("organization_id", activeOrg.orgId).order("name")
+    : null;
   let resumoDaPesquisa: ResumoDaSatisfacao | null = null;
   try {
     await fecharPedidosVencidos(admin, activeOrg.orgId);
@@ -121,10 +129,16 @@ export default async function AtendimentoSettingsPage() {
       </CabecalhoDaSubTela>
 
       <AtendimentoForm
-        initial={{ ...routing, visibility_mode: settings.visibility_mode ?? DEFAULT_VISIBILITY_MODE }}
-        setoresLigado={await moduloLigado(admin, "setores")}
+        initial={{
+          ...routing,
+          visibility_mode: settings.visibility_mode ?? DEFAULT_VISIBILITY_MODE,
+          // #3804 item 3 — o destino do handoff da IA, lido pela mesma régua da
+          // rota: a tela não pode mostrar desligado o que o handoff pratica.
+          destino_do_handoff: destinoDoHandoffDaOrg(settings),
+        }}
+        setoresLigado={setoresLigado}
       />
-      <ChannelRoutingForm initial={channels} />
+      <ChannelRoutingForm initial={channels} setores={setores?.data ?? undefined} />
       <AssinaturaForm initial={assinaturaInicial} />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
       <TelefoneDeFichaVazia

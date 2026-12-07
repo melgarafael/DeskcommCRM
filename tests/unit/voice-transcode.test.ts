@@ -74,10 +74,52 @@ describe("a conversão", () => {
     await transcodificarNotaDeVoz(webm, { run });
     expect(run).toHaveBeenCalled();
     const args = run.mock.calls[0]?.[0] ?? [];
-    // `-c:a copy`: o codec já é opus dos dois lados; o que muda é o container.
-    // Reencodar custaria tempo e qualidade para chegar ao mesmo lugar.
-    expect(args).toContain("copy");
+    // REENCODA, não copia: a cópia preservava o quadro de 2,5 ms do Chrome do
+    // celular, que o canal oficial recusa com 131053 (medido em 18/11/2026).
+    expect(args).not.toContain("copy");
+    expect(args).toEqual(expect.arrayContaining(["-c:a", "libopus", "-frame_duration", "20"]));
     expect(args).toContain("ogg");
+  });
+
+  it("zera o início: nota que começa em tempo negativo é recusada com 131053", async () => {
+    // Medido em 19/11/2026: as 11 recusadas de 37 notas começavam antes do zero;
+    // as 26 entregues, em zero ou depois. O filtro vai DEPOIS do `-i`, senão o
+    // ffmpeg o aplica a nada.
+    const run = vi.fn(async (_args: string[], _cwd: string) => {});
+    await transcodificarNotaDeVoz(webm, { run });
+    const args = run.mock.calls[0]?.[0] ?? [];
+    const af = args[args.indexOf("-af") + 1] ?? "";
+    // `asetpts=PTS-STARTPTS` NÃO serve: segue negativo com entrada negativa.
+    expect(af).not.toContain("asetpts=PTS-STARTPTS");
+    // A garantia de início zero continua no fim da cadeia, e não sai com o #5637.
+    expect(af).toContain("aresample=first_pts=0");
+    expect(args.indexOf("-af")).toBeGreaterThan(args.indexOf("-i"));
+  });
+
+  it("buraco de timestamp não vira silêncio: as amostras são renumeradas ANTES do aresample", async () => {
+    // #5637: o MediaRecorder do Chrome do Android entrega o 1º pacote perto do
+    // zero e os seguintes depois de um salto de dezenas de segundos. Com
+    // `first_pts` sozinho o aresample compensa pelo timestamp e PREENCHE o salto
+    // com silêncio: 2 s falados chegavam ao destinatário com 29,2 s. Medido aqui
+    // pelo caminho de produção, com um webm de 2 s e salto de +27 s: 29,0 s
+    // (28,1 s de silêncio na frente) antes, 2,0 s sem silêncio depois.
+    //
+    // `asetpts=N/SR/TB` renumera pelo CONTADOR de amostras (N amostras, 1/SR
+    // cada) e ignora o timestamp do arquivo — o salto deixa de existir antes de
+    // o aresample olhar para ele.
+    for (const entrada of [
+      { buffer: Buffer.from("webm-bytes"), mime: "audio/webm;codecs=opus" },
+      { buffer: Buffer.from("m4a-bytes"), mime: "audio/mp4", notaDeVoz: true },
+    ]) {
+      const run = vi.fn(async (_args: string[], _cwd: string) => {});
+      await transcodificarNotaDeVoz(entrada, { run });
+      const args = run.mock.calls[0]?.[0] ?? [];
+      const af = args[args.indexOf("-af") + 1] ?? "";
+      expect(af, entrada.mime).toBe("asetpts=N/SR/TB,aresample=first_pts=0");
+      // A ORDEM é o conserto: renumerar depois do aresample não adianta, o
+      // silêncio já teria sido preenchido.
+      expect(af.indexOf("asetpts=N/SR/TB")).toBeLessThan(af.indexOf("aresample=first_pts=0"));
+    }
   });
 
   it("NÃO chama ffmpeg quando não precisa — conversão à toa é custo puro", async () => {
@@ -185,10 +227,12 @@ describe("nota de voz gravada no iPhone (F2)", () => {
     expect(r.buffer.toString()).toBe("ogg-opus");
   });
 
-  it("webm com notaDeVoz continua trocando só o container", async () => {
+  it("webm com notaDeVoz também é reencodado em quadros de 20 ms", async () => {
     const run = vi.fn(async (_args: string[], _cwd: string) => {});
     await transcodificarNotaDeVoz({ ...webm, notaDeVoz: true }, { run });
-    expect(run.mock.calls[0]?.[0]).toContain("copy");
+    const args = run.mock.calls[0]?.[0] ?? [];
+    expect(args).not.toContain("copy");
+    expect(args).toEqual(expect.arrayContaining(["-frame_duration", "20"]));
   });
 
   it("ffmpeg falhando no AAC devolve o original — o WAHA segue convertendo sozinho", async () => {

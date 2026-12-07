@@ -95,7 +95,7 @@ interface Linha {
 
 const SUSPENSAO_DE_COBRANCA: TipoDeSuspensao = "cobranca";
 const MOTIVO_DA_SUSPENSAO = "Falta de pagamento";
-const emData = (v: string | null) => (v === null ? null : new Date(v));
+const emData = (v: string | null | undefined) => (v == null ? null : new Date(v));
 const emTexto = (d: Date | null) => (d === null ? null : d.toISOString());
 
 async function lerLinha(admin: SupabaseClient, orgId: string): Promise<Linha | null> {
@@ -188,7 +188,15 @@ export async function sincronizar(
   const lidoEm = agora();
   let situacao: Situacao;
   try {
-    situacao = await (deps.adaptador ?? adaptadorPadrao)(provedor).lerSituacao({ clienteRef: cliente });
+    situacao = await (deps.adaptador ?? adaptadorPadrao)(provedor).lerSituacao({
+      clienteRef: cliente,
+      // #4862: o recorte é a ORGANIZAÇÃO — o cliente pode ter sido adotado do
+      // painel e carregar assinatura e cobrança de outra integração.
+      organizacao: orgId,
+      // #4056: já está na linha, e o Efi lê a assinatura por aqui (ele não tem
+      // cliente). Stripe e Asaas ignoram o campo.
+      assinaturaRef: primeira?.provedor_assinatura_id ?? null,
+    });
   } catch (e) {
     const erro = paraErroDeLeitura(e);
     const { error } = await admin
@@ -385,6 +393,7 @@ export async function aplicarRegua(
       ultimoAvisoEm: emData(linha.ultimo_aviso_em),
       relidaEm: emData(linha.relida_em),
       entradaPendente: primeiroPagamentoPendente(linha),
+      periodoPagoDesde: emData(linha.periodo_pago_desde),
     },
     { status: org.status, suspendedKind: org.suspended_kind },
     agora,
@@ -407,7 +416,12 @@ export async function aplicarRegua(
     if (error) throw new Error(`cobranca: transição de tempo não gravada (${error.code ?? "sem_codigo"})`);
     if (!gravou) return "nada";
     if (decisao.estado !== linha.estado) {
-      auditar("cobranca.estado_mudou", orgId, { de: linha.estado, para: decisao.estado, status_bruto: "regua:fim_do_teste" });
+      auditar("cobranca.estado_mudou", orgId, {
+        de: linha.estado,
+        para: decisao.estado,
+        // Sem provedor, `ativa` só vira `em_atraso` pelo fim do período pago à mão (#5430).
+        status_bruto: linha.estado === "ativa" ? "regua:fim_do_periodo_pago" : "regua:fim_do_teste",
+      });
     }
   }
 

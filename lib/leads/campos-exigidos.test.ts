@@ -359,39 +359,98 @@ describe("recusaDeMotivoDoGanho — a lista do funil", () => {
     expect(recusa).toMatchObject({ codigo: "won_reason_invalid" });
     expect(recusa?.mensagem).toContain("não está na lista");
   });
+
+  it("a recusa lista os motivos aceitos, na ordem cadastrada", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Mentira comercial",
+      settingsDoFunil: { won_reasons: ["Renovação", "Expansão de contrato", "Indicação"] },
+      idioma: "pt-BR",
+    });
+    expect(recusa?.mensagem).toBe(
+      "Este motivo de ganho não está na lista do funil. Use um destes: Renovação, Expansão de contrato, Indicação.",
+    );
+  });
+
+  it("com mais de 10 motivos, lista os 10 primeiros e fecha com …", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Fora da lista",
+      settingsDoFunil: { won_reasons: Array.from({ length: 12 }, (_, i) => `Motivo ${i + 1}`) },
+      idioma: "pt-BR",
+    });
+    expect(recusa?.mensagem).toContain("Use um destes: Motivo 1, Motivo 2");
+    expect(recusa?.mensagem).toContain("Motivo 10…");
+    expect(recusa?.mensagem).not.toContain("Motivo 11");
+  });
+
+  it("lista sem nenhum motivo que a entrada possa casar volta à frase antiga, sem 'Use um destes:' vazio", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Fora da lista",
+      settingsDoFunil: { won_reasons: [" Renovação ", "   "] },
+      idioma: "pt-BR",
+    });
+    expect(recusa?.mensagem).toBe(
+      "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.",
+    );
+    expect(recusa?.mensagem).not.toContain("Use um destes");
+  });
+
+  it("em espanhol a recusa também lista os aceitos", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Fora da lista",
+      settingsDoFunil: { won_reasons: ["Renovação"] },
+      idioma: "es",
+    });
+    expect(recusa?.mensagem).toBe(
+      "Este motivo del negocio ganado no está en la lista del embudo. Usa uno de estos: Renovação.",
+    );
+  });
 });
 
 describe("settingsDoFunil — fail-open documentado", () => {
   it("lê o settings quando o funil responde", async () => {
+    const ORG = "22222222-2222-4222-8222-222222222222";
     const supabase = {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({ data: { settings: { won_reason_required: true } }, error: null }),
+            eq: () => ({
+              maybeSingle: async () => ({ data: { settings: { won_reason_required: true } }, error: null }),
+            }),
           }),
         }),
       }),
     } as never;
 
-    await expect(settingsDoFunil(supabase, "33333333-3333-4333-8333-333333333333")).resolves.toEqual({
+    await expect(
+      settingsDoFunil(supabase, "33333333-3333-4333-8333-333333333333", ORG),
+    ).resolves.toEqual({
       won_reason_required: true,
     });
   });
 
   it("erro de consulta, exceção ou pipeline ausente devolvem null — nada exigido", async () => {
+    const ORG = "22222222-2222-4222-8222-222222222222";
     const comErro = {
       from: () => ({
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "boom" } }) }) }),
+        select: () => ({
+          eq: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "boom" } }) }),
+          }),
+        }),
       }),
     } as never;
-    await expect(settingsDoFunil(comErro, "33333333-3333-4333-8333-333333333333")).resolves.toBeNull();
+    await expect(
+      settingsDoFunil(comErro, "33333333-3333-4333-8333-333333333333", ORG),
+    ).resolves.toBeNull();
 
     // Exceção (dublê que não serve a tabela, rede caída): capturada, não propaga.
     const queExige = { from: () => { throw new Error("tabela inesperada"); } } as never;
-    await expect(settingsDoFunil(queExige, "33333333-3333-4333-8333-333333333333")).resolves.toBeNull();
+    await expect(
+      settingsDoFunil(queExige, "33333333-3333-4333-8333-333333333333", ORG),
+    ).resolves.toBeNull();
 
     // Sem pipeline não há o que perguntar.
-    await expect(settingsDoFunil({} as never, null)).resolves.toBeNull();
+    await expect(settingsDoFunil({} as never, null, ORG)).resolves.toBeNull();
     void vi;
   });
 });

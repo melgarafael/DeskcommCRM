@@ -78,14 +78,26 @@ Quando a origem foi **deduzida pelo horário do clique** (ver abaixo), a linha O
 
 **É uma opção da empresa, e vem DESLIGADA de fábrica** (doc de decisão 259). Liga em **Configurações → Conversões → Links rastreáveis**, na chave *"Deduzir a origem do site pelo horário do clique"* (`organizations.settings.conversions.site_origin_by_click_time`; ausente = desligada). Desligada, a Origem continua sendo só o que tem prova, e a ingestão nem consulta os cliques.
 
-O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a opção ligada, para o **link rastreável**, a ingestão tenta então o horário: contato **novo** (primeira mensagem de entrada), **sem** origem nenhuma (nem anúncio, nem site), e um clique de link rastreável **sem dono** nos últimos 10 minutos (`JANELA_DO_CLIQUE_MINUTOS`) para o **mesmo número** que recebeu a mensagem → o contato recebe a origem daquele clique, marcada como dedução.
+O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a opção ligada, para o **link rastreável**, a ingestão tenta então o horário: contato **novo** (primeira mensagem de entrada, e criado **depois** do clique), **sem** origem nenhuma (nem anúncio, nem site), e um clique de link rastreável **sem dono** nos últimos 10 minutos (`JANELA_DO_CLIQUE_MINUTOS`) para o **mesmo número** que recebeu a mensagem → o contato recebe a origem daquele clique, marcada como dedução.
 
 - **É palpite, não prova.** Quem clica e desiste, ou o cliente antigo que usa o botão (a mensagem dele não é a primeira, então o clique fica sem dono), deixa um clique órfão; o próximo contato novo no mesmo número, dentro da janela, herda aquela campanha sem nunca ter visto o site.
+- **Quem já estava na base não entra.** Contato importado, cadastrado à mão ou criado pela API é mais velho que o clique: a primeira mensagem dele não o transforma em "veio do site", e o `source` que ele tinha fica. Só contam os cliques anteriores à criação do contato (`cliquePrecedeOContato`). Com o `[ref:]` no texto ele ganha a origem normalmente, porque aí é prova.
+- **Dedução nunca vira conversão.** A leitura de atribuição (`lerAtribuicao`) trata `origem_inferida_por: "horario"` como sem atribuição, mesmo quando o `utm_source` do clique é da Meta: a etapa e a venda desse contato não são informadas à plataforma.
 - Com mais de um clique candidato, vale o mais recente, mas só as UTMs em que todos concordam: "veio do site" é certo, "de qual campanha" só sem dúvida.
 - **O código vence a dedução.** A dedução grava só o `contact_id` no clique e deixa `matched_at` nulo; quem chegar depois com o `[ref:]` daquele clique ainda o consome.
 - **Quando o código prova outro dono, a dedução é desfeita.** O `casarClickRef` lê quem tinha reservado o clique e chama `desfazerOrigemDeduzida`: o contato do palpite volta ao `source` de antes (`origem_inferida_source_anterior`), perde as chaves de origem e as UTMs, e o card que copiou a origem perde o `source`, o metadata e a etiqueta "Site". O que já saiu por causa do palpite (webhook do card que nasceu) não volta.
 - **Fora de propósito:** o clique do Google Ads (o `gclid` vira conversão, e conversão não se manda por palpite) e o endereço de captura sem link rastreável.
 - Ligada, o caso comum — nenhum clique pendente — custa uma consulta por mensagem sem código; a chave é lida com memo de 30 s por organização.
+
+## O `fbclid` e o `fbc`
+
+Quando o anúncio da Meta leva à página, a URL chega com o `fbclid`. Ele é o **identificador do clique**, não um rótulo de campanha, e tem regra própria:
+
+- **Atravessa inteiro, até 512 caracteres, ou não atravessa.** O script do site (`public/rastreio/v1.js`) e o servidor (`normalizarUtm`) usam o mesmo teto dos identificadores do Google. Os rótulos (`utm_*`) continuam cortados em 200; o `fbclid` nunca é cortado, porque um pedaço dele parece válido e não casa com clique nenhum.
+- **O `fbc` é montado na estampa da origem**, no formato `fb.1.<instante em ms>.<fbclid>`, e gravado no `source_metadata` do contato ao lado do `fbclid`. O instante é o de quando o servidor viu o clique pela primeira vez: o `created_at` do clique, no caminho do `[ref:]`, ou a leitura do código, no `[dk1:]`. É esse `fbc` que a etapa e a venda levam à Meta como identidade de quem veio pela página, junto do telefone em hash.
+- **Contato estampado antes disso** tem só o `fbclid`. Na hora do envio o `fbc` é montado com `origem_capturada_em`. Um `fbclid` antigo com exatamente 200 caracteres pode ter sido cortado e fica sem `fbc`: segue só com o telefone.
+- **Origem deduzida pelo horário não ganha `fbc`.** O `fbclid` ali é de um clique que pode ser de outra pessoa.
+- O envio continua `system_generated` (decisão da #2317, em `lib/plataformas-de-anuncio/meta/conversions.ts`). O script não lê cookie (`_fbc`, `_fbp`) nem dispara evento de Pixel.
 
 ## Limites declarados
 
@@ -94,7 +106,7 @@ O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a
 - **Um ref só é consumido uma vez.** O mesmo texto encaminhado adiante não vira atribuição de quem o recebeu.
 - **Posicionamento não existe no clique-para-WhatsApp.** A plataforma expõe *placement* só em breakdown de insights agregado, nunca por clique individual.
 - **Falha de captura nunca vira tela de erro.** Todo caminho ruim do endereço de captura devolve o WhatsApp — sem o código, se for o caso. Clique de anúncio é dinheiro gasto: perder a atribuição é aceitável, perder o lead não.
-- **O texto do cliente é entrada não confiável.** A lista de chaves aceitas é fechada (`CHAVES_DE_UTM`), com teto por valor; o que não é chave de campanha não atravessa, por construção.
+- **O texto do cliente é entrada não confiável.** A lista de chaves aceitas é fechada (`CHAVES_DE_UTM`), com teto por valor (200 nos rótulos; o `fbclid` inteiro até 512) e teto do código inteiro (`TAMANHO_MAXIMO_DO_CODIGO`, 3400); o que não é chave de campanha não atravessa, por construção.
 
 ## Onde isto mora no código
 
@@ -108,4 +120,5 @@ O código viaja no texto, e o cliente pode apagá-lo ao editar a mensagem. Com a
 | Endereço de captura de gclid | `app/api/v1/anuncios/google/[org]/route.ts` |
 | Consumo na ingestão | `lib/channels/pos-entrada.ts` (`guardarOrigemDaPagina`) |
 | Dedução pelo horário do clique | `lib/leads/origem-por-horario.ts` |
+| Regra do `fbclid` e montagem do `fbc` | `lib/plataformas-de-anuncio/meta/fbc.ts` |
 | Tela | `app/app/settings/conversoes/` |

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -15,6 +15,8 @@ import { buildState } from "@/app/app/ai/agents/[id]/_components/AgentForm";
 import { AgentForm } from "@/app/app/ai/agents/[id]/_components/AgentForm";
 
 function renderizarEditorNovo() {
+  // O clique em "Abrir configurações avançadas" fica guardado no navegador; cada caso começa do zero.
+  window.localStorage.removeItem("agente-configuracao-avancada");
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -25,6 +27,8 @@ function renderizarEditorNovo() {
       />
     </QueryClientProvider>,
   );
+  // Agente novo abre no modo simples (doc 434): o campo medido aqui é do avançado.
+  fireEvent.click(screen.getAllByRole("button", { name: "Abrir configurações avançadas" })[0]!);
 }
 
 describe("configuração de callbacks do editor de agentes", () => {

@@ -34,25 +34,26 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
-import { requireRole } from "@/lib/auth/require-role";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { atendimentoConfigPatchSchema, routingConfigSchema, validateRequest } from "@/lib/schemas";
-import { mesclarSettingsDeAtendimento } from "@/lib/schemas/routing";
+import { destinoDoHandoffDaOrg, mesclarSettingsDeAtendimento } from "@/lib/schemas/routing";
 import { DEFAULT_VISIBILITY_MODE, type VisibilityMode } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 /** Default aplicado quando settings.routing ainda não existe (G1-06b). */
 const DEFAULT_ROUTING = routingConfigSchema.parse({});
 
-export async function GET(_req: NextRequest): Promise<Response> {
+export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "settings_routing" });
+  const authz = await resolveAuthDual(req, { requestId, resource: "settings_routing", role: "manager", scope: "config:read", tokenRole: "admin" });
   if (!authz.ok) return authz.response;
-  const { org: activeOrg } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "settings.routing", requestId);
+  if (teto) return teto;
+  const activeOrg = { orgId: authz.organizationId };
 
-  const supabase = await createClient();
+  const supabase = authz.supabase;
   const { data: orgRow, error } = await supabase
     .from("organizations")
     .select("settings")
@@ -66,7 +67,11 @@ export async function GET(_req: NextRequest): Promise<Response> {
   // a chave não existe (`coalesce(..., 'own_and_unassigned')`). Divergir aqui
   // faria a tela mostrar um estado que o banco não pratica.
   const visibility_mode = (settings.visibility_mode as VisibilityMode | undefined) ?? DEFAULT_VISIBILITY_MODE;
-  return ok({ ...routing, visibility_mode }, { requestId });
+  // #3804 item 3 — o destino do handoff da IA, lido pela MESMA árvore que o
+  // handoff varre. `null` = desligado (comportamento de hoje) e é isso que a
+  // tela precisa mostrar para não mentir sobre o que o produto faz.
+  const destino_do_handoff = destinoDoHandoffDaOrg(settings);
+  return ok({ ...routing, visibility_mode, destino_do_handoff }, { requestId });
 }
 
 export async function PATCH(req: NextRequest): Promise<Response> {
@@ -74,9 +79,12 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await requireRole("manager", { requestId, resource: "settings_routing" });
+  const authz = await resolveAuthDual(req, { requestId, resource: "settings_routing", role: "manager", scope: "config:write", tokenRole: "admin" });
   if (!authz.ok) return authz.response;
-  const { user: authUser, org: activeOrg } = authz;
+  const teto = await tetoDeEscritaDoToken(authz, "settings.routing", requestId);
+  if (teto) return teto;
+  const activeOrg = { orgId: authz.organizationId };
+  const actorUserId = authz.actor.type === "user" ? authz.actor.id : null;
 
   let input;
   try {
@@ -122,7 +130,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const { visibility_mode } = input;
   // A mescla (não-destrutiva em dois níveis) mora em `lib/schemas/routing.ts`,
   // onde o teste a lê pela mesma função.
-  const { settings: nextSettings, routing } = mesclarSettingsDeAtendimento(currentSettings, input);
+  const { settings: nextSettings, routing, destino_do_handoff } = mesclarSettingsDeAtendimento(currentSettings, input);
 
   const { error: updErr } = await supabase
     .from("organizations")
@@ -132,12 +140,19 @@ export async function PATCH(req: NextRequest): Promise<Response> {
 
   void audit({
     action: "routing.config_changed",
-    actorUserId: authUser.id,
+    actorUserId,
+    actorApiTokenId: authz.apiTokenId ?? null,
     organizationId: activeOrg.orgId,
     resourceType: "organization",
     resourceId: activeOrg.orgId,
     requestId,
-    metadata: { routing, ...(visibility_mode !== undefined ? { visibility_mode } : {}) },
+    metadata: {
+      routing,
+      ...(visibility_mode !== undefined ? { visibility_mode } : {}),
+      // O destino do handoff muda para QUEM a IA entrega a conversa — é a
+      // decisão mais visível desta rota, e a auditoria tem que mostrá-la.
+      ...(destino_do_handoff !== null ? { destino_do_handoff } : {}),
+    },
   });
 
   return ok(
@@ -146,6 +161,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
       visibility_mode:
         visibility_mode ??
         ((currentSettings.visibility_mode as VisibilityMode | undefined) ?? DEFAULT_VISIBILITY_MODE),
+      destino_do_handoff,
     },
     { requestId },
   );

@@ -5,7 +5,7 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useState } from "react";
 import { format } from "date-fns";
-import { ShieldCheck, PencilSimple, LockOpen } from "@/lib/ui/icons";
+import { ShieldCheck, PencilSimple, LockOpen, AddressBook } from "@/lib/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { FichasDoModulo } from "@/components/modulos/FichasDoModulo";
@@ -40,6 +40,7 @@ import { recusaRegistrada } from "@/lib/lgpd/recusa-registrada";
 import { lerRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { useHierarquiaDoAnuncio } from "@/hooks/contacts/useHierarquiaDoAnuncio";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
+import { AvatarDoContato } from "@/components/contacts/AvatarDoContato";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
@@ -49,6 +50,7 @@ import { TimelineView } from "@/components/contacts/TimelineView";
 import { EditContactDialog } from "@/components/contacts/EditContactDialog";
 import { JuntarComOutraFicha } from "@/components/contacts/JuntarComOutraFicha";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
+import { CamposPersonalizadosDaFicha } from "@/components/contacts/CamposPersonalizadosDaFicha";
 import { AnonymizeDialog } from "@/components/contacts/AnonymizeDialog";
 import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
 import { PropostasDeDado } from "@/components/contacts/PropostasDeDado";
@@ -59,11 +61,16 @@ import { nomeDoContato, rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-conta
 import { ORIGEM_AGENDA_DO_CELULAR, origemDoContato } from "@/lib/leads/origem-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { TelefonesDaFicha } from "@/components/contacts/TelefonesDaFicha";
+import { DocumentoDaFicha } from "@/components/contacts/DocumentoDaFicha";
+import { PAIS_PADRAO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { DialButton } from "@/components/voice/DialButton";
 import { ListaDeLinks } from "@/components/contacts/ListaDeLinks";
 import { AcessosMcpDoContato } from "@/components/contacts/AcessosMcpDoContato";
+import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
 import { PessoaDoContato } from "@/components/crm-b2b/PessoaDoContato";
 import { linksParaExibir } from "@/lib/leads/links-de-contato";
+import { useTiposDeLink } from "@/hooks/leads/useTiposDeLink";
+import { MOEDA_PADRAO } from "@/lib/money";
 import { DiagnosticoDoContato } from "@/components/contacts/DiagnosticoDoContato";
 import { podeEditarDiagnostico } from "@/lib/contacts/diagnostico-do-contato";
 
@@ -137,6 +144,9 @@ export function ContactDetailClient({
   const jaTemNome = typeof metadataDoContato.campaign_name === "string";
   const origemGoogle = (metadataDoContato.ad_platform ?? q.data?.data.source) === "google_ads";
   const hierarquia = useHierarquiaDoAnuncio(contactId, !origemGoogle && temAnuncio && !jaTemNome);
+  // #5128: os tipos que a organização escolheu mostrar. Hook antes dos `return`
+  // condicionais (regra dos hooks) e com o catálogo inteiro como fallback.
+  const tiposDeLink = useTiposDeLink();
 
   if (q.isLoading) {
     return (
@@ -156,7 +166,21 @@ export function ContactDetailClient({
   }
 
   const contact = q.data.data;
-  const linksDoContato = linksParaExibir(contact.custom_fields);
+  // O documento do titular é o do PAÍS da organização (CPF, NIF): o rótulo da
+  // linha e a máscara saem do perfil, a mesma régua do cadastro.
+  const perfilDoPaisDaOrg = perfilDoPais(activeOrg?.country);
+  const linksDoContato = linksParaExibir(contact.custom_fields).filter(({ tipo }) =>
+    tiposDeLink.includes(tipo),
+  );
+  // Os campos personalizados do CONTATO (#5256): as MESMAS definições que o
+  // diálogo de edição recebe (funil padrão, escopo `contato`, na ordem
+  // declarada) — uma derivação só, usada pela leitura e pela edição. O valor
+  // mora em `contacts.custom_fields`; a régua de formatação em
+  // `lib/contacts/campos-do-contato-em-leitura`.
+  const camposDoContato = camposPorEscopo(
+    camposDoFunil(pipelineQuery.data?.pipeline.settings ?? null),
+    "contato",
+  );
   const isAdmin =
     (user.is_platform_admin && !user.support) || (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin);
   // Gerente e dono marcam/desmarcam pessoal (spec 21, decisão 1, D3) — e este
@@ -216,7 +240,26 @@ export function ContactDetailClient({
       )}
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0">
+        {/* O nome tem piso de largura e a barra de ações é que cede e quebra
+            linha (sem `shrink-0`): com a barra inteira do admin, ela tomava
+            toda a linha e o `<h1>` quebrava letra por letra em 1280 px. O piso
+            é menor abaixo de `lg` porque, com o menu lateral aberto em 768 px,
+            sobram ~480 px para o nome e o botão mais largo juntos. */}
+        <div className="min-w-0 sm:min-w-40 sm:flex-1 lg:min-w-60">
+          {/* Foto de perfil (migration 9663). Fica ACIMA do nome porque é o que
+              identifica antes de ler: contato sem foto no WhatsApp (prospecção,
+              formulário, fornecedor) passa a ter rosto — e o selo diz se a
+              imagem é do cliente ou escolhida pela equipe. */}
+          <div className="mb-3">
+            <AvatarDoContato
+              contactId={contact.id}
+              nome={displayName}
+              origem={contact.avatar_source}
+              versao={contact.avatar_updated_at}
+              podeEditar={!contact.is_anonymized && user.support?.access_mode !== "support_readonly"}
+              onMudou={() => void q.refetch()}
+            />
+          </div>
           {/* Sem truncar: nome é dado que a tela existe pra mostrar, e cortar
               com reticências sem um jeito de ver o resto violaria o princípio
               de nunca esconder informação crítica. Deixa quebrar linha. */}
@@ -250,7 +293,7 @@ export function ContactDetailClient({
           </div>
         </div>
         {!contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {/* O CAMINHO DE VOLTA do descadastro. Sem ele, o contato que pediu
                 para sair — ou que caiu num falso positivo — ficava preso para
                 sempre: `before-send` recusa todo envio, o funil não cria lead,
@@ -402,6 +445,39 @@ export function ContactDetailClient({
               <PencilSimple size={16} weight="bold" aria-hidden />
               <span>{t("Editar")}</span>
             </Button>
+            {/* O caminho de SAÍDA para a agenda do aparelho (#5011). ÍCONE com
+                nome acessível, e não rótulo: a barra da ficha já tem seis
+                botões rotulados e o sétimo empurrava o `<h1>` do nome para
+                largura zero (medido no e2e `qa-l12-agenda-contatos`: nome
+                quebrado letra por letra). O rótulo continua no `title` e no
+                `aria-label`, e a ação em lote na tela de Contatos leva o texto
+                inteiro. A
+                sincronização só ia do celular para o CRM (#2736); com o nome
+                dado no CRM, o cliente continuava sendo um número no celular.
+                A rota devolve o vCard com o nome do CRM — `N`/`FN` escapados
+                como o RFC 6350 manda — e o celular, ao abrir o arquivo,
+                oferece salvar na agenda. `agent+` é o piso: é rotina de
+                atendimento, do mesmo jeito que cadastrar; quem só lê
+                não vê o ícone, porque a rota lhe devolveria 403. */}
+            {roleAtLeast(activeOrg?.role, "agent") && (
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                data-testid="salvar-na-agenda-do-celular"
+                title={t("Salvar na agenda do celular")}
+                aria-label={t("Salvar na agenda do celular")}
+                // Botão, e não `<a>`: a resposta vem com `Content-Disposition:
+                // attachment`, então atribuir a URL já dispara o download, e a
+                // ficha continua com ZERO links (`queryAllByRole("link")` é o
+                // contrato de `ficha-mostra-os-links`).
+                onClick={() => {
+                  window.location.href = `/api/v1/contacts/${contactId}/para-a-agenda-do-celular`;
+                }}
+              >
+                <AddressBook size={16} weight="bold" aria-hidden />
+              </Button>
+            )}
           </div>
         )}
       </header>
@@ -423,7 +499,7 @@ export function ContactDetailClient({
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">{t("Visão geral")}</TabsTrigger>
-          <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          <TabsTrigger value="timeline">{t("Linha do tempo")}</TabsTrigger>
           <TabsTrigger value="diagnostico">{t("Diagnóstico")}</TabsTrigger>
           {isAdmin && <TabsTrigger value="lgpd">LGPD</TabsTrigger>}
         </TabsList>
@@ -450,9 +526,22 @@ export function ContactDetailClient({
                 </div>
               )}
               <div>
-                <dt className="text-xs uppercase text-muted-foreground">Email</dt>
+                <dt className="text-xs uppercase text-muted-foreground">{t("Email")}</dt>
                 <dd className="mt-1">{contact.email ?? "—"}</dd>
               </div>
+              {/*
+                O documento do titular (CPF no Brasil). Cadastrado e nunca visto
+                era o defeito: a ficha só recebia `cpf_available`. O número não
+                vem no payload — "Mostrar" pede ao servidor, que confere papel
+                (gerente ou acima) e audita a leitura.
+              */}
+              <DocumentoDaFicha
+                contatoId={contact.id}
+                temDocumento={contact.cpf_available}
+                rotulo={perfilDoPaisDaOrg.documento.rotulo}
+                podeVer={Boolean(activeOrg && roleAtLeast(activeOrg.role, "manager"))}
+                mascararComoCpf={perfilDoPaisDaOrg.codigo === PAIS_PADRAO}
+              />
               {/*
                 Os telefones da ficha (Spec 31). Sem extra, a linha segue como hoje
                 ("Telefone", com o tipo ao lado); com extra, "Telefones" lista o
@@ -552,7 +641,7 @@ export function ContactDetailClient({
                 </div>
               )}
               <div>
-                <dt className="text-xs uppercase text-muted-foreground">Tags</dt>
+                <dt className="text-xs uppercase text-muted-foreground">{t("Tags")}</dt>
                 <dd className="mt-1 flex flex-wrap gap-1">
                   {contact.tags.length === 0
                     ? "—"
@@ -563,6 +652,18 @@ export function ContactDetailClient({
               </div>
             </dl>
           </Card>
+          {/*
+            OS CAMPOS PERSONALIZADOS, EM LEITURA (#5256). O valor já morava em
+            `contacts.custom_fields`, mas só aparecia ao abrir o diálogo de
+            edição — quem consulta a ficha não devia ter de pedir para editar.
+            Aqui é texto, um campo por linha, na ordem do funil; vazio não
+            aparece e sem nenhum preenchido a seção inteira some.
+          */}
+          <CamposPersonalizadosDaFicha
+            campos={camposDoContato}
+            valores={contact.custom_fields}
+            moeda={activeOrg?.currency ?? MOEDA_PADRAO}
+          />
           {/* DE QUEM É ESTE TELEFONE (issue #3198): só com o módulo "Empresas e
               pessoas" ligado. Desligado, nada é montado e nenhuma rota B2B é
               chamada — a ficha fica exatamente como era. Logo abaixo dos dados do
@@ -582,6 +683,16 @@ export function ContactDetailClient({
                 )}
                 nomeSugerido={nomeDoContato(contact) ?? ""}
               />
+              {/* #3198, fatia 3: o contato que veio da prospecção vira Empresa. */}
+              <div className="mt-4">
+                <EmpresaDaProspeccao
+                  contactId={contactId}
+                  podeCriar={Boolean(
+                    (user.is_platform_admin && !user.support) ||
+                      (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent),
+                  )}
+                />
+              </div>
             </div>
           )}
           {/* CARTEIRA DO CLIENTE (#2591): de quem é este cliente. Fica na Visão
@@ -723,10 +834,8 @@ export function ContactDetailClient({
         contact={contact}
         open={editOpen}
         onOpenChange={setEditOpen}
-        customFieldDefs={camposPorEscopo(
-          camposDoFunil(pipelineQuery.data?.pipeline.settings ?? null),
-          "contato",
-        )}
+        customFieldDefs={camposDoContato}
+        funilDosCampos={pipelineQuery.data?.pipeline ?? null}
         vocabulario={vocabularioDeEtiquetas.data}
         canonicalTags={canonicalTags}
       />
