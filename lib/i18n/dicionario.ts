@@ -20912,6 +20912,7 @@ export const DICIONARIO: Traducoes = {
   "Contato, negócio e conversa de toda a fila são criados na hora de iniciar.": { es: "Contacto, negocio y conversación de toda la cola se crean al iniciar." },
   "Quando oferecer a opção de parar de receber": { es: "Cuándo ofrecer la opción de dejar de recibir" },
   "Incluir a frase de saída na mensagem": { es: "Incluir la frase de salida en el mensaje" },
+  "Sem frase de saída": { es: "Sin frase de salida" },
   "Ligada, a mensagem diz como a pessoa para de receber. Desligada, ela sai sem essa frase; o resto da campanha não muda.": {
     es: "Activada, el mensaje dice cómo la persona deja de recibir. Desactivada, sale sin esa frase; el resto de la campaña no cambia.",
   },

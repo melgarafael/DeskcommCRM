@@ -14,6 +14,7 @@ import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-vari
 import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import {
   campaignConfigSchema,
+  incluiFraseDeSaida,
   normalizeProspect,
   RAZAO_NAO_SELECIONADA,
   razaoDeAbordarSelecionado,
@@ -909,7 +910,10 @@ export async function validateConfig(
   opcoes: { aoGravar?: boolean } = {},
 ) {
   const config = campaignConfigSchema.parse(input);
-  await validarTextoDaSaidaNoIdioma(db, org, config.texto_da_saida, opcoes);
+  // Frase desligada (#5819): o texto de saída não vai em mensagem nenhuma, e o
+  // campo some da tela — validá-lo travaria o Iniciar sem motivo visível.
+  if (incluiFraseDeSaida(config))
+    await validarTextoDaSaidaNoIdioma(db, org, config.texto_da_saida, opcoes);
   // A MÍDIA DA ABORDAGEM (#4581) é um arquivo que JÁ EXISTE — e tem de ser DESTA
   // organização. Tipo e tamanho já foram conferidos pelo schema (regra pura, sem
   // organização); a posse do caminho só pode ser conferida aqui, onde a

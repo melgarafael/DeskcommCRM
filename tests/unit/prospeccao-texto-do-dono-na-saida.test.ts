@@ -462,6 +462,23 @@ describe("(5) a palavra não pode ir escondida por formatação", () => {
     expect(escritas).toEqual([]);
   });
 
+  it("com a frase DESLIGADA, o texto riscado não trava o salvar — ele não vai em mensagem nenhuma (#5819)", async () => {
+    const { db } = bancoDoSalvar();
+    const riscado = { ...BASE, texto_da_saida: "Se não quiser mais, responda ~PARAR~." };
+    // Controle: ligada, o MESMO texto é recusado ao salvar.
+    await expect(
+      validateConfig(db, ORG, campaignConfigSchema.parse(riscado), { aoGravar: true }),
+    ).rejects.toBeInstanceOf(ProspectingError);
+    await expect(
+      validateConfig(
+        db,
+        ORG,
+        campaignConfigSchema.parse({ ...riscado, incluir_frase_de_saida: false }),
+        { aoGravar: true },
+      ),
+    ).resolves.toBeDefined();
+  });
+
   it("o ENVIO e a RETOMADA aceitam a campanha já salva com o texto riscado — não pausam", async () => {
     const { db } = bancoDoSalvar();
     const config = campaignConfigSchema.parse({

@@ -168,11 +168,28 @@ describe("i18n: as frases novas da tela têm espanhol", () => {
     "Incluir a frase de saída na mensagem",
     "Ligada, a mensagem diz como a pessoa para de receber. Desligada, ela sai sem essa frase; o resto da campanha não muda.",
     "Sem a frase, quem não quiser mais receber pode denunciar a mensagem como spam — e a denúncia não chega ao sistema: o número que pode ser bloqueado é o seu. A resposta PARAR ou SAIR continua bloqueando o contato, e o limite diário, o intervalo e o anti-repetição seguem valendo.",
+    "Sem frase de saída",
   ];
 
   it.each(CHAVES)("a chave literal %s tem tradução", (chave) => {
     const entrada = (DICIONARIO as Record<string, { es?: string }>)[chave];
     expect(entrada?.es, `falta o espanhol de "${chave}"`).toBeTruthy();
     expect(traduzir(chave, "es")).not.toBe(chave);
+  });
+});
+
+describe("(f) a tela: o selo da campanha e o Iniciar com a frase desligada", () => {
+  const tela = () => fonte("app/app/prospecting/_client.tsx");
+
+  it("a campanha sem a frase mostra o selo enquanto existir, não só ao configurar", () => {
+    expect(tela()).toMatch(
+      /campaign\.config\?\.incluir_frase_de_saida === false && \(\s*<Badge[^>]*>\s*\{t\("Sem frase de saída"\)\}/,
+    );
+  });
+
+  it("texto de saída inválido só trava o Iniciar quando a frase está ligada (o campo some desligada)", () => {
+    expect(tela()).toMatch(
+      /\(config\.incluir_frase_de_saida !== false &&\s*problemaDoTextoDaSaida !== null\) \|\|/,
+    );
   });
 });

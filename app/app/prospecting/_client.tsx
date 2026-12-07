@@ -1719,6 +1719,13 @@ export function ProspectingClient() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{t(labels[campaign.status] ?? campaign.status)}</Badge>
+                    {/* #5819: quem desligou a frase de saída vê isso enquanto a
+                        campanha existir, não só na hora de configurar. */}
+                    {campaign.config?.incluir_frase_de_saida === false && (
+                      <Badge variant="outline" className="text-destructive">
+                        {t("Sem frase de saída")}
+                      </Badge>
+                    )}
                     {/*
                       A LISTA DE VOLTA (#4360), agora com as duas listas: só as
                       não abordadas ou a campanha inteira, com a situação de
@@ -2997,7 +3004,8 @@ export function ProspectingClient() {
                             !agents.length ||
                             !data?.channels.some((c) => c.status === "WORKING") ||
                             etiquetasComProblema !== null ||
-                            problemaDoTextoDaSaida !== null ||
+                            (config.incluir_frase_de_saida !== false &&
+                              problemaDoTextoDaSaida !== null) ||
                             janelaInvalida
                           }
                         >
