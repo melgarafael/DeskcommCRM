@@ -30,6 +30,9 @@ function produto(over: Record<string, unknown> = {}) {
   };
 }
 
+/** Os avisos que o runtime mandou para a Central (`agent_inbox_items`). */
+let avisosNaCentral: Record<string, unknown>[] = [];
+
 /**
  * `ctx.supabase` mínimo: encadeável e sempre aguardável.
  *
@@ -51,8 +54,14 @@ function bancoDeMentira(paginas: Array<{ linhas: unknown[]; count: number | null
     in: () => cadeia,
     is: () => cadeia,
     range: () => Promise.resolve(proxima()),
-    limit: () => Promise.resolve(proxima()),
+    // A cadeia continua encadeável (a dedup do aviso faz `.limit(1).maybeSingle()`);
+    // aguardada direto, ela resolve a página da vez pelo `then` abaixo.
+    limit: () => cadeia,
     maybeSingle: () => Promise.resolve({ data: null, error: null, count: null }),
+    insert: async (valor: Record<string, unknown>) => {
+      avisosNaCentral.push(valor);
+      return { error: null };
+    },
     // Caminho que aguarda a cadeia direto (sem `.range()`) resolve a página da vez.
     then: (resolve: (v: unknown) => unknown) => Promise.resolve(proxima()).then(resolve),
   };
@@ -253,5 +262,63 @@ describe("motivoDoVazioDaBusca: só vazio DECLARADO conta", () => {
 
   it("vazio com motivo devolve o motivo, que é o que a auditoria grava", () => {
     expect(motivoDoVazioDaBusca({ produtos: [], motivo: "varredura_parcial" })).toBe("varredura_parcial");
+  });
+});
+
+/**
+ * O TERCEIRO CAMINHO DO #484: o vazio que o agente já DECLARA também avisa na
+ * Central. O caminho 1 (PR #1182) parou de contar o vazio como sucesso e o
+ * caminho 2 (PR #2875) levou o termo para o banco; sem este, o sinal existia só
+ * no painel de quem já desconfiava.
+ */
+describe("a busca vazia avisa na Central (#484, caminho 3)", () => {
+  beforeEach(() => {
+    avisosNaCentral = [];
+    auditSpy.mockClear();
+  });
+
+  /**
+   * O aviso é gravado SEM segurar a resposta ao cliente (`void` no runtime): a
+   * conversa não espera três consultas de banco. Quem espera é o teste — senão
+   * ele mede o relógio das microtasks, não o comportamento.
+   */
+  const assentar = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("busca que não achou abre o aviso, com o termo e a empresa do turno", async () => {
+    await rodar(
+      crmSearchProducts.name,
+      [{ linhas: [], count: 0 }],
+      { termo: "iphone", somente_disponiveis: true },
+    );
+
+    await assentar();
+    expect(avisosNaCentral).toHaveLength(1);
+    expect(avisosNaCentral[0]).toMatchObject({
+      organization_id: auth.organizationId,
+      kind: "other",
+      severity: "warn",
+    });
+    expect(String(avisosNaCentral[0]!.title)).toContain("iphone");
+  });
+
+  it("busca que ACHOU não abre aviso: o aviso é do vazio, não da capacidade", async () => {
+    await rodar(
+      crmSearchProducts.name,
+      [{ linhas: [produto()], count: 1 }],
+      { termo: "iphone", somente_disponiveis: true },
+    );
+
+    await assentar();
+    expect(avisosNaCentral).toEqual([]);
+  });
+
+  it("vazio que é RESPOSTA (contato sem pedidos) não abre aviso", async () => {
+    await rodar(crmListContactOrders.name, [{ linhas: [], count: 0 }], {
+      contact_id: "bcc12320-f555-4fef-8d90-38a0ac5950e0",
+      limite: 5,
+    });
+
+    await assentar();
+    expect(avisosNaCentral).toEqual([]);
   });
 });
