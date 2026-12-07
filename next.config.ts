@@ -157,13 +157,9 @@ const nextConfig: NextConfig = {
           // da hospedagem e o Cloudflare só mandam se alguém configurar: quem responde
           // pelo transporte é a origem. Sem isto, quem já abriu o painel em https e
           // depois chega por http volta a trafegar em claro.
-          // includeSubDomains é o pedido do achado #5210 e vale para o host que EMITE
-          // o cabeçalho (numa instalação em `crm.exemplo.com` ele alcança
-          // `*.crm.exemplo.com`, não o apex). Instalação no apex passa a exigir HTTPS
-          // em TODO subdomínio: é ação de deploy, avisada no fragmento de release.
-          // max-age de 1 ano combina com o que os quatro cabeçalhos vizinhos já
-          // prometem; `preload` fica de fora (é lista dos navegadores, não do app).
-          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          // Sem includeSubDomains: o domínio é do cliente e pode ser o apex; o app
+          // não sabe se os subdomínios dele têm HTTPS.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
           // CSP de ENFORCE com só o que não depende de nonce:
           //  - `frame-ancestors` repete o DENY para navegador que só entende CSP;
           //  - `object-src 'none'` fecha <object>/<embed> — nenhuma tela do app usa;
@@ -198,7 +194,7 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(self), geolocation=(), notifications=(self)",

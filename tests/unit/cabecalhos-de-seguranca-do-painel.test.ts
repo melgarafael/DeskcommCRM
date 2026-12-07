@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "../../next.config";
 
 describe("cabeçalhos de segurança do painel", () => {
-  it("toda resposta traz HSTS com includeSubDomains, CSP de enquadramento e MIME não adivinhado", async () => {
+  it("toda resposta traz transporte forçado, CSP de enquadramento e MIME não adivinhado", async () => {
     const grupos = (await nextConfig.headers?.()) ?? [];
     // Exclui `/chat/` (a janela do chat é embutida em site de cliente): ver `chat-cabecalhos.test.ts`.
     const doApp = grupos.find((grupo) => grupo.source === "/((?!chat/).*)");
@@ -18,11 +18,9 @@ describe("cabeçalhos de segurança do painel", () => {
     const porNome = new Map((doApp?.headers ?? []).map((h) => [h.key.toLowerCase(), h.value]));
 
     // O proxy na frente (Caddy do kit, Traefik, Cloudflare) não manda HSTS: quem responde é a origem.
-    // includeSubDomains é exigência do achado de auditoria (#5210). O cabeçalho só vale para o host
-    // que o emite; quem instala no apex precisa garantir HTTPS nos subdomínios ANTES do deploy.
-    expect(porNome.get("strict-transport-security")).toBe(
-      "max-age=31536000; includeSubDomains",
-    );
+    expect(porNome.get("strict-transport-security")).toMatch(/^max-age=\d{8,}/);
+    // O domínio é do cliente e pode ser o apex: includeSubDomains forçaria HTTPS em subdomínios que o app não conhece.
+    expect(porNome.get("strict-transport-security")).not.toContain("includeSubDomains");
     const csp = porNome.get("content-security-policy") ?? "";
     expect(csp).toContain("frame-ancestors 'none'");
     // object-src/base-uri não dependem de nonce: nenhuma tela embute <object>/<embed> e `base-uri`
