@@ -24538,6 +24538,39 @@ export const DICIONARIO: Traducoes = {
   "Mensagem enviada, mas não foi possível atualizar o valor do negócio.": {
     es: "Mensaje enviado, pero no fue posible actualizar el valor del negocio.",
   },
+
+  // ── Traço do turno (#3201) — a tela que lê `agent_turn_traces` ─────────────
+  "Traço do turno": { es: "Trazo del turno" },
+  "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes que leu e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.": {
+    es: "Lo que hizo el agente en cada turno, paso a paso: las herramientas que llamó, las habilidades que cargó, las fuentes que leyó y cómo terminó. Solo identificadores técnicos: ningún teléfono, correo ni texto de conversación.",
+  },
+  "Não consegui carregar o traço do turno": { es: "No pude cargar el trazo del turno" },
+  "O período pedido está fora do prazo de retenção: o traço já foi apagado.": {
+    es: "El período solicitado está fuera del plazo de retención: el trazo ya fue borrado.",
+  },
+  "Nenhum turno nesta janela. Assim que o agente atender alguém, o traço aparece aqui.": {
+    es: "Ningún turno en esta ventana. En cuanto el agente atienda a alguien, el trazo aparece aquí.",
+  },
+  "sem identificador": { es: "sin identificador" },
+  "completo": { es: "completo" },
+  "adiado": { es: "aplazado" },
+  "desconhecido": { es: "desconocido" },
+  "prévia": { es: "vista previa" },
+  "ferramentas": { es: "herramientas" },
+  "bloqueadas": { es: "bloqueadas" },
+  "Ocultar o rastro": { es: "Ocultar el rastro" },
+  "Ver o rastro": { es: "Ver el rastro" },
+  "Este turno não chamou nenhuma ferramenta.": { es: "Este turno no llamó ninguna herramienta." },
+  "ferramenta não reconhecida": { es: "herramienta no reconocida" },
+  "deu certo": { es: "salió bien" },
+  "bloqueada": { es: "bloqueada" },
+  "habilidade carregada": { es: "habilidad cargada" },
+  "fonte de conhecimento lida": { es: "fuente de conocimiento leída" },
+  "desligada hoje": { es: "desactivada hoy" },
+  "A lista de ferramentas foi cortada no limite do traço.": {
+    es: "La lista de herramientas se cortó en el límite del trazo.",
+  },
+  "mensagens enviadas": { es: "mensajes enviados" },
 };
 
 /**
