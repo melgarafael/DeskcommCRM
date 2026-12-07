@@ -23,6 +23,7 @@ import { agindoPeloPoderDePlataforma } from "@/lib/auth/poder-de-plataforma";
 import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { senhaProvisoriaPendente } from "@/lib/auth/senha-provisoria";
+import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -398,6 +399,11 @@ const suporteDaSessao = cache(
 async function agenciasQueAdministro(
   supabase: Awaited<ReturnType<typeof createClient>>,
 ): Promise<string[]> {
+  // #5794: com o módulo desligado a RLS `fn_agencia_pode_gerir` já devolve
+  // vazio — a leitura abaixo seria uma ida ao banco por requisição para
+  // confirmar o que o gate já sabe. Mesmo gate (e mesmo memo de 30 s) dos
+  // outros módulos da instalação; ligado, o caminho é o de antes.
+  if (!(await moduloLigadoComMemo(supabase, "agencias"))) return [];
   const { data, error } = await supabase
     .from("agencia_configuracoes")
     .select("organization_id")

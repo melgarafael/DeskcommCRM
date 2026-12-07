@@ -1,0 +1,242 @@
+/**
+ * #5794 — a autorização não lê `agencia_configuracoes` com o módulo `agencias`
+ * DESLIGADO.
+ *
+ * Com o módulo desligado a RLS `fn_agencia_pode_gerir` já devolve vazio: a
+ * consulta não podia mudar a resposta, mas era uma ida ao banco por requisição
+ * autenticada (mais uma em cada prefetch e em cada chamada `/api/v1`). O gate de
+ * módulo entra na PRIMEIRA linha de `agenciasQueAdministro`, ANTES da consulta.
+ *
+ * Este teste dirige o `loadAuthUser` de verdade e conta as leituras no dublê de
+ * Supabase. O gate (`moduloLigadoComMemo`) é mockado PARCIALMENTE: o vi.fn só
+ * conta as chamadas e delega para a implementação real, que continua lendo
+ * `platform_config` (aqui, o dublê) e memoizando por 30 s. Assim os dois lados
+ * ficam provados no MESMO caminho:
+ *
+ *   - desligado: duas requisições seguidas → ZERO leituras de agência;
+ *   - ligado: a leitura acontece (UMA na janela do memo) e a lista de
+ *     `organization_id` volta como o banco devolveu;
+ *   - erro de leitura: continua lista vazia, com o `logger.warn` de sempre.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+const ORG_ID = "22222222-2222-4222-8222-222222222222";
+const AGENCIA_A = "33333333-3333-4333-8333-333333333333";
+const AGENCIA_B = "44444444-4444-4444-8444-444444444444";
+
+const relogio = { agora: Date.UTC(2026, 11, 7, 11, 20, 0) };
+const EXPIRACAO_DO_TOKEN_S = Math.floor(relogio.agora / 1000) + 3600;
+
+/** O jar de cookies da requisição. */
+let cookieStore: { name: string; value: string }[] = [];
+
+const estado = {
+  /** A chave `MODULO_AGENCIAS` em `platform_config`: é o que o gate consulta. */
+  moduloLigado: false,
+  membros: [] as { organization_id: string; role: string; organizations: unknown }[],
+  agencias: [] as { organization_id: string }[],
+  erroDeAgencia: null as null | { code: string; message: string },
+  leiturasDeAgencia: 0,
+  leiturasDePlatformConfig: 0,
+  chamadasAoGate: 0,
+};
+
+function cookieDeSessao(): { name: string; value: string } {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const token = `${b64({ alg: "HS256" })}.${b64({ sub: USER_ID, exp: EXPIRACAO_DO_TOKEN_S })}.assinatura`;
+  return {
+    name: "sb-deskcomm-auth",
+    value: `base64-${b64({ access_token: token, expires_at: EXPIRACAO_DO_TOKEN_S })}`,
+  };
+}
+
+function cadeia(resultado: () => unknown) {
+  const elo = {
+    select: () => elo,
+    eq: () => elo,
+    in: () => elo,
+    is: () => elo,
+    order: () => elo,
+    not: () => elo,
+    maybeSingle: async () => resultado(),
+    then: (resolver: (v: unknown) => unknown) => Promise.resolve(resultado()).then(resolver),
+  };
+  return elo;
+}
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (nome: string) => cookieStore.find((c) => c.name === nome),
+    getAll: () => cookieStore,
+    set: () => {},
+    delete: () => {},
+  }),
+  headers: async () => ({ get: () => null }),
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: () => {
+    throw new Error("redirect");
+  },
+}));
+
+vi.mock("@/lib/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => cadeia(() => ({ data: null, error: null })),
+    rpc: async () => ({ data: null, error: null }),
+  }),
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: USER_ID, email: "agencia@example.com", user_metadata: {} } },
+        error: null,
+      }),
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2" } }),
+      },
+    },
+    from: (tabela: string) => {
+      if (tabela === "agencia_configuracoes") {
+        estado.leiturasDeAgencia += 1;
+        return cadeia(() => ({ data: estado.agencias, error: estado.erroDeAgencia }));
+      }
+      if (tabela === "platform_config") {
+        estado.leiturasDePlatformConfig += 1;
+        return cadeia(() => ({
+          data: [
+            { chave: "MODULO_AGENCIAS", valor: estado.moduloLigado ? "ligado" : "desligado" },
+          ],
+          error: null,
+        }));
+      }
+      if (tabela === "modulos_instalados") {
+        return cadeia(() => ({ data: [], error: null }));
+      }
+      if (tabela === "user_organizations") {
+        return cadeia(() => ({ data: estado.membros, error: null }));
+      }
+      return cadeia(() => ({ data: null, error: null }));
+    },
+    rpc: async (fn: string) => {
+      if (fn === "fn_user_role_in_org") return { data: "admin", error: null };
+      if (fn === "fn_support_context") return { data: null, error: null };
+      return { data: true, error: null };
+    },
+  }),
+}));
+
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/instalacao/modulos")>();
+  return {
+    ...real,
+    // Só conta a chamada e delega para a implementação REAL: o memo de 30 s e a
+    // leitura de `platform_config` continuam sendo os de produção, com o dublê
+    // no lugar do banco. O controle dos dois lados é `estado.moduloLigado`.
+    moduloLigadoComMemo: vi.fn(
+      (
+        db: Parameters<typeof real.moduloLigadoComMemo>[0],
+        modulo: Parameters<typeof real.moduloLigadoComMemo>[1],
+        agora?: number,
+      ) => {
+        estado.chamadasAoGate += 1;
+        return real.moduloLigadoComMemo(db, modulo, agora);
+      },
+    ),
+  };
+});
+
+const { esquecerTudo } = await import("@/lib/auth/cache-curto");
+const { esquecerMemoDosModulos } = await import("@/lib/instalacao/modulos");
+const { logger } = await import("@/lib/logger");
+const { loadAuthUser } = await import("@/lib/auth/server");
+
+beforeEach(() => {
+  esquecerTudo();
+  esquecerMemoDosModulos();
+  relogio.agora = Date.UTC(2026, 11, 7, 11, 20, 0);
+  vi.spyOn(Date, "now").mockImplementation(() => relogio.agora);
+  cookieStore = [cookieDeSessao()];
+  estado.moduloLigado = false;
+  estado.membros = [
+    { organization_id: ORG_ID, role: "admin", organizations: { display_name: "Acme", status: "active" } },
+  ];
+  estado.agencias = [{ organization_id: AGENCIA_A }, { organization_id: AGENCIA_B }];
+  estado.erroDeAgencia = null;
+  estado.leiturasDeAgencia = 0;
+  estado.leiturasDePlatformConfig = 0;
+  estado.chamadasAoGate = 0;
+  vi.mocked(logger.warn).mockClear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  esquecerTudo();
+  esquecerMemoDosModulos();
+});
+
+describe("agências na autorização só com o módulo ligado (#5794)", () => {
+  it("DESLIGADO: duas requisições seguidas fazem ZERO leituras de agencia_configuracoes", async () => {
+    const primeira = await loadAuthUser();
+    const segunda = await loadAuthUser();
+
+    // O alvo do #5794, primeiro: nenhuma ida a `agencia_configuracoes`.
+    expect(estado.leiturasDeAgencia).toBe(0);
+    // O contador enxerga o caminho: o gate foi perguntado nas duas requisições.
+    expect(estado.chamadasAoGate).toBe(2);
+    // E, mesmo perguntado duas vezes, o memo do módulo leu `platform_config` uma vez.
+    expect(estado.leiturasDePlatformConfig).toBe(1);
+    expect(primeira?.agency_org_ids).toEqual([]);
+    expect(segunda?.agency_org_ids).toEqual([]);
+  });
+
+  it("LIGADO: a leitura acontece a cada requisição e devolve os organization_id", async () => {
+    estado.moduloLigado = true;
+
+    const primeira = await loadAuthUser();
+    // O que a RLS devolveria no dublê chega intacto à sessão, na primeira
+    // requisição da janela: uma leitura de `agencia_configuracoes`.
+    expect(primeira?.agency_org_ids).toEqual([AGENCIA_A, AGENCIA_B]);
+    expect(estado.leiturasDeAgencia).toBe(1);
+
+    // A LISTA não é cacheada (o #5794 é só o gate de módulo): a segunda
+    // requisição relê a tabela — e o módulo continua vindo do memo, então
+    // `platform_config` foi lido UMA vez.
+    const segunda = await loadAuthUser();
+    expect(segunda?.agency_org_ids).toEqual([AGENCIA_A, AGENCIA_B]);
+    expect(estado.leiturasDeAgencia).toBe(2);
+    expect(estado.leiturasDePlatformConfig).toBe(1);
+  });
+
+  it("LIGADO e passada a janela do memo: o gate relê o módulo", async () => {
+    estado.moduloLigado = true;
+    await loadAuthUser();
+    relogio.agora += 31_000;
+    await loadAuthUser();
+    expect(estado.leiturasDePlatformConfig).toBe(2);
+    expect(estado.leiturasDeAgencia).toBe(2);
+  });
+
+  it("erro na leitura continua virando lista vazia, com o logger.warn de antes", async () => {
+    estado.moduloLigado = true;
+    estado.erroDeAgencia = { code: "PGRST002", message: "name resolution failed" };
+
+    const usuario = await loadAuthUser();
+
+    expect(usuario?.agency_org_ids).toEqual([]);
+    expect(estado.leiturasDeAgencia).toBe(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[auth] agências da pessoa: leitura falhou — tratando como nenhuma",
+      { code: "PGRST002", message: "name resolution failed" },
+    );
+  });
+});
