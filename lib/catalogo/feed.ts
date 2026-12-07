@@ -1,4 +1,5 @@
 import { mesmasFotosDoFeed } from "@/lib/catalogo/foto-do-feed";
+import { lerFeedXml } from "@/lib/catalogo/feed-xml";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
 import { parseCsv } from "@/lib/contacts/csv";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
@@ -43,7 +44,7 @@ import { precoParaCentavos } from "@/lib/schemas/produtos";
  * ele traz.
  */
 
-export const FORMATOS_DO_FEED = ["json", "csv"] as const;
+export const FORMATOS_DO_FEED = ["json", "csv", "xml"] as const;
 export type FormatoDoFeed = (typeof FORMATOS_DO_FEED)[number];
 
 /** Os campos que o feed pode alimentar. `id_externo` é obrigatório em todo item. */
@@ -74,6 +75,8 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "external id",
     "externalid",
     "id",
+    "g_id",
+    "g_sku",
     "codigo",
     "código",
     "sku",
@@ -82,9 +85,19 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "referência",
     "codigo externo",
   ],
-  nome: ["nome", "name", "titulo", "título", "title", "produto", "product", "nombre", "producto"],
-  preco: ["preco", "preço", "price", "valor", "precio", "preco de venda", "preco_cents", "preco em centavos"],
-  descricao: ["descricao", "descrição", "description", "descripcion", "descripción"],
+  nome: ["nome", "name", "titulo", "título", "title", "g_title", "produto", "product", "nombre", "producto"],
+  preco: [
+    "preco",
+    "preço",
+    "price",
+    "g_price",
+    "valor",
+    "precio",
+    "preco de venda",
+    "preco_cents",
+    "preco em centavos",
+  ],
+  descricao: ["descricao", "descrição", "description", "g_description", "descripcion", "descripción"],
   fotos: [
     "fotos",
     "foto",
@@ -92,13 +105,25 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "imagens",
     "image",
     "images",
+    "image_link",
+    "g_image_link",
     "photo",
     "photos",
     "url da foto",
     "urls das fotos",
     "url_da_foto",
   ],
-  quantidade: ["quantidade", "estoque", "stock", "qty", "quantity", "cantidad", "existencias"],
+  quantidade: [
+    "quantidade",
+    "estoque",
+    "stock",
+    "g_stock",
+    "qty",
+    "quantity",
+    "g_quantity",
+    "cantidad",
+    "existencias",
+  ],
 };
 
 /** O que já existe no catálogo da organização — o outro lado da comparação. */
@@ -347,9 +372,41 @@ const ENVELOPES = ["itens", "items", "produtos", "products", "data"];
  * respondeu uma página de erro em HTML" — e a segunda, tratada como a primeira,
  * desativaria o catálogo inteiro.
  */
+/**
+ * Preço do feed em centavos: aceita o formato padrão de `precoParaCentavos` e
+ * também o padrão Google Merchant / Yampi com sigla ISO de moeda (`199.90 BRL`).
+ * Falha fechado para qualquer outro texto.
+ */
+function precoDoFeed(entrada: string): number | null {
+  const direto = precoParaCentavos(entrada);
+  if (direto !== null) return direto;
+  const semMoeda = entrada.replace(/^(?:[A-Z]{3}\s+)|(?:\s+[A-Z]{3})$/i, "").trim();
+  if (semMoeda === entrada.trim()) return null;
+  return precoParaCentavos(semMoeda);
+}
+
+const CHAVES_PRECO_PROMOCIONAL = new Set(["sale_price", "g_sale_price"]);
+const CHAVES_FOTOS_ADICIONAIS = new Set(["additional_image_link", "g_additional_image_link"]);
+
+function urlsBrutas(valor: unknown): string[] {
+  if (Array.isArray(valor)) return valor.map((v) => textoNormalizado(v)).filter((u) => u !== "");
+  const texto = textoNormalizado(valor);
+  if (texto === "") return [];
+  return texto
+    .split("|")
+    .map((v) => v.trim())
+    .filter((u) => u !== "");
+}
+
 export function lerFeed(conteudo: string, formato: FormatoDoFeed): LeituraDoFeed {
   const texto = conteudo.replace(/^\uFEFF/, "").trim();
   if (texto === "") return { ok: false, motivo: "O feed está vazio." };
+
+  if (formato === "xml") {
+    const xml = lerFeedXml(texto);
+    if (!xml.ok) return xml;
+    return { ok: true, registros: xml.registros, formato };
+  }
 
   if (formato === "json") {
     let corpo: unknown;
@@ -428,8 +485,20 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
+    const registroObj = registro as Record<string, unknown>;
     const campos = new Map<CampoDoFeed, unknown>();
-    for (const [chave, valor] of Object.entries(registro as Record<string, unknown>)) {
+    let precoPromocional: string | null = null;
+    const fotosAdicionais: string[] = [];
+
+    for (const [chave, valor] of Object.entries(registroObj)) {
+      const chaveNorm = normalizarChave(chave);
+      if (mapeamento.preco === undefined && CHAVES_PRECO_PROMOCIONAL.has(chaveNorm)) {
+        const promo = textoNormalizado(valor);
+        if (promo !== "" && precoPromocional === null) precoPromocional = promo;
+      }
+      if (mapeamento.fotos === undefined && CHAVES_FOTOS_ADICIONAIS.has(chaveNorm)) {
+        fotosAdicionais.push(...urlsBrutas(valor));
+      }
       const campo = campoDaChave(chave, mapeamento);
       // A PRIMEIRA coluna que casa vale: duas colunas no mesmo posto é feed
       // torto, e escolher a última faria a resposta depender da ordem das chaves.
@@ -462,7 +531,8 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     }
 
     const precoBruto = textoNormalizado(campos.get("preco"));
-    const preco_cents = precoParaCentavos(precoBruto);
+    const precoPromoCents = precoPromocional !== null ? precoDoFeed(precoPromocional) : null;
+    const preco_cents = precoPromoCents ?? precoDoFeed(precoBruto);
     if (preco_cents === null) {
       plano.errosPorItem.push({
         referencia: idExterno,
@@ -471,7 +541,17 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
-    const fotos = fotosDoItem(campos.get("fotos"), t);
+    const fotosEntrada = (() => {
+      const principais = urlsBrutas(campos.get("fotos"));
+      if (fotosAdicionais.length === 0) return campos.get("fotos");
+      const combinadas = [...principais];
+      for (const extra of fotosAdicionais) {
+        if (combinadas.length >= MAXIMO_DE_FOTOS) break;
+        if (!combinadas.includes(extra)) combinadas.push(extra);
+      }
+      return combinadas;
+    })();
+    const fotos = fotosDoItem(fotosEntrada, t);
     if (!fotos.ok) {
       plano.errosPorItem.push({ referencia: idExterno, motivo: fotos.motivo });
       return;

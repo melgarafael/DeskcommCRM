@@ -308,3 +308,105 @@ describe("planejarFeed: o plano da rodada", () => {
     expect(resultado.ok && resultado.plano.desativar).toHaveLength(3);
   });
 });
+
+describe("planejarFeed: XML padrão Google Merchant / Yampi", () => {
+  it("lê RSS 2.0 com CDATA, preço em BRL, sale_price e imagens adicionais", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+  <channel>
+    <title>Loja Exemplo</title>
+    <link>https://loja.example</link>
+    <description>Feed Google Shopping</description>
+    <item>
+      <g:id>CARTAO-300G</g:id>
+      <g:title><![CDATA[Cartão de Visita Couchê 300g & Verniz]]></g:title>
+      <g:description><![CDATA[Impressão 4x4 com laminação fosca]]></g:description>
+      <g:price>149.90 BRL</g:price>
+      <g:sale_price>119.90 BRL</g:sale_price>
+      <g:image_link>https://cdn.loja.example/capa.jpg</g:image_link>
+      <g:additional_image_link>https://cdn.loja.example/detalhe-1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://cdn.loja.example/detalhe-2.jpg</g:additional_image_link>
+      <g:availability>in stock</g:availability>
+    </item>
+    <item>
+      <g:id>BANNER-90</g:id>
+      <g:title>Banner Lona 90x120</g:title>
+      <g:price>89,90 BRL</g:price>
+      <g:image_link>https://cdn.loja.example/banner.jpg</g:image_link>
+    </item>
+  </channel>
+</rss>`;
+
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", existentes: [] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.errosPorItem).toEqual([]);
+    expect(resultado.plano.criar).toEqual([
+      {
+        id_externo: "CARTAO-300G",
+        codigo: "CARTAO-300G",
+        nome: "Cartão de Visita Couchê 300g & Verniz",
+        descricao: "Impressão 4x4 com laminação fosca",
+        preco_cents: 11_990,
+        fotos: [
+          "https://cdn.loja.example/capa.jpg",
+          "https://cdn.loja.example/detalhe-1.jpg",
+          "https://cdn.loja.example/detalhe-2.jpg",
+        ],
+        quantidade: null,
+      },
+      {
+        id_externo: "BANNER-90",
+        codigo: "BANNER-90",
+        nome: "Banner Lona 90x120",
+        descricao: null,
+        preco_cents: 8_990,
+        fotos: ["https://cdn.loja.example/banner.jpg"],
+        quantidade: null,
+      },
+    ]);
+  });
+
+  it("lê Atom (<entry>) e decodifica entidades padrão", () => {
+    const atom = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:g="http://base.google.com/ns/1.0">
+  <title>Feed Atom</title>
+  <entry>
+    <g:id>ATOM-1</g:id>
+    <g:title>Caneca &amp; Pires</g:title>
+    <g:price>45.00 BRL</g:price>
+  </entry>
+</feed>`;
+
+    const resultado = planejarFeed({ conteudo: atom, formato: "xml", existentes: [] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.criar).toHaveLength(1);
+    expect(resultado.plano.criar[0]).toMatchObject({
+      id_externo: "ATOM-1",
+      nome: "Caneca & Pires",
+      preco_cents: 4_500,
+    });
+  });
+
+  it("recusa XML com DOCTYPE/ENTITY (XXE) e página HTML", () => {
+    const xxe = `<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "bar">]><rss><channel><item><g:id>1</g:id></item></channel></rss>`;
+    const html = `<!DOCTYPE html><html><body>Erro 502</body></html>`;
+
+    expect(planejarFeed({ conteudo: xxe, formato: "xml", existentes: [] }).ok).toBe(false);
+    expect(planejarFeed({ conteudo: html, formato: "xml", existentes: [] }).ok).toBe(false);
+  });
+
+  it("recusa preço com texto arbitrário mesmo quando aceita moeda ISO", () => {
+    const xml = `<rss><channel><item><g:id>1</g:id><g:title>Item</g:title><g:price>100.00 promo</g:price></item></channel></rss>`;
+
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", existentes: [] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.criar).toHaveLength(0);
+    expect(resultado.plano.errosPorItem).toHaveLength(1);
+  });
+});
