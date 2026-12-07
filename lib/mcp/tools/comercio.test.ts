@@ -2,10 +2,45 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { crmSearchProducts } from "./comercio";
 import type { McpContext } from "../types";
-import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
+import { moduloLigadoComMemo, modulosLigados } from "@/lib/instalacao/modulos";
 
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigadoComMemo: vi.fn(async () => false) }));
-beforeEach(() => vi.mocked(moduloLigadoComMemo).mockResolvedValue(false));
+/**
+ * #5178 — a vitrine de serviços pergunta DUAS coisas, e o duplê tem de saber as
+ * duas: a INSTALAÇÃO (o teto, que é o `moduloLigadoComMemo`) e a EMPRESA
+ * (`settings.catalogo_servicos.ativa`, somada por `capacidadesLigadas` dentro de
+ * `capacidadesDaOrganizacao`). Faltando `modulosLigados`, a leitura das
+ * capacidades lançava, caía no `catch` e respondia "nenhuma capacidade" — o
+ * teste media uma empresa que desligou tudo, não a que só usa o módulo.
+ */
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigadoComMemo: vi.fn(async () => false),
+  modulosLigados: vi.fn(async () => []),
+}));
+
+/**
+ * `capacidadesDaOrganizacao` também sonda a telefonia (três leituras) para
+ * decidir a capacidade `telefonia`. Este arquivo mede a busca de produtos, não
+ * a telefonia: a sonda fica fora para que a asserção de leituras continue sendo
+ * sobre o catálogo e o módulo, e não sobre uma tabela que não tem a ver.
+ */
+vi.mock("@/lib/telefonia/em-uso", () => ({ telefoniaEmUso: vi.fn(async () => false) }));
+beforeEach(() => {
+  vi.mocked(moduloLigadoComMemo).mockResolvedValue(false);
+  vi.mocked(modulosLigados).mockResolvedValue([]);
+});
+
+/**
+ * A INSTALAÇÃO TEM SERVIÇOS E A EMPRESA NUNCA O DESLIGOU (#5178).
+ *
+ * É o estado de todo cliente que nunca abriu Configurações › Módulos desta
+ * empresa: o módulo está instalado e a chave da empresa está ausente, que para
+ * os três módulos de tabela significa "segue a instalação" — a régua declarada
+ * em `lib/organizacao/capacidades.ts`. A vitrine responde como sempre respondeu.
+ */
+function comServicosLigadosNaEmpresa() {
+  vi.mocked(moduloLigadoComMemo).mockResolvedValue(true);
+  vi.mocked(modulosLigados).mockResolvedValue(["catalogo_servicos"]);
+}
 
 /** Só o formato do campo que este arquivo mede — não o contrato inteiro. */
 interface RespostaBusca {
@@ -144,6 +179,8 @@ const DETALHES = [
 function ctxComModulo(
   produtos: Array<Record<string, unknown>>,
   detalhes: { data: unknown[] | null; error: { message: string } | null },
+  /** `settings` da empresa: `undefined` = nunca mexeu (segue a instalação). */
+  settings?: unknown,
 ) {
   const chamadas: Array<{ tabela: string; select: string }> = [];
   const supabase = {
@@ -156,8 +193,8 @@ function ctxComModulo(
         eq: () => q,
         order: () => q,
         // A capacidade da organização (#3472) lê uma linha de `organizations`;
-        // sem settings, a capacidade está desligada — o padrão de todo cliente.
-        maybeSingle: async () => ({ data: null, error: null }),
+        // sem `settings`, a empresa nunca mexeu — o padrão de todo cliente.
+        maybeSingle: async () => ({ data: settings === undefined ? null : { settings }, error: null }),
         limit: async () => ({ data: [], error: null }),
         in: async () => ({ data: [], error: null }),
         range: async () =>
@@ -205,7 +242,7 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
   });
 
   it("LIGADO: o principal responde com 'a partir de', variações e sinal, e o serviço não some por estoque", async () => {
-    vi.mocked(moduloLigadoComMemo).mockResolvedValue(true);
+    comServicosLigadosNaEmpresa();
     const { ctx } = ctxComModulo([SOCIAL, SOCIAL_20], { data: DETALHES, error: null });
     const r = (await crmSearchProducts.handler({ termo: "social media 20 posts", limite: 8, somente_disponiveis: true }, ctx)) as Record<string, unknown> & { produtos: ProdutoComServico[] };
 
@@ -221,7 +258,7 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
   });
 
   it("LIGADO: ia_oferece=false no principal tira a família — nem pelo nome da variação ela volta", async () => {
-    vi.mocked(moduloLigadoComMemo).mockResolvedValue(true);
+    comServicosLigadosNaEmpresa();
     const desligado = [{ ...DETALHES[0]!, ia_oferece: false }, DETALHES[1]!];
     const { ctx } = ctxComModulo([SOCIAL, SOCIAL_20], { data: desligado, error: null });
     const r = (await crmSearchProducts.handler({ termo: "social media 20 posts", limite: 8, somente_disponiveis: false }, ctx)) as { produtos: unknown[]; motivo?: string };
@@ -231,10 +268,40 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
   });
 
   it("LIGADO: erro ao ler os detalhes FALHA a busca, em vez de oferecer o que pode estar desligado", async () => {
-    vi.mocked(moduloLigadoComMemo).mockResolvedValue(true);
+    comServicosLigadosNaEmpresa();
     const { ctx } = ctxComModulo([SOCIAL, SOCIAL_20], { data: null, error: { message: "boom" } });
     await expect(
       crmSearchProducts.handler({ termo: "social", limite: 8, somente_disponiveis: false }, ctx),
     ).rejects.toThrow("boom");
+  });
+
+  /**
+   * A OUTRA PONTA DO #5178: a EMPRESA desligou Serviços com o módulo instalado.
+   *
+   * A vitrine é a APRESENTAÇÃO de serviço (a partir de, sinal, variações,
+   * `ia_oferece`), não o produto: desligar esconde a vitrine e devolve o item ao
+   * catálogo comum — a mesma doutrina de "desligar esconde, não apaga" da issue.
+   * Por isso `ia_oferece=false` deixa de filtrar (é um campo do módulo) e a
+   * ferramenta nem lê `catalog_service_details` para uma empresa que desligou.
+   */
+  it("EMPRESA DESLIGOU: a vitrine some, o produto volta a ser item comum do catálogo", async () => {
+    vi.mocked(moduloLigadoComMemo).mockResolvedValue(true); // instalação: teto ligado
+    vi.mocked(modulosLigados).mockResolvedValue(["catalogo_servicos"]); // instalado
+    // A empresa disse "aqui não": settings.catalogo_servicos.ativa = false.
+    const settings = { catalogo_servicos: { ativa: false } };
+    const semIa = [{ ...DETALHES[0]!, ia_oferece: false }, DETALHES[1]!];
+    const { ctx, chamadas } = ctxComModulo([SOCIAL, SOCIAL_20], { data: semIa, error: null }, settings);
+    const r = (await crmSearchProducts.handler(
+      { termo: "social media 20 posts", limite: 8, somente_disponiveis: false },
+      ctx,
+    )) as Record<string, unknown> & { produtos: ProdutoComServico[] };
+
+    // O produto que a equipe tinha tirado da IA (`ia_oferece=false`) volta a ser
+    // encontrado como item comum: sem o módulo, esse campo não decide mais nada.
+    expect(r.produtos.map((p) => p.codigo)).toEqual(["SOCIAL-20"]);
+    expect(r.produtos.every((p) => p.servico === undefined)).toBe(true);
+    expect(r.instrucoes_servico).toBeUndefined();
+    // E nada do módulo é consultado: a tabela de detalhes nem aparece nas leituras.
+    expect(chamadas.some((c) => c.tabela === "catalog_service_details")).toBe(false);
   });
 });
