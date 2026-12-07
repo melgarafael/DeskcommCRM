@@ -52,6 +52,23 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Raio-X de UTMs e cliques": { es: "Radiografía de UTMs y clics" },
+  "Últimos 20 leads entrantes (WhatsApp e Webhook). Mostra exatamente quais identificadores e UTMs chegaram para evitar descobrir campanhas sem rastreamento dias depois.": { es: "Últimos 20 leads entrantes (WhatsApp y Webhook). Muestra exactamente qué identificadores y UTMs llegaron para evitar descubrir campañas sin seguimiento días después." },
+  "Alerta: anúncio rodando sem sufixo de URL": { es: "Alerta: anuncio publicándose sin sufijo de URL" },
+  "Um ou mais leads recentes chegaram com clique de anúncio, mas sem utm_campaign nem campaignid. Confira o modelo de rastreamento ou sufixo de URL no Google Ads / Meta Ads.": { es: "Uno o más leads recientes llegaron con clic de anuncio, pero sin utm_campaign ni campaignid. Revisa la plantilla de seguimiento o el sufijo de URL en Google Ads / Meta Ads." },
+  "Rastreamento completo": { es: "Seguimiento completo" },
+  "Parcial / Atenção": { es: "Parcial / Atención" },
+  "Sem rastreamento": { es: "Sin seguimiento" },
+  "Sem sufixo de URL": { es: "Sin sufijo de URL" },
+  "Nenhum lead recente de WhatsApp ou Webhook encontrado.": { es: "No se encontró ningún lead reciente de WhatsApp o Webhook." },
+  "Webhook": { es: "Webhook" },
+  "Semáforo": { es: "Semáforo" },
+  "Anúncio sem sufixo de URL: clique chegou sem utm_campaign nem campaignid": { es: "Anuncio sin sufijo de URL: el clic llegó sin utm_campaign ni campaignid" },
+  "Falta google_customer_id para identificar a conta Google Ads": { es: "Falta google_customer_id para identificar la cuenta de Google Ads" },
+  "Chegou UTM sem identificador de clique (gclid ou fbclid/fbc)": { es: "Llegó UTM sin identificador de clic (gclid o fbclid/fbc)" },
+  "Origem deduzida pelo horário; sem identificador real de clique": { es: "Origen deducido por horario; sin identificador real de clic" },
+  "Sem clique nem UTMs (tráfego direto/orgânico ou rastreamento ausente)": { es: "Sin clic ni UTMs (tráfico directo/orgánico o seguimiento ausente)" },
+  "Não consegui ler o raio-x de rastreamento agora. Atualize a página em instantes.": { es: "No pude leer la radiografía de seguimiento ahora. Actualiza la página en unos instantes." },
   "Venda": { es: "Venta" },
   "Etapas da configuração": { es: "Pasos de la configuración" },
   "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },

@@ -66,6 +66,8 @@ import { HistoricoDeEnvios } from "./_historico";
 import { HistoricoDeCliques } from "./_historicoCliques";
 import { lerHistoricoDeCliques } from "@/lib/conversoes/historico-de-cliques";
 import { DiagnosticoGoogle } from "./_diagnostico";
+import { RaioXDeRastreamento } from "./_raioX";
+import { lerRaioXDeRastreamento } from "@/lib/conversoes/raio-x-rastreamento";
 import {
   lerDiagnosticoGoogle,
   lerFiltros,
@@ -254,6 +256,12 @@ export default async function ConversoesPage({
           etapasAbertas: etapasAbertas.length,
         }).catch(() => null)
       : null;
+  const raioX =
+    aba === "diagnostico"
+      ? await lerRaioXDeRastreamento(admin, activeOrg.orgId, {
+          exigirGoogleCustomerId: Boolean(destinosVendaGoogle && destinosVendaGoogle.length > 0),
+        }).catch(() => null)
+      : null;
 
   const links =
     aba === "links" ? await listarLinks(admin, activeOrg.orgId).catch(() => null) : null;
@@ -360,13 +368,22 @@ export default async function ConversoesPage({
           </p>
         )
       ) : aba === "diagnostico" ? (
-        diagnostico ? (
-          <DiagnosticoGoogle itens={diagnostico} idioma={idioma} />
-        ) : (
-          <p className="rounded-md border p-4 text-sm">
-            {t("Não consegui ler o diagnóstico agora. Atualize a página em instantes.")}
-          </p>
-        )
+        <div className="flex flex-col gap-8">
+          {raioX ? (
+            <RaioXDeRastreamento resumo={raioX} idioma={idioma} />
+          ) : (
+            <p className="rounded-md border p-4 text-sm">
+              {t("Não consegui ler o raio-x de rastreamento agora. Atualize a página em instantes.")}
+            </p>
+          )}
+          {diagnostico ? (
+            <DiagnosticoGoogle itens={diagnostico} idioma={idioma} />
+          ) : (
+            <p className="rounded-md border p-4 text-sm">
+              {t("Não consegui ler o diagnóstico agora. Atualize a página em instantes.")}
+            </p>
+          )}
+        </div>
       ) : (
         <>
           {erroDoGoogle && (
