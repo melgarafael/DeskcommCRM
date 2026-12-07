@@ -11949,6 +11949,17 @@ export const DICIONARIO: Traducoes = {
   "linha(s) lidas": { es: "fila(s) leída(s)" },
   "importado(s)": { es: "importado(s)" },
   "já existente(s)": { es: "ya existente(s)" },
+  // #5296 (saída 2) — a opção explícita de somar etiquetas a quem já existe.
+  "Acrescentar etiquetas aos contatos que já existem": {
+    es: "Agregar etiquetas a los contactos que ya existen",
+  },
+  "Em vez de pular o contato que já está na base, as etiquetas da planilha somam às que ele já tem — nenhuma é removida.": {
+    es: "En vez de omitir al contacto que ya está en la base, las etiquetas de la hoja se suman a las que ya tiene — no se elimina ninguna.",
+  },
+  "já existente(s) com etiqueta acrescentada": {
+    es: "ya existente(s) con etiqueta agregada",
+  },
+  "etiqueta(s) acrescentada(s)": { es: "etiqueta(s) agregada(s)" },
   "com erro": { es: "con error" },
   "Linha": { es: "Fila" },
   "Importar outro arquivo": { es: "Importar otro archivo" },
