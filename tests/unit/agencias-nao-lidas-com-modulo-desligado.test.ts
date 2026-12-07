@@ -208,13 +208,60 @@ describe("agências na autorização só com o módulo ligado (#5794)", () => {
     expect(primeira?.agency_org_ids).toEqual([AGENCIA_A, AGENCIA_B]);
     expect(estado.leiturasDeAgencia).toBe(1);
 
-    // A LISTA não é cacheada (o #5794 é só o gate de módulo): a segunda
+    // A lista NÃO VAZIA não é cacheada, de propósito: é poder de agência, e a
+    // revogação pode vir de fora do processo (SQL, outra instância). A segunda
     // requisição relê a tabela — e o módulo continua vindo do memo, então
     // `platform_config` foi lido UMA vez.
     const segunda = await loadAuthUser();
     expect(segunda?.agency_org_ids).toEqual([AGENCIA_A, AGENCIA_B]);
     expect(estado.leiturasDeAgencia).toBe(2);
     expect(estado.leiturasDePlatformConfig).toBe(1);
+  });
+
+  it("LIGADO e sem agência: duas requisições seguidas fazem UMA leitura", async () => {
+    estado.moduloLigado = true;
+    estado.agencias = [];
+
+    const primeira = await loadAuthUser();
+    const segunda = await loadAuthUser();
+
+    // O alvo do #5794 entre requisições: "não administro agência nenhuma" é o
+    // caso de quase todo mundo, e é o único que se pode guardar sem abrir
+    // janela — um "nenhuma" obsoleto só NEGA. Antes, cada navegação pagava uma
+    // leitura para reconfirmar exatamente isso.
+    expect(estado.leiturasDeAgencia).toBe(1);
+    expect(primeira?.agency_org_ids).toEqual([]);
+    expect(segunda?.agency_org_ids).toEqual([]);
+  });
+
+  it("LIGADO, sem agência e passada a janela: a leitura volta a acontecer", async () => {
+    estado.moduloLigado = true;
+    estado.agencias = [];
+
+    await loadAuthUser();
+    relogio.agora += 31_000;
+    await loadAuthUser();
+
+    expect(estado.leiturasDeAgencia).toBe(2);
+  });
+
+  it("DESLIGAR o módulo não muda o resultado: a mesma leitura, só que sem ida ao banco", async () => {
+    estado.agencias = [{ organization_id: AGENCIA_A }];
+
+    estado.moduloLigado = true;
+    expect((await loadAuthUser())?.agency_org_ids).toEqual([AGENCIA_A]);
+    const leiturasComModulo = estado.leiturasDeAgencia;
+
+    esquecerTudo();
+    esquecerMemoDosModulos();
+    estado.leiturasDeAgencia = 0;
+    estado.moduloLigado = false;
+
+    expect((await loadAuthUser())?.agency_org_ids).toEqual([]);
+    // Mesma régua de antes: com o módulo desligado quem responde "nenhuma" é o
+    // gate, e a resposta é a mesma que a RLS daria — só não custa a consulta.
+    expect(leiturasComModulo).toBe(1);
+    expect(estado.leiturasDeAgencia).toBe(0);
   });
 
   it("LIGADO e passada a janela do memo: o gate relê o módulo", async () => {

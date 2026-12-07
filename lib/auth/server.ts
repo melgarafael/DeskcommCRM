@@ -395,15 +395,71 @@ const suporteDaSessao = cache(
  * consulta volta vazia, e quem decide é o banco, não esta função. Falha = lista
  * vazia, e o resto da sessão segue: o módulo opcional não derruba todas as telas
  * de quem não é agência.
+ *
+ * ─── #5794: o custo que sobrava era a REQUISIÇÃO, não a resposta ─────────────
+ *
+ * Toda requisição autenticada (documento, prefetch do RSC e cada `/api/v1`)
+ * pagava esta leitura. O #3696 pôs o resto da cadeia em `comCacheCurto` e esta
+ * ficou de fora; o relato mediu 37 idas a `agencia_configuracoes` em 3 minutos
+ * com a aba parada, num Supabase Free que respondeu 57014/504 sob carga.
+ *
+ * Duas defesas, na ordem em que se aplicam:
+ *
+ *  1. GATE DE MÓDULO, antes da consulta: desligado, a resposta é `[]` por
+ *     regra da RLS e a ida ao banco não podia mudar nada. Zero leituras.
+ *  2. CACHE CURTO, o mesmo `comCacheCurto` do #3696, e só para a AUSÊNCIA
+ *     (`guardar`): "não administro agência nenhuma" é o caso de quase todo
+ *     mundo e um "nenhuma" obsoleto só pode NEGAR — a mesma régua do poder de
+ *     plataforma positivo. A lista NÃO VAZIA é poder de agência e não se
+ *     guarda: a revogação pode vir de fora do processo (SQL direto, outra
+ *     instância) e passaria a valer até o TTL. Erro de leitura também não é
+ *     guardado (erro é incidente, não estado) e continua virando `[]`.
+ *
+ * A chave leva a SESSÃO junto do usuário, como `suporteDaSessao`: a RLS resolve
+ * `auth.session_id` e o cookie identifica o token — sem isso o cache misturaria
+ * duas sessões da mesma pessoa.
  */
-async function agenciasQueAdministro(
+const agenciasQueAdministro = cache(
+  async (
+    userId: string,
+    sessao: SessaoDosCookies | null,
+    supabase: Awaited<ReturnType<typeof createClient>>,
+  ): Promise<string[]> => {
+    // #5794: com o módulo desligado a RLS `fn_agencia_pode_gerir` já devolve
+    // vazio — a leitura abaixo seria uma ida ao banco por requisição para
+    // confirmar o que o gate já sabe. Mesmo gate (e mesmo memo de 30 s) dos
+    // outros módulos da instalação; ligado, o caminho é o de antes.
+    if (!(await moduloLigadoComMemo(supabase, "agencias"))) return [];
+    // Sem cookie de sessão reconhecível não há chave — e sem chave não se
+    // cacheia nada. Caminho direto, como antes do #3696.
+    if (!sessao) return (await lerAgencias(supabase)) ?? [];
+    try {
+      return await comCacheCurto({
+        chave: `agencias:${userId}:${sessao.chave}`,
+        etiquetas: [etiquetaDeUsuario(userId), etiquetaDeSessao(sessao.chave)],
+        // Só a AUSÊNCIA: um "nenhuma" guardado só pode negar, então não existe
+        // janela em que uma agência revogada continue valendo.
+        guardar: (ids) => ids.length === 0,
+        carregar: async () => {
+          const ids = await lerAgencias(supabase);
+          // `carregar` que lança não guarda nada (contrato do `comCacheCurto`):
+          // é assim que o erro fica fora do cache.
+          if (ids === null) throw new Error("leitura_de_agencias_falhou");
+          return ids;
+        },
+      });
+    } catch {
+      // Falha = lista vazia, como antes: o módulo opcional não derruba as telas
+      // de quem não é agência. O `logger.warn` já saiu de `lerAgencias`.
+      return [];
+    }
+  },
+);
+
+/** `null` = falha de leitura (já registrada no log aqui, uma vez só). */
+async function lerAgencias(
   supabase: Awaited<ReturnType<typeof createClient>>,
-): Promise<string[]> {
-  // #5794: com o módulo desligado a RLS `fn_agencia_pode_gerir` já devolve
-  // vazio — a leitura abaixo seria uma ida ao banco por requisição para
-  // confirmar o que o gate já sabe. Mesmo gate (e mesmo memo de 30 s) dos
-  // outros módulos da instalação; ligado, o caminho é o de antes.
-  if (!(await moduloLigadoComMemo(supabase, "agencias"))) return [];
+): Promise<string[] | null> {
   const { data, error } = await supabase
     .from("agencia_configuracoes")
     .select("organization_id")
@@ -413,7 +469,7 @@ async function agenciasQueAdministro(
       code: error.code,
       message: error.message,
     });
-    return [];
+    return null;
   }
   return (data ?? []).map((a) => a.organization_id);
 }
@@ -478,7 +534,7 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
       (contexto) => ({ ok: true as const, contexto }),
       (erro: unknown) => ({ ok: false as const, erro }),
     ),
-    agenciasQueAdministro(supabase),
+    agenciasQueAdministro(user.id, sessao, supabase),
   ]);
 
   const { paRow, memberships } = permissoes;

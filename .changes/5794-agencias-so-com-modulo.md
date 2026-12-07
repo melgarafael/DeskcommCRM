@@ -1,7 +1,7 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: Com o módulo Agências desligado, a autorização para de consultar as agências a cada requisição
+titulo: A autorização para de consultar as agências do Supabase a cada requisição
 ---
 
-Com o módulo **Agências** desligado, a autorização deixa de ler a tabela de agências do Supabase: a consulta já devolvia vazio por regra do banco, e era uma ida a mais em toda requisição autenticada — inclusive em cada prefetch e em cada chamada da API. A decisão agora passa pelo mesmo interruptor de módulo usado no resto do produto, com a mesma janela curta de confiança; ligar o módulo volta a lista de agências que a pessoa administra exatamente como antes, e uma falha de leitura continua tratada como lista vazia, com o mesmo aviso no log. Nada a fazer na atualização.
+Toda requisição autenticada (o documento, os prefetches do RSC e cada chamada da API) lia a tabela de agências do Supabase para responder quais agências a pessoa administra — mesmo quando a resposta não podia ser outra. Duas defesas entram na frente da consulta: com o módulo **Agências** desligado, quem responde "nenhuma" é o mesmo interruptor de módulo usado no resto do produto, e a tabela não é lida; com o módulo ligado, a resposta "não administro agência nenhuma" passa a valer por uma janela curta entre requisições, como o resto da cadeia de autorização. A lista de agências que a pessoa administra volta exatamente como antes quando existe — essa não é guardada, para que uma revogação valha na hora —, e uma falha de leitura continua tratada como lista vazia, com o mesmo aviso no log. Nada a fazer na atualização.
