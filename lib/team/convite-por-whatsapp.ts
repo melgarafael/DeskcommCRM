@@ -48,6 +48,7 @@ import {
 } from "@/lib/escalacao/aviso-de-teste";
 import { urlPublicaUsavel } from "@/lib/escalacao/url-publica";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { preencher } from "@/lib/i18n/idioma-do-aviso";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
 import { statusConvite } from "./convite-status";
@@ -85,12 +86,15 @@ export type ResultadoDoConvitePeloWhatsapp =
 /**
  * O texto que o convidado recebe.
  *
- * O nome da empresa vem primeiro porque é o que faz a mensagem deixar de
+ * O nome da EMPRESA vem primeiro porque é o que faz a mensagem deixar de
  * parecer golpe: quem recebe um link de convite de um número desconhecido
- * precisa reconhecer a origem antes de tocar nele. O papel entra em uma linha
- * porque é a única coisa que o convidado pode querer conferir antes de aceitar.
+ * precisa reconhecer a origem antes de tocar nele. A marca entra só como o
+ * produto, na mesma frase do e-mail de convite (`lib/email/templates/invite.ts`)
+ * — nunca no lugar da empresa: `marcaDaSaida` devolve o nome da instalação, e
+ * numa instalação padrão "a equipe de {marca}" saía com o nome do produto.
  */
 export function montarConvitePeloWhatsapp(entrada: {
+  organizacao: string;
   marca: string;
   idioma: Idioma;
   link: string;
@@ -98,10 +102,13 @@ export function montarConvitePeloWhatsapp(entrada: {
 }): string {
   const t = (texto: string): string => traduzir(texto, entrada.idioma);
   return [
-    `👋 ${entrada.marca}: ${t("convite para entrar na equipe")}`,
+    `👋 ${entrada.organizacao}: ${t("convite para entrar na equipe")}`,
     "",
-    `${t("Você foi convidado para usar o DeskcommCRM com a equipe de")} ${entrada.marca}.`,
-    `${t("Seu acesso será como")} ${t(rotuloDoPapel(entrada.papel))}.`,
+    preencher(t("Você foi convidado para a {organizacao} como {papel} no {marca}."), {
+      organizacao: entrada.organizacao,
+      papel: t(rotuloDoPapel(entrada.papel)),
+      marca: entrada.marca,
+    }),
     "",
     `${t("Abrir o convite")}: ${entrada.link}`,
     "",
@@ -171,6 +178,8 @@ export async function enviarConvitePeloWhatsapp(
   deps: DepsDoConvitePeloWhatsapp,
   entrada: {
     organizationId: string;
+    /** O nome da organização, da sessão de quem convida — é quem a mensagem nomeia. */
+    organizationName: string;
     channelSessionId: string;
     telefone: string;
     invite: ConviteDeTime;
@@ -197,6 +206,7 @@ export async function enviarConvitePeloWhatsapp(
     // fixo de "teste de aviso", que não é o que o convidado deve receber.
     corpo: (marca) =>
       montarConvitePeloWhatsapp({
+        organizacao: entrada.organizationName,
         marca: marca.nome,
         idioma: marca.idioma,
         link,

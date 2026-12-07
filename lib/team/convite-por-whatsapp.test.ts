@@ -90,6 +90,7 @@ function dublês(over: {
 
 const entrada = (invite: ConviteDeTime = CONVITE) => ({
   organizationId: ORG,
+  organizationName: "Clínica Sorriso",
   channelSessionId: CANAL,
   telefone: "+5531999998888",
   invite,
@@ -105,7 +106,7 @@ describe("convite de equipe pelo WhatsApp", () => {
     expect(envios).toHaveLength(1);
     expect(envios[0]!.destino).toBe("5531999998888@c.us");
     expect(envios[0]!.corpo).toContain("https://crm.exemplo.com/team/accept-invite/");
-    expect(envios[0]!.corpo).toContain("Acme");
+    expect(envios[0]!.corpo).toContain("Clínica Sorriso");
   });
 
   it("o destino mascarado volta na resposta — o telefone não entra em log de proxy", async () => {
@@ -192,14 +193,44 @@ describe("convite de equipe pelo WhatsApp", () => {
 
   it("o texto do convite diz o nome da empresa e o papel de quem entra", () => {
     const texto = montarConvitePeloWhatsapp({
+      organizacao: "Clínica Sorriso",
       marca: "Acme",
       idioma: "pt-BR",
       link: "https://crm.exemplo.com/team/accept-invite/abc",
       papel: "agent",
     });
 
-    expect(texto).toContain("Acme");
+    expect(texto).toContain("Clínica Sorriso");
     expect(texto).toContain("https://crm.exemplo.com/team/accept-invite/abc");
     expect(texto).toContain("Atendente");
+  });
+
+  it("a empresa nomeada é a organização, não a marca da instalação", () => {
+    // `marcaDaSaida` devolve o nome da instalação: numa instalação padrão, a
+    // marca É o nome do produto, e "a equipe de {marca}" convidava para o produto.
+    const texto = montarConvitePeloWhatsapp({
+      organizacao: "Clínica Sorriso",
+      marca: "Acme",
+      idioma: "pt-BR",
+      link: "https://crm.exemplo.com/team/accept-invite/abc",
+      papel: "agent",
+    });
+
+    expect(texto).toContain("para a Clínica Sorriso como Atendente no Acme.");
+    expect(texto.split("\n")[0]).toContain("Clínica Sorriso");
+    expect(texto).not.toMatch(/\{[a-z]+\}/);
+  });
+
+  it("em espanhol o texto sai traduzido, sem frase em português", () => {
+    const texto = montarConvitePeloWhatsapp({
+      organizacao: "Clínica Sorriso",
+      marca: "Acme",
+      idioma: "es",
+      link: "https://crm.exemplo.com/team/accept-invite/abc",
+      papel: "agent",
+    });
+
+    expect(texto).toContain("Te invitaron a Clínica Sorriso como");
+    expect(texto).not.toContain("convidado");
   });
 });

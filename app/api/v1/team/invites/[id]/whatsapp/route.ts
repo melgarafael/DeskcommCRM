@@ -153,6 +153,7 @@ export async function POST(
     },
     {
       organizationId: orgId,
+      organizationName: authz.org.name,
       channelSessionId,
       telefone,
       invite,

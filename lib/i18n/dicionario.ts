@@ -24334,10 +24334,6 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Convite de equipe pelo WhatsApp (#5714, lib/team/convite-por-whatsapp.ts) ───
   "convite para entrar na equipe": { es: "invitación para unirte al equipo" },
-  "Você foi convidado para usar o DeskcommCRM com a equipe de": {
-    es: "Te invitaron a usar DeskcommCRM con el equipo de",
-  },
-  "Seu acesso será como": { es: "Tu acceso será como" },
   "Abrir o convite": { es: "Abrir la invitación" },
   "O link é pessoal e só vale para o e-mail que recebeu o convite. Se você não esperava esta mensagem, ignore.":
     {
