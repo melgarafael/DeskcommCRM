@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+
+import { describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ env: { AI_CRED_AES_KEY: "" } }));
+vi.mock("@/lib/env", () => ({ env: mocks.env }));
+mocks.env.AI_CRED_AES_KEY = randomBytes(32).toString("base64");
 
 import {
   aplicarProxyNaConfig,
+  lerProxyGravado,
+  proxyParaAConexao,
+  proxyParaGravar,
   lerProxyDaEmpresa,
   lerProxyDoCanal,
   normalizarProxyDeSaida,
@@ -13,8 +22,8 @@ import {
   type ProxyDeSaida,
 } from "./proxy-de-saida";
 
-const NUMERO = { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "numero", senha: "segredo-do-numero" };
-const EMPRESA = { scheme: "http", servidor: "198.51.100.10:3128", usuario: "empresa", senha: "segredo-da-empresa" };
+const NUMERO: ProxyDeSaida = { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "numero", senha: "segredo-do-numero" };
+const EMPRESA: ProxyDeSaida = { scheme: "http", servidor: "198.51.100.10:3128", usuario: "empresa", senha: "segredo-da-empresa" };
 
 describe("proxy de saída (#4916): a régua única", () => {
   it("número com proxy próprio vence o padrão da empresa", () => {
@@ -130,12 +139,71 @@ describe("proxy de saída (#4916): o corpo do WAHA", () => {
     expect(config.proxy).toBeUndefined();
   });
 
-  it("compara o que o WAHA devolve, sem depender da senha", () => {
-    const config = { proxy: { scheme: "http", server: "198.51.100.10:3128", username: "empresa", password: "x" } };
+  it("compara o que o WAHA devolve, e a senha quando ele a devolve", () => {
+    const config = { proxy: { scheme: "http", server: "198.51.100.10:3128", username: "empresa", password: "segredo-da-empresa" } };
     expect(proxyConfereNaConfig(config, EMPRESA as ProxyDeSaida)).toBe(true);
+    // Troca SÓ de senha gravada sem reconectar: a próxima reconexão tem de aplicar.
+    expect(proxyConfereNaConfig(config, { ...EMPRESA, senha: "outra" })).toBe(false);
+    // Versão que não devolve a senha: a comparação não a exige.
+    const semSenha = { proxy: { scheme: "http", server: "198.51.100.10:3128", username: "empresa" } };
+    expect(proxyConfereNaConfig(semSenha, EMPRESA)).toBe(true);
     expect(proxyConfereNaConfig(config, { ...EMPRESA, servidor: "198.51.100.11:3128" } as ProxyDeSaida)).toBe(false);
     expect(proxyConfereNaConfig({}, EMPRESA as ProxyDeSaida)).toBe(false);
     expect(proxyConfereNaConfig(config, null)).toBe(false);
     expect(proxyConfereNaConfig({}, null)).toBe(true);
+  });
+});
+
+describe("proxy de saída (#4916): a senha em repouso", () => {
+  it("o jsonb leva a senha cifrada, nunca em claro, e a leitura a abre", () => {
+    const gravado = proxyParaGravar(NUMERO);
+    expect(JSON.stringify(gravado)).not.toContain("segredo-do-numero");
+    expect(gravado).not.toHaveProperty("senha");
+    expect(gravado.senha_cifrada).toMatch(/^v1\./);
+    expect(lerProxyGravado(gravado)).toEqual(NUMERO);
+  });
+
+  it("senha em claro deixada no jsonb NÃO é lida como senha", () => {
+    expect(lerProxyGravado({ ...NUMERO })).toMatchObject({ usuario: "numero", senha: null });
+  });
+
+  it("cifra ilegível conta como sem senha, sem derrubar o proxy", () => {
+    expect(lerProxyGravado({ ...proxyParaGravar(NUMERO), senha_cifrada: "v1.x.y.z" })).toMatchObject({
+      servidor: "203.0.113.7:1080",
+      senha: null,
+    });
+  });
+
+  it("sem a chave de cifra, gravar com senha lança o erro de frase fixa", async () => {
+    const chave = mocks.env.AI_CRED_AES_KEY;
+    mocks.env.AI_CRED_AES_KEY = "";
+    vi.resetModules();
+    const m = await import("./proxy-de-saida");
+    try {
+      expect(() => m.proxyParaGravar(NUMERO)).toThrow(expect.objectContaining({ code: "extension_secret_key_missing" }));
+      // Sem senha não há o que cifrar: gravar continua possível.
+      expect(m.proxyParaGravar({ ...NUMERO, usuario: null, senha: null })).toEqual({
+        scheme: "socks5", servidor: "203.0.113.7:1080", usuario: null,
+      });
+    } finally {
+      mocks.env.AI_CRED_AES_KEY = chave;
+    }
+  });
+});
+
+describe("proxy de saída (#4916): o que a conexão passa ao transporte", () => {
+  it("resolvido vence; sem nada e sem marca, não toca (undefined)", () => {
+    expect(proxyParaAConexao({ proxy: proxyParaGravar(NUMERO) }, {})).toMatchObject({ servidor: "203.0.113.7:1080" });
+    expect(proxyParaAConexao({}, {})).toBeUndefined();
+    expect(proxyParaAConexao(undefined, undefined)).toBeUndefined();
+  });
+
+  it("proxy do CRM removido (no número ou na empresa) vira null: a sessão o perde", () => {
+    expect(proxyParaAConexao({ proxy_removido: true }, {})).toBeNull();
+    expect(proxyParaAConexao({}, { proxy_removido: true })).toBeNull();
+    // A marca não vence um proxy que voltou a ser configurado.
+    expect(proxyParaAConexao({ proxy_removido: true }, { proxy: proxyParaGravar(EMPRESA) })).toMatchObject({
+      servidor: "198.51.100.10:3128",
+    });
   });
 });

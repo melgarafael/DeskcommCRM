@@ -22,22 +22,64 @@
  * salvar o proxy sem `confirmar_reconexao` grava a escolha e deixa o número no
  * ar; a aplicação vale na próxima reconexão. Com a confirmação, o operador
  * aceitou a janela de segundos sem canal.
+ *
+ * ─── O endereço é destino de rede da INSTALAÇÃO ────────────────────────────
+ *
+ * Quem abre a conexão com o proxy é o transporte da VPS, então um endereço
+ * digitado pela empresa que resolva para a rede interna (IP privado,
+ * link-local, nome de serviço do compose) é recusado na gravação. A origem é
+ * a organização: a lista de destinos internos autorizados NÃO vale aqui.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { ehChaveDeCifraAusente } from "@/lib/extensions/segredo-do-modulo";
+import type { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
 import {
   lerProxyDaEmpresa,
   lerProxyDoCanal,
   normalizarProxyDeSaida,
+  precedenciaDoProxy,
+  proxyParaGravar,
   proxyParaTela,
-  resolverProxyDeSaida,
+  PROXY_REMOVIDO,
   SETTINGS_PROXY,
   METADATA_PROXY,
   type ProxyDeSaida,
+  type ProxyGravado,
   type ProxyInformado,
   type ProxyParaTela,
 } from "@/lib/channels/proxy-de-saida";
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+export const PROXY_NA_REDE_INTERNA = "Endereço de proxy aponta para a rede interna desta instalação.";
+export const PROXY_NAO_RESOLVE = "Não foi possível resolver o endereço do proxy. Confira o nome do servidor.";
+
+/**
+ * Normaliza, recusa destino interno e cifra. Devolve a forma do jsonb e o
+ * proxy em memória (com a senha em claro, só para aplicar agora).
+ */
+async function prepararParaGravar(
+  entrada: ProxyInformado,
+  senhaAnterior: string | null,
+): Promise<{ gravado: ProxyGravado; proxy: ProxyDeSaida } | { erro: string }> {
+  const resultado = normalizarProxyDeSaida(entrada, senhaAnterior);
+  if (!resultado.ok) return { erro: resultado.motivo };
+  const host = resultado.proxy.servidor.slice(0, resultado.proxy.servidor.lastIndexOf(":"));
+  try {
+    await assertDestinoResolvidoSeguro(host);
+  } catch (erro) {
+    return { erro: erro instanceof Error && erro.message === "unsafe_url:private_ip" ? PROXY_NA_REDE_INTERNA : PROXY_NAO_RESOLVE };
+  }
+  try {
+    return { gravado: proxyParaGravar(resultado.proxy), proxy: resultado.proxy };
+  } catch (erro) {
+    if (ehChaveDeCifraAusente(erro)) return { erro: erro.message };
+    throw erro;
+  }
+}
 
 export interface ProxyDoCanalNaTela {
   /** O que está gravado NO NÚMERO. */
@@ -50,10 +92,7 @@ export interface ProxyDoCanalNaTela {
 }
 
 function montarNaTela(proprio: ProxyDeSaida | null, empresa: ProxyDeSaida | null): ProxyDoCanalNaTela {
-  const efetivo = resolverProxyDeSaida(
-    proprio ? { [METADATA_PROXY]: proprio } : {},
-    empresa ? { [SETTINGS_PROXY]: empresa } : {},
-  );
+  const efetivo = precedenciaDoProxy(proprio, empresa);
   return {
     proprio: proxyParaTela(proprio),
     padrao_da_empresa: proxyParaTela(empresa),
@@ -115,14 +154,16 @@ export async function salvarProxyDoCanal(
   const linha = canal as { metadata?: Record<string, unknown> | null; waha_session_name?: string | null; status?: string | null };
   const metadata = { ...((linha.metadata ?? {}) as Record<string, unknown>) };
 
-  let proxy: ProxyDeSaida | null = null;
+  let proprio: ProxyDeSaida | null = null;
   if (entrada) {
-    const resultado = normalizarProxyDeSaida(entrada, lerProxyDoCanal(metadata)?.senha ?? null);
-    if (!resultado.ok) return { erro: resultado.motivo };
-    proxy = resultado.proxy;
-    metadata[METADATA_PROXY] = proxy;
-  } else {
+    const preparado = await prepararParaGravar(entrada, lerProxyDoCanal(metadata)?.senha ?? null);
+    if ("erro" in preparado) return preparado;
+    proprio = preparado.proxy;
+    metadata[METADATA_PROXY] = preparado.gravado;
+  } else if (METADATA_PROXY in metadata) {
     delete metadata[METADATA_PROXY];
+    // Sem a marca, a próxima reconexão não saberia que deve tirar o proxy.
+    metadata[PROXY_REMOVIDO] = true;
   }
 
   const { error: erroAoGravar } = await db
@@ -136,7 +177,10 @@ export async function salvarProxyDoCanal(
 
   const { data: org } = await db.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
   const empresa = lerProxyDaEmpresa((org as { settings?: unknown } | null)?.settings);
-  const tela = montarNaTela(lerProxyDoCanal(metadata), empresa);
+  const tela = montarNaTela(proprio, empresa);
+  // O que a sessão passa a usar: o próprio, senão o padrão da empresa. Remover
+  // o próprio com padrão configurado aplica o padrão, não "sem proxy".
+  const efetivo = precedenciaDoProxy(proprio, empresa);
 
   const working = linha.status === "WORKING";
   if (working && !confirmarReconexao) {
@@ -146,10 +190,9 @@ export async function salvarProxyDoCanal(
   if (!cliente || !linha.waha_session_name) {
     return { ...tela, aplicado: false, motivo: "transporte_indisponivel" };
   }
-  // `forcarProxy`: a senha não volta na leitura da config do WAHA, então uma
-  // troca SÓ de senha não muda a comparação — este caminho é o do operador
-  // confirmando na tela e não depende dela.
-  const aplicado = await cliente.convergirConfigDaSessao(linha.waha_session_name, { proxy, forcarProxy: true });
+  // `forcarProxy`: este caminho é o do operador confirmando na tela e não
+  // depende da comparação — nem numa versão do WAHA que não devolva a senha.
+  const aplicado = await cliente.convergirConfigDaSessao(linha.waha_session_name, { proxy: efetivo, forcarProxy: true });
   return { ...tela, aplicado, motivo: aplicado ? null : "sessao_nao_aplicou" };
 }
 
@@ -167,7 +210,7 @@ export async function lerProxyPadraoDaEmpresa(
  * — a mesma troca de uma chave só que as outras ações de Configurações fazem.
  */
 export async function salvarProxyPadraoDaEmpresa(
-  db: SupabaseClient,
+  db: Admin,
   organizationId: string,
   entrada: ProxyInformado | null,
 ): Promise<{ proxy: ProxyParaTela | null } | { erro: string } | null> {
@@ -175,11 +218,13 @@ export async function salvarProxyPadraoDaEmpresa(
   if (error || !data) return null;
   const settings = { ...(((data as { settings?: Record<string, unknown> | null }).settings ?? {}) as Record<string, unknown>) };
   if (entrada) {
-    const resultado = normalizarProxyDeSaida(entrada, lerProxyDaEmpresa(settings)?.senha ?? null);
-    if (!resultado.ok) return { erro: resultado.motivo };
-    settings[SETTINGS_PROXY] = resultado.proxy;
-  } else {
+    const preparado = await prepararParaGravar(entrada, lerProxyDaEmpresa(settings)?.senha ?? null);
+    if ("erro" in preparado) return preparado;
+    settings[SETTINGS_PROXY] = preparado.gravado;
+  } else if (SETTINGS_PROXY in settings) {
     delete settings[SETTINGS_PROXY];
+    // Os números que herdavam o padrão tiram o proxy na próxima reconexão.
+    settings[PROXY_REMOVIDO] = true;
   }
   const { error: erroAoGravar } = await db
     .from("organizations")

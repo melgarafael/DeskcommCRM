@@ -99,14 +99,15 @@ export async function connectWahaChannel(authDb: SupabaseClient, serviceDb: Supa
   try {
     if (input.restart) await waha.stopSession(channel.waha_session_name);
     // O proxy de saída (#4916) é resolvido UMA vez, pela régua única: o do
-    // número, senão o padrão da empresa, senão nenhum. `null` = instalação sem
-    // proxy, e aí a chamada continua sendo a de sempre (sem segundo argumento),
-    // byte a byte como era antes do recurso.
+    // número, senão o padrão da empresa, senão nenhum. `undefined` = instalação
+    // sem proxy, e aí a chamada continua sendo a de sempre (sem segundo
+    // argumento), byte a byte como era antes do recurso. `null` = um proxy do
+    // CRM foi removido: a sessão existente o perde na convergência.
     const proxy = await resolverProxyDaConexao(serviceDb, input.organizationId, channel.metadata);
     const guardarHistorico = lerGuardarHistorico(channel.metadata);
     const opcoes = {
       ...(guardarHistorico ? { guardarHistorico: true } : {}),
-      ...(proxy ? { proxy } : {}),
+      ...(proxy !== undefined ? { proxy } : {}),
     };
     // A opção por conexão decide o corpo da criação (desligada por padrão —
     // decisão do mantenedor na #999). Com ela DESLIGADA a chamada continua

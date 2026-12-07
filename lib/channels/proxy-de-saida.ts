@@ -23,18 +23,33 @@
  *
  * ─── A senha ───────────────────────────────────────────────────────────────
  *
- * A senha vai para o `metadata` porque o WAHA precisa dela em texto para
- * autenticar no proxy, mas ela NUNCA volta para a tela, para o log nem para
- * resposta de API: `proxyParaTela()` monta o payload de leitura sem a chave, e
- * só diz `tem_senha`. Cifra em repouso (F2 da issue) é fatia própria — este
- * módulo é o único lugar que precisaria mudar.
+ * `metadata` e `settings` são legíveis por QUALQUER membro da organização, então
+ * a senha nunca é gravada em claro: `proxyParaGravar()` a cifra (AES-GCM, a
+ * mesma chave `AI_CRED_AES_KEY` das chaves de IA) em `senha_cifrada`, e só
+ * `lerProxyGravado()` a abre — em memória, para montar o `config.proxy` do
+ * transporte. Ela NUNCA volta para a tela, para o log nem para resposta de API:
+ * `proxyParaTela()` monta o payload de leitura sem a chave, e só diz `tem_senha`.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { cifrarSegredo, decifrarSegredo } from "@/lib/extensions/segredo-do-modulo";
+import { logger } from "@/lib/logger";
 
 /** Chave do proxy por número dentro de `channel_sessions.metadata`. */
 export const METADATA_PROXY = "proxy";
 /** Chave do proxy padrão dentro de `organizations.settings`. */
 export const SETTINGS_PROXY = "proxy";
+/**
+ * Marca, no `metadata` do número ou no `settings` da empresa, que um proxy
+ * gravado pelo CRM foi REMOVIDO. Sem ela, a conexão não teria como distinguir
+ * "nunca houve proxy" (não toque: pode haver um posto à mão no painel do
+ * transporte) de "o operador tirou o proxy" (limpe na próxima reconexão).
+ *
+ * ponytail: a marca não se apaga. Depois da primeira remoção, o CRM passa a
+ * mandar no `config.proxy` daquele número (ou de todos os números da empresa
+ * sem proxy próprio): um proxy posto à mão DEPOIS disso some na reconexão.
+ */
+export const PROXY_REMOVIDO = "proxy_removido";
 
 export const PROXY_SCHEMES = ["http", "https", "socks5"] as const;
 export type ProxyScheme = (typeof PROXY_SCHEMES)[number];
@@ -44,7 +59,16 @@ export interface ProxyDeSaida {
   /** `host:porta`, como o WAHA espera em `config.proxy.server`. */
   servidor: string;
   usuario: string | null;
+  /** Em claro, só em memória. No banco mora `senha_cifrada` (`proxyParaGravar`). */
   senha: string | null;
+}
+
+/** A forma que vai para o jsonb: sem `senha`, por construção. */
+export interface ProxyGravado {
+  scheme: ProxyScheme;
+  servidor: string;
+  usuario: string | null;
+  senha_cifrada?: string;
 }
 
 /** O que a TELA recebe. Sem `senha`, por construção — não é filtro de última hora. */
@@ -136,10 +160,36 @@ export function lerProxyGravado(valor: unknown): ProxyDeSaida | null {
     {
       endereco: `${scheme}://${bruto.servidor}`,
       usuario: typeof bruto.usuario === "string" ? bruto.usuario : null,
-      senha: typeof bruto.senha === "string" ? bruto.senha : null,
+      senha: null,
     },
   );
-  return resultado.ok ? resultado.proxy : null;
+  if (!resultado.ok) return null;
+  if (typeof bruto.senha_cifrada !== "string" || !resultado.proxy.usuario) return resultado.proxy;
+  try {
+    return { ...resultado.proxy, senha: decifrarSegredo(bruto.senha_cifrada) };
+  } catch (erro) {
+    // Chave trocada ou ausente: o proxy segue valendo sem senha, e quem opera
+    // descobre pelo log. A frase do erro é fixa e não ecoa o conteúdo.
+    logger.warn("[proxy-de-saida] senha do proxy não pôde ser aberta; segue sem senha", {
+      servidor: resultado.proxy.servidor,
+      erro: erro instanceof Error ? erro.message : "desconhecido",
+    });
+    return resultado.proxy;
+  }
+}
+
+/**
+ * O que vai para o jsonb. Cifra a senha; sem `AI_CRED_AES_KEY` utilizável,
+ * lança `ChaveDeCifraAusenteError` — e quem grava devolve a frase dela ao
+ * operador em vez de guardar a senha em claro.
+ */
+export function proxyParaGravar(proxy: ProxyDeSaida): ProxyGravado {
+  return {
+    scheme: proxy.scheme,
+    servidor: proxy.servidor,
+    usuario: proxy.usuario,
+    ...(proxy.usuario && proxy.senha ? { senha_cifrada: cifrarSegredo(proxy.senha) } : {}),
+  };
 }
 
 /** O proxy do NÚMERO (chave ausente = não tem). */
@@ -162,7 +212,32 @@ export function lerProxyDaEmpresa(settings: unknown): ProxyDeSaida | null {
  * `createSession` continua sem a chave `proxy`).
  */
 export function resolverProxyDeSaida(metadataDoCanal: unknown, settingsDaEmpresa: unknown): ProxyDeSaida | null {
-  return lerProxyDoCanal(metadataDoCanal) ?? lerProxyDaEmpresa(settingsDaEmpresa);
+  return precedenciaDoProxy(lerProxyDoCanal(metadataDoCanal), lerProxyDaEmpresa(settingsDaEmpresa));
+}
+
+/** A precedência em si, para quem já tem os dois lidos (o cartão da tela). */
+export function precedenciaDoProxy(doNumero: ProxyDeSaida | null, daEmpresa: ProxyDeSaida | null): ProxyDeSaida | null {
+  return doNumero ?? daEmpresa;
+}
+
+function temMarca(valor: unknown): boolean {
+  return Boolean(valor && typeof valor === "object" && !Array.isArray(valor)
+    && (valor as Record<string, unknown>)[PROXY_REMOVIDO] === true);
+}
+
+/**
+ * O que a CONEXÃO passa ao transporte: o proxy resolvido; sem ele, `null`
+ * (tire o proxy da sessão) só quando um proxy do CRM foi removido do número ou
+ * da empresa (`PROXY_REMOVIDO`); senão `undefined` (não toque — um proxy posto
+ * à mão no painel do transporte fica).
+ */
+export function proxyParaAConexao(
+  metadataDoCanal: unknown,
+  settingsDaEmpresa: unknown,
+): ProxyDeSaida | null | undefined {
+  const resolvido = resolverProxyDeSaida(metadataDoCanal, settingsDaEmpresa);
+  if (resolvido) return resolvido;
+  return temMarca(metadataDoCanal) || temMarca(settingsDaEmpresa) ? null : undefined;
 }
 
 /** Payload de leitura: NUNCA carrega a senha. */
@@ -190,6 +265,7 @@ function lerProxyDaConfig(config: Record<string, unknown> | null | undefined): {
   scheme: string;
   server: string;
   username: string;
+  password: string | null;
 } | null {
   const bruto = config?.proxy;
   if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
@@ -199,14 +275,17 @@ function lerProxyDaConfig(config: Record<string, unknown> | null | undefined): {
     scheme: typeof proxy.scheme === "string" ? proxy.scheme.toLowerCase() : "http",
     server: proxy.server,
     username: typeof proxy.username === "string" ? proxy.username : "",
+    password: typeof proxy.password === "string" ? proxy.password : null,
   };
 }
 
 /**
- * A config da sessão já tem este proxy? Compara o que o WAHA devolve — ele não
- * devolve a senha, então uma troca SÓ de senha não muda este veredito. É por
- * isso que o PATCH da tela aplica na hora quando o operador confirma: essa
- * passagem não depende da comparação.
+ * A config da sessão já tem este proxy? Compara o que o transporte devolve. A
+ * senha entra na comparação quando ele a devolve (medido no WAHA
+ * noweb-2026.10.1: o GET da sessão traz `config.proxy.password`); sem isso, uma
+ * troca SÓ de senha gravada sem reconectar nunca chegaria à sessão. Se uma
+ * versão não a devolver, a comparação ignora a senha — e o PATCH confirmado
+ * na tela segue aplicando com `forcarProxy`.
  */
 export function proxyConfereNaConfig(
   config: Record<string, unknown> | null | undefined,
@@ -215,7 +294,8 @@ export function proxyConfereNaConfig(
   const atual = lerProxyDaConfig(config);
   if (!proxy) return atual === null;
   if (!atual) return false;
-  return atual.scheme === proxy.scheme && atual.server === proxy.servidor && atual.username === (proxy.usuario ?? "");
+  return atual.scheme === proxy.scheme && atual.server === proxy.servidor && atual.username === (proxy.usuario ?? "")
+    && (atual.password === null || !proxy.usuario || atual.password === (proxy.senha ?? ""));
 }
 
 /**
@@ -246,16 +326,16 @@ export async function carregarProxyDaEmpresa(
 
 /**
  * A resolução usada no caminho de CONEXÃO: lê o padrão da empresa e aplica a
- * régua única (`resolverProxyDeSaida`). É esta que `connect-waha` e a
- * reconexão chamam — nenhum dos dois repete a precedência.
+ * régua única (`proxyParaAConexao`). É esta que `connect-waha` e a reconexão
+ * chamam — nenhum dos dois repete a precedência. `undefined` = não mexa.
  */
 export async function resolverProxyDaConexao(
   db: SupabaseClient,
   organizationId: string,
   metadataDoCanal: unknown,
-): Promise<ProxyDeSaida | null> {
+): Promise<ProxyDeSaida | null | undefined> {
   const { data } = await db.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
-  return resolverProxyDeSaida(metadataDoCanal, (data as { settings?: unknown } | null)?.settings);
+  return proxyParaAConexao(metadataDoCanal, (data as { settings?: unknown } | null)?.settings);
 }
 
 /**

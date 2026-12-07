@@ -1,3 +1,9 @@
+/**
+ * A rota do proxy por número (#4916). Mora em `lib/channels/` e não ao lado da
+ * rota porque o dublê nomeia o transporte, e só esta pasta pode nomeá-lo.
+ */
+import { randomBytes } from "node:crypto";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -6,7 +12,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
 import { fail } from "@/lib/api/wrappers";
 import { getWahaClient } from "@/lib/waha/client";
-import { GET, PATCH } from "./route";
+import { GET, PATCH } from "@/app/api/v1/channel-sessions/[id]/proxy/route";
+import { proxyParaGravar } from "@/lib/channels/proxy-de-saida";
+import { PROXY_NA_REDE_INTERNA } from "@/lib/channels/proxy-configurado";
+
+const mocks = vi.hoisted(() => ({ env: { AI_CRED_AES_KEY: "" } }));
+vi.mock("@/lib/env", () => ({ env: mocks.env }));
+mocks.env.AI_CRED_AES_KEY = randomBytes(32).toString("base64");
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -25,13 +37,15 @@ const req = (body: unknown) => new NextRequest(`http://localhost/api/v1/channel-
 let linha: Record<string, unknown>;
 let settings: Record<string, unknown>;
 let updates: Record<string, unknown>[];
+const novoCliente = () => ({ convergirConfigDaSessao: vi.fn(async (_nome: string, _opcoes: unknown) => true) });
+let cliente: ReturnType<typeof novoCliente>;
 
 /** Duas tabelas, o mesmo construtor encadeável — a rota lê `channel_sessions` e `organizations`. */
 function banco() {
   return {
     from: (tabela: string) => {
       const filtros: Record<string, unknown> = {};
-      const alvo = () => (tabela === "organizations" ? { settings } : linha);
+      const alvo = () => (tabela === "organizations" ? { id: org, settings } : linha);
       const builder = {
         select: () => builder,
         update: (patch: Record<string, unknown>) => {
@@ -72,21 +86,22 @@ beforeEach(() => {
     org: { orgId: org, role: "admin" },
   } as Awaited<ReturnType<typeof requireRole>>);
   vi.mocked(createAdminClient).mockReturnValue(banco());
-  vi.mocked(getWahaClient).mockReturnValue({ convergirConfigDaSessao: vi.fn(async () => true) } as unknown as ReturnType<typeof getWahaClient>);
+  cliente = novoCliente();
+  vi.mocked(getWahaClient).mockReturnValue(cliente as unknown as ReturnType<typeof getWahaClient>);
 });
 
 describe("proxy de saída por número (#4916)", () => {
   it("exige admin: sem papel, nem lê nem grava", async () => {
     vi.mocked(requireRole).mockResolvedValue({ ok: false, response: fail("forbidden", "Acesso negado.", 403) });
     expect((await GET(req({}), contexto)).status).toBe(403);
-    expect((await PATCH(req({ endereco: "http://198.51.100.10:3128" }), contexto)).status).toBe(403);
+    expect((await PATCH(req({ endereco: "http://1.1.1.1:3128" }), contexto)).status).toBe(403);
     expect(createAdminClient).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
 
   it("GET devolve o efetivo SEM a senha do proxy", async () => {
     linha.metadata = {
-      proxy: { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "numero", senha: "segredo-do-numero" },
+      proxy: proxyParaGravar({ scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "numero", senha: "segredo-do-numero" }),
     };
     const res = await GET(req({}), contexto);
     expect(res.status).toBe(200);
@@ -112,19 +127,19 @@ describe("proxy de saída por número (#4916)", () => {
   });
 
   it("canal WORKING NÃO é reconfigurado sem confirmação — grava e avisa", async () => {
-    const res = await PATCH(req({ endereco: "http://198.51.100.10:3128" }), contexto);
+    const res = await PATCH(req({ endereco: "http://1.1.1.1:3128" }), contexto);
     expect(res.status).toBe(200);
     const corpo = await res.json();
     expect(corpo.data).toMatchObject({ aplicado: false, motivo: "working_sem_confirmacao", origem: "numero" });
     expect(updates).toHaveLength(1);
-    expect(getWahaClient().convergirConfigDaSessao).not.toHaveBeenCalled();
+    expect(cliente.convergirConfigDaSessao).not.toHaveBeenCalled();
   });
 
   it("com confirmação explícita, WORKING é reconfigurado", async () => {
-    const res = await PATCH(req({ endereco: "http://198.51.100.10:3128", confirmar_reconexao: true }), contexto);
+    const res = await PATCH(req({ endereco: "http://1.1.1.1:3128", confirmar_reconexao: true }), contexto);
     expect(res.status).toBe(200);
     expect((await res.json()).data.aplicado).toBe(true);
-    expect(getWahaClient().convergirConfigDaSessao).toHaveBeenCalledWith("owned", expect.objectContaining({ forcarProxy: true }));
+    expect(cliente.convergirConfigDaSessao).toHaveBeenCalledWith("owned", expect.objectContaining({ forcarProxy: true }));
   });
 
   it("canal de outra organização responde 404 e não grava", async () => {
@@ -134,7 +149,53 @@ describe("proxy de saída por número (#4916)", () => {
       org: { orgId: canal, role: "admin" },
     } as Awaited<ReturnType<typeof requireRole>>);
     expect((await GET(req({}), contexto)).status).toBe(404);
-    expect((await PATCH(req({ endereco: "http://198.51.100.10:3128" }), contexto)).status).toBe(404);
+    expect((await PATCH(req({ endereco: "http://1.1.1.1:3128" }), contexto)).status).toBe(404);
     expect(updates).toHaveLength(0);
+  });
+
+  it("a senha vai CIFRADA para o metadata: o texto puro não aparece no jsonb", async () => {
+    const res = await PATCH(req({ endereco: "socks5://1.1.1.1:1080", usuario: "numero", senha: "segredo-em-claro" }), contexto);
+    expect(res.status).toBe(200);
+    expect(updates).toHaveLength(1);
+    const gravado = JSON.stringify(updates[0]);
+    expect(gravado).not.toContain("segredo-em-claro");
+    expect(gravado).toContain("senha_cifrada");
+    // E a leitura seguinte abre a senha: a tela sabe que ela existe.
+    linha.metadata = (updates[0] as { metadata: Record<string, unknown> }).metadata;
+    const corpo = await (await GET(req({}), contexto)).json();
+    expect(corpo.data.proprio).toMatchObject({ usuario: "numero", tem_senha: true });
+    expect(JSON.stringify(corpo)).not.toContain("segredo-em-claro");
+  });
+
+  it.each([
+    ["IP privado", "10.0.0.1:3128"],
+    ["metadados da nuvem", "169.254.169.254:80"],
+    ["serviço do compose", "redis:6379"],
+  ])("recusa proxy na rede interna (%s) com 422, sem gravar nem auditar", async (_nome, endereco) => {
+    const res = await PATCH(req({ endereco }), contexto);
+    expect(res.status).toBe(422);
+    expect(updates).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("IP privado recebe a frase da rede interna", async () => {
+    const corpo = await (await PATCH(req({ endereco: "10.0.0.1:3128" }), contexto)).json();
+    expect(corpo.error.message).toBe(PROXY_NA_REDE_INTERNA);
+  });
+
+  it("remover o proxy próprio deixa a marca para a reconexão tirá-lo da sessão", async () => {
+    linha.metadata = { proxy: proxyParaGravar({ scheme: "http", servidor: "1.1.1.1:3128", usuario: null, senha: null }) };
+    const res = await PATCH(req({ remover: true }), contexto);
+    expect(res.status).toBe(200);
+    expect(updates[0]).toEqual({ metadata: { proxy_removido: true } });
+  });
+
+  it("remover o próprio com padrão da empresa aplica o padrão, não 'sem proxy'", async () => {
+    linha.metadata = { proxy: proxyParaGravar({ scheme: "http", servidor: "1.1.1.1:3128", usuario: null, senha: null }) };
+    settings = { proxy: proxyParaGravar({ scheme: "socks5", servidor: "8.8.8.8:1080", usuario: null, senha: null }) };
+    await PATCH(req({ remover: true, confirmar_reconexao: true }), contexto);
+    expect(cliente.convergirConfigDaSessao).toHaveBeenCalledWith("owned", expect.objectContaining({
+      proxy: expect.objectContaining({ servidor: "8.8.8.8:1080" }),
+    }));
   });
 });

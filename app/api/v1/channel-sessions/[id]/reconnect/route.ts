@@ -207,11 +207,13 @@ export async function POST(
     // explícita do operador, então o proxy resolvido (número, senão empresa)
     // pode ser aplicado agora. Sem proxy configurado, nada é passado e a
     // sessão continua exatamente como estava — inclusive um proxy posto à mão
-    // no painel do canal, que o CRM não tem o direito de apagar.
+    // no painel do canal, que o CRM não tem o direito de apagar. A exceção é o
+    // proxy que o próprio CRM gravou e alguém removeu: aí vem `null` e a
+    // sessão volta a sair pelo IP da instalação (ver PROXY_REMOVIDO).
     const proxy = await resolverProxyDaConexao(createAdminClient(), activeOrg.orgId, session.metadata);
     const opcoes = {
       ...(lerGuardarHistorico(session.metadata) ? { guardarHistorico: true } : {}),
-      ...(proxy ? { proxy } : {}),
+      ...(proxy !== undefined ? { proxy } : {}),
     };
     const remote = (await (Object.keys(opcoes).length
       ? waha.startSession(nomeParaOTransporte, opcoes)
