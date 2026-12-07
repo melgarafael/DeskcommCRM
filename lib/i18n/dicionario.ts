@@ -24451,6 +24451,77 @@ export const DICIONARIO: Traducoes = {
   "O titular deste convite pediu para ser esquecido. Gere um convite novo.": {
     es: "El titular de esta invitación pidió ser olvidado. Genera una nueva invitación.",
   },
+  // ── Material da empresa (#5326): a tela do cadastro e a porta de upload ──
+  "Materiais da empresa": { es: "Materiales de la empresa" },
+  "Os arquivos prontos que a IA envia na conversa. O material não entra no conhecimento da IA: ele é enviado, não lido.": {
+    es: "Los archivos listos que la IA envía en la conversación. El material no entra en el conocimiento de la IA: se envía, no se lee.",
+  },
+  "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.": {
+    es: "El catálogo, la tabla de precios o el testimonio en video que la IA envía en la conversación.",
+  },
+  "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia quando a conversa pede. Cada material fica ligado aos agentes que podem enviá-lo.": {
+    es: "El catálogo, la tabla de precios o el testimonio en video que la IA envía cuando la conversación lo pide. Cada material queda vinculado a los agentes que pueden enviarlo.",
+  },
+  "PDF, imagem ou vídeo MP4. O vídeo tem o limite de 16 MB do WhatsApp; os outros, 50 MB.": {
+    es: "PDF, imagen o video MP4. El video tiene el límite de 16 MB de WhatsApp; los demás, 50 MB.",
+  },
+  "Catálogo de planos 2026": { es: "Catálogo de planes 2026" },
+  "Quando enviar": { es: "Cuándo enviar" },
+  "Quando o cliente pedir a lista de planos e valores": {
+    es: "Cuando el cliente pida la lista de planes y precios",
+  },
+  "É a frase que a IA lê para decidir em que conversa este material serve.": {
+    es: "Es la frase que la IA lee para decidir en qué conversación sirve este material.",
+  },
+  "Quais agentes podem enviar": { es: "Qué agentes pueden enviarlo" },
+  "Nenhum agente cadastrado ainda — o material fica guardado e pode ser ligado depois.": {
+    es: "Ningún agente registrado todavía — el material queda guardado y puede vincularse después.",
+  },
+  "Cadastrando…": { es: "Registrando…" },
+  "Cadastrar material": { es: "Registrar material" },
+  "Material cadastrado": { es: "Material registrado" },
+  "Escolha o arquivo do material.": { es: "Elige el archivo del material." },
+  "Não consegui cadastrar o material.": { es: "No pude registrar el material." },
+  "Materiais cadastrados": { es: "Materiales registrados" },
+  "Nenhum material cadastrado ainda. O primeiro pode ser o catálogo em PDF.": {
+    es: "Ningún material registrado todavía. El primero puede ser el catálogo en PDF.",
+  },
+  "Tipo não identificado": { es: "Tipo no identificado" },
+  "Enviado por": { es: "Enviado por" },
+  "Não ligado a nenhum agente — a IA ainda não envia este material.": {
+    es: "No está vinculado a ningún agente — la IA todavía no envía este material.",
+  },
+  "Não consegui ler os materiais da empresa.": {
+    es: "No pude leer los materiales de la empresa.",
+  },
+  "O arquivo passa do limite de 50 MB do material.": {
+    es: "El archivo supera el límite de 50 MB del material.",
+  },
+  "Dê um nome ao material (até 200 caracteres).": {
+    es: "Ponle un nombre al material (hasta 200 caracteres).",
+  },
+  "O 'quando enviar' é uma frase de até 140 caracteres.": {
+    es: "El 'cuándo enviar' es una frase de hasta 140 caracteres.",
+  },
+  "A lista de agentes enviada não é válida.": {
+    es: "La lista de agentes enviada no es válida.",
+  },
+  "O arquivo precisa ter uma extensão (por exemplo .pdf, .png ou .mp4).": {
+    es: "El archivo debe tener una extensión (por ejemplo .pdf, .png o .mp4).",
+  },
+  "Não consegui conferir os agentes da empresa.": {
+    es: "No pude comprobar los agentes de la empresa.",
+  },
+  "Um dos agentes escolhidos não é desta empresa. Recarregue a página e escolha de novo.": {
+    es: "Uno de los agentes elegidos no es de esta empresa. Recarga la página y elige de nuevo.",
+  },
+  "Falha ao guardar o arquivo do material.": {
+    es: "No se pudo guardar el archivo del material.",
+  },
+  "Falha ao cadastrar o material.": { es: "No se pudo registrar el material." },
+  "Falha ao ligar o material aos agentes.": {
+    es: "No se pudo vincular el material a los agentes.",
+  },
 };
 
 /**
