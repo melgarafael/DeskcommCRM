@@ -76,6 +76,8 @@ export function ipEhEspecial(ip: string): boolean {
       // 64:ff9b::/96 decide pelo IPv4; o resto do /32 (inclui 64:ff9b:1::/48) é uso local.
       return h.slice(2, 6).every((g) => g === 0) ? ipEhEspecial(ipv4Embutido) : true;
     }
+    if (h[0] === 0x2002) return true; // 6to4 2002::/16 — carrega um IPv4
+    if (h[0] === 0x2001 && h[1] === 0) return true; // Teredo 2001::/32 — carrega um IPv4
     if ((h[0]! & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
     if ((h[0]! & 0xffc0) === 0xfec0) return true; // site-local fec0::/10 (obsoleta)
     if ((h[0]! & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
