@@ -8521,6 +8521,10 @@ export const DICIONARIO: Traducoes = {
   "falta o motivo da perda": { es: "falta el motivo de pérdida" },
   "Texto da mensagem": { es: "Texto del mensaje" },
   "Tags do contato": { es: "Etiquetas del contacto" },
+  // #5212, item 3 — os dois rótulos DENTRO do bloco único de etiquetas: o do
+  // contato vale para todo o histórico, o da conversa só para esta conversa.
+  "Do contato": { es: "Del contacto" },
+  "Desta conversa": { es: "De esta conversación" },
   "Tag adicionada": { es: "Etiqueta agregada" },
   "Quando entrar um contato novo (webhook)": { es: "Cuando entre un contacto nuevo (webhook)" },
   "Quando um lead mudar de etapa": { es: "Cuando un lead cambie de etapa" },
