@@ -326,8 +326,8 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
         colunas, e dentro do `overflow-x-auto` ele rolaria junto, ficando fora da
         tela justamente em tela estreita, que é onde ele mais importa.
       */}
-      <div className="flex items-center justify-end gap-2">
-        <label className="mr-2 flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <label className="mr-2 flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
           <input
             type="checkbox"
             checked={soAtivas}
