@@ -464,6 +464,20 @@ export const DICIONARIO: Traducoes = {
   "Mais recentes": { es: "Más recientes" },
   "Mais antigas": { es: "Más antiguas" },
   "Ativas primeiro": { es: "Activas primero" },
+  // Item 2, o clique no cabeçalho: os grupos do seletor e as ordens novas.
+  // "Maior gasto"/"Menor gasto" e "Mais/Menos resultados" não têm acento, então
+  // o guarda ortográfico não os cobra — entram assim mesmo, para quem lê em
+  // espanhol não receber português no meio da lista.
+  "Data de criação": { es: "Fecha de creación" },
+  "Métricas": { es: "Métricas" },
+  "Início mais recente": { es: "Inicio más reciente" },
+  "Início mais antigo": { es: "Inicio más antiguo" },
+  "Maior gasto": { es: "Mayor gasto" },
+  "Menor gasto": { es: "Menor gasto" },
+  "Mais resultados": { es: "Más resultados" },
+  "Menos resultados": { es: "Menos resultados" },
+  "Menor custo por resultado": { es: "Menor coste por resultado" },
+  "Maior custo por resultado": { es: "Mayor coste por resultado" },
   // Filtro "Só ativas" da mesma tabela (#4412).
   "Só ativas": { es: "Solo activas" },
   "Nenhuma campanha ativa neste período.": { es: "Ninguna campaña activa en este período." },
