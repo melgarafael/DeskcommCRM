@@ -97369,6 +97369,30 @@ create index if not exists idx_channel_sessions_probe_fila
 comment on column public.channel_sessions.health_probe_at is
   'A vez da sessão na fila da varredura de saúde: carimbada a cada TENTATIVA de sonda (inclusive a que lança ou não responde). NULL = nunca sondada, a cabeça da fila. NÃO é "última verificação bem-sucedida" — essa é last_health_check_at.';
 
+-- ---- conector nativo da Yampi (migration 9669) ----
+-- Espelho de supabase/migrations/20261207224300_9669_yampi_conector_nativo.sql.
+do $yampi_conector_nativo$
+begin
+  alter table public.orders
+    drop constraint if exists orders_external_provider_check,
+    add constraint orders_external_provider_check check (external_provider in (
+      'nuvemshop', 'vtex', 'shopify', 'yampi', 'external'
+    ));
+
+  alter table public.tenant_integrations
+    drop constraint if exists tenant_integrations_provider_check,
+    add constraint tenant_integrations_provider_check check (provider in (
+      'nuvemshop', 'vtex', 'shopify', 'yampi'
+    ));
+
+  alter table public.webhook_events_log
+    drop constraint if exists webhook_events_log_provider_check,
+    add constraint webhook_events_log_provider_check check (provider in (
+      'waha', 'nuvemshop', 'yampi', 'generic'
+    ));
+end
+$yampi_conector_nativo$;
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
