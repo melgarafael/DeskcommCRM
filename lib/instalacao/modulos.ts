@@ -513,6 +513,39 @@ export async function moduloLigadoComMemo(
 }
 
 /**
+ * O MESMO memo, guardando só o "ligado".
+ *
+ * `moduloLigadoComMemo` memoriza os dois lados, e do lado do "desligado" isso
+ * NEGA poder: a chave é ligada (`platform_config`, outra instância, SQL direto)
+ * e a resposta continua "desligado" por até 30 s. No turno do agente o custo
+ * declarado é desligar valer em até 30 s — mas em `agenciasQueAdministro` quem
+ * paga é a pessoa: `agency_org_ids` volta vazio, `TenantSwitcher` devolve
+ * `null` (uma organização e nenhuma agência) e a tela fica SEM "Gerenciar
+ * organizações" até o memo expirar. Foi assim que o e2e `agencias-organizacoes`
+ * estourou 240 s (#5802): a pessoa dona abriu a tela com o módulo desligado,
+ * ligou a chave, e a agência que entrou em seguida não tinha seletor nenhum.
+ *
+ * Guardar só o "ligado" mantém o ganho do caminho quente — com o módulo em uso,
+ * zero leituras depois da primeira — e devolve o "desligado" ao banco. Um
+ * "ligado" obsoleto não abre nada: quem decide a lista é a RLS
+ * `fn_agencia_pode_gerir`, que também consulta a chave; ele só custa a leitura
+ * que o gate queria evitar, por no máximo `MEMO_DO_MODULO_MS`.
+ */
+export async function moduloLigadoComMemoPositivo(
+  db: SupabaseClient,
+  modulo: ModuloOpcional,
+  agora: number = Date.now(),
+): Promise<boolean> {
+  const memo = memoDoModulo.get(modulo);
+  // `ligado === true`: um "desligado" gravado por `moduloLigadoComMemo` (ou por
+  // esta função, antes da chave ser desligada) não é reaproveitado aqui.
+  if (memo?.ligado === true && memo.ate > agora) return true;
+  const ligado = await moduloLigado(db, modulo);
+  if (ligado) memoDoModulo.set(modulo, { ligado: true, ate: agora + MEMO_DO_MODULO_MS });
+  return ligado;
+}
+
+/**
  * A chave da COBRANÇA com o mesmo memo, para quem só tem o pool `pg`: o gate do
  * LLM (lib/agent-engine/edge/llm/run-model-call.ts), que roda em TODA chamada
  * com a chave da instalação. Lê pela função que o próprio `fn_limite_do_plano`

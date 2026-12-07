@@ -23,7 +23,7 @@ import { agindoPeloPoderDePlataforma } from "@/lib/auth/poder-de-plataforma";
 import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { senhaProvisoriaPendente } from "@/lib/auth/senha-provisoria";
-import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
+import { moduloLigadoComMemoPositivo } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -427,13 +427,15 @@ const agenciasQueAdministro = cache(
   ): Promise<string[]> => {
     // #5794: com o módulo desligado a RLS `fn_agencia_pode_gerir` já devolve
     // vazio — a leitura abaixo seria uma ida ao banco por requisição para
-    // confirmar o que o gate já sabe. Mesmo gate (e mesmo memo de 30 s) dos
-    // outros módulos da instalação; ligado, o caminho é o de antes.
+    // confirmar o que o gate já sabe. Mesmo gate dos outros módulos da
+    // instalação, com o memo guardando SÓ o "ligado": um "desligado" memorizado
+    // negaria a delegação recém-concedida (o e2e que estourou 240 s no #5802 —
+    // ligar a chave e a agência ficar sem seletor de organização até expirar).
     // O gate lê com o cliente de SERVIÇO: `platform_config` e `modulos_instalados`
     // são revogados de `authenticated` (com a sessão, 42501 → "desligado" sempre).
     // Mesmo padrão de `lib/agencias/modulo.ts`. A leitura da lista abaixo segue
     // com a sessão, porque quem decide a lista é a RLS.
-    if (!(await moduloLigadoComMemo(createAdminClient(), "agencias"))) return [];
+    if (!(await moduloLigadoComMemoPositivo(createAdminClient(), "agencias"))) return [];
     // Sem cookie de sessão reconhecível não há chave — e sem chave não se
     // cacheia nada. Caminho direto, como antes do #3696.
     if (!sessao) return (await lerAgencias(supabase)) ?? [];

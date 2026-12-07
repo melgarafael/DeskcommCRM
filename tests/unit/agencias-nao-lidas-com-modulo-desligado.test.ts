@@ -8,15 +8,19 @@
  * módulo entra na PRIMEIRA linha de `agenciasQueAdministro`, ANTES da consulta.
  *
  * Este teste dirige o `loadAuthUser` de verdade e conta as leituras no dublê de
- * Supabase. O gate (`moduloLigadoComMemo`) é mockado PARCIALMENTE: o vi.fn só
- * conta as chamadas e delega para a implementação real, que continua lendo
- * `platform_config` (aqui, o dublê do cliente de SERVIÇO — o da sessão recusa
- * com 42501, como o banco) e memoizando por 30 s. Assim os dois lados
+ * Supabase. O gate (`moduloLigadoComMemoPositivo`) é mockado PARCIALMENTE: o
+ * vi.fn só conta as chamadas e delega para a implementação real, que continua
+ * lendo `platform_config` (aqui, o dublê do cliente de SERVIÇO — o da sessão
+ * recusa com 42501, como o banco) e memoizando por 30 s. Assim os dois lados
  * ficam provados no MESMO caminho:
  *
- *   - desligado: duas requisições seguidas → ZERO leituras de agência;
+ *   - desligado: duas requisições seguidas → ZERO leituras de agência (a chave
+ *     do módulo é relida a cada uma: um "desligado" memoizado negaria a
+ *     delegação recém-concedida — #5802);
  *   - ligado: a leitura acontece (UMA na janela do memo) e a lista de
  *     `organization_id` volta como o banco devolveu;
+ *   - ligar a chave depois de um "desligado": a requisição SEGUINTE já vê a
+ *     agência (#5802);
  *   - erro de leitura: continua lista vazia, com o `logger.warn` de sempre.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,14 +161,18 @@ vi.mock("@/lib/instalacao/modulos", async (importOriginal) => {
     // Só conta a chamada e delega para a implementação REAL: o memo de 30 s e a
     // leitura de `platform_config` continuam sendo os de produção, com o dublê
     // no lugar do banco. O controle dos dois lados é `estado.moduloLigado`.
-    moduloLigadoComMemo: vi.fn(
+    //
+    // É o `...Positivo` de verdade (#5802): o memo do "desligado" negava a
+    // delegação recém-concedida, e a asserção do caso "LIGAR a chave…" abaixo é
+    // o que impede o `moduloLigadoComMemo` (que guarda os dois lados) de voltar.
+    moduloLigadoComMemoPositivo: vi.fn(
       (
-        db: Parameters<typeof real.moduloLigadoComMemo>[0],
-        modulo: Parameters<typeof real.moduloLigadoComMemo>[1],
+        db: Parameters<typeof real.moduloLigadoComMemoPositivo>[0],
+        modulo: Parameters<typeof real.moduloLigadoComMemoPositivo>[1],
         agora?: number,
       ) => {
         estado.chamadasAoGate += 1;
-        return real.moduloLigadoComMemo(db, modulo, agora);
+        return real.moduloLigadoComMemoPositivo(db, modulo, agora);
       },
     ),
   };
@@ -208,8 +216,11 @@ describe("agências na autorização só com o módulo ligado (#5794)", () => {
     expect(estado.leiturasDeAgencia).toBe(0);
     // O contador enxerga o caminho: o gate foi perguntado nas duas requisições.
     expect(estado.chamadasAoGate).toBe(2);
-    // E, mesmo perguntado duas vezes, o memo do módulo leu `platform_config` uma vez.
-    expect(estado.leiturasDePlatformConfig).toBe(1);
+    // O memo guarda SÓ o "ligado" (#5802): com a chave desligada, cada
+    // requisição relê `platform_config` — duas leituras de UMA linha indexada,
+    // em vez do "desligado" de 30 s que negava a delegação recém-concedida.
+    // O que o #5794 cortou continua cortado: a tabela de agências, zero vezes.
+    expect(estado.leiturasDePlatformConfig).toBe(2);
     expect(primeira?.agency_org_ids).toEqual([]);
     expect(segunda?.agency_org_ids).toEqual([]);
   });
@@ -286,6 +297,23 @@ describe("agências na autorização só com o módulo ligado (#5794)", () => {
     await loadAuthUser();
     expect(estado.leiturasDePlatformConfig).toBe(2);
     expect(estado.leiturasDeAgencia).toBe(2);
+  });
+
+  it("LIGAR a chave depois de um 'desligado' no memo vale na requisição SEGUINTE (#5802)", async () => {
+    // A cena do e2e que pegou isto (tests/e2e/agencias-organizacoes.spec.ts):
+    // a pessoa dona abre qualquer tela com o módulo DESLIGADO — o memo de 30 s
+    // grava `false`; a chave é ligada em `platform_config`; e a requisição
+    // seguinte, a da agência que acabou de entrar, precisa ver a lista. Um
+    // "desligado" memoizado NEGA poder recém-concedido: `agency_org_ids` volta
+    // vazio, `TenantSwitcher` devolve `null` (uma organização e nenhuma
+    // agência), e a tela fica sem "Gerenciar organizações" até o memo expirar.
+    await loadAuthUser();
+    expect(estado.chamadasAoGate).toBe(1);
+
+    estado.moduloLigado = true;
+    const usuario = await loadAuthUser();
+
+    expect(usuario?.agency_org_ids).toEqual([AGENCIA_A, AGENCIA_B]);
   });
 
   it("erro na leitura continua virando lista vazia, com o logger.warn de antes", async () => {
