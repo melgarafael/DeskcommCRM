@@ -181,6 +181,9 @@ const emptyConfig: CampaignConfig = {
   // A saída é oferecida na primeira mensagem por padrão; config gravada antes desta chave
   // segue igual.
   exit_offer: "first_message",
+  // O interruptor da frase de saída (#5819) nasce LIGADO: campanha nova tem o mesmo
+  // comportamento de sempre até alguém desligar de propósito.
+  incluir_frase_de_saida: true,
   // O ângulo da primeira mensagem vem da estratégia do site por padrão (o de sempre).
   fonte_da_abordagem: "estrategia",
 };
@@ -2753,6 +2756,34 @@ export function ProspectingClient() {
                             <legend className="text-sm font-medium">
                               {t("Quando oferecer a opção de parar de receber")}
                             </legend>
+                            <div className="flex items-start gap-3">
+                              <Switch
+                                id="prospecting-incluir-frase-de-saida"
+                                checked={config.incluir_frase_de_saida !== false}
+                                onCheckedChange={(ligada) =>
+                                  update("incluir_frase_de_saida", ligada)
+                                }
+                                disabled={busy}
+                              />
+                              <div className="space-y-1">
+                                <Label htmlFor="prospecting-incluir-frase-de-saida">
+                                  {t("Incluir a frase de saída na mensagem")}
+                                </Label>
+                                <p className="text-sm text-muted-foreground">
+                                  {t(
+                                    "Ligada, a mensagem diz como a pessoa para de receber. Desligada, ela sai sem essa frase; o resto da campanha não muda.",
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+                            {config.incluir_frase_de_saida === false ? (
+                              <p className="text-xs text-destructive" role="alert">
+                                {t(
+                                  "Sem a frase, quem não quiser mais receber pode denunciar a mensagem como spam — e a denúncia não chega ao sistema: o número que pode ser bloqueado é o seu. A resposta PARAR ou SAIR continua bloqueando o contato, e o limite diário, o intervalo e o anti-repetição seguem valendo.",
+                                )}
+                              </p>
+                            ) : (
+                              <>
                             <label className="flex items-start gap-2 text-sm">
                               <input
                                 type="radio"
@@ -2826,6 +2857,8 @@ export function ProspectingClient() {
                                 </p>
                               )}
                             </div>
+                              </>
+                            )}
                           </fieldset>
                           <fieldset className="space-y-2">
                             <legend className="text-sm font-medium">
@@ -3259,6 +3292,7 @@ export function ProspectingClient() {
                               )}
                               {/* Só quem já recebeu a 1ª mensagem: o worker grava automatic_sends=1 quando ela sai. */}
                               {campaign?.config?.exit_offer === "second_message" &&
+                                campaign?.config?.incluir_frase_de_saida !== false &&
                                 (c.automatic_sends ?? 0) > 0 && (
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {c.exit_offered_at

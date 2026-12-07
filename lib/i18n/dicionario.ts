@@ -20911,6 +20911,13 @@ export const DICIONARIO: Traducoes = {
   "Todas ao iniciar": { es: "Todas al iniciar" },
   "Contato, negócio e conversa de toda a fila são criados na hora de iniciar.": { es: "Contacto, negocio y conversación de toda la cola se crean al iniciar." },
   "Quando oferecer a opção de parar de receber": { es: "Cuándo ofrecer la opción de dejar de recibir" },
+  "Incluir a frase de saída na mensagem": { es: "Incluir la frase de salida en el mensaje" },
+  "Ligada, a mensagem diz como a pessoa para de receber. Desligada, ela sai sem essa frase; o resto da campanha não muda.": {
+    es: "Activada, el mensaje dice cómo la persona deja de recibir. Desactivada, sale sin esa frase; el resto de la campaña no cambia.",
+  },
+  "Sem a frase, quem não quiser mais receber pode denunciar a mensagem como spam — e a denúncia não chega ao sistema: o número que pode ser bloqueado é o seu. A resposta PARAR ou SAIR continua bloqueando o contato, e o limite diário, o intervalo e o anti-repetição seguem valendo.": {
+    es: "Sin la frase, quien ya no quiera recibir puede denunciar el mensaje como spam — y la denuncia no llega al sistema: el número que puede ser bloqueado es el tuyo. La respuesta PARAR o SALIR sigue bloqueando el contacto, y el límite diario, el intervalo y la anti-repetición siguen vigentes.",
+  },
   "Texto da opção de parar": { es: "Texto de la opción de dejar de recibir" },
   "Opcional. Em branco, sai a frase padrão. Até 160 caracteres, sem link, e precisa conter a palavra que a pessoa responde para sair.": {
     es: "Opcional. Si está en blanco, se envía la frase predeterminada. Hasta 160 caracteres, sin enlace, y debe incluir la palabra que la persona responde para salir.",
