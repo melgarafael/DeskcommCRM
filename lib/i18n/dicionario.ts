@@ -464,6 +464,20 @@ export const DICIONARIO: Traducoes = {
   "Mais recentes": { es: "Más recientes" },
   "Mais antigas": { es: "Más antiguas" },
   "Ativas primeiro": { es: "Activas primero" },
+  // Item 2, o clique no cabeçalho: os grupos do seletor e as ordens novas.
+  // "Maior gasto"/"Menor gasto" e "Mais/Menos resultados" não têm acento, então
+  // o guarda ortográfico não os cobra — entram assim mesmo, para quem lê em
+  // espanhol não receber português no meio da lista.
+  "Data de criação": { es: "Fecha de creación" },
+  "Métricas": { es: "Métricas" },
+  "Início mais recente": { es: "Inicio más reciente" },
+  "Início mais antigo": { es: "Inicio más antiguo" },
+  "Maior gasto": { es: "Mayor gasto" },
+  "Menor gasto": { es: "Menor gasto" },
+  "Mais resultados": { es: "Más resultados" },
+  "Menos resultados": { es: "Menos resultados" },
+  "Menor custo por resultado": { es: "Menor coste por resultado" },
+  "Maior custo por resultado": { es: "Mayor coste por resultado" },
   // Filtro "Só ativas" da mesma tabela (#4412).
   "Só ativas": { es: "Solo activas" },
   "Nenhuma campanha ativa neste período.": { es: "Ninguna campaña activa en este período." },
@@ -7301,6 +7315,8 @@ export const DICIONARIO: Traducoes = {
   "Para a IA no limite": { es: "Detiene la IA en el límite" },
   "Último evento": { es: "Último evento" },
   "Orçamento IA": { es: "Presupuesto IA" },
+  "Atraso da auditoria": { es: "Retraso de la auditoría" },
+  Atraso: { es: "Retraso" },
 
   // ─── Admin de plataforma: Users (lista + detalhe) ───
   "Buscar por email ou nome...": { es: "Buscar por email o nombre..." },
@@ -15627,6 +15643,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma pendência. Ou tudo que veio de anúncio foi reportado, ou ainda não fechou nenhuma venda com origem em anúncio.":
     { es: "No hay pendientes. Todo lo que llegó de anuncios ya se reportó, o todavía no se ha cerrado ninguna venta que venga de un anuncio." },
   "Negócio": { es: "Negocio" },
+  // #5472 — cartão do negócio que abre a aba Resumo do painel do contato.
+  "Negócio em destaque": { es: "Negocio destacado" },
   "Escopo do campo": { es: "Ámbito del campo" },
   "Este campo pertence a:": { es: "Este campo pertenece a:" },
   "O que houve": { es: "Qué pasó" },
@@ -17118,6 +17136,14 @@ export const DICIONARIO: Traducoes = {
   "Vinculada": { es: "Vinculada" },
   "Verificar conexão": { es: "Verificar conexión" },
   "Ressincronizar webhook": { es: "Resincronizar webhook" },
+  "Webhook desalinhado": { es: "Webhook desincronizado" },
+  "Webhook sem assinatura": { es: "Webhook sin suscripción" },
+  "Webhook desligado": { es: "Webhook desactivado" },
+  "Webhook não verificado": { es: "Webhook no verificado" },
+  "O webhook deste canal está registrado em {registrado} e a instalação agora responde em {atual}. As mensagens novas não chegam até a assinatura ser atualizada.": { es: "El webhook de este canal está registrado en {registrado} y la instalación ahora responde en {atual}. Los mensajes nuevos no llegan hasta que se actualice la suscripción." },
+  "Não existe assinatura de webhook no provedor para este canal, então as mensagens novas não chegam. Não é possível ressincronizar pela tela: refaça a conexão do canal.": { es: "No existe una suscripción de webhook en el proveedor para este canal, así que los mensajes nuevos no llegan. No es posible resincronizar desde la pantalla: vuelve a conectar el canal." },
+  "O provedor desativou o webhook deste canal. As mensagens novas não chegam até a assinatura ser reativada no painel do provedor.": { es: "El proveedor desactivó el webhook de este canal. Los mensajes nuevos no llegan hasta que la suscripción se reactive en el panel del proveedor." },
+  "Não foi possível verificar o endereço do webhook deste canal agora. Confira novamente em instantes.": { es: "No fue posible verificar ahora la dirección del webhook de este canal. Vuelve a comprobarlo en unos instantes." },
   "Webhook ressincronizado com o endereço atual.": { es: "Webhook resincronizado con la dirección actual." },
   "O webhook já apontava para este endereço.": { es: "El webhook ya apuntaba a esta dirección." },
   "O provedor não confirmou o novo endereço do webhook.": { es: "El proveedor no confirmó la nueva dirección del webhook." },
