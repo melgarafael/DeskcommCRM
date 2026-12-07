@@ -7315,6 +7315,8 @@ export const DICIONARIO: Traducoes = {
   "Para a IA no limite": { es: "Detiene la IA en el límite" },
   "Último evento": { es: "Último evento" },
   "Orçamento IA": { es: "Presupuesto IA" },
+  "Atraso da auditoria": { es: "Retraso de la auditoría" },
+  Atraso: { es: "Retraso" },
 
   // ─── Admin de plataforma: Users (lista + detalhe) ───
   "Buscar por email ou nome...": { es: "Buscar por email o nombre..." },
