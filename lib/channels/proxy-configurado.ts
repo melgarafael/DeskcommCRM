@@ -32,7 +32,6 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { ehChaveDeCifraAusente } from "@/lib/extensions/segredo-do-modulo";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
@@ -41,6 +40,7 @@ import {
   lerProxyDoCanal,
   normalizarProxyDeSaida,
   precedenciaDoProxy,
+  recusaDoDestinoDoProxy,
   proxyParaGravar,
   proxyParaTela,
   PROXY_REMOVIDO,
@@ -67,12 +67,8 @@ async function prepararParaGravar(
 ): Promise<{ gravado: ProxyGravado; proxy: ProxyDeSaida } | { erro: string }> {
   const resultado = normalizarProxyDeSaida(entrada, senhaAnterior);
   if (!resultado.ok) return { erro: resultado.motivo };
-  const host = resultado.proxy.servidor.slice(0, resultado.proxy.servidor.lastIndexOf(":"));
-  try {
-    await assertDestinoResolvidoSeguro(host);
-  } catch (erro) {
-    return { erro: erro instanceof Error && erro.message === "unsafe_url:private_ip" ? PROXY_NA_REDE_INTERNA : PROXY_NAO_RESOLVE };
-  }
+  const recusa = await recusaDoDestinoDoProxy(resultado.proxy);
+  if (recusa) return { erro: recusa === "rede_interna" ? PROXY_NA_REDE_INTERNA : PROXY_NAO_RESOLVE };
   try {
     return { gravado: proxyParaGravar(resultado.proxy), proxy: resultado.proxy };
   } catch (erro) {

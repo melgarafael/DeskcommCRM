@@ -32,6 +32,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { cifrarSegredo, decifrarSegredo } from "@/lib/extensions/segredo-do-modulo";
 import { logger } from "@/lib/logger";
 
@@ -324,10 +325,42 @@ export async function carregarProxyDaEmpresa(
   return lerProxyDaEmpresa((data as { settings?: unknown }).settings);
 }
 
+export type RecusaDoDestino = "rede_interna" | "nao_resolve";
+
+/**
+ * O servidor do proxy resolve para destino público? Quem abre a conexão com ele
+ * é o transporte da VPS, então destino interno é recusado. `null` = pode usar.
+ */
+export async function recusaDoDestinoDoProxy(proxy: ProxyDeSaida): Promise<RecusaDoDestino | null> {
+  try {
+    await assertDestinoResolvidoSeguro(proxy.servidor.slice(0, proxy.servidor.lastIndexOf(":")));
+    return null;
+  } catch (erro) {
+    return erro instanceof Error && erro.message === "unsafe_url:private_ip" ? "rede_interna" : "nao_resolve";
+  }
+}
+
+/** O proxy gravado não passou na conferência de destino na hora de usar. Frase fixa. */
+export class ProxyRecusadoError extends Error {
+  constructor(readonly recusa: RecusaDoDestino) {
+    super("O proxy de saída configurado para este número não pôde ser usado. Confira o endereço em Conexões.");
+    this.name = "ProxyRecusadoError";
+  }
+}
+
 /**
  * A resolução usada no caminho de CONEXÃO: lê o padrão da empresa e aplica a
  * régua única (`proxyParaAConexao`). É esta que `connect-waha` e a reconexão
  * chamam — nenhum dos dois repete a precedência. `undefined` = não mexa.
+ *
+ * O destino é conferido de novo AQUI, e não só na gravação pela rota: o
+ * `metadata` também é gravável por outros caminhos. Recusado, lança
+ * `ProxyRecusadoError` e a conexão falha — nunca cai para o IP da VPS, que
+ * desfaria a separação que o recurso promete.
+ *
+ * ponytail: o transporte resolve o nome de novo ao conectar; um DNS que muda
+ * entre esta conferência e a conexão dele passa. Fechar isso exige mandar o
+ * IP conferido ao transporte, o que quebra proxy https por nome.
  */
 export async function resolverProxyDaConexao(
   db: SupabaseClient,
@@ -335,7 +368,12 @@ export async function resolverProxyDaConexao(
   metadataDoCanal: unknown,
 ): Promise<ProxyDeSaida | null | undefined> {
   const { data } = await db.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
-  return proxyParaAConexao(metadataDoCanal, (data as { settings?: unknown } | null)?.settings);
+  const proxy = proxyParaAConexao(metadataDoCanal, (data as { settings?: unknown } | null)?.settings);
+  if (!proxy) return proxy;
+  const recusa = await recusaDoDestinoDoProxy(proxy);
+  if (!recusa) return proxy;
+  logger.warn("[proxy-de-saida] proxy gravado recusado na hora de usar", { organizationId, servidor: proxy.servidor, recusa });
+  throw new ProxyRecusadoError(recusa);
 }
 
 /**

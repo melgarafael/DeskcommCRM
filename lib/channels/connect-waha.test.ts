@@ -83,10 +83,10 @@ describe("conexão recuperável", () => {
     expect(f.transport.deleteSession).not.toHaveBeenCalled();
   });
   it("o proxy do número chega ao corpo da criação, e sem proxy o corpo é o de sempre (#4916)", async () => {
-    const comProxy = fixture({ metadata: { proxy: proxyParaGravar({ scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "u", senha: "s" }) } });
+    const comProxy = fixture({ metadata: { proxy: proxyParaGravar({ scheme: "socks5", servidor: "1.1.1.1:1080", usuario: "u", senha: "s" }) } });
     const resultado = await connectWahaChannel(comProxy.db, comProxy.db, comProxy.transport, comProxy.input);
     expect(comProxy.transport.createSession).toHaveBeenCalledWith("owned", {
-      proxy: { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "u", senha: "s" },
+      proxy: { scheme: "socks5", servidor: "1.1.1.1:1080", usuario: "u", senha: "s" },
     });
     // A senha é write-only: a resposta da criação não carrega o proxy.
     expect(JSON.stringify(resultado)).not.toContain("senha");
@@ -100,6 +100,12 @@ describe("conexão recuperável", () => {
     const removido = fixture({ metadata: { proxy_removido: true } });
     await connectWahaChannel(removido.db, removido.db, removido.transport, removido.input);
     expect(removido.transport.createSession).toHaveBeenCalledWith("owned", { proxy: null });
+  });
+  it("proxy gravado na rede interna é recusado na hora de usar: falha sem parar nem criar a sessão (#4916)", async () => {
+    const interno = fixture({ metadata: { proxy: proxyParaGravar({ scheme: "http", servidor: "10.0.0.1:3128", usuario: null, senha: null }) } });
+    await expect(connectWahaChannel(interno.db, interno.db, interno.transport, { ...interno.input, restart: true })).rejects.toThrow();
+    expect(interno.transport.stopSession).not.toHaveBeenCalled();
+    expect(interno.transport.createSession).not.toHaveBeenCalled();
   });
   it("sessão já existente não é propriedade de compensação da chamada", async () => {
     const f = fixture(); f.transport.createSession.mockResolvedValue({ created: false, session: { name: "owned", status: "STOPPED" } });

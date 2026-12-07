@@ -37,7 +37,7 @@ import { z } from "zod";
 
 import { assertWahaConnectionIdle, ChannelConnectionError, renomearSessaoParaOTeto } from "@/lib/channels/connect-waha";
 import { lerGuardarHistorico } from "@/lib/channels/acervo-do-historico";
-import { resolverProxyDaConexao } from "@/lib/channels/proxy-de-saida";
+import { ProxyRecusadoError, resolverProxyDaConexao } from "@/lib/channels/proxy-de-saida";
 import { nomeDaSessaoCabeNoWaha, podeRenomearSessaoDoWaha } from "@/lib/channels/nome-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sincronizarRecebimentoDeGrupos } from "@/lib/grupos/sincronizar-filtro";
@@ -194,6 +194,10 @@ export async function POST(
       if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
       return fail("internal_error", t("Não foi possível concluir a conexão. Tente novamente."), 500, { requestId });
     }
+    // Resolvido ANTES do stop: um proxy recusado na conferência de destino
+    // falha a reconexão com a sessão ainda como estava (ver o comentário do
+    // start, abaixo).
+    const proxy = await resolverProxyDaConexao(createAdminClient(), activeOrg.orgId, session.metadata);
     await waha.stopSession(nomeParaOTransporte);
     // Só no modo forçado: descartar a credencial é irreversível — obriga a
     // reescanear o QR mesmo que ela ainda estivesse boa.
@@ -210,7 +214,6 @@ export async function POST(
     // no painel do canal, que o CRM não tem o direito de apagar. A exceção é o
     // proxy que o próprio CRM gravou e alguém removeu: aí vem `null` e a
     // sessão volta a sair pelo IP da instalação (ver PROXY_REMOVIDO).
-    const proxy = await resolverProxyDaConexao(createAdminClient(), activeOrg.orgId, session.metadata);
     const opcoes = {
       ...(lerGuardarHistorico(session.metadata) ? { guardarHistorico: true } : {}),
       ...(proxy !== undefined ? { proxy } : {}),
@@ -268,6 +271,8 @@ export async function POST(
     return ok({ id, status: nextStatus, force }, { requestId });
   } catch (err) {
     if (err instanceof ChannelConnectionError) return fail(err.code, "Uma conexão está em andamento. Aguarde e tente novamente.", err.status, { requestId });
+    // Recusado antes do stop: a sessão segue como estava, sem marcar FAILED.
+    if (err instanceof ProxyRecusadoError) return fail("validation_failed", err.message, 422, { requestId });
     await supabase.from("channel_sessions").update({ status: "FAILED", status_reason: "connection_repair_required", last_status_change_at: new Date().toISOString() })
       .eq("organization_id", activeOrg.orgId).eq("id", id);
     // Item 3 da issue é decisão de produto e fica de fora: a marcação FAILED
