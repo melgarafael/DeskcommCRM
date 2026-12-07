@@ -77,6 +77,21 @@ describe("conexão recuperável", () => {
     expect(f.transport.startExistingSession).toHaveBeenNthCalledWith(2, "owned");
     expect(f.transport.deleteSession).not.toHaveBeenCalled();
   });
+  it("o proxy do número chega ao corpo da criação, e sem proxy o corpo é o de sempre (#4916)", async () => {
+    const comProxy = fixture({ metadata: { proxy: { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "u", senha: "s" } } });
+    const resultado = await connectWahaChannel(comProxy.db, comProxy.db, comProxy.transport, comProxy.input);
+    expect(comProxy.transport.createSession).toHaveBeenCalledWith("owned", {
+      proxy: { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "u", senha: "s" },
+    });
+    // A senha é write-only: a resposta da criação não carrega o proxy.
+    expect(JSON.stringify(resultado)).not.toContain("senha");
+    expect(resultado.channel.metadata).not.toHaveProperty("proxy");
+    const semProxy = fixture();
+    await connectWahaChannel(semProxy.db, semProxy.db, semProxy.transport, semProxy.input);
+    // Sem proxy e sem acervo, a chamada continua SEM segundo argumento: a
+    // instalação que não usa o recurso não muda de comportamento.
+    expect(semProxy.transport.createSession).toHaveBeenCalledWith("owned");
+  });
   it("sessão já existente não é propriedade de compensação da chamada", async () => {
     const f = fixture(); f.transport.createSession.mockResolvedValue({ created: false, session: { name: "owned", status: "STOPPED" } });
     f.transport.startExistingSession.mockRejectedValue(new Error("bad_start"));

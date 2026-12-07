@@ -37,6 +37,7 @@ import { z } from "zod";
 
 import { assertWahaConnectionIdle, ChannelConnectionError, renomearSessaoParaOTeto } from "@/lib/channels/connect-waha";
 import { lerGuardarHistorico } from "@/lib/channels/acervo-do-historico";
+import { resolverProxyDaConexao } from "@/lib/channels/proxy-de-saida";
 import { nomeDaSessaoCabeNoWaha, podeRenomearSessaoDoWaha } from "@/lib/channels/nome-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sincronizarRecebimentoDeGrupos } from "@/lib/grupos/sincronizar-filtro";
@@ -201,9 +202,19 @@ export async function POST(
     // store (num número já pareado, guarda daqui em diante). Desligada, a
     // chamada é a de sempre, sem segundo argumento — e o store fica como o
     // canal o tem: só o PATCH /acervo desliga.
-    const opcoesAcervo = lerGuardarHistorico(session.metadata) ? { guardarHistorico: true } : undefined;
-    const remote = (await (opcoesAcervo
-      ? waha.startSession(nomeParaOTransporte, opcoesAcervo)
+    //
+    // O proxy de saída (#4916) entra na MESMA convergência: reconectar é ação
+    // explícita do operador, então o proxy resolvido (número, senão empresa)
+    // pode ser aplicado agora. Sem proxy configurado, nada é passado e a
+    // sessão continua exatamente como estava — inclusive um proxy posto à mão
+    // no painel do canal, que o CRM não tem o direito de apagar.
+    const proxy = await resolverProxyDaConexao(createAdminClient(), activeOrg.orgId, session.metadata);
+    const opcoes = {
+      ...(lerGuardarHistorico(session.metadata) ? { guardarHistorico: true } : {}),
+      ...(proxy ? { proxy } : {}),
+    };
+    const remote = (await (Object.keys(opcoes).length
+      ? waha.startSession(nomeParaOTransporte, opcoes)
       : waha.startSession(nomeParaOTransporte))) as { status?: string };
     const nextStatus = remote.status ?? "STARTING";
     const patch = { status: nextStatus, status_reason: null, last_status_change_at: new Date().toISOString(), consecutive_health_fails: 0 };
