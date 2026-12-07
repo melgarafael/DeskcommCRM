@@ -11,7 +11,7 @@
  * que publica o curso para o cliente final continua vendo o DeskComm dentro das
  * telas.
  *
- * Este módulo é a ponte: ele aplica a marca do revendedor NA BENCHADA, antes
+ * Este módulo é a ponte: ele aplica a marca do revendedor NA BANCADA, antes
  * das capturas, para que as fotos saiam com a marca que o site vai ostentar.
  *
  * ─── O MESMO arquivo de configuração, e por quê ──────────────────────────────
@@ -33,7 +33,7 @@
  *     lateral e as telas internas de `/app`.
  *
  * Aplicar só uma deixa metade da foto com a marca do produto. Aplicar as duas
- * é o que faz a foto_combinar com o site: o mesmo nome, o mesmo tom, o mesmo
+ * é o que faz a foto combinar com o site: o mesmo nome, o mesmo tom, o mesmo
  * símbolo nas duas pontas.
  *
  * ─── Por que os MESMOS escritores do produto ──────────────────────────────────
@@ -46,7 +46,7 @@
  *     `settings`), valida o hex, re-resolve o papel no banco e levanta 42501
  *     para quem não for admin.
  *   - `fn_definir_logo_por_tema_da_organizacao(p_org, p_actor, p_path, p_tema)`
- *     — grava `logo_path` e ASSERVA o prefixo `<organizationId>/` DENTRO do
+ *     — grava `logo_path` e CONFERE o prefixo `<organizationId>/` DENTRO do
  *     banco, para que o `service_role` não apague o logo de outro escopo.
  *
  * A marca da INSTALAÇÃO não tem função: é a linha única `platform_branding`,

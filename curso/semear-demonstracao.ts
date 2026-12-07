@@ -619,19 +619,20 @@ export async function semearBase(): Promise<Contexto> {
     );
   }
   const saida = path.join(path.dirname(new URL(import.meta.url).pathname), "saida");
-  // A MARCA DA BANCADA, ANTES do estado de fábrica. O `CURSO_MARCA` é o MESMO
+  await voltarAoEstadoDeFabrica(org, saida);
+  // A MARCA DA BANCADA, DEPOIS do estado de fábrica. O `CURSO_MARCA` é o MESMO
   // arquivo que monta o site (ver `curso/marca.ts`): a marca do site e a das
   // fotos não podem divergir, e dois arquivos divergentes são um defeito
   // esperando acontecer.
   //
-  // A ordem é a que importa: o snapshot da fábrica guarda a linha de
-  // `platform_branding` e as colunas de `organizations`, e é ele que devolve
-  // a bancada ao estado a cada lição. Aplicar a marca ANTES faz o snapshot
-  // guardar a marca — e cada restauração a devolve, sem subir um arquivo novo
-  // no bucket a cada rodada. Aplicar depois faria a marca ser reescrita a
-  // cada lição, e o logo do revendedor viraria um órfão por lição.
+  // A ordem é a que importa: a restauração regrava a linha de `platform_branding`
+  // e o `settings` da organização a partir do snapshot. Aplicada ANTES, a marca
+  // seria desfeita na mesma rodada (bancada já usada) ou congelada no snapshot
+  // e herdada por rodadas sem `CURSO_MARCA` (bancada nova). Depois, o snapshot
+  // guarda sempre a marca do PRODUTO, e a do revendedor só existe na rodada que
+  // a pede. Reaplicar a cada lição não deixa órfão: o caminho do logo é derivado
+  // do conteúdo e o envio usa `upsert`, então grava o mesmo objeto.
   await aplicarMarcaDaBancadaSePedida(org, donoId);
-  await voltarAoEstadoDeFabrica(org, saida);
   await confirmarVersaoDaInstalacao();
   semErro(
     await db

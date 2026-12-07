@@ -13,7 +13,7 @@
  *
  * 1. a configuração é a MESMA do site — um arquivo só para as duas coisas,
  *    para que a marca do site e a das fotos não possam divergir;
- * 2. o logo é judgeado pelos BYTES, pelo mesmo farejador do produto: SVG é
+ * 2. o logo é julgado pelos BYTES, pelo mesmo farejador do produto: SVG é
  *    recusado (é XML com `<script>` executável), e o que não é PNG/JPEG
  *    também;
  * 3. o caminho gravado é o CAMINHO no bucket, nunca a URL — a URL pública é
@@ -95,7 +95,7 @@ describe("marca da bancada: a configuração é a MESMA do site", () => {
   });
 });
 
-describe("marca da bancada: o logo é judgeado pelos bytes", () => {
+describe("marca da bancada: o logo é julgado pelos bytes", () => {
   it("aceita PNG e devolve os bytes", () => {
     comLogo("teste-png.png", PNG_MINIMO);
 
@@ -309,5 +309,17 @@ describe("marca da bancada: a bancada é LOCAL e só local", () => {
     expect(() => clienteDaBancada("http://127.0.0.1:54321", undefined)).toThrow(
       /SUPABASE_SERVICE_ROLE_KEY/,
     );
+  });
+});
+
+describe("marca da bancada: entra DEPOIS do estado de fábrica", () => {
+  // A restauração regrava `platform_branding` e `organizations.settings` a partir do snapshot.
+  // Antes dela, a marca seria desfeita na mesma rodada ou congelada no snapshot.
+  it("a semente chama a marca depois de voltarAoEstadoDeFabrica", () => {
+    const semente = fs.readFileSync(path.join(RAIZ, "curso/semear-demonstracao.ts"), "utf8");
+    const restaura = semente.indexOf("await voltarAoEstadoDeFabrica(");
+    const marca = semente.indexOf("await aplicarMarcaDaBancadaSePedida(");
+    expect(restaura).toBeGreaterThan(-1);
+    expect(marca).toBeGreaterThan(restaura);
   });
 });

@@ -340,9 +340,17 @@ recusa. E `.webp`, que o site aceita, não entra nas fotos: o bucket do produto 
 `image/png` e `image/jpeg`, e o PNG é o único formato aceito pelos três — site, bucket e
 farejador. Quem publica com SVG precisa de um PNG para ter as fotos com a marca.
 
-A marca entra antes do estado de fábrica, para que o snapshot da bancada a guarde e cada lição a
-restaure sem subir um arquivo novo a cada rodada. Se a marca for aplicada DEPOIS, o logo do
-revendedor viraria um órfão por lição.
+A marca entra DEPOIS do estado de fábrica. O snapshot (`curso/saida/.fabrica.json`) guarda sempre a
+marca do produto, que cada rodada restaura, e a do revendedor é reaplicada só quando `CURSO_MARCA`
+está definido. Como o capturador roda a semente antes de cada lição (`CURSO_ANTES_DA_LICAO`),
+exporte a variável para a sessão inteira de captura, e não só no comando da semente:
+
+```bash
+export CURSO_MARCA=./marca.json
+```
+
+Sem `CURSO_MARCA`, a rodada seguinte volta à marca do produto. Reaplicar a cada lição não deixa
+arquivo órfão no bucket: o caminho do logo é derivado do conteúdo e o envio grava o mesmo objeto.
 
 **O que esta variante ainda não faz:** a foto continua sendo a tela do produto fotografada — o
 conteúdo ensinado é o do CRM, e a marca é a do revendedor por cima. As lições que citam "Clínica
