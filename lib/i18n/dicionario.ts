@@ -24331,6 +24331,86 @@ export const DICIONARIO: Traducoes = {
   "O identificador exigido não está entre os que esta etapa envia": {
     es: "El identificador exigido no está entre los que esta etapa envía",
   },
+
+  // ─── Convite de equipe pelo WhatsApp (#5714, lib/team/convite-por-whatsapp.ts) ───
+  "convite para entrar na equipe": { es: "invitación para unirte al equipo" },
+  "Você foi convidado para usar o DeskcommCRM com a equipe de": {
+    es: "Te invitaron a usar DeskcommCRM con el equipo de",
+  },
+  "Seu acesso será como": { es: "Tu acceso será como" },
+  "Abrir o convite": { es: "Abrir la invitación" },
+  "O link é pessoal e só vale para o e-mail que recebeu o convite. Se você não esperava esta mensagem, ignore.":
+    {
+      es: "El enlace es personal y solo sirve para el correo que recibió la invitación. Si no la esperabas, ignora este mensaje.",
+    },
+  "Este convite já foi aceito. A pessoa já é membro da equipe.": {
+    es: "Esta invitación ya fue aceptada. La persona ya es miembro del equipo.",
+  },
+  "Este convite foi revogado. Envie um novo convite.": {
+    es: "Esta invitación fue revocada. Envía una nueva invitación.",
+  },
+  "Este convite expirou e o link não abre mais. Reenvie o convite e mande de novo.": {
+    es: "Esta invitación caducó y el enlace ya no abre. Reenvía la invitación y mándala otra vez.",
+  },
+  "O endereço desta instalação não abre fora da rede. Configure o domínio público para mandar o link.":
+    {
+      es: "La dirección de esta instalación no abre fuera de la red. Configura el dominio público para enviar el enlace.",
+    },
+  "A conexão escolhida foi arquivada. Escolha outro número.": {
+    es: "La conexión elegida fue archivada. Elige otro número.",
+  },
+  "A conexão escolhida está pausada. Reative o número ou escolha outro.": {
+    es: "La conexión elegida está en pausa. Reactiva el número o elige otro.",
+  },
+  "O WhatsApp desta conexão está desconectado. Reconecte o número e tente de novo.": {
+    es: "El WhatsApp de esta conexión está desconectado. Reconecta el número e inténtalo de nuevo.",
+  },
+  "Esta conexão só envia modelo aprovado e o convite é texto livre. Escolha um número por QR.": {
+    es: "Esta conexión solo envía plantilla aprobada y la invitación es texto libre. Elige un número por QR.",
+  },
+  "Este número já mandou o máximo de mensagens do dia. Tente amanhã.": {
+    es: "Este número ya envió el máximo de mensajes del día. Inténtalo mañana.",
+  },
+  "O número acabou de mandar outra mensagem. Tente de novo em alguns segundos.": {
+    es: "El número acaba de enviar otro mensaje. Inténtalo de nuevo en unos segundos.",
+  },
+  "Este telefone não é um WhatsApp válido. Confira o número com o código do país.": {
+    es: "Este teléfono no es un WhatsApp válido. Revisa el número con el código del país.",
+  },
+  "Este telefone é de um número conectado da sua conta. Escolha o celular da pessoa.": {
+    es: "Este teléfono es de un número conectado de tu cuenta. Elige el celular de la persona.",
+  },
+  "O WhatsApp não aceitou a mensagem agora. Tente de novo em instantes.": {
+    es: "WhatsApp no aceptó el mensaje ahora. Inténtalo de nuevo en un momento.",
+  },
+  "Não foi possível falar com o serviço de WhatsApp desta instalação. Tente de novo.": {
+    es: "No fue posible comunicarse con el servicio de WhatsApp de esta instalación. Inténtalo de nuevo.",
+  },
+  "Convite inválido.": { es: "Invitación inválida." },
+  "Convite não encontrado.": { es: "Invitación no encontrada." },
+  "Convite enviado pelo WhatsApp.": { es: "Invitación enviada por WhatsApp." },
+  "Você já mandou três convites nesta hora. Espere um pouco antes do próximo.": {
+    es: "Ya enviaste tres invitaciones en esta hora. Espera un poco antes de la próxima.",
+  },
+  "Enviar pelo WhatsApp": { es: "Enviar por WhatsApp" },
+  "Enviar convite pelo WhatsApp": { es: "Enviar invitación por WhatsApp" },
+  "vai receber o link do convite numa mensagem de WhatsApp.": {
+    es: "recibirá el enlace de la invitación en un mensaje de WhatsApp.",
+  },
+  "Telefone do convidado": { es: "Teléfono del invitado" },
+  "Com o código do país, por exemplo +55 31 99999-8888.": {
+    es: "Con el código del país, por ejemplo +55 31 99999-8888.",
+  },
+  "Nenhum número de WhatsApp conectado. Conecte um número em Conexões.": {
+    es: "Ningún número de WhatsApp conectado. Conecta un número en Conexiones.",
+  },
+  "Não foi possível enviar.": { es: "No fue posible enviar." },
+  "Este envio ficou tempo demais na fila e foi encerrado. Tente de novo.": {
+    es: "Este envío quedó demasiado tiempo en la fila y se cerró. Inténtalo de nuevo.",
+  },
+  "O titular deste convite pediu para ser esquecido. Gere um convite novo.": {
+    es: "El titular de esta invitación pidió ser olvidado. Genera una nueva invitación.",
+  },
 };
 
 /**
