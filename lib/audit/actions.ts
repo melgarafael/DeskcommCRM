@@ -1813,6 +1813,10 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_paused",
   // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
   "google_ads_purchase_destinations.updated",
+  // O convite em aberto mandado pelo WhatsApp de um número conectado (#5714).
+  // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
+  // telefone do convidado, pela mesma razão do aviso de caso.
+  "member.invite_whatsapp_sent",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
