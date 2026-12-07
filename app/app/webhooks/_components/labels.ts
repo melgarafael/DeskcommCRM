@@ -83,6 +83,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // o fato que a regra escuta. "Recebida" separa da ligação FEITA que ninguém
   // atendeu — essa não é perdida, e não dispara este gatilho.
   "voice_call.missed": "Quando uma ligação recebida não for atendida",
+  "order.created": "Quando um pedido for criado no checkout",
+  "order.paid": "Quando um pedido for pago no checkout",
+  "order.payment_refused": "Quando um pagamento for recusado no checkout",
+  "order.tracking_updated": "Quando o rastreio do pedido for atualizado",
+  "cart.abandoned": "Quando um carrinho for abandonado no checkout",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {

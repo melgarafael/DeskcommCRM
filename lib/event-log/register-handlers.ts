@@ -12,6 +12,7 @@ import { aiSentimentHandler } from "@/workers/ai-sentiment-worker.handler";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
 import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
+import { yampiOrderHandler } from "@/workers/yampi-order.handler";
 import { lgpdExportHandler } from "@/workers/lgpd-export-worker.handler";
 import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
@@ -109,6 +110,7 @@ export function ensureHandlersRegistered(): void {
   // rápida). O intervalo mínimo por loja está em
   // `lib/nuvemshop/limite-de-requisicoes.ts`.
   registerHandler(nuvemshopOrderHandler);
+  registerHandler(yampiOrderHandler);
   // Os consumidores dos canais (ex.: o pino que entrou sem coordenadas).
   for (const consumidor of CONSUMIDORES_DOS_CANAIS) registerHandler(consumidor);
   registerHandler(webPushInboundHandler);

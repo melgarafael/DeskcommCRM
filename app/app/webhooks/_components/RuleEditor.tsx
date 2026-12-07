@@ -234,6 +234,31 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // #4365 — as condições são as do CONTATO: quem monta a regra quer filtrar
   // QUEM ligou (tags, nome), e o fato em si (a ligação perdida) já é o gatilho.
   "voice_call.missed": CONTACT_FIELDS,
+  "order.created": [
+    { value: "event.is_pix_pending", label: "PIX pendente (true/false)" },
+    { value: "event.payment_method", label: "Forma de pagamento" },
+    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    ...CONTACT_FIELDS,
+  ],
+  "order.paid": [
+    { value: "event.payment_method", label: "Forma de pagamento" },
+    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    ...CONTACT_FIELDS,
+  ],
+  "order.payment_refused": [
+    { value: "event.payment_method", label: "Forma de pagamento" },
+    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    ...CONTACT_FIELDS,
+  ],
+  "order.tracking_updated": [
+    { value: "event.tracking_code", label: "Código de rastreio" },
+    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    ...CONTACT_FIELDS,
+  ],
+  "cart.abandoned": [
+    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    ...CONTACT_FIELDS,
+  ],
 };
 
 export const OP_LABELS: Record<Op, string> = {
