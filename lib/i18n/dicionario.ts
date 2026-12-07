@@ -24483,6 +24483,27 @@ export const DICIONARIO: Traducoes = {
   "Nenhum proxy padrão configurado.": { es: "Ningún proxy predeterminado configurado." },
   "Use host:porta, http://host:porta, https://host:porta ou socks5://host:porta.": { es: "Usa host:puerto, http://host:puerto, https://host:puerto o socks5://host:puerto." },
   "Salvar proxy padrão": { es: "Guardar proxy predeterminado" },
+  // ---- Produto do catálogo no composer (#5812) ----
+  "Produto do catálogo": { es: "Producto del catálogo" },
+  "Consulte o preço e envie o produto direto no chat ou atualize o valor do negócio.": {
+    es: "Consulta el precio y envía el producto directo en el chat o actualiza el valor del negocio.",
+  },
+  "Buscar produto": { es: "Buscar producto" },
+  "Buscar por nome, código, marca ou categoria...": { es: "Buscar por nombre, código, marca o categoría..." },
+  "Carregando produtos...": { es: "Cargando productos..." },
+  "Nenhum produto ativo encontrado.": { es: "No se encontró ningún producto activo." },
+  "Diminuir quantidade": { es: "Disminuir cantidad" },
+  "Aumentar quantidade": { es: "Aumentar cantidad" },
+  "Atualizar valor do negócio": { es: "Actualizar valor del negocio" },
+  "Somar ao atual": { es: "Sumar al actual" },
+  "Substituir": { es: "Reemplazar" },
+  "Novo valor": { es: "Nuevo valor" },
+  "Inserir no campo": { es: "Insertar en el campo" },
+  "Enviar no chat": { es: "Enviar en el chat" },
+  "Unitário": { es: "Unitario" },
+  "Mensagem enviada, mas não foi possível atualizar o valor do negócio.": {
+    es: "Mensaje enviado, pero no fue posible actualizar el valor del negocio.",
+  },
 };
 
 /**
