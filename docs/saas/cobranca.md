@@ -271,6 +271,32 @@ linha por empresa que paga, com **Copiar link de pagamento**.
 **Desligar** a cobrança faz os limites dos planos deixarem de valer e libera as empresas
 suspensas por falta de pagamento (a tela mostra quantas). Nada é cancelado no provedor.
 
+## Programa de indicação
+
+Quem revende pode deixar as próprias **empresas-clientes** indicarem o sistema e ganhar
+comissão por isso. O link é de cada empresa-cliente, não da instalação: cada uma tem o seu
+endereço, e quem se cadastra por ele nasce ligado a quem indicou.
+
+- **O link.** É `SEU-ENDERECO/signup?indica=CODIGO`, onde o código é `IND` mais 10 caracteres
+  derivados da empresa que indica. Não há nada a cadastrar nem tela para gerar: o link sai do
+  próprio cadastro da empresa (`lib/cobranca/indicacao.ts`, `linkDeIndicacao`). Quem indica
+  repassa o link; quem chega por ele cria a conta no caminho de cadastro de sempre.
+- **A atribuição.** No cadastro da empresa nova fica gravado `settings.indicacao` (código, a
+  empresa que indicou e a data) no momento em que ela nasce. **O primeiro toque manda**: um
+  segundo link, ou um recadastro, não troca a empresa que indicou. Empresa indicando a si
+  mesma é recusada, e indicação de empresa suspensa não vale.
+- **A comissão.** Só **assinatura paga** rende: estado ativo **e** com pagamento já recebido.
+  Teste grátis, atraso e cancelamento aparecem na lista com zero — a pessoa vê a indicação
+  dela sem o sistema prometer o que não entrou. O padrão é **20% do preço do plano**; o valor
+  é calculado em centavos e somado **por moeda** (real, dólar e euro não se misturam).
+- **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula e mostra o
+  **a receber** de cada indicador (`relatorioDoIndicador`); pagar é do revendedor, como já é
+  hoje fora do sistema.
+
+Quem chega pelo link **criando a conta com o Google** não leva a indicação: o código não
+atravessa a ida e volta do provedor de login. Para valer, o cadastro tem de ser o de e-mail.
+Uma empresa que já existia não ganha indicação retroativa — a atribuição é do nascimento.
+
 ## Nota fiscal
 
 O DeskcommCRM **não emite nota fiscal**, com nenhum dos dois provedores. Emitir é obrigação

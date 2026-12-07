@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
+import { atribuirIndicacao } from "@/lib/cobranca/indicacao";
 import { lerIntencaoDoCadastro } from "@/lib/cobranca/contratacao";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
@@ -193,6 +194,30 @@ export async function ensureTenantForUser(
   // #3696: vínculo novo não pode conviver com um snapshot em cache que diz
   // "sem organização" (a tela de cadastro já chamou `loadAuthUser` antes).
   invalidarUsuario(user.id);
+
+  // ── A INDICAÇÃO (#5618) ────────────────────────────────────────────────
+  // O cadastro que chegou por um link de indicação nasce ligado a quem indicou:
+  // o código veio no `user_metadata` (`app/actions/auth/signUp.ts`) e a
+  // atribuição é gravada em `organizations.settings.indicacao`. Falha aqui
+  // NUNCA derruba o cadastro — a empresa já existe e a pessoa já é admin dela;
+  // o que se perde é a comissão, não a conta.
+  const codigoDoLink = user.user_metadata?.indicacao_codigo;
+  if (typeof codigoDoLink === "string" && codigoDoLink.trim() !== "") {
+    try {
+      const atribuicao = await atribuirIndicacao(admin, { codigo: codigoDoLink, organizacaoId: org.id });
+      if (!atribuicao.ok) {
+        logger.warn("signup_provisioning.indicacao_recusada", {
+          organizationId: org.id,
+          motivo: atribuicao.motivo,
+        });
+      }
+    } catch (e) {
+      logger.warn("signup_provisioning.indicacao_indisponivel", {
+        organizationId: org.id,
+        erro: e instanceof Error ? e.message : "desconhecido",
+      });
+    }
+  }
 
   void audit({
     action:

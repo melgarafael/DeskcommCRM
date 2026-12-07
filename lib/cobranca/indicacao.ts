@@ -1,0 +1,293 @@
+/**
+ * PROGRAMA DE INDICAÇÃO DO REVENDEDOR (#5618) — o link por empresa-cliente e a
+ * comissão por assinatura paga.
+ *
+ * Regras que este arquivo prende, todas medidas em `indicacao.test.ts`:
+ *
+ * 1. O CÓDIGO É DERIVADO do UUID da empresa-cliente: `IND` + os 10 primeiros
+ *    hex. Não há tabela de links, não há coluna nova e nada pode ser forjado —
+ *    quem tem o link de uma empresa tem o identificador dela, e o servidor acha
+ *    a empresa por uma faixa de UUID (o id é PK, então é uma leitura de índice).
+ *    É o caminho que a própria issue sugere ("link por empresa-cliente") sem
+ *    abrir uma tabela paralela de afiliados.
+ *
+ * 2. A ATRIBUIÇÃO mora em `organizations.settings.indicacao`, o mesmo jsonb que
+ *    o provisionamento já usa para marcar o plano do cadastro. Gravada UMA vez,
+ *    no nascimento da empresa nova (`lib/auth/provision.ts`): o primeiro toque
+ *    manda, e um segundo link não reescreve quem chegou antes — senão bastaria
+ *    reenviar o cadastro para roubar a indicação de outro.
+ *
+ * 3. SÓ ASSINATURA PAGA GERA COMISSÃO: `estado = 'ativa'` E
+ *    `periodo_pago_desde` preenchido (a marca de que dinheiro entrou, migration
+ *    0679). Teste grátis, atraso e cancelada aparecem na lista com zero — a
+ *    pessoa vê a indicação dela sem o sistema prometer o que não entrou.
+ *
+ * 4. O PAGAMENTO DA COMISSÃO FICA FORA DO SISTEMA (decisão da issue): aqui se
+ *    calcula e se mostra o "a receber", nunca se paga.
+ *
+ * Sem efeito colateral em quem não usa: sem código no cadastro, nada acontece.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** Prefixo do código. `IND` + 10 hex do UUID. */
+export const PREFIXO_DO_CODIGO = "IND";
+
+/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). */
+export const PERCENTUAL_PADRAO_BPS = 2000;
+
+const HEX_DO_CODIGO = 10;
+const UUID_SEM_TRACO = /^[0-9a-f]{32}$/;
+const CORPO_DO_CODIGO = /^[0-9A-F]{10}$/;
+
+/** O código de indicação de uma empresa — `null` quando o id não é UUID. */
+export function codigoDeIndicacao(organizationId: string): string | null {
+  if (typeof organizationId !== "string") return null;
+  const limpo = organizationId.trim().replace(/-/g, "").toLowerCase();
+  if (!UUID_SEM_TRACO.test(limpo)) return null;
+  return `${PREFIXO_DO_CODIGO}${limpo.slice(0, HEX_DO_CODIGO).toUpperCase()}`;
+}
+
+/** O código que veio da URL, na forma canônica — ou `null` se não é código. */
+export function normalizarCodigoDeIndicacao(bruto: unknown): string | null {
+  if (typeof bruto !== "string") return null;
+  const limpo = bruto.replace(/\s+/g, "").toUpperCase();
+  const corpo = limpo.startsWith(PREFIXO_DO_CODIGO) ? limpo.slice(PREFIXO_DO_CODIGO.length) : limpo;
+  if (!CORPO_DO_CODIGO.test(corpo)) return null;
+  return `${PREFIXO_DO_CODIGO}${corpo}`;
+}
+
+/**
+ * A faixa de UUID que o código cobre: `(de, ate)` fechado nos dois lados. É o
+ * que transforma "o código é derivado" em "dá para achar a empresa" sem guardar
+ * o código em lugar nenhum — `id` é PK, então isto é leitura de índice.
+ */
+export function intervaloDoCodigo(codigo: string): { de: string; ate: string } | null {
+  const normalizado = normalizarCodigoDeIndicacao(codigo);
+  if (!normalizado) return null;
+  const hex = normalizado.slice(PREFIXO_DO_CODIGO.length).toLowerCase();
+  const grupo1 = hex.slice(0, 8);
+  const grupo2 = hex.slice(8, HEX_DO_CODIGO);
+  return {
+    de: `${grupo1}-${grupo2}00-0000-0000-000000000000`,
+    ate: `${grupo1}-${grupo2}ff-ffff-ffff-ffffffffffff`,
+  };
+}
+
+/** O endereço de cadastro que a empresa-cliente repassa para outras empresas. */
+export function linkDeIndicacao(base: string, organizationId: string): string | null {
+  const codigo = codigoDeIndicacao(organizationId);
+  if (!codigo) return null;
+  const limpa = (base ?? "").trim().replace(/\/+$/, "");
+  if (!limpa || !URL.canParse(limpa)) return null;
+  return `${limpa}/signup?indica=${codigo}`;
+}
+
+export interface IndicacaoGravada {
+  codigo: string;
+  indicadorOrganizationId: string;
+  em: string;
+}
+
+/** O marcador de `organizations.settings` — ou `null` quando não há indicação. */
+export function lerIndicacao(settings: unknown): IndicacaoGravada | null {
+  if (!settings || typeof settings !== "object") return null;
+  const bruto = (settings as Record<string, unknown>).indicacao;
+  if (!bruto || typeof bruto !== "object") return null;
+  const { codigo, indicador_organization_id, em } = bruto as Record<string, unknown>;
+  if (typeof codigo !== "string" || typeof indicador_organization_id !== "string" || typeof em !== "string") {
+    return null;
+  }
+  return { codigo, indicadorOrganizationId: indicador_organization_id, em };
+}
+
+export type MotivoDaRecusa =
+  | "codigo_invalido"
+  | "indicador_inexistente"
+  | "auto_indicacao"
+  | "empresa_inexistente"
+  | "falha_de_leitura"
+  | "falha_de_escrita";
+
+export interface Indicador {
+  id: string;
+  nome: string;
+}
+
+export type ResultadoDaAtribuicao =
+  | { ok: true; indicador: Indicador; mantida: boolean }
+  | { ok: false; motivo: MotivoDaRecusa };
+
+/**
+ * Liga a empresa nova a quem indicou. Roda no provisionamento, depois do insert
+ * da empresa (o id tem de existir para o "não indique a si mesma" valer).
+ *
+ * `mantida: true` = já havia indicação e ela foi preservada; o cadastro novo
+ * não rouba a atribuição de quem chegou primeiro.
+ */
+export async function atribuirIndicacao(
+  admin: SupabaseClient,
+  pedido: { codigo: unknown; organizacaoId: string; agora?: Date },
+): Promise<ResultadoDaAtribuicao> {
+  const codigo = normalizarCodigoDeIndicacao(pedido.codigo);
+  const faixa = codigo ? intervaloDoCodigo(codigo) : null;
+  if (!codigo || !faixa) return { ok: false, motivo: "codigo_invalido" };
+
+  const { data: candidatos, error: erroIndicador } = await admin
+    .from("organizations")
+    .select("id, display_name, status")
+    .gte("id", faixa.de)
+    .lte("id", faixa.ate)
+    .eq("status", "active")
+    .limit(1);
+  if (erroIndicador) return { ok: false, motivo: "falha_de_leitura" };
+
+  const achado = (candidatos ?? [])[0] as { id?: string; display_name?: string | null; status?: string } | undefined;
+  // A faixa de UUID pode cair num id que não existe, e o `status` é conferido
+  // aqui também: a faixa sozinha não sabe se a empresa que indica está de pé.
+  if (!achado?.id || achado.status !== "active") return { ok: false, motivo: "indicador_inexistente" };
+  if (achado.id === pedido.organizacaoId) return { ok: false, motivo: "auto_indicacao" };
+
+  const indicador: Indicador = { id: achado.id, nome: achado.display_name ?? achado.id };
+
+  const { data: alvo, error: erroAlvo } = await admin
+    .from("organizations")
+    .select("id, settings")
+    .eq("id", pedido.organizacaoId)
+    .maybeSingle();
+  if (erroAlvo) return { ok: false, motivo: "falha_de_leitura" };
+  if (!alvo) return { ok: false, motivo: "empresa_inexistente" };
+
+  const alvoTipado = alvo as { settings?: Record<string, unknown> | null };
+  if (lerIndicacao(alvoTipado.settings)) return { ok: true, indicador, mantida: true };
+
+  const em = (pedido.agora ?? new Date()).toISOString();
+  const settings = {
+    ...(alvoTipado.settings ?? {}),
+    indicacao: { codigo, indicador_organization_id: achado.id, em },
+  };
+  const { error: erroEscrita } = await admin.from("organizations").update({ settings }).eq("id", pedido.organizacaoId);
+  if (erroEscrita) return { ok: false, motivo: "falha_de_escrita" };
+
+  return { ok: true, indicador, mantida: false };
+}
+
+export interface AssinaturaIndicada {
+  organizacaoId: string;
+  organizacaoNome: string;
+  estado: string;
+  /** Quando entrou dinheiro pela última vez (migration 0679). `null` = nunca. */
+  periodoPagoDesde: string | null;
+  plano: string | null;
+  precoCents: number;
+  moeda: string;
+}
+
+export interface LinhaDaComissao extends AssinaturaIndicada {
+  /** `true` só com assinatura ativa E período pago: é o que gera comissão. */
+  paga: boolean;
+  comissaoCents: number;
+}
+
+export interface ResumoDaComissao {
+  moeda: string;
+  assinaturasPagas: number;
+  baseCents: number;
+  comissaoCents: number;
+}
+
+/** A comissão de UMA assinatura, arredondada no centavo. */
+export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS): number {
+  if (!Number.isFinite(precoCents) || precoCents <= 0) return 0;
+  const pontos = Number.isFinite(bps) && bps > 0 ? bps : PERCENTUAL_PADRAO_BPS;
+  return Math.round((precoCents * pontos) / 10_000);
+}
+
+/** As linhas do relatório: toda empresa indicada aparece, só a paga rende. */
+export function linhasDaComissao(
+  assinaturas: readonly AssinaturaIndicada[],
+  bps: number = PERCENTUAL_PADRAO_BPS,
+): LinhaDaComissao[] {
+  return assinaturas.map((a) => {
+    const paga = a.estado === "ativa" && a.periodoPagoDesde !== null;
+    return { ...a, paga, comissaoCents: paga ? comissaoCents(a.precoCents, bps) : 0 };
+  });
+}
+
+/** O total a receber, POR MOEDA: dólar não se soma com real. */
+export function resumoDaComissao(linhas: readonly LinhaDaComissao[]): ResumoDaComissao[] {
+  const porMoeda = new Map<string, ResumoDaComissao>();
+  for (const linha of linhas) {
+    if (!linha.paga) continue;
+    const atual = porMoeda.get(linha.moeda) ?? {
+      moeda: linha.moeda,
+      assinaturasPagas: 0,
+      baseCents: 0,
+      comissaoCents: 0,
+    };
+    atual.assinaturasPagas += 1;
+    atual.baseCents += linha.precoCents;
+    atual.comissaoCents += linha.comissaoCents;
+    porMoeda.set(linha.moeda, atual);
+  }
+  return [...porMoeda.values()].sort((a, b) => a.moeda.localeCompare(b.moeda));
+}
+
+export interface RelatorioDoIndicador {
+  /** O código de quem indica — o mesmo do link que ele repassa. */
+  codigo: string | null;
+  linhas: LinhaDaComissao[];
+  resumo: ResumoDaComissao[];
+}
+
+interface LinhaCrua {
+  id?: string;
+  display_name?: string | null;
+  cobranca_assinaturas?: Array<{
+    estado?: string;
+    periodo_pago_desde?: string | null;
+    cobranca_planos?: { nome?: string | null; preco_cents?: number | null; moeda?: string | null } | Array<{ nome?: string | null; preco_cents?: number | null; moeda?: string | null }> | null;
+  }> | null;
+}
+
+/**
+ * O "a receber" de quem indica: as empresas que nasceram pelo link dele, com a
+ * assinatura e o plano de cada uma. Leitura que falha devolve `null` — a tela
+ * não mostra comissão inventada.
+ */
+export async function relatorioDoIndicador(
+  admin: SupabaseClient,
+  organizacaoId: string,
+  opcoes: { bps?: number } = {},
+): Promise<RelatorioDoIndicador | null> {
+  const { data, error } = await admin
+    .from("organizations")
+    .select(
+      "id, display_name, cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos(nome, preco_cents, moeda))",
+    )
+    .eq("settings->indicacao->>indicador_organization_id", organizacaoId)
+    .order("display_name")
+    .limit(500);
+  if (error) return null;
+
+  const assinaturas: AssinaturaIndicada[] = [];
+  for (const crua of (data ?? []) as LinhaCrua[]) {
+    if (!crua.id) continue;
+    for (const assinatura of crua.cobranca_assinaturas ?? []) {
+      const plano = Array.isArray(assinatura.cobranca_planos)
+        ? assinatura.cobranca_planos[0] ?? null
+        : assinatura.cobranca_planos ?? null;
+      assinaturas.push({
+        organizacaoId: crua.id,
+        organizacaoNome: crua.display_name ?? crua.id,
+        estado: assinatura.estado ?? "isenta",
+        periodoPagoDesde: assinatura.periodo_pago_desde ?? null,
+        plano: plano?.nome ?? null,
+        precoCents: plano?.preco_cents ?? 0,
+        moeda: plano?.moeda ?? "BRL",
+      });
+    }
+  }
+
+  const linhas = linhasDaComissao(assinaturas, opcoes.bps);
+  return { codigo: codigoDeIndicacao(organizacaoId), linhas, resumo: resumoDaComissao(linhas) };
+}
