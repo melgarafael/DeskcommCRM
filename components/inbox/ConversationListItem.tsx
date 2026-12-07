@@ -13,6 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
+import { useCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import {
   comandoDaConversa,
@@ -27,6 +28,7 @@ import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { partesDoTrecho } from "@/lib/inbox/busca-em-mensagens";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
+import { ordenarEtiquetasDaLista } from "@/lib/inbox/etiquetas-da-lista";
 /**
  * A régua do "quando" mora em `lib/i18n/hora-curta.ts` desde que o card do funil
  * precisou da MESMA resposta para a última mensagem do negócio. Aqui ela era
@@ -234,7 +236,19 @@ export function ConversationListItem({
   const c = conversation.contacts ?? null;
   const displayName = rotuloParaAEquipe(c, t);
   const phoneFallback = c?.phone_number ? phoneForDisplay(c.phone_number) : "??";
-  const tags = [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])];
+  /**
+   * A ORDEM É A DA ISSUE (#5212, item 2): as etiquetas COM cor vêm antes das
+   * sem cor. O teto de 4 (#5214) transforma ordem em ESCOLHA do que aparece —
+   * sem ela, uma etiqueta que a empresa marcou como importante caía no `+N`
+   * atrás de três sem cor. A cor vem do MESMO mapa do chip (`useCoresDasEtiquetas`,
+   * uma leitura por tela no `layout`), e a régua mora em
+   * `lib/inbox/etiquetas-da-lista.ts` porque ela é do produto, não da linha.
+   */
+  const coresDasEtiquetas = useCoresDasEtiquetas();
+  const tags = ordenarEtiquetasDaLista(
+    [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])],
+    coresDasEtiquetas,
+  );
   const visibleTags = tags.slice(0, LIMITE_DE_TAGS_NA_LISTA);
   const hiddenTags = tags.slice(LIMITE_DE_TAGS_NA_LISTA);
   const overflow = tags.length - visibleTags.length;
