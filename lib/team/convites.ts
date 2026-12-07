@@ -21,6 +21,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import { issueInvite } from "@/lib/auth/issue-invite";
 import { signInviteToken } from "@/lib/auth/invite-token";
+import { CAMINHO_DO_ACEITE } from "@/lib/team/caminho-do-aceite";
 import {
   INTERFACE_COMPLETA,
   interfaceSettingsSchema,
@@ -79,7 +80,7 @@ export function linkDeAceite(
     invited_by: row.invited_by ?? undefined,
     interface_settings: row.interface_settings,
   });
-  return `${baseUrl.replace(/\/$/, "")}/team/accept-invite/${token}`;
+  return `${baseUrl.replace(/\/$/, "")}${CAMINHO_DO_ACEITE}${token}`;
 }
 
 interface EmitirParams {
