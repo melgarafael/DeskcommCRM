@@ -50,12 +50,20 @@ import {
   type ProxyGravado,
   type ProxyInformado,
   type ProxyParaTela,
+  type RecusaDoDestino,
 } from "@/lib/channels/proxy-de-saida";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
 export const PROXY_NA_REDE_INTERNA = "Endereço de proxy aponta para a rede interna desta instalação.";
 export const PROXY_NAO_RESOLVE = "Não foi possível resolver o endereço do proxy. Confira o nome do servidor.";
+export const PROXY_SO_NOME_OU_IPV4 = "O servidor do proxy precisa ser um nome ou um IPv4.";
+
+const FRASE_DA_RECUSA: Record<RecusaDoDestino, string> = {
+  rede_interna: PROXY_NA_REDE_INTERNA,
+  nao_resolve: PROXY_NAO_RESOLVE,
+  ipv6_literal: PROXY_SO_NOME_OU_IPV4,
+};
 
 /**
  * Normaliza, recusa destino interno e cifra. Devolve a forma do jsonb e o
@@ -68,7 +76,7 @@ async function prepararParaGravar(
   const resultado = normalizarProxyDeSaida(entrada, senhaAnterior);
   if (!resultado.ok) return { erro: resultado.motivo };
   const recusa = await recusaDoDestinoDoProxy(resultado.proxy);
-  if (recusa) return { erro: recusa === "rede_interna" ? PROXY_NA_REDE_INTERNA : PROXY_NAO_RESOLVE };
+  if (recusa) return { erro: FRASE_DA_RECUSA[recusa] };
   try {
     return { gravado: proxyParaGravar(resultado.proxy), proxy: resultado.proxy };
   } catch (erro) {

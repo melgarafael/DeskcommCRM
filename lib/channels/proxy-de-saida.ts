@@ -325,15 +325,21 @@ export async function carregarProxyDaEmpresa(
   return lerProxyDaEmpresa((data as { settings?: unknown }).settings);
 }
 
-export type RecusaDoDestino = "rede_interna" | "nao_resolve";
+export type RecusaDoDestino = "rede_interna" | "nao_resolve" | "ipv6_literal";
 
 /**
  * O servidor do proxy resolve para destino público? Quem abre a conexão com ele
  * é o transporte da VPS, então destino interno é recusado. `null` = pode usar.
+ *
+ * O servidor precisa ser um nome ou um IPv4: literal IPv6 é recusado antes da
+ * classificação, em qualquer forma. Nome e IPv4 nunca têm ":", então o teste é
+ * o caractere e não exige normalizar IPv6.
  */
 export async function recusaDoDestinoDoProxy(proxy: ProxyDeSaida): Promise<RecusaDoDestino | null> {
+  const host = proxy.servidor.slice(0, proxy.servidor.lastIndexOf(":"));
+  if (host.includes(":")) return "ipv6_literal";
   try {
-    await assertDestinoResolvidoSeguro(proxy.servidor.slice(0, proxy.servidor.lastIndexOf(":")));
+    await assertDestinoResolvidoSeguro(host);
     return null;
   } catch (erro) {
     return erro instanceof Error && erro.message === "unsafe_url:private_ip" ? "rede_interna" : "nao_resolve";
@@ -372,7 +378,7 @@ export async function resolverProxyDaConexao(
   if (!proxy) return proxy;
   const recusa = await recusaDoDestinoDoProxy(proxy);
   if (!recusa) return proxy;
-  logger.warn("[proxy-de-saida] proxy gravado recusado na hora de usar", { organizationId, servidor: proxy.servidor, recusa });
+  logger.warn("[proxy-de-saida] proxy gravado recusado na hora de usar", { organizationId, recusa });
   throw new ProxyRecusadoError(recusa);
 }
 

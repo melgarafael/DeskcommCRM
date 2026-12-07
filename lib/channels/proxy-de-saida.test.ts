@@ -18,6 +18,7 @@ import {
   proxyConfereNaConfig,
   proxyParaConfigDoWaha,
   proxyParaTela,
+  recusaDoDestinoDoProxy,
   resolverProxyDeSaida,
   type ProxyDeSaida,
 } from "./proxy-de-saida";
@@ -205,5 +206,20 @@ describe("proxy de saída (#4916): o que a conexão passa ao transporte", () => 
     expect(proxyParaAConexao({ proxy_removido: true }, { proxy: proxyParaGravar(EMPRESA) })).toMatchObject({
       servidor: "198.51.100.10:3128",
     });
+  });
+});
+
+describe("proxy de saída (#4916): o servidor é um nome ou um IPv4", () => {
+  const comServidor = (servidor: string): ProxyDeSaida => ({ scheme: "http", servidor, usuario: null, senha: null });
+
+  it.each(["[::ffff:127.0.0.1]:8080", "[::1]:3128", "[::ffff:a9fe:a9fe]:80"])(
+    "literal IPv6 é recusado em qualquer forma: %s",
+    async (servidor) => {
+      expect(await recusaDoDestinoDoProxy(comServidor(servidor))).toBe("ipv6_literal");
+    },
+  );
+
+  it("IPv4 público passa", async () => {
+    expect(await recusaDoDestinoDoProxy(comServidor("1.1.1.1:3128"))).toBeNull();
   });
 });

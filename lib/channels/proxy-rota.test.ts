@@ -14,7 +14,7 @@ import { fail } from "@/lib/api/wrappers";
 import { getWahaClient, type WahaClient as ClienteWaha } from "@/lib/waha/client";
 import { GET, PATCH } from "@/app/api/v1/channel-sessions/[id]/proxy/route";
 import { proxyParaGravar } from "@/lib/channels/proxy-de-saida";
-import { PROXY_NA_REDE_INTERNA } from "@/lib/channels/proxy-configurado";
+import { PROXY_NA_REDE_INTERNA, PROXY_SO_NOME_OU_IPV4 } from "@/lib/channels/proxy-configurado";
 
 const mocks = vi.hoisted(() => ({ env: { AI_CRED_AES_KEY: "" } }));
 vi.mock("@/lib/env", () => ({ env: mocks.env }));
@@ -176,6 +176,13 @@ describe("proxy de saída por número (#4916)", () => {
     expect(res.status).toBe(422);
     expect(updates).toHaveLength(0);
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("literal IPv6 recebe a frase de nome ou IPv4, sem gravar", async () => {
+    const res = await PATCH(req({ endereco: "[::ffff:a9fe:a9fe]:80" }), contexto);
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.message).toBe(PROXY_SO_NOME_OU_IPV4);
+    expect(updates).toHaveLength(0);
   });
 
   it("IP privado recebe a frase da rede interna", async () => {
