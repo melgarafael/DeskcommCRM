@@ -246,6 +246,26 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
     expect(estado.escritas.some((e) => e.tipo === "update" && (e.valor as { ativo?: boolean }).ativo === false)).toBe(true);
   });
 
+  it("fonte XML (Google Merchant) é lida como XML na rodada automática, não como JSON", async () => {
+    estado.portaoOcioso = false;
+    estado.fontes = [
+      { organization_id: ORG_ID, url: "https://revenda.example/feed.xml", formato: "xml", mapeamento: {} },
+    ];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: `<?xml version="1.0"?><rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Fone</g:title><g:price>149.90 BRL</g:price></item>
+        <item><g:id>SKU-2</g:id><g:title>Carregador</g:title><g:price>89,90</g:price></item>
+      </channel></rss>`,
+    });
+
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    const dados = (await dadosDe(await GET(pedido()))) as { fontes: Record<string, unknown>[] };
+
+    expect(dados.fontes[0]).toMatchObject({ criados: 2, erros: 0 });
+    expect(dados.fontes[0]).not.toHaveProperty("falhou");
+  });
+
   it("fonte com defeito não desfaz as outras", async () => {
     estado.portaoOcioso = false;
     estado.fontes = [
