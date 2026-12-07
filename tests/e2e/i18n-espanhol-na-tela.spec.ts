@@ -447,9 +447,12 @@ test.describe("o idioma escolhido chega à tela", () => {
     const rotulosIngles = rotulosDeInterface(emIngles);
 
     expect(rotulosIngles, "o seletor não aplicou inglês").not.toBe(rotulosPortugues);
-    expect(rotulosIngles).toContain("Language");
-    expect(rotulosIngles).toContain("Settings");
-    expect(rotulosIngles).toContain("Contacts");
+    // `rotulosDeInterface` filtra pelas CHAVES do dicionário, que são o
+    // português: o inglês sai dessa conta. A sonda do inglês é o texto cru, e
+    // "Idioma" só existe no `aria-label` do seletor, nunca num nó de texto.
+    expect(emIngles).toContain("Settings");
+    expect(emIngles).toContain("Contacts");
+    await expect(page.getByTestId("seletor-de-idioma")).toHaveAttribute("aria-label", /^Language:/);
 
     await page.goto("/app/settings/profile");
     await page.waitForLoadState("networkidle", { timeout: PRAZO });
