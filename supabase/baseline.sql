@@ -5837,17 +5837,10 @@ create policy "automation_rules_select" on public.automation_rules
     or public.fn_is_platform_admin()
   );
 
-create policy "automation_rules_manager_write" on public.automation_rules
-  using (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or ((organization_id in (select public.fn_user_org_ids()))
-        and public.fn_role_at_least(organization_id, 'manager'))
-  );
+-- `automation_rules_manager_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 drop policy if exists "automation_rule_runs_select" on public.automation_rule_runs;
 
@@ -7515,21 +7508,10 @@ create policy "message_templates_select" on message_templates
   );
 
 drop policy if exists "message_templates_write" on message_templates;
-create policy "message_templates_write" on message_templates
-  for all using (
-    organization_id in (select fn_user_org_ids())
-    and (
-      (owner_user_id = auth.uid() and fn_role_at_least(organization_id, 'agent'))
-      or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
-    )
-  )
-  with check (
-    organization_id in (select fn_user_org_ids())
-    and (
-      (owner_user_id = auth.uid() and fn_role_at_least(organization_id, 'agent'))
-      or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
-    )
-  );
+-- `message_templates_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 -- ---- ordem da resposta rápida (migration 0729) ----
 -- Espelho exato da migration 20261023120003_0729_ordem_da_resposta_rapida.sql.
@@ -7687,16 +7669,10 @@ create policy message_template_groups_select on public.message_template_groups
 -- vincula a própria resposta a um grupo existente, mas não cria, renomeia,
 -- reordena nem apaga a estrutura da equipe.
 drop policy if exists message_template_groups_write on public.message_template_groups;
-create policy message_template_groups_write on public.message_template_groups
-  for all to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-  );
+-- `message_template_groups_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 -- A coluna do vínculo nasce NULÁVEL: `null` = "sem grupo", que é a lista plana
 -- de hoje. O guarda medida o NASCIMENTO da coluna (não o conteúdo), então
@@ -24339,15 +24315,10 @@ drop policy if exists voice_calls_write on public.voice_calls;
 create policy voice_calls_select on public.voice_calls for select
   using (organization_id in (select public.fn_user_org_ids()));
 
-create policy voice_calls_write on public.voice_calls for all
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-  );
+-- `voice_calls_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 drop trigger if exists trg_voice_calls_set_updated_at on public.voice_calls;
 create trigger trg_voice_calls_set_updated_at
@@ -24408,15 +24379,10 @@ drop policy if exists voice_calls_write on public.voice_calls;
 create policy voice_calls_select on public.voice_calls for select
   using (organization_id in (select public.fn_user_org_ids()));
 
-create policy voice_calls_write on public.voice_calls for all
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-  );
+-- `voice_calls_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 revoke all on public.voice_calls from anon;
 
@@ -33536,16 +33502,10 @@ create policy voip_trunk_settings_select on public.voip_trunk_settings
   for select using (organization_id in (select public.fn_user_org_ids()));
 
 drop policy if exists voip_trunk_settings_admin_write on public.voip_trunk_settings;
-create policy voip_trunk_settings_admin_write on public.voip_trunk_settings
-  for all
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'admin')
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'admin')
-  );
+-- `voip_trunk_settings_admin_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 -- A anon key vai para o browser — sem isto, o GRANT ALL ON TABLES TO anon do
 -- baseline (que vale pra toda tabela nova) deixaria a tabela alcançável sem
@@ -41016,12 +40976,10 @@ comment on column public.proposal_templates.descricao is
   'Para que serve este modelo, em uma frase. Opcional.';
 
 drop policy if exists proposal_templates_write on public.proposal_templates;
-create policy proposal_templates_write on public.proposal_templates
-  for all
-  using (organization_id in (select public.fn_user_org_ids())
-         and public.fn_role_at_least(organization_id, 'manager'))
-  with check (organization_id in (select public.fn_user_org_ids())
-              and public.fn_role_at_least(organization_id, 'manager'));
+-- `proposal_templates_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 -- ---- LGPD alcança a proposta comercial (migration 0477) ----
 -- Redefine `fn_lgpd_cascade_redact_contact` a partir da ÚLTIMA definição
@@ -55743,14 +55701,10 @@ create policy tenant_isolation_ai_agent_version_channels_select on public.ai_age
   for select using (organization_id in (select * from public.fn_user_org_ids()));
 
 drop policy if exists tenant_isolation_ai_agent_version_channels_write on public.ai_agent_version_channels;
-create policy tenant_isolation_ai_agent_version_channels_write on public.ai_agent_version_channels
-  for all using (
-    organization_id in (select * from public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  ) with check (
-    organization_id in (select * from public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
+-- `tenant_isolation_ai_agent_version_channels_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 revoke all on public.ai_agent_version_channels from anon;
 grant select, insert, update, delete on public.ai_agent_version_channels to authenticated;
@@ -90534,16 +90488,10 @@ create policy tenant_isolation_external_db_connections_select on public.external
 -- na camada que sobrevive a uma rota nova.
 drop policy if exists tenant_isolation_external_db_connections_modify on public.external_db_connections;
 drop policy if exists tenant_isolation_external_db_connections_write on public.external_db_connections;
-create policy tenant_isolation_external_db_connections_write on public.external_db_connections
-  for all
-  using (
-    organization_id in (select * from public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  )
-  with check (
-    organization_id in (select * from public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'admin')
-  );
+-- `tenant_isolation_external_db_connections_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 -- O ALTER DEFAULT PRIVILEGES deste baseline dá GRANT ALL em TABLES a `anon`:
 -- toda tabela nova nasce exposta e precisa revogar por conta própria.
@@ -95364,26 +95312,10 @@ notify pgrst, 'reload schema';
 -- porque a FK simples só conhece o id e o WITH CHECK omitia o vínculo que o
 -- USING já cobra. A MESMA régua passa a valer para a linha nova também.
 drop policy if exists tenant_isolation_lead_field_proposals_write on public.lead_field_proposals;
-create policy tenant_isolation_lead_field_proposals_write on public.lead_field_proposals
-  for all to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = lead_field_proposals.lead_id
-           and l.organization_id = lead_field_proposals.organization_id
-      )
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-      and exists (
-        select 1 from public.crm_leads l
-         where l.id = lead_field_proposals.lead_id
-           and l.organization_id = lead_field_proposals.organization_id
-      )
-  );
+-- `tenant_isolation_lead_field_proposals_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 -- Trocar a função na 0797 protege as próximas anonimizações, mas não visita
 -- quem a 0772 já marcou como anonimizado: o retry retorna antes da cascata.
@@ -96433,22 +96365,10 @@ create policy catalog_product_presentations_select
   );
 
 drop policy if exists catalog_product_presentations_write on public.catalog_product_presentations;
-create policy catalog_product_presentations_write
-  on public.catalog_product_presentations
-  using (
-    public.fn_is_platform_admin_full()
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-    )
-  )
-  with check (
-    public.fn_is_platform_admin_full()
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-    )
-  );
+-- `catalog_product_presentations_write` NÃO nasce aqui: desde a 9667 a escrita é por comando
+-- (UPDATE com `_insert`/`_delete` ao lado), no bloco da 9667 do apêndice. Criar a
+-- `for all` aqui seria redefinição intermediária com dano de acesso (valeria para
+-- SELECT) até o bloco final chegar.
 
 revoke all on public.catalog_product_presentations from public, anon;
 grant select, insert, update, delete on public.catalog_product_presentations to authenticated;
@@ -97229,6 +97149,345 @@ for each row
 execute function public.fn_conversation_apply_channel_sector();
 
 notify pgrst, 'reload schema';
+
+-- ---- #5422: as DEZ últimas tabelas com `for all` viram um comando por policy (migration 9667) ----
+-- `for all` também vale para SELECT: a policy de escrita entrava no qual de TODA
+-- leitura destas dez, somada por OR à policy de SELECT que já existia. A escrita
+-- vira insert/update/delete com a MESMA expressão e a MESMA divisão que o
+-- `for all` fazia: INSERT decide pelo WITH CHECK, UPDATE por USING+WITH CHECK,
+-- DELETE pelo USING. `*_write` fica com o UPDATE, que é o nome que as cercas
+-- conferem. Nas dez o USING da `for all` é subconjunto do USING da leitura
+-- (`_full` ⇒ `fn_is_platform_admin()`; o papel de escrita vem sempre com a
+-- filiação que a leitura já exige), então o alcance do SELECT não muda e a
+-- policy de leitura não é tocada.
+-- Fica ANTES do bloco da 9517 porque aquele `alter policy message_templates_write`
+-- depende de a policy existir — e é `alter`, não redefine comando: o UPDATE
+-- continua UPDATE, só ganha a forma `(select auth.uid())` do lint.
+-- Num bloco só (como os da 9602…9622): o update.sh reaplica sem ON_ERROR_STOP e
+-- em autocommit, e um `create` que falhasse depois do `drop` deixaria a tabela
+-- sem regra de escrita até a próxima atualização. Dentro do `do`, ou entram as 30
+-- policies ou nenhuma.
+do $p5422j$ begin
+-- (ai_agent_version_channels: os números em que a versão do agente atende; leitura: membro da organização; escrita: o mesmo, com papel 'admin')
+drop policy if exists tenant_isolation_ai_agent_version_channels_write on public.ai_agent_version_channels;
+create policy tenant_isolation_ai_agent_version_channels_write on public.ai_agent_version_channels
+  for update
+  using (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  ) with check (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+drop policy if exists tenant_isolation_ai_agent_version_channels_insert on public.ai_agent_version_channels;
+create policy tenant_isolation_ai_agent_version_channels_insert on public.ai_agent_version_channels
+  for insert
+  with check (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+drop policy if exists tenant_isolation_ai_agent_version_channels_delete on public.ai_agent_version_channels;
+create policy tenant_isolation_ai_agent_version_channels_delete on public.ai_agent_version_channels
+  for delete
+  using (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+-- (automation_rules: a regra de automação da organização; leitura: membro da organização ou admin de plataforma; escrita: a mesma expressão com o poder `_full`)
+drop policy if exists automation_rules_manager_write on public.automation_rules;
+create policy automation_rules_manager_write on public.automation_rules
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'manager'))
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists automation_rules_manager_insert on public.automation_rules;
+create policy automation_rules_manager_insert on public.automation_rules
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists automation_rules_manager_delete on public.automation_rules;
+create policy automation_rules_manager_delete on public.automation_rules
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+      or ((organization_id in (select public.fn_user_org_ids()))
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (catalog_product_presentations: a apresentação (texto/áudio) do produto do catálogo; leitura: membro da organização ou admin de plataforma; escrita: a mesma expressão com o poder `_full` e papel 'manager')
+drop policy if exists catalog_product_presentations_write on public.catalog_product_presentations;
+create policy catalog_product_presentations_write on public.catalog_product_presentations
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  ) with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists catalog_product_presentations_insert on public.catalog_product_presentations;
+create policy catalog_product_presentations_insert on public.catalog_product_presentations
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists catalog_product_presentations_delete on public.catalog_product_presentations;
+create policy catalog_product_presentations_delete on public.catalog_product_presentations
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+-- (external_db_connections: a conexão de banco externo da organização; leitura: membro da organização; escrita: o mesmo, com papel 'admin')
+drop policy if exists tenant_isolation_external_db_connections_write on public.external_db_connections;
+create policy tenant_isolation_external_db_connections_write on public.external_db_connections
+  for update
+  using (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  ) with check (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+drop policy if exists tenant_isolation_external_db_connections_insert on public.external_db_connections;
+create policy tenant_isolation_external_db_connections_insert on public.external_db_connections
+  for insert
+  with check (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+drop policy if exists tenant_isolation_external_db_connections_delete on public.external_db_connections;
+create policy tenant_isolation_external_db_connections_delete on public.external_db_connections
+  for delete
+  using (
+    organization_id in (select * from public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+-- (lead_field_proposals: a proposta de campo do negócio; leitura: membro da organização com o negócio na MESMA organização; escrita: o mesmo, com papel 'agent')
+drop policy if exists tenant_isolation_lead_field_proposals_write on public.lead_field_proposals;
+create policy tenant_isolation_lead_field_proposals_write on public.lead_field_proposals
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = lead_field_proposals.lead_id
+           and l.organization_id = lead_field_proposals.organization_id
+      )
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = lead_field_proposals.lead_id
+           and l.organization_id = lead_field_proposals.organization_id
+      )
+  );
+
+drop policy if exists tenant_isolation_lead_field_proposals_insert on public.lead_field_proposals;
+create policy tenant_isolation_lead_field_proposals_insert on public.lead_field_proposals
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = lead_field_proposals.lead_id
+           and l.organization_id = lead_field_proposals.organization_id
+      )
+  );
+
+drop policy if exists tenant_isolation_lead_field_proposals_delete on public.lead_field_proposals;
+create policy tenant_isolation_lead_field_proposals_delete on public.lead_field_proposals
+  for delete to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+      and exists (
+        select 1 from public.crm_leads l
+         where l.id = lead_field_proposals.lead_id
+           and l.organization_id = lead_field_proposals.organization_id
+      )
+  );
+
+-- (message_template_groups: o grupo de respostas rápidas da organização; leitura: membro da organização ou admin de plataforma; escrita: o mesmo, com papel 'manager')
+drop policy if exists message_template_groups_write on public.message_template_groups;
+create policy message_template_groups_write on public.message_template_groups
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+drop policy if exists message_template_groups_insert on public.message_template_groups;
+create policy message_template_groups_insert on public.message_template_groups
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+drop policy if exists message_template_groups_delete on public.message_template_groups;
+create policy message_template_groups_delete on public.message_template_groups
+  for delete to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+-- (message_templates: a resposta rápida; leitura: membro da organização (a compartilhada, de todos; a pessoal, só do dono) ou admin de plataforma; escrita: a mesma expressão do `for all`, com 'agent' para a pessoal e 'manager' para a compartilhada)
+drop policy if exists message_templates_write on public.message_templates;
+create policy message_templates_write on public.message_templates
+  for update
+  using (
+    organization_id in (select fn_user_org_ids())
+      and (
+        (owner_user_id = (select auth.uid()) and fn_role_at_least(organization_id, 'agent'))
+        or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
+      )
+  ) with check (
+    organization_id in (select fn_user_org_ids())
+      and (
+        (owner_user_id = (select auth.uid()) and fn_role_at_least(organization_id, 'agent'))
+        or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
+      )
+  );
+
+drop policy if exists message_templates_insert on public.message_templates;
+create policy message_templates_insert on public.message_templates
+  for insert
+  with check (
+    organization_id in (select fn_user_org_ids())
+      and (
+        (owner_user_id = (select auth.uid()) and fn_role_at_least(organization_id, 'agent'))
+        or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
+      )
+  );
+
+drop policy if exists message_templates_delete on public.message_templates;
+create policy message_templates_delete on public.message_templates
+  for delete
+  using (
+    organization_id in (select fn_user_org_ids())
+      and (
+        (owner_user_id = (select auth.uid()) and fn_role_at_least(organization_id, 'agent'))
+        or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
+      )
+  );
+
+-- (proposal_templates: o modelo de proposta da empresa; leitura: membro da organização ou admin de plataforma; escrita: o mesmo, com papel 'manager')
+drop policy if exists proposal_templates_write on public.proposal_templates;
+create policy proposal_templates_write on public.proposal_templates
+  for update
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+drop policy if exists proposal_templates_insert on public.proposal_templates;
+create policy proposal_templates_insert on public.proposal_templates
+  for insert
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+drop policy if exists proposal_templates_delete on public.proposal_templates;
+create policy proposal_templates_delete on public.proposal_templates
+  for delete
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+-- (voice_calls: a chamada de voz da organização; leitura: membro da organização; escrita: o mesmo, com papel 'agent')
+drop policy if exists voice_calls_write on public.voice_calls;
+create policy voice_calls_write on public.voice_calls
+  for update
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists voice_calls_insert on public.voice_calls;
+create policy voice_calls_insert on public.voice_calls
+  for insert
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists voice_calls_delete on public.voice_calls;
+create policy voice_calls_delete on public.voice_calls
+  for delete
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+-- (voip_trunk_settings: a configuração do trunk SIP da organização; leitura: membro da organização; escrita: o mesmo, com papel 'admin')
+drop policy if exists voip_trunk_settings_admin_write on public.voip_trunk_settings;
+create policy voip_trunk_settings_admin_write on public.voip_trunk_settings
+  for update
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  ) with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+drop policy if exists voip_trunk_settings_admin_insert on public.voip_trunk_settings;
+create policy voip_trunk_settings_admin_insert on public.voip_trunk_settings
+  for insert
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+
+drop policy if exists voip_trunk_settings_admin_delete on public.voip_trunk_settings;
+create policy voip_trunk_settings_admin_delete on public.voip_trunk_settings
+  for delete
+  using (
+    organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+  );
+end $p5422j$;
 
 -- ---- auth.uid() uma vez por consulta nas 20 policies do lint auth_rls_initplan (migration 9517) ----
 -- Espelho da 9517. Fica no FIM de propósito: `alter policy` troca só a
