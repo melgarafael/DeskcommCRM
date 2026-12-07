@@ -646,7 +646,7 @@ export const TEMPLATES: readonly Template[] = [
   {
     id: "estudio",
     nome: "Estúdio",
-    categoria: "Clean moderno",
+    categoria: "Neutro e leve",
     descricao:
       "Papel off-white limpo, cantos generosos, sombras suaves e azul cobalto nas ações. Visual leve e arejado com Plus Jakarta Sans.",
     fonteTexto: "jakarta",

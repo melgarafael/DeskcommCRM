@@ -86,6 +86,6 @@ export const TEXTOS_APARENCIA = {
   "Sóbrio com destaque": { es: "Sobrio con acento" },
   "Papel quente, menu grafite e um acento amarelo: vivo no item ativo e no modo escuro; no modo claro, os botões e os selos ganham um tom mostarda para o texto seguir legível. Títulos geométricos em Sora, interface em Inter.": { es: "Papel cálido, menú grafito y un acento amarillo: vivo en el elemento activo y en el modo oscuro; en el modo claro, los botones y las etiquetas toman un tono mostaza para que el texto siga legible. Títulos geométricos en Sora, interfaz en Inter." },
   "Estúdio": { es: "Estudio" },
-  "Clean moderno": { es: "Clean moderno" },
+  "Neutro e leve": { es: "Neutro y ligero" },
   "Papel off-white limpo, cantos generosos, sombras suaves e azul cobalto nas ações. Visual leve e arejado com Plus Jakarta Sans.": { es: "Papel off-white limpio, esquinas generosas, sombras suaves y azul cobalto en las acciones. Aspecto ligero y aireado con Plus Jakarta Sans." },
 };
