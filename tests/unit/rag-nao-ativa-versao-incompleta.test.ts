@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { indexarFonte } from "@/workers/rag-indexer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { embedTexts } from "@/lib/ai/embed";
@@ -30,6 +30,9 @@ import {
  * Os dois últimos casos exercitam justamente a fronteira entre dois lotes.
  */
 
+vi.mock("@/lib/nuvemshop/credenciais", () => ({
+  credenciaisDaLoja: () => Promise.resolve({ storeId: "123", accessToken: "test-token" }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/ai/embed", () => ({
   embedTexts: vi.fn(),
@@ -266,5 +269,35 @@ describe("indexarFonte — falha parcial não ativa versão", () => {
     expect(chamada[2]).toContain("deadlock detected");
     expect(markVersionReady).not.toHaveBeenCalled();
     expect(activateVersion).not.toHaveBeenCalled();
+  });
+});
+
+describe("Nuvemshop catalog pagination", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the active catalog if a later page fails with an empty HTTP response", async () => {
+    const source = { ...FONTE, source_type: "catalogo" };
+    const firstPage = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Product ${i + 1}` }));
+    const lastPage = [{ id: 201, name: "Product 201" }];
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockResolvedValueOnce(Response.json(lastPage));
+    vi.stubGlobal("fetch", fetchPage);
+
+    const failed = await indexarFonte(source as never, CHAVE as never);
+    expect(failed).toEqual({
+      tipo: "erro",
+      detalhe: "catálogo incompleto: página 2 falhou (Nuvemshop API 503 (upstream_error))",
+    });
+    expect(createKnowledgeVersion).not.toHaveBeenCalled();
+    expect(activateVersion).not.toHaveBeenCalled();
+
+    const recovered = await indexarFonte(source as never, CHAVE as never);
+    expect(recovered).toMatchObject({ tipo: "ok", chunks: 201 });
+    expect(activateVersion).toHaveBeenCalledOnce();
+    expect(fetchPage.mock.calls.map(([url]) => new URL(url).searchParams.get("page")))
+      .toEqual(["1", "2", "1", "2"]);
   });
 });

@@ -37,8 +37,9 @@ import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
+import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { configAssinatura } from "@/lib/messaging/assinatura";
+import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
 /** Quem decide: o servidor inteiro, a empresa, cada agente, ou o arquivo do servidor. */
 export type NivelDoRecurso = "instalacao" | "organizacao" | "agente" | "servidor";
@@ -472,6 +473,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: peloSettings((s) => conversaFicaComQuemAtendeu(s)),
   },
   {
+    id: "assumir_preenche_carteira",
+    nome: "Assumir a conversa dá a carteira ao cliente sem dono",
+    oQueFaz: "Quem assume a conversa de um cliente sem carteira passa a ser o dono dele.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "manager",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => assumirPreencheCarteira(s)),
+  },
+  {
     id: "ia_volta_sozinha",
     nome: "A IA volta sozinha sem resposta da equipe",
     oQueFaz: "Devolve a conversa ao agente depois de um tempo sem resposta de uma pessoa.",
@@ -590,8 +601,13 @@ const DA_EMPRESA: RecursoOpcional[] = [
     padrao: "ligado",
     quemDecide: "manager",
     href: "/app/settings/tenant/agenda",
-    // Mesma régua do banco (`fn_colegas_podem_mexer_na_agenda`): só o `false` explícito desliga.
-    ler: peloSettings((s) => s.colegas_podem_mexer_na_agenda !== false),
+    // Mesma régua do banco (`fn_regra_dos_colegas_na_agenda`): só o `false` explícito desliga, e o
+    // modo por setor (#5304) vale para uns e não para outros — é "varia", nunca "ligado".
+    ler: (f) => {
+      if (f.settings === null) return "nao_lido";
+      const { modo } = regraDaOrganizacao(f.settings);
+      return modo === "setores" ? "varia" : modo === "todos" ? "ligado" : "desligado";
+    },
   },
   {
     id: "conta_de_email_da_empresa",

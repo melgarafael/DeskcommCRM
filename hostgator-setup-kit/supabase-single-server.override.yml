@@ -36,8 +36,15 @@ services:
     # do `dc_supabase up -d --wait`). Quem nunca passou por ali — a instalação
     # em Caddy, a maioria — recebe o default `false` e um Traefik que por acaso
     # exista na VPS não passa a publicar este contêiner.
+    # Rótulos em LISTA (o Compose só troca variável no valor) e rota com
+    # o nome do PROJETO deste Supabase (`<projeto do app>-supabase`, ver
+    # projeto_do_supabase no _common.sh). Com nome fixo, dois Supabase atrás do
+    # mesmo Traefik disputavam a rota e o login das duas instalações caía.
+    # O `dc_supabase` roda com `env -i` e COMPOSE_PROJECT_NAME do Supabase, então
+    # TRAEFIK_ROTA do app NÃO chega aqui: o nome já é único por instalação sem
+    # ela. Sem nome de projeto nenhum, fica o `deskcomm-supabase` de sempre.
     labels:
-      traefik.enable: "${TRAEFIK_ENABLE:-false}"
+      - "traefik.enable=${TRAEFIK_ENABLE:-false}"
       # Rede onde o Traefik acha o IP do Envoy: a ponte privada desta
       # instalação, a mesma declarada em `networks` lá embaixo — o Envoy já
       # está nela, com o apelido supabase-envoy. A rede do PROXY
@@ -46,21 +53,21 @@ services:
       # a instalação em Caddy, que não tem essa rede. Em Traefik `--network
       # host` (Hostinger, o cenário de `unico_traefik()`) o host alcança
       # qualquer bridge, então este IP chega.
-      traefik.docker.network: "${SINGLE_SERVER_NETWORK:-deskcomm_single_server}"
+      - "traefik.docker.network=${SINGLE_SERVER_NETWORK:-deskcomm_single_server}"
       # As seis prefixos do Caddyfile.single-server, uma a uma. O `PathPrefix`
       # aceita um valor por chamada; o `||` é a forma que o Traefik v2 e o v3
       # entendem — e é ele que dá prioridade de casa à regra.
-      traefik.http.routers.deskcomm-supabase.rule: "Host(`${TRAEFIK_HOST:-}`) && (PathPrefix(`/auth/v1`) || PathPrefix(`/rest/v1`) || PathPrefix(`/realtime/v1`) || PathPrefix(`/storage/v1`) || PathPrefix(`/functions/v1`) || PathPrefix(`/graphql/v1`))"
-      traefik.http.routers.deskcomm-supabase.entrypoints: "${TRAEFIK_ENTRYPOINT:-websecure}"
-      traefik.http.routers.deskcomm-supabase.tls.certresolver: "${TRAEFIK_CERTRESOLVER:-letsencrypt}"
-      # 500: acima da rota geral do app (`deskcomm`, cuja prioridade padrão é o
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.rule=Host(`${TRAEFIK_HOST:-}`) && (PathPrefix(`/auth/v1`) || PathPrefix(`/rest/v1`) || PathPrefix(`/realtime/v1`) || PathPrefix(`/storage/v1`) || PathPrefix(`/functions/v1`) || PathPrefix(`/graphql/v1`))"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      # 500: acima da rota geral do app (do app, cuja prioridade padrão é o
       # tamanho da regra) e abaixo do bloqueio 1000 do webhook do WAHA.
-      traefik.http.routers.deskcomm-supabase.priority: "500"
-      traefik.http.routers.deskcomm-supabase.service: "deskcomm-supabase"
-      traefik.http.routers.deskcomm-supabase.middlewares: "deskcomm-supabase-compress"
-      traefik.http.services.deskcomm-supabase.loadbalancer.server.port: "8000"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.priority=500"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.service=${COMPOSE_PROJECT_NAME:-deskcomm-supabase}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.middlewares=${COMPOSE_PROJECT_NAME:-deskcomm-supabase}-compress"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.loadbalancer.server.port=8000"
       # `encode gzip` do Caddyfile, que vale para o domínio inteiro.
-      traefik.http.middlewares.deskcomm-supabase-compress.compress: "true"
+      - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}-compress.compress=true"
 
   auth:
     container_name: !reset null

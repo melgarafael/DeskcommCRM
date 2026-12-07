@@ -12,6 +12,17 @@ x-logging: &default-logging
 
 services:
   app:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use. O caddy fica de fora porque
+    # precisa de NET_BIND_SERVICE para 80/443; o asterisk, porque não foi medido
+    # com o drop.
+    cap_drop:
+      - ALL
     # Teto de memória — 335 MiB de pico MEDIDO nesta VPS.
     #
     # Sem ele o contêiner é ilimitado, e numa VPS de 3,8 GB isso não é teoria:
@@ -116,6 +127,17 @@ services:
 
   # Worker 24/7 do agent-engine (fusão Vendaval) — cérebro do agente SDR.
   worker:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use. O caddy fica de fora porque
+    # precisa de NET_BIND_SERVICE para 80/443; o asterisk, porque não foi medido
+    # com o drop.
+    cap_drop:
+      - ALL
     # Teto de memória — 230 MiB de pico MEDIDO nesta VPS.
     #
     # Sem ele o contêiner é ilimitado, e numa VPS de 3,8 GB isso não é teoria:
@@ -228,6 +250,11 @@ services:
       retries: 3
       start_period: 20s
   waha:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # Teto de memória — 893 MiB de pico MEDIDO nesta VPS.
     #
     # Sem ele o contêiner é ilimitado, e numa VPS de 3,8 GB isso não é teoria:
@@ -251,10 +278,23 @@ services:
     #
     # Tag PINADA: `devlikeapro/waha` sem tag é `:latest`, e o `dc pull` do
     # update.sh entregaria ao cliente qualquer versão que o upstream tivesse
-    # publicado. O instalador grava `latest-2026.7.2` em x86 e
-    # `noweb-arm-2026.7.2` em ARM64; as duas tags fixam a versão NOWEB.
-    # Bumpar faz parte do release.
-    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.7.2}
+    # publicado. O instalador grava `latest-2026.11.1` em x86 e
+    # `noweb-arm-2026.11.1` em ARM64; as duas tags fixam a versão NOWEB (a
+    # 2026.10.1 parava de receber mensagens no NOWEB, devlikeapro/waha#2346).
+    # Bumpar faz parte do release, junto com `imagem_waha_padrao_para_arquitetura`
+    # (hostgator-setup-kit/_common.sh), que leva quem já instalou junto.
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.11.1}
+    # `missing`, como toda tag fixa de terceiro (docs/doctrine/packaging.md,
+    # invariante 5): o pin novo de um release não está no disco e desce; o que já
+    # está, não é perguntado de novo. É também o que deixa a atualização passar
+    # com uma imagem do WAHA feita na própria VPS (`WAHA_IMAGE=waha-local:…`, sem
+    # registro): sem a chave, o `docker compose pull` tentava buscá-la num
+    # registro onde ela não existe e falhava em TODA atualização (#5580). Medido
+    # no Compose v5.5.1: "Skipped Image is already present locally", rc 0. Tag
+    # móvel (sem tag, `latest`) continua descendo a cada atualização: o pull do
+    # update.sh escolhe `always` para ela (`politica_de_pull_do_waha`, no
+    # _common.sh), sem tocar o `.env`.
+    pull_policy: ${WAHA_PULL_POLICY:-missing}
     restart: unless-stopped
     environment:
       # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este
@@ -293,12 +333,31 @@ services:
       # fazia cair no default WEBJS, engine com browser que trava/corrompe a sessão
       # quando o WhatsApp Web atualiza; NOWEB é websocket direto, estável e leve).
       WHATSAPP_DEFAULT_ENGINE: ${WHATSAPP_DEFAULT_ENGINE:-NOWEB}
+      # A tag pinada traz EMBUTIDA uma versão do WhatsApp Web, e o WhatsApp para
+      # de aceitar versões antigas sem aviso: em 30/11/2026 recusou a do
+      # 2026.7.2, a 2.3000.1043857760 (sessões NOWEB caindo com "Connection
+      # Failure"/405 client_too_old logo depois do "logging in", e nem sessão
+      # nova pedia QR). `auto-web` faz o WAHA buscar
+      # a versão atual do WhatsApp Web ao ligar; se a busca falhar, ele segue
+      # com a embutida, e nunca usa uma MENOR que ela. Pin é para o código do
+      # WAHA, não para o protocolo do WhatsApp. Só 2026.8.1+ entende `auto-web`.
+      # Uma versão fixa (`2.3000.x`) também vale; `_FORCE=true` a usa mesmo
+      # menor que a embutida.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
       # Sem isto o container volta e as sessões ficam STOPPED: o número continua
       # pareado em /app/.sessions, mas nada entra nem sai até alguém clicar
       # Reconectar. True retoma as que já existiam — não reloga, não pede QR.
       # Default do WAHA é False.
       WHATSAPP_RESTART_ALL_SESSIONS: "${WHATSAPP_RESTART_ALL_SESSIONS:-True}"
+      # Pasta e vida dos arquivos RECEBIDOS (#5614). O WAHA só lê WHATSAPP_FILES_*: sem as duas
+      # linhas ele gravava em /tmp/whatsapp-files do contêiner (o volume de /app/.media ficava
+      # vazio) e apagava cada arquivo em 180 s, menos que as tentativas do media-persist
+      # (2 + 4 + 8 + 16 min no backoff do drain): mídia de um lote virava waha_media_404.
+      # 3600 s cobre as tentativas com folga; o WAHA apaga sozinho depois.
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "3600"
     volumes:
       - waha-data:/app/.sessions          # sessões pareadas (QR) — perder = re-parear
       - waha-media:/app/.media
@@ -306,6 +365,11 @@ services:
     networks: [internal]
 
   redis:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # Teto de memória — 12 MiB de memory.peak MEDIDO (evidence/2026-10-07-
     # coolify-consumo/64-resumo-sem-swap.txt). Os dados são efêmeros e com TTL
     # (rate limit, debounce); 256m deixa mais de 20x de folga e só existe para
@@ -324,6 +388,11 @@ services:
     networks: [internal]
 
   srh:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # serverless-redis-http: fala o REST do Upstash sobre o redis normal, mantendo
     # o SDK @upstash/redis sem tocar código.
     #
@@ -352,6 +421,23 @@ services:
     networks: [internal]
 
   scheduler:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Sem capability nenhuma, MENOS a CAP_SETGID: este contêiner não é Node, é o
+    # crond do busybox rodando como root, e ele chama setgroups antes de CADA
+    # rotina. Sem a SETGID o crond segue vivo, o healthcheck (`pgrep crond`)
+    # segue verde e nenhuma rotina roda. Medido na imagem publicada, 140 s, as
+    # 14 rotinas de minuto em minuto: drop ALL → 0 execuções; drop ALL + SETGID
+    # → 28; drop ALL + SETUID → 0. A SETUID não é pedida: o crond já é root.
+    # `tests/shell/endurecimento-do-compose.test.sh` reprova o drop sem este add,
+    # e o add com qualquer coisa além da SETGID.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
     # Cron sem docker.sock: crond interno batendo curl na rede interna.
     # Resolução de 1 min — o menor passo que o crond tem, e o piso de latência
     # de tudo que depende de cron (a lista tem rotas de minuto em minuto).
@@ -439,6 +525,11 @@ services:
   # A API do WaCalls fica só na rede interna, alcançável pelo app e pelo worker.
   # `tests/unit/portas-do-compose.test.ts` reprova quem publicar porta aqui.
   wacalls:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     profiles: ["voz"]
     mem_limit: 256m
     cpus: ${WACALLS_CPUS:-0}
@@ -510,6 +601,11 @@ services:
   # é o da `20-alpine` = `20.20.1_alpine-3.24-e9d725f` (16/09), multi-arch
   # (amd64 + arm64). `pull_policy: missing` porque o digest é imutável.
   asterisk:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     profiles: ["telefonia"]
     mem_limit: 256m
     cpus: ${ASTERISK_CPUS:-0}
@@ -548,6 +644,17 @@ services:
   # nunca build-only (doutrina de packaging, invariante 1). `build:` fica ao
   # lado só como escape.
   voice-agent:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
+    # Serviço Node: não abre porta privilegiada nem precisa de capability alguma.
+    # `cap_drop: ALL` não tira nada que ele use. O caddy fica de fora porque
+    # precisa de NET_BIND_SERVICE para 80/443; o asterisk, porque não foi medido
+    # com o drop.
+    cap_drop:
+      - ALL
     profiles: ["telefonia"]
     mem_limit: 512m
     cpus: ${VOICE_AGENT_CPUS:-0}
@@ -581,6 +688,11 @@ services:
     networks: [internal]
 
   caddy:
+    # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
+    # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
+    # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
+    security_opt:
+      - no-new-privileges:true
     # Teto de memória — sem medida no repositório; 512m é folgado para um
     # proxy reverso com TLS (o proxy do Coolify, Traefik, mediu 123 MiB de
     # memory.peak na mesma evidência do redis). Sobe pelo `.env`.

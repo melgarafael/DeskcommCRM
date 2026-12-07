@@ -43,7 +43,7 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 859, motivo: BASE },
+  "crm_find_free_slots": { tokens: 941, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -107,7 +107,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_ai_agents": { tokens: 115, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_version": { tokens: 294, motivo: EDITAR_ASSISTENTES },
   "crm_get_ai_agent_turn": { tokens: 265, motivo: EDITAR_ASSISTENTES },
-  "crm_save_ai_agent_draft": { tokens: 1019, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum; nunca montada no turno do agente" },
+  "crm_save_ai_agent_draft": { tokens: 1042, motivo: "editar assistentes: +478 com `configuracoes` (modelo, voz, ferramentas, passar para pessoa, dividir, imagens), +4 com o provedor aimlapi no enum, +23 com `agente_decide` no enum de `voz_quando` e a frase que diz ao modelo o que ele faz (#4228); nunca montada no turno do agente" },
   "crm_test_ai_agent_version": { tokens: 406, motivo: EDITAR_ASSISTENTES },
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
@@ -128,6 +128,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
   "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
+  "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
+  "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
   "crm_list_automation_runs": { tokens: 229, motivo: BASE },
   "crm_list_team_members": { tokens: 154, motivo: BASE },
@@ -137,7 +139,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo:
       "+6 da dica do argumento (o contact_id do item), devolvida quando o nome da ferramenta de retorno saiu da descrição: o Operador e o MCP externo dependem dela",
   },
-  "crm_list_available_attendants": { tokens: 179, motivo: BASE },
+  "crm_list_available_attendants": {
+    tokens: 187,
+    motivo:
+      "+4 do campo capacity_unlimited (#5601) e +4 do campo online_any_time (A29 parte 2): o agente e o MCP externo precisam saber que capacity não vale para quem está sem limite e que a jornada não vale para quem recebe a qualquer hora",
+  },
   "crm_list_human_cases": { tokens: 149, motivo: BASE },
   "crm_get_human_case": { tokens: 208, motivo: BASE },
   "crm_find_and_book_appointment": { tokens: 1155, motivo: BASE },
@@ -310,7 +316,20 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // concluir é `crm_update_task` com status), e +8 da descrição de `crm_delete_task`.
 // MEDIDO pelo próprio teste no head `fb76893fb4` + o conserto (2026-11-30), não
 // somado à mão: 48818.
-const TETO_TOTAL = 48818;
+// +228 e +362 das DUAS ferramentas de "mensagens do aparelho a ignorar" (`crm_get_`/`crm_set_ignored_device_messages`),
+// só de administrador. MEDIDO pelo próprio teste sobre a main de 2026-12-02 (`9de46c2c91`, que tinha 48818),
+// não somado à mão: 49408 = 48818 + 228 + 362.
+// +53 de `crm_find_free_slots` (#2889: cada horário passa a trazer `dia` completo, e `dia`/
+// `dias_a_frente` aceitam null do modelo). MEDIDO pelo próprio teste neste head: a soma sem
+// esta mudança media 49433 (o teto anterior, 49437, já estava 4 acima da medida), e 49486.
+// +23 de `agente_decide` no enum de `voz_quando` do rascunho (#4228). O campo `falar`
+// do `send_message` NÃO conta aqui: ele só entra no turno do agente em modo
+// `agente_decide` (`CAMPO_FALAR`, fora de `AGENT_TOOL_DEFS`). MEDIDO pelo próprio teste
+// na árvore do PR, não somado à mão: 49456 = 49433 (medido na main) + 23.
+// Os dois crescimentos convivem no merge da onda 3846: +53 do #2889 e +23 do #4228 sobre a
+// MESMA base (49433). MEDIDO pelo próprio teste na árvore mesclada (o total impresso na
+// falha do `TETO_TOTAL = 0` foi 49509), não somado à mão: 49509 = 49433 + 53 + 23.
+const TETO_TOTAL = 49509;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

@@ -30,6 +30,8 @@ import { type NextRequest } from "next/server";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import type { Actor } from "@/lib/api/handlers/types";
 import { fail } from "@/lib/api/wrappers";
+import { audit } from "@/lib/audit";
+import { registrarAtribuicaoDoModulo } from "@/lib/audit/atribuicao-do-modulo";
 import { autorizarModulo, MENSAGEM_DA_RECUSA_DO_MODULO } from "@/lib/auth/modulo-autorizado";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Role } from "@/lib/auth/types";
@@ -52,6 +54,68 @@ const METODOS_SEGUROS = new Set(["GET", "HEAD", "OPTIONS"]);
 const MENSAGEM_DO_CONTEXTO_INVALIDO =
   "O contexto da pessoa enviado pelo módulo não vale (vencido, de outra organização ou pessoa sem acesso).";
 const MENSAGEM_DE_SUPORTE = "Há um acompanhamento administrativo restrito nesta organização: o módulo só lê.";
+
+/**
+ * ESCOPOS DA PORTA que o token de MÓDULO não precisa carregar (Spec 33, F3).
+ *
+ * O token emitido por `fn_module_issue_token` nasce só com `mcp:read`, `role:viewer` e o ator —
+ * nunca com `mcp:write`. Para ele, o escopo exigido pela ROTA é atendido pela decisão de área e
+ * modo (declarado ∩ consentido, lida do banco na requisição), como a Spec 33 manda. A dispensa é
+ * só destes dois: `config:read`/`config:write` e os poderes separados de `lib/api/escopos-do-token.ts`
+ * (`contacts:write`, `conversations:write`, `messages:institutional`) continuam exigidos do token,
+ * e o módulo não tem nenhum deles.
+ */
+const ESCOPOS_ATENDIDOS_PELA_AREA: ReadonlySet<string> = new Set(["mcp:read", "mcp:write"]);
+
+/** O escopo da rota é atendido pela decisão de área e modo, e não pelos escopos do token? */
+export function escopoAtendidoPelaDecisaoDeArea(actor: Actor, scope: string): boolean {
+  return actor.type === "module" && ESCOPOS_ATENDIDOS_PELA_AREA.has(scope);
+}
+
+interface TentativaNegadaDoModulo {
+  requestId: string;
+  organizationId: string;
+  resource: string;
+  scope: string;
+  metodo: string;
+  caminho: string;
+  /** O código da recusa (`module_area_not_granted`, `forbidden_role`…): o MOTIVO, nunca um texto solto. */
+  motivo: string;
+  apiTokenId?: string;
+  /** `<publisher>/<name>` do módulo. */
+  modulo?: string;
+  /** A pessoa do JWT de contexto, quando o JWT já foi conferido. */
+  pessoaId?: string;
+}
+
+/**
+ * REGISTRO DA TENTATIVA RECUSADA (Spec 33). O módulo que escreve fora do consentido — ou que pede
+ * um poder separado que não tem — não é recusado em silêncio: a tentativa vai para o audit como
+ * `authz.denied`, com o TOKEN em `actor_api_token_id` e o módulo/pessoa em `metadata` (a mesma
+ * atribuição de `metadataDoModulo`). Não há PII do cliente aqui: só a porta, o método e o motivo.
+ *
+ * Fire-and-forget, como toda a casa: `audit()` engole a própria falha, então o audit fora do ar
+ * não troca o 403 por 500 nem deixa a escrita acontecer.
+ */
+export function registrarTentativaNegada(t: TentativaNegadaDoModulo): void {
+  void audit({
+    action: "authz.denied",
+    actorUserId: null,
+    actorApiTokenId: t.apiTokenId ?? null,
+    organizationId: t.organizationId,
+    resourceType: t.resource,
+    requestId: t.requestId,
+    metadata: {
+      via: "module",
+      motivo: t.motivo,
+      metodo: t.metodo.toUpperCase(),
+      porta: t.caminho,
+      escopo: t.scope,
+      ...(t.modulo ? { module: t.modulo } : {}),
+      ...(t.pessoaId ? { person_id: t.pessoaId } : {}),
+    },
+  });
+}
 
 export type AuthDual =
   | {
@@ -144,12 +208,34 @@ export async function resolveAuthDual(
       throw err;
     }
 
+    // Toda recusa de MÓDULO deixa rastro (Spec 33): a resposta nomeia o motivo e o audit grava a
+    // tentativa, com o token do módulo e a pessoa (quando o JWT já foi conferido). Nunca em silêncio.
+    const organizationIdDoToken = auth.organizationId;
+    const moduloSlug = auth.actor.type === "module" ? auth.actor.slug : undefined;
+
     // TOKEN DE MÓDULO (spec 33, F3): a área vem ANTES do papel e do escopo. Nada de módulo passa
     // sem que o pacote tenha declarado e a organização consentido a área desta porta, no modo
     // certo (declarado ∩ consentido, lido do banco agora). Sem porta conhecida, recusa.
     let papelDoBearer: Role = auth.role;
     let pessoaDoModulo: string | undefined;
     let contatoVisivel: boolean | undefined;
+    const recusarModulo = (codigo: string, mensagem: string): AuthDual => {
+      if (auth!.actor.type === "module") {
+        registrarTentativaNegada({
+          requestId,
+          organizationId: organizationIdDoToken,
+          resource,
+          scope,
+          metodo: req.method,
+          caminho: req.nextUrl.pathname,
+          motivo: codigo,
+          apiTokenId: auth!.apiTokenId,
+          modulo: moduloSlug,
+          pessoaId: pessoaDoModulo,
+        });
+      }
+      return { ok: false, response: fail(codigo, mensagem, 403, { requestId }) };
+    };
     if (auth.actor.type === "module") {
       const decisao = await autorizarModulo({
         organizationId: auth.organizationId,
@@ -159,12 +245,7 @@ export async function resolveAuthDual(
         caminho: req.nextUrl.pathname,
       });
       if (!decisao.ok) {
-        return {
-          ok: false,
-          response: fail(decisao.codigo, MENSAGEM_DA_RECUSA_DO_MODULO[decisao.codigo], 403, {
-            requestId,
-          }),
-        };
+        return recusarModulo(decisao.codigo, MENSAGEM_DA_RECUSA_DO_MODULO[decisao.codigo]);
       }
 
       contatoVisivel = decisao.contatoVisivel;
@@ -186,12 +267,7 @@ export async function resolveAuthDual(
           );
         }
         if (!jwt.ok || !papelDaPessoa) {
-          return {
-            ok: false,
-            response: fail("module_context_invalid", MENSAGEM_DO_CONTEXTO_INVALIDO, 403, {
-              requestId,
-            }),
-          };
+          return recusarModulo("module_context_invalid", MENSAGEM_DO_CONTEXTO_INVALIDO);
         }
         pessoaDoModulo = jwt.pessoaId;
       }
@@ -201,35 +277,42 @@ export async function resolveAuthDual(
       if (!METODOS_SEGUROS.has(req.method.toUpperCase())) {
         const permitida = await supportCallbackWriteAllowed(auth.organizationId, pessoaDoModulo);
         if (!permitida) {
-          return {
-            ok: false,
-            response: fail("forbidden", MENSAGEM_DE_SUPORTE, 403, { requestId }),
-          };
+          return recusarModulo("forbidden", MENSAGEM_DE_SUPORTE);
         }
       }
     }
 
     try {
-      ensureScope(auth.scopes, scope);
+      // Spec 33: para o token de MÓDULO, `mcp:read`/`mcp:write` são atendidos pela decisão de área
+      // e modo (já feita acima, lida do banco nesta requisição). O token real nasce só com
+      // `mcp:read`, então exigir `mcp:write` do token fechava TODA escrita consentida em
+      // `forbidden_role`. Os demais escopos seguem exigidos do token, sem exceção.
+      if (!escopoAtendidoPelaDecisaoDeArea(auth.actor, scope)) ensureScope(auth.scopes, scope);
       ensureRole(papelDoBearer, tokenRole ?? role);
     } catch (err) {
       if (err instanceof McpAuthError) {
-        return {
-          ok: false,
-          response: fail("forbidden_role", err.message, err.httpStatus, { requestId }),
-        };
+        return recusarModulo("forbidden_role", err.message);
       }
       throw err;
+    }
+
+    // CERCA (#5306): a escrita de módulo — a única identidade que atravessa dezenas de rotas —
+    // deixa aqui a atribuição (token, módulo e pessoa do JWT) para o audit da MESMA requisição.
+    // Assim a rota que não espalha `metadataDoModulo` também grava quem agiu, e a cerca em
+    // `lib/audit/cerca-de-metadata-do-modulo-nas-rotas.test.ts` varre as portas reais.
+    const ator =
+      auth.actor.type === "module" && pessoaDoModulo
+        ? { ...auth.actor, pessoaId: pessoaDoModulo }
+        : auth.actor;
+    if (ator.type === "module" && !METODOS_SEGUROS.has(req.method.toUpperCase())) {
+      registrarAtribuicaoDoModulo(requestId, ator);
     }
 
     // organization_id vem do TOKEN (fonte confiável), nunca do cliente.
     return {
       ok: true,
       organizationId: auth.organizationId,
-      actor:
-        auth.actor.type === "module" && pessoaDoModulo
-          ? { ...auth.actor, pessoaId: pessoaDoModulo }
-          : auth.actor,
+      actor: ator,
       supabase: createAdminClient(),
       via: "token",
       scopes: auth.scopes,

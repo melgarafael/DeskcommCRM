@@ -44,6 +44,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import { normalizarVoiceId, problemaNoVoiceId } from "@/lib/ai/voz/voice-id";
 
@@ -281,6 +282,82 @@ function semAposentados(modelos: Modelo[], provider: string, salvo: string | nul
   return modelos.filter((m) => !modeloAposentadoNoProvedor(m.model_id) || m.model_id === salvo);
 }
 
+/**
+ * "Este modelo enxerga imagens" — o interruptor do provedor PERSONALIZADO.
+ *
+ * O motor trata `custom` como roteador e não adivinha capacidade pelo nome do
+ * modelo (`capabilities.ts`); quem decide é a marca que o operador dá — e ela
+ * é POR ORGANIZAÇÃO (`settings.llm.vision_models`, #5523): o endpoint de um
+ * gateway próprio é de cada empresa, não do catálogo da instalação. Até aqui
+ * não havia onde gravar essa marca pela tela — só o ajuste à mão no banco.
+ * Sem ela, toda foto do cliente vira "[o cliente enviou uma mídia que não
+ * consegui interpretar]".
+ *
+ * O estado vem do GET (que passa `supports_vision` pela MESMA régua do motor
+ * e lista os modelos do gateway desta empresa): depois do POST a lista é
+ * revalidada, e o interruptor mostra o que ficou gravado — não o clique
+ * otimista.
+ */
+function ControleDeImagemDoModelo({
+  modelId,
+  dados,
+  aoSalvar,
+  testId,
+}: {
+  modelId: string;
+  dados: Dados;
+  aoSalvar: () => Promise<void>;
+  testId: string;
+}) {
+  const t = useT();
+  const [salvando, setSalvando] = useState(false);
+  const modelo = dados.modelos.find((m) => m.provider === "custom" && m.model_id === modelId);
+  const enxerga = modelo?.supports_vision === true;
+
+  async function alternar(valor: boolean) {
+    setSalvando(true);
+    try {
+      const res = await fetch("/api/v1/ai/providers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider: "custom", model_id: modelId, supports_vision: valor }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.error?.message ? t(json.error.message) : t("não consegui salvar"));
+        return;
+      }
+      toast.success(
+        valor ? t("Agora este modelo enxerga imagens.") : t("Este modelo não enxerga imagens."),
+      );
+      await aoSalvar();
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div data-testid={testId}>
+      <div className="flex items-center gap-2">
+        <Switch
+          id={`${testId}-interruptor`}
+          checked={enxerga}
+          disabled={salvando || !dados.podeEditar}
+          onCheckedChange={(valor) => void alternar(valor)}
+        />
+        <Label htmlFor={`${testId}-interruptor`} className="text-xs">
+          {t("Este modelo enxerga imagens")}
+        </Label>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {t(
+          "Marque só se o seu endpoint aceita imagens neste modelo. Desmarcado, fotos e comprovantes que o cliente enviar não são lidos.",
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** O que o grupo usa hoje, sem obrigar a abrir ponto a ponto. */
 function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Promise<void> }) {
   const t = useT();
@@ -434,6 +511,17 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           </Button>
         )}
       </div>
+
+      {provider === "custom" && modelId.trim() !== "" && (
+        <div className="mt-3">
+          <ControleDeImagemDoModelo
+            modelId={modelId}
+            dados={dados}
+            aoSalvar={aoSalvar}
+            testId="visao-padrao"
+          />
+        </div>
+      )}
 
       {provedorEscolhido && <OndeOTextoEProcessado provedor={provedorEscolhido} className="mt-3" />}
 
@@ -1069,6 +1157,17 @@ function CartaoDoPonto({
                   "Deixe em branco para usar o endereço oficial do provedor. Use isto para apontar para um gateway compatível com a API da OpenAI. Um endereço na rede do servidor só funciona se quem administra a instalação o tiver liberado em Administração › Destinos internos — e, mesmo liberado, ele não vale para o endereço que esta empresa escolhe aqui.",
                 )}
               </p>
+            </div>
+          )}
+
+          {provider === "custom" && modelId.trim() !== "" && (
+            <div className="sm:col-span-3">
+              <ControleDeImagemDoModelo
+                modelId={modelId}
+                dados={dados}
+                aoSalvar={aoSalvar}
+                testId={`visao-${ponto.id}`}
+              />
             </div>
           )}
 

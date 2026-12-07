@@ -285,16 +285,41 @@ describe("Inbox depois de reassinar as participações (#4508)", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("mantém o editor na navegação normal entre conversas da lista", async () => {
+  // O texto digitado para um contato NÃO pode seguir no campo do próximo: era
+  // assim antes (o mesmo editor ficava montado), e um Enter distraído mandava a
+  // mensagem para a pessoa errada. Agora o rascunho fica na conversa, como no
+  // WhatsApp, também na navegação comum, sem rodada de reconexão.
+  it("na navegação normal, o campo do outro contato abre vazio e o rascunho volta para onde foi digitado", async () => {
     montar();
     await abrirDaLista();
-    const campo = screen.getByRole("textbox", { name: "Resposta" });
-    fireEvent.change(campo, { target: { value: "Rascunho aberto" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Resposta" }), { target: { value: "Rascunho de A" } });
     fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
     expect(await screen.findByRole("heading", { name: "Outra conversa" })).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "Resposta" })).toBe(campo);
+    const campoB = screen.getByRole("textbox", { name: "Resposta" });
+    expect(campoB).toHaveValue("");
+    fireEvent.change(campoB, { target: { value: "Rascunho de B" } });
     fireEvent.click(screen.getByRole("button", { name: "Abrir Nome da lista antiga" }));
-    expect(campo).toHaveValue("Rascunho aberto");
+    await screen.findByRole("heading", { name: "Nome da lista antiga" });
+    expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("Rascunho de A");
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
+    await screen.findByRole("heading", { name: "Outra conversa" });
+    expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("Rascunho de B");
+  });
+
+  it("rascunho apagado à mão não volta ao reabrir a conversa", async () => {
+    montar();
+    await abrirDaLista();
+    fireEvent.change(screen.getByRole("textbox", { name: "Resposta" }), { target: { value: "Texto provisório" } });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
+    await screen.findByRole("heading", { name: "Outra conversa" });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Nome da lista antiga" }));
+    await screen.findByRole("heading", { name: "Nome da lista antiga" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Resposta" }), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Outra conversa" }));
+    await screen.findByRole("heading", { name: "Outra conversa" });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Nome da lista antiga" }));
+    await screen.findByRole("heading", { name: "Nome da lista antiga" });
+    expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("");
   });
 
 
@@ -323,4 +348,36 @@ describe("Inbox depois de reassinar as participações (#4508)", () => {
     expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("Rascunho de B");
   });
 
+});
+
+/**
+ * O GESTO DO SISTEMA DEVOLVE A LISTA SEM ESPERAR O ROTEADOR (#5619).
+ *
+ * `idNaUrl` sai de `useSearchParams()`, e o Next só aplica a troca de URL do
+ * `popstate` depois do RSC da rota — numa máquina carregada o e2e
+ * `atender-pelo-celular` A-5 viu a conversa seguir aberta (`hidden`,
+ * `aria-current="true"`) até o servidor responder. O `location` já está certo no
+ * gesto, e é ele que o Inbox passa a ler.
+ *
+ * Aqui o roteador é o dublê de `next/navigation`, que NÃO re-renderiza sozinho:
+ * quem fecha a conversa neste teste é o ouvinte de `popstate` lendo a barra de
+ * endereço. Sem ele a tela fica na conversa para sempre — é a medida do defeito.
+ */
+describe("gesto de voltar do sistema", () => {
+  it("fecha a conversa pelo location do navegador, sem o roteador processar a volta", async () => {
+    window.history.pushState(null, "", `/app/inbox?filter=all&id=${id}`);
+    montar();
+    expect(await screen.findByRole("heading", { name: "Nome da lista antiga" })).toBeVisible();
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Nome da lista antiga" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Abrir Nome da lista antiga" })).toBeVisible();
+    expect(window.location.search).not.toContain("id=");
+  });
 });

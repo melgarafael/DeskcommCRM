@@ -148,7 +148,14 @@ export function parseStageSuggestion(text: string): LeadStage | null {
 export async function classifyStage(
   db: pg.Pool,
   cfg: LlmEdgeConfig,
-  ids: { tenantId: string; leadId: string | null; jobId?: string },
+  ids: {
+    tenantId: string;
+    leadId: string | null;
+    jobId?: string;
+    /** Dono e elo com `ai_agent_runs` herdados do turno (#4664). */
+    agentId?: string | null;
+    previewRunId?: string | null;
+  },
   args: {
     context: LeadContext;
     currentStage: LeadStage;
@@ -168,6 +175,10 @@ export async function classifyStage(
         tenantId: ids.tenantId,
         leadId: ids.leadId,
         ...(ids.jobId !== undefined ? { jobId: ids.jobId } : {}),
+        // Sem estes dois, a chamada do classificador na prévia nasce órfã: não
+        // aparece na aba do agente nem entra na soma do run (#4664).
+        agentId: ids.agentId ?? null,
+        previewRunId: ids.previewRunId ?? null,
         purpose: 'stage_classifier',
         // Uma palavra não precisa de raciocínio, e o cliente espera por ele: este
         // classificador roda ANTES da resposta. Medido em 60 turnos reais

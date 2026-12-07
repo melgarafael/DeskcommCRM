@@ -61,13 +61,13 @@ import {
   type FormatoDoFeed,
   lerFeed,
   planejarRodada,
-  type ProdutoDoCatalogo,
   type PlanoDaRodada,
   resumoDoPlano,
 } from "@/lib/catalogo/feed";
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -113,9 +113,6 @@ const corpoSchema = z
     { message: "Envie `url`, `conteudo` ou `itens` — e só um deles." },
   );
 
-/** Os produtos que já existem na organização, no formato que o plano compara. */
-const COLUNAS_DA_COMPARACAO = "id,id_externo,nome,descricao,preco_cents,fotos,quantidade,ativo";
-
 export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const admin = createAdminClient();
@@ -159,6 +156,8 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // ─── O TEXTO do feed ──────────────────────────────────────────────────────
   let registros: Record<string, unknown>[];
+  /** O formato que o TEXTO tinha — lista inline não vem de feed nenhum. */
+  let formatoLido: FormatoDoFeed | undefined;
   if (corpo.itens) {
     registros = corpo.itens;
   } else {
@@ -176,29 +175,24 @@ export async function POST(req: NextRequest): Promise<Response> {
       return fail("validation_failed", leitura.motivo, 422, { requestId, details: { feed: [leitura.motivo] } });
     }
     registros = leitura.registros;
+    formatoLido = leitura.formato;
   }
 
   const supabase = await createClient();
 
-  // A organização é a do COOKIE (acima). Este `select` é por ela e só por ela.
-  const { data: lidos, error: erroLeitura } = await supabase
-    .from("catalog_products")
-    .select(COLUNAS_DA_COMPARACAO)
-    .eq("organization_id", orgId);
-  if (erroLeitura) {
+  const leitura = await lerProdutosDoFeed(supabase, orgId);
+  if (!leitura.ok) {
     return fail("internal_error", t("Erro ao ler o catálogo."), 500, { requestId });
   }
 
-  // `id_externo` nulo é produto que não veio de feed (manual, planilha): fica
-  // fora da comparação de propósito — a rodada não desativa o que não é dela.
-  const existentes = ((lidos ?? []) as unknown as ProdutoDoCatalogo[]).filter(
-    (produto) => produto.id_externo !== null,
-  );
+  const moeda = await moedaDaOrganizacao(supabase, orgId);
 
   const plano: PlanoDaRodada = planejarRodada(registros, {
-    existentes,
+    existentes: leitura.produtos,
     mapeamento: corpo.mapeamento,
     t,
+    formato: formatoLido,
+    moeda,
   });
   const resumo = resumoDoPlano(plano);
 
@@ -225,8 +219,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (plano.recusa) {
     return fail("validation_failed", plano.recusa, 422, { requestId, details: { feed: [plano.recusa] } });
   }
-
-  const moeda = await moedaDaOrganizacao(supabase, orgId);
 
   /**
    * O banco da aplicação. Cada método devolve `null` quando deu certo: o

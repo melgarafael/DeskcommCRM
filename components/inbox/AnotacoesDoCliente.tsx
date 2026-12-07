@@ -54,6 +54,15 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
 
   const anotacao = lerDiagnostico(data?.data?.custom_fields).observacoes ?? "";
 
+  /*
+   * O contato ANONIMIZADO não aceita escrita — o `PATCH` devolve 403 e o
+   * `custom_fields` dele já foi zerado pelo gatilho da LGPD. Oferecer lápis aí
+   * seria um botão que só sabe falhar; a leitura continua, dizendo o que há
+   * (nada). Quem chama só responde por papel e suporte: a anonimização é dado
+   * da FICHA, e é este componente quem a lê.
+   */
+  const podeEscrever = podeEditar && data?.data?.is_anonymized !== true;
+
   function abrir() {
     setTexto(anotacao);
     setEditando(true);
@@ -91,7 +100,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
     <section data-testid="inbox-anotacoes" className="min-w-0">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-text">{t("Anotações do cliente")}</h3>
-        {podeEditar && !editando && anotacao && (
+        {podeEscrever && !editando && anotacao && (
           <button
             type="button"
             onClick={abrir}
@@ -141,7 +150,7 @@ export function AnotacoesDoCliente({ contactId, usuarioId, podeEditar }: Props) 
         >
           {anotacao}
         </p>
-      ) : podeEditar ? (
+      ) : podeEscrever ? (
         <Button
           size="sm"
           variant="outline"

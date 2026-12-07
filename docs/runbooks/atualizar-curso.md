@@ -277,3 +277,48 @@ por si só. Não avance o recibo em captura parcial, preview não publicado ou t
 Na entrega, diferencie fonte revisada, imagens recapturadas, imagens reutilizadas com prova e
 publicação observada. Informe links dos PRs/site e qualquer impedimento concreto. Não declare
 um número de aulas/fotos memorizado: conte os manifestos e arquivos desta rodada.
+
+## 6. Publicar uma variante white-label
+
+Revendedor que entrega o curso ao cliente final precisa de uma versão sem a marca do produto.
+A montagem aceita uma configuração explícita de marca em `CURSO_MARCA`; sem ela, o documento
+sai byte a byte igual ao curso padrão.
+
+`marca.json` (todos os campos são obrigatórios, exceto `logo` e `base`):
+
+```json
+{
+  "nome": "Acme Academy",
+  "logo": "marca/logo.svg",
+  "cor": "#0a5c36",
+  "titulo": "Curso Acme Academy",
+  "descricao": "Curso em imagens da Acme Academy: cada tela com fotos reais.",
+  "base": "/curso/"
+}
+```
+
+- `logo` é caminho **relativo** em `marca/` com `.svg`, `.png` ou `.webp`. O arquivo precisa
+  existir em `curso/site/marca/` (pasta ignorada pelo git: a logo do revendedor não entra no
+  repositório); ele é copiado para o pacote. URL, caminho absoluto e `..` são
+  recusados — a montagem não busca asset externo.
+- `cor` é hexadecimal `#rrggbb` e entra depois do CSS do curso, vencendo a cascata (inclusive o
+  bloco de modo escuro).
+- `base` segue a regra de `CURSO_BASE`: vazio (raiz do domínio) ou caminho que começa e termina
+  com `/`. `CURSO_BASE` continua tendo precedência quando as duas variáveis existem.
+- Campo desconhecido, texto com `<`, `>`, `&`, aspas, `\` ou quebra de linha e formato inválido
+  abortam a montagem antes de qualquer escrita.
+
+Gere o pacote estático num diretório próprio e publique-o onde o revendedor hospeda:
+
+```bash
+CURSO_MARCA=./marca.json CURSO_SAIDA=./saida-acme pnpm exec tsx curso/montar.ts
+```
+
+O `index.html` gerado troca título, nome no cabeçalho, descrição pública, cor principal e o
+título dinâmico das páginas internas; nenhuma ocorrência de "DeskComm"/"Deskcomm" sobrevive no
+HTML. A logo é copiada para `saida-acme/marca/`, e as fotos continuam em `capturas/`, com o
+prefixo de `base` quando configurado. Confira o pacote em desktop e celular antes de publicar.
+
+**Fora do escopo desta variante:** as capturas são fotos de uma instalação real, então a marca
+dentro das imagens continua sendo a da instalação fotografada. Uma variante que também troque a
+marca nas fotos exige recapturar com a instalação já personalizada, como no passo 3.

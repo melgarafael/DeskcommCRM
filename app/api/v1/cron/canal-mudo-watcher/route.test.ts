@@ -244,6 +244,36 @@ describe("canal-mudo-watcher", () => {
     ]);
   });
 
+  // #4909, saída 1: o CORPO é onde está a instrução — se ele diz "este canal",
+  // com dois canais o operador mexe no principal (que responde normalmente) e o
+  // aviso continua sem efeito. O nome vem da mesma consulta que o título usa.
+  it("o corpo nomeia o canal, e cai na frase de antes quando não há nome", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin(
+        [
+          canalMudo({ display_name: "instagram · loja", phone_number: null }),
+          canalMudo({
+            id: "55555555-5555-4555-8555-555555555555",
+            display_name: null,
+            phone_number: null,
+          }),
+        ],
+        [],
+        cap,
+      ) as never,
+    );
+
+    await GET(req());
+
+    const corpos = cap.avisos.map((a) => a.body);
+    expect(corpos[0]).toContain(
+      "O canal «instagram · loja» está em modo de teste e não tem nenhum número autorizado",
+    );
+    expect(corpos[0]).toContain("Em Conexões, autorize os números de teste ou abra o canal ao público.");
+    expect(corpos[1]).toContain("Este canal está em modo de teste e não tem nenhum número autorizado");
+  });
+
   it("canal de Instagram fala em contas de teste, não em números", async () => {
     const social = {
       metadata: { ai_gate: "allowlist", social_platform: "instagram", ai_test_phone_numbers: [] },

@@ -44,6 +44,13 @@ vi.mock("@/lib/agenda/consulta", async (importOriginal) => {
 const { alterarAgendamentoHandler, marcarAgendamentoHandler } = await import("./_handler");
 
 const ORG = "aaaaaaaa-0000-4000-8000-00000000000a";
+const SETOR_CENTRAL = "55555555-0000-4000-8000-000000000055";
+const SETOR_VENDAS = "66666666-0000-4000-8000-000000000066";
+
+/** O corpo que `fn_regra_dos_colegas_na_agenda` devolve nas duas posições antigas. */
+function regraDe(ligada: boolean | undefined) {
+  return { modo: ligada === false ? ("ninguem" as const) : ("todos" as const), setores: [], setor: null };
+}
 const USUARIO = "cccccccc-0000-4000-8000-00000000000c";
 const PRINCIPAL = "dddddddd-0000-4000-8000-00000000000d";
 const COMPROMISSO = "22222222-0000-4000-8000-000000000022";
@@ -64,6 +71,11 @@ interface Estado {
   linhaSalva?: Record<string, unknown>;
   /** O que `fn_colegas_podem_mexer_na_agenda` devolve (ausente = ligada). */
   chaveDosColegas?: boolean;
+  /**
+   * A regra completa (#5304). Ausente = a posição derivada de `chaveDosColegas`,
+   * que é como os casos das duas posições antigas continuam valendo.
+   */
+  regra?: { modo: "todos" | "ninguem" | "setores"; setores: string[]; setor: string | null };
 }
 
 let estado: Estado;
@@ -124,7 +136,7 @@ function supabaseFake(): SupabaseClient {
     from: (tabela: string) => cadeia(tabela),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       chamadasRpc.push({ fn, args });
-      if (fn === "fn_colegas_podem_mexer_na_agenda") return { data: estado.chaveDosColegas ?? true, error: null };
+      if (fn === "fn_regra_dos_colegas_na_agenda") return { data: estado.regra ?? regraDe(estado.chaveDosColegas), error: null };
       if (estado.erroRpc) return { data: null, error: estado.erroRpc };
       const patch = (args.p_patch ?? {}) as Record<string, unknown>;
       return {
@@ -230,6 +242,7 @@ describe("criação sem serviço — o ramo depende de haver responsáveis", () 
   const chamadasRpcCriacao: Array<{ fn: string; args: Record<string, unknown> }> = [];
   let erroRpcCriacao: { message: string; code?: string; details?: string | null } | null = null;
   let chaveDosColegasCriacao = true;
+  let regraCriacao: Estado["regra"] | null = null;
 
   function supabaseCriacao(): SupabaseClient {
     const cadeia = (tabela: string) => {
@@ -286,7 +299,9 @@ describe("criação sem serviço — o ramo depende de haver responsáveis", () 
       }),
       rpc: async (fn: string, args: Record<string, unknown>) => {
         chamadasRpcCriacao.push({ fn, args });
-        if (fn === "fn_colegas_podem_mexer_na_agenda") return { data: chaveDosColegasCriacao, error: null };
+        if (fn === "fn_regra_dos_colegas_na_agenda") {
+          return { data: regraCriacao ?? regraDe(chaveDosColegasCriacao), error: null };
+        }
         if (fn !== "fn_appointment_insert_with_responsibles") return { data: [], error: null };
         if (erroRpcCriacao) return { data: null, error: erroRpcCriacao };
         return { data: { id: COMPROMISSO }, error: null };
@@ -301,6 +316,7 @@ describe("criação sem serviço — o ramo depende de haver responsáveis", () 
     chamadasRpcCriacao.length = 0;
     erroRpcCriacao = null;
     chaveDosColegasCriacao = true;
+    regraCriacao = null;
   });
 
   // #5280: o adicional ocupa a agenda do colega, então segue a opção do principal.
@@ -375,5 +391,89 @@ describe("PATCH de responsáveis — a opção de agenda dos colegas vale para o
     estado.chaveDosColegas = false;
     await alterarAgendamentoHandler(supabaseFake(), gerente, { id: COMPROMISSO, responsible_user_ids: [X] } as never);
     expect(chamadasRpc.filter((c) => c.fn === "fn_appointment_change")).toHaveLength(2);
+  });
+});
+
+/**
+ * A TERCEIRA POSIÇÃO (#5304): liberada só para os SETORES escolhidos.
+ *
+ * O que se prova aqui é o que a tela NÃO decide: a rota lê a regra e o setor de
+ * quem pede na mesma resposta do banco, e recusa quem está fora do setor mesmo
+ * que a tela mostre a opção "ligada". A régua pura está em
+ * `tests/unit/agenda-dos-colegas-por-setor.test.ts`; aqui ela é exercitada no
+ * caminho real da API (criação com um colega como responsável adicional).
+ */
+describe("opção POR SETOR (#5304) — quem está fora do setor não passa pela API", () => {
+  const entrada = { event_type_id: TIPO, starts_at: "2026-12-01T14:00:00.000Z", owner_user_id: PRINCIPAL };
+  // O atendente é o dono do compromisso; a recusa que se mede é a do ADICIONAL,
+  // que é o caminho que lê a opção em toda criação com colega (o mesmo da #5280).
+  const atendenteDono = { ...ctx, actor: { type: "user", id: PRINCIPAL, role: "agent" } } as unknown as HandlerCtx;
+
+  // O `supabaseCriacao` do describe anterior é local; este caso usa o mesmo
+  // dublê mínimo, com a regra por setor no lugar do booleano.
+  function comRegra(regra: NonNullable<Estado["regra"]>) {
+    const chamadas: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const cadeia = (tabela: string) => {
+      const c: Record<string, unknown> = {};
+      for (const m of ["eq", "neq", "in", "is", "or", "order", "limit", "not", "gt", "lt", "gte", "lte"]) c[m] = () => c;
+      c.select = () => c;
+      const resolve = async (): Promise<{ data: unknown; error: unknown }> => {
+        if (tabela === "calendar_event_types") {
+          return {
+            data: {
+              id: TIPO, name: "Consulta", is_active: true, duration_minutes: 60,
+              default_owner_user_id: null, requires_confirmation: false, location_kind: "none",
+              location_details: null, service_enabled: false, external_provider: null,
+            },
+            error: null,
+          };
+        }
+        if (tabela === "user_organizations") return { data: [{ user_id: X }, { user_id: Y }], error: null };
+        return { data: [], error: null };
+      };
+      c.maybeSingle = resolve;
+      c.single = resolve;
+      c.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => resolve().then(ok, ko);
+      return c;
+    };
+    const cliente = {
+      from: (tabela: string) => ({
+        ...cadeia(tabela),
+        insert: () => ({ select: () => ({ single: async () => ({ data: { id: COMPROMISSO, revision: 1, status: "confirmed", time_zone: "America/Sao_Paulo" }, error: null }) }) }),
+      }),
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        chamadas.push({ fn, args });
+        if (fn === "fn_regra_dos_colegas_na_agenda") return { data: regra, error: null };
+        if (fn !== "fn_appointment_insert_with_responsibles") return { data: [], error: null };
+        return { data: { id: COMPROMISSO }, error: null };
+      },
+    } as unknown as SupabaseClient;
+    return { cliente, chamadas };
+  }
+
+  it("atendente DENTRO do setor liberado inclui o colega: chega ao RPC de gravação", async () => {
+    const { cliente, chamadas } = comRegra({ modo: "setores", setores: [SETOR_CENTRAL], setor: SETOR_CENTRAL });
+    await marcarAgendamentoHandler(cliente, atendenteDono, { ...entrada, responsible_user_ids: [X] } as never).catch(() => null);
+    expect(chamadas.filter((c) => c.fn === "fn_appointment_insert_with_responsibles")).toHaveLength(1);
+  });
+
+  it("atendente FORA do setor liberado: 403 appointment_do_colega e NADA gravado", async () => {
+    const { cliente, chamadas } = comRegra({ modo: "setores", setores: [SETOR_CENTRAL], setor: SETOR_VENDAS });
+    const erro = await marcarAgendamentoHandler(cliente, atendenteDono, { ...entrada, responsible_user_ids: [X] } as never).catch((e) => e);
+    expect(erro).toBeInstanceOf(ApiError);
+    expect(erro).toMatchObject({ status: 403, code: "appointment_do_colega" });
+    expect(chamadas.filter((c) => c.fn === "fn_appointment_insert_with_responsibles")).toHaveLength(0);
+  });
+
+  it("atendente SEM setor nenhum também fica de fora — o lado conservador", async () => {
+    const { cliente } = comRegra({ modo: "setores", setores: [SETOR_CENTRAL], setor: null });
+    const erro = await marcarAgendamentoHandler(cliente, atendenteDono, { ...entrada, responsible_user_ids: [X] } as never).catch((e) => e);
+    expect(erro).toMatchObject({ status: 403, code: "appointment_do_colega" });
+  });
+
+  it("lista de setores VAZIA não vira passe livre", async () => {
+    const { cliente } = comRegra({ modo: "setores", setores: [], setor: SETOR_CENTRAL });
+    const erro = await marcarAgendamentoHandler(cliente, atendenteDono, { ...entrada, responsible_user_ids: [X] } as never).catch((e) => e);
+    expect(erro).toMatchObject({ status: 403, code: "appointment_do_colega" });
   });
 });
