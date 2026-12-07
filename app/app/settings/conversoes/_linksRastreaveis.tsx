@@ -45,6 +45,7 @@ export function LinksRastreaveis({
   const telefoneExemplo = useTelefoneExemplo();
   const router = useRouter();
   const [form, setForm] = useState<LinkInput>(initial);
+  const draftVersion = useRef(0);
   const [pending, start] = useTransition();
   const [site, setSite] = useState("");
   const [verification, setVerification] = useState("");
@@ -61,6 +62,12 @@ export function LinksRastreaveis({
     saved && origin
       ? `<script defer src="${escapeAttr(origin)}/rastreio/v1.js" data-link-id="${saved.id}" data-whatsapp="${saved.whatsapp_e164.replace(/\D/g, "")}" referrerpolicy="no-referrer"></script>`
       : "";
+  function openDraft(link: LinkInput) {
+    draftVersion.current += 1;
+    setForm(link);
+    setVerification("");
+    cleanup.current?.();
+  }
   async function copy(value: string) {
     if (await copyToClipboard(value)) toast.success(t("Copiado."));
     else toast.error(t("Não foi possível copiar — selecione e copie manualmente."));
@@ -161,11 +168,7 @@ export function LinksRastreaveis({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setForm(l);
-                        setVerification("");
-                        cleanup.current?.();
-                      }}
+                      onClick={() => openDraft(l)}
                     >
                       {t("Editar")}
                     </Button>
@@ -185,6 +188,7 @@ export function LinksRastreaveis({
         className="max-w-2xl space-y-4 rounded-md border p-4"
         onSubmit={(e) => {
           e.preventDefault();
+          const submittedDraft = draftVersion.current;
           start(async () => {
             try {
               const result = await salvarLinkRastreavel(form);
@@ -192,7 +196,11 @@ export function LinksRastreaveis({
                 toast.error(t(result.error));
                 return;
               }
-              setForm({ ...form, id: result.id });
+              // A new link needs its ID on the next save, but the user may
+              // have switched drafts or typed more while the request was pending.
+              if (!form.id && submittedDraft === draftVersion.current) {
+                setForm((current) => ({ ...current, id: result.id }));
+              }
               toast.success(t("Link salvo."));
               router.refresh();
             } catch {
@@ -286,11 +294,7 @@ export function LinksRastreaveis({
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              setForm(initial);
-              setVerification("");
-              cleanup.current?.();
-            }}
+            onClick={() => openDraft(initial)}
           >
             {t("Novo link")}
           </Button>
