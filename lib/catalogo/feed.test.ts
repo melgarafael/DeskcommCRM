@@ -337,7 +337,7 @@ describe("planejarFeed: XML padrão Google Merchant / Yampi", () => {
   </channel>
 </rss>`;
 
-    const resultado = planejarFeed({ conteudo: xml, formato: "xml", existentes: [] });
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", moeda: "BRL", existentes: [] });
 
     expect(resultado.ok).toBe(true);
     if (!resultado.ok) return;
@@ -379,7 +379,7 @@ describe("planejarFeed: XML padrão Google Merchant / Yampi", () => {
   </entry>
 </feed>`;
 
-    const resultado = planejarFeed({ conteudo: atom, formato: "xml", existentes: [] });
+    const resultado = planejarFeed({ conteudo: atom, formato: "xml", moeda: "BRL", existentes: [] });
 
     expect(resultado.ok).toBe(true);
     if (!resultado.ok) return;
@@ -395,18 +395,52 @@ describe("planejarFeed: XML padrão Google Merchant / Yampi", () => {
     const xxe = `<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "bar">]><rss><channel><item><g:id>1</g:id></item></channel></rss>`;
     const html = `<!DOCTYPE html><html><body>Erro 502</body></html>`;
 
-    expect(planejarFeed({ conteudo: xxe, formato: "xml", existentes: [] }).ok).toBe(false);
-    expect(planejarFeed({ conteudo: html, formato: "xml", existentes: [] }).ok).toBe(false);
+    expect(planejarFeed({ conteudo: xxe, formato: "xml", moeda: "BRL", existentes: [] }).ok).toBe(false);
+    expect(planejarFeed({ conteudo: html, formato: "xml", moeda: "BRL", existentes: [] }).ok).toBe(false);
   });
 
   it("recusa preço com texto arbitrário mesmo quando aceita moeda ISO", () => {
     const xml = `<rss><channel><item><g:id>1</g:id><g:title>Item</g:title><g:price>100.00 promo</g:price></item></channel></rss>`;
 
-    const resultado = planejarFeed({ conteudo: xml, formato: "xml", existentes: [] });
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", moeda: "BRL", existentes: [] });
 
     expect(resultado.ok).toBe(true);
     if (!resultado.ok) return;
     expect(resultado.plano.criar).toHaveLength(0);
     expect(resultado.plano.errosPorItem).toHaveLength(1);
+  });
+
+  const itemComPromocao = (janela: string) =>
+    `<rss><channel><item><g:id>P-1</g:id><g:title>Item</g:title><g:price>149.90 BRL</g:price>` +
+    `<g:sale_price>119.90 BRL</g:sale_price>${janela}</item></channel></rss>`;
+  const precoCom = (conteudo: string, agora = new Date("2026-12-07T12:00:00Z")) => {
+    const resultado = planejarFeed({ conteudo, formato: "xml", moeda: "BRL", agora, existentes: [] });
+    return resultado.ok ? resultado.plano.criar[0]?.preco_cents : undefined;
+  };
+
+  it("sale_price vale dentro da janela de sale_price_effective_date, e fora dela vale o price", () => {
+    const janela = "<g:sale_price_effective_date>2026-12-01T00:00-0300/2026-12-31T23:59-0300</g:sale_price_effective_date>";
+    expect(precoCom(itemComPromocao(janela))).toBe(11_990);
+    expect(precoCom(itemComPromocao(janela), new Date("2027-01-02T12:00:00Z"))).toBe(14_990);
+    expect(precoCom(itemComPromocao("<g:sale_price_effective_date>ontem</g:sale_price_effective_date>"))).toBe(14_990);
+    expect(precoCom(itemComPromocao(""))).toBe(11_990);
+  });
+
+  it("sale_price NÃO vale em feed JSON/CSV: a coluna que já existia não troca o preço na atualização", () => {
+    const json = JSON.stringify([{ id: "P-1", nome: "Item", preco: "149,90", sale_price: "119,90" }]);
+    const csv = "id;nome;preco;sale_price\nP-1;Item;149,90;119,90";
+    for (const [conteudo, formato] of [[json, "json"], [csv, "csv"]] as const) {
+      const resultado = planejarFeed({ conteudo, formato, moeda: "BRL", existentes: [] });
+      expect(resultado.ok && resultado.plano.criar[0]?.preco_cents).toBe(14_990);
+    }
+  });
+
+  it("preço com sigla só vale na moeda da organização", () => {
+    const xml = `<rss><channel><item><g:id>1</g:id><g:title>Item</g:title><g:price>29.90 USD</g:price></item></channel></rss>`;
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", moeda: "BRL", existentes: [] });
+
+    expect(resultado.ok && resultado.plano.criar).toEqual([]);
+    expect(resultado.ok && resultado.plano.errosPorItem).toHaveLength(1);
+    expect(precoCom(xml.replace("USD", "brl"))).toBe(2_990);
   });
 });

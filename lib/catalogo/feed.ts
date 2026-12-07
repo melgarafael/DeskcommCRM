@@ -374,18 +374,33 @@ const ENVELOPES = ["itens", "items", "produtos", "products", "data"];
  */
 /**
  * Preço do feed em centavos: aceita o formato padrão de `precoParaCentavos` e
- * também o padrão Google Merchant / Yampi com sigla ISO de moeda (`199.90 BRL`).
- * Falha fechado para qualquer outro texto.
+ * também o padrão Google Merchant / Yampi com sigla ISO de moeda (`199.90 BRL`)
+ * — só quando a sigla é a MOEDA DA ORGANIZAÇÃO. Descartar outra sigla gravaria
+ * `29.90 USD` como R$ 29,90 numa loja em reais. Falha fechado para o resto.
  */
-function precoDoFeed(entrada: string): number | null {
+function precoDoFeed(entrada: string, moeda: string | undefined): number | null {
   const direto = precoParaCentavos(entrada);
   if (direto !== null) return direto;
-  const semMoeda = entrada.replace(/^(?:[A-Z]{3}\s+)|(?:\s+[A-Z]{3})$/i, "").trim();
-  if (semMoeda === entrada.trim()) return null;
-  return precoParaCentavos(semMoeda);
+  const sigla = /^(?:([A-Z]{3})\s+(.+)|(.+?)\s+([A-Z]{3}))$/i.exec(entrada.trim());
+  if (!sigla || moeda === undefined) return null;
+  if ((sigla[1] ?? sigla[4]!).toUpperCase() !== moeda.toUpperCase()) return null;
+  return precoParaCentavos((sigla[2] ?? sigla[3]!).trim());
+}
+
+/**
+ * `g:sale_price_effective_date` ("início/fim", ISO-8601): a promoção só vale
+ * dentro da janela. Data ilegível é janela FECHADA — dizer ao cliente o preço
+ * de uma promoção que já acabou é pior que dizer o preço cheio.
+ */
+function promocaoVigente(janela: string, agora: Date): boolean {
+  if (janela === "") return true;
+  const pontas = janela.split("/").map((ponta) => Date.parse(ponta.trim().replace(/([+-]\d{2})(\d{2})$/, "$1:$2")));
+  if (pontas.length !== 2 || pontas.some((ponta) => Number.isNaN(ponta))) return false;
+  return pontas[0]! <= agora.getTime() && agora.getTime() < pontas[1]!;
 }
 
 const CHAVES_PRECO_PROMOCIONAL = new Set(["sale_price", "g_sale_price"]);
+const CHAVES_JANELA_DA_PROMOCAO = new Set(["sale_price_effective_date", "g_sale_price_effective_date"]);
 const CHAVES_FOTOS_ADICIONAIS = new Set(["additional_image_link", "g_additional_image_link"]);
 
 function urlsBrutas(valor: unknown): string[] {
@@ -453,6 +468,16 @@ interface OpcoesDoPlano {
   existentes: readonly ProdutoDoCatalogo[];
   mapeamento?: MapeamentoDoFeed;
   t?: Tradutor;
+  /**
+   * De que formato os registros vieram. O `sale_price` é vocabulário do Google
+   * Merchant e só vale no XML: num JSON/CSV que já existia, uma coluna com esse
+   * nome trocaria o preço do produto na atualização sem ninguém ter pedido.
+   */
+  formato?: FormatoDoFeed;
+  /** A moeda da organização: preço com sigla (`149.90 BRL`) só vale nela. */
+  moeda?: string;
+  /** O relógio da janela da promoção — o teste fixa; o resto usa o de agora. */
+  agora?: Date;
 }
 
 /**
@@ -488,13 +513,18 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     const registroObj = registro as Record<string, unknown>;
     const campos = new Map<CampoDoFeed, unknown>();
     let precoPromocional: string | null = null;
+    let janelaDaPromocao = "";
     const fotosAdicionais: string[] = [];
+    const promocaoDoMerchant = opcoes.formato === "xml" && mapeamento.preco === undefined;
 
     for (const [chave, valor] of Object.entries(registroObj)) {
       const chaveNorm = normalizarChave(chave);
-      if (mapeamento.preco === undefined && CHAVES_PRECO_PROMOCIONAL.has(chaveNorm)) {
+      if (promocaoDoMerchant && CHAVES_PRECO_PROMOCIONAL.has(chaveNorm)) {
         const promo = textoNormalizado(valor);
         if (promo !== "" && precoPromocional === null) precoPromocional = promo;
+      }
+      if (promocaoDoMerchant && CHAVES_JANELA_DA_PROMOCAO.has(chaveNorm) && janelaDaPromocao === "") {
+        janelaDaPromocao = textoNormalizado(valor);
       }
       if (mapeamento.fotos === undefined && CHAVES_FOTOS_ADICIONAIS.has(chaveNorm)) {
         fotosAdicionais.push(...urlsBrutas(valor));
@@ -531,8 +561,11 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     }
 
     const precoBruto = textoNormalizado(campos.get("preco"));
-    const precoPromoCents = precoPromocional !== null ? precoDoFeed(precoPromocional) : null;
-    const preco_cents = precoPromoCents ?? precoDoFeed(precoBruto);
+    const precoPromoCents =
+      precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date())
+        ? precoDoFeed(precoPromocional, opcoes.moeda)
+        : null;
+    const preco_cents = precoPromoCents ?? precoDoFeed(precoBruto, opcoes.moeda);
     if (preco_cents === null) {
       plano.errosPorItem.push({
         referencia: idExterno,
@@ -691,6 +724,9 @@ export function planejarFeed(
       existentes: entrada.existentes,
       mapeamento: entrada.mapeamento,
       t: entrada.t,
+      formato: leitura.formato,
+      moeda: entrada.moeda,
+      agora: entrada.agora,
     }),
   };
 }
