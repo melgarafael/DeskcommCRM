@@ -6275,6 +6275,7 @@
   "Não foi possível calcular o período pago. Atualize a assinatura e tente novamente.": "Ödenen dönem hesaplanamadı. Aboneliği güncelleyin ve tekrar deneyin.",
   "Não foi possível calcular o proporcional com os dados do período pago. Nenhuma troca será realizada.": "Oran, ödenen dönemin verileriyle hesaplanamadı. Hiçbir değişiklik yapılmayacak.",
   "Não foi possível cancelar a janela.": "Zaman aralığı iptal edilemedi.",
+  "Não foi possível atualizar as métricas da campanha.": "Kampanya metrikleri güncellenemedi.",
   "Não foi possível carregar a campanha.": "Kampanya yüklenemedi.",
   "Não foi possível carregar a integração Asaas.": "Asaas entegrasyonu yüklenemedi.",
   "Não foi possível carregar a proteção de envio desta conexão. Ela pode ter sido removida, ou esta lista está desatualizada.": "Bu bağlantının gönderim koruması yüklenemedi. Kaldırılmış olabilir veya bu liste güncel olmayabilir.",
