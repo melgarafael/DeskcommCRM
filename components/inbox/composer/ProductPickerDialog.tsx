@@ -71,8 +71,14 @@ export function ProductPickerDialog({
   const [atualizarNegocio, setAtualizarNegocio] = useState(false);
   const [modoValor, setModoValor] = useState<"somar" | "substituir">("somar");
 
-  function handleOpenChange(proximo: boolean) {
-    if (!proximo) {
+  // Zera pelo `open`, e não no `onOpenChange`: o pai fecha sem passar por ele
+  // (o onSuccess do envio no Composer), e o diálogo reabria com o produto e a
+  // caixa "Atualizar valor do negócio" marcados — um clique somava de novo.
+  // Ajuste no render, não em `useEffect` (`react-hooks/set-state-in-effect`).
+  const [abertoAntes, setAbertoAntes] = useState(open);
+  if (open !== abertoAntes) {
+    setAbertoAntes(open);
+    if (!open) {
       setBusca("");
       setDebounced("");
       setChaveCarregada(null);
@@ -81,7 +87,6 @@ export function ProductPickerDialog({
       setNegocioAberto(null);
       setAtualizarNegocio(false);
     }
-    onOpenChange(proximo);
   }
 
   useEffect(() => {
@@ -170,7 +175,7 @@ export function ProductPickerDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -354,7 +359,7 @@ export function ProductPickerDialog({
             onClick={() => {
               if (!mensagem) return;
               onInsertText(mensagem);
-              handleOpenChange(false);
+              onOpenChange(false);
             }}
           >
             {t("Inserir no campo")}

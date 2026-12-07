@@ -198,6 +198,34 @@ describe("ProductPickerDialog", () => {
     });
   });
 
+  it("fechado pelo pai (onSuccess do envio), reabre zerado: sem produto e sem a caixa marcada", async () => {
+    const props = {
+      onOpenChange: vi.fn(),
+      contactId: "contact-1",
+      onInsertText: vi.fn(),
+      onSendProduct: vi.fn(),
+    };
+    const { rerender } = render(<ProductPickerDialog open {...props} />);
+    await waitFor(() => expect(screen.getByText("Cartão de Visita")).toBeTruthy());
+    fireEvent.click(screen.getByText("Cartão de Visita"));
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeTruthy());
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+
+    // O Composer fecha com setProductPickerOpen(false): só a prop muda, o onOpenChange não roda.
+    rerender(<ProductPickerDialog open={false} {...props} />);
+    rerender(<ProductPickerDialog open {...props} />);
+    await waitFor(() => expect(screen.getByText("Cartão de Visita")).toBeTruthy());
+
+    expect(screen.getByRole("button", { name: /Cartão de Visita/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect((screen.getByRole("button", { name: "Enviar no chat" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByText("Cartão de Visita"));
+    await waitFor(() => expect(screen.getByRole("checkbox")).toBeTruthy());
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+  });
+
   it("não oferece atualizar negócio com venda registrada (valor_pelas_vendas)", async () => {
     responderCom({ ...negocioAberto, valor_pelas_vendas: true });
     const onSendProduct = await abrirComContatoESelecionar();
