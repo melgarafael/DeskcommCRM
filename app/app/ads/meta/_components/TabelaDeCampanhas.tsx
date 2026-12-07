@@ -336,45 +336,48 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
           />
           {t("Só ativas")}
         </label>
-        <label htmlFor="ordem-das-campanhas" className="text-sm text-muted-foreground">
-          {t("Ordenar por")}
-        </label>
-        <select
-          id="ordem-das-campanhas"
-          value={criterio}
-          onChange={(evento) => trocarCriterio(evento.target.value as CriterioDeOrdenacao)}
-          className="h-9 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
-        >
-          {/*
-            O rótulo diz o que a ordem SIGNIFICA para quem opera, não o nome do
-            campo: "mais recentes" é `created_time` desc, e ninguém abre a aba
-            pensando em `created_time`.
+        {/* Rótulo e seletor quebram juntos: no celular "Ordenar por" não fica na linha do "Só ativas". */}
+        <div className="flex shrink-0 items-center gap-2">
+          <label htmlFor="ordem-das-campanhas" className="text-sm text-muted-foreground">
+            {t("Ordenar por")}
+          </label>
+          <select
+            id="ordem-das-campanhas"
+            value={criterio}
+            onChange={(evento) => trocarCriterio(evento.target.value as CriterioDeOrdenacao)}
+            className="h-9 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+          >
+            {/*
+              O rótulo diz o que a ordem SIGNIFICA para quem opera, não o nome do
+              campo: "mais recentes" é `created_time` desc, e ninguém abre a aba
+              pensando em `created_time`.
 
-            As ordens estão em grupos porque o cabeçalho também ordena (#3911,
-            item 2): o seletor virou o lugar de ver TODAS as ordens disponíveis,
-            e onze opções soltas não se leem. As duas primeiras continuam sendo
-            as que a tela já oferecia desde o #3921.
-          */}
-          <optgroup label={t("Data de criação")}>
-            <option value="mais_recentes">{t("Mais recentes")}</option>
-            <option value="mais_antigas">{t("Mais antigas")}</option>
-          </optgroup>
-          <optgroup label={t("Data de início")}>
-            <option value="inicio_recente">{t("Início mais recente")}</option>
-            <option value="inicio_antiga">{t("Início mais antigo")}</option>
-          </optgroup>
-          <optgroup label={t("Métricas")}>
-            <option value="gasto_maior">{t("Maior gasto")}</option>
-            <option value="gasto_menor">{t("Menor gasto")}</option>
-            <option value="resultado_maior">{t("Mais resultados")}</option>
-            <option value="resultado_menor">{t("Menos resultados")}</option>
-            <option value="custo_menor">{t("Menor custo por resultado")}</option>
-            <option value="custo_maior">{t("Maior custo por resultado")}</option>
-          </optgroup>
-          <optgroup label={t("Status")}>
-            <option value="status">{t("Ativas primeiro")}</option>
-          </optgroup>
-        </select>
+              As ordens estão em grupos porque o cabeçalho também ordena (#3911,
+              item 2): o seletor virou o lugar de ver TODAS as ordens disponíveis,
+              e onze opções soltas não se leem. As duas primeiras continuam sendo
+              as que a tela já oferecia desde o #3921.
+            */}
+            <optgroup label={t("Data de criação")}>
+              <option value="mais_recentes">{t("Mais recentes")}</option>
+              <option value="mais_antigas">{t("Mais antigas")}</option>
+            </optgroup>
+            <optgroup label={t("Data de início")}>
+              <option value="inicio_recente">{t("Início mais recente")}</option>
+              <option value="inicio_antiga">{t("Início mais antigo")}</option>
+            </optgroup>
+            <optgroup label={t("Métricas")}>
+              <option value="gasto_maior">{t("Maior gasto")}</option>
+              <option value="gasto_menor">{t("Menor gasto")}</option>
+              <option value="resultado_maior">{t("Mais resultados")}</option>
+              <option value="resultado_menor">{t("Menos resultados")}</option>
+              <option value="custo_menor">{t("Menor custo por resultado")}</option>
+              <option value="custo_maior">{t("Maior custo por resultado")}</option>
+            </optgroup>
+            <optgroup label={t("Status")}>
+              <option value="status">{t("Ativas primeiro")}</option>
+            </optgroup>
+          </select>
+        </div>
       </div>
       {/*
         O scroll horizontal mora AQUI, num contêiner próprio — nunca no `<body>`.
