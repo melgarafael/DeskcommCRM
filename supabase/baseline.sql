@@ -97150,21 +97150,45 @@ execute function public.fn_conversation_apply_channel_sector();
 
 notify pgrst, 'reload schema';
 
--- ---- escopos de escrita fina na conexão OAuth do MCP (migration 5313) ----
--- manifest: Conexão OAuth do MCP pode receber `contacts:write` e `conversations:write` (#5313). As constraints de escopo das duas tabelas (`mcp_oauth_codigos_escopos_check` e `mcp_oauth_concessoes_escopos_check`) só admitiam `mcp:read`/`mcp:write`, então o insert do código com "Ler e alterar" marcado batia em `23514` e o consentimento respondia 500. O vocabulário passa a ser o de `ESCOPOS_CONHECIDOS` (`lib/mcp/oauth/config.ts`). Nada é concedido a mais: quem escolhe "Somente ler" continua `["mcp:read"]`. Espelho no baseline: bloco canônico das duas tabelas e apêndice no fim.
-alter table public.mcp_oauth_codigos
-  drop constraint if exists mcp_oauth_codigos_escopos_check;
+-- ---- escopos de escrita fina na conexão OAuth do MCP (migration 9668) ----
+-- manifest: Conexão OAuth do MCP pode receber `contacts:write` e `conversations:write` (#5313). As constraints de escopo das duas tabelas (`mcp_oauth_codigos_escopos_check` e `mcp_oauth_concessoes_escopos_check`) só admitiam `mcp:read`/`mcp:write`, então o insert do código com os escopos finos batia em `23514` e o consentimento respondia 500. O vocabulário passa a ser o de `ESCOPOS_CONHECIDOS` (`lib/mcp/oauth/config.ts`). Os escopos finos só são concedidos quando o admin marca, além de "Ler e alterar", a caixa à parte desmarcada de fábrica (doc de decisão 442, opção B); "Ler e alterar" sozinho continua `["mcp:read", "mcp:write"]` e "Somente ler", `["mcp:read"]`. Espelho no baseline: bloco canônico das duas tabelas e apêndice no fim.
+-- Troca das duas CHECKs num bloco DO: o update.sh reaplica este arquivo SEM
+-- ON_ERROR_STOP, e drop/add soltos podiam deixar a tabela sem guarda se o add
+-- falhasse. Aqui drop e add andam na mesma transação, e a troca só acontece
+-- quando a constraint ainda não conhece `conversations:write` (reaplicar não
+-- mexe em nada). Sem normalização de dados antes do add: o vocabulário novo
+-- CONTÉM o antigo, então toda linha que passava na CHECK velha passa na nova.
+-- Não cria função, então pode ficar depois da VARREDURA anon.
+do $x$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conrelid = 'public.mcp_oauth_codigos'::regclass
+       and conname = 'mcp_oauth_codigos_escopos_check'
+       and pg_get_constraintdef(oid) like '%conversations:write%'
+  ) then
+    alter table public.mcp_oauth_codigos
+      drop constraint if exists mcp_oauth_codigos_escopos_check;
+    alter table public.mcp_oauth_codigos
+      add constraint mcp_oauth_codigos_escopos_check
+      check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
+  end if;
 
-alter table public.mcp_oauth_codigos
-  add constraint mcp_oauth_codigos_escopos_check
-  check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
-
-alter table public.mcp_oauth_concessoes
-  drop constraint if exists mcp_oauth_concessoes_escopos_check;
-
-alter table public.mcp_oauth_concessoes
-  add constraint mcp_oauth_concessoes_escopos_check
-  check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
+  if not exists (
+    select 1
+      from pg_constraint
+     where conrelid = 'public.mcp_oauth_concessoes'::regclass
+       and conname = 'mcp_oauth_concessoes_escopos_check'
+       and pg_get_constraintdef(oid) like '%conversations:write%'
+  ) then
+    alter table public.mcp_oauth_concessoes
+      drop constraint if exists mcp_oauth_concessoes_escopos_check;
+    alter table public.mcp_oauth_concessoes
+      add constraint mcp_oauth_concessoes_escopos_check
+      check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
+  end if;
+end $x$;
 
 notify pgrst, 'reload schema';
 

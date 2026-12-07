@@ -29,10 +29,13 @@ export const ESCOPOS_MCP = ["mcp:read", "mcp:write"] as const;
  * `conversations:write`. Quem conecta Claude.ai ou ChatGPT não tem onde colar um
  * `dsk_…`, então não tinha como chegar a esses escopos: a única porta é esta.
  *
- * A elevação é EXPLÍCITA e VISÍVEL: entra só quando a pessoa marca "Ler e
- * alterar" na tela de consentimento (`/oauth/mcp/consentir`), que lista os dois
- * poderes em texto, e o `escopos` concedido vai para a auditoria. Sem a marcação
- * nada muda: a conexão continua `["mcp:read"]`/`["mcp:read", "mcp:write"]`.
+ * A elevação é EXPLÍCITA e VISÍVEL: entra só quando a pessoa, além de "Ler e
+ * alterar", marca a caixa à parte, desmarcada de fábrica, na tela de
+ * consentimento (`/oauth/mcp/consentir`), que descreve os dois poderes em texto
+ * (doc de decisão 442, opção B — o mesmo padrão da tela API Tokens, onde
+ * `contacts:write` também é uma escolha separada). O `escopos` concedido vai para
+ * a auditoria. Sem a caixa nada muda: a conexão continua
+ * `["mcp:read"]`/`["mcp:read", "mcp:write"]`.
  *
  * ⚠️ NÃO acrescente escopo aqui sem pedido de produto: cada linha desta lista é
  * um poder a mais numa conexão que dura até ser revogada. Os demais escopos de
@@ -111,16 +114,19 @@ export function escritaOferecida(pedidos: readonly EscopoMcp[]): boolean {
 /**
  * O QUE A CONEXÃO LEVA, decidido na tela de consentimento (#5313).
  *
- * "Ler e alterar" leva os QUATRO escopos: `mcp:read`, `mcp:write` e os dois
- * finos de escrita. Eles andam juntos de propósito — toda ferramenta de escrita
+ * "Somente ler" leva `mcp:read`. "Ler e alterar" leva `mcp:read` e `mcp:write`,
+ * como sempre levou. Os dois finos de escrita entram SÓ com a caixa à parte
+ * (`escritaDireta`), e sempre junto de `mcp:write`: toda ferramenta de escrita
  * exige `mcp:write` (`requiresScope`), então o escopo fino sozinho não abriria
  * ferramenta nenhuma; o que ele muda é o DESFECHO de duas delas (gravar a ficha
- * direto em vez de propor, e comandarem a conversa em vez de recusar).
+ * direto em vez de propor, e comandar a conversa em vez de recusar).
  *
- * "Somente ler" continua exatamente como hoje: `mcp:read`, e nada mais.
+ * `escritaDireta` com "Somente ler" não eleva nada aqui; a rota recusa essa
+ * combinação antes (400), para a tela nunca prometer o que não concede.
  */
-export function escoposConcedidos(acesso: AcessoDoConsentimento): EscopoMcp[] {
-  return acesso === "leitura_e_escrita" ? [...ESCOPOS_CONHECIDOS] : ["mcp:read"];
+export function escoposConcedidos(acesso: AcessoDoConsentimento, escritaDireta: boolean): EscopoMcp[] {
+  if (acesso === "leitura") return ["mcp:read"];
+  return escritaDireta ? [...ESCOPOS_CONHECIDOS] : [...ESCOPOS_MCP];
 }
 
 /** O recurso pedido (RFC 8707) é este MCP? Ausente vale: o recurso é implícito. */

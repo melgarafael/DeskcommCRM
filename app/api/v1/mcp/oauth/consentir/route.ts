@@ -93,14 +93,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (c.acesso === "leitura_e_escrita" && !escritaOferecida(pedidos)) {
     return fail("validation_failed", t("O aplicativo não pediu permissão para alterar dados."), 400, { requestId });
   }
+  if (c.escrita_direta && c.acesso !== "leitura_e_escrita") {
+    return fail("validation_failed", t("Gravar a ficha direto só vale junto de \"Ler e alterar\"."), 400, { requestId });
+  }
   /**
-   * A ELEVAÇÃO EXPLÍCITA (#5313). "Ler e alterar" leva `contacts:write` e
-   * `conversations:write` junto de `mcp:read`/`mcp:write`: é o que faz
-   * `crm_update_contact` GRAVAR a ficha em vez de propor, e
+   * A ELEVAÇÃO EXPLÍCITA (#5313). `contacts:write` e `conversations:write` só
+   * entram com a caixa à parte marcada (`escrita_direta`), além de "Ler e
+   * alterar": é o que faz `crm_update_contact` GRAVAR a ficha em vez de propor, e
    * `crm_close_conversation` (pausar/retomar/reabrir) EXECUTAR em vez de recusar.
-   * "Somente ler" continua `["mcp:read"]`, sem nada a mais.
+   * "Ler e alterar" sozinho continua `["mcp:read", "mcp:write"]`; "Somente ler",
+   * `["mcp:read"]`.
    */
-  const escopos = escoposConcedidos(c.acesso);
+  const escopos = escoposConcedidos(c.acesso, c.escrita_direta);
 
   const codigo = novoCodigo();
   const { error } = await admin.from("mcp_oauth_codigos").insert({

@@ -12,7 +12,8 @@ export const METODOS_DE_AUTENTICACAO = ["none", "client_secret_post", "client_se
 
 /**
  * `scopes_supported` anuncia os QUATRO escopos (#5313): os dois gerais e os dois
- * finos de escrita, que só são concedidos quando a pessoa marca "Ler e alterar".
+ * finos de escrita, que só são concedidos quando a pessoa marca, além de "Ler e
+ * alterar", a caixa à parte de gravar a ficha direto e comandar o atendimento.
  * Anunciar não concede — quem concede é o consentimento, e o cliente que pede
  * um escopo fino sem a marcação recebe menos, nunca mais.
  */

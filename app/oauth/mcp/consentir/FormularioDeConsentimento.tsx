@@ -33,6 +33,8 @@ export function FormularioDeConsentimento({
   const t = useT();
   const [organizacao, setOrganizacao] = useState(organizacoes[0]!.id);
   const [acesso, setAcesso] = useState<Acesso>(escritaOferecida ? "leitura_e_escrita" : "leitura");
+  // A caixa à parte (#5313, doc de decisão 442): desmarcada de fábrica, e só vale com "Ler e alterar".
+  const [escritaDireta, setEscritaDireta] = useState(false);
   const [enviando, setEnviando] = useState<"permitir" | "negar" | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -43,7 +45,7 @@ export function FormularioDeConsentimento({
       const resp = await fetch("/api/v1/mcp/oauth/consentir", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...pedido, organization_id: organizacao, acesso, decisao }),
+        body: JSON.stringify({ ...pedido, organization_id: organizacao, acesso, escrita_direta: escritaDireta, decisao }),
       });
       const corpo = (await resp.json().catch(() => null)) as
         | { data?: { redirect_to?: string }; error?: { message?: string } }
@@ -105,7 +107,10 @@ export function FormularioDeConsentimento({
             name="acesso"
             value="leitura"
             checked={acesso === "leitura"}
-            onChange={() => setAcesso("leitura")}
+            onChange={() => {
+              setAcesso("leitura");
+              setEscritaDireta(false);
+            }}
             className="mt-1"
           />
           <span>
@@ -114,6 +119,7 @@ export function FormularioDeConsentimento({
           </span>
         </label>
         {escritaOferecida ? (
+          <>
           <label className="flex items-start gap-2 text-sm">
             <input
               type="radio"
@@ -128,22 +134,35 @@ export function FormularioDeConsentimento({
               <span className="block text-muted-foreground">
                 {t("Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.")}
               </span>
-              {/*
-                A ELEVAÇÃO PRECISA APARECER (#5313): os dois escopos finos que
-                esta opção concede mudam o DESFECHO de duas ferramentas — a ficha
-                é gravada direto (não vira proposta) e a conversa pode ser
-                pausada, retomada, encerrada e reaberta. Escrito aqui porque a
-                pessoa tem de escolher sabendo; silencioso seria conceder poder
-                a mais sem dizer.
-              */}
-              <span className="block font-medium" data-testid="consentimento-escrita-nos-dados">
-                {t("Grava a ficha do cliente na hora, sem proposta para confirmar, e deixa pausar, retomar, encerrar e reabrir o atendimento das conversas.")}
-              </span>
               <span className="block font-medium" data-testid="consentimento-envio">
                 {t("E enviar mensagens de WhatsApp e materiais diretamente aos seus clientes, em nome da empresa.")}
               </span>
             </span>
           </label>
+          {/*
+            A ELEVAÇÃO PRECISA APARECER, E SER ESCOLHIDA (#5313): os dois escopos
+            finos mudam o DESFECHO de duas ferramentas — a ficha é gravada direto
+            (não vira proposta) e a conversa pode ser pausada, retomada, encerrada
+            e reaberta. Por isso é uma caixa à parte, desmarcada de fábrica: quem
+            só clica "Permitir" fica como antes.
+          */}
+          <label className={`ml-6 flex items-start gap-2 text-sm ${acesso === "leitura_e_escrita" ? "" : "opacity-60"}`}>
+            <input
+              type="checkbox"
+              data-testid="consentimento-escrita-direta"
+              checked={escritaDireta}
+              disabled={acesso !== "leitura_e_escrita"}
+              onChange={(e) => setEscritaDireta(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              <strong>{t("Também gravar a ficha direto e comandar o atendimento")}</strong>
+              <span className="block text-muted-foreground" data-testid="consentimento-escrita-nos-dados">
+                {t("Grava a ficha do cliente na hora, sem proposta para confirmar, e deixa pausar, retomar, encerrar e reabrir o atendimento das conversas.")}
+              </span>
+            </span>
+          </label>
+          </>
         ) : null}
       </fieldset>
 

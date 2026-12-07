@@ -64,15 +64,18 @@ describe("escopos e recurso", () => {
     expect(escritaOferecida(["conversations:write"])).toBe(true);
   });
 
-  it("o consentimento com 'Ler e alterar' leva os quatro escopos (#5313)", () => {
-    expect(escoposConcedidos("leitura_e_escrita")).toEqual([
+  it("os escopos finos só entram com a caixa à parte (#5313, doc 442 opção B)", () => {
+    expect(escoposConcedidos("leitura_e_escrita", true)).toEqual([
       "mcp:read",
       "mcp:write",
       "contacts:write",
       "conversations:write",
     ]);
-    // Sem a marcação, nada muda: só leitura.
-    expect(escoposConcedidos("leitura")).toEqual(["mcp:read"]);
+    // "Ler e alterar" sem a caixa: como sempre foi.
+    expect(escoposConcedidos("leitura_e_escrita", false)).toEqual(["mcp:read", "mcp:write"]);
+    // "Somente ler" nunca eleva, nem com a caixa (a rota já recusa essa combinação).
+    expect(escoposConcedidos("leitura", false)).toEqual(["mcp:read"]);
+    expect(escoposConcedidos("leitura", true)).toEqual(["mcp:read"]);
   });
 
   it("resource (RFC 8707) tem de ser este MCP — barra final tolerada", () => {
