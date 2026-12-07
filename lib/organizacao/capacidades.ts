@@ -6,10 +6,23 @@
  * ORGANIZAÇÃO (o administrador da empresa). A doutrina de extensões diz a
  * mesma coisa: "a instância decide o pacote; a organização decide o uso".
  *
- * Só o booleano `true` liga. Ausente, malformado, string ou erro de banco =
- * desligado: falha fechada, como `modulosLigados()`. Nunca lança — roda no
- * layout de `/app` e no turno do agente, e um throw ali derruba a tela ou o
- * atendimento.
+ * ─── DUAS RÉGUAS DE LEITURA, e elas são declaradas de propósito ─────────────
+ *
+ * As capacidades que NASCERAM desligadas (`propostas`, `cadencias`,
+ * `apresentacao_do_catalogo`, `capacidade_do_produto`) ligam com o booleano
+ * `true` e desligam com qualquer outra coisa: ausente, malformado, string ou
+ * erro de banco. Falha fechada, como `modulosLigados()`.
+ *
+ * As três de MÓDULO DE TABELA (`honorarios`, `comandas`, `servicos`, #5178)
+ * fogem dessa régua de propósito: AUSENTE = SEGUE A INSTALAÇÃO, e só `false`
+ * desliga. Elas já estão em uso em empresas reais; com "só `true` liga", todo
+ * escritório que usa Honorários perderia a tela no próximo `update.sh`, sem
+ * aviso — e o silêncio de uma chave que ninguém escreveu é "nunca desliguei",
+ * não "quero desligado". Não "conserte" uma régua para ficar igual à outra:
+ * cada bloco de `capacidadesLigadas` diz a sua, e os testes cobram as duas.
+ *
+ * Nunca lança — roda no layout de `/app` e no turno do agente, e um throw ali
+ * derruba a tela ou o atendimento.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -40,8 +53,26 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "cadencias",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "honorarios",
+  "comandas",
+  "servicos",
 ] as const;
 export type CapacidadeDaOrganizacao = (typeof CAPACIDADES_DA_ORGANIZACAO)[number];
+
+/**
+ * OS TRÊS MÓDULOS DE TABELA COM INTERRUPTOR DA EMPRESA (#5178, D3.1 item 3).
+ *
+ * A emenda D3.1 da ADR-0002 deixou `honorarios`, `financeiro` (Comandas) e
+ * `catalogo_servicos` (Serviços) sem chave por empresa e mandou o assunto para
+ * "decisão de produto, issue própria". Esta é a issue: a empresa passa a poder
+ * dizer "aqui não", SEMPRE abaixo do teto da instalação.
+ *
+ * Onde a chave mora: na PRÓPRIA linha da empresa (`organizations.settings.<módulo>.ativa`),
+ * como pede o item 2 da emenda. Nunca em `organization_modules`, que continua
+ * inerte para módulo de tabela — de propósito.
+ */
+export const CAPACIDADES_DE_MODULO_DE_TABELA = ["honorarios", "comandas", "servicos"] as const;
+export type CapacidadeDeModuloDeTabela = (typeof CAPACIDADES_DE_MODULO_DE_TABELA)[number];
 
 /**
  * O módulo da INSTALAÇÃO que cada capacidade exige (doc 79). A empresa liga a
@@ -60,7 +91,47 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   cadencias: "cadencias",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  // #5178 — os três módulos de TABELA. `financeiro` e `catalogo_servicos` são
+  // os slugs da INSTALAÇÃO; "comandas" e "servicos" são os nomes que o produto
+  // usa na tela. O casamento entre os dois mundos mora aqui, num lugar só.
+  honorarios: "honorarios",
+  comandas: "financeiro",
+  servicos: "catalogo_servicos",
 };
+
+/**
+ * O CASAMENTO DOS DOIS VOCABULÁRIOS, num lugar só: a capacidade é o nome que o
+ * produto usa na tela (`comandas`), a chave é o nome do MÓDULO que a instalação
+ * instala e que `organizations.settings` guarda (`financeiro`), e o módulo é a
+ * linha de `modulos_instalados` — o TETO.
+ *
+ * `settings.financeiro.ativa` desliga as Comandas; `catalogo_servicos` desliga a
+ * tela de Serviços. Nenhum consumidor repete esse mapa.
+ */
+export const MODULO_DA_CAPACIDADE_DA_EMPRESA: Record<
+  CapacidadeDeModuloDeTabela,
+  { chave: string; modulo: ModuloOpcional }
+> = {
+  honorarios: { chave: "honorarios", modulo: "honorarios" },
+  comandas: { chave: "financeiro", modulo: "financeiro" },
+  servicos: { chave: "catalogo_servicos", modulo: "catalogo_servicos" },
+};
+
+/**
+ * A EMPRESA DESLIGOU ESTE MÓDULO? — só `ativa: false` desliga (#5178).
+ *
+ * Ausente, `true`, chave malformada e `settings` ilegível devolvem `false`, que
+ * aqui significa "não desligou" — a empresa segue a instalação. É o oposto da
+ * régua das capacidades que nasceram desligadas, e é de propósito: ver o
+ * cabeçalho deste arquivo.
+ */
+export function empresaDesligouModulo(
+  settings: unknown,
+  capacidade: CapacidadeDeModuloDeTabela,
+): boolean {
+  const chave = objeto(objeto(settings)?.[MODULO_DA_CAPACIDADE_DA_EMPRESA[capacidade].chave]);
+  return chave?.ativa === false;
+}
 
 function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -100,6 +171,15 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  // #5178 — módulos de TABELA com interruptor da empresa: a instalação é o TETO
+  // (sem ela, nada), e a empresa desliga com `ativa: false`. Ausente segue a
+  // instalação — a régua está declarada no cabeçalho, e é diferente das de cima.
+  for (const capacidade of CAPACIDADES_DE_MODULO_DE_TABELA) {
+    const modulo = MODULO_DA_CAPACIDADE[capacidade];
+    if (modulo === null || !modulos.includes(modulo)) continue;
+    if (empresaDesligouModulo(settings, capacidade)) continue;
+    daEmpresa.push(capacidade);
+  }
   return daEmpresa;
 }
 
@@ -115,11 +195,15 @@ export async function capacidadesDaOrganizacao(
       telefoniaEmUso(db, organizationId),
     ]);
     if (error) {
-      logger.warn("capacidades da organização: leitura recusada — tratando todas como desligadas", {
+      logger.warn("capacidades da organização: leitura recusada — módulos de tabela seguem a instalação", {
         organization_id: organizationId,
         detalhe: (error as { message?: string }).message,
       });
-      return [];
+      // D3.1 item 4 da ADR-0002: módulo de TABELA segue a INSTALAÇÃO quando a
+      // leitura da empresa falha. Apagar Honorários/Comandas/Serviços de todo
+      // mundo por um erro transitório de leitura é o pior dos dois lados; as
+      // capacidades que nasceram desligadas continuam caindo fechadas.
+      return capacidadesDeModuloDeTabelaInstaladas(modulos);
     }
     return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia);
   } catch (erro) {
@@ -129,4 +213,53 @@ export async function capacidadesDaOrganizacao(
     });
     return [];
   }
+}
+
+/** As três de módulo de tabela que a INSTALAÇÃO tem — a lista delas sem a empresa. */
+function capacidadesDeModuloDeTabelaInstaladas(
+  modulos: readonly ModuloOpcional[],
+): CapacidadeDaOrganizacao[] {
+  return CAPACIDADES_DE_MODULO_DE_TABELA.filter((capacidade) => {
+    const modulo = MODULO_DA_CAPACIDADE[capacidade];
+    return modulo !== null && modulos.includes(modulo);
+  });
+}
+
+/**
+ * ESTA EMPRESA PODE USAR O MÓDULO X? — a pergunta que menu, tela e rota fazem
+ * (#5178).
+ *
+ * Responde a conjunção inteira — instalação ligada E a empresa não desligou —
+ * chamando `capacidadesLigadas`, que é onde ela mora. É o único leitor fora do
+ * layout de `/app`; existe para nenhum consumidor reescrever o "E" e para
+ * nenhum deles esquecer o nível da empresa.
+ *
+ * `false` nos dois lados de propósito: módulo fora da instalação e empresa
+ * desligada dão a MESMA resposta (404 na rota, porta fora do menu), como o
+ * módulo que não existe — quem desligou não descobre pela resposta o que a
+ * instalação tem.
+ *
+ * Falha de leitura de `settings` = segue a instalação (D3.1 item 4): o módulo
+ * continua para quem nunca desligou, e o erro vai para o log.
+ */
+export async function moduloDaEmpresaLigado(
+  db: SupabaseClient,
+  organizacaoId: string,
+  capacidade: CapacidadeDeModuloDeTabela,
+): Promise<boolean> {
+  const [linha, modulos] = await Promise.all([
+    db.from("organizations").select("settings").eq("id", organizacaoId).maybeSingle(),
+    modulosLigados(db),
+  ]);
+  if (linha.error) {
+    logger.warn("módulo da empresa: leitura de settings recusada — seguindo a instalação", {
+      organization_id: organizacaoId,
+      capacidade,
+      detalhe: (linha.error as { message?: string }).message,
+    });
+  }
+  return capacidadesLigadas(
+    (linha.data as { settings?: unknown } | null)?.settings,
+    modulos,
+  ).includes(capacidade);
 }

@@ -29,7 +29,6 @@ import { paginaPedida } from "@/lib/catalogo/busca-da-tela";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { montarServicos } from "@/lib/catalogo/servicos";
 import {
-  MODULO_SERVICOS,
   SERVICOS_POR_PAGINA,
   camposDaRecusa,
   detalheDoItem,
@@ -37,7 +36,7 @@ import {
   listarServicos,
   salvarServico,
 } from "@/lib/catalogo/servicos-supabase";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { detalhesDaValidacaoDoServico, servicoCreateSchema } from "@/lib/schemas/servicos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -45,8 +44,13 @@ import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
-async function seModuloDesligado(requestId: string): Promise<Response | null> {
-  if (await moduloLigado(createAdminClient(), MODULO_SERVICOS)) return null;
+/**
+ * O MÓDULO EXISTE PARA ESTA EMPRESA? (#5178) — a instalação é o teto e a empresa
+ * pode ter desligado (`settings.catalogo_servicos.ativa`). `null` = pode usar;
+ * resposta = 404, a mesma do módulo que a instalação não tem.
+ */
+async function seModuloDesligado(requestId: string, organizacaoId: string): Promise<Response | null> {
+  if (await moduloDaEmpresaLigado(createAdminClient(), organizacaoId, "servicos")) return null;
   return fail("not_found", "Not found.", 404, { requestId });
 }
 
@@ -54,7 +58,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("viewer", { requestId, resource: "catalog_products" });
   if (!authz.ok) return authz.response;
-  const desligado = await seModuloDesligado(requestId);
+  const desligado = await seModuloDesligado(requestId, authz.org.orgId);
   if (desligado) return desligado;
 
   // A página conta SERVIÇOS (principais), e cada um vem com a família inteira.
@@ -79,7 +83,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("manager", { requestId, resource: "catalog_products" });
   if (!authz.ok) return authz.response;
-  const desligado = await seModuloDesligado(requestId);
+  const desligado = await seModuloDesligado(requestId, authz.org.orgId);
   if (desligado) return desligado;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 

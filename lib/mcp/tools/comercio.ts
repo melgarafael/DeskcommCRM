@@ -303,9 +303,10 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     };
 
     // Desligada na empresa, a capacidade guardada não pontua nem sai na resposta.
-    const capacidadeLigada = (await capacidadesDaOrganizacao(ctx.supabase, ctx.organizationId)).includes(
-      "capacidade_do_produto",
-    );
+    // #5178 — a leitura serve os dois níveis de uma vez: `capacidadesLigadas` já
+    // somou a instalação com a decisão da empresa (`settings.<m>.ativa`).
+    const capacidades = await capacidadesDaOrganizacao(ctx.supabase, ctx.organizationId);
+    const capacidadeLigada = capacidades.includes("capacidade_do_produto");
     const produtos: Linha[] = capacidadeLigada
       ? (data as Linha[])
       : (data as Linha[]).map((linha) => ({ ...linha, capacidade: null }));
@@ -318,11 +319,12 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     // detalhes, a busca FALHA (lança), como já falha sem ler o catálogo: tratar
     // o erro como "não é serviço" devolveria à conversa o item que a equipe
     // tirou dela (`ia_oferece = false`).
-    const vitrine = (await moduloLigadoComMemo(ctx.supabase, MODULO_SERVICOS))
-      ? vitrineDeServicos(produtos, await todosOsDetalhes(ctx.supabase, ctx.organizationId), {
-          familiaParcial: varreduraParcial,
-        })
-      : null;
+    const vitrine =
+      (await moduloLigadoComMemo(ctx.supabase, MODULO_SERVICOS)) && capacidades.includes("servicos")
+        ? vitrineDeServicos(produtos, await todosOsDetalhes(ctx.supabase, ctx.organizationId), {
+            familiaParcial: varreduraParcial,
+          })
+        : null;
 
     const busca = buscarComRelaxamento(vitrine ? vitrine.visiveis : produtos, input.termo);
     const { ignorados } = busca;

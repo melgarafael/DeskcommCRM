@@ -1722,6 +1722,14 @@ export const AUDIT_ACTIONS = [
   // booleano: o CONTEÚDO das manifestações nunca entra na trilha, que é
   // append-only e a cascata de LGPD não alcança.
   "settings.ouvidoria_updated",
+  // O interruptor da EMPRESA nos três módulos de tabela (#5178, emenda D3.1 da
+  // ADR-0002): Honorários, Comandas e Serviços ligados/desligados para um
+  // cliente, sem desinstalar nada. Fica ao lado da Ouvidoria porque a pergunta
+  // que responde é a mesma — "desde quando esta empresa podia isto?" — e porque
+  // a chave mora no mesmo lugar (`organizations.settings`), que guarda estado e
+  // não histórico. Não confundir com `organization.modulo_updated`, que é o
+  // módulo de FLAG dado ou negado pelo administrador da instalação.
+  "settings.modulo_da_empresa_updated",
   // O link de pagamento do cliente final (#3509): registrar o link na conversa
   // (`POST /conversations/[id]/pagamentos`) e o aviso do provedor que marca
   // "pago" (`/webhooks/pagamento/[provedor]`). O metadata leva ids, provedor e
