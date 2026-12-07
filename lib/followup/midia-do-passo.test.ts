@@ -55,20 +55,22 @@ describe("tipoDaMidiaDoPasso — a régua do ENVIO (#2734/#2972/#5277)", () => {
     ["foto.jpg", "image/jpeg", "image", "image/jpeg"],
     ["video.mp4", "video/mp4", "video", "video/mp4"],
     ["nota.ogg", "", "audio", "audio/ogg"],
-  ])("%s (%s) sai como %s", (nome, mime, tipo, mimeEsperado) => {
-    const r = tipoDaMidiaDoPasso(nome, mime);
+    // O tipo DECLARADO não muda nada: o envio só vê a extensão do caminho.
+    ["foto.png", "application/pdf", "image", "image/png"],
+  ])("%s (%s) sai como %s", (nome, _mimeDeclarado, tipo, mimeEsperado) => {
+    const r = tipoDaMidiaDoPasso(nome);
     expect(r.ok && r.type).toBe(tipo);
     expect(r.ok && r.mime).toBe(mimeEsperado);
   });
 
   it("sem extensão reconhecida e sem MIME declarado: RECUSA com o texto da régua", () => {
-    const r = tipoDaMidiaDoPasso("arquivo", "");
+    const r = tipoDaMidiaDoPasso("arquivo");
     expect(r.ok).toBe(false);
     expect(!r.ok && r.motivo).toContain("tipo identificável");
   });
 
   it(".webm continua recusado — a mesma extensão serve a áudio e a vídeo", () => {
-    expect(tipoDaMidiaDoPasso("clipe.webm", "").ok).toBe(false);
+    expect(tipoDaMidiaDoPasso("clipe.webm").ok).toBe(false);
   });
 });
 

@@ -184,6 +184,24 @@ describe("POST /api/v1/ai/followup-flows/midia", () => {
     expect(uploads).toHaveLength(0);
   });
 
+  it.each([
+    ["clipe.webm", "video/webm"],
+    ["pagina.html", "text/html"],
+    ["programa.exe", "application/x-msdownload"],
+  ])("%s com o tipo que o navegador declara (%s): 415 — o envio não lê o tipo, lê a extensão", async (nome, tipo) => {
+    const resposta = await POST(await requisicao({ nome, tipo, bytes: new Uint8Array(64) }));
+    expect(resposta.status).toBe(415);
+    expect(uploads).toHaveLength(0);
+  });
+
+  it("tipo declarado que contradiz a extensão: grava com o tipo que o ENVIO vai usar", async () => {
+    const resposta = await POST(
+      await requisicao({ nome: "foto.png", tipo: "application/pdf", bytes: png(1024) }),
+    );
+    expect(resposta.status).toBe(201);
+    expect(uploads[0]!.contentType).toBe("image/png");
+  });
+
   it("sem o campo `file`: 422", async () => {
     const resposta = await POST(await requisicao(null));
     expect(resposta.status).toBe(422);

@@ -125,7 +125,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
-  const tipo = tipoDaMidiaDoPasso(caminho, escolhido.type);
+  const tipo = tipoDaMidiaDoPasso(caminho);
   if (!tipo.ok) {
     return fail("unsupported_media_type", tipo.motivo, 415, {
       requestId,

@@ -424,7 +424,7 @@ export function ActionForm({
   async function enviarMidia(escolhido: File | null) {
     if (!escolhido) return;
     setErroDaMidia(null);
-    const tipo = tipoDaMidiaDoPasso(escolhido.name, escolhido.type);
+    const tipo = tipoDaMidiaDoPasso(escolhido.name);
     if (!tipo.ok) {
       setErroDaMidia(tipo.motivo);
       return;

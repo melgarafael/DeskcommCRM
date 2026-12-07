@@ -147,16 +147,17 @@ function caminhoComoUrl(caminho: string): string {
 /**
  * O tipo COM QUE este arquivo pode sair, ou a recusa com o texto do motivo.
  *
- * `mimeDeclarado` é o `file.type` do navegador: quando existe, vence a extensão
- * (o dado mais forte); quando o navegador não soube dizer, a extensão decide. É
- * a MESMA função do envio — o que a tela aceita é o que o passo manda.
+ * Decide pela EXTENSÃO, nunca pelo `file.type` do navegador: o envio só tem o
+ * caminho gravado (`resolverMidiaDoPasso`), então é a extensão que ele lê. Se o
+ * upload aceitasse o tipo declarado, `.webm`/`video/webm` subiria com 201 e o
+ * passo seria recusado dias depois, no disparo — a tela prometendo o que o
+ * canal recusa.
  */
 export function tipoDaMidiaDoPasso(
   caminhoOuNome: string,
-  mimeDeclarado?: string | null,
 ): { ok: true; type: TipoDeMidiaComLegenda; mime: string } | { ok: false; motivo: string } {
   const comoUrl = caminhoOuNome.includes("/") ? caminhoComoUrl(caminhoOuNome) : `file:///${caminhoOuNome}`;
-  const classificada = classificarMidiaComLegenda(comoUrl, mimeDeclarado);
+  const classificada = classificarMidiaComLegenda(comoUrl);
   if (!classificada.ok) return { ok: false, motivo: classificada.motivo };
   return { ok: true, type: classificada.type, mime: classificada.mime };
 }
