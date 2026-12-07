@@ -185,7 +185,11 @@ function fakePool(c: Cenario) {
   return { query } as never;
 }
 
-function deps() {
+/**
+ * `assinador` é o seam do Storage (#5277): em produção o default assina com a
+ * service role; aqui o arquivo vira uma URL previsível, sem tocar em ambiente.
+ */
+function deps(assinador?: (caminho: string) => Promise<string | null>) {
   const send = vi.fn(async (_input: Record<string, unknown>) => ({ ok: true }));
   const completeFollowupTurn = vi.fn(async () => undefined);
   const d = {
@@ -195,6 +199,7 @@ function deps() {
     knobs: {},
     channel: () => ({ send }),
     completeFollowupTurn,
+    ...(assinador ? { assinadorDeMidiaDaResposta: assinador } : {}),
   } as never;
   return { d, send, completeFollowupTurn };
 }
@@ -460,6 +465,85 @@ describe("passo de texto fixo com mídia (#2734)", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]![0]).toMatchObject({ body: "Olha a oferta", media: { url: URL_DA_MIDIA, mime: "image/png", type: "image" } });
     expect(resultado(completeFollowupTurn).kind).toBe("sent");
+  });
+});
+
+/**
+ * #5277 (item 1) — o ARQUIVO SUBIDO PELA TELA no passo do follow-up.
+ *
+ * O passo já mandava mídia por URL (#2734). Agora a tela também sobe arquivo, e
+ * o grafo guarda o CAMINHO do bucket privado (`media_storage_path`): quem
+ * assina é o ENVIO, na hora do disparo — uma URL assinada gravada no passo
+ * morreria durante a espera de dias. Estes casos provam o caminho inteiro pelo
+ * HANDLER: o caminho vira mídia assinada na bolha, com o texto de legenda, e o
+ * arquivo que sumiu do Storage recusa o passo em vez de mandar texto solto.
+ *
+ * Sabotagem prevista: apagar a assinatura do caminho em
+ * `lib/followup/midia-do-passo.ts` deixa vermelho o caso do envio; apagar a
+ * conferência de posse deixa vermelho o caso da outra organização.
+ */
+describe("passo de texto fixo com ARQUIVO subido na tela (#5277)", () => {
+  const UUID = "33333333-3333-4333-8333-333333333333";
+  const CAMINHO_MP4 = `${ORG}/followups/${UUID}.mp4`;
+  const CAMINHO_PNG = `${ORG}/followups/${UUID}.png`;
+  const URL_ASSINADA = (caminho: string) => `https://storage.exemplo/${caminho}?assinado=1`;
+
+  function assinador(noStorage: readonly string[]) {
+    return vi.fn(async (caminho: string) =>
+      noStorage.includes(caminho) ? URL_ASSINADA(caminho) : null,
+    );
+  }
+
+  it("⭐ vídeo subido: sai como `video`, com a URL ASSINADA no envio e o texto de legenda", async () => {
+    const assinar = assinador([CAMINHO_MP4]);
+    const { d, send, completeFollowupTurn } = deps(assinar);
+
+    await criarHandler(d)(
+      job({ fixed_body: "Olha a oferta", fixed_media_storage_path: CAMINHO_MP4 }),
+      fakePool({ ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(assinar).toHaveBeenCalledWith(CAMINHO_MP4);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      body: "Olha a oferta",
+      media: { url: URL_ASSINADA(CAMINHO_MP4), mime: "video/mp4", type: "video" },
+    });
+    expect(resultado(completeFollowupTurn).kind).toBe("sent");
+  });
+
+  it("arquivo que SUMIU do Storage: o passo é recusado com o motivo, sem tocar na cadeia", async () => {
+    const { d, send, completeFollowupTurn } = deps(assinador([]));
+
+    await criarHandler(d)(
+      job({ fixed_body: "Olha a oferta", fixed_media_storage_path: CAMINHO_PNG }),
+      fakePool({ ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(send).not.toHaveBeenCalled();
+    expect(runBeforeSend).not.toHaveBeenCalled();
+    const r = resultado(completeFollowupTurn);
+    expect(r.kind).toBe("skipped");
+    expect(r.reason).toContain("não está mais no Storage");
+  });
+
+  it("caminho de outra organização: recusado ANTES de assinar (grafo forjado não entrega arquivo alheio)", async () => {
+    const assinar = assinador([`outra-org/followups/${UUID}.png`]);
+    const { d, send, completeFollowupTurn } = deps(assinar);
+
+    await criarHandler(d)(
+      job({ fixed_body: "Olha", fixed_media_storage_path: `outra-org/followups/${UUID}.png` }),
+      fakePool({ ultimoInboundHa: 2 }),
+      { workerId: "w1" },
+    );
+
+    expect(assinar).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    const r = resultado(completeFollowupTurn);
+    expect(r.kind).toBe("skipped");
+    expect(r.reason).toContain("não pertence a esta empresa");
   });
 });
 
