@@ -327,8 +327,6 @@ import { diffCheckpoint } from '@/lib/leads/checkpoint-diff';
 import { CORRECAO_DO_TURNO_MUDO, PASSOS_DA_CORRECAO, turnoMudoPedeCorrecao } from './turno-mudo';
 // A21 — o limite de resposta que a PRÓPRIA REDE impõe (TikTok): janela, teto e reserva.
 import {
-  CODIGOS_DO_LIMITE_DA_REDE,
-  avisarEquipeDoLimiteDaRede,
   carregarLimiteDaRede,
   carregarRedeDoCanal,
   configDoAgenteNaRede,
@@ -338,20 +336,23 @@ import {
 import { limitesDaRede, politicaDaRede } from '@/lib/channels/social/limites-da-rede';
 // #4590 — o teto de respostas por CONVERSA e os seus defaults (N/W). Fica em
 // `agent/` porque a conta é do atendimento; a cadeia só sabe aplicá-la.
-import {
-  CODIGO_DO_TETO_DE_RESPOSTAS,
-  avisarEquipeDoTetoDeRespostas,
-  lerTetoDoAntiBan,
-  resolverTetoDeRespostasDaOrganizacao,
-  silenciarConversaPeloTeto,
-} from './teto-de-respostas';
+import { lerTetoDoAntiBan, resolverTetoDeRespostasDaOrganizacao } from './teto-de-respostas';
 // #4590 item 2 — reconhecer o outro lado como atendimento automático. Mesmo
 // caminho de armar e mesmo ponto de aplicar os efeitos do veto que o teto.
 import {
   CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
-  silenciarConversaPorInterlocutorAutomatico,
   type FamiliaDePista,
 } from './interlocutor-automatico';
+// ── Recorte 2 do #636 ────────────────────────────────────────────────────────
+// Quais avisos um veto da cadeia `before_send` dispara (teto de respostas,
+// interlocutor automático, limite da rede) e o que o envio deixou de elo no
+// rastro do turno moram em `./envio/`: a decisão é pura e testável sem banco, e
+// o turno só entrega o estado dele.
+import { avisarEquipePeloVeto, avisosDoVeto } from './envio/aviso-do-veto';
+// ── Recorte 3 do #636 ────────────────────────────────────────────────────────
+// O rastro encadeia turno → decisão → envio em memória (sem consulta nova);
+// quem persiste continua sendo `before_send_traces`/`agent_turn_traces`.
+import { criarRastroDoEnvio, resumoDoRastro } from './envio/rastro-do-envio';
 import {
   avisarEquipeDaFalhaPermanenteDeEnvio,
   desfechoDosEnvios,
@@ -4841,6 +4842,12 @@ async function executarTurnoDoAgente(
     return { active: ferramentas.length > 0, ferramentas, efeitos: efeitosDoTurno };
   };
   const outcomes: ChannelSendResult[] = [];
+  // Recorte 3 do #636 — o elo turno → decisão → envio. Vive no closure (nasce e
+  // morre com o turno), é só memória: cada passagem pela cadeia `before_send`
+  // registra um elo, e o fecho do turno loga o resumo UMA vez. Quem persiste a
+  // decisão continua sendo `before_send_traces`/`agent_turn_traces` — nada de
+  // consulta nova por mensagem.
+  const rastroDoEnvio = criarRastroDoEnvio({ turnoId: job?.id ?? preview?.runId ?? null });
   // O canal recusou um envio DESTE turno em definitivo (`falha-permanente-de-envio.ts`).
   // Daqui em diante nada mais sai neste turno: cada nova tentativa seria outro
   // balão vermelho na conversa, com o mesmo destino.
@@ -5212,6 +5219,9 @@ async function executarTurnoDoAgente(
             });
           },
         });
+        // Recorte 3 do #636: o template também deixa elo — ele é uma mensagem
+        // enviada como qualquer outra.
+        rastroDoEnvio.registrarCadeia(chain);
 
         if (chain.status === 'vetoed' && chain.code === 'commercial_requires_human') {
           return passarComercialParaEquipe(chain.code);
@@ -6046,6 +6056,9 @@ async function executarTurnoDoAgente(
             'a IA prometeu humano sem caso aberto (fail-safe do guardrail)',
           );
           let chain = await runBeforeSend(beforeSendArgs);
+          // Recorte 3 do #636: a 1ª tentativa já vira elo — inclusive quando ela
+          // veta e um fail-safe re-roda a cadeia (o veto não some do rastro).
+          rastroDoEnvio.registrarCadeia(chain);
           if (
             chain.status === 'vetoed' &&
             (chain.code === 'horario_sem_fonte' || chain.code === 'agenda_confirmou_sem_marcar')
@@ -6129,6 +6142,7 @@ async function executarTurnoDoAgente(
               hasOpenCase: true,
               openedCaseThisTurn: true,
             });
+            rastroDoEnvio.registrarCadeia(chain);
           }
           if (chain.status === 'vetoed' && chain.code === 'commercial_requires_human') {
             return passarComercialParaEquipe(chain.code);
@@ -6213,6 +6227,7 @@ async function executarTurnoDoAgente(
               hasOpenCase: hasOpenCase || openedCaseThisTurn,
               enforceInternalVocabulary: false,
             });
+            rastroDoEnvio.registrarCadeia(chain);
           }
           if (chain.status === 'vetoed') {
             // Cap de warm-up/diário: reescrever o texto não resolve (é rate limit, não
@@ -6226,58 +6241,51 @@ async function executarTurnoDoAgente(
             ) {
               pacingCapVeto = { code: chain.code, nextAllowedAt: chain.nextAllowedAt };
             }
-            // #4590 — o teto calou a conversa: a equipe é avisada na Central, um
-            // aviso aberto por conversa (dedupe no repositório), e a conversa é
-            // PAUSADA pelo caminho do atendente (`bot_silenced_until`, horizonte
-            // limitado e reversível). Os números são os da ORGANIZAÇÃO que armou o
-            // gate — não o env da instalação, que pode ser outro. Nunca lança.
-            if (chain.code === CODIGO_DO_TETO_DE_RESPOSTAS && !preview) {
-              const tetoQueVale =
-                tetoDoTurno ??
-                lerTetoDoAntiBan(null, deps.knobs.tetoDeRespostas);
-              await avisarEquipeDoTetoDeRespostas(pool, {
+            // Recorte 2 do #636 — QUAIS avisos este veto pede é decisão pura do
+            // módulo (`envio/aviso-do-veto.ts`); o turno entrega o estado dele
+            // (organização, conversa, knobs do número) e o executor chama só as
+            // ações pedidas. Antes eram três `if` aninhados aqui dentro: o
+            // quarto aviso entrava no lugar errado. Prévia devolve lista vazia
+            // (ela não toca no canal) e envio que saiu também.
+            const avisosDoVetoDoEnvio = avisosDoVeto({
+              status: chain.status,
+              codigo: chain.code,
+              isPreview: Boolean(preview),
+            });
+            if (avisosDoVetoDoEnvio.length > 0) {
+              // #4590 — o teto calou a conversa: a equipe é avisada na Central,
+              // um aviso aberto por conversa (dedupe no repositório), e a
+              // conversa é PAUSADA pelo caminho do atendente
+              // (`bot_silenced_until`, horizonte limitado e reversível). Os
+              // números são os da ORGANIZAÇÃO que armou o gate — não o env da
+              // instalação, que pode ser outro. Nunca lança.
+              const tetoQueVale = avisosDoVetoDoEnvio.includes('teto_de_respostas')
+                ? (tetoDoTurno ?? lerTetoDoAntiBan(null, deps.knobs.tetoDeRespostas))
+                : null;
+              // #4590 item 2 — a leitura das pistas/famílias é do turno: o
+              // detalhe nasce no `trace` da cadeia, não no estado do envio.
+              const detalhe =
+                chain.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO
+                  ? chain.trace.find((t) => t.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO)?.detail
+                  : undefined;
+              await avisarEquipePeloVeto({
+                avisos: avisosDoVetoDoEnvio,
                 organizationId: tenantId,
                 conversationId: input.conversationId,
-                porConversa: tetoQueVale.porConversa,
-                janelaMinutos: tetoQueVale.janelaMinutos,
+                codigo: chain.code,
+                mensagem: chain.message,
+                pool,
                 log: runLog,
-              });
-              if (tetoQueVale.silenciarMinutos > 0) {
-                await silenciarConversaPeloTeto(pool, {
-                  organizationId: tenantId,
-                  conversationId: input.conversationId,
-                  minutos: tetoQueVale.silenciarMinutos,
-                  log: runLog,
-                });
-              }
-            }
-            // #4590 item 2 — do outro lado parece atendimento automático: aviso na
-            // Central e, SÓ depois dele, o silêncio da conversa. A função nunca
-            // lança e não silencia quando o aviso não gravou.
-            if (chain.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO && !preview) {
-              const detalhe = chain.trace.find(
-                (t) => t.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
-              )?.detail;
-              await silenciarConversaPorInterlocutorAutomatico(pool, {
-                organizationId: tenantId,
-                conversationId: input.conversationId,
+                teto: {
+                  porConversa: tetoQueVale?.porConversa ?? 0,
+                  janelaMinutos: tetoQueVale?.janelaMinutos ?? 0,
+                  silenciarMinutos: tetoQueVale?.silenciarMinutos ?? 0,
+                },
                 pistas: Number(detalhe?.pistas ?? 0),
                 familias:
                   typeof detalhe?.familias === 'string' && detalhe.familias.length > 0
                     ? (detalhe.familias.split(',') as FamiliaDePista[])
                     : [],
-                log: runLog,
-              });
-            }
-            // A21 — o limite que a REDE impõe: a IA não tenta de novo (o texto do veto já diz
-            // "encerre o turno") e a equipe é AVISADA na Central, um aviso por conversa e motivo.
-            if (!preview && (CODIGOS_DO_LIMITE_DA_REDE as readonly string[]).includes(chain.code)) {
-              await avisarEquipeDoLimiteDaRede(pool, {
-                organizationId: tenantId,
-                conversationId: input.conversationId,
-                codigo: chain.code,
-                mensagem: chain.message,
-                log: runLog,
               });
             }
             if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
@@ -8809,6 +8817,12 @@ async function executarTurnoDoAgente(
       input.tracoDoTurno.desfecho.messagesSent = outcomes.length;
       input.tracoDoTurno.desfecho.model = turn.model;
     }
+
+    // Recorte 3 do #636 — o elo turno → decisão → envio, UMA linha por turno.
+    // Só ids e códigos (o módulo monta por lista branca); `null` quando o turno
+    // não passou pela cadeia — rastro vazio seria indistinguível de "não medido".
+    const resumoDoEnvio = resumoDoRastro(rastroDoEnvio);
+    if (resumoDoEnvio !== null) runLog.info('rastro do envio do turno', resumoDoEnvio);
 
     runLog.info('turno do agente concluído', {
       kind: liveJob().kind,
