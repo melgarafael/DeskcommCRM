@@ -128,26 +128,6 @@ describe("ações de conversão", () => {
     });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
-  it("consulta nomes de campanhas e grupos de anúncios para resolução de IDs", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        Response.json({
-          results: [{ campaign: { id: "24296418390", name: "Cartão de Visita — SP" } }],
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          results: [{ adGroup: { id: "181234567890", name: "Grupo Expresso" } }],
-        }),
-      );
-    expect(await lerNomesDeEntidadesGoogle(conexao)).toEqual({
-      ok: true,
-      dados: {
-        campanhas: { "24296418390": "Cartão de Visita — SP" },
-        grupos: { "181234567890": "Grupo Expresso" },
-      },
-    });
-  });
   it("cria ação de importação de cliques com sufixo, categoria e headers de conta gerente", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
@@ -315,6 +295,23 @@ describe("campanhas e recursos de mensagem", () => {
       dados: {
         campanhas: { "24296418390": "Cartão de Visita — SP" },
         grupos: { "181234567890": "Grupo Expresso" },
+      },
+    });
+  });
+  it("marca como parcial quando só uma das duas consultas de nomes falha", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ campaign: { id: "24296418390", name: "Cartão de Visita — SP" } }],
+        }),
+      )
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    expect(await lerNomesDeEntidadesGoogle(conexao)).toEqual({
+      ok: true,
+      dados: {
+        campanhas: { "24296418390": "Cartão de Visita — SP" },
+        grupos: {},
+        parcial: true,
       },
     });
   });

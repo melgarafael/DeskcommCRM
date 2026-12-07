@@ -133,4 +133,22 @@ describe("resolverNomesPainelGoogle", () => {
     expect(segunda[0]?.campanha).toBe("Cartão de Visita — SP (24296418390)");
     expect(mocks.lerNomes).toHaveBeenCalledTimes(2);
   });
+
+  it("usa o resultado parcial na hora, mas não o guarda no cache do dia", async () => {
+    const linhas = [linhaBase()];
+    mocks.lerNomes.mockResolvedValueOnce({
+      ok: true,
+      dados: { campanhas: { "24296418390": "Cartão de Visita — SP" }, grupos: {}, parcial: true },
+    });
+
+    const primeira = await resolverNomesPainelGoogle(admin, "org-1", linhas, contas, "2026-12-07");
+    expect(primeira[0]).toMatchObject({
+      campanha: "Cartão de Visita — SP (24296418390)",
+      grupo: null,
+    });
+
+    const segunda = await resolverNomesPainelGoogle(admin, "org-1", linhas, contas, "2026-12-07");
+    expect(segunda[0]?.grupo).toBe("Grupo Expresso (181234567890)");
+    expect(mocks.lerNomes).toHaveBeenCalledTimes(2);
+  });
 });

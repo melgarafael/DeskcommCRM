@@ -45,6 +45,7 @@ async function obterNomesDaConta(
     if (!conexao.ok) return null;
     const resposta = await lerNomesDeEntidadesGoogle(conexao.dados);
     if (!resposta.ok) return null;
+    if (resposta.dados.parcial) return resposta.dados;
     if (cacheDiario.size >= LIMITE_CACHE) {
       const maisAntiga = cacheDiario.keys().next().value;
       if (maisAntiga !== undefined) cacheDiario.delete(maisAntiga);

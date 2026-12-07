@@ -460,6 +460,8 @@ export async function lerCampanhas(
 export interface NomesGoogleAds {
   campanhas: Record<string, string>;
   grupos: Record<string, string>;
+  /** Uma das duas consultas falhou: use o que veio, mas não guarde como resposta do dia. */
+  parcial?: true;
 }
 
 const linhaNomeCampanha = z.object({
@@ -517,7 +519,8 @@ export async function lerNomesDeEntidadesGoogle(
     }
   }
 
-  return { ok: true, dados: { campanhas, grupos } };
+  const parcial = !resCampanhas.ok || !resGrupos.ok;
+  return { ok: true, dados: parcial ? { campanhas, grupos, parcial } : { campanhas, grupos } };
 }
 
 // ── Recursos de mensagem (WhatsApp) ─────────────────────────────────────────
