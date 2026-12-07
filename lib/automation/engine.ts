@@ -23,7 +23,8 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
-import { evaluateConditions, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { evaluateConditions, usaFatosDoChecklist, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { carregarFatosDoChecklist } from "@/lib/automation/fatos-do-checklist";
 import { carregarFatosDoContato } from "@/lib/automation/fatos-do-contato";
 import { hidratarCamposDoFunil } from "@/lib/automation/campos-do-render";
 import { anexarOpcoesDoRender } from "@/lib/automation/opcoes-do-render";
@@ -40,6 +41,7 @@ import {
   GATILHOS_DO_TRIGGER_DE_LEAD,
 } from "@/lib/schemas/webhooks";
 import { logger } from "@/lib/logger";
+import { portaDaAplicacao } from "@/lib/db";
 import { lerEscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 
@@ -782,6 +784,24 @@ export async function runAutomationForEvent(
       ? await carregarFatosDoContato(admin, row.organization_id, contatoIdDoEvento)
       : null;
 
+  // ═══ OS FATOS DO CHECKLIST, UMA LEITURA POR AVALIAÇÃO (#4717 item 5) ═══
+  //
+  // "O checklist deste card está concluído?" é estado de `crm_lead_activities`
+  // (a aplicação e as marcações) e de `crm_tasks` — nada disso mora no evento.
+  // A leitura é UMA por avaliação, e só quando alguma regra casada usa a
+  // condição: instalação sem regra assim não ganha leitura nenhuma por evento.
+  // O negócio vem do CONTEXTO hidratado (`context.lead`), que é quem o
+  // `lead.updated`, o gatilho de data e o de silêncio enchem.
+  const leadIdDoEvento = (context.lead as { id?: unknown } | undefined)?.id;
+  const fatosDoChecklist =
+    typeof leadIdDoEvento === "string" &&
+    matched.some((rule) => usaFatosDoChecklist(rule.conditions ?? []))
+      ? await carregarFatosDoChecklist(portaDaAplicacao(), {
+          organizationId: row.organization_id,
+          leadId: leadIdDoEvento,
+        })
+      : null;
+
   // A pergunta ao banco é feita UMA vez por regra, antes do filtro (o filtro é
   // síncrono e não pode esperar): quem já rodou para este contato está aqui.
   //
@@ -818,7 +838,7 @@ export async function runAutomationForEvent(
     ) {
       return false;
     }
-    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato)) return false;
+    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato, fatosDoChecklist)) return false;
     const temLimite =
       regraRodaUmaVezPorContato(rule) || intervaloPorContatoHoras(rule) !== null;
     if (temLimite && !contatoIdDoEvento) {

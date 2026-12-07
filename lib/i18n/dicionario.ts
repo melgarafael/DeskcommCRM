@@ -24081,6 +24081,24 @@ export const DICIONARIO: Traducoes = {
   "concluídas": { es: "completadas" },
   "Progresso do checklist": { es: "Progreso de la lista de verificación" },
   "Não foi possível carregar o checklist.": { es: "No fue posible cargar la lista de verificación." },
+  // #4717 itens 3, 5 e 6 — a visão por card na aba Tarefas, a condição de
+  // automação e o item avulso. Chave = texto em português, como no resto.
+  "Por card": { es: "Por negocio" },
+  "Checklists por card": { es: "Listas de verificación por negocio" },
+  "Negócio sem título": { es: "Negocio sin título" },
+  "Não foi possível carregar os checklists.": { es: "No fue posible cargar las listas de verificación." },
+  "Nenhum checklist por aqui ainda. Aplique um plano de tarefas a um negócio para acompanhar as etapas dele nesta visão.": {
+    es: "Todavía no hay ninguna lista de verificación aquí. Aplica un plan de tareas a un negocio para seguir sus etapas en esta vista.",
+  },
+  "Checklist do card concluído": { es: "Lista de verificación del negocio completada" },
+  "Erro ao aplicar o checklist.": { es: "Error al aplicar la lista de verificación." },
+  "Erro ao carregar os checklists.": { es: "Error al cargar las listas de verificación." },
+  "Erro ao acrescentar o item.": { es: "Error al agregar el elemento." },
+  "Dê um nome ao item do checklist.": { es: "Dale un nombre al elemento de la lista." },
+  "Checklist não encontrado para este negócio.": {
+    es: "Lista de verificación no encontrada para este negocio.",
+  },
+  "Plano não encontrado.": { es: "Plan no encontrado." },
   "alguém da equipe": { es: "alguien del equipo" },
   "Um atendimento precisa de uma pessoa da equipe.": { es: "Una conversación necesita atención de una persona del equipo." },
   "Responda pelo CRM; responder a este aviso não chega ao cliente.": { es: "Responde desde el CRM; responder a este aviso no le llega al cliente." },
