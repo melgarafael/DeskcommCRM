@@ -11,9 +11,9 @@ import {
   type ChatIdentidade,
 } from "./numero-interno-de-aviso";
 import { logger } from "@/lib/logger";
-import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
+import { fraseDaConfirmacao, lerContextoDoCaso } from "./confirmacao-do-comando";
 
 const RESPOSTA = /^(RESPONDER|PERGUNTAR)\s+([0-9a-f-]{36})\s+([\s\S]+)$/i;
 const CasoId = z.string().uuid();
@@ -259,7 +259,10 @@ export async function consumirComResultado(
         channel_session_id: entrada.channelSessionId,
       },
     });
-    await enviarConfirmacao(admin, entrada, config, "accepted");
+    await enviarConfirmacao(admin, entrada, config, "accepted", {
+      pergunta: comando.action === "need_lead_info",
+      caseId: comando.caseId,
+    });
     return { consumed: true, result: "accepted" };
   } else if (resultado === "case_unavailable") {
     await enviarConfirmacao(admin, entrada, config, "unavailable");
@@ -282,6 +285,7 @@ async function enviarConfirmacao(
   },
   config: { destino: string | null },
   tipo: "accepted" | "unavailable" | "malformed",
+  detalhe?: { pergunta?: boolean; caseId?: string },
 ): Promise<void> {
   try {
     const [{ criarTransporteDoAviso }, { criarPacingDoCanal }] = await Promise.all([
@@ -308,18 +312,28 @@ async function enviarConfirmacao(
     const pacing = await criarPacingDoCanal(admin);
     const decisao = await pacing.decide(entrada.organizationId, entrada.channelSessionId, agora);
     if (!decisao.liberado) return;
-    const frases = {
-      accepted: "Recebido. A IA vai seguir com o cliente.",
-      unavailable: "Não consegui: esse caso já foi respondido ou não existe.",
-      malformed: "Formato: RESPONDER <id> <orientação> ou PERGUNTAR <id> <pergunta>.",
-    };
     const { data: idiomaData } = await admin
       .from("organizations")
       .select("locale")
       .eq("id", entrada.organizationId)
       .maybeSingle();
     const idioma = normalizarIdioma((idiomaData as { locale?: string | null } | null)?.locale ?? null);
-    const body = traduzir(frases[tipo], idioma);
+    // Contexto só depois do pacing liberar: a leitura é enfeite da confirmação,
+    // e não se paga banco por mensagem que não vai sair.
+    const contexto = detalhe?.caseId
+      ? await lerContextoDoCaso(admin, {
+          organizationId: entrada.organizationId,
+          caseId: detalhe.caseId,
+        })
+      : null;
+    // `accepted` leva o contexto do caso (cliente e assunto) para a pessoa
+    // reconhecer o que foi registrado; sem contexto legível, a frase genérica.
+    const body = fraseDaConfirmacao({
+      tipo,
+      pergunta: detalhe?.pergunta ?? false,
+      idioma,
+      contexto,
+    });
     await transporte.envia(entrada.organizationId, canal, destino, body);
     await pacing.registraEnvio(entrada.organizationId, entrada.channelSessionId, agora);
   } catch (err) {
