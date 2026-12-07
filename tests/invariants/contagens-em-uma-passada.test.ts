@@ -320,7 +320,9 @@ function comparar(f: Filtros): { velho: Record<string, unknown>; novo: Record<st
     `with v as (${contagensVelhas(f)}), novo as (${contagensNovas(f)})
      select row_to_json(v)::text || '|' || (select placar from novo) from v;`,
   );
-  const [velho, novo] = linha.split("|");
+  // `noUncheckedIndexedAccess` não estreita índice por `split` — o default cobre
+  // o caso (impossível) de a linha não ter o separador.
+  const [velho = "", novo = ""] = linha.split("|");
   return { velho: JSON.parse(velho) as Record<string, unknown>, novo: JSON.parse(novo) as Record<string, unknown> };
 }
 

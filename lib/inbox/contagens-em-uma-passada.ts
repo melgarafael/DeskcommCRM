@@ -9,7 +9,7 @@
  * cada 30 s em toda tela aberta (issue #4325).
  *
  * ─── O que este módulo faz ───────────────────────────────────────────────────
- * Chama `fn_inbox_contagens` (migration 9667) com os filtros que a rota JÁ
+ * Chama `fn_inbox_contagens` (migration 9670) com os filtros que a rota JÁ
  * calculou e devolve os mesmos seis números, mais o pessoal e o mapa por fila.
  *
  * ─── O que ele NÃO faz ───────────────────────────────────────────────────────
