@@ -350,12 +350,45 @@ export interface Registro {
 
 /**
  * Uma cláusula de `.or(...)` — o OU do PostgREST (`owner_user_id.is.null,
- * owner_user_id.eq.<uuid>`).
+ * owner_user_id.eq.<uuid>`, `position_in_stage.gt.<n>`).
+ *
+ * `gt`/`lt`/`gte`/`lte` entraram com o keyset do quadro (#4321, passo 2): o
+ * cursor é `position_in_stage.gt.X,and(position_in_stage.eq.X,id.gt.Y)`, e sem
+ * eles o dublê LANÇAVA — o teste mediria o dublê, não a paginação.
  */
 interface Clausula {
   coluna: string;
-  op: "is" | "eq" | "neq";
-  valor: unknown;
+  op: "is" | "eq" | "neq" | "gt" | "lt" | "gte" | "lte";
+  valor: string | null;
+}
+
+/** Um termo do OU: a cláusula, ou um grupo `and(a,b)` (que é E entre as duas). */
+type Termo = Clausula | { todas: Clausula[] };
+
+const OPS_DO_OU = new Set(["is", "eq", "neq", "gt", "lt", "gte", "lte"]);
+
+/**
+ * Quebra a expressão nas VÍRGULAS DE FORA.
+ *
+ * O `split(",")` de antes partia `and(a.eq.1,b.eq.2)` no meio e estourava. A
+ * profundidade de parênteses é o que separa o separador do grupo do separador
+ * do OU.
+ */
+function dividirNoNivel(expressao: string): string[] {
+  const partes: string[] = [];
+  let profundidade = 0;
+  let inicio = 0;
+  for (let i = 0; i < expressao.length; i++) {
+    const c = expressao[i];
+    if (c === "(") profundidade++;
+    else if (c === ")") profundidade--;
+    else if (c === "," && profundidade === 0) {
+      partes.push(expressao.slice(inicio, i));
+      inicio = i + 1;
+    }
+  }
+  partes.push(expressao.slice(inicio));
+  return partes;
 }
 
 /**
@@ -363,30 +396,76 @@ interface Clausula {
  *
  * ⚠️ LANÇAR É O PONTO. Um dublê que engole a cláusula que não entende devolve a
  * linha que o filtro existia para excluir e o teste mede o dublê, não o código:
- * foi assim que um vazamento de tenant passaria verde. Só as três formas que o
- * repo usa estão implementadas (`.is.`, `.eq.`, `.neq.`); qualquer outra coisa
- * para aqui, alto.
+ * foi assim que um vazamento de tenant passaria verde.
  */
-function clausulasDoOu(expressao: string): Clausula[] {
-  return expressao.split(",").map((bruta) => {
-    const [coluna, op, ...resto] = bruta.trim().split(".");
-    if (!coluna || !op || resto.length !== 1 || (op !== "is" && op !== "eq" && op !== "neq")) {
-      throw new Error(`dublê: cláusula de .or() não suportada: "${bruta}"`);
+function clausulasDoOu(expressao: string): Termo[] {
+  return dividirNoNivel(expressao).map(termoDoOu);
+}
+
+function termoDoOu(bruto: string): Termo {
+  const termo = bruto.trim();
+
+  if (termo.startsWith("and(") && termo.endsWith(")")) {
+    const internos = dividirNoNivel(termo.slice(4, -1)).map(termoDoOu);
+    // `and()` dentro de `and()` não existe no repo: recusar alto é melhor do
+    // que achatar em silêncio uma árvore booleana que ninguém mediu.
+    if (internos.some((t) => !("coluna" in t))) {
+      throw new Error(`dublê: grupo aninhado em .or() não suportado: "${bruto}"`);
     }
-    const cru = resto[0]!;
-    if (op === "is" && cru !== "null") {
-      throw new Error(`dublê: .is("${coluna}", ...) só é suportado com null (veio "${cru}")`);
-    }
-    return { coluna, op, valor: op === "is" ? null : cru };
-  });
+    return { todas: internos as Clausula[] };
+  }
+
+  const [coluna, op, ...resto] = termo.split(".");
+  if (!coluna || !op || resto.length !== 1 || !OPS_DO_OU.has(op)) {
+    throw new Error(`dublê: cláusula de .or() não suportada: "${bruto}"`);
+  }
+  const cru = resto[0]!;
+  if (op === "is" && cru !== "null") {
+    throw new Error(`dublê: .is("${coluna}", ...) só é suportado com null (veio "${cru}")`);
+  }
+  return { coluna, op: op as Clausula["op"], valor: op === "is" ? null : cru };
+}
+
+/**
+ * Compara a coluna da linha com o literal do filtro, como o Postgres faria com
+ * a coluna NUMÉRICA: número com número (o literal do PostgREST chega string) e
+ * texto com texto no resto. `null`/ausente não casa com comparação nenhuma —
+ * `col > v` não é verdadeiro para NULL.
+ */
+function comparacao(valor: unknown, alvo: string | null): number | null {
+  if (valor === null || valor === undefined || alvo === null) return null;
+  const a = typeof valor === "number" ? valor : Number(valor);
+  const b = Number(alvo);
+  if (Number.isFinite(a) && Number.isFinite(b)) return a < b ? -1 : a > b ? 1 : 0;
+  const sa = String(valor);
+  return sa < alvo ? -1 : sa > alvo ? 1 : 0;
 }
 
 /** A cláusula casa a linha? `is null` inclui o `undefined` (coluna ausente é nula). */
-function casa(linha: Linha, clausula: Clausula): boolean {
-  const valor = linha[clausula.coluna];
-  if (clausula.op === "is") return valor === null || valor === undefined;
-  if (clausula.op === "eq") return valor === clausula.valor;
-  return valor !== null && valor !== undefined && valor !== clausula.valor;
+function casa(linha: Linha, termo: Termo): boolean {
+  if ("todas" in termo) return termo.todas.every((c) => casa(linha, c));
+
+  const valor = linha[termo.coluna];
+  if (termo.op === "is") return valor === null || valor === undefined;
+  if (termo.op === "neq") {
+    return valor !== null && valor !== undefined && valor !== termo.valor;
+  }
+  const ordem = comparacao(valor, termo.valor);
+  if (ordem === null) return false;
+  switch (termo.op) {
+    case "gt":
+      return ordem > 0;
+    case "lt":
+      return ordem < 0;
+    case "gte":
+      return ordem >= 0;
+    case "lte":
+      return ordem <= 0;
+    default:
+      // `eq`: igualdade NUMÉRICA quando a coluna é número (`position_in_stage`
+      // é `numeric`; o literal chega string e `===` nunca casaria).
+      return ordem === 0 && (typeof valor === "number" ? true : valor === termo.valor);
+  }
 }
 
 export function makeDb(opts: DbOpts = {}): Registro {
@@ -448,7 +527,7 @@ export function makeDb(opts: DbOpts = {}): Registro {
     const exclusoes: Array<{ coluna: string; op: "is" | "eq"; valor: unknown }> = [];
     const pertinencias: Array<[string, unknown[]]> = [];
     const negacoes: Array<[string, unknown]> = [];
-    const disjuncoes: Clausula[][] = [];
+    const disjuncoes: Termo[][] = [];
     /**
      * As colunas de `.is(col, null)` — `IS NULL` de verdade, e não igualdade
      * estrita.
