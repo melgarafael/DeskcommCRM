@@ -37,11 +37,13 @@ type Cenario = {
   /** Resultado devolvido pela RPC do caso. */
   result?: string;
   /** Linha de `agent_cases` (assunto = título do negócio, senão o título do caso). */
-  caso?: { title?: string | null; lead?: { title?: string | null; contact_id?: string | null } | null } | null;
+  caso?: { title?: string | null; source?: string | null; lead?: { title?: string | null; contact_id?: string | null } | null } | null;
   /** Linha de `contacts`. */
   contato?: { name?: string | null; display_name?: string | null } | null;
   /** Faz a leitura do caso explodir, como um PostgREST fora do ar. */
   erroNoCaso?: boolean;
+  /** `organizations.locale`. */
+  locale?: string;
 };
 
 function db(cenario: Cenario = {}) {
@@ -67,6 +69,7 @@ function db(cenario: Cenario = {}) {
         return { data: cenario.caso ?? null, error: null };
       }
       if (table === "contacts") return { data: cenario.contato ?? null, error: null };
+      if (table === "organizations") return { data: { locale: cenario.locale ?? null }, error: null };
       return { data: null, error: null };
     };
     builder.then = (resolve: (x: unknown) => unknown) => resolve({ error: null });
@@ -151,6 +154,56 @@ describe("confirmação do comando com contexto do caso", () => {
     );
   });
 
+  it("cita só o primeiro nome do cliente, como o aviso de caso", async () => {
+    const { db: client } = db({
+      caso: { title: null, lead: { title: "Desconto na escola", contact_id: CONTATO } },
+      contato: { name: "João Pedro da Silva", display_name: null },
+    });
+    await consumirComResultado(client, entry(`RESPONDER ${CASE} Autorizado.`));
+    expect(mocks.send.mock.calls.at(-1)?.[3]).toBe(
+      "Orientação registrada no caso de João — Desconto na escola. A IA continuará o atendimento.",
+    );
+  });
+
+  it("limpa o assunto pela mesma régua do aviso antes de citar", async () => {
+    const { db: client } = db({
+      caso: {
+        title: null,
+        lead: { title: "Desconto *urgente* banco.example/paga 529.982.247-25", contact_id: CONTATO },
+      },
+      contato: { name: "João", display_name: null },
+    });
+    await consumirComResultado(client, entry(`RESPONDER ${CASE} Autorizado.`));
+    expect(mocks.send.mock.calls.at(-1)?.[3]).toBe(
+      "Orientação registrada no caso de João — Desconto urgente. A IA continuará o atendimento.",
+    );
+  });
+
+  it("não usa o título fixo do caso de fail-safe como assunto", async () => {
+    const { db: client } = db({
+      caso: { title: "IA prometeu e não cumpriu", source: "guardrail_autofallback", lead: { title: null, contact_id: CONTATO } },
+      contato: { name: "João", display_name: null },
+    });
+    await consumirComResultado(client, entry(`RESPONDER ${CASE} Autorizado.`));
+    expect(mocks.send.mock.calls.at(-1)?.[3]).toBe(
+      "Orientação registrada no caso de João. A IA continuará o atendimento.",
+    );
+  });
+
+  it("em espanhol, preenche cliente e assunto sem deixar placeholder", async () => {
+    const { db: client } = db({
+      locale: "es",
+      caso: { title: null, lead: { title: "Desconto na escola", contact_id: CONTATO } },
+      contato: { name: "João", display_name: null },
+    });
+    await consumirComResultado(client, entry(`PERGUNTAR ${CASE} Qual escola?`));
+    const enviado = mocks.send.mock.calls.at(-1)?.[3] as string;
+    expect(enviado).toBe(
+      "Solicitud de información registrada en el caso de João — Desconto na escola. La IA preguntará al cliente.",
+    );
+    expect(enviado).not.toMatch(/[{}]/);
+  });
+
   it("achata o rótulo em uma linha só antes de citar", async () => {
     const { db: client } = db({
       caso: { title: "Desconto\nna\tescola", lead: { title: null, contact_id: CONTATO } },
@@ -159,7 +212,7 @@ describe("confirmação do comando com contexto do caso", () => {
     await consumirComResultado(client, entry(`RESPONDER ${CASE} Autorizado.`));
     const enviado = mocks.send.mock.calls.at(-1)?.[3] as string;
     expect(enviado).toBe(
-      "Orientação registrada no caso de João Silva — Desconto na escola. A IA continuará o atendimento.",
+      "Orientação registrada no caso de João — Desconto na escola. A IA continuará o atendimento.",
     );
     expect(enviado).not.toMatch(/[\r\n\t]/);
   });

@@ -30,16 +30,19 @@
  * confirmação feia é melhor do que confirmação nenhuma — o pacing já pode ter
  * consumido a vez, e reenviar não é opção.
  *
- * `limparRotulo` existe porque o texto sai por WhatsApp: quebra de linha em
- * `name` (colado de planilha) partiria a mensagem em duas e o limite de 4000
- * caracteres do canal é o teto que ninguém quer descobrir no envio. Também
- * recusa rótulo que é só pontuação — vazio disfarçado.
+ * Cliente e assunto passam pela MESMA limpeza do aviso de caso
+ * (`sanitizarTextoDoLead`, com o primeiro nome por `primeiroNome`): os dois
+ * textos que saem do caso para o WhatsApp seguem uma régua só. O teto aqui é
+ * mais curto — uma confirmação cabe numa linha.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+
+import { sanitizarTextoDoLead } from "./sanitizar-texto-do-lead";
+import { primeiroNome } from "./texto-do-aviso";
 
 export type TipoDeConfirmacao = "accepted" | "unavailable" | "malformed";
 
@@ -54,36 +57,10 @@ export const CONTEXTO_VAZIO: ContextoDaConfirmacao = { cliente: null, assunto: n
 /** Cabe numa linha de WhatsApp sem virar parágrafo — nome de gente, não resumo. */
 const LIMITE_DO_ROTULO = 48;
 
-/**
- * Um rótulo pronto para entrar na frase: uma linha só, sem controle, sem
- * pontuação solta, e curto o bastante para não empurrar a frase para fora da
- * tela. `null` quando não sobra nada apresentável.
- */
-export function limparRotulo(bruto: string | null | undefined): string | null {
-  if (!bruto) return null;
-  const umaLinha = bruto
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (umaLinha === "" || !/[\p{L}\p{N}]/u.test(umaLinha)) return null;
-  if (umaLinha.length <= LIMITE_DO_ROTULO) return umaLinha;
-  const corte = umaLinha.slice(0, LIMITE_DO_ROTULO);
-  const ultimoEspaco = corte.lastIndexOf(" ");
-  const base = (ultimoEspaco > LIMITE_DO_ROTULO / 2 ? corte.slice(0, ultimoEspaco) : corte).trimEnd();
-  return `${base}…`;
+/** O rótulo que entra na frase, pela régua do aviso. `null` quando nada sobra. */
+function rotulo(bruto: string | null | undefined): string | null {
+  return sanitizarTextoDoLead(bruto, LIMITE_DO_ROTULO);
 }
-
-const DECISAO = {
-  clienteEAssunto: "Orientação registrada no caso de {cliente} — {assunto}. A IA continuará o atendimento.",
-  soCliente: "Orientação registrada no caso de {cliente}. A IA continuará o atendimento.",
-  soAssunto: "Orientação registrada no caso — {assunto}. A IA continuará o atendimento.",
-} as const;
-
-const PERGUNTA = {
-  clienteEAssunto: "Pedido de informação registrado no caso de {cliente} — {assunto}. A IA vai perguntar ao cliente.",
-  soCliente: "Pedido de informação registrado no caso de {cliente}. A IA vai perguntar ao cliente.",
-  soAssunto: "Pedido de informação registrado no caso — {assunto}. A IA vai perguntar ao cliente.",
-} as const;
 
 /**
  * A frase que vai no WhatsApp. Pura de propósito: quem testa a redação não
@@ -107,20 +84,26 @@ export function fraseDaConfirmacao(entrada: {
     return traduzir("Formato: RESPONDER <id> <orientação> ou PERGUNTAR <id> <pergunta>.", idioma);
   }
 
-  const cliente = limparRotulo(entrada.contexto?.cliente);
-  const assunto = limparRotulo(entrada.contexto?.assunto);
+  const cliente = rotulo(entrada.contexto?.cliente);
+  const assunto = rotulo(entrada.contexto?.assunto);
   // Sem nada reconhecível, a frase de antes — a mesma que a equipe já conhece.
   if (!cliente && !assunto) {
     return traduzir("Recebido. A IA vai seguir com o cliente.", idioma);
   }
 
-  const familia = entrada.pergunta ? PERGUNTA : DECISAO;
-  const chave = cliente && assunto
-    ? familia.clienteEAssunto
-    : cliente
-      ? familia.soCliente
-      : familia.soAssunto;
-  return traduzir(chave, idioma)
+  // Um literal por ramo: o guarda de i18n só enxerga chave escrita na chamada.
+  const frase = entrada.pergunta
+    ? cliente && assunto
+      ? traduzir("Pedido de informação registrado no caso de {cliente} — {assunto}. A IA vai perguntar ao cliente.", idioma)
+      : cliente
+        ? traduzir("Pedido de informação registrado no caso de {cliente}. A IA vai perguntar ao cliente.", idioma)
+        : traduzir("Pedido de informação registrado no caso — {assunto}. A IA vai perguntar ao cliente.", idioma)
+    : cliente && assunto
+      ? traduzir("Orientação registrada no caso de {cliente} — {assunto}. A IA continuará o atendimento.", idioma)
+      : cliente
+        ? traduzir("Orientação registrada no caso de {cliente}. A IA continuará o atendimento.", idioma)
+        : traduzir("Orientação registrada no caso — {assunto}. A IA continuará o atendimento.", idioma);
+  return frase
     .replace("{cliente}", () => cliente ?? "")
     .replace("{assunto}", () => assunto ?? "");
 }
@@ -141,16 +124,19 @@ export async function lerContextoDoCaso(
   try {
     const { data, error } = await admin
       .from("agent_cases")
-      .select("title, lead:crm_leads(title, contact_id)")
+      .select("title, source, lead:crm_leads(title, contact_id)")
       .eq("organization_id", entrada.organizationId)
       .eq("id", entrada.caseId)
       .maybeSingle();
     if (error || !data) return CONTEXTO_VAZIO;
     const linha = data as {
       title?: string | null;
+      source?: string | null;
       lead?: { title?: string | null; contact_id?: string | null } | null;
     } | null;
-    const assunto = limparRotulo(linha?.lead?.title) ?? limparRotulo(linha?.title);
+    // O título do caso de fail-safe é fixo e genérico — o aviso também o ignora.
+    const tituloDoCaso = linha?.source === "guardrail_autofallback" ? null : linha?.title;
+    const assunto = rotulo(linha?.lead?.title) ?? rotulo(tituloDoCaso);
     const contactId = linha?.lead?.contact_id ?? null;
     if (!contactId) return { cliente: null, assunto };
     const contato = await admin
@@ -159,7 +145,7 @@ export async function lerContextoDoCaso(
       .eq("organization_id", entrada.organizationId)
       .eq("id", contactId)
       .maybeSingle();
-    const cliente = limparRotulo(nomeDoContato((contato.data ?? null) as never));
+    const cliente = rotulo(primeiroNome(nomeDoContato((contato.data ?? null) as ContatoNomeavel | null)));
     return { cliente, assunto };
   } catch {
     return CONTEXTO_VAZIO;
