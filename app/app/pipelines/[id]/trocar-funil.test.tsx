@@ -312,3 +312,61 @@ describe("a terceira aba do funil (Lista)", () => {
     expect(screen.queryByTestId("lista-do-funil")).toBeNull();
   });
 });
+
+/**
+ * A SAÍDA DO QUADRO QUANDO HÁ UM FUNIL SÓ (#5769).
+ *
+ * Com um único funil vivo, `/app/kanban` abre ESTE quadro — e é na lista que se
+ * cria o segundo funil, se importa planilha e se tira funil da gaveta. O link
+ * "Todos os funis" leva para `?lista=1`, o endereço que a página respeita em
+ * vez de desviar; ele existe para quem gerencia, que é quem tem o que fazer
+ * numa lista de um item.
+ */
+describe("porta de volta para a lista (#5769)", () => {
+  it("com um funil só, quem gerencia vê o link para a lista", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="admin"
+        funis={[{ id: "p-1", name: "Vendas" }]}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    const link = screen.getByTestId("ir-para-todos-os-funis");
+    expect(link.textContent).toBe("Todos os funis");
+    expect(link.getAttribute("href")).toBe("/app/kanban?lista=1");
+  });
+
+  it("com um funil só e papel de atendimento, o link não aparece", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="agent"
+        funis={[{ id: "p-1", name: "Vendas" }]}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    expect(screen.queryByTestId("ir-para-todos-os-funis")).toBeNull();
+  });
+
+  it("com vários funis, o seletor já é a saída e o link não aparece", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="admin"
+        funis={FUNIS}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    expect(screen.queryByTestId("ir-para-todos-os-funis")).toBeNull();
+  });
+});

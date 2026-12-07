@@ -286,6 +286,18 @@ export function PipelinePageClient({
   const nomeAtual = data?.pipeline.name ?? initialName;
   // Um funil só = nada para trocar: o seletor seria ruído permanente.
   const podeTrocar = funis.length > 1;
+  /**
+   * A PORTA DE VOLTA QUANDO HÁ UM FUNIL SÓ (#5769).
+   *
+   * `/app/kanban` passou a abrir ESTE quadro quando a organização tem um único
+   * funil vivo — e a lista é onde se cria o segundo funil, se importa planilha
+   * e se tira funil da gaveta (o "Cuidado" do corpo da issue). Sem esta saída,
+   * quem administra ficaria preso no quadro. `?lista=1` é o endereço que a
+   * página respeita; o link só aparece para manager+, que é quem tem o que
+   * fazer numa lista (as rotas de gestão são `requireRole("manager")`) — para
+   * quem atende, uma lista de um item continua sendo ruído.
+   */
+  const verTodosOsFunis = !podeTrocar && !arquivado && ROLE_RANK[role] >= ROLE_RANK.manager;
 
   return (
     // #5469: a cor de cada número nasce UMA vez por tela e desce por contexto
@@ -388,6 +400,15 @@ export function PipelinePageClient({
           passar pelo quadro.
         */}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {verTodosOsFunis && (
+            <Link
+              href="/app/kanban?lista=1"
+              data-testid="ir-para-todos-os-funis"
+              className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              {t("Todos os funis")}
+            </Link>
+          )}
           {/* A DENSIDADE DOS CARDS (issue #3461, item 2) mora AO LADO das abas
               da visão, e só no Quadro: é a mesma família de escolha ("como eu
               olho este funil"), mas ela não muda o que se vê — muda quanto cabe.
