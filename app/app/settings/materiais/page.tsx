@@ -87,10 +87,15 @@ export default async function MateriaisDaEmpresaPage() {
   // decide se ele CHEGA ao turno.
   const porMaterial = new Map<string, string[]>();
   if (materiaisLidos.length > 0) {
-    const { data: vinculos } = await supabase
+    const { data: vinculos, error: erroVinculos } = await supabase
       .from("crm_materiais_do_agente")
       .select("material_id, agent_id")
       .eq("organization_id", orgId);
+    // Mesmo motivo de `erroMateriais`: sem esta guarda, a falha de leitura
+    // viraria "Não ligado a nenhum agente" em todo material.
+    if (erroVinculos) {
+      throw new Error(traduzir("Não consegui ler os materiais da empresa.", idioma));
+    }
     for (const v of (vinculos ?? []) as unknown as { material_id: string; agent_id: string }[]) {
       const atual = porMaterial.get(v.material_id) ?? [];
       atual.push(v.agent_id);
@@ -125,14 +130,8 @@ export default async function MateriaisDaEmpresaPage() {
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <CabecalhoDaSubTela titulo={traduzir("Materiais da empresa", idioma)} idioma={idioma}>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          {traduzir(
-            "Os arquivos prontos que a IA envia na conversa. O material não entra no conhecimento da IA: ele é enviado, não lido.",
-            idioma,
-          )}
-        </p>
-      </CabecalhoDaSubTela>
+      {/* Sem `titulo`: o `_client` já desenha o `<h1>` da tela. */}
+      <CabecalhoDaSubTela idioma={idioma} />
 
       <MateriaisDaEmpresa materiais={materiais} agentes={agentesLidos} />
     </div>

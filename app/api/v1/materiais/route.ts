@@ -58,6 +58,7 @@ import {
   BUCKET_DOS_MATERIAIS,
   TAMANHO_MAXIMO_DO_MATERIAL,
   tamanhoDoMaterialAceito,
+  tamanhoMaximoDoMaterial,
   tipoDeMaterial,
 } from "@/lib/materiais/materiais";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -198,7 +199,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         requestId,
         details: {
           tamanho: escolhido.size,
-          maximo: tipo.type === "video" ? 16 * 1024 * 1024 : TAMANHO_MAXIMO_DO_MATERIAL,
+          maximo: tamanhoMaximoDoMaterial(tipo.type),
         },
       },
     );

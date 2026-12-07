@@ -3,7 +3,6 @@ import { NAV_CATALOG } from "@/lib/navigation/catalogo";
 import type { Metadata } from "next";
 import { NavHub } from "@/components/shell/NavHub";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -40,28 +39,12 @@ export default async function SettingsHubPage() {
     !user.support &&
     (user.agency_org_ids ?? []).includes(activeOrg.orgId);
   const porta = NAV_CATALOG.find((d) => d.href === "/app/settings/organizacoes")!;
-  // A PORTA do cadastro de material (#5326). Vem escrita à mão porque a entrada
-  // definitiva mora em `lib/navigation/catalogo.ts`, que o #5811 ocupa agora;
-  // enquanto ele não entra, o card aqui é o único caminho até a tela — e tela
-  // sem porta reprova `navegacao-completude` (a allowlist de lá cita este card).
-  const podeMateriais = activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;
   return (
     <>
       {agencia && (
         <Link className="mx-6 mt-6 block rounded-lg border p-6" href={porta.href}>
           <h2 className="font-semibold">{traduzir(porta.label, idioma)}</h2>
           <p className="text-sm text-muted-foreground">{traduzir(porta.description, idioma)}</p>
-        </Link>
-      )}
-      {podeMateriais && (
-        <Link className="mx-6 mt-6 block rounded-lg border p-6" href="/app/settings/materiais">
-          <h2 className="font-semibold">{traduzir("Materiais da empresa", idioma)}</h2>
-          <p className="text-sm text-muted-foreground">
-            {traduzir(
-              "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.",
-              idioma,
-            )}
-          </p>
         </Link>
       )}
       <NavHub

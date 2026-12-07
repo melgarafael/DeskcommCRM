@@ -24453,8 +24453,8 @@ export const DICIONARIO: Traducoes = {
   },
   // ── Material da empresa (#5326): a tela do cadastro e a porta de upload ──
   "Materiais da empresa": { es: "Materiales de la empresa" },
-  "Os arquivos prontos que a IA envia na conversa. O material não entra no conhecimento da IA: ele é enviado, não lido.": {
-    es: "Los archivos listos que la IA envía en la conversación. El material no entra en el conocimiento de la IA: se envía, no se lee.",
+  "O material não entra no conhecimento da IA: ele é enviado, não lido.": {
+    es: "El material no entra en el conocimiento de la IA: se envía, no se lee.",
   },
   "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.": {
     es: "El catálogo, la tabla de precios o el testimonio en video que la IA envía en la conversación.",
