@@ -12,7 +12,10 @@ vi.mock("next/navigation", () => ({
   redirect: (d: string) => { throw new Error(`REDIRECT:${d}`); },
 }));
 vi.mock("@/lib/channels/health", () => ({ listarConexoesCaidas: vi.fn(async () => []) }));
-vi.mock("@/lib/instalacao/modulos", () => ({ modulosLigados: async () => [] }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  modulosLigados: async () => [],
+  moduloLigadoComMemo: async () => false,
+}));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => ({}) }));
 vi.mock("@/lib/branding/organizacao", () => ({

@@ -429,7 +429,11 @@ const agenciasQueAdministro = cache(
     // vazio — a leitura abaixo seria uma ida ao banco por requisição para
     // confirmar o que o gate já sabe. Mesmo gate (e mesmo memo de 30 s) dos
     // outros módulos da instalação; ligado, o caminho é o de antes.
-    if (!(await moduloLigadoComMemo(supabase, "agencias"))) return [];
+    // O gate lê com o cliente de SERVIÇO: `platform_config` e `modulos_instalados`
+    // são revogados de `authenticated` (com a sessão, 42501 → "desligado" sempre).
+    // Mesmo padrão de `lib/agencias/modulo.ts`. A leitura da lista abaixo segue
+    // com a sessão, porque quem decide a lista é a RLS.
+    if (!(await moduloLigadoComMemo(createAdminClient(), "agencias"))) return [];
     // Sem cookie de sessão reconhecível não há chave — e sem chave não se
     // cacheia nada. Caminho direto, como antes do #3696.
     if (!sessao) return (await lerAgencias(supabase)) ?? [];

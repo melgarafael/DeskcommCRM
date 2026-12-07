@@ -10,7 +10,8 @@
  * Este teste dirige o `loadAuthUser` de verdade e conta as leituras no dublê de
  * Supabase. O gate (`moduloLigadoComMemo`) é mockado PARCIALMENTE: o vi.fn só
  * conta as chamadas e delega para a implementação real, que continua lendo
- * `platform_config` (aqui, o dublê) e memoizando por 30 s. Assim os dois lados
+ * `platform_config` (aqui, o dublê do cliente de SERVIÇO — o da sessão recusa
+ * com 42501, como o banco) e memoizando por 30 s. Assim os dois lados
  * ficam provados no MESMO caminho:
  *
  *   - desligado: duas requisições seguidas → ZERO leituras de agência;
@@ -85,9 +86,26 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+// A chave do módulo mora em `platform_config`/`modulos_instalados`, que o
+// baseline revoga de `authenticated`: o gate só a enxerga pelo cliente de
+// SERVIÇO. É por isso que as duas tabelas respondem aqui, e não na sessão.
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => cadeia(() => ({ data: null, error: null })),
+    from: (tabela: string) => {
+      if (tabela === "platform_config") {
+        estado.leiturasDePlatformConfig += 1;
+        return cadeia(() => ({
+          data: [
+            { chave: "MODULO_AGENCIAS", valor: estado.moduloLigado ? "ligado" : "desligado" },
+          ],
+          error: null,
+        }));
+      }
+      if (tabela === "modulos_instalados") {
+        return cadeia(() => ({ data: [], error: null }));
+      }
+      return cadeia(() => ({ data: null, error: null }));
+    },
     rpc: async () => ({ data: null, error: null }),
   }),
 }));
@@ -108,17 +126,14 @@ vi.mock("@/lib/supabase/server", () => ({
         estado.leiturasDeAgencia += 1;
         return cadeia(() => ({ data: estado.agencias, error: estado.erroDeAgencia }));
       }
-      if (tabela === "platform_config") {
-        estado.leiturasDePlatformConfig += 1;
+      // Como o banco real: `revoke all ... from anon, authenticated`. Um gate
+      // que lesse com a sessão diria "desligado" sempre, e os casos LIGADO
+      // abaixo ficariam vermelhos — é a guarda dessa regressão.
+      if (tabela === "platform_config" || tabela === "modulos_instalados") {
         return cadeia(() => ({
-          data: [
-            { chave: "MODULO_AGENCIAS", valor: estado.moduloLigado ? "ligado" : "desligado" },
-          ],
-          error: null,
+          data: null,
+          error: { code: "42501", message: `permission denied for table ${tabela}` },
         }));
-      }
-      if (tabela === "modulos_instalados") {
-        return cadeia(() => ({ data: [], error: null }));
       }
       if (tabela === "user_organizations") {
         return cadeia(() => ({ data: estado.membros, error: null }));
