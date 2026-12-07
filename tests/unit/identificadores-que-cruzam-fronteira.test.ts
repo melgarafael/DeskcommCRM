@@ -221,6 +221,10 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/ai/knowledge/sources/upload/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/[id]/texto/route.ts", fronteira: "storage.chave-de-objeto" },
+  // O anexo do passo de follow-up (#5277): `{org}/followups/<uuid>.<ext>`, org do
+  // requireRole, uuid nascido na rota e extensão da lista fechada. O nome do
+  // arquivo do usuário não entra na chave.
+  { arquivo: "app/api/v1/ai/followup-flows/midia/route.ts", fronteira: "storage.chave-de-objeto" },
   // O PDF da proposta comercial (#1832): `<org>/<proposta>.pdf`, dois uuids.
   { arquivo: "lib/propostas/storage.ts", fronteira: "storage.chave-de-objeto" },
   // A foto do produto por URL na planilha (#3587, fatia 1): a chave é

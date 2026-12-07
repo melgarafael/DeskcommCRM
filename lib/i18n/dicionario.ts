@@ -47,12 +47,14 @@ import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
 import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
+import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
   "Venda": { es: "Venta" },
+  "Etapas da configuração": { es: "Pasos de la configuración" },
   "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },
   "Destino de venda salvo.": { es: "Destino de venta guardado." },
   "Um lote ficou sem confirmação. Os totais de importados e já existentes podem não refletir o que foi gravado antes da falha. Confira os contatos antes de continuar.": { es: "Un lote quedó sin confirmación. Los totales de importados y existentes pueden no reflejar lo guardado antes del fallo. Revisa los contactos antes de continuar." },
@@ -126,6 +128,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_TABELA_DE_VALORES,
   ...TEXTOS_DO_MOTOR_GRAVADO,
   ...TEXTOS_AVISOS_DA_CENTRAL,
+  ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
@@ -8520,6 +8523,10 @@ export const DICIONARIO: Traducoes = {
   "falta o motivo da perda": { es: "falta el motivo de pérdida" },
   "Texto da mensagem": { es: "Texto del mensaje" },
   "Tags do contato": { es: "Etiquetas del contacto" },
+  // #5212, item 3 — os dois rótulos DENTRO do bloco único de etiquetas: o do
+  // contato vale para todo o histórico, o da conversa só para esta conversa.
+  "Do contato": { es: "Del contacto" },
+  "Desta conversa": { es: "De esta conversación" },
   "Tag adicionada": { es: "Etiqueta agregada" },
   "Quando entrar um contato novo (webhook)": { es: "Cuando entre un contacto nuevo (webhook)" },
   "Quando um lead mudar de etapa": { es: "Cuando un lead cambie de etapa" },
@@ -24521,6 +24528,27 @@ export const DICIONARIO: Traducoes = {
   "Falha ao cadastrar o material.": { es: "No se pudo registrar el material." },
   "Falha ao ligar o material aos agentes.": {
     es: "No se pudo vincular el material a los agentes.",
+  },
+  // ---- Produto do catálogo no composer (#5812) ----
+  "Produto do catálogo": { es: "Producto del catálogo" },
+  "Consulte o preço e envie o produto direto no chat ou atualize o valor do negócio.": {
+    es: "Consulta el precio y envía el producto directo en el chat o actualiza el valor del negocio.",
+  },
+  "Buscar produto": { es: "Buscar producto" },
+  "Buscar por nome, código, marca ou categoria...": { es: "Buscar por nombre, código, marca o categoría..." },
+  "Carregando produtos...": { es: "Cargando productos..." },
+  "Nenhum produto ativo encontrado.": { es: "No se encontró ningún producto activo." },
+  "Diminuir quantidade": { es: "Disminuir cantidad" },
+  "Aumentar quantidade": { es: "Aumentar cantidad" },
+  "Atualizar valor do negócio": { es: "Actualizar valor del negocio" },
+  "Somar ao atual": { es: "Sumar al actual" },
+  "Substituir": { es: "Reemplazar" },
+  "Novo valor": { es: "Nuevo valor" },
+  "Inserir no campo": { es: "Insertar en el campo" },
+  "Enviar no chat": { es: "Enviar en el chat" },
+  "Unitário": { es: "Unitario" },
+  "Mensagem enviada, mas não foi possível atualizar o valor do negócio.": {
+    es: "Mensaje enviado, pero no fue posible actualizar el valor del negocio.",
   },
 };
 

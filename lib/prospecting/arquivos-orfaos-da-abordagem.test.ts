@@ -7,6 +7,7 @@ import {
   type ClienteDeStorageDaAbordagem,
   caminhoPertenceAPastaDaAbordagem,
   drenarArquivosOrfaosDaAbordagem,
+  type EstadoDasAbordagensDaOrganizacao,
   type FonteDaProspeccao,
   limparArquivosOrfaosDaAbordagem,
   pastaDosArquivosDaAbordagem,
@@ -18,6 +19,22 @@ const OUTRA_ORG = "22222222-2222-2222-2222-222222222222";
 
 function diasAtras(dias: number): Date {
   return new Date(AGORA.getTime() - dias * 86_400_000);
+}
+
+/**
+ * O RETRATO DAS ABORDAGENS com atividade controlada pelo teste. O default
+ * (30 dias parada, fora da fila) é o cenário em que a poda PODE acontecer: os
+ * casos que provam a carência da abordagem declaram a atividade deles.
+ */
+function abordagens(
+  opcoes: { caminhos?: string[]; ultimaAtividadeDias?: number | null; emFila?: boolean } = {},
+): EstadoDasAbordagensDaOrganizacao {
+  const dias = opcoes.ultimaAtividadeDias === undefined ? 30 : opcoes.ultimaAtividadeDias;
+  return {
+    caminhosReferenciados: opcoes.caminhos ?? [],
+    ultimaAtividadeEm: dias === null ? null : diasAtras(dias),
+    emFila: opcoes.emFila ?? false,
+  };
 }
 
 /** Um arquivo do bucket com idade e tamanho controlados pelo teste. */
@@ -97,7 +114,7 @@ describe("limparArquivosOrfaosDaAbordagem — o caso da issue", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [B], // a configuração atual aponta para B
+      referencias: abordagens({ caminhos: [B] }), // a configuração atual aponta para B
       storage: storage.cliente,
       agora: AGORA,
     });
@@ -116,7 +133,7 @@ describe("limparArquivosOrfaosDaAbordagem — o caso da issue", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [referenciado],
+      referencias: abordagens({ caminhos: [referenciado] }),
       storage: storage.cliente,
       agora: AGORA,
     });
@@ -135,7 +152,7 @@ describe("limparArquivosOrfaosDaAbordagem — o caso da issue", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage: storage.cliente,
       agora: AGORA,
     });
@@ -151,7 +168,7 @@ describe("limparArquivosOrfaosDaAbordagem — o caso da issue", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage: storage.cliente,
       agora: AGORA,
     });
@@ -167,7 +184,7 @@ describe("limparArquivosOrfaosDaAbordagem — o caso da issue", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage: storage.cliente,
       agora: AGORA,
     });
@@ -187,12 +204,96 @@ describe("limparArquivosOrfaosDaAbordagem — o caso da issue", () => {
 
     await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage: storage.cliente,
       agora: AGORA,
     });
 
     expect(storage.removidos).toEqual([logoAlem]);
+  });
+});
+
+/**
+ * A CARÊNCIA É DA ABORDAGEM, NÃO DO ARQUIVO — #5331, item 4.
+ *
+ * O arquivo órfão é o que sobrou de uma troca de mídia na campanha. Ele pode ser
+ * velho (enviado semanas atrás) e ainda assim pertencer a uma abordagem que o
+ * vendedor acabou de retomar: podá-lo por idade do ARQUIVO apaga material de uma
+ * campanha viva, e o próximo envio dela fica sem a mídia. A régua nova exige as
+ * DUAS idades — a do arquivo (upload sem configuração salva) e a da abordagem
+ * (campanha parada) —, então ela só aperta a retenção, nunca afrouxa.
+ */
+describe("a carência é da ABORDAGEM, não do arquivo — #5331, item 4", () => {
+  it("arquivo ANTIGO de abordagem retomada ontem NÃO é podado", async () => {
+    const antigo = `${ORG}/prospecting/antigo.pdf`;
+    const storage = storageFalso([arquivo(antigo, { dias: 30 })]);
+
+    const r = await limparArquivosOrfaosDaAbordagem({
+      organizationId: ORG,
+      referencias: abordagens({ ultimaAtividadeDias: 1 }),
+      storage: storage.cliente,
+      agora: AGORA,
+    });
+
+    expect(storage.removidos).toEqual([]);
+    expect(storage.restante()).toEqual([antigo]);
+    expect(r.preservados_pela_abordagem).toBe(1);
+    // Não é a carência do ARQUIVO que o salvou: ele está 30 dias velho.
+    expect(r.preservados_pela_carencia).toBe(0);
+    expect(r.removidos).toBe(0);
+  });
+
+  it("arquivo antigo com a abordagem parada além da carência SAI (a poda continua)", async () => {
+    const parado = `${ORG}/prospecting/parado.pdf`;
+    const storage = storageFalso([arquivo(parado, { dias: 30 })]);
+
+    const r = await limparArquivosOrfaosDaAbordagem({
+      organizationId: ORG,
+      referencias: abordagens({ ultimaAtividadeDias: CARENCIA_DOS_ARQUIVOS_ORFAOS_DIAS + 1 }),
+      storage: storage.cliente,
+      agora: AGORA,
+    });
+
+    expect(storage.removidos).toEqual([parado]);
+    expect(r.removidos).toBe(1);
+    expect(r.preservados_pela_abordagem).toBe(0);
+  });
+
+  it("campanha na fila do canal (`running`) preserva, mesmo com tudo vencido", async () => {
+    const antigo = `${ORG}/prospecting/em-fila.pdf`;
+    const storage = storageFalso([arquivo(antigo, { dias: 60 })]);
+
+    const r = await limparArquivosOrfaosDaAbordagem({
+      organizationId: ORG,
+      // Carimbo velho de propósito: campanha em envio diário não regrava
+      // `updated_at` a cada mensagem, e é o `status` que diz que a fila anda.
+      referencias: abordagens({ ultimaAtividadeDias: 60, emFila: true }),
+      storage: storage.cliente,
+      agora: AGORA,
+    });
+
+    expect(storage.removidos).toEqual([]);
+    expect(r.preservados_pela_abordagem).toBe(1);
+  });
+
+  it("sem campanha nenhuma, a carência volta a ser a do arquivo (fallback declarado)", async () => {
+    const velho = `${ORG}/prospecting/velho.pdf`;
+    const novo = `${ORG}/prospecting/novo.pdf`;
+    const storage = storageFalso([
+      arquivo(velho, { dias: 30 }),
+      arquivo(novo, { dias: 1 }),
+    ]);
+
+    const r = await limparArquivosOrfaosDaAbordagem({
+      organizationId: ORG,
+      referencias: abordagens({ ultimaAtividadeDias: null }),
+      storage: storage.cliente,
+      agora: AGORA,
+    });
+
+    expect(storage.removidos).toEqual([velho]);
+    expect(r.preservados_pela_carencia).toBe(1);
+    expect(r.preservados_pela_abordagem).toBe(0);
   });
 });
 
@@ -209,7 +310,7 @@ describe("limparArquivosOrfaosDaAbordagem — falhas e trilha", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage,
       agora: AGORA,
     });
@@ -231,7 +332,7 @@ describe("limparArquivosOrfaosDaAbordagem — falhas e trilha", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage,
       agora: AGORA,
     });
@@ -251,7 +352,7 @@ describe("limparArquivosOrfaosDaAbordagem — falhas e trilha", () => {
 
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage: storage.cliente,
       agora: AGORA,
     });
@@ -275,16 +376,16 @@ describe("drenarArquivosOrfaosDaAbordagem — a instalação inteira", () => {
       [ORG, storageFalso([arquivo(daOrg, { dias: 30 })])],
       [OUTRA_ORG, storageFalso([arquivo(daOutra, { dias: 30 })])],
     ]);
-    const referenciadosPorOrg = new Map<string, string[]>([
-      [ORG, []],
-      [OUTRA_ORG, [daOutra]], // a outra organização ainda usa o dela
+    const retratosPorOrg = new Map<string, EstadoDasAbordagensDaOrganizacao>([
+      [ORG, abordagens()],
+      [OUTRA_ORG, abordagens({ caminhos: [daOutra] })], // a outra organização ainda usa o dela
     ]);
     const fonte: FonteDaProspeccao = {
       async organizacoes() {
         return [ORG, OUTRA_ORG];
       },
-      async caminhosReferenciados(org) {
-        return referenciadosPorOrg.get(org) ?? [];
+      async estadoDasAbordagens(org) {
+        return retratosPorOrg.get(org)!;
       },
       storageDaAbordagem(org) {
         return storages.get(org)!.cliente;
@@ -312,9 +413,9 @@ describe("drenarArquivosOrfaosDaAbordagem — a instalação inteira", () => {
       async organizacoes() {
         return [ORG, OUTRA_ORG];
       },
-      async caminhosReferenciados(org) {
+      async estadoDasAbordagens(org) {
         if (org === ORG) throw new Error("banco fora");
-        return [];
+        return abordagens();
       },
       storageDaAbordagem(org) {
         return storages.get(org)!.cliente;
@@ -347,7 +448,7 @@ describe("recusa do Storage na limpeza — #5331, item 3", () => {
     };
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage,
       agora: AGORA,
     });
@@ -368,8 +469,8 @@ describe("recusa do Storage no dreno — a trilha registra o que não saiu", () 
       async organizacoes() {
         return [ORG];
       },
-      async caminhosReferenciados() {
-        return [];
+      async estadoDasAbordagens() {
+        return abordagens();
       },
       storageDaAbordagem() {
         return storage;
@@ -399,7 +500,7 @@ describe("recusa do Storage no dreno — a trilha registra o que não saiu", () 
     const alheio = `${OUTRA_ORG}/prospecting/x.pdf`;
     const r = await limparArquivosOrfaosDaAbordagem({
       organizationId: ORG,
-      referenciados: [],
+      referencias: abordagens(),
       storage: {
         async list() {
           return { arquivos: [arquivo(A)], erro: null };
