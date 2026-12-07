@@ -44,14 +44,18 @@
  * ─── A JANELA JÁ ABERTA (item 4 da issue) ───────────────────────────────────
  *
  * A carência só existe para o caso em que a janela está FECHADA e pode abrir. Se
- * ela já está aberta e o modelo é de MARKETING, a tarifa do modelo é gasta sem
- * necessidade: aí o corpo RENDERIZADO do modelo (o mesmo que os gates de
- * conteúdo já avaliam) sai como TEXTO LIVRE.
+ * ela já está aberta e o modelo é de MARKETING ou de UTILIDADE, a tarifa do
+ * modelo é gasta sem necessidade: aí o corpo RENDERIZADO do modelo (o mesmo que
+ * os gates de conteúdo já avaliam) sai como TEXTO LIVRE.
  *
- * Por que só marketing: desde 01/10/2026 o modelo de UTILIDADE dentro da janela
- * também é cobrado, mas a mensagem de serviço (o texto livre) só é grátis até
- * 1.000 por mês — passou disso, a troca pode custar o mesmo ou mais. No
- * marketing a economia é certa. Categoria ausente fica como modelo.
+ * Por que essas duas categorias, e não todas: desde 01/10/2026 tanto a utilidade
+ * dentro da janela quanto a mensagem de serviço (o texto livre) são tarifadas, e a
+ * tarifa das duas é a MESMA no rate card daquela data — abaixo das 1.000
+ * mensagens de serviço do mês a troca é ganho certo, e acima delas é empate
+ * exato. Nunca prejuízo. (O #4935 deixou a utilidade de fora porque a leitura de
+ * então era "pode custar o mesmo ou mais"; o "mais" não existe — #3927.)
+ * `AUTHENTICATION` fica como modelo: OTP fora de modelo aprovado não é o mesmo
+ * produto. Categoria ausente também fica como modelo.
  *
  * E só sem nada que o texto não leva: botão, carrossel, mídia no cabeçalho ou
  * rodapé. O texto é cabeçalho de TEXTO + corpo; com qualquer uma dessas partes o
@@ -60,9 +64,9 @@
  *
  * O que fica FORA: (a) o cliente que escreve depois de N — aí o modelo pago sai
  * como hoje, e é o preço declarado da espera; (b) com a janela aberta, o modelo
- * que não é de marketing, ou que tem botão, carrossel, mídia no cabeçalho ou
- * rodapé — continua saindo como modelo; (c) o caminho inline do texto fixo
- * (`enviar-texto-fixo.ts`), que não manda modelo pago.
+ * de autenticação, o de categoria ausente, ou o que tem botão, carrossel, mídia
+ * no cabeçalho ou rodapé — continua saindo como modelo; (c) o caminho inline do
+ * texto fixo (`enviar-texto-fixo.ts`), que não manda modelo pago.
  *
  * Puro e síncrono onde dá; quem lê banco é `lerJanelaDaConversa`.
  */
@@ -136,10 +140,11 @@ export function decidirAntesDoModeloPago(input: {
   temTextoLivreNoLugar: boolean;
   /**
    * O corpo RENDERIZADO do modelo pode sair como texto livre: tem corpo, é de
-   * MARKETING (o único caso de economia certa — a utilidade na janela é cobrada,
-   * e o texto livre só é grátis até 1.000 por mês) e não tem botão, carrossel,
-   * mídia no cabeçalho nem rodapé. `false`/ausente quando degradar mudaria o que
-   * o cliente recebe ou não economizaria com certeza — e aí o modelo pago sai.
+   * MARKETING ou de UTILIDADE (as duas categorias em que a troca nunca custa
+   * mais — serviço e utilidade têm a MESMA tarifa, e as 1.000 mensagens de
+   * serviço do mês são grátis; ver `modeloPodeVirarTexto`) e não tem botão,
+   * carrossel, mídia no cabeçalho nem rodapé. `false`/ausente quando degradar
+   * mudaria o que o cliente recebe — e aí o modelo pago sai.
    */
   podeDegradarParaTextoLivre?: boolean;
   carenciaMs: number;
