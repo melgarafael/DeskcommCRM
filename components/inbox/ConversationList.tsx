@@ -1,7 +1,8 @@
 "use client";
-import { ehAFila } from "@/lib/inbox/comando-da-conversa";
-import { useEffect, useMemo, useCallback } from "react";
+import { ehAFila, esperaDaConversa } from "@/lib/inbox/comando-da-conversa";
+import { Fragment, useEffect, useMemo, useCallback } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,6 +10,7 @@ import { Check } from "@/lib/ui/icons";
 import { useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useConversasComMencao } from "@/hooks/inbox/useConversasComMencao";
 import { desmarcarConversaMencionada } from "@/lib/notifications/mencao-na-lista";
+import { mesmoDiaDaLista, rotuloDoDiaDaLista } from "@/lib/inbox/dias-da-lista";
 
 import { useAutomaticoAtivo } from "@/hooks/ai/useAutomaticoAtivo";
 import { useMarcarComoExemplo } from "@/hooks/inbox/useMarcarComoExemplo";
@@ -48,6 +50,12 @@ interface Props {
   onAlternarSelecao?: (id: string) => void;
   onSelecionarTodosVisiveis?: () => void;
   /**
+   * Entrar no modo seleção por TOQUE LONGO no cartão (#5589). O gesto mora na
+   * linha; a decisão de marcar mora no layout, que é quem conhece a seleção.
+   * Ausente (computador ou sem permissão de lote) = a linha não reage ao toque.
+   */
+  onToqueLongoSelecao?: (id: string) => void;
+  /**
    * Quem a rota `usable-for-rag` aceita (atendente para cima, ou admin de
    * plataforma fora do suporte). Sem isto a linha mostra o selo e não o
    * controle: o leitor veria um botão que só devolve 403.
@@ -66,10 +74,12 @@ export function ConversationList({
   selecionados,
   onAlternarSelecao,
   onSelecionarTodosVisiveis,
+  onToqueLongoSelecao,
   podeMarcarExemplo = false,
   podeAgirNaLinha,
 }: Props) {
   const t = useT();
+  const localeDaData = useLocaleDeData();
   /**
    * As conversas com menção pendente (#2372).
    *
@@ -315,9 +325,11 @@ export function ConversationList({
             // A linha fixa em cima de toda a lista era o segundo peso de
             // formulário da coluna (#5472). Ela continua no DOM e ocupa o
             // mesmo espaço; só aparece com o ponteiro sobre a lista, com o
-            // foco dentro dela, no toque (sem ponteiro de mouse: celular e
-            // tablet) ou com uma seleção em curso.
-            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
+            // foco dentro dela ou com uma seleção em curso. O toque em si
+            // deixou de revelá-la no CELULAR no #5589: lá quem entra no modo é
+            // o toque longo no cartão, e é `data-selecionando` que a traz. O
+            // tablet (`md:` para cima, sem hover) segue vendo-a (#5472).
+            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
           >
             <button
               type="button"
@@ -342,25 +354,53 @@ export function ConversationList({
         )}
         {items.map((c, i) => {
           const podeAgir = podeAgirNaLinha?.(c.id) ?? true;
-          return <ConversationListItem
-            key={c.id}
-            conversation={c}
-            ocultarPrevia={!podeAgir}
-            isSelected={c.id === selectedId}
-            onSelect={abrirConversa}
-            mencionado={mencionadas.has(c.id)}
-            termoDaBusca={filters.search ?? ""}
-            // Na ordem "Mais recentes" o índice não é a posição na fila: o
-            // número "1º" diria que quem acabou de chegar é o próximo a ser atendido.
-            queuePosition={isQueue && filters.ordem_fila !== "recentes" ? i + 1 : undefined}
-            mostrarCanal={maisDeUmCanal}
-            mostrarAtendente={mostrarAtendente}
-            mostrarAutomatico={mostrarAutomatico}
-            automaticoDaOrg={automaticoDaOrg.data}
-            selecionado={selecionados?.has(c.id)}
-            onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
-            onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
-          />;
+          /**
+           * O SEPARADOR DE DIA (#5589) entra ANTES do primeiro cartão de cada
+           * dia — e só abaixo do `md`. O computador já tem a hora na linha e
+           * não ganha a faixa: a fatia é do celular, por decisão da issue.
+           *
+           * O dia é o da MESMA régua que ordena a lista: na Fila, a espera
+           * (`awaiting_since`, ordem do handler); nas demais, `last_message_at`.
+           * Agrupar a Fila pela última mensagem repetiria "Hoje"/"Ontem"
+           * intercalados, porque ela não está ordenada por essa coluna.
+           */
+          const diaDaOrdem = (x: (typeof items)[number]) =>
+            isQueue ? esperaDaConversa(x) : x.last_message_at;
+          const diaDaLinha = diaDaOrdem(c);
+          const anterior = items[i - 1];
+          const abreOutroDia = !mesmoDiaDaLista(diaDaLinha, anterior ? diaDaOrdem(anterior) : undefined);
+          return (
+            <Fragment key={c.id}>
+              {abreOutroDia && (
+                <div
+                  data-testid={`separador-de-dia-${c.id}`}
+                  className="sticky top-0 z-10 bg-surface/95 px-4 py-1 text-xs font-medium text-text-muted md:hidden"
+                >
+                  {rotuloDoDiaDaLista(diaDaLinha, localeDaData, undefined, t)}
+                </div>
+              )}
+              <ConversationListItem
+                conversation={c}
+                ocultarPrevia={!podeAgir}
+                isSelected={c.id === selectedId}
+                onSelect={abrirConversa}
+                mencionado={mencionadas.has(c.id)}
+                termoDaBusca={filters.search ?? ""}
+                // Na ordem "Mais recentes" o índice não é a posição na fila: o
+                // número "1º" diria que quem acabou de chegar é o próximo a ser atendido.
+                queuePosition={isQueue && filters.ordem_fila !== "recentes" ? i + 1 : undefined}
+                mostrarCanal={maisDeUmCanal}
+                mostrarAtendente={mostrarAtendente}
+                mostrarAutomatico={mostrarAutomatico}
+                automaticoDaOrg={automaticoDaOrg.data}
+                selecionado={selecionados?.has(c.id)}
+                onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
+                onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
+                onToqueLongo={podeAgir ? onToqueLongoSelecao : undefined}
+                emModoSelecao={!!selecionados && selecionados.size > 0}
+              />
+            </Fragment>
+          );
         })}
         {q.hasNextPage && (
           <div className="flex justify-center p-3">

@@ -78,6 +78,17 @@ const MUTATION_TIMEOUT_MS = 30_000;
 
 const MAX_ATTEMPTS = 3;
 /**
+ * Teto da espera ENTRE tentativas por status. Acima dele, o 429/503 vai direto
+ * para quem chamou com o código do servidor (`rate_limited` no 429), que a tela
+ * já sabe mostrar.
+ *
+ * ponytail: limite por hora manda `Retry-After: 3600`, e o cliente esperava a
+ * hora inteira com o botão pendente, sem toast nem erro (medido na vps-teste,
+ * PR #5772). 5s cobre o backoff (≤ ~450ms) e o `Retry-After: 3` do discador de
+ * voz (`app/api/v1/voice/calls`); é o mesmo teto de `lib/cobranca/provedores/stripe.ts`.
+ */
+const ESPERA_MAXIMA_MS = 5_000;
+/**
  * Os status que valem outra tentativa moram em `lib/api/retentativa.ts` — a
  * MESMA régua que a camada de queries consulta. Aqui fica só o degrau da
  * escada; a lista de status, não.
@@ -386,7 +397,10 @@ async function executarRequisicao<T>(
       const valeRepetir = MUTATING_METHODS.has(method)
         ? statusValeRepetirEscrita(res.status)
         : statusValeRepetir(res.status);
-      if (valeRepetir && attempt < MAX_ATTEMPTS) {
+      // Espera longa não se espera: devolve o erro já (ver `ESPERA_MAXIMA_MS`).
+      const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
+      const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
+      if (valeRepetir && attempt < MAX_ATTEMPTS && delay <= ESPERA_MAXIMA_MS) {
         // O rastro da repetição (#4508, item 8): sem ele, "a API está fora" e
         // "a API está lenta" ficam indistinguíveis de fora da tela.
         registrarRetentativa({
@@ -396,8 +410,6 @@ async function executarRequisicao<T>(
           requestId,
           status: res.status,
         });
-        const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
-        const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
         await sleep(delay, opts.signal);
         continue;
       }

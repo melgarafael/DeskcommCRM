@@ -22,6 +22,7 @@ import { Modulo, chaveDoPasso } from "./licao";
 import { Nicho, validarJornadas } from "./jornada";
 import { menuDoAdmin } from "./menu-do-admin";
 import { pastaDaSaida } from "./configuracao";
+import { copiarLogo, documentoPublicado, lerMarca } from "./marca";
 
 const RAIZ = path.dirname(new URL(import.meta.url).pathname);
 const SAIDA = pastaDaSaida();
@@ -183,9 +184,13 @@ const versao = (() => {
 })();
 
 // com base, a foto é absoluta: em /curso (sem barra final) um caminho relativo cairia na raiz do site
-const BASE = process.env.CURSO_BASE ?? "";
+const marca = process.env.CURSO_MARCA
+  ? lerMarca(readFileSync(path.resolve(process.env.CURSO_MARCA), "utf8"))
+  : null;
+const BASE = process.env.CURSO_BASE ?? marca?.base ?? "";
 if (BASE && !/^\/.*\/$/.test(BASE))
   throw new Error(`CURSO_BASE precisa começar e terminar com "/" (veio "${BASE}")`);
+
 for (const c of Object.values(capturas) as Array<{ foto: string }>) c.foto = BASE + c.foto;
 
 const dados = {
@@ -212,13 +217,10 @@ const html = ler("site/pagina.html")
   .replace("/*ESTILO*/", () => ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css"))
   .replace("/*DADOS*/", () => json)
   .replace("/*APP*/", () => ler("site/demonstracoes.js") + "\n" + ler("site/app.js"));
-const DOCUMENTO = `<!doctype html>
-<html lang="pt-BR">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Curso em imagens do DeskComm: cada tela do sistema com fotos reais, setas e um simulador para treinar.">
-`;
-writeFileSync(path.join(SAIDA, "index.html"), BASE ? DOCUMENTO + html : html);
+// A logo é copiada do repositório para o pacote; nada é buscado na montagem.
+// Antes do index.html: logo ausente aborta sem deixar um site pela metade.
+if (marca) copiarLogo(RAIZ, SAIDA, marca);
+writeFileSync(path.join(SAIDA, "index.html"), documentoPublicado(html, { base: BASE, marca }));
 console.info(
-  `${path.relative(process.cwd(), path.join(SAIDA, "index.html"))} — ${modulos.length} módulo(s), ${Object.keys(capturas).length} fotos, versão ${versao}`,
+  `${path.relative(process.cwd(), path.join(SAIDA, "index.html"))} — ${modulos.length} módulo(s), ${Object.keys(capturas).length} fotos, versão ${versao}${marca ? `, marca ${marca.nome}` : ""}`,
 );

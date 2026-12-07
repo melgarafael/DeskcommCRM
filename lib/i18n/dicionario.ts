@@ -6549,7 +6549,7 @@ export const DICIONARIO: Traducoes = {
   // ── O modelo do decisor (issue #4710) ─────────────────────────────────────
   // O padrão é o Jev, e a frase diz isso: quem nunca escolheu nada lê que segue
   // nele, e quem escolheu lê o que a troca muda. O inglês mora no catálogo
-  // (`lib/i18n/traducoes/en.json`), como o resto das entradas em construção.
+  // (`lib/i18n/traducoes/en.json`), como nas demais entradas sem coluna própria.
   "Modelo do decisor": { es: "Modelo del decisor" },
   "Modelo do decisor salvo.": { es: "Modelo del decisor guardado." },
   "Salvar modelo do decisor": { es: "Guardar modelo del decisor" },
@@ -17907,6 +17907,24 @@ export const DICIONARIO: Traducoes = {
     es: "Permite usar RESPONDER o PERGUNTAR en el número que recibe los avisos. Está desactivado por defecto.",
   },
   "Recebido. A IA vai seguir com o cliente.": { es: "Recibido. La IA continuará con el cliente." },
+  "Orientação registrada no caso de {cliente} — {assunto}. A IA continuará o atendimento.": {
+    es: "Orientación registrada en el caso de {cliente} — {assunto}. La IA continuará la atención.",
+  },
+  "Orientação registrada no caso de {cliente}. A IA continuará o atendimento.": {
+    es: "Orientación registrada en el caso de {cliente}. La IA continuará la atención.",
+  },
+  "Orientação registrada no caso — {assunto}. A IA continuará o atendimento.": {
+    es: "Orientación registrada en el caso — {assunto}. La IA continuará la atención.",
+  },
+  "Pedido de informação registrado no caso de {cliente} — {assunto}. A IA vai perguntar ao cliente.": {
+    es: "Solicitud de información registrada en el caso de {cliente} — {assunto}. La IA preguntará al cliente.",
+  },
+  "Pedido de informação registrado no caso de {cliente}. A IA vai perguntar ao cliente.": {
+    es: "Solicitud de información registrada en el caso de {cliente}. La IA preguntará al cliente.",
+  },
+  "Pedido de informação registrado no caso — {assunto}. A IA vai perguntar ao cliente.": {
+    es: "Solicitud de información registrada en el caso — {assunto}. La IA preguntará al cliente.",
+  },
   "Não consegui: esse caso já foi respondido ou não existe.": {
     es: "No pude hacerlo: el caso ya fue respondido o no existe.",
   },
@@ -20873,8 +20891,8 @@ export const DICIONARIO: Traducoes = {
   "Use até 160 caracteres e nenhum link.": { es: "Usa hasta 160 caracteres y ningún enlace." },
   // A palavra da saída que está LÁ e não se lê (#4370): riscado, spoiler ou
   // código. O conserto é tirar a marcação, não incluir a palavra.
-  // O inglês mora em `traducoes/en.json` (idioma `em_construcao`: catálogo não
-  // carregado), como todas as frases em inglês deste produto.
+  // O inglês mora em `traducoes/en.json`, como nas demais entradas sem coluna
+  // própria; frases ausentes seguem com fallback em português.
   "A palavra está no texto, mas riscada, escondida ou em código. Tire a marcação de cima dela: é o que a pessoa vai responder.":
     {
       es: "La palabra está en el texto, pero tachada, oculta o en código. Quita la marca que la tapa: es lo que la persona va a responder.",
