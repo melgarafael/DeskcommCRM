@@ -87,6 +87,11 @@ describe("aparenciaDeSettings — ler o jsonb sem confiar nele", () => {
     expect(lida.raio).toBe("medio");
     expect(lida.cor_secundaria).toBeNull();
   });
+
+  it("densidade espaçosa volta como foi gravada; densidade desconhecida cai em confortável", () => {
+    expect(aparenciaDeSettings({ aparencia: { densidade: "espacosa" } }).densidade).toBe("espacosa");
+    expect(aparenciaDeSettings({ aparencia: { densidade: "gigante" } }).densidade).toBe(AJUSTES_PADRAO.densidade);
+  });
 });
 
 describe("atributosDaAparencia — o que o marcador de /app carrega", () => {
