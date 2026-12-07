@@ -122,6 +122,7 @@ export function LinksRastreaveis({
     cleanup.current = () => {
       window.removeEventListener("message", listener);
       clearTimeout(timer);
+      cleanup.current = null;
     };
     setVerification(t("Verificando na aba aberta. Aguarde até 20 segundos."));
   }
@@ -326,7 +327,11 @@ export function LinksRastreaveis({
             id="tracking-site"
             type="url"
             value={site}
-            onChange={(e) => setSite(e.target.value)}
+            onChange={(e) => {
+              cleanup.current?.();
+              setVerification("");
+              setSite(e.target.value);
+            }}
           />
           <Button variant="outline" onClick={verify}>
             {t("Verificar instalação")}
