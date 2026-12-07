@@ -98,7 +98,7 @@ export function Modulos({ instalados }: { instalados: readonly ModuloDestaEmpres
             return (
               <div key={capacidade} className="flex flex-wrap items-center justify-between gap-4 p-6">
                 <div className="space-y-1">
-                  <label htmlFor={`modulo-${capacidade}`} className="font-medium">
+                  <label htmlFor={`modulo-${capacidade}`} className="block font-medium">
                     {rotuloDaCapacidade(capacidade, t)}
                   </label>
                   <p className="text-sm text-text-muted">

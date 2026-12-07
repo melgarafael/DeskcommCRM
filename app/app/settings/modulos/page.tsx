@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { modulosLigados } from "@/lib/instalacao/modulos";
@@ -34,9 +35,11 @@ export default async function Page() {
   if (ROLE_RANK[org.role] < ROLE_RANK.admin) redirect("/403");
 
   const admin = createAdminClient();
+  // O segundo argumento é a EMPRESA (#3868): sem ele `modulosLigados` responde
+  // pela instalação inteira, e a tela mostraria um módulo que a empresa desligou.
   const [{ data, error }, modulos] = await Promise.all([
     admin.from("organizations").select("settings").eq("id", org.orgId).maybeSingle(),
-    modulosLigados(admin),
+    modulosLigados(admin, org.orgId),
   ]);
   // Ler e não conseguir dizer o estado seria pior que não abrir: o admin veria
   // todos os interruptores "ligados" e desligaria o que já estava desligado.
@@ -50,5 +53,14 @@ export default async function Page() {
     ativa: !empresaDesligouModulo(settings, capacidade),
   }));
 
-  return <Modulos instalados={instalados} />;
+  return (
+    <>
+      {/* Caminho de volta ao índice, como nas irmãs. Sem `titulo`: o `<h1>` é
+          do `Modulos`, que já o rende no seu próprio container. */}
+      <div className="mx-auto w-full max-w-3xl px-6 pt-6">
+        <CabecalhoDaSubTela idioma={user.idioma} />
+      </div>
+      <Modulos instalados={instalados} />
+    </>
+  );
 }
