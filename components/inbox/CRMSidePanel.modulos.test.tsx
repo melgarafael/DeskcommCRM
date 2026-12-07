@@ -44,11 +44,11 @@ const LATERAL_DE_HOJE = [
   "contato",
   // O bloco de notas da equipe: logo abaixo do contato, à mão.
   "anotacoes",
-  "tags-do-contato",
+  // Um bloco para as duas fontes de etiqueta (#5212, item 3).
+  "tags",
   "carteira",
   "anuncio",
   "perfil-enriquecido",
-  "tags-da-conversa",
   "demandas",
   "tarefas",
   "followup",
