@@ -1,5 +1,5 @@
 "use client";
-import { ehAFila } from "@/lib/inbox/comando-da-conversa";
+import { ehAFila, esperaDaConversa } from "@/lib/inbox/comando-da-conversa";
 import { Fragment, useEffect, useMemo, useCallback } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
@@ -326,9 +326,10 @@ export function ConversationList({
             // formulário da coluna (#5472). Ela continua no DOM e ocupa o
             // mesmo espaço; só aparece com o ponteiro sobre a lista, com o
             // foco dentro dela ou com uma seleção em curso. O toque em si
-            // deixou de revelá-la no #5589: no celular quem entra no modo é o
-            // toque longo no cartão, e é `data-selecionando` que a traz.
-            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 group-data-[selecionando]/lista:opacity-100"
+            // deixou de revelá-la no CELULAR no #5589: lá quem entra no modo é
+            // o toque longo no cartão, e é `data-selecionando` que a traz. O
+            // tablet (`md:` para cima, sem hover) segue vendo-a (#5472).
+            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
           >
             <button
               type="button"
@@ -357,9 +358,17 @@ export function ConversationList({
            * O SEPARADOR DE DIA (#5589) entra ANTES do primeiro cartão de cada
            * dia — e só abaixo do `md`. O computador já tem a hora na linha e
            * não ganha a faixa: a fatia é do celular, por decisão da issue.
+           *
+           * O dia é o da MESMA régua que ordena a lista: na Fila, a espera
+           * (`awaiting_since`, ordem do handler); nas demais, `last_message_at`.
+           * Agrupar a Fila pela última mensagem repetiria "Hoje"/"Ontem"
+           * intercalados, porque ela não está ordenada por essa coluna.
            */
-          const diaAnterior = items[i - 1]?.last_message_at;
-          const abreOutroDia = !mesmoDiaDaLista(c.last_message_at, diaAnterior);
+          const diaDaOrdem = (x: (typeof items)[number]) =>
+            isQueue ? esperaDaConversa(x) : x.last_message_at;
+          const diaDaLinha = diaDaOrdem(c);
+          const anterior = items[i - 1];
+          const abreOutroDia = !mesmoDiaDaLista(diaDaLinha, anterior ? diaDaOrdem(anterior) : undefined);
           return (
             <Fragment key={c.id}>
               {abreOutroDia && (
@@ -367,7 +376,7 @@ export function ConversationList({
                   data-testid={`separador-de-dia-${c.id}`}
                   className="sticky top-0 z-10 bg-surface/95 px-4 py-1 text-xs font-medium text-text-muted md:hidden"
                 >
-                  {rotuloDoDiaDaLista(c.last_message_at, localeDaData, undefined, t)}
+                  {rotuloDoDiaDaLista(diaDaLinha, localeDaData, undefined, t)}
                 </div>
               )}
               <ConversationListItem
