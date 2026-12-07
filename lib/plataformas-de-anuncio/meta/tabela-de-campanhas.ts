@@ -250,16 +250,144 @@ function extrairResultado(linha: LinhaDeInsightCrua): ResultadoDaCampanha {
  * o que está rodando ou acabou de rodar, e a plataforma devolve a lista das mais
  * antigas para as mais novas — ou seja, a campanha do dia ficava no fim.
  *
- * As métricas (gasto, resultado, custo por resultado) NÃO estão aqui de
- * propósito: elas existem no payload, mas ordenar por elas exige decidir o que
- * fazer com linha de métrica ausente (que neste módulo é `null`, não zero) e
- * isso é outra fatia. Entrar com duas opções que ordenam "pelo que veio" já
- * resolve o defeito relatado sem inventar semântica.
+ * ─── Por que as métricas entraram (item 2, "clique no cabeçalho") ────────────
+ *
+ * A primeira fatia (#3921) entregou só as ordens de data e status, e deixou as
+ * métricas de fora porque ordenar por elas "exige decidir o que fazer com linha
+ * de métrica ausente". A decisão é a MESMA que já vale para data, e é a regra
+ * deste módulo inteiro: `null` é ausência, não zero — e ausência vai para o FIM
+ * nas duas direções (`compararNumeros`). Com isso não há semântica nova: a
+ * linha que não veiculou fica por último tanto no "maior gasto" quanto no
+ * "menor gasto", em vez de subir ao topo do segundo só porque `null` compara
+ * como zero.
+ *
+ * Os nomes dizem a direção, de propósito: o cabeçalho é um botão que alterna
+ * duas ordens, e a escolha é gravada como texto no navegador (#4480). Um par
+ * `(campo, direção)` obrigaria a migrar o valor já gravado de quem usa a tela.
  */
-export type CriterioDeOrdenacao = "mais_recentes" | "mais_antigas" | "status";
+export type CriterioDeOrdenacao =
+  | "mais_recentes"
+  | "mais_antigas"
+  | "status"
+  | "inicio_recente"
+  | "inicio_antiga"
+  | "gasto_maior"
+  | "gasto_menor"
+  | "resultado_maior"
+  | "resultado_menor"
+  | "custo_menor"
+  | "custo_maior";
 
 /** A ordem em que a tabela abre quando ninguém escolheu nada. */
 export const ORDEM_PADRAO: CriterioDeOrdenacao = "mais_recentes";
+
+/**
+ * Todas as ordens válidas — a régua ÚNICA do vocabulário.
+ *
+ * Quem lê o valor gravado no navegador (`ordem-lembrada.ts`) e quem valida um
+ * `select` importam daqui: duas listas escritas à mão divergem na primeira
+ * ordem nova, e o sintoma é a preferência de quem usa a tela caindo no padrão
+ * sem ninguém mexer nela.
+ */
+export const CRITERIOS_DE_ORDENACAO = [
+  "mais_recentes",
+  "mais_antigas",
+  "status",
+  "inicio_recente",
+  "inicio_antiga",
+  "gasto_maior",
+  "gasto_menor",
+  "resultado_maior",
+  "resultado_menor",
+  "custo_menor",
+  "custo_maior",
+] as const satisfies readonly CriterioDeOrdenacao[];
+
+/** Um valor desconhecido vindo do storage (ou de um `select` antigo) não ordena. */
+export function ehCriterioDeOrdenacao(valor: unknown): valor is CriterioDeOrdenacao {
+  return typeof valor === "string" && (CRITERIOS_DE_ORDENACAO as readonly string[]).includes(valor);
+}
+
+/**
+ * As colunas cujo cabeçalho ordena, e o par de ordens de cada uma.
+ *
+ * `primeiro` é a ordem que o primeiro clique aplica, e ela é a ÚTIL, não a
+ * "descendente": em Custo por Resultado o que se procura é o menor custo, então
+ * o primeiro clique é `custo_menor` (crescente). Chamar o par de (asc, desc)
+ * faria o clique abrir a coluna pela pior campanha.
+ */
+export type ColunaOrdenavel = "inicio" | "resultado" | "custo" | "gasto";
+
+export const ORDEM_DA_COLUNA = {
+  inicio: { primeiro: "inicio_recente", segundo: "inicio_antiga" },
+  resultado: { primeiro: "resultado_maior", segundo: "resultado_menor" },
+  custo: { primeiro: "custo_menor", segundo: "custo_maior" },
+  gasto: { primeiro: "gasto_maior", segundo: "gasto_menor" },
+} as const satisfies Record<
+  ColunaOrdenavel,
+  { primeiro: CriterioDeOrdenacao; segundo: CriterioDeOrdenacao }
+>;
+
+/**
+ * A ordem do próximo clique no cabeçalho da coluna.
+ *
+ * Clicar numa coluna que JÁ está ordenada inverte; clicar em qualquer outra
+ * (inclusive na que nunca foi clicada) aplica a primeira ordem dela. Não existe
+ * "voltar ao padrão" pelo cabeçalho: o seletor acima da tabela é quem oferece
+ * `mais_recentes`, e um terceiro estado escondido no clique seria adivinhação.
+ */
+export function proximoCriterioDaColuna(
+  coluna: ColunaOrdenavel,
+  atual: CriterioDeOrdenacao,
+): CriterioDeOrdenacao {
+  const { primeiro, segundo } = ORDEM_DA_COLUNA[coluna];
+  return atual === primeiro ? segundo : primeiro;
+}
+
+/**
+ * A direção que cada ordem desenha, para o `aria-sort` do cabeçalho.
+ *
+ * `Record` sobre a união inteira: ordem nova sem direção declarada não compila,
+ * então o leitor de tela nunca anuncia uma seta que a tabela não está seguindo.
+ */
+const DIRECAO: Record<CriterioDeOrdenacao, "asc" | "desc"> = {
+  mais_recentes: "desc",
+  mais_antigas: "asc",
+  status: "asc",
+  inicio_recente: "desc",
+  inicio_antiga: "asc",
+  gasto_maior: "desc",
+  gasto_menor: "asc",
+  resultado_maior: "desc",
+  resultado_menor: "asc",
+  custo_menor: "asc",
+  custo_maior: "desc",
+};
+
+export function direcaoDoCriterio(criterio: CriterioDeOrdenacao): "asc" | "desc" {
+  return DIRECAO[criterio];
+}
+
+/**
+ * As ordens que só comparam UM número da linha.
+ *
+ * Fica separado das ordens de data porque estas não têm desempate próprio: duas
+ * linhas com o mesmo gasto são empate de verdade, e `sort` estável preserva a
+ * ordem de montagem. As de data desempatam por `start_time` (`compararPorData`)
+ * porque duas campanhas do mesmo rascunho nascem com o mesmo `created_time`.
+ */
+const VALOR_POR_ORDEM: Partial<
+  Record<CriterioDeOrdenacao, (linha: LinhaDeCampanha) => number | null>
+> = {
+  inicio_recente: (linha) => instante(linha.iniciadaEm),
+  inicio_antiga: (linha) => instante(linha.iniciadaEm),
+  gasto_maior: (linha) => linha.gasto,
+  gasto_menor: (linha) => linha.gasto,
+  resultado_maior: (linha) => linha.resultado.valor,
+  resultado_menor: (linha) => linha.resultado.valor,
+  custo_menor: (linha) => linha.resultado.custoPorResultado,
+  custo_maior: (linha) => linha.resultado.custoPorResultado,
+};
 
 /**
  * Data da plataforma (`2026-08-14T09:31:10+0000`) → milissegundos, ou `null`.
@@ -276,21 +404,24 @@ function instante(valor: string | null | undefined): number | null {
 }
 
 /**
- * Compara dois instantes, com a ausência SEMPRE no fim — nas duas direções.
+ * Compara dois valores, com a ausência SEMPRE no fim — nas duas direções.
  *
  * Inverter o sinal inteiro para "mais antigas" mandaria as linhas sem data para
- * o TOPO, que é o pior lugar possível para a linha de que menos se sabe. Por
- * isso a direção vale só entre dois instantes conhecidos.
+ * o TOPO, que é o pior lugar possível para a linha de que menos se sabe. Pelo
+ * mesmo motivo a regra vale para MÉTRICA (#3911, item 2): no "menor gasto", a
+ * campanha que não veiculou — `gasto: null` — ficaria em primeiro se `null`
+ * contasse como zero, e a tabela passaria a abrir pela linha de que menos se
+ * sabe. Por isso a direção vale só entre dois valores conhecidos.
  */
-function compararInstantes(
+function compararNumeros(
   a: number | null,
   b: number | null,
-  maisRecentePrimeiro: boolean,
+  maiorPrimeiro: boolean,
 ): number {
   if (a === null && b === null) return 0;
   if (a === null) return 1;
   if (b === null) return -1;
-  return maisRecentePrimeiro ? b - a : a - b;
+  return maiorPrimeiro ? b - a : a - b;
 }
 
 /** Criação manda; `start_time` desempata (duas campanhas do mesmo rascunho). */
@@ -299,13 +430,13 @@ function compararPorData(
   b: LinhaDeCampanha,
   maisRecentePrimeiro: boolean,
 ): number {
-  const porCriacao = compararInstantes(
+  const porCriacao = compararNumeros(
     instante(a.criadaEm),
     instante(b.criadaEm),
     maisRecentePrimeiro,
   );
   if (porCriacao !== 0) return porCriacao;
-  return compararInstantes(instante(a.iniciadaEm), instante(b.iniciadaEm), maisRecentePrimeiro);
+  return compararNumeros(instante(a.iniciadaEm), instante(b.iniciadaEm), maisRecentePrimeiro);
 }
 
 /**
@@ -327,26 +458,41 @@ function faixaDeStatus(linha: LinhaDeCampanha): number {
  * Ordena as linhas para a tela, sem tocar no array recebido.
  *
  * `sort` é estável por especificação, e é disso que a tabela depende: entre
- * linhas EMPATADAS (mesma data, ou todas sem data) a ordem de montagem é
- * preservada — insights primeiro, cadastro sem veiculação depois. Ordenar não
- * reescreve a regra de quem entrou na tabela, só a ordem de leitura.
+ * linhas EMPATADAS (mesma data, mesmo gasto, ou todas sem o valor) a ordem de
+ * montagem é preservada — insights primeiro, cadastro sem veiculação depois.
+ * Ordenar não reescreve a regra de quem entrou na tabela, só a ordem de leitura.
+ *
+ * Três caminhos, e a diferença entre eles é o desempate:
+ *  - data (`mais_recentes` / `mais_antigas`): `created_time`, desempatado por
+ *    `start_time`;
+ *  - `status`: faixa de veiculação, e dentro da faixa o mais recente primeiro;
+ *  - o resto (Início e as métricas): UM número, ausência no fim, empate
+ *    preservado.
  */
 export function ordenarCampanhas(
   linhas: readonly LinhaDeCampanha[],
   criterio: CriterioDeOrdenacao = ORDEM_PADRAO,
 ): LinhaDeCampanha[] {
   const ordenadas = [...linhas];
-  // Critério desconhecido (valor de um `select` que mudou de vocabulário, por
-  // exemplo) cai na PADRÃO — nunca em "ordem de entrada", que é o defeito que
-  // esta função existe para consertar.
-  const efetivo: CriterioDeOrdenacao =
-    criterio === "mais_antigas" || criterio === "status" ? criterio : ORDEM_PADRAO;
+  // Critério desconhecido (valor de um `select` que mudou de vocabulário, ou
+  // storage de outra versão) cai na PADRÃO — nunca em "ordem de entrada", que é
+  // o defeito que esta função existe para consertar.
+  const efetivo: CriterioDeOrdenacao = ehCriterioDeOrdenacao(criterio) ? criterio : ORDEM_PADRAO;
+
   if (efetivo === "status") {
     ordenadas.sort(
       (a, b) => faixaDeStatus(a) - faixaDeStatus(b) || compararPorData(a, b, true),
     );
     return ordenadas;
   }
+
+  const valor = VALOR_POR_ORDEM[efetivo];
+  if (valor) {
+    const maiorPrimeiro = direcaoDoCriterio(efetivo) === "desc";
+    ordenadas.sort((a, b) => compararNumeros(valor(a), valor(b), maiorPrimeiro));
+    return ordenadas;
+  }
+
   ordenadas.sort((a, b) => compararPorData(a, b, efetivo === "mais_recentes"));
   return ordenadas;
 }
