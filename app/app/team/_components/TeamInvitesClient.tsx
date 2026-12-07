@@ -10,6 +10,7 @@ import { useTeamInvites, type TeamInvite } from "@/hooks/team/useTeamInvites";
 import { useResendInvite } from "@/hooks/team/useResendInvite";
 import { useRevokeInvite } from "@/hooks/team/useRevokeInvite";
 import { useSendInviteWhatsapp } from "@/hooks/team/useSendInviteWhatsapp";
+import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,6 +63,7 @@ const BADGE_VARIANT: Record<StatusConvite, "default" | "outline" | "secondary" |
 
 export function TeamInvitesClient({ canManage }: Props) {
   const t = useT();
+  const telefoneExemplo = useTelefoneExemplo();
   const tagDoIdioma = useTagDeIdioma();
   const { data, isLoading, isError } = useTeamInvites();
   const resend = useResendInvite();
@@ -332,12 +334,12 @@ export function TeamInvitesClient({ canManage }: Props) {
                 id="convite-whatsapp-telefone"
                 inputMode="tel"
                 autoComplete="off"
-                placeholder="+55 31 99999-8888"
+                placeholder={telefoneExemplo}
                 value={telefone}
                 onChange={(evento) => setTelefone(evento.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                {t("Com o código do país, por exemplo +55 31 99999-8888.")}
+                {t("Comece pelo código do país, por exemplo {exemplo}.").replace("{exemplo}", () => telefoneExemplo)}
               </p>
             </div>
           </div>

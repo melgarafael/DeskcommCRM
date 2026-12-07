@@ -24412,9 +24412,6 @@ export const DICIONARIO: Traducoes = {
     es: "recibirá el enlace de la invitación en un mensaje de WhatsApp.",
   },
   "Telefone do convidado": { es: "Teléfono del invitado" },
-  "Com o código do país, por exemplo +55 31 99999-8888.": {
-    es: "Con el código del país, por ejemplo +55 31 99999-8888.",
-  },
   "Nenhum número de WhatsApp conectado. Conecte um número em Conexões.": {
     es: "Ningún número de WhatsApp conectado. Conecta un número en Conexiones.",
   },
