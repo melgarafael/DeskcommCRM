@@ -13396,6 +13396,12 @@ export const DICIONARIO: Traducoes = {
   "(você)": { es: "(tú)" },
   "Nenhuma etapa configurada.": { es: "Ninguna etapa configurada." },
   "Performance por atendente": { es: "Rendimiento por asesor" },
+  // #4918 — o ganho do agente de IA no desempenho.
+  "Performance por agente de IA": { es: "Rendimiento por agente de IA" },
+  "Com agente de IA": { es: "Con agente de IA" },
+  "Negócios em que o agente de IA é o dono no fechamento. Ganhos em que ele trabalhou a conversa de um atendente aparecem em «Com agente de IA», na tabela acima.": {
+    es: "Negocios en los que el agente de IA es el dueño al cierre. Los ganados en los que trabajó la conversación de un asesor aparecen en «Con agente de IA», en la tabla de arriba.",
+  },
   "Sua performance": { es: "Tu rendimiento" },
   "Sem atividade no período (ganhos/perdidos, conversas ou respostas).": { es: "Sin actividad en el período (ganados/perdidos, conversaciones o respuestas)." },
   "1ª resposta (média)": { es: "1ª respuesta (promedio)" },
