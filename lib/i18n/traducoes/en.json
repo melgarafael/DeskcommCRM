@@ -11987,5 +11987,6 @@
   "Se você não esperava este convite, pode ignorá-lo.": "If you weren't expecting this invitation, you can ignore it.",
   "Você foi convidado para a {organizacao} como {papel} no {marca}.": "You've been invited to {organizacao} as {papel} on {marca}.",
   "Aceitar: {url}": "Accept: {url}",
-  "Expira em {data}.": "Expires on {data}."
+  "Expira em {data}.": "Expires on {data}.",
+  "## Idioma da conversa\nEsta organização atende em português (Brasil). Responda ao lead nesse idioma e no idioma em que ele escrever — siga a pessoa, não imponha o seu. O texto das suas instruções internas não é a língua do atendimento: se o lead escreve em espanhol ou em inglês, a resposta sai em espanhol ou em inglês, mesmo que as regras acima estejam em português.": "## Conversation language\nThis organization serves customers in English. Reply to the lead in that language and in the language they write in — follow the person, don't impose yours. The text of your internal instructions is not the language of the service: if the lead writes in Portuguese or Spanish, the reply goes out in Portuguese or Spanish, even if the rules above are in English."
 }
