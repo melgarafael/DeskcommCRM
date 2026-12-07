@@ -100,6 +100,17 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
     setAcrescentarEtiquetas(false);
   }
 
+  // Fechar ZERA o diálogo, por qualquer caminho — Esc, X, Cancelar, Concluir ou
+  // o pai baixando `open`. O reset ficava só no `onOpenChange` do Radix, e os
+  // botões que chamam `onOpenChange(false)` direto passavam ao largo: reabrindo
+  // depois do Cancelar, "acrescentar etiquetas" seguia marcada (prova pela tela
+  // do #5296). Ajuste no render pelo `open`, como em `NewContactDialog`.
+  const [abertoAntes, setAbertoAntes] = useState(open);
+  if (open !== abertoAntes) {
+    setAbertoAntes(open);
+    if (!open) reset();
+  }
+
   async function rodar(alvo: PlanilhaEmLotes, aPartirDe: number, base: Resumo) {
     setEnviando(true);
     setParada(null);
@@ -187,7 +198,6 @@ export function ImportContactsDialog({ open, onOpenChange, etiquetaDaLeva, aoImp
       onOpenChange={(v) => {
         // Fechar no meio esconderia o progresso de um envio que continua: use Parar.
         if (!v && enviando) return;
-        if (!v) reset();
         onOpenChange(v);
       }}
     >

@@ -22,6 +22,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * O teto de marcadores por contato. É o mesmo da importação (`csv.ts`) e o
@@ -99,7 +100,12 @@ export async function acrescentarEtiquetasAoContato(
   // linha tocada, não há etiqueta nova para anunciar.
   if (!gravados || gravados.length === 0) return { tipo: "sem_novidade" };
 
-  await supabase
+  // O evento sai pelo client de SERVIÇO, como no PATCH da ficha
+  // (`contacts/_handler.ts`) e em `marcarEtiquetasDaCampanha`: o `emit_event`
+  // recusa a chave `service_origin` — mesmo nula — de quem tem `auth.uid()`
+  // (`reserved_service_origin`), e pela sessão o evento nunca chegava ao
+  // `event_log` nem às automações. A org é a da sessão (`authz`), nunca do arquivo.
+  await createAdminClient()
     .rpc("emit_event", {
       p_event_type: "contact.tag_added",
       p_entity_kind: "contact",

@@ -21,6 +21,7 @@ import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POST } from "@/app/api/v1/contacts/import/route";
 import {
@@ -32,6 +33,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const OUTRA_ORG = "44444444-4444-4444-8444-444444444444";
@@ -59,7 +61,26 @@ interface Estado {
   contatos: Linha[];
   /** Cada UPDATE que a rota disparou, com os filtros e o valor gravado. */
   updates: Array<{ filtros: Array<[string, unknown]>; patch: Record<string, unknown> }>;
+  /** RPCs pelo client da SESSÃO (`auth.uid()` preenchido). */
   rpcs: Array<{ nome: string; params: Record<string, unknown> }>;
+  /** RPCs pelo client de SERVIÇO (`createAdminClient`, `auth.uid()` nulo). */
+  rpcsDoServico: Array<{ nome: string; params: Record<string, unknown> }>;
+}
+
+/**
+ * A guarda do `emit_event` do baseline para quem tem `auth.uid()`: chave
+ * `service_origin`/`service_boundary` no payload ou no metadata — mesmo com
+ * valor nulo — é recusada com `reserved_service_origin`. Medido pela tela na
+ * vps-teste: pela sessão, `contact.tag_added` nunca chegava ao `event_log`.
+ */
+function recusadoPelaSessao(params: Record<string, unknown>): boolean {
+  const reservadas = ["service_origin", "service_boundary"];
+  return [params.p_payload, params.p_metadata].some(
+    (campo) =>
+      typeof campo === "object" &&
+      campo !== null &&
+      reservadas.some((chave) => chave in (campo as Record<string, unknown>)),
+  );
 }
 
 function contato(id: string, extra: Partial<Linha> = {}): Linha {
@@ -148,14 +169,23 @@ function banco(estado: Estado) {
   vi.mocked(createClient).mockResolvedValue({
     from: builder,
     rpc: async (nome: string, params: Record<string, unknown>) => {
+      if (nome === "emit_event" && recusadoPelaSessao(params)) {
+        return { data: null, error: { message: "reserved_service_origin" } };
+      }
       estado.rpcs.push({ nome, params });
+      return { data: null, error: null };
+    },
+  } as never);
+  vi.mocked(createAdminClient).mockReturnValue({
+    rpc: async (nome: string, params: Record<string, unknown>) => {
+      estado.rpcsDoServico.push({ nome, params });
       return { data: null, error: null };
     },
   } as never);
 }
 
 function estadoNovo(contatos: Linha[] = []): Estado {
-  return { contatos, updates: [], rpcs: [] };
+  return { contatos, updates: [], rpcs: [], rpcsDoServico: [] };
 }
 
 async function importar(
@@ -244,13 +274,22 @@ describe("#5296 — importar CSV acrescentando etiquetas a quem já existe", () 
     expect(estado.contatos[0]!.tags).toEqual(["cliente", "interessado"]);
     expect(estado.updates).toHaveLength(1);
     // O evento é o mesmo do lote/PATCH: só a etiqueta NOVA entra em `added_tags`.
-    const evento = estado.rpcs.find(
+    // E sai pelo client de SERVIÇO, como os emissores que chegam ao `event_log`
+    // (PATCH da ficha, `marcarEtiquetasDaCampanha`): pela sessão o banco recusa.
+    const evento = estado.rpcsDoServico.find(
       (r) => r.nome === "emit_event" && r.params.p_event_type === "contact.tag_added",
     );
-    expect(evento?.params).toMatchObject({
+    expect(evento?.params).toEqual({
+      p_event_type: "contact.tag_added",
+      p_entity_kind: "contact",
       p_entity_id: EXISTENTE,
       p_organization_id: ORG,
-      p_payload: { added_tags: ["interessado"], tags: ["cliente", "interessado"] },
+      p_payload: {
+        added_tags: ["interessado"],
+        tags: ["cliente", "interessado"],
+        service_origin: null,
+      },
+      p_metadata: { request_id: expect.any(String), caused_by_rule: null },
     });
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -271,7 +310,9 @@ describe("#5296 — importar CSV acrescentando etiquetas a quem já existe", () 
     expect(estado.updates).toHaveLength(0);
     expect(estado.contatos[0]!.tags).toEqual(["cliente"]);
     expect(
-      estado.rpcs.some((r) => r.params.p_event_type === "contact.tag_added"),
+      [...estado.rpcs, ...estado.rpcsDoServico].some(
+        (r) => r.params.p_event_type === "contact.tag_added",
+      ),
     ).toBe(false);
   });
 
