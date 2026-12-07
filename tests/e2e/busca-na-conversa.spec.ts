@@ -4,6 +4,7 @@ import * as path from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 import { test, expect, type Page } from "./helpers/test";
+import { abrirAbaDoBloco } from "./helpers/abas-do-contato";
 
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 
@@ -312,6 +313,9 @@ test.describe("perguntar ao acervo no painel da conversa", () => {
     await page.goto(`/app/inbox?id=${conversaA}&filter=all`);
     await expect(bolhas(page)).toHaveCount(MENSAGENS_A.length, { timeout: 30_000 });
 
+    // O painel do contato abre na aba Resumo (#5472); a busca no acervo mora na
+    // aba Acervo. O mapa do produto diz a aba — o spec não redigita isso.
+    await abrirAbaDoBloco(page, "acervo");
     const caixa = page.getByTestId("inbox-acervo");
     await caixa.scrollIntoViewIfNeeded();
     await expect(caixa).toBeVisible();

@@ -15641,6 +15641,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma pendência. Ou tudo que veio de anúncio foi reportado, ou ainda não fechou nenhuma venda com origem em anúncio.":
     { es: "No hay pendientes. Todo lo que llegó de anuncios ya se reportó, o todavía no se ha cerrado ninguna venta que venga de un anuncio." },
   "Negócio": { es: "Negocio" },
+  // #5472 — cartão do negócio que abre a aba Resumo do painel do contato.
+  "Negócio em destaque": { es: "Negocio destacado" },
   "Escopo do campo": { es: "Ámbito del campo" },
   "Este campo pertence a:": { es: "Este campo pertenece a:" },
   "O que houve": { es: "Qué pasó" },
