@@ -238,6 +238,14 @@ describe("(d) etapa de outro provedor não vaza configuração", () => {
     expect(primeira?.identificadores).not.toContain("fn");
   });
 
+  it("a regra pausada também mostra a escolha, para preparar antes de ligar", () => {
+    abrirGoogle([
+      regraDeConversaoGoogle({ id: "g1", stageId: ETAPA.id, googleActionId: "123456", enabled: false }),
+    ]);
+    expect(screen.getByTestId("dados-google-g1")).toBeInTheDocument();
+    expect(screen.getByTestId("enviar-google-g1-em")).toBeInTheDocument();
+  });
+
   it("a tela da Meta não oferece o que não existe lá", () => {
     abrirMeta();
     expect(screen.getByTestId("enviar-meta-et1-fbc")).toBeInTheDocument();
