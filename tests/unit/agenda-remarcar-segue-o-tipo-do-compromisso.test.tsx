@@ -233,3 +233,67 @@ describe("controle: remarcar um atendimento comum continua levando a duração (
     expect(corposDoPatch[0]).toMatchObject({ id: "a1", duration_minutes: 50 });
   });
 });
+
+/**
+ * RESERVAR UM SERVIÇO SEM CLIENTE — a recusa é dita AQUI, antes da rede (#5661).
+ *
+ * ─── Por que este caso mora neste arquivo ─────────────────────────────────
+ *
+ * É o único harness de TELA da Agenda que monta um tipo de agendamento
+ * SERVIÇO (`AULA`, `servico: true`) com o vínculo vazio — exatamente o estado
+ * do relato. Criar outro arquivo seria uma segunda cópia deste `montar()`.
+ *
+ * ─── O defeito que ele fecha ──────────────────────────────────────────────
+ *
+ * A tela abre "Quem será atendido" em "Compromisso pessoal, sem cliente" e manda
+ * `contact_id: undefined`. Num tipo comum isso é legítimo. Num SERVIÇO,
+ * `fn_calendar_service_book` recusa (`service_contact_not_found`) — e o operador
+ * só descobria depois de escolher horário e clicar em Confirmar, com a frase
+ * genérica "Não foi possível concluir a reserva…" que não dizia o que faltava.
+ * Pior medido no fio: quem DIGITOU um nome e não clicou em "Criar" via o nome no
+ * campo, sem contato nenhum selecionado, e a reserva falhava sem explicação.
+ *
+ * O que se mede: (a) o aviso ao lado do campo, no momento em que o serviço é
+ * escolhido; (b) a recusa ao lado do horário, com o motivo, e (c) NENHUM POST —
+ * a volta ao servidor para ouvir "faltou o cliente" não acontece.
+ */
+describe("reservar um SERVIÇO sem cliente: o motivo aparece na tela, não no genérico (#5661)", () => {
+  it("⭐ avisa ao escolher o serviço e recusa sem tocar a rede", async () => {
+    montar([]);
+
+    fireEvent.click(screen.getByTestId("novo-agendamento"));
+    fireEvent.click(screen.getByTestId(`tipo-${AULA.id}`));
+
+    // (a) o aviso mora ao lado do campo que precisa ser corrigido.
+    expect(screen.getByTestId("servico-exige-cliente").textContent).toMatch(/cliente/i);
+
+    fireEvent.click(screen.getByTestId("dia-2026-09-16"));
+    fireEvent.click(screen.getByTestId("horario-10:00"));
+    fireEvent.click(screen.getByTestId("confirmar-marcacao"));
+
+    // (b) a recusa fica ao lado do botão que a produziu, com o motivo nomeado.
+    await waitFor(() =>
+      expect(screen.getByTestId("recusa-da-marcacao").textContent).toMatch(/cliente/i),
+    );
+    expect(screen.getByTestId("recusa-da-marcacao").textContent).not.toContain(
+      "Não foi possível concluir a reserva",
+    );
+
+    // (c) a recusa é local: nada foi pedido ao servidor.
+    expect(corposDoPost).toHaveLength(0);
+  });
+
+  it("controle: um tipo comum segue sem cliente — o bloqueio é do serviço, não da tela", async () => {
+    montar([]);
+
+    fireEvent.click(screen.getByTestId("novo-agendamento"));
+    fireEvent.click(screen.getByTestId("dia-2026-09-16"));
+    fireEvent.click(screen.getByTestId("horario-10:00"));
+    fireEvent.click(screen.getByTestId("confirmar-marcacao"));
+
+    await waitFor(() => expect(corposDoPost).toHaveLength(1));
+    expect(corposDoPost[0]).toMatchObject({ event_type_id: ATENDIMENTO.id });
+    expect(corposDoPost[0]?.contact_id).toBeUndefined();
+    expect(screen.queryByTestId("servico-exige-cliente")).toBeNull();
+  });
+});

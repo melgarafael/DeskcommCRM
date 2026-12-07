@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useT } from "@/hooks/i18n/useT";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { ArrowRight, BookOpen, CaretDoubleLeft, CaretDoubleRight, CaretDown, Gear } from "@/lib/ui/icons";
+import { ArrowRight, ArrowSquareOut, BookOpen, CaretDoubleLeft, CaretDoubleRight, CaretDown, Gear } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 import { toggleSidebar } from "@/app/actions/shell/toggleSidebar";
 import { useAuth } from "@/hooks/auth/AuthProvider";
@@ -15,6 +15,8 @@ import { VersionFooter } from "@/components/shell/VersionFooter";
 import { LogotipoDoProduto, SimboloDoProduto } from "@/components/branding/MarcaDoProduto";
 import { marcaEhADoProduto } from "@/lib/branding";
 import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
+import { useAtalhosDoMenu } from "@/lib/branding/atalhos-contexto";
+import { hostDoAtalho } from "@/lib/branding/atalhos-do-menu";
 import { GRUPO_NO_RODAPE, sidebarGroups } from "@/lib/navigation/registry";
 import {
   CLASSE_DO_ITEM_ATIVO,
@@ -153,6 +155,18 @@ export function SidebarContent({
   // Só quando NINGUÉM — nem a instalação, nem a organização — pôs marca própria:
   // é a condição de `lib/branding.ts`, avaliada sobre o que a barra vai mostrar.
   const marcaDoProduto = marcaEhADoProduto({ name: nome, logoUrl: logo ?? null });
+  /**
+   * O símbolo do trilho recolhido (64px), onde o logotipo inteiro não cabe.
+   *
+   * É o ícone da aba que a INSTALAÇÃO subiu (`platform_branding.favicon_path`,
+   * migration 0443) — o mesmo arquivo que o `<head>` já usa, entregue por prop
+   * do servidor junto do resto da marca. Por isso só vale quando a barra está
+   * mostrando a marca da instalação: uma organização com nome ou logo próprios
+   * (cliente de revendedor) veria o símbolo do revendedor ao lado do nome dela,
+   * e recolher o menu trocaria a marca — nesse caso, a inicial, como antes.
+   */
+  const marcaDaOrganizacao = Boolean(activeOrg?.marca?.nome || activeOrg?.marca?.logoUrl);
+  const simbolo = marcaDaOrganizacao ? null : brand.simboloUrl || null;
 
   return (
     <>
@@ -241,7 +255,18 @@ export function SidebarContent({
             {nome}
           </span>
         )}
-        {collapsed && !marcaDoProduto && (
+        {collapsed && !marcaDoProduto && simbolo ? (
+          // `alt=""` + `aria-hidden`: o nome já está no `<span className="sr-only">`
+          // acima; repetir no `alt` faria o leitor de tela dizer a marca duas vezes.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={simbolo}
+            alt=""
+            aria-hidden
+            data-simbolo-da-marca=""
+            className="h-8 w-8 max-w-none shrink-0 object-contain"
+          />
+        ) : collapsed && !marcaDoProduto ? (
           <span aria-hidden className="text-lg font-bold text-primary">
             {/* Spread e não `[0]`: nome começando com emoji ou acento composto
                 quebraria no meio do code point. Mesma regra de `resolveBranding`
@@ -249,7 +274,7 @@ export function SidebarContent({
                 recolher o menu troca a marca. */}
             {[...nome][0]?.toUpperCase() ?? brand.initial}
           </span>
-        )}
+        ) : null}
         {/* Issue #2722 — o controle de recolher mora no ALTO, como no
             mercado: na linha da logo, à direita, quando a barra está aberta. */}
         {showCollapseControl && !collapsed && (
@@ -452,6 +477,7 @@ export function SidebarContent({
             </div>
           );
         })}
+        <AtalhosExternos collapsed={collapsed} onNavigate={onNavigate} />
       </nav>
       <div className={cn("border-t px-2 py-1 nav-grupo", classeDoGrupo(GRUPO_NO_RODAPE))}>
         {rodape && (
@@ -503,6 +529,97 @@ export function SidebarContent({
         <VersionFooter collapsed={collapsed} onNavigate={onNavigate} />
       </div>
     </>
+  );
+}
+
+/**
+ * ATALHOS EXTERNOS NO MENU (`/admin/marca`): até 3 links da INSTALAÇÃO, vistos
+ * por todo membro de toda organização.
+ *
+ * ── Onde, e por quê ──────────────────────────────────────────────────────────
+ *
+ * No FIM desta `<nav>`, que rola — nunca no rodapé fixo: o rodapé (Configurações,
+ * Ajuda) é medido para o menu caber em 1280×900 (`tests/e2e/navegacao.spec.ts`),
+ * e três linhas a mais ali o empurrariam para fora da dobra. Aqui, quem tem
+ * atalhos rola até eles; quem não tem não ganha um pixel.
+ *
+ * ── Por que `<a>`, e não o Link do Next ──────────────────────────────────────
+ *
+ * O destino é outro sistema: nada de prefetch (a cerca
+ * `menu-prefetch-so-por-intencao` continua valendo para os destinos internos),
+ * nova aba com `rel="noopener noreferrer"` (sem tabnabbing e sem Referer), e o
+ * HOST no `title` — quem passa o mouse vê para onde vai. Não entra no
+ * `NAV_CATALOG`, no ⌘K nem nos hubs: não é tela do produto.
+ *
+ * Recolhido, cada atalho vira a INICIAL do nome num círculo (`Array.from`, para
+ * não partir um emoji): três ícones iguais seriam indistinguíveis. Nunca o
+ * favicon do destino — seria uma requisição externa a cada render.
+ *
+ * O NOME é dado, não texto da interface: não passa por `t()`.
+ */
+function AtalhosExternos({
+  collapsed,
+  onNavigate,
+}: {
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  const t = useT();
+  const atalhos = useAtalhosDoMenu();
+  if (atalhos.length === 0) return null;
+  const tituloId = "nav-grupo-atalhos-externos";
+  return (
+    <div className="space-y-1 nav-grupo nav-grupo-atalhos-externos">
+      {collapsed ? (
+        <div aria-hidden className="mx-2 border-t" />
+      ) : (
+        <h2 id={tituloId} className="px-3 py-1 text-xs font-medium text-muted-foreground">
+          {t("Atalhos")}
+        </h2>
+      )}
+      <ul
+        aria-labelledby={collapsed ? undefined : tituloId}
+        aria-label={collapsed ? t("Atalhos") : undefined}
+        className="space-y-1"
+      >
+        {atalhos.map((atalho) => {
+          const host = hostDoAtalho(atalho.url);
+          const rotulo = `${atalho.nome} ${t("(abre em nova aba)")}`;
+          return (
+            <li key={atalho.nome}>
+              <a
+                href={atalho.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-atalho-externo=""
+                title={collapsed ? `${atalho.nome} — ${host}` : host}
+                aria-label={rotulo}
+                onClick={onNavigate}
+                className={cn(
+                  "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                  collapsed && "justify-center px-2",
+                )}
+              >
+                {collapsed ? (
+                  <span
+                    aria-hidden
+                    className="flex size-[18px] items-center justify-center rounded-full border text-[10px] font-semibold uppercase"
+                  >
+                    {Array.from(atalho.nome)[0]}
+                  </span>
+                ) : (
+                  <>
+                    {/* Na coluna dos ícones dos outros itens: o nome alinha com o deles. */}
+                    <ArrowSquareOut size={18} className="shrink-0" aria-hidden />
+                    <span className="truncate">{atalho.nome}</span>
+                  </>
+                )}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

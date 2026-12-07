@@ -86,6 +86,21 @@ import {
   tetoDeRespostasGate,
 } from '../agent/teto-de-respostas';
 import type { RespostasDaConversa, TetoDeRespostasArmado } from '../agent/teto-de-respostas';
+// Interlocutor automático (#4590, item 2): o outro lado é um robô. Mora em
+// `agent/` pelo mesmo motivo do teto — a leitura é da CONVERSA, não do número.
+import {
+  CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
+  carregarQuadroDoInterlocutor,
+  interlocutorAutomaticoGate,
+} from '../agent/interlocutor-automatico';
+import type { QuadroDoInterlocutor } from '../agent/interlocutor-automatico';
+// Limite de resposta que a REDE impõe (A21, TikTok: 48 h, 10 mensagens, 2 para a
+// equipe). Mora ao lado do teto vizinho, pelo mesmo motivo: a conta é da conversa.
+import {
+  carregarLimiteDaRede,
+  limiteDaRedeGate,
+  type LimiteDaRedeDoEnvio,
+} from '../agent/limite-da-rede';
 // Módulo PURO de propósito (`capabilities`, não `index`): o seam não arrasta o
 // adapter — e com ele o cliente HTTP do canal — para dentro do worker.
 import { capabilitiesOf, DEFAULT_CHANNEL_PROVIDER, notaDeVozDoCanal } from '@/lib/channels/capabilities';
@@ -106,6 +121,20 @@ export interface GateContext {
   now: Date;
   /** corpo candidato (para o gate de spinning). */
   body: string;
+  /**
+   * A CHAVE da trava de repetição quando ela NÃO é o `body` (#5475).
+   *
+   * Presente = o passo sai como ÁUDIO: mensagem de VOZ, sem legenda, então o
+   * `body` do passo não chega ao cliente e julgar por ele vetava o áudio por um
+   * texto que ninguém recebeu. A chave passa a ser o ARQUIVO que sai
+   * (`chaveDaCopia`, em `spinning/chave-da-copia.ts`): áudios diferentes com o
+   * mesmo texto não colidem, e o MESMO áudio reenviado continua vetado. O
+   * `body` segue sendo o corpo enviado e o insumo de TODOS os outros gates.
+   *
+   * Ausente = `body` — todos os caminhos de texto e os de mídia COM legenda
+   * (imagem, vídeo, documento) ficam byte a byte como antes.
+   */
+  chaveDeRepeticao?: string;
   /**
    * STOP irrevogável: `contacts.is_blocked` OR `contacts.force_human`, lidos DIRETO da
    * fonte (mesmo banco pós-fusão — não existe mais cache) SOB o lock desta tentativa,
@@ -205,6 +234,30 @@ export interface GateContext {
    * da doutrina. Não confundir com o campo ausente.
    */
   tetoDeRespostas?: RespostasDaConversa;
+  /**
+   * Interlocutor automático (#4590, item 2): o que as últimas mensagens desta
+   * CONVERSA dizem sobre quem está do outro lado (menu numerado repetido,
+   * mensagem idêntica, mesmo molde, cadência de robô).
+   *
+   * **OPCIONAL, e ausente = DESARMADO** — pela mesma razão do `tetoDeRespostas`:
+   * só o `send_message` do turno de entrada arma, e lá o veto volta ao modelo
+   * como erro instrutivo. Follow-up, template e resposta aprovada não têm
+   * mensagem recebida agora; armar ali seria veto de conteúdo em caminho
+   * determinístico, onde veto é drop silencioso.
+   *
+   * `naoConferido: true` = armado e a leitura falhou: passa com
+   * `skipped: 'nao_conferido'` (fail-open COM registro). Não confundir com o
+   * campo ausente.
+   */
+  interlocutorAutomatico?: QuadroDoInterlocutor;
+  /**
+   * O limite de resposta que a REDE da sessão impõe (A21). **AUSENTE = a rede não
+   * tem limite próprio medido** (WhatsApp, Instagram, Facebook): o gate registra
+   * `skipped: 'not_applicable'` (invariante 4 da doutrina). `respostasNaJanela:
+   * null` = a rede tem limite e a leitura da contagem falhou (`nao_conferido`).
+   * Lido SOB o lock do número, como o teto vizinho.
+   */
+  limiteDaRede?: LimiteDaRedeDoEnvio;
   /**
    * Tabela de preços/promessas versionada da org (F4-01), carregada por ponteiro
    * sob o lock. null = org não fiscaliza promessa (gate no-op).
@@ -469,7 +522,11 @@ export type MotivoDoStop = 'contato_bloqueado' | 'contato_interno' | 'atendiment
  * chamada de modelo para ouvir o mesmo veto — a contagem não muda com o texto.
  */
 export const VETOS_IRREVOGAVEIS: ReadonlySet<string> = new Set<
-  MotivoDoStop | 'lgpd_anonymized' | 'lgpd_missing_legal_basis' | typeof CODIGO_DO_TETO_DE_RESPOSTAS
+  | MotivoDoStop
+  | 'lgpd_anonymized'
+  | 'lgpd_missing_legal_basis'
+  | typeof CODIGO_DO_TETO_DE_RESPOSTAS
+  | typeof CODIGO_DO_INTERLOCUTOR_AUTOMATICO
 >([
   'contato_bloqueado',
   'contato_interno',
@@ -477,6 +534,7 @@ export const VETOS_IRREVOGAVEIS: ReadonlySet<string> = new Set<
   'lgpd_anonymized',
   'lgpd_missing_legal_basis',
   CODIGO_DO_TETO_DE_RESPOSTAS,
+  CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
 ]);
 
 /** Gate 1 — STOP/opt-out/força-humano: veto IRREVOGÁVEL (regra dura nº 2), 1ª linha. */
@@ -1026,10 +1084,10 @@ export function anunciaVerificacaoDeAgenda(body: string): boolean {
  * "`a`, `b` ou `c`". Usado pelo veto de agenda e pelo bloco residente de agenda
  * (`inbound-turn.ts`), que precisam nomear as MESMAS ferramentas do mesmo jeito.
  */
-export function nomesDasFerramentas(nomes: readonly string[]): string {
+export function nomesDasFerramentas(nomes: readonly string[], conjuncao = ' ou '): string {
   const marcados = nomes.map((n) => `\`${n}\``);
   if (marcados.length <= 1) return marcados.join('');
-  return `${marcados.slice(0, -1).join(', ')} ou ${marcados[marcados.length - 1]}`;
+  return `${marcados.slice(0, -1).join(', ')}${conjuncao}${marcados[marcados.length - 1]}`;
 }
 
 /**
@@ -1318,7 +1376,9 @@ const spinningGate: Gate = {
     // disciplina do `messagingWindowGate` com canal sem janela).
     if (ctx.spinningEnforced === false) return { pass: true, skipped: 'not_applicable' };
     const decision = decideSpinning({
-      candidate: ctx.body,
+      // #5475 — no passo de áudio o texto do passo não é enviado; quem colide
+      // com a janela é o ARQUIVO (ver `GateContext.chaveDeRepeticao`).
+      candidate: ctx.chaveDeRepeticao ?? ctx.body,
       window: ctx.spinning.window,
       knobs: ctx.spinning.knobs,
     });
@@ -1384,7 +1444,16 @@ const spinningGate: Gate = {
 // automáticas por CONVERSA numa janela. Fecha o pingue-pongue entre dois robôs (216 respostas em
 // 1 h para o mesmo contato), que nenhum gate de conteúdo pega porque cada resposta isolada é
 // legítima. Armado só pelo turno de entrada; disparo e follow-up não entram na conta.
-export const BEFORE_SEND_CHAIN_VERSION = 14;
+// v15 (A21): insere `limiteDaRedeGate` entre `teto_de_respostas` e `spinning` — o limite de
+// resposta que a PRÓPRIA REDE impõe (TikTok: 48 h, 10 mensagens, 2 só para a equipe).
+// Hetero-restrição: em rede sem limite medido registra `skipped: 'not_applicable'`, então a
+// v15 não muda o destino de nenhum envio que já existia — muda o TRACE.
+// v16 (#4590 item 2): insere `interlocutorAutomaticoGate` entre `limite_da_rede` e `spinning` —
+// reconhece o outro lado como atendimento automático (menu numerado repetido, mensagem idêntica,
+// mesmo molde, cadência de robô) e cala a conversa com aviso na Central. Desarmado por default;
+// só o turno de entrada arma. O teto conta a CONTAGEM, o limite da rede conta a REDE e este lê o
+// CONTEÚDO recebido — réguas independentes.
+export const BEFORE_SEND_CHAIN_VERSION = 16;
 
 /**
  * Gate 6.3 — CONFERÊNCIA DE FATO (#2231): a afirmação de FATO da resposta
@@ -1426,6 +1495,11 @@ export const factualClaimGate: Gate = {
  *   (3) pacing — janela/throttle/warm-up/caps anti-ban (F2-11);
  *   (3.5) teto_de_respostas — N respostas automáticas na MESMA conversa dentro de W
  *         minutos (#4590): responde a quem escreveu, mas não 216 vezes por hora;
+ *   (3.55) limite_da_rede — o limite de resposta que a própria REDE impõe (A21, TikTok:
+ *         48 h, 10 mensagens, 2 só para a equipe): o que a rede recusaria não sai;
+ *   (3.6) interlocutor_automatico — as mensagens RECEBIDAS nesta conversa têm cara de
+ *         atendimento automático: menu repetido, mesma mensagem, mesmo molde,
+ *         cadência de robô (#4590, item 2);
  *   (4) spinning — template idêntico em massa (F2-12);
  *   (5) promise — validação determinística de preço/desconto/parcelamento (F4-01);
  *   (5.5) concessao_sem_lastro — valor ou concessão afirmados como condição que só o cliente trouxe;
@@ -1451,6 +1525,8 @@ export const BEFORE_SEND_GATES: readonly Gate[] = [
   pacingGate,
   messagingWindowGate,
   tetoDeRespostasGate,
+  limiteDaRedeGate,
+  interlocutorAutomaticoGate,
   spinningGate,
   promiseGate,
   concessaoSemLastroGate,
@@ -1510,6 +1586,13 @@ export interface RunBeforeSendArgs {
   /** número (channel_sessions.id do CRM) — chave da serialização e do estado anti-ban. */
   channelSessionId: string;
   body: string;
+  /**
+   * #5475 — a chave da trava de repetição quando NÃO é o `body`: no passo de
+   * ÁUDIO o que sai é o arquivo (mensagem de voz, sem legenda) e o texto do
+   * passo não chega ao cliente. Quem calcula é `chaveDaCopia`; AUSENTE = `body`
+   * (texto e mídia com legenda seguem como antes).
+   */
+  chaveDeRepeticao?: string;
   /** `contacts.is_blocked` lido no get_lead_context deste turno; OR com a leitura direta da fonte no gate stop. */
   optedOutThisTurn: boolean;
   /**
@@ -1544,6 +1627,19 @@ export interface RunBeforeSendArgs {
    * é o que faz a tentativa enxergar a resposta que o job anterior efetivou.
    */
   tetoDeRespostas?: TetoDeRespostasArmado;
+  /**
+   * Arma o `interlocutorAutomaticoGate` (#4590, item 2): a amostra das últimas
+   * mensagens desta CONVERSA é lida sob o MESMO lock do número, e o gate
+   * reconhece o outro lado como atendimento automático.
+   *
+   * AUSENTE (default) = no-op. Só o `send_message` do turno de entrada passa
+   * isto (`inbound-turn.ts`), junto do `tetoDeRespostas` — é o único caminho em
+   * que existe mensagem recebida agora e em que o veto volta ao modelo.
+   *
+   * Carrega a CONVERSA, não só um booleano: sem o id a leitura não teria de
+   * onde tirar a amostra.
+   */
+  interlocutorAutomatico?: { conversationId: string };
   now: Date;
   /** injeções de teste (jitter determinístico + espera sem relógio real). */
   rng?: () => number;
@@ -1924,6 +2020,25 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
             log: args.log,
           })
         : undefined;
+    // #4590 item 2 — a amostra desta CONVERSA, lida sob o mesmo lock do número.
+    // A leitura nunca lança (`carregarQuadroDoInterlocutor` devolve
+    // `naoConferido`), então uma trava auxiliar não derruba o turno.
+    const quadroDoInterlocutor =
+      args.interlocutorAutomatico !== undefined
+        ? await carregarQuadroDoInterlocutor(client, {
+            organizationId: args.tenantId,
+            conversationId: args.interlocutorAutomatico.conversationId,
+            log: args.log,
+          })
+        : undefined;
+    // A21 — o limite que a REDE impõe à resposta (TikTok), lido SOB o mesmo lock. Rede sem
+    // limite medido devolve `undefined` depois de UMA leitura da sessão: nenhum outro canal
+    // paga mais que isso.
+    const limiteDaRede = await carregarLimiteDaRede(client, {
+      organizationId: args.tenantId,
+      contactId: args.leadId,
+      channelSessionId: args.channelSessionId,
+    });
     // org de fonte confiável (RunBeforeSendArgs.tenantId = organization_id do row do job) — regra dura nº 1.
     const promise = await loadPromiseTable(client, args.tenantId);
     // Disclosure (F4-05): template por ponteiro da org + detecção de 1º outbound via
@@ -1975,7 +2090,10 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
         ...(abordagem !== undefined ? { abordagem } : {}),
       },
       spinning: { knobs: spinningKnobs, window },
+      ...(args.chaveDeRepeticao !== undefined ? { chaveDeRepeticao: args.chaveDeRepeticao } : {}),
       ...(respostasDaConversa !== undefined ? { tetoDeRespostas: respostasDaConversa } : {}),
+      ...(quadroDoInterlocutor !== undefined ? { interlocutorAutomatico: quadroDoInterlocutor } : {}),
+      ...(limiteDaRede !== undefined ? { limiteDaRede } : {}),
       ...(args.enforceSpinning === false ? { spinningEnforced: false as const } : {}),
       promise: {
         table: promise?.table ?? null,
@@ -2103,7 +2221,15 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       // Simetria com o gate desarmado: quem não é julgado pela janela não entra
       // nela. Ver `GateContext.spinningEnforced`.
       if (args.enforceSpinning !== false) {
-        await recordCopy(client, args.tenantId, args.channelSessionId, ctx.body, args.now);
+        // #5475 — grava a MESMA chave que o gate comparou (o arquivo, no áudio);
+        // gravar o texto faria a janela mentir sobre o que o cliente recebeu.
+        await recordCopy(
+          client,
+          args.tenantId,
+          args.channelSessionId,
+          ctx.chaveDeRepeticao ?? ctx.body,
+          args.now,
+        );
       }
     }
     await client.query('commit');

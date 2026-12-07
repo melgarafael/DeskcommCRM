@@ -91,7 +91,7 @@ describe("a exclusão recusa empresa com assinatura viva no provedor", () => {
   });
 
   it("⭐ admin de plataforma apagando pela SESSÃO (PostgREST, RLS ligada): a trava enxerga a assinatura e recusa", () => {
-    // `orgs_write_platform_admin` é FOR ALL e `authenticated` tem GRANT ALL em organizations: o DELETE
+    // `orgs_delete` (por comando desde a 9614) e o GRANT ALL de `authenticated` em organizations: o DELETE
     // direto passa pela policy. Com a função INVOKER, o EXISTS leria `cobranca_assinaturas` sob a RLS
     // (só admin da PRÓPRIA org vê a linha), voltaria falso e a empresa sairia. Se o erro for OUTRO
     // (permissão, policy), o caso está medindo outra coisa: leia o log antes de mexer na função.

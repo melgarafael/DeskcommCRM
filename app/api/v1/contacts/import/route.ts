@@ -7,6 +7,10 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * exporta ";"). Colunas reconhecidas e apelidos em `lib/contacts/csv.ts`.
  * XLSX é recusado na borda com instrução de exportar como CSV.
  *
+ * Campo opcional `tag` (#5649): uma etiqueta aplicada a TODOS os contatos do
+ * arquivo — a leva. É o que a tela Nova campanha usa para amarrar a planilha ao
+ * público da campanha sem passar antes por Contatos › Importar CSV.
+ *
  * Desfecho POR LINHA, nunca do lote inteiro:
  *   - linha inválida é pulada com motivo nominal (vem no response);
  *   - contato que já existe (telefone/e-mail/CPF da org) é contado como
@@ -37,10 +41,12 @@ import {
   mapLinha,
   parseCsv,
 } from "@/lib/contacts/csv";
+import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { contactCreateSchemaDoPais } from "@/lib/schemas";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { BYTES_DE_VALORES_POR_LOTE, buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +62,27 @@ interface ImportSummary {
   imported: number;
   skipped_duplicates: number;
   errors: LinhaErro[];
+}
+
+/**
+ * #5649 — a etiqueta da leva, quando a tela pede uma.
+ *
+ * Quem sobe a planilha pela tela Nova campanha precisa, depois, dizer "esta
+ * campanha é a lista que acabei de importar". A importação não guarda lote, e
+ * inventar tabela para isso seria um segundo dono do vínculo contato↔arquivo.
+ * A etiqueta única por leva resolve com o que já existe: ela é gravada em cada
+ * contato importado, e a campanha filtra por ela (`com_alguma_tag`).
+ *
+ * Campo OPCIONAL (`tag` no multipart): sem ele a rota continua exatamente o que
+ * era para Contatos › Importar CSV. Em branco — ou só espaços — não é erro nem
+ * marcador vazio: é ausência, e o servidor ignora. A normalização é a MESMA da
+ * etiqueta de contato (`normalizarTag`), senão o filtro compararia uma grafia
+ * que o banco nunca guarda.
+ */
+function etiquetaDaLevaDoFormulario(valor: FormDataEntryValue | null): string | null {
+  if (typeof valor !== "string") return null;
+  const tag = normalizarTag(valor);
+  return tag === "" ? null : tag;
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -94,11 +121,13 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!corpo.ok) return corpo.response;
 
   let file: File;
+  let etiquetaDaLeva: string | null = null;
   try {
     const form = await corpo.corpo.formData();
     const f = form.get("file");
     if (!(f instanceof File)) throw new Error("sem arquivo");
     file = f;
+    etiquetaDaLeva = etiquetaDaLevaDoFormulario(form.get("tag"));
   } catch {
     return fail(
       "validation_failed",
@@ -171,6 +200,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       errors.push({ linha, motivo });
       continue;
     }
+    // #5649 — a etiqueta da leva entra PRIMEIRO na lista: a coluna `tags` da
+    // planilha já pode trazer 20 marcadores, e cortar depois do teto deixaria a
+    // campanha sem a leva justamente na planilha mais completa. As tags da
+    // coluna seguem inteiras (até o teto), na ordem em que vieram.
+    if (etiquetaDaLeva !== null) {
+      contato.tags = normalizarTags([etiquetaDaLeva, ...(contato.tags ?? [])]).slice(0, 20);
+    }
     if (contato.cpf && !doc.valida(contato.cpf)) {
       // O texto sai do PERFIL: no Brasil continua "CPF inválido: …" (a mesma
       // chave do dicionário), e país sem checksum público diz na mensagem que a
@@ -203,6 +239,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Os índices únicos são parciais (excluem mesclados), então a
   // busca espelha o WHERE do índice — filtrar pelo que o índice não cobre
   // produziria "duplicado" imaginário.
+  //
+  // Cada lista vai em LOTES (`buscaEmLotes`), com a org e o filtro de mescla em
+  // cada um: 500 linhas dão ~1.000 grafias de telefone, ~19 KB num `.in()` só,
+  // e o gateway recusava com "URI too long" — a importação inteira virava 500.
   const phones = candidatos
     .map((c) => c.contato.phone_number as string | undefined)
     .filter((p): p is string => typeof p === "string");
@@ -213,14 +253,19 @@ export async function POST(req: NextRequest): Promise<Response> {
   const existentes = new Set<string>();
   if (phones.length > 0) {
     const lookup = [...new Set(phones.flatMap((p) => phoneLookupVariants(p)))];
-    const { data } = await supabase
-      .from("contacts")
-      .select("phone_number")
-      .eq("organization_id", orgId)
-      .is("is_merged_into", null)
-      .not("phone_number", "is", null)
-      .in("phone_number", lookup);
-    for (const r of data ?? []) {
+    const { data } = await buscaEmLotes(
+      lookup,
+      (lote) =>
+        supabase
+          .from("contacts")
+          .select("phone_number")
+          .eq("organization_id", orgId)
+          .is("is_merged_into", null)
+          .not("phone_number", "is", null)
+          .in("phone_number", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
+    for (const r of data) {
       for (const v of phoneLookupVariants((r as { phone_number: string }).phone_number)) {
         existentes.add(`tel:${v}`);
       }
@@ -233,13 +278,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
   if (emails.length > 0) {
-    const { data } = await supabase
-      .from("contacts")
-      .select("email_normalized")
-      .eq("organization_id", orgId)
-      .is("is_merged_into", null)
-      .in("email_normalized", emails.map((e) => e.toLowerCase()));
-    for (const r of data ?? []) existentes.add(`email:${(r as { email_normalized: string }).email_normalized}`);
+    const { data } = await buscaEmLotes(
+      [...new Set(emails.map((e) => e.toLowerCase()))],
+      (lote) =>
+        supabase
+          .from("contacts")
+          .select("email_normalized")
+          .eq("organization_id", orgId)
+          .is("is_merged_into", null)
+          .in("email_normalized", lote),
+      { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+    );
+    for (const r of data) existentes.add(`email:${(r as { email_normalized: string }).email_normalized}`);
   }
 
   // ─── Insert linha a linha com desfecho individual ─────────────────────────
@@ -269,6 +319,16 @@ export async function POST(req: NextRequest): Promise<Response> {
       phone_number: contato.phone_number ?? null,
       birthdate: contato.birthdate ?? null,
       tags: contato.tags ?? [],
+      // Endereço (#3494): o importador lê as sete colunas e as grava — sem
+      // isto, exportar e reimportar perderia o endereço em silêncio, que é
+      // exatamente o defeito que o round-trip do export existe para evitar.
+      zip_code: contato.zip_code ?? null,
+      street: contato.street ?? null,
+      number: contato.number ?? null,
+      complement: contato.complement ?? null,
+      district: contato.district ?? null,
+      city: contato.city ?? null,
+      state: contato.state ?? null,
       source: SOURCE_IMPORT_CSV,
       source_metadata: {},
       consent: {},

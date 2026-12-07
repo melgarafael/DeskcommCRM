@@ -3,10 +3,11 @@ import type { Pool } from "pg";
 import type { JobRow } from "@/lib/agent-engine/queue/queue";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 
-const mocks = vi.hoisted(() => ({ cancel: vi.fn(), fail: vi.fn(), discard: vi.fn(), notify: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cancel: vi.fn(), fail: vi.fn(), discard: vi.fn(), notify: vi.fn(), note: vi.fn() }));
 vi.mock("@/lib/agent-engine/queue/queue", () => ({ cancelJob: mocks.cancel, failJob: mocks.fail }));
 vi.mock("@/lib/atendimento/descartar-followup-obsoleto", () => ({ descartarFollowupObsoleto: mocks.discard }));
 vi.mock("@/lib/atendimento/aviso-caso-obsoleto", () => ({ avisarRespostaDeCasoObsoleto: mocks.notify }));
+vi.mock("@/lib/agent-engine/agent/human-cases", () => ({ registrarRetornoNaoEnviado: mocks.note }));
 import { disporJobAposFalha } from "@/workers/agent-worker/dispor-job-apos-falha";
 
 const pool = {} as Pool;
@@ -24,6 +25,8 @@ it("caso obsoleto avisa antes de cancelar com o lease original", async () => {
   const caso = { ...job, kind: "case_reply_turn", payload: { case_id: "case" } } as JobRow;
   await disporJobAposFalha(pool, caso, "worker", new StaleServiceBoundaryError(), true, log);
   expect(mocks.notify).toHaveBeenCalledWith(pool, "org", "case");
+  // #5336: a recusa também vira linha na timeline do CASO, pela mesma porta.
+  expect(mocks.note).toHaveBeenCalledWith(pool, "org", "case", expect.stringContaining("atendimento mudou"));
   expect(mocks.cancel).toHaveBeenCalledWith(pool, "job", "worker", "service_boundary_stale", job.claim_acquired_at);
   expect(mocks.notify.mock.invocationCallOrder[0]).toBeLessThan(mocks.cancel.mock.invocationCallOrder[0]!);
   expect(mocks.discard).not.toHaveBeenCalled();

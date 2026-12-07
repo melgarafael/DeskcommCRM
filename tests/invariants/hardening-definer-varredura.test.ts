@@ -178,6 +178,10 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
     razao: "PATCH app/api/v1/settings/routing/channels/route.ts usa createClient da sessão; RPC exige manager, suporte de escrita, MFA e canal/membros da org na mesma transação. Os dois últimos parâmetros (#2331) acrescentam o modo do número e o atendente de destino padrão à MESMA escrita dos responsáveis; a assinatura antiga de 4 argumentos foi derrubada na migration 0663, e a de 4 continua atendida pelos DEFAULTs. tests/invariants/channel-routing.test.ts prova viewer, tenants A/B, membro revogado, policy vazia, MFA platform aal1/aal2, modo fora da lista e destino que não é membro recusados sem gravar, e a entrega direta ao destino padrão.",
   },
   {
+    fn: "fn_set_channel_routing_with_sector(uuid,uuid,uuid[],text,uuid,uuid)",
+    razao: "PATCH app/api/v1/settings/routing/channels/route.ts usa createClient da sessão quando a tela manda `sector_id` (fila de entrada do número, ADR-0008 D1, #5374). A RPC exige admin da org (ou platform admin full) ANTES de tudo, chama fn_set_channel_routing — as mesmas guardas (manager, suporte de escrita, MFA, canal e membros da org) — e só depois grava `sector_id` na regra do número da org informada; setor de outra organização e fila sem atendente ativo são recusados (22023) e a FK composta repete a recusa do setor alheio. tests/invariants/setor-de-entrada-do-canal.test.ts prova viewer e manager recusados, setor alheio e fila vazia recusados, a gravação pelo admin, a conversa nascendo e reabrindo na fila e o módulo desligado sem fila.",
+  },
+  {
     fn: "fn_set_channel_ai_wait(uuid,uuid,integer)",
     razao: "PATCH app/api/v1/settings/routing/channels/route.ts usa createClient da sessão, logo depois de fn_set_channel_routing; a RPC repete as MESMAS guardas dela (manager, suporte de escrita, MFA provada) e só grava `ai_wait_minutes` (#3966, opção do número: esperar a IA qualificar, com prazo) numa regra de número que JÁ existe na org informada — não cria regra, então não muda quem pode receber o número. Faixa 15 a 10080 recusada na função e no CHECK. tests/invariants/roteamento-espera-a-qualificacao.test.ts prova viewer recusado, faixa recusada, número sem regra recusado e a gravação pelo gestor.",
   },
@@ -251,6 +255,22 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "tests/invariants/agenda-presenca-acl.test.ts prova manager da própria " +
       "org com fator provado e a negação de agent, viewer, sessão aal1, anon " +
       "e da org vizinha, com a configuração intacta depois das recusas.",
+  },
+  {
+    fn: "fn_definir_regra_dos_colegas_na_agenda(uuid,text,uuid[])",
+    razao:
+      "app/actions/settings/definirAgendaDosColegas.ts chama por rpc com o " +
+      "createClient da SESSÃO (é o auth.uid() que faz sentido aqui), e o corpo " +
+      "reconfere auth.uid(), manager via fn_role_at_least, suporte de escrita e MFA " +
+      "comprovado antes de gravar; no modo setores ainda valida que cada setor é da " +
+      "organização do pedido. Grava só a chave de topo " +
+      "settings.colegas_podem_mexer_na_agenda. A variante booleana " +
+      "(fn_definir_colegas_podem_mexer_na_agenda) delega nela e tem a mesma guarda. " +
+      "tests/invariants/agenda-presenca-acl.test.ts prova manager da própria org com " +
+      "fator provado e a negação de agent, viewer, sessão aal1, anon e da org vizinha " +
+      "(pela variante booleana), e o caso '⭐ por SETOR' prova a função de três modos: " +
+      "setor da org vizinha e atendente recusados sem escrever, e leitura e escrita de " +
+      "compromisso e tarefa liberadas dentro do setor e negadas fora dele.",
   },
   {
     fn: "fn_definir_google_meet_acesso_aberto(uuid,boolean)",

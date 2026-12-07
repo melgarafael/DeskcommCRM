@@ -72,6 +72,15 @@ function montarMundo(opts: MundoOpts = {}) {
   let briefingCapturado: Record<string, unknown> | undefined;
   const admin = {
     from: vi.fn((tabela: string) => {
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { timezone: "America/Sao_Paulo" }, error: null }),
+            }),
+          }),
+        };
+      }
       if (tabela === "crm_proposals") {
         return {
           select: () => ({

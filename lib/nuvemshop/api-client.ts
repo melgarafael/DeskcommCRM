@@ -86,10 +86,6 @@ export class NuvemshopApiClient {
     }
 
     const text = await res.text();
-    if (res.status === 204 || text.length === 0) {
-      return undefined as T;
-    }
-
     if (!res.ok) {
       const code =
         res.status === 401
@@ -104,6 +100,10 @@ export class NuvemshopApiClient {
                   ? "upstream_error"
                   : "request_failed";
       throw new NuvemshopApiError(res.status, code, text);
+    }
+
+    if (res.status === 204 || text.length === 0) {
+      return undefined as T;
     }
 
     try {
