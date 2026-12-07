@@ -20412,6 +20412,13 @@ export const DICIONARIO: Traducoes = {
   "Depois de N dias": { es: "Después de N días" },
   "Silêncio de": { es: "Silencio de" },
   "De quem é o silêncio": { es: "De quién es el silencio" },
+  // #4595 — a janela de relógio do gatilho de tempo. ("Dia da semana" já existe,
+  // da repetição de tarefas: é o mesmo rótulo e a mesma escolha.)
+  "Hora do aviso": { es: "Hora del aviso" },
+  "Qualquer hora": { es: "Cualquier hora" },
+  "Com a hora e sem dia, o aviso sai todo dia nessa hora. Marcando dias, sai só nesses dias. Sem hora, sai na primeira verificação depois do prazo, em qualquer dia e hora — sempre no fuso da empresa.": {
+    es: "Con la hora y sin día, el aviso sale todos los días a esa hora. Marcando días, sale solo esos días. Sin hora, sale en la primera verificación después del plazo, en cualquier día y hora — siempre en la zona horaria de la empresa.",
+  },
   "Não gerar lembrete quando o cliente tiver compromisso marcado": { es: "No generar recordatorio cuando el cliente tenga un compromiso marcado" },
   "Quando ficar N dias sem mensagem": { es: "Cuando pasen N días sin mensaje" },
   "Quando um lead ficar N dias na mesma etapa": { es: "Cuando un lead lleve N días en la misma etapa" },
