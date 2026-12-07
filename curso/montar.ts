@@ -22,6 +22,7 @@ import { Modulo, chaveDoPasso } from "./licao";
 import { Nicho, validarJornadas } from "./jornada";
 import { menuDoAdmin } from "./menu-do-admin";
 import { pastaDaSaida } from "./configuracao";
+import { aplicarMarca, copiarLogo, lerMarca } from "./marca";
 
 const RAIZ = path.dirname(new URL(import.meta.url).pathname);
 const SAIDA = pastaDaSaida();
@@ -183,9 +184,13 @@ const versao = (() => {
 })();
 
 // com base, a foto é absoluta: em /curso (sem barra final) um caminho relativo cairia na raiz do site
-const BASE = process.env.CURSO_BASE ?? "";
+const marca = process.env.CURSO_MARCA
+  ? lerMarca(readFileSync(path.resolve(process.env.CURSO_MARCA), "utf8"))
+  : null;
+const BASE = process.env.CURSO_BASE ?? marca?.base ?? "";
 if (BASE && !/^\/.*\/$/.test(BASE))
   throw new Error(`CURSO_BASE precisa começar e terminar com "/" (veio "${BASE}")`);
+
 for (const c of Object.values(capturas) as Array<{ foto: string }>) c.foto = BASE + c.foto;
 
 const dados = {
@@ -208,17 +213,24 @@ const dados = {
 
 // "<" escapado: o JSON vai dentro de <script>, e um "</script>" num texto de lição fecharia a tag
 const json = JSON.stringify(dados).replace(/</g, "\\u003c");
-const html = ler("site/pagina.html")
-  .replace("/*ESTILO*/", () => ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css"))
-  .replace("/*DADOS*/", () => json)
-  .replace("/*APP*/", () => ler("site/demonstracoes.js") + "\n" + ler("site/app.js"));
+const html = aplicarMarca(
+  ler("site/pagina.html")
+    .replace("/*ESTILO*/", () => ler("site/estilo.css") + "\n" + ler("site/demonstracoes.css"))
+    .replace("/*DADOS*/", () => json)
+    .replace("/*APP*/", () => ler("site/demonstracoes.js") + "\n" + ler("site/app.js")),
+  marca,
+);
 const DOCUMENTO = `<!doctype html>
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Curso em imagens do DeskComm: cada tela do sistema com fotos reais, setas e um simulador para treinar.">
 `;
-writeFileSync(path.join(SAIDA, "index.html"), BASE ? DOCUMENTO + html : html);
+// Com base ou marca o arquivo é documento completo: a variante white-label é
+// publicada em domínio próprio e precisa dos metadados, não só do corpo.
+writeFileSync(path.join(SAIDA, "index.html"), BASE || marca ? DOCUMENTO + html : html);
+// A logo é copiada do repositório para o pacote; nada é buscado na montagem.
+if (marca) copiarLogo(RAIZ, SAIDA, marca);
 console.info(
-  `${path.relative(process.cwd(), path.join(SAIDA, "index.html"))} — ${modulos.length} módulo(s), ${Object.keys(capturas).length} fotos, versão ${versao}`,
+  `${path.relative(process.cwd(), path.join(SAIDA, "index.html"))} — ${modulos.length} módulo(s), ${Object.keys(capturas).length} fotos, versão ${versao}${marca ? `, marca ${marca.nome}` : ""}`,
 );
