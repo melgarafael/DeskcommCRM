@@ -42,8 +42,8 @@ arquitetura_suportada_pelo_kit() {
 # `waha_pin_antigo_do_kit`, para quem já instalou acompanhar.
 imagem_waha_padrao_para_arquitetura() {  # <arquitetura> → imagem; pura no argumento
   case "${1:-}" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.10.1' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.10.1' ;;
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.11.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.11.1' ;;
   esac
 }
 imagem_waha_padrao_para_host() {
@@ -58,7 +58,7 @@ imagem_waha_padrao_para_host() {
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:latest-2026.11.1) return 0 ;;
   esac
   return 1
 }
@@ -69,11 +69,14 @@ waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WA
 # depois do "logging in" e nem sessão nova conseguia pedir QR. Só o 2026.8.1 em
 # diante entende WAHA_NOWEB_WA_VERSION=auto-web (o 2026.7.2 loga "invalid
 # format" e segue com a embutida), então quem tem este pin no .env só sai dele
-# trocando a imagem. Troca SÓ os pins que o próprio kit gravou; uma tag que o
-# operador escolheu fica como está. Pura no argumento.
+# trocando a imagem. O 2026.10.1 que veio depois conecta e envia, mas o NOWEB
+# dele para de receber mensagens (devlikeapro/waha#2346, corrigido na
+# 2026.11.1; #5548). Troca SÓ os pins que o próprio kit gravou; uma tag que o
+# operador escolheu (outro digest, WAHA Plus) fica como está. Pura no argumento.
 waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in
     devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
+    devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:noweb-arm-2026.10.1) return 0 ;;
   esac
   return 1
 }
@@ -3190,7 +3193,7 @@ gravar_imagens() {
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA atualizado para {1}: o WhatsApp deixou de aceitar a versão anterior)" "$WAHA_IMAGE")"
+    c_ylw "$(t "  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)" "$WAHA_IMAGE")"
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
