@@ -9,7 +9,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * PATCH grava o proxy do número (`{ endereco, usuario?, senha?, confirmar_reconexao? }`)
  * ou o remove (`{ remover: true }`). Num canal `WORKING`, a sessão só é
  * reconfigurada com `confirmar_reconexao: true`: sem isso a escolha fica salva
- * e vale na próxima reconexão, porque o PUT do WAHA reinicia a sessão.
+ * e vale na próxima reconexão, porque o PUT do transporte reinicia a sessão.
  *
  * Admin only, como o cartão em que a tela vive. organization_id vem da sessão.
  */

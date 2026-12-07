@@ -33,7 +33,7 @@ interface EstadoDoProxy {
  * achar que configurou um IP e continua saindo pelo da VPS.
  *
  * `WORKING` só é reconfigurado com a caixa de confirmação marcada: o PUT do
- * WAHA para e sobe a sessão ("it will be stopped and started with the new
+ * transporte para e sobe a sessão ("it will be stopped and started with the new
  * configuration"), e um número atendendo não cai por causa de um salvamento
  * distraído. Sem a confirmação, a escolha fica gravada e vale na próxima
  * reconexão.
