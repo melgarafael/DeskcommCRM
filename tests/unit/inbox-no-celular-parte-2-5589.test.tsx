@@ -286,6 +286,50 @@ describe("seleção por toque longo no celular (#5589 — fatia 2)", () => {
     expect(cabecalho.className).toContain("group-data-[selecionando]/lista:opacity-100");
   });
 
+  it("com seleção em curso, o toque curto em OUTRO cartão alterna a marca e não abre", () => {
+    // Medido na tela (375 px, toque): com a seleção ligada, o toque no corpo de
+    // outro cartão abria a conversa e escondia a seleção; só a caixa de 16 px
+    // alternava. Aqui o toque é a porta, como em todo modo seleção de celular.
+    const aoAlternar = vi.fn();
+    const aoAbrir = vi.fn();
+    montarLista([conversa("conv-1"), conversa("conv-2")], {
+      onSelect: aoAbrir,
+      selecionados: new Set(["conv-1"]),
+      onAlternarSelecao: aoAlternar,
+      onToqueLongoSelecao: () => undefined,
+    });
+
+    const outra = document.querySelector<HTMLElement>('[data-conversation-id="conv-2"]')!;
+    fireEvent.pointerDown(outra, { pointerType: "touch" });
+    act(() => vi.advanceTimersByTime(120));
+    fireEvent.pointerUp(outra, { pointerType: "touch" });
+    fireEvent.click(outra);
+
+    expect(aoAbrir, "o toque curto abriu a conversa com a seleção em curso").not.toHaveBeenCalled();
+    expect(aoAlternar).toHaveBeenCalledWith("conv-2");
+  });
+
+  it("com seleção em curso, o clique de MOUSE e o Enter seguem abrindo (o computador não muda)", () => {
+    const aoAlternar = vi.fn();
+    const aoAbrir = vi.fn();
+    montarLista([conversa("conv-1"), conversa("conv-2")], {
+      onSelect: aoAbrir,
+      selecionados: new Set(["conv-1"]),
+      onAlternarSelecao: aoAlternar,
+      onToqueLongoSelecao: () => undefined,
+    });
+
+    const outra = document.querySelector<HTMLElement>('[data-conversation-id="conv-2"]')!;
+    fireEvent.pointerDown(outra, { pointerType: "mouse" });
+    fireEvent.pointerUp(outra, { pointerType: "mouse" });
+    fireEvent.click(outra);
+    // Teclado: o navegador dispara `click` sem `pointerdown` antes.
+    fireEvent.click(outra);
+
+    expect(aoAlternar).not.toHaveBeenCalled();
+    expect(aoAbrir).toHaveBeenCalledTimes(2);
+  });
+
   it("com uma conversa marcada, a lista publica o modo e as caixas aparecem", () => {
     montarLista([conversa("conv-1")], {
       selecionados: new Set(["conv-1"]),

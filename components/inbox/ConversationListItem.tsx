@@ -123,6 +123,13 @@ interface Props {
    * Ausente = a linha não reage a toque longo, como era.
    */
   onToqueLongo?: (id: string) => void;
+  /**
+   * Há seleção em curso na lista (≥1 conversa marcada). Com ela, o TOQUE curto
+   * no cartão alterna a marca em vez de abrir — o padrão do modo seleção no
+   * celular, onde a caixa de 16 px é alvo pequeno demais (#5589). O clique de
+   * MOUSE e o Enter do teclado continuam abrindo: lá quem marca é a caixa.
+   */
+  emModoSelecao?: boolean;
 }
 
 /**
@@ -220,6 +227,7 @@ export function ConversationListItem({
   mencionado = false,
   termoDaBusca = "",
   onToqueLongo,
+  emModoSelecao = false,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -273,6 +281,8 @@ export function ConversationListItem({
    */
   const timerDoToque = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toqueLongoDisparado = useRef(false);
+  /** O ponteiro que começou o gesto: o `click` sozinho não diz se foi dedo ou mouse. */
+  const ponteiroDoGesto = useRef<string | null>(null);
 
   const cancelarToqueLongo = useCallback(() => {
     if (timerDoToque.current !== null) {
@@ -285,6 +295,7 @@ export function ConversationListItem({
 
   const iniciarToqueLongo = useCallback(
     (evento: ReactPointerEvent<HTMLButtonElement>) => {
+      ponteiroDoGesto.current = evento.pointerType;
       if (!onToqueLongo || evento.pointerType === "mouse") return;
       cancelarToqueLongo();
       toqueLongoDisparado.current = false;
@@ -423,8 +434,16 @@ export function ConversationListItem({
         onClick={() => {
           // O clique que fecha um toque longo não abre (#5589): marcar e abrir
           // são gestos diferentes, e o dedo solto não escolheu o segundo.
+          const ponteiro = ponteiroDoGesto.current;
+          ponteiroDoGesto.current = null;
           if (toqueLongoDisparado.current) {
             toqueLongoDisparado.current = false;
+            return;
+          }
+          // Com seleção em curso, o toque curto alterna a marca e não abre. Só o
+          // toque: sem `pointerdown` (teclado) ou com mouse, abre como sempre.
+          if (emModoSelecao && onAlternarSelecao && ponteiro !== null && ponteiro !== "mouse") {
+            onAlternarSelecao(conversation.id);
             return;
           }
           onSelect(conversation.id);

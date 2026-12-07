@@ -397,6 +397,7 @@ export function ConversationList({
                 onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
                 onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
                 onToqueLongo={podeAgir ? onToqueLongoSelecao : undefined}
+                emModoSelecao={!!selecionados && selecionados.size > 0}
               />
             </Fragment>
           );
