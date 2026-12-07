@@ -293,11 +293,13 @@ export function PipelinePageClient({
    * funil vivo — e a lista é onde se cria o segundo funil, se importa planilha
    * e se tira funil da gaveta (o "Cuidado" do corpo da issue). Sem esta saída,
    * quem administra ficaria preso no quadro. `?lista=1` é o endereço que a
-   * página respeita; o link só aparece para manager+, que é quem tem o que
-   * fazer numa lista (as rotas de gestão são `requireRole("manager")`) — para
-   * quem atende, uma lista de um item continua sendo ruído.
+   * página respeita; o link aparece para agent+, o mesmo critério do
+   * `podeImportar` de `app/app/kanban/page.tsx`: quem atende também tem o que
+   * fazer na lista (importar planilha só existe lá), e a instalação fresca
+   * nasce com UM funil — sem o link, o atendente perdia o caminho até a
+   * importação. Para viewer, que não importa nem gerencia, é ruído.
    */
-  const verTodosOsFunis = !podeTrocar && !arquivado && ROLE_RANK[role] >= ROLE_RANK.manager;
+  const verTodosOsFunis = !podeTrocar && !arquivado && ROLE_RANK[role] >= ROLE_RANK.agent;
 
   return (
     // #5469: a cor de cada número nasce UMA vez por tela e desce por contexto

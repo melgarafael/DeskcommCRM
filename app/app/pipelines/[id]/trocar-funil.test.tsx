@@ -319,8 +319,8 @@ describe("a terceira aba do funil (Lista)", () => {
  * Com um único funil vivo, `/app/kanban` abre ESTE quadro — e é na lista que se
  * cria o segundo funil, se importa planilha e se tira funil da gaveta. O link
  * "Todos os funis" leva para `?lista=1`, o endereço que a página respeita em
- * vez de desviar; ele existe para quem gerencia, que é quem tem o que fazer
- * numa lista de um item.
+ * vez de desviar; ele existe para agent+, o mesmo critério do `podeImportar`
+ * (importar planilha só existe na lista, e a instalação fresca tem um funil só).
  */
 describe("porta de volta para a lista (#5769)", () => {
   it("com um funil só, quem gerencia vê o link para a lista", () => {
@@ -340,12 +340,29 @@ describe("porta de volta para a lista (#5769)", () => {
     expect(link.getAttribute("href")).toBe("/app/kanban?lista=1");
   });
 
-  it("com um funil só e papel de atendimento, o link não aparece", () => {
+  it("com um funil só, quem atende também vê o link (é na lista que se importa planilha)", () => {
     render(
       <PipelinePageClient
         pipelineId="p-1"
         initialName="Vendas"
         role="agent"
+        funis={[{ id: "p-1", name: "Vendas" }]}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    expect(screen.getByTestId("ir-para-todos-os-funis").getAttribute("href")).toBe(
+      "/app/kanban?lista=1",
+    );
+  });
+
+  it("com um funil só e papel de leitura, o link não aparece", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="viewer"
         funis={[{ id: "p-1", name: "Vendas" }]}
         funilInicial={FUNIL_LEVE}
         etapasIniciais={ETAPAS}
