@@ -19463,6 +19463,7 @@ export const DICIONARIO: Traducoes = {
   "Máximo de contatos nesta campanha": { es: "Máximo de contactos en esta campaña" },
   "Máximo por dia": { es: "Máximo por día" },
   "Na lista": { es: "En la lista" },
+  "Não foi possível atualizar as métricas da campanha.": { es: "No se pudieron actualizar las métricas de la campaña." },
   "Não foi possível carregar a campanha.": { es: "No fue posible cargar la campaña." },
   "Nenhuma campanha ainda.": { es: "Ninguna campaña todavía." },
   "Nenhum número conectado. Conecte um em Conexões antes de criar a campanha.": {
