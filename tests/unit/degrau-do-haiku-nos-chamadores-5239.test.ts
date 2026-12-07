@@ -136,7 +136,7 @@ describe("os chamadores gravam o custo COM o degrau", () => {
         jev: jev(entrada),
         jevSolicitado: true,
         chamouTradicional: false,
-        resultado: { intentName: "financiar", confidence: 0.9, config: null },
+        resultado: { routerId: "router-1", intentName: "financiar", confidence: 0.9, config: null, outcome: "classified" },
         tempoTotalMs: 200,
       });
       expect(consultas).toHaveLength(1);
