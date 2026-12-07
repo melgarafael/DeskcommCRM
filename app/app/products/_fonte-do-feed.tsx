@@ -8,6 +8,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { FORMATOS_DO_FEED, type FormatoDoFeed } from "@/lib/catalogo/feed";
 import type { FonteDoFeedNaTela } from "@/lib/catalogo/fonte-do-feed";
 
 interface PlanoConferido {
@@ -34,7 +35,7 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
   const t = useT();
   const router = useRouter();
   const [url, setUrl] = React.useState(fonte?.url ?? "");
-  const [formato, setFormato] = React.useState<"json" | "csv">(fonte?.formato ?? "json");
+  const [formato, setFormato] = React.useState<FormatoDoFeed>(fonte?.formato ?? "json");
   const [conferido, setConferido] = React.useState<PlanoConferido | null>(null);
   const [ocupado, setOcupado] = React.useState(false);
 
@@ -115,7 +116,8 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
           <select
             value={formato}
             onChange={(e) => {
-              setFormato(e.target.value === "csv" ? "csv" : "json");
+              const valor = e.target.value as FormatoDoFeed;
+              setFormato(FORMATOS_DO_FEED.includes(valor) ? valor : "json");
               setConferido(null);
             }}
             aria-label={t("Formato do feed")}
@@ -124,6 +126,7 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
           >
             <option value="json">JSON</option>
             <option value="csv">CSV</option>
+            <option value="xml">XML</option>
           </select>
           <Button
             variant="outline"
