@@ -5915,6 +5915,7 @@
   "O lembrete não pode sair mais de 7 dias (10080 minutos) antes.": "The reminder can't go out more than 7 days (10080 minutes) in advance.",
   "Ação contém": "Action contains",
   "Ator": "Actor",
+  "Ator (ID do usuário)": "Actor (user ID)",
   "Nenhum log no período.": "No logs in the period.",
   "Histórico append-only de mutações na organização. Manager+.": "Append-only history of changes in the organization. Manager+.",
   "O que isso custou": "What that cost",
