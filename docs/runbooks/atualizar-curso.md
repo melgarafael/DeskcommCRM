@@ -298,13 +298,14 @@ sai byte a byte igual ao curso padrão.
 ```
 
 - `logo` é caminho **relativo** em `marca/` com `.svg`, `.png` ou `.webp`. O arquivo precisa
-  existir em `curso/site/marca/`; ele é copiado para o pacote. URL, caminho absoluto e `..` são
+  existir em `curso/site/marca/` (pasta ignorada pelo git: a logo do revendedor não entra no
+  repositório); ele é copiado para o pacote. URL, caminho absoluto e `..` são
   recusados — a montagem não busca asset externo.
 - `cor` é hexadecimal `#rrggbb` e entra depois do CSS do curso, vencendo a cascata (inclusive o
   bloco de modo escuro).
 - `base` segue a regra de `CURSO_BASE`: vazio (raiz do domínio) ou caminho que começa e termina
   com `/`. `CURSO_BASE` continua tendo precedência quando as duas variáveis existem.
-- Campo desconhecido, texto com `<`, `>`, `&`, aspas ou quebra de linha e formato inválido
+- Campo desconhecido, texto com `<`, `>`, `&`, aspas, `\` ou quebra de linha e formato inválido
   abortam a montagem antes de qualquer escrita.
 
 Gere o pacote estático num diretório próprio e publique-o onde o revendedor hospeda:

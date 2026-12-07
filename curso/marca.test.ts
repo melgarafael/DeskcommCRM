@@ -18,7 +18,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { aplicarMarca, copiarLogo, lerMarca, type MarcaDoCurso } from "./marca";
+import { CABECALHO, aplicarMarca, copiarLogo, documentoPublicado, lerMarca, type MarcaDoCurso } from "./marca";
 
 const RAIZ = process.cwd();
 const ler = (relativo: string) => fs.readFileSync(path.join(RAIZ, relativo), "utf8");
@@ -32,23 +32,22 @@ const MARCA: MarcaDoCurso = {
   base: "/curso/",
 };
 
-/** Monta o mesmo documento que `curso/montar.ts` escreve: casca + scripts. */
-function documento(): string {
-  return (
-    "<!doctype html>\n<html lang=\"pt-BR\">\n<meta charset=\"utf-8\">\n" +
-    `<meta name="description" content="Curso em imagens do DeskComm: cada tela do sistema com fotos reais, setas e um simulador para treinar.">\n` +
-    ler("curso/site/pagina.html")
-      .replace("/*ESTILO*/", () => ler("curso/site/estilo.css") + "\n" + ler("curso/site/demonstracoes.css"))
-      .replace("/*DADOS*/", () => "{}")
-      .replace("/*APP*/", () => ler("curso/site/demonstracoes.js") + "\n" + ler("curso/site/app.js"))
-  );
+/** A casca com os scripts — o corpo que `curso/montar.ts` passa a `documentoPublicado`. */
+function corpo(): string {
+  return ler("curso/site/pagina.html")
+    .replace("/*ESTILO*/", () => ler("curso/site/estilo.css") + "\n" + ler("curso/site/demonstracoes.css"))
+    .replace("/*DADOS*/", () => "{}")
+    .replace("/*APP*/", () => ler("curso/site/demonstracoes.js") + "\n" + ler("curso/site/app.js"));
 }
+const documento = () => CABECALHO + corpo();
 
 describe("marca do curso: sem configuração nada muda", () => {
   it("devolve o documento idêntico quando não há marca configurada", () => {
     const doc = documento();
     expect(aplicarMarca(doc, undefined)).toBe(doc);
     expect(aplicarMarca(doc, null)).toBe(doc);
+    expect(documentoPublicado(corpo(), { base: "", marca: null })).toBe(corpo());
+    expect(documentoPublicado(corpo(), { base: "/curso/", marca: null })).toBe(doc);
   });
 });
 
@@ -65,6 +64,13 @@ describe("marca do curso: a variante white-label", () => {
     expect(saida).toContain('<img class="marca-logo" src="marca/logo.svg" alt="">');
     // O título dinâmico das páginas internas também deixa de citar o produto.
     expect(saida).toContain('t + " · Curso Acme Academy"');
+  });
+
+  it("o arquivo publicado leva a marca também no cabeçalho, que mora fora da casca", () => {
+    const saida = documentoPublicado(corpo(), { base: "", marca: MARCA });
+    expect(saida.startsWith("<!doctype html>")).toBe(true);
+    expect(saida).not.toMatch(/DeskComm|Deskcomm/);
+    expect(saida).toContain(`<meta name="description" content="${MARCA.descricao}">`);
   });
 
   it("aplica a cor principal depois do CSS do curso, para vencer a cascata", () => {
@@ -101,6 +107,7 @@ describe("marca do curso: a configuração é validada", () => {
     ["logo com extensão não suportada", { ...base, logo: "marca/logo.gif" }, /logo/],
     ["cor fora do formato", { ...base, cor: "verde" }, /cor/],
     ["nome com marcação", { ...base, nome: "<b>Acme</b>" }, /nome/],
+    ["nome com barra invertida", { ...base, nome: "Acme\\" }, /nome/],
     ["título vazio", { ...base, titulo: "   " }, /titulo|título/],
     ["descrição longa demais", { ...base, descricao: "a".repeat(201) }, /descricao|descrição/],
     ["base sem barra final", { ...base, base: "/curso" }, /base/],
@@ -150,7 +157,7 @@ describe("marca do curso: a montagem publica a variante", () => {
     const fonte = ler("curso/montar.ts");
     expect(fonte).toContain('from "./marca"');
     expect(fonte).toContain("lerMarca(");
-    expect(fonte).toContain("aplicarMarca(");
+    expect(fonte).toContain("documentoPublicado(");
     expect(fonte).toContain("copiarLogo(");
     expect(fonte).toContain("CURSO_MARCA");
   });

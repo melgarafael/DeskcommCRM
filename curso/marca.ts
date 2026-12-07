@@ -16,15 +16,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
-/** Caracteres que não podem entrar em texto que vira HTML ou atributo. */
-const RESERVADOS = /[<>&"'`\r\n]/;
+/** Caracteres que não podem entrar em texto que vira HTML, atributo ou string JS (o nome entra no app.js). */
+const RESERVADOS = /[<>&"'`\\\r\n]/;
 const Texto = (maximo: number, rotulo: string) =>
   z
     .string()
     .trim()
     .min(1, `${rotulo} vazio`)
     .max(maximo, `${rotulo} longo demais (máximo ${maximo})`)
-    .refine((valor) => !RESERVADOS.test(valor), `${rotulo} com caractere reservado (<, >, &, aspas ou quebra de linha)`);
+    .refine((valor) => !RESERVADOS.test(valor), `${rotulo} com caractere reservado (<, >, &, aspas, barra invertida ou quebra de linha)`);
 
 export const MarcaDoCurso = z.strictObject({
   nome: Texto(40, "nome"),
@@ -72,6 +72,14 @@ const QUADRADO_PADRAO = '<span class="marca-d" aria-hidden="true">D</span>';
 const NOME_PADRAO = '<span class="marca-nome">DeskComm</span>';
 const DESCRICAO_PADRAO =
   "Curso em imagens do DeskComm: cada tela do sistema com fotos reais, setas e um simulador para treinar.";
+
+/** Cabeçalho do documento completo: publicação com base ou com marca. */
+export const CABECALHO = `<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="${DESCRICAO_PADRAO}">
+`;
 
 function escapar(valor: string): string {
   return valor
@@ -134,6 +142,19 @@ export function aplicarMarca(documento: string, marca?: MarcaDoCurso | null): st
   // O que restou da marca padrão (título dinâmico, navegação, texto de apoio)
   // recebe o nome contratado. Nenhuma marca do produto sobrevive no pacote.
   return saida.replace(/DeskComm|Deskcomm/g, () => marca.nome);
+}
+
+/**
+ * O `index.html` que `curso/montar.ts` escreve. Com base ou marca o arquivo é
+ * documento completo: a variante white-label é publicada em domínio próprio e
+ * precisa dos metadados. A marca se aplica ao arquivo INTEIRO, porque a
+ * descrição pública mora no cabeçalho, não na casca.
+ */
+export function documentoPublicado(
+  corpo: string,
+  opcoes: { base: string; marca: MarcaDoCurso | null },
+): string {
+  return aplicarMarca(opcoes.base || opcoes.marca ? CABECALHO + corpo : corpo, opcoes.marca);
 }
 
 /**
