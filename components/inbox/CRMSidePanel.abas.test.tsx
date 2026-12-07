@@ -183,7 +183,8 @@ const BLOCOS_DA_ISSUE: Array<{ bloco: string; seletor: string; onde: string }> =
   { bloco: "Acervo", seletor: '[data-modulo="acervo"]', onde: "acervo" },
 ];
 
-const idDaAba = (el: Element) => el.closest<HTMLElement>("[data-aba]")?.dataset.aba ?? null;
+const idDaAba = (el: Element): string =>
+  el.closest<HTMLElement>("[data-aba]")?.dataset.aba ?? "fora-de-aba";
 
 describe("#5472 — o painel do contato em quatro abas e topo fixo", () => {
   it("as quatro abas existem, com role, data-aba e a selecionada declarada", async () => {
