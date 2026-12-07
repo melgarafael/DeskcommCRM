@@ -278,11 +278,12 @@ services:
     #
     # Tag PINADA: `devlikeapro/waha` sem tag é `:latest`, e o `dc pull` do
     # update.sh entregaria ao cliente qualquer versão que o upstream tivesse
-    # publicado. O instalador grava `latest-2026.10.1` em x86 e
-    # `noweb-arm-2026.10.1` em ARM64; as duas tags fixam a versão NOWEB.
+    # publicado. O instalador grava `latest-2026.11.1` em x86 e
+    # `noweb-arm-2026.11.1` em ARM64; as duas tags fixam a versão NOWEB (a
+    # 2026.10.1 parava de receber mensagens no NOWEB, devlikeapro/waha#2346).
     # Bumpar faz parte do release, junto com `imagem_waha_padrao_para_arquitetura`
     # (hostgator-setup-kit/_common.sh), que leva quem já instalou junto.
-    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.10.1}
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.11.1}
     # `missing`, como toda tag fixa de terceiro (docs/doctrine/packaging.md,
     # invariante 5): o pin novo de um release não está no disco e desce; o que já
     # está, não é perguntado de novo. É também o que deixa a atualização passar
