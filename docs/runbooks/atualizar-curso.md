@@ -319,6 +319,32 @@ título dinâmico das páginas internas; nenhuma ocorrência de "DeskComm"/"Desk
 HTML. A logo é copiada para `saida-acme/marca/`, e as fotos continuam em `capturas/`, com o
 prefixo de `base` quando configurado. Confira o pacote em desktop e celular antes de publicar.
 
-**Fora do escopo desta variante:** as capturas são fotos de uma instalação real, então a marca
-dentro das imagens continua sendo a da instalação fotografada. Uma variante que também troque a
-marca nas fotos exige recapturar com a instalação já personalizada, como no passo 3.
+### A marca também DENTRO das fotos
+
+O `CURSO_MARCA` é o MESMO arquivo nas duas pontas: o site e as fotos não podem ostentar marcas
+diferentes. Para que a marca apareça dentro das imagens, a bancada precisa estar personalizada
+ANTES das capturas — e a semente faz isso:
+
+```bash
+CURSO_MARCA=./marca.json pnpm exec tsx --env-file=.env.e2e curso/semear-demonstracao.ts
+```
+
+A marca é aplicada nas DUAS camadas do produto, com os mesmos escritores que a tela de marca usa:
+`platform_branding` (nome, cor e logo — pintam o login, o e-mail e a casca) e
+`organizations.settings.branding` (nome, cor e logo — pintam o menu lateral e as telas internas de
+`/app`). Aplicar só uma deixa metade da foto com a marca do produto.
+
+A logo sobe ao bucket `brand-logos` pelo mesmo farejador de bytes da tela de marca: **PNG**, lido
+pela assinatura do arquivo. **SVG é recusado** — é XML com `<script>` executável, e o produto
+recusa. E `.webp`, que o site aceita, não entra nas fotos: o bucket do produto aceita
+`image/png` e `image/jpeg`, e o PNG é o único formato aceito pelos três — site, bucket e
+farejador. Quem publica com SVG precisa de um PNG para ter as fotos com a marca.
+
+A marca entra antes do estado de fábrica, para que o snapshot da bancada a guarde e cada lição a
+restaure sem subir um arquivo novo a cada rodada. Se a marca for aplicada DEPOIS, o logo do
+revendedor viraria um órfão por lição.
+
+**O que esta variante ainda não faz:** a foto continua sendo a tela do produto fotografada — o
+conteúdo ensinado é o do CRM, e a marca é a do revendedor por cima. As lições que citam "Clínica
+Bem Viver" pelo nome continuam citando o nome da demonstração; quem quiser o nome do cliente
+também dentro do texto das aulas precisa reescrever o texto da lição, não a marca.
