@@ -11,7 +11,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
 import { fail } from "@/lib/api/wrappers";
-import { getWahaClient } from "@/lib/waha/client";
+import { getWahaClient, type WahaClient as ClienteWaha } from "@/lib/waha/client";
 import { GET, PATCH } from "@/app/api/v1/channel-sessions/[id]/proxy/route";
 import { proxyParaGravar } from "@/lib/channels/proxy-de-saida";
 import { PROXY_NA_REDE_INTERNA } from "@/lib/channels/proxy-configurado";
@@ -197,5 +197,25 @@ describe("proxy de saída por número (#4916)", () => {
     expect(cliente.convergirConfigDaSessao).toHaveBeenCalledWith("owned", expect.objectContaining({
       proxy: expect.objectContaining({ servidor: "8.8.8.8:1080" }),
     }));
+  });
+
+  it("padrão da empresa gravado fora da rota com destino interno: a sessão NÃO recebe o proxy", async () => {
+    const { WahaClient } = await vi.importActual<{ WahaClient: typeof ClienteWaha }>("@/lib/waha/client");
+    const metodos: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      metodos.push(init?.method ?? "GET");
+      return new Response(JSON.stringify({ name: "owned", status: "WORKING", engine: "NOWEB", config: { ignore: {} } }), { status: 200 });
+    }));
+    try {
+      vi.mocked(getWahaClient).mockReturnValue(new WahaClient("http://waha:3000", "chave"));
+      linha.metadata = { proxy: proxyParaGravar({ scheme: "http", servidor: "1.1.1.1:3128", usuario: null, senha: null }) };
+      // Escrito direto no settings, sem a conferência que a rota de Configurações faz.
+      settings = { proxy: proxyParaGravar({ scheme: "http", servidor: "10.0.0.9:3128", usuario: null, senha: null }) };
+      const corpo = await (await PATCH(req({ remover: true, confirmar_reconexao: true }), contexto)).json();
+      expect(corpo.data).toMatchObject({ origem: "empresa", aplicado: false, motivo: "sessao_nao_aplicou" });
+      expect(metodos).not.toContain("PUT");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

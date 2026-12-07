@@ -7,6 +7,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ProxyRecusadoError, type ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
+
 import { CONVERSAS_IGNORADAS, WahaClient } from "./client";
 
 const sessao = (config: Record<string, unknown> | null = { ignore: CONVERSAS_IGNORADAS }) => ({
@@ -52,11 +54,11 @@ describe("proxy de saída no corpo do WAHA (#4916)", () => {
     const chamadas = dublar({});
     const cliente = new WahaClient("http://waha:3000", "chave");
     await cliente.createSession("owned", {
-      proxy: { scheme: "socks5", servidor: "203.0.113.7:1080", usuario: "u", senha: "s" },
+      proxy: { scheme: "socks5", servidor: "1.1.1.1:1080", usuario: "u", senha: "s" },
     });
     const post = chamadas.find((c) => c.metodo === "POST");
     expect(post?.corpo).toMatchObject({
-      config: { proxy: { scheme: "socks5", server: "203.0.113.7:1080", username: "u", password: "s" } },
+      config: { proxy: { scheme: "socks5", server: "1.1.1.1:1080", username: "u", password: "s" } },
     });
   });
 
@@ -73,12 +75,12 @@ describe("proxy de saída no corpo do WAHA (#4916)", () => {
     });
     const cliente = new WahaClient("http://waha:3000", "chave");
     await cliente.startSession("owned", {
-      proxy: { scheme: "http", servidor: "198.51.100.10:3128", usuario: null, senha: null },
+      proxy: { scheme: "http", servidor: "8.8.8.8:3128", usuario: null, senha: null },
     });
     const put = chamadas.find((c) => c.metodo === "PUT");
     expect(put?.corpo).toMatchObject({
       name: "owned",
-      config: { ignore: expect.objectContaining({ status: true }), proxy: { scheme: "http", server: "198.51.100.10:3128" } },
+      config: { ignore: expect.objectContaining({ status: true }), proxy: { scheme: "http", server: "8.8.8.8:3128" } },
     });
   });
 
@@ -91,5 +93,23 @@ describe("proxy de saída no corpo do WAHA (#4916)", () => {
     const put = chamadas.find((c) => c.metodo === "PUT");
     expect(put?.corpo).toMatchObject({ config: { ignore: expect.any(Object) } });
     expect((put?.corpo as { config: Record<string, unknown> }).config).not.toHaveProperty("proxy");
+  });
+
+  // O padrão da empresa e o metadata do número têm outros escritores além da
+  // rota que confere o destino: a conferência vale onde o proxy entra na sessão.
+  const interno: ProxyDeSaida = { scheme: "http", servidor: "10.0.0.9:3128", usuario: null, senha: null };
+
+  it("convergência com proxy de destino interno não reescreve a sessão — nem forçada", async () => {
+    const chamadas = dublar({});
+    const cliente = new WahaClient("http://waha:3000", "chave");
+    expect(await cliente.convergirConfigDaSessao("owned", { proxy: interno, forcarProxy: true })).toBe(false);
+    expect(chamadas.filter((c) => c.metodo === "PUT")).toHaveLength(0);
+  });
+
+  it("criação com proxy de destino interno é recusada antes do POST", async () => {
+    const chamadas = dublar({});
+    const cliente = new WahaClient("http://waha:3000", "chave");
+    await expect(cliente.createSession("owned", { proxy: interno })).rejects.toBeInstanceOf(ProxyRecusadoError);
+    expect(chamadas.filter((c) => c.metodo === "POST")).toHaveLength(0);
   });
 });

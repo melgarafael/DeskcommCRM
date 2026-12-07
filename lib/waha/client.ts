@@ -9,7 +9,14 @@ import { z } from "zod";
 import { describeWahaServer, type WahaServerCapabilities } from "@/lib/channels/waha-server";
 
 import { logger } from "@/lib/logger";
-import { aplicarProxyNaConfig, proxyConfereNaConfig, proxyParaConfigDoWaha, type ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
+import {
+  aplicarProxyNaConfig,
+  proxyConfereNaConfig,
+  proxyParaConfigDoWaha,
+  ProxyRecusadoError,
+  recusaDoDestinoDoProxy,
+  type ProxyDeSaida,
+} from "@/lib/channels/proxy-de-saida";
 import { wahaPayloadSchema, type WahaPayload } from "@/lib/waha/envelope";
 import { classificarFalhaDeAlcance, explicarFalhaDeAlcance } from "@/lib/net/alcance";
 import { TETO_DE_MIDIA_MS } from "@/lib/waha/teto-de-midia";
@@ -388,7 +395,14 @@ export class WahaClient {
     if (opcoes.guardarHistorico) config.noweb = { store: ACERVO_DO_HISTORICO };
     // #4916: só entra quando a conexão TEM proxy (próprio ou herdado do padrão
     // da empresa). Sem proxy, o corpo continua byte a byte o de sempre.
-    if (opcoes.proxy) config.proxy = proxyParaConfigDoWaha(opcoes.proxy);
+    // O destino é conferido AQUI, onde o proxy entra na sessão, e não só em
+    // quem chama: o padrão da empresa e o `metadata` são graváveis por outros
+    // caminhos além da rota.
+    if (opcoes.proxy) {
+      const recusa = await recusaDoDestinoDoProxy(opcoes.proxy);
+      if (recusa) throw new ProxyRecusadoError(recusa);
+      config.proxy = proxyParaConfigDoWaha(opcoes.proxy);
+    }
     const res = await this.fetchComTeto(`${this.baseUrl}/api/sessions`, {
       method: "POST",
       headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
@@ -499,6 +513,15 @@ export class WahaClient {
    * economia — trocar mensagem por byte é o negócio errado.
    */
   async convergirConfigDaSessao(name: string, opcoes: OpcoesDeAcervo = {}): Promise<boolean> {
+    // Mesma conferência de `createSession`: este PUT é o outro lugar onde um
+    // proxy entra na sessão. Recusado, nada é reescrito.
+    if (opcoes.proxy) {
+      const recusa = await recusaDoDestinoDoProxy(opcoes.proxy);
+      if (recusa) {
+        logger.warn("[waha] proxy recusado na conferência do destino; a config da sessão fica como está", { recusa });
+        return false;
+      }
+    }
     const url = `${this.baseUrl}/api/sessions/${encodeURIComponent(name)}`;
     try {
       const atual = await this.fetchComTeto(url, { headers: { "X-Api-Key": this.apiKey } });
