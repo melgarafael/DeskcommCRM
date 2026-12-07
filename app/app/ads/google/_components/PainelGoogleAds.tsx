@@ -480,7 +480,7 @@ export function PainelGoogleAds({ linhas, hoje, nomesDasContas }: Props) {
                             <b>{g.titulo}</b>
                             <small>
                               {contexto.join(" · ")}
-                              {id && g.linha[nivel] ? ` · ID ${id}` : ""}
+                              {id && g.linha[nivel] && !g.titulo.includes(`(${id})`) ? ` · ID ${id}` : ""}
                             </small>
                           </span>
                         </button>

@@ -14,6 +14,7 @@ const {
   criarAcaoDeConversao,
   listarAcoesDeConversao,
   lerCampanhas,
+  lerNomesDeEntidadesGoogle,
   listarRecursosDeMensagem,
   lerConexaoNativaParaDestinoGoogle,
   lerConexaoGoogleParaApi,
@@ -126,6 +127,26 @@ describe("ações de conversão", () => {
       falha: "sem_developer_token",
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+  it("consulta nomes de campanhas e grupos de anúncios para resolução de IDs", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ campaign: { id: "24296418390", name: "Cartão de Visita — SP" } }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ adGroup: { id: "181234567890", name: "Grupo Expresso" } }],
+        }),
+      );
+    expect(await lerNomesDeEntidadesGoogle(conexao)).toEqual({
+      ok: true,
+      dados: {
+        campanhas: { "24296418390": "Cartão de Visita — SP" },
+        grupos: { "181234567890": "Grupo Expresso" },
+      },
+    });
   });
   it("cria ação de importação de cliques com sufixo, categoria e headers de conta gerente", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -276,6 +297,26 @@ describe("campanhas e recursos de mensagem", () => {
       await lerCampanhas(conexao, { de: "2026-09-01' OR 1=1", ate: "2026-09-27" }),
     ).toMatchObject({ ok: false });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+  it("consulta nomes de campanhas e grupos de anúncios para resolução de IDs", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ campaign: { id: "24296418390", name: "Cartão de Visita — SP" } }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ adGroup: { id: "181234567890", name: "Grupo Expresso" } }],
+        }),
+      );
+    expect(await lerNomesDeEntidadesGoogle(conexao)).toEqual({
+      ok: true,
+      dados: {
+        campanhas: { "24296418390": "Cartão de Visita — SP" },
+        grupos: { "181234567890": "Grupo Expresso" },
+      },
+    });
   });
   it("recursos de mensagem sem mensagem inicial são descartados", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
