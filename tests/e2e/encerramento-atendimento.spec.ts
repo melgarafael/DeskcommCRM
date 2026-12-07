@@ -193,6 +193,9 @@ test("fechar canal preserva demanda, desfecho explícito e nova entrada volta à
     await page.getByRole("button", { name: "Entrar", exact: true }).click();
     await page.waitForURL(/\/app(?:\/|$)/);
     await abrirConversa(page, conversation);
+    // O painel do contato abre na aba Resumo (#5472): demandas e memória moram na
+    // aba Negócio, e "Novo negócio" (bloco Contato) fica no Resumo.
+    await page.locator('[data-aba-botao="negocio"]').click();
     const panel = page.getByTestId("inbox-demandas");
     await expect(panel.getByText("Demanda vigente neste canal")).toBeVisible(PRAZO_DA_RECARGA);
     await expect(page.getByTestId("inbox-memoria")).toContainText("Preferência de horário");
@@ -201,7 +204,9 @@ test("fechar canal preserva demanda, desfecho explícito e nova entrada volta à
     // longo — se ele quebrar a fileira ou sumir, é aqui que aparece. Cabe nesta
     // spec, e não numa nova, porque o painel já está montado neste ponto: spec
     // nova custaria mais um login e mais um seed ao relógio do CI.
+    await page.locator('[data-aba-botao="resumo"]').click();
     await expect(page.getByRole("button", { name: "Novo negócio", exact: true })).toBeVisible();
+    await page.locator('[data-aba-botao="negocio"]').click();
     // Fechar não é mais `window.confirm()` (bloqueado em iframe, ignora o
     // tema) — é o `AlertDialog` da casa. O botão que abre e o que confirma
     // têm o MESMO rótulo "Fechar"; o segundo clique escopado ao
@@ -248,6 +253,7 @@ test("fechar canal preserva demanda, desfecho explícito e nova entrada volta à
     medidor.marcar("depois_da_asseracao_240");
     await page.goto("/app/inbox?filter=unassigned");
     await page.getByText("Voltei para novo atendimento", { exact: true }).first().click();
+    await page.locator('[data-aba-botao="negocio"]').click();
     await expect(
       page.getByTestId("inbox-demandas").getByText("Demanda vigente neste canal"),
     ).toBeVisible(PRAZO_DA_RECARGA);

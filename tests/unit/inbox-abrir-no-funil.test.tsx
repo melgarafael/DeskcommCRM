@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { readFileSync } from "node:fs";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /**
@@ -109,7 +109,8 @@ describe("painel do contato — Abrir no funil (#3004)", () => {
   it("sem negócio no contato não inventa atalho", async () => {
     renderPainel([]);
     // Controle de vacuidade: o painel desenhou (o cabeçalho do contato está lá).
-    expect(await screen.findByText("Fulana")).toBeInTheDocument();
+    // Escopado ao bloco Contato: o nome também aparece no topo fixo (#5472).
+    expect(await within(await screen.findByTestId("inbox-contato")).findByText("Fulana")).toBeInTheDocument();
     expect(screen.queryByTestId("inbox-abrir-no-funil")).toBeNull();
   });
 });

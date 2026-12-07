@@ -219,6 +219,8 @@ test.describe("Inbox — o anúncio que trouxe a pessoa aparece na conversa e no
     await expect(bolha(SEGUNDA).getByTestId("anuncio-card")).toContainText(ANUNCIO_B.titulo);
 
     // No painel: o de origem (primeiro toque) e o mais recente, que é outro.
+    // O bloco do anúncio mora na aba Negócio do painel do contato (#5472).
+    await page.locator('[data-aba-botao="negocio"]').click();
     const painel = page.getByTestId("inbox-anuncio");
     await expect(painel).toContainText(/Anúncio de origem|Anuncio de origen/);
     const cartoes = painel.getByTestId("anuncio-card");

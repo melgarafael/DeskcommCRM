@@ -312,6 +312,9 @@ test.describe("perguntar ao acervo no painel da conversa", () => {
     await page.goto(`/app/inbox?id=${conversaA}&filter=all`);
     await expect(bolhas(page)).toHaveCount(MENSAGENS_A.length, { timeout: 30_000 });
 
+    // O painel do contato abre na aba Resumo (#5472); a busca no acervo mora na
+    // aba Acervo. O atributo não depende do idioma.
+    await page.locator('[data-aba-botao="acervo"]').click();
     const caixa = page.getByTestId("inbox-acervo");
     await caixa.scrollIntoViewIfNeeded();
     await expect(caixa).toBeVisible();
