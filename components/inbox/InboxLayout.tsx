@@ -1248,6 +1248,16 @@ function InboxNoEscopo({
             onLimparFiltros={limparFiltrosAuxiliares}
             selecionados={selecao.selecionados}
             onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
+            // Toque longo no cartão (#5589): entra no modo seleção já marcando
+            // a conversa tocada. Não desmarca ao repetir o gesto numa linha que
+            // já está marcada — o toque longo é porta de ENTRADA, não alternador.
+            onToqueLongoSelecao={
+              podeAgirEmLote
+                ? (id) => {
+                    if (!selecao.selecionados.has(id)) selecao.alternar(id);
+                  }
+                : undefined
+            }
             onSelecionarTodosVisiveis={
               podeAgirEmLote
                 ? () =>

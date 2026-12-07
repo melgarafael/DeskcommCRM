@@ -64,6 +64,7 @@ import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-wh
 import { pularPausaDaProspeccaoSemResposta } from "@/lib/prospecting/pausa-antes-da-resposta";
 import { MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
 import { aparelhoIgnoraEstaMensagem } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
+import { levaLinkDeConvite } from "@/lib/team/caminho-do-aceite";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 
@@ -1672,6 +1673,27 @@ async function handleOutboundFromUserPhone(
   if (!p.id) return;
   // O pino não tem `body` nem mídia: sem a terceira condição ele era descartado aqui.
   if (!p.body && !localizacaoDoPayload(p) && !mediaUrlOf(p) && !p.hasMedia) return;
+
+  // ── O CONVITE DE EQUIPE NÃO VIRA ATENDIMENTO ────────────────────────────
+  //
+  // O convite pelo WhatsApp (#5714) sai por TRANSPORTE DIRETO, como o aviso de
+  // caso, e não grava linha em `messages`: o dedup de eco abaixo não o reconhece
+  // como nosso. Diferente do aviso, o destino é um número de FORA, então o corte
+  // do número interno também não serve. Sem este corte, o eco do envio virava
+  // contato, conversa e uma linha `external_device` com o link de aceite.
+  //
+  // O reconhecimento é pelo LINK de aceite, e não por um id guardado do envio:
+  // nada no schema guarda o id de um envio direto, e o link só existe num
+  // convite. Vale também para o convite colado à mão no celular.
+  // Sem telefone e sem corpo no log, pela mesma regra do corte do aviso.
+  if (levaLinkDeConvite(bodyOf(p))) {
+    logger.info("[ingest] eco de convite de equipe ignorado", {
+      organizationId: session.organization_id,
+      sessionId: session.id,
+    });
+    return;
+  }
+
   // Idem inbound. Aqui o caso que mais dói é o chatId vazio: é literalmente o
   // defeito do #108 — mensagem que o dono digitou no celular sem `to`, sem id
   // composto e sem `from`. Se voltar a acontecer por um formato novo, agora sai
