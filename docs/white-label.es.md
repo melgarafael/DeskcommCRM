@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@d122c4e69b55 -->
+<!-- traduzido-de: docs/white-label.md@6c323f993656 -->
 
 [🇧🇷 Português](white-label.md) · [🇺🇸 English](white-label.en.md) · 🇪🇸 Español
 
