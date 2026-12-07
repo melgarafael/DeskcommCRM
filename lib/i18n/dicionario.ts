@@ -7141,6 +7141,8 @@ export const DICIONARIO: Traducoes = {
   "Cria um novo tenant com status": { es: "Crea un nuevo tenant con estado" },
   "Dados do tenant": { es: "Datos del tenant" },
   "Loja da Maria": { es: "Tienda de María" },
+  "loja-da-maria": { es: "tienda-de-maria" },
+  "responsavel@empresa.com": { es: "responsable@empresa.com" },
   "Mínimo 2 caracteres": { es: "Mínimo 2 caracteres" },
   "Máximo 120 caracteres": { es: "Máximo 120 caracteres" },
   "Máximo 40 caracteres": { es: "Máximo 40 caracteres" },
