@@ -180,6 +180,7 @@ import { podeExporScheduleFollowup } from '@/lib/followup/callback-policy';
 import {
   avisarLeadDaEscalacao,
   avisarLeadLendoOContato,
+  SEQ_DO_AVISO,
   type AvisoDeEscalacaoIds,
   type AvisoDeEscalacaoOpts,
   type DesfechoDoAviso,
@@ -236,6 +237,13 @@ import {
 } from './agent-config';
 import { reservaDeModeloDaVersao } from './reserva-do-modelo-da-versao';
 import { garantirPerguntaDoRoteiro, perguntaDoRoteiroPodeSair, prepararRoteiroDoTurno } from './roteiro-no-turno';
+// #3076 — o gancho de extensão: LIDO antes do roteiro, e o turno devolve cedo quando
+// uma extensão com ACEITE assume, conclui ou passa a conversa.
+import {
+  enviarTextoSemModelo,
+  lerFluxosAtivosDaOrganizacao,
+  prepararGanchoDoTurno,
+} from './gancho-de-extensao';
 import { validarRespostaDoFluxo } from './flow-validate';
 import { moduloLigadoComMemo } from '@/lib/instalacao/modulos';
 import { msAteAJanelaAbrir, msAteAJanelaAbrirPulandoFeriado } from './janela-de-atendimento';
@@ -4329,6 +4337,161 @@ async function executarTurnoDoAgente(
         espera_ms: esperaMs,
       });
       throw new JobSettledError('intervalo mínimo entre respostas — job reagendado');
+    }
+  }
+
+  // GANCHO DE EXTENSÃO (#3076) — o ponto onde uma extensão DECLARATIVA, com
+  // CONCESSÃO do dono da organização, pode assumir a conversa. Entra AQUI, e a
+  // posição é o contrato: DEPOIS de tudo que silencia o turno (handoff humano,
+  // conversa não elegível, pausa, pedido de humano, opt-out) e ANTES do roteiro
+  // de atendimento e da IA. O mesmo lugar que o #3063 escolheu.
+  //
+  // Quatro desfechos, e nenhum deles deixa a conversa presa:
+  //   `nao_e_comigo` — o turno segue exatamente como hoje (zero extensões ativas é
+  //                    este caso, sem escrita nenhuma: item 7), inclusive quando a
+  //                    extensão está ativa mas NÃO tem o aceite das permissões de
+  //                    turno — a ativação genérica não autoriza envio nem handoff;
+  //   `assumido`   — a extensão respondeu (bolha já enviada pela cadeia do núcleo):
+  //                  a IA NÃO roda neste turno;
+  //   `concluido`  — a coleta terminou e a conversa voltou para a IA: este turno
+  //                  mandou a despedida e o seguinte é do agente;
+  //   `passado`    — a conversa foi para um humano com os campos coletados: a IA
+  //                  não roda neste turno;
+  //   `ja_tratado` — a mensagem já foi reivindicada num turno anterior: retry é
+  //                  no-op, nem responde de novo.
+  // Ver `gancho-de-extensao.ts` (host) e `lib/extensions/fluxo-do-turno.ts`
+  // (vocabulário declarado pelo pacote).
+  if (!preview && liveJob().kind === 'inbound_turn' && !optedOutThisTurn) {
+    const gancho = await prepararGanchoDoTurno(
+      {
+        pool,
+        log: runLog,
+        fluxos: () => lerFluxosAtivosDaOrganizacao(pool, tenantId, runLog),
+        // Somente mensagens já selecionadas por getLeadContext, com proveniência por linha.
+        // O host só lê com aceite de turn.context e nunca consulta histórico adicional.
+        contextoSelecionado: () => openingContext.context.messages,
+        enviar: async (texto) =>
+          (await enviarTextoSemModelo({
+            pool,
+            log: runLog,
+            tenantId,
+            leadId,
+            conversationId: input.conversationId,
+            channelSessionId: input.channelSessionId,
+            jobId: liveJob().id,
+            jobClaim: claimOfJob(liveJob()),
+            agentOperation,
+            agentId: agentConfig?.agentId ?? null,
+            channel: liveChannel(),
+            texto,
+            optedOutThisTurn,
+            agora: clock(),
+            // Primeira bolha do turno. O ledger do canal deduplica por
+            // `(job_id, seq)`. Sem colisão SÓ nos desfechos que retornam cedo
+            // (`assumido`, `concluido`): neles a IA não roda neste job. Se o
+            // envio lançar depois de a bolha ter saído, o gancho devolve
+            // `nao_e_comigo` e a primeira bolha da IA (seq 1) vira
+            // `already_sent`; o mesmo no replay de um job que caiu depois de
+            // `concluido` apagar o estado, se a mensagem não casar o gatilho
+            // de novo. Esse `already_sent` é desejado, não um defeito: a bolha
+            // do gancho já chegou ao cliente, e a dedup em `(job_id, 1)` é o
+            // que garante UMA resposta por mensagem recebida.
+            seq: 1,
+          })).aceito,
+        passarParaHumano: async ({ campos, aviso }) => {
+          // O aviso ao contato é do PACOTE e sai pela cadeia do núcleo. O
+          // desfecho dele vira LINHA na passagem (c3): "gravado" não é
+          // "avisado", e quem assume precisa saber qual dos dois aconteceu.
+          // `idempotencia` (a mensagem reivindicada) fica de fora de propósito:
+          // `performHumanHandoff` não deduplica por mensagem, e um retry do job
+          // pode gravar duas linhas de passagem. O dedupe é a S2 do #3477, como
+          // parâmetro opcional de `registrarPassagem`.
+          const envioDoAviso = await enviarTextoSemModelo({
+            pool,
+            log: runLog,
+            tenantId,
+            leadId,
+            conversationId: input.conversationId,
+            channelSessionId: input.channelSessionId,
+            jobId: liveJob().id,
+            jobClaim: claimOfJob(liveJob()),
+            agentOperation,
+            agentId: agentConfig?.agentId ?? null,
+            channel: liveChannel(),
+            texto: aviso,
+            optedOutThisTurn,
+            agora: clock(),
+            // `seq: 0`, o mesmo do aviso de escalação do motor: o aviso é a
+            // despedida do turno, não uma fala dele. Se `performHumanHandoff`
+            // lançar depois de o aviso sair, o gancho devolve `nao_e_comigo` e
+            // a IA roda NESTE job: com `seq: 1` a primeira bolha dela voltaria
+            // `already_sent` e nunca chegaria ao cliente. Se a IA ainda
+            // escalar, o aviso dela deduplica contra este, que já prometeu o
+            // mesmo humano.
+            seq: SEQ_DO_AVISO,
+          });
+          await performHumanHandoff(
+            pool,
+            { tenantId, leadId, conversationId: input.conversationId },
+            {
+              reason: 'verificacao_manual',
+              conversationSummary:
+                'Passagem pedida por uma extensão: os campos foram coletados e precisam de verificação humana.',
+              // O caminho (c3): os campos vão na PASSAGEM (lida sob
+              // `fn_can_view_conversation`), nunca no corpo da Central.
+              camposColetados: campos,
+              avisoAoLead: envioDoAviso.aviso,
+              log: runLog,
+            },
+          );
+        },
+        // A TIMELINE (#3076, exigência 6): assumir e devolver são linhas próprias do
+        // vocabulário (`extension_turn_assumed` / `extension_turn_returned`). O
+        // "passar" já emite `handoff_triggered` pelo handoff — três linhas para o
+        // mesmo turno seriam a timeline contando a mesma história três vezes.
+        registrarAtividade: async ({ tipo, extensao, fluxo, motivo }) => {
+          const roteou = await emitAgentActivityForContact({
+            pool,
+            organizationId: tenantId,
+            contactId: leadId,
+            type: tipo,
+            sourceModule: 'extension_turn',
+            sourceId: input.conversationId,
+            ...(agentConfig?.agentId ? { agentId: agentConfig.agentId } : {}),
+            reason:
+              tipo === 'extension_turn_assumed'
+                ? 'Extensão assumiu a conversa'
+                : 'Conversa voltou para o atendimento automático',
+            payload: { extensao, fluxo, motivo, conversation_id: input.conversationId },
+          });
+          if (!roteou.routed) {
+            runLog.warn('atividade de extensão não roteada para um negócio', {
+              motivo: roteou.reason,
+              tipo,
+            });
+          }
+        },
+      },
+      {
+        organizationId: tenantId,
+        contactId: leadId,
+        conversationId: input.conversationId,
+        texto: currentInboundText,
+        messageId: input.inboundMessageId ?? null,
+        agora: clock(),
+      },
+    );
+    if (
+      gancho.tipo === 'assumido' ||
+      gancho.tipo === 'concluido' ||
+      gancho.tipo === 'passado' ||
+      gancho.tipo === 'ja_tratado'
+    ) {
+      runLog.info('turno respondido pelo gancho de extensão — a IA não roda neste turno', {
+        desfecho: gancho.tipo,
+        ...('fluxo' in gancho ? { fluxo: gancho.fluxo } : {}),
+      });
+      return;
     }
   }
 

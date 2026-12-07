@@ -31,9 +31,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const RAIZ = join(__dirname, "..", "..");
-const MIGRATION = "supabase/migrations/20261008130000_0611_modulo_de_dados_compilador.sql";
+// A lista é FECHADA: entra quem já teve o apêndice divergindo (ou quase) da migration. A 9640 entrou
+// porque uma renumeração deixou o número velho nas duas cópias, e a igualdade valia por acidente.
+const MIGRATIONS = [
+  "supabase/migrations/20261008130000_0611_modulo_de_dados_compilador.sql",
+  "supabase/migrations/20261204150100_9640_extensoes_permissao_de_turno.sql",
+] as const;
 
-describe("o apêndice do baseline espelha a migration do módulo de dados", () => {
+describe.each(MIGRATIONS)("o apêndice do baseline espelha a migration %s", (MIGRATION) => {
   it("controle: os dois arquivos existem e não estão vazios", () => {
     // Sem isto, um caminho errado deixaria a cerca verde sobre dois arquivos que não leu —
     // é a forma mais silenciosa de gate morto.

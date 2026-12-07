@@ -70,6 +70,14 @@ PERMISSOES = [
     "area.tarefas.escrita",
     "area.financeiro.leitura",
     "area.financeiro.escrita",
+    #
+    # As três do TURNO (#3076) fecham a lista, na mesma ordem do TypeScript. Elas não abrem tela:
+    # autorizam o host a responder ao cliente e a passar a conversa a uma pessoa, e por isso
+    # exigem ACEITE próprio da organização (`lib/extensions/aceite-do-turno.ts`). A bancada as
+    # conhece para poder publicar o pacote de exemplo com `turn_flow`.
+    "turn.send",
+    "turn.handoff",
+    "turn.context",
 ]
 CAPACIDADES = [
     "tasks.open",
@@ -78,6 +86,10 @@ CAPACIDADES = [
     "contacts.open",
     "agenda.open",
     "radar.open",
+    # Efeito, e não porta: mesmas duas naturezas do vocabulário do host (#3076).
+    "turn.respond",
+    "turn.handoff",
+    "turn.context",
 ]
 HOST_API_ATUAL = 2
 

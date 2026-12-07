@@ -135,3 +135,29 @@ describe("handoff com dados coletados (sem ferramenta do modelo)", () => {
     expect(idxAviso).toBeGreaterThan(idxPassagem);
   });
 });
+
+/**
+ * ═══ O AVISO NA LINHA E O LOG — portados do #3063 ═══
+ *
+ * O dedupe por mensagem (o recibo, `idempotenciaDaPassagem`) NÃO está aqui: é a fatia S2 da
+ * adaptação do #3477, e o lugar dele é um parâmetro opcional de `registrarPassagem`, não uma
+ * segunda via de escrita na mesma tabela.
+ */
+describe("(c3) o aviso na linha e o log da passagem (portados do #3063)", () => {
+  it("⭐ o avisoAoLead do chamador vira LINHA na passagem do (c3): gravado ≠ avisado", async () => {
+    await passar({
+      reason: "verificacao_manual",
+      camposColetados: { nome: "Maria" },
+      avisoAoLead: { avisado: true },
+    });
+    expect(linhaDaPassagem().cliente_avisado).toBe(true);
+  });
+
+  it("⭐ o log final usa o vocabulário da LINHA (verificacao_manual/runtime_nativo), não 'nao_declarado'", async () => {
+    log.info.mockClear();
+    await passar({ reason: "verificacao_manual", camposColetados: { nome: "Maria" } });
+    const final = log.info.mock.calls.find(([msg]) => /handoff humano aplicado/.test(String(msg)));
+    expect(final, "o log final não saiu").toBeTruthy();
+    expect(final![1]).toMatchObject({ motivo_codigo: "verificacao_manual", origem: "runtime_nativo" });
+  });
+});
