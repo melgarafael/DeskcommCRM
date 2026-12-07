@@ -342,6 +342,9 @@ test.describe("Inbox — quem manda nesta conversa", () => {
     // Sem `if`: com o negócio semeado a linha TEM de aparecer. Uma asserção
     // condicional aqui passaria calada justamente no caso em que a feature não
     // funciona — que é o modo de falha que esta entrega existe para acabar.
+    // A linha do tempo mora na aba Atividade do painel do contato (#5472), que
+    // não é a que abre. O atributo não depende do idioma.
+    await page.locator('[data-aba-botao="atividade"]').click();
     await expect(page.getByText("Atividade", { exact: true }).first()).toBeVisible({
       timeout: 30_000,
     });

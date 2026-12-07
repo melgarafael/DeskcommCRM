@@ -275,6 +275,10 @@ test("fechar canal preserva demanda, desfecho explícito e nova entrada volta à
     await expect(
       page.getByText("Olá, vamos cuidar deste novo atendimento.", { exact: true }).first(),
     ).toBeVisible();
+    // Demandas moram na aba Negócio do painel do contato (#5472). Depois de
+    // Assumir e Enviar, o boundingBox do bloco voltou vazio no CI (run
+    // 47806632181): a aba é reaberta antes de medir.
+    await page.locator('[data-aba-botao="negocio"]').click();
     const box = await page.getByTestId("inbox-demandas").boundingBox();
     expect(box?.width).toBeGreaterThan(150);
     await page.screenshot({ path: `${evidence}/task4-reaberto-respondido.png`, fullPage: true });

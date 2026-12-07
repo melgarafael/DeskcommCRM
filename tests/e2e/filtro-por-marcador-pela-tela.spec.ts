@@ -208,11 +208,14 @@ test.describe("filtro por marcador, pela tela", () => {
     await abreConversa(page, a.conversa);
     await page.getByRole("tab", { name: /^Todas/ }).click();
 
-    // 1. Caixa da CONVERSA, pelo editor da conversa.
+    // 1. Caixa da CONVERSA, pelo editor da conversa — na aba Negócio do painel
+    //    do contato (#5472); "Tags do contato" fica na aba Resumo.
+    await page.locator('[data-aba-botao="negocio"]').click();
     await marcar(page, "Adicionar tag à conversa", `/conversations/${a.conversa}`, tagDaConversa);
 
     // 2. Caixa do CONTATO, noutra conversa — sem recarregar.
     await irPelaLista(page, nomeContato, b.conversa);
+    await page.locator('[data-aba-botao="resumo"]').click();
     await page.getByRole("button", { name: "Tags do contato", exact: true }).click();
     await marcar(page, "Adicionar tag ao contato", "/contacts/", tagDoContato);
 
@@ -379,11 +382,14 @@ test.describe("filtro por marcador, pela tela", () => {
     await abreConversa(page, a.conversa);
     await page.getByRole("tab", { name: /^Todas/ }).click();
 
-    // 1. Caixa da CONVERSA, pelo editor da conversa.
+    // 1. Caixa da CONVERSA, pelo editor da conversa — na aba Negócio do painel
+    //    do contato (#5472); "Tags do contato" fica na aba Resumo.
+    await page.locator('[data-aba-botao="negocio"]').click();
     await marcar(page, "Adicionar tag à conversa", `/conversations/${a.conversa}`, tagDaConversa);
 
     // 2. Caixa do CONTATO, noutra conversa — sem recarregar.
     await irPelaLista(page, nomeContato, b.conversa);
+    await page.locator('[data-aba-botao="resumo"]').click();
     await page.getByRole("button", { name: "Tags do contato", exact: true }).click();
     await marcar(page, "Adicionar tag ao contato", "/contacts/", tagDoContato);
 
@@ -507,6 +513,8 @@ test.describe("filtro por marcador, pela tela", () => {
     await abreConversa(page, alvo.conversa);
     await page.getByRole("button", { name: "Tags do contato", exact: true }).click();
     await marcar(page, "Adicionar tag ao contato", "/contacts/", tagDoContato);
+    // O editor da conversa mora na aba Negócio do painel do contato (#5472).
+    await page.locator('[data-aba-botao="negocio"]').click();
     await marcar(page, "Adicionar tag à conversa", `/conversations/${alvo.conversa}`, soNaConversa);
 
     // O quadro, com os dois cards.
