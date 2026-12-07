@@ -946,8 +946,10 @@
   /* A linha que liga dois passos é o desenho do fluxo, não enfeite: no cinza
      padrão da lib (#b1b1b7) ela dava 2,03:1 sobre o fundo claro — abaixo dos
      3:1 que a WCAG pede para elemento gráfico essencial, e no print do canvas
-     ela some. `text-muted` é o único token que passa nos DOIS temas
-     (claro 6,63:1, escuro 5,35:1); `text-subtle` cairia para 2,81:1 no escuro. */
+     ela some. `text-muted` passa nos DOIS temas (claro 6,63:1, escuro 6,81:1
+     contra `bg`); `text-subtle` também passa desde o #5850 (claro 4,89:1,
+     escuro 5,63:1), mas fica com a margem menor no escuro — a aresta segue
+     no `text-muted`. */
   --xy-edge-stroke: var(--color-text-muted);
   --xy-edge-stroke-selected: var(--color-accent);
   /* A linha que segue o cursor enquanto se arrasta uma ligação lia a mesma var
