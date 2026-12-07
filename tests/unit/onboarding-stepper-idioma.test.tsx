@@ -15,7 +15,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function montar(locale: "pt-BR" | "es") {
+function montar(locale: "pt-BR" | "es" | "en") {
   return render(
     <IdiomaProvider
       locale={locale}
@@ -42,5 +42,11 @@ describe("Stepper do onboarding: nome acessível traduzido", () => {
     montar("es");
 
     expect(screen.getByRole("list", { name: "Pasos de la configuración" })).toBeInTheDocument();
+  });
+
+  it("chama a lista de etapas em inglês, pelo catálogo", () => {
+    montar("en");
+
+    expect(screen.getByRole("list", { name: "Setup steps" })).toBeInTheDocument();
   });
 });
