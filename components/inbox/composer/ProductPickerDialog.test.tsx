@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductPickerDialog } from "./ProductPickerDialog";
 
@@ -46,31 +46,56 @@ const produtoInativo = {
   ativo: false,
 };
 
+// Formato real do `crm-summary`: `valor_pelas_vendas` é coluna do próprio lead
+// (LEAD_COLS), e a rota não devolve `crm_pipelines`.
+const negocioAberto = {
+  id: "lead-1",
+  title: "Pedido Cartões",
+  status: "open",
+  value_cents: 10_000,
+  currency: "BRL",
+  valor_pelas_vendas: false,
+};
+
+function responderCom(negocio: Record<string, unknown>) {
+  mocks.get.mockImplementation(async (url: string) => {
+    if (url.startsWith("/api/v1/products")) {
+      return { data: [produtoAtivo, produtoInativo] };
+    }
+    if (url.includes("/crm-summary")) {
+      return { data: { leads: [negocio] } };
+    }
+    return { data: null };
+  });
+}
+
+async function abrirComContatoESelecionar(onSendProduct = vi.fn()) {
+  render(
+    <ProductPickerDialog
+      open
+      onOpenChange={vi.fn()}
+      contactId="contact-1"
+      onInsertText={vi.fn()}
+      onSendProduct={onSendProduct}
+    />,
+  );
+  await waitFor(() => {
+    expect(screen.getByText("Cartão de Visita")).toBeTruthy();
+  });
+  // Espera o crm-summary RESOLVER (não só ser chamado): os casos negativos abaixo
+  // afirmam ausência, e ausência antes da resposta passaria por qualquer código.
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/api/v1/contacts/contact-1/crm-summary"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  fireEvent.click(screen.getByText("Cartão de Visita"));
+  return onSendProduct;
+}
+
 describe("ProductPickerDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.get.mockImplementation(async (url: string) => {
-      if (url.startsWith("/api/v1/products")) {
-        return { data: [produtoAtivo, produtoInativo] };
-      }
-      if (url.includes("/crm-summary")) {
-        return {
-          data: {
-            leads: [
-              {
-                id: "lead-1",
-                title: "Pedido Cartões",
-                status: "open",
-                value_cents: 10_000,
-                currency: "BRL",
-                crm_pipelines: { settings: { valor_pelas_vendas: false } },
-              },
-            ],
-          },
-        };
-      }
-      return { data: null };
-    });
+    responderCom(negocioAberto);
   });
 
   afterEach(() => {
@@ -128,6 +153,10 @@ describe("ProductPickerDialog", () => {
       expect(screen.getByText(/Atualizar valor do negócio/)).toBeTruthy();
     });
 
+    // Desmarcada por padrão: mandar o preço não fecha a venda.
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: "Somar ao atual" }).getAttribute("aria-pressed")).toBe("true");
+
     fireEvent.click(screen.getByRole("button", { name: "Enviar no chat" }));
 
     expect(onSendProduct).toHaveBeenCalledWith({
@@ -139,7 +168,7 @@ describe("ProductPickerDialog", () => {
     });
   });
 
-  it("permite enviar sem atualizar o negócio quando a opção é desmarcada", async () => {
+  it("a caixa de atualizar o negócio nasce desmarcada", async () => {
     const onSendProduct = vi.fn();
 
     render(
@@ -161,11 +190,28 @@ describe("ProductPickerDialog", () => {
       expect(screen.getByRole("checkbox")).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("checkbox"));
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Enviar no chat" }));
 
     expect(onSendProduct).toHaveBeenCalledWith({
       mensagem: expect.stringContaining("*Cartão de Visita*"),
     });
+  });
+
+  it("não oferece atualizar negócio com venda registrada (valor_pelas_vendas)", async () => {
+    responderCom({ ...negocioAberto, valor_pelas_vendas: true });
+    const onSendProduct = await abrirComContatoESelecionar();
+
+    expect(screen.getByRole("button", { name: /Cartão de Visita/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar no chat" }));
+    expect(onSendProduct.mock.calls[0]?.[0]).not.toHaveProperty("atualizarNegocio");
+  });
+
+  it("não oferece somar quando a moeda do negócio difere da do produto", async () => {
+    responderCom({ ...negocioAberto, currency: "USD" });
+    await abrirComContatoESelecionar();
+
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 });

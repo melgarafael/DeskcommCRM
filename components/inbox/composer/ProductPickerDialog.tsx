@@ -38,7 +38,8 @@ interface NegocioAberto {
   status: string;
   value_cents: number | null;
   currency: string | null;
-  crm_pipelines?: { settings?: { valor_pelas_vendas?: boolean } | null } | null;
+  /** Com venda registrada o valor é a soma das vendas e o PATCH de `value_cents` é ignorado. */
+  valor_pelas_vendas?: boolean;
 }
 
 interface Props {
@@ -67,7 +68,7 @@ export function ProductPickerDialog({
   const [selecionado, setSelecionado] = useState<Produto | null>(null);
   const [quantidade, setQuantidade] = useState(1);
   const [negocioAberto, setNegocioAberto] = useState<NegocioAberto | null>(null);
-  const [atualizarNegocio, setAtualizarNegocio] = useState(true);
+  const [atualizarNegocio, setAtualizarNegocio] = useState(false);
   const [modoValor, setModoValor] = useState<"somar" | "substituir">("somar");
 
   function handleOpenChange(proximo: boolean) {
@@ -78,7 +79,7 @@ export function ProductPickerDialog({
       setSelecionado(null);
       setQuantidade(1);
       setNegocioAberto(null);
-      setAtualizarNegocio(true);
+      setAtualizarNegocio(false);
     }
     onOpenChange(proximo);
   }
@@ -121,7 +122,7 @@ export function ProductPickerDialog({
         if (!ativo) return;
         const aberto =
           (res.data?.leads ?? []).find(
-            (l) => l.status === "open" && !l.crm_pipelines?.settings?.valor_pelas_vendas,
+            (l) => l.status === "open" && !l.valor_pelas_vendas,
           ) ?? null;
         setNegocioAberto(aberto);
         setModoValor(aberto && (aberto.value_cents ?? 0) > 0 ? "somar" : "substituir");
@@ -142,8 +143,14 @@ export function ProductPickerDialog({
     ? montarMensagemDoProduto(selecionado, quantidade, locale, t)
     : "";
 
+  // O preço do produto está na moeda da organização; somar ao negócio só quando as moedas batem.
+  const mesmaMoeda =
+    !!selecionado &&
+    !!negocioVisivel &&
+    (negocioVisivel.currency ?? "BRL").toUpperCase() === selecionado.moeda.toUpperCase();
+
   const novoValorCents =
-    selecionado && negocioVisivel
+    selecionado && negocioVisivel && mesmaMoeda
       ? calcularNovoValorNegocio(
           negocioVisivel.value_cents,
           selecionado.preco_cents,
@@ -186,6 +193,7 @@ export function ProductPickerDialog({
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
               placeholder={t("Buscar por nome, código, marca ou categoria...")}
+              aria-label={t("Buscar produto")}
               className="pl-9"
               autoFocus
             />
@@ -207,6 +215,7 @@ export function ProductPickerDialog({
                   <button
                     key={produto.id}
                     type="button"
+                    aria-pressed={ativo}
                     onClick={() => {
                       setSelecionado(produto);
                       setQuantidade(1);
@@ -274,7 +283,7 @@ export function ProductPickerDialog({
                 </div>
               </div>
 
-              <pre className="bg-background max-h-28 overflow-y-auto rounded border p-2 font-sans text-xs whitespace-pre-wrap">
+              <pre className="bg-background max-h-28 overflow-y-auto rounded-md border p-2 font-sans text-xs whitespace-pre-wrap wrap-anywhere">
                 {mensagem}
               </pre>
 
@@ -285,7 +294,7 @@ export function ProductPickerDialog({
                       type="checkbox"
                       checked={atualizarNegocio}
                       onChange={(e) => setAtualizarNegocio(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded"
+                      className="h-3.5 w-3.5 rounded-sm"
                     />
                     <span>
                       {t("Atualizar valor do negócio")} ({negocioVisivel.title})
@@ -296,9 +305,10 @@ export function ProductPickerDialog({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          aria-pressed={modoValor === "somar"}
                           onClick={() => setModoValor("somar")}
                           className={cn(
-                            "rounded border px-2 py-0.5",
+                            "rounded-md border px-2 py-0.5",
                             modoValor === "somar"
                               ? "border-primary bg-primary/10 font-medium text-primary"
                               : "text-muted-foreground",
@@ -308,9 +318,10 @@ export function ProductPickerDialog({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={modoValor === "substituir"}
                           onClick={() => setModoValor("substituir")}
                           className={cn(
-                            "rounded border px-2 py-0.5",
+                            "rounded-md border px-2 py-0.5",
                             modoValor === "substituir"
                               ? "border-primary bg-primary/10 font-medium text-primary"
                               : "text-muted-foreground",
@@ -323,7 +334,7 @@ export function ProductPickerDialog({
                         {t("Novo valor")}:{" "}
                         {formatarPrecoProduto(
                           novoValorCents,
-                          negocioVisivel.currency ?? selecionado.moeda,
+                          selecionado.moeda,
                           locale,
                         )}
                       </span>
