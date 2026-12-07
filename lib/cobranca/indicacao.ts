@@ -29,6 +29,9 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ehOperante, STATUS_OPERANTE } from "@/lib/organizacao/operante";
+import type { createAdminClient } from "@/lib/supabase/admin";
+
 /** Prefixo do código. `IND` + 10 hex do UUID. */
 export const PREFIXO_DO_CODIGO = "IND";
 
@@ -125,29 +128,33 @@ export type ResultadoDaAtribuicao =
  * não rouba a atribuição de quem chegou primeiro.
  */
 export async function atribuirIndicacao(
-  admin: SupabaseClient,
+  admin: ReturnType<typeof createAdminClient>,
   pedido: { codigo: unknown; organizacaoId: string; agora?: Date },
 ): Promise<ResultadoDaAtribuicao> {
   const codigo = normalizarCodigoDeIndicacao(pedido.codigo);
   const faixa = codigo ? intervaloDoCodigo(codigo) : null;
   if (!codigo || !faixa) return { ok: false, motivo: "codigo_invalido" };
 
+  // O filtro de status usa a régua (`STATUS_OPERANTE`) em vez do literal: a
+  // "organização operante" tem uma definição só, `lib/organizacao/operante.ts`.
   const { data: candidatos, error: erroIndicador } = await admin
     .from("organizations")
     .select("id, display_name, status")
     .gte("id", faixa.de)
     .lte("id", faixa.ate)
-    .eq("status", "active")
+    .eq("status", STATUS_OPERANTE)
     .limit(1);
   if (erroIndicador) return { ok: false, motivo: "falha_de_leitura" };
 
-  const achado = (candidatos ?? [])[0] as { id?: string; display_name?: string | null; status?: string } | undefined;
+  const achado = (candidatos ?? [])[0] as { id: string; display_name: string; status: string } | undefined;
   // A faixa de UUID pode cair num id que não existe, e o `status` é conferido
-  // aqui também: a faixa sozinha não sabe se a empresa que indica está de pé.
-  if (!achado?.id || achado.status !== "active") return { ok: false, motivo: "indicador_inexistente" };
+  // pela régua: a faixa sozinha não sabe se a empresa que indica está de pé.
+  if (!achado?.id || !ehOperante(achado.status)) return { ok: false, motivo: "indicador_inexistente" };
   if (achado.id === pedido.organizacaoId) return { ok: false, motivo: "auto_indicacao" };
 
-  const indicador: Indicador = { id: achado.id, nome: achado.display_name ?? achado.id };
+  // `organizations.display_name` é NOT NULL (baseline.sql:1762): não há cadeia
+  // de reserva a montar aqui — o nome da org que indica é a coluna.
+  const indicador: Indicador = { id: achado.id, nome: achado.display_name };
 
   const { data: alvo, error: erroAlvo } = await admin
     .from("organizations")
