@@ -456,7 +456,14 @@ test.describe("o idioma escolhido chega à tela", () => {
 
     await page.goto("/app/settings/profile");
     await page.waitForLoadState("networkidle", { timeout: PRAZO });
-    await expect(page.getByLabel("Language")).toBeVisible();
+    // `getByLabel("Language")` casaria por SUBSTRING em dois nós: o rótulo do
+    // combobox ("Language") e o `aria-label` do seletor de idioma
+    // ("Language: EN — English"). Em português os dois eram "Idioma" e
+    // "Idioma: EN — English" — e o substring também casaria nos dois, mas o
+    // seletor só existe em tela estreita, o que escondia a ambiguidade.
+    // O papel (`combobox`) é o que distingue um do outro, e é o padrão do
+    // resto da suíte.
+    await expect(page.getByRole("combobox", { name: "Language" })).toBeVisible();
 
     await porIdiomaEm(page, "pt-BR");
   });
