@@ -648,7 +648,7 @@ function temTraducao(idioma: Idioma): (chave: string) => boolean {
  * ficam como estão.
  */
 const COMPLETOS_ALEM_DO_ESPANHOL = IDIOMAS_VISIVEIS.filter(
-  // Com pt-BR/es e o inglês nas telas principais, inferir um type guard
+  // Com pt-BR/es como únicos `completo` (o inglês é `telas_principais`), inferir um type guard estreitaria o array a never[].
   (idioma): boolean => idioma.nivel === "completo" && idioma.codigo !== "pt-BR" && idioma.codigo !== "es",
 ).map((idioma) => idioma.codigo);
 
