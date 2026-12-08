@@ -15498,6 +15498,9 @@ export const DICIONARIO: Traducoes = {
     es: "El sistema de inventario del revendedor publica la lista de productos en una dirección, y el catálogo la sigue solo cada 2 horas. El producto que sale del feed se desactiva, nunca se borra.",
   },
   "Catálogo sincronizado com o feed.": { es: "Catálogo sincronizado con el feed." },
+  "Sincronização iniciada em segundo plano. Os produtos aparecerão aos poucos.": {
+    es: "Sincronización iniciada en segundo plano. Los productos aparecerán poco a poco.",
+  },
   "Endereço:": { es: "Dirección:" },
   "Última leitura:": { es: "Última lectura:" },
   "ainda não leu": { es: "todavía no leyó" },
