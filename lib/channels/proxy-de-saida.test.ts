@@ -15,6 +15,7 @@ import {
   lerProxyDoCanal,
   normalizarProxyDeSaida,
   PROXY_INVALIDO,
+  PROXY_SENHA_DE_NOVO,
   proxyConfereNaConfig,
   proxyParaConfigDoWaha,
   proxyParaTela,
@@ -91,10 +92,32 @@ describe("proxy de saída (#4916): o que a tela pode digitar", () => {
   });
 
   it("senha AUSENTE mantém a gravada; senha vazia apaga", () => {
-    const mantida = normalizarProxyDeSaida({ endereco: "http://198.51.100.10:3128", usuario: "u" }, "anterior");
-    expect(mantida).toMatchObject({ ok: true, proxy: { senha: "anterior" } });
-    const apagada = normalizarProxyDeSaida({ endereco: "http://198.51.100.10:3128", senha: "" }, "anterior");
+    const mantida = normalizarProxyDeSaida({ endereco: "http://198.51.100.10:3128", usuario: "empresa" }, EMPRESA);
+    expect(mantida).toMatchObject({ ok: true, proxy: { senha: "segredo-da-empresa" } });
+    const apagada = normalizarProxyDeSaida({ endereco: "http://198.51.100.10:3128", senha: "" }, EMPRESA);
     expect(apagada).toMatchObject({ ok: true, proxy: { senha: null } });
+  });
+
+  it("senha AUSENTE no mesmo servidor e usuário mantém a gravada (host em outra caixa, porta com zero à esquerda)", () => {
+    const mantida = normalizarProxyDeSaida({ endereco: "socks5://203.0.113.7:01080", usuario: "numero" }, NUMERO);
+    expect(mantida).toMatchObject({ ok: true, proxy: { senha: "segredo-do-numero" } });
+    const comNome: ProxyDeSaida = { ...NUMERO, servidor: "proxy.exemplo.com:1080" };
+    const caixa = normalizarProxyDeSaida({ endereco: "socks5://PROXY.Exemplo.com:1080", usuario: "numero" }, comNome);
+    expect(caixa).toMatchObject({ ok: true, proxy: { senha: "segredo-do-numero" } });
+  });
+
+  it.each([
+    ["host novo", "socks5://203.0.113.8:1080", "numero"],
+    ["porta nova", "socks5://203.0.113.7:1081", "numero"],
+    ["esquema novo", "http://203.0.113.7:1080", "numero"],
+    ["usuário novo", "socks5://203.0.113.7:1080", "outro"],
+  ])("senha AUSENTE com %s não reaproveita a gravada e pede a senha de novo", (_nome, endereco, usuario) => {
+    const resultado = normalizarProxyDeSaida({ endereco, usuario }, NUMERO);
+    expect(resultado).toEqual({ ok: false, motivo: PROXY_SENHA_DE_NOVO });
+    expect(JSON.stringify(resultado)).not.toContain("segredo-do-numero");
+    // Com a senha informada, o mesmo pedido grava a senha nova.
+    expect(normalizarProxyDeSaida({ endereco, usuario, senha: "nova" }, NUMERO))
+      .toMatchObject({ ok: true, proxy: { senha: "nova" } });
   });
 });
 
