@@ -1716,13 +1716,44 @@ async function resolveModeloAprovado(
       name: alvo.name,
       language: alvo.language,
       values,
-      // #4835 — só MARKETING troca de via: a utilidade dentro da janela é cobrada
-      // desde 01/10/2026 e o texto livre só é grátis até 1.000 por mês, então ali
-      // a economia não é certa. Categoria ausente fica como modelo.
-      podeVirarTexto:
-        linha.category?.toUpperCase() === 'MARKETING' && !modeloPerdeAlgoComoTexto(linha.components),
+      // #4835/#5835 — MARKETING e UTILIDADE trocam de via; categoria ausente ou
+      // fora dessas duas fica como modelo. A conta de dinheiro está em
+      // `modeloPodeVirarTexto`, logo abaixo — é UMA regra, e é aqui que ela mora.
+      podeVirarTexto: modeloPodeVirarTexto(linha.category, linha.components),
     },
   };
+}
+
+/**
+ * #4835/#5835 — o modelo pago pode sair como mensagem de SERVIÇO (texto livre)?
+ *
+ * ─── Por que a utilidade entrou (e por que ela tinha ficado de fora) ────────
+ *
+ * O #4935 trocou só MARKETING, porque a conta parecia incerta: desde 01/10/2026
+ * a utilidade enviada DENTRO da janela de 24 h é tarifada, e a mensagem de
+ * serviço (o texto livre) só é grátis até 1.000 por número/mês. A frase que ficou
+ * no código foi "a troca pode custar o mesmo ou mais".
+ *
+ * Medido no rate card de 01/10/2026: a tarifa da mensagem de serviço é a MESMA
+ * da utilidade. Então a troca nunca custa mais —
+ *
+ *   - dentro das 1.000 mensagens de serviço do mês: grátis × tarifa = ganho certo;
+ *   - depois da franquia: serviço = utilidade = empate exato.
+ *
+ * Ou seja, o "mais" não existe; o pior caso é o mesmo dinheiro, gasto por outra
+ * via. E a via nova é a que carrega o MESMO conteúdo: `renderTemplateBody`
+ * (cabeçalho de texto + corpo) já está renderizado, e a guarda estrutural abaixo
+ * recusa a troca quando o texto perderia botão, carrossel, mídia ou rodapé.
+ *
+ * `AUTHENTICATION` continua de fora de propósito: OTP fora de modelo aprovado
+ * não é o mesmo produto (o cliente perde o "copiar código" e o formato que a
+ * plataforma entrega), e a economia é a mesma da utilidade — sem ganho que pague
+ * a diferença de entrega.
+ */
+function modeloPodeVirarTexto(categoria: string | null, components: unknown): boolean {
+  const c = categoria?.toUpperCase();
+  if (c !== 'MARKETING' && c !== 'UTILITY') return false;
+  return !modeloPerdeAlgoComoTexto(components);
 }
 
 /**

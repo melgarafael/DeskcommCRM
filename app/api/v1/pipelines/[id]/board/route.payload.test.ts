@@ -24,6 +24,9 @@ import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// O portão do módulo Empresas e pessoas pergunta à INSTALAÇÃO (cliente admin): aqui ele fica desligado, e o
+// teste de custo prova que o quadro sem B2B não lê empresa nenhuma.
+vi.mock("@/lib/kanban/empresa-no-card-ligada", () => ({ empresaNoCardLigada: vi.fn(async () => false) }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({
     id: "11111111-1111-4111-8111-111111111111",

@@ -89,7 +89,7 @@ A paleta tem **dois temas desenhados independentemente**, não invertidos. Light
 - `bg`: `#161510` — página (NÃO `#000` nem `#0a0a0a`; warm-tinted)
 - `surface`: `#1d1c17` — cards
 - `surfaceElevated`: `#272620` — header, dropdown
-- `text`: `#f5f4ef` / `textMuted`: `#8e8b7f` / `border`: `#33312a`
+- `text`: `#f5f4ef` / `textMuted`: `#a19e92` / `border`: `#33312a`
 
 ## Estados (success / warning / error / info)
 

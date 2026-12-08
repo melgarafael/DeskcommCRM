@@ -139,7 +139,7 @@ function RamoAberto({ ramo, ...props }: Props & { ramo: Extract<Passo, { tipo: "
   const t = useT();
   const lados = [
     { lado: "sim" as const, rotulo: t("Sim"), passos: ramo.sim, cor: "bg-success text-white" },
-    { lado: "nao" as const, rotulo: t("Não"), passos: ramo.nao, cor: "bg-error text-white" },
+    { lado: "nao" as const, rotulo: t("Não"), passos: ramo.nao, cor: "bg-error text-destructive-foreground" },
   ];
   return (
     <div className="flex flex-col items-center">
