@@ -1542,6 +1542,13 @@ export const AUDIT_ACTIONS = [
   // O admin ligou/desligou o PRIMEIRO nome do cliente na mensagem do aviso de
   // transferência. Nasce desligado por privacidade.
   "crm.aviso_nome_na_transferencia_alterado",
+  // A empresa cadastrou um MATERIAL que a IA envia na conversa (#5326). A
+  // pergunta depois é "quem pôs este arquivo na boca do agente, e quando": a
+  // linha da tabela guarda só o estado de agora, e o arquivo no bucket não tem
+  // autor. O metadata leva tipo, tamanho e quantos agentes receberam o material
+  // — nunca o nome do arquivo, porque a trilha é lida por quem opera a
+  // plataforma inteira.
+  "crm.material_created",
   // O admin da plataforma exportou o INVENTÁRIO das instalações em CSV (#2777).
   // É leitura, mas é leitura EM ESCALA DE PLATAFORMA: grava quem, quando, QUANTO
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
