@@ -874,10 +874,10 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
       "é o serviço da conta ChatGPT que o operador abre para conectar a assinatura. O produto não faz requests para este host; a consulta do catálogo e a inferência SIWC usam a API pública oficial em api.openai.com.",
   },
   // ── Proxy de saída (#4916, F3/F5): o eco de IP que prova a saída ──
-  "ip-api.com": {
+  "api.ipify.org": {
     categoria: "FORNECEDOR",
     motivo:
-      "eco de IP público usado SÓ no clique de \"Testar proxy\" (`lib/channels/saida-pelo-proxy.ts`): é para onde o produto fala para saber por qual endereço a requisição saiu, direto e pelo proxy do número — sem resposta dele não há como provar que o tráfego passou pelo proxy. Faixa gratuita, sem chave e sem identificador da instalação (o request leva só o IP de quem chamou, como qualquer requisição HTTP). Endereço sobrescrevível por `PROXY_ECHO_URL` — quem não quiser falar com este host aponta o eco da própria infraestrutura. Nenhum caminho quente chama: receber mensagem, listar números e abrir Conexões não disparam requisição.",
+      "eco de IP público usado SÓ no clique de \"Testar proxy\" (`lib/channels/saida-pelo-proxy.ts`): é para onde o produto fala para saber por qual endereço a requisição saiu, direto e pelo proxy do número — sem resposta dele não há como provar que o tráfego passou pelo proxy. Devolve só o IP; sem chave, sem restrição de uso comercial e sem identificador da instalação (o request leva só o IP de quem chamou, como qualquer requisição HTTP). Endereço sobrescrevível por `PROXY_ECHO_URL` — quem não quiser falar com este host, ou quiser a cidade, aponta o eco da própria infraestrutura. Nenhum caminho quente chama: receber mensagem, listar números e abrir Conexões não disparam requisição.",
   },
   // ── Módulo opcional `amigo` (#4227): a API do sistema de clínicas ──
   "amigobot-api.amigoapp.com.br": {

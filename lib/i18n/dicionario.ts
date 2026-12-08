@@ -24626,6 +24626,7 @@ export const DICIONARIO: Traducoes = {
   "O proxy recusou a credencial.": { es: "El proxy rechazó la credencial." },
   "O proxy respondeu algo que não é um endereço de saída.": { es: "El proxy respondió algo que no es una dirección de salida." },
   "O tráfego não saiu pelo proxy: o IP observado é o desta instalação.": { es: "El tráfico no salió por el proxy: la IP observada es la de esta instalación." },
+  "O proxy de saída configurado para este número não pôde ser usado. Confira o endereço em Conexões.": { es: "El proxy de salida configurado para este número no se pudo usar. Revise la dirección en Conexiones." },
   "Salvar sem marcar a caixa não derruba o número: a troca vale na próxima reconexão.": { es: "Guardar sin marcar la casilla no desconecta el número: el cambio se aplica en la próxima reconexión." },
   "O proxy vale para as mensagens do WhatsApp. As ligações saem por outro caminho e não mudam.": { es: "El proxy aplica a los mensajes de WhatsApp. Las llamadas salen por otro camino y no cambian." },
   "Proxy padrão da empresa salvo. Vale para conexões novas e na próxima reconexão de cada número.": { es: "Proxy predeterminado de la empresa guardado. Aplica a conexiones nuevas y en la próxima reconexión de cada número." },

@@ -35,8 +35,10 @@
  * operador (rota POST), e guardado em `channel_sessions.metadata.proxy_saida`;
  * a tela lê o que está guardado. Nenhuma geolocalização roda no caminho quente
  * (abrir a tela, receber mensagem, listar conexões) e nenhum serviço pago é
- * chamado: o eco padrão é a faixa gratuita do `ip-api.com`, e a instalação pode
- * apontar o seu com `PROXY_ECHO_URL`.
+ * chamado. O eco padrão (`api.ipify.org`) devolve SÓ o IP: a faixa gratuita de
+ * ecos que também devolvem cidade (ex.: ip-api) é restrita a uso não comercial,
+ * e toda instalação é de uma empresa. A cidade aparece quando a instalação
+ * aponta `PROXY_ECHO_URL` para um eco que a devolva (doc 491).
  *
  * Cidade desconhecida NÃO vira palpite: o campo fica `null` e a tela diz "não
  * identificada". Deduzir "São Paulo" do fuso seria mentir sobre o único dado
@@ -48,7 +50,7 @@ import { isIP } from "node:net";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { resolverProxyDeSaida, type ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
+import { recusaDoDestinoDoProxy, resolverProxyDeSaida, type ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
 import { logger } from "@/lib/logger";
 
 /** Chave do resultado guardado dentro de `channel_sessions.metadata`. */
@@ -59,10 +61,11 @@ export const METADATA_SAIDA = "proxy_saida";
  * não transporta segredo nenhum, e o caminho http é o único que o cliente de
  * proxy abaixo cobre sem inventar um túnel TLS que ninguém exercita.
  *
- * A faixa gratuita do ip-api não pede chave e devolve `query` (o IP observado)
- * junto de `city`, `regionName` e `country`.
+ * O ipify não pede chave, não restringe uso comercial e devolve `{ "ip": ... }`
+ * — só o IP, então a cidade fica `null` ("não identificada"). Quem quer a
+ * cidade aponta `PROXY_ECHO_URL` para um eco que a devolva.
  */
-export const ECHO_PADRAO = "http://ip-api.com/json/?fields=status,message,query,country,regionName,city";
+export const ECHO_PADRAO = "http://api.ipify.org/?format=json";
 
 /** Teto de relógio de cada chamada do teste. Um proxy pendurado não segura a tela. */
 export const TETO_DE_SAIDA_MS = 10_000;
@@ -78,10 +81,19 @@ export interface SaidaObservada {
   pais: string | null;
 }
 
-/** O que fica gravado no `metadata` do canal: a observação + o instante dela. */
+/** O proxy a que uma medição pertence. Sem senha: só o que identifica o proxy. */
+export type ProxyMedido = Pick<ProxyDeSaida, "scheme" | "servidor" | "usuario">;
+
+/**
+ * O que fica gravado no `metadata` do canal: a observação, o instante dela e o
+ * proxy medido — trocar o proxy invalida a medição (ver `lerSaidaDoCanal`).
+ */
 export interface SaidaGravada extends SaidaObservada {
   /** ISO-8601 de quando a verificação rodou. */
   em: string;
+  scheme: string | null;
+  servidor: string | null;
+  usuario: string | null;
 }
 
 export interface RespostaDoEco {
@@ -99,7 +111,8 @@ export type MotivoDaSaida =
   | "proxy_indisponivel"
   | "proxy_recusou"
   | "resposta_invalida"
-  | "nao_passou_pelo_proxy";
+  | "nao_passou_pelo_proxy"
+  | "destino_recusado";
 
 export type ResultadoDaSaida =
   | { ok: true; ip: string; ipDireto: string; cidade: string | null; uf: string | null; pais: string | null }
@@ -254,7 +267,7 @@ function cabecalhoDoProxy(proxy: ProxyDeSaida): Record<string, string> {
  *
  * O caso real descrito (o que os testes NÃO fazem, por não sair à rede): um
  * proxy http público em `203.0.113.9:3128` recebe o pedido absoluto, resolve
- * `ip-api.com` e devolve `{"query":"203.0.113.9",...}`; um proxy que não
+ * o host do eco e devolve `{"ip":"203.0.113.9"}`; um proxy que não
  * encaminha responde 407/403 aqui e vira `proxy_recusou`/`proxy_indisponivel`.
  */
 export const transporteHttp: TransporteDeSaida = (url, proxy) =>
@@ -331,7 +344,20 @@ export function lerSaidaGravada(metadata: unknown): SaidaGravada | null {
     uf: texto(obj.uf),
     pais: texto(obj.pais),
     em: texto(obj.em) ?? "",
+    scheme: texto(obj.scheme),
+    servidor: texto(obj.servidor),
+    usuario: texto(obj.usuario),
   };
+}
+
+/** A medição gravada pertence a este proxy? Sem proxy, ou medição antiga sem o vínculo, não. */
+export function saidaEhDoProxy(saida: SaidaGravada, proxy: ProxyMedido | null): boolean {
+  return Boolean(
+    proxy &&
+      saida.servidor === proxy.servidor &&
+      saida.scheme === proxy.scheme &&
+      saida.usuario === (proxy.usuario ?? null),
+  );
 }
 
 export type ResultadoDoTeste =
@@ -363,8 +389,17 @@ export async function testarSaidaDoCanal(
   ]);
   if (error || !canal) return null;
 
-  const metadata = { ...(((canal as { metadata?: Record<string, unknown> | null }).metadata ?? {}) as Record<string, unknown>) };
-  const proxy = resolverProxyDeSaida(metadata, (org as { settings?: unknown } | null)?.settings);
+  const proxy = resolverProxyDeSaida(
+    (canal as { metadata?: unknown }).metadata,
+    (org as { settings?: unknown } | null)?.settings,
+  );
+  if (!proxy) return { ok: false, motivo: "sem_proxy", ipDireto: null, ipObservado: null };
+  // O teste abre conexão do app com o host do proxy: confere o destino como a
+  // conexão confere (`resolverProxyDaConexao`), porque o metadata também é
+  // gravável por outros caminhos.
+  if (await recusaDoDestinoDoProxy(proxy)) {
+    return { ok: false, motivo: "destino_recusado", ipDireto: null, ipObservado: null };
+  }
   const resultado = await verificarSaidaPeloProxy(proxy, transporte, url);
   if (!resultado.ok) return resultado;
 
@@ -374,32 +409,59 @@ export async function testarSaidaDoCanal(
     uf: resultado.uf,
     pais: resultado.pais,
     em: new Date().toISOString(),
+    scheme: proxy.scheme,
+    servidor: proxy.servidor,
+    usuario: proxy.usuario ?? null,
   };
-  const { error: erroAoGravar } = await db
+  // Relê o metadata AGORA: entre a leitura acima e este ponto correram até ~20 s
+  // de rede, e um PATCH de proxy salvo nesse meio não pode ser desfeito por uma
+  // cópia velha. Só a chave da medição é mesclada.
+  // ponytail: ainda resta a janela entre esta releitura e o update (ms); fechar
+  // de vez pede um jsonb_set atômico no banco.
+  const { data: fresco, error: erroAoReler } = await db
     .from("channel_sessions")
-    .update({ metadata: { ...metadata, [METADATA_SAIDA]: saida } })
+    .select("metadata")
     .eq("organization_id", organizationId)
     .eq("id", canalId)
-    .select("id")
+    .is("archived_at", null)
     .maybeSingle();
+  // Canal arquivado no meio do teste (ou releitura falhou): não grava — gravar
+  // sobre um metadata vazio apagaria o resto dele.
+  let erroAoGravar = erroAoReler?.message ?? (fresco ? null : "canal_sumiu_durante_o_teste");
+  if (!erroAoGravar) {
+    const metadataFresco = ((fresco as { metadata?: Record<string, unknown> | null }).metadata ?? {}) as Record<string, unknown>;
+    const { error } = await db
+      .from("channel_sessions")
+      .update({ metadata: { ...metadataFresco, [METADATA_SAIDA]: saida } })
+      .eq("organization_id", organizationId)
+      .eq("id", canalId)
+      .select("id")
+      .maybeSingle();
+    erroAoGravar = error?.message ?? null;
+  }
   if (erroAoGravar) {
     // O resultado já é verdadeiro para quem clicou; não guardá-lo só faz a tela
     // pedir o teste de novo. O log diz o que aconteceu, sem ecoar o endereço.
     logger.warn("[saida-pelo-proxy] resultado medido não pôde ser guardado no canal", {
       organizationId,
       canalId,
-      erro: erroAoGravar.message,
+      erro: erroAoGravar,
     });
   }
 
   return { ok: true, ...saida, ipDireto: resultado.ipDireto };
 }
 
-/** A última verificação gravada neste canal, para o GET do cartão. */
+/**
+ * A última verificação gravada neste canal, para o GET do cartão — só se ela
+ * foi feita com o proxy que vale AGORA. Depois de trocar o proxy (do número ou
+ * da empresa), a medição antiga não descreve mais a saída e some.
+ */
 export async function lerSaidaDoCanal(
   db: SupabaseClient,
   organizationId: string,
   canalId: string,
+  proxyEfetivo: ProxyMedido | null,
 ): Promise<SaidaGravada | null> {
   const { data, error } = await db
     .from("channel_sessions")
@@ -409,5 +471,6 @@ export async function lerSaidaDoCanal(
     .is("archived_at", null)
     .maybeSingle();
   if (error || !data) return null;
-  return lerSaidaGravada((data as { metadata?: unknown }).metadata);
+  const saida = lerSaidaGravada((data as { metadata?: unknown }).metadata);
+  return saida && saidaEhDoProxy(saida, proxyEfetivo) ? saida : null;
 }

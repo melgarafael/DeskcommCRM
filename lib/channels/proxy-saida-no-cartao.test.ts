@@ -29,6 +29,9 @@ const canal = "22222222-2222-4222-8222-222222222222";
 const contexto = { params: Promise.resolve({ id: canal }) };
 const req = () => new NextRequest(`http://localhost/api/v1/channel-sessions/${canal}/proxy`);
 
+/** O proxy a que a medição pertence — o mesmo que o `beforeEach` grava no número. */
+const VINCULO = { scheme: "http", servidor: "203.0.113.9:3128", usuario: "numero" };
+
 let linha: Record<string, unknown>;
 let settings: Record<string, unknown>;
 
@@ -86,6 +89,7 @@ describe("a cidade do IP de saída no cartão do proxy (#4916, F5)", () => {
         uf: "Paraná",
         pais: "Brazil",
         em: "2026-12-08T01:02:03.000Z",
+        ...VINCULO,
       },
     };
 
@@ -99,6 +103,7 @@ describe("a cidade do IP de saída no cartão do proxy (#4916, F5)", () => {
       uf: "Paraná",
       pais: "Brazil",
       em: "2026-12-08T01:02:03.000Z",
+      ...VINCULO,
     });
     // O cartão não ganha a senha por causa do campo novo.
     expect(corpo.data.efetivo).not.toHaveProperty("senha");
@@ -114,7 +119,7 @@ describe("a cidade do IP de saída no cartão do proxy (#4916, F5)", () => {
   it("cidade desconhecida chega como null, nunca como palpite", async () => {
     linha.metadata = {
       ...(linha.metadata as Record<string, unknown>),
-      proxy_saida: { ip: "203.0.113.9", cidade: null, uf: null, pais: null, em: "2026-12-08T01:02:03.000Z" },
+      proxy_saida: { ip: "203.0.113.9", cidade: null, uf: null, pais: null, em: "2026-12-08T01:02:03.000Z", ...VINCULO },
     };
 
     const corpo = await (await GET(req(), contexto)).json();
@@ -125,7 +130,32 @@ describe("a cidade do IP de saída no cartão do proxy (#4916, F5)", () => {
       uf: null,
       pais: null,
       em: "2026-12-08T01:02:03.000Z",
+      ...VINCULO,
     });
+  });
+
+  it("trocar o proxy depois de medir: a medição antiga some do cartão", async () => {
+    linha.metadata = {
+      proxy: { scheme: "http", servidor: "198.51.100.20:3128", usuario: "numero" },
+      proxy_saida: { ip: "203.0.113.9", cidade: "Curitiba", em: "2026-12-08T01:02:03.000Z", ...VINCULO },
+    };
+
+    const corpo = await (await GET(req(), contexto)).json();
+
+    expect(corpo.data.efetivo).toMatchObject({ servidor: "198.51.100.20:3128" });
+    expect(corpo.data.saida).toBeNull();
+  });
+
+  it("o proxy padrão da empresa mudou e o número herda: a medição antiga também some", async () => {
+    linha.metadata = {
+      proxy_saida: { ip: "203.0.113.9", cidade: "Curitiba", em: "2026-12-08T01:02:03.000Z", ...VINCULO },
+    };
+    settings = { proxy: { scheme: "http", servidor: "198.51.100.30:3128", usuario: "numero" } };
+
+    const corpo = await (await GET(req(), contexto)).json();
+
+    expect(corpo.data.origem).toBe("empresa");
+    expect(corpo.data.saida).toBeNull();
   });
 
   it("metadata corrompido não derruba o cartão nem inventa cidade", async () => {

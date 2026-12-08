@@ -11,7 +11,9 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * de lá que o cartão lê: nenhuma geolocalização roda no caminho quente.
  *
  * Não grava configuração nenhuma — o proxy em si continua sendo trocado pelo
- * PATCH, que é o caminho auditado. Aqui só se mede e se guarda a MEDIÇÃO.
+ * PATCH. Aqui só se mede e se guarda a MEDIÇÃO; o teste que passa grava no
+ * canal e usa a credencial guardada, então entra na auditoria
+ * (`channel.proxy_tested`, sem a senha).
  *
  * Admin only, como o cartão em que a tela vive; organization_id vem da sessão.
  */
@@ -19,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { testarSaidaDoCanal, type MotivoDaSaida } from "@/lib/channels/saida-pelo-proxy";
@@ -40,6 +43,7 @@ const FRASE_DO_MOTIVO: Record<MotivoDaSaida, string> = {
   proxy_recusou: "O proxy recusou a credencial.",
   resposta_invalida: "O proxy respondeu algo que não é um endereço de saída.",
   nao_passou_pelo_proxy: "O tráfego não saiu pelo proxy: o IP observado é o desta instalação.",
+  destino_recusado: "O proxy de saída configurado para este número não pôde ser usado. Confira o endereço em Conexões.",
 };
 
 export async function POST(_req: NextRequest, { params }: Context): Promise<Response> {
@@ -63,5 +67,15 @@ export async function POST(_req: NextRequest, { params }: Context): Promise<Resp
       },
     });
   }
+  void audit({
+    action: "channel.proxy_tested",
+    actorUserId: auth.user.id,
+    organizationId: auth.org.orgId,
+    resourceType: "channel_session",
+    resourceId: id,
+    requestId,
+    // O endereço não é segredo; a senha não entra aqui em nenhuma hipótese.
+    metadata: { servidor: resultado.servidor, esquema: resultado.scheme, ip: resultado.ip },
+  });
   return ok(resultado, { requestId });
 }

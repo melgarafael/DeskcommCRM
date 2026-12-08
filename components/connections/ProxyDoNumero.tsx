@@ -60,6 +60,8 @@ function mensagemDoMotivo(motivo: string | null, t: (texto: string) => string): 
       return t("O proxy respondeu algo que não é um endereço de saída.");
     case "nao_passou_pelo_proxy":
       return t("O tráfego não saiu pelo proxy: o IP observado é o desta instalação.");
+    case "destino_recusado":
+      return t("O proxy de saída configurado para este número não pôde ser usado. Confira o endereço em Conexões.");
     default:
       return null;
   }

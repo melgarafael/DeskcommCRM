@@ -52,8 +52,8 @@ export async function GET(req: NextRequest, { params }: Context): Promise<Respon
   if (!estado) return fail("not_found", "Canal não encontrado.", 404, { requestId });
   // #4916 F5: a última saída MEDIDA (IP + cidade) e só ela — ler o metadata de
   // novo, aqui, em vez de mexer na régua do #5829. Nenhum serviço de
-  // geolocalização é chamado nesta leitura.
-  const saida = await lerSaidaDoCanal(db, auth.org.orgId, id);
+  // geolocalização é chamado nesta leitura. Medição de outro proxy não volta.
+  const saida = await lerSaidaDoCanal(db, auth.org.orgId, id, estado.efetivo);
   return ok({ ...estado, saida }, { requestId });
 }
 

@@ -18,12 +18,15 @@ import {
   ECHO_PADRAO,
   extrairSaidaDoCorpo,
   lerSaidaGravada,
+  saidaEhDoProxy,
+  testarSaidaDoCanal,
   transporteHttp,
   verificarSaidaPeloProxy,
   type RespostaDoEco,
   type TransporteDeSaida,
 } from "@/lib/channels/saida-pelo-proxy";
 import type { ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const proxyHttp: ProxyDeSaida = { scheme: "http", servidor: "203.0.113.9:3128", usuario: null, senha: null };
 
@@ -181,7 +184,23 @@ describe("o resultado gravado no canal (#4916, F5)", () => {
   it("lê o que a rota guardou", () => {
     expect(lerSaidaGravada({
       proxy_saida: { ip: "203.0.113.9", cidade: "Curitiba", uf: "Paraná", pais: "Brazil", em: "2026-12-08T01:02:03.000Z" },
-    })).toEqual({ ip: "203.0.113.9", cidade: "Curitiba", uf: "Paraná", pais: "Brazil", em: "2026-12-08T01:02:03.000Z" });
+    })).toEqual({
+      ip: "203.0.113.9", cidade: "Curitiba", uf: "Paraná", pais: "Brazil", em: "2026-12-08T01:02:03.000Z",
+      scheme: null, servidor: null, usuario: null,
+    });
+  });
+
+  it("a medição só vale para o proxy medido: trocar servidor, esquema ou usuário a invalida", () => {
+    const saida = lerSaidaGravada({
+      proxy_saida: { ip: "203.0.113.9", em: "2026-12-08T01:02:03.000Z", scheme: "http", servidor: "203.0.113.9:3128", usuario: "numero" },
+    })!;
+    expect(saidaEhDoProxy(saida, { scheme: "http", servidor: "203.0.113.9:3128", usuario: "numero" })).toBe(true);
+    expect(saidaEhDoProxy(saida, { scheme: "http", servidor: "198.51.100.20:3128", usuario: "numero" })).toBe(false);
+    expect(saidaEhDoProxy(saida, { scheme: "https", servidor: "203.0.113.9:3128", usuario: "numero" })).toBe(false);
+    expect(saidaEhDoProxy(saida, { scheme: "http", servidor: "203.0.113.9:3128", usuario: null })).toBe(false);
+    expect(saidaEhDoProxy(saida, null)).toBe(false);
+    // Medição gravada antes do vínculo existir não descreve proxy nenhum.
+    expect(saidaEhDoProxy(lerSaidaGravada({ proxy_saida: { ip: "203.0.113.9" } })!, proxyHttp)).toBe(false);
   });
 
   it.each([
@@ -193,8 +212,46 @@ describe("o resultado gravado no canal (#4916, F5)", () => {
     expect(lerSaidaGravada(metadata)).toBeNull();
   });
 
-  it("o eco padrão é http, gratuito e sem chave", () => {
-    expect(ECHO_PADRAO.startsWith("http://")).toBe(true);
+  it("o eco padrão é http e devolve só o IP (sem faixa de uso não comercial)", () => {
+    expect(ECHO_PADRAO).toBe("http://api.ipify.org/?format=json");
+    // A forma que ele devolve é aceita, e a cidade fica nula — nunca palpite.
+    expect(extrairSaidaDoCorpo('{"ip":"203.0.113.9"}')).toEqual({ ip: "203.0.113.9", cidade: null, uf: null, pais: null });
+  });
+});
+
+describe("o teste confere o destino do proxy, como a conexão confere (#4916)", () => {
+  /** Dublê mínimo: o canal com o proxy plantado, e nada de update esperado. */
+  function bancoCom(servidor: string) {
+    const updates: unknown[] = [];
+    const db = {
+      from: (tabela: string) => {
+        const builder = {
+          select: () => builder,
+          eq: () => builder,
+          is: () => builder,
+          update: (patch: unknown) => { updates.push(patch); return builder; },
+          maybeSingle: async () => ({
+            data: tabela === "organizations"
+              ? { settings: {} }
+              : { metadata: { proxy: { scheme: "http", servidor, usuario: null } } },
+            error: null,
+          }),
+        };
+        return builder;
+      },
+    } as unknown as SupabaseClient;
+    return { db, updates };
+  }
+
+  it.each(["127.0.0.1:3128", "10.0.0.5:8080"])("proxy em %s: `destino_recusado`, sem nenhuma conexão", async (servidor) => {
+    const transporte = vi.fn<TransporteDeSaida>();
+    const { db, updates } = bancoCom(servidor);
+
+    const resultado = await testarSaidaDoCanal(db, "org", "canal", transporte, "http://eco.invalid/");
+
+    expect(resultado).toMatchObject({ ok: false, motivo: "destino_recusado" });
+    expect(transporte).toHaveBeenCalledTimes(0);
+    expect(updates).toHaveLength(0);
   });
 });
 
