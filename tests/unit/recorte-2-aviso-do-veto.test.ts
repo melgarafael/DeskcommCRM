@@ -111,7 +111,7 @@ describe("o executor faz o que a decisão diz — e só isso", () => {
       ...base,
       avisos: ["interlocutor_automatico"],
       pistas: 3,
-      familias: ["resposta_automatica"],
+      familias: ["menu"],
       acoes: a,
     });
     expect(a.interlocutor).toHaveBeenCalledWith(expect.objectContaining({ pistas: 3 }));
@@ -121,8 +121,12 @@ describe("o executor faz o que a decisão diz — e só isso", () => {
 describe("o turno delega a decisão (grep do caminho legado)", () => {
   it("inbound-turn.ts usa o módulo do recorte 2", () => {
     const fonte = ler("inbound-turn.ts");
-    expect(fonte).toContain("avisosDoVeto");
-    expect(fonte).toContain("avisarEquipePeloVeto");
+    // Importar não basta: com o import sozinho o gancho pode estar DESLIGADO e o
+    // teste passa. O turno tem de entregar o estado à decisão E chamar o executor.
+    expect(fonte).toMatch(/const avisosDoVetoDoEnvio = avisosDoVeto\(\{/);
+    expect(fonte).toMatch(/await avisarEquipePeloVeto\(\{/);
+    expect(fonte).toMatch(/isPreview:\s*Boolean\(preview\)/);
+    expect(fonte).toMatch(/silenciarMinutos:\s*tetoQueVale\?\.silenciarMinutos/);
   });
 
   it("o módulo novo não importa de volta do inbound-turn — sem ciclo", () => {
