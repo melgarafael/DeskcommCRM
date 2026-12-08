@@ -16,9 +16,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A janela fica em `trigger_config.agenda` (`dias` com domingo = 0, a mesma régua da repetição de tarefas, e `hora` de 0 a 23). Só a hora, sem dias, é "todo dia nessa hora". Sem a janela, nada muda: a regra continua disparando na primeira verificação depois do prazo, em qualquer dia e hora, como antes.
 
+  Contribuição de @webtecnica (#5839), a partir da issue #4595.
+
 - **O golden set do promise_semantic e o roteiro que mede a troca de modelo** O `promise_semantic` e o `checkpoint` seguem no modelo do agente. O resolver já tinha escrito a condição para revê-los — golden set e reserva de formato testados, avaliação do fechamento aprovada — e agora existe o instrumento dessa condição: um golden set de 12 casos (6 frases que a camada semântica tem de barrar e 6 parecidas que não pode barrar, cada uma com o porquê) e o roteiro `scripts/avaliar-promessa.ts`, que roda o MESMO pedido e o MESMO parser da produção nos dois modelos e reprova a troca quando o modelo econômico deixa passar promessa, perde o aviso de que a equipe vai voltar a falar com o cliente, veta mais que o modelo do agente, ou quando alguma chamada falha.
 
   Nenhum comportamento do produto mudou: nada entra em `PONTOS_DE_TIER_ECONOMICO` sem a medição que este PR instrumenta.
+
+  Contribuição de @webtecnica (#5830), a partir da issue #4662.
 
 - **A aba Tarefas mostra o checklist de cada card, aceita etapa avulsa e as automações passam a saber quando a cadência fechou** O checklist de etapas do card existia só no painel do Inbox: para saber em que ponto estava um atendimento era preciso abrir conversa por conversa. Agora a aba Tarefas tem a visão **Por card**, com cada negócio que recebeu uma cadência em um grupo próprio, as etapas na ordem do plano, o progresso e o ✔ por item. Marcar na aba Tarefas é marcar no card: o item é a tarefa, e o ✔ da lista, o do painel do Inbox e o desta visão são o mesmo campo — não há sincronização a fazer porque não há segunda cópia do estado. A ordem dos grupos segue a operação: quem recebeu o plano por último aparece primeiro.
 
@@ -26,7 +30,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O card também aceita etapa que o plano não previa: um item avulso entra no fim da lista do negócio, com quem o acrescentou como responsável e uma linha própria na linha do tempo. E o plano pode ser aplicado à mão, pelo card, sem depender da automação; repetir a aplicação não duplica etapa. A tela do botão de aplicar e do campo de item avulso no painel do card fica para a próxima entrega, quando a área do Inbox estiver livre — as rotas e as regras já estão no lugar.
 
-  Contribuição de @webtecnica (#4717).
+  Contribuição de @webtecnica (#5843), a partir da issue #4717.
 
 - **O agente responde citando a mensagem que o cliente mandou** Quando o cliente pergunta "e aquele link que você mandou?", o agente agora consegue responder **citando** a mensagem original: no WhatsApp, a resposta sai com o trecho dela em cima, e um toque leva o cliente de volta à mensagem.
 
@@ -34,15 +38,17 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada a configurar.
 
-  Contribuição de @webtecnica (#4880).
+  Contribuição de @webtecnica (#5826), a partir da issue #4880.
 
 - **Proxy de saída por número, com o padrão da empresa como herança** Cada número conectado por QR pode agora sair por um proxy próprio (`http`, `https` ou `socks5`, com usuário e senha opcionais), configurado no cartão da conexão em **Conexões**. Quem não tem proxy próprio herda o **proxy padrão da empresa**, salvo no topo da mesma aba; sem nenhum dos dois, a conexão sai pelo IP público da instalação exatamente como antes.
 
   A troca num número que está `WORKING` só reinicia a sessão quando o operador marca "Reconectar agora": sem isso, a escolha fica salva e vale na próxima reconexão. A senha do proxy fica guardada cifrada, com a mesma chave das chaves de IA (`AI_CRED_AES_KEY`, que o instalador já gera), e nunca volta para a tela, para a API nem para a auditoria. O endereço do proxy precisa ser um destino público. Remover o proxy (do número ou da empresa) faz a sessão voltar a sair pelo IP da instalação na próxima reconexão. O proxy vale para as mensagens do WhatsApp — as ligações saem pelo caminho de voz e não mudam.
 
+  Contribuição de @webtecnica (#5829), a partir da issue #4916.
+
 - **Desempenho separa o ganho do agente de IA do ganho do atendente** A tela **Desempenho › Performance por atendente** só listava pessoas: o negócio do qual o **agente de IA** é o dono no fechamento não entrava em conta nenhuma, e o ganho em que o agente trabalhou a conversa aparecia como se fosse trabalho só do humano. Agora a tabela ganha a coluna **Com agente de IA** — quantos dos ganhos daquela linha tiveram um turno concluído do agente no contato antes do fechamento, sempre um recorte **dentro** de Ganhos, nunca um número paralelo — e um quadro irmão **Performance por agente de IA** mostra, por agente, os ganhos e os perdidos dos negócios em que ele é o dono no fechamento. O que foi fechado sem dono nenhum deixa de desaparecer: aparece na linha **Sem atendente**, para que a soma das partes feche com o total de ganhos da organização. Os números que já existiam não mudam: Ganhos e Perdidos continuam sendo exatamente os de antes, e quando não há turno do agente registrado a coluna mostra 0 — ausência de dado não vira atribuição. A leitura continua sendo a mesma função de sempre — a mesma que a tela e a exportação de vendas usam, sem um segundo número que só pareça igual.
 
-  Contribuição de @webtecnica (#4918).
+  Contribuição de @webtecnica (#5833), a partir da issue #4918.
 
 - **O guia de quem instala para clientes passa a dizer que existe o nível parceiro (módulo de agências) e o que ele não faz** O guia `docs/white-label.md` — o que se lê ao instalar o CRM para outras empresas — ensinava a topologia de uma instalação por cliente × uma instalação para todos, e não mencionava o nível intermediário que o produto já tem desde o módulo `agencias` (doc 321): uma organização habilitada como agência cria as organizações dos próprios clientes, vê só a própria carteira e entra nelas por uma sessão de até uma hora com o nome da agência na auditoria.
 
@@ -52,7 +58,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nenhuma linha de código, schema ou comportamento mudou: a capacidade já estava na instalação e o que faltava era o documento que a vende.
 
-  Contribuição de @webtecnica (#5271).
+  Contribuição de @webtecnica (#5831), a partir da issue #5271.
 
 - **Importar CSV pode acrescentar etiquetas aos contatos que já existem** A tela de importação de contatos ganhou a opção **"Acrescentar etiquetas aos contatos que já existem"**. Com ela marcada, o contato que já está na base não é recriado nem tem as etiquetas trocadas: as etiquetas da planilha somam às que ele já tinha, sem repetir. O resumo da importação passa a separar os contatos que ganharam etiqueta (e quantas) dos que continuaram pulados.
 
@@ -60,11 +66,17 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Saída 2 de três da issue #5296 (a documentação da saída 1 e a leitura das etiquetas do WhatsApp Business pela conexão da saída 3 ficam de fora).
 
+  Contribuição de @webtecnica (#5828), a partir da issue #5296.
+
 - **A empresa cadastra o material que a IA envia, vídeo incluso** Em Configurações → Materiais da empresa (para quem gerencia a empresa), a empresa envia o catálogo em PDF, uma imagem ou um depoimento em vídeo, dá um nome ao material, escreve quando ele deve ser enviado e escolhe quais agentes podem mandá-lo. O vídeo tem o limite de 16 MB do WhatsApp e os demais arquivos, 50 MB — o arquivo é conferido no navegador e de novo no servidor, pela mesma régua que o envio usa. A lista mostra o que já está cadastrado e avisa quando um material ainda não está ligado a nenhum agente.
+
+  Contribuição de @webtecnica (#5815), a partir da issue #5326.
 
 - **Descrição e fechamento previsto aparecem no card do Quadro e em duas colunas da Lista** A face do card do Quadro passa a mostrar a **Descrição** do negócio logo abaixo do valor, cortada em duas linhas (uma na densidade compacta) com o texto inteiro no `title`, e o **Fechamento previsto** na linha de baixo, entre o responsável e o tempo na etapa. Na aba **Lista**, entram duas colunas entre Etapa e Valor — Descrição e Fechamento previsto —, com a data no formato dia/mês/ano do idioma de quem lê.
 
   Negócio sem descrição ou sem data continua exatamente como hoje: nada é desenhado naquele lugar, e o card não ganha faixa vazia. A data é a coluna `date` do banco (`crm_leads.expected_close_date`), exibida no dia civil gravado — sem deslize de fuso —, e data ilegível não vira "Invalid Date": a célula e o rodapé ficam como estavam.
+
+  Contribuição de @webtecnica (#5867), a partir da issue #5825.
 
 - **Conversões › Diagnóstico mostra o raio-x de rastreamento dos leads que acabaram de chegar** Quem anuncia no Google ou na Meta não tinha como ver, sem abrir lead por lead, se o clique e a campanha estavam chegando ao CRM. Agora a aba **Diagnóstico** de Configurações › Conversões (só para quem administra a organização) mostra até 20 leads recentes que entraram por WhatsApp ou webhook, com um semáforo por lead: **verde** quando o clique e a campanha chegaram, **amarelo** quando falta uma parte — anúncio rodando sem sufixo de URL, UTM sem clique, origem inferida pelo horário, ou conta do Google ausente quando há destino de venda do Google ligado — e **vermelho** quando não chegou rastreamento nenhum. O semáforo usa as mesmas regras do envio de conversões: macro não resolvida, como `{gclid}` ou `{campaignid}`, não conta como parâmetro recebido, e a conta do clique só conta pela chave `google_customer_id` válida. A tela só lê; nada é gravado nem enviado.
 
@@ -76,9 +88,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Os três códigos moram numa **tabela única** (`codigo_do_idioma`), usada tanto pela validação da resposta quanto pela normalização do que vai para o `.env` e para o banco. Duas listas divergem no primeiro idioma novo, e a divergência é muda: valor que a validação aceita e a normalização não conhece é gravado como português, sem erro nenhum.
 
+  Contribuição de @webtecnica (#5840), a partir da issue #755.
+
 - **Relatório de defasagem entre o README em português e a tradução em inglês** `pnpm defasagem:readmes` lista o que está no `README.md` e não está no `README.en.md` — e o inverso — em duas dimensões que sobrevivem à tradução: quantas seções existem de cada nível e quantos blocos de código cada seção carrega, nomeando o comando do bloco que ficou sem par. Não muda nada da aplicação: é ferramenta de manutenção, e a decisão de não selar os READMEs (`scripts/selar-traducao.selo.ts`) continua valendo.
 
   O relatório **nunca bloqueia**: o código de saída é 0 mesmo com defasagem presente, porque tradução atrasada não pode travar entrega de código. `--falhar` existe para o dia em que o dono decidir transformá-lo em gate, e essa decisão é de quem paga o custo da tradução. Medição de hoje: nenhuma seção faltando em nenhuma direção (1/1 H1, 17/17 H2, 15/15 H3) e um bloco de código sem par na tradução — o `SYSTEM_UPDATE_WINDOW` da janela de manutenção, na seção “Atualizar”/“Updating”.
+
+  Contribuição de @webtecnica (#5838), a partir da issue #890.
 
 - **O card do funil mostra o nome do contato e, com Empresas ligado, a empresa dele** O card do funil passa a mostrar, logo abaixo do título, o nome do contato do negócio — e, quando o recurso
   Empresas e pessoas (B2B) está ligado, o nome da empresa dele. O título continua o mesmo e editável; quando
@@ -86,9 +102,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   mesma linha do título e a busca do quadro passa a achar o negócio pelo nome do contato e da empresa.
   Contato anonimizado não aparece. Crédito: @xofrd.
 
+  Contribuição de @xofrd (#5868).
+
 - **Dá para marcar uma conversa como não lida no Inbox** Clique com o botão direito numa conversa da lista e escolha "Marcar como não lida": o número volta a aparecer nela, para você lembrar de responder depois. Se a conversa estiver aberta, ela é fechada para a marca não sumir. Numa conversa não lida, o mesmo menu oferece "Marcar como lida".
 
 ### Corrigido
+
+  Contribuição de @tec7alex (#5869).
 
 - **Com a janela de 24 h aberta, o modelo de utilidade também sai como mensagem de serviço** O passo de fluxo que manda um modelo aprovado já saía como mensagem de serviço (texto livre) quando a janela de 24 h estava aberta — mas só para modelo de **marketing**. O de **utilidade** continuava saindo como modelo pago, mesmo com a janela aberta e mesmo quando o corpo do modelo é só texto.
 
@@ -96,7 +116,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Nada muda quando a janela está fechada: o modelo continua saindo como modelo aprovado, e a carência do primeiro contato continua igual. Modelo de utilidade com botão, carrossel, mídia no cabeçalho ou rodapé continua sendo modelo pago — o texto perderia o que o cliente toca ou vê. Modelo de autenticação e modelo sem categoria também continuam como modelo.
 
-  Contribuição de @webtecnica (#5835; acompanha o #4835).
+  Contribuição de @webtecnica (#5835), a partir da issue #4835.
 
 - **A cerca das rotas de lista exige o filtro por organização em toda leitura de coleção** Comandas e Faturamento mostraram e gravaram dados da outra empresa (#4845): a RLS era piso, não escopo — `fn_user_org_ids()` devolve todas as organizações de que a pessoa é membro, então quem administra duas via as duas misturadas. As rotas foram consertadas e provadas em `tests/helpers/postgrest-de-duas-empresas.ts`, mas nada impedia a próxima rota de listagem de nascer sem o filtro.
 
@@ -104,7 +124,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O comportamento do produto não muda: é cerca, não conserto. O valor do filtro continua provado pelo teste de duas empresas — ler código não diz se a variável carrega a organização certa.
 
+  Contribuição de @webtecnica (#5832), a partir da issue #4845.
+
 - **O custo das rotas antigas de IA aplica o degrau do Haiku 5.5** As rotas que precificam uma única chamada — as tarefas do Jev (roteador, follow-up, pedidos, urgência, manipulação, afirmação de fato, campo do negócio), o classificador de sentimento e o log da decisão do roteador — gravavam o custo sem o degrau do Claude Haiku 5.5. Acima de 100 mil tokens de entrada, a Anthropic cobra 5× pela chamada inteira, e a tela de Uso de IA e o teto de orçamento liam um valor até 5× abaixo da fatura. O número gravado passa a ser o mesmo que a conta cobra; em chamadas de até 100 mil tokens nada muda.
+
+  Contribuição de @webtecnica (#5818), a partir da issue #5239.
 
 - **O aviso de passagem do CRM passa a exigir mensagem do cliente nas últimas 24 horas** Quando só a automação respondia, o cliente ficava calado por dias e uma passagem chegava por um agente externo (MCP), por um relógio ou por uma execução retomada, o aviso "deixei isso com uma pessoa da equipe" saía do nada — no QR Code, no Telegram e no chat do site, onde não havia corte nenhum. No WhatsApp oficial o corte já existia, mas aparecia como falha de envio sem motivo.
 
@@ -114,9 +138,9 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O emissor do motor nativo, que pode ser acionado por um follow-up agendado, não entra nesta entrega; a cobertura dele fica para uma decisão à parte do mantenedor.
 
-  Contribuição de @yunshu0909, a partir da issue #5793.
+  Contribuição de @yunshu0909 (#5859), a partir da issue #5793.
 
-- **Texto auxiliar e borda de campo legíveis nos dois temas** O texto auxiliar (datas e contadores da lista, legendas) passa de 4,5:1 nos temas claro e escuro, os campos de formulário ganham borda visível (3:1) e o rótulo do botão de apagar fica legível no tema escuro. Contribuição de @gabrielkashimarki. Nenhuma ação necessária na VPS.
+- **Texto auxiliar e borda de campo legíveis nos dois temas** O texto auxiliar (datas e contadores da lista, legendas) passa de 4,5:1 nos temas claro e escuro, os campos de formulário ganham borda visível (3:1) e o rótulo do botão de apagar fica legível no tema escuro. Contribuição de @gabrielkashimarki (#5850). Nenhuma ação necessária na VPS.
 
 - **Sincronizar um feed grande de catálogo pela tela não estoura mais o tempo da requisição** Aplicar pela tela de Produtos um feed com mais de 100 produtos a criar ou atualizar (um catálogo inicial de milhares de itens com foto, por exemplo) estourava o tempo da requisição no navegador ou no proxy. Agora, quando o feed vem por endereço e fica salvo para a sincronização automática, a tela responde na hora com "Sincronização iniciada em segundo plano" e os produtos entram aos poucos; o resultado aparece no resumo da fonte, como na sincronização de 2 em 2 horas. A conta de falhas da fonte só recomeça quando a rodada termina bem. Quem envia a lista de itens ou o conteúdo do feed direto pela API continua recebendo o resultado item a item na própria resposta. As fotos e os produtos passam a ser gravados até 8 de cada vez, em vez de um por um.
 
@@ -128,11 +152,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Agora o documento de grupo guarda o nome original, que aparece no cartão e é usado no download. Documentos que chegaram antes desta versão continuam sem nome, porque ele não foi gravado na época.
 
-  Contribuição de @guilhermeaa91-projects.
+  Contribuição de @guilhermeaa91-projects (#5870).
 
 - **A senha guardada do proxy só é reaproveitada quando o servidor não muda** Ao salvar o proxy de saída (do número ou o padrão da empresa) com o campo de senha em branco, a senha guardada só é mantida quando o esquema, o servidor, a porta e o usuário continuam os mesmos. Se algum deles mudou, a tela pede a senha de novo com uma mensagem clara, e nada é gravado até ela ser informada. Quem salva o proxy no mesmo servidor, ou informa a senha ao trocar de servidor, não percebe diferença.
 
 - **O status de entrega da API oficial atualiza o número certo quando há várias conexões** Em contas com mais de um número conectado, o status de mensagem usa a sessão do número informado. Os indicadores de entrega e leitura e os avisos de falha acompanham a mensagem da conexão correspondente. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @michael-da-turbojet (#5694).
 
 ## [1.140.0] — 2026-12-07
 
