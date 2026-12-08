@@ -116,15 +116,17 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
     for (const [id, dado] of lidos) dados.set(id, dado);
   }
-  // #4918: o nome do agente de IA sai do MESMO client da leitura — `ai_agents`
-  // tem policy de leitura por organização, então nenhum service role é preciso
-  // (o enriquecimento de PESSOA usa, porque nome/e-mail vivem no GoTrue). Falha
-  // de leitura degrada para `name: null`: o id é a verdade, o nome é cortesia.
+  // #4918: o nome do agente de IA sai do MESMO client da leitura. Na sessão a
+  // RLS de `ai_agents` recorta pela organização; pelo token o client é o de
+  // serviço, que não passa pela RLS — por isso o filtro de `organization_id` é
+  // explícito, nos dois caminhos. Falha de leitura degrada para `name: null`: o
+  // id é a verdade, o nome é cortesia.
   const nomesDosAgentes = new Map<string, string>();
   if (metrics.ai_agents.length > 0) {
     const { data: agentes } = await supabase
       .from("ai_agents")
       .select("id, name")
+      .eq("organization_id", authz.organizationId)
       .in(
         "id",
         metrics.ai_agents.map((a) => a.agent_id),

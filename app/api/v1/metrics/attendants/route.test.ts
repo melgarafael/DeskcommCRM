@@ -294,7 +294,7 @@ describe("GET /api/v1/metrics/attendants — nome e e-mail do atendente", () => 
  * A RPC devolve `attendants[].won_with_agent` (subset de `won`), `ai_agents`
  * (por agente) e `no_owner` (sem dono nenhum). A rota é medida no que É DELA:
  * não perder nenhum dos três, NÃO inventar nome quando o agente não resolve, e
- * continuar funcionando contra um banco que ainda não recebeu a migration 9667
+ * continuar funcionando contra um banco que ainda não recebeu a migration 9671
  * (campos ausentes viram 0/[] e a consulta de nome nem acontece).
  */
 const AGENTE = "44444444-4444-4444-8444-444444444444";
@@ -306,6 +306,7 @@ function fakeSupabaseComAgentes(
   const chamadas: Array<{ nome: string; args: Record<string, unknown> }> = [];
   const tabelas: string[] = [];
   const idsConsultados: string[][] = [];
+  const filtros: Array<[string, unknown]> = [];
   const client = {
     rpc(nome: string, args: Record<string, unknown>) {
       chamadas.push({ nome, args });
@@ -315,24 +316,29 @@ function fakeSupabaseComAgentes(
       tabelas.push(tabela);
       return {
         select: () => ({
-          in: (_coluna: string, ids: string[]) => {
-            idsConsultados.push(ids);
-            return Promise.resolve({
-              data: agentes.filter((a) => ids.includes(a.id)),
-              error: null,
-            });
+          eq: (coluna: string, valor: unknown) => {
+            filtros.push([coluna, valor]);
+            return {
+              in: (_coluna: string, ids: string[]) => {
+                idsConsultados.push(ids);
+                return Promise.resolve({
+                  data: agentes.filter((a) => ids.includes(a.id)),
+                  error: null,
+                });
+              },
+            };
           },
         }),
       };
     },
   };
-  return { chamadas, tabelas, idsConsultados, client };
+  return { chamadas, tabelas, idsConsultados, filtros, client };
 }
 
 describe("#4918 — ganho do agente de IA na resposta da rota", () => {
   it("o ganho do agente sai SEPARADO, com nome resolvido, e o sem-dono declarado", async () => {
     permitido();
-    const { client, tabelas } = fakeSupabaseComAgentes(
+    const { client, tabelas, filtros } = fakeSupabaseComAgentes(
       {
         data: {
           attendants: [atendente({ won: 4, won_with_agent: 3 })],
@@ -357,6 +363,8 @@ describe("#4918 — ganho do agente de IA na resposta da rota", () => {
     expect(corpo.ai_agents).toEqual([{ agent_id: AGENTE, won: 2, lost: 1, name: "SDR de vendas" }]);
     expect(corpo.no_owner).toEqual({ won: 1, lost: 0 });
     expect(tabelas).toContain("ai_agents");
+    // Pelo token o client é o de serviço (sem RLS): a organização vai explícita.
+    expect(filtros).toEqual([["organization_id", ORG_ID]]);
   });
 
   it("agente que não resolve nome vira `name: null` — o id é a verdade, o nome é cortesia", async () => {
@@ -379,7 +387,7 @@ describe("#4918 — ganho do agente de IA na resposta da rota", () => {
     });
   });
 
-  it("banco anterior à 9667 (sem os campos) não quebra: [] e zeros, sem consulta de nome", async () => {
+  it("banco anterior à 9671 (sem os campos) não quebra: [] e zeros, sem consulta de nome", async () => {
     permitido();
     const { client, tabelas } = fakeSupabaseComAgentes(
       { data: { attendants: [atendente({ won: 2 })] }, error: null },
