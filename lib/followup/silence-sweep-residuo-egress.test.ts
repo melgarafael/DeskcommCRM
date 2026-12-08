@@ -291,7 +291,7 @@ describe("#4311 (resíduo) — a varredura não repete o mesmo trabalho por pont
   });
 
   it("exige_resposta_da_equipe: resposta da equipe mais nova que o limiar ainda não abre o fluxo", async () => {
-    // Caso da Velure (07/12/2026): cliente calada há dias, a equipe enfim
+    // Caso real (07/12/2026, numa instalação): cliente calada há dias, a equipe enfim
     // responde, e o fluxo entrava no minuto seguinte falando por cima.
     const ponteiroExige = {
       ...ponteiro("p1"),

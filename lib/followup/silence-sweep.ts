@@ -832,7 +832,7 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
             // contar dela. Sem isto, quem a equipe respondeu agora há pouco
             // (depois de dias sem responder) virava "silencioso há dias e
             // respondido" no tick seguinte, e o fluxo falava por cima da
-            // pessoa — medido na Velure em 07/12/2026: vendedora escreveu
+            // pessoa — medido numa instalação em 07/12/2026: vendedora escreveu
             // 11:59, inscrição 12:00, a IA repetiu o recado às 12:03.
             respondido:
               row.last_outbound_at != null &&
