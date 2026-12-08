@@ -2728,6 +2728,7 @@ export const DICIONARIO: Traducoes = {
   "1 conversa selecionada": { es: "1 conversación seleccionada" },
   "conversas selecionadas": { es: "conversaciones seleccionadas" },
   "Marcar como lida": { es: "Marcar como leída" },
+  "Marcar como não lida": { es: "Marcar como no leída" },
   "Mais ações": { es: "Más acciones" },
   "Pausar IA": { es: "Pausar IA" },
   "Transferir para…": { es: "Transferir a…" },
