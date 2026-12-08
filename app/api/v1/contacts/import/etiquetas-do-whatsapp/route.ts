@@ -177,7 +177,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     conversas_lidas: plano.conversas,
     contatos_com_etiqueta: 0,
     etiquetas_acrescentadas: 0,
-    sem_contato: 0,
+    // Conversa sem telefone (ex.: @lid) não casa com contato nenhum: já
+    // nasce aqui, e o laço abaixo soma os telefones que não têm ficha.
+    sem_contato: plano.semTelefone,
   };
 
   // ─── Quem já existe: principal e telefones EXTRAS, na mesma passada ──────

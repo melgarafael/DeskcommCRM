@@ -338,22 +338,26 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
     expect(um.listLabelChats).toHaveBeenCalledWith(expect.objectContaining({ labelId: "3" }));
   });
 
-  it("conversa de grupo e @lid contam em `sem_contato` sem criar contato", async () => {
-    const estado = estadoNovo([]);
+  it("conversa @lid conta em `sem_contato` mesmo quando todo telefone tem contato", async () => {
+    // O @c.us TEM ficha: o único "sem contato" possível é o @lid. Grupo não
+    // entra aqui porque o cliente do transporte já o corta antes da rota
+    // (`conversasDaEtiqueta`, coberto em lib/waha/client-etiquetas.test.ts).
+    const estado = estadoNovo([contato("aaaaaaaa-1111-4111-8111-111111111111", { phone_number: TELEFONE })]);
     banco(estado, { provider: "canal-teste", status: "WORKING" });
     vi.mocked(getAdapter).mockReturnValue(
       adaptador([{ id: "1", nome: "interessados", tipo: 5, ativa: true }], {
-        "1": ["120363000000000000@g.us", "123456789012345@lid", `${TELEFONE.replace("+", "")}@c.us`],
+        "1": [`${TELEFONE.replace("+", "")}@c.us`, "123456789012345@lid"],
       }) as never,
     );
 
     const resposta = await POST(requisicao());
     const corpo = (await resposta.json()) as { data: Record<string, number> };
 
+    expect(corpo.data.conversas_lidas).toBe(2);
+    expect(corpo.data.contatos_com_etiqueta).toBe(1);
     expect(corpo.data.sem_contato).toBe(1);
-    expect(corpo.data.conversas_lidas).toBe(3);
     expect(estado.criados).toBe(0);
-    expect(estado.updates).toHaveLength(0);
+    expect(estado.updates).toHaveLength(1);
   });
 
   it("a passada fica no log de auditoria, uma vez, com o resumo", async () => {

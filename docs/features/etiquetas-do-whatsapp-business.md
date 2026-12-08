@@ -44,8 +44,9 @@ O que este caminho faz e não faz:
 - Ignora as **listas embutidas** do aplicativo (Não lidas, Grupos, Favoritos,
   Leads): elas moram no mesmo lugar que as etiquetas, mas não são etiqueta de
   negócio e não viram marcador.
-- Conversa de **grupo** e de identidade `@lid` (número ainda não resolvido) não
-  tem telefone para casar e também entra em "sem contato".
+- Conversa de identidade `@lid` (número ainda não resolvido) não tem telefone
+  para casar e também entra em "sem contato". Conversa de **grupo** é ignorada:
+  não vira marcador e não aparece no resumo.
 - Rodar de novo é seguro: a soma não repete etiqueta e não mexe nas que o
   contato já tinha.
 
