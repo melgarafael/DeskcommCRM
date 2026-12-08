@@ -205,11 +205,54 @@ describe("a tela do traço do turno lê o leitor que já existia", () => {
     expect(passos[2]).toHaveTextContent("habilidade carregada");
     expect(passos[2]).toHaveTextContent("55555555");
 
-    expect(passos[3]).toHaveTextContent("fonte de conhecimento lida");
+    expect(passos[3]).toHaveTextContent("fonte de conhecimento ligada ao agente");
     expect(passos[3]).toHaveTextContent("66666666");
     expect(passos[3]).toHaveTextContent("dddddddddddd");
 
     expect(detalhe).toHaveTextContent("Desfecho: completo");
+  });
+
+  it("turno sem ferramenta ainda mostra as habilidades e as fontes", async () => {
+    // A resposta simples é o turno mais comum: nenhuma ferramenta, mas a
+    // habilidade e a fonte ligada são gravadas mesmo assim.
+    vi.mocked(createClient).mockResolvedValue(
+      banco([linha({ ferramentas: [] })]).client as never,
+    );
+
+    render(<TracosDoTurno />);
+    fireEvent.click(await screen.findByTestId(`abrir-rastro-${TURNO_A1}`));
+
+    const detalhe = await screen.findByTestId(`detalhe-${TURNO_A1}`);
+    expect(screen.getByTestId("sem-ferramenta")).toHaveTextContent(
+      "Este turno não chamou nenhuma ferramenta.",
+    );
+    const passos = detalhe.querySelectorAll("li");
+    expect(passos).toHaveLength(2);
+    expect(passos[0]).toHaveTextContent("habilidade carregada");
+    expect(passos[1]).toHaveTextContent("fonte de conhecimento ligada ao agente");
+  });
+
+  it("no teto de 50 turnos a lista avisa que está cortada", async () => {
+    const muitos = Array.from({ length: 50 }, (_, i) =>
+      linha({
+        id: `${String(i).padStart(8, "0")}-1111-4111-8111-111111111111`,
+        job_id: `${String(i).padStart(8, "0")}aaaaaaaaaaaaaaaaaaaaaaaa`,
+      }),
+    );
+    vi.mocked(createClient).mockResolvedValue(banco(muitos).client as never);
+
+    render(<TracosDoTurno />);
+    expect(await screen.findByTestId("tracos-cortados")).toHaveTextContent(
+      "Mostrando os 50 turnos mais recentes desta janela.",
+    );
+  });
+
+  it("abaixo do teto a lista não fala em corte", async () => {
+    vi.mocked(createClient).mockResolvedValue(banco([linha()]).client as never);
+
+    render(<TracosDoTurno />);
+    await screen.findByTestId(`traco-${TURNO_A1}`);
+    expect(screen.queryByTestId("tracos-cortados")).toBeNull();
   });
 
   it("não renderiza telefone, e-mail nem texto de conversa que estejam na linha", async () => {
@@ -338,9 +381,10 @@ describe("as chaves da tela do traço têm espanhol", () => {
     "bloqueada",
     "deu certo",
     "habilidade carregada",
-    "fonte de conhecimento lida",
+    "fonte de conhecimento ligada ao agente",
     "ativa",
-    "desligada hoje",
+    "desligada",
+    "Mostrando os 50 turnos mais recentes desta janela.",
     "ferramenta não reconhecida",
     "mensagens enviadas",
     "Este turno não chamou nenhuma ferramenta.",
@@ -348,7 +392,7 @@ describe("as chaves da tela do traço têm espanhol", () => {
     "Nenhum turno nesta janela. Assim que o agente atender alguém, o traço aparece aqui.",
     "O período pedido está fora do prazo de retenção: o traço já foi apagado.",
     "Não consegui carregar o traço do turno",
-    "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes que leu e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.",
+    "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes ligadas e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.",
   ];
 
   it("nenhuma chave literal da tela fica sem tradução", () => {

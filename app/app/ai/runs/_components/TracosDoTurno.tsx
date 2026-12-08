@@ -13,7 +13,7 @@
  * É a mesma pergunta que traz alguém àquela tela — "o agente parou de
  * responder, o que aconteceu?" —, um nível abaixo: lá se vê a chamada de
  * modelo, aqui o TURNO inteiro (quais ferramentas entraram, quais falharam,
- * que fontes de conhecimento foram lidas e como terminou). A rota já exige
+ * que fontes de conhecimento estavam ligadas e como terminou). A rota já exige
  * `manager` e resolve a organização pela sessão; a aba herda as duas portas
  * porque vive debaixo do mesmo `page.tsx`. Se a decisão de produto for um item
  * próprio no menu, o componente não muda: só o link.
@@ -153,6 +153,12 @@ export function TracosDoTurno() {
         </Card>
       ) : (
         <div className="space-y-2">
+          {/* A rota ainda não tem cursor: no teto, a tela avisa em vez de cortar calada. */}
+          {dados.tracos.length >= LIMITE && (
+            <p className="text-xs text-muted-foreground" data-testid="tracos-cortados">
+              {t("Mostrando os 50 turnos mais recentes desta janela.")}
+            </p>
+          )}
           {dados.tracos.map((traco) => {
             const resumo = resumoDasFerramentas(traco.ferramentas);
             const codigo = codigoCurto(traco.job_id) ?? codigoCurto(traco.preview_run_id);
@@ -222,7 +228,7 @@ function Cabecalho() {
       <AbasDasExecucoes atual="Traço do turno" />
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
         {t(
-          "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes que leu e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.",
+          "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes ligadas e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.",
         )}
       </p>
     </header>
@@ -230,8 +236,11 @@ function Cabecalho() {
 }
 
 /**
- * O rastro encadeado do turno. A ordem é a do turno: ferramentas na sequência
- * em que foram chamadas, depois as habilidades, depois as fontes fotografadas.
+ * O rastro encadeado do turno. Só as ferramentas levam número: elas vêm na
+ * sequência em que foram chamadas. As habilidades são gravadas por nome
+ * (`order by skill_name` em `traco-do-turno.ts`) e as fontes são as LIGADAS ao
+ * agente no turno — nenhuma das duas listas é ordem de tempo, e um número ali
+ * prometeria uma sequência que o traço não guarda.
  */
 function Rastro({ traco }: { traco: ReciboDoTraco }) {
   const t = useT();
@@ -241,11 +250,12 @@ function Rastro({ traco }: { traco: ReciboDoTraco }) {
 
   return (
     <div className="mt-4 border-t pt-3" data-testid={`detalhe-${traco.id}`}>
-      {ferramentas.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+      {ferramentas.length === 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="sem-ferramenta">
           {t("Este turno não chamou nenhuma ferramenta.")}
         </p>
-      ) : (
+      )}
+      {passos.length > 0 && (
         <ol className="space-y-1 text-sm">
           {passos.map((passo, indice) => {
             if (passo.tipo === "ferramenta") {
@@ -277,7 +287,6 @@ function Rastro({ traco }: { traco: ReciboDoTraco }) {
             if (passo.tipo === "skill") {
               return (
                 <li key={`skill-${indice}`} className="flex flex-wrap items-baseline gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">{indice + 1}.</span>
                   <span>{t("habilidade carregada")}</span>
                   <span className="font-mono text-xs">
                     {codigoCurto(passo.versao_id) ?? t("sem identificador")}
@@ -287,8 +296,7 @@ function Rastro({ traco }: { traco: ReciboDoTraco }) {
             }
             return (
               <li key={`fonte-${indice}`} className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono text-xs text-muted-foreground">{indice + 1}.</span>
-                <span>{t("fonte de conhecimento lida")}</span>
+                <span>{t("fonte de conhecimento ligada ao agente")}</span>
                 <span className="font-mono text-xs">
                   {codigoCurto(passo.id) ?? t("sem identificador")}
                 </span>
@@ -298,7 +306,7 @@ function Rastro({ traco }: { traco: ReciboDoTraco }) {
                   </span>
                 )}
                 <span className="text-xs text-muted-foreground">
-                  {passo.ligada === false ? t("desligada hoje") : t("ativa")}
+                  {passo.ligada === false ? t("desligada") : t("ativa")}
                 </span>
               </li>
             );

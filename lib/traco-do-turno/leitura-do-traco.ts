@@ -69,9 +69,9 @@ export function resumoDasFerramentas(
 }
 
 /**
- * Um passo do rastro, na ORDEM em que aconteceu dentro do turno: as
- * ferramentas na sequência registrada, depois as skills que entraram, depois as
- * fontes de conhecimento que foram fotografadas.
+ * Um passo do rastro: as ferramentas na sequência registrada (a única ordem de
+ * tempo que o traço guarda), depois as skills que entraram (gravadas por nome),
+ * depois as fontes de conhecimento ligadas ao agente, fotografadas no turno.
  *
  * A ordem importa — é ela que responde "por que o turno terminou assim". A
  * lista de ferramentas vem do vetor JSON gravado pelo próprio turno; reordenar

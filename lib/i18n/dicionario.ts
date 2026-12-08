@@ -24541,8 +24541,8 @@ export const DICIONARIO: Traducoes = {
 
   // ── Traço do turno (#3201) — a tela que lê `agent_turn_traces` ─────────────
   "Traço do turno": { es: "Trazo del turno" },
-  "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes que leu e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.": {
-    es: "Lo que hizo el agente en cada turno, paso a paso: las herramientas que llamó, las habilidades que cargó, las fuentes que leyó y cómo terminó. Solo identificadores técnicos: ningún teléfono, correo ni texto de conversación.",
+  "O que o agente fez em cada turno, passo a passo: as ferramentas que chamou, as habilidades que carregou, as fontes ligadas e como terminou. Só identificadores técnicos — nenhum telefone, e-mail ou texto de conversa.": {
+    es: "Lo que hizo el agente en cada turno, paso a paso: las herramientas que llamó, las habilidades que cargó, las fuentes vinculadas y cómo terminó. Solo identificadores técnicos: ningún teléfono, correo ni texto de conversación.",
   },
   "Não consegui carregar o traço do turno": { es: "No pude cargar el trazo del turno" },
   "O período pedido está fora do prazo de retenção: o traço já foi apagado.": {
@@ -24565,12 +24565,14 @@ export const DICIONARIO: Traducoes = {
   "deu certo": { es: "salió bien" },
   "bloqueada": { es: "bloqueada" },
   "habilidade carregada": { es: "habilidad cargada" },
-  "fonte de conhecimento lida": { es: "fuente de conocimiento leída" },
-  "desligada hoje": { es: "desactivada hoy" },
+  "fonte de conhecimento ligada ao agente": { es: "fuente de conocimiento vinculada al agente" },
   "A lista de ferramentas foi cortada no limite do traço.": {
     es: "La lista de herramientas se cortó en el límite del trazo.",
   },
   "mensagens enviadas": { es: "mensajes enviados" },
+  "Mostrando os 50 turnos mais recentes desta janela.": {
+    es: "Mostrando los 50 turnos más recientes de esta ventana.",
+  },
 };
 
 /**
