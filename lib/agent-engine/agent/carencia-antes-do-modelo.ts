@@ -53,7 +53,7 @@
  * tarifa das duas é a MESMA no rate card daquela data — abaixo das 1.000
  * mensagens de serviço do mês a troca é ganho certo, e acima delas é empate
  * exato. Nunca prejuízo. (O #4935 deixou a utilidade de fora porque a leitura de
- * então era "pode custar o mesmo ou mais"; o "mais" não existe — #3927.)
+ * então era "pode custar o mesmo ou mais"; o "mais" não existe — #5835.)
  * `AUTHENTICATION` fica como modelo: OTP fora de modelo aprovado não é o mesmo
  * produto. Categoria ausente também fica como modelo.
  *

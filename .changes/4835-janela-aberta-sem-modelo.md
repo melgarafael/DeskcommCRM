@@ -1,7 +1,7 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: Com a janela de 24 h aberta, o modelo de utilidade também deixa de ser cobrado
+titulo: Com a janela de 24 h aberta, o modelo de utilidade também sai como mensagem de serviço
 ---
 
 O passo de fluxo que manda um modelo aprovado já saía como mensagem de serviço (texto livre) quando a janela de 24 h estava aberta — mas só para modelo de **marketing**. O de **utilidade** continuava saindo como modelo pago, mesmo com a janela aberta e mesmo quando o corpo do modelo é só texto.
@@ -10,4 +10,4 @@ Agora a utilidade troca de via pelo mesmo caminho: o corpo renderizado do modelo
 
 Nada muda quando a janela está fechada: o modelo continua saindo como modelo aprovado, e a carência do primeiro contato continua igual. Modelo de utilidade com botão, carrossel, mídia no cabeçalho ou rodapé continua sendo modelo pago — o texto perderia o que o cliente toca ou vê. Modelo de autenticação e modelo sem categoria também continuam como modelo.
 
-Contribuição de @webtecnica (#3927; acompanha o #4835).
+Contribuição de @webtecnica (#5835; acompanha o #4835).

@@ -1697,7 +1697,7 @@ async function resolveModeloAprovado(
       name: alvo.name,
       language: alvo.language,
       values,
-      // #4835/#3927 — MARKETING e UTILIDADE trocam de via; categoria ausente ou
+      // #4835/#5835 — MARKETING e UTILIDADE trocam de via; categoria ausente ou
       // fora dessas duas fica como modelo. A conta de dinheiro está em
       // `modeloPodeVirarTexto`, logo abaixo — é UMA regra, e é aqui que ela mora.
       podeVirarTexto: modeloPodeVirarTexto(linha.category, linha.components),
@@ -1706,7 +1706,7 @@ async function resolveModeloAprovado(
 }
 
 /**
- * #4835/#3927 — o modelo pago pode sair como mensagem de SERVIÇO (texto livre)?
+ * #4835/#5835 — o modelo pago pode sair como mensagem de SERVIÇO (texto livre)?
  *
  * ─── Por que a utilidade entrou (e por que ela tinha ficado de fora) ────────
  *

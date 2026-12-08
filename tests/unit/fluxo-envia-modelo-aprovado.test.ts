@@ -122,7 +122,7 @@ interface Cenario {
   negocio?: Record<string, unknown>;
   /** #4835 — a conversa nunca teve saída: este passo seria o PRIMEIRO contato */
   primeiroContato?: boolean;
-  /** #3927 — a leitura da janela não acha a conversa (turno sem conversa resolvida) */
+  /** #5835 — a leitura da janela não acha a conversa (turno sem conversa resolvida) */
   semConversa?: boolean;
 }
 
@@ -534,7 +534,7 @@ describe("carência antes do modelo pago (#4835), pelo handler", () => {
  * não pode ser pulado (o cliente ficaria sem a mensagem), então ele sai como
  * TEXTO — UM envio só, sem `template` na chamada do canal.
  *
- * Só modelo de MARKETING ou de UTILIDADE troca de via (#3927), e só sem botão,
+ * Só modelo de MARKETING ou de UTILIDADE troca de via (#5835), e só sem botão,
  * carrossel, mídia no cabeçalho ou rodapé.
  *
  * Sabotagens previstas: devolver `enviar` sempre no ramo da janela aberta de
@@ -592,7 +592,7 @@ describe("janela de 24 h já aberta: o modelo pago não é cobrado (#4835)", () 
   it("janela aberta, modelo SEM categoria: continua modelo", () => continuaModelo({ status: "APPROVED" }));
 
   /**
-   * #3927 — A UTILIDADE ENTRA NA MESMA TROCA.
+   * #5835 — A UTILIDADE ENTRA NA MESMA TROCA.
    *
    * O #4935 trocou só MARKETING, e a razão escrita ali era de dinheiro: desde
    * 01/10/2026 a utilidade dentro da janela é tarifada, e a mensagem de serviço
