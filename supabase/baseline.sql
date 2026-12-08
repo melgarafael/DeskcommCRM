@@ -89272,7 +89272,7 @@ with base as materialized (
                        and b.status = 'closed') as n_closed,
     count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente
                        and b.status = 'archived') as n_archived,
-    count(*) filter (where b.pessoal_proprio and b.do_setor) as n_pessoal
+    count(*) filter (where b.pessoal_proprio and b.do_setor and b.do_atendente) as n_pessoal
   from base b
   group by grouping sets ((), (b.sector_id))
 ), totais as (

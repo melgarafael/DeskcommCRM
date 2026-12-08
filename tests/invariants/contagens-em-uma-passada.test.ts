@@ -298,6 +298,14 @@ const COMBINACOES: Filtros[] = [
     canal: SESSAO,
     atendente: AGENTE,
   },
+  {
+    nome: "atendente escolhido e pessoal visivel (tri-5856)",
+    usuario: AGENTE,
+    comandos: COMANDOS_SEM_AUTOMATICO,
+    atendente: COLEGA,
+    pessoais: [PESSOAL_DO_AGENTE, PESSOAL_DO_COLEGA],
+    visiveis: [PESSOAL_DO_AGENTE],
+  },
 ];
 
 /** O mapa por fila como a rota o montava: uma contagem por setor, sem o setor da URL. */
