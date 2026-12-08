@@ -2,7 +2,18 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { loadEnvLocal } from "./helpers/auth";
-import { expect, test } from "./helpers/test";
+import { esperarARevelacao, expect, test, type Page } from "./helpers/test";
+
+async function aplicarPeriodo(page: Page, caminho: string, dia: string, botao: string) {
+  await expect(page).toHaveURL((url) => url.pathname === caminho);
+  await esperarARevelacao(page);
+  await page.getByLabel("De", { exact: true }).fill(dia);
+  await page.getByLabel("Até", { exact: true }).fill(dia);
+  await page.getByRole("button", { name: botao, exact: true }).click();
+  await expect(page).toHaveURL((url) =>
+    url.pathname === caminho && url.searchParams.get("de") === dia && url.searchParams.get("ate") === dia
+  );
+}
 
 test("gestor encontra a origem registrada, filtra e abre a ficha do contato", async ({ page }, info) => {
   const env = { ...loadEnvLocal(), ...process.env };
@@ -23,6 +34,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
   const outraOrg = randomUUID();
   const outroContato = randomUUID();
   const marcadoEm = "2020-02-10T15:00:00Z";
+  const dia = marcadoEm.slice(0, 10);
   try {
     const outra = await admin.from("organizations").insert({
       id: outraOrg, slug: `qa-${outraOrg.slice(0, 8)}`, display_name: "Outra organização QA",
@@ -32,7 +44,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     const { error } = await admin.from("contacts").insert([
       { id: metaId, organization_id: creds.org_id, name: "Contato atribuído QA", created_at: marcadoEm,
         source_metadata: { ad_platform: "meta_ads", utm_campaign: "Campanha QA", ad_title: "Criativo QA" } },
-      { id: semId, organization_id: creds.org_id, name: "Contato sem origem QA", created_at: marcadoEm },
+      { id: semId, organization_id: creds.org_id, name: "Contato sem origem QA", created_at: marcadoEm, source_metadata: {} },
       { id: outroContato, organization_id: outraOrg, name: "Contato de outra organização QA", created_at: marcadoEm,
         source_metadata: { ad_platform: "meta_ads" } },
     ]);
@@ -63,9 +75,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     await page.waitForURL(/\/app\//);
     await page.goto("/app/analise");
     await page.getByRole("link", { name: /Conversas e vendas/ }).click();
-    await page.getByLabel("De", { exact: true }).fill("2020-02-10");
-    await page.getByLabel("Até", { exact: true }).fill("2020-02-10");
-    await page.getByRole("button", { name: "Aplicar", exact: true }).click();
+    await aplicarPeriodo(page, "/app/analise/conversas", dia, "Aplicar");
     await expect(page.getByRole("heading", { name: "Funil da jornada de compra" })).toBeVisible();
     await expect(page.getByText(/R\$\s*125,00/)).toBeVisible();
     await expect(page.getByText("50%", { exact: true })).toBeVisible();
@@ -73,9 +83,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     await info.attach("conversas-e-vendas", { body: await page.screenshot(), contentType: "image/png" });
 
     await page.getByRole("link", { name: "Ver leads por origem" }).click();
-    await page.getByLabel("De", { exact: true }).fill("2020-02-10");
-    await page.getByLabel("Até", { exact: true }).fill("2020-02-10");
-    await page.getByRole("button", { name: "Aplicar período" }).click();
+    await aplicarPeriodo(page, "/app/analise/leads", dia, "Aplicar período");
     await expect(page.getByRole("row", { name: /Contato atribuído QA.*Meta Ads.*Campanha QA/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /Contato sem origem QA.*Sem rastreio/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /Contato de outra organização QA/ })).toHaveCount(0);
