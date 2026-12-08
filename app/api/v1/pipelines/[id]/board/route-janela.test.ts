@@ -115,8 +115,11 @@ const CARDS = [
 /** A ordem esperada — escrita à mão, e não derivada do código que se quer medir. */
 const ORDEM_ESPERADA = ["a", "e", "b", "c", "f", "d", "g", "h"];
 
-function banco(opts: DbOpts = {}): Registro {
+function banco({ leads, ...opts }: DbOpts = {}): Registro {
   return makeDb({
+    // Cópia de cada linha: o dublê guarda os MESMOS objetos, e um caso que move
+    // card (d, f) mudaria `CARDS` para os casos seguintes.
+    ...(leads ? { leads: leads.map((l) => ({ ...l })) } : {}),
     pipelines: [
       funilRow({ id: PIPE, name: "Pedidos", settings: { fields: [], lost_reasons: [] } }),
     ],
@@ -240,6 +243,40 @@ describe("GET /board — a janela do quadro (#4321, passo 2)", () => {
     const movido = (primeira.corpo.data?.leads ?? []).find((l) => l.id === "d");
     expect(movido?.stage_id).toBe("e2");
     expect(movido?.position_in_stage).toBe(500);
+  });
+
+  it("(f) card arrastado ENTRE duas páginas pode repetir ou faltar: o consumidor reconcilia por `id`", async () => {
+    // Keyset sobre chave MUTÁVEL: a janela não promete foto consistente do funil
+    // entre páginas. Este caso tranca o limite declarado em
+    // `lib/kanban/paginacao-do-quadro.ts`, para que ninguém volte a escrever que
+    // "o que já foi lido não volta".
+    const registro = banco({ leads: CARDS });
+    const linhas = registro.tabelas.crm_leads as unknown as LeadRow[];
+
+    const primeira = await lerQuadro("?limite=3");
+    expect(idsDe(primeira.corpo)).toEqual(["a", "e", "b"]);
+
+    // Depois da página 1: `a` (já lido) vai para o fundo de e2; `g` (ainda não
+    // lido) vai para o topo de e1, antes do cursor.
+    const a = linhas.find((l) => l.id === "a")!;
+    a.stage_id = "e2";
+    a.position_in_stage = 5000;
+    const g = linhas.find((l) => l.id === "g")!;
+    g.stage_id = "e1";
+    g.position_in_stage = 500;
+
+    const vistos = idsDe(primeira.corpo);
+    let qs = `?limite=3&cursor=${encodeURIComponent(String(primeira.corpo.meta?.cursor))}`;
+    for (let i = 0; i < 5; i++) {
+      const { corpo } = await lerQuadro(qs);
+      vistos.push(...idsDe(corpo));
+      if (!corpo.meta?.has_more) break;
+      qs = `?limite=3&cursor=${encodeURIComponent(String(corpo.meta.cursor))}`;
+    }
+
+    expect(vistos).toEqual(["a", "e", "b", "c", "f", "d", "h", "a"]);
+    expect(vistos.filter((id) => id === "a")).toHaveLength(2);
+    expect(vistos).not.toContain("g");
   });
 
   it("⭐ (e) negócio de OUTRA organização não aparece em página nenhuma", async () => {

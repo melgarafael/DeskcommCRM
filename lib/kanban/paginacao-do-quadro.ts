@@ -26,10 +26,14 @@
  *
  * ─── O CURSOR, e por que não é offset ──────────────────────────────────────
  *
- * Offset (`?pagina=2`) repetiria card quando alguém arrasta um negócio entre a
- * leitura de uma página e a da seguinte: a posição relativa de todo mundo muda,
- * e o que estava na fronteira entra duas vezes (ou some). Keyset compara a
- * CHAVE (`position_in_stage`, depois `id`), então o que já foi lido não volta.
+ * Offset (`?pagina=2`) desloca a página inteira quando OUTRO card entra ou sai
+ * antes da fronteira; keyset compara a CHAVE (`position_in_stage`, depois `id`)
+ * e não desloca. Mas a chave é mutável: um card que o arraste move para DEPOIS
+ * do cursor volta numa página seguinte, e um que vai para ANTES dele não
+ * aparece nesta paginação (medido na triagem do #5855: `[a,e,b,c,f,d,h,a]` —
+ * `a` duas vezes, `g` nunca; trancado no caso (f) de `route-janela.test.ts`).
+ * Quem consome a janela reconcilia por `id` e recebe os movimentos pelo
+ * realtime.
  */
 import { z } from "zod";
 
