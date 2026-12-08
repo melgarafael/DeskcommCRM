@@ -341,7 +341,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
   it("conversa @lid conta em `sem_contato` mesmo quando todo telefone tem contato", async () => {
     // O @c.us TEM ficha: o único "sem contato" possível é o @lid. Grupo não
     // entra aqui porque o cliente do transporte já o corta antes da rota
-    // (`conversasDaEtiqueta`, coberto em lib/waha/client-etiquetas.test.ts).
+    // (`conversasDaEtiqueta`, coberto no teste do cliente do transporte).
     const estado = estadoNovo([contato("aaaaaaaa-1111-4111-8111-111111111111", { phone_number: TELEFONE })]);
     banco(estado, { provider: "canal-teste", status: "WORKING" });
     vi.mocked(getAdapter).mockReturnValue(
