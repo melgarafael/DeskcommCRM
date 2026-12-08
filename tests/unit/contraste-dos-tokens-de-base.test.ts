@@ -107,11 +107,6 @@ const DECORATIVOS: readonly { arquivo: string; usos: number; motivo: string }[] 
     motivo: "marcador tracejado do compromisso na linha do tempo: forma, não alvo de clique",
   },
   {
-    arquivo: "app/app/cadencias/[id]/_components/CanvasDoFluxo.tsx",
-    usos: 1,
-    motivo: "círculo do ícone do passo no canvas: desenho do fluxo, não controle",
-  },
-  {
     arquivo: "components/kanban/OwnerBadge.tsx",
     usos: 1,
     motivo: "anel tracejado do avatar sem dono: espaço reservado, não controle",
