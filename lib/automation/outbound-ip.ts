@@ -62,20 +62,49 @@ export function ipEhEspecial(ip: string): boolean {
   }
 
   if (isIPv6(ip)) {
-    const normal = ip.toLowerCase();
-    // IPv4-mapped (::ffff:127.0.0.1) esconde um IPv4 — decide pelo IPv4 embutido.
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normal);
-    if (mapped?.[1]) return ipEhEspecial(mapped[1]);
-    if (normal === "::" || normal === "::1") return true;
-    if (normal.startsWith("fe80")) return true; // link-local
-    if (/^f[cd]/.test(normal)) return true; // ULA fc00::/7
-    if (normal.startsWith("ff")) return true; // multicast
-    if (normal.startsWith("2001:db8")) return true; // documentação
-    if (normal.startsWith("64:ff9b")) return true; // NAT64 — alcança IPv4 privado
+    // Decide pelos 8 grupos, não pelo texto: a mesma faixa tem muitas grafias.
+    const h = gruposIPv6(ip);
+    if (h === null) return true; // não normalizou (ex.: zona %eth0): trata como perigoso
+    const zerados = (n: number) => h.slice(0, n).every((g) => g === 0);
+    const ipv4Embutido = `${h[6]! >> 8}.${h[6]! & 255}.${h[7]! >> 8}.${h[7]! & 255}`;
+    // Formas que carregam um IPv4 nos 32 bits finais: decide pelo IPv4.
+    // ::/96 inclui :: e ::1, que caem em 0.0.0.0/8.
+    if (zerados(6)) return ipEhEspecial(ipv4Embutido); // ::/96
+    if (zerados(5) && h[5] === 0xffff) return ipEhEspecial(ipv4Embutido); // ::ffff:0:0/96
+    if (zerados(4) && h[4] === 0xffff && h[5] === 0) return ipEhEspecial(ipv4Embutido); // ::ffff:0:0:0/96
+    if (h[0] === 0x64 && h[1] === 0xff9b) {
+      // 64:ff9b::/96 decide pelo IPv4; o resto do /32 (inclui 64:ff9b:1::/48) é uso local.
+      return h.slice(2, 6).every((g) => g === 0) ? ipEhEspecial(ipv4Embutido) : true;
+    }
+    if (h[0] === 0x2002) return true; // 6to4 2002::/16 — carrega um IPv4
+    if (h[0] === 0x2001 && h[1] === 0) return true; // Teredo 2001::/32 — carrega um IPv4
+    if ((h[0]! & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+    if ((h[0]! & 0xffc0) === 0xfec0) return true; // site-local fec0::/10 (obsoleta)
+    if ((h[0]! & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
+    if (h[0]! >> 8 === 0xff) return true; // multicast ff00::/8
+    if (h[0] === 0x2001 && h[1] === 0xdb8) return true; // documentação 2001:db8::/32
+    if (h[0] === 0x3fff && (h[1]! & 0xf000) === 0) return true; // documentação 3fff::/20
     return false;
   }
 
   return true; // nem IPv4 nem IPv6: não é destino que se saiba julgar
+}
+
+/** Os 8 grupos de 16 bits de um IPv6, a partir da forma canônica que o URL do Node produz. */
+function gruposIPv6(ip: string): number[] | null {
+  let canonico: string;
+  try {
+    canonico = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  // A forma canônica é só hexadecimal, com no máximo um "::".
+  const [cabeca, cauda] = canonico.split("::");
+  const ler = (s: string | undefined) => (s ? s.split(":").map((g) => parseInt(g, 16)) : []);
+  const ini = ler(cabeca);
+  if (cauda === undefined) return ini;
+  const fim = ler(cauda);
+  return [...ini, ...new Array<number>(8 - ini.length - fim.length).fill(0), ...fim];
 }
 
 /** Resolve e valida todos os destinos, devolvendo os mesmos IPs para o socket. */

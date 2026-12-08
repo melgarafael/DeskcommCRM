@@ -47,11 +47,29 @@ import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
 import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
+import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Raio-X de UTMs e cliques": { es: "Radiografía de UTMs y clics" },
+  "Últimos 20 leads entrantes (WhatsApp e Webhook). Mostra exatamente quais identificadores e UTMs chegaram para evitar descobrir campanhas sem rastreamento dias depois.": { es: "Últimos 20 leads entrantes (WhatsApp y Webhook). Muestra exactamente qué identificadores y UTMs llegaron para evitar descubrir campañas sin seguimiento días después." },
+  "Alerta: anúncio rodando sem sufixo de URL": { es: "Alerta: anuncio publicándose sin sufijo de URL" },
+  "Um ou mais leads recentes chegaram com clique de anúncio, mas sem utm_campaign nem campaignid. Confira o modelo de rastreamento ou sufixo de URL no Google Ads / Meta Ads.": { es: "Uno o más leads recientes llegaron con clic de anuncio, pero sin utm_campaign ni campaignid. Revisa la plantilla de seguimiento o el sufijo de URL en Google Ads / Meta Ads." },
+  "Rastreamento completo": { es: "Seguimiento completo" },
+  "Parcial / Atenção": { es: "Parcial / Atención" },
+  "Sem rastreamento": { es: "Sin seguimiento" },
+  "Sem sufixo de URL": { es: "Sin sufijo de URL" },
+  "Nenhum lead recente de WhatsApp ou Webhook encontrado.": { es: "No se encontró ningún lead reciente de WhatsApp o Webhook." },
+  "Webhook": { es: "Webhook" },
+  "Semáforo": { es: "Semáforo" },
+  "Anúncio sem sufixo de URL: clique chegou sem utm_campaign nem campaignid": { es: "Anuncio sin sufijo de URL: el clic llegó sin utm_campaign ni campaignid" },
+  "Falta google_customer_id para identificar a conta Google Ads": { es: "Falta google_customer_id para identificar la cuenta de Google Ads" },
+  "Chegou UTM sem identificador de clique (gclid ou fbclid/fbc)": { es: "Llegó UTM sin identificador de clic (gclid o fbclid/fbc)" },
+  "Origem deduzida pelo horário; sem identificador real de clique": { es: "Origen deducido por horario; sin identificador real de clic" },
+  "Sem clique nem UTMs (tráfego direto/orgânico ou rastreamento ausente)": { es: "Sin clic ni UTMs (tráfico directo/orgánico o seguimiento ausente)" },
+  "Não consegui ler o raio-x de rastreamento agora. Atualize a página em instantes.": { es: "No pude leer la radiografía de seguimiento ahora. Actualiza la página en unos instantes." },
   "Venda": { es: "Venta" },
   "Etapas da configuração": { es: "Pasos de la configuración" },
   "Vendas por conta do Google Ads": { es: "Ventas por cuenta de Google Ads" },
@@ -127,6 +145,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_TABELA_DE_VALORES,
   ...TEXTOS_DO_MOTOR_GRAVADO,
   ...TEXTOS_AVISOS_DA_CENTRAL,
+  ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
@@ -8521,6 +8540,10 @@ export const DICIONARIO: Traducoes = {
   "falta o motivo da perda": { es: "falta el motivo de pérdida" },
   "Texto da mensagem": { es: "Texto del mensaje" },
   "Tags do contato": { es: "Etiquetas del contacto" },
+  // #5212, item 3 — os dois rótulos DENTRO do bloco único de etiquetas: o do
+  // contato vale para todo o histórico, o da conversa só para esta conversa.
+  "Do contato": { es: "Del contacto" },
+  "Desta conversa": { es: "De esta conversación" },
   "Tag adicionada": { es: "Etiqueta agregada" },
   "Quando entrar um contato novo (webhook)": { es: "Cuando entre un contacto nuevo (webhook)" },
   "Quando um lead mudar de etapa": { es: "Cuando un lead cambie de etapa" },
@@ -11943,6 +11966,17 @@ export const DICIONARIO: Traducoes = {
   "linha(s) lidas": { es: "fila(s) leída(s)" },
   "importado(s)": { es: "importado(s)" },
   "já existente(s)": { es: "ya existente(s)" },
+  // #5296 (saída 2) — a opção explícita de somar etiquetas a quem já existe.
+  "Acrescentar etiquetas aos contatos que já existem": {
+    es: "Agregar etiquetas a los contactos que ya existen",
+  },
+  "Em vez de pular o contato que já está na base, as etiquetas da planilha somam às que ele já tem — nenhuma é removida.": {
+    es: "En vez de omitir al contacto que ya está en la base, las etiquetas de la hoja se suman a las que ya tiene — no se elimina ninguna.",
+  },
+  "já existente(s) com etiqueta acrescentada": {
+    es: "ya existente(s) con etiqueta agregada",
+  },
+  "etiqueta(s) acrescentada(s)": { es: "etiqueta(s) agregada(s)" },
   "com erro": { es: "con error" },
   "Linha": { es: "Fila" },
   "Importar outro arquivo": { es: "Importar otro archivo" },
@@ -24452,6 +24486,37 @@ export const DICIONARIO: Traducoes = {
   "O titular deste convite pediu para ser esquecido. Gere um convite novo.": {
     es: "El titular de esta invitación pidió ser olvidado. Genera una nueva invitación.",
   },
+
+  // #4916 — proxy de saída por número e padrão por empresa.
+  "Proxy salvo. Vale na próxima reconexão deste número.": { es: "Proxy guardado. Se aplica en la próxima reconexión de este número." },
+  "Proxy do número salvo e aplicado.": { es: "Proxy del número guardado y aplicado." },
+  "Não foi possível salvar o proxy deste número.": { es: "No fue posible guardar el proxy de este número." },
+  "Proxy próprio removido. Vale na próxima reconexão deste número.": { es: "Proxy propio eliminado. Se aplica en la próxima reconexión de este número." },
+  "Proxy próprio removido.": { es: "Proxy propio eliminado." },
+  "Não foi possível remover o proxy deste número.": { es: "No fue posible eliminar el proxy de este número." },
+  "Este número usa o proxy próprio.": { es: "Este número usa el proxy propio." },
+  "Sem proxy próprio: este número usa o padrão da empresa.": { es: "Sin proxy propio: este número usa el predeterminado de la empresa." },
+  "Sem proxy configurado: este número sai pelo IP público desta instalação.": { es: "Sin proxy configurado: este número sale por la IP pública de esta instalación." },
+  "Proxy de saída": { es: "Proxy de salida" },
+  "senha guardada": { es: "contraseña guardada" },
+  "Não foi possível ler o proxy deste número.": { es: "No fue posible leer el proxy de este número." },
+  "Usuário (opcional)": { es: "Usuario (opcional)" },
+  "Senha (opcional)": { es: "Contraseña (opcional)" },
+  "Reconectar agora para aplicar. A conexão fica alguns segundos fora do ar.": { es: "Reconectar ahora para aplicar. La conexión queda unos segundos fuera de línea." },
+  "Salvar proxy": { es: "Guardar proxy" },
+  "Remover proxy próprio": { es: "Eliminar proxy propio" },
+  "Salvar sem marcar a caixa não derruba o número: a troca vale na próxima reconexão.": { es: "Guardar sin marcar la casilla no desconecta el número: el cambio se aplica en la próxima reconexión." },
+  "O proxy vale para as mensagens do WhatsApp. As ligações saem por outro caminho e não mudam.": { es: "El proxy aplica a los mensajes de WhatsApp. Las llamadas salen por otro camino y no cambian." },
+  "Proxy padrão da empresa salvo. Vale para conexões novas e na próxima reconexão de cada número.": { es: "Proxy predeterminado de la empresa guardado. Aplica a conexiones nuevas y en la próxima reconexión de cada número." },
+  "Não foi possível salvar o proxy padrão.": { es: "No fue posible guardar el proxy predeterminado." },
+  "Proxy padrão removido. Os números sem proxy próprio voltam a sair pelo IP desta instalação.": { es: "Proxy predeterminado eliminado. Los números sin proxy propio vuelven a salir por la IP de esta instalación." },
+  "Não foi possível remover o proxy padrão.": { es: "No fue posible eliminar el proxy predeterminado." },
+  "Proxy padrão da empresa": { es: "Proxy predeterminado de la empresa" },
+  "Usado pelos números que não têm proxy próprio. Sem ele, cada número conectado por QR sai pelo IP público desta instalação. Salvar aqui não reinicia nenhuma conexão: vale para números novos e na próxima reconexão de cada número.": { es: "Lo usan los números que no tienen proxy propio. Sin él, cada número conectado por QR sale por la IP pública de esta instalación. Guardar aquí no reinicia ninguna conexión: aplica a números nuevos y en la próxima reconexión de cada número." },
+  "Em uso:": { es: "En uso:" },
+  "Nenhum proxy padrão configurado.": { es: "Ningún proxy predeterminado configurado." },
+  "Use host:porta, http://host:porta, https://host:porta ou socks5://host:porta.": { es: "Usa host:puerto, http://host:puerto, https://host:puerto o socks5://host:puerto." },
+  "Salvar proxy padrão": { es: "Guardar proxy predeterminado" },
   // ---- Produto do catálogo no composer (#5812) ----
   "Produto do catálogo": { es: "Producto del catálogo" },
   "Consulte o preço e envie o produto direto no chat ou atualize o valor do negócio.": {
