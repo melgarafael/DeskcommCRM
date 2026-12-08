@@ -149,6 +149,7 @@ export interface InboundMessageEvent {
 export interface MessageStatusEvent {
   kind: "message_status";
   wabaId: string;
+  phoneNumberId?: string;
   externalId: string;
   status: string;
   recipient: string | null;
@@ -461,6 +462,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
       }
 
       if (change.field === "messages" && Array.isArray(v.statuses)) {
+        const meta = (v.metadata ?? {}) as Record<string, unknown>;
         for (const raw of v.statuses as Record<string, unknown>[]) {
           const id = str(raw.id);
           if (!id) continue;
@@ -471,6 +473,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
           out.push({
             kind: "message_status",
             wabaId,
+            phoneNumberId: str(meta.phone_number_id) ?? undefined,
             externalId: id,
             status: str(raw.status) ?? "unknown",
             recipient: str(raw.recipient_id),

@@ -13,8 +13,8 @@ import { audit } from "@/lib/audit";
 import { fail } from "@/lib/api/wrappers";
 import { getWahaClient, type WahaClient as ClienteWaha } from "@/lib/waha/client";
 import { GET, PATCH } from "@/app/api/v1/channel-sessions/[id]/proxy/route";
-import { proxyParaGravar } from "@/lib/channels/proxy-de-saida";
-import { PROXY_NA_REDE_INTERNA, PROXY_SO_NOME_OU_IPV4 } from "@/lib/channels/proxy-configurado";
+import { lerProxyDaEmpresa, lerProxyDoCanal, PROXY_SENHA_DE_NOVO, proxyParaGravar } from "@/lib/channels/proxy-de-saida";
+import { PROXY_NA_REDE_INTERNA, PROXY_SO_NOME_OU_IPV4, salvarProxyPadraoDaEmpresa } from "@/lib/channels/proxy-configurado";
 
 const mocks = vi.hoisted(() => ({ env: { AI_CRED_AES_KEY: "" } }));
 vi.mock("@/lib/env", () => ({ env: mocks.env }));
@@ -165,6 +165,29 @@ describe("proxy de saída por número (#4916)", () => {
     const corpo = await (await GET(req({}), contexto)).json();
     expect(corpo.data.proprio).toMatchObject({ usuario: "numero", tem_senha: true });
     expect(JSON.stringify(corpo)).not.toContain("segredo-em-claro");
+  });
+
+  it("senha em branco: o número mantém a guardada no mesmo servidor e pede de novo num servidor novo", async () => {
+    linha.metadata = { proxy: proxyParaGravar({ scheme: "socks5", servidor: "1.1.1.1:1080", usuario: "numero", senha: "guardada" }) };
+    const mesmo = await PATCH(req({ endereco: "socks5://1.1.1.1:1080", usuario: "numero" }), contexto);
+    expect(mesmo.status).toBe(200);
+    expect(lerProxyDoCanal((updates[0] as { metadata: unknown }).metadata)?.senha).toBe("guardada");
+
+    const novo = await PATCH(req({ endereco: "socks5://8.8.8.8:1080", usuario: "numero" }), contexto);
+    expect(novo.status).toBe(422);
+    expect((await novo.json()).error.message).toBe(PROXY_SENHA_DE_NOVO);
+    expect(updates).toHaveLength(1);
+  });
+
+  it("senha em branco: o padrão da empresa segue a mesma regra", async () => {
+    settings = { proxy: proxyParaGravar({ scheme: "http", servidor: "1.1.1.1:3128", usuario: "empresa", senha: "guardada" }) };
+    const mesmo = await salvarProxyPadraoDaEmpresa(banco(), org, { endereco: "http://1.1.1.1:3128", usuario: "empresa" });
+    expect(mesmo).toMatchObject({ proxy: { tem_senha: true } });
+    expect(lerProxyDaEmpresa(settings)?.senha).toBe("guardada");
+
+    const novo = await salvarProxyPadraoDaEmpresa(banco(), org, { endereco: "http://1.1.1.1:3129", usuario: "empresa" });
+    expect(novo).toEqual({ erro: PROXY_SENHA_DE_NOVO });
+    expect(lerProxyDaEmpresa(settings)?.servidor).toBe("1.1.1.1:3128");
   });
 
   it.each([

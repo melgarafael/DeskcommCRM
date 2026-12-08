@@ -1098,6 +1098,7 @@ describe("PUBLIC_PATHS — as portas de conversas e conversation-tags", () => {
     `/api/v1/conversations/${UUID}/draft-reply`,
     `/api/v1/conversations/${UUID}/export`,
     `/api/v1/conversations/${UUID}/mark-read`,
+    `/api/v1/conversations/${UUID}/mark-unread`,
     `/api/v1/conversations/${UUID}/release`,
     // irmão literal da raiz que NÃO ganhou porta
     "/api/v1/conversations/bulk",

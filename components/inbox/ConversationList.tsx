@@ -62,6 +62,8 @@ interface Props {
    */
   podeMarcarExemplo?: boolean;
   podeAgirNaLinha?: (id: string) => boolean;
+  /** Botão direito na linha. Ver `ConversationListItem`. */
+  onMarcarLeitura?: (id: string, naoLida: boolean) => void;
 }
 
 export function ConversationList({
@@ -77,6 +79,7 @@ export function ConversationList({
   onToqueLongoSelecao,
   podeMarcarExemplo = false,
   podeAgirNaLinha,
+  onMarcarLeitura,
 }: Props) {
   const t = useT();
   const localeDaData = useLocaleDeData();
@@ -396,6 +399,7 @@ export function ConversationList({
                 selecionado={selecionados?.has(c.id)}
                 onAlternarSelecao={podeAgir ? onAlternarSelecao : undefined}
                 onAlternarExemplo={podeAgir && podeMarcarExemplo ? alternarExemplo : undefined}
+                onMarcarLeitura={podeAgir ? onMarcarLeitura : undefined}
                 onToqueLongo={podeAgir ? onToqueLongoSelecao : undefined}
                 emModoSelecao={!!selecionados && selecionados.size > 0}
               />

@@ -54,6 +54,13 @@ export interface EntradaDeGrupo {
    * dela); o grupo segue a mesma régua para não perder a foto que chegou sem link.
    */
   temMidia?: boolean;
+  /**
+   * Nome ORIGINAL do arquivo, lido pelo mesmo leitor da conversa individual
+   * (`mediaFilenameOf`). Sem ele, documento de grupo entrava sem
+   * `metadata.media_filename`: o cartão mostrava só o rótulo da extensão e o
+   * "Baixar" saía com o nome gerado. Ausente ou vazio, a chave não entra.
+   */
+  nomeDoArquivo?: string | null;
 }
 
 export interface IngestDeGrupoDb {
@@ -205,6 +212,7 @@ export async function gravarMensagemDeGrupo(
       // `@<lid>` e quem resolve é a exibição (`textoComMencoesResolvidas`). O
       // metadata só acrescenta a lista que faltava.
       raw_type: e.rawType,
+      ...(e.nomeDoArquivo ? { media_filename: e.nomeDoArquivo } : {}),
       ...(remetente?.success ? { group_sender: remetente.data } : {}),
       ...(mencoes.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoes } : {}),
     },
