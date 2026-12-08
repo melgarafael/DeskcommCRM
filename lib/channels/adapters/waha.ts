@@ -187,6 +187,16 @@ export const wahaAdapter: ChannelAdapter = {
   },
 
   /**
+   * A lista de participantes do grupo (#5879), lida ao vivo do transporte.
+   * Sem transporte configurado, LANÇA — "não deu para ler" não é "grupo vazio".
+   */
+  async participantesDoGrupo(input: { sessionRef: string; groupChatId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.participantesDoGrupo(input.sessionRef, input.groupChatId);
+  },
+
+  /**
    * Agenda do aparelho primeiro (`name`), apelido do perfil se a agenda não
    * tiver. Transporte ausente é `null` — a varredura carimba sem tratar como
    * "não existe".
@@ -453,6 +463,9 @@ export const wahaAdapter: ChannelAdapter = {
         // A citação é enfeite da conversa, nunca condição de envio: quando não
         // há, o envio segue igual. Ver `OutboundEnvelope.replyToExternalId`.
         envelope.replyToExternalId ? idCompletoDaMensagem(envelope.replyToExternalId, to) : null,
+        // A menção em grupo (#5879): a mesma régua da citação — sem lista, o
+        // pedido sai igual ao de antes. Ver `OutboundEnvelope.mentions`.
+        envelope.mentions?.length ? envelope.mentions : null,
       );
     }
 

@@ -57,6 +57,12 @@ export interface OpcoesDoDubleDoHandler {
    * guarda do envio não restringe ninguém — o comportamento de antes.
    */
   politicasDeNumero?: LinhaDoDuble[];
+  /**
+   * Linhas de `contacts` que a LEITURA enxerga (`select … .in(coluna, valores)`),
+   * usadas pelo nome do participante mencionado em grupo (#5879). Padrão VAZIO:
+   * ninguém é contato, e a menção fica sem nome — como antes de existir leitura.
+   */
+  contatos?: LinhaDoDuble[];
   responsaveisDeNumero?: LinhaDoDuble[];
   /**
    * As sessões que a guarda do envio lê por lista (`.in("id", ...)`) para saber
@@ -390,6 +396,31 @@ export function criarDubleDoHandler(
           update: (patch: LinhaDoDuble) => {
             capturas.patches.contacts!.push(patch);
             return cadeiaAguardavel("contacts", capturas);
+          },
+          // A leitura de nomes (#5879): `eq` + `in` + `is` + `limit`, filtrando
+          // as linhas de `opcoes.contatos` como o PostgREST filtraria.
+          select: () => {
+            const eqs: Array<[string, unknown]> = [];
+            let dentro: [string, unknown[]] | null = null;
+            const leitura = {
+              eq: (coluna: string, valor: unknown) => {
+                eqs.push([coluna, valor]);
+                return leitura;
+              },
+              in: (coluna: string, valores: unknown[]) => {
+                dentro = [coluna, valores];
+                return leitura;
+              },
+              is: () => leitura,
+              limit: async () => ({
+                data: (opcoes.contatos ?? []).filter(
+                  (linha) =>
+                    eqs.every(([c, v]) => linha[c] === v) && (!dentro || dentro[1].includes(linha[dentro[0]])),
+                ),
+                error: null,
+              }),
+            };
+            return leitura;
           },
         };
       }

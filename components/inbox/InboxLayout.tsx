@@ -11,6 +11,7 @@ import { useSelecaoEmLote } from "@/hooks/inbox/useSelecaoEmLote";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { recusaNotaDeVoz } from "@/lib/channels/capabilities";
 import { motivoDaJanelaFechada, motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
+import { canalMencionaEmGrupo } from "@/lib/channels/mencao-em-grupo";
 import { composerBloqueadoAteAssumir } from "@/lib/inbox/bloqueio-ate-assumir";
 import { JanelaFechadaAviso } from "@/components/inbox/JanelaFechadaAviso";
 import { NumeroForaDoAr } from "@/components/inbox/NumeroForaDoAr";
@@ -1490,6 +1491,12 @@ function InboxNoEscopo({
               key={rascunhoVivo ? `rascunho:${rascunhoVivo.conversationId}` : `composer:${editor.versao}`}
               ref={composerRef}
               conversationId={conversaDoComposer}
+              // #5879: o `@` da resposta menciona participantes só em grupo de
+              // canal que sabe mencionar — pergunta à capacidade, nunca ao nome.
+              mencaoNoGrupo={
+                selectedConversation?.is_group === true &&
+                canalMencionaEmGrupo(selectedConversation?.channel_sessions?.provider)
+              }
               suspenso={recuperando}
               rascunhoGuardado={editor.id === conversaDoComposer ? editor.rascunho : null}
               agendamentoLigado={
