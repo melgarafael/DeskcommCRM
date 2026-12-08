@@ -1281,7 +1281,7 @@ export function AgendaClient({
                         className={cn(
                           "inline-flex min-h-11 cursor-pointer items-center rounded-full border px-3 py-1 text-xs lg:min-h-0",
                           marcada
-                            ? "border-border-strong bg-surface-elevated"
+                            ? "border-border-control bg-surface-elevated"
                             : "border-border bg-surface",
                           cheio && "cursor-not-allowed opacity-50",
                         )}
