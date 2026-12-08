@@ -21,6 +21,15 @@ import { wahaPayloadSchema, type WahaPayload } from "@/lib/waha/envelope";
 import { classificarFalhaDeAlcance, explicarFalhaDeAlcance } from "@/lib/net/alcance";
 import { TETO_DE_MIDIA_MS } from "@/lib/waha/teto-de-midia";
 
+/** Uma etiqueta do WhatsApp Business como o transporte a entrega (#5296). */
+export interface EtiquetaDoWhatsappDoCanal {
+  id: string;
+  nome: string;
+  /** `type` do WhatsApp: 5 personalizada, 4 modelo, 0/ausente antiga. */
+  tipo: number | null;
+  ativa: boolean | null;
+}
+
 /**
  * AS CONVERSAS QUE O CRM NÃO ATENDE, E POR ISSO NÃO PRECISA RECEBER.
  *
@@ -699,6 +708,73 @@ export class WahaClient {
       conversas.push({ chatId, ultimaEm: typeof ultima === "number" ? ultima : null, posicao: opts.offset + i });
     });
     return { conversas, lidas: bruto.length };
+  }
+
+  /**
+   * As etiquetas do WhatsApp Business da sessão (#5296, saída 3).
+   *
+   * Endpoint medido na doc do provedor (disponível em todos os engines, NOWEB
+   * inclusive): `GET /api/{sessão}/labels`. A resposta traz, no MESMO lugar,
+   * as listas embutidas do aplicativo — quem separa etiqueta de negócio de
+   * "Não lidas"/"Grupos" é `etiquetasImportaveis` (`lib/contacts`), não este
+   * cliente. Aqui só se traduz o envelope e se recusa o que não é lista:
+   * resposta 200 que não é array lança, porque virar lista vazia faria a rota
+   * dizer "não há etiqueta" quando houve falha de formato.
+   */
+  async listarEtiquetasDoWhatsapp(session: string): Promise<EtiquetaDoWhatsappDoCanal[]> {
+    const res = await this.fetchComTeto(`${this.baseUrl}/api/${encodeURIComponent(session)}/labels`, {
+      headers: { "X-Api-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`waha_labels_${res.status}`);
+    const bruto = (await res.json().catch(() => null)) as unknown;
+    if (!Array.isArray(bruto)) throw new Error("waha_labels_invalido");
+    const etiquetas: EtiquetaDoWhatsappDoCanal[] = [];
+    for (const item of bruto) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const id = typeof o.id === "string" ? o.id : typeof o.id === "number" ? String(o.id) : null;
+      const nome = typeof o.name === "string" ? o.name : null;
+      if (id === null || nome === null) continue;
+      etiquetas.push({
+        id,
+        nome,
+        tipo: typeof o.type === "number" ? o.type : null,
+        ativa: typeof o.isActive === "boolean" ? o.isActive : null,
+      });
+    }
+    return etiquetas;
+  }
+
+  /**
+   * Os JIDs das conversas de uma etiqueta (`GET /api/{sessão}/labels/{id}/chats`).
+   *
+   * O formato do item depende do engine, como no endpoint de chats: o id vem
+   * como string OU como `{ _serialized }`. Grupo e status são cortados aqui
+   * porque não são conversa 1:1 em NENHUM consumidor deste cliente; `@lid`
+   * passa, e quem decide que ele não tem telefone é o plano da importação.
+   */
+  async conversasDaEtiqueta(session: string, labelId: string): Promise<string[]> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/labels/${encodeURIComponent(labelId)}/chats`,
+      { headers: { "X-Api-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`waha_etiqueta_${res.status}`);
+    const bruto = (await res.json().catch(() => null)) as unknown;
+    if (!Array.isArray(bruto)) throw new Error("waha_etiqueta_invalida");
+    const conversas: string[] = [];
+    for (const item of bruto) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const id = o.id;
+      const chatId =
+        typeof id === "string" ? id
+        : id && typeof id === "object" && typeof (id as Record<string, unknown>)._serialized === "string"
+          ? ((id as Record<string, unknown>)._serialized as string)
+          : null;
+      if (!chatId || chatId.endsWith("@g.us") || chatId === "status@broadcast") continue;
+      conversas.push(chatId);
+    }
+    return conversas;
   }
 
   /**

@@ -13,7 +13,12 @@
  * PostgREST), com o mesmo dublê que responde a todas elas:
  *
  *   modo `?somente=fila` (o do crachá)   4 consultas
- *   modo completo (a tela do Inbox)     12 consultas
+ *   modo completo (a tela do Inbox)      6 leituras + 1 chamada da função
+ *
+ * O completo deixou de ser doze em #4325 (causa 1): as SEIS contagens de
+ * `conversations` viraram uma chamada a `fn_inbox_contagens`, e as seis
+ * auxiliares (contatos pessoais, pessoais visíveis, canais desativados,
+ * `ai_agents`, filas e convites de conversa) continuam como estavam.
  *
  * O segundo modo é o CONTROLE: a rota não pode ficar pobre para quem precisa das
  * abas todas. Se alguém "consertar" o primeiro apagando contagens de que a tela
@@ -33,6 +38,20 @@ const consultas: string[] = [];
 function respostaVazia() {
   return { data: [], error: null, count: 0 };
 }
+
+/** O que a passada única devolve (#4325, causa 1): o contrato, zerado. */
+const PLACAR_DE_ZEROS = {
+  fila: 0,
+  automatico: 0,
+  mine: 0,
+  all: 0,
+  closed: 0,
+  closed_truncada: false,
+  archived: 0,
+  archived_truncada: false,
+  pessoal: 0,
+  por_fila: {},
+};
 
 /**
  * A cadeia do `supabase-js`: todo filtro devolve a própria consulta e `await`
@@ -71,7 +90,7 @@ vi.mock("@/lib/supabase/server", () => ({
       consultas.push(tabela);
       return cadeiaDeConsulta();
     },
-    rpc: async () => respostaVazia(),
+    rpc: async () => ({ data: PLACAR_DE_ZEROS, error: null }),
     // O `getUser()` da rota é a identidade da requisição: vai ao GoTrue, não ao
     // PostgREST, e por isso não entra na contagem de consultas.
     auth: { getUser: async () => ({ data: { user: { id: USUARIO } }, error: null }) },
@@ -117,9 +136,13 @@ describe("o crachá da Fila não paga as outras contagens (#4326, item 2)", () =
     expect(resposta.status).toBe(200);
     const corpo = (await resposta.json()) as { data: Record<string, unknown> };
 
-    // A tela do Inbox precisa de todas: seis contagens, quatro auxiliares, as
-    // duas pastas. Se o modo leve virar o único, este caso reprova.
+    // A tela do Inbox precisa de todas: as seis abas numa passada só, as seis
+    // auxiliares e o mapa por fila. Se o modo leve virar o único, este caso
+    // reprova.
     expect(consultas.length).toBeGreaterThan(4);
+    // #4325, causa 1: nenhuma das seis abas lê `conversations` — elas saem da
+    // função. O modo completo continua sendo o CONTROLE das auxiliares.
+    expect(consultas.filter((t) => t === "conversations")).toEqual([]);
     expect(corpo.data).toHaveProperty("all");
     expect(corpo.data).toHaveProperty("mine");
     expect(corpo.data).toHaveProperty("closed");

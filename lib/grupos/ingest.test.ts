@@ -124,6 +124,21 @@ describe("gravarMensagemDeGrupo", () => {
     });
   });
 
+  it("documento: o nome original do arquivo vai para metadata.media_filename", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(
+      d,
+      entrada({ body: null, type: "document", mediaUrl: "https://x/y.pdf", mediaMime: "application/pdf", nomeDoArquivo: "Contrato.pdf" }),
+    );
+    expect((d.inserirMensagem.mock.calls[0]![0]!.metadata as Record<string, unknown>).media_filename).toBe("Contrato.pdf");
+  });
+
+  it("nome vazio ou ausente não grava a chave", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(d, entrada({ body: null, type: "image", mediaUrl: "https://x/y.jpg", nomeDoArquivo: null }));
+    expect(d.inserirMensagem.mock.calls[0]![0]!.metadata).not.toHaveProperty("media_filename");
+  });
+
   it("mensagem sem texto e sem mídia é ignorada", async () => {
     const d = db(ligado());
     await expect(gravarMensagemDeGrupo(d, entrada({ body: null }))).resolves.toBe("vazia");

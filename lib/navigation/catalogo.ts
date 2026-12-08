@@ -1308,6 +1308,19 @@ export const NAV_CATALOG = [
     // 900px, medido pelo e2e `navegacao.spec.ts`.
   },
   {
+    // O arquivo que a IA ENVIA na conversa (#5326) — catálogo, tabela de
+    // preços, depoimento em vídeo. `manager`, o mesmo papel que a rota
+    // `POST /api/v1/materiais` cobra. SEM `sidebar`, como a Marca: chega-se
+    // pelo hub de Configurações.
+    href: "/app/settings/materiais",
+    label: "Materiais da empresa",
+    description: "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.",
+    icon: "FileText",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
+  },
+  {
     href: "/app/settings/aparencia",
     label: "Aparência",
     description: "O template visual do sistema: fundo, menu, tipografia, cantos e densidade.",

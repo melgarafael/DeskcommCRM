@@ -173,7 +173,12 @@ const PERGUNTA_RETORNO_E_FORMATO =
 export const PROMISE_SEMANTIC_INSTRUCTION =
   CABECALHO + PERGUNTA_COMERCIAL_SEM_EVIDENCIA + PERGUNTA_RETORNO_E_FORMATO;
 
-function buildPromiseMessage(candidate: string): string {
+/**
+ * O pedido do caminho SEM evidências, como a produção o monta. Exportado para o
+ * roteiro do golden set (`scripts/avaliar-promessa.ts`) medir o MESMO pedido em
+ * vez de uma cópia que envelhece na primeira mudança de prompt.
+ */
+export function pedidoDaMensagemCandidata(candidate: string): string {
   return [
     "## Mensagem candidata (que o vendedor quer enviar ao lead)",
     candidate,
@@ -526,7 +531,7 @@ async function classificarPromisePeloModelo(
               }),
             },
           ]
-        : [{ role: "user", content: buildPromiseMessage(args.candidate) }],
+        : [{ role: "user", content: pedidoDaMensagemCandidata(args.candidate) }],
     },
     { registry: deps.registry, log: deps.log },
   );
