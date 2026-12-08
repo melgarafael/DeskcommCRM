@@ -208,7 +208,7 @@ describe("crm_upload_conversation_media — recusas antes de gravar", () => {
     expect(erro).toMatchObject({ status: 413, code: "payload_too_large" });
     expect((erro as Error).message).toMatch(/10MB/);
     // A prova de "sem decodificar": nenhuma chamada de decodificação base64.
-    expect(espiao.mock.calls.some(([, encoding]) => encoding === "base64")).toBe(false);
+    expect(espiao.mock.calls.some((args: unknown[]) => args[1] === "base64")).toBe(false);
     expect(banco.from).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
     espiao.mockRestore();
