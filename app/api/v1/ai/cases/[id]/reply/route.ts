@@ -150,9 +150,11 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
       conversationId,
       contactId,
       reason: body,
-      // #4797 — POR QUE esta passagem foge da guarda "o cliente está esperando":
-      // quem escalou foi uma PESSOA, pelo botão do caso, e não um worker de
-      // relógio. A hora continua valendo (guarda 4 do emissor).
+      // #5793 — a passagem pelo botão do caso NÃO é isenta da guarda 3: como
+      // qualquer origem, só avisa se o cliente estiver esperando resposta E a
+      // última mensagem dele tiver menos de 24 h. Esta origem continua valendo
+      // para a guarda 4 (a hora da organização); a passagem em si acontece
+      // normalmente, com aviso ou sem.
       origem: "caso_escalado",
       serviceBoundary: boundary!,
     });
