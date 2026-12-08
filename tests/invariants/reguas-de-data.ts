@@ -289,7 +289,7 @@ export function reguasDeData(pool: pg.Pool): ReguaDeData[] {
     },
     {
       nome: "agruparChecklistsPorCard",
-      onde: "lib/tarefas/checklists-por-card.ts:92",
+      onde: "lib/tarefas/checklists-por-card.ts:104",
       // (#4717 item 3) A visão "checklists por card" ordena os cards pela hora
       // da ÚLTIMA aplicação do plano — `crm_lead_activities.created_at`,
       // `timestamptz`: `Date` no driver `pg`, string no PostgREST/jsonb. A

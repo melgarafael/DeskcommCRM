@@ -107,4 +107,23 @@ describe("agruparChecklistsPorCard", () => {
     expect(a?.checklist.itens[0]?.concluido).toBe(false);
     expect(b?.checklist.itens[0]?.concluido).toBe(true);
   });
+
+  it("conta o item AVULSO do card — a mesma régua do painel do Inbox", () => {
+    const AVULSO = "aaaaaaaa-0000-4000-8000-0000000000ff";
+    const cards = agruparChecklistsPorCard({
+      aplicacoes: [aplicacao(CARD_A, [TAREFA_A1], "2026-12-01T10:00:00Z")],
+      tarefas: [tarefa(TAREFA_A1, CARD_A, "done"), tarefa(AVULSO, CARD_A), tarefa(TAREFA_B1, CARD_B)],
+      marcas: [],
+      avulsos: [
+        { lead_id: CARD_A, source_id: AVULSO },
+        // Avulso de OUTRO card não entra no A.
+        { lead_id: CARD_B, source_id: TAREFA_B1 },
+      ],
+    });
+
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.checklist.total).toBe(2);
+    expect(cards[0]?.checklist.concluidos).toBe(1);
+    expect(cards[0]?.checklist.itens.at(-1)?.tarefa_id).toBe(AVULSO);
+  });
 });

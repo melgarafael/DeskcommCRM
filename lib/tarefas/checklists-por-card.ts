@@ -31,6 +31,12 @@ import { montarChecklistDoNegocio, type ChecklistDoNegocio } from "@/lib/tarefas
 const TIPO_DA_APLICACAO = "task_plan_applied";
 /** O `type` da linha que a conclusão de tarefa grava (autor e data do item). */
 const TIPO_DA_CONCLUSAO = "task_completed";
+/**
+ * O `type` da linha que um item avulso grava (#4717 item 6). Sem ele aqui, o
+ * card com avulso aberto mostraria "3 de 3" enquanto o painel do Inbox e a
+ * condição de automação contam "3 de 4".
+ */
+const TIPO_DO_ITEM_AVULSO = "task_checklist_item_added";
 
 /**
  * O teto de aplicações lidas por listagem. Mesmo número da leitura de um card
@@ -64,6 +70,12 @@ export interface MarcaDoCard {
   created_at: string | Date;
 }
 
+/** Uma marca de item avulso (`task_checklist_item_added`). */
+export interface AvulsoDoCard {
+  lead_id: string | null;
+  source_id: string | null;
+}
+
 export interface CardComChecklist {
   lead_id: string;
   /** O nome do negócio, para o cabeçalho do grupo. Nulo = negócio sem título. */
@@ -93,6 +105,8 @@ export function agruparChecklistsPorCard(entrada: {
   aplicacoes: ReadonlyArray<AplicacaoDoCard>;
   tarefas: ReadonlyArray<TarefaDoCard>;
   marcas: ReadonlyArray<MarcaDoCard>;
+  /** Na ordem em que foram adicionados (ascendente), como o painel lê. */
+  avulsos?: ReadonlyArray<AvulsoDoCard>;
   titulos?: ReadonlyMap<string, string | null>;
 }): CardComChecklist[] {
   const aplicacoesPorCard = new Map<string, AplicacaoDoCard[]>();
@@ -121,6 +135,7 @@ export function agruparChecklistsPorCard(entrada: {
       aplicacoes,
       tarefas: entrada.tarefas.filter((tarefa) => tarefa.lead_id === leadId),
       marcas: entrada.marcas.filter((marca) => marca.lead_id === leadId),
+      avulsos: (entrada.avulsos ?? []).filter((avulso) => avulso.lead_id === leadId),
     });
     if (!checklist) continue;
     cards.push({
@@ -158,18 +173,23 @@ export async function lerChecklistsPorCard(
     .select("lead_id, payload, created_at")
     .eq("organization_id", organizationId)
     .eq("type", TIPO_DA_APLICACAO)
-    .order("created_at", { ascending: true })
+    // As 200 MAIS RECENTES (desc), devolvidas à ordem ascendente: dentro do
+    // card, a ordem dos planos é a da aplicação. Com `asc + limit`, uma
+    // organização com mais de 200 aplicações veria só os cards mais antigos.
+    .order("created_at", { ascending: false })
     .limit(LIMITE_DE_CARDS);
   if (erroDasAplicacoes) return { ok: false, erro: erroDasAplicacoes.message };
 
-  const linhas = ((aplicacoes ?? []) as AplicacaoDoCard[]).filter(
+  const linhas = ((aplicacoes ?? []) as AplicacaoDoCard[]).reverse().filter(
     (linha) => typeof linha.lead_id === "string" && linha.lead_id.length > 0,
   );
   if (linhas.length === 0) return { ok: true, cards: [] };
 
   const leadIds = [...new Set(linhas.map((linha) => linha.lead_id))];
 
-  const [tarefas, marcas, negocios] = await Promise.all([
+  const [tarefas, marcas, avulsos, negocios] = await Promise.all([
+    // ponytail: sem limit — fica sob o teto de linhas do PostgREST (max_rows).
+    // Os ≤200 cards cabem folgado; se um dia não couber, pagine por lead_id.
     sessao
       .from("crm_tasks")
       .select("id, lead_id, title, status, due_date")
@@ -181,11 +201,18 @@ export async function lerChecklistsPorCard(
       .eq("organization_id", organizationId)
       .eq("type", TIPO_DA_CONCLUSAO)
       .in("lead_id", leadIds),
+    sessao
+      .from("crm_lead_activities")
+      .select("lead_id, source_id, created_at")
+      .eq("organization_id", organizationId)
+      .eq("type", TIPO_DO_ITEM_AVULSO)
+      .in("lead_id", leadIds)
+      .order("created_at", { ascending: true }),
     sessao.from("crm_leads").select("id, title").eq("organization_id", organizationId).in("id", leadIds),
   ]);
 
-  if (tarefas.error || marcas.error || negocios.error) {
-    const erro = tarefas.error ?? marcas.error ?? negocios.error;
+  if (tarefas.error || marcas.error || avulsos.error || negocios.error) {
+    const erro = tarefas.error ?? marcas.error ?? avulsos.error ?? negocios.error;
     logger.warn("[checklist.por-card] leitura das listas falhou", {
       organization_id: organizationId,
       error: erro?.message,
@@ -204,6 +231,7 @@ export async function lerChecklistsPorCard(
       aplicacoes: linhas,
       tarefas: (tarefas.data ?? []) as TarefaDoCard[],
       marcas: (marcas.data ?? []) as MarcaDoCard[],
+      avulsos: (avulsos.data ?? []) as AvulsoDoCard[],
       titulos,
     }),
   };
