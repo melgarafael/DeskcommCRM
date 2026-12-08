@@ -474,4 +474,49 @@ describe("cookies _fbc e _fbp do Pixel da Meta no script do site (#5391)", () =>
       fbp: fbpValido,
     });
   });
+
+  it("sufixo da Parameter Builder Library da Meta em _fbp (8 e 2 legado) e _fbc de 512+8 (C13)", () => {
+    const fbpSufixo8 = "fb.1.1700000000123.1098115397.ABcD_9-z";
+    const fbpSufixo2 = "fb.1.1700000000123.1098115397.AB";
+    const fbc512Sufixo8 = `fb.1.1700000000123.${"A".repeat(512)}.ABcD_9-z`;
+
+    const comSufixo8 = site("?utm_source=meta", undefined, "", false, [
+      `_fbc=${fbc512Sufixo8}`,
+      `_fbp=${fbpSufixo8}`,
+    ]);
+    expect(Object.fromEntries(new URL(comSufixo8.link.href).searchParams)).toEqual({
+      utm_source: "meta",
+      fbc: fbc512Sufixo8,
+      fbp: fbpSufixo8,
+    });
+
+    const comSufixo2 = site("?utm_source=meta", undefined, "", false, [`_fbp=${fbpSufixo2}`]);
+    expect(Object.fromEntries(new URL(comSufixo2.link.href).searchParams)).toEqual({
+      utm_source: "meta",
+      fbp: fbpSufixo2,
+    });
+  });
+
+  it.each([
+    ["sufixo de 1 caractere", "fb.1.1700000000123.1098115397.A"],
+    ["sufixo de 9 caracteres", "fb.1.1700000000123.1098115397.ABcDEFGh9"],
+    ["sufixo com +", "fb.1.1700000000123.1098115397.ABc+EFGh"],
+    ["sufixo com =", "fb.1.1700000000123.1098115397.ABcDEFG="],
+  ])("script recusa _fbp com %s (C13)", (_caso, fbpInvalido) => {
+    const { link } = site("?utm_source=meta", undefined, "", false, [`_fbp=${fbpInvalido}`]);
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
+      utm_source: "meta",
+    });
+  });
+
+  it.each([
+    ["fbclid de 512 com sufixo de 1", `fb.1.1700000000123.${"A".repeat(512)}.A`],
+    ["fbclid de 512 com sufixo de 9", `fb.1.1700000000123.${"A".repeat(512)}.ABcDEFGh9`],
+    ["fbclid de 513 com sufixo de 8", `fb.1.1700000000123.${"A".repeat(513)}.ABcDEFGh`],
+  ])("script recusa _fbc com %s (C13)", (_caso, fbcInvalido) => {
+    const { link } = site("?utm_source=meta", undefined, "", false, [`_fbc=${fbcInvalido}`]);
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
+      utm_source: "meta",
+    });
+  });
 });

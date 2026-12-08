@@ -29,6 +29,15 @@ export const TAMANHO_MAXIMO_DO_FBCLID = 512;
 export const TAMANHO_MAXIMO_DO_ALEATORIO_FBP = 30;
 
 /**
+ * Sufixo opcional da Parameter Builder Library da Meta nos cookies `_fbc` e
+ * `_fbp` (`github.com/meta/capi-param-builder`, `AppendixProvider.php`): 8
+ * caracteres base64url (`[A-Za-z0-9_-]`), ou 2 no formato legado. O valor do
+ * cookie é guardado e enviado intacto, sem remover o sufixo (#5391).
+ */
+const PADRAO_DO_SUFIXO_META = "[A-Za-z0-9_-]{2,8}";
+const RE_DO_SUFIXO_META = new RegExp(`^${PADRAO_DO_SUFIXO_META}$`);
+
+/**
  * Lista fechada dos cookies do Pixel da Meta aceitos no clique da página (#5391).
  *
  * Fica fora de `CHAVES_DE_UTM` de propósito: `_fbc` e `_fbp` são identidade de
@@ -51,10 +60,10 @@ export const CORTE_ANTIGO_DO_FBCLID = 200;
 
 const RE_DO_FBCLID = new RegExp(`^[A-Za-z0-9._~-]{1,${TAMANHO_MAXIMO_DO_FBCLID}}$`);
 const RE_DO_FBC = new RegExp(
-  `^fb\\.[0-9]\\.[0-9]{10,13}\\.([A-Za-z0-9._~-]{1,${TAMANHO_MAXIMO_DO_FBCLID}})$`,
+  `^fb\\.[0-9]\\.[0-9]{10,13}\\.([A-Za-z0-9._~-]{1,${TAMANHO_MAXIMO_DO_FBCLID}}(?:\\.${PADRAO_DO_SUFIXO_META})?)$`,
 );
 const RE_DO_FBP = new RegExp(
-  `^fb\\.[0-9]\\.[0-9]{10,13}\\.[0-9]{1,${TAMANHO_MAXIMO_DO_ALEATORIO_FBP}}$`,
+  `^fb\\.[0-9]\\.[0-9]{10,13}\\.[0-9]{1,${TAMANHO_MAXIMO_DO_ALEATORIO_FBP}}(?:\\.${PADRAO_DO_SUFIXO_META})?$`,
 );
 
 /**
@@ -71,8 +80,9 @@ export function fbclidInteiro(valor: unknown): string | null {
 }
 
 /**
- * Cookie `_fbc` válido (`fb.<dígito>.<10 a 13 dígitos>.<fbclid até 512>`), ou `null`.
- * Preserva caixa e nunca corta: valor inválido é descartado em silêncio.
+ * Cookie `_fbc` válido (`fb.<dígito>.<10 a 13 dígitos>.<fbclid até 512>[.<sufixo 2..8>]`),
+ * ou `null`. Preserva caixa e sufixo da biblioteca de parâmetros da Meta sem
+ * alterar nem cortar: valor inválido é descartado em silêncio.
  */
 export function fbcValido(valor: unknown): string | null {
   if (typeof valor !== "string") return null;
@@ -90,8 +100,26 @@ export function fbclidDoFbc(valor: unknown): string | null {
 }
 
 /**
- * Cookie `_fbp` válido (`fb.<dígito>.<10 a 13 dígitos>.<números>`), ou `null`.
- * Nunca corta: valor inválido é descartado em silêncio.
+ * Diz se o cookie `_fbc` pertence ao mesmo clique do `fbclid` atual.
+ *
+ * A cauda do cookie é compatível quando é igual ao `fbclid` (Pixel padrão) ou
+ * igual a `<fbclid>.<sufixo>` (Parameter Builder Library da Meta, 2 a 8
+ * caracteres de `[A-Za-z0-9_-]`). Qualquer outra diferença significa cookie de
+ * outro clique.
+ */
+export function fbcCompativelComFbclid(fbc: unknown, fbclid: unknown): boolean {
+  const cauda = fbclidDoFbc(fbc);
+  const clique = fbclidInteiro(fbclid);
+  if (!cauda || !clique) return false;
+  if (cauda === clique) return true;
+  if (!cauda.startsWith(`${clique}.`)) return false;
+  return RE_DO_SUFIXO_META.test(cauda.slice(clique.length + 1));
+}
+
+/**
+ * Cookie `_fbp` válido (`fb.<dígito>.<10 a 13 dígitos>.<números>[.<sufixo 2..8>]`),
+ * ou `null`. Preserva o sufixo opcional da biblioteca de parâmetros da Meta sem
+ * alterar nem cortar: valor inválido é descartado em silêncio.
  */
 export function fbpValido(valor: unknown): string | null {
   if (typeof valor !== "string") return null;

@@ -40,8 +40,8 @@
  *      do cliente JÁ está gravada quando este código roda.
  */
 import {
+  fbcCompativelComFbclid,
   fbcDoCliqueDaPagina,
-  fbclidDoFbc,
   fbclidInteiro,
   normalizarCookiesDoPixel,
   type CookiesDoPixelMeta,
@@ -238,15 +238,17 @@ export function extrairOrigemDaPagina(texto: string | null | undefined): OrigemD
  * Quando o clique trouxe o cookie `_fbc` do Pixel (`cookiesDoPixel.fbc`), ele
  * vence o `fbc` remontado pelo `fbclid` apenas quando o clique NÃO tem `fbclid`
  * ou quando a cauda do cookie (tudo depois do terceiro ponto) é igual ao
- * `fbclid` inteiro do clique (#5391). Se o navegador ainda carregava um `_fbc`
- * de um clique antigo e a pessoa chegou com um `fbclid` novo antes de o Pixel
- * atualizar o cookie, vale o `fbc` remontado do `fbclid` atual. Sem cookie
- * compatível, o `fbc` continua sendo montado AQUI a partir do `fbclid` e do
- * instante em que o servidor viu o clique (`cliqueEm`, ou a leitura do código
- * quando não há clique gravado). O `_fbp` válido do cookie é do navegador (não
- * do clique) e é gravado como `fbp`. Origem deduzida pelo horário NUNCA ganha
- * `fbc` nem `fbp`: o clique ali pode ser de outra pessoa, e identidade não se
- * manda por palpite.
+ * `fbclid` inteiro do clique — ou igual a `<fbclid>.<sufixo>` da biblioteca de
+ * parâmetros da Meta (2 a 8 caracteres de `[A-Za-z0-9_-]`) (#5391). Se o
+ * navegador ainda carregava um `_fbc` de um clique antigo e a pessoa chegou
+ * com um `fbclid` novo antes de o Pixel atualizar o cookie, vale o `fbc`
+ * remontado do `fbclid` atual. Sem cookie compatível, o `fbc` continua sendo
+ * montado AQUI a partir do `fbclid` e do instante em que o servidor viu o
+ * clique (`cliqueEm`, ou a leitura do código quando não há clique gravado). O
+ * `_fbp` válido do cookie é do navegador (não do clique) e é gravado como
+ * `fbp`, preservando o sufixo opcional sem alteração. Origem deduzida pelo
+ * horário NUNCA ganha `fbc` nem `fbp`: o clique ali pode ser de outra pessoa,
+ * e identidade não se manda por palpite.
  */
 export async function estamparOrigemDaPagina(
   admin: Admin,
@@ -258,7 +260,9 @@ export async function estamparOrigemDaPagina(
   const cookies = inferencia ? {} : normalizarCookiesDoPixel(origem.cookiesDoPixel);
   const fbclidAtual = fbclidInteiro(origem.utm.fbclid);
   const cookieFbcCompativel =
-    cookies.fbc && (!fbclidAtual || fbclidDoFbc(cookies.fbc) === fbclidAtual) ? cookies.fbc : null;
+    cookies.fbc && (!fbclidAtual || fbcCompativelComFbclid(cookies.fbc, fbclidAtual))
+      ? cookies.fbc
+      : null;
   const fbc = inferencia
     ? null
     : (cookieFbcCompativel ??

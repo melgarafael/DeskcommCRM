@@ -135,13 +135,13 @@
       if (
         name === "_fbc" &&
         !out.fbc &&
-        /^fb\.[0-9]\.[0-9]{10,13}\.[A-Za-z0-9._~-]{1,512}$/.test(value)
+        /^fb\.[0-9]\.[0-9]{10,13}\.[A-Za-z0-9._~-]{1,512}(?:\.[A-Za-z0-9_-]{2,8})?$/.test(value)
       )
         out.fbc = value;
       else if (
         name === "_fbp" &&
         !out.fbp &&
-        /^fb\.[0-9]\.[0-9]{10,13}\.[0-9]{1,30}$/.test(value)
+        /^fb\.[0-9]\.[0-9]{10,13}\.[0-9]{1,30}(?:\.[A-Za-z0-9_-]{2,8})?$/.test(value)
       )
         out.fbp = value;
       if (out.fbc && out.fbp) break;
