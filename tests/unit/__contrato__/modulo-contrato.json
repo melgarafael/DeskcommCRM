@@ -312,6 +312,7 @@
       "POST /api/v1/contacts/duplicates/dismiss",
       "POST /api/v1/contacts/import",
       "POST /api/v1/contacts/import/agenda",
+      "POST /api/v1/contacts/import/etiquetas-do-whatsapp",
       "POST /api/v1/contacts/para-a-agenda-do-celular",
       "POST /api/v1/tags/vocabulario"
     ],
@@ -1172,6 +1173,16 @@
           "nome": "corpoSchema",
           "origem": "local",
           "hash": "55d557991946c579"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/contacts/import/etiquetas-do-whatsapp": {
+      "corpo": [
+        {
+          "nome": "corpoSchema",
+          "origem": "local",
+          "hash": "d221672ddb27533c"
         }
       ],
       "resposta": []
