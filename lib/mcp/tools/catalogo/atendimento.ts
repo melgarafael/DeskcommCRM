@@ -232,6 +232,29 @@ export const TOOLS_ATENDIMENTO = declararTools([
     pacotes: ["atender"],
   },
   {
+    name: "crm_upload_conversation_media",
+    category: "write",
+    rotulo: "Guardar um arquivo na conversa",
+    explicacao:
+      "Guarda um arquivo (PDF, foto) na conversa para poder ser enviado ao cliente em seguida. " +
+      "Nada sai para o cliente por conta desta ação: o arquivo fica pronto no sistema e o envio " +
+      "é outro passo.",
+    oQueToca: "Atendimento",
+    // `critico` por dois motivos que se somam: o arquivo é gravado no storage
+    // com a credencial de serviço e não há como apagá-lo pela tela (não volta
+    // atrás), e é o PRIMEIRO passo de um envio — marcar à mão é o que impede o
+    // dono de dar ao assistente uma ferramenta que ele não tem como usar
+    // (o assistente não gera arquivo; quem gera é quem integra por fora).
+    risco: "critico",
+    // `vender`, não `atender`: a jornada de "atender" está exatamente no teto
+    // (31 de 31 em `vagasExigidasPeloPacote`, medido em 07/12 com
+    // `TETO_TOOLS_POR_AGENTE = 31`), e uma vaga a mais ali estoura o teto por
+    // agente e o caso de recusa da e2e (`teto-do-atender-bate-com-a-recusa-da-spec`).
+    // `vender` é a jornada do material que se leva ao cliente — a mesma de
+    // `crm_publish_whatsapp_status` e `crm_start_conversation_and_send`.
+    pacotes: ["vender"],
+  },
+  {
     name: "crm_send_material",
     category: "write",
     rotulo: "Enviar material da empresa",

@@ -170,20 +170,34 @@ describe("a conversão", () => {
 });
 
 describe("o elo que some sem barulho", () => {
-  it("a rota de upload converte ANTES de guardar", () => {
+  // #5836: a gravação saiu do handler HTTP e virou a regra compartilhada em
+  // `lib/messaging/media/upload-da-conversa.ts` (a ferramenta do MCP grava pelo
+  // MESMO caminho). O elo continua armado nos dois lados: a regra converte antes
+  // de guardar, e a rota chega nela — se qualquer uma das duas pontas sumir, o
+  // arquivo volta a ser guardado em `webm` e o canal recusa depois de aceitar.
+  const REGRA = "lib/messaging/media/upload-da-conversa.ts";
+  const ROTA = "app/api/v1/conversations/[id]/media/route.ts";
+
+  it("a gravação converte ANTES de guardar", () => {
     // Converter no envio faria a mesma gravação ser transcodificada por
     // destinatário, e deixaria guardado um formato que só um canal aceita.
-    const fonte = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
+    const fonte = readFileSync(REGRA, "utf8");
     expect(fonte).toContain("transcodificarNotaDeVoz");
-    expect(fonte).toMatch(/upload\(storagePath,\s*buffer,\s*\{\s*contentType:\s*mimeFinal/);
+    expect(fonte).toMatch(/upload\(storagePath,\s*audio\.buffer,\s*\{\s*contentType:\s*audio\.mime/);
+    // A rota não grava sozinha: quem grava é a regra (senão voltariam a existir
+    // duas cópias do caminho, que é o defeito que este PR evita).
+    expect(readFileSync(ROTA, "utf8")).toContain("gravarMidiaDaConversa");
   });
 
   it("devolve o mime do arquivo GUARDADO, não o que chegou", () => {
     // Devolver o original mandaria o canal buscar um `webm` que já não existe —
     // o mesmo defeito, um passo adiante.
-    const fonte = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
-    expect(fonte).toMatch(/media_mime:\s*mimeFinal/);
-    expect(fonte).toMatch(/media_size_bytes:\s*buffer\.length/);
+    const regra = readFileSync(REGRA, "utf8");
+    expect(regra).toMatch(/mime:\s*audio\.mime/);
+    expect(regra).toMatch(/sizeBytes:\s*audio\.buffer\.length/);
+    const rota = readFileSync(ROTA, "utf8");
+    expect(rota).toMatch(/media_mime:\s*midia\.mime/);
+    expect(rota).toMatch(/media_size_bytes:\s*midia\.sizeBytes/);
   });
 });
 
@@ -246,9 +260,14 @@ describe("nota de voz gravada no iPhone (F2)", () => {
   });
 
   it("a rota de upload lê a marca com Zod e a repassa", () => {
-    const fonte = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
-    expect(fonte).toMatch(/z\.literal\("1"\)/);
-    expect(fonte).toMatch(/transcodificarNotaDeVoz\(\{[^}]*notaDeVoz/);
+    const rota = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
+    expect(rota).toMatch(/z\.literal\("1"\)/);
+    expect(rota).toMatch(/notaDeVoz/);
+    // Quem transcodifica é a regra compartilhada, com a marca no pedido.
+    const regra = readFileSync("lib/messaging/media/upload-da-conversa.ts", "utf8");
+    expect(regra).toMatch(/transcodificarNotaDeVoz\(\{[^}]*notaDeVoz/);
+    // A ferramenta do MCP NÃO marca nota de voz: o base64 dela é documento.
+    expect(readFileSync("lib/mcp/tools/midia.ts", "utf8")).not.toMatch(/notaDeVoz:\s*true/);
   });
 });
 

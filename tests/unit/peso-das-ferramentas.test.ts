@@ -176,6 +176,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   // O peso é quase todo a descrição: é ela que ensina o integrador que o
   // arquivo NÃO é lido nem resumido. Medido na criação (2026-11-06), sem gordura.
   "crm_send_material": { tokens: 407, motivo: "material da empresa no caminho de mídia (#4129), medida na criação (2026-11-06)" },
+  // #5836 — a capacidade de WIRE que faltava: sobe o arquivo que o próprio
+  // integrador gerou e devolve o `storage_path` do envio. O peso é a descrição
+  // (a que ensina o par upload → envio) e os quatro campos; medido na criação
+  // em 304, sem gordura.
+  "crm_upload_conversation_media": {
+    tokens: 304,
+    motivo: "ferramenta nova (#5836): upload de mídia por base64 na conversa, a primeira metade do envio sem link público; medida na criação (2026-12-07)",
+  },
   "crm_publish_whatsapp_status": { tokens: 464, motivo: "ferramenta nova do módulo opcional status_whatsapp (#3463), medida na criação (2026-11-10); só é oferecida com o módulo ligado" },
   "crm_start_conversation_and_send": {
     tokens: 634,
@@ -332,7 +340,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +32 do campo `citando` do `send_message` (#4880, ponto 2) — a citação é opcional e o
 // esquema é o único jeito de o modelo saber que o campo existe. MEDIDO pelo próprio teste
 // nesta árvore (o total impresso na falha foi 49541), não somado à mão: 49541 = 49509 + 32.
-const TETO_TOTAL = 49541;
+// +304 de `crm_upload_conversation_media` (#5836). MEDIDO pelo próprio teste
+// nesta árvore, não somado à mão: 49845 = 49541 + 304.
+const TETO_TOTAL = 49845;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
