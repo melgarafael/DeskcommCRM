@@ -24441,6 +24441,56 @@ export const DICIONARIO: Traducoes = {
   "O titular deste convite pediu para ser esquecido. Gere um convite novo.": {
     es: "El titular de esta invitación pidió ser olvidado. Genera una nueva invitación.",
   },
+  Yampi: { es: "Yampi" },
+  "Conector nativo de checkout Yampi (pedidos, PIX pendente, rastreio e carrinho abandonado).": {
+    es: "Conector nativo de checkout Yampi (pedidos, PIX pendiente, seguimiento y carrito abandonado).",
+  },
+  "Quando um pedido for criado no checkout": {
+    es: "Cuando se cree un pedido en el checkout",
+  },
+  "Quando um pedido for pago no checkout": {
+    es: "Cuando se pague un pedido en el checkout",
+  },
+  "Quando um pagamento for recusado no checkout": {
+    es: "Cuando se rechace un pago en el checkout",
+  },
+  "Quando o rastreio do pedido for atualizado": {
+    es: "Cuando se actualice el seguimiento del pedido",
+  },
+  "Quando um carrinho for abandonado no checkout": {
+    es: "Cuando se abandone un carrito en el checkout",
+  },
+  "Conector nativo para checkout Yampi: ingere pedidos, pagamentos, recusas e carrinhos abandonados em tempo real para recuperar PIX pendente e avisar etapa/rastreio no WhatsApp via": {
+    es: "Conector nativo para checkout Yampi: ingiere pedidos, pagos, rechazos y carritos abandonados en tiempo real para recuperar PIX pendiente y avisar etapa/seguimiento por WhatsApp mediante",
+  },
+  Automações: { es: "Automatizaciones" },
+  "Configuração do Webhook": { es: "Configuración del Webhook" },
+  "Assinatura validada com HMAC-SHA256 via cabeçalho": {
+    es: "Firma validada con HMAC-SHA256 mediante el encabezado",
+  },
+  "Somente administradores podem configurar integrações.": {
+    es: "Solo los administradores pueden configurar integraciones.",
+  },
+  "URL do Webhook na Yampi": { es: "URL del Webhook en Yampi" },
+  Copiar: { es: "Copiar" },
+  "Cole esta URL em": { es: "Pega esta URL en" },
+  "Yampi › Configurações › Webhooks": { es: "Yampi › Configuración › Webhooks" },
+  "e marque os eventos": { es: "y marca los eventos" },
+  "Alias da loja na Yampi (opcional)": { es: "Alias de la tienda en Yampi (opcional)" },
+  "ex.: minha-loja": { es: "ej.: mi-tienda" },
+  "Chave Secreta do Webhook": { es: "Clave Secreta del Webhook" },
+  "Digite para atualizar a chave secreta": { es: "Escribe para actualizar la clave secreta" },
+  "Cole a secret key gerada na Yampi": { es: "Pega la secret key generada en Yampi" },
+  "Atualizar chave": { es: "Actualizar clave" },
+  "Ativar conector Yampi": { es: "Activar conector Yampi" },
+  "Erro ao salvar integração Yampi:": { es: "Error al guardar la integración Yampi:" },
+  "Integração Yampi salva! Copie a URL do webhook abaixo.": {
+    es: "¡Integración Yampi guardada! Copia la URL del webhook abajo.",
+  },
+  "Erro ao desconectar Yampi:": { es: "Error al desconectar Yampi:" },
+  "Integração Yampi desconectada.": { es: "Integración Yampi desconectada." },
+  "URL do webhook copiada!": { es: "¡URL del webhook copiada!" },
+  "Não foi possível copiar a URL.": { es: "No fue posible copiar la URL." },
 };
 
 /**

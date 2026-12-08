@@ -235,28 +235,28 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // QUEM ligou (tags, nome), e o fato em si (a ligação perdida) já é o gatilho.
   "voice_call.missed": CONTACT_FIELDS,
   "order.created": [
-    { value: "event.is_pix_pending", label: "PIX pendente (true/false)" },
-    { value: "event.payment_method", label: "Forma de pagamento" },
-    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    { value: "event.is_pix_pending", label: "PIX pendente (true/false)", op: "eq" },
+    { value: "event.payment_method", label: "Forma de pagamento", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
   "order.paid": [
-    { value: "event.payment_method", label: "Forma de pagamento" },
-    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    { value: "event.payment_method", label: "Forma de pagamento", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
   "order.payment_refused": [
-    { value: "event.payment_method", label: "Forma de pagamento" },
-    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    { value: "event.payment_method", label: "Forma de pagamento", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
   "order.tracking_updated": [
-    { value: "event.tracking_code", label: "Código de rastreio" },
-    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    { value: "event.tracking_code", label: "Código de rastreio", op: "eq" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
   "cart.abandoned": [
-    { value: "event.provider", label: "Plataforma (yampi, nuvemshop...)" },
+    { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
 };
@@ -695,7 +695,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 <SelectValue placeholder={t("Escolha o gatilho")} />
               </SelectTrigger>
               <SelectContent>
-                {TRIGGER_EVENTS.filter((ev) => gatilhoOferecido(ev, capacidadesLigadas, triggerEvent)).map((ev) => (
+                {TRIGGER_EVENTS.filter((ev) => gatilhoOferecido(ev, capacidadesLigadas, triggerEvent, modulosLigados)).map((ev) => (
                   <SelectItem key={ev} value={ev}>
                     {t(TRIGGER_LABELS[ev])}
                   </SelectItem>

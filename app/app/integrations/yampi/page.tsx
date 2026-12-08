@@ -1,9 +1,13 @@
 import { Storefront } from "@/lib/ui/icons";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { YAMPI_PROVIDER } from "@/lib/yampi/config";
 import { YampiConfigForm } from "./_components/YampiConfigForm";
@@ -30,6 +34,11 @@ async function loadYampiIntegration(orgId: string): Promise<YampiIntegrationRow 
 export default async function YampiIntegrationPage() {
   const user = await loadAuthUser();
   const activeOrg = user ? await resolveActiveOrg(user) : null;
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "yampi", activeOrg?.orgId))) {
+    notFound();
+  }
+  const idioma = normalizarIdioma(user?.locale ?? null);
   const integration = activeOrg ? await loadYampiIntegration(activeOrg.orgId) : null;
 
   const isAdmin =
@@ -55,11 +64,12 @@ export default async function YampiIntegrationPage() {
         <div>
           <h1 className="text-xl font-semibold">Yampi</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Conector nativo para checkout Yampi: ingere pedidos, pagamentos, recusas e carrinhos
-            abandonados em tempo real para recuperar PIX pendente e avisar etapa/rastreio no
-            WhatsApp via{" "}
+            {traduzir(
+              "Conector nativo para checkout Yampi: ingere pedidos, pagamentos, recusas e carrinhos abandonados em tempo real para recuperar PIX pendente e avisar etapa/rastreio no WhatsApp via",
+              idioma,
+            )}{" "}
             <Link className="underline" href="/app/webhooks">
-              Automações
+              {traduzir("Automações", idioma)}
             </Link>
             .
           </p>
@@ -69,13 +79,13 @@ export default async function YampiIntegrationPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            Configuração do Webhook
+            {traduzir("Configuração do Webhook", idioma)}
             {integration ? (
               <Badge variant={isConnected ? "secondary" : "outline"}>{integration.status}</Badge>
             ) : null}
           </CardTitle>
           <CardDescription>
-            Assinatura validada com HMAC-SHA256 via cabeçalho{" "}
+            {traduzir("Assinatura validada com HMAC-SHA256 via cabeçalho", idioma)}{" "}
             <code>X-Yampi-Hmac-SHA256</code>.
           </CardDescription>
         </CardHeader>
@@ -88,7 +98,7 @@ export default async function YampiIntegrationPage() {
           />
           {!isAdmin ? (
             <p className="mt-3 text-xs text-muted-foreground">
-              Somente administradores podem configurar integrações.
+              {traduzir("Somente administradores podem configurar integrações.", idioma)}
             </p>
           ) : null}
         </CardContent>

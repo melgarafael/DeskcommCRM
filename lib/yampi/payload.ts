@@ -405,3 +405,146 @@ export function parseYampiAbandonedCart(
     itemsSummary: titles.length > 0 ? titles.slice(0, 5).join(", ") : null,
   };
 }
+
+function projectCustomer(rawCustomer: unknown): Record<string, unknown> | undefined {
+  const cust = unwrapData(rawCustomer);
+  if (!cust) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const key of ["id", "name", "first_name", "last_name", "email"] as const) {
+    if (cust[key] !== undefined) out[key] = cust[key];
+  }
+  if (cust.phone !== undefined) {
+    const phoneObj = asObject(cust.phone);
+    if (phoneObj) {
+      const p: Record<string, unknown> = {};
+      for (const k of ["full_number", "formated_number", "ddd", "number"] as const) {
+        if (phoneObj[k] !== undefined) p[k] = phoneObj[k];
+      }
+      out.phone = p;
+    } else {
+      out.phone = cust.phone;
+    }
+  }
+  return out;
+}
+
+/**
+ * Projeta o corpo bruto da Yampi para o `event_log.payload`, mantendo APENAS os
+ * campos que o `yampi-order-worker` consome (pedido, pagamento, rastreio,
+ * carrinho e id/nome/e-mail/telefone do cliente). Deixa de fora endereço,
+ * documento (CPF/CNPJ), notas e demais dados pessoais sem retenção.
+ */
+export function projectYampiWebhookForEventLog(
+  webhookBody: Record<string, unknown>,
+): Record<string, unknown> {
+  const resource = unwrapData(webhookBody.resource) ?? unwrapData(webhookBody.data) ?? {};
+  const projectedResource: Record<string, unknown> = {};
+
+  for (const key of [
+    "id",
+    "order_id",
+    "number",
+    "order_number",
+    "token",
+    "status",
+    "value_total",
+    "total",
+    "amount",
+    "value",
+    "currency",
+    "created_at",
+    "updated_at",
+    "track_code",
+    "tracking_code",
+    "track_url",
+    "tracking_url",
+    "checkout_url",
+    "recovery_url",
+    "url",
+    "payment_method",
+    "pix_code",
+    "pix_qr_code_url",
+    "payment_url",
+    "billet_url",
+    "error_message",
+    "acquirer_message",
+    "status_reason",
+    "customer_id",
+    "customer_name",
+    "customer_email",
+    "customer_phone",
+    "name",
+    "email",
+    "phone",
+    "payment",
+  ] as const) {
+    if (resource[key] !== undefined) projectedResource[key] = resource[key];
+  }
+
+  const cust = projectCustomer(resource.customer);
+  if (cust) projectedResource.customer = cust;
+
+  const shipments = unwrapDataArray(resource.shipments).map((s) => ({
+    track_code: s.track_code,
+    tracking_code: s.tracking_code,
+    track_url: s.track_url,
+    tracking_url: s.tracking_url,
+  }));
+  if (shipments.length > 0) projectedResource.shipments = shipments;
+
+  const txs = unwrapDataArray(resource.transactions).map((tx) => {
+    const meta = unwrapData(tx.metadata) ?? asObject(tx.metadata);
+    return {
+      id: tx.id,
+      payment: tx.payment,
+      payment_method: tx.payment_method,
+      billet_url: tx.billet_url,
+      payment_url: tx.payment_url,
+      pix_code: tx.pix_code,
+      pix_qr_code_url: tx.pix_qr_code_url,
+      error_message: tx.error_message,
+      acquirer_message: tx.acquirer_message,
+      status_reason: tx.status_reason,
+      metadata: meta
+        ? {
+            pix_code: meta.pix_code,
+            qr_code: meta.qr_code,
+            qrcode: meta.qrcode,
+            qr_code_url: meta.qr_code_url,
+            qrcode_url: meta.qrcode_url,
+            pix_url: meta.pix_url,
+          }
+        : undefined,
+    };
+  });
+  if (txs.length > 0) projectedResource.transactions = txs;
+
+  const items = unwrapDataArray(resource.items).map((item) => {
+    const sku = unwrapData(item.sku);
+    return {
+      name: item.name,
+      title: item.title,
+      sku: sku ? { title: sku.title } : undefined,
+    };
+  });
+  if (items.length > 0) projectedResource.items = items;
+
+  const orderObj = unwrapData(resource.order);
+  if (orderObj) {
+    const orderProj: Record<string, unknown> = {};
+    for (const k of ["id", "number", "value_total", "total", "currency", "checkout_url"] as const) {
+      if (orderObj[k] !== undefined) orderProj[k] = orderObj[k];
+    }
+    const orderCust = projectCustomer(orderObj.customer);
+    if (orderCust) orderProj.customer = orderCust;
+    projectedResource.order = orderProj;
+  }
+
+  const merchant = asObject(webhookBody.merchant);
+  return {
+    event: webhookBody.event,
+    time: webhookBody.time,
+    merchant: merchant ? { id: merchant.id, alias: merchant.alias } : undefined,
+    resource: projectedResource,
+  };
+}

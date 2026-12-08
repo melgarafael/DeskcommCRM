@@ -883,6 +883,7 @@ export const NAV_CATALOG = [
     icon: "Storefront",
     group: "canais",
     minRole: "admin",
+    modulo: "yampi",
   },
   {
     href: "/app/webhooks",

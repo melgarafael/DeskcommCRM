@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { supportWriteError } from "@/lib/impersonate/support";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { YAMPI_PROVIDER, YAMPI_SUPPORTED_EVENTS } from "@/lib/yampi/config";
@@ -47,6 +48,9 @@ export async function saveYampiIntegration(input: {
   }
 
   const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "yampi", activeOrg.orgId))) {
+    return { ok: false, error: "forbidden" };
+  }
   const encryptedSecret = await encryptWebhookSecret(admin, secret);
   if (!encryptedSecret) {
     return { ok: false, error: "encryption_unavailable" };
@@ -142,6 +146,9 @@ export async function disconnectYampi(): Promise<DisconnectYampiResult> {
   if (await mfaEmDivida()) return { ok: false, error: "mfa_required" };
 
   const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "yampi", activeOrg.orgId))) {
+    return { ok: false, error: "forbidden" };
+  }
   const { data: existing, error: lookupErr } = await admin
     .from("tenant_integrations")
     .select("id")

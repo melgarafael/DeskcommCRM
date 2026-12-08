@@ -9,6 +9,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { telefoneE164 } from "@/lib/lgpd/repository";
 import type { GatilhoDeAutomacao } from "@/lib/schemas/webhooks";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -153,6 +154,9 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
   }
 
   const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "yampi", row.organization_id))) {
+    return { consumer_key, status: "skipped", detail: "modulo_desligado" };
+  }
   const body = (row.payload ?? {}) as Record<string, unknown>;
 
   if (row.event_type === "yampi.transaction_payment_refused") {

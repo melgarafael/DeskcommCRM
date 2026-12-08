@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => true) }));
 vi.mock("@/lib/webhooks/secrets", () => ({
   decryptWebhookSecret: vi.fn(),
   encryptWebhookSecret: vi.fn(),
 }));
 
 import type { EventRow } from "@/lib/event-log/dispatcher";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { verifyYampiHmac } from "@/lib/yampi/hmac";
@@ -69,6 +71,24 @@ function makeFakeAdmin() {
           return { data: found, error: null };
         },
         insert: (row: Row) => {
+          if (table === "webhook_events_log") {
+            const duplicate = webhookLogs.some(
+              (r) =>
+                r.provider === "yampi" &&
+                r.organization_id === row.organization_id &&
+                r.external_id === row.external_id,
+            );
+            if (duplicate) {
+              const dupErr = { code: "23505", message: "duplicate key value violates unique constraint" };
+              return {
+                select: () => ({
+                  maybeSingle: async () => ({ data: null, error: dupErr }),
+                  single: async () => ({ data: null, error: dupErr }),
+                }),
+                then: (resolve: (v: { error: typeof dupErr }) => void) => resolve({ error: dupErr }),
+              };
+            }
+          }
           const id = `${table}-${tableRows().length + 1}`;
           const saved = { id, ...row };
           tableRows().push(saved);
@@ -124,6 +144,7 @@ function makeEventRow(eventType: string, payload: Record<string, unknown>): Even
     entity_id: null,
     payload,
     metadata: {},
+    consumed_by: [],
     attempts: 0,
     created_at: new Date().toISOString(),
   };
@@ -150,6 +171,7 @@ describe("Conector nativo Yampi", () => {
       makeFakeAdmin() as unknown as ReturnType<typeof createAdminClient>,
     );
     vi.mocked(decryptWebhookSecret).mockResolvedValue("segredo_yampi_super_forte");
+    vi.mocked(moduloLigado).mockResolvedValue(true);
   });
 
   it("verifyYampiHmac valida HMAC-SHA256 em Base64 e falha fechado", () => {
@@ -373,5 +395,57 @@ describe("Conector nativo Yampi", () => {
   it("handler do dispatcher assina todos os eventos da Yampi", () => {
     expect(yampiOrderHandler.events).toEqual([...EVENTOS_YAMPI]);
     expect(yampiOrderHandler.naOrgParada).toBe("roda");
+  });
+
+  it("módulo desligado recusa webhook com 404 e worker devolve skipped", async () => {
+    vi.mocked(moduloLigado).mockResolvedValue(false);
+    const token = "tok_yampi_1234567890abcdef";
+    const payload = JSON.stringify({ event: "order.created", resource: { id: 1 } });
+    const sig = signYampi(payload, "segredo_yampi_super_forte");
+
+    const res = await yampiWebhookPost(makeWebhookRequest(token, payload, sig), {
+      params: Promise.resolve({ token }),
+    });
+    expect(res.status).toBe(404);
+
+    const workerRes = await processYampiEvent(makeEventRow("yampi.order_created", { resource: { id: 1 } }));
+    expect(workerRes).toEqual({
+      consumer_key: YAMPI_ORDER_CONSUMER_KEY,
+      status: "skipped",
+      detail: "modulo_desligado",
+    });
+  });
+
+  it("projeta event_log.payload sem endereço ou documento (PII mínima)", async () => {
+    const token = "tok_yampi_1234567890abcdef";
+    const payload = JSON.stringify({
+      event: "order.created",
+      merchant: { id: 1, alias: "expressiva" },
+      resource: {
+        id: 777,
+        value_total: 100,
+        shipping_address: { street: "Rua Secreta", number: "123", zipcode: "01001000" },
+        note: "Portão azul",
+        customer: {
+          data: {
+            id: 9,
+            name: "Maria",
+            email: "maria@exemplo.com",
+            cpf: "12345678900",
+            phone: { full_number: "5511999998888" },
+          },
+        },
+      },
+    });
+    const sig = signYampi(payload, "segredo_yampi_super_forte");
+    const res = await yampiWebhookPost(makeWebhookRequest(token, payload, sig), {
+      params: Promise.resolve({ token }),
+    });
+    expect(res.status).toBe(200);
+    const projected = JSON.stringify(emittedRpcCalls[0]?.params.p_payload);
+    expect(projected).not.toContain("Rua Secreta");
+    expect(projected).not.toContain("12345678900");
+    expect(projected).not.toContain("Portão azul");
+    expect(projected).toContain("maria@exemplo.com");
   });
 });

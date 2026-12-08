@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/hooks/i18n/useT";
+import { copyToClipboard } from "@/lib/clipboard";
 import { disconnectYampi, saveYampiIntegration } from "@/app/actions/integrations/yampi";
 
 interface Props {
@@ -16,6 +18,7 @@ interface Props {
 }
 
 export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl }: Props) {
+  const t = useT();
   const [storeAlias, setStoreAlias] = React.useState(initialAlias);
   const [webhookSecret, setWebhookSecret] = React.useState("");
   const [pending, startTransition] = useTransition();
@@ -25,11 +28,11 @@ export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl
     startTransition(async () => {
       const res = await saveYampiIntegration({ webhookSecret, storeAlias });
       if (!res.ok) {
-        toast.error(`Erro ao salvar integração Yampi: ${res.error}`);
+        toast.error(`${t("Erro ao salvar integração Yampi:")} ${res.error}`);
         return;
       }
       setWebhookSecret("");
-      toast.success("Integração Yampi salva! Copie a URL do webhook abaixo.");
+      toast.success(t("Integração Yampi salva! Copie a URL do webhook abaixo."));
     });
   }
 
@@ -37,17 +40,21 @@ export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl
     startTransition(async () => {
       const res = await disconnectYampi();
       if (!res.ok) {
-        toast.error(`Erro ao desconectar Yampi: ${res.error}`);
+        toast.error(`${t("Erro ao desconectar Yampi:")} ${res.error}`);
         return;
       }
-      toast.success("Integração Yampi desconectada.");
+      toast.success(t("Integração Yampi desconectada."));
     });
   }
 
-  function handleCopy() {
+  async function handleCopy() {
     if (!webhookUrl) return;
-    void navigator.clipboard.writeText(webhookUrl);
-    toast.success("URL do webhook copiada!");
+    const copied = await copyToClipboard(webhookUrl);
+    if (copied) {
+      toast.success(t("URL do webhook copiada!"));
+    } else {
+      toast.error(t("Não foi possível copiar a URL."));
+    }
   }
 
   return (
@@ -55,28 +62,29 @@ export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl
       {webhookUrl ? (
         <div className="rounded-md border border-border bg-muted/40 p-4 space-y-2">
           <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            URL do Webhook na Yampi
+            {t("URL do Webhook na Yampi")}
           </Label>
           <div className="flex items-center gap-2">
             <Input readOnly value={webhookUrl} className="font-mono text-xs" />
             <Button type="button" variant="outline" size="sm" onClick={handleCopy}>
-              Copiar
+              {t("Copiar")}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Cole esta URL em <strong>Yampi › Configurações › Webhooks</strong> e marque os eventos{" "}
-            <code>order.created</code>, <code>order.paid</code>, <code>order.status.updated</code>,{" "}
-            <code>transaction.payment.refused</code> e <code>cart.abandoned</code>.
+            {t("Cole esta URL em")} <strong>{t("Yampi › Configurações › Webhooks")}</strong>{" "}
+            {t("e marque os eventos")} <code>order.created</code>, <code>order.paid</code>,{" "}
+            <code>order.status.updated</code>, <code>transaction.payment.refused</code>{" "}
+            {t("e")} <code>cart.abandoned</code>.
           </p>
         </div>
       ) : null}
 
       <form onSubmit={handleSave} className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="yampi-alias">Alias da loja na Yampi (opcional)</Label>
+          <Label htmlFor="yampi-alias">{t("Alias da loja na Yampi (opcional)")}</Label>
           <Input
             id="yampi-alias"
-            placeholder="ex.: minha-loja"
+            placeholder={t("ex.: minha-loja")}
             value={storeAlias}
             onChange={(e) => setStoreAlias(e.target.value)}
             disabled={!isAdmin || pending}
@@ -85,12 +93,16 @@ export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl
 
         <div className="space-y-2">
           <Label htmlFor="yampi-secret">
-            Chave Secreta do Webhook (<code>X-Yampi-Hmac-SHA256</code>)
+            {t("Chave Secreta do Webhook")} (<code>X-Yampi-Hmac-SHA256</code>)
           </Label>
           <Input
             id="yampi-secret"
             type="password"
-            placeholder={isConnected ? "Digite para atualizar a chave secreta" : "Cole a secret key gerada na Yampi"}
+            placeholder={
+              isConnected
+                ? t("Digite para atualizar a chave secreta")
+                : t("Cole a secret key gerada na Yampi")
+            }
             value={webhookSecret}
             onChange={(e) => setWebhookSecret(e.target.value)}
             required
@@ -101,7 +113,11 @@ export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl
 
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={!isAdmin || pending}>
-            {pending ? "Salvando..." : isConnected ? "Atualizar chave" : "Ativar conector Yampi"}
+            {pending
+              ? t("Salvando...")
+              : isConnected
+                ? t("Atualizar chave")
+                : t("Ativar conector Yampi")}
           </Button>
           {isConnected && isAdmin ? (
             <Button
@@ -110,7 +126,7 @@ export function YampiConfigForm({ isAdmin, isConnected, initialAlias, webhookUrl
               disabled={pending}
               onClick={handleDisconnect}
             >
-              Desconectar
+              {t("Desconectar")}
             </Button>
           ) : null}
         </div>

@@ -1,9 +1,4 @@
--- Conector nativo da Yampi (e checkouts BR): aceita 'yampi' em
--- `orders.external_provider`, `tenant_integrations.provider` e
--- `webhook_events_log.provider`.
---
--- Idempotente: drop + add dentro de bloco DO único, preservando 'external' e os
--- demais provedores já existentes.
+-- manifest: Conector nativo da Yampi — aceita 'yampi' em orders, tenant_integrations e webhook_events_log e cria índice único parcial por organização para idempotência do receptor.
 
 do $yampi_conector_nativo$
 begin
@@ -22,7 +17,12 @@ begin
   alter table public.webhook_events_log
     drop constraint if exists webhook_events_log_provider_check,
     add constraint webhook_events_log_provider_check check (provider in (
-      'waha', 'nuvemshop', 'yampi', 'generic'
+      'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy',
+      'stripe', 'asaas', 'efi', 'telegram', 'yampi'
     ));
 end
 $yampi_conector_nativo$;
+
+create unique index if not exists uniq_webhook_events_log_yampi
+  on public.webhook_events_log (organization_id, external_id)
+  where provider = 'yampi' and external_id is not null;

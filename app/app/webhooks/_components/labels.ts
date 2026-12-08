@@ -146,11 +146,27 @@ const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizaca
   "voice_call.missed": "telefonia",
 };
 
+const MODULO_DO_GATILHO: Partial<Record<TriggerEvent, ModuloOpcional>> = {
+  "order.created": "yampi",
+  "order.paid": "yampi",
+  "order.payment_refused": "yampi",
+  "order.tracking_updated": "yampi",
+  "cart.abandoned": "yampi",
+};
+
 export function gatilhoOferecido(
   ev: TriggerEvent,
   capacidadesLigadas: readonly string[] | undefined,
   atual?: string,
+  modulosLigados?: readonly string[] | undefined,
 ): boolean {
   const capacidade = CAPACIDADE_DO_GATILHO[ev];
-  return !capacidade || ev === atual || (capacidadesLigadas ?? []).includes(capacidade);
+  if (capacidade && ev !== atual && !(capacidadesLigadas ?? []).includes(capacidade)) {
+    return false;
+  }
+  const modulo = MODULO_DO_GATILHO[ev];
+  if (modulo && ev !== atual && !(modulosLigados ?? []).includes(modulo)) {
+    return false;
+  }
+  return true;
 }
