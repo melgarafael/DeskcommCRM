@@ -94,11 +94,16 @@ function desempenho() {
   };
 }
 
-function montarPainel() {
+function montarPainel(canCompare = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MetricsClient canCompare currentUserId="atendente-a" funis={[]} fuso="America/Sao_Paulo" />
+      <MetricsClient
+        canCompare={canCompare}
+        currentUserId="atendente-a"
+        funis={[]}
+        fuso="America/Sao_Paulo"
+      />
     </QueryClientProvider>,
   );
 }
@@ -152,4 +157,27 @@ it("o que foi fechado SEM dono nenhum aparece como linha declarada, em vez de su
   // 2 ganhos e 4 perdidos sem dono — os números do balde declarado.
   expect(linha.textContent).toContain("2");
   expect(linha.textContent).toContain("4");
+});
+
+it("na visão do atendente (sem canCompare), «Sua performance» é só a linha dele — sem os blocos da organização", async () => {
+  // Sem `canCompare` a rota não recebe `owner` e a função do banco devolve
+  // `ai_agents` e `no_owner` da ORGANIZAÇÃO. A tela não pode apresentá-los
+  // como «sua performance».
+  vi.mocked(apiClient.get).mockImplementation(async (path) => {
+    const url = new URL(path, "http://localhost");
+    if (url.pathname !== "/api/v1/metrics/attendants") return painelVazio() as never;
+    const completo = desempenho();
+    return {
+      data: { ...completo.data, attendants: completo.data.attendants.slice(0, 1) },
+    } as never;
+  });
+  montarPainel(false);
+
+  await waitFor(() => expect(screen.getByText("Sua performance")).toBeTruthy());
+  const linhaDaAna = screen.getByText("Ana").closest("tr");
+  expect(linhaDaAna?.querySelector('[data-rotulo="Ganhos"]')?.textContent).toContain("4");
+  expect(screen.queryByTestId("linha-sem-atendente")).toBeNull();
+  expect(screen.queryByText("Sem atendente")).toBeNull();
+  expect(screen.queryByText("Performance por agente de IA")).toBeNull();
+  expect(screen.queryByText("SDR de vendas")).toBeNull();
 });

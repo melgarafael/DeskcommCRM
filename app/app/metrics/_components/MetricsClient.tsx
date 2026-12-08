@@ -232,8 +232,11 @@ function ResultadosPorAtendente({
   const funnelTotal = metrics.funnel.reduce((acc, etapa) => acc + etapa.count, 0);
   // #4918: os dois campos novos podem faltar num servidor ainda sem a migration
   // 9671 — o painel degrada para "nada a mostrar", nunca quebra a tela inteira.
-  const semDono = metrics.no_owner ?? { won: 0, lost: 0 };
-  const agentes = metrics.ai_agents ?? [];
+  // Sem `canCompare` (papel agent) a rota não recebe `owner`, e a função do
+  // banco só zera `no_owner`/`ai_agents` quando recebe — os dois blocos chegam
+  // com números da ORGANIZAÇÃO. «Sua performance» é só a linha do atendente.
+  const semDono = (canCompare ? metrics.no_owner : null) ?? { won: 0, lost: 0 };
+  const agentes = (canCompare ? metrics.ai_agents : null) ?? [];
   const maxCount = Math.max(1, ...metrics.funnel.map((etapa) => etapa.count));
 
   return (
