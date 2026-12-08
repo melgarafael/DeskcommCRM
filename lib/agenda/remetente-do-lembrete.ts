@@ -135,9 +135,15 @@ export async function resolverRemetenteDoLembrete(
   }
   const canais: CanalDoLembrete[] = (data ?? []).map((c) => ({ ...c, lastInboundAt: null }));
   // A última conversa recebida serve a duas coisas: a janela dos canais que têm
-  // janela e o desempate entre dois canais que podem mandar (ver `decidirRemetenteDoLembrete`).
-  // Por isso lê para todo canal que transporta mensagem, não só os restritos.
-  const restritos = canais.filter((c) => transportaMensagem(c.provider));
+  // janela e o desempate entre dois canais que podem mandar (ver
+  // `decidirRemetenteDoLembrete`). Só há desempate sem canal indicado e com mais
+  // de um candidato; fora disso lê só os de janela, como antes, e a empresa com
+  // um WhatsApp só não ganha consulta a mais.
+  const transportam = canais.filter((c) => transportaMensagem(c.provider));
+  const desempata = !indicado && transportam.length > 1;
+  const restritos = desempata
+    ? transportam
+    : transportam.filter((c) => !canalAceitaTextoLivreAgora(c.provider, null, agora));
   if (restritos.length) {
     const { data: conversas, error: erro } = await admin
       .from("conversations")
