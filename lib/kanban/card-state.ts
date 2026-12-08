@@ -19,6 +19,18 @@ export interface CardInput {
    * título já diz tudo ou não há o que mostrar — o card fica como sempre foi.
    */
   identidade?: IdentidadeDoCard | null;
+  /**
+   * O assunto do negócio (`crm_leads.description`) — o que o gestor lê na face
+   * do card sem abrir o dossiê (#5825). `null` é o estado de sempre: nada é
+   * desenhado, e quem nunca preencheu descrição vê o card de antes.
+   */
+  description?: string | null;
+  /**
+   * O prazo do negócio (`crm_leads.expected_close_date`, coluna `date`):
+   * `"2026-12-08"` ou `null`. Vai CRU para o card — quem formata é a tela, com
+   * a mesma régua da data da Lista (`diaMesAno`, em `lib/i18n/datas`).
+   */
+  expectedCloseDate?: string | null;
   valueCents: number | null;
   /**
    * A mensalidade do negócio (fatia 1 da #3602) — e `null` quando não há.
@@ -88,6 +100,8 @@ export function buildCardInput(
     Lead,
     | "id"
     | "title"
+    | "description"
+    | "expected_close_date"
     | "value_cents"
     | "recurring_value_cents"
     | "recurring_period"
@@ -139,6 +153,15 @@ export function buildCardInput(
     id: lead.id,
     title: lead.title,
     identidade: identidadeDoCard(lead.title, lead.contact_company_name, lead.contact_label),
+    // Texto em branco NÃO vira linha vazia na face do card: a régua é a mesma do
+    // resto do produto ("vazio é ausente"), e um `""` aqui desenharia uma faixa
+    // de 2 linhas com nada dentro. `title` cru é o que a tela mostra; quem corta
+    // é o CSS, com o texto inteiro no `title`.
+    description: lead.description?.trim() ? lead.description : null,
+    // A data vai CRUA (`date` do Postgres, `"2026-12-08"`): formatar aqui
+    // exigiria o idioma, que é do cliente — e `.toISOString()` num fuso a oeste
+    // devolveria o dia anterior.
+    expectedCloseDate: lead.expected_close_date ?? null,
     valueCents: lead.value_cents,
     // Sem `?? 0`: "não tem mensalidade" e "mensalidade zero" são estados
     // diferentes, e o card só desenha o segundo trecho quando o primeiro não é.
