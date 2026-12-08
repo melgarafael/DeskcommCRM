@@ -23,7 +23,7 @@ import { Plus, Trash, CaretUp, CaretDown } from "@/lib/ui/icons";
 import {
   acoesQueFechamLaco,
   createAutomationRuleSchema,
-  GATILHOS_DO_TRIGGER_DE_LEAD,
+  ENTIDADE_ESPERADA_POR_GATILHO,
   TRIGGER_EVENTS,
 } from "@/lib/schemas/webhooks";
 import {
@@ -502,10 +502,12 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
   // e não na tabela de cada um (que é por tipo de evento).
   //
   // A condição do CHECKLIST (#4717 item 5) é do NEGÓCIO: só aparece nos
-  // gatilhos de lead, que são os que hidratam `context.lead` no motor. Oferecê-la
-  // num gatilho de contato seria oferecer a regra que nunca dispara.
+  // gatilhos de NEGÓCIO, os que o motor hidrata com `context.lead` (entidade
+  // `crm_lead`) — inclusive etapa parada, silêncio, data e edição, que são os
+  // que reavaliam o card sem um evento novo. Oferecê-la num gatilho de contato
+  // seria oferecer a regra que nunca dispara.
   const ehGatilhoDeNegocio = triggerEvent
-    ? (GATILHOS_DO_TRIGGER_DE_LEAD as readonly string[]).includes(triggerEvent)
+    ? ENTIDADE_ESPERADA_POR_GATILHO[triggerEvent] === "crm_lead"
     : false;
   const curatedFields: CuratedField[] = triggerEvent
     ? [
