@@ -31,6 +31,13 @@ import { lastLine, sql } from "./gov-helpers";
  *
  * A função de teste devolve o NOME da restrição que recusou, para que um índice
  * não responda no lugar do outro.
+ *
+ * Por fim, `fn_upsert_wa_conversation` no banco instalado: a conversa aberta
+ * numa conexão de SMS nasce `sms`, e a segunda chamada devolve a mesma linha
+ * (o caminho de leitura da migration 9664). O controle é uma conexão de
+ * WhatsApp da mesma organização, que continua abrindo `whatsapp`. Este caso
+ * existe porque a 9664 reescreveu a função com 'whatsapp' fixo depois da
+ * versão do SMS, e só a ordem das migrations e do baseline a separava.
  */
 
 const ORG_A = "c4415000-0000-4000-8000-0000000000a1";
@@ -107,5 +114,43 @@ describe("canal de SMS: um número, uma conexão ativa (#4415)", () => {
   it("controle: a conexão arquivada não conta, e a organização conecta outro número", () => {
     expect(conectar(ORG_F, "PN" + "f1".repeat(16), true, "+15555550003")).toBe("aceito");
     expect(conectar(ORG_F, "PN" + "f2".repeat(16), false, "+15555550004")).toBe("aceito");
+  });
+});
+
+describe("conversa aberta numa conexão de SMS nasce sms (#4415)", () => {
+  const ORG = "c4415000-0000-4000-8000-0000000000c9";
+  const SESSAO_SMS = "c4415000-0000-4000-8000-00000000c5a1";
+  const SESSAO_ZAP = "c4415000-0000-4000-8000-00000000c5a2";
+  const CONTATO = "c4415000-0000-4000-8000-00000000c0a1";
+
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG}', 'sms-4415-conversa', 'SMS 4415 conversa', 'SMS 4415 conversa') on conflict do nothing;
+      insert into public.channel_sessions
+        (id, organization_id, provider, twilio_phone_number_sid, twilio_account_sid, phone_number, webhook_secret_encrypted)
+        values ('${SESSAO_SMS}', '${ORG}', 'twilio', 'PN${"c9".repeat(16)}', '${CONTA}', '+15555550199', '\\x00'::bytea);
+      insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
+        values ('${SESSAO_ZAP}', '${ORG}', 'sms-4415-zap', '\\x00'::bytea);
+      insert into public.contacts (id, organization_id, display_name, phone_number)
+        values ('${CONTATO}', '${ORG}', 'Contato 4415', '+15555550100');
+    `);
+  });
+
+  function abrir(sessao: string): string {
+    return lastLine(sql(`select public.fn_upsert_wa_conversation('${ORG}', '${CONTATO}', '${sessao}');`));
+  }
+  function canal(id: string): string {
+    return lastLine(sql(`select channel from public.conversations where id = '${id}';`));
+  }
+
+  it("⭐ na conexão de SMS a conversa nasce 'sms', e a segunda chamada devolve a mesma", () => {
+    const id = abrir(SESSAO_SMS);
+    expect(canal(id)).toBe("sms");
+    expect(abrir(SESSAO_SMS)).toBe(id);
+  });
+
+  it("controle: na conexão de WhatsApp da mesma organização continua 'whatsapp'", () => {
+    expect(canal(abrir(SESSAO_ZAP))).toBe("whatsapp");
   });
 });
