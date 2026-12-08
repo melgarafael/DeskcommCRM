@@ -24508,7 +24508,6 @@ export const DICIONARIO: Traducoes = {
   "Conector nativo para checkout Yampi: ingere pedidos, pagamentos, recusas e carrinhos abandonados em tempo real para recuperar PIX pendente e avisar etapa/rastreio no WhatsApp via": {
     es: "Conector nativo para checkout Yampi: ingiere pedidos, pagos, rechazos y carritos abandonados en tiempo real para recuperar PIX pendiente y avisar etapa/seguimiento por WhatsApp mediante",
   },
-  Automações: { es: "Automatizaciones" },
   "Configuração do Webhook": { es: "Configuración del Webhook" },
   "Assinatura validada com HMAC-SHA256 via cabeçalho": {
     es: "Firma validada con HMAC-SHA256 mediante el encabezado",
@@ -24517,7 +24516,6 @@ export const DICIONARIO: Traducoes = {
     es: "Solo los administradores pueden configurar integraciones.",
   },
   "URL do Webhook na Yampi": { es: "URL del Webhook en Yampi" },
-  Copiar: { es: "Copiar" },
   "Cole esta URL em": { es: "Pega esta URL en" },
   "Yampi › Configurações › Webhooks": { es: "Yampi › Configuración › Webhooks" },
   "e marque os eventos": { es: "y marca los eventos" },
@@ -24536,6 +24534,10 @@ export const DICIONARIO: Traducoes = {
   "Integração Yampi desconectada.": { es: "Integración Yampi desconectada." },
   "URL do webhook copiada!": { es: "¡URL del webhook copiada!" },
   "Não foi possível copiar a URL.": { es: "No fue posible copiar la URL." },
+  "Conector nativo Yampi": { es: "Conector nativo Yampi" },
+  "Recebe webhooks da Yampi (pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado) e dispara automações no CRM e WhatsApp.": {
+    es: "Recibe webhooks de Yampi (pedidos, PIX pendiente, pago rechazado, seguimiento y carrito abandonado) y dispara automatizaciones en el CRM y WhatsApp.",
+  },
 
   // #4916 — proxy de saída por número e padrão por empresa.
   "Proxy salvo. Vale na próxima reconexão deste número.": { es: "Proxy guardado. Se aplica en la próxima reconexión de este número." },
