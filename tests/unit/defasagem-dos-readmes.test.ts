@@ -156,15 +156,19 @@ describe("defasagem dos READMEs — os READMEs de verdade", () => {
     const ida = par("README.md", "README.en.md");
     const volta = par("README.en.md", "README.md");
 
-    const chave = (r: Relatorio) =>
+    // O lado entra na chave invertido na volta: o que a ida diz faltar na
+    // tradução, a volta diz faltar no original. Não se afirma QUAL lado deve —
+    // isso dependeria do README de hoje e travaria quem edita só um deles.
+    const chave = (r: Relatorio, inverter: boolean) =>
       r.achados
-        .map((a) => `${a.tipo}:${a.quantidade}`)
+        .map((a) => {
+          const lado = inverter === (a.lado === "traducao") ? "original" : "traducao";
+          return `${a.tipo}:${a.quantidade}:${lado}`;
+        })
         .sort()
         .join("|");
 
-    expect(chave(volta)).toBe(chave(ida));
-    expect(ida.achados.every((a) => a.lado === "traducao")).toBe(true);
-    expect(volta.achados.every((a) => a.lado === "original")).toBe(true);
+    expect(chave(volta, true)).toBe(chave(ida, false));
   });
 
   it("TODO achado do par real aponta para uma seção que existe no arquivo", () => {
