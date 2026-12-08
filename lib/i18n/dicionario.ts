@@ -11977,6 +11977,28 @@ export const DICIONARIO: Traducoes = {
     es: "ya existente(s) con etiqueta agregada",
   },
   "etiqueta(s) acrescentada(s)": { es: "etiqueta(s) agregada(s)" },
+  // #5296 (saída 3) — a importação única das etiquetas do WhatsApp Business
+  // pela conexão pareada ("Importar etiquetas do WhatsApp").
+  "Importar etiquetas do WhatsApp": { es: "Importar etiquetas de WhatsApp" },
+  "Importar etiquetas": { es: "Importar etiquetas" },
+  "As etiquetas do aplicativo WhatsApp Business viram etiquetas dos contatos que já existem no CRM. É uma importação única: não cria contato e não altera o WhatsApp.": {
+    es: "Las etiquetas de la aplicación WhatsApp Business se convierten en etiquetas de los contactos que ya existen en el CRM. Es una importación única: no crea contactos ni modifica WhatsApp.",
+  },
+  "Nenhum número conectado pelo aplicativo. Conecte um número em Conexões para importar as etiquetas.": {
+    es: "Ningún número conectado desde la aplicación. Conecta un número en Conexiones para importar las etiquetas.",
+  },
+  "Só as etiquetas são lidas. Conversa que ainda não é contato no CRM não vira cadastro — traga esses contatos antes por Importar CSV ou Sincronizar agenda.": {
+    es: "Solo se leen las etiquetas. La conversación que todavía no es un contacto en el CRM no se convierte en ficha — trae esos contactos antes con Importar CSV o Sincronizar agenda.",
+  },
+  "etiqueta(s) lida(s)": { es: "etiqueta(s) leída(s)" },
+  "etiqueta(s) de negócio": { es: "etiqueta(s) de negocio" },
+  "conversa(s) lida(s)": { es: "conversación(es) leída(s)" },
+  "contato(s) com etiqueta acrescentada": { es: "contacto(s) con etiqueta agregada" },
+  "conversa(s) sem contato no CRM": { es: "conversación(es) sin contacto en el CRM" },
+  "Nenhuma etiqueta do WhatsApp Business encontrada neste número.": {
+    es: "No se encontró ninguna etiqueta de WhatsApp Business en este número.",
+  },
+  "Importar de novo": { es: "Importar de nuevo" },
   "com erro": { es: "con error" },
   "Linha": { es: "Fila" },
   "Importar outro arquivo": { es: "Importar otro archivo" },
