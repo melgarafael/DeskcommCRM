@@ -2340,12 +2340,18 @@ export function ProspectingClient() {
                         className="mt-5 space-y-4"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void perform(
-                            { action: "start", id: campaign.id, config },
-                            t(
-                              "Campanha iniciada. A primeira abordagem será preparada após um minuto.",
-                            ),
-                          );
+                          void perform({ action: "start", id: campaign.id, config }, (resposta) => {
+                            // Entrou pausada esperando a janela (#4830, saída 2):
+                            // o aviso é o mesmo motivo do cartão, não a promessa
+                            // de abordagem em um minuto.
+                            const motivo = (resposta as { data?: { motivo?: unknown } }).data
+                              ?.motivo;
+                            return typeof motivo === "string"
+                              ? t(motivo)
+                              : t(
+                                  "Campanha iniciada. A primeira abordagem será preparada após um minuto.",
+                                );
+                          });
                         }}
                       >
                         {configCompleta && (

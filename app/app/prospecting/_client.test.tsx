@@ -761,6 +761,35 @@ describe("o aviso do agente (issue #4118)", () => {
 });
 
 /**
+ * O AVISO DO INÍCIO NÃO PROMETE O QUE NÃO VAI ACONTECER (#4830, saída 2).
+ *
+ * Com o número dividido, a campanha pode iniciar PAUSADA esperando a janela
+ * dela. O servidor devolve o motivo do cartão; o aviso é esse motivo, e não
+ * "a primeira abordagem será preparada após um minuto".
+ */
+describe("o aviso do início com o número dividido (#4830)", () => {
+  const PROMESSA = "Campanha iniciada. A primeira abordagem será preparada após um minuto.";
+  const MOTIVO = "Fora do horário da campanha. Ela volta sozinha na próxima abertura.";
+
+  it("campanha que entra esperando a janela: o aviso é o motivo, sem a promessa", async () => {
+    api.post.mockResolvedValueOnce({
+      data: { started: true, aguardando_janela: true, motivo: MOTIVO },
+    });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(MOTIVO)).toBeVisible();
+    expect(screen.queryByText(PROMESSA)).toBeNull();
+  });
+
+  it("controle: sem espera, o aviso de sempre", async () => {
+    api.post.mockResolvedValueOnce({ data: { started: true } });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(PROMESSA)).toBeVisible();
+  });
+});
+
+/**
  * A VOZ É DA ORGANIZAÇÃO, NÃO DA CAMPANHA (issue #4360, parte 2).
  *
  * O card existia e era salvo em `organizations.settings.prospeccao`, mas morava
