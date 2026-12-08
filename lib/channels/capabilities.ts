@@ -317,6 +317,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     podeReagir: false,
     transmissao: false,
     phonebook: false,
+    // Etiqueta é recurso do WhatsApp; SMS não tem nada parecido.
+    whatsappLabels: false,
     statusUpdates: false,
     // Sem ponte de conversão no fornecedor de SMS: a venda de um lead que veio
     // por SMS sai pela conexão direta (conjunto de dados e token), como no QR.
