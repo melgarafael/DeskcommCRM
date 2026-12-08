@@ -932,12 +932,13 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
 /**
  * A fonte da limpeza de Storage da #5139, montada sobre o admin client.
  *
- * `organizacoes` e `caminhosReferenciados` são as duas leituras de banco; o
- * resto é o Storage. O `list` pagina em lotes de 100 (o default do storage-js),
- * como `apagarDadosOperacionaisDaOrg` faz: sem o laço, uma organização com mais
- * de 100 arquivos de abordagem deixaria órfãos para trás. A paginação usa
- * `offset` porque aqui LISTAMOS tudo antes de remover — a lista não muda debaixo
- * do pé.
+ * `organizacoes` e `estadoDasAbordagens` são as duas leituras de banco — a
+ * segunda leva, na mesma consulta, as referências e a ATIVIDADE das campanhas
+ * (#5331, item 4); o resto é o Storage. O `list` pagina em lotes de 100 (o
+ * default do storage-js), como `apagarDadosOperacionaisDaOrg` faz: sem o laço,
+ * uma organização com mais de 100 arquivos de abordagem deixaria órfãos para
+ * trás. A paginação usa `offset` porque aqui LISTAMOS tudo antes de remover — a
+ * lista não muda debaixo do pé.
  */
 const TAMANHO_DO_LOTE_DE_LISTAGEM = 100;
 /** Teto de páginas por organização (5 000 arquivos). O cron é diário e repete. */
@@ -964,18 +965,23 @@ export function fonteDaProspeccaoDoAdmin(
       return pagina.linhas.map((linha) => linha.id);
     },
 
-    async caminhosReferenciados(organizationId) {
+    async estadoDasAbordagens(organizationId) {
       // AQUI o corte do `max_rows` é perigoso: uma organização com mais de
       // 1.000 campanhas (as arquivadas contam — arquivar não apaga o arquivo)
       // teria as referências das últimas linhas invisíveis, e o arquivo delas
       // seria removido como se fosse órfão. A leitura pagina por `id` e, se o
       // teto de páginas for atingido sem provar o fim, a organização FALHA
       // (nada é removido por ela) em vez de remover com prova incompleta.
-      const pagina = await lerPaginado<{ config: unknown }>(
+      //
+      // `updated_at` e `status` vêm na MESMA leitura (#5331, item 4): a carência
+      // da poda é da ABORDAGEM, e é esta linha que responde "alguma abordagem
+      // desta organização mexeu depois do limite, ou ainda está na fila?" sem
+      // uma segunda varredura da tabela.
+      const pagina = await lerPaginado<{ config: unknown; updated_at: string; status: string }>(
         (inicio, fim, contar) =>
           admin
             .from("prospecting_campaigns")
-            .select("config", { count: contar ? "exact" : undefined })
+            .select("config,updated_at,status", { count: contar ? "exact" : undefined })
             .eq("organization_id", organizationId)
             .order("id")
             .range(inicio, fim),
@@ -989,14 +995,30 @@ export function fonteDaProspeccaoDoAdmin(
         throw new Error("prospecting_campaigns: leitura truncada — referências incompletas");
       }
       const caminhos: string[] = [];
+      let ultimaAtividade: number | null = null;
+      let emFila = false;
       for (const linha of pagina.linhas) {
         const config = linha.config as
           | { midia_da_abordagem?: { storage_path?: unknown } }
           | null;
         const caminho = config?.midia_da_abordagem?.storage_path;
         if (typeof caminho === "string" && caminho.length > 0) caminhos.push(caminho);
+        // A ATIVIDADE da campanha: `running` é a fila do canal andando (o envio
+        // diário não regrava `updated_at` a cada mensagem), e `updated_at` é a
+        // última gravação do registro (criar, configurar, iniciar, retomar,
+        // pausar, arquivar). Carimbo ilegível não vira "velho": fica de fora do
+        // máximo e a decisão volta para o arquivo, como antes desta fatia.
+        if (linha.status === "running") emFila = true;
+        const instante = Date.parse(linha.updated_at);
+        if (!Number.isNaN(instante) && (ultimaAtividade === null || instante > ultimaAtividade)) {
+          ultimaAtividade = instante;
+        }
       }
-      return caminhos;
+      return {
+        caminhosReferenciados: caminhos,
+        ultimaAtividadeEm: ultimaAtividade === null ? null : new Date(ultimaAtividade),
+        emFila,
+      };
     },
 
     storageDaAbordagem(_organizationId) {

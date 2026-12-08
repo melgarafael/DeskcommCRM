@@ -101,6 +101,7 @@
       "GET /api/v1/ai/followup-flows",
       "GET /api/v1/ai/followup-flows/[id]",
       "GET /api/v1/ai/followup-flows/[id]/export",
+      "GET /api/v1/ai/followup-flows/midia",
       "GET /api/v1/ai/followup-flows/modelos-aprovados",
       "GET /api/v1/ai/followups/enrollments",
       "GET /api/v1/ai/followups/enrollments/[id]",
@@ -153,6 +154,7 @@
       "POST /api/v1/ai/followup-flows/[id]/duplicate",
       "POST /api/v1/ai/followup-flows/from-model",
       "POST /api/v1/ai/followup-flows/import",
+      "POST /api/v1/ai/followup-flows/midia",
       "POST /api/v1/ai/followups/enrollments/[id]/cancel",
       "POST /api/v1/ai/followups/enrollments/[id]/pause",
       "POST /api/v1/ai/followups/enrollments/[id]/snooze",
@@ -186,6 +188,7 @@
       "GET /api/v1/metrics/atrito",
       "GET /api/v1/metrics/attendants",
       "GET /api/v1/metrics/channels",
+      "GET /api/v1/metrics/contatos-novos",
       "GET /api/v1/metrics/funil",
       "GET /api/v1/metrics/lost",
       "GET /api/v1/metrics/metas",
@@ -408,6 +411,8 @@
       "POST /api/v1/leads",
       "POST /api/v1/leads/[id]/attachments",
       "POST /api/v1/leads/[id]/checklist/[id]",
+      "POST /api/v1/leads/[id]/checklist/aplicar",
+      "POST /api/v1/leads/[id]/checklist/itens",
       "POST /api/v1/leads/[id]/classificacao-comercial",
       "POST /api/v1/leads/[id]/clone",
       "POST /api/v1/leads/[id]/contact",
@@ -966,7 +971,7 @@
         {
           "nome": "pacingKnobsUpdateSchema",
           "origem": "@/lib/ai/pacing-knobs",
-          "hash": "7408691c8fff7c8e"
+          "hash": "26cc2f07aec14135"
         }
       ],
       "resposta": []
@@ -1326,6 +1331,26 @@
       ],
       "resposta": []
     },
+    "/api/v1/leads/[id]/checklist/aplicar": {
+      "corpo": [
+        {
+          "nome": "aplicarSchema",
+          "origem": "local",
+          "hash": "1b15ba81f90bd631"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/leads/[id]/checklist/itens": {
+      "corpo": [
+        {
+          "nome": "itemSchema",
+          "origem": "local",
+          "hash": "03fde68daab14995"
+        }
+      ],
+      "resposta": []
+    },
     "/api/v1/leads/at-risk": {
       "corpo": [
         {
@@ -1421,6 +1446,16 @@
       ],
       "resposta": []
     },
+    "/api/v1/metrics/contatos-novos": {
+      "corpo": [
+        {
+          "nome": "querySchema",
+          "origem": "local",
+          "hash": "6970206d97ec0d0b"
+        }
+      ],
+      "resposta": []
+    },
     "/api/v1/metrics/funil": {
       "corpo": [
         {
@@ -1497,6 +1532,16 @@
           "nome": "bodySchema",
           "origem": "local",
           "hash": "341874070d107bdd"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/pipelines/[id]/board": {
+      "corpo": [
+        {
+          "nome": "janelaDoQuadroSchema",
+          "origem": "@/lib/kanban/paginacao-do-quadro",
+          "hash": "78c1c6e2d3657a7a"
         }
       ],
       "resposta": []

@@ -6194,6 +6194,7 @@
   "mensagens do celular são ignoradas pela IA.": "条手机消息会被 AI 忽略。",
   "Mensagens do celular a ignorar": "要忽略的手机消息",
   "Textos que o celular conectado manda sozinho, como o aviso de outro sistema ligado ao mesmo número, e que não devem calar a IA.": "已连接的手机自动发送、不应让 AI 静默的文本，例如绑定到同一号码的其他系统发出的通知。",
+  "Não foi possível atualizar as métricas da campanha.": "无法更新营销活动的指标。",
   "Não foi possível carregar a lista.": "无法加载列表。",
   "Confira os textos da lista.": "请检查列表中的文本。",
   "Lista atualizada.": "列表已更新。",

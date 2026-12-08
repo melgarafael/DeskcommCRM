@@ -70,6 +70,7 @@ export const followupGatilhoEtapaHandler: EventHandler = {
           `armados=${summary.pointers_armados} enrolled=${summary.enrolled} ` +
           `origem_obsoleta=${summary.skipped_stale_origin ?? 0} ja_vivo=${summary.skipped_existing} gate=${summary.pointers_barrados_pelo_gate} ` +
           `parado_no_assistido=${summary.parados_no_assistido ?? 0} sem_contato=${summary.sem_contato} ` +
+          `sem_canal=${summary.sem_canal ?? 0} ` +
           `planilha=${summary.vindos_de_planilha}`,
       };
     } catch (err) {

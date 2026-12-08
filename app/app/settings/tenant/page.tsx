@@ -92,8 +92,8 @@ export default async function TenantSettingsPage() {
             // do default implícito.
             country: row.country ?? "BR",
             timezone: row.timezone,
-            // `en-US` saiu da lista (nunca teve tradução). Uma linha antiga
-            // com ele cai no padrão em vez de quebrar a tela.
+            // Uma etiqueta regional antiga ou desconhecida cai no padrão
+            // servido em vez de quebrar a tela.
             locale: normalizarIdioma(row.locale),
             currency: moedaServidaOu(row.currency),
             media_retention_days: row.media_retention_days,

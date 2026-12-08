@@ -21,7 +21,7 @@ const PRIMEIRA_JANELA = { from: "2026-09-10T15:00:00.000Z", to: "2026-10-10T15:0
 const NOVA_JANELA = { from: "2026-09-10T16:00:00.000Z", to: "2026-10-10T16:00:00.000Z" };
 const ESCOLHIDA = { from: "2026-09-01T03:00:00.000Z", to: "2026-09-02T03:00:00.000Z" };
 
-const ROTAS_EXTRAS = ["atrito", "lost", "channels", "serie"];
+const ROTAS_EXTRAS = ["atrito", "lost", "channels", "contatos-novos", "serie"];
 
 function pedidos() {
   return vi.mocked(apiClient.get).mock.calls.map(([path]) => new URL(path, "http://localhost"));
@@ -47,6 +47,9 @@ function respostaVazia(janela?: JanelaIso) {
       regua: { abandono_horas: 72, default: 72 },
       total: 0,
       channels: [],
+      com_anuncio: 0,
+      sem_anuncio: 0,
+      anuncios: [],
       porMotivo: [],
       porCategoria: [],
       porEtapa: [],

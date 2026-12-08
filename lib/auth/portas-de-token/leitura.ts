@@ -27,16 +27,19 @@ export const MODELOS_DA_LEITURA: readonly ModeloDePorta[] = [
   // metrics, reports (R3, tarefa 1 e conversão dos GET de análise). Quem autentica
   // é a própria rota, por `resolveAuthDual` (a organização sai da linha do token).
   // Escopo `mcp:read` nos GET e `mcp:write` no PATCH de `metrics/atrito`. Papel da
-  // sessão: agent em `attendants`, `serie`, `atrito` GET, `channels`, `funil` e
-  // `metas` GET; manager em `lost` e no PATCH de `atrito`; viewer em `reports/*`. Papel
+  // sessão: agent em `attendants`, `serie`, `atrito` GET, `channels`,
+  // `contatos-novos`, `funil` e `metas` GET; manager em `lost` e no PATCH de
+  // `atrito`; viewer em `reports/*`. Papel
   // do TOKEN: igual ao da sessão, exceto `attendants`, `serie`, `atrito` GET,
-  // `channels`, `funil`, `metas` e `reports/activities`, que exigem `manager`
+  // `channels`, `contatos-novos`, `funil`, `metas` e `reports/activities`, que
+  // exigem `manager`
   // (`tokenRole`): o token lê a
   // organização inteira, e na sessão um agent só vê as conversas dele. Nenhuma
   // tool MCP faz estas ações, então não há `tokenRole` por causa de tool.
   "/api/v1/metrics/atrito",
   "/api/v1/metrics/attendants",
   "/api/v1/metrics/channels",
+  "/api/v1/metrics/contatos-novos",
   "/api/v1/metrics/funil",
   "/api/v1/metrics/lost",
   "/api/v1/metrics/metas",

@@ -51,15 +51,56 @@ export interface CanalParaAvaliar {
   archived_at: string | null;
   last_status_change_at: string | null;
   metadata: Record<string, unknown> | null;
+  /**
+   * Quem atende o canal hoje (#4909, saída 2). `null`/ausente = o cron não leu
+   * (ou a leitura falhou) e vale a régua de antes, com o texto de antes: o
+   * motivo novo é ADITIVO, nunca um alarme que aparece por falta de dado.
+   */
+  atendimento?: AtendimentoDoCanal | null;
+}
+
+/**
+ * O que o canal tem para responder — o agente publicado e o roteador.
+ *
+ * A régua de antes olhava só o gate e as listas de testadores. Num canal sem
+ * agente publicado no ar (e sem roteador) isso virava uma orientação que não
+ * resolve: "autorize os números de teste" não faz a IA responder quando não há
+ * quem responda. Este estado entra na decisão só para NOMEAR o bloqueio.
+ */
+export interface AtendimentoDoCanal {
+  /**
+   * O agente publicado que aponta para o canal: `no_ar`, `parado` (pausado,
+   * arquivado ou sem a versão publicada apontada) — ou `null` quando nenhum.
+   * Quem decide é `estadoDoAgente` (`lib/ai/agents/no-ar.ts`), a mesma régua do
+   * turno.
+   */
+  agente: "no_ar" | "parado" | null;
+  /** O roteador do canal: `null` = não existe; `false` = existe INATIVO. */
+  roteadorAtivo: boolean | null;
 }
 
 export type DesfechoDoCanal =
   /** Ligado, em modo de teste, sem número e assim há dias: o aviso é devido. */
-  | { acao: "avisar"; diasMudo: number }
+  | { acao: "avisar"; motivo: MotivoDoAviso; diasMudo: number }
   /** Não é (ou deixou de ser) o caso: aviso aberto deste canal se resolve. */
   | { acao: "resolver"; motivo: MotivoDaResolucao }
   /** Ainda é cedo — ou o canal nem está de pé. Não avisa nem resolve. */
   | { acao: "aguardar" };
+
+/**
+ * Por que o canal está mudo — nomeado, para o texto poder dizer QUAL é o
+ * bloqueio. Um booleano aqui obrigava a escolher uma frase só, e a frase
+ * escolhida mandava o operador para o clique errado (#4909).
+ */
+export type MotivoDoAviso =
+  /** O caso de sempre: modo de teste sem testador — e há quem responda. */
+  | "sem_testador_autorizado"
+  /** Nenhum agente publicado aponta para o canal, e não há roteador. */
+  | "sem_agente_no_canal"
+  /** Há agente publicado no canal, mas ele está pausado. */
+  | "agente_pausado"
+  /** Há roteador no canal e ele está inativo — e nenhum agente responde. */
+  | "roteador_inativo";
 
 /**
  * Por que o aviso deixou de valer. O motivo entra no registro da resolução: sem
@@ -94,6 +135,27 @@ export function emModoDeTeste(metadata: Record<string, unknown> | null): boolean
 }
 
 /**
+ * QUAL bloqueio o canal tem hoje — `sem_testador_autorizado` quando não há
+ * bloqueio novo (ou quando o cron não leu o atendimento).
+ *
+ * A ordem segue a distância da causa: roteador ativo cobre o canal mesmo com o
+ * agente do canal pausado ou sem agente publicado nele — ele escolhe entre os
+ * membros, e a pausa que cala o turno é a do agente ESCOLHIDO (`inbound-turn.ts`
+ * sai no `pausedAt` do agente resolvido), não a do agente da sessão. Sem
+ * roteador ativo, agente pausado é o que PARA o turno; sem agente e sem
+ * roteador, o canal não tem quem responda. Só então o bloqueio é a lista de
+ * testadores — o caso de sempre.
+ */
+export function motivoDoAviso(atendimento?: AtendimentoDoCanal | null): MotivoDoAviso {
+  if (atendimento == null) return "sem_testador_autorizado";
+  if (atendimento.agente === "no_ar") return "sem_testador_autorizado";
+  if (atendimento.roteadorAtivo === true) return "sem_testador_autorizado";
+  if (atendimento.agente === "parado") return "agente_pausado";
+  if (atendimento.roteadorAtivo === false) return "roteador_inativo";
+  return "sem_agente_no_canal";
+}
+
+/**
  * A decisão, para UM canal, num instante.
  *
  * Canal que não está `WORKING` não entra em nenhuma das duas pontas: parado ele
@@ -118,5 +180,7 @@ export function avaliarCanal(canal: CanalParaAvaliar, agora: Date): DesfechoDoCa
   if (Number.isNaN(inicio)) return { acao: "aguardar" };
 
   const diasMudo = Math.floor((agora.getTime() - inicio) / 86_400_000);
-  return diasMudo >= DIAS_ATE_AVISAR ? { acao: "avisar", diasMudo } : { acao: "aguardar" };
+  return diasMudo >= DIAS_ATE_AVISAR
+    ? { acao: "avisar", motivo: motivoDoAviso(canal.atendimento), diasMudo }
+    : { acao: "aguardar" };
 }
