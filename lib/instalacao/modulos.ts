@@ -107,6 +107,7 @@ export const MODULOS_OPCIONAIS = [
   // O `amigo` é módulo de TABELA — entra na lista geral, nunca na de flag.
   "agencias",
   "catalogo_por_feed",
+  "yampi",
   "amigo",
 ] as const;
 export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];
@@ -145,6 +146,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "menu_de_atendimento",
   "agencias",
   "catalogo_por_feed",
+  "yampi",
 ] as const satisfies readonly ModuloOpcional[];
 
 /**
@@ -183,6 +185,7 @@ export const MODULOS_POR_EMPRESA = [
   "cold_call",
   "catalogo_por_feed",
   "canal_webchat",
+  "yampi",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 
@@ -297,6 +300,7 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // rota responde 404, a seção some da tela de Produtos e o cron não lê nenhuma
   // fonte — nem a de quem configurou antes de desligar (`sincronizarFontes`).
   catalogo_por_feed: "MODULO_CATALOGO_POR_FEED",
+  yampi: "MODULO_YAMPI",
 };
 
 const LIGADO = "ligado";

@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Trash } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
-import { useCapacidadesLigadas } from "@/hooks/auth/AuthProvider";
+import { useCapacidadesLigadas, useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { usePipelineStages, usePipelines, useWebhookSources } from "@/hooks/webhooks/useWebhookSources";
 import { acoesQueFechamLaco, MENSAGEM_DO_LACO_DE_LEAD, TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
@@ -104,6 +104,7 @@ export function PainelDoGatilho({
 }) {
   const t = useT();
   const capacidadesLigadas = useCapacidadesLigadas();
+  const modulosLigados = useModulosLigados();
   const { data: funisRes } = usePipelines();
   const { data: fontesRes } = useWebhookSources();
   const funis = funisRes?.data ?? [];
@@ -124,7 +125,7 @@ export function PainelDoGatilho({
             <SelectValue placeholder={t("Escolha o gatilho")} />
           </SelectTrigger>
           <SelectContent>
-            {TRIGGER_EVENTS.filter((ev) => gatilhoOferecido(ev, capacidadesLigadas, evento)).map((ev) => (
+            {TRIGGER_EVENTS.filter((ev) => gatilhoOferecido(ev, capacidadesLigadas, evento, modulosLigados)).map((ev) => (
               <SelectItem key={ev} value={ev}>
                 {t(TRIGGER_LABELS[ev])}
               </SelectItem>

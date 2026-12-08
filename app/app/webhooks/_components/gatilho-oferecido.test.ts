@@ -29,8 +29,23 @@ describe("gatilhoOferecido", () => {
     expect(gatilhoOferecido("voice_call.missed", [], "voice_call.missed")).toBe(true);
   });
 
-  it("os gatilhos sem capacidade aparecem para todo mundo", () => {
-    const outros = TRIGGER_EVENTS.filter((ev) => ev !== "voice_call.missed");
+  it("sem módulo yampi, os gatilhos de checkout não aparecem; com módulo yampi, aparecem", () => {
+    expect(gatilhoOferecido("order.created", [], undefined, [])).toBe(false);
+    expect(gatilhoOferecido("cart.abandoned", [], undefined, [])).toBe(false);
+    expect(gatilhoOferecido("order.created", [], undefined, ["yampi"])).toBe(true);
+    expect(gatilhoOferecido("cart.abandoned", [], "cart.abandoned", [])).toBe(true);
+  });
+
+  it("os gatilhos sem capacidade nem módulo aparecem para todo mundo", () => {
+    const gated = new Set([
+      "voice_call.missed",
+      "order.created",
+      "order.paid",
+      "order.payment_refused",
+      "order.tracking_updated",
+      "cart.abandoned",
+    ]);
+    const outros = TRIGGER_EVENTS.filter((ev) => !gated.has(ev));
     expect(outros.length).toBeGreaterThan(0);
     for (const ev of outros) expect(gatilhoOferecido(ev, [])).toBe(true);
   });

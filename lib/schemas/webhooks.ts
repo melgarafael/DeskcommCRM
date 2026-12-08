@@ -129,6 +129,14 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // ele que a ação de WhatsApp precisa no contexto do motor; o telefone e o
   // `call_id` viajam no payload.
   "voice_call.missed": "contact",
+  // Eventos de e-commerce/checkout (Yampi, Nuvemshop, etc.) com entidade `contact`
+  // para hidratar `context.contact` e `context.lead` no motor de automação:
+  // permitem recuperar PIX pendente, abandonar carrinho e avisar etapa/rastreio no WhatsApp.
+  "order.created": "contact",
+  "order.paid": "contact",
+  "order.payment_refused": "contact",
+  "order.tracking_updated": "contact",
+  "cart.abandoned": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
