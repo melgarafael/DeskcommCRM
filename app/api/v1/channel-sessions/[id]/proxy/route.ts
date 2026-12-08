@@ -24,6 +24,7 @@ import {
   lerProxyDoCanalConfigurado,
   salvarProxyDoCanal,
 } from "@/lib/channels/proxy-configurado";
+import { lerSaidaDoCanal } from "@/lib/channels/saida-pelo-proxy";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -46,9 +47,14 @@ export async function GET(req: NextRequest, { params }: Context): Promise<Respon
   if (!auth.ok) return auth.response;
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "Canal inválido.", 422, { requestId });
-  const estado = await lerProxyDoCanalConfigurado(createAdminClient(), auth.org.orgId, id);
+  const db = createAdminClient();
+  const estado = await lerProxyDoCanalConfigurado(db, auth.org.orgId, id);
   if (!estado) return fail("not_found", "Canal não encontrado.", 404, { requestId });
-  return ok(estado, { requestId });
+  // #4916 F5: a última saída MEDIDA (IP + cidade) e só ela — ler o metadata de
+  // novo, aqui, em vez de mexer na régua do #5829. Nenhum serviço de
+  // geolocalização é chamado nesta leitura.
+  const saida = await lerSaidaDoCanal(db, auth.org.orgId, id);
+  return ok({ ...estado, saida }, { requestId });
 }
 
 export async function PATCH(req: NextRequest, { params }: Context): Promise<Response> {

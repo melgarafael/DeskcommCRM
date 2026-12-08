@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 
 interface ProxyNaTela {
   endereco: string;
@@ -18,13 +19,50 @@ interface ProxyNaTela {
   tem_senha: boolean;
 }
 
+/** A última saída MEDIDA (#4916, F5): IP, cidade e quando. Lida, nunca calculada aqui. */
+interface SaidaNaTela {
+  ip: string;
+  cidade: string | null;
+  uf: string | null;
+  pais: string | null;
+  em: string;
+}
+
 interface EstadoDoProxy {
   proprio: ProxyNaTela | null;
   padrao_da_empresa: ProxyNaTela | null;
   efetivo: ProxyNaTela | null;
   origem: "numero" | "empresa" | null;
+  /** `null` = este número ainda não teve a saída medida. */
+  saida?: SaidaNaTela | null;
   aplicado?: boolean;
   motivo?: "working_sem_confirmacao" | "transporte_indisponivel" | "sessao_nao_aplicou" | null;
+}
+
+/**
+ * O motivo que a rota devolve vira uma frase — uma por ramo, com o literal
+ * dentro de `t()`. A chave montada em runtime (ou sobre variável) sairia sempre
+ * em português: o guarda de i18n reprova, e com razão.
+ */
+function mensagemDoMotivo(motivo: string | null, t: (texto: string) => string): string | null {
+  switch (motivo) {
+    case "sem_proxy":
+      return t("Este número não tem proxy de saída configurado, nem próprio nem padrão da empresa.");
+    case "esquema_nao_testavel":
+      return t("Só é possível testar proxy http ou https.");
+    case "identidade_indisponivel":
+      return t("Não foi possível medir a saída: a instalação não alcançou o serviço de eco de IP.");
+    case "proxy_indisponivel":
+      return t("O proxy não respondeu.");
+    case "proxy_recusou":
+      return t("O proxy recusou a credencial.");
+    case "resposta_invalida":
+      return t("O proxy respondeu algo que não é um endereço de saída.");
+    case "nao_passou_pelo_proxy":
+      return t("O tráfego não saiu pelo proxy: o IP observado é o desta instalação.");
+    default:
+      return null;
+  }
 }
 
 /**
@@ -45,6 +83,7 @@ export function ProxyDoNumero({ channelId, status }: { channelId: string; status
   const [senha, setSenha] = useState("");
   const [confirmar, setConfirmar] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [medindo, setMedindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["channel-proxy", channelId],
@@ -105,6 +144,32 @@ export function ProxyDoNumero({ channelId, status }: { channelId: string; status
       ? t("Sem proxy próprio: este número usa o padrão da empresa.")
       : t("Sem proxy configurado: este número sai pelo IP público desta instalação.");
 
+  /**
+   * Mede a saída de verdade (#4916, F3): o servidor faz a chamada de identidade
+   * direto e pelo proxy e reprova quando as duas dão o mesmo IP. A tela não
+   * decide nada — mostra o que voltou, ou o motivo exato da recusa.
+   */
+  async function testar() {
+    setMedindo(true);
+    setErro(null);
+    try {
+      await apiClient.post(`/api/v1/channel-sessions/${channelId}/proxy/teste`, {});
+      await query.refetch();
+      toast.success(t("Saída medida pelo proxy."));
+    } catch (e) {
+      const motivo = e instanceof ApiError && typeof e.details?.motivo === "string" ? e.details.motivo : null;
+      const frase = mensagemDoMotivo(motivo, t);
+      setErro(frase ?? (e instanceof Error ? e.message : t("A verificação da saída não foi concluída.")));
+    } finally {
+      setMedindo(false);
+    }
+  }
+
+  const saida = estado?.saida ?? null;
+  const rotuloDaSaida = saida
+    ? `${t("Saída medida:")} ${saida.ip} · ${saida.cidade ?? t("cidade não identificada")}${saida.uf ? `/${saida.uf}` : ""}${saida.em ? ` · ${new Date(saida.em).toLocaleString()}` : ""}`
+    : t("Saída ainda não medida. Use \"Testar proxy\".");
+
   return (
     <details className="rounded-md border p-2 text-xs">
       <summary className="cursor-pointer font-normal">{t("Proxy de saída")}</summary>
@@ -112,6 +177,11 @@ export function ProxyDoNumero({ channelId, status }: { channelId: string; status
       {estado?.efetivo && (
         <p className="mt-1 text-[11px] text-muted-foreground">
           {`${estado.efetivo.endereco}${estado.efetivo.usuario ? ` (${estado.efetivo.usuario})` : ""}${estado.efetivo.tem_senha ? ` · ${t("senha guardada")}` : ""}`}
+        </p>
+      )}
+      {estado?.efetivo && (
+        <p className="mt-1 text-[11px] text-muted-foreground" data-testid={`saida-do-proxy-${channelId}`}>
+          {rotuloDaSaida}
         </p>
       )}
       {query.isError && <p role="alert" className="mt-2 text-[11px] text-destructive">{t("Não foi possível ler o proxy deste número.")}</p>}
@@ -156,6 +226,11 @@ export function ProxyDoNumero({ channelId, status }: { channelId: string; status
           {estado?.proprio && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void remover()}>
               {t("Remover proxy próprio")}
+            </Button>
+          )}
+          {estado?.efetivo && (
+            <Button variant="outline" size="sm" disabled={medindo} onClick={() => void testar()}>
+              {medindo ? t("Testando…") : t("Testar proxy")}
             </Button>
           )}
         </div>
