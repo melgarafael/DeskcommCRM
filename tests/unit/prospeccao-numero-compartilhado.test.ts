@@ -140,7 +140,7 @@ function banco(linhas: LinhaOcupante[] = []) {
     if (sql.includes("from channel_sessions")) return [{ provider: "waha", status: "WORKING" }];
     if (sql.includes("from crm_stages")) return [{ id: ETAPA }, { id: ETAPA_QUALIFICADA }];
     if (sql.includes("from organizations")) return [{ timezone: "America/Sao_Paulo" }];
-    if (sql.startsWith("select id,name,config from prospecting_campaigns")) {
+    if (sql.startsWith("select id,name,status,config from prospecting_campaigns")) {
       consultas.push({ sql, params });
       const [org, canal, propria] = params as string[];
       return linhas.filter(
@@ -329,7 +329,11 @@ describe("start com o número compartilhado (#4830, saída 2)", () => {
     const { pool, updates } = banco([ocupante(VIZINHA, "Clínicas da manhã", MANHA)]);
     await expect(
       activateCampaign(pool, {} as SupabaseClient, ORG, CAMPANHA, config(TARDE)),
-    ).resolves.toEqual({ started: true, aguardando_janela: true });
+    ).resolves.toEqual({
+      started: true,
+      aguardando_janela: true,
+      motivo: MOTIVO_DA_ESPERA_PELO_NUMERO,
+    });
 
     const doQuadro = updates.find((u) => u.sql.includes("status="));
     expect(doQuadro).toBeDefined();
@@ -347,6 +351,40 @@ describe("start com o número compartilhado (#4830, saída 2)", () => {
     const { pool, updates } = banco([ocupante(VIZINHA, "Clínicas da manhã", MANHA)]);
     await activateCampaign(pool, {} as SupabaseClient, ORG, CAMPANHA, config(MADRUGADA));
     const doQuadro = updates.find((u) => u.sql.includes("status="));
+    expect(doQuadro!.params[4]).toBe(MOTIVO_DA_PAUSA_PELA_JANELA);
+  });
+
+  it("(a) a da manhã já pausada pela janela e a da tarde no horário dela: entra andando, sem dizer que o número está em uso", async () => {
+    const { pool, updates } = banco([
+      ocupante(VIZINHA, "Clínicas da manhã", MANHA, {
+        status: "paused",
+        pausada_pela_janela: true,
+      }),
+    ]);
+    await expect(
+      activateCampaign(pool, {} as SupabaseClient, ORG, CAMPANHA, config(TARDE)),
+    ).resolves.toEqual({ started: true });
+    const doQuadro = updates.find((u) => u.sql.includes("status="));
+    expect(doQuadro!.sql).toMatch(/status='running'/);
+    expect(doQuadro!.params).not.toContain(MOTIVO_DA_ESPERA_PELO_NUMERO);
+  });
+
+  it("(a) a da manhã pausada e a da tarde FORA do horário dela: espera, com o motivo do horário", async () => {
+    const { pool, updates } = banco([
+      ocupante(VIZINHA, "Clínicas da manhã", MANHA, {
+        status: "paused",
+        pausada_pela_janela: true,
+      }),
+    ]);
+    await expect(
+      activateCampaign(pool, {} as SupabaseClient, ORG, CAMPANHA, config(MADRUGADA)),
+    ).resolves.toEqual({
+      started: true,
+      aguardando_janela: true,
+      motivo: MOTIVO_DA_PAUSA_PELA_JANELA,
+    });
+    const doQuadro = updates.find((u) => u.sql.includes("status="));
+    expect(doQuadro!.sql).toMatch(/status='paused'/);
     expect(doQuadro!.params[4]).toBe(MOTIVO_DA_PAUSA_PELA_JANELA);
   });
 

@@ -1516,6 +1516,13 @@ export async function activateCampaign(
     ).rows;
     exigirAprovacaoAntesDoPrimeiroContato(candidates, config);
     await enfileirarCandidatos(db, admin, org, c, config, candidates);
+    // O motivo do cartão volta também na resposta: o aviso da tela é o mesmo
+    // texto, e não pode prometer "primeira abordagem em um minuto" a quem entrou
+    // pausada.
+    const motivo =
+      decisao.estado === "aguarda_a_janela"
+        ? await motivoDaEntradaNaEspera(db, org, janelaDa(config))
+        : null;
     try {
       if (decisao.estado === "aguarda_a_janela") {
         // ENTRA NA ESPERA (#4830, saída 2): o número é da campanha da vez até a
@@ -1524,13 +1531,7 @@ export async function activateCampaign(
         // o motivo no cartão diz por que ela não está enviando agora.
         await db.query(
           "update prospecting_campaigns set config=$3,channel_session_id=$4,status='paused',pausada_pela_janela=true,error=$5,channel_down_since=null,next_send_at=now()+interval '1 minute',updated_at=now() where organization_id=$1 and id=$2",
-          [
-            org,
-            id,
-            config,
-            config.channel_session_id,
-            await motivoDaEntradaNaEspera(db, org, janelaDa(config)),
-          ],
+          [org, id, config, config.channel_session_id, motivo],
         );
       } else
         await db.query(
@@ -1549,13 +1550,11 @@ export async function activateCampaign(
       }
       throw error;
     }
-    // `aguardando_janela` é o único acréscimo no retorno: a campanha INICIOU
-    // (config gravada, empresas enfileiradas), mas quem envia agora é a outra do
-    // número — e o cartão dela já mostra por quê. O caminho de sempre continua
+    // `aguardando_janela` e `motivo` são os únicos acréscimos no retorno: a
+    // campanha INICIOU (config gravada, empresas enfileiradas), mas ainda não
+    // envia — e `motivo` é o mesmo texto do cartão. O caminho de sempre continua
     // devolvendo exatamente `{ started: true }`.
-    return decisao.estado === "aguarda_a_janela"
-      ? { started: true, aguardando_janela: true }
-      : { started: true };
+    return motivo === null ? { started: true } : { started: true, aguardando_janela: true, motivo };
   });
 }
 

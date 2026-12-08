@@ -278,13 +278,35 @@ export async function decidirEntradaNoCanal(
 ): Promise<DecisaoDoNumero> {
   // Sem número não há o que comparar — mesmo motivo de `assertCanalLivre`.
   if (!channelSessionId) return { estado: "livre", ocupante: null };
-  const { rows } = await db.query<{ id: string; name: string; config: unknown }>(
-    "select id,name,config from prospecting_campaigns where organization_id=$1 and channel_session_id=$2 and id<>$3 and coalesce(config->>'arquivada_em','')='' and (status='running' or (status='paused' and pausada_pela_janela)) order by created_at,id",
+  const { rows } = await db.query<{ id: string; name: string; status: string; config: unknown }>(
+    "select id,name,status,config from prospecting_campaigns where organization_id=$1 and channel_session_id=$2 and id<>$3 and coalesce(config->>'arquivada_em','')='' and (status='running' or (status='paused' and pausada_pela_janela)) order by created_at,id",
     [org, channelSessionId, campaignId],
   );
-  return decidirCampanhasNoMesmoNumero(
+  const decisao = decidirCampanhasNoMesmoNumero(
     janelaDaEntrante,
     rows.map((linha) => ({ id: linha.id, name: linha.name, janela: janelaDa(linha.config) })),
+  );
+  // NINGUÉM ENVIANDO E A JANELA DELA ABERTA: a vez já é dela. As que estão no
+  // número só esperam a própria janela, e janelas que não se cruzam garantem que
+  // nenhuma delas abre agora. Entrar pausada aqui gravaria no cartão "o número
+  // está com outra campanha em andamento" sem ninguém em andamento — e o tick
+  // seguinte a retomaria de qualquer jeito. Entra pelo caminho livre: quando a
+  // janela fechar, `pausarCampanhasForaDaJanela` a pausa, como faz com qualquer
+  // campanha sozinha no número.
+  if (
+    decisao.estado === "aguarda_a_janela" &&
+    janelaDaEntrante &&
+    !rows.some((linha) => linha.status === "running") &&
+    janelaDaCampanhaAberta(new Date(), janelaDaEntrante, await fusoDaOrganizacao(db, org))
+  )
+    return { estado: "livre", ocupante: null };
+  return decisao;
+}
+
+async function fusoDaOrganizacao(db: pg.PoolClient, org: string): Promise<string> {
+  return fusoUtilizavel(
+    (await db.query<{ timezone: string | null }>("select timezone from organizations where id=$1", [org]))
+      .rows[0]?.timezone ?? null,
   );
 }
 
@@ -302,11 +324,7 @@ export async function motivoDaEntradaNaEspera(
   janela: JanelaDaCampanha | null,
 ): Promise<string> {
   if (!janela) return MOTIVO_DA_ESPERA_PELO_NUMERO;
-  const fuso = fusoUtilizavel(
-    (await db.query<{ timezone: string | null }>("select timezone from organizations where id=$1", [org]))
-      .rows[0]?.timezone ?? null,
-  );
-  return janelaDaCampanhaAberta(new Date(), janela, fuso)
+  return janelaDaCampanhaAberta(new Date(), janela, await fusoDaOrganizacao(db, org))
     ? MOTIVO_DA_ESPERA_PELO_NUMERO
     : MOTIVO_DA_PAUSA_PELA_JANELA;
 }
