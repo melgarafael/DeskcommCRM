@@ -98196,13 +98196,19 @@ notify pgrst, 'reload schema';
 -- `webhook_events_log_provider_check` e `conversations_channel_check`) e as
 -- colunas foram somados nos blocos ÚNICOS de cada constraint, lá em cima, e a
 -- `fn_upsert_wa_conversation` nova está antes da VARREDURA anon; este bloco só
--- acrescenta o índice e os comentários. Não cria função, então pode ficar
+-- acrescenta os índices e os comentários. Não cria função, então pode ficar
 -- depois da VARREDURA anon. Os `comment on` vão guiados por `to_regclass`:
 -- um clone cujo `channel_sessions` não exista não pode derrubar a atualização
 -- inteira por causa de um comentário.
 create unique index if not exists channel_sessions_twilio_phone_number_sid_ativo_unique
   on public.channel_sessions (twilio_phone_number_sid)
   where archived_at is null and twilio_phone_number_sid is not null;
+
+-- Uma conexão de SMS ATIVA por organização, como o chat do site. Sem isto, dois
+-- POST simultâneos passam pela leitura da rota e gravam duas linhas ativas.
+create unique index if not exists channel_sessions_twilio_org_ativa_unique
+  on public.channel_sessions (organization_id)
+  where provider = 'twilio' and archived_at is null;
 
 do $canal_de_sms$
 begin
@@ -98213,6 +98219,8 @@ begin
       'Id da conta de SMS no fornecedor (AC…). Não é segredo; confere que o webhook é desta conta.';
     comment on index public.channel_sessions_twilio_phone_number_sid_ativo_unique is
       'Um número de SMS é UMA conexão ativa (#4415): duas disputariam o webhook do número e misturariam as caixas de entrada.';
+    comment on index public.channel_sessions_twilio_org_ativa_unique is
+      'Uma conexão de SMS ativa por organização (#4415): a tela e a rota tratam a conexão como única.';
   end if;
 end
 $canal_de_sms$;

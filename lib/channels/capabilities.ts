@@ -295,11 +295,12 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
   // protegeriam nada. Horário comercial e fuso continuam armados (invariante 3:
   // cortesia não é anti-ban).
   //
-  // `costPerMessage: true` descreve o fornecedor: cada parte de 160
-  // caracteres (70 com emoji) é cobrada, nas duas direções. Nesta fatia o CRM
-  // NÃO mede isso: nenhuma mensagem grava em quantas partes saiu nem quanto
-  // custou. `partesDoSms` (`lib/channels/sms/twilio.ts`) faz a conta e fica
-  // para a fatia que registrar o custo.
+  // `costPerMessage: false` até existir medição. O fornecedor cobra cada parte
+  // de 160 caracteres (70 com emoji), nas duas direções, mas nesta fatia o CRM
+  // não grava em quantas partes uma mensagem saiu nem quanto custou, e a matriz
+  // não promete o que ninguém mede. A conta de partes já existe e tem teste
+  // (`partesDoSms`, `lib/channels/sms/twilio.ts`); a fatia que gravar o custo
+  // passa a chamá-la no envio e liga a flag.
   twilio: {
     freeformOutsideWindow: true,
     requiresTemplates: false,
@@ -311,7 +312,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // sintetizar um áudio que o adapter recusaria (o mesmo caso do Telegram).
     voiceNote: "none",
     groups: "none",
-    costPerMessage: true,
+    costPerMessage: false,
     alteraMensagemEnviada: false,
     podeReagir: false,
     transmissao: false,

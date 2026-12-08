@@ -85,7 +85,7 @@ describe("adapter do SMS", () => {
   it("está registrado e é canal por telefone", () => {
     expect(adapter.provider).toBe("twilio");
     expect((PROVIDERS_DE_TELEFONE as readonly string[]).includes("twilio")).toBe(true);
-    expect(capabilitiesOf("twilio").costPerMessage).toBe(true);
+    expect(capabilitiesOf("twilio").costPerMessage).toBe(false);
     expect(capabilitiesOf("twilio").freeformOutsideWindow).toBe(true);
     expect(channelBrand({ provider: "twilio" })).toBe("sms");
     expect(resolveSessionRef({ provider: "twilio", twilio_phone_number_sid: NUMERO_ID })).toBe(NUMERO_ID);
@@ -126,6 +126,19 @@ describe("adapter do SMS", () => {
   it("pedido de desacelerar sai com o código que o chamador reenvia", async () => {
     responder(429, { code: 20429, message: "Too Many Requests" });
     await expect(adapter.send(ENVELOPE)).rejects.toThrow(/^twilio_throttled:/);
+  });
+
+  it("conexão incompleta (sem chave, conta ou origem fora do formato) fica na fila, sem chamar o fornecedor", async () => {
+    const f = responder(201, { sid: "x" });
+    for (const quebrada of [
+      { ...CONEXAO, authToken: "" },
+      { ...CONEXAO, accountSid: "../../x" },
+      { ...CONEXAO, numero: "4155550199" },
+    ]) {
+      conexaoDeSms.mockResolvedValue(quebrada);
+      await expect(adapter.send(ENVELOPE)).rejects.toThrow(/^twilio_not_configured:/);
+    }
+    expect(f).not.toHaveBeenCalled();
   });
 
   it("chave recusada vira notConfigured (reconectar), não falha da mensagem", async () => {

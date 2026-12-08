@@ -114,13 +114,21 @@ export async function enviarSms(
   input: { de: string; para: string; texto: string; avisoDeStatusUrl?: string | null },
   fetchImpl: typeof fetch = fetch,
 ): Promise<SmsEnviado> {
-  if (!ACCOUNT_SID.test(creds.accountSid)) throw new Error("sms_account_invalid: identificador da conta fora do formato.");
-  if (!creds.authToken) throw new Error("sms_not_configured: conta de SMS sem chave de acesso.");
-  if (!numeroE164Valido(input.de)) throw new Error("sms_from_invalid: número de origem fora do formato internacional.");
+  // Conta, chave e origem fora do lugar são problema da CONEXÃO, não da
+  // mensagem: saem como `credencial`, que o adapter traduz em `notConfigured`
+  // (a mensagem fica na fila até reconectar). Um `Error` cru aqui cairia em
+  // `unknownError` e marcaria a mensagem como falha.
+  if (!ACCOUNT_SID.test(creds.accountSid)) {
+    throw new SmsRecusado("credencial", null, 0, "sms_account_invalid: identificador da conta fora do formato");
+  }
+  if (!creds.authToken) throw new SmsRecusado("credencial", null, 0, "sms_not_configured: conta de SMS sem chave de acesso");
+  if (!numeroE164Valido(input.de)) {
+    throw new SmsRecusado("credencial", null, 0, "sms_from_invalid: número de origem fora do formato internacional");
+  }
   if (!numeroE164Valido(input.para)) {
     throw new SmsRecusado("destino_invalido", null, 0, "número de destino fora do formato internacional");
   }
-  if (input.texto.trim().length === 0) throw new Error("sms_empty_body: mensagem de texto sem corpo.");
+  if (input.texto.trim().length === 0) throw new SmsRecusado("outro", null, 0, "sms_empty_body: mensagem de texto sem corpo");
 
   const form = new URLSearchParams({ From: input.de, To: input.para, Body: input.texto });
   // O aviso de status vai para a mesma URL do recebimento (mesma assinatura).

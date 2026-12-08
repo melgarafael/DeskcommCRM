@@ -1,7 +1,8 @@
 /**
  * Canal de SMS (#4415) — a linha de `channel_sessions` da conexão.
  *
- * Uma conexão de SMS por organização nesta fatia, como o canal parceiro:
+ * Uma conexão de SMS ATIVA por organização nesta fatia, garantida pelo índice
+ * `channel_sessions_twilio_org_ativa_unique` (migration 9634), como no chat do site:
  * conectar de novo (outro número, chave trocada) reaproveita a mesma linha,
  * reativando-a se estava arquivada. A chave da conta vai para
  * `webhook_secret_encrypted` (ver `./credentials.ts`).
@@ -57,6 +58,15 @@ export async function acharSessaoDeSms(admin: SupabaseClient, organizationId: st
   return paraSessao((data as Record<string, unknown>[] | null)?.[0] ?? null);
 }
 
+/**
+ * O nome que o Postgres põe na mensagem do `23505`
+ * (`duplicate key value violates unique constraint "<nome>"`). A rota usa o
+ * nome para dizer à pessoa QUAL vínculo já existe; o texto cru nunca vai à tela.
+ */
+export function restricaoQueRecusou(mensagem: string | null | undefined): string | null {
+  return mensagem?.match(/unique constraint "([^"]+)"/)?.[1] ?? null;
+}
+
 export async function salvarSessaoDeSms(
   admin: SupabaseClient,
   input: {
@@ -72,8 +82,10 @@ export async function salvarSessaoDeSms(
   },
 ): Promise<{
   error: string | null;
-  /** Código do Postgres quando há (`23505`: o número já tem uma conexão ativa, aqui ou noutra organização). */
+  /** Código do Postgres quando há (`23505`: algum índice único recusou). */
   codigo: string | null;
+  /** Com `23505`, o nome do índice ou da constraint que recusou (ver `restricaoQueRecusou`). */
+  restricao: string | null;
   channelSessionId: string | null;
   webhookPathToken: string | null;
 }> {
@@ -106,6 +118,7 @@ export async function salvarSessaoDeSms(
     return {
       error: r.error?.message ?? null,
       codigo: r.error?.code ?? null,
+      restricao: restricaoQueRecusou(r.error?.message),
       channelSessionId: input.existente.id,
       webhookPathToken: input.existente.webhookPathToken,
     };
@@ -122,6 +135,7 @@ export async function salvarSessaoDeSms(
   return {
     error: error?.message ?? null,
     codigo: error?.code ?? null,
+    restricao: restricaoQueRecusou(error?.message),
     channelSessionId: row?.id ?? null,
     webhookPathToken: row?.webhook_path_token ?? null,
   };

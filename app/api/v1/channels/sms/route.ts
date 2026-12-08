@@ -155,17 +155,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (salvo.error) {
     const limite = traduzirLimiteDoPlano(salvo.error, authz.user.idioma);
     if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
-    // O índice único "um número, uma conexão ativa" (ou o de uma conexão de
-    // SMS por organização): o mesmo número já está conectado noutra
-    // organização, ou um segundo clique gravou primeiro. O texto do Postgres
-    // não vai para a tela.
+    // Um índice único recusou. O texto do Postgres não vai para a tela; o nome
+    // da restrição diz qual vínculo já existe:
+    // - o telefone já está noutro canal ATIVO desta organização (o WhatsApp,
+    //   por exemplo): pela decisão de 17/11, um número vale para um canal só;
+    // - senão, o número já tem conexão de SMS ativa noutra organização, ou um
+    //   segundo clique gravou primeiro (índice do número ou o de uma conexão
+    //   de SMS ativa por organização).
     if (salvo.codigo === "23505") {
-      return fail(
-        "conflict",
-        t("Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro."),
-        409,
-        { requestId },
-      );
+      const mensagem =
+        salvo.restricao === "channel_sessions_phone_per_org_unique"
+          ? t("Este número já está conectado em outro canal desta empresa, como o WhatsApp. Desconecte o número lá antes de conectá-lo por SMS.")
+          : t("Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro.");
+      return fail("conflict", mensagem, 409, { requestId });
     }
     logger.error("[sms] a conexão não foi gravada", {
       organization_id: orgId,

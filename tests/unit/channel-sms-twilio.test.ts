@@ -140,6 +140,11 @@ describe("envio de SMS", () => {
     await expect(enviarSms(CREDS, { de: "+14155550199", para: "+14155550100", texto: "   " }, f)).rejects.toThrow(
       "sms_empty_body",
     );
+    const semChave = await enviarSms({ ...CREDS, authToken: "" }, { de: "+14155550199", para: "+14155550100", texto: "a" }, f).catch(
+      (e: unknown) => e,
+    );
+    expect(semChave).toBeInstanceOf(SmsRecusado);
+    expect((semChave as SmsRecusado).motivo).toBe("credencial");
     const destino = await enviarSms(CREDS, { de: "+14155550199", para: "123", texto: "a" }, f).catch((e: unknown) => e);
     expect((destino as SmsRecusado).motivo).toBe("destino_invalido");
     expect(f).not.toHaveBeenCalled();

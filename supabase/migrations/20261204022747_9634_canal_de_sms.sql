@@ -1,4 +1,4 @@
--- manifest: canal de SMS (#4415) — fn_upsert_wa_conversation tira o canal da conexão (sms), colunas do número e da conta do fornecedor de SMS, provider 'twilio' nos CHECKs de channel_sessions e webhook_events_log, canal 'sms' em conversations, e um número de SMS = uma conexão ativa
+-- manifest: canal de SMS (#4415) — fn_upsert_wa_conversation tira o canal da conexão (sms), colunas do número e da conta do fornecedor de SMS, provider 'twilio' nos CHECKs de channel_sessions e webhook_events_log, canal 'sms' em conversations, e um número de SMS = uma conexão ativa, e uma conexão de SMS ativa por organização
 --
 -- 9634 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
 -- juntar com a main de 01/12/2026, 9623 em 02/12, quando a 9611 da main (tag de
@@ -100,6 +100,19 @@ create unique index if not exists channel_sessions_twilio_phone_number_sid_ativo
 
 comment on index public.channel_sessions_twilio_phone_number_sid_ativo_unique is
   'Um número de SMS é UMA conexão ativa (#4415): duas disputariam o webhook do número e misturariam as caixas de entrada.';
+
+-- Uma conexão de SMS ATIVA por organização, como o chat do site
+-- (`channel_sessions_webchat_org_ativa_unique`). A rota e `acharSessaoDeSms`
+-- tratam a conexão como única; sem o índice, dois POST simultâneos passam pela
+-- leitura da rota e gravam duas linhas ativas, e a segunda fica órfã: fora de
+-- Conexões, sem como desconectar e ainda recebendo pelo próprio token.
+-- O canal é novo nesta migration, então não há linha antiga a deduplicar.
+create unique index if not exists channel_sessions_twilio_org_ativa_unique
+  on public.channel_sessions (organization_id)
+  where provider = 'twilio' and archived_at is null;
+
+comment on index public.channel_sessions_twilio_org_ativa_unique is
+  'Uma conexão de SMS ativa por organização (#4415): a tela e a rota tratam a conexão como única.';
 
 -- ─── O canal da conversa vem da conexão ─────────────────────────────────────
 -- `fn_upsert_wa_conversation` é o ponto único de abertura de conversa 1:1 por

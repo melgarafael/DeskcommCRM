@@ -85,7 +85,7 @@ export const twilioAdapter: ChannelAdapter = {
           await bloquearQuemPediuParaSair(envelope.organizationId, `+${toE164Digits(envelope.to)}`);
         }
         if (err.motivo === "desacelerar") throw new Error(`${CODES.throttled}: ${err.message}`);
-        if (err.motivo === "credencial") throw new Error(`${CODES.notConfigured}: chave da conta recusada. ${err.message}`);
+        if (err.motivo === "credencial") throw new Error(`${CODES.notConfigured}: conta de SMS recusada ou incompleta; reconecte em Conexões. ${err.message}`);
         throw new Error(`${CODES.sendFailed}: ${err.motivo}. ${err.message}`);
       }
       const detalhe = err instanceof Error ? err.message : "erro_desconhecido";

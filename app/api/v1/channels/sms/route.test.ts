@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   nomeGravado: null as string | null,
   /** A ordem dos efeitos: "prepara", "grava", "solta". */
   passos: [] as string[],
-  erroAoGravar: null as null | { error: string; codigo: string | null },
+  erroAoGravar: null as null | { error: string; codigo: string | null; restricao?: string | null },
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({
@@ -52,7 +52,8 @@ vi.mock("@/lib/channels/sms", () => ({
   salvarSessaoDeSms: async (_db: unknown, input: { displayName: string }) => {
     h.gravacoes++;
     h.passos.push("grava");
-    if (h.erroAoGravar) return { ...h.erroAoGravar, channelSessionId: null, webhookPathToken: null };
+    if (h.erroAoGravar)
+      return { restricao: null, ...h.erroAoGravar, channelSessionId: null, webhookPathToken: null };
     h.nomeGravado = input.displayName;
     return { error: null, codigo: null, channelSessionId: "s1", webhookPathToken: "tok" };
   },
@@ -179,8 +180,9 @@ describe("reconectar com outro número (achado 1 da revisão de 26/11)", () => {
     h.ligado = true;
     h.existente = ANTIGA;
     h.erroAoGravar = {
-      error: 'duplicate key value violates unique constraint "um_numero_uma_conexao"',
+      error: 'duplicate key value violates unique constraint "channel_sessions_twilio_phone_number_sid_ativo_unique"',
       codigo: "23505",
+      restricao: "channel_sessions_twilio_phone_number_sid_ativo_unique",
     };
     const r = await conectar();
     expect(r.status).toBe(409);
@@ -188,6 +190,21 @@ describe("reconectar com outro número (achado 1 da revisão de 26/11)", () => {
     expect(corpo).toContain("já está conectado ao SMS");
     expect(corpo).not.toContain("duplicate key");
     expect(h.solturas).toEqual([]);
+  });
+
+  it("o telefone já está no WhatsApp desta empresa (23505 do índice de telefone): a frase diz isso, não 'outra conta do CRM'", async () => {
+    h.ligado = true;
+    h.erroAoGravar = {
+      error: 'duplicate key value violates unique constraint "channel_sessions_phone_per_org_unique"',
+      codigo: "23505",
+      restricao: "channel_sessions_phone_per_org_unique",
+    };
+    const r = await conectar();
+    expect(r.status).toBe(409);
+    const corpo = JSON.stringify(await r.json());
+    expect(corpo).toContain("em outro canal desta empresa");
+    expect(corpo).not.toContain("outra conta do CRM");
+    expect(corpo).not.toContain("duplicate key");
   });
 
   it("o rótulo da conexão nasce do número novo, e não fica com o do antigo", async () => {

@@ -23803,6 +23803,9 @@ export const DICIONARIO: Traducoes = {
   "Este número já está conectado ao SMS. Atualize a página; se ele estiver em outra conta do CRM, desconecte lá primeiro.": {
     es: "Este número ya está conectado al SMS. Actualiza la página; si está en otra cuenta del CRM, desconéctalo allí primero.",
   },
+  "Este número já está conectado em outro canal desta empresa, como o WhatsApp. Desconecte o número lá antes de conectá-lo por SMS.": {
+    es: "Este número ya está conectado en otro canal de esta empresa, como WhatsApp. Desconéctalo allí antes de conectarlo por SMS.",
+  },
   "Não foi possível gravar a conexão de SMS agora. Tente de novo em instantes.": {
     es: "No fue posible guardar la conexión de SMS ahora. Inténtalo de nuevo en unos instantes.",
   },

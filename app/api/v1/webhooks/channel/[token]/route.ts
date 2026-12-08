@@ -37,9 +37,9 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-import { fail, ok } from "@/lib/api/wrappers";
+import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
-import { acceptsInboundWebhook } from "@/lib/channels/inbound";
+import { acceptsInboundWebhook, respostaDeRecebimentoDoCanal } from "@/lib/channels/inbound";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { basePublicaDaInstalacao } from "@/lib/webhooks/url-publica";
@@ -95,6 +95,17 @@ export async function POST(
   // Canal arquivado não ingere: o usuário mandou excluí-lo, e aceitar evento em
   // voo ressuscitaria a conversa no inbox com o operador sem poder responder.
   if (sessao.archived_at) {
+    // O canal que lê a resposta como instrução (o SMS, #4415) recebe o corpo
+    // que espera também aqui: a soltura do número ao desconectar é melhor
+    // esforço, e se ela falhou o fornecedor segue chamando esta URL. Com JSON
+    // ele registraria um aviso a cada mensagem, justamente no número desligado.
+    const propria = respostaDeRecebimentoDoCanal(sessao.provider);
+    if (propria) {
+      return comIdDaRequisicao(
+        new Response(propria.corpo, { status: 200, headers: { "Content-Type": propria.contentType } }),
+        requestId,
+      );
+    }
     return ok({ status: "ignored", reason: "canal_arquivado" }, { requestId });
   }
 
