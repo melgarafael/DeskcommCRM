@@ -199,6 +199,8 @@ test.describe("OAuth do MCP: o aplicativo conecta sem colar token", () => {
     // mcp:write libera ferramentas que ENVIAM ao cliente: a tela tem de dizer.
     await expect(page.getByTestId("consentimento-envio")).toContainText("enviar mensagens de WhatsApp e materiais");
     await expect(cartao.getByRole("radio", { name: /Somente ler/ })).not.toBeChecked();
+    // #5313, doc 442 (opção B): gravar a ficha direto é uma caixa à parte, desmarcada de fábrica.
+    await expect(page.getByTestId("consentimento-escrita-direta")).not.toBeChecked();
     const caixa = await cartao.boundingBox();
     expect(caixa!.width, "o cartão cabe na tela").toBeLessThanOrEqual(page.viewportSize()!.width);
     await page.screenshot({ path: join(EVIDENCIA, "01-consentimento.png"), fullPage: true });
@@ -223,6 +225,8 @@ test.describe("OAuth do MCP: o aplicativo conecta sem colar token", () => {
     });
     expect(emitido.status, JSON.stringify(emitido.corpo)).toBe(200);
     expect(emitido.corpo.token_type).toBe("Bearer");
+    // #5313, doc 442 (opção B): "Ler e alterar" sem a caixa à parte segue como
+    // antes — os escopos finos só entram com a caixa marcada (prova mais abaixo).
     expect(emitido.corpo.scope).toBe("mcp:read mcp:write");
     const acesso = emitido.corpo.access_token as string;
     const refresh = emitido.corpo.refresh_token as string;
@@ -265,7 +269,7 @@ test.describe("OAuth do MCP: o aplicativo conecta sem colar token", () => {
     expect(depois.corpo.error, "revogar na tela derruba a renovação").toBe("invalid_grant");
   });
 
-  test("Cancelar devolve access_denied; verifier errado não troca; Somente ler emite só mcp:read", async ({ page }) => {
+  test("Cancelar devolve access_denied; verifier errado não troca; Somente ler emite só mcp:read; a caixa à parte emite os quatro", async ({ page }) => {
     await loginComoAdmin(page, creds);
     const clientId = await registrar("Outro app (prova)");
 
@@ -321,6 +325,29 @@ test.describe("OAuth do MCP: o aplicativo conecta sem colar token", () => {
     });
     expect(leitura.status, JSON.stringify(leitura.corpo)).toBe(200);
     expect(leitura.corpo.scope).toBe("mcp:read");
+
+    // ── "Ler e alterar" + a caixa à parte: os quatro escopos (#5313) ──────────
+    const d = pkce();
+    await page.goto(urlDeAutorizacao(clientId, d.challenge, "st-direta"));
+    const cartao3 = await telaDeConsentimento(page);
+    await expect(cartao3.getByRole("radio", { name: /Ler e alterar/ })).toBeChecked();
+    await page.getByTestId("consentimento-escrita-direta").check();
+    const volta3 = await permitirEVoltar(page);
+    const direta = await token({
+      grant_type: "authorization_code",
+      code: volta3.get("code")!,
+      redirect_uri: redirectUri,
+      code_verifier: d.verifier,
+      client_id: clientId,
+    });
+    expect(direta.status, JSON.stringify(direta.corpo)).toBe(200);
+    expect(direta.corpo.scope).toBe("mcp:read mcp:write contacts:write conversations:write");
+    const revDireta = await fetch(`${APP_URL}/api/mcp/oauth/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: direta.corpo.refresh_token as string, client_id: clientId }).toString(),
+    });
+    expect(revDireta.status).toBe(200);
 
     // Revogação pelo próprio aplicativo (RFC 7009): limpa a conexão da prova.
     const rev = await fetch(`${APP_URL}/api/mcp/oauth/revoke`, {

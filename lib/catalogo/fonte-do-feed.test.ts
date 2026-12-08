@@ -34,4 +34,9 @@ describe("a URL do feed na tela", () => {
   it("URL ilegível vira reticências, nunca o texto cru", () => {
     expect(urlMascarada("não é url ?token=x")).toBe("…");
   });
+
+  it("preserva formato xml na tela", () => {
+    const tela = fonteDoFeedNaTela({ ...LINHA, formato: "xml" }, { podeVerUrl: true, formatarData });
+    expect(tela.formato).toBe("xml");
+  });
 });

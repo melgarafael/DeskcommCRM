@@ -160,20 +160,29 @@ function montar() {
 }
 
 /**
- * OS CATORZE BLOCOS DA ISSUE, nomeados como o autor da proposta os nomeou, e
- * onde cada um tem de estar. O `seletor` é o contrato que o painel já usa
+ * OS BLOCOS DA ISSUE, nomeados como o autor da proposta os nomeou, e onde cada
+ * um tem de estar. O `seletor` é o contrato que o painel já usa
  * (`data-modulo`) ou o `data-testid` do bloco que mora DENTRO de outro módulo
  * (Vendas, dentro de "Negócios recentes"). `"topo"` é o topo fixo — a carteira
  * sobe para lá (item 7 da proposta) e não pertence a aba nenhuma.
+ *
+ * ─── TREZE, e não catorze, desde a #5212 (item 3) ───────────────────────────
+ *
+ * A lista da proposta separava "Tags do contato" e "Tags da conversa" em dois
+ * blocos. O item 3 da #5212 pede UM bloco com as duas fontes e um rótulo
+ * discreto em cada uma, então os dois viraram o módulo `tags` — contá-los como
+ * dois seria medir a tela de antes. Nenhum dos dois sumiu: o teste abaixo exige
+ * as duas fontes DENTRO do bloco único.
  */
 const BLOCOS_DA_ISSUE: Array<{ bloco: string; seletor: string; onde: string }> = [
   { bloco: "Contato", seletor: '[data-modulo="contato"]', onde: "resumo" },
   { bloco: "Anotações", seletor: '[data-modulo="anotacoes"]', onde: "resumo" },
-  { bloco: "Tags do contato", seletor: '[data-modulo="tags-do-contato"]', onde: "resumo" },
+  // Duas fontes, um bloco (#5212, item 3): as etiquetas do contato e as da
+  // conversa no mesmo lugar, com "Do contato" e "Desta conversa" separando.
+  { bloco: "Tags (contato + conversa)", seletor: '[data-modulo="tags"]', onde: "resumo" },
   { bloco: "Carteira", seletor: '[data-testid="inbox-bloco-carteira"]', onde: "topo" },
   { bloco: "Anúncio de origem", seletor: '[data-modulo="anuncio"]', onde: "negocio" },
   { bloco: "Sobre a empresa", seletor: '[data-modulo="perfil-enriquecido"]', onde: "negocio" },
-  { bloco: "Tags da conversa", seletor: '[data-modulo="tags-da-conversa"]', onde: "negocio" },
   { bloco: "Demandas", seletor: '[data-modulo="demandas"]', onde: "negocio" },
   { bloco: "Follow-up", seletor: '[data-modulo="followup"]', onde: "negocio" },
   { bloco: "Memória", seletor: '[data-modulo="memoria"]', onde: "negocio" },
@@ -260,12 +269,13 @@ describe("#5472 — o painel do contato em quatro abas e topo fixo", () => {
       achados.push({ bloco, onde: destino });
     }
 
-    // A CONTAGEM, não a olhada: 14 na lista da issue, 14 na tela.
-    expect(achados.length, "a lista de blocos da issue tem de ter 14 itens").toBe(14);
+    // A CONTAGEM, não a olhada: 13 blocos na lista da issue (14 menos as duas
+    // tags que viraram um bloco só, #5212 item 3), 13 na tela.
+    expect(achados.length, "a lista de blocos da issue tem de ter 13 itens").toBe(13);
     expect(
       new Set(achados.map((a) => a.bloco)).size,
-      "os 14 blocos da issue precisam ser 14 blocos distintos — nenhum repetido no caminho",
-    ).toBe(14);
+      "os 13 blocos da issue precisam ser 13 blocos distintos — nenhum repetido no caminho",
+    ).toBe(13);
   });
 
   it("nenhum módulo do catálogo se perde: os 17 aparecem uma vez, e só em uma aba", async () => {
@@ -345,5 +355,32 @@ describe("#5472 — a troca de aba não perde o bloco", () => {
     expect(painel.id).toBe(gatilho.getAttribute("aria-controls"));
     // E o bloco continua lá, uma vez só.
     expect(within(painel).getByTestId("inbox-campos-lead")).toBeInTheDocument();
+  });
+});
+
+describe("#5212 item 3 — as etiquetas do contato e as da conversa num bloco só", () => {
+  it("um único bloco `tags` desenha as duas fontes, com o rótulo discreto de cada uma", async () => {
+    montar();
+    await screen.findByTestId("inbox-topo-do-contato");
+
+    // A primeira metade da prova: não existem dois blocos. Antes do item 3 o
+    // painel desenhava `tags-do-contato` (aba Resumo) e `tags-da-conversa`
+    // (aba Negócio) — a mesma coisa partida em dois, com duas entradas no
+    // "Personalizar lateral".
+    const blocos = Array.from(document.querySelectorAll('[data-modulo^="tags"]')).map((el) =>
+      el.getAttribute("data-modulo"),
+    );
+    expect(blocos, "o painel ainda separa as etiquetas em dois blocos").toEqual(["tags"]);
+
+    // A segunda: nada se perdeu na fusão. As duas fontes continuam dentro do
+    // bloco, cada uma com o seu rótulo — quem tira uma etiqueta sabe de quem
+    // ela é (a do contato vale para todo o histórico, a da conversa só aqui).
+    const bloco = document.querySelector<HTMLElement>('[data-modulo="tags"]')!;
+    expect(bloco).not.toBeNull();
+    expect(within(bloco).getByText("Do contato")).toBeInTheDocument();
+    expect(within(bloco).getByText("Desta conversa")).toBeInTheDocument();
+    expect(within(bloco).getByRole("button", { name: "Tags do contato" })).toBeInTheDocument();
+    // O editor da conversa é o de sempre, com o campo que o e2e preenche.
+    expect(within(bloco).getByLabelText("Adicionar tag à conversa")).toBeInTheDocument();
   });
 });

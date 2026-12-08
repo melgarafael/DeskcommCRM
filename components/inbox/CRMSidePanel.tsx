@@ -1685,31 +1685,70 @@ export function CRMSidePanel({
       </>
     ) : null,
 
-    "tags-do-contato": (
-      <section data-testid="inbox-tags-do-contato" className="space-y-2">
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {tags.map((tag) => (
-              <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
-            ))}
+    /*
+      ETIQUETAS — AS DUAS FONTES NUM BLOCO SÓ (#5212, item 3).
+
+      Eram dois módulos: "Tags do contato" (aba Resumo) e "Tags da conversa"
+      (aba Negócio), com duas entradas no "Personalizar lateral" e dois lugares
+      onde procurar a mesma informação. O item 3 da issue pede o contrário — um
+      bloco com TODAS as etiquetas e um rótulo discreto dizendo de onde cada uma
+      vem, porque ao tirar uma a pessoa precisa saber se está mexendo no
+      cadastro do cliente (vale para todo o histórico) ou só nesta conversa.
+
+      Nada se perdeu na fusão: os chips e o editor do contato continuam os
+      mesmos (`ChipDeEtiqueta`, `ContactTagsEditor`, `contacts.tags`), o editor
+      da conversa continua o mesmo (`ConversationTagsEditor`, que só aparece
+      para quem pode escrever), e a ordem é a de antes: contato primeiro.
+    */
+    tags: (
+      <section data-testid="inbox-tags" className="space-y-3">
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold text-text">{t("Do contato")}</h3>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {tags.map((tag) => (
+                <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-11 px-2 text-xs lg:h-7"
+              disabled={readonly || !contactId}
+              aria-pressed={tagEditorOpen}
+              onClick={() => setTagEditorOpen((v) => !v)}
+            >
+              <Tag size={12} className="mr-1" weight="regular" aria-hidden /> {t("Tags do contato")}
+            </Button>
           </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-11 px-2 text-xs lg:h-7"
-            disabled={readonly || !contactId}
-            aria-pressed={tagEditorOpen}
-            onClick={() => setTagEditorOpen((v) => !v)}
-          >
-            <Tag size={12} className="mr-1" weight="regular" aria-hidden /> {t("Tags do contato")}
-          </Button>
+          {tagEditorOpen && contactId && (
+            // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
+            <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
+          )}
         </div>
-        {tagEditorOpen && contactId && (
-          // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
-          <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
-        )}
+        <Separator />
+        {/* Sem permissão de escrita a fonte da conversa continua VISÍVEL (só
+            não editável): o bloco é o mesmo, o que muda é o que ele oferece. */}
+        {!readonly || (conversation.tags ?? []).length > 0 ? (
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-text">{t("Desta conversa")}</h3>
+            {readonly ? (
+              <div className="flex flex-wrap gap-1">
+                {(conversation.tags ?? []).map((tag) => (
+                  <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+                ))}
+              </div>
+            ) : (
+              <ConversationTagsEditor
+                conversationId={conversation.id}
+                orgId={conversation.organization_id}
+                tags={conversation.tags ?? []}
+              />
+            )}
+          </div>
+        ) : null}
       </section>
     ),
 
@@ -1741,17 +1780,6 @@ export function CRMSidePanel({
           onRetry={recarregar}
           sobrescritaVocabulario={personalizacao?.vocabulario ?? null}
         />
-        <Separator />
-      </>
-    ),
-
-    "tags-da-conversa": (
-      <>
-        {!readonly && <ConversationTagsEditor
-          conversationId={conversation.id}
-          orgId={conversation.organization_id}
-          tags={conversation.tags ?? []}
-        />}
         <Separator />
       </>
     ),
