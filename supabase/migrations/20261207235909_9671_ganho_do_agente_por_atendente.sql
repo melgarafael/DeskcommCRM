@@ -16,7 +16,8 @@
 --      Sem dono nenhum → `no_owner`, balde declarado.
 --   2. A PARTICIPAÇÃO do agente no ganho do humano é medida por dado, não por
 --      semelhança: `won_with_agent` conta os ganhos do atendente cujo CONTATO tem
---      turno CONCLUÍDO de agente (`agent_turn_traces.status = 'completed'`)
+--      turno CONCLUÍDO e real (não prévia) de agente (`agent_turn_traces.status =
+--      'completed'`, `is_dry_run = false`)
 --      anterior ao `closed_at`. É SUBSET de `won`, então a parte "com agente" e a
 --      "só humana" somam o MESMO `won` de antes — a métrica antiga não se move.
 --   3. NÃO SE INVENTA ATRIBUIÇÃO. `crm_leads` não guarda a conversa: o vínculo
@@ -124,6 +125,10 @@ as $$
             where t.organization_id = l.organization_id
               and t.contact_id = l.contact_id
               and t.status = 'completed'
+              -- A PRÉVIA («Sugerir resposta», `runAgentPreview`) grava turno
+              -- `completed` sobre o contato real sem falar com ele: não é
+              -- participação do agente no ganho.
+              and t.is_dry_run = false
               and t.created_at < l.closed_at
           )
       ) as won_with_agent

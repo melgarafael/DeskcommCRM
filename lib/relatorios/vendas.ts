@@ -141,7 +141,7 @@ interface PayloadDaRpc {
   attendants?: LinhaDeVendas[] | null;
   excluded_tag?: string | null;
   excluded_conversations?: number | null;
-  /** #4918 — ausentes num banco anterior à migration 9667. */
+  /** #4918 — ausentes num banco anterior à migration 9671. */
   ai_agents?: LinhaDeAgente[] | null;
   no_owner?: BaldeSemDono | null;
 }
@@ -191,7 +191,7 @@ export async function lerRelatorioDeVendas(
       funnel: bruto.funnel ?? [],
       attendants: (bruto.attendants ?? []).map((linha) => ({
         ...linha,
-        // #4918: banco anterior à 9667 não tem o campo — 0 é "nenhum ganho com
+        // #4918: banco anterior à 9671 não tem o campo — 0 é "nenhum ganho com
         // agente medido", nunca uma atribuição inventada.
         won_with_agent: linha.won_with_agent ?? 0,
         avg_first_response_seconds: linha.avg_first_response_seconds ?? null,

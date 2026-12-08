@@ -28,6 +28,8 @@ import { beforeAll, describe, expect, it } from "vitest";
  *      união das três partes (atendentes + agentes + sem dono) é TODO ganho da
  *      organização na janela.
  *
+ * E a PRÉVIA (turno `is_dry_run`, organização C) não conta como participação.
+ *
  * E o isolamento entre organizações: a organização B tem os seus números, e a
  * leitura de A não enxerga nenhum deles.
  *
@@ -98,6 +100,21 @@ const NEGOCIO_OUTRA_ORG = "c4918555-0000-4000-8000-000000000006";
 const TURNO = "c4918666-0000-4000-8000-000000000001";
 const JOB = "c4918666-0000-4000-8000-000000000002";
 
+/**
+ * A PRÉVIA numa organização própria (C), para não mexer nas contas de A e B: o
+ * «Sugerir resposta» do Inbox roda o agente em modo prévia sobre o contato REAL
+ * e grava turno `completed` com `is_dry_run = true` e `preview_run_id` no lugar
+ * do `job_id`. Esse turno não respondeu ao contato — não é participação.
+ */
+const ORG_C = "c4918000-0000-4000-8000-000000000003";
+const MANAGER_C = "c4918111-0000-4000-8000-000000000005";
+const ATENDENTE_C = "c4918111-0000-4000-8000-000000000006";
+const FUNIL_C = "c4918333-0000-4000-8000-000000000006";
+const ETAPA_GANHA_C = "c4918333-0000-4000-8000-000000000007";
+const CONTATO_PREVIA = "c4918444-0000-4000-8000-000000000006";
+const NEGOCIO_PREVIA = "c4918555-0000-4000-8000-000000000007";
+const TURNO_PREVIA = "c4918666-0000-4000-8000-000000000003";
+
 /** A janela do relatório; todos os fechamentos abaixo caem DENTRO dela. */
 const DE = "2026-11-01T00:00:00+00";
 const ATE = "2026-11-02T00:00:00+00";
@@ -150,31 +167,38 @@ beforeAll(() => {
       ('${MANAGER}',   'g4918-manager@invariant.test'),
       ('${ATENDENTE_A}', 'g4918-atendente-a@invariant.test'),
       ('${ATENDENTE_B}', 'g4918-atendente-b@invariant.test'),
-      ('${MANAGER_B}', 'g4918-manager-b@invariant.test')
+      ('${MANAGER_B}', 'g4918-manager-b@invariant.test'),
+      ('${MANAGER_C}', 'g4918-manager-c@invariant.test'),
+      ('${ATENDENTE_C}', 'g4918-atendente-c@invariant.test')
     on conflict do nothing;
 
     insert into public.organizations (id, slug, legal_name, display_name) values
       ('${ORG}',   'g4918-org',   'G4918 Org',   'G4918 Org'),
-      ('${ORG_B}', 'g4918-org-b', 'G4918 Org B', 'G4918 Org B')
+      ('${ORG_B}', 'g4918-org-b', 'G4918 Org B', 'G4918 Org B'),
+      ('${ORG_C}', 'g4918-org-c', 'G4918 Org C', 'G4918 Org C')
     on conflict do nothing;
 
     insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
       ('${MANAGER}',     '${ORG}',   'manager', now()),
       ('${ATENDENTE_A}', '${ORG}',   'agent',   now()),
       ('${ATENDENTE_B}', '${ORG}',   'agent',   now()),
-      ('${MANAGER_B}',   '${ORG_B}', 'manager', now())
+      ('${MANAGER_B}',   '${ORG_B}', 'manager', now()),
+      ('${MANAGER_C}',   '${ORG_C}', 'manager', now()),
+      ('${ATENDENTE_C}', '${ORG_C}', 'agent',   now())
     on conflict do nothing;
 
     insert into public.crm_pipelines (id, organization_id, name, slug) values
       ('${FUNIL}',   '${ORG}',   'Vendas 4918', 'g4918-vendas'),
-      ('${FUNIL_B}', '${ORG_B}', 'Vendas 4918', 'g4918-vendas-b')
+      ('${FUNIL_B}', '${ORG_B}', 'Vendas 4918', 'g4918-vendas-b'),
+      ('${FUNIL_C}', '${ORG_C}', 'Vendas 4918', 'g4918-vendas-c')
     on conflict do nothing;
 
     insert into public.crm_stages
       (id, organization_id, pipeline_id, name, slug, position, is_won, is_lost) values
       ('${ETAPA_GANHA}',   '${ORG}',   '${FUNIL}',   'Ganho',    'g4918-ganho',   2, true,  false),
       ('${ETAPA_PERDIDA}', '${ORG}',   '${FUNIL}',   'Perdido',  'g4918-perdido', 3, false, true),
-      ('${ETAPA_GANHA_B}', '${ORG_B}', '${FUNIL_B}', 'Ganho',    'g4918-ganho-b', 2, true,  false)
+      ('${ETAPA_GANHA_B}', '${ORG_B}', '${FUNIL_B}', 'Ganho',    'g4918-ganho-b', 2, true,  false),
+      ('${ETAPA_GANHA_C}', '${ORG_C}', '${FUNIL_C}', 'Ganho',    'g4918-ganho-c', 2, true,  false)
     on conflict do nothing;
 
     insert into public.contacts (id, organization_id, name, phone_number) values
@@ -182,7 +206,8 @@ beforeAll(() => {
       ('${CONTATO_B}',         '${ORG}',   'Contato B',         '+5511900000002'),
       ('${CONTATO_SEM_DONO}',  '${ORG}',   'Contato sem dono',  '+5511900000003'),
       ('${CONTATO_AGENTE}',    '${ORG}',   'Contato do agente', '+5511900000004'),
-      ('${CONTATO_B_ORG}',     '${ORG_B}', 'Contato B org',     '+5511900000005')
+      ('${CONTATO_B_ORG}',     '${ORG_B}', 'Contato B org',     '+5511900000005'),
+      ('${CONTATO_PREVIA}',    '${ORG_C}', 'Contato da prévia', '+5511900000006')
     on conflict do nothing;
 
     insert into public.ai_agents (id, organization_id, name, system_prompt) values
@@ -242,6 +267,22 @@ beforeAll(() => {
        owner_agent_id, owner_kind, value_cents) values
       ('${NEGOCIO_OUTRA_ORG}', '${ORG_B}', '${FUNIL_B}', '${ETAPA_GANHA_B}', '${CONTATO_B_ORG}',
        'Ganho da org B', 'won', '${FECHADO_EM}', '${AGENTE_IA_B}', 'ai', 99000)
+    on conflict do nothing;
+
+    -- (e) a PRÉVIA: contato real com SÓ turno de prévia antes do fechamento, e
+    -- o ganho com dono humano.
+    insert into public.agent_turn_traces
+      (id, organization_id, job_id, preview_run_id, contact_id, is_dry_run, status, created_at)
+    values
+      ('${TURNO_PREVIA}', '${ORG_C}', null, 'previa-4918', '${CONTATO_PREVIA}', true,
+       'completed', '${TURNO_EM}')
+    on conflict do nothing;
+
+    insert into public.crm_leads
+      (id, organization_id, pipeline_id, stage_id, contact_id, title, status, closed_at,
+       owner_user_id, owner_kind, value_cents) values
+      ('${NEGOCIO_PREVIA}', '${ORG_C}', '${FUNIL_C}', '${ETAPA_GANHA_C}', '${CONTATO_PREVIA}',
+       'Fechado pelo humano, com prévia', 'won', '${FECHADO_EM}', '${ATENDENTE_C}', 'user', 30000)
     on conflict do nothing;
   `);
 });
@@ -314,6 +355,18 @@ describe("#4918 — o ganho do agente de IA no desempenho do atendente", () => {
     expect(daB.ai_agents).toEqual([{ agent_id: AGENTE_IA_B, won: 1, lost: 0 }]);
     expect(daB.no_owner).toEqual({ won: 0, lost: 0 });
     expect(daB.attendants).toEqual([]);
+  });
+
+  it("turno de PRÉVIA no contato não é participação do agente: `won_with_agent` fica 0", () => {
+    // A semeadura tem de estar lá: sem o turno de prévia este caso passaria à toa.
+    expect(
+      sql(`select count(*) from public.agent_turn_traces
+            where id = '${TURNO_PREVIA}' and is_dry_run and status = 'completed'
+              and contact_id = '${CONTATO_PREVIA}';`),
+    ).toBe("1");
+    const linha = linhaDe(metricasComo(MANAGER_C, ORG_C), ATENDENTE_C);
+    expect(linha.won).toBe(1);
+    expect(linha.won_with_agent).toBe(0);
   });
 
   it("com o filtro de atendente, o ganho do agente e o sem dono NÃO são dele", () => {

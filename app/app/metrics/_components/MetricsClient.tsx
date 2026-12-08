@@ -231,7 +231,7 @@ function ResultadosPorAtendente({
   const t = useT();
   const funnelTotal = metrics.funnel.reduce((acc, etapa) => acc + etapa.count, 0);
   // #4918: os dois campos novos podem faltar num servidor ainda sem a migration
-  // 9668 — o painel degrada para "nada a mostrar", nunca quebra a tela inteira.
+  // 9671 — o painel degrada para "nada a mostrar", nunca quebra a tela inteira.
   const semDono = metrics.no_owner ?? { won: 0, lost: 0 };
   const agentes = metrics.ai_agents ?? [];
   const maxCount = Math.max(1, ...metrics.funnel.map((etapa) => etapa.count));
