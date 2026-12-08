@@ -11,7 +11,7 @@ import { CHANNEL_PROVIDER_TWILIO } from "../capabilities";
 
 export { acharNumeroNaConta, apontarRecebimentoDoNumero, type AchadoDoNumero } from "./twilio";
 export { ROTULO_DO_CANAL_SMS } from "./credentials";
-export { acharSessaoDeSms, salvarSessaoDeSms, type SessaoDeSms } from "./session";
+export { acharSessaoDeSms, RESTRICAO_DO_NUMERO_ATIVO, salvarSessaoDeSms, type SessaoDeSms } from "./session";
 export {
   encerrarConexaoDeSms,
   prepararSolturaDoNumeroAnterior,

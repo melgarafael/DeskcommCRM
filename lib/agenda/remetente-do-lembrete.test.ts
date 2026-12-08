@@ -4,8 +4,8 @@ import {
   CHANNEL_PROVIDER_META,
   CHANNEL_PROVIDER_SOCIAL,
   CHANNEL_PROVIDER_WACALLS,
-  CHANNEL_PROVIDER_TWILIO,
 } from "@/lib/channels/capabilities";
+import { PROVEDOR_DO_CANAL_SMS } from "@/lib/channels/sms";
 import { decidirRemetenteDoLembrete, type CanalDoLembrete } from "./remetente-do-lembrete";
 
 const agora = new Date("2026-10-09T15:00:00Z");
@@ -102,7 +102,7 @@ describe("remetente da reserva, sem depender da ordem do banco", () => {
   });
   it("WhatsApp e SMS na mesma empresa (#4415): sai pelo número em que o contato falou por último", () => {
     const zap = canal("zap", { lastInboundAt: "2026-10-08T10:00:00Z" });
-    const sms = canal("sms", { provider: CHANNEL_PROVIDER_TWILIO, lastInboundAt: "2026-10-09T09:00:00Z" });
+    const sms = canal("sms", { provider: PROVEDOR_DO_CANAL_SMS, lastInboundAt: "2026-10-09T09:00:00Z" });
     const tel = "+14155550100";
     expect(decidirRemetenteDoLembrete([zap, sms], null, agora, tel).canal?.id).toBe("sms");
     expect(decidirRemetenteDoLembrete([sms, zap], null, agora, tel).canal?.id).toBe("sms");
@@ -111,7 +111,7 @@ describe("remetente da reserva, sem depender da ordem do banco", () => {
     ).toBe("zap");
   });
   it("sem conversa recebida que desempate, dois canais continuam ambíguos", () => {
-    const sms = canal("sms", { provider: CHANNEL_PROVIDER_TWILIO });
+    const sms = canal("sms", { provider: PROVEDOR_DO_CANAL_SMS });
     expect(decidirRemetenteDoLembrete([clinica, sms], null, agora, "+14155550100").motivo).toBe("remetente_ambiguo");
     const mesmaHora = "2026-10-09T09:00:00Z";
     expect(

@@ -58,6 +58,9 @@ export async function acharSessaoDeSms(admin: SupabaseClient, organizationId: st
   return paraSessao((data as Record<string, unknown>[] | null)?.[0] ?? null);
 }
 
+/** Índice que recusa o mesmo número do fornecedor em duas conexões ativas (migration 9673). */
+export const RESTRICAO_DO_NUMERO_ATIVO = "channel_sessions_twilio_phone_number_sid_ativo_unique";
+
 /**
  * O nome que o Postgres põe na mensagem do `23505`
  * (`duplicate key value violates unique constraint "<nome>"`). A rota usa o

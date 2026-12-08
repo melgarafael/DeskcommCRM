@@ -68,6 +68,7 @@ vi.mock("@/lib/channels/sms", () => ({
   },
 }));
 
+import { RESTRICAO_DO_NUMERO_ATIVO } from "@/lib/channels/sms/session";
 import { GET, POST } from "./route";
 
 const url = "http://localhost/api/v1/channels/sms";
@@ -180,9 +181,9 @@ describe("reconectar com outro número (achado 1 da revisão de 26/11)", () => {
     h.ligado = true;
     h.existente = ANTIGA;
     h.erroAoGravar = {
-      error: 'duplicate key value violates unique constraint "channel_sessions_twilio_phone_number_sid_ativo_unique"',
+      error: `duplicate key value violates unique constraint "${RESTRICAO_DO_NUMERO_ATIVO}"`,
       codigo: "23505",
-      restricao: "channel_sessions_twilio_phone_number_sid_ativo_unique",
+      restricao: RESTRICAO_DO_NUMERO_ATIVO,
     };
     const r = await conectar();
     expect(r.status).toBe(409);
