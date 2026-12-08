@@ -7,13 +7,20 @@ import { CHAVES_DE_CAPTURA_GOOGLE } from "@/lib/plataformas-de-anuncio/google/me
 
 const source = readFileSync("public/rastreio/v1.js", "utf8");
 const windows: JSDOM[] = [];
-function site(query = "", stored?: string, extra = "", blocked = false) {
+function site(
+  query = "",
+  stored?: string,
+  extra = "",
+  blocked = false,
+  cookies: string[] = [],
+) {
   const dom = new JSDOM(
     `<a id="target" href="https://wa.me/5511999999999?text=original">WhatsApp</a><a id="other" href="https://wa.me/5521888888888">Outro</a><a id="lookalike" href="https://wa.me.evil.test/5511999999999">Falso</a><script src="https://crm.example/rastreio/v1.js" data-org="loja" data-google-whatsapp="5511999999999" data-meta-whatsapp="5511999999999" ${extra}></script>`,
     { url: `https://site.example/${query}`, runScripts: "outside-only" },
   );
   windows.push(dom);
   const { window } = dom;
+  for (const cookie of cookies) window.document.cookie = cookie;
   const key = "rastreio:v1:https://crm.example:loja";
   if (stored) window.sessionStorage.setItem(key, stored);
   if (blocked)
@@ -199,5 +206,272 @@ describe("script com link nomeado", () => {
       site("?gclid=real", undefined, 'data-link-id="../admin" data-whatsapp="5511999999999"').link
         .href,
     ).toContain("wa.me");
+  });
+});
+
+describe("cookies _fbc e _fbp do Pixel da Meta no script do site (#5391)", () => {
+  const FBC = "fb.1.1700000000123.IwZXh0bgNhZW0_aem_Sintetico123";
+  const FBP = "fb.1.1700000000123.1098115397";
+  const linkId = "11223344-1111-4111-8111-112233445566";
+  const linkAttrs = `data-link-id="${linkId}" data-whatsapp="5511999999999"`;
+
+  it("com _fbc e _fbp válidos e UTM da Meta, leva fbc e fbp na query sem gravar no sessionStorage", () => {
+    const { link, window, key } = site(
+      "?utm_source=meta&utm_campaign=verao",
+      undefined,
+      "",
+      false,
+      [`_fbc=${FBC}`, `_fbp=${FBP}`, "outro_cookie=privado"],
+    );
+    const url = new URL(link.href);
+    expect(url.origin + url.pathname).toBe("https://crm.example/api/v1/anuncios/meta/loja");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      utm_source: "meta",
+      utm_campaign: "verao",
+      fbc: FBC,
+      fbp: FBP,
+    });
+    expect(window.sessionStorage.getItem(key)).not.toContain("fbc");
+    expect(window.sessionStorage.getItem(key)).not.toContain("fbp");
+    expect(link.href).not.toContain("privado");
+  });
+
+  it("lê _fbc e _fbp na hora do clique quando o Pixel grava os cookies depois do script", async () => {
+    const { window, link } = site("?utm_source=ig&fbclid=IwSintetico");
+    expect(new URL(link.href).searchParams.get("fbc")).toBeNull();
+    expect(new URL(link.href).searchParams.get("fbp")).toBeNull();
+
+    window.document.cookie = `_fbc=${FBC}`;
+    window.document.cookie = `_fbp=${FBP}`;
+    const event = new window.MouseEvent("click", { bubbles: true, cancelable: true });
+    link.addEventListener("click", (e) => {
+      expect(e.defaultPrevented).toBe(false);
+      e.preventDefault();
+    });
+    link.dispatchEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const params = new URL(link.href).searchParams;
+    expect(params.get("fbc")).toBe(FBC);
+    expect(params.get("fbp")).toBe(FBP);
+    expect(params.get("fbclid")).toBe("IwSintetico");
+  });
+
+  it("sem cookie ou com cookie inválido, o link sai idêntico ao de hoje (nunca corta)", () => {
+    const semCookie = site("?utm_source=meta&utm_campaign=oferta");
+    expect(semCookie.link.href).toBe(
+      "https://crm.example/api/v1/anuncios/meta/loja?utm_source=meta&utm_campaign=oferta",
+    );
+
+    const invalidos = site("?utm_source=meta&utm_campaign=oferta", undefined, "", false, [
+      `_fbc=fb.1.1700000000123.${"a".repeat(513)}`,
+      "_fbp=fb.1.1700000000123.nao-numerico",
+    ]);
+    expect(invalidos.link.href).toBe(semCookie.link.href);
+
+    const prefixoErrado = site("?utm_source=meta&utm_campaign=oferta", undefined, "", false, [
+      "_fbc=FB.1.1700000000123.IwSintetico",
+      "_fbp=fb.1.170000000.1098115397",
+    ]);
+    expect(prefixoErrado.link.href).toBe(semCookie.link.href);
+  });
+
+  it("cookies válidos sozinhos sem origem na URL não fazem reescrever o link (não muda QUANDO reescreve)", () => {
+    const { link } = site("", undefined, "", false, [`_fbc=${FBC}`, `_fbp=${FBP}`]);
+    expect(link.href).toBe("https://wa.me/5511999999999?text=original");
+  });
+
+  it.each(["gclid", "gbraid", "wbraid"])(
+    "destino do Google (%s) nunca recebe fbc nem fbp, nem com data-org nem com data-link-id",
+    (idGoogle) => {
+      const org = site(`?${idGoogle}=clique-real&utm_campaign=pesquisa`, undefined, "", false, [
+        `_fbc=${FBC}`,
+        `_fbp=${FBP}`,
+      ]);
+      const orgParams = new URL(org.link.href).searchParams;
+      expect(org.link.href).toContain("/anuncios/google/loja?");
+      expect(orgParams.get("fbc")).toBeNull();
+      expect(orgParams.get("fbp")).toBeNull();
+
+      const rastreavel = site(`?${idGoogle}=clique-real`, undefined, linkAttrs, false, [
+        `_fbc=${FBC}`,
+        `_fbp=${FBP}`,
+      ]);
+      const linkParams = new URL(rastreavel.link.href).searchParams;
+      expect(linkParams.get("fbc")).toBeNull();
+      expect(linkParams.get("fbp")).toBeNull();
+    },
+  );
+
+  it("link rastreável (sem Google) leva fbc e fbp válidos e ignora inválidos", () => {
+    const comValidos = site("?utm_source=ig", undefined, linkAttrs, false, [
+      `_fbc=${FBC}`,
+      `_fbp=${FBP}`,
+    ]);
+    expect(Object.fromEntries(new URL(comValidos.link.href).searchParams)).toEqual({
+      utm_source: "ig",
+      fbc: FBC,
+      fbp: FBP,
+    });
+
+    const organicoComCookies = site("", undefined, linkAttrs, false, [
+      `_fbc=${FBC}`,
+      `_fbp=${FBP}`,
+    ]);
+    expect(Object.fromEntries(new URL(organicoComCookies.link.href).searchParams)).toEqual({
+      fbc: FBC,
+      fbp: FBP,
+    });
+
+    const comInvalidos = site("", undefined, linkAttrs, false, [
+      "_fbc=lixo",
+      "_fbp=fb.1.1700000000123.abc",
+    ]);
+    expect(comInvalidos.link.href).toBe(`https://crm.example/api/v1/rastreio/${linkId}`);
+  });
+
+  it('com data-storage="none", não lê nem envia _fbc nem _fbp (C1)', () => {
+    let leiturasDeCookie = 0;
+    const html = [
+      '<a id="target" href="https://wa.me/5511999999999?text=original">WhatsApp</a>',
+      '<script src="https://crm.example/rastreio/v1.js" data-org="loja" data-meta-whatsapp="5511999999999" data-storage="none"></script>',
+    ].join("");
+    const dom = new JSDOM(html, {
+      url: "https://site.example/?utm_source=meta&utm_campaign=oferta",
+      runScripts: "outside-only",
+    });
+    windows.push(dom);
+    Object.defineProperty(dom.window.document, "cookie", {
+      configurable: true,
+      get() {
+        leiturasDeCookie += 1;
+        return `_fbc=${FBC}; _fbp=${FBP}`;
+      },
+    });
+    Object.defineProperty(dom.window.document, "currentScript", {
+      value: dom.window.document.querySelector("script"),
+    });
+    runInContext(source, dom.getInternalVMContext());
+
+    const link = dom.window.document.querySelector<HTMLAnchorElement>("#target")!;
+    expect(link.href).toBe(
+      "https://crm.example/api/v1/anuncios/meta/loja?utm_source=meta&utm_campaign=oferta",
+    );
+    expect(leiturasDeCookie).toBe(0);
+  });
+
+  it("não lê document.cookie para links que não são de WhatsApp, de outro número ou ignorados (C2)", () => {
+    let leiturasDeCookie = 0;
+    const html = [
+      '<a id="comum" href="https://site.example/sobre">Sobre</a>',
+      '<a id="outro" href="https://wa.me/5521888888888">Outro</a>',
+      '<a id="ignorado" data-rastreio-ignorar href="https://wa.me/5511999999999">Ignorado</a>',
+      '<script src="https://crm.example/rastreio/v1.js" data-org="loja" data-meta-whatsapp="5511999999999"></script>',
+    ].join("");
+    const dom = new JSDOM(html, {
+      url: "https://site.example/?utm_source=meta",
+      runScripts: "outside-only",
+    });
+    windows.push(dom);
+    Object.defineProperty(dom.window.document, "cookie", {
+      configurable: true,
+      get() {
+        leiturasDeCookie += 1;
+        return `_fbc=${FBC}; _fbp=${FBP}`;
+      },
+    });
+    Object.defineProperty(dom.window.document, "currentScript", {
+      value: dom.window.document.querySelector("script"),
+    });
+    runInContext(source, dom.getInternalVMContext());
+
+    expect(leiturasDeCookie).toBe(0);
+
+    // Só ao adicionar um link de WhatsApp do número configurado é que lê o cookie (uma vez).
+    const alvo = dom.window.document.createElement("a");
+    alvo.href = "https://wa.me/5511999999999";
+    dom.window.document.body.append(alvo);
+    alvo.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(leiturasDeCookie).toBe(1);
+    expect(new URL(alvo.href).searchParams.get("fbc")).toBe(FBC);
+    expect(new URL(alvo.href).searchParams.get("fbp")).toBe(FBP);
+  });
+
+  it("limites exatos: fbc com cauda de 512 entra; fbp com 30 dígitos entra e com 31 fica de fora (C3)", () => {
+    const fbc512 = `fb.1.1700000000123.${"A".repeat(512)}`;
+    const fbp30 = `fb.1.1700000000123.${"9".repeat(30)}`;
+    const noTeto = site("?utm_source=meta", undefined, "", false, [
+      `_fbc=${fbc512}`,
+      `_fbp=${fbp30}`,
+    ]);
+    expect(Object.fromEntries(new URL(noTeto.link.href).searchParams)).toEqual({
+      utm_source: "meta",
+      fbc: fbc512,
+      fbp: fbp30,
+    });
+
+    const fbp31 = `fb.1.1700000000123.${"9".repeat(31)}`;
+    const acima = site("?utm_source=meta", undefined, "", false, [`_fbp=${fbp31}`]);
+    expect(Object.fromEntries(new URL(acima.link.href).searchParams)).toEqual({
+      utm_source: "meta",
+    });
+  });
+
+  it("casos mistos: leva só o cookie válido e descarta o inválido (C4)", () => {
+    const soFbc = site("?utm_source=meta", undefined, "", false, [
+      `_fbc=${FBC}`,
+      "_fbp=fb.1.1700000000123.nao-numerico",
+    ]);
+    expect(Object.fromEntries(new URL(soFbc.link.href).searchParams)).toEqual({
+      utm_source: "meta",
+      fbc: FBC,
+    });
+
+    const soFbp = site("?utm_source=meta", undefined, "", false, [
+      "_fbc=FB.1.1700000000123.invalido",
+      `_fbp=${FBP}`,
+    ]);
+    expect(Object.fromEntries(new URL(soFbp.link.href).searchParams)).toEqual({
+      utm_source: "meta",
+      fbp: FBP,
+    });
+  });
+
+  it("cookies repetidos no document.cookie: escolhe o primeiro válido de cada nome (C11)", () => {
+    const fbcValido = "fb.1.1760000000000.clique123";
+    const fbpValido = "fb.1.1760000000000.1098115397";
+    const html = [
+      '<a id="target" href="https://wa.me/5511999999999?text=original">WhatsApp</a>',
+      '<script src="https://crm.example/rastreio/v1.js" data-org="loja" data-meta-whatsapp="5511999999999"></script>',
+    ].join("");
+    const dom = new JSDOM(html, {
+      url: "https://site.example/?utm_source=meta",
+      runScripts: "outside-only",
+    });
+    windows.push(dom);
+    Object.defineProperty(dom.window.document, "cookie", {
+      configurable: true,
+      get() {
+        return [
+          "_fbc=",
+          `_fbc=${fbcValido}`,
+          "_fbc=fb.1.1760000000000.segundo",
+          "_fbp=invalido",
+          `_fbp=${fbpValido}`,
+          "_fbp=fb.1.1760000000000.9999999999",
+        ].join("; ");
+      },
+    });
+    Object.defineProperty(dom.window.document, "currentScript", {
+      value: dom.window.document.querySelector("script"),
+    });
+    runInContext(source, dom.getInternalVMContext());
+
+    const link = dom.window.document.querySelector<HTMLAnchorElement>("#target")!;
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
+      utm_source: "meta",
+      fbc: fbcValido,
+      fbp: fbpValido,
+    });
   });
 });

@@ -25,6 +25,22 @@
 /** Teto de um `fbclid` inteiro: o mesmo dos ids de clique do Google na captura. */
 export const TAMANHO_MAXIMO_DO_FBCLID = 512;
 
+/** Teto do número aleatório do `_fbp` (mesma ordem de grandeza dos IDs decimais). */
+export const TAMANHO_MAXIMO_DO_ALEATORIO_FBP = 30;
+
+/**
+ * Lista fechada dos cookies do Pixel da Meta aceitos no clique da página (#5391).
+ *
+ * Fica fora de `CHAVES_DE_UTM` de propósito: `_fbc` e `_fbp` são identidade de
+ * navegador, não rótulo de campanha nem campo do `[dk1:]`. A mesma lista governa
+ * a escrita em `meta_ads_click_refs.query_raw`, a leitura no casamento e a estampa.
+ */
+export const CHAVES_DE_COOKIES_DA_META = ["fbc", "fbp"] as const;
+
+export type CookiesDoPixelMeta = Partial<
+  Record<(typeof CHAVES_DE_COOKIES_DA_META)[number], string>
+>;
+
 /**
  * Até a #5190, o script do site e o servidor cortavam o `fbclid` em 200
  * caracteres, como se fosse um rótulo de campanha. Um `fbclid` com EXATAMENTE
@@ -34,6 +50,12 @@ export const TAMANHO_MAXIMO_DO_FBCLID = 512;
 export const CORTE_ANTIGO_DO_FBCLID = 200;
 
 const RE_DO_FBCLID = new RegExp(`^[A-Za-z0-9._~-]{1,${TAMANHO_MAXIMO_DO_FBCLID}}$`);
+const RE_DO_FBC = new RegExp(
+  `^fb\\.[0-9]\\.[0-9]{10,13}\\.([A-Za-z0-9._~-]{1,${TAMANHO_MAXIMO_DO_FBCLID}})$`,
+);
+const RE_DO_FBP = new RegExp(
+  `^fb\\.[0-9]\\.[0-9]{10,13}\\.[0-9]{1,${TAMANHO_MAXIMO_DO_ALEATORIO_FBP}}$`,
+);
 
 /**
  * O `fbclid` inteiro e bem formado, ou `null`.
@@ -46,6 +68,55 @@ export function fbclidInteiro(valor: unknown): string | null {
   if (typeof valor !== "string") return null;
   const limpo = valor.trim();
   return RE_DO_FBCLID.test(limpo) ? limpo : null;
+}
+
+/**
+ * Cookie `_fbc` válido (`fb.<dígito>.<10 a 13 dígitos>.<fbclid até 512>`), ou `null`.
+ * Preserva caixa e nunca corta: valor inválido é descartado em silêncio.
+ */
+export function fbcValido(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const limpo = valor.trim();
+  return RE_DO_FBC.test(limpo) ? limpo : null;
+}
+
+/**
+ * A cauda do `_fbc` (tudo o que vem depois do terceiro ponto), ou `null`.
+ * Usa a mesma regex do validador para preservar pontos dentro do próprio `fbclid`.
+ */
+export function fbclidDoFbc(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  return RE_DO_FBC.exec(valor.trim())?.[1] ?? null;
+}
+
+/**
+ * Cookie `_fbp` válido (`fb.<dígito>.<10 a 13 dígitos>.<números>`), ou `null`.
+ * Nunca corta: valor inválido é descartado em silêncio.
+ */
+export function fbpValido(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const limpo = valor.trim();
+  return RE_DO_FBP.test(limpo) ? limpo : null;
+}
+
+/**
+ * Mesma projeção fechada no clique, na leitura do recibo e na estampa: só
+ * atravessam `fbc` e `fbp` válidos; nunca espalha `query_raw`.
+ */
+export function normalizarCookiesDoPixel(carga: unknown): CookiesDoPixelMeta {
+  if (!carga || typeof carga !== "object" || Array.isArray(carga)) return {};
+  const entrada = Object.fromEntries(
+    Object.entries(carga).map(([chave, valor]) => [chave.trim().toLowerCase(), valor]),
+  );
+  for (const chave of CHAVES_DE_COOKIES_DA_META) {
+    if (Object.hasOwn(carga, chave)) entrada[chave] = (carga as Record<string, unknown>)[chave];
+  }
+  const resultado: CookiesDoPixelMeta = {};
+  const fbc = fbcValido(entrada.fbc);
+  if (fbc) resultado.fbc = fbc;
+  const fbp = fbpValido(entrada.fbp);
+  if (fbp) resultado.fbp = fbp;
+  return resultado;
 }
 
 /** `fb.1.<instante em ms>.<clique>`. Quem chama responde pelo instante. */

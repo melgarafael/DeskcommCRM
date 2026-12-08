@@ -131,4 +131,67 @@ describe("links rastreáveis", () => {
     expect(isPublicPath(`/api/v1/rastreio/${link.id}/editar`)).toBe(false);
     expect(isPublicPath("/api/v1/rastreio/admin")).toBe(false);
   });
+
+  it("no ramo da Meta guarda fbc/fbp válidos no query_raw sem colocá-los no utm (#5391)", async () => {
+    const fbc = "fb.1.1700000000123.IwSinteticoLink";
+    const fbp = "fb.1.1700000000123.1098115397";
+    const { admin, from, insert } = make();
+    await destinoDoLink(
+      admin,
+      link,
+      new URLSearchParams({ fbc, fbp, utm_campaign: "Lancamento", email: "privado" }),
+    );
+    expect(from).toHaveBeenCalledWith("meta_ads_click_refs");
+    const row = insert.mock.calls[0]![0];
+    expect(row.utm).toEqual({ utm_source: "instagram", utm_campaign: "Lancamento" });
+    expect(row.query_raw).toEqual({
+      utm_source: "instagram",
+      utm_campaign: "Lancamento",
+      fbc,
+      fbp,
+    });
+  });
+
+  it("no ramo da Meta preserva fbc com cauda maior que 200 caracteres sem cortar (C6)", async () => {
+    const fbcLongo = `fb.1.1700000000123.IwZXh0bgNhZW0_aem_${"A1b2".repeat(60)}xy`;
+    const { admin, insert } = make();
+    await destinoDoLink(admin, link, new URLSearchParams({ fbc: fbcLongo }));
+    const row = insert.mock.calls[0]![0];
+    expect(row.query_raw.fbc).toBe(fbcLongo);
+    expect(String(row.query_raw.fbc).length).toBeGreaterThan(270);
+    expect(row.utm).not.toHaveProperty("fbc");
+  });
+
+  it("no ramo da Meta descarta fbc/fbp inválidos sem cortar", async () => {
+    const { admin, insert } = make();
+    await destinoDoLink(
+      admin,
+      link,
+      new URLSearchParams({
+        fbc: `fb.1.1700000000123.${"x".repeat(513)}`,
+        fbp: "fb.1.1700000000123.abc",
+      }),
+    );
+    const row = insert.mock.calls[0]![0];
+    expect(row.utm).not.toHaveProperty("fbc");
+    expect(row.utm).not.toHaveProperty("fbp");
+    expect(row.query_raw).not.toHaveProperty("fbc");
+    expect(row.query_raw).not.toHaveProperty("fbp");
+  });
+
+  it("no ramo do Google ignora fbc e fbp mesmo quando chegam na query", async () => {
+    const { admin, from, insert } = make();
+    await destinoDoLink(
+      admin,
+      link,
+      new URLSearchParams({
+        gclid: "clique-google",
+        fbc: "fb.1.1700000000123.IwSintetico",
+        fbp: "fb.1.1700000000123.1098115397",
+      }),
+    );
+    expect(from).toHaveBeenCalledWith("google_ads_click_refs");
+    expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbc");
+    expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbp");
+  });
 });

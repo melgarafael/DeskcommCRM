@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { criarClickRef } from "../captura-de-clique";
 import { lerIdentificadoresGoogle } from "../google/identificadores";
 import { normalizarMetadadosGoogle } from "../google/metadados-da-campanha";
+import { normalizarCookiesDoPixel } from "../meta/fbc";
 import { textoSemRef, whatsAppUrl } from "../pagina-de-captura";
 
 export async function listarLinks(admin: SupabaseClient, org: string): Promise<LinkRastreavel[]> {
@@ -27,8 +28,10 @@ export async function destinoDoLink(
   link: LinkRastreavel,
   search: URLSearchParams,
 ): Promise<string> {
-  const ids = lerIdentificadoresGoogle(Object.fromEntries(search.entries()));
+  const entradas = Object.fromEntries(search.entries());
+  const ids = lerIdentificadoresGoogle(entradas);
   const utm = utmsDoLink(link, search);
+  const cookies = ids ? {} : normalizarCookiesDoPixel(entradas);
   const campos = ids
     ? {
         gclid: ids.gclid ?? null,
@@ -37,11 +40,11 @@ export async function destinoDoLink(
         query_raw: {
           // O nome do link é rótulo do CRM, não nome comprovado da campanha.
           // Para Google, só parâmetros explícitos atravessam ao contato/card.
-          ...normalizarMetadadosGoogle({ ...link.utm, ...Object.fromEntries(search.entries()) }),
+          ...normalizarMetadadosGoogle({ ...link.utm, ...entradas }),
           ...ids,
         },
       }
-    : { utm, query_raw: utm };
+    : { utm, query_raw: { ...utm, ...cookies } };
   let ref = null;
   try {
     ref = await criarClickRef(

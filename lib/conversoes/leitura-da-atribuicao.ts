@@ -43,9 +43,11 @@ export interface AtribuicaoParaEnvio {
   /**
    * Os dados do contato que os identificadores escolhidos pela etapa podem
    * usar (#5391). Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
-   * marketing) leva SÓ o telefone: o que já saía continua saindo, e o dado novo
-   * nunca sai. Ligar a guarda ao telefone mudaria um envio que já existe — é
-   * decisão do mantenedor, declarada no PR.
+   * marketing) leva SÓ o telefone em `dadosDoContato` e tem o `fbp` novo da
+   * página zerado em `identidadeDoNavegador`: o que já saía continua saindo
+   * (telefone, `fbc` da página e o `fbp` do formulário `#2317`), e o dado novo
+   * nunca sai. Estender a guarda ao telefone ou ao formulário mudaria um envio
+   * que já existe — é decisão do mantenedor, declarada no PR.
    */
   dadosDoContato?: DadosDoContato;
   identificadoresGoogle?: IdentificadoresGoogle;
@@ -176,13 +178,14 @@ export async function lerAtribuicao(
           typeof meta.origem_capturada_em === "string" ? meta.origem_capturada_em : null,
         ));
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
+  const restringido = contatoRestringido(linha);
 
   // O retrato que acompanha a atribuição. Os campos do clique (IP, navegador)
   // só existem depois da captura da fatia 4; hoje vêm do metadado quando uma
   // instalação já os grava, e ausentes não viram hash de string vazia.
   const texto = (valor: unknown) =>
     typeof valor === "string" && valor.trim() !== "" ? valor.trim() : null;
-  const dadosDoContato: DadosDoContato = contatoRestringido(linha)
+  const dadosDoContato: DadosDoContato = restringido
     ? { telefone }
     : {
         telefone,
@@ -219,6 +222,10 @@ export async function lerAtribuicao(
     meta.ad_click_source === "site" ||
     (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
   if (daPagina) {
+    // A guarda cobre o `fbp` novo da página (#5391); o `fbc` (que já saía
+    // remontado do `fbclid`) e o formulário (`ad_click_source === "site"`,
+    // #2317) ficam como estavam — estender é decisão do mantenedor.
+    const fbpDoEnvio = restringido && meta.ad_click_source !== "site" ? null : fbp;
     return {
       temAtribuicao: true,
       atribuicao: {
@@ -226,7 +233,7 @@ export async function lerAtribuicao(
         cliqueDeOrigem: "",
         telefone,
         dadosDoContato,
-        ...(fbc || fbp ? { identidadeDoNavegador: { fbc, fbp } } : {}),
+        ...(fbc || fbpDoEnvio ? { identidadeDoNavegador: { fbc, fbp: fbpDoEnvio } } : {}),
       },
     };
   }

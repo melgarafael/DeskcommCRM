@@ -155,6 +155,56 @@ describe("GET /api/v1/anuncios/meta/[org]", () => {
     expect(resposta.headers.get("Retry-After")).toBe("60");
     expect(estado.inserts).toHaveLength(0);
   });
+
+  it("guarda fbc e fbp válidos em query_raw, mantendo utm só com chaves de campanha (#5391)", async () => {
+    const fbc = `fb.1.1700000000123.IwZXh0bgNhZW0_${"A".repeat(220)}`;
+    const fbp = "fb.1.1700000000123.1098115397";
+    const resposta = await chamar(
+      `${UTM_COMPLETA}&fbc=${encodeURIComponent(fbc)}&fbp=${encodeURIComponent(fbp)}&nome=Privado`,
+    );
+
+    expect(resposta.status).toBe(302);
+    expect(estado.inserts).toHaveLength(1);
+    const linha = estado.inserts[0]!;
+    expect(linha.utm).toEqual({
+      utm_source: "meta",
+      utm_campaign: "black-friday",
+      utm_adset: "mulheres-25-34",
+      utm_ad: "video-depoimento-v3",
+    });
+    expect(linha.query_raw).toEqual({
+      utm_source: "meta",
+      utm_campaign: "black-friday",
+      utm_adset: "mulheres-25-34",
+      utm_ad: "video-depoimento-v3",
+      fbc,
+      fbp,
+    });
+  });
+
+  it("descarta fbc/fbp inválidos sem cortar e segue com o clique (#5391)", async () => {
+    const fbcAcimaDoTeto = `fb.1.1700000000123.${"a".repeat(513)}`;
+    const resposta = await chamar(
+      `${UTM_COMPLETA}&fbc=${encodeURIComponent(fbcAcimaDoTeto)}&fbp=${encodeURIComponent("fb.1.1700000000123.abc")}`,
+    );
+
+    expect(resposta.status).toBe(302);
+    expect(estado.inserts).toHaveLength(1);
+    expect(estado.inserts[0]?.utm).not.toHaveProperty("fbc");
+    expect(estado.inserts[0]?.utm).not.toHaveProperty("fbp");
+    expect(estado.inserts[0]?.query_raw).not.toHaveProperty("fbc");
+    expect(estado.inserts[0]?.query_raw).not.toHaveProperty("fbp");
+  });
+
+  it("hit só com fbc/fbp e sem UTM continua sem ref e não grava linha vazia", async () => {
+    const resposta = await chamar(
+      "?fbc=fb.1.1700000000123.IwSintetico&fbp=fb.1.1700000000123.1098115397",
+    );
+
+    expect(resposta.status).toBe(302);
+    expect(decodeURIComponent(resposta.headers.get("location") ?? "")).not.toContain("[ref:");
+    expect(estado.inserts).toHaveLength(0);
+  });
 });
 
 describe("textoSemRef", () => {
@@ -226,6 +276,55 @@ describe("casarClickRef (Meta)", () => {
   it("linha sem UTM não vira atribuição", async () => {
     const casado = await casarClickRef(adminQueDevolve({ utm: {} }) as never, ORG, "K7M2P9", CONTATO);
     expect(casado).toBeNull();
+  });
+
+  it("lê query_raw e devolve só fbc/fbp válidos em cookiesDoPixel, sem espalhar o resto (#5391)", async () => {
+    const fbc = "fb.1.1700000000123.IwSinteticoCasado";
+    const fbp = "fb.1.1700000000123.1098115397";
+    let colunasSelecionadas = "";
+    const construtor = {
+      update: () => construtor,
+      eq: () => construtor,
+      is: () => construtor,
+      select: (colunas: string) => {
+        colunasSelecionadas = colunas;
+        return construtor;
+      },
+      maybeSingle: async () => ({
+        data: {
+          utm: { utm_campaign: "black-friday" },
+          created_at: "2026-11-20T12:00:00.000Z",
+          query_raw: {
+            fbc,
+            fbp,
+            nome: "NaoPodeVazar",
+            email: "privado@exemplo.invalid",
+          },
+        },
+        error: null,
+      }),
+    };
+    const casado = await casarClickRef({ from: () => construtor } as never, ORG, "K7M2P9", CONTATO);
+
+    expect(colunasSelecionadas).toContain("query_raw");
+    expect(casado).toEqual({
+      utm: { utm_campaign: "black-friday" },
+      criadoEm: "2026-11-20T12:00:00.000Z",
+      cookiesDoPixel: { fbc, fbp },
+    });
+  });
+
+  it("ignora fbc/fbp inválidos presentes em query_raw antigo ou corrompido", async () => {
+    const admin = adminQueDevolve({
+      utm: { utm_campaign: "black-friday" },
+      created_at: "2026-11-20T12:00:00.000Z",
+      query_raw: { fbc: "invalido", fbp: "fb.1.1700000000123.abc", segredo: "nao-passa" },
+    });
+    const casado = await casarClickRef(admin as never, ORG, "K7M2P9", CONTATO);
+    expect(casado).toEqual({
+      utm: { utm_campaign: "black-friday" },
+      criadoEm: "2026-11-20T12:00:00.000Z",
+    });
   });
 });
 
