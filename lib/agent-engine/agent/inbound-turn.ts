@@ -3952,9 +3952,12 @@ async function executarTurnoDoAgente(
       return { ok: false as const, error: { code,
         message: vetosComerciaisSemPendencia >= 2 ? ERRO_COMERCIAL_SEM_PENDENCIA_2 : ERRO_COMERCIAL_SEM_PENDENCIA_1 } };
     }
+    // Chamada só DEPOIS de `const rastroDoEnvio` (cerca no recorte-3): o
+    // closure lê o rastro na hora em que roda, não na hora em que nasce.
     const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
       ...avisoDaEscalacao().base,
       motivo: 'outro',
+      aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
     });
     const briefing = montarBriefingDaPassagem({ checkpoint: null, pendentesDoCliente: [],
       motivo: { codigo: 'restricao_comercial', texto: traduzir('Resposta comercial barrada; valores e negociação são exclusivos da equipe.', idiomaDaOrg) }, idioma: idiomaDaOrg });
@@ -6618,6 +6621,7 @@ async function executarTurnoDoAgente(
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
+                  aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                 })
               : ({ avisado: true } as const);
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o
@@ -7617,6 +7621,7 @@ async function executarTurnoDoAgente(
                 });
               },
             });
+            rastroDoEnvio.registrarCadeia(chain);
             return chain.status === 'vetoed' ? 'blocked' : chain.outcome.kind;
           },
         },
@@ -8326,6 +8331,7 @@ async function executarTurnoDoAgente(
                 });
               },
             });
+            rastroDoEnvio.registrarCadeia(chain);
             return chain.status !== 'vetoed' && (chain.outcome.kind === 'sent' || chain.outcome.kind === 'already_sent');
           },
         },

@@ -126,6 +126,52 @@ describe("o turno usa o rastro (grep do caminho legado)", () => {
     );
   });
 
+  // A passagem pela cadeia que não vira elo deixa o rastro contando metade da
+  // história: o veto comercial aparece e o aviso que saiu depois dele, não. São
+  // dois caminhos até a cadeia — `runBeforeSend` direto no turno, e o aviso de
+  // escalação (`avisarLeadDaEscalacao`/`avisarLeadLendoOContato`), que chama a
+  // cadeia por dentro e só entrega o elo pelo gancho `aoPassarPelaCadeia`.
+  // A régua vai de `const rastroDoEnvio` ao resumo: antes disso o turno ainda
+  // não tem rastro (e os desvios de lá retornam sem resumo).
+  it("toda passagem pela cadeia depois de o rastro nascer deixa elo — direta ou pelo aviso", () => {
+    const fonte = ler("inbound-turn.ts");
+    const inicio = fonte.indexOf("const rastroDoEnvio = criarRastroDoEnvio(");
+    const fim = fonte.indexOf("resumoDoRastro(rastroDoEnvio)");
+    expect(inicio, "o turno não cria o rastro").toBeGreaterThan(-1);
+    expect(fim, "o resumo do rastro tem de vir depois da criação").toBeGreaterThan(inicio);
+    const trecho = fonte.slice(inicio, fim);
+    const conta = (re: RegExp): number => (trecho.match(re) ?? []).length;
+    const GANCHO = /aoPassarPelaCadeia: \(chain\) => rastroDoEnvio\.registrarCadeia\(chain\)/g;
+
+    expect(
+      conta(/rastroDoEnvio\.registrarCadeia\(chain\);/g),
+      "um `await runBeforeSend(` do turno ficou sem `rastroDoEnvio.registrarCadeia(chain);`",
+    ).toBe(conta(/\bawait runBeforeSend\(/g));
+    expect(
+      conta(GANCHO),
+      "um aviso de escalação depois do rastro passa pela cadeia sem o gancho `aoPassarPelaCadeia`",
+    ).toBe(conta(/\bavisarLead(?:DaEscalacao|LendoOContato)\(/g));
+  });
+
+  // `passarComercialParaEquipe` é o único closure declarado ANTES do rastro que
+  // avisa pela cadeia. O gancho dele lê `rastroDoEnvio` na hora em que roda — o
+  // que só é seguro enquanto toda chamada vier depois da criação (senão é TDZ).
+  it("o aviso do veto comercial deixa elo, e só é chamado depois de o rastro nascer", () => {
+    const fonte = ler("inbound-turn.ts");
+    const inicio = fonte.indexOf("const rastroDoEnvio = criarRastroDoEnvio(");
+    const def = fonte.indexOf("const passarComercialParaEquipe = async");
+    expect(def, "passarComercialParaEquipe sumiu: reveja esta cerca").toBeGreaterThan(-1);
+    const corpo = fonte.slice(def, fonte.indexOf("\n  };\n", def));
+    expect(corpo, "o aviso do veto comercial não registra no rastro").toMatch(
+      /aoPassarPelaCadeia: \(chain\) => rastroDoEnvio\.registrarCadeia\(chain\)/,
+    );
+    const chamadas = [...fonte.matchAll(/\bpassarComercialParaEquipe\(/g)].map((m) => m.index ?? -1);
+    expect(chamadas.length, "ninguém chama passarComercialParaEquipe").toBeGreaterThan(0);
+    for (const pos of chamadas) {
+      expect(pos, "passarComercialParaEquipe chamado antes de o rastro existir").toBeGreaterThan(inicio);
+    }
+  });
+
   it("o módulo novo não importa de volta do inbound-turn — sem ciclo", () => {
     const fonte = ler(join("envio", "rastro-do-envio.ts"));
     expect(fonte).not.toMatch(/from ["'][^"']*inbound-turn["']/);
