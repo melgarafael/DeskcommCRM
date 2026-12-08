@@ -176,7 +176,7 @@ export function ProductPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-lg overflow-hidden">
+      <DialogContent className="max-w-lg">
         <DialogHeader className="min-w-0">
           <DialogTitle className="flex items-center gap-2">
             <Storefront size={20} weight="duotone" className="shrink-0 text-primary" aria-hidden />
