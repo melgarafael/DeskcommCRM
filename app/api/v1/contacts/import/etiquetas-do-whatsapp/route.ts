@@ -28,6 +28,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { audit } from "@/lib/audit";
 import { ok, fail } from "@/lib/api/wrappers";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
@@ -185,6 +186,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           .from("contacts")
           .select("id, phone_number")
           .eq("organization_id", orgId)
+          .eq("is_anonymized", false)
           .is("is_merged_into", null)
           .not("phone_number", "is", null)
           .in("phone_number", lote),
@@ -213,6 +215,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           .from("contacts")
           .select("id, tags")
           .eq("organization_id", orgId)
+          .eq("is_anonymized", false)
           .is("is_merged_into", null)
           .in("id", lote),
       { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
@@ -254,6 +257,18 @@ export async function POST(req: NextRequest): Promise<Response> {
       });
     }
   }
+
+  // A mesma ação da importação de planilha: "quem trouxe esta base, e quando".
+  await audit({
+    action: "contacts.imported",
+    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+    actorApiTokenId: authz.apiTokenId ?? null,
+    organizationId: orgId,
+    resourceType: "contact",
+    resourceId: null,
+    requestId,
+    metadata: { origem: "etiquetas_do_whatsapp", channel_session_id: corpo.data.channel_session_id, ...resumo },
+  });
 
   return ok(resumo, { requestId });
 }

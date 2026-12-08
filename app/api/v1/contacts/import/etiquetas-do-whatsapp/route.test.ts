@@ -16,6 +16,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { audit } from "@/lib/audit";
 import { getAdapter } from "@/lib/channels";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -52,6 +53,7 @@ interface Linha {
   phone_number: string | null;
   tags: string[] | null;
   is_merged_into: string | null;
+  is_anonymized: boolean;
   [k: string]: unknown;
 }
 
@@ -69,6 +71,7 @@ function contato(id: string, extra: Partial<Linha> = {}): Linha {
     phone_number: null,
     tags: [],
     is_merged_into: null,
+    is_anonymized: false,
     ...extra,
   };
 }
@@ -152,7 +155,7 @@ function adaptador(
   return {
     listLabels: vi.fn(async () => etiquetas),
     listLabelChats: vi.fn(async (entrada: { labelId: string }) => chatsPorEtiqueta[entrada.labelId] ?? []),
-  } as never;
+  };
 }
 
 function requisicao(corpo: unknown = { channel_session_id: CANAL }): NextRequest {
@@ -186,7 +189,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
     const estado = estadoNovo();
     banco(estado, null);
     const um = adaptador([], {});
-    vi.mocked(getAdapter).mockReturnValue(um);
+    vi.mocked(getAdapter).mockReturnValue(um as never);
 
     const resposta = await POST(requisicao());
 
@@ -210,7 +213,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
     const estado = estadoNovo();
     banco(estado, { provider: "canal-teste", status: "FAILED" });
     const um = adaptador([], {});
-    vi.mocked(getAdapter).mockReturnValue(um);
+    vi.mocked(getAdapter).mockReturnValue(um as never);
 
     const resposta = await POST(requisicao());
 
@@ -236,7 +239,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
       ],
       { "1": [`${TELEFONE.replace("+", "")}@c.us`], "2": [`${TELEFONE.replace("+", "")}@c.us`, "5511991112222@c.us"] },
     );
-    vi.mocked(getAdapter).mockReturnValue(um);
+    vi.mocked(getAdapter).mockReturnValue(um as never);
 
     const resposta = await POST(requisicao());
     const corpo = (await resposta.json()) as { data: Record<string, number> };
@@ -267,7 +270,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
     vi.mocked(getAdapter).mockReturnValue(
       adaptador([{ id: "1", nome: "Interessados", tipo: 5, ativa: true }], {
         "1": [`${TELEFONE.replace("+", "")}@c.us`],
-      }),
+      }) as never,
     );
 
     const resposta = await POST(requisicao());
@@ -291,7 +294,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
       ],
       { "3": [`${TELEFONE.replace("+", "")}@c.us`] },
     );
-    vi.mocked(getAdapter).mockReturnValue(um);
+    vi.mocked(getAdapter).mockReturnValue(um as never);
 
     const resposta = await POST(requisicao());
     const corpo = (await resposta.json()) as { data: Record<string, number> };
@@ -308,7 +311,7 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
     vi.mocked(getAdapter).mockReturnValue(
       adaptador([{ id: "1", nome: "interessados", tipo: 5, ativa: true }], {
         "1": ["120363000000000000@g.us", "123456789012345@lid", `${TELEFONE.replace("+", "")}@c.us`],
-      }),
+      }) as never,
     );
 
     const resposta = await POST(requisicao());
@@ -318,6 +321,54 @@ describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
     expect(corpo.data.conversas_lidas).toBe(3);
     expect(estado.criados).toBe(0);
     expect(estado.updates).toHaveLength(0);
+  });
+
+  it("a passada fica no log de auditoria, uma vez, com o resumo", async () => {
+    const estado = estadoNovo([
+      contato("aaaaaaaa-1111-4111-8111-111111111111", { phone_number: TELEFONE, tags: [] }),
+    ]);
+    banco(estado, { provider: "canal-teste", status: "WORKING" });
+    vi.mocked(getAdapter).mockReturnValue(
+      adaptador([{ id: "1", nome: "interessados", tipo: 5, ativa: true }], {
+        "1": [`${TELEFONE.replace("+", "")}@c.us`],
+      }) as never,
+    );
+
+    const resposta = await POST(requisicao());
+
+    expect(resposta.status).toBe(200);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "contacts.imported",
+        actorUserId: USER,
+        organizationId: ORG,
+        metadata: expect.objectContaining({
+          origem: "etiquetas_do_whatsapp",
+          channel_session_id: CANAL,
+          contatos_com_etiqueta: 1,
+          etiquetas_acrescentadas: 1,
+        }),
+      }),
+    );
+  });
+
+  it("contato anonimizado não recebe etiqueta e conta como sem contato", async () => {
+    const estado = estadoNovo([
+      contato("aaaaaaaa-1111-4111-8111-111111111111", { phone_number: TELEFONE, is_anonymized: true }),
+    ]);
+    banco(estado, { provider: "canal-teste", status: "WORKING" });
+    vi.mocked(getAdapter).mockReturnValue(
+      adaptador([{ id: "1", nome: "interessados", tipo: 5, ativa: true }], {
+        "1": [`${TELEFONE.replace("+", "")}@c.us`],
+      }) as never,
+    );
+
+    const resposta = await POST(requisicao());
+    const corpo = (await resposta.json()) as { data: Record<string, number> };
+
+    expect(estado.updates).toHaveLength(0);
+    expect(corpo.data.sem_contato).toBe(1);
   });
 
   it("falha do provedor vira 502 com frase de tentar de novo — não 500 cru", async () => {
