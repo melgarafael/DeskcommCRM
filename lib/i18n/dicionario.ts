@@ -2728,6 +2728,7 @@ export const DICIONARIO: Traducoes = {
   "1 conversa selecionada": { es: "1 conversación seleccionada" },
   "conversas selecionadas": { es: "conversaciones seleccionadas" },
   "Marcar como lida": { es: "Marcar como leída" },
+  "Marcar como não lida": { es: "Marcar como no leída" },
   "Mais ações": { es: "Más acciones" },
   "Pausar IA": { es: "Pausar IA" },
   "Transferir para…": { es: "Transferir a…" },
@@ -13430,6 +13431,12 @@ export const DICIONARIO: Traducoes = {
   "(você)": { es: "(tú)" },
   "Nenhuma etapa configurada.": { es: "Ninguna etapa configurada." },
   "Performance por atendente": { es: "Rendimiento por asesor" },
+  // #4918 — o ganho do agente de IA no desempenho.
+  "Performance por agente de IA": { es: "Rendimiento por agente de IA" },
+  "Com agente de IA": { es: "Con agente de IA" },
+  "Negócios em que o agente de IA é o dono no fechamento. Ganhos em que ele trabalhou a conversa de um atendente aparecem em «Com agente de IA», na tabela acima.": {
+    es: "Negocios en los que el agente de IA es el dueño al cierre. Los ganados en los que trabajó la conversación de un asesor aparecen en «Con agente de IA», en la tabla de arriba.",
+  },
   "Sua performance": { es: "Tu rendimiento" },
   "Sem atividade no período (ganhos/perdidos, conversas ou respostas).": { es: "Sin actividad en el período (ganados/perdidos, conversaciones o respuestas)." },
   "1ª resposta (média)": { es: "1ª respuesta (promedio)" },
@@ -15498,6 +15505,9 @@ export const DICIONARIO: Traducoes = {
     es: "El sistema de inventario del revendedor publica la lista de productos en una dirección, y el catálogo la sigue solo cada 2 horas. El producto que sale del feed se desactiva, nunca se borra.",
   },
   "Catálogo sincronizado com o feed.": { es: "Catálogo sincronizado con el feed." },
+  "Sincronização iniciada em segundo plano. Os produtos aparecerão aos poucos.": {
+    es: "Sincronización iniciada en segundo plano. Los productos aparecerán poco a poco.",
+  },
   "Endereço:": { es: "Dirección:" },
   "Última leitura:": { es: "Última lectura:" },
   "ainda não leu": { es: "todavía no leyó" },
@@ -18307,6 +18317,8 @@ export const DICIONARIO: Traducoes = {
   "O cliente NÃO foi avisado": { es: "El cliente NO fue avisado" },
   "ele está esperando sem saber.": { es: "está esperando sin saberlo." },
   "motivo desconhecido": { es: "motivo desconocido" },
+  "O cliente não escreve há mais de um dia":
+    { es: "El cliente no escribe desde hace más de un día" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.
@@ -20446,6 +20458,13 @@ export const DICIONARIO: Traducoes = {
   "Depois de N dias": { es: "Después de N días" },
   "Silêncio de": { es: "Silencio de" },
   "De quem é o silêncio": { es: "De quién es el silencio" },
+  // #4595 — a janela de relógio do gatilho de tempo. ("Dia da semana" já existe,
+  // da repetição de tarefas: é o mesmo rótulo e a mesma escolha.)
+  "Hora do aviso": { es: "Hora del aviso" },
+  "Qualquer hora": { es: "Cualquier hora" },
+  "Com a hora e sem dia, o aviso sai todo dia nessa hora. Marcando dias, sai só nesses dias. Sem hora, sai na primeira verificação depois do prazo, em qualquer dia e hora — sempre no fuso da empresa.": {
+    es: "Con la hora y sin día, el aviso sale todos los días a esa hora. Marcando días, sale solo esos días. Sin hora, sale en la primera verificación después del plazo, en cualquier día y hora — siempre en la zona horaria de la empresa.",
+  },
   "Não gerar lembrete quando o cliente tiver compromisso marcado": { es: "No generar recordatorio cuando el cliente tenga un compromiso marcado" },
   "Quando ficar N dias sem mensagem": { es: "Cuando pasen N días sin mensaje" },
   "Quando um lead ficar N dias na mesma etapa": { es: "Cuando un lead lleve N días en la misma etapa" },
@@ -24503,6 +24522,77 @@ export const DICIONARIO: Traducoes = {
   },
   "O titular deste convite pediu para ser esquecido. Gere um convite novo.": {
     es: "El titular de esta invitación pidió ser olvidado. Genera una nueva invitación.",
+  },
+  // ── Material da empresa (#5326): a tela do cadastro e a porta de upload ──
+  "Materiais da empresa": { es: "Materiales de la empresa" },
+  "O material não entra no conhecimento da IA: ele é enviado, não lido.": {
+    es: "El material no entra en el conocimiento de la IA: se envía, no se lee.",
+  },
+  "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.": {
+    es: "El catálogo, la tabla de precios o el testimonio en video que la IA envía en la conversación.",
+  },
+  "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia quando a conversa pede. Cada material fica ligado aos agentes que podem enviá-lo.": {
+    es: "El catálogo, la tabla de precios o el testimonio en video que la IA envía cuando la conversación lo pide. Cada material queda vinculado a los agentes que pueden enviarlo.",
+  },
+  "PDF, imagem ou vídeo MP4. O vídeo tem o limite de 16 MB do WhatsApp; os outros, 50 MB.": {
+    es: "PDF, imagen o video MP4. El video tiene el límite de 16 MB de WhatsApp; los demás, 50 MB.",
+  },
+  "Catálogo de planos 2026": { es: "Catálogo de planes 2026" },
+  "Quando enviar": { es: "Cuándo enviar" },
+  "Quando o cliente pedir a lista de planos e valores": {
+    es: "Cuando el cliente pida la lista de planes y precios",
+  },
+  "É a frase que a IA lê para decidir em que conversa este material serve.": {
+    es: "Es la frase que la IA lee para decidir en qué conversación sirve este material.",
+  },
+  "Quais agentes podem enviar": { es: "Qué agentes pueden enviarlo" },
+  "Nenhum agente cadastrado ainda — o material fica guardado e pode ser ligado depois.": {
+    es: "Ningún agente registrado todavía — el material queda guardado y puede vincularse después.",
+  },
+  "Cadastrando…": { es: "Registrando…" },
+  "Cadastrar material": { es: "Registrar material" },
+  "Material cadastrado": { es: "Material registrado" },
+  "Escolha o arquivo do material.": { es: "Elige el archivo del material." },
+  "Não consegui cadastrar o material.": { es: "No pude registrar el material." },
+  "Materiais cadastrados": { es: "Materiales registrados" },
+  "Nenhum material cadastrado ainda. O primeiro pode ser o catálogo em PDF.": {
+    es: "Ningún material registrado todavía. El primero puede ser el catálogo en PDF.",
+  },
+  "Tipo não identificado": { es: "Tipo no identificado" },
+  "Enviado por": { es: "Enviado por" },
+  "Não ligado a nenhum agente — a IA ainda não envia este material.": {
+    es: "No está vinculado a ningún agente — la IA todavía no envía este material.",
+  },
+  "Não consegui ler os materiais da empresa.": {
+    es: "No pude leer los materiales de la empresa.",
+  },
+  "O arquivo passa do limite de 50 MB do material.": {
+    es: "El archivo supera el límite de 50 MB del material.",
+  },
+  "Dê um nome ao material (até 200 caracteres).": {
+    es: "Ponle un nombre al material (hasta 200 caracteres).",
+  },
+  "O 'quando enviar' é uma frase de até 140 caracteres.": {
+    es: "El 'cuándo enviar' es una frase de hasta 140 caracteres.",
+  },
+  "A lista de agentes enviada não é válida.": {
+    es: "La lista de agentes enviada no es válida.",
+  },
+  "O arquivo precisa ter uma extensão (por exemplo .pdf, .png ou .mp4).": {
+    es: "El archivo debe tener una extensión (por ejemplo .pdf, .png o .mp4).",
+  },
+  "Não consegui conferir os agentes da empresa.": {
+    es: "No pude comprobar los agentes de la empresa.",
+  },
+  "Um dos agentes escolhidos não é desta empresa. Recarregue a página e escolha de novo.": {
+    es: "Uno de los agentes elegidos no es de esta empresa. Recarga la página y elige de nuevo.",
+  },
+  "Falha ao guardar o arquivo do material.": {
+    es: "No se pudo guardar el archivo del material.",
+  },
+  "Falha ao cadastrar o material.": { es: "No se pudo registrar el material." },
+  "Falha ao ligar o material aos agentes.": {
+    es: "No se pudo vincular el material a los agentes.",
   },
 
   // #4916 — proxy de saída por número e padrão por empresa.

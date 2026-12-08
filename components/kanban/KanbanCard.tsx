@@ -8,6 +8,7 @@ import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
 import type { Lead } from "@/lib/types/leads";
 import type { Stage } from "@/lib/kanban/types";
 import { resolveCardState, stageAgeLabel, type CardInput } from "@/lib/kanban/card-state";
+import { textoDaIdentidade } from "@/lib/kanban/identidade-do-card";
 import { KanbanCardActions } from "./KanbanCardActions";
 import { NextActionSlot } from "./NextActionSlot";
 import { ReactivationSlot } from "./ReactivationSlot";
@@ -169,6 +170,55 @@ export const KanbanCard = memo(function KanbanCard({
   };
   const handleClick = (e: MouseEvent<HTMLDivElement>) => decidirClique(e);
 
+  const identidade = card.identidade ?? null;
+  const textoId = textoDaIdentidade(identidade);
+
+  // O TÍTULO é o elemento ativável, não o card inteiro. `role="group"` no card foi decisão da wave 2 (o dnd
+  // marca o handle como button, e com o menu de ações dentro isso vira nested-interactive no axe). O título
+  // como button atende mouse, teclado e leitor sem desfazer essa decisão. Com identidade (contato/empresa),
+  // o título fica numa linha e a identidade na outra: a faixa ① continua com a mesma altura (h-5 + h-5).
+  const tituloDoCard = (
+    <h3
+      // Compacto: UMA linha, com o texto inteiro no `title` (e no
+      // dossiê). O dado não some — some a segunda linha.
+      title={
+        denso
+          ? textoId
+            ? `${card.title} — ${textoId}`
+            : card.title
+          : identidade
+            ? card.title
+            : undefined
+      }
+      className={cn(
+        "text-sm leading-5 font-medium text-text",
+        denso || identidade ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
+      )}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          // `stopPropagation` continua: sem ele o handler do card
+          // rodaria de novo e o gesto seria contado duas vezes (um
+          // ctrl+clique marcaria e desmarcaria no mesmo instante).
+          // Por isso a DECISÃO tem de ser tomada aqui também.
+          e.stopPropagation();
+          decidirClique(e);
+        }}
+        className="text-left hover:underline"
+      >
+        {card.title}
+      </button>
+      {/* Compacto: a identidade vai na MESMA linha do título, em cinza (sem linha nova). */}
+      {identidade && denso && (
+        <span data-testid="identidade-do-card" className="font-normal text-text-muted">
+          {" · "}
+          {textoId}
+        </span>
+      )}
+    </h3>
+  );
+
   return (
     <Draggable draggableId={card.id} index={index} isDragDisabled={somenteLeitura}>
       {(provided, snapshot) => (
@@ -181,7 +231,7 @@ export const KanbanCard = memo(function KanbanCard({
           // teclado do dnd (tabIndex e handlers continuam vindo do spread) sem
           // aninhar dois controles — nada de aria-hidden nem de suprimir regra.
           role="group"
-          aria-label={`${t("Negócio")}: ${card.title}`}
+          aria-label={`${t("Negócio")}: ${card.title}${textoId ? ` — ${textoId}` : ""}`}
           onClick={handleClick}
           // Tags saem do card (Lei A): ficam a um hover, sem ocupar altura.
           title={card.tags.length > 0 ? `Tags: ${card.tags.join(", ")}` : undefined}
@@ -269,38 +319,32 @@ export const KanbanCard = memo(function KanbanCard({
               {lead.contact_id && lead.contact_has_avatar === true ? (
                 <FotoDoContato contactId={lead.contact_id} denso={denso} />
               ) : null}
-              {/* O TÍTULO é o elemento ativável, não o card inteiro.
-                  `role="group"` no card foi decisão da wave 2 (o dnd marca o
-                  handle como button, e com o menu de ações dentro isso vira
-                  nested-interactive no axe). Voltar o card para `button`
-                  reintroduziria aquele defeito com cara de melhoria de
-                  acessibilidade; deixar só onKeyDown daria uma ação que existe
-                  e NÃO É DESCOBERTA por leitor de tela. O título como button
-                  atende mouse, teclado e leitor sem desfazer a decisão antiga. */}
-              <h3
-                // Compacto: UMA linha, com o texto inteiro no `title` (e no
-                // dossiê). O dado não some — some a segunda linha.
-                title={denso ? card.title : undefined}
-                className={cn(
-                  "text-sm leading-5 font-medium text-text",
-                  denso ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    // `stopPropagation` continua: sem ele o handler do card
-                    // rodaria de novo e o gesto seria contado duas vezes (um
-                    // ctrl+clique marcaria e desmarcaria no mesmo instante).
-                    // Por isso a DECISÃO tem de ser tomada aqui também.
-                    e.stopPropagation();
-                    decidirClique(e);
-                  }}
-                  className="text-left hover:underline"
-                >
-                  {card.title}
-                </button>
-              </h3>
+              {identidade && !denso ? (
+                <div className="min-w-0 flex-1">
+                  {tituloDoCard}
+                  <p
+                    data-testid="identidade-do-card"
+                    title={textoId}
+                    className="flex h-5 min-w-0 items-center gap-1 text-xs leading-5 text-text-muted"
+                  >
+                    {identidade.empresa && (
+                      <span className="min-w-0 truncate font-medium text-text">
+                        <span className="sr-only">{t("Empresa")}: </span>
+                        {identidade.empresa}
+                      </span>
+                    )}
+                    {identidade.empresa && identidade.contato && <span aria-hidden>·</span>}
+                    {identidade.contato && (
+                      <span className="min-w-0 truncate">
+                        <span className="sr-only">{t("Contato")}: </span>
+                        {identidade.contato}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              ) : (
+                tituloDoCard
+              )}
             </div>
             {!somenteLeitura && (
               <div className="flex shrink-0 items-center">
