@@ -30,9 +30,11 @@
  * transporte. Ela NUNCA volta para a tela, para o log nem para resposta de API:
  * `proxyParaTela()` monta o payload de leitura sem a chave, e só diz `tem_senha`.
  */
+import type { LookupAddress } from "node:dns";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { resolverDestinosPublicos } from "@/lib/automation/outbound-ip";
 import { cifrarSegredo, decifrarSegredo } from "@/lib/extensions/segredo-do-modulo";
 import { logger } from "@/lib/logger";
 
@@ -350,13 +352,26 @@ export type RecusaDoDestino = "rede_interna" | "nao_resolve" | "ipv6_literal";
  * o caractere e não exige normalizar IPv6.
  */
 export async function recusaDoDestinoDoProxy(proxy: ProxyDeSaida): Promise<RecusaDoDestino | null> {
+  const destino = await destinoConferidoDoProxy(proxy);
+  return "recusa" in destino ? destino.recusa : null;
+}
+
+/**
+ * A mesma conferência, devolvendo os endereços aprovados. Quem abre a conexão
+ * no próprio app passa esses endereços ao socket (`lookupFixo`), e a conexão
+ * vai ao mesmo endereço que a conferência aprovou.
+ */
+export async function destinoConferidoDoProxy(
+  proxy: ProxyDeSaida,
+): Promise<{ recusa: RecusaDoDestino } | { enderecos: LookupAddress[] }> {
   const host = proxy.servidor.slice(0, proxy.servidor.lastIndexOf(":"));
-  if (host.includes(":")) return "ipv6_literal";
+  if (host.includes(":")) return { recusa: "ipv6_literal" };
   try {
-    await assertDestinoResolvidoSeguro(host);
-    return null;
+    return { enderecos: await resolverDestinosPublicos(host) };
   } catch (erro) {
-    return erro instanceof Error && erro.message === "unsafe_url:private_ip" ? "rede_interna" : "nao_resolve";
+    return {
+      recusa: erro instanceof Error && erro.message === "unsafe_url:private_ip" ? "rede_interna" : "nao_resolve",
+    };
   }
 }
 
