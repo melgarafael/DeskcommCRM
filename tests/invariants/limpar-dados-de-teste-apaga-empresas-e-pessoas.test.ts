@@ -51,6 +51,9 @@ function semear(org: string, tag: string): void {
     insert into public.contacts (id, organization_id, display_name, person_id, company_id)
       values ('${id("3333")}', '${org}', 'Contato ${tag}', '${id("2222")}', '${id("1111")}')
       on conflict (id) do nothing;
+    -- A tarefa liga ao contato com SET NULL; sem raiz própria ela sobrava órfã.
+    insert into public.crm_tasks (id, organization_id, title, contact_id)
+      values ('${id("5555")}', '${org}', 'Tarefa ${tag}', '${id("3333")}') on conflict (id) do nothing;
     insert into public.import_batches (id, organization_id, filename)
       values ('${id("4444")}', '${org}', 'teste-${tag}.csv') on conflict (id) do nothing;
     insert into public.import_rows (organization_id, batch_id, row_number, company_id, person_id, contact_id)
@@ -63,7 +66,7 @@ function contar(tabela: string, org: string): number {
   return Number(sql(`select count(*) from public.${tabela} where organization_id = '${org}';`));
 }
 
-const TABELAS_DO_MODULO = ["companies", "people", "company_people", "import_batches", "import_rows", "contacts"];
+const TABELAS_DO_MODULO = ["companies", "people", "company_people", "import_batches", "import_rows", "contacts", "crm_tasks"];
 
 describe("limpar dados de teste: empresas, pessoas e importações saem, a vizinha fica", () => {
   beforeAll(() => {
