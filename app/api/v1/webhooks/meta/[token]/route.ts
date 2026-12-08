@@ -45,7 +45,11 @@ import {
   ingestMetaInbound,
   ingestMetaReaction,
 } from "@/lib/channels/meta/ingest";
-import { metaSessionByWebhookToken } from "@/lib/channels/meta/session";
+import {
+  metaSessionByWebhookToken,
+  metaSessaoDoStatus,
+  metaSessaoUnicaDoStatus,
+} from "@/lib/channels/meta/session";
 import {
   MOTIVO_CONTATO_ANONIMIZADO,
   MOTIVO_TITULAR_APAGADO,
@@ -347,7 +351,32 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         );
       }
       desfechos.push(desfecho);
-    } else if (e.status === "failed") {
+      continue;
+    }
+
+    let sessaoDoStatus: string | null = session.id;
+    const wabaDoStatus = session.wabaId ?? e.wabaId;
+    try {
+      if (e.phoneNumberId && e.phoneNumberId !== session.phoneNumberId) {
+        sessaoDoStatus = wabaDoStatus
+          ? await metaSessaoDoStatus(session.organizationId, e.phoneNumberId, wabaDoStatus)
+          : null;
+      } else if (!e.phoneNumberId && wabaDoStatus) {
+        sessaoDoStatus = await metaSessaoUnicaDoStatus(
+          session.organizationId,
+          wabaDoStatus,
+          e.externalId,
+        );
+      }
+    } catch {
+      return fail("internal_error", "status_session_unavailable", 500, { requestId });
+    }
+    if (!sessaoDoStatus) {
+      desfechos.push("status_sem_sessao");
+      continue;
+    }
+
+    if (e.status === "failed") {
       // A recusa da plataforma chega DEPOIS do 200 (131047 fora da janela,
       // 131026 número não registrado, 132015 template pausado). O evento inteiro
       // vira colunas como no ramo de baixo — e a falha emite `message.failed`
@@ -358,16 +387,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // para o sistema do integrador sobre a MESMA falha. Só a primeira
       // atualiza uma linha, e só a primeira devolve linha — `linha` é o gatilho
       // da emissão, então 0 linhas = 0 eventos.
-      const { data: linha } = await admin
+      const { data: linha, error: erroDoStatus } = await admin
         .from("messages")
         .update(statusUpdate(e, now))
         .eq("organization_id", session.organizationId)
+        .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId)
         .neq("status", "failed")
         .select(
           "id, conversation_id, contact_id, sent_via, error_code, error_message, contacts:contact_id(phone_number)",
         )
         .maybeSingle();
+      if (erroDoStatus) return fail("internal_error", "status_write_unavailable", 500, { requestId });
       if (linha) {
         const falha = linha as {
           id: string;
@@ -405,17 +436,21 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // (#4316). Mesma guarda do `carimbarUmaVez` do canal não-oficial. O
       // `read_at` vem junto pela mesma razão: webhook reentregue não pode
       // mover a hora em que o cliente abriu a mensagem.
-      const { data: carimbos } = await admin
+      const { data: carimbos, error: erroDosCarimbos } = await admin
         .from("messages")
         .select("delivered_at, read_at")
         .eq("organization_id", session.organizationId)
+        .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId)
         .maybeSingle();
-      await admin
+      if (erroDosCarimbos) return fail("internal_error", "status_read_unavailable", 500, { requestId });
+      const { error: erroDoStatus } = await admin
         .from("messages")
         .update(statusUpdate(e, now, carimbos ?? {}))
         .eq("organization_id", session.organizationId)
+        .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId);
+      if (erroDoStatus) return fail("internal_error", "status_write_unavailable", 500, { requestId });
     }
   }
 
@@ -431,7 +466,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
   }
 
-  // 200 SEMPRE que a assinatura confere, inclusive para evento que não nos
+  // 200 para entregas processadas, inclusive para evento que não nos
   // interessa: a Meta re-entrega tudo que não recebe 2xx, e recusar o que
   // ignoramos vira re-tentativa em backoff por horas.
   // `outcomes` no corpo: quem depura vê o que aconteceu com cada evento em vez de
