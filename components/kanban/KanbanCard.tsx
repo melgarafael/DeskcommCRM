@@ -409,7 +409,7 @@ export const KanbanCard = memo(function KanbanCard({
               data-testid="card-descricao"
               title={card.description}
               className={cn(
-                "mt-0.5 min-w-0 text-[11px] leading-4 whitespace-pre-line text-text-muted",
+                "mt-0.5 min-w-0 text-[11px] leading-4 break-words whitespace-pre-line text-text-muted",
                 denso ? "line-clamp-1" : "line-clamp-2",
               )}
             >
