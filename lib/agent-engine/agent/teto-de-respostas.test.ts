@@ -462,16 +462,36 @@ describe("fiação do teto no turno", () => {
   });
 
   it("o veto do teto no send_message AVISA a equipe na Central e PAUSA a conversa, fora da prévia", () => {
-    const i = FONTE_INBOUND.indexOf("chain.code === CODIGO_DO_TETO_DE_RESPOSTAS && !preview");
+    // Recorte 2 do #636: os três `if` do pós-veto saíram do turno para
+    // `envio/aviso-do-veto.ts` (decisão pura `avisosDoVeto` + executor
+    // `avisarEquipePeloVeto`). A fiação que esta cerca vigia é a MESMA — só
+    // mudou de arquivo: o turno entrega o estado dele (código do veto, prévia,
+    // conversa, knobs da organização) e o executor do módulo chama o aviso e a
+    // pausa. Por isso as asserções abaixo cobrem os dois arquivos.
+    const i = FONTE_INBOUND.indexOf("const avisosDoVetoDoEnvio = avisosDoVeto({");
     expect(i, "o turno não reage ao veto do teto").toBeGreaterThan(0);
-    const trecho = FONTE_INBOUND.slice(i, i + 1_200);
-    expect(trecho).toMatch(/await avisarEquipeDoTetoDeRespostas\(pool,/);
+    const trecho = FONTE_INBOUND.slice(i, i + 2_200);
+    expect(trecho).toMatch(/await avisarEquipePeloVeto\(\{/);
     expect(trecho).toMatch(/conversationId:\s*input\.conversationId/);
-    // A pausa usa o caminho do atendente (`bot_silenced_until`), com o horizonte
-    // da organização — e pode ser desligada (`silenciarMinutos > 0`).
-    expect(trecho).toMatch(/tetoQueVale\.silenciarMinutos > 0/);
-    expect(trecho).toMatch(/await silenciarConversaPeloTeto\(pool,/);
-    expect(trecho).toMatch(/minutos:\s*tetoQueVale\.silenciarMinutos/);
+    // Fora da prévia: quem informa isso à decisão é o turno.
+    expect(trecho).toMatch(/isPreview:\s*Boolean\(preview\)/);
+    // A pausa usa o horizonte da organização e pode ser desligada (0 minuto).
+    expect(trecho).toMatch(/silenciarMinutos:\s*tetoQueVale\?\.silenciarMinutos/);
+
+    // O executor do módulo: aviso na Central e pausa pelo caminho do atendente
+    // (`bot_silenced_until`), na ordem aviso → pausa.
+    const FONTE_AVISO = fs.readFileSync(
+      path.join(process.cwd(), "lib/agent-engine/agent/envio/aviso-do-veto.ts"),
+      "utf8",
+    );
+    expect(FONTE_AVISO).toMatch(/codigo === CODIGO_DO_TETO_DE_RESPOSTAS/);
+    expect(FONTE_AVISO).toMatch(/await avisarEquipeDoTetoDeRespostas\(pool,/);
+    expect(FONTE_AVISO).toMatch(/await silenciarConversaPeloTeto\(pool,/);
+    expect(FONTE_AVISO).toMatch(/minutos:\s*silenciarMinutos/);
+    // Prévia e envio que saiu não pedem aviso nenhum — a decisão pura é quem barra.
+    expect(FONTE_AVISO).toMatch(
+      /if \(entrada\.isPreview \|\| entrada\.status !== "vetoed"\) return \[\];/,
+    );
   });
 
   it("o follow-up determinístico NÃO arma — ali não houve mensagem recebida", () => {

@@ -116,6 +116,7 @@ const SEM_AREA: readonly EntradaSemArea[] = [
   e("conversations/[id]/claim"),
   e("conversations/[id]/release"),
   e("conversations/[id]/mark-read"),
+  e("conversations/[id]/mark-unread"),
   e("conversations/[id]/aviso-de-mensagem"),
   e("conversations/[id]/draft-reply"), // não classificado na R; fecha por cautela
   e("prospecting"),

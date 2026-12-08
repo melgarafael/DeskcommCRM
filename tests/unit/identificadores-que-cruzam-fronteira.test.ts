@@ -214,6 +214,14 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/conversations/[id]/notes/media/route.ts", fronteira: "storage.chave-de-objeto" },
   // O anexo de lead (#2829): anexo em campo customizado do lead, bucket `internal-media`.
   { arquivo: "app/api/v1/leads/[id]/attachments/route.ts", fronteira: "storage.chave-de-objeto" },
+  // O material da empresa (#5326): bucket próprio `crm-materiais` e o MESMO molde
+  // de chave das rotas acima — `{org}/{uuid}.{ext}`. O org vem da AUTORIZAÇÃO
+  // (nunca do corpo), o uuid nasce na rota (`randomUUID`) e o nome digitado pelo
+  // operador NÃO entra na chave. A única ponta do nome do arquivo é a extensão:
+  // `EXTENSAO_VALIDA` (`[a-z0-9]{1,8}`) a limita e `tipoDeMaterial` já a aceitou
+  // (415 ANTES do upload). Quem lê reconfere a mesma forma em
+  // `materialPertenceAOrganizacao` (`FORMA_DO_ARQUIVO`, `lib/materiais`).
+  { arquivo: "app/api/v1/materiais/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/upload/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/[id]/texto/route.ts", fronteira: "storage.chave-de-objeto" },

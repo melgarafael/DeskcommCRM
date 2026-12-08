@@ -77,3 +77,24 @@ export function multiplicadorDoDegrau(model: string, inputTokens: number | undef
   }
   return ehHaiku55(model) ? MULTIPLICADOR_ACIMA_DE_100K : 1;
 }
+
+/**
+ * O centavo de UMA requisição já precificada, com o degrau aplicado (#5239).
+ *
+ * É a porta dos chamadores que precificam uma chamada SÓ — sem `steps`, porque
+ * o fornecedor devolve um `usage` por resposta e não há laço de ferramentas no
+ * meio (as tarefas do Jev, o classificador de sentimento, a mídia). Nesses, a
+ * requisição é a própria chamada, e o `inputTokens` recebido É a entrada dela:
+ * não há contagem a inventar.
+ *
+ * `null` continua `null`: preço desconhecido não vira 0 nem 5× de nada. Quem
+ * soma no teto coalesce para 0, mas quem reporta vê a ausência do preço.
+ */
+export function centsComDegrau(
+  cents: number | null,
+  model: string,
+  inputTokens: number | undefined,
+): number | null {
+  if (cents === null) return null;
+  return cents * multiplicadorDoDegrau(model, inputTokens);
+}
