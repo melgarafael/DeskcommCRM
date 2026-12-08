@@ -84,6 +84,12 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   "crm_move_lead_stage",
   // `app/api/v1/messages/` — exige `agent`. Responder cliente é o trabalho do dia.
   "crm_send_whatsapp_message",
+  // #5836 — `app/api/v1/conversations/[id]/media/` (POST) exige `agent` com o
+  // escopo `mcp:write` (`resolveAuthDual`): é o PRIMEIRO passo do envio de
+  // arquivo, e quem envia por token precisa subir o arquivo antes de mandar. O
+  // poder concedido é MENOR que o do envio — a ferramenta grava um objeto no
+  // bucket da própria organização, não alcança o cliente.
+  "crm_upload_conversation_media",
   // #4129 — `lib/mcp/tools/messages.ts`: mesma rota e mesmo papel da irmã acima
   // (`app/api/v1/messages/`, `agent`), e é a MESMA capacidade de mandar arquivo
   // ao cliente por uma conversa que já existe. Enviar o catálogo é o trabalho do
@@ -115,6 +121,25 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   // ranking — e por isso sobreviveu à troca do papel do agente para `ai_operator`,
   // que um piso de `manager` teria transformado em bloqueio por coincidência.
   "crm_resume_ai_attendance",
+  // #4517 — o quarteto de comandos de conversa, e a paridade de cada um com a sua
+  // rota: `conversations/[id]/pause-ai` (agent), `/reactivate-bot` (agent),
+  // `/close` (agent) e `/reopen` (agent). Todos chamam o MESMO handler da rota.
+  //
+  // O poder extra que cada um carrega não vem do papel, vem do escopo
+  // `conversations:write` do token — e as quatro recusam `actor.type` igual a
+  // `ai_agent` no handler, em voz alta: o agente não comanda a própria automação.
+  "crm_pause_ai",
+  "crm_resume_ai",
+  "crm_close_conversation",
+  "crm_reopen_conversation",
+  // #4517 — `PATCH /api/v1/contacts/[id]/` é a MESMA rota das linhas acima, e
+  // esta tool chama o MESMO `patchContactHandler`.
+  //
+  // ⚠️ O poder de SOBRESCREVER a ficha não vem deste nome nem do papel: vem do
+  // escopo `contacts:write` do token. Sem ele, a tool cai no caminho de proposta
+  // — inclusive para o agente da casa (`tokenScopes` ausente), que continua
+  // proibido de gravar por interpretação de texto (spec 17 §4b).
+  "crm_update_contact",
   // `app/api/v1/leads/[id]/lose/` — POST exige `agent`. Encerrar demanda que o
   // cliente declarou encerrada é o trabalho do dia (paridade medida na W2→base).
   "crm_close_demand",

@@ -63,6 +63,7 @@ export function AgendaInterativa({
   agora,
   fuso,
   pessoas,
+  pessoasDoQuadro = pessoas,
   agendamentos,
   fechamentos,
   recorte,
@@ -86,6 +87,16 @@ export function AgendaInterativa({
    */
   fuso: string;
   pessoas: Pessoa[];
+  /**
+   * AS LINHAS DO QUADRO (#5291) — com tipo escolhido, só quem está habilitado
+   * nele; sem tipo, a equipe inteira (ou seja, `pessoas`).
+   *
+   * Prop separada porque a grade de Dia/Semana/Mês continua desenhando as
+   * colunas de TODO MUNDO: ela não é uma visão por profissional, e encolhê-la
+   * junto esconderia compromissos de quem atende outros tipos. Ausente = usa
+   * `pessoas`, o comportamento de antes.
+   */
+  pessoasDoQuadro?: Pessoa[];
   agendamentos: Agendamento[];
   /** As faixas de "Dias fora da rotina", repassadas à grade como vieram. */
   fechamentos?: FechamentoDaGrade[];
@@ -157,11 +168,12 @@ export function AgendaInterativa({
   const localeDaData = useLocaleDeData();
   const t = useT();
   const ehQuadro = visao === "quadro";
-  // As linhas do quadro obedecem ao MESMO filtro de pessoas que a grade: com a
-  // Ana isolada, o quadro tem uma linha só — a dela.
+  // As linhas do quadro obedecem ao MESMO filtro de pessoas que a grade — com a
+  // Ana isolada, o quadro tem uma linha só —, POR CIMA do recorte do tipo
+  // escolhido (#5291): `pessoasDoQuadro` já vem sem quem não atende o tipo.
   const linhasDoQuadro = React.useMemo(
-    () => (donoId ? pessoas.filter((p) => p.id === donoId) : pessoas),
-    [pessoas, donoId],
+    () => (donoId ? pessoasDoQuadro.filter((p) => p.id === donoId) : pessoasDoQuadro),
+    [pessoasDoQuadro, donoId],
   );
   const livresDoQuadro = useHorariosLivresPorPessoa(
     ehQuadro && tipo ? tipo.id : null,
@@ -504,7 +516,7 @@ export function AgendaInterativa({
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
-      {horarios?.google_cobertura_parcial && <p role="status" className="text-xs text-warning">{t("Ocupação do Google ainda não verificada neste período.")}</p>}
+      {horarios?.google_cobertura_parcial && <p role="status" className="text-xs text-warning">{t("Ocupação da agenda externa ainda não verificada neste período.")}</p>}
       {tipos.length > 1 && (
         <div
           data-testid="tipo-da-grade"

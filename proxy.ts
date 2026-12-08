@@ -5,7 +5,9 @@ import { env } from "@/lib/env";
 import { fetchDoServidor } from "@/lib/supabase/fetch-do-servidor";
 import { urlDoSupabaseNoServidor } from "@/lib/supabase/url-do-servidor";
 import { isPublicPath } from "@/lib/auth/public-paths";
+import { CAMINHO_DO_TUNEL, recusaDoTunelDoSentry } from "@/lib/sentry/tunel";
 import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
+import { navegacaoDeFora } from "@/lib/auth/navegacao-de-fora";
 import { safeNext } from "@/lib/auth/safe-next";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { validarIdentidade } from "@/lib/supabase/identidade-validada";
@@ -17,17 +19,6 @@ import {
 
 const COOKIE_NAME = "sb-deskcomm-auth";
 
-/**
- * Navegação de documento cujo initiator NÃO é o nosso site — a única em que o
- * cookie Strict some. Sem `Sec-Fetch-*` (navegador antigo) não há como saber:
- * segue o redirect de sempre.
- */
-function navegacaoDeFora(request: NextRequest): boolean {
-  if (request.method !== "GET") return false;
-  if (request.headers.get("sec-fetch-mode") !== "navigate") return false;
-  const site = request.headers.get("sec-fetch-site");
-  return site === "none" || site === "cross-site";
-}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function proxy(request: NextRequest) {
@@ -79,6 +70,13 @@ export async function proxy(request: NextRequest) {
   // documentation of the intended deploy topology.
   const host = request.headers.get("host") ?? "";
   const isAdminSurface = host.startsWith("admin.") || pathname.startsWith("/admin");
+
+  // O túnel do Sentry é público (sem sessão), mas só para o projeto do DSN
+  // desta instalação, com teto de tamanho e de frequência. Ver `lib/sentry/tunel.ts`.
+  if (pathname === CAMINHO_DO_TUNEL) {
+    const recusa = await recusaDoTunelDoSentry(request, env.SENTRY_DSN);
+    if (recusa) return recusa;
+  }
 
   if (isPublicPath(pathname)) {
     return response;

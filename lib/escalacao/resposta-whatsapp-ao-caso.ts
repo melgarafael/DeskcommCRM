@@ -11,9 +11,9 @@ import {
   type ChatIdentidade,
 } from "./numero-interno-de-aviso";
 import { logger } from "@/lib/logger";
-import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
+import { fraseDaConfirmacao, lerContextoDoCaso } from "./confirmacao-do-comando";
 
 const RESPOSTA = /^(RESPONDER|PERGUNTAR)\s+([0-9a-f-]{36})\s+([\s\S]+)$/i;
 const CasoId = z.string().uuid();
@@ -63,10 +63,60 @@ export async function consumirRespostaDoSuporteNoWhatsApp(
     direction: "inbound" | "outbound";
     texto: string | null;
     externalId: string;
+    citacao?: { idsDoAviso: string[] } | null;
   },
 ): Promise<boolean> {
   const { consumed } = await consumirComResultado(admin, entrada);
   return consumed;
+}
+
+/**
+ * A RESPOSTA CITANDO O AVISO (issue #5257). Quem responde segura a mensagem do
+ * aviso › "Responder" e escreve só o texto. A citação chega como uma lista de
+ * ids candidatos já normalizada pela camada do canal, e é o `external_id` da
+ * entrega que diz qual caso é. Sem entrega casada, devolve `null` e a mensagem
+ * segue como qualquer outra da mesma conexão — nada de adivinhar o caso pelo
+ * texto.
+ *
+ * Convenção para pergunta: o texto começar com `?` ou com `PERGUNTAR`.
+ */
+async function comandoPelaCitacao(
+  admin: SupabaseClient,
+  entrada: {
+    organizationId: string;
+    channelSessionId: string;
+    texto: string | null;
+    citacao?: { idsDoAviso: string[] } | null;
+  },
+): Promise<ComandoDeRespostaDoSuporte | null> {
+  const texto = entrada.texto?.trim() ?? "";
+  if (!entrada.citacao || entrada.citacao.idsDoAviso.length === 0 || !texto) return null;
+  const formas = entrada.citacao.idsDoAviso;
+  const { data, error } = await admin
+    .from("entregas_de_aviso_de_caso")
+    .select("case_id, update_event_id")
+    .eq("organization_id", entrada.organizationId)
+    .eq("channel_session_id", entrada.channelSessionId)
+    .in("external_id", formas)
+    .limit(1)
+    .maybeSingle();
+  const linha = data as { case_id?: string; update_event_id?: string | null } | null;
+  const caseId = linha?.case_id;
+  if (error || !caseId || !CasoId.safeParse(caseId).success) return null;
+  // O aviso de ATUALIZAÇÃO é uma entrega com `update_event_id`, e a RPC só
+  // aceita a resposta quando ele vem junto (é o `ATUALIZACAO <id>` do comando
+  // escrito à mão). Sem isto, citar esse aviso devolvia "caso indisponível".
+  const updateEventId = linha?.update_event_id ?? null;
+  if (updateEventId !== null && !CasoId.safeParse(updateEventId).success) return null;
+  const pergunta = /^(\?|PERGUNTAR\b)/i.exec(texto);
+  const body = (pergunta ? texto.slice(pergunta[0].length) : texto).trim();
+  if (body.length === 0 || body.length > 4000) return null;
+  return {
+    caseId,
+    action: pergunta ? "need_lead_info" : "resolved",
+    body,
+    ...(updateEventId ? { updateEventId } : {}),
+  };
 }
 
 export async function consumirComResultado(
@@ -78,6 +128,7 @@ export async function consumirComResultado(
     direction: "inbound" | "outbound";
     texto: string | null;
     externalId: string;
+    citacao?: { idsDoAviso: string[] } | null;
   },
 ): Promise<{ consumed: boolean; result: ResultadoDeRespostaWhatsApp }> {
   const interno = await ehNumeroInternoDeAviso(
@@ -98,8 +149,17 @@ export async function consumirComResultado(
   const phone = entrada.identidade.phone ??
     (entrada.identidade.kind === "lid" ? config.destino : null);
 
+  // Ordem: o comando com UUID manda; sem ele, a citação do aviso. Só a entrada
+  // pode trazer citação, e só quando a conexão é a que envia os avisos — a
+  // checagem de sessão abaixo continua sendo quem decide se a mensagem conta.
   const comando = entrada.direction === "inbound"
-    ? parseComandoDeRespostaDoSuporte(entrada.texto)
+    ? (parseComandoDeRespostaDoSuporte(entrada.texto) ??
+       // Com a resposta pelo WhatsApp desligada a citação não é comando: sem
+       // esta guarda, o membro da equipe que também é cliente (#3900) teria a
+       // mensagem que cita o aviso cortada em vez de seguir como de cliente.
+       (config.respostaWhatsappHabilitada && entrada.channelSessionId === config.sessaoId
+         ? await comandoPelaCitacao(admin, entrada)
+         : null))
     : null;
 
   // ── O MEMBRO DA EQUIPE QUE TAMBÉM É CLIENTE (#3900) ─────────────────────
@@ -199,7 +259,10 @@ export async function consumirComResultado(
         channel_session_id: entrada.channelSessionId,
       },
     });
-    await enviarConfirmacao(admin, entrada, config, "accepted");
+    await enviarConfirmacao(admin, entrada, config, "accepted", {
+      pergunta: comando.action === "need_lead_info",
+      caseId: comando.caseId,
+    });
     return { consumed: true, result: "accepted" };
   } else if (resultado === "case_unavailable") {
     await enviarConfirmacao(admin, entrada, config, "unavailable");
@@ -222,6 +285,7 @@ async function enviarConfirmacao(
   },
   config: { destino: string | null },
   tipo: "accepted" | "unavailable" | "malformed",
+  detalhe?: { pergunta?: boolean; caseId?: string },
 ): Promise<void> {
   try {
     const [{ criarTransporteDoAviso }, { criarPacingDoCanal }] = await Promise.all([
@@ -248,18 +312,28 @@ async function enviarConfirmacao(
     const pacing = await criarPacingDoCanal(admin);
     const decisao = await pacing.decide(entrada.organizationId, entrada.channelSessionId, agora);
     if (!decisao.liberado) return;
-    const frases = {
-      accepted: "Recebido. A IA vai seguir com o cliente.",
-      unavailable: "Não consegui: esse caso já foi respondido ou não existe.",
-      malformed: "Formato: RESPONDER <id> <orientação> ou PERGUNTAR <id> <pergunta>.",
-    };
     const { data: idiomaData } = await admin
       .from("organizations")
       .select("locale")
       .eq("id", entrada.organizationId)
       .maybeSingle();
     const idioma = normalizarIdioma((idiomaData as { locale?: string | null } | null)?.locale ?? null);
-    const body = traduzir(frases[tipo], idioma);
+    // Contexto só depois do pacing liberar: a leitura é enfeite da confirmação,
+    // e não se paga banco por mensagem que não vai sair.
+    const contexto = detalhe?.caseId
+      ? await lerContextoDoCaso(admin, {
+          organizationId: entrada.organizationId,
+          caseId: detalhe.caseId,
+        })
+      : null;
+    // `accepted` leva o contexto do caso (cliente e assunto) para a pessoa
+    // reconhecer o que foi registrado; sem contexto legível, a frase genérica.
+    const body = fraseDaConfirmacao({
+      tipo,
+      pergunta: detalhe?.pergunta ?? false,
+      idioma,
+      contexto,
+    });
     await transporte.envia(entrada.organizationId, canal, destino, body);
     await pacing.registraEnvio(entrada.organizationId, entrada.channelSessionId, agora);
   } catch (err) {

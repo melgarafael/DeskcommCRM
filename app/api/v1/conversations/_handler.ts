@@ -17,8 +17,12 @@ import type {
   ListConversationsQuery,
   PatchConversationInput,
 } from "@/lib/schemas";
-import type { Conversation } from "@/lib/types/messaging";
+import type { Conversation, TrechoDeBusca } from "@/lib/types/messaging";
 import { normalizarTermoDeBusca, termoSemAcento, termoSeguroParaOr } from "@/lib/inbox/termo-de-busca";
+import {
+  TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
+  buscarConversasPorTextoDeMensagem,
+} from "@/lib/inbox/busca-em-mensagens";
 import { ORDEM_DA_ESPERA, ehAFila, comPreFiltroDoComando } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores } from "@/lib/inbox/marcador-da-conversa";
 import { exigirControleDaConversa } from "@/lib/inbox/controle-da-conversa";
@@ -62,17 +66,36 @@ const ORCAMENTO_DE_IDS_NA_URL = 5_000;
  * aparece porque a busca por conteúdo (`last_message_preview`) continua rodando
  * ao lado, sem depender desta lista.
  */
-function idsQueCabemNaURL(ids: string[]): string[] {
+function idsQueCabemNaURL(ids: string[], orcamento: number = ORCAMENTO_DE_IDS_NA_URL): string[] {
   const cabem: string[] = [];
   let bytes = 0;
   for (const id of ids) {
     // +1 pela vírgula que separa; o último sobra do lado seguro.
     const custo = id.length + 1;
-    if (bytes + custo > ORCAMENTO_DE_IDS_NA_URL) break;
+    if (bytes + custo > orcamento) break;
     cabem.push(id);
     bytes += custo;
   }
   return cabem;
+}
+
+/**
+ * O que um id de 36 caracteres ocupa na lista separada por vírgula (+1 da
+ * vírgula). Usado para reservar o orçamento do ramo de MENSAGEM antes de
+ * preencher o dos contatos.
+ */
+const BYTES_DE_UM_ID_NA_URL = 37;
+
+/**
+ * O que uma lista de ids JÁ ocupa do orçamento da URL.
+ *
+ * A busca do Inbox passou a ter TRÊS fontes de id — contato, telefone extra e,
+ * desde a #1355, conversa com mensagem casada — todas dentro do mesmo `or=`.
+ * Duas delas com o orçamento cheio estouram a linha de requisição em silêncio
+ * (o `414` do gateway vira `500`), então quem entra depois paga o que sobrou.
+ */
+function bytesDaListaDeIds(ids: string[]): number {
+  return ids.reduce((total, id) => total + id.length + 1, 0);
 }
 
 const SELECT_COLS = `
@@ -241,8 +264,15 @@ export async function listConversationsHandler(
   // pergunta e a posição responder outra — sem sintoma nenhum, porque as duas
   // telas continuam populadas e plausíveis.
   const sortCol = isQueue ? ORDEM_DA_ESPERA.coluna : "last_message_at";
-  const ordem = isQueue ? ORDEM_DA_ESPERA.opcoes : ({ ascending: false, nullsFirst: false } as const);
-  const asc = isQueue;
+  // `ordem_fila=recentes`: a MESMA coluna de espera, ao contrário — quem chegou
+  // agora em cima. O cursor acompanha pelo `asc` (gt/lt), sem régua nova.
+  const filaPelasRecentes = isQueue && q.ordem_fila === "recentes";
+  const ordem = isQueue
+    ? filaPelasRecentes
+      ? ({ ascending: false, nullsFirst: false } as const)
+      : ORDEM_DA_ESPERA.opcoes
+    : ({ ascending: false, nullsFirst: false } as const);
+  const asc = isQueue && !filaPelasRecentes;
 
   let query = supabase
     .from("conversations")
@@ -251,6 +281,16 @@ export async function listConversationsHandler(
     .order(sortCol, ordem)
     .order("id", { ascending: asc })
     .limit(q.limit + 1);
+
+  /**
+   * Os casamentos no TEXTO das mensagens, por conversa (#1355).
+   *
+   * Vive fora do `if (q.search)` porque a PÁGINA precisa dele depois: a consulta
+   * que casa mensagens é limitada ao teto de conversas, e o trecho só é anexado
+   * às linhas que a lista realmente devolveu — as demais casaram, mas não estão
+   * nesta página.
+   */
+  let trechos = new Map<string, TrechoDeBusca>();
 
   // ── CONTATO PESSOAL: escondido da OPERAÇÃO, alcançável pelo DONO ────────
   //
@@ -304,6 +344,14 @@ export async function listConversationsHandler(
   // um dos dois lados escolhido em silêncio.
   if (q.exclude_finished) {
     query = query.not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`);
+  }
+  // #5619 — a aba "Todas" mostra o fluxo vivo. Arquivada tem aba própria
+  // ("Arquivadas"), e deixá-la em Todas era o que enchia a lista de quem já foi
+  // dado como perdido. Diferente de `exclude_finished`, AQUI fechada continua:
+  // o recorte é só o arquivo. No BANCO (e não em memória) para cursor e
+  // `has_more` descreverem o conjunto já recortado.
+  if (q.exclude_archived) {
+    query = query.neq("status", "archived");
   }
   if (q.closed_since) query = query.gte("service_closed_at", q.closed_since);
   if (q.channel_session_id) query = query.eq("channel_session_id", q.channel_session_id);
@@ -555,10 +603,49 @@ export async function listConversationsHandler(
     const ids = idsQueCabemNaURL(
       ((idsCasados ?? []) as { contact_id: string }[]).map((linha) => linha.contact_id),
     );
-    if (ids.length > 0) {
-      query = query.or(
-        `last_message_preview.ilike.*${s}*,contact_id.in.(${ids.join(",")})`,
-      );
+
+    // ─── A BUSCA ALCANÇA O TEXTO DAS MENSAGENS (#1355) ────────────────────
+    //
+    // O `ilike` acima olha `last_message_preview` — a ÚLTIMA mensagem, já
+    // truncada. Quem atende não conseguia responder "onde o cliente falou sobre
+    // X": o termo da 3ª mensagem de um tique de 32 devolvia zero.
+    //
+    // A consulta devolve IDs DE CONVERSA (e o trecho, para a linha poder dizer
+    // POR QUE apareceu). Os ids entram como MAIS UM RAMO do mesmo `or=`, e não
+    // como uma lista paralela: o `WHERE` da lista — organização, contato
+    // pessoal, canal desativado, status, fila, dono, etiqueta — segue valendo
+    // inteiro para eles. É o que faz a busca herdar a MESMA régua de
+    // visibilidade em vez de reimplementá-la (ver `lib/inbox/busca-em-mensagens`).
+    trechos = await buscarConversasPorTextoDeMensagem(
+      supabase,
+      ctx.organization_id,
+      s,
+      TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS,
+    );
+    // O ramo de MENSAGEM reserva o próprio teto (40 × 37 B ≈ 1,5 kB) e o
+    // contato paga o que sobrar. Sem casamento em mensagem (o caso de hoje, em
+    // toda busca por nome), os contatos ficam com o orçamento inteiro — nenhum
+    // regresso para o #507.
+    const idsDeMensagem = idsQueCabemNaURL(
+      [...trechos.keys()],
+      Math.min(
+        ORCAMENTO_DE_IDS_NA_URL,
+        TETO_DE_CONVERSAS_NA_BUSCA_DE_MENSAGENS * BYTES_DE_UM_ID_NA_URL,
+      ),
+    );
+    const idsDeContatoNaURL = idsQueCabemNaURL(
+      ids,
+      ORCAMENTO_DE_IDS_NA_URL - bytesDaListaDeIds(idsDeMensagem),
+    );
+
+    const ramos = [`last_message_preview.ilike.*${s}*`];
+    if (idsDeContatoNaURL.length > 0) ramos.push(`contact_id.in.(${idsDeContatoNaURL.join(",")})`);
+    // Ramo de CONTEÚDO: `id.in.(…)`, e não `contact_id` — o casamento é da
+    // conversa, que pode ter qualquer contato (ou nenhum).
+    if (idsDeMensagem.length > 0) ramos.push(`id.in.(${idsDeMensagem.join(",")})`);
+
+    if (ramos.length > 1) {
+      query = query.or(ramos.join(","));
     } else {
       // Sem ids casados, um `contact_id.in.()` vazio é SQL inválido no
       // PostgREST — a busca por conteúdo segue sozinha, como antes.
@@ -595,6 +682,15 @@ export async function listConversationsHandler(
   }
 
   const rows = (data ?? []) as unknown as Conversation[];
+  // O TRECHO vai só nas linhas DESTA página: a consulta que o produz é limitada
+  // ao teto de conversas, e inventar trecho para quem não está aqui seria pior
+  // que não mostrar nenhum.
+  if (trechos.size > 0) {
+    for (const linha of rows) {
+      const trecho = trechos.get(linha.id);
+      if (trecho) linha.busca_em_mensagem = trecho;
+    }
+  }
   const hasMore = rows.length > q.limit;
   const page = hasMore ? rows.slice(0, q.limit) : rows;
   const last = page[page.length - 1];
@@ -810,4 +906,137 @@ export async function markConversationReadHandler(
     );
   }
   return data as unknown as Conversation;
+}
+
+// ---------------------------------------------------------------------------
+// mark unread
+// ---------------------------------------------------------------------------
+
+/**
+ * Devolve a conversa ao "não lida", para quem abriu e quer voltar a ela depois.
+ * Só escreve quando o contador está zerado: uma contagem real (mensagens que
+ * chegaram e ninguém leu) não pode virar 1.
+ */
+export async function markConversationUnreadHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  conversationId: string,
+): Promise<Conversation> {
+  const marcada = await supabase
+    .from("conversations")
+    .update({ unread_count_for_assignee: 1 })
+    .eq("id", conversationId)
+    .eq("organization_id", ctx.organization_id)
+    .eq("unread_count_for_assignee", 0)
+    .select(SELECT_COLS)
+    .maybeSingle();
+
+  if (marcada.error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, marcada.error.message);
+  }
+  if (marcada.data) return marcada.data as unknown as Conversation;
+
+  // Nada escrito: ou já estava não lida, ou a conversa não é desta organização.
+  const { data, error } = await supabase
+    .from("conversations")
+    .select(SELECT_COLS)
+    .eq("id", conversationId)
+    .eq("organization_id", ctx.organization_id)
+    .maybeSingle();
+
+  if (error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  }
+  if (!data) {
+    throw new ApiError(
+      404,
+      "not_found",
+      undefined,
+      ctx.requestId,
+      traduzir("Conversa não encontrada.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+  return data as unknown as Conversation;
+}
+
+// ---------------------------------------------------------------------------
+// count (#4996, item 2)
+// ---------------------------------------------------------------------------
+
+export const STATUS_DE_CONVERSA = [
+  "open",
+  "pending",
+  "claimed",
+  "ai_handling",
+  "closed",
+  "archived",
+] as const;
+export type StatusDeConversa = (typeof STATUS_DE_CONVERSA)[number];
+
+export interface CountConversationsQuery {
+  status?: StatusDeConversa;
+  /** Escopo do turno (contexto de confiança, nunca do modelo): só as conversas deste contato. */
+  contact_id?: string;
+}
+
+export interface CountConversationsResult {
+  total: number;
+  /** Só quando a consulta não filtra por status: o mesmo total, aberto por status. */
+  by_status?: Record<StatusDeConversa, number>;
+}
+
+/**
+ * Conta conversas SEM listá-las: devolve só números, sem prévia nem conteúdo.
+ *
+ * Existe pelo mesmo motivo de `countLeadsHandler`: `listConversationsHandler`
+ * pagina de 50 em 50 e traz a prévia da última mensagem, e quem só precisa
+ * responder "quantas conversas abertas?" acabava levando as mensagens ao modelo.
+ * Contar no banco (`head: true`, `count: exact`) não traz nenhuma linha.
+ *
+ * Mesma régua de visibilidade da listagem, para os números fecharem com a lista:
+ *  - `organization_id` é a PRIMEIRA cláusula (client service-role no MCP, RLS não vale);
+ *  - conversa de contato pessoal não conta, e o ator do MCP nunca vê o pessoal;
+ *  - conversa de canal desativado (quarentena) não conta;
+ *  - o contato do turno limita a contagem às conversas do próprio cliente.
+ */
+export async function countConversationsHandler(
+  supabase: SupabaseClient,
+  ctx: HandlerCtx,
+  q: CountConversationsQuery,
+): Promise<CountConversationsResult> {
+  const [pessoais, desativados] = await Promise.all([
+    idsDeContatosPessoais(supabase, ctx.organization_id),
+    idsDosCanaisDesativados(supabase, ctx.organization_id),
+  ]);
+
+  const contar = async (status?: StatusDeConversa): Promise<number> => {
+    let query = supabase
+      .from("conversations")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization_id);
+    if (status) query = query.eq("status", status);
+    if (q.contact_id) query = query.eq("contact_id", q.contact_id);
+    if (pessoais.length > 0) {
+      query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
+    }
+    if (desativados.length > 0) {
+      query = query.not("channel_session_id", "in", `(${desativados.join(",")})`);
+    }
+    const { count, error } = await query;
+    if (error) {
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    }
+    return count ?? 0;
+  };
+
+  if (q.status) return { total: await contar(q.status) };
+
+  const [total, ...porStatus] = await Promise.all([
+    contar(),
+    ...STATUS_DE_CONVERSA.map((s) => contar(s)),
+  ]);
+  const by_status = Object.fromEntries(
+    STATUS_DE_CONVERSA.map((s, i) => [s, porStatus[i]]),
+  ) as Record<StatusDeConversa, number>;
+  return { total, by_status };
 }

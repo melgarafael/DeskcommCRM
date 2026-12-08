@@ -4,6 +4,8 @@ import {
   modelCapabilities,
 } from "@/lib/agent-engine/edge/llm/capabilities";
 
+import { PROVEDOR_COM_ENDPOINT_PROPRIO } from "./visao-da-organizacao";
+
 /**
  * A CAPACIDADE QUE VALE — a mesma que o motor usa, para a tela e para o motor.
  *
@@ -72,7 +74,19 @@ export function enxergaImagem(input: {
   modelId: string;
   /** O que a tabela `ai_models` diz. Manda no roteador; é reserva no resto. */
   doCatalogo?: boolean | null;
+  /**
+   * A marca da ORGANIZAÇÃO para o provedor de endpoint próprio (`custom`).
+   *
+   * `null`/ausente = a empresa não declarou nada. A marca manda sozinha nesse
+   * provedor — inclusive contra o catálogo da instalação: uma linha de
+   * `ai_models` para `custom` é de OUTRA empresa (ou de um ajuste manual antigo)
+   * e não pode responder por este endpoint. Ver `visao-da-organizacao.ts`.
+   */
+  marcaDaOrganizacao?: boolean | null;
 }): boolean {
+  if (input.provider === PROVEDOR_COM_ENDPOINT_PROPRIO) {
+    return input.marcaDaOrganizacao === true;
+  }
   // Num roteador o catálogo é medida (sincronizada do provedor) e o registro é
   // palpite (o prefixo do fabricante). Só quando o catálogo não tem opinião é
   // que o palpite é melhor que nada.
@@ -106,7 +120,29 @@ export async function visaoEmVigor(args: {
   modelId: string;
   /** Só é chamado quando o provedor é roteador. */
   catalogo: () => Promise<boolean | null>;
+  /**
+   * A marca da ORGANIZAÇÃO (`settings.llm.vision_models`), para o provedor de
+   * endpoint próprio. Só é chamado quando o provedor é `custom` — no resto o
+   * catálogo e o registro bastam, e uma ida ao banco por turno para confirmar o
+   * já sabido é o que esta função evita.
+   *
+   * `null` = a empresa não declarou nada: o chamador deve dizer "não sei" ao
+   * operador, nunca afirmar que o modelo não enxerga.
+   */
+  marcaDaOrganizacao?: () => Promise<boolean | null>;
 }): Promise<{ enxerga: boolean; sabemos: boolean }> {
+  if (args.provider === PROVEDOR_COM_ENDPOINT_PROPRIO) {
+    let marca: boolean | null = null;
+    try {
+      marca = args.marcaDaOrganizacao ? await args.marcaDaOrganizacao() : null;
+    } catch {
+      // Leitura da organização fora do ar não pode derrubar o turno: sem marca
+      // vale o mesmo conservadorismo de antes (não anexa a foto) e o operador
+      // recebe "não sei", que é a informação verdadeira.
+      marca = null;
+    }
+    return { enxerga: marca === true, sabemos: marca !== null };
+  }
   if (!ehRoteador(args.provider)) {
     return {
       enxerga: enxergaImagem({ provider: args.provider, modelId: args.modelId }),

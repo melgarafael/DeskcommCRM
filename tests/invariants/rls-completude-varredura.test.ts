@@ -79,6 +79,8 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  { tabela: "calendar_appointment_outlook", razao: "tests/invariants/agenda-microsoft-publicacao.test.ts (migration 9631) — duas organizações por JWT authenticated, cada membro lê só o vínculo da própria (sem filtro de organização na consulta) e quem não tem vínculo lê zero; insert/update/delete recusados (42501), a escrita é do servidor; FK composta recusa conexão de outra organização." },
+  { tabela: "google_ads_purchase_destinations", razao: "tests/invariants/google-destinos-venda.test.ts — configuração exclusiva do servidor: anon/authenticated sem leitura ou escrita; duas organizações com a mesma conta externa permanecem invisíveis sob JWT authenticated mesmo se um GRANT de leitura for reintroduzido (RLS sem policy); service_role conserva o acesso." },
   { tabela: "google_ads_reporting_accounts", razao: "tests/invariants/contas-de-relatorio-do-google-ads.test.ts — o servidor lê as contas das duas organizações. Em ambas as direções, o administrador autenticado identifica a própria organização por JWT e recebe 42501 ao ler as credenciais tanto dela quanto da vizinha." },
   { tabela: "relatorios_operacao_diarios", razao: "tests/invariants/relatorios-operacao-diarios-isolamento.test.ts (migration 9400, #4722) — dois tenants reais por JWT: manager e admin leem só os relatórios da própria organização (controle positivo) e ZERO do vizinho; agent e viewer da MESMA organização leem zero (a policy exige manager); authenticated só tem SELECT e anon nada — o delete do gestor vizinho é recusado e a escrita é do servidor; unicidade (organization_id, dia) e CHECK de gerado_por com prova." },
   { tabela: "tabela_de_valores_importacoes", razao: "tests/invariants/tabela-de-valores-negociacao.test.ts (migration 9386, #4612) — livro exclusivo do servidor: RLS ligada e NENHUMA policy; membro da própria organização com JWT authenticated recebe permission denied (com controle positivo da mesma sessão lendo tabelas_de_valores); escrita direta de authenticated recusada nas três tabelas da tabela de valores." },
@@ -225,6 +227,13 @@ const PROVA_PROPRIA: readonly Excecao[] = [
   {
     tabela: "followup_enrollment_events",
     razao: "tests/invariants/followup-schema.test.ts — mesmo laço de FOLLOWUP_TABLES.",
+  },
+  {
+    tabela: "followup_delivery_events",
+    razao:
+      "tests/invariants/followup-turn-bridge.test.ts — " +
+      "«expõe os recibos para a própria organização e reserva as escritas para o sistema» " +
+      "prova isolamento entre duas organizações e veda a escrita pelo usuário autenticado.",
   },
   {
     tabela: "user_organizations",
@@ -494,6 +503,15 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "policy de leitura é `manager`+ (`satisfacao_so_quem_gerencia_select`) " +
       "e o usuário semeado em rls-isolation.test.ts é `agent` — o controle " +
       "positivo falharia por ACERTO ali.",
+  },
+  {
+    tabela: "calendar_appointment_responsibles",
+    razao:
+      "tests/invariants/agenda-responsaveis.test.ts — F.12 (migration 9494, #3067): JWT " +
+      "authenticated de duas organizações; o membro de A lê as linhas da própria organização " +
+      "(controle positivo, pelo menos 1) e o membro de B lê ZERO das de A. A tabela só tem " +
+      "SELECT para authenticated (a escrita é das funções security definer) e a policy é de " +
+      "leitura por organização.",
   },
 ];
 

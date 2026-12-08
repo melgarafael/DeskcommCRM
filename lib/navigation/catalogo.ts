@@ -457,7 +457,10 @@ export const NAV_CATALOG = [
     icon: "FileText",
     group: "crm",
     section: "Preparar a venda",
-    minRole: "manager",
+    // agent, não manager: desde o #4902 o atendente importa para a própria
+    // carteira (o POST tem piso agent). Com manager aqui, a capacidade só
+    // existia para quem digitasse a URL.
+    minRole: "agent",
     // Módulo opcional da instalação, desligado por padrão (doc 68, #1621).
     modulo: "crm_b2b",
   },
@@ -965,7 +968,7 @@ export const NAV_CATALOG = [
     href: "/app/vendas",
     label: "Vendas",
     description: "Quanto você vendeu, o ticket médio e a conversão, com o gráfico do período.",
-    icon: "ChartBar",
+    icon: "CurrencyDollar",
     group: "analise",
     section: "Os números do período",
     minRole: "viewer",
@@ -973,7 +976,7 @@ export const NAV_CATALOG = [
   {
     href: "/app/metrics",
     label: "Desempenho",
-    description: "Funil e performance por atendente nos últimos 30 dias.",
+    description: "Atrito, funil e desempenho por atendente.",
     icon: "ChartBar",
     group: "analise",
     section: "Os números do período",
@@ -1213,6 +1216,23 @@ export const NAV_CATALOG = [
     minRole: "manager",
   },
   {
+    // #5128 — quais TIPOS de link a ficha e o funil mostram. O catálogo vivia
+    // fixo no código (`lib/leads/links-de-contato.ts`) e toda operação carregava
+    // campo que não usa: clínica não preenche TikTok, escritório não preenche
+    // Google Meu Negócio. Desmarcar não apaga valor nenhum — o ajuste é de TELA.
+    //
+    // `admin` e não `manager`: a escolha vale para a empresa inteira e esconde
+    // campo de todo mundo, o mesmo alcance da chave que a tela vizinha
+    // (`settings/catalogo`) grava. A rota de escrita cobra o mesmo papel.
+    href: "/app/settings/links-de-contato",
+    label: "Tipos de link do contato",
+    description: "Quais tipos de link a ficha do contato e o funil mostram.",
+    icon: "LinkIcon",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+  },
+  {
     // A área única dos recursos opcionais (pedido do mantenedor, doc 73/80):
     // tudo o que a empresa pode ligar, com o estado e o caminho até a tela onde
     // se liga. Só leitura — quem liga continua sendo a tela do assunto.
@@ -1286,6 +1306,19 @@ export const NAV_CATALOG = [
     // SEM `sidebar`: fica só no hub. Trocar a marca é tarefa de uma vez, e
     // agrupar o menu já o fez crescer — duas telas a mais estouraram a dobra em
     // 900px, medido pelo e2e `navegacao.spec.ts`.
+  },
+  {
+    // O arquivo que a IA ENVIA na conversa (#5326) — catálogo, tabela de
+    // preços, depoimento em vídeo. `manager`, o mesmo papel que a rota
+    // `POST /api/v1/materiais` cobra. SEM `sidebar`, como a Marca: chega-se
+    // pelo hub de Configurações.
+    href: "/app/settings/materiais",
+    label: "Materiais da empresa",
+    description: "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.",
+    icon: "FileText",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
   },
   {
     href: "/app/settings/aparencia",

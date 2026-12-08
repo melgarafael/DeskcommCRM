@@ -7,6 +7,7 @@ import { DICIONARIO } from "@/lib/i18n/dicionario";
 import {
   FRASE_DO_MOTIVO,
   FRASE_DO_MOTIVO_DO_AVISO,
+  FRASE_DO_PORQUE_DO_AVISO,
   MOTIVOS_DA_PASSAGEM,
   MOTIVOS_DO_AVISO,
 } from "@/lib/escalacao/passagem";
@@ -86,6 +87,18 @@ const USO_COMO_CHAVE: Array<{ arquivo: string; codigo: string; razao: string }> 
     razao:
       "`channel_ai_access.mode` — comparação, não exibição: a tela mostra t(\"IA em modo de teste\")",
   },
+  {
+    arquivo: "app/app/campaigns/[id]/_client.tsx",
+    codigo: "pre_go_live",
+    razao:
+      "`codigo_da_falha` do destinatário (#5386) — comparação, não exibição: a tela mostra t(\"O número {numero} desta campanha está em modo de teste: …\")",
+  },
+  {
+    arquivo: "hooks/campanhas/useCampanhas.ts",
+    codigo: "pre_go_live",
+    razao:
+      "comentário do tipo `Destinatario.codigo_da_falha` (#5386) que documenta o contrato do payload — nada é exibido",
+  },
   // `orcamento_de_ia` é o caso OPOSTO ao de `pre_go_live` acima: lá o literal é
   // o MESMO conceito nas duas pontas; aqui é colisão de verdade. Na passagem ele
   // é o MOTIVO ("o limite de gasto com IA foi atingido"). No comportamento da
@@ -134,6 +147,12 @@ describe("o motivo da passagem tem frase em português", () => {
     expect(MOTIVOS_DO_AVISO.length).toBeGreaterThanOrEqual(6);
   });
 
+  it("teto do visitante anônimo entra no vocabulário da passagem", () => {
+    // Sem esta linha, o motivo existe no dicionário do gate mas nunca chega à
+    // passagem — e o cartão de quem assume fica sem o porquê.
+    expect(MOTIVOS_DA_PASSAGEM).toContain("teto_do_visitante_anonimo");
+  });
+
   it("todo motivo tem frase, e nenhuma frase é vazia nem o próprio código", () => {
     for (const motivo of MOTIVOS_DA_PASSAGEM) {
       const frase = FRASE_DO_MOTIVO[motivo];
@@ -165,6 +184,7 @@ describe("o motivo da passagem tem frase em português", () => {
     const semEspanhol = [
       ...Object.values(FRASE_DO_MOTIVO),
       ...Object.values(FRASE_DO_MOTIVO_DO_AVISO),
+      ...Object.values(FRASE_DO_PORQUE_DO_AVISO),
     ].filter((frase) => DICIONARIO[frase]?.es === undefined);
     expect(
       semEspanhol,

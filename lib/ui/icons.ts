@@ -41,6 +41,9 @@ export {
   // Evolução da IA), e um terceiro gráfico deixaria as três linhas do menu
   // indistinguíveis de relance. Mesma família Phosphor, mesmo peso.
   Megaphone,
+  // Vendas (Análise › Vendas): o cifrão separa a tela de dinheiro das telas
+  // de gráfico vizinhas (Desempenho usa ChartBar).
+  CurrencyDollar,
   // health dashboard
   WifiHigh,
   Brain,
@@ -77,6 +80,8 @@ export {
   SkipForward,
   Copy,
   DownloadSimple,
+  // contato que sai do CRM para a agenda do celular (#5011)
+  AddressBook,
   Archive,
   // origem de uma captação de formulário (página, IP, link para o lead)
   Globe,
@@ -107,6 +112,7 @@ export {
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
+  TiktokLogo,
   Phone,
   PhoneIncoming,
   PhoneOutgoing,

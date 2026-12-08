@@ -1,9 +1,13 @@
 "use client";
 import { hashKey, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { useRefetchDeSeguranca } from "@/hooks/realtime/useRefetchDeSeguranca";
-import { agendarRecargaDasConversas } from "@/hooks/inbox/recargaDasConversas";
+import {
+  agendarRecargaDasConversas,
+  agendarAtualizacaoDasContagens,
+  marcarCanalDaListaMontado,
+} from "@/hooks/inbox/recargaDasConversas";
 import { aplicarAtualizacaoNaLista } from "@/lib/inbox/atualizacao-da-lista";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -97,6 +101,8 @@ export interface ConversationsFilters {
   status?: StatusDeConversa | readonly StatusDeConversa[];
   /** Esconde fechadas/arquivadas — ver `exclude_finished` no schema da rota. */
   exclude_finished?: boolean;
+  /** Esconde SÓ as arquivadas (#5619) — ver `exclude_archived` no schema. */
+  exclude_archived?: boolean;
   assigned_to?: "me" | "unassigned" | string;
   /**
    * QUEM MANDA na conversa — o filtro que as abas Fila e Automático passaram a
@@ -104,6 +110,8 @@ export interface ConversationsFilters {
    * vida, este é quem responde a próxima mensagem do cliente.
    */
   comando?: readonly ComandoDoBanco[];
+  /** A ordem da Fila — `recentes` põe o contato que acabou de chegar em cima. */
+  ordem_fila?: "espera" | "recentes";
   search?: string;
   /**
    * Só as que têm mensagem não lida para o dono. Vai ao BANCO — migration nenhuma,
@@ -139,6 +147,7 @@ export interface ConversationsFilters {
 }
 
 interface ListResponse {
+  consultaIniciadaEm?: number;
   data: ConversationWithContact[];
   meta?: { cursor?: string | null; has_more?: boolean };
 }
@@ -180,6 +189,17 @@ export function useConversationsRealtime(
   const qc = useQueryClient();
   const queryKey = useMemo(() => ["conversations", filters] as const, [filters]);
 
+  /**
+   * O CANAL ESTÁ NA ÁRVORE — e o badge precisa saber (#5403).
+   *
+   * `useConversationCounts` é montado pelo shell em TODA tela, mas este canal
+   * só existe dentro do Inbox: é ele que decide se o relógio do badge pode ser
+   * lento (o evento é o motor) ou se tem de continuar nos 30 s de sempre. O
+   * desregistro vem da própria limpeza do efeito, então sair do Inbox devolve o
+   * badge à cadência antiga na mesma navegação.
+   */
+  useEffect(() => (orgId ? marcarCanalDaListaMontado() : undefined), [orgId]);
+
   const query = useInfiniteQuery({
     queryKey,
     enabled: habilitada,
@@ -198,7 +218,9 @@ export function useConversationsRealtime(
       if (filters.comando && filters.comando.length > 0) {
         qs.set("comando", filters.comando.join(","));
       }
+      if (filters.ordem_fila) qs.set("ordem_fila", filters.ordem_fila);
       if (filters.exclude_finished) qs.set("exclude_finished", "true");
+      if (filters.exclude_archived) qs.set("exclude_archived", "true");
       if (filters.assigned_to) qs.set("assigned_to", filters.assigned_to);
       if (filters.search) qs.set("search", filters.search);
       if (filters.unread) qs.set("unread", "true");
@@ -234,9 +256,9 @@ export function useConversationsRealtime(
         // O `apiClient` já sabia cancelar (`RequestOpts.signal`, e o `catch`
         // dele propaga abort do chamador sem repetir) — o que faltava era a
         // lista entregar o dela.
-        return await apiClient.get<ListResponse>(`/api/v1/conversations?${qs.toString()}`, {
-          signal,
-        });
+        const consultaIniciadaEm = performance.now();
+        const resposta = await apiClient.get<ListResponse>(`/api/v1/conversations?${qs.toString()}`, { signal });
+        return { ...resposta, consultaIniciadaEm };
       } catch (err) {
         // Aborto de quem chamou não é falha da API: não há motivo a mostrar, e
         // o `showApiError` transformaria um cancelamento em toast de erro.
@@ -283,6 +305,12 @@ export function useConversationsRealtime(
    */
   const onChange = useCallback(
     (payload: unknown) => {
+      // #4325 (terceira fatia): o MESMO evento que move a lista muda o badge —
+      // mensagem, dono, fila, status. A contagem é agendada para TODA entrega,
+      // inclusive a que só mescla a linha na tela (`return` logo abaixo), que
+      // antes não tocava o número: ele esperava o próximo tique de 30 s. O
+      // relógio do hook virou rede de segurança de 5 min; o motor é o evento.
+      agendarAtualizacaoDasContagens(qc);
       if (aplicarAtualizacaoNaLista(qc, queryKey, filters, payload)) return;
       agendarRecargaDasConversas(qc);
     },
@@ -342,6 +370,34 @@ export function useConversationsRealtime(
     ultimaEntrega,
     enabled: !!orgId,
   });
+
+  /**
+   * A CURA DO BADGE JUNTO COM A LISTA (#5403).
+   *
+   * `useRefetchDeSeguranca` confere a lista a cada 45 s e sabe quando o canal
+   * PERDEU entrega: o servidor mudou e o socket não trouxe nada. Nesse instante
+   * a lista é curada — e o badge não pode ficar para trás, porque ele depende
+   * dos MESMOS eventos e está tão defasado quanto a lista estava. Sem isto, o
+   * caso "canal assinado e mudo" cura a lista em 45 s e deixa o número parado
+   * até a rede de segurança de 5 min: a tela mostraria a conversa nova na lista
+   * e o badge antigo no menu.
+   *
+   * Só na PERDA, nunca em toda conferência: conferência sem divergência é o
+   * canal funcionando, e aí quem atualiza o número é o evento. Invalidar a
+   * família aqui dentro mantém a regra do PR — evento move o badge, o relógio é
+   * só rede — e a invalidação é imediata, não pela janela de 10 s: o atraso já
+   * aconteceu, e ele é medido pelo relógio do vigia.
+   */
+  const perdasVistas = useRef(0);
+  const divergencias = seguranca.divergencias;
+  useEffect(() => {
+    // `>` e não `<=`: dublê de teste que devolve `{}` (sem `divergencias`) não
+    // pode disparar uma invalidação por montagem — e `null`/`undefined` não é
+    // perda, é ausência de medição.
+    if (!(divergencias > perdasVistas.current)) return;
+    perdasVistas.current = divergencias;
+    void qc.invalidateQueries({ queryKey: ["conversation-counts"] });
+  }, [divergencias, qc]);
 
   return { ...query, realtimeStatus, seguranca };
 }

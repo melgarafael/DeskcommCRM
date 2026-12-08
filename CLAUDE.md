@@ -45,7 +45,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Teste de isolamento (cria 2 tenants, verifica não-vazamento) é obrigatório no CI antes de merge
 
 ### Idempotência & event sourcing leve
-- Mensagens WhatsApp e eventos externos: `unique (organization_id, external_id)` + captura `code === '23505'` no INSERT
+- Mensagens WhatsApp e eventos externos: `unique (organization_id, channel_session_id, external_id)` (por sessão de canal: dois números da mesma org no mesmo grupo recebem a mesma mensagem — doc de decisão 454, #5612) + captura `code === '23505'` no INSERT
 - POSTs de criação na API aceitam header `Idempotency-Key: <uuid>` (TTL 24h). O recibo mora no **Postgres** (`public.idempotency_keys`, único por organização + chave + endpoint), não no Upstash — ver `lib/api/idempotency.ts`. Quais rotas leem o header: `grep -rln 'Idempotency-Key' app/api/v1 --include='route.ts'`
 - **Trigger Postgres NUNCA faz HTTP.** Trigger emite linha em `event_log`; worker (cron / Realtime listener) consome e dispara side effect
 
@@ -102,7 +102,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Action audit obrigatória: `lgpd.data_request_received`, `lgpd.export_generated`, `lgpd.redact_executed`, `lgpd.consent_changed`
 
 ### WAHA
-- Imagem NOWEB pinada por arquitetura (`latest-2026.7.2` x86, `noweb-arm-2026.7.2` ARM64); engine NOWEB default
+- Imagem NOWEB pinada por arquitetura (`latest-2026.11.1` x86, `noweb-arm-2026.11.1` ARM64; a 2026.10.1 parava de receber no NOWEB); engine NOWEB default; `WAHA_NOWEB_WA_VERSION=auto-web` no compose de produção: o WAHA busca a versão atual do WhatsApp Web ao ligar (a embutida na tag é recusada pelo WhatsApp quando envelhece; a do 2026.7.2 foi recusada em 30/11/2026)
 - Auth: env do WAHA recebe **hash SHA512 hex**; cliente envia plaintext em `X-Api-Key`. Webhooks: HMAC SHA512 com `crypto.timingSafeEqual`
 - Anti-banimento: throttle 1 msg/1.2s + jitter ≤800ms; campanha 1 msg/5s; janela de disparo 7h-22h (knob por canal)
 - STOP detection: uma regra só, em `lib/opt-out/deteccao.ts`, usada pela ingestão e pelo runtime. O Jev nunca bloqueia

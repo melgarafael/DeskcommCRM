@@ -43,6 +43,16 @@ export const AUDIT_ACTIONS = [
   "auth.login_failed",
   /** Teto de tentativas barrou antes de chegar ao provedor (issue #64). */
   "auth.login_rate_limited",
+  /**
+   * Bloqueio progressivo por conta (issue #4743) — um evento por DEGRAU, porque
+   * "a conta está travada" não diz o que se deve fazer: 5 min é ruído de quem
+   * errou a senha, 30 min (10 falhas no dia) já é insistência. Um evento quando
+   * o degrau NASCE; a tentativa barrada segue em `auth.login_rate_limited`.
+   */
+  "auth.login_bloqueio_5min",
+  "auth.login_bloqueio_30min",
+  /** A senha foi redefinida pelo e-mail e o castigo caiu (issue #4743). */
+  "auth.login_bloqueio_removido",
   "auth.logout",
   "auth.mfa_enrolled",
   "auth.mfa_success",
@@ -62,6 +72,14 @@ export const AUDIT_ACTIONS = [
   "lead.moved",
   "lead.won",
   "lead.lost",
+  /**
+   * #4191 — o negócio foi classificado como NÃO comercial, ou voltou a ser
+   * comercial. Ação própria, e não `lead.updated`: a decisão muda a
+   * elegibilidade do negócio em Radar e métricas, e quem audita precisa poder
+   * filtrar por ela sem ler metadata.
+   */
+  "lead.non_commercial",
+  "lead.non_commercial_reverted",
   "lead.bulk_action",
   // A importação de planilha (extração do PR #418). O GESTO é auditado além dos
   // N `lead.created`: "quem despejou 300 negócios neste funil, e quando" é a
@@ -73,6 +91,12 @@ export const AUDIT_ACTIONS = [
   // Uma linha por empresa, em cada rodada que preencheu alguém dela — não uma por contato.
   "contact.address_book_name_filled",
   "contacts.imported",
+  // A foto do contato colocada pela EQUIPE (migration 9663). Par ligar/desligar:
+  // enviar audita o que a rota mediu (tipo declarado × tipo medido nos bytes,
+  // tamanho, se havia foto manual antes), nunca o conteúdo da imagem; remover
+  // audita se o que saiu era mesmo nosso ou foto do WhatsApp.
+  "contacts.avatar_uploaded",
+  "contacts.avatar_removed",
   "contact.anonymized",
   "contact.merge_pending",
   "contact.merged",
@@ -153,6 +177,16 @@ export const AUDIT_ACTIONS = [
   // automático numa conversa não tinha rota e, portanto, não tinha ação de
   // auditoria. Desligar uma automação é decisão auditável tanto quanto religá-la.
   "conversation.ai_paused",
+  // #4517 — os pares POR TOKEN dos três comandos de conversa. Ação própria, e
+  // não a mesma da pessoa, porque o FATO é diferente: a integração pausa sem
+  // assumir a conversa, retoma sem soltar o dono e fecha sem a tela. `actorUserId`
+  // vem nulo e `actorApiTokenId` diz QUAL token — a pergunta "quem desligou o
+  // automático deste cliente?" tem de ter resposta nominal, não "foi o sistema".
+  "conversation.ai_paused_by_token",
+  "conversation.ai_resumed_by_token",
+  "conversation.closed_by_token",
+  "conversation.reopened",
+  "conversation.reopened_by_token",
   // Ligar a IA numa conversa que tem dono, sem soltar o dono (#3967), é decisão
   // auditável nos dois sentidos: quem ligou, em que conversa, e quando desligou.
   // O par existe para que "por que a IA falou nessa conversa que é minha?"
@@ -315,6 +349,8 @@ export const AUDIT_ACTIONS = [
   /** Provedor/modelo de um ponto do sistema que usa IA foi trocado no painel. */
   "ai.purpose_binding_updated",
   "ai.org_default_updated",
+  /** O operador declarou que um modelo do provedor personalizado enxerga imagens (#5523). */
+  "ai.model_vision_updated",
   /** Voz da organização (voice_id/model_id do ElevenLabs) trocada no painel — plano de voz, Fase 7. */
   "ai.voz_settings_updated",
   // Ligar/desligar uma das duas verificações que consultam modelo. Auditável
@@ -364,7 +400,17 @@ export const AUDIT_ACTIONS = [
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
   "channel.ai_access_updated",
+  // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
+  "channel.device_messages_ignored_updated",
   "channel.acervo_updated",
+  // #4916: o proxy de saída do número (e o padrão da empresa). A auditoria
+  // registra QUEM trocou, o endereço e se a sessão foi reconfigurada — nunca a
+  // senha do proxy.
+  "channel.proxy_updated",
+  "organization.proxy_default_updated",
+  // #4670: o interruptor "conversas novas criam negócio" do cartão da conexão.
+  // Por CONEXÃO — nunca da organização inteira.
+  "channel.negocio_da_conversa_updated",
   // A importação do histórico do número (#999): prévia, início, cancelamento e
   // retomada depois de erro (rotas), e o fim, concluída ou em erro (cron). A
   // rodada que só anda o cursor não audita.
@@ -395,6 +441,9 @@ export const AUDIT_ACTIONS = [
   // Rótulo interno do canal (channel_sessions.display_name); nada vai ao
   // provedor. Emitida por app/api/v1/channel-sessions/[id]/name.
   "channel.renamed",
+  // Cor do rótulo do canal (channel_sessions.label_color, #5469). Separada de
+  // `renamed` para a trilha distinguir "mudou o nome" de "mudou a cor".
+  "channel.recolored",
   // Funil de entrada do número (migration 9430): onde a conversa nova daquele
   // número vira negócio. Emitida por app/api/v1/channel-sessions/[id]/entrada.
   "channel.entry_pipeline_changed",
@@ -578,6 +627,13 @@ export const AUDIT_ACTIONS = [
   // Só existe para o funil que nunca recebeu negócio: com histórico, a operação
   // vira `pipeline.archived` e a linha continua no banco.
   "pipeline.deleted",
+  // #4802 (item 3) — a escolha sobre os negócios de um funil que vai sair da
+  // lista. São ações próprias, e não um detalhe de `pipeline.archived`: o que se
+  // audita aqui é o destino de N negócios (quantos saíram, para qual funil, para
+  // qual etapa), e isso precisa ser encontrável sem abrir o metadata de um
+  // arquivamento.
+  "pipeline.negocios_transferidos",
+  "pipeline.negocios_removidos",
   "system.update_requested",
   "system.update_finished",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
@@ -639,6 +695,7 @@ export const AUDIT_ACTIONS = [
   // handler o consumiria; evento sem consumer é o anti-pattern nº 3).
   "platform.internal_destinations_updated",
   "platform_google_oauth.updated",
+  "platform_microsoft_oauth.updated",
   "platform_smtp_settings.updated",
   // A credencial do APP da Meta da INSTALAÇÃO (migration 0257): o App Secret que
   // assina a entrega do webhook e o verify token que responde ao handshake.
@@ -788,6 +845,10 @@ export const AUDIT_ACTIONS = [
   "agenda.google.conexao_falhou",
   "agenda.google.conexao_concluida",
   "agenda.google.conexao_desconectada",
+  "agenda.microsoft.conexao_iniciada",
+  "agenda.microsoft.conexao_falhou",
+  "agenda.microsoft.conexao_concluida",
+  "agenda.microsoft.conexao_desconectada",
   // Tipos de agendamento: mudar duração, categoria ou responsável muda o que a
   // IA oferece ao cliente, então é mutação de configuração e audita.
   "agenda.tipo_criado",
@@ -879,6 +940,8 @@ export const AUDIT_ACTIONS = [
   // `nossos_ignorados` de propósito: é o número que prova o anti-eco
   // funcionando — sem ele, esses eventos teriam virado compromisso fantasma.
   "agenda.google.sync_executado",
+  "agenda.microsoft.sync_executado",
+  "agenda.microsoft.selecao_atualizada",
   "agenda.google_selection_updated",
   "agenda.google_catalog_updated",
   "agenda.meet_action_requested",
@@ -897,6 +960,8 @@ export const AUDIT_ACTIONS = [
   "agenda.endereco_salvo",
   "agenda.appointment_rescheduled",
   "agenda.appointment_cancelled",
+  // Lista de responsáveis adicionais da consulta mudou (só audita quando mudou de fato).
+  "agenda.appointment_responsibles_changed",
   // Relógio HTTP (Hobby / sem contêiner scheduler): uma batida que alguém
   // de fora chama. Só audita quando alguma tarefa mexeu em dado.
   "relogio.tick_run",
@@ -1073,6 +1138,10 @@ export const AUDIT_ACTIONS = [
   // continua sendo atendido e deixa de ser passado a humano por clima — "desde
   // quando o sócio parou de ser repassado?" só tem resposta aqui.
   "crm.tags_da_equipe_alteradas",
+  // A tag que a ficha NOVA recebe ao nascer (doc 436, migration 9611) mudou,
+  // ligou ou desligou. "Desde quando os contatos novos chegam marcados?" só
+  // tem resposta aqui; metadata leva a tag nova e a anterior.
+  "crm.tag_de_contato_novo_alterada",
   // A etiqueta da ORGANIZAÇÃO renomeada, juntada ou excluída na tela de Tags
   // (issue #852, fatia S4). É um código só porque a linha já carrega
   // `metadata.acao` (renomear/juntar/excluir) e o alcance da operação (contatos,
@@ -1325,6 +1394,9 @@ export const AUDIT_ACTIONS = [
   "cobranca.plano_arquivado",
   "cobranca.plano_trocado",
   "cobranca.prazo_concedido",
+  // Pagamento recebido fora de provedor e confirmado À MÃO pelo dono (#5430):
+  // metadata leva valor, dia, referência, o estado anterior e até quando ativou.
+  "cobranca.pagamento_registrado",
   "cobranca.isencao_definida",
   "cobranca.modulo_desligado",
   // ── Cobrança do revendedor — provedor e régua (PR 3a, spec §13) ──────────
@@ -1470,6 +1542,13 @@ export const AUDIT_ACTIONS = [
   // O admin ligou/desligou o PRIMEIRO nome do cliente na mensagem do aviso de
   // transferência. Nasce desligado por privacidade.
   "crm.aviso_nome_na_transferencia_alterado",
+  // A empresa cadastrou um MATERIAL que a IA envia na conversa (#5326). A
+  // pergunta depois é "quem pôs este arquivo na boca do agente, e quando": a
+  // linha da tabela guarda só o estado de agora, e o arquivo no bucket não tem
+  // autor. O metadata leva tipo, tamanho e quantos agentes receberam o material
+  // — nunca o nome do arquivo, porque a trilha é lida por quem opera a
+  // plataforma inteira.
+  "crm.material_created",
   // O admin da plataforma exportou o INVENTÁRIO das instalações em CSV (#2777).
   // É leitura, mas é leitura EM ESCALA DE PLATAFORMA: grava quem, quando, QUANTO
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
@@ -1735,6 +1814,24 @@ export const AUDIT_ACTIONS = [
   // nunca a observação, que é texto livre.
   "venda.registrada",
   "venda.apagada",
+  // #5128 — a escolha de tipos de link do contato por organização.
+  "settings.links_de_contato_updated",
+  // Chat no site (Spec 36, F1): a conexão de chat criada, editada e com a chave pública
+  // girada. Metadata leva só o canal e, na edição, os NOMES dos campos alterados.
+  "channel.webchat_created",
+  "channel.webchat_updated",
+  "channel.webchat_key_rotated",
+  // Pausa do chat: emitida só quando o valor MUDA. Metadata leva o canal e o novo valor.
+  "channel.webchat_paused",
+  // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
+  "google_ads_purchase_destinations.updated",
+  // O convite em aberto mandado pelo WhatsApp de um número conectado (#5714).
+  // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
+  // telefone do convidado, pela mesma razão do aviso de caso.
+  "member.invite_whatsapp_sent",
+  // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
+  // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
+  "channel.proxy_tested",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -50,6 +50,7 @@ import type pg from "pg";
 
 import { precisaRenovar } from "@/lib/agenda/google/oauth";
 import { falasDoSnapshot } from "@/lib/agent-engine/agent/conversa-do-caso/leitura";
+import { emMs } from "@/lib/agent-engine/edge/crm/debounce";
 import { midiaDerivavelPendente } from "@/lib/agent-engine/edge/crm/midia-derivavel";
 import { idadeNoStatusEmMs } from "@/lib/agent-engine/edge/crm/session-reconciler";
 import { normalizarInstante } from "@/lib/ai/elegibilidade/gate";
@@ -62,6 +63,7 @@ import { diaDoValor } from "@/lib/followup/condicao-por-data";
 import { camposAlterados } from "@/lib/leads/campos-alterados";
 import { diaDoPrazo } from "@/lib/lgpd/sla";
 import { montarChecklistDoNegocio } from "@/lib/tarefas/checklist";
+import { agruparChecklistsPorCard } from "@/lib/tarefas/checklists-por-card";
 import { dataDaAbordagem } from "@/lib/prospecting/exportar";
 import { prazoDoCampoNoFuso } from "@/lib/tarefas/prazo-relativo";
 import { instanteDoBanco } from "@/lib/tempo/agora";
@@ -286,6 +288,57 @@ export function reguasDeData(pool: pg.Pool): ReguaDeData[] {
       },
     },
     {
+      nome: "agruparChecklistsPorCard",
+      onde: "lib/tarefas/checklists-por-card.ts:104",
+      // (#4717 item 3) A visão "checklists por card" ordena os cards pela hora
+      // da ÚLTIMA aplicação do plano — `crm_lead_activities.created_at`,
+      // `timestamptz`: `Date` no driver `pg`, string no PostgREST/jsonb. A
+      // normalização mora em `instante()` (privada, arquivo:linha do sítio que
+      // a catraca acusou); quem decide é esta régua. Recusar o `Date` não lança
+      // nada: toda aplicação cai em `0`, o empate é desempatado pelo id do
+      // negócio e a aba Tarefas passa a mostrar os cards em ordem alfabética —
+      // o atendimento tocado por último some do topo sem uma linha de erro.
+      entrada: "valor",
+      exercitar: (valorCru) => {
+        // Dois cards: o de `valorCru` (09:10 no caso) tem de vir ANTES do card
+        // fixo de 08:00. Um valor ilegível vira `0` e o card fixo assume o topo.
+        const cardComInstante = "ee390000-0000-4000-8000-000000000201";
+        const cardAnterior = "ee390000-0000-4000-8000-000000000202";
+        const cards = agruparChecklistsPorCard({
+          aplicacoes: [
+            {
+              lead_id: cardComInstante,
+              payload: { plano_id: "plano-1", plano_nome: "Plano", tarefa_ids: ["tarefa-a"] },
+              created_at: valorCru as string,
+            },
+            {
+              lead_id: cardAnterior,
+              payload: { plano_id: "plano-1", plano_nome: "Plano", tarefa_ids: ["tarefa-b"] },
+              created_at: "2026-11-04T08:00:00.000Z",
+            },
+          ],
+          tarefas: [
+            {
+              id: "tarefa-a",
+              lead_id: cardComInstante,
+              title: "Passo do plano",
+              status: "pending",
+              due_date: null,
+            },
+            {
+              id: "tarefa-b",
+              lead_id: cardAnterior,
+              title: "Passo do plano",
+              status: "pending",
+              due_date: null,
+            },
+          ],
+          marcas: [],
+        });
+        return cards.length === 2 && cards[0]?.lead_id === cardComInstante;
+      },
+    },
+    {
       nome: "dataDaAbordagem",
       onde: "lib/prospecting/exportar.ts:288",
       // `prospecting_candidates.attempted_at` (timestamptz) e o `created_at` da
@@ -345,6 +398,19 @@ export function reguasDeData(pool: pg.Pool): ReguaDeData[] {
       // muda, que é exatamente o defeito que ela veio fechar.
       entrada: "valor",
       exercitar: (valorCru) => idadeNoStatusEmMs(valorCru, CHEGADA_MS) === 0,
+    },
+    {
+      nome: "emMs",
+      onde: "lib/agent-engine/edge/crm/debounce.ts:145",
+      // (#196) A âncora da rajada do inbound: `jobs.created_at` e o `run_after`
+      // vigente são lidos da linha do job — `timestamptz`, `Date` no driver `pg`
+      // e string no PostgREST/payload clonado. É essa conversão que decide se a
+      // janela PODE estender e de onde o teto conta. Recusar o `Date` devolveria
+      // `null`, e a rajada andaria só com a coalescência ancorada de antes, sem
+      // uma linha de erro: o modo de falha mudo que esta cerca existe para pegar.
+      entrada: "valor",
+      exercitar: (valorCru) =>
+        emMs(valorCru as Date | string | null | undefined) === CHEGADA_MS,
     },
   ];
 }

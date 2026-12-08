@@ -459,3 +459,19 @@ describe("#1749: a condição “foi alterado” e o gatilho de negócio alterad
     expect(conditionSchema.safeParse(alterou("data_prevista")).success).toBe(false);
   });
 });
+
+describe("create_task: atribuir_a aceita o dono da carteira (A32)", () => {
+  const regra = (atribuir_a: unknown) =>
+    createAutomationRuleSchema.safeParse({
+      name: "Ligar",
+      trigger_event: "contact.tag_added",
+      actions: [{ type: "create_task", config: { titulo: "Ligar", vence_em_dias: 1, atribuir_a, prioridade: "medium" } }],
+    });
+
+  it("aceita dono_do_lead, dono_da_carteira e um usuário fixo; recusa texto solto", () => {
+    expect(regra("dono_do_lead").success).toBe(true);
+    expect(regra("dono_da_carteira").success).toBe(true);
+    expect(regra({ usuario_id: UUID }).success).toBe(true);
+    expect(regra("dono_do_contato").success).toBe(false);
+  });
+});

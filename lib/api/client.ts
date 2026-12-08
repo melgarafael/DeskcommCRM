@@ -78,6 +78,17 @@ const MUTATION_TIMEOUT_MS = 30_000;
 
 const MAX_ATTEMPTS = 3;
 /**
+ * Teto da espera ENTRE tentativas por status. Acima dele, o 429/503 vai direto
+ * para quem chamou com o código do servidor (`rate_limited` no 429), que a tela
+ * já sabe mostrar.
+ *
+ * ponytail: limite por hora manda `Retry-After: 3600`, e o cliente esperava a
+ * hora inteira com o botão pendente, sem toast nem erro (medido na vps-teste,
+ * PR #5772). 5s cobre o backoff (≤ ~450ms) e o `Retry-After: 3` do discador de
+ * voz (`app/api/v1/voice/calls`); é o mesmo teto de `lib/cobranca/provedores/stripe.ts`.
+ */
+const ESPERA_MAXIMA_MS = 5_000;
+/**
  * Os status que valem outra tentativa moram em `lib/api/retentativa.ts` — a
  * MESMA régua que a camada de queries consulta. Aqui fica só o degrau da
  * escada; a lista de status, não.
@@ -309,8 +320,8 @@ async function executarRequisicao<T>(
   if (MUTATING_METHODS.has(method)) {
     headers["Idempotency-Key"] ??= opts.idempotencyKey ?? randomId();
     // A organização DESTA aba, declarada em toda ESCRITA (#2335, metade 2).
-    // Só em método mutante: leitura não carrega o header, então a recusa do
-    // servidor (`org_divergente`) nunca alcança um GET.
+    // As leituras de detalhe e histórico da Inbox enviam esse header
+    // explicitamente para conferir a mesma organização (#4508).
     const aba = orgDaAba();
     if (aba?.orgId) headers[HEADER_ORG_DA_ABA] = aba.orgId;
   }
@@ -364,8 +375,9 @@ async function executarRequisicao<T>(
       if (res.ok) {
         // A instalação voltou a responder: uma revogação futura nesta mesma aba
         // precisa poder recarregar de novo.
-        limparMarcaDeRecarga();
         const parsed = (await readBodySafe(res)) as T;
+        opts.signal?.throwIfAborted();
+        limparMarcaDeRecarga();
         if (opts.schema) {
           return opts.schema.parse(parsed) as T;
         }
@@ -385,7 +397,10 @@ async function executarRequisicao<T>(
       const valeRepetir = MUTATING_METHODS.has(method)
         ? statusValeRepetirEscrita(res.status)
         : statusValeRepetir(res.status);
-      if (valeRepetir && attempt < MAX_ATTEMPTS) {
+      // Espera longa não se espera: devolve o erro já (ver `ESPERA_MAXIMA_MS`).
+      const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
+      const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
+      if (valeRepetir && attempt < MAX_ATTEMPTS && delay <= ESPERA_MAXIMA_MS) {
         // O rastro da repetição (#4508, item 8): sem ele, "a API está fora" e
         // "a API está lenta" ficam indistinguíveis de fora da tela.
         registrarRetentativa({
@@ -395,14 +410,13 @@ async function executarRequisicao<T>(
           requestId,
           status: res.status,
         });
-        const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
-        const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
         await sleep(delay, opts.signal);
         continue;
       }
 
       // Non-retry error: parse and throw
       const errBody = await readBodySafe(res);
+      opts.signal?.throwIfAborted();
       if (isApiErrorBody(errBody)) {
         const e = errBody.error;
         // Ver o bloco `MARCA_DE_RECARGA` acima. O `throw` continua acontecendo:
@@ -417,7 +431,7 @@ async function executarRequisicao<T>(
         if (res.status === 403 && e.code === CODIGO_SENHA_PROVISORIA) {
           irParaATelaDeTrocaDeSenha();
         }
-        // #2335, metade 2: o servidor recusou a escrita porque a organização
+        // #2335: o servidor recusou a operação porque a organização
         // que ESTA aba declarou diverge do cookie `active_org`. A tela traduz
         // o código no MESMO aviso da metade 1 (leitura) — mesma janela, mesma
         // decisão, venha o aviso de onde vier. O `throw` de baixo continua:

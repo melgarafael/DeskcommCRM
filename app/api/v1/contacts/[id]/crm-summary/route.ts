@@ -38,6 +38,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ALVO_DE_CONTATO, VINCULO_DE_CONTATO } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import { camposDoFunil, camposPorEscopo, settingsDoEmbed } from "@/lib/leads/campos-do-funil";
+import { motivoDeGanhoExigido, motivosDeGanhoDoFunil } from "@/lib/leads/motivo-do-ganho-do-funil";
 import { motivosDoFunil } from "@/lib/leads/motivos-de-perda-do-funil";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
@@ -46,6 +47,13 @@ import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { isServiceRoleConfigured } from "@/lib/audit";
+import { logger } from "@/lib/logger";
+import {
+  SELECT_DO_TOKEN_DA_ATIVIDADE,
+  tokenDaAtividade,
+  type IntegracaoDaAtividade,
+} from "@/lib/leads/integracao-da-atividade";
 import { situacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
 
 export const dynamic = "force-dynamic";
@@ -60,8 +68,10 @@ export const dynamic = "force-dynamic";
 // o negócio (ex.: "Pedido confirmado") direto da conversa, sem ir ao quadro.
 // `tags` = as do NEGÓCIO, só para ler no painel (as do contato e da conversa já vinham).
 // `stage_changed_at` (reserva: `created_at`) = os dias na etapa da barra de etapas do painel.
+// `valor_pelas_vendas`: com venda registrada o valor é derivado e o PATCH de `value_cents`
+// é ignorado — o "Produto do catálogo" do composer (#5812) não oferece atualizar esse negócio.
 const LEAD_COLS =
-  "id, title, status, value_cents, recurring_value_cents, recurring_period, recurring_months, currency, updated_at, stage_changed_at, created_at, pipeline_id, stage_id, custom_fields, tags, crm_pipelines!inner(name, settings, is_archived, etapas:crm_stages!crm_stages_pipeline_id_fkey(id, name, position, is_won, is_lost, is_archived)), crm_stages!crm_leads_stage_id_fkey(name)";
+  "id, title, status, value_cents, valor_pelas_vendas, recurring_value_cents, recurring_period, recurring_months, currency, updated_at, stage_changed_at, created_at, pipeline_id, stage_id, custom_fields, tags, crm_pipelines!inner(name, settings, is_archived, etapas:crm_stages!crm_stages_pipeline_id_fkey(id, name, position, is_won, is_lost, is_archived)), crm_stages!crm_leads_stage_id_fkey(name)";
 const ORDER_COLS = "id, external_id, status, total_cents, currency, created_at";
 /** Acompanha o que a timeline mostra — `reason` e `actor_kind` inclusive. */
 /**
@@ -70,8 +80,11 @@ const ORDER_COLS = "id, external_id, status, total_cents, currency, created_at";
  * comando virando linha da timeline, "Transferiu a conversa · Você/time" seria a
  * resposta errada para a pergunta que a entrega existe para responder.
  */
-const ACTIVITY_COLS =
-  "id, type, source_module, performed_at, payload, reason, actor_kind, performed_by_user_id";
+/**
+ * O id do token que agiu (#5160) vem como coluna própria, pelo caminho do
+ * jsonb: o `metadata` inteiro não vai ao navegador.
+ */
+const ACTIVITY_COLS = `id, type, source_module, performed_at, payload, reason, actor_kind, performed_by_user_id, ${SELECT_DO_TOKEN_DA_ATIVIDADE}`;
 /**
  * Passo 4 do cap. 5 — a DEMANDA chega ao lugar onde o humano atende.
  *
@@ -288,18 +301,40 @@ async function responderCrmSummary(
     contactScope.organization_id,
     linhas.map((a) => a.performed_by_user_id ?? null),
   );
+  // E QUAL integração, quando foi um token (#5160): "Integração · Zapier" no
+  // lugar de "Sistema". Mesma janela, mesma degradação declarada.
+  const integracoes = await nomesDosTokens(
+    contactScope.organization_id,
+    linhas.map((a) => tokenDaAtividade(a)),
+  );
 
   return ok(
     {
       ...enrichment,
       leads: leadsResolvidos.map((row) => comCamposDoFunil(row as Record<string, unknown>)),
       orders: orders.data ?? [],
-      activities: linhas.map((a) => ({
-        ...a,
-        performed_by_name: a.performed_by_user_id
-          ? (nomes.get(a.performed_by_user_id) ?? null)
-          : null,
-      })),
+      activities: linhas.map(({ actor_api_token_id: _token, ...a }) => {
+        const token = tokenDaAtividade({ actor_api_token_id: _token });
+        // Leitura feita: só o token que EXISTE nesta organização vira
+        // "Integração" (o app só revoga token, nunca apaga a linha; id que não
+        // casa é de outra empresa ou não é de token nenhum, e segue o rótulo do
+        // ator). Leitura caída: a linha diz que foi um token, só falta o nome,
+        // então "Integração" sem nome.
+        const integracao: IntegracaoDaAtividade = !token
+          ? null
+          : !integracoes.lido
+            ? { nome: null }
+            : integracoes.nomes.has(token)
+              ? { nome: integracoes.nomes.get(token) ?? null }
+              : null;
+        return {
+          ...a,
+          performed_by_name: a.performed_by_user_id
+            ? (nomes.get(a.performed_by_user_id) ?? null)
+            : null,
+          integracao,
+        };
+      }),
       demandas: demandas.data ?? [],
       fatos: fatos.data ?? [], historico: historico.data ?? [],
       ...anuncios,
@@ -307,6 +342,47 @@ async function responderCrmSummary(
     },
     { requestId },
   );
+}
+
+/**
+ * O NOME de cada token que agiu na janela (#5160), lido de `api_tokens.name`.
+ *
+ * Service role porque `api_tokens` não é legível por quem atende; o tenant vai
+ * no filtro (R3 de `admin-client-exige-filtro-de-tenant`), então token de outra
+ * organização não ganha nome. Sem service role, ou com a leitura caída, volta
+ * `lido: false` e a linha diz só "Integração" — nunca derruba o painel.
+ */
+async function nomesDosTokens(
+  orgId: string,
+  tokenIds: Array<string | null>,
+): Promise<{ lido: boolean; nomes: Map<string, string | null> }> {
+  const unicos = [...new Set(tokenIds.filter((id): id is string => Boolean(id)))];
+  if (unicos.length === 0) return { lido: true, nomes: new Map() };
+  if (!isServiceRoleConfigured()) return { lido: false, nomes: new Map() };
+  try {
+    const { data, error } = await createAdminClient()
+      .from("api_tokens")
+      .select("id, name")
+      .eq("organization_id", orgId)
+      .in("id", unicos);
+    if (error) {
+      logger.warn("[crm-summary] nomes dos tokens não lidos", { organizationId: orgId, erro: error.message });
+      return { lido: false, nomes: new Map() };
+    }
+    const nomes = new Map<string, string | null>();
+    for (const linha of (data ?? []) as Array<{ id?: unknown; name?: unknown }>) {
+      if (typeof linha.id !== "string") continue;
+      const nome = typeof linha.name === "string" ? linha.name.trim() : "";
+      nomes.set(linha.id, nome || null);
+    }
+    return { lido: true, nomes };
+  } catch (err) {
+    logger.warn("[crm-summary] leitura dos nomes dos tokens lançou", {
+      organizationId: orgId,
+      erro: err instanceof Error ? err.message : String(err),
+    });
+    return { lido: false, nomes: new Map() };
+  }
 }
 
 /**
@@ -349,21 +425,28 @@ async function anunciosDoContato(
 
 function comCamposDoFunil(row: Record<string, unknown>) {
   const { crm_pipelines, crm_stages, ...lead } = row;
+  const settings = settingsDoEmbed(crm_pipelines);
   return {
     ...lead,
-    field_defs: camposPorEscopo(camposDoFunil(settingsDoEmbed(crm_pipelines)), "negocio"),
+    field_defs: camposPorEscopo(camposDoFunil(settings), "negocio"),
     funil_nome: nomeDoEmbed(crm_pipelines),
     etapa_nome: nomeDoEmbed(crm_stages),
     etapas_do_funil: etapasDoEmbed(crm_pipelines),
     // O painel da conversa não tem o quadro em cache; sem isto a janela de perda cairia no padrão do produto.
-    motivos_de_perda: motivosDoFunil(settingsDoEmbed(crm_pipelines)),
+    motivos_de_perda: motivosDoFunil(settings),
+    // A REGRA DO GANHO (#5181, item 2): o painel do Inbox escolhe a etapa de
+    // ganho sem o quadro carregado, então a rota manda a lista e a
+    // obrigatoriedade do MESMO `settings` que o quadro lê — sem inventar uma
+    // segunda leitura no navegador.
+    won_reasons: motivosDeGanhoDoFunil(settings),
+    won_reason_required: motivoDeGanhoExigido(settings),
     // OS ATALHOS DO CARD (#3487). Vai o MODELO de link como está no `settings`,
     // não o link montado: quem monta é o navegador de quem clica, com os dados
     // que essa pessoa já vê (`encodeURIComponent` por valor, allowlist de
     // esquema na renderização). Montar aqui exigiria trazer telefone e campos
     // para o servidor só para devolver string — e o link pronto no JSON é dado
     // do cliente viajando a mais, sem uso.
-    atalhos: atalhosDoFunil(settingsDoEmbed(crm_pipelines)),
+    atalhos: atalhosDoFunil(settings),
   };
 }
 

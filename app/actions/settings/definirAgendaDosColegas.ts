@@ -1,13 +1,15 @@
 "use server";
 
 /**
- * LIGAR E DESLIGAR "ATENDENTES PODEM MEXER NA AGENDA DOS COLEGAS" — a opção da
- * migration 0343 (issue #978).
+ * GRAVAR "ATENDENTES PODEM MEXER NA AGENDA DOS COLEGAS" — a opção da migration
+ * 0343 (issue #978), com a terceira posição por SETOR da #5304.
  *
- * LIGADA (o padrão de quem já instalou): qualquer Atendente cancela e remarca o
- * compromisso de qualquer colega. DESLIGADA: o Atendente só mexe no compromisso
- * de que é dono, e Gerente/Administrador seguem mexendo em tudo. Nada de dado é
- * reescrito em nenhum dos sentidos — a regra é lida no ato, não materializada.
+ * TODOS (o padrão de quem já instalou): qualquer Atendente cancela e remarca o
+ * compromisso de qualquer colega. NINGUÉM: o Atendente só mexe no compromisso de
+ * que é dono, e Gerente/Administrador seguem mexendo em tudo. SETORES: quem está
+ * num dos setores escolhidos (Equipe → Atendimento) mexe na agenda de todos, e
+ * quem está fora fica como em "ninguém". Nada de dado é reescrito em nenhum dos
+ * sentidos — a regra é lida no ato, não materializada.
  *
  * ⚠️ PELO CLIENT DA SESSÃO, e não pelo admin client: é `auth.uid()` que faz
  * `fn_definir_colegas_podem_mexer_na_agenda` reconferir papel, suporte e MFA.
@@ -33,8 +35,24 @@ import { supportWriteError } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 
+/**
+ * O que a action aceita. O booleano continua sendo aceito porque é o contrato da
+ * tela antiga (e de qualquer chamador em cache): `true` = todos, `false` =
+ * ninguém. O modo por setor vem como objeto, e é a RPC que confere se os setores
+ * são da organização — a tela só oferece os da casa.
+ */
+const entradaSchema = z.union([
+  z.boolean(),
+  z.object({
+    modo: z.enum(["todos", "ninguem", "setores"]),
+    setores: z.array(z.string().uuid()).max(50).default([]),
+  }),
+]);
+
 /** O que a RPC devolve. Validado: é o corpo que a tela mostra ao usuário. */
 const resultadoSchema = z.object({
+  modo: z.enum(["todos", "ninguem", "setores"]).catch("todos"),
+  setores: z.array(z.string()).catch([]),
   ligado: z.boolean(),
   mudou: z.boolean(),
 });
@@ -42,7 +60,7 @@ const resultadoSchema = z.object({
 export type ResultadoAgendaDosColegas = z.infer<typeof resultadoSchema>;
 
 /**
- * Códigos, e não frases: a tela traduz (pt-BR/es). Uma frase pronta aqui
+ * Códigos, e não frases: a tela traduz (pt-BR/es/en). Uma frase pronta aqui
  * chegaria em português a quem usa o produto em espanhol.
  */
 export type ErroAgendaDosColegas =
@@ -59,11 +77,14 @@ export type RespostaAgendaDosColegas =
   | { ok: false; erro: ErroAgendaDosColegas };
 
 export async function definirAgendaDosColegas(
-  ligado: boolean,
+  pedido: boolean | { modo: "todos" | "ninguem" | "setores"; setores?: string[] },
 ): Promise<RespostaAgendaDosColegas> {
   // Server Action é endpoint público: o tipo do parâmetro não chega ao servidor.
-  const entrada = z.boolean().safeParse(ligado);
+  const entrada = entradaSchema.safeParse(pedido);
   if (!entrada.success) return { ok: false, erro: "falha" };
+  const regra = typeof entrada.data === "boolean"
+    ? { modo: entrada.data ? ("todos" as const) : ("ninguem" as const), setores: [] }
+    : { modo: entrada.data.modo, setores: entrada.data.setores };
 
   const user = await loadAuthUser();
   if (!user) return { ok: false, erro: "sessao" };
@@ -73,9 +94,12 @@ export async function definirAgendaDosColegas(
   if (ROLE_RANK[org.role] < ROLE_RANK.manager) return { ok: false, erro: "sem_permissao" };
 
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("fn_definir_colegas_podem_mexer_na_agenda", {
+  // A RPC dos TRÊS modos; o booleano antigo ainda existe e delega nela, mas
+  // chamá-la aqui deixaria a action sem como gravar o modo por setor.
+  const { data, error } = await supabase.rpc("fn_definir_regra_dos_colegas_na_agenda", {
     p_org: org.orgId,
-    p_ligado: entrada.data,
+    p_modo: regra.modo,
+    p_setores: regra.setores,
   });
 
   if (error) {

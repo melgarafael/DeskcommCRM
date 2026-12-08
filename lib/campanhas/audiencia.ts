@@ -122,6 +122,25 @@ export function usaNegocio(filtro: FiltroDeAudiencia): boolean {
   );
 }
 
+/** A régua do `refine` do schema, para a tela saber se o recorte salvo ainda vale. */
+export function temAlgumCriterio(filtro: Partial<FiltroDeAudiencia>): boolean {
+  return (
+    (filtro.com_todas_tags?.length ?? 0) > 0 ||
+    (filtro.com_alguma_tag?.length ?? 0) > 0 ||
+    (filtro.sem_tags?.length ?? 0) > 0 ||
+    (filtro.funis?.length ?? 0) > 0 ||
+    (filtro.etapas?.length ?? 0) > 0 ||
+    (filtro.responsaveis?.length ?? 0) > 0 ||
+    (filtro.situacoes_do_negocio?.length ?? 0) > 0 ||
+    (filtro.origens?.length ?? 0) > 0 ||
+    filtro.sem_interacao_ha_dias != null ||
+    filtro.com_interacao_ha_dias != null ||
+    filtro.cadastrado_de != null ||
+    filtro.cadastrado_ate != null ||
+    (filtro.incluir_contatos?.length ?? 0) > 0
+  );
+}
+
 /** A data-limite de "sem interação há N dias". Exportada para o teste não recalcular. */
 export function limiteDeSilencio(dias: number, agora: Date): Date {
   return new Date(agora.getTime() - dias * 86_400_000);

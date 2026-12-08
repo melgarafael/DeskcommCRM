@@ -35,6 +35,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // É a linha que conversa com um APARELHO pareado: a agenda salva no
     // celular está lá dentro, e o `contacts/all` a devolve paginada (#2736).
     phonebook: true,
+    whatsappLabels: true,
     // Status é do WhatsApp com aparelho atrás: só a linha por QR tem o
     // endpoint de publicação. Ver `publishStatus` em `./types`.
     statusUpdates: true,
@@ -62,6 +63,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -126,6 +128,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -154,6 +157,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -187,6 +191,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // A API oficial não tem endpoint de Status: o gesto só existe no app do
     // WhatsApp, atrás de um aparelho pareado. Declarar `true` aqui ofereceria
     // um botão que sempre falha (ver `publishStatus` em `./types`).
@@ -244,10 +249,38 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Nenhuma destas linhas conversa com um aparelho pareado — não existe
     // agenda de celular a ler, e dizer `true` aqui seria um botão que só falha.
     phonebook: false,
+    whatsappLabels: false,
     // Status é do WhatsApp: não existe neste canal.
     statusUpdates: false,
     // A conversão de venda volta à Meta pela conversa de WhatsApp; o robô do
     // Telegram não tem ponte, e `true` ofereceria uma chave que não envia nada.
+    reportaConversao: false,
+    marcaLidasPorMensagem: false,
+  },
+  /**
+   * Chat no site (Spec 36, F1): o widget no próprio site da empresa.
+   *
+   * Texto livre a qualquer hora, porque o visitante é quem abriu a conversa e a
+   * janela é a da própria sessão de chat. Sem custo por mensagem, sem limite de
+   * ritmo imposto por plataforma (`minIntervalMs: 0`), sem nota de voz e sem
+   * grupos. Tudo o que não se aplica fica `false`, medido na matriz, não
+   * deduzido.
+   */
+  webchat: {
+    freeformOutsideWindow: true,
+    requiresTemplates: false,
+    canManageTemplates: false,
+    banRisk: false,
+    minIntervalMs: 0,
+    voiceNote: "none",
+    groups: "none",
+    costPerMessage: false,
+    alteraMensagemEnviada: false,
+    podeReagir: false,
+    transmissao: false,
+    phonebook: false,
+    whatsappLabels: false,
+    statusUpdates: false,
     reportaConversao: false,
     marcaLidasPorMensagem: false,
   },
@@ -354,6 +387,9 @@ export const PROVIDERS_DE_MENSAGEM = [
   // fala com quem o iniciou. `PROVIDERS_DE_TELEFONE` fica de fora de propósito,
   // e o motivo está lá embaixo.
   "telegram",
+  // Chat no site (Spec 36): texto livre na conversa aberta pelo visitante. Sem
+  // telefone, pela mesma razão do Telegram.
+  "webchat",
 ] as const satisfies readonly ProviderDeMensagem[];
 
 /**
@@ -381,7 +417,7 @@ export const PROVIDERS_DE_TELEFONE = [
   "meta_cloud",
   "zernio",
   "datafy",
-] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram">[];
+] as const satisfies readonly Exclude<(typeof PROVIDERS_DE_MENSAGEM)[number], "zernio_social" | "telegram" | "webchat">[];
 
 /**
  * `true` quando a linha de `channel_sessions` é um canal de mensagem.
@@ -470,8 +506,11 @@ export function canalConhecidoSemMensagem(provider: string | null | undefined): 
  * para quem o iniciou, e a v1 da proposta exclui campanha. A regra mora aqui, e
  * não num `false` falso na capability de janela: mentir na janela mudaria o
  * que o atendimento pode fazer só para esconder a campanha.
+ *
+ * O chat no site (Spec 36) pelo mesmo motivo: só responde a quem está na página
+ * e abriu a conversa; não há a quem disparar em massa.
  */
-const PROVIDERS_SEM_CAMPANHA = ["telegram"] as const satisfies readonly ProviderDeMensagem[];
+const PROVIDERS_SEM_CAMPANHA = ["telegram", "webchat"] as const satisfies readonly ProviderDeMensagem[];
 
 /**
  * O canal de campanha por E-MAIL (#3441, fatia E2a).
@@ -573,4 +612,16 @@ export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
   // barra em compilação; isto barra o que vem do banco em runtime.
   if (!caps) throw new Error(`unknown_channel_provider: ${provider}`);
   return caps;
+}
+
+/**
+ * A INGESTÃO desta conexão repassa a citação ("Responder" no WhatsApp) à
+ * resposta do aviso de caso (#5257)? Não é capability do canal — a API oficial
+ * também manda o contexto da resposta. Quem ainda não o lê é o NOSSO ingestor:
+ * só `lib/waha/ingest.ts` passa `citacao` a `consumirRespostaDoSuporteNoWhatsApp`.
+ * Ensinar a citar onde ela é ignorada deixaria a equipe sem resposta nenhuma.
+ * Quando outro ingestor passar a citação, ele entra aqui.
+ */
+export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): boolean {
+  return provider === "waha";
 }

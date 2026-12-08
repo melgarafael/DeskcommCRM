@@ -85,7 +85,7 @@ let filtrosDeMessages: Array<[string, unknown]> = [];
  * O que a tabela do ref devolve quando o UPDATE de consumo roda. `null` é o
  * ref que NÃO casa: já consumido, de outra organização, ou nunca gravado.
  */
-let refCasado: { utm: Record<string, string> } | null = null;
+let refCasado: { utm: Record<string, string>; created_at?: string } | null = null;
 let refGoogleCasado: { gclid: string; query_raw: Record<string, unknown> } | null = null;
 let filtrosDoRefGoogle: Record<string, unknown> = {};
 let caminhoWaha: "sem conversa" | "pessoal" | "módulo" | "reentrega" | "comercial" = "comercial";
@@ -183,8 +183,11 @@ const admin = {
        * resposta inventada para as vizinhas mudaria o que os outros casos veem.
        */
       select(_colunas: string, _opcoes?: unknown) {
+        /** Os filtros DESTA consulta, para o dublê responder o que foi perguntado. */
+        const filtros: Array<[string, unknown]> = [];
         const consulta = {
           eq(coluna: string, valor: unknown) {
+            filtros.push([coluna, valor]);
             if (tabela === "messages") filtrosDeMessages.push([coluna, valor]);
             if (tabela === "crm_leads") filtrosDeLeads.push([coluna, valor]);
             if (tabela === "demandas") filtrosDeDemandas.push([coluna, valor]);
@@ -201,6 +204,13 @@ const admin = {
               return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
             }
             if (tabela !== "messages") return { data: null, count: null, error: null };
+            // A pergunta por UMA mensagem (`external_id`) não é a pergunta pelo
+            // histórico do contato: o `historicoDoContato` responde a segunda.
+            // Quem pergunta pelo `external_id` é o dedup da reentrega (#5219),
+            // e aqui a resposta honesta é "esta mensagem ainda não existe".
+            if (filtros.some(([coluna]) => coluna === "external_id")) {
+              return { data: null, count: null, error: null };
+            }
             sequencia.push("select:messages");
             return {
               data: historicoDoContato.id ? { id: historicoDoContato.id } : null,
@@ -1030,6 +1040,24 @@ describe("o ref curto da página que veio no texto", () => {
 
     expect(sequencia).not.toContain("update:meta_ads_click_refs");
     expect(nomesDeRpc()).toContain("fn_estampar_atribuicao_de_anuncio");
+  });
+
+  it("clique com `fbclid`: o `fbc` é gravado com a hora do CLIQUE, não a desta mensagem (#5190)", async () => {
+    // A mensagem chega minutos depois do clique. A Meta pede no `fbc` o
+    // instante em que o `fbclid` foi visto pela primeira vez — o `created_at`
+    // da linha do clique, que o consumo do ref devolve junto das UTMs.
+    const fbclid = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+    const cliqueEm = "2026-11-20T12:00:00.000Z";
+    refCasado = { utm: { utm_source: "an", fbclid }, created_at: cliqueEm };
+
+    await rodar({ texto: `Olá! Vim pelo site. ${REF}` });
+
+    const estampa = rpcChamadas.find((c) => c.nome === "fn_estampar_atribuicao_de_anuncio");
+    const metadata = estampa?.args.p_metadata as Record<string, unknown>;
+    expect(metadata.fbclid).toBe(fbclid);
+    expect(metadata.fbc).toBe(`fb.1.${Date.parse(cliqueEm)}.${fbclid}`);
+    // A hora da mensagem continua sendo a da captura da origem, à parte.
+    expect(Date.parse(String(metadata.origem_capturada_em))).toBeGreaterThan(Date.parse(cliqueEm));
   });
 });
 

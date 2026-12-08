@@ -13,6 +13,8 @@ import { useContatosRelacionados } from "@/hooks/leads/useContatosRelacionados";
 import type { Lead } from "@/lib/types/leads";
 import { ArrowLeft, ArrowsOutSimple } from "@/lib/ui/icons";
 import { ContatoDoNegocio } from "./ContatoDoNegocio";
+import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
+import { podeEditarDiagnostico } from "@/lib/contacts/diagnostico-do-contato";
 import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
 import { origemDoContato } from "@/lib/leads/origem-do-contato";
 import { AtalhosDoNegocio } from "./AtalhosDoCard";
@@ -21,6 +23,7 @@ import { ConversasDosNumeros } from "./ConversasDosNumeros";
 import { LeadFieldsForm, type ControleDosCamposDoNegocio } from "./LeadFieldsForm";
 import { RevisaoDoDocumento } from "./RevisaoDoDocumento";
 import { ScoreSlot } from "./ScoreSlot";
+import { ClassificacaoComercial } from "./ClassificacaoComercial";
 import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
 import { TarefasDoNegocio } from "./TarefasDoNegocio";
@@ -234,6 +237,18 @@ export function LeadDossier({
   // que a rota de decisão exige (`requireRole("agent")`). Abaixo disso a fila
   // ainda aparece — ler o que a IA leu é informação —, mas sem os botões.
   const podeConfirmarDoDocumento = podeEditarTarefas;
+  /**
+   * AS ANOTAÇÕES DO CLIENTE (#5713): quem edita o bloco do topo.
+   *
+   * A régua é a MESMA da aba Diagnóstico da ficha — `podeEditarDiagnostico`, a
+   * função que a ficha usa: `agent`+ e o acompanhamento administrativo só
+   * grava em `full`. O contato anonimizado o próprio bloco confere, porque é
+   * ele quem lê a ficha; aqui só existe o `contact_id`.
+   */
+  const podeEditarAnotacao = podeEditarDiagnostico({}, user, activeOrg?.role ?? null);
+  // Classificar como não comercial é decisão sobre o negócio: a rota exige
+  // `requireRole("agent")` + `requireSupportWrite`, a MESMA régua de editar
+  // tarefas (suporte temporário lê, não escreve).
 
   /**
    * As props da linha do tempo, montadas UMA vez e usadas nos dois estados da
@@ -326,6 +341,30 @@ export function LeadDossier({
     </div>
   );
 
+  /**
+   * AS ANOTAÇÕES DO CLIENTE (#5713) — no TOPO, e não numa seção no meio.
+   *
+   * O componente é o MESMO do Inbox (`AnotacoesDoCliente`): mesma fonte
+   * (`custom_fields.diag_observacoes`), mesma gravação que relê a ficha antes
+   * do `PATCH` e toca só essa chave, mesmas regras de permissão. Um segundo
+   * editor aqui divergiria na primeira mudança de regra.
+   *
+   * A POSIÇÃO é o pedido: quem abre o card quer ler a anotação antes de
+   * decidir qual conversa retomar, sem rolar. Por isso o bloco fica logo abaixo
+   * do cabeçalho (onde mora a barra de etapas) e acima das seções recolhíveis.
+   * Negócio sem contato vinculado não monta nada — não há ficha para ler.
+   */
+  const anotacoesDoCliente = lead.contact_id ? (
+    <div data-testid="dossie-anotacoes" className="rounded-md border border-border p-3">
+      <AnotacoesDoCliente
+        key={lead.contact_id}
+        contactId={lead.contact_id}
+        usuarioId={user.id}
+        podeEditar={podeEditarAnotacao}
+      />
+    </div>
+  ) : null;
+
   /* O score NÃO aparece na timeline: recálculo é telemetria e não emite
      atividade (silêncio para telemetria, pulso para mudança de estado).
      Sem esta linha, quem visse o número mudando no cabeçalho e nunca na
@@ -344,6 +383,19 @@ export function LeadDossier({
      desenhado — nem separador, nem faixa vazia. */
   const atalhosDoNegocio = (
     <AtalhosDoNegocio atalhos={atalhosDoCard} lead={lead} contactId={lead.contact_id} />
+  );
+
+  /* #4191, item 1 do mantenedor: a ROTA (`POST`/`DELETE …/classificacao-comercial`)
+     existia e nenhuma tela a chamava. Aqui a ficha passa a chamá-la, e o texto
+     sai do dicionário (`useT` dentro do componente). O `key` remonta o bloco
+     quando a classificação muda — o estado local não sobrevive à linha nova.
+     Nas duas molduras (gaveta e página inteira), como os atalhos. */
+  const classificacaoComercial = (
+    <ClassificacaoComercial
+      key={`${lead.id}:${lead.nao_comercial_em ?? "comercial"}`}
+      lead={lead}
+      podeEditar={podeEditarTarefas}
+    />
   );
 
   const conversa = (
@@ -558,7 +610,9 @@ export function LeadDossier({
           {carimboDoScore}
         </header>
 
+        {anotacoesDoCliente}
         {atalhosDoNegocio}
+        {classificacaoComercial}
         {conversa}
 
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2" data-testid="negocio-colunas">
@@ -620,7 +674,9 @@ export function LeadDossier({
 
         {cabecalhoVivo}
         {carimboDoScore}
+        {anotacoesDoCliente}
         {atalhosDoNegocio}
+        {classificacaoComercial}
         {conversa}
         {contato}
         {numeros}

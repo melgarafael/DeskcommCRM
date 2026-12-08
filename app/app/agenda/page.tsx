@@ -15,7 +15,8 @@ import { funisComCamposDeData } from "@/lib/agenda/datas-dos-negocios";
 import { lerEscolhaDaCamada } from "@/lib/agenda/preferencia-da-camada";
 import { donosDaAgenda } from "@/lib/agenda/donos-da-agenda";
 import { lerOcupacaoExterna } from "@/lib/agenda/ocupacao-externa";
-import { PROVEDOR_GOOGLE } from "@/lib/agenda/tipos";
+import { PROVEDOR_GOOGLE, PROVEDOR_MICROSOFT } from "@/lib/agenda/tipos";
+import { microsoftEstaConfigurada } from "@/lib/agenda/microsoft/config";
 import { requireAuth, resolveActiveOrg, metadadosDaSessao } from "@/lib/auth/server";
 import { diaDeHojeNoFuso, semanaSemente } from "@/lib/agenda/semana-semente";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
@@ -136,7 +137,7 @@ export default async function AgendaPage() {
   // organizações via seis tipos onde há três — e clicar no da outra org dava
   // "Tipo de agendamento não encontrado", porque a rota que marca ESCAPA a org
   // certa e não achava o tipo que esta tela ofereceu.
-  const [{ data: tipos }, { data: linhas }, { data: apresentacao }, { data: funis }] = await Promise.all([
+  const [{ data: tipos }, { data: linhas }, { data: apresentacao }, { data: funis }, { data: habilitadosPorTipo }] = await Promise.all([
     supabase
       .from("calendar_event_types")
       .select(
@@ -150,7 +151,7 @@ export default async function AgendaPage() {
     supabase
       .from("calendar_appointments")
       .select(
-        "id, revision, title, starts_at, ends_at, status, owner_user_id, team_guest_user_ids, contact_id, event_type_id, service_occurrence_id, location_kind, contacts(name, display_name)",
+        "id, revision, title, starts_at, ends_at, status, owner_user_id, team_guest_user_ids, contact_id, event_type_id, service_occurrence_id, location_kind, contacts(name, display_name), calendar_appointment_responsibles(user_id)",
       )
       .eq("organization_id", activeOrg.orgId)
       .gte("starts_at", inicio.toISOString())
@@ -175,6 +176,16 @@ export default async function AgendaPage() {
       .eq("organization_id", activeOrg.orgId)
       .eq("is_archived", false)
       .order("position"),
+    // QUEM ATENDE CADA TIPO (#5291) — a lista que a visão Quadro usa para
+    // desenhar só as linhas de quem tem agenda de serviço. É a MESMA tabela que
+    // o motor de horários lê (`calendar_service_professionals`, migration 0716);
+    // ler aqui, e não no cliente, porque o Quadro nasce pintado pelo servidor.
+    // Sem linha para um tipo, a lista dele fica vazia = sem restrição, o
+    // comportamento de sempre.
+    supabase
+      .from("calendar_service_professionals")
+      .select("event_type_id, user_id")
+      .eq("organization_id", activeOrg.orgId),
   ]);
 
   /**
@@ -274,6 +285,16 @@ export default async function AgendaPage() {
   // `.env`. `faltaParaConectarOGoogle` já só devolve nomes de variável quando as
   // DUAS fontes estão vazias — mandar editar o `.env` de uma instalação que
   // gravou a credencial pela tela seria pior que não dizer nada.
+  const { data: contasDoOutlook } = await supabase
+    .from("calendar_connections")
+    .select("account_email, status")
+    .eq("organization_id", activeOrg.orgId)
+    .eq("user_id", user.id)
+    .eq("provider", PROVEDOR_MICROSOFT)
+    .neq("status", "disconnected")
+    .order("account_email");
+  const outlookConfigurado = await microsoftEstaConfigurada();
+
   const googleConfigurado = await googleEstaConfigurado();
   const faltaNoGoogle = googleConfigurado ? [] : await faltaParaConectarOGoogle();
 
@@ -305,6 +326,20 @@ export default async function AgendaPage() {
     funisComDatas.length > 0
       ? lerEscolhaDaCamada(await metadadosDaSessao(), funisComDatas)
       : undefined;
+
+  /**
+   * QUEM ATENDE CADA TIPO (#5291), agrupado uma vez para a lista abaixo.
+   *
+   * A tela não pergunta isso à rota: `tiposIniciais` nasce aqui, no servidor, e
+   * é a MESMA lista que o Quadro desenha. Ler a tabela no cliente seria uma
+   * segunda fonte para a mesma pergunta — e a primeira pintura sairia sem ela.
+   */
+  const profissionaisDoTipo = new Map<string, string[]>();
+  for (const linha of habilitadosPorTipo ?? []) {
+    const lista = profissionaisDoTipo.get(linha.event_type_id);
+    if (lista) lista.push(linha.user_id);
+    else profissionaisDoTipo.set(linha.event_type_id, [linha.user_id]);
+  }
 
   return (
     <>
@@ -347,6 +382,11 @@ export default async function AgendaPage() {
       // e no campo dela, em qualquer aparelho. Saneada logo acima.
       escolhaDaCamada={escolhaDaCamada}
       googleConfigurado={googleConfigurado}
+      outlook={{
+        configurado: outlookConfigurado,
+        conta: contasDoOutlook?.map((c) => c.account_email).join(", ") || null,
+        precisaReconectar: Boolean(contasDoOutlook?.some((c) => c.status !== "healthy")),
+      }}
       contaConectada={conexoes?.map((c) => c.account_email).join(", ") || null}
       enderecoDeRetorno={enderecoDeRetorno(origemLocal ?? undefined)}
       faltaNoGoogle={faltaNoGoogle}
@@ -368,6 +408,10 @@ export default async function AgendaPage() {
         // lista de pessoas como responsável e marcava na agenda dele — enquanto
         // os horários oferecidos vinham da jornada de outra pessoa.
         donoId: t.default_owner_user_id ?? null,
+        // QUEM ATENDE ESTE TIPO (#5291): a visão Quadro desenha uma linha por
+        // pessoa e, sem esta lista, desenhava a organização inteira — vendedor e
+        // gerente nas linhas de quem atende serviço. Vazia = sem restrição.
+        profissionais: profissionaisDoTipo.get(t.id) ?? [],
         servicoColetivo: t.service_enabled && t.booking_mode !== "individual",
         servico: t.service_enabled,
         // O LOCAL DE VERDADE. O `select` acima já trazia `location_kind` e
@@ -384,6 +428,7 @@ export default async function AgendaPage() {
           titulo: a.title ?? "Agendamento",
           responsavelId: a.owner_user_id ?? "",
           convidadosDaEquipe: a.team_guest_user_ids,
+          responsaveis: (a.calendar_appointment_responsibles ?? []).map((r) => r.user_id),
           tipoId: a.event_type_id,
           // Vaga de serviço: a duração é a da agenda do serviço, e a grade não
           // oferece a borda (#4450) — já na primeira pintura, antes da busca viva.

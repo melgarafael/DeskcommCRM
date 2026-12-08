@@ -109,6 +109,7 @@ async function responderLista(
   const qsParsed = listConversationsQuerySchema.safeParse({
     status: url.searchParams.get("status") ?? undefined,
     exclude_finished: url.searchParams.get("exclude_finished") === "true" ? true : undefined,
+    exclude_archived: url.searchParams.get("exclude_archived") === "true" ? true : undefined,
     closed_since: url.searchParams.get("closed_since") ?? undefined,
     assigned_to: url.searchParams.get("assigned_to") ?? undefined,
     // QUEM MANDA na conversa (migration 0203) — o filtro das abas Fila e
@@ -154,6 +155,7 @@ async function responderLista(
     // é o único lugar que pode esquecer sem erro nenhum. A cerca
     // `rota-le-todo-filtro-do-schema` cobra a chave.
     pessoais: url.searchParams.get("pessoais") ?? undefined,
+    ordem_fila: url.searchParams.get("ordem_fila") ?? undefined,
     cursor: url.searchParams.get("cursor") ?? undefined,
     limit: url.searchParams.get("limit") ?? undefined,
   });

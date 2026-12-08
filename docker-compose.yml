@@ -26,7 +26,9 @@ services:
       - "3030:3000"
     environment:
       # Hash SHA512 hex da api key (NÃO plaintext). Cliente envia plaintext em X-Api-Key.
-      WAHA_API_KEY: ${WAHA_API_KEY_SHA512}
+      # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este
+      # hash. Sem o prefixo ele compara literal → o app (que manda o plaintext) toma 401.
+      WAHA_API_KEY: "sha512:${WAHA_API_KEY_SHA512}"
       # Webhook base URL — precisa ser pública (use ngrok/cloudflared em dev).
       # host.docker.internal: o app Next roda no HOST em dev — localhost dentro do
       # container seria o próprio WAHA e o webhook nunca chegaria. Porta 3002:
@@ -46,12 +48,23 @@ services:
       # WHATSAPP_DEFAULT_ENGINE — WAHA_DEFAULT_ENGINE NÃO existe no WAHA e caía
       # silenciosamente no default WEBJS (browser, trava a sessão).
       WHATSAPP_DEFAULT_ENGINE: NOWEB
+      # Versão do WhatsApp Web que a NOWEB anuncia (vazio = `auto-web`). Ver o
+      # comentário igual em docker-compose.prod.yml.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
       # Storage de mídia: Supabase Storage via Backend (NÃO inline base64).
       WAHA_DASHBOARD_ENABLED: "true"
       # Sem isto o container volta (ou o Docker Desktop acorda) e as sessões
       # ficam STOPPED — o front abre em "Conectando…" e as mensagens do período
       # fora não chegam. True retoma as que já existiam; não pede QR de novo.
       WHATSAPP_RESTART_ALL_SESSIONS: "${WHATSAPP_RESTART_ALL_SESSIONS:-True}"
+      # Pasta e vida dos arquivos RECEBIDOS (#5614). O WAHA só lê WHATSAPP_FILES_*: sem as duas
+      # linhas ele gravava em /tmp/whatsapp-files do contêiner (o volume de /app/.media ficava
+      # vazio) e apagava cada arquivo em 180 s, menos que as tentativas do media-persist
+      # (2 + 4 + 8 + 16 min no backoff do drain): mídia de um lote virava waha_media_404.
+      # 3600 s cobre as tentativas com folga; o WAHA apaga sozinho depois.
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "3600"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

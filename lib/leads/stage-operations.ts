@@ -42,6 +42,7 @@ import {
   type UpdateDeMarcacao,
 } from "@/lib/leads/stage-editing";
 import { autoriaDaMudanca } from "@/lib/operacao/autoria";
+import { recusaDeCopiaAbertaPeloBanco } from "@/lib/leads/copia-aberta-no-funil";
 
 type SB = SupabaseClient;
 
@@ -61,7 +62,7 @@ export interface DepsDeEtapa {
 
 /** As colunas que a tela e as regras usam. `position` entra: a reordenação calcula em cima dela. */
 const COLUNAS =
-  "id, name, slug, description, position, color, is_won, is_lost, is_archived, win_probability, agent_stage_hint, avisar_na_central, expected_duration_hours, last_change_actor_kind, last_change_at";
+  "id, name, slug, description, position, color, is_won, is_lost, is_archived, win_probability, agent_stage_hint, agent_id, avisar_na_central, expected_duration_hours, last_change_actor_kind, last_change_at";
 
 /** A etapa como sai para quem lê — inclui a autoria da última mudança de configuração. */
 export interface EtapaVisivel {
@@ -100,6 +101,13 @@ export interface EtapaVisivel {
   description: string | null;
   /** A que passo do funil do agente a etapa corresponde (new|contacted|…|lost) ou null. */
   agent_stage_hint: string | null;
+  /**
+   * O agente de IA que atende a conversa de quem entra nesta etapa (A15,
+   * `crm_stages.agent_id`). `null` = a etapa não troca o agente: o roteador decide.
+   * Não confundir com `agent_stage_hint`, que é o passo do funil que o agente usa
+   * para MOVER o card — aqui é o contrário, a etapa escolhe QUEM fala.
+   */
+  agent_id: string | null;
   /** `user` | `ai` | `system` — `null` nas etapas anteriores a esta coluna. */
   last_change_actor_kind: string | null;
   last_change_at: string | null;
@@ -109,6 +117,7 @@ type EtapaLida = EtapaEditavel & {
   avisar_na_central?: boolean | null;
   description?: string | null;
   agent_stage_hint?: string | null;
+  agent_id?: string | null;
   /** `crm_stages.color` — o quadro pinta esta coluna (item 2 da #4802). */
   color?: string | null;
   last_change_actor_kind: string | null;
@@ -169,6 +178,7 @@ export function corpo(etapas: EtapaLida[]): { etapas: EtapaVisivel[] } {
         expected_duration_hours: e.expected_duration_hours ?? null,
         description: e.description ?? null,
         agent_stage_hint: e.agent_stage_hint ?? null,
+        agent_id: e.agent_id ?? null,
         last_change_actor_kind: e.last_change_actor_kind ?? null,
         last_change_at: e.last_change_at ?? null,
       })),
@@ -387,6 +397,12 @@ export interface PedidoDeEdicao {
    * MESMA função que a tela usa.
    */
   description?: string | null;
+  /**
+   * O agente de IA da etapa (A15, `crm_stages.agent_id`). `null` tira o agente e
+   * a etapa volta a deixar o roteador decidir. Um id que não é de um agente ativo
+   * desta organização é recusado ANTES do banco.
+   */
+  agent_id?: string | null;
 }
 
 export async function atualizarEtapa(
@@ -463,6 +479,29 @@ export async function atualizarEtapa(
     }
   }
 
+  // O agente da etapa precisa ser desta organização e não estar arquivado. A chave
+  // estrangeira composta já impede o agente de OUTRA organização, mas com 23503 cru;
+  // a frase em português (e o agente arquivado, que a chave não vê) saem daqui.
+  if (pedido.agent_id !== undefined && pedido.agent_id !== null) {
+    const { data: agente, error: erroDoAgente } = await deps.supabase
+      .from("ai_agents")
+      .select("id")
+      .eq("organization_id", deps.organizationId)
+      .eq("id", pedido.agent_id)
+      .is("archived_at", null)
+      .maybeSingle();
+    if (erroDoAgente) throw new Error(erroDoAgente.message);
+    if (!agente) {
+      throw new ApiError(
+        422,
+        "unprocessable_entity",
+        undefined,
+        deps.requestId,
+        "Esse agente não existe nesta organização ou está arquivado.",
+      );
+    }
+  }
+
   const temMarcacao = pedido.is_won !== undefined || pedido.is_lost !== undefined;
   if (temMarcacao) {
     const veredito = validarMarcacao(etapas, stageId, pedido);
@@ -479,6 +518,7 @@ export async function atualizarEtapa(
     expected_duration_hours?: number | null;
     color?: string | null;
     description?: string | null;
+    agent_id?: string | null;
   } = {};
   if (pedido.name !== undefined) patchDoAlvo.name = pedido.name.trim();
   // `undefined` não viaja; `null` limpa a calibração de propósito.
@@ -514,6 +554,8 @@ export async function atualizarEtapa(
   if (pedido.description !== undefined) {
     patchDoAlvo.description = normalizarDescricaoDeEtapa(pedido.description);
   }
+  // `undefined` = "não mexe"; `null` tira o agente da etapa (A15).
+  if (pedido.agent_id !== undefined) patchDoAlvo.agent_id = pedido.agent_id;
 
   if (pedido.depois_de !== undefined) {
     // Só as ativas compõem a régua: arquivada não ocupa lugar no quadro.
@@ -687,6 +729,13 @@ export async function arquivarEtapa(
       .eq("organization_id", deps.organizationId)
       .eq("stage_id", stageId);
     if (error) {
+      // Levar um card encerrado para a etapa de destino o reabre; se ele é cópia
+      // de um negócio que já tem outra aberta no funil, o índice único da 9496
+      // recusa (#5281). Nada foi movido nem arquivado.
+      const copiaAberta = recusaDeCopiaAbertaPeloBanco(error);
+      if (copiaAberta) {
+        throw new ApiError(409, copiaAberta.codigo, undefined, deps.requestId, copiaAberta.mensagem);
+      }
       // O texto do Postgres vai em `details`, não colado na frase: a mensagem é
       // o que a tela mostra ao dono da clínica.
       throw new ApiError(

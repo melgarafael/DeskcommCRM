@@ -62,6 +62,8 @@ export const ORIGENS_DA_PASSAGEM = [
   "opt_out_provavel",
   "ferramenta_do_modelo",
   "teto_de_gasto",
+  // O teto de respostas da IA para visitante anônimo do chat no site (Spec 36, F4).
+  "teto_do_anonimo",
   "caso_escalado",
   "sentimento",
   "legado_pedido",
@@ -84,6 +86,7 @@ export const MOTIVOS_DA_PASSAGEM = [
   "requested_human",
   "suspected_optout",
   "orcamento_de_ia",
+  "teto_do_visitante_anonimo",
   "low_sentiment",
   "low_confidence",
   "critical_stage",
@@ -137,6 +140,7 @@ export const FRASE_DO_MOTIVO = {
   requested_human: "O cliente pediu para falar com uma pessoa",
   suspected_optout: "O cliente parece ter pedido para não receber mais mensagens",
   orcamento_de_ia: "O limite de gasto com IA foi atingido — o cliente não pediu uma pessoa",
+  teto_do_visitante_anonimo: "A IA chegou ao limite de respostas para visitante sem contato — o cliente não pediu uma pessoa",
   low_sentiment: "O cliente demonstrou irritação na conversa",
   low_confidence: "O assistente não teve confiança suficiente para responder",
   critical_stage: "O negócio chegou a uma etapa que pede uma pessoa",
@@ -171,6 +175,23 @@ export const FRASE_DO_MOTIVO_DO_AVISO = {
   canal_arquivado: "O canal desta conversa foi arquivado",
   fora_da_janela: "Estamos fora do horário em que este canal envia mensagens",
 } satisfies Record<MotivoDoAviso, string>;
+
+/**
+ * A frase de gente de um `porque` TÉCNICO que não tem par no vocabulário fechado.
+ *
+ * `motivoCodigo` é o vocabulário que o CHECK do banco guarda; `porque` é o código
+ * de diagnóstico do emissor. O corte de 24 h do #5793 não ganhou valor novo na
+ * coluna de propósito (a tripla de migration fica fora deste conserto): a Central
+ * lê o `porque` do desfecho NO INSTANTE e traduz pela chave abaixo. Assim a lista
+ * de avisos não mostra "motivo desconhecido" para uma decisão que o produto tomou
+ * de propósito.
+ *
+ * ⚠️ A chave É o código técnico; o valor, a frase em português. Quem não está
+ * aqui continua caindo em "motivo desconhecido", que é a verdade disponível.
+ */
+export const FRASE_DO_PORQUE_DO_AVISO: Readonly<Record<string, string>> = {
+  cliente_sem_mensagem_recente: "O cliente não escreve há mais de um dia",
+};
 
 /**
  * O TEXTO QUE SAI QUANDO NÃO HÁ CONTEXTO NENHUM. Uma frase, uma fonte.
@@ -440,13 +461,18 @@ export function corpoCurtoDoAviso(
   entrada: {
     motivoCodigo: MotivoDaPassagem;
     aviso?: DesfechoDoAvisoDaPassagem | null;
+    /**
+     * Código técnico do emissor. Só é usado quando `aviso.motivoCodigo` é nulo;
+     * é por ele que o corte de 24 h (#5793) vira frase de gente na Central.
+     */
+    porque?: string | null;
     percebidoPeloJev?: boolean;
   },
   traduzirTexto: (texto: string) => string,
 ): string {
   const motivo = traduzirTexto(FRASE_DO_MOTIVO[entrada.motivoCodigo]);
   const partes = [entrada.percebidoPeloJev === true ? `${motivo} ${traduzirTexto(MARCA_DO_JEV)}` : motivo];
-  const linha = linhaDoAvisoAoCliente(entrada.aviso, traduzirTexto);
+  const linha = linhaDoAvisoAoCliente(entrada.aviso, traduzirTexto, entrada.porque);
   if (linha !== null) partes.push(linha);
   partes.push(traduzirTexto("Abra a conversa para ver o contexto."));
   return partes.join(" · ");
@@ -465,16 +491,23 @@ export function corpoCurtoDoAviso(
 export function linhaDoAvisoAoCliente(
   aviso: DesfechoDoAvisoDaPassagem | null | undefined,
   traduzirTexto: (texto: string) => string,
+  porqueTecnico?: string | null,
 ): string | null {
   if (aviso == null) return null;
   if (aviso.avisado) return traduzirTexto("O cliente JÁ FOI avisado de que uma pessoa vai assumir.");
   if (aviso.motivoCodigo === "na_fila_canal_fora") {
     return traduzirTexto("O aviso ficou na fila (o canal está fora do ar) — o cliente ainda não recebeu.");
   }
-  const porque =
-    aviso.motivoCodigo == null
-      ? traduzirTexto("motivo desconhecido")
-      : traduzirTexto(FRASE_DO_MOTIVO_DO_AVISO[aviso.motivoCodigo]);
+  // O motivo FECHADO manda; quando ele não existe, o `porque` técnico pode ter
+  // uma frase própria (o corte de 24 h do #5793). O que não está em nenhum dos
+  // dois continua dizendo "motivo desconhecido" — não se inventa razão.
+  const fraseDoPorque =
+    aviso.motivoCodigo != null
+      ? FRASE_DO_MOTIVO_DO_AVISO[aviso.motivoCodigo]
+      : porqueTecnico != null
+        ? FRASE_DO_PORQUE_DO_AVISO[porqueTecnico]
+        : undefined;
+  const porque = traduzirTexto(fraseDoPorque ?? "motivo desconhecido");
   return `⚠️ ${traduzirTexto("O cliente NÃO foi avisado")} (${porque}) — ${traduzirTexto("ele está esperando sem saber.")}`;
 }
 

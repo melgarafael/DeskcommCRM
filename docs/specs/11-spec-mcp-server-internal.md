@@ -189,13 +189,50 @@ inputSchema: z.object({
 })
 ```
 
+#### `crm_count_conversations`
+**Maps to**: `countConversationsHandler` (`app/api/v1/conversations/_handler.ts`) — sem rota REST própria.
+
+Conta conversas **sem listá-las**. Existe porque `crm_list_conversations` pagina de 50 em 50 e traz a prévia da última mensagem: quem precisa de "quantas conversas abertas?" acabava levando mensagens ao modelo só para contar. Devolve só números.
+
+```ts
+inputSchema: z.object({
+  status: z.enum(['open', 'pending', 'claimed', 'ai_handling', 'closed', 'archived']).optional()
+})
+outputSchema: z.object({
+  total: z.number().int(),
+  by_status: z.record(z.number()).optional() // só sem filtro de status: os seis status
+})
+```
+
+Mesma régua de visibilidade da listagem: `organization_id` na primeira cláusula (client service-role), conversa de contato pessoal e de canal desativado não contam e, em conversa de atendimento, conta apenas as conversas do contato do turno. Contagem feita no banco (`head: true`, `count: 'exact'`).
+
 #### `crm_get_conversation`
 **Maps to**: `GET /api/v1/conversations/:id`
 
 ```ts
 inputSchema: z.object({ conversation_id: z.string().uuid() })
-outputSchema: ConversationDetail (with last_message_at, contact, channel_session)
+outputSchema: ConversationDetail (with service_revision, sector_id, last_inbound_message_id, last_message_at, contact, channel_session)
 ```
+
+#### `crm_close_conversation`
+**Maps to**: `POST /api/v1/conversations/:id/close` (escopo `conversations:write`; proibido para `ai_agent`)
+
+Aceita encerramento condicional seguro (`safe_close`) com validação atômica via `fn_safe_close_conversation`:
+
+```ts
+inputSchema: z.object({
+  conversation_id: z.string().uuid(),
+  expected_revision: z.number().int().positive().optional(),
+  safe_close: z.boolean().optional(),
+  expected_status: z.enum(['open', 'pending', 'claimed', 'ai_handling', 'closed', 'resolved', 'archived']).optional(),
+  expected_last_inbound_message_id: z.string().uuid().nullable().optional(),
+  expected_assigned_to_user_id: z.string().uuid().nullable().optional(),
+  expected_sector_id: z.string().uuid().nullable().optional(),
+  idempotency_key: z.string().min(1).max(200).optional()
+})
+```
+O modo condicional liga com `safe_close: true` ou com qualquer `expected_*` além de `expected_revision` (que sozinho segue o encerramento de sempre; `idempotency_key` não liga o modo). Nele, `expected_revision` e `expected_last_inbound_message_id` são obrigatórios (sem eles, 422), e a recusa por humano atribuído e por pendência aberta é sempre aplicada.
+Em caso de divergência ou pendência aberta, retorna `409 Conflict` (`error.details.reason`).
 
 #### `crm_get_conversation_history`
 **Maps to**: `GET /api/v1/messages?conversation_id=...&limit=...`
@@ -289,14 +326,20 @@ inputSchema: z.object({
   media_url: z.string().url().optional(),
   media_storage_path: z.string().optional(),   // #5034
   media_filename: z.string().optional(),       // #5034 (caminho e nome ficam fora da auditoria)
-  media_mime: z.string().optional()
+  media_mime: z.string().optional(),
+  dispatch_mode: z.enum(['operational', 'institutional']).optional() // #5284: apenas token de integração com messages:institutional (bloqueado para ai_agent)
 })
 // Precisa de body, media_url ou media_storage_path.
 ```
 
-**Arquivo sem link público (#5034)**: suba o arquivo com `POST /api/v1/conversations/{id}/media`
-(multipart, campo `file`; sessão do navegador ou token de integração com escrita — o token OAuth do MCP
-não serve para a rota REST). A resposta (`data`) traz `storage_path`, `kind`, `media_mime` e `media_filename` (o nome original). Envie com:
+**Arquivo sem link público (#5034, fechado para o MCP na #5836)**: o arquivo que já está pronto
+(gerado pela própria assistente, baixado por ela, produzido por um laudo) sobe por
+`crm_upload_conversation_media` — a ferramenta da §3.2.1 —, que aceita base64 e devolve
+`storage_path`, `kind`, `media_mime` e `media_filename`. Quem está fora do MCP sobe pela rota
+REST `POST /api/v1/conversations/{id}/media` (multipart, campo `file`; sessão do navegador ou
+token de integração com escrita — o token OAuth do MCP não serve para a rota REST). As duas portas
+gravam no MESMO bucket, pela MESMA regra (`lib/messaging/media/upload-da-conversa.ts`), e o
+`storage_path` que sai delas é o mesmo que este envio valida. Envie com:
 
 ```ts
 { conversation_id, type: kind /* 'image' | 'video' | 'audio' | 'document' */,
@@ -316,6 +359,70 @@ outputSchema: z.object({
 ```
 
 **Nota**: agente NÃO chama esta tool no fluxo normal — o runner Spec 10 §6 já envia o `result.text` final via `sendWAHA`. Esta tool existe para casos onde o agente precisa enviar **mais de uma mensagem** (ex: lista de produtos em mensagens separadas).
+
+### 3.2.1 `crm_upload_conversation_media` (#5836)
+
+**Maps to**: `POST /api/v1/conversations/{id}/media` — a MESMA regra, não uma cópia
+
+```ts
+inputSchema: z.object({
+  conversation_id: z.string().uuid(),
+  filename: z.string().min(1).max(255),      // com extensão; vai para o cliente neste nome
+  mime_type: z.string().min(1).max(120),     // application/pdf, image/png, image/jpeg; allowlist do upload
+  content_base64: z.string().min(1),         // o arquivo inteiro; limite de 10 MB conferido pela tool
+})
+// outputSchema: { storage_path, media_filename, media_mime, media_size_bytes, kind }
+```
+
+**Por que existe**: até a #5836, `crm_send_whatsapp_message` aceitava `media_storage_path`, mas o
+`storage_path` só nascia do upload multipart da rota REST — que exige sessão de navegador ou token de
+integração, não o token do MCP. Quem operava o CRM só pelo MCP conseguia **enviar** o arquivo e não
+conseguia **subir** o arquivo que ele mesmo gerou; o contorno era `media_url` com link público, que
+expõe o documento (laudo, proposta, exame) para a internet inteira.
+
+**Como funciona** (e por que não é um segundo caminho de storage):
+
+1. `decodificarMidiaEmBase64` confere o TAMANHO pela contagem de caracteres e a FORMA (alfabeto
+   base64, comprimento múltiplo de 4) **antes** de qualquer `Buffer.from` — um base64 de 300 MB não
+   vira 225 MB de memória, e um base64 truncado não gera um arquivo corrompido em silêncio.
+2. `subirMidiaDaConversa` confere a posse da conversa (`conversations.id` **E**
+   `organization_id` da autorização), aplica a allowlist de mime de `validateOutboundMedia` e grava.
+3. A gravação é a mesma da rota: `{org}/{conversa}/out-<uuid>.<ext>` no bucket `whatsapp-media`,
+   com `upsert: false`, pela função compartilhada `lib/messaging/media/upload-da-conversa.ts`.
+
+**Limites**: 10 MB (`MAX_MEDIA_BASE64_BYTES`) é o teto do TRANSPORTE — base64 infla ~33% e viaja no
+corpo JSON-RPC; o teto do bucket continua 50 MB (`MAX_MEDIA_BYTES`) e vale para a rota multipart. Um
+arquivo entre 10 e 50 MB só sobe pela REST, e a recusa diz isso.
+
+**Recusas**: `payload_too_large` (413, acima de 10 MB, sem decodificar), `unsupported_media_type`
+(415, mime fora da allowlist), `validation_failed` (422, base64 ausente/ inválido, arquivo vazio),
+`not_found` (404, conversa inexistente **ou de outra organização** — a resposta não distingue os
+dois casos de propósito).
+
+**Escopo e papel**: `write`, `requiresRole: "agent"`, `requiresScope: "mcp:write"` — os mesmos da rota
+(`resolveAuthDual` com `resource: "conversation_media"`). O poder concedido é MENOR que o do envio: a
+tool grava um objeto no bucket da própria organização e não alcança o cliente.
+
+**Auditoria**: o conteúdo em base64 e o nome do arquivo são redigidos (`redigirParaAuditoria`). Fica
+o registro de que houve upload, com o tipo e o tamanho no resultado — nunca o documento nem o nome da
+pessoa que costuma estar no nome do arquivo.
+
+**Uso**:
+
+```ts
+// 1) sobe
+{ conversation_id, filename: "diagnostico.pdf", mime_type: "application/pdf",
+  content_base64: "<...>" }
+// → { storage_path: "<org>/<conversa>/out-<uuid>.pdf", media_filename: "diagnostico.pdf",
+//     media_mime: "application/pdf", media_size_bytes: 48213, kind: "document" }
+// 2) envia, no passo seguinte, com o que voltou
+{ conversation_id, type: "document", media_storage_path: storage_path,
+  media_mime, media_filename, body: "Segue o diagnóstico." }
+```
+
+**Pacote**: `vender`, `risco: critico` — `atender` está no teto de vagas do agente
+(`TETO_TOOLS_POR_AGENTE`), e a tool não nasce ligada: é o primeiro passo de um envio e o arquivo não
+é apagável pela tela.
 
 #### `crm_create_lead`
 **Maps to**: `POST /api/v1/leads`
@@ -415,7 +522,7 @@ A versão do agente armazena `tool_ids text[]` (Spec 10 §3.2). Validação no p
 ```ts
 const VALID_TOOL_IDS = [
   'crm_search_contacts', 'crm_get_contact',
-  'crm_list_conversations', 'crm_get_conversation', 'crm_get_conversation_history',
+  'crm_list_conversations', 'crm_count_conversations', 'crm_get_conversation', 'crm_get_conversation_history',
   'crm_list_leads', 'crm_count_leads', 'crm_get_lead', 'crm_list_pipelines',
   'crm_send_whatsapp_message', 'crm_create_lead', 'crm_update_lead', 'crm_move_lead_stage',
   'crm_request_human_handoff'
@@ -452,6 +559,7 @@ lib/mcp/
     contacts.ts             # crm_search_contacts, crm_get_contact
     conversations.ts        # 3 tools
     messages.ts             # crm_send_whatsapp_message
+    midia.ts                # crm_upload_conversation_media (#5836)
     leads.ts                # 4 tools
     pipelines.ts            # crm_list_pipelines
     handoff.ts              # crm_request_human_handoff

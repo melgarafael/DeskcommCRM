@@ -163,6 +163,7 @@ export async function contextoDaConta(
   ]);
 
   return {
+    pipelinePorEtapa: new Map(etapas.map((e) => [String(e.id), String(e.pipeline_id)])),
     stages: await rotulosDeEtapa(supabase, organizationId, etapas),
     templates: new Map([
       ...mensagens.map((m) => [String(m.id), String(m.title)] as [string, string]),

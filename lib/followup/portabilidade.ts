@@ -167,7 +167,13 @@ export function idsCitados(graph: FlowGraph, trigger: TriggerConfig | null): Ids
         break;
     }
   }
-  if (trigger?.kind === "stage_change") ids.stages.add(trigger.params.stage_id);
+  for (const id of graph.settings?.etapas_do_funil ?? []) {
+    if (UUID_RX.test(id)) ids.stages.add(id);
+  }
+  if (trigger?.kind === "stage_change") {
+    ids.stages.add(trigger.params.stage_id);
+    if (trigger.move_to_stage_on_reply) ids.stages.add(trigger.move_to_stage_on_reply);
+  }
   if (trigger?.kind === "appointment_no_show") {
     for (const id of trigger.params?.event_type_ids ?? []) ids.event_types.add(id);
   }
@@ -252,6 +258,7 @@ export function nomeDoArquivo(nomeDoFluxo: string): string {
 /** O que a organização de DESTINO tem, por id → nome. A rota lê; aqui só se compara. */
 export interface ContextoDaConta {
   stages: Map<string, string>;
+  pipelinePorEtapa: Map<string, string>;
   templates: Map<string, string>;
   /** Membros ativos (aceitos, não revogados). */
   users: Set<string>;
@@ -494,6 +501,28 @@ export function reconciliarComAConta(
     }
   });
 
+  function etapaOpcional(id: string, candidatas: Map<string, string>): string | null {
+    const r = resolver(id, candidatas, refs.stages);
+    if (r.tipo === "mantido") return id;
+    pendencias.push({
+      codigo: r.tipo === "remapeado" ? "etapa_remapeada" : "etapa_nao_encontrada",
+      bloqueia: r.tipo === "ausente",
+      referencia: refs.stages?.[id],
+    });
+    return r.tipo === "remapeado" ? r.id : null;
+  }
+
+  const graph = { ...arquivo.flow.graph, nodes };
+  if (graph.settings?.etapas_do_funil?.length) {
+    const { etapas_do_funil, ...resto } = graph.settings;
+    const etapas = new Set<string>();
+    for (const id of etapas_do_funil) {
+      const etapa = etapaOpcional(id, conta.stages);
+      if (etapa) etapas.add(etapa);
+    }
+    graph.settings = etapas.size ? { ...resto, etapas_do_funil: [...etapas] } : resto;
+  }
+
   let trigger_config: TriggerConfig = arquivo.flow.trigger_config;
   if (trigger_config.kind === "stage_change") {
     const id = trigger_config.params.stage_id;
@@ -520,6 +549,19 @@ export function reconciliarComAConta(
           : {}),
       };
     }
+    if (trigger_config.kind === "stage_change" && trigger_config.move_to_stage_on_reply) {
+      // Match the editor: a reply can only move the card to another stage in this pipeline.
+      const origem = trigger_config.params.stage_id;
+      const funil = conta.pipelinePorEtapa.get(origem);
+      const candidatas = new Map(
+        [...conta.stages].filter(
+          ([id]) => funil && id !== origem && conta.pipelinePorEtapa.get(id) === funil,
+        ),
+      );
+      const { move_to_stage_on_reply, ...resto } = trigger_config;
+      const destino = etapaOpcional(move_to_stage_on_reply, candidatas);
+      trigger_config = destino ? { ...resto, move_to_stage_on_reply: destino } : resto;
+    }
   } else if (trigger_config.kind === "appointment_no_show") {
     const pedidos = trigger_config.params?.event_type_ids ?? [];
     const daqui: string[] = [];
@@ -545,7 +587,7 @@ export function reconciliarComAConta(
     }
   }
 
-  return { graph: { ...arquivo.flow.graph, nodes }, trigger_config, pendencias };
+  return { graph, trigger_config, pendencias };
 }
 
 /**
@@ -571,6 +613,7 @@ export function nomeDoImportado(original: string, ocupados: Iterable<string>): s
 const LOCALE_DO_ZOD: Record<Idioma, () => { localeError: z.core.$ZodErrorMap }> = {
   "pt-BR": z.locales.pt,
   es: z.locales.es,
+  en: z.locales.en,
 };
 
 /**

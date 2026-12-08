@@ -52,6 +52,8 @@ import {
   type OrigemDaPassagem,
 } from "@/lib/escalacao/passagem";
 import { CHAVES_DO_CLIMA, type MotorDoClima } from "@/lib/ai/decisao/metadados-do-clima";
+import { entregarAoDonoDoHandoff, type DesfechoDaEntrega } from "@/lib/escalacao/destino-do-handoff";
+import { portaDaEntregaSupabase } from "@/lib/escalacao/destino-do-handoff-supabase";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
@@ -73,7 +75,13 @@ export type HandoffReason =
    * a MESMA constante que o engine grava: dois caminhos param a IA pelo mesmo
    * motivo, e duas grafias fariam quem filtra por uma achar metade das conversas.
    */
-  | "orcamento_de_ia";
+  | "orcamento_de_ia"
+  /** O teto de respostas da IA para visitante anônimo parou o atendimento automático.
+   * NÃO é pedido do lead — o visitante simplesmente esgotou as respostas sem
+   * contato. A primeira frase que o humano digita depende de saber que o cliente
+   * NÃO pediu uma pessoa.
+   */
+  | "teto_do_visitante_anonimo";
 
 export interface TriggerHandoffInput {
   serviceBoundary?: ServiceBoundary;
@@ -103,6 +111,14 @@ export interface TriggerHandoffInput {
   motivoTexto?: string | null;
   leadId?: string | null;
   metadata?: Record<string, unknown>;
+  /**
+   * Quem acionou JÁ escolheu, com regra própria, quem recebe — e o passo (f), a
+   * entrega ao dono configurado, não roda. Hoje só a ferramenta MCP manda isto:
+   * com um `target_user_id` elegível o pedido explícito do agente vence a
+   * configuração (#3804, item 3 de 04/11). Sem isto o motor entregava ao dono
+   * primeiro, e o alvo era ignorado em silêncio.
+   */
+  pularEntregaAoDono?: boolean;
 }
 
 export interface TriggerHandoffResult {
@@ -116,6 +132,17 @@ export interface TriggerHandoffResult {
    * já ter avisado, e o cliente recebia a mesma coisa duas vezes.
    */
   aviso?: DesfechoDoAvisoDoCrm | null;
+  /**
+   * O desfecho da entrega ao dono (#3804, item 3). Presente só quando houve
+   * passagem; `entregue: false` é o caminho de sempre (sem configuração, origem
+   * humana…).
+   *
+   * Sai daqui para a ferramenta MCP não repetir a escolha: ela fazia o rodízio
+   * do canal DEPOIS deste motor, e com a conversa já entregue ao dono o claim
+   * responderia `already_assigned` — um aviso de falha para uma entrega que deu
+   * certo. Quem sabe o dono é quem o resolveu.
+   */
+  entrega?: DesfechoDaEntrega | null;
 }
 
 /**
@@ -134,6 +161,7 @@ const MOTIVO_DA_PASSAGEM = {
   legal_mention: "legal_mention",
   refund_mention: "refund_mention",
   orcamento_de_ia: "orcamento_de_ia",
+  teto_do_visitante_anonimo: "teto_do_visitante_anonimo",
   restricao_comercial: "restricao_comercial",
 } satisfies Record<HandoffReason, MotivoDaPassagem>;
 
@@ -519,6 +547,10 @@ export async function triggerHandoff(
           {
             motivoCodigo: motivoDaPassagem(input.reason),
             aviso: desfechoDaPassagem(aviso),
+            // O `porque` técnico não entra na coluna (ela é traduzida pela
+            // tela), mas é o que a Central usa AGORA para explicar o corte de
+            // 24 h sem gravar um motivo que não existe no CHECK do banco.
+            porque: aviso.avisado ? null : aviso.porque,
             percebidoPeloJev,
           },
           (texto) => traduzir(texto, idiomaDaOrg),
@@ -567,7 +599,54 @@ export async function triggerHandoff(
       }
     }
 
-    return { triggered: true, reason: input.reason, aviso };
+    // (f) A ENTREGA AO DONO — item 3 da #3804.
+    //
+    // Este motor devolvia a conversa à fila (`status='pending'`) e parava aí: a
+    // conversa ficava sem dono, e quem a pegava era o rodízio do canal ou a
+    // primeira pessoa — nunca necessariamente quem vendeu. Com a configuração
+    // `settings.atendimento.destino_do_handoff` ligada, ela vai para o
+    // responsável do negócio / dono da carteira do contato, pela MESMA decisão
+    // (`entregarAoDonoDoHandoff`) e pela mesma porta de atribuição que o botão
+    // Transferir usa (`fn_conversation_assign`, `reason = 'handoff'`).
+    //
+    // Sem a chave, o desfecho é `sem_configuracao` e nada muda; passagem feita
+    // por uma PESSOA (o "Assumir eu" dos casos, origem `caso_escalado`) é
+    // `origem_humana` e também não muda nada. Fire-and-forget: a passagem já
+    // aconteceu, e o erro vira log.
+    let entrega: DesfechoDaEntrega | null = null;
+    if (!input.pularEntregaAoDono) {
+      try {
+        await guard();
+        const desfecho = await entregarAoDonoDoHandoff(portaDaEntregaSupabase(admin), {
+          organizationId: input.organizationId,
+          conversationId: input.conversationId,
+          origem: input.origem,
+        });
+        entrega = desfecho;
+        if (desfecho.entregue) {
+          logger.info("[handoff-orchestrator] conversa entregue ao dono configurado", {
+            conversation_id: input.conversationId,
+            destino: desfecho.motivo,
+            para_user_id: desfecho.user_id,
+            descartes: desfecho.descartes.length,
+          });
+        } else if (desfecho.motivo !== "sem_configuracao" && desfecho.motivo !== "origem_humana") {
+          logger.warn("[handoff-orchestrator] conversa não entregue ao dono configurado", {
+            conversation_id: input.conversationId,
+            motivo: desfecho.motivo,
+            ...(desfecho.erro !== undefined ? { error: desfecho.erro.slice(0, 200) } : {}),
+            descartes: desfecho.descartes.length,
+          });
+        }
+      } catch (err) {
+        logger.warn("[handoff-orchestrator] entrega ao dono não concluída", {
+          conversation_id: input.conversationId,
+          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+        });
+      }
+    }
+
+    return { triggered: true, reason: input.reason, aviso, entrega };
   } catch (err) {
     logger.warn("[handoff-orchestrator] unexpected error", {
       conversation_id: input.conversationId,

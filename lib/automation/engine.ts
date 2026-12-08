@@ -23,7 +23,8 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
-import { evaluateConditions, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { evaluateConditions, usaFatosDoChecklist, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
+import { carregarFatosDoChecklist } from "@/lib/automation/fatos-do-checklist";
 import { carregarFatosDoContato } from "@/lib/automation/fatos-do-contato";
 import { hidratarCamposDoFunil } from "@/lib/automation/campos-do-render";
 import { anexarOpcoesDoRender } from "@/lib/automation/opcoes-do-render";
@@ -40,6 +41,7 @@ import {
   GATILHOS_DO_TRIGGER_DE_LEAD,
 } from "@/lib/schemas/webhooks";
 import { logger } from "@/lib/logger";
+import { portaDaAplicacao } from "@/lib/db";
 import { lerEscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 
@@ -206,13 +208,13 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
 }
 
 /**
- * Grava a linha do adiamento — a única evidência de que a regra casou e está
- * esperando.
+ * Registra uma espera por regra e evento. O `created_at` da primeira linha
+ * mostra desde quando a regra espera, e o `retry_at` acompanha a próxima volta.
  *
- * Um run por adiamento, e não um por tique do drain: o evento só volta na hora
- * marcada por `retry_at`, então não há repetição a cada minuto. Se a janela
- * seguir fechada quando ele voltar, sai outra linha — e aí a repetição É a
- * informação (a automação está presa há três dias).
+ * O claim do event_log serializa as passagens do motor pelo mesmo evento.
+ * Ao reencontrar esperas gravadas antes da atualização, reaproveita a mais
+ * antiga. Um envio já posto na fila do canal também pode ter status `adiado`,
+ * por isso o motivo da ação faz parte da busca.
  *
  * Fire-and-forget quanto a erro: perder o registro não pode impedir o
  * adiamento, que é o que protege o número.
@@ -225,25 +227,65 @@ async function registrarAdiamento(
   retryAt: string,
   puladasPelaAgenda: Map<string, string | null>,
 ): Promise<void> {
-  const { error } = await admin.from("automation_rule_runs").insert({
-    organization_id: row.organization_id,
-    rule_id: rule.id,
-    event_id: row.id,
-    status: "adiado",
-    actions_result: [
-      {
-        type: actionType,
-        status: "postponed",
-        detail: {
-          reason: "fora_da_janela_de_envio",
-          retry_at: retryAt,
-          explicacao:
-            "A regra casou e está esperando a janela de envio do número reabrir — nada foi tentado ainda.",
-          ...(puladasPelaAgenda.size ? { pular_por_agenda: Object.fromEntries(puladasPelaAgenda) } : {}),
-        },
+  const motivo = "fora_da_janela_de_envio";
+  let busca = admin
+    .from("automation_rule_runs")
+    .select("id, actions_result")
+    .eq("organization_id", row.organization_id)
+    .eq("rule_id", rule.id)
+    .eq("event_id", row.id)
+    .eq("status", "adiado")
+    .eq("actions_result->0->detail->>reason", motivo);
+  if (row.created_at) busca = busca.gte("created_at", row.created_at);
+  const { data: espera, error: erroDaBusca } = await busca
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle<{
+      id: string;
+      actions_result: Array<{ detail?: { pular_por_agenda?: Record<string, string | null> } }>;
+    }>();
+  // Uma volta pode não ver mais o compromisso que decidiu um pulo. A primeira
+  // decisão de cada regra segue valendo, junto com os pulos recém-observados.
+  const pulos = {
+    ...Object.fromEntries(puladasPelaAgenda),
+    ...espera?.actions_result[0]?.detail?.pular_por_agenda,
+  };
+  const actionsResult = [
+    {
+      type: actionType,
+      status: "postponed",
+      detail: {
+        reason: motivo,
+        retry_at: retryAt,
+        explicacao:
+          "A regra casou e está esperando a janela de envio do número reabrir — nada foi tentado ainda.",
+        ...(Object.keys(pulos).length ? { pular_por_agenda: pulos } : {}),
       },
-    ],
-  });
+    },
+  ];
+  // Um instante só para as duas escritas possíveis (insert e update): `retry_at`
+  // é a próxima volta, `last_seen_at` é agora, e o par tem de contar a mesma
+  // história na linha.
+  const agora = new Date().toISOString();
+  const error = erroDaBusca ?? (espera
+    // A MESMA escrita do adiamento carrega o BATIMENTO (#5278): `last_seen_at`
+    // diz "esta espera foi rechecada agora", e é por ele que a lista ordena.
+    // Sem isso, a espera longa e ainda viva afundaria atrás das execuções
+    // novas, porque o `created_at` dela é de quando começou a esperar (#5099).
+    // A rechecagem é UPDATE na linha que já existe — nunca INSERT: a espera
+    // continua sendo UMA linha por regra e evento.
+    ? await admin.from("automation_rule_runs")
+      .update({ actions_result: actionsResult, last_seen_at: agora })
+      .eq("organization_id", row.organization_id)
+      .eq("id", espera.id)
+    : await admin.from("automation_rule_runs").insert({
+      organization_id: row.organization_id,
+      rule_id: rule.id,
+      event_id: row.id,
+      status: "adiado",
+      actions_result: actionsResult,
+      last_seen_at: agora,
+    })).error;
   if (error) {
     logger.error("[automation.engine] não foi possível registrar o adiamento", {
       rule_id: rule.id,
@@ -262,8 +304,8 @@ async function registrarAdiamento(
  * pré-checagem e gravada na linha de espera (`pular_por_agenda`); na volta ela
  * vale sem reler a agenda. Regra → `appointment_id` do compromisso que decidiu.
  *
- * Se a gravação da espera falhou (`registrarAdiamento` não lança), a marca não
- * existe e a regra reavalia a agenda na volta — o comportamento de antes.
+ * Se uma gravação falhou, as decisões já registradas ainda valem. Para uma
+ * regra que ficou sem marca, a agenda é reavaliada na volta.
  */
 async function pulosCongeladosNoEvento(
   admin: SupabaseClient,
@@ -569,6 +611,10 @@ async function registrarBloqueioPorLimite(
     contact_id: contactId,
     status: statusDoRun(results),
     actions_result: resultadosParaRecibo(results),
+    // #5278: a linha nasce vista agora. A lista ordena por `last_seen_at`, e uma
+    // execução nova sem batimento cairia para o fim da lista (atrás de esperas
+    // velhas) — que é o defeito que a coluna existe para corrigir.
+    last_seen_at: new Date().toISOString(),
   });
   if (error) {
     logger.error("[automation.engine] não foi possível registrar o bloqueio por contato", {
@@ -738,6 +784,24 @@ export async function runAutomationForEvent(
       ? await carregarFatosDoContato(admin, row.organization_id, contatoIdDoEvento)
       : null;
 
+  // ═══ OS FATOS DO CHECKLIST, UMA LEITURA POR AVALIAÇÃO (#4717 item 5) ═══
+  //
+  // "O checklist deste card está concluído?" é estado de `crm_lead_activities`
+  // (a aplicação e as marcações) e de `crm_tasks` — nada disso mora no evento.
+  // A leitura é UMA por avaliação, e só quando alguma regra casada usa a
+  // condição: instalação sem regra assim não ganha leitura nenhuma por evento.
+  // O negócio vem do CONTEXTO hidratado (`context.lead`), que é quem o
+  // `lead.updated`, o gatilho de data e o de silêncio enchem.
+  const leadIdDoEvento = (context.lead as { id?: unknown } | undefined)?.id;
+  const fatosDoChecklist =
+    typeof leadIdDoEvento === "string" &&
+    matched.some((rule) => usaFatosDoChecklist(rule.conditions ?? []))
+      ? await carregarFatosDoChecklist(portaDaAplicacao(), {
+          organizationId: row.organization_id,
+          leadId: leadIdDoEvento,
+        })
+      : null;
+
   // A pergunta ao banco é feita UMA vez por regra, antes do filtro (o filtro é
   // síncrono e não pode esperar): quem já rodou para este contato está aqui.
   //
@@ -774,7 +838,7 @@ export async function runAutomationForEvent(
     ) {
       return false;
     }
-    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato)) return false;
+    if (!evaluateConditions(rule.conditions ?? [], context, fatosDoContato, fatosDoChecklist)) return false;
     const temLimite =
       regraRodaUmaVezPorContato(rule) || intervaloPorContatoHoras(rule) !== null;
     if (temLimite && !contatoIdDoEvento) {
@@ -1010,6 +1074,9 @@ export async function runAutomationForEvent(
         contact_id: contatoIdDoEvento,
         status,
         actions_result: resultadosParaRecibo(results),
+        // #5278: mesma razão do registro do bloqueio — a linha nasce vista
+        // agora, senão a execução nova sem batimento cai para o fim da lista.
+        last_seen_at: new Date().toISOString(),
       })
       .select("id")
       .maybeSingle();

@@ -8,10 +8,13 @@
  *
  * ─── O que se mede, e por quê ───────────────────────────────────────────────
  *
- * 1. A coluna existe E a SESSÃO não grava: a policy de escrita de `contacts` é
- *    `tenant_isolation_contacts_write`, FOR ALL cega a papel (é por isso que a
- *    issue dizia que um Atendente se põe como dono pela REST). Se o gatilho
- *    42501 não estiver lá, esta prova falha com a gravação passando.
+ * 1. A coluna existe E a SESSÃO não grava: a escrita de `contacts` era uma
+ *    única `tenant_isolation_contacts_write` `for all`, cega a papel — hoje ela
+ *    vale só para UPDATE, ao lado de `tenant_isolation_contacts_insert` e
+ *    `_delete` (9614, #5422), e nenhuma das três vale para SELECT. Na época,
+ *    era essa `for all` que deixava um Atendente se pôr como dono pela
+ *    REST. Se o gatilho 42501 não estiver lá, esta prova falha com a gravação
+ *    passando.
  * 2. A porta cobra `manager`+ OU `agent` com POSSE (#3746: contato já na
  *    carteira dele, ou conversa do contato atribuída a ele com o contato SEM
  *    dono); dono `viewer`/revogado não conta. `agent` sem posse é recusado, e a

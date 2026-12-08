@@ -39,6 +39,7 @@ import {
   semanticPromiseGate,
   type GateContext,
 } from "@/lib/agent-engine/guardrails/before-send";
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { PROMISE_SEMANTIC_INSTRUCTION } from "@/lib/agent-engine/guardrails/promise/semantic";
 import type { EvidenciaComercial } from "@/lib/agent-engine/guardrails/promise/evidencias-comerciais";
 import {
@@ -110,7 +111,10 @@ function banco(settings: unknown = { jev: { ligado: false } }): FalsoBanco {
 }
 
 /** O dublê do Jev: devolve `noul` para cada pergunta, e guarda os estados. */
-function fetchCom(respostas: Record<string, number>) {
+function fetchCom(
+  respostas: Record<string, number>,
+  over: { modelo?: string; entrada?: number; saida?: number } = {},
+) {
   const chamadas: Array<{ state: unknown; questions: string[] }> = [];
   const fetchImpl = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
     const corpo = JSON.parse(String(init?.body)) as {
@@ -126,9 +130,9 @@ function fetchCom(respostas: Record<string, number>) {
     );
     return new Response(
       JSON.stringify({
-        model: "jev-1.13.0",
+        model: over.modelo ?? "jev-1.13.0",
         answers,
-        usage: { input_tokens: 1800, output_tokens: 0 },
+        usage: { input_tokens: over.entrada ?? 1800, output_tokens: over.saida ?? 0 },
       }),
       { status: 200 },
     );
@@ -508,7 +512,7 @@ describe("a forma da cadeia", () => {
     const nomes = BEFORE_SEND_GATES.map((g) => g.name);
     expect(nomes.indexOf("factual_claim")).toBe(nomes.indexOf("semantic_promise") + 1);
     expect(nomes.indexOf("factual_claim")).toBeGreaterThan(nomes.indexOf("promise"));
-    expect(BEFORE_SEND_CHAIN_VERSION).toBe(14);
+    expect(BEFORE_SEND_CHAIN_VERSION).toBe(16); // v16 (#4590 item 2): `interlocutor_automatico`; v15 (A21) já na main: `limite_da_rede`
   });
 });
 
@@ -767,5 +771,40 @@ describe("#2582 — a paráfrase com o preço na evidência não pode virar veta
     );
     expect(r.veredito).toBe("nao_esta_na_base");
     expect(factualClaimGate.evaluate(gateContexto(r)).pass).toBe(false);
+  });
+});
+
+/**
+ * #5239 (letra b): a conferência precifica UMA requisição (não há laço de
+ * ferramentas) e o decisor pode ser o Haiku 5.5 — acima de 100 mil tokens de
+ * entrada a chamada inteira custa 5×. Antes, a linha de `llm_calls` saía 5×
+ * abaixo da fatura.
+ */
+describe("o custo da conferência carrega o degrau do Haiku 5.5 (#5239)", () => {
+  it("no limite, o valor de antes; um token acima, 5×", async () => {
+    for (const [tokens, fator] of [
+      [100_000, 1],
+      [100_001, 5],
+    ] as const) {
+      const b = banco();
+      const f = fetchCom(
+        { claim_0: 0.9, supported_0: 0.95, contradicts_0: 0.05 },
+        { modelo: "claude-haiku-5-5", entrada: tokens, saida: 1_000 },
+      );
+      const r = await conferirAfirmacoes(
+        adminFalso(b),
+        entrada("decidindo", "O check-in é a partir das 14h."),
+        { ...DEPS, fetchImpl: f.fetchImpl },
+      );
+      expect(r.veredito).toBe("passa");
+      const linha = (b.inseridas.llm_calls ?? [])[0] as { cost_cents: number };
+      const base = costCents("claude-haiku-5-5", {
+        inputTokens: tokens,
+        outputTokens: 1_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!;
+      expect(linha.cost_cents).toBeCloseTo(base * fator, 10);
+    }
   });
 });

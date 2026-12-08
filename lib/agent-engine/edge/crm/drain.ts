@@ -39,6 +39,19 @@ import {
 import { midiaDerivavelPendente } from './midia-derivavel';
 import { haQuemAtendaASessao } from '@/lib/ai/agents/quem-atende-a-sessao';
 import { decidirElegibilidadeDaConversa } from '@/lib/ai/elegibilidade/consulta-pg';
+import type { MotivoDeElegibilidade } from '@/lib/ai/elegibilidade/gate';
+import { marcarPendenciaNaPausa } from '@/lib/escalacao/pendencia-na-pausa';
+
+/**
+ * Os vetos da elegibilidade que são a PAUSA (a conversa com a equipe) e deixam a
+ * mensagem pendente para a devolução (#5593). Os outros (allowlist, opt-out,
+ * contato interno, organização ou canal fora) não têm devolução que a responda.
+ */
+const MOTIVOS_DA_PAUSA: ReadonlySet<MotivoDeElegibilidade> = new Set([
+  'force_human',
+  'conversa_silenciada',
+  'conversa_de_humano',
+]);
 import { deveCederTurnoAoRetorno } from '@/lib/followup/ceder-turno-ao-retorno';
 import { grupoLiberaIa } from '@/lib/grupos/ia-no-grupo';
 import { ehOperante } from '@/lib/organizacao/operante';
@@ -68,6 +81,14 @@ export interface DrainKnobs {
   idleIntervalMs: number;
   /** Janela de coalescência de rajada inbound por contato (0 = sem debounce). */
   debounceMs: number;
+  /**
+   * Teto da rajada DESLIZANTE (`INBOUND_BURST_MAX_MS`, issue #196): quanto tempo,
+   * contado do `created_at` do job da primeira mensagem, ele ainda aceita
+   * carona e é empurrado para frente. Ausente = janela ancorada (o `run_after`
+   * nasce e não anda), que é o comportamento de antes do #196 — os dublês de
+   * teste que não o passam ficam no modo antigo de propósito.
+   */
+  debounceMaxMs?: number;
   /** Evento 'processing' órfão volta a 'pending' após isto. */
   reapTimeoutMs: number;
   /**
@@ -448,6 +469,7 @@ async function processEvent(
     where a.organization_id=$1 and a.archived_at is null and a.operation_mode='assisted' and v.status='published'
     and(v.channel_session_id=$2 or exists(select 1 from ai_routers r where r.organization_id=a.organization_id and r.channel_session_id=$2 and r.is_active and(r.fallback_agent_id=a.id or exists(select 1 from ai_router_members m where m.organization_id=r.organization_id and m.router_id=r.id and m.agent_id=a.id))))) as available`,[event.organization_id,p.channel_session_id]);
   const canAssist=assistance[0]?.available===true;
+  let puladoPor: MotivoDeElegibilidade | null = null;
   try {
     const elegib = await decidirElegibilidadeDaConversa(pool, {
       organizationId: event.organization_id,
@@ -455,13 +477,22 @@ async function processEvent(
       agora: new Date(),
       ttlMs: knobs.allowlistTtlMs ?? ALLOWLIST_TTL_MS_PADRAO,
     });
-    if (!canAssist && elegib !== null && !elegib.permite) {
+    // O teto do visitante anônimo (Spec 36, F4) é a exceção: quem pede o contato
+    // e passa a conversa para a equipe é o TURNO. Descartado aqui, o visitante
+    // ficaria no silêncio. O turno revalida e não chama o modelo; depois da
+    // passagem, o `force_human` veta nesta mesma consulta.
+    if (
+      !canAssist &&
+      elegib !== null &&
+      !elegib.permite &&
+      elegib.motivo !== 'teto_do_visitante_anonimo'
+    ) {
       log.info('drain: conversa não elegível para IA — turno pulado (sem gasto)', {
         event_id: event.id,
         conversation_id: p.conversation_id,
         motivo: elegib.motivo,
       });
-      return 'processado';
+      puladoPor = elegib.motivo;
     }
   } catch (err) {
     // Falha da consulta de elegibilidade NÃO derruba o drain e NÃO bloqueia o
@@ -471,6 +502,26 @@ async function processEvent(
       event_id: event.id,
       error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
     });
+  }
+  if (puladoPor !== null) {
+    // #5593: a conversa está com a equipe (pausa). Sem agente assistido, este é
+    // o ÚNICO lugar em que a mensagem é descartada: o `inbound_turn`, que
+    // gravaria o marcador, nem chega a existir. Mesmo formato do turno
+    // (`crm_event_id` = o id deste evento). Fora do `try` acima: a falha da
+    // gravação propaga e o evento re-tenta, em vez de cair no "elegibilidade
+    // falhou, segue para o turno".
+    if (MOTIVOS_DA_PAUSA.has(puladoPor)) {
+      await marcarPendenciaNaPausa(pool, {
+        organization_id: event.organization_id,
+        kind: 'inbound_turn',
+        payload: {
+          conversation_id: p.conversation_id,
+          inbound_message_id: p.inbound_message_id,
+          crm_event_id: event.id,
+        },
+      });
+    }
+    return 'processado';
   }
 
   // O agente da conversa: a janela de rajada (lá embaixo) e a foto (aqui).
@@ -603,11 +654,24 @@ async function processEvent(
         agora: knobs.clock?.() ?? new Date(),
         log,
       }),
+    // Teto da rajada deslizante (#196). Ausente no knob = janela ancorada, que
+    // é o comportamento anterior a esta mudança (ver `tetoDaRajada`).
+    knobs.debounceMaxMs,
   );
   if (rajada.tipo === 'coalescido') {
+    if (rajada.erroAoEstender !== undefined) {
+      // Não derruba o evento: a mensagem JÁ entrou na carona, só a janela ficou
+      // onde estava — o lote responde um pouco antes, e o cliente não espera.
+      log.warn('drain: não consegui empurrar a janela da rajada — lote segue no horário antigo', {
+        event_id: event.id,
+        job_id: rajada.jobId,
+        error: rajada.erroAoEstender.slice(0, 160),
+      });
+    }
     log.info('drain: rajada coalescida em job pendente', {
       event_id: event.id,
       job_id: rajada.jobId,
+      janela_estendida_ate: rajada.janelaEstendidaAte?.toISOString() ?? null,
     });
     return 'processado';
   }

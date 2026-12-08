@@ -150,7 +150,13 @@ export async function GET(req: NextRequest): Promise<Response> {
       reminder_extra_offsets_minutes: t.lembreteDegrausExtras,
       reminder_body: t.lembreteMensagem,
       reminder_bodies: t.lembreteMensagens,
+      meeting_delivery_body: t.entregaDoMeetMensagem ?? null,
+      meeting_rescheduled_body: t.remarcacaoDoMeetMensagem ?? null,
+      reminder_sem_link_offsets_minutes: t.lembreteDegrausSemLink,
       default_price_cents: t.precoPadraoCents,
+      // #5291: quem está habilitado no tipo, para clientes da API. A visão Quadro
+      // NÃO lê daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
+      professionals: t.professionals,
       ...(t.servico ? { service_enabled: true, booking_mode: t.servico.booking_mode, service_capacity: t.servico.capacity,
         service_revision: t.servico.revision, service_publication_mode: t.servico.publication_mode } : {}),
     })),
