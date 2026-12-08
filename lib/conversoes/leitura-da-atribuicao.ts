@@ -35,29 +35,33 @@ export interface AtribuicaoParaEnvio {
    * Presente quando o clique veio de uma PÁGINA (formulário ou link de WhatsApp
    * do site): a identidade que a plataforma casa é o `fbc`/`fbp` do navegador,
    * e não o `ctwa_clid` da conversa. Vem de `source_metadata`:
-   *  - no formulário (`ad_click_source: "site"`, #2317), as duas chaves são o
-   *    que o formulário mandou;
-   *  - no lead que veio pelo link da página (#5190, #5391), leva os cookies
-   *    `_fbc` e `_fbp` originais do Pixel capturados no clique (quando válidos e
-   *    compatíveis com o `fbclid`), ou o `fbc` remontado pela estampa a partir
-   *    do `fbclid` e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
+   *  - no formulário (`ad_click_source: "site"` com `ad_platform !== "site"`,
+   *    #2317), as duas chaves são o que o formulário mandou;
+   *  - no lead que veio pelo link da página (#5190, #5391), leva o cookie
+   *    `_fbc` original do Pixel capturado no clique quando válido e compatível
+   *    com o `fbclid` (C10/C13), ou o `fbc` remontado pela estampa a partir do
+   *    `fbclid` e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
+   *    O `_fbp` válido vai como está — sem checagem de compatibilidade com o
+   *    `fbclid` — e pode sair junto do `fbc` remontado.
    */
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
   /**
    * Os dados do contato que os identificadores escolhidos pela etapa podem
    * usar (#5391). Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
    * marketing) leva SÓ o telefone em `dadosDoContato` e, no lead da página fora
-   * do formulário (`ad_click_source !== "site"`), não envia nenhum dos dois
-   * cookies (`_fbc`/`_fbp`) em `identidadeDoNavegador`: o `fbp` vira `null` e o
-   * `fbc` é sempre remontado a partir do `fbclid` com `origem_capturada_em`
-   * (`fbcDoCliqueDaPagina`, nunca o cookie gravado; `null` sem `fbclid`, com
-   * `fbclid` inválido ou de 200 caracteres). Para contatos restringidos
-   * estampados entre a #5190 e a 4a via `[ref:]` com `fbclid`, isso troca o
-   * horário do `fbc` de `cliqueEm` para `origem_capturada_em` (Opção A: sem
-   * alterar a estampa nem criar campo novo em `source_metadata`). O formulário
-   * (`#2317`) e o contato não restringido ficam como estavam — estender a
-   * guarda ao telefone ou ao formulário mudaria um envio que já existe e é
-   * decisão do mantenedor, declarada no PR.
+   * do formulário (a exceção do formulário só vale quando
+   * `ad_click_source === "site"` e `ad_platform !== "site"` — se
+   * `ad_platform === "site"`, a ficha passou pela estampa do link), não envia
+   * nenhum dos dois cookies (`_fbc`/`_fbp`) em `identidadeDoNavegador`: o `fbp`
+   * vira `null` e o `fbc` é sempre remontado a partir do `fbclid` com
+   * `origem_capturada_em` (`fbcDoCliqueDaPagina`, nunca o cookie gravado; `null`
+   * sem `fbclid`, com `fbclid` inválido ou de 200 caracteres). Para contatos
+   * restringidos estampados entre a #5190 e a 4a via `[ref:]` com `fbclid`,
+   * isso troca o horário do `fbc` de `cliqueEm` para `origem_capturada_em`
+   * (Opção A: sem alterar a estampa nem criar campo novo em `source_metadata`).
+   * O formulário (`#2317`) e o contato não restringido ficam como estavam —
+   * estender a guarda ao telefone ou ao formulário mudaria um envio que já
+   * existe e é decisão do mantenedor, declarada no PR.
    */
   dadosDoContato?: DadosDoContato;
   identificadoresGoogle?: IdentificadoresGoogle;
@@ -232,17 +236,21 @@ export async function lerAtribuicao(
     meta.ad_click_source === "site" ||
     (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
   if (daPagina) {
-    // A guarda cobre os dois cookies novos da página (#5391, C18): para contato
-    // restringido fora do formulário (`ad_click_source !== "site"`), nenhum dos
-    // dois cookies sai — o `fbc` enviado é sempre o remontado a partir do
-    // `fbclid` com `origem_capturada_em` (nunca `meta.fbc`; `null` sem `fbclid`,
-    // com `fbclid` inválido ou de 200 caracteres). Para contatos restringidos
-    // estampados entre a #5190 e a 4a via `[ref:]` com `fbclid`, isso troca o
-    // horário do `fbc` de `cliqueEm` para `origem_capturada_em` (Opção A: sem
-    // alterar a estampa nem criar campo novo em `source_metadata`). Formulário
-    // (`ad_click_source === "site"`, #2317) e contato não restringido ficam
-    // como estavam — estender é decisão do mantenedor.
-    const restringidoDaPagina = restringido && meta.ad_click_source !== "site";
+    // A guarda cobre os dois cookies novos da página (#5391, C18/C22): a
+    // exceção do formulário (#2317) só vale quando `ad_click_source === "site"`
+    // E `ad_platform !== "site"` — se `ad_platform === "site"`, a ficha passou
+    // pela estampa do link (mesmo que já tivesse herdado `ad_click_source` de
+    // um pré-cadastro) e entra na guarda. Para contato restringido fora do
+    // formulário, nenhum dos dois cookies sai: o `fbc` enviado é sempre o
+    // remontado a partir do `fbclid` com `origem_capturada_em` (nunca
+    // `meta.fbc`; `null` sem `fbclid`, com `fbclid` inválido ou de 200
+    // caracteres). Para contatos restringidos estampados entre a #5190 e a 4a
+    // via `[ref:]` com `fbclid`, isso troca o horário do `fbc` de `cliqueEm`
+    // para `origem_capturada_em` (Opção A: sem alterar a estampa nem criar
+    // campo novo em `source_metadata`). Formulário e contato não restringido
+    // ficam como estavam — estender é decisão do mantenedor.
+    const ehFormulario = meta.ad_click_source === "site" && meta.ad_platform !== "site";
+    const restringidoDaPagina = restringido && !ehFormulario;
     const fbcDoEnvio = restringidoDaPagina ? fbcRemontado : fbc;
     const fbpDoEnvio = restringidoDaPagina ? null : fbp;
     return {

@@ -929,23 +929,126 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     expect(ev.user_data.fbp).toBeUndefined();
   });
 
-  it("contato de formulário restrito mantém o comportamento atual (fbc e fbp continuam saindo, #2317) (C12/C14)", async () => {
+  it("contato de formulário restrito mantém o comportamento atual (fbc e fbp continuam saindo, #2317) (C12/C14/C22)", async () => {
     const cookieFbc = `fb.1.1700000000123.${FBCLID}`;
     const cookieFbp = "fb.1.1700000000123.1098115397";
-    const contatoFormularioRestrito = {
-      phone_number: "+55 (11) 98888-7777",
+
+    for (const adPlatformExtra of [{ ad_platform: "meta_ads" }, {}]) {
+      const contatoFormularioRestrito = {
+        phone_number: "+55 (11) 98888-7777",
+        consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+        source_metadata: {
+          ...adPlatformExtra,
+          ad_source_id: FBCLID,
+          ad_click_source: "site",
+          fbc: cookieFbc,
+          fbp: cookieFbp,
+        },
+      };
+
+      const atribuicao = await lerAtribuicao(
+        fakeAdmin({ contacts: contatoFormularioRestrito }) as never,
+        ORG,
+        CONTATO,
+      );
+      expect(atribuicao.temAtribuicao && atribuicao.atribuicao.identidadeDoNavegador).toEqual({
+        fbc: cookieFbc,
+        fbp: cookieFbp,
+      });
+    }
+  });
+
+  it("contato restrito com ad_click_source 'site' herdado + estampa do link (ad_platform 'site') não envia cookies (C22)", async () => {
+    const cookieFbc = `fb.2.1700000000123.${FBCLID}.ABcDEFGh`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const fbcRemontado = `fb.1.${Date.parse(MENSAGEM_EM)}.${FBCLID}`;
+
+    const comFbclid = {
+      ...contatoDoLink({
+        ad_click_source: "site",
+        fbclid: FBCLID,
+        fbc: cookieFbc,
+        fbp: cookieFbp,
+        origem_capturada_em: MENSAGEM_EM,
+      }),
       consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
-      source_metadata: {
-        ad_platform: "meta_ads",
-        ad_source_id: FBCLID,
+    };
+    const atribComFbclid = await lerAtribuicao(
+      fakeAdmin({ contacts: comFbclid }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(atribComFbclid.temAtribuicao && atribComFbclid.atribuicao.identidadeDoNavegador).toEqual({
+      fbc: fbcRemontado,
+      fbp: null,
+    });
+
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        crm_leads: { ...leadGanhoSemValor, value_cents: 420_00 },
+        contacts: comFbclid,
+        ad_platform_connections: conexaoAtiva,
+      }) as never,
+    );
+    const spy1 = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+    const r1 = await conversaoDeVendaHandler.handle(evento("lead.won"));
+    expect(r1.status).toBe("ok");
+    const ev1 = corpoEnviado(spy1);
+    expect(ev1.user_data.fbc).toBe(fbcRemontado);
+    expect(ev1.user_data.fbc).not.toBe(cookieFbc);
+    expect(ev1.user_data.fbp).toBeUndefined();
+    spy1.mockRestore();
+
+    const semFbclid = {
+      ...contatoDoLink({
         ad_click_source: "site",
         fbc: cookieFbc,
         fbp: cookieFbp,
-      },
+        origem_capturada_em: MENSAGEM_EM,
+      }),
+      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
     };
+    const atribSemFbclid = await lerAtribuicao(
+      fakeAdmin({ contacts: semFbclid }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(
+      atribSemFbclid.temAtribuicao && atribSemFbclid.atribuicao.identidadeDoNavegador,
+    ).toBeUndefined();
+
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        crm_leads: { ...leadGanhoSemValor, value_cents: 420_00 },
+        contacts: semFbclid,
+        ad_platform_connections: conexaoAtiva,
+      }) as never,
+    );
+    const spy2 = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+    const r2 = await conversaoDeVendaHandler.handle(evento("lead.won"));
+    expect(r2.status).toBe("ok");
+    const ev2 = corpoEnviado(spy2);
+    expect(ev2.user_data.fbc).toBeUndefined();
+    expect(ev2.user_data.fbp).toBeUndefined();
+  });
+
+  it("contato NÃO restrito com ad_click_source 'site' herdado + estampa do link leva os cookies normalmente (C22)", async () => {
+    const cookieFbc = `fb.2.1700000000123.${FBCLID}.ABcDEFGh`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    const contatoLivre = contatoDoLink({
+      ad_click_source: "site",
+      fbclid: FBCLID,
+      fbc: cookieFbc,
+      fbp: cookieFbp,
+      origem_capturada_em: MENSAGEM_EM,
+    });
 
     const atribuicao = await lerAtribuicao(
-      fakeAdmin({ contacts: contatoFormularioRestrito }) as never,
+      fakeAdmin({ contacts: contatoLivre }) as never,
       ORG,
       CONTATO,
     );
