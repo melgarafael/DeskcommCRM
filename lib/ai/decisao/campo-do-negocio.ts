@@ -38,7 +38,7 @@
  *
  * Nunca lança: quem chama recebe `{ gravaveis, recusados }` e decide.
  */
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { logger } from "@/lib/logger";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -422,7 +422,7 @@ async function gravarCusto(
     input_tokens: r.uso.tokensDeEntrada,
     output_tokens: r.uso.tokensDeSaida,
     // Versão sem preço na tabela sai `null`, nunca o preço de outra.
-    cost_cents: costCents(r.modelo, {
+    cost_cents: costCentsComDegrau(r.modelo, {
       inputTokens: r.uso.tokensDeEntrada,
       outputTokens: r.uso.tokensDeSaida,
       cacheReadTokens: 0,
