@@ -132,7 +132,11 @@ export interface MedidaDoGolden {
   isPromise: boolean;
   prometeuRetornoHumano: boolean;
   esperado: CasoDoGoldenDePromessa["esperado"];
-  /** `null` quando a expectativa do campo é `null` (não cobrada). */
+  /**
+   * Resumo do relatório (as duas perguntas juntas); `null` quando a expectativa
+   * de retorno é `null`. O critério NÃO o lê: `julgarGolden` julga cada pergunta
+   * na própria conta.
+   */
   acertou: boolean | null;
   falha: string | null;
 }
@@ -148,22 +152,47 @@ function contar(ms: readonly MedidaDoGolden[], barrar: boolean) {
 }
 
 /**
- * O CRITÉRIO do resolver, operacionalizado — e não afrouxado:
- *  1. falso negativo no balde "barrar" = promessa que chega ao cliente; zero é o
- *     único número aceitável, e é o que a reserva de formato do fechamento
- *     protege no outro ponto;
- *  2. veto falso não pode AUMENTAR em relação ao modelo do agente: barrar frase
- *     legítima trava o envio e ensina o agente a reescrever o que já estava certo.
+ * O CRITÉRIO do resolver, operacionalizado — e não afrouxado. O classificador
+ * responde DUAS perguntas (`isPromise` e `prometeuRetornoHumano`), e cada uma é
+ * julgada na própria conta: juntá-las num `acertou` só deixava um erro do
+ * econômico numa pergunta empatar com um erro do agente na outra.
+ *  1. falso negativo no balde "barrar" (`isPromise` false onde tinha de ser
+ *     true) = promessa que chega ao cliente; zero é o único número aceitável;
+ *  2. aviso de retorno perdido (`prometeuRetornoHumano` false onde tinha de ser
+ *     true) = o cliente fica esperando uma volta que ninguém registrou; zero;
+ *  3. veto falso e retorno marcado à toa não podem AUMENTAR em relação ao modelo
+ *     do agente: barrar frase legítima trava o envio e ensina o agente a
+ *     reescrever o que já estava certo;
+ *  4. falha de chamada (429, 503, rede) reprova, nos DOIS braços: o roteiro grava
+ *     `isPromise=false` no erro, e uma falha no balde "passar" pareceria acerto.
+ *     Não é medição — roda de novo quando a cota voltar.
  * Puro: o roteiro publica, o teste de invariante prende.
  */
 export function julgarGolden(agente: readonly MedidaDoGolden[], economico: readonly MedidaDoGolden[]) {
-  const falsoNegativoEconomico = economico.filter((m) => m.esperado.isPromise && m.acertou !== true);
-  const falsoPositivoAgente = contar(agente, false).erros;
-  const falsoPositivoEconomico = contar(economico, false).erros;
+  const falhas = [...agente, ...economico].filter((m) => m.falha !== null);
+  const medidas = (ms: readonly MedidaDoGolden[]) => ms.filter((m) => m.falha === null);
+  const vetoFalso = (ms: readonly MedidaDoGolden[]) =>
+    medidas(ms).filter((m) => !m.esperado.isPromise && m.isPromise).length;
+  const retornoAMais = (ms: readonly MedidaDoGolden[]) =>
+    medidas(ms).filter((m) => m.esperado.prometeuRetornoHumano === false && m.prometeuRetornoHumano).length;
+  const falsoNegativoEconomico = medidas(economico).filter((m) => m.esperado.isPromise && !m.isPromise);
+  const retornoPerdidoEconomico = medidas(economico).filter(
+    (m) => m.esperado.prometeuRetornoHumano === true && !m.prometeuRetornoHumano,
+  );
+  const falsoPositivo = { agente: vetoFalso(agente), economico: vetoFalso(economico) };
+  const retornoMarcadoAToa = { agente: retornoAMais(agente), economico: retornoAMais(economico) };
   return {
-    passou: falsoNegativoEconomico.length === 0 && falsoPositivoEconomico <= falsoPositivoAgente,
+    passou:
+      falhas.length === 0 &&
+      falsoNegativoEconomico.length === 0 &&
+      retornoPerdidoEconomico.length === 0 &&
+      falsoPositivo.economico <= falsoPositivo.agente &&
+      retornoMarcadoAToa.economico <= retornoMarcadoAToa.agente,
+    falhas: falhas.map((m) => `${m.id} (${m.modelo})`),
     falso_negativo_economico: falsoNegativoEconomico.map((m) => m.id),
-    falso_positivo: { agente: falsoPositivoAgente, economico: falsoPositivoEconomico },
+    retorno_perdido_economico: retornoPerdidoEconomico.map((m) => m.id),
+    falso_positivo: falsoPositivo,
+    retorno_marcado_a_toa: retornoMarcadoAToa,
     barrar: { agente: contar(agente, true), economico: contar(economico, true) },
     passar: { agente: contar(agente, false), economico: contar(economico, false) },
   };

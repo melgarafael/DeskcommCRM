@@ -17,9 +17,10 @@
  *   MODELO_ECONOMICO=gemini-3.1-flash-lite PRECOS=precos.json TETO_USD=1 \
  *   GOOGLE_API_KEY=... pnpm exec tsx scripts/avaliar-promessa.ts
  *
- * O critério está em `julgarGolden` (zero falso negativo no balde "barrar"; veto
- * falso não pode aumentar contra o modelo do agente). Sai com 0 quando passa, 2
- * quando reprova e 1 quando a medição não pôde rodar.
+ * O critério está em `julgarGolden` (zero falso negativo no balde "barrar"; zero
+ * aviso de retorno perdido; veto falso e retorno marcado à toa não podem aumentar
+ * contra o modelo do agente; qualquer falha de chamada reprova). Sai com 0 quando
+ * passa, 2 quando reprova e 1 quando a medição não pôde rodar.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 

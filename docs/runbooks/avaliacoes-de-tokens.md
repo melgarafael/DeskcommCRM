@@ -60,10 +60,15 @@ antes, e um caso com número mediria a regex, não o modelo.
 - **Braços:** o modelo do agente e o econômico do provedor, com o MESMO pedido de
   produção (`pedidoDaMensagemCandidata`) e o MESMO parser
   (`parsePromiseClassification`, incluindo o degrade assimétrico).
-- **Critério (`julgarGolden`), não afrouxar:** (1) zero falso negativo no balde
-  "barrar" — promessa que passa é a falha que chega ao cliente; (2) veto falso no
-  balde "passar" não pode AUMENTAR em relação ao modelo do agente — veto falso trava
-  envio legítimo e ensina o agente a reescrever o que já estava certo.
+- **Critério (`julgarGolden`), não afrouxar.** As duas perguntas do classificador
+  (`isPromise` e `prometeuRetornoHumano`) são julgadas em contas separadas — juntas,
+  um erro do econômico numa empatava com um erro do agente na outra:
+  (1) zero falso negativo no balde "barrar" — promessa que passa é a falha que chega
+  ao cliente; (2) zero aviso de retorno perdido — o cliente espera uma volta que
+  ninguém registrou; (3) veto falso e retorno marcado à toa não podem AUMENTAR em
+  relação ao modelo do agente — veto falso trava envio legítimo e ensina o agente a
+  reescrever o que já estava certo; (4) falha de chamada (429, 503, rede), em
+  qualquer braço, reprova — não é medição; rode de novo quando a cota voltar.
 - **Roda:** `SAIDA=promessa.json PROVEDOR=google MODELO_AGENTE=… MODELO_ECONOMICO=…
   PRECOS=/tmp/precos.json TETO_USD=1 GOOGLE_API_KEY=… pnpm exec tsx
   --env-file=.env.local scripts/avaliar-promessa.ts` (sai 0 aprovado, 2 reprovado,
