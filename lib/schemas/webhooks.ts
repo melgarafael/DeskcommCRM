@@ -24,6 +24,10 @@ import {
   configDaEtapaParada,
   configDoSilencio,
 } from "@/lib/automation/gatilhos-de-tempo";
+import {
+  MENSAGEM_DA_AGENDA_INVALIDA,
+  lerAgendaDoGatilho,
+} from "@/lib/automation/gatilho-de-agenda";
 
 /**
  * Os gatilhos que o motor reconhece, e a entidade que cada um tem que trazer.
@@ -1020,6 +1024,22 @@ function exigirConfigDosGatilhosDeTempo(
   regra: { trigger_event: string; trigger_config?: Record<string, unknown> },
   ctx: z.RefinementCtx,
 ): void {
+  // #4595 — a janela de relógio da regra ("só na sexta às 18h") tem frase
+  // própria: "escolha N dias de silêncio" não diz o que corrigir quando o
+  // problema é o dia da semana ou a hora. A leitura é a MESMA da varredura, e
+  // agenda ausente (ou `null`) segue valendo — é o modo de antes da feature.
+  const ehGatilhoDeTempo =
+    regra.trigger_event === GATILHO_SILENCIO || regra.trigger_event === GATILHO_ETAPA_PARADA;
+  const agendaInvalida =
+    ehGatilhoDeTempo && lerAgendaDoGatilho(regra.trigger_config?.agenda).estado === "invalida";
+  if (agendaInvalida) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["trigger_config", "agenda"],
+      message: MENSAGEM_DA_AGENDA_INVALIDA,
+    });
+    return;
+  }
   if (regra.trigger_event === GATILHO_SILENCIO) {
     if (configDoSilencio(regra.trigger_config)) return;
     ctx.addIssue({
