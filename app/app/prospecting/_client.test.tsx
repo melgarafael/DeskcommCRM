@@ -781,6 +781,18 @@ describe("o aviso do início com o número dividido (#4830)", () => {
     expect(screen.queryByText(PROMESSA)).toBeNull();
   });
 
+  it("número ocupado quando a janela abre: o aviso é esse motivo", async () => {
+    const OCUPADO =
+      "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre.";
+    api.post.mockResolvedValueOnce({
+      data: { started: true, aguardando_janela: true, motivo: OCUPADO },
+    });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(OCUPADO)).toBeVisible();
+    expect(screen.queryByText(PROMESSA)).toBeNull();
+  });
+
   it("controle: sem espera, o aviso de sempre", async () => {
     api.post.mockResolvedValueOnce({ data: { started: true } });
     openPage();
