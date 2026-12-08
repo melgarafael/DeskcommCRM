@@ -211,6 +211,8 @@ it("LEAD_CONTEXT_HISTORY_FORMAT: ausente = histórico em JSON; linhas = uma linh
 
   const emLinhas = abertura((await rascunho([], { LEAD_CONTEXT_HISTORY_FORMAT: "linhas" })).prompts);
   expect(emLinhas).toContain("Mensagens (da mais antiga para a mais recente):");
-  expect(emLinhas).toContain('] cliente: \\"Bom dia, tudo bem?\\"');
+  // #4880 (ponto 2): a linha de mensagem com id leva o rótulo curto que o modelo
+  // devolve em `send_message.citando` — 8 hex, prefixo do id da linha no banco.
+  expect(emLinhas).toMatch(/\] cliente \(#[0-9a-f]{8}\): \\"Bom dia, tudo bem\?\\"/);
   expect(emLinhas).not.toContain('\\"de\\":\\"cliente\\"');
 });

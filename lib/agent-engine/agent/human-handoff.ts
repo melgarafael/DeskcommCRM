@@ -1026,11 +1026,15 @@ async function corpoDaCentral(
   const idioma = opts.passagem?.idioma ?? (await idiomaDaOrganizacao(db, tenantId, opts.log));
   const t = (texto: string): string => traduzir(texto, idioma);
   const aviso = opts.avisoAoLead === undefined ? null : desfechoDaPassagem(opts.avisoAoLead);
+  // O código técnico fica fora da LINHA (a coluna é traduzida pela tela), mas a
+  // Central o lê no instante: o corte de 24 h do #5793 não tem valor novo no
+  // vocabulário fechado e precisa de uma frase de gente mesmo assim.
+  const porque = opts.avisoAoLead?.avisado === false ? opts.avisoAoLead.porque : null;
   if (opts.passagem === undefined) {
-    const linha = linhaDoAvisoAoCliente(aviso, t);
+    const linha = linhaDoAvisoAoCliente(aviso, t, porque);
     return [`${t('Motivo')}: ${opts.reason}.`, ...(linha === null ? [] : [linha])].join(' · ');
   }
-  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso }, t);
+  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso, porque }, t);
 }
 
 /**
