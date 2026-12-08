@@ -11,10 +11,31 @@ export interface CompromissoParaOutlook {
   fim: string;
   situacao: "pending" | "confirmed";
   local: string | null;
+  /** Pede a reunião do Teams junto com o evento (só na criação). */
+  comReuniaoNoTeams?: boolean;
   emailDoContato?: string | null;
   nomeDoContato?: string | null;
   emailDoConvidado?: string | null;
   equipe?: readonly { email?: string | null; nome?: string | null }[] | null;
+}
+
+const SERVIDORES_DO_TEAMS = new Set(["teams.microsoft.com", "teams.microsoft.us", "teams.live.com"]);
+
+/** O link que o Graph devolveu, só se for mesmo de uma reunião do Teams (https, sem credencial). */
+export function linkDoTeams(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  try {
+    const url = new URL(valor.trim());
+    return url.protocol === "https:" &&
+      SERVIDORES_DO_TEAMS.has(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.port
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** O Graph quer hora de parede e fuso separados; mandamos sempre em UTC. */
@@ -58,7 +79,15 @@ export function assinaturaDoCompromisso(c: CompromissoParaOutlook) {
 
 export function corpoDoEventoNovo(c: CompromissoParaOutlook, transacao: string) {
   const { horario, texto, convidados } = partes(c);
-  return { ...texto, ...horario, attendees: convidados, transactionId: transacao };
+  return {
+    ...texto,
+    ...horario,
+    attendees: convidados,
+    transactionId: transacao,
+    // O link volta na resposta (`onlineMeeting.joinUrl`). Conta que não tem Teams
+    // (pessoal, ou sem licença) cria o evento sem ele, e o CRM registra a falha.
+    ...(c.comReuniaoNoTeams ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" } : {}),
+  };
 }
 
 /**

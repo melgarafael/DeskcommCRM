@@ -7,7 +7,7 @@ O horário ocupado no Outlook de cada pessoa deixa de ser oferecido no CRM. Vem 
 | Faz | Não faz (ainda) |
 |---|---|
 | cada pessoa conecta a própria conta | publicar serviço com vagas ou bloqueio de serviço |
-| lê o ocupado das agendas marcadas, de ontem a 90 dias | link do Teams |
+| lê o ocupado das agendas marcadas, de ontem a 90 dias | reenviar o link do Teams por conversa (só o Meet tem) |
 | relê cada agenda a cada 5 minutos | aviso imediato de mudança (webhook do Graph) |
 | desconectar apaga tokens, agendas e ocupação lida | agendas compartilhadas por outra pessoa |
 | leva à agenda escolhida o que se marca no CRM, com convite | publicar em duas agendas (Google e Outlook) |
@@ -56,11 +56,27 @@ enviada e o adota. A busca vai de 31 dias atrás a um ano à frente.
 Agenda › **Conectar Outlook** › entrar com a própria conta › aceitar. A agenda principal passa a contar;
 as outras se marcam em Configurações › Agenda › Contas e calendários do Outlook.
 
+## Link do Microsoft Teams
+
+O tipo de atendimento escolhe o local **Microsoft Teams** (Configurações › Agenda). Quando o
+compromisso é criado no Outlook de quem o conduz, o pedido leva `isOnlineMeeting` com o provedor
+`teamsForBusiness`, e o `onlineMeeting.joinUrl` da resposta vai para `meeting_url` (estado `ready`).
+Sem link na resposta, o estado vira `failed` e o lembrete segue sem link.
+
+- Só vale na criação do evento. Mudar o tipo de um compromisso que já está no Outlook não gera link.
+- Só para quem tem agenda de destino do Outlook. Sem ela o estado fica `not_requested` e o lembrete
+  espera o link até perto do horário e segue sem ele.
+- Conta pessoal (outlook.com) em geral não tem `teamsForBusiness`: o evento nasce sem link. Não foi
+  medido com conta real.
+- Só endereços `teams.microsoft.com`, `teams.microsoft.us` e `teams.live.com` em `https` são aceitos.
+- O link não entra no local do evento, para o texto não mudar a cada volta.
+
 ## Quando algo não funciona
 
 | Sintoma | Causa provável |
 |---|---|
 | a agenda não aparece como destino | conta conectada antes da escrita (reconecte) ou agenda sem permissão de edição |
+| compromisso do Teams sem link | conta sem Teams (pessoal ou sem licença) ou sem agenda de destino do Outlook |
 | compromisso não chegou | já existia antes da escolha, a pessoa tem destino no Google, ou é um serviço |
 | "o administrador de TI aprove o aplicativo" | o diretório da empresa bloqueia consentimento do usuário. A TI precisa conceder |
 | pessoas de **outras** empresas não conseguem autorizar | app multilocatário sem verificação de editor |

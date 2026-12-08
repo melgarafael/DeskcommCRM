@@ -315,6 +315,25 @@ export const wahaAdapter: ChannelAdapter = {
     return client.listarGrupos(input.sessionRef);
   },
 
+  /**
+   * As etiquetas do WhatsApp Business da sessão pareada (#5296, saída 3).
+   *
+   * O transporte devolve `{ id, nome, tipo, ativa }`; o filtro do que é
+   * etiqueta de negócio (e não lista embutida) é da regra de importação, não
+   * deste adapter — aqui só se responde o que o aparelho tem.
+   */
+  async listLabels(input: { sessionRef: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.listarEtiquetasDoWhatsapp(input.sessionRef);
+  },
+
+  async listLabelChats(input: { sessionRef: string; labelId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.conversasDaEtiqueta(input.sessionRef, input.labelId);
+  },
+
   async setGroupIntake(input: { sessionRef: string; receive: boolean }) {
     const client = getWahaClient();
     if (!client) return false;

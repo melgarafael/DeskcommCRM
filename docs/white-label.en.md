@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@b4c1c13cdced -->
+<!-- traduzido-de: docs/white-label.md@5592c8edde86 -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -134,6 +134,7 @@ Straight to the point, so that you do not find out in front of the client. Each 
 - **The LGPD data-subject report does not carry your brand — and that is on purpose.** See its own section below.
 - **The AI budget alarm** still goes out with our brand. It is the only known leak, and it stays: today that alarm has no schedule wired to it at all, so fixing its brand would change nothing anyone sees. It goes out when the alarm gets a real cron.
 - **Two technical names do not change**: the `X-Deskcomm-Signature` header of outbound webhooks and the session cookie. The first is a contract with third-party systems that already check that name; renaming it would break a client's integration **silently** — the receiver raises no error, it merely stops recognizing.
+- **The suggested name in the ChatGPT subscription login.** In AI › Credentials › Connect the ChatGPT subscription, OpenAI's consent screen comes with the “Name” field filled in with “DeskcommCRM”. It is only a suggestion: whoever connects can change it to your brand's name in the field itself, before continuing. The connection panel says so right below the link.
 
 ---
 
@@ -208,6 +209,19 @@ Even so, the two models serve different purposes:
 | **Best for** | Reselling under the client's brand | Your own operation serving several accounts |
 
 If your client asks "where does my data live?", the dedicated installation has the simpler answer to give — and to defend.
+
+### A partner with its own client book
+
+There is a level between the installation administrator and the client, and it is **not** a `platform_admin` with less power: it is an **organization enabled as an agency**. Whoever administers that organization creates the organizations of its own clients and enters them to manage them, without seeing your organizations or another agency's.
+
+The `agencias` module ships **off** (`lib/instalacao/modulos.ts`, key `MODULO_AGENCIAS`). Off, the screen does not exist, the routes answer 404 and the database refuses (`fn_agencias_ligado`). With it on, you enable the organization in **Platform Admin → Tenants → [organization]** (`app/admin/(protected)/tenants/[id]/page.tsx`), set the **client limit** and choose whether those clients are included in the agency's commercial agreement.
+
+- **What it sees.** Only its own book: `Settings → Company → Client organizations` (`app/app/settings/organizacoes/page.tsx`) lists that agency's links, and the `agencia_clientes_leitura` policy returns no row from another one.
+- **What it creates.** `fn_agencia_criar_cliente` creates the organization, the link to the agency and the creation receipt in the same transaction, within the limit. With billing on, it only creates if you marked the clients as included.
+- **How it enters.** It does not become a member: it opens a session of up to one hour (`fn_agencia_abrir_cliente`) with the agency's name in the audit trail (`agency.session_started`), and the link cannot become an invite, a membership or a permanent token (`fn_agencia_barrar_acesso_permanente`).
+- **The proof.** `tests/invariants/agencias.test.ts` proves, through the authentication path production uses, that the agency cannot read another organization or open another agency's client.
+
+**What this level does not do:** it does not bill the partner's clients (reseller billing is another thing, [ADR-0004](adr/0004-cobranca-do-revendedor.md)); it does not hand the created organization over to a responsible person — creation does not ask for an e-mail, so the organization is born with no one able to log in, and inviting whoever will use it is a separate step; it does not give each organization its own domain; and it is not a multi-level hierarchy (an agency cannot create another agency, `agencia_cliente_nao_pode_ser_agencia`). To run the book with health, agent template and per-client acceptance, what exists is the platform administration — the agency console is still a [draft](specs/19-spec-console-de-agencia.md).
 
 ---
 

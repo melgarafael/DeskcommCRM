@@ -95,6 +95,7 @@ describe("o sinal de presença (lib/atendimento/presenca)", () => {
       disponivel: true,
       capacidade: 5,
       capacidadeSemLimite: false,
+      onlineAQualquerHora: false,
       agenda: jornada,
       atualizadoEm: null,
       cargaAtual: 0,

@@ -96,9 +96,22 @@ const credencial = vi.hoisted(() => ({
   falhaUpdate: false,
   rejeitaUpdate: false,
   params: {} as Record<string, unknown>,
+  /** #5611: a org sem credencial de IA nenhuma, ou o resolvedor caindo por outro motivo. */
+  falhaDoResolvedor: null as null | "sem_credencial" | "erro_passageiro",
 }));
-vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
+vi.mock("@/lib/agent-engine/edge/llm/credentials", () => {
+  // O dublê precisa carregar o `name` da classe REAL: a classificação de erro
+  // permanente (#5862, `lib/event-log/erro-de-configuracao.ts`) compara pelo
+  // nome, e um dublê sem ele não representa `LlmNotConfiguredError` — passa a
+  // representar "erro qualquer", que é justamente o que deve ser retentado.
+  class LlmNotConfiguredError extends Error {
+    override readonly name = "llm_not_configured";
+  }
+  return {
+  LlmNotConfiguredError,
   resolveOrgLlmConfig: vi.fn(async (_db: unknown, _cfg: unknown, _org: string, override?: { provider?: string }) => {
+    if (credencial.falhaDoResolvedor === "sem_credencial") throw new LlmNotConfiguredError("sem credencial de IA");
+    if (credencial.falhaDoResolvedor === "erro_passageiro") throw new Error("conexão com o banco recusada");
     if ((credencial.conversaGoogle || credencial.conversaOpenRouter) && override?.provider === "openai") throw new Error("sem credencial openai");
     return {
       provider: credencial.conversaOpenRouter ? "openrouter" : credencial.conversaGoogle ? "google" : "anthropic",
@@ -111,7 +124,8 @@ vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
       orcamentoIndisponivelPorque: null,
     };
   }),
-}));
+  };
+});
 
 vi.mock("@/lib/agent-engine/edge/llm/providers", () => ({
   createDefaultRegistry: () => ({
@@ -196,6 +210,7 @@ import type { Env } from "@/lib/env";
 import { TranscriptionTooLargeError } from "@/lib/messaging/media/transcription";
 import { logger } from "@/lib/logger";
 import { TETO_DE_SAIDA_PADRAO } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { generateText } from "ai";
 
 function eventRow() {
   return {
@@ -233,6 +248,7 @@ beforeEach(() => {
   credencial.falhaUpdate = false;
   credencial.rejeitaUpdate = false;
   credencial.params = {};
+  credencial.falhaDoResolvedor = null;
   bindingDaVez = BINDING;
   transcricaoDoEnv.apiKey = "";
   transcricaoDoEnv.baseUrl = "";
@@ -621,6 +637,57 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
       cost_cents: null,
       http_status: 401,
     });
+  });
+});
+
+describe("#5611: organização sem credencial de IA, instalação com serviço de transcrição", () => {
+  beforeEach(() => {
+    bindingDaVez = null;
+    credencial.falhaDoResolvedor = "sem_credencial";
+    transcricaoDoEnv.apiKey = "chave-do-servico";
+    transcricaoDoEnv.baseUrl = "https://transcricao.exemplo/v1";
+  });
+
+  it("o áudio chega ao serviço de transcrição da instalação", async () => {
+    comAudio();
+
+    await deriveMessageMedia(eventRow());
+    await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(transcribeDoSvcMock).toHaveBeenCalled();
+  });
+
+  it("no vídeo, o quadro que pediria o modelo de imagem sai vazio, sem chamada", async () => {
+    linhaDaMensagem = { ...linhaDaMensagem, type: "video", media_mime: "video/mp4", media_storage_path: "org1/conv1/msg1.mp4" };
+
+    await deriveMessageMedia(eventRow());
+
+    await expect(depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg")).resolves.toBe("");
+    expect(vi.mocked(generateText)).not.toHaveBeenCalled();
+  });
+
+  it("a imagem para JÁ na primeira passada, com o recibo do desfecho terminal (#5862)", async () => {
+    credencial.limiteConhecido = true; // o dublê só encadeia `.filter` (guarda LGPD) neste modo
+    const r = await deriveMessageMedia(eventRow());
+
+    // Antes (#5611) isto era `error` — o dreno reagendava em 2^n e a foto
+    // esperava a quinta tentativa, com o turno refém do teto de 120s. Falta de
+    // credencial não melhora esperando: agora encerra e avisa na primeira.
+    expect(r).toMatchObject({ status: "skipped", detail: "credencial_ausente" });
+    expect(atualizacoesDaMensagem).toHaveBeenCalledWith(
+      expect.objectContaining({ media_derived_status: "failed" }),
+    );
+    expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
+  });
+
+  it("controle: erro passageiro do resolvedor no áudio sobe e vira nova tentativa", async () => {
+    comAudio();
+    credencial.falhaDoResolvedor = "erro_passageiro";
+
+    const r = await deriveMessageMedia(eventRow());
+
+    expect(r).toMatchObject({ status: "error", detail: "conexão com o banco recusada" });
+    expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
   });
 });
 

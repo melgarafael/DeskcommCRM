@@ -807,7 +807,7 @@
         {
           "id": "p4",
           "titulo": "O gasto com IA e os registros",
-          "texto": "\"Orçamento IA\" compara o gasto do mês com o teto da empresa, em dólares. A FisioVida já usou 92%. O selo fica em \"Atenção\" a partir de 80%. Só vira \"Crítico\" quando chega a 100% e o teto está no modo que para a IA; aqui o \"Limite\" é \"Só avisa\". Com o limite \"Não aplicado\", o selo fica sempre em \"OK\". \"Audit Lag\" mostra há quanto tempo foi gravado o último registro de atividade da empresa: até 2 minutos é \"OK\", e acima de 10 minutos vira \"Crítico\".",
+          "texto": "\"Orçamento IA\" compara o gasto do mês com o teto da empresa, em dólares. A FisioVida já usou 92%. O selo fica em \"Atenção\" a partir de 80%. Só vira \"Crítico\" quando chega a 100% e o teto está no modo que para a IA; aqui o \"Limite\" é \"Só avisa\". Com o limite \"Não aplicado\", o selo fica sempre em \"OK\". \"Atraso da auditoria\" mostra há quanto tempo foi gravado o último registro de atividade da empresa: até 2 minutos é \"OK\", e acima de 10 minutos vira \"Crítico\".",
           "antes": [],
           "destaques": [
             {
@@ -819,13 +819,13 @@
             },
             {
               "alvo": {
-                "css": "div.rounded-xl:has(span:text-is('Audit Lag'))"
+                "css": "div.rounded-xl:has(span:text-is('Atraso da auditoria'))"
               },
               "rotulo": "Último registro",
               "tipo": "caixa"
             }
           ],
-          "dica": "Abrir a ficha ou esta página também grava um registro na empresa. Por isso, logo depois de você olhar, o \"Audit Lag\" tende a mostrar poucos segundos."
+          "dica": "Abrir a ficha ou esta página também grava um registro na empresa. Por isso, logo depois de você olhar, o \"Atraso da auditoria\" tende a mostrar poucos segundos."
         },
         {
           "id": "p5",

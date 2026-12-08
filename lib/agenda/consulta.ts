@@ -76,6 +76,7 @@ import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-co
 
 import { diaLocalISO, instanteDe } from "./fuso";
 import { horariosLivres, type ExcecaoDeData, type Slot } from "./horarios-livres";
+import { duracaoEscolhidaValida } from "./duracao-escolhida";
 import { lerJornadaDoBanco } from "./jornada";
 import {
   agendaExternaNuncaLida,
@@ -383,6 +384,31 @@ export async function horariosLivresDaOrg(
   const primeiroDiaDaRegra = diaLocalISO(new Date(params.de.getTime() - DIA), fusoDaRegra);
   const ultimoDiaDaRegra = diaLocalISO(new Date(params.ate.getTime() + DIA), fusoDaRegra);
 
+  // ⚠️ A LEITURA DA OCUPAÇÃO VAI ATÉ O FIM DO ÚLTIMO SLOT POSSÍVEL (#5667).
+  //
+  // `ate` corta os INÍCIOS dos candidatos — em `horariosLivres`, slot que começa
+  // depois de `ate` não entra. Mas o último slot possível começa em `ate` e
+  // TERMINA em `ate + duracao`; um compromisso que começa nesse meio não aparece
+  // numa leitura que para em `ate + buffer_after`. Era o defeito: a busca
+  // terminava no meio do compromisso, o Google não era lido até ali, e a grade
+  // oferecia um horário que a reserva recusa. Por isso a leitura vai até
+  // `ate + duracao + buffer_after`, com o mesmo teto da grade
+  // (`booking_window_days`) para ela não crescer sem limite.
+  //
+  // A duração é a do SLOT (a escolhida na marcação quando válida, senão a do
+  // molde) — a mesma conta de `horariosLivres`, senão a leitura voltaria a ser
+  // mais estreita que o slot oferecido.
+  const duracaoDoSlot = duracaoEscolhidaValida(params.duracaoMin)
+    ? params.duracaoMin
+    : Number(tipo.duration_minutes);
+  const fimDoUltimoSlotPossivel = new Date(
+    Math.min(params.ate.getTime(), params.agora.getTime() + Number(tipo.booking_window_days) * DIA) +
+      duracaoDoSlot * MINUTO,
+  );
+  const fimDaLeitura = new Date(
+    fimDoUltimoSlotPossivel.getTime() + Number(tipo.buffer_after_minutes ?? 0) * MINUTO,
+  );
+
   const [{ data: excecoesRaw, error: erroExc }, oQueOcupa] = await Promise.all([
     supabase
       .from("calendar_availability_exceptions")
@@ -394,7 +420,7 @@ export async function horariosLivresDaOrg(
     coletaOQueOcupa(supabase, organizationId, {
       donoId,
       de: new Date(params.de.getTime() - Number(tipo.buffer_before_minutes ?? 0) * MINUTO),
-      ate: new Date(params.ate.getTime() + Number(tipo.buffer_after_minutes ?? 0) * MINUTO),
+      ate: fimDaLeitura,
       // Remarcar: o compromisso de saída não é ocupação do destino (#1084). A
       // janela alargada acima é justamente o que o fazia parecer um vizinho.
       ignorarAgendamentoId: params.ignorarAgendamentoId,
@@ -464,6 +490,9 @@ export async function horariosLivresDaOrg(
   // A grade semanal inclui dias passados no começo do recorte, mas a cobertura
   // do Google começa em torno de agora. Esses dias já não podem oferecer horário
   // e não devem manter o aviso aceso para os dias futuros que a cobertura atende.
+  // A cobertura declarada termina no MESMO ponto que a leitura (#5667): a
+  // janela que a grade usa vai até `fimDaLeitura`, e anunciar cobertura só até
+  // `ate` faria o aviso mentir sobre o pedaço que já foi lido.
   const inicioDaCobertura = Math.max(params.de.getTime(), params.agora.getTime());
   let googleCoberturaParcial = params.ate.getTime() > inicioDaCobertura;
   if (googleCoberturaParcial) {
@@ -472,7 +501,7 @@ export async function horariosLivresDaOrg(
         p_org: organizationId,
         p_owner: donoId,
         p_start: new Date(inicioDaCobertura).toISOString(),
-        p_end: params.ate.toISOString(),
+        p_end: fimDaLeitura.toISOString(),
       }));
     } catch { /* leitura incerta não afirma cobertura */ }
   }
@@ -1310,10 +1339,27 @@ export interface TipoDeAtendimento {
   lembreteMensagem: string | null;
   /** Texto de cada extra, chave = minutos antes. Vazio = nenhum extra tem texto próprio. */
   lembreteMensagens: Record<string, string>;
+  /** Texto próprio da entrega do link (primeiro envio). null = a frase de fábrica. */
+  entregaDoMeetMensagem?: string | null;
+  /** Texto próprio da remarcação. null = a frase de fábrica da remarcação. */
+  remarcacaoDoMeetMensagem?: string | null;
   /** #5154: degraus (minutos) cujo lembrete sai SEM a linha do link. Vazio = todos levam. */
   lembreteDegrausSemLink: number[];
   /** Preço padrão em centavos, ou null quando o negócio digita na hora. */
   precoPadraoCents: number | null;
+  /**
+   * QUEM ATENDE ESTE TIPO (#5291) — `user_id`s de
+   * `calendar_service_professionals`, e vazio quando o tipo não é serviço ou
+   * ninguém foi habilitado.
+   *
+   * Nasceu porque a visão Quadro da agenda desenhava uma linha por membro da
+   * ORGANIZAÇÃO (`/api/v1/agenda/pessoas`) — vendedor, gerente e administrador
+   * incluídos — e não tinha como saber quem de fato atende o tipo escolhido em
+   * "Horários livres de". Lista vazia é AUSÊNCIA DE RESTRIÇÃO, não "ninguém
+   * atende": organização anterior ao serviço não tem linha nenhuma nesta tabela
+   * e continua vendo o quadro inteiro.
+   */
+  professionals: string[];
   servico?: { booking_mode: string; capacity: number | null; revision: number; publication_mode: string };
 }
 
@@ -1332,7 +1378,7 @@ export type ResultadoDosTipos =
  * formulário reabrir sem o valor gravado e, ao salvar, apagá-lo.
  */
 export const COLUNAS_DO_TIPO_DE_AGENDAMENTO =
-  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
+  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
 
 /**
  * Os tipos de atendimento da organização.
@@ -1379,6 +1425,39 @@ export async function listaTiposDeAtendimento(
     };
   }
 
+  /**
+   * QUEM ATENDE CADA TIPO (#5291), numa leitura só para a organização.
+   *
+   * Tabela à parte porque a lista é 0..N por tipo e mora em
+   * `calendar_service_professionals` (migration 0716): um embed no select acima
+   * dependeria da FK composta resolver no PostgREST, e uma leitura lateral que
+   * falhasse derrubaria a lista INTEIRA de tipos — que é o que a IA usa para
+   * dizer o que a clínica atende. Aqui, erro é recusa nomeada, como nas outras
+   * duas leituras deste coletor.
+   */
+  const { data: habilitados, error: erroDosHabilitados } = await supabase
+    .from("calendar_service_professionals")
+    .select("event_type_id, user_id")
+    .eq("organization_id", organizationId);
+  if (erroDosHabilitados) {
+    return {
+      ok: false,
+      codigo: "erro_interno",
+      motivoParaOperador: erroDosHabilitados.message,
+      motivoParaCliente: `Não consegui ver o que a agenda oferece agora. ${NAO_OFERECA}`,
+    };
+  }
+  const profissionaisPorTipo = new Map<string, string[]>();
+  for (const linha of habilitados ?? []) {
+    const tipoId = String(linha.event_type_id);
+    const lista = profissionaisPorTipo.get(tipoId);
+    if (lista) lista.push(String(linha.user_id));
+    else profissionaisPorTipo.set(tipoId, [String(linha.user_id)]);
+  }
+  // Ordem estável (a mesma do RPC `fn_calendar_service_read`): sem o sort, o
+  // conteúdo seria igual e a string do wire mudaria a cada leitura.
+  for (const lista of profissionaisPorTipo.values()) lista.sort();
+
   return {
     ok: true,
     ...providerContext(autoridade),
@@ -1413,11 +1492,22 @@ export async function listaTiposDeAtendimento(
         ? null
         : String(t.reminder_body),
       lembreteMensagens: lerCorposDoLembrete(t.reminder_bodies),
+      entregaDoMeetMensagem:
+        t.meeting_delivery_body === null || t.meeting_delivery_body === undefined
+          ? null
+          : String(t.meeting_delivery_body),
+      remarcacaoDoMeetMensagem:
+        t.meeting_rescheduled_body === null || t.meeting_rescheduled_body === undefined
+          ? null
+          : String(t.meeting_rescheduled_body),
       lembreteDegrausSemLink: lerDegrausSemLink(t.reminder_sem_link_offsets_minutes),
       precoPadraoCents:
         t.default_price_cents === null || t.default_price_cents === undefined
           ? null
           : Number(t.default_price_cents),
+      // #5291: quem atende este tipo, para a rota e o MCP. A visão Quadro NÃO lê
+      // daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
+      professionals: profissionaisPorTipo.get(String(t.id)) ?? [],
       ...(t.service_enabled ? { servico: { booking_mode: String(t.booking_mode), capacity: t.service_capacity == null ? null : Number(t.service_capacity),
         revision: Number(t.service_revision), publication_mode: String(t.service_publication_mode) } } : {}),
     })),

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -416,14 +417,13 @@ export function ConversationHeader({
               não-WA) não há rótulo nenhum e esta barra fica exatamente como
               estava — o badge é acréscimo, não substituição. */}
           {rotuloCanal && (
-            <Badge
-              variant="outline"
-              className="h-4 min-w-0 max-w-[9rem] truncate px-1.5 text-[10px]"
+            // #5469: a MESMA cor da linha da Inbox, tirada do id do canal.
+            <RotuloDoCanal
+              canalId={conversation.channel_session_id}
+              nome={rotuloCanal}
               title={`${t("Entrou por")} ${rotuloCanal}`}
-              data-testid="canal-da-conversa"
-            >
-              <span className="truncate">{rotuloCanal}</span>
-            </Badge>
+              testid="canal-da-conversa"
+            />
           )}
         </div>
 
@@ -842,8 +842,9 @@ export function ConversationHeader({
                 // GUIA CURTA (#3003): "Arquivar" parece "guardar e pronto", e não é —
                 // numa conversa ainda aberta ele ENCERRA o atendimento (o diálogo de
                 // confirmação diz isso com todas as letras, e a guia diz antes dele).
-                // Ela NÃO some do inbox: sai da Fila e de Minhas, e segue em Todas e
-                // em Arquivadas (`tabToFilter` em InboxLayout).
+                // Ela NÃO some do inbox: sai da Fila, de Minhas e de Todas, e
+                // segue em Arquivadas (`tabToFilter` em InboxLayout) — de onde
+                // o botão Reabrir a devolve ao fluxo vivo (#5619).
                 title={t("Guarda a conversa na aba Arquivadas. Se ainda estiver aberta, o atendimento é encerrado.")}
                 onSelect={() => setConfirmArquivarOpen(true)}
               >

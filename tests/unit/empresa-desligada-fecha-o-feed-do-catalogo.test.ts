@@ -161,6 +161,7 @@ const existente = {
   preco_cents: 100_000,
   fotos: null,
   quantidade: 0,
+  controla_estoque: true,
   ativo: true,
 };
 

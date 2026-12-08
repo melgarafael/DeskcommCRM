@@ -423,4 +423,18 @@ describe("computeCostCents — degrau do Haiku 5.5 POR PASSO (#5239)", () => {
     expect(semPassos).toBeCloseTo(50.0005, 10);
     expect(comPasso).toBe(semPassos);
   });
+
+  it("passo único de 120 mil — UMA requisição acima do limite — custa 5×", async () => {
+    // O contraponto do teste dos 3 passos: aqui o limite é furado DENTRO de uma
+    // requisição, então o degrau vale. 120.000 × 100 / 1.000.000 = 12¢ × 5 =
+    // 60¢. Se o caminho por passo dividisse a requisição, cobraria 12¢ (1×).
+    const custo = await computeCostCents({
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      inputTokens: 120_000,
+      outputTokens: 0,
+      steps: [passo(120_000)],
+    });
+    expect(custo).toBe(60);
+  });
 });

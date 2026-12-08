@@ -32,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { getWahaClient } from "@/lib/waha/client";
+import { chaveDaConversa, naFilaDaConversa } from "@/lib/waha/fila-da-conversa";
 import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
@@ -63,6 +64,7 @@ import { consumirRespostaDoSuporteNoWhatsApp } from "@/lib/escalacao/resposta-wh
 import { pularPausaDaProspeccaoSemResposta } from "@/lib/prospecting/pausa-antes-da-resposta";
 import { MOTIVO_PAUSA_PULADA_MENSAGEM_DO_APARELHO_IGNORADA } from "@/lib/channels/mensagens-do-aparelho-ignoradas";
 import { aparelhoIgnoraEstaMensagem } from "@/lib/channels/mensagens-do-aparelho-ignoradas-do-canal";
+import { levaLinkDeConvite } from "@/lib/team/caminho-do-aceite";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 
@@ -887,6 +889,9 @@ async function ingerirMensagemDeGrupo(
       body: bodyOf(p),
       mediaUrl: mediaUrlOf(p),
       mediaMime: mediaMimeOf(p),
+      // O mesmo leitor da conversa individual: sem isto, documento de grupo
+      // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
+      nomeDoArquivo: mediaFilenameOf(p),
       temMidia: p.hasMedia === true,
       sentAt: dataDoTimestamp(p.timestamp, now),
       // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
@@ -1024,12 +1029,14 @@ async function markConversation(
 async function mensagemIngeridaPorExternalId(
   admin: Admin,
   orgId: string,
+  channelSessionId: string,
   externalId: string,
-): Promise<{ id: string; contact_id: string; body: string | null } | null> {
+): Promise<{ id: string; contact_id: string; conversation_id: string; body: string | null } | null> {
   const { data, error } = await admin
     .from("messages")
-    .select("id, contact_id, body")
+    .select("id, contact_id, conversation_id, body")
     .eq("organization_id", orgId)
+    .eq("channel_session_id", channelSessionId)
     .eq("external_id", externalId)
     .eq("direction", "inbound")
     .maybeSingle();
@@ -1224,6 +1231,53 @@ async function handleInbound(
     return;
   }
 
+  // ── A REENTREGA DA RAJADA NÃO ABRE TRANSAÇÃO QUE TRAVA A LINHA (#5219) ─────
+  //
+  // O dedup por `external_id` morava só no INSERT, lá embaixo. Só que chegar
+  // até ele custa DUAS transações que pegam trava exclusiva na ficha do contato
+  // e na conversa (`fn_upsert_wa_contact`, `fn_upsert_wa_conversation`), e a
+  // reentrega do MESMO evento paga esse pedágio de novo — sem ter nada para
+  // escrever. Medido no relato da #5219: uma única mensagem inbound reentregue
+  // SEIS vezes num minuto, cada reentrega na fila da mesma linha, até o
+  // `lock_timeout` de 4 s do papel `authenticator` estourar (`55P03`), o WAHA
+  // reentregar, e a reentrega voltar para a MESMA fila.
+  //
+  // O caminho de SAÍDA já faz exatamente isto desde o #196 — lê por
+  // `external_id` e sai antes de qualquer RPC (`handleOutboundFromUserPhone`,
+  // "ECO DO PRÓPRIO ENVIO"). Aqui é a mesma leitura, no mesmo lugar do caminho
+  // de entrada: antes de resolver contato e conversa.
+  //
+  // O `23505` do INSERT continua sendo a rede de segurança para a corrida que
+  // esta leitura não fecha (duas entregas simultâneas veem "não existe" juntas);
+  // ele fica onde estava, com o mesmo rastro.
+  const jaGravada = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
+  if (jaGravada) {
+    logger.info("waha.ingest: inbound ja ingerido, dedup por external_id", {
+      organization_id: session.organization_id,
+      conversation_id: jaGravada.conversation_id ?? null,
+      external_id: p.id,
+      direcao: "inbound",
+    });
+    // Mesmo motivo do ramo do `23505`: a 1ª entrega pode ter gravado a mensagem
+    // e estourado o tempo ANTES de `aplicarEfeitosPosEntrada`. Reacelerar só o
+    // pipeline (sem re-despachar o agente) destrava o match_reply.
+    try {
+      await acelerarPipelineDeEventos(admin, {
+        organizationId: session.organization_id,
+        contactId: jaGravada.contact_id,
+        messageId: jaGravada.id,
+        texto: jaGravada.body,
+      });
+    } catch (err) {
+      logger.warn("waha.ingest: dedup nao reacelerou pipeline", {
+        organization_id: session.organization_id,
+        external_id: p.id,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return;
+  }
+
   // ── O NÚMERO INTERNO DE AVISOS NÃO VIRA ATENDIMENTO ─────────────────────
   //
   // Aqui, e não em `pos-entrada`: é o INSERT da conversa (logo abaixo) que
@@ -1349,7 +1403,7 @@ async function handleInbound(
     // A 1ª entrega pode ter gravado a mensagem e estourado o tempo ANTES de
     // `aplicarEfeitosPosEntrada` — a reentrega cai aqui. Reacelerar só o
     // pipeline (sem re-despachar o agente) destrava o match_reply.
-    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, p.id);
+    const existente = await mensagemIngeridaPorExternalId(admin, session.organization_id, session.id, p.id);
     if (existente) {
       try {
         await acelerarPipelineDeEventos(admin, {
@@ -1622,6 +1676,27 @@ async function handleOutboundFromUserPhone(
   if (!p.id) return;
   // O pino não tem `body` nem mídia: sem a terceira condição ele era descartado aqui.
   if (!p.body && !localizacaoDoPayload(p) && !mediaUrlOf(p) && !p.hasMedia) return;
+
+  // ── O CONVITE DE EQUIPE NÃO VIRA ATENDIMENTO ────────────────────────────
+  //
+  // O convite pelo WhatsApp (#5714) sai por TRANSPORTE DIRETO, como o aviso de
+  // caso, e não grava linha em `messages`: o dedup de eco abaixo não o reconhece
+  // como nosso. Diferente do aviso, o destino é um número de FORA, então o corte
+  // do número interno também não serve. Sem este corte, o eco do envio virava
+  // contato, conversa e uma linha `external_device` com o link de aceite.
+  //
+  // O reconhecimento é pelo LINK de aceite, e não por um id guardado do envio:
+  // nada no schema guarda o id de um envio direto, e o link só existe num
+  // convite. Vale também para o convite colado à mão no celular.
+  // Sem telefone e sem corpo no log, pela mesma regra do corte do aviso.
+  if (levaLinkDeConvite(bodyOf(p))) {
+    logger.info("[ingest] eco de convite de equipe ignorado", {
+      organizationId: session.organization_id,
+      sessionId: session.id,
+    });
+    return;
+  }
+
   // Idem inbound. Aqui o caso que mais dói é o chatId vazio: é literalmente o
   // defeito do #108 — mensagem que o dono digitou no celular sem `to`, sem id
   // composto e sem `from`. Se voltar a acontecer por um formato novo, agora sai
@@ -2161,6 +2236,13 @@ async function aquecimentoTerminou(admin: Admin, session: Session): Promise<bool
 }
 
 interface SessionStatusRow extends Session {
+  /**
+   * O status que está no banco quando a rota leu a linha — o termo de comparação
+   * do carimbo (#5522). Todas as rotas de webhook e o replay o incluem no select;
+   * é opcional só porque as linhas falsas dos testes vizinhos não o trazem, e
+   * ausente cai no mesmo ramo do nulo: primeiro carimbo.
+   */
+  status?: string | null;
   is_warmup_complete: boolean | null;
   warmup_started_at: string | null;
 }
@@ -2227,7 +2309,29 @@ async function handleSessionStatus(
     // sempre, que ainda assim não abre aviso — sessão sem número não avisa.
   }
 
-  const update: Record<string, unknown> = { status, last_status_change_at: now };
+  // O carimbo é do STATUS, não do evento (#5522). `last_status_change_at` é o
+  // relógio do vigia de `STARTING` PRESO (`lib/channels/starting-preso.ts`):
+  // reescrevê-lo a cada `session.status` fazia um laço de reconexão do WAHA
+  // (~180 eventos em 1h35) manter a idade abaixo do prazo de 5 min para sempre,
+  // e nem o aviso nem o restart automático disparavam. `session` é a linha que a
+  // rota leu ANTES deste UPDATE — o replay também relê antes, a cada evento —,
+  // então comparar com `session.status` compara com o banco. Ausente ou nulo
+  // conta como mudança: é o primeiro carimbo. `status` continua sendo gravado
+  // SEMPRE; só o carimbo é condicional, e o espelho nunca congela.
+  //
+  // Duas ressalvas, para quem for mexer nisto:
+  //   - as rotas de webhook memorizam a linha por 30 s
+  //     (`lib/waha/sessao-do-webhook.ts`). Dentro da janela `session.status` pode
+  //     estar velho: um status repetido ainda carimba — atrasa a idade em até
+  //     30 s, nunca a esconde — e um evento fora de ordem (raro, nunca medido no
+  //     WAHA) pode bater num status velho e não carimbar uma transição real;
+  //   - ninguém hoje chama `dispatchWahaEvent` com a linha já relida DEPOIS do
+  //     UPDATE. Se passar a chamar, o carimbo para de andar nesse caminho — que
+  //     é o certo: a transição já foi carimbada pelo evento que a trouxe.
+  const mudouDeStatus = session.status == null || status !== session.status;
+  const update: Record<string, unknown> = mudouDeStatus
+    ? { status, last_status_change_at: now }
+    : { status };
   if (status === "WORKING" && !session.is_warmup_complete) {
     if (!session.warmup_started_at) {
       // O escritor que a spec 03 descreveu e nunca foi implementado (#2432): a
@@ -2602,11 +2706,26 @@ export async function dispatchWahaEvent(
   const payload: WahaPayload = envelope.payload ?? {};
 
   if (eventType === "message" || eventType === "message.any") {
-    if (payload.fromMe) {
-      await handleOutboundFromUserPhone(admin, session, payload, requestId);
-    } else {
-      await handleInbound(admin, session, payload, requestId);
-    }
+    // ── A FILA DA CONVERSA (#5219) ──────────────────────────────────────────
+    //
+    // A rajada do mesmo chat chega como N requisições concorrentes e cada uma
+    // abria a sua transação na mesma linha do banco: quem ficava atrás estourava
+    // o `lock_timeout` de 4 s (`55P03`), a rota devolvia 503 e o WAHA reentregava
+    // — realimentando a fila. Aqui a segunda entrega da mesma conversa espera a
+    // primeira ACABAR dentro do processo, sem abrir transação; o banco vê um
+    // escritor só por conversa. Ver `lib/waha/fila-da-conversa.ts`.
+    //
+    // A chave é o chat do OUTRO lado: `from` no inbound, `to` no eco do envio —
+    // os dois disputam a mesma linha, então caem na mesma fila.
+    const chatDaConversa = payload.fromMe ? payload.to : payload.from;
+    const vez = naFilaDaConversa(chaveDaConversa(session, chatDaConversa), async () => {
+      if (payload.fromMe) {
+        await handleOutboundFromUserPhone(admin, session, payload, requestId);
+      } else {
+        await handleInbound(admin, session, payload, requestId);
+      }
+    });
+    await vez;
   } else if (eventType === "message.ack") {
     await handleAck(admin, session, payload);
   } else if (eventType === "message.edited") {

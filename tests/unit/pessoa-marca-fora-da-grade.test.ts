@@ -181,10 +181,14 @@ function bancoEmMemoria(tabelas: Record<string, Linha[]>, olhar: Olhar = "tudo")
         Object.assign(linha, args.p_patch as Linha, { revision: Number(linha.revision) + 1 });
         return { data: { ...linha }, error: null };
       }
-      // A OPÇÃO da agenda dos colegas (issue #978): o dublê responde o PADRÃO,
-      // ligada — este arquivo não é sobre o recorte dela, e o handler só a
-      // consulta quando o compromisso resolvido não é de quem pede.
-      if (fn === "fn_colegas_podem_mexer_na_agenda") return { data: true, error: null };
+      // A REGRA da agenda dos colegas (issues #978/#5304): o dublê responde o
+      // PADRÃO, `todos` — este arquivo não é sobre o recorte dela, e o handler
+      // só a consulta quando o compromisso resolvido não é de quem pede. A RPC
+      // mudou de nome no #5304 (`fn_regra_dos_colegas_na_agenda` devolve
+      // {modo,setores,setor}); responder o nome antigo fazia o handler estourar
+      // o dublê em vez de chegar ao 422 que este arquivo mede.
+      if (fn === "fn_regra_dos_colegas_na_agenda")
+        return { data: { modo: "todos", setores: [], setor: null }, error: null };
       // O gatilho de automação da Agenda sai por aqui (issue #877). Este arquivo
       // não é sobre ele — quem o vigia é `agenda-gatilho-leva-o-tipo-real`.
       if (fn === "emit_event") return { data: null, error: null };

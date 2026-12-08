@@ -110,6 +110,8 @@ export const identidadeDoPedidoSchema = z.object({
 export const consentimentoSchema = pedidoDeAutorizacaoSchema.extend({
   organization_id: z.string().uuid(),
   acesso: z.enum(["leitura", "leitura_e_escrita"]),
+  /** A caixa à parte de "Ler e alterar" (#5313): gravar a ficha direto e comandar o atendimento. */
+  escrita_direta: z.boolean().default(false),
   decisao: z.enum(["permitir", "negar"]),
 });
 export type Consentimento = z.infer<typeof consentimentoSchema>;

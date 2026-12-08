@@ -13,31 +13,13 @@ import type { Logger } from '../obs/logger';
 import type { Queryable } from '../queue/queue';
 import { SPINNING_DEFAULTS, type SpinningKnobs } from './defaults';
 import { hashNormalized, normalizeCopy, type RecentCopy } from './engine';
+import { parseSpinningKnobs } from './knobs';
 
 /**
- * Valida o shape do jsonb de knobs (defesa em profundidade com o CHECK da 0011:
- * cobre linha legada / escritor externo). Não-objeto → null (o load usa defaults +
- * warn). Objeto → merge por campo sobre os defaults: campo ausente/errado usa o
- * default conservador silenciosamente (o CHECK só garante "é objeto"; campo a
- * campo é aqui). Regex inválido em allowlistPatterns é tratado no engine (não isenta).
+ * Valida o shape do jsonb de knobs — a regra (e o merge campo a campo sobre os
+ * defaults) mora em `./knobs`, porque a tela de Conexões lê o MESMO objeto. Ver
+ * lá a explicação de por que campo ausente/errado cai no default conservador.
  */
-function parseSpinningKnobs(value: unknown): SpinningKnobs | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const o = value as Record<string, unknown>;
-  const num = (v: unknown, fallback: number): number =>
-    typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-  const patterns =
-    Array.isArray(o.allowlistPatterns) && o.allowlistPatterns.every((p) => typeof p === 'string')
-      ? (o.allowlistPatterns as string[])
-      : SPINNING_DEFAULTS.allowlistPatterns;
-  return {
-    windowSize: num(o.windowSize, SPINNING_DEFAULTS.windowSize),
-    similarityThreshold: num(o.similarityThreshold, SPINNING_DEFAULTS.similarityThreshold),
-    repetitionThreshold: num(o.repetitionThreshold, SPINNING_DEFAULTS.repetitionThreshold),
-    allowlistMaxLength: num(o.allowlistMaxLength, SPINNING_DEFAULTS.allowlistMaxLength),
-    allowlistPatterns: patterns,
-  };
-}
 
 /** Knobs efetivos do número: `channel_knobs.spinning_knobs` sobre os defaults. */
 export async function loadSpinningKnobs(

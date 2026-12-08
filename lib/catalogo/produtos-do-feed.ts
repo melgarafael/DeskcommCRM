@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProdutoDoCatalogo } from "@/lib/catalogo/feed";
 import { TAMANHO_DA_PAGINA } from "@/lib/supabase/pagina";
 
-const COLUNAS = "id,id_externo,nome,descricao,preco_cents,fotos,quantidade,ativo";
+const COLUNAS = "id,id_externo,nome,descricao,preco_cents,fotos,quantidade,controla_estoque,ativo";
 
 type LeituraDoFeed =
   | { ok: true; produtos: ProdutoDoCatalogo[] }

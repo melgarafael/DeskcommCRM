@@ -95,6 +95,13 @@ type Caso = {
   linhas: Tabelas;
   /** RPC → payload por organização (a função dublada devolve o da `p_org`). */
   rpc?: Record<string, Record<string, unknown>>;
+  /**
+   * RPCs que a rota chama SÓ quando há o que enriquecer (ou só com service role)
+   * — declaradas aqui, elas podem ou não acontecer em cada cenário. Sem esta
+   * lista, um cenário sem atendente derrubaria o contrato por ausência, e o
+   * contrato deve vigiar a chamada, não a sua condição de existir.
+   */
+  rpcOpcionais?: string[];
   papel: Papel;
   /** o papel exigido do TOKEN (`tokenRole` da rota), quando maior que o da sessão */
   papelDoToken?: Papel;
@@ -152,6 +159,14 @@ const RPC_ATENDENTES: Record<string, unknown> = {
       },
     ],
   },
+};
+
+// `fn_nomes_dos_membros` entrou na rota em #4326 (nome e e-mail da equipe numa
+// consulta só, sem um GET ao GoTrue por pessoa). A rota a chama DEPOIS de
+// `fn_attendant_metrics` — a ordem daqui é a ordem que o teste exige.
+const RPC_NOMES_DOS_MEMBROS: Record<string, unknown> = {
+  [ORG_A]: [{ user_id: ATENDENTE_A, nome: "Atendente-de-A", email: "atendente-a@exemplo.test" }],
+  [ORG_B]: [{ user_id: ATENDENTE_B, nome: "Atendente-de-B", email: "atendente-b@exemplo.test" }],
 };
 
 function perda(id: string, org: string, motivo: string, etapa: string, funil: string): Linha {
@@ -269,7 +284,11 @@ const CASOS: Caso[] = [
     caminho: `/api/v1/metrics/attendants?${JANELA}`,
     executar: async (req) => (await import("@/app/api/v1/metrics/attendants/route")).GET(req),
     linhas: {},
-    rpc: { fn_attendant_metrics: RPC_ATENDENTES },
+    rpc: {
+      fn_attendant_metrics: RPC_ATENDENTES,
+      fn_nomes_dos_membros: RPC_NOMES_DOS_MEMBROS,
+    },
+    rpcOpcionais: ["fn_nomes_dos_membros"],
     papel: "agent",
     papelDoToken: "manager",
     escopo: "mcp:read",
@@ -525,7 +544,14 @@ for (const c of CASOS) {
     expect(rpcsForaDaOrganizacao(f.rpcs, org)).toEqual([]);
     expect(arquivosForaDaOrganizacao(f.uploads, org)).toEqual([]);
     // A RPC foi chamada, com a organização NOMEADA (ausência não passa).
-    expect(f.rpcs.map((r) => r.nome)).toEqual(nomesDeRpc);
+    // As opcionais (enriquecimento sem saída obrigatória) podem faltar no
+    // cenário, mas nunca aparecer sem estar declaradas.
+    const chamadas = f.rpcs.map((r) => r.nome);
+    const opcionais = c.rpcOpcionais ?? [];
+    expect(chamadas.filter((n) => !opcionais.includes(n))).toEqual(
+      nomesDeRpc.filter((n) => !opcionais.includes(n)),
+    );
+    for (const n of chamadas) expect(nomesDeRpc, `RPC não declarada: ${n}`).toContain(n);
     for (const r of f.rpcs) expect(r.args.p_org).toBe(org);
     // Controle de vacuidade: a rota consultou mesmo alguma coisa.
     expect(f.cadeias.length + f.rpcs.length).toBeGreaterThan(0);

@@ -171,7 +171,7 @@ export type ActionItem =
       config: {
         titulo: string;
         vence_em_dias: number;
-        atribuir_a: "dono_do_lead" | { usuario_id: string };
+        atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
         prioridade: string;
       };
     }
@@ -191,7 +191,10 @@ export type ActionItem =
   // #3881 — a conversa vai para um SETOR. Mesmos campos do schema da API: o
   // setor escolhido e a caixa (desligada por padrão) que autoriza a regra a
   // reclassificar o que uma pessoa classificou à mão.
-  | { type: "define_sector"; config: { sector_id: string; sobrescrever_setor_manual?: boolean } };
+  | { type: "define_sector"; config: { sector_id: string; sobrescrever_setor_manual?: boolean } }
+  // #5619 — arquiva a CONVERSA do contato. Config vazia de propósito: o alvo é
+  // a conversa do próprio evento, e o card do funil não é tocado.
+  | { type: "archive_conversation"; config: Record<string, never> };
 
 export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
   switch (type) {
@@ -248,6 +251,8 @@ export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
     // disparo (`sector_id_ausente`) em vez de gravar qualquer coisa.
     case "define_sector":
       return { type, config: { sector_id: "" } };
+    case "archive_conversation":
+      return { type, config: {} };
   }
 }
 
@@ -1338,13 +1343,12 @@ function CreateTaskForm({
 }: FormProps<{
   titulo: string;
   vence_em_dias: number;
-  atribuir_a: "dono_do_lead" | { usuario_id: string };
+  atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
   prioridade: string;
 }>) {
   const t = useT();
   const { data: members } = useAssignableMembers(true);
-  const atribuido =
-    typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : "dono_do_lead";
+  const atribuido = typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : config.atribuir_a;
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
@@ -1384,7 +1388,10 @@ function CreateTaskForm({
         <Select
           value={atribuido}
           onValueChange={(v) =>
-            onChange({ ...config, atribuir_a: v === "dono_do_lead" ? "dono_do_lead" : { usuario_id: v } })
+            onChange({
+              ...config,
+              atribuir_a: v === "dono_do_lead" || v === "dono_da_carteira" ? v : { usuario_id: v },
+            })
           }
         >
           <SelectTrigger>
@@ -1392,6 +1399,7 @@ function CreateTaskForm({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="dono_do_lead">{t("Dono do negócio")}</SelectItem>
+            <SelectItem value="dono_da_carteira">{t("Dono da carteira do contato")}</SelectItem>
             {(members ?? []).map((m) => (
               <SelectItem key={m.user_id} value={m.user_id}>
                 {rotuloDoMembro(m, t)}
@@ -1774,6 +1782,28 @@ function NotifyTeamForm() {
 }
 
 /**
+ * `archive_conversation` (#5619) — o formulário que NÃO tem campo.
+ *
+ * A ação não escolhe destino, motivo nem texto: ela arquiva a conversa do
+ * contato do evento, pelo mesmo caminho do botão Arquivar. O texto existe para
+ * dizer o que muda (a conversa sai da Fila e de Todas) e o que NÃO muda (o
+ * card do funil), que foi o cuidado pedido na proposta original.
+ */
+function ArchiveConversationForm() {
+  const t = useT();
+  return (
+    <div className="space-y-1">
+      <Label>{t("Arquivar a conversa do cliente")}</Label>
+      <p className="text-xs text-muted-foreground">
+        {t(
+          "A conversa do contato vai para Arquivadas e sai da Fila e de Todas. A etapa do negócio não muda. Se o cliente escrever de novo, a conversa volta.",
+        )}
+      </p>
+    </div>
+  );
+}
+
+/**
  * `define_sector` (#3881) — a regra classifica a conversa num SETOR.
  *
  * A lista vem de `/api/v1/attendants/sectors` (o mesmo leitor da aba Equipe:
@@ -1946,5 +1976,7 @@ export function ActionConfigForm({
           onChange={(config) => onChange({ type: action.type, config })}
         />
       );
+    case "archive_conversation":
+      return <ArchiveConversationForm />;
   }
 }

@@ -26,6 +26,19 @@ import { ChannelAiAccess } from "./ChannelAiAccess";
 import { FunilDeEntradaDoNumero } from "./FunilDeEntradaDoNumero";
 import { RenomearConexao } from "./RenomearConexao";
 
+type Webhook = {
+  status:
+    | "alinhado"
+    | "webhook_desalinhado"
+    | "webhook_sem_assinatura"
+    | "webhook_desligado"
+    | "webhook_nao_verificado";
+  motivo:
+    "origem_diferente" | "assinatura_ausente" | "assinatura_desligada" | "leitura_falhou" | null;
+  origem_registrada: string | null;
+  origem_atual: string;
+  pode_ressincronizar: boolean;
+};
 type Account = {
   id: string;
   platform: string;
@@ -35,6 +48,13 @@ type Account = {
   channel: {
     id: string;
     status: string;
+    /**
+     * O status que o cartão MOSTRA. `status` continua sendo a coluna do banco
+     * (é ela que deixa o envio sair); quando a assinatura do webhook está no
+     * domínio antigo, este campo diz `WEBHOOK_DESALINHADO` (#2863).
+     */
+    status_efetivo?: string;
+    webhook?: Webhook | null;
     display_name: string | null;
     metadata?: Record<string, unknown> | null;
   } | null;
@@ -47,6 +67,41 @@ type Account = {
 function nomeInterno(account: Account): string | null {
   const rotulo = account.channel?.display_name;
   return rotulo && rotulo !== `${account.platform} · ${account.username}` ? rotulo : null;
+}
+/**
+ * O que o cartão mostra no lugar de "Recebimento configurado" quando a
+ * assinatura do webhook não aponta para o endereço atual (#2863).
+ *
+ * Cada ramo é literal de propósito: a chave do dicionário existe escrita no
+ * código, e a cerca de i18n a cobra em espanhol. O `motivo` que vem da rota é
+ * valor de wire — quem escolhe a frase é este componente.
+ */
+function AvisoDoWebhook({ webhook }: { webhook: Webhook }) {
+  const t = useT();
+  if (webhook.status === "alinhado") return null;
+  const frase =
+    webhook.status === "webhook_desalinhado"
+      ? t(
+          "O webhook deste canal está registrado em {registrado} e a instalação agora responde em {atual}. As mensagens novas não chegam até a assinatura ser atualizada.",
+        )
+          .replace("{registrado}", webhook.origem_registrada ?? "")
+          .replace("{atual}", webhook.origem_atual)
+      : webhook.status === "webhook_sem_assinatura"
+        ? t(
+            "Não existe assinatura de webhook no provedor para este canal, então as mensagens novas não chegam. Não é possível ressincronizar pela tela: refaça a conexão do canal.",
+          )
+        : webhook.status === "webhook_desligado"
+          ? t(
+              "O provedor desativou o webhook deste canal. As mensagens novas não chegam até a assinatura ser reativada no painel do provedor.",
+            )
+          : t(
+              "Não foi possível verificar o endereço do webhook deste canal agora. Confira novamente em instantes.",
+            );
+  return (
+    <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">
+      {frase}
+    </p>
+  );
 }
 
 type Orphaned = {
@@ -322,7 +377,7 @@ export function RedesSociaisClient() {
             {state.accounts.map((account) => (
               <Card key={account.id} className="flex flex-col gap-3 p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                       {state.networks.find((n) => n.id === account.platform)?.label ??
                         account.platform}
@@ -332,12 +387,26 @@ export function RedesSociaisClient() {
                       <p className="text-xs text-muted-foreground">{account.username}</p>
                     )}
                   </div>
-                  <Badge variant={account.active ? "secondary" : "outline"}>
-                    {account.active ? t("Vinculada") : t("Reconectar")}
-                  </Badge>
-                  {account.channel && canalDesativado(account.channel.metadata) && (
-                    <Badge variant="neutral">{t("Pausado")}</Badge>
-                  )}
+                  {/* Os selos quebram linha: com o de webhook, a 375 px a linha alargava o cartão. */}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Badge variant={account.active ? "secondary" : "outline"}>
+                      {account.active ? t("Vinculada") : t("Reconectar")}
+                    </Badge>
+                    {account.channel && canalDesativado(account.channel.metadata) && (
+                      <Badge variant="neutral">{t("Pausado")}</Badge>
+                    )}
+                    {account.channel?.webhook && account.channel.webhook.status !== "alinhado" && (
+                      <Badge variant="destructive">
+                        {account.channel.webhook.status === "webhook_desalinhado"
+                          ? t("Webhook desalinhado")
+                          : account.channel.webhook.status === "webhook_sem_assinatura"
+                            ? t("Webhook sem assinatura")
+                            : account.channel.webhook.status === "webhook_desligado"
+                              ? t("Webhook desligado")
+                              : t("Webhook não verificado")}
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {account.channel && (
@@ -383,8 +452,17 @@ export function RedesSociaisClient() {
                   )}
                   {account.channel && (
                     <Button
-                      variant="outline"
-                      disabled={!!busy}
+                      variant={
+                        account.channel.webhook?.status === "webhook_desalinhado"
+                          ? "default"
+                          : "outline"
+                      }
+                      disabled={
+                        !!busy ||
+                        (account.channel.webhook != null &&
+                          account.channel.webhook.status !== "alinhado" &&
+                          !account.channel.webhook.pode_ressincronizar)
+                      }
                       onClick={() =>
                         void perform(account.id, { action: "resync", account_id: account.id })
                       }
@@ -416,13 +494,19 @@ export function RedesSociaisClient() {
                 )}
                 {account.channel ? (
                   <>
-                    <p className="text-sm">
-                      {account.channel.status === "WORKING"
-                        ? t("Recebimento configurado. Novas mensagens entram na caixa de entrada.")
-                        : t(
-                            "O recebimento precisa de atenção. Confira a conexão antes de atender.",
-                          )}
-                    </p>
+                    {account.channel.webhook && account.channel.webhook.status !== "alinhado" ? (
+                      <AvisoDoWebhook webhook={account.channel.webhook} />
+                    ) : (
+                      <p className="text-sm">
+                        {account.channel.status === "WORKING"
+                          ? t(
+                              "Recebimento configurado. Novas mensagens entram na caixa de entrada.",
+                            )
+                          : t(
+                              "O recebimento precisa de atenção. Confira a conexão antes de atender.",
+                            )}
+                      </p>
+                    )}
                     <ChannelAiAccess channelId={account.channel.id} phoneTesting={false} socialTesting={account.inbox_supported} />
                     {account.inbox_supported && <FunilDeEntradaDoNumero channelId={account.channel.id} />}
                   </>

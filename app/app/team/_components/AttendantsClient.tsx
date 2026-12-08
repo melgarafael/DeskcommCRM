@@ -220,7 +220,7 @@ function StatusBadge({ attendant, now }: { attendant: Attendant; now: Date }) {
   const t = useT();
   const a = attendant.availability;
   const ligado = !!a?.is_available;
-  if (estaDePlantao({ isAvailable: ligado, schedule: a?.schedule }, now)) {
+  if (estaDePlantao({ isAvailable: ligado, schedule: a?.schedule, onlineAnyTime: a?.online_any_time === true }, now)) {
     return <Badge variant="default">{t("De plantão")}</Badge>;
   }
   if (ligado) {
@@ -594,7 +594,7 @@ export function RoutingCard({ canManage }: { canManage: boolean }) {
               <SelectContent>
                 {ROUTING_MODES.map((m) => (
                   <SelectItem key={m} value={m}>
-                    {MODE_LABELS[m]}
+                    {t(MODE_LABELS[m])}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -613,7 +613,7 @@ export function RoutingCard({ canManage }: { canManage: boolean }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="backoff">Backoff (s)</Label>
+            <Label htmlFor="backoff">{t("Espera entre tentativas (segundos)")}</Label>
             <Input
               id="backoff"
               type="number"
@@ -838,6 +838,9 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                       data-rotulo={t("Horário")}
                       className={`text-sm text-muted-foreground max-md:flex max-md:basis-full max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
                     >
+                      {/* Coluna própria para o resumo+editar e a chave: no celular a célula é
+                          uma linha flex, e a chave ao lado espremia o "Editar horário" abaixo de 44 px. */}
+                      <div className="flex min-w-0 flex-col">
                       <div className="flex items-center gap-2">
                         <span>
                           {summarizeSchedule(windows, t)}
@@ -868,6 +871,23 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                             <span className="ml-1 hidden lg:inline">{t("Editar")}</span>
                           </Button>
                         ) : null}
+                      </div>
+                      {/* A29 parte 2: a jornada acima serve à Agenda (visitas). Esta chave diz se
+                          o roteamento (rodízio e passagem da IA) a ignora para esta pessoa. */}
+                      {canManage ? (
+                        <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+                          <Switch
+                            checked={a.availability?.online_any_time === true}
+                            aria-label={`Recebe conversa a qualquer hora: ${a.name}`}
+                            onCheckedChange={(v) =>
+                              patch.mutate({ userId: a.userId, patch: { online_any_time: v } })
+                            }
+                          />
+                          {t("A qualquer hora")}
+                        </label>
+                      ) : a.availability?.online_any_time === true ? (
+                        <span className="mt-1 block text-xs">{t("A qualquer hora")}</span>
+                      ) : null}
                       </div>
                     </TableCell>
                     {canManage ? (

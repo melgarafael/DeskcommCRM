@@ -12,11 +12,11 @@
  * cron que poderia olhar (`attendant-heartbeat`) foi removido.
  *
  * Resultado: a conversa reenfileirada por `requeued_no_eligible` só é tentada
- * de novo no backoff (`decide.ts`: `backoff_seconds` nas primeiras tentativas,
- * depois `max(900, backoff_seconds)`). Quando a fila ABRE, não há evento novo —
- * ele é justamente a abertura. O atendente entra de plantão, a fila está com
- * gente disponível, e a conversa espera até 15 minutos (ou 1 hora) pela
- * próxima tentativa.
+ * de novo no backoff (`decide.ts`: `backoff_seconds` da config, enquanto houver
+ * tentativa autorizada por `max_retries`). Quando a fila ABRE, não há evento
+ * novo — ele é justamente a abertura. O atendente entra de plantão, a fila está
+ * com gente disponível, e a conversa espera o backoff inteiro pela próxima
+ * tentativa — que, se for a última, fecha o pedido sem ninguém a ter visto.
  *
  * ─── O desenho ──────────────────────────────────────────────────────────────
  *

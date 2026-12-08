@@ -474,6 +474,16 @@ export const importarPlanilhaCamposSchema = z
   .strict()
   .transform((c) => ({ ...c, gerar_previa: c.avaliar_site && c.gerar_previa }));
 export type ImportarPlanilhaCampos = z.output<typeof importarPlanilhaCamposSchema>;
+/**
+ * Os campos de TEXTO do formulário multipart de "adicionar empresas" a uma
+ * campanha EXISTENTE (#4359, item 2). Estrito e mínimo: a campanha de destino é
+ * o único campo, e `organization_id` no corpo é 422 — a organização vem da
+ * sessão. Nome, nicho e origem continuam os da campanha, que não é reconfigurada.
+ */
+export const adicionarEmpresasCamposSchema = z
+  .object({ campanha_id: z.string().uuid() })
+  .strict();
+export type AdicionarEmpresasCampos = z.infer<typeof adicionarEmpresasCamposSchema>;
 /** Motivo gravado quando o operador desmarca uma empresa na preparação da campanha. */
 export const RAZAO_NAO_SELECIONADA = "Não selecionada pelo operador.";
 /**

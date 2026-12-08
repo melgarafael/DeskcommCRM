@@ -29,9 +29,11 @@ export interface EventoPublicado {
   isCancelled?: boolean;
   start?: { dateTime?: string; timeZone?: string };
   end?: { dateTime?: string; timeZone?: string };
+  /** Só vem quando o evento é uma reunião do Teams. */
+  onlineMeeting?: { joinUrl?: string | null } | null;
 }
 
-const CAMPOS_DO_PUBLICADO = "id,iCalUId,start,end,isCancelled";
+const CAMPOS_DO_PUBLICADO = "id,iCalUId,start,end,isCancelled,onlineMeeting";
 
 export interface EventoDaJanela extends EventoPublicado {
   /** A chave que mandamos na criação. */
