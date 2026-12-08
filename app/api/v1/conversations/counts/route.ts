@@ -378,7 +378,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     // "Arquivadas" crescem com o histórico inteiro, e esta rota roda a cada 30 s,
     // em toda tela, para toda pessoa logada.
     //
-    // Agora: UMA chamada a `fn_inbox_contagens` (migration 9670) devolve os seis
+    // Agora: UMA chamada a `fn_inbox_contagens` (migration 9672) devolve os seis
     // números, o pessoal e o mapa por fila. Os filtros viajam como PARÂMETRO —
     // contatos pessoais, canais desativados, pré-filtro do comando, listas de
     // status —, então as réguas continuam no TypeScript e o número sai igual por

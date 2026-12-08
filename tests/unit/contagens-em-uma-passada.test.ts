@@ -6,7 +6,7 @@
  * A rota `GET /api/v1/conversations/counts` fazia SEIS leituras de
  * `conversations` por requisição (fila, automático, minhas, todas, fechadas,
  * arquivadas), cada uma varrendo o conjunto que casava — e a rota roda a cada 30
- * s, em toda tela, para toda pessoa logada. Depois da migration 9670 ela faz UMA
+ * s, em toda tela, para toda pessoa logada. Depois da migration 9672 ela faz UMA
  * chamada a `fn_inbox_contagens` e mais nenhuma leitura de `conversations`.
  *
  * ─── O que ele NÃO mede ──────────────────────────────────────────────────────
