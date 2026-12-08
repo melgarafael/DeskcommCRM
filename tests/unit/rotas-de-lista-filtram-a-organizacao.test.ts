@@ -40,7 +40,7 @@ import { relativoEmBarraNormal } from "./helpers/caminho";
  *   rotas do repo escrevem o nome literal, e um leitor de variável adivinharia.
  *
  * ─── Como o filtro é reconhecido (as formas legítimas) ──────────────────────
- * 1. NA CADEIA — `.eq|.in|.is|.neq|.match|.contains|.filter|.or("organization_id"…)`,
+ * 1. NA CADEIA — `.eq|.in|.is|.match|.contains|.filter|.or("organization_id"…)`,
  *    inclusive aninhado em `.or(\`and(organization_id.eq.${org},…)\`)`.
  *    `.is("organization_id", null)` conta: é a linha de PLATAFORMA pedida de
  *    propósito, não um esquecimento.
@@ -122,7 +122,10 @@ const FORA_DO_ALCANCE: ReadonlyArray<{ prefixo: string; motivo: string }> = [
 ];
 
 /** `.eq("organization_id", …)` e irmãos — o FILTRO, nunca a substring. */
-const FILTRO_DE_ORG = /\.(?:eq|in|is|neq|match|contains|filter|or)\(\s*[`"']organization_id/;
+/**
+ * `.neq` fica de fora: "todas as organizações menos esta" é o oposto de escopar.
+ */
+const FILTRO_DE_ORG = /\.(?:eq|in|is|match|contains|filter|or)\(\s*[`"']organization_id/;
 
 /**
  * Helpers que JÁ escrevem o `organization_id` na consulta que devolvem.
@@ -270,12 +273,18 @@ function variavelDaCadeia(fonte: string, inicio: number): string | null {
  * É a forma dos dossiês — o id primeiro, a organização logo abaixo — e não é
  * desculpa: o `.eq` adiado entra na consulta antes do `await`, e é ele que a
  * rota do token (cliente admin, sem RLS) usa para não atravessar inquilino.
+ *
+ * O trecho lido é o COMANDO da atribuição, até o fim da cadeia — nunca uma
+ * janela de caracteres. Uma janela fixa atravessava para a consulta seguinte:
+ * `if (status) q = q.eq("status", status);` seguido de outra consulta com
+ * filtro de organização contava o filtro da vizinha, e a rota passava verde.
  */
 function filtroAdiado(fonte: string, variavel: string | null): boolean {
   if (!variavel) return false;
   const alvo = new RegExp(`\\b${variavel}\\s*=\\s*${variavel}\\s*\\.\\w+\\(`, "g");
   for (const m of fonte.matchAll(alvo)) {
-    const trecho = fonte.slice(m.index ?? 0, (m.index ?? 0) + 400);
+    const inicio = m.index ?? 0;
+    const trecho = fonte.slice(inicio, fimDaCadeia(fonte, inicio));
     if (FILTRO_DE_ORG.test(trecho) || PADRAO_DE_HELPER.test(trecho)) return true;
   }
   return false;
@@ -475,6 +484,9 @@ describe("rotas de lista falam da organização que estão mostrando", () => {
     expect(FILTRO_DE_ORG.test('.from("sales").select("*").or("organization_id.eq." + org)')).toBe(
       true,
     );
+    expect(FILTRO_DE_ORG.test('.from("sales").select("*").neq("organization_id", org)')).toBe(
+      false,
+    );
     expect(PADRAO_DE_HELPER.test(".or(filtroDaPagina(orgId, leadId, contactId))")).toBe(true);
 
     // E a forma ADIADA, no construtor — a dos dossiês.
@@ -485,6 +497,13 @@ describe("rotas de lista falam da organização que estão mostrando", () => {
     expect(
       filtroAdiado('let leadQuery = supabase.from("crm_leads").select("id");', "leadQuery"),
     ).toBe(false);
+    // O filtro de OUTRA consulta logo abaixo não conta para esta: o trecho
+    // termina no fim do comando, não numa janela de caracteres.
+    const vizinha =
+      'let q = supabase.from("sales").select("*");\n' +
+      'if (status) q = q.eq("status", status);\n' +
+      'const { data: outras } = await supabase.from("contacts").select("id").eq("organization_id", org);';
+    expect(filtroAdiado(vizinha, "q")).toBe(false);
 
     // `company_id` NÃO é a chave do inquilino (é a empresa/telefone da
     // recepção): aceitá-lo abriria a porta que a cerca fecha.
