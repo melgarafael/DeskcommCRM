@@ -7583,6 +7583,7 @@
   "A equipe": "The team",
   "Os agentes": "The agents",
   "Quem fez": "Who did it",
+  "ID de quem fez": "Actor (user ID)",
   "O que foi feito": "What was done",
   "Linha do tempo da operação": "Operation timeline",
   "A lista mostra só os mais recentes.": "The list shows only the most recent ones.",

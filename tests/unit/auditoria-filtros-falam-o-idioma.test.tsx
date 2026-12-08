@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuditFiltersAdmin } from "@/components/admin/audit/AuditFiltersAdmin";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
-function montar(locale: "pt-BR" | "es") {
+function montar(locale: "pt-BR" | "es" | "en") {
   render(
     <IdiomaProvider locale={locale}>
       <AuditFiltersAdmin filters={{}} onChange={vi.fn()} tenants={[]} />
@@ -33,5 +33,13 @@ describe("filtros da auditoria no painel da plataforma", () => {
     expect(screen.getByRole("button", { name: "Tenants" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
     expect(screen.queryByPlaceholderText("Actor (user ID)")).toBeNull();
+  });
+
+  it("mantém Actions e Actor (user ID) em inglês", () => {
+    montar("en");
+
+    expect(screen.getByRole("button", { name: "Actions" })).toBeTruthy();
+    expect(screen.getByPlaceholderText("Actor (user ID)")).toBeTruthy();
+    expect(screen.queryByPlaceholderText("ID de quem fez")).toBeNull();
   });
 });
