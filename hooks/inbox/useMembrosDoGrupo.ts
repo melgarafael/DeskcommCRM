@@ -17,7 +17,12 @@ import type { MembroDoGrupoNaTela } from "@/lib/grupos/mencao-no-compositor";
  */
 export function useMembrosDoGrupo(conversationId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["conversations", conversationId, "group-members"],
+    // Fora do prefixo ["conversations"]: debaixo dele só moram as LISTAS
+    // paginadas, e o realtime (`atualizacao-da-lista.ts`) e a recarga
+    // (`recargaDasConversas.ts`) varrem o prefixo lendo `.pages`. Um array aqui
+    // derrubava a mesclagem a cada UPDATE de conversa, e todo envio refazia a
+    // ida ao WhatsApp pela invalidação do prefixo.
+    queryKey: ["group-members", conversationId],
     queryFn: async () =>
       (await apiClient.get<{ data: MembroDoGrupoNaTela[] }>(`/api/v1/conversations/${conversationId}/group-members`))
         .data,
