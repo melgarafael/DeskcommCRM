@@ -215,7 +215,7 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
     }
   });
 
-  it("apaga exatamente as dez raízes declaradas — nem tabela a mais, nem a menos", async () => {
+  it("apaga exatamente as onze raízes declaradas — nem tabela a mais, nem a menos", async () => {
     await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(delecoes.map((d) => d.tabela)).toEqual([
       "messages",
@@ -223,6 +223,7 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
       "calendar_appointments",
       "orders",
       "crm_proposals",
+      "crm_tasks",
       "crm_leads",
       "contacts",
       // A22 (#4887): o módulo Empresas e pessoas entra no reset.

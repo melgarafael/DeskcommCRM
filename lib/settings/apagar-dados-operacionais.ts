@@ -57,6 +57,9 @@ export type TabelaOperacional =
   // SEMPRE num reset "total" da organização, e o PDF dela continuaria
   // ocupando o bucket sem nenhuma linha apontando pra ele.
   | "crm_proposals"
+  // A tarefa liga ao contato e ao negócio com SET NULL (não CASCADE). Sem raiz
+  // própria, o reset apagava os dois e a tarefa ficava órfã na organização.
+  | "crm_tasks"
   | "crm_leads"
   | "contacts"
   // A22 (issue #4887): o módulo "Empresas e pessoas" nasceu depois do reset, e a
@@ -75,6 +78,7 @@ export const RAIZES_DO_APAGAMENTO: readonly Raiz[] = [
   { tabela: "calendar_appointments", porque: "FK RESTRICT para contacts" },
   { tabela: "orders", porque: "FK SET NULL para contacts; ninguém a referencia" },
   { tabela: "crm_proposals", porque: "FK SET NULL para contacts e crm_leads (D10) — raiz própria" },
+  { tabela: "crm_tasks", porque: "FK SET NULL para contacts e crm_leads: sem raiz própria a tarefa sobrevive órfã" },
   { tabela: "crm_leads", porque: "FK SET NULL para contacts" },
   { tabela: "contacts", porque: "a raiz do grafo do atendimento — vem depois de quem o referencia" },
   // A22. Nenhuma FK RESTRICT aponta para as três abaixo (medido no baseline:
@@ -105,6 +109,7 @@ function contagensZeradas(): ContagensApagadas {
     calendar_appointments: 0,
     orders: 0,
     crm_proposals: 0,
+    crm_tasks: 0,
     crm_leads: 0,
     contacts: 0,
     import_batches: 0,

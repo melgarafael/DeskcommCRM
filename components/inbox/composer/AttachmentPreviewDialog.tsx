@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { FileText, X } from "@/lib/ui/icons";
 import { formatBytes } from "@/components/inbox/media/media-utils";
 import { anexoLevaLegenda } from "@/components/inbox/media/legenda-do-anexo";
+import { mimeParaUpload } from "@/lib/messaging/media/upload-validation";
 
 export interface AttachmentPreviewHandle {
   lerLegenda: () => string;
@@ -83,10 +84,14 @@ export function AttachmentPreviewDialog({
   // ordem da fila casada com a ordem de envio.
   const itens = useMemo(
     () =>
-      files.map((file) => ({
-        file,
-        url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null,
-      })),
+      files.map((file) => {
+        const mime = mimeParaUpload(file.type, file.name);
+        return {
+          file,
+          mime,
+          url: /^(image|video)\//.test(mime) ? URL.createObjectURL(file) : null,
+        };
+      }),
     [files],
   );
   useEffect(
@@ -99,8 +104,8 @@ export function AttachmentPreviewDialog({
   const capa = itens.at(0);
   if (!capa || suspenso) return null;
   const demais = itens.slice(1);
-  const isImage = capa.file.type.startsWith("image/");
-  const isVideo = capa.file.type.startsWith("video/");
+  const isImage = capa.mime.startsWith("image/");
+  const isVideo = capa.mime.startsWith("video/");
   /**
    * A fila leva legenda se ALGUM anexo dela leva (#3151). Com fila só de
    * áudio não há campo: o texto que o atendente escrevesse não teria por onde
@@ -159,7 +164,7 @@ export function AttachmentPreviewDialog({
           <ul className="flex flex-wrap gap-2">
             {demais.map((item, i) => (
               <li key={`${item.file.name}-${i}`} className="relative">
-                {item.file.type.startsWith("image/") && item.url ? (
+                {item.mime.startsWith("image/") && item.url ? (
                   <img
                     src={item.url}
                     alt={item.file.name}
