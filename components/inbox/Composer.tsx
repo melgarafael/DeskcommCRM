@@ -934,6 +934,21 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     return Array.from(e.dataTransfer?.types ?? []).includes("Files");
   }
 
+  /** Imagem arrastada de uma página pode ser link, e não um `File`. */
+  function trazLinkDeImagem(e: DragEvent<HTMLElement>): boolean {
+    return Array.from(e.dataTransfer?.types ?? []).includes("text/uri-list");
+  }
+
+  function motivoDaRecusaDoAnexo(): string {
+    if (pendingFiles.length > 0) {
+      return t("Já existe um anexo em aberto. Envie, remova ou cancele antes de escolher outro.");
+    }
+    if (aguardandoAssumir) return t("Assuma a conversa antes de anexar um arquivo.");
+    if (mode === "reply" && janelaFechada) return janelaFechada;
+    if (blockedReason) return blockedReason;
+    return t("Não é possível anexar um arquivo nesta conversa agora.");
+  }
+
   /**
    * O `preventDefault` daqui é o que impede o navegador de ABRIR o arquivo —
    * trocando a conversa por um PDF na mesma aba, sem volta. Ele vale MESMO com
@@ -982,12 +997,21 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
    * mensagem da lista continua sem anexar em conversa nenhuma.
    */
   function onDrop(e: DragEvent<HTMLDivElement>) {
-    if (!trazArquivo(e)) return;
+    if (!trazArquivo(e)) {
+      if (trazLinkDeImagem(e)) {
+        e.preventDefault();
+        toast.warning(t("Esta imagem é um link, não um arquivo. Baixe-a e anexe o arquivo pelo botão +."));
+      }
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     arrasteEmCurso.current = 0;
     setArrastandoArquivo(false);
-    if (!aceitaArquivoArrastado) return;
+    if (!aceitaArquivoArrastado) {
+      toast.warning(motivoDaRecusaDoAnexo());
+      return;
+    }
     escolherArquivos(Array.from(e.dataTransfer?.files ?? []));
   }
 
