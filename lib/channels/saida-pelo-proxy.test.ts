@@ -10,6 +10,7 @@
  * `transporteHttp`, e os dois últimos casos exercitam o transporte de verdade
  * contra servidores locais — inclusive o 407 de credencial recusada.
  */
+import dns, { type LookupAddress } from "node:dns";
 import { createServer, request as httpRequest, type Server } from "node:http";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,17 @@ import {
 } from "@/lib/channels/saida-pelo-proxy";
 import type { ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type * as ModuloDoDns from "node:dns/promises";
+
+/** Dublê do DNS que a conferência de destino consulta (`resolverDestinosPublicos`). */
+const dnsDaConferencia = vi.hoisted(() => vi.fn());
+vi.mock("node:dns/promises", async (original) => {
+  const real = await original<typeof ModuloDoDns>();
+  return { ...real, lookup: dnsDaConferencia, default: { ...real, lookup: dnsDaConferencia } };
+});
+
+/** Os endereços que a conferência aprovou para os proxies locais dos testes. */
+const local: LookupAddress[] = [{ address: "127.0.0.1", family: 4 }];
 
 const proxyHttp: ProxyDeSaida = { scheme: "http", servidor: "203.0.113.9:3128", usuario: null, senha: null };
 
@@ -253,6 +265,26 @@ describe("o teste confere o destino do proxy, como a conexão confere (#4916)", 
     expect(transporte).toHaveBeenCalledTimes(0);
     expect(updates).toHaveLength(0);
   });
+
+  it("o teste de saída conecta no mesmo endereço que a checagem aprovou: o DNS é consultado uma vez", async () => {
+    // 1ª resposta pública, 2ª privada: só a 1ª pode chegar à conexão.
+    dnsDaConferencia
+      .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+      .mockResolvedValueOnce([{ address: "10.0.0.8", family: 4 }]);
+    const recebidos: Array<LookupAddress[] | null | undefined> = [];
+    const transporte: TransporteDeSaida = async (_url, proxy, enderecosDoProxy) => {
+      if (proxy) recebidos.push(enderecosDoProxy);
+      return eco({ ip: proxy ? "203.0.113.9" : "198.51.100.7" });
+    };
+    const { db } = bancoCom("proxy.exemplo.com:3128");
+
+    const resultado = await testarSaidaDoCanal(db, "org", "canal", transporte, "http://eco.invalid/");
+
+    expect(resultado).toMatchObject({ ok: true, ip: "203.0.113.9" });
+    expect(recebidos).toEqual([[{ address: "93.184.216.34", family: 4 }]]);
+    expect(dnsDaConferencia).toHaveBeenCalledTimes(1);
+    expect(dnsDaConferencia).toHaveBeenCalledWith("proxy.exemplo.com", { all: true, verbatim: true });
+  });
 });
 
 describe("transporteHttp: o pedido real por um proxy http (#4916, F3)", () => {
@@ -311,7 +343,7 @@ describe("transporteHttp: o pedido real por um proxy http (#4916, F3)", () => {
       usuario: "numero",
       senha: "segredo",
     };
-    const resposta = await transporteHttp(urlEco, comCredencial);
+    const resposta = await transporteHttp(urlEco, comCredencial, local);
 
     expect(resposta.status).toBe(200);
     expect(resposta.corpo).toContain("198.51.100.7");
@@ -332,9 +364,47 @@ describe("transporteHttp: o pedido real por um proxy http (#4916, F3)", () => {
       semCredencial,
       transporte,
       `http://127.0.0.1:${portaEco}/eco`,
+      local,
     );
 
     expect(resultado).toMatchObject({ ok: false, motivo: "proxy_recusou" });
+  });
+
+  it("o proxy por NOME conecta nos endereços conferidos, sem resolver o nome de novo", async () => {
+    let pedidosNoProxy = 0;
+    const portaProxy = await escutar((_req, res) => {
+      pedidosNoProxy += 1;
+      res.end('{"ip":"203.0.113.9"}');
+    });
+    // Uma segunda resolução devolveria OUTRO endereço; a conexão não pode consultá-la.
+    const segundaResolucao = vi.spyOn(dns, "lookup").mockImplementation(((
+      _host: string,
+      _opcoes: unknown,
+      callback: (erro: Error | null, endereco: string, familia: number) => void,
+    ) => callback(null, "127.0.0.2", 4)) as unknown as typeof dns.lookup);
+    try {
+      const porNome: ProxyDeSaida = { scheme: "http", servidor: `proxy.exemplo.com:${portaProxy}`, usuario: null, senha: null };
+      const resposta = await transporteHttp("http://eco.invalid/", porNome, local);
+
+      expect(resposta).toMatchObject({ status: 200 });
+      expect(pedidosNoProxy).toBe(1);
+      expect(segundaResolucao).not.toHaveBeenCalled();
+    } finally {
+      segundaResolucao.mockRestore();
+    }
+  });
+
+  it("sem endereços conferidos, nem tenta conectar ao proxy: `destino_recusado`", async () => {
+    let pedidosNoProxy = 0;
+    const portaProxy = await escutar((_req, res) => {
+      pedidosNoProxy += 1;
+      res.end('{"ip":"203.0.113.9"}');
+    });
+    const proxyLocal: ProxyDeSaida = { scheme: "http", servidor: `127.0.0.1:${portaProxy}`, usuario: null, senha: null };
+
+    await expect(transporteHttp("http://eco.invalid/", proxyLocal)).rejects.toMatchObject({ motivo: "destino_recusado" });
+    await expect(transporteHttp("http://eco.invalid/", proxyLocal, [])).rejects.toMatchObject({ motivo: "destino_recusado" });
+    expect(pedidosNoProxy).toBe(0);
   });
 
   it("eco em https é recusado com motivo, não com 'passou'", async () => {

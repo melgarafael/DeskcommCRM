@@ -44,13 +44,15 @@
  * identificada". Deduzir "São Paulo" do fuso seria mentir sobre o único dado
  * que a F5 promete.
  */
+import type { LookupAddress } from "node:dns";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { recusaDoDestinoDoProxy, resolverProxyDeSaida, type ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
+import { lookupFixo } from "@/lib/automation/outbound-ip";
+import { destinoConferidoDoProxy, resolverProxyDeSaida, type ProxyDeSaida } from "@/lib/channels/proxy-de-saida";
 import { logger } from "@/lib/logger";
 
 /** Chave do resultado guardado dentro de `channel_sessions.metadata`. */
@@ -101,8 +103,16 @@ export interface RespostaDoEco {
   corpo: string;
 }
 
-/** A porta do transporte: quem faz a chamada é injetável para o teste não sair à rede. */
-export type TransporteDeSaida = (url: string, proxy: ProxyDeSaida | null) => Promise<RespostaDoEco>;
+/**
+ * A porta do transporte: quem faz a chamada é injetável para o teste não sair à rede.
+ * `enderecosDoProxy` são os endereços que a conferência de destino aprovou; a
+ * conexão com o proxy usa esses, e não uma nova resolução do nome.
+ */
+export type TransporteDeSaida = (
+  url: string,
+  proxy: ProxyDeSaida | null,
+  enderecosDoProxy?: LookupAddress[] | null,
+) => Promise<RespostaDoEco>;
 
 export type MotivoDaSaida =
   | "sem_proxy"
@@ -180,10 +190,11 @@ async function medir(
   transporte: TransporteDeSaida,
   url: string,
   proxy: ProxyDeSaida | null,
+  enderecosDoProxy: LookupAddress[] | null,
 ): Promise<{ ok: true; saida: SaidaObservada } | { ok: false; motivo: MotivoDaSaida }> {
   let resposta: RespostaDoEco;
   try {
-    resposta = await transporte(url, proxy);
+    resposta = await transporte(url, proxy, enderecosDoProxy);
   } catch (erro) {
     if (erro instanceof ErroDeTransporte) return { ok: false, motivo: erro.motivo };
     return { ok: false, motivo: proxy ? "proxy_indisponivel" : "identidade_indisponivel" };
@@ -206,6 +217,7 @@ export async function verificarSaidaPeloProxy(
   proxy: ProxyDeSaida | null,
   transporte: TransporteDeSaida = transporteHttp,
   url: string = urlDoEco(),
+  enderecosDoProxy: LookupAddress[] | null = null,
 ): Promise<ResultadoDaSaida> {
   if (!proxy) return { ok: false, motivo: "sem_proxy", ipDireto: null, ipObservado: null };
   if (proxy.scheme === "socks5") {
@@ -214,12 +226,12 @@ export async function verificarSaidaPeloProxy(
     return { ok: false, motivo: "esquema_nao_testavel", ipDireto: null, ipObservado: null };
   }
 
-  const direta = await medir(transporte, url, null);
+  const direta = await medir(transporte, url, null, null);
   if (!direta.ok) {
     return { ok: false, motivo: "identidade_indisponivel", ipDireto: null, ipObservado: null };
   }
 
-  const peloProxy = await medir(transporte, url, proxy);
+  const peloProxy = await medir(transporte, url, proxy, enderecosDoProxy);
   if (!peloProxy.ok) {
     return { ok: false, motivo: peloProxy.motivo, ipDireto: direta.saida.ip, ipObservado: null };
   }
@@ -270,7 +282,7 @@ function cabecalhoDoProxy(proxy: ProxyDeSaida): Record<string, string> {
  * o host do eco e devolve `{"ip":"203.0.113.9"}`; um proxy que não
  * encaminha responde 407/403 aqui e vira `proxy_recusou`/`proxy_indisponivel`.
  */
-export const transporteHttp: TransporteDeSaida = (url, proxy) =>
+export const transporteHttp: TransporteDeSaida = (url, proxy, enderecosDoProxy) =>
   new Promise((resolve, reject) => {
     let alvo: URL;
     try {
@@ -290,6 +302,12 @@ export const transporteHttp: TransporteDeSaida = (url, proxy) =>
       reject(new ErroDeTransporte("proxy_indisponivel"));
       return;
     }
+    // Sem endereços conferidos não se conecta ao proxy: o socket só pode ir
+    // ao que a conferência de destino aprovou (`destinoConferidoDoProxy`).
+    if (proxy && !enderecosDoProxy?.length) {
+      reject(new ErroDeTransporte("destino_recusado"));
+      return;
+    }
 
     const opcoes = proxy && alvoDoProxy
       ? {
@@ -298,6 +316,9 @@ export const transporteHttp: TransporteDeSaida = (url, proxy) =>
           method: "GET",
           path: alvo.href,
           headers: { Host: alvo.host, ...cabecalhoDoProxy(proxy) },
+          lookup: lookupFixo(alvoDoProxy.host, enderecosDoProxy ?? []),
+          // O TLS confere o certificado do PROXY: sem isto, o nome viria do Host do eco.
+          ...(proxy.scheme === "https" && isIP(alvoDoProxy.host) === 0 ? { servername: alvoDoProxy.host } : {}),
         }
       : {
           host: alvo.hostname,
@@ -396,11 +417,13 @@ export async function testarSaidaDoCanal(
   if (!proxy) return { ok: false, motivo: "sem_proxy", ipDireto: null, ipObservado: null };
   // O teste abre conexão do app com o host do proxy: confere o destino como a
   // conexão confere (`resolverProxyDaConexao`), porque o metadata também é
-  // gravável por outros caminhos.
-  if (await recusaDoDestinoDoProxy(proxy)) {
+  // gravável por outros caminhos. A resolução é uma só, e o teste de saída
+  // conecta no mesmo endereço que a checagem aprovou.
+  const destino = await destinoConferidoDoProxy(proxy);
+  if ("recusa" in destino) {
     return { ok: false, motivo: "destino_recusado", ipDireto: null, ipObservado: null };
   }
-  const resultado = await verificarSaidaPeloProxy(proxy, transporte, url);
+  const resultado = await verificarSaidaPeloProxy(proxy, transporte, url, destino.enderecos);
   if (!resultado.ok) return resultado;
 
   const saida: SaidaGravada = {

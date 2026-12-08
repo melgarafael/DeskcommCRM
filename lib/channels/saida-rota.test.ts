@@ -18,7 +18,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fail } from "@/lib/api/wrappers";
 import { POST } from "@/app/api/v1/channel-sessions/[id]/proxy/teste/route";
-import { proxyParaGravar, recusaDoDestinoDoProxy } from "@/lib/channels/proxy-de-saida";
+import { destinoConferidoDoProxy, proxyParaGravar } from "@/lib/channels/proxy-de-saida";
 import type * as ModuloDoProxy from "@/lib/channels/proxy-de-saida";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
@@ -31,7 +31,7 @@ vi.mock("@/lib/waha/client", () => ({ getWahaClient: vi.fn() }));
 // liberada para a rota medir contra os servidores locais.
 vi.mock("@/lib/channels/proxy-de-saida", async (original) => ({
   ...(await original<typeof ModuloDoProxy>()),
-  recusaDoDestinoDoProxy: vi.fn(async () => null),
+  destinoConferidoDoProxy: vi.fn(async () => ({ enderecos: [{ address: "127.0.0.1", family: 4 }] })),
 }));
 
 const org = "11111111-1111-4111-8111-111111111111";
@@ -231,7 +231,7 @@ describe("POST /channel-sessions/[id]/proxy/teste (#4916, F3)", () => {
   });
 
   it("destino do proxy recusado: 422 `destino_recusado`, sem chamar o eco", async () => {
-    vi.mocked(recusaDoDestinoDoProxy).mockResolvedValueOnce("rede_interna");
+    vi.mocked(destinoConferidoDoProxy).mockResolvedValueOnce({ recusa: "rede_interna" });
 
     const res = await POST(req(), contexto);
 
