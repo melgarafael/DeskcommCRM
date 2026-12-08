@@ -13,6 +13,7 @@ describe("validateOutboundMedia", () => {
   it("não adivinha MIME de extensão desconhecida nem troca um MIME específico", () => {
     expect(mimeParaUpload("", "foto.heic")).toBe("application/octet-stream");
     expect(mimeParaUpload("image/jpeg", "foto.png")).toBe("image/jpeg");
+    expect(mimeParaUpload("audio/ogg;codecs=opus", "nota.ogg")).toBe("audio/ogg;codecs=opus");
   });
 
   it("classifica mimes suportados no kind certo", () => {

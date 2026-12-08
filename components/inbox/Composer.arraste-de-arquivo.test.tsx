@@ -40,7 +40,6 @@ const deps = vi.hoisted(() => ({
   uploadMutateAsync: vi.fn(),
   sendMutate: vi.fn(),
   noteMutate: vi.fn(),
-  toastWarning: vi.fn(),
 }));
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
@@ -67,7 +66,7 @@ vi.mock("@/hooks/inbox/useMessageTemplates", () => ({
   useGruposDeRespostas: () => ({ data: [] }),
   useMessageTemplates: () => ({ data: [] }),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: deps.toastWarning } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 vi.mock("@/lib/inbox/clipboard-image", () => ({ imagemDoClipboard: vi.fn(() => null) }));
 vi.mock("@/lib/notifications/mentions", () => ({
@@ -183,7 +182,6 @@ beforeEach(() => {
   deps.uploadMutateAsync.mockReset();
   deps.sendMutate.mockReset();
   deps.noteMutate.mockReset();
-  deps.toastWarning.mockReset();
   deps.uploadMutateAsync.mockResolvedValue({
     storage_path: "conv-1/contrato.pdf",
     media_mime: "application/pdf",
@@ -262,7 +260,6 @@ describe("a conversa bloqueada não aceita drop", () => {
     expect(deps.uploadMutateAsync).not.toHaveBeenCalled();
     expect(deps.sendMutate).not.toHaveBeenCalled();
     expect(deps.noteMutate).not.toHaveBeenCalled();
-    expect(deps.toastWarning).toHaveBeenCalledWith("Assuma a conversa antes de anexar um arquivo.");
   });
 
   it("CONTROLE: a mesma tela, já assumida, aceita o mesmo drop", async () => {
@@ -350,19 +347,6 @@ describe("o realce da área (`dragenter`/`dragleave` que disparam nos filhos)", 
 });
 
 describe("o que o drop NÃO pode atropelar", () => {
-  it("avisa quando a imagem arrastada é um link, não um arquivo", () => {
-    renderComposer();
-    const naoCancelado = fireEvent.drop(area(), {
-      dataTransfer: { types: ["text/uri-list"], files: [] },
-    });
-
-    expect(naoCancelado).toBe(false);
-    expect(deps.toastWarning).toHaveBeenCalledWith(
-      "Esta imagem é um link, não um arquivo. Baixe-a e anexe o arquivo pelo botão +.",
-    );
-    expect(screen.queryByTestId("previa")).toBeNull();
-  });
-
   it("soltar texto não vira anexo", () => {
     renderComposer();
     const naoCancelado = fireEvent.drop(area(), {
@@ -386,8 +370,5 @@ describe("o que o drop NÃO pode atropelar", () => {
     expect(screen.getAllByTestId("previa-arquivo").map((n) => n.textContent)).toEqual([
       "escolhido.pdf",
     ]);
-    expect(deps.toastWarning).toHaveBeenCalledWith(
-      "Já existe um anexo em aberto. Envie, remova ou cancele antes de escolher outro.",
-    );
   });
 });

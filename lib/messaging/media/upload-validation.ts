@@ -85,11 +85,13 @@ const MIME_DE_IMAGEM_PELA_EXTENSAO: Record<string, string> = {
 };
 
 export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): string {
-  const mime = mimeDeclarado.split(";")[0]!.trim().toLowerCase();
-  if (mime && mime !== "application/octet-stream") return mime;
+  const base = mimeDeclarado.split(";")[0]!.trim().toLowerCase();
+  // MIME específico volta como veio, com os parâmetros: a nota de voz do
+  // Firefox depende do `codecs=opus` (ver voice-transcode.ts).
+  if (base && base !== "application/octet-stream") return mimeDeclarado;
 
   const extensao = nomeDoArquivo.trim().split(".").at(-1)?.toLowerCase() ?? "";
-  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? (mime || "application/octet-stream");
+  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? (base || "application/octet-stream");
 }
 
 /**

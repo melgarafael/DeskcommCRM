@@ -2706,11 +2706,6 @@ export const DICIONARIO: Traducoes = {
   "Assuma esta conversa para responder.": { es: "Asume esta conversación para responder." },
   // ─── Inbox: arquivo arrastado para o compositor (#3708) ───
   "Solte o arquivo para anexar": { es: "Suelta el archivo para adjuntarlo" },
-  // ─── Inbox: motivo da recusa do anexo ───
-  "Já existe um anexo em aberto. Envie, remova ou cancele antes de escolher outro.": { es: "Ya hay un adjunto abierto. Envíalo, quítalo o cancélalo antes de elegir otro." },
-  "Assuma a conversa antes de anexar um arquivo.": { es: "Asume la conversación antes de adjuntar un archivo." },
-  "Não é possível anexar um arquivo nesta conversa agora.": { es: "No es posible adjuntar un archivo en esta conversación ahora." },
-  "Esta imagem é um link, não um arquivo. Baixe-a e anexe o arquivo pelo botão +.": { es: "Esta imagen es un enlace, no un archivo. Descárgala y adjunta el archivo con el botón +." },
   "Bloquear a caixa de mensagem até o atendente assumir a conversa": {
     es: "Bloquear el cuadro de mensaje hasta que el agente asuma la conversación",
   },

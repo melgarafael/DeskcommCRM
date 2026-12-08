@@ -1,6 +1,6 @@
 ---
-impacto: capacidade_nova
+impacto: nada_mudou
 secao: corrigido
-titulo: Anexos da conversa explicam recusas e reconhecem formatos de imagem conhecidos
+titulo: Imagem sem tipo informado pelo navegador volta a ser anexada na conversa
 ---
-Ao arrastar uma imagem que é apenas um link, a conversa agora explica como anexar o arquivo. Também informa quando já há um anexo aberto ou quando a conversa ainda não pode receber um arquivo, e aceita JPG, PNG, WebP e GIF quando o navegador não informa o tipo do arquivo.
+Alguns navegadores e aplicativos entregam a imagem sem dizer o tipo do arquivo, e a conversa não mostrava a prévia nem aceitava o envio. Agora as imagens JPG, PNG, WebP e GIF são reconhecidas pela extensão do nome; os outros formatos continuam recusados como antes.
