@@ -70,11 +70,15 @@ import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
+
+/** Acima disto (ex.: catálogo inicial de 4.000 itens com foto), aplica em segundo plano para não estourar o timeout da requisição. */
+export const LIMITE_SINCRONO = 100;
 
 /** O teto de itens de UMA rodada — declarado no PR e coberto pelo schema. */
 export const MAXIMO_DE_ITENS = 5_000;
@@ -220,18 +224,20 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", plano.recusa, 422, { requestId, details: { feed: [plano.recusa] } });
   }
 
+  const origem = corpo.url ? "url" : corpo.itens ? "itens" : "conteudo";
+
   /**
    * O banco da aplicação. Cada método devolve `null` quando deu certo: o
    * desfecho é por ITEM, e um produto que o banco recusou (código repetido numa
    * linha manual, por exemplo) não pode abortar a rodada dos outros.
    */
-  const banco: BancoDoFeed = {
+  const criarBanco = (db: typeof supabase | typeof admin): BancoDoFeed => ({
     criar: async (linha: LinhaDoProduto) => {
-      const { error } = await supabase.from("catalog_products").insert(linha);
+      const { error } = await db.from("catalog_products").insert(linha);
       return error ? error.message : null;
     },
     atualizar: async (id: string, campos: CamposDoUpdate) => {
-      const { error } = await supabase
+      const { error } = await db
         .from("catalog_products")
         .update(campos)
         .eq("id", id)
@@ -240,16 +246,110 @@ export async function POST(req: NextRequest): Promise<Response> {
     },
     desativar: async (ids: readonly string[]) => {
       // UPDATE, nunca DELETE: a linha continua para o histórico e a proposta.
-      const { error } = await supabase
+      const { error } = await db
         .from("catalog_products")
         .update({ ativo: false })
         .in("id", [...ids])
         .eq("organization_id", orgId);
       return error ? error.message : null;
     },
+  });
+
+  const registrarFonte = async (
+    db: typeof supabase | typeof admin,
+    resumoFinal: Record<string, unknown> | null,
+  ): Promise<boolean | null> => {
+    if (!corpo.url || corpo.salvar_fonte === false) return null;
+    const { error } = await db.from("catalog_feed_sources").upsert(
+      {
+        organization_id: orgId,
+        url: corpo.url,
+        formato,
+        mapeamento: corpo.mapeamento ?? {},
+        ativo: true,
+        ...(resumoFinal
+          ? {
+              ultima_leitura_em: new Date().toISOString(),
+              ultimo_resumo: resumoFinal,
+            }
+          : {}),
+        // Quem acabou de aplicar pela tela viu dar certo: a conta de falhas recomeça.
+        falhas_seguidas: 0,
+        ultimo_erro: null,
+      },
+      { onConflict: "organization_id" },
+    );
+    const salva = error === null;
+    if (salva && resumoFinal) {
+      // A conta de falhas recomeçou: o aviso de "não está sincronizando" da Central
+      // deixa de ser verdade. Service role, filtrado pela organização do COOKIE.
+      await admin
+        .from("agent_inbox_items")
+        .update({ status: "resolved", resolved_at: new Date().toISOString() })
+        .eq("organization_id", orgId)
+        .eq("ref_kind", REF_DO_AVISO)
+        .eq("status", "open");
+    }
+    return salva;
   };
 
-  const resultado = await aplicarPlano(banco, plano, {
+  // Lote grande (ex.: 4.000+ produtos com download de fotos) excede o timeout do
+  // navegador/proxy se rodar síncrono: grava a fonte e aplica em segundo plano.
+  if (plano.criar.length + plano.atualizar.length > LIMITE_SINCRONO) {
+    const fonteSalva = await registrarFonte(supabase, null);
+    void (async () => {
+      try {
+        const resultado = await aplicarPlano(criarBanco(admin), plano, {
+          orgId,
+          moeda,
+          t,
+          requestId,
+        });
+        const resumoDaAplicacao = {
+          ...resumo,
+          criados: resultado.criados.length,
+          atualizados: resultado.atualizados.length,
+          desativados: resultado.desativados.length,
+          falhas: resultado.falhas.length,
+        };
+        await registrarFonte(admin, resumoDaAplicacao);
+        await audit({
+          organizationId: orgId,
+          actorUserId: authz.user.id,
+          action: "catalog_products.synced_from_feed",
+          resourceType: "catalog_products",
+          requestId,
+          metadata: { origem, em_andamento: true, ...resumoDaAplicacao },
+        });
+      } catch (erro) {
+        const detalhe = erro instanceof Error ? erro.message : String(erro);
+        logger.error("[products/feed] sincronização em segundo plano falhou", {
+          organization_id: orgId,
+          request_id: requestId,
+          erro: detalhe.slice(0, 300),
+        });
+        if (corpo.url && corpo.salvar_fonte !== false) {
+          await admin
+            .from("catalog_feed_sources")
+            .update({ ultimo_erro: detalhe.slice(0, 300) })
+            .eq("organization_id", orgId);
+        }
+      }
+    })();
+
+    return ok(
+      {
+        aplicado: false,
+        em_andamento: true,
+        formato,
+        resumo,
+        fonte_salva: fonteSalva,
+      },
+      { requestId },
+    );
+  }
+
+  const resultado = await aplicarPlano(criarBanco(supabase), plano, {
     orgId,
     moeda,
     t,
@@ -267,35 +367,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // ─── A fonte fica gravada para o cron ─────────────────────────────────────
   // Só quando a rodada APLICOU e só quando veio por URL: um `dry_run` que
   // gravasse a fonte deixaria o cron sincronizando o que ninguém conferiu.
-  let fonteSalva: boolean | null = null;
-  if (corpo.url && corpo.salvar_fonte !== false) {
-    const { error } = await supabase.from("catalog_feed_sources").upsert(
-      {
-        organization_id: orgId,
-        url: corpo.url,
-        formato,
-        mapeamento: corpo.mapeamento ?? {},
-        ativo: true,
-        ultima_leitura_em: new Date().toISOString(),
-        ultimo_resumo: resumoDaAplicacao,
-        // Quem acabou de aplicar pela tela viu dar certo: a conta de falhas recomeça.
-        falhas_seguidas: 0,
-        ultimo_erro: null,
-      },
-      { onConflict: "organization_id" },
-    );
-    fonteSalva = error === null;
-    if (fonteSalva) {
-      // A conta de falhas recomeçou: o aviso de "não está sincronizando" da Central
-      // deixa de ser verdade. Service role, filtrado pela organização do COOKIE.
-      await admin
-        .from("agent_inbox_items")
-        .update({ status: "resolved", resolved_at: new Date().toISOString() })
-        .eq("organization_id", orgId)
-        .eq("ref_kind", REF_DO_AVISO)
-        .eq("status", "open");
-    }
-  }
+  const fonteSalva = await registrarFonte(supabase, resumoDaAplicacao);
 
   await audit({
     organizationId: orgId,
@@ -303,7 +375,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     action: "catalog_products.synced_from_feed",
     resourceType: "catalog_products",
     requestId,
-    metadata: { origem: corpo.url ? "url" : corpo.itens ? "itens" : "conteudo", ...resumoDaAplicacao },
+    metadata: { origem, ...resumoDaAplicacao },
   });
 
   return ok(

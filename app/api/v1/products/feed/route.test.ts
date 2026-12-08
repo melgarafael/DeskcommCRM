@@ -364,3 +364,28 @@ describe("POST /api/v1/products/feed — o teto proporcional", () => {
     expect(estado.escritas).toEqual([]);
   });
 });
+
+describe("POST /api/v1/products/feed — lote grande em segundo plano", () => {
+  it("acima de LIMITE_SINCRONO responde imediato com em_andamento e grava a fonte", async () => {
+    const { LIMITE_SINCRONO, POST } = await import("./route");
+    const loteGrande = Array.from({ length: LIMITE_SINCRONO + 1 }, (_, i) => ({
+      id: `BIG-${i}`,
+      nome: `Produto ${i}`,
+      preco: "100,00",
+    }));
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: JSON.stringify(loteGrande) });
+
+    const res = await POST(pedido({ url: "https://revenda.example/grande.json", dry_run: false }));
+    const corpo = (await res.json()) as {
+      data: { aplicado: boolean; em_andamento?: boolean; fonte_salva: boolean | null };
+    };
+
+    expect(res.status).toBe(200);
+    expect(corpo.data.aplicado).toBe(false);
+    expect(corpo.data.em_andamento).toBe(true);
+    expect(corpo.data.fonte_salva).toBe(true);
+    // Aguarda a microtask/async do segundo plano antes de o teste encerrar.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(estado.escritas.some((e) => e.tabela === "catalog_feed_sources" && e.tipo === "upsert")).toBe(true);
+  });
+});
