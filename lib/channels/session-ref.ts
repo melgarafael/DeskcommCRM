@@ -50,7 +50,7 @@ export function resolveSessionRef(session: ChannelSessionRef): string {
     // parceiro, porque os dois podem conviver e endereçam servidores diferentes.
     case "datafy":
       return session.datafy_phone_number_id;
-    // SMS (#4415): endereça pelo id do número no fornecedor (migration 9634).
+    // SMS (#4415): endereça pelo id do número no fornecedor (migration 9673).
     case "twilio":
       return session.twilio_phone_number_sid;
     case "waha":

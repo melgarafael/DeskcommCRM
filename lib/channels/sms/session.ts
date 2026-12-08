@@ -2,7 +2,7 @@
  * Canal de SMS (#4415) — a linha de `channel_sessions` da conexão.
  *
  * Uma conexão de SMS ATIVA por organização nesta fatia, garantida pelo índice
- * `channel_sessions_twilio_org_ativa_unique` (migration 9634), como no chat do site:
+ * `channel_sessions_twilio_org_ativa_unique` (migration 9673), como no chat do site:
  * conectar de novo (outro número, chave trocada) reaproveita a mesma linha,
  * reativando-a se estava arquivada. A chave da conta vai para
  * `webhook_secret_encrypted` (ver `./credentials.ts`).

@@ -9546,7 +9546,7 @@ alter table public.channel_sessions
   add column if not exists telegram_bot_id text,
   add column if not exists telegram_token_encrypted bytea;
 
--- twilio (migration 9634, canal de SMS — issue #4415) — colunas do fornecedor de
+-- twilio (migration 9673, canal de SMS — issue #4415) — colunas do fornecedor de
 -- SMS, nullable e antes das constraints que as referenciam.
 alter table public.channel_sessions
   add column if not exists twilio_phone_number_sid text,
@@ -9588,7 +9588,7 @@ alter table public.channel_sessions
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
   -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'telegram'
-  -- (9342), 'webchat' (9471) e 'twilio' (9634) somados AQUI — UM bloco só.
+  -- (9342), 'webchat' (9471) e 'twilio' (9673) somados AQUI — UM bloco só.
   check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text]));
 end
 $x$;
@@ -9609,7 +9609,7 @@ alter table public.channel_sessions
     (provider = 'datafy'     and datafy_phone_number_id is not null) or
     -- Bot do Telegram (migration 9342): endereça pelo id do robô.
     (provider = 'telegram'   and telegram_bot_id      is not null) or
-    -- SMS (migration 9634): endereça pelo id do número no fornecedor.
+    -- SMS (migration 9673): endereça pelo id do número no fornecedor.
     (provider = 'twilio'     and twilio_phone_number_sid is not null) or
     -- Chat no site (9471): endereça pela chave pública do widget.
     (provider = 'webchat'    and webchat_public_key   is not null)
@@ -14722,7 +14722,7 @@ alter table public.webhook_events_log
 alter table public.webhook_events_log
   add constraint webhook_events_log_provider_check check (provider in (
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy',
-    -- (migration 9634) o SMS: a rota genérica de canal arquiva o corpo cru
+    -- (migration 9673) o SMS: a rota genérica de canal arquiva o corpo cru
     -- com o provider da sessão antes de conferir a assinatura.
     'twilio',
     -- (migration 0601) os provedores de cobrança do revendedor. A linha deles
@@ -81462,36 +81462,6 @@ revoke all on public.calendar_service_google_push_queue from public,anon,authent
 grant select on public.calendar_service_google_push_queue to service_role;
 notify pgrst, 'reload schema';
 
--- ---- canal de SMS: o canal da conversa vem da conexão (migration 9634, #4415) ----
--- A PRIMEIRA metade do espelho da 9634: a função fica antes da VARREDURA anon,
--- que proíbe create function depois dela. É a ÚLTIMA definição de
--- `fn_upsert_wa_conversation` no arquivo, e é a que o banco instala; a do dump
--- gravava 'whatsapp' fixo. `create or replace` preserva dono e grants. A outra
--- metade (índice e comentários) fica no fim do arquivo, no bloco do canal de SMS.
-create or replace function public.fn_upsert_wa_conversation(
-  p_org uuid, p_contact uuid, p_session uuid
-) returns uuid language plpgsql security definer set search_path = public as $$
-declare
-  v_id uuid;
-  v_canal text;
-begin
-  -- O canal da conversa vem da CONEXÃO (#4415): numa conexão de SMS a conversa
-  -- nasce 'sms', em qualquer caminho que a abra (SMS recebido, automação,
-  -- lembrete da agenda, envio por telefone, campanha). Antes era 'whatsapp' fixo.
-  -- Conexão de outra organização ou inexistente cai no padrão de sempre.
-  select case when s.provider = 'twilio' then 'sms' else 'whatsapp' end
-    into v_canal
-    from public.channel_sessions s
-   where s.id = p_session and s.organization_id = p_org;
-
-  insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
-  values (p_org, p_contact, p_session, coalesce(v_canal, 'whatsapp'), 'open', false, 0, '{}'::jsonb)
-  on conflict (organization_id, contact_id, channel_session_id) where is_group = false
-  do update set updated_at = now()
-  returning id into v_id;
-  return v_id;
-end; $$;
-
 -- ---- módulo opcional amigo (migration 9393, #4227 etapa 2) ----
 -- Espelho de supabase/migrations/20261115151717_9393_modulo_amigo.sql (o porquê
 -- inteiro está no cabeçalho dela). Fica DEPOIS do bloco da 9392, cujas colunas a
@@ -88365,6 +88335,54 @@ revoke execute on function public.fn_upsert_wa_contact(uuid, text, text, text, t
 grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) to service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- canal de SMS: o canal da conversa vem da conexão (migration 9673, #4415) ----
+-- A PRIMEIRA metade do espelho da 9673. Fica DEPOIS do apêndice da 9664 (que
+-- reescreveu esta função com a leitura antes do INSERT e gravava 'whatsapp'
+-- fixo) e ANTES da VARREDURA anon, que proíbe create function depois dela. É a
+-- ÚLTIMA definição de `fn_upsert_wa_conversation` no arquivo: o corpo da 9664
+-- inteiro, mais o canal tirado da conexão. `create or replace` preserva dono e
+-- grants. A outra metade (índice e comentários) fica no fim do arquivo, no
+-- bloco do canal de SMS.
+create or replace function public.fn_upsert_wa_conversation(
+  p_org uuid, p_contact uuid, p_session uuid
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_canal text;
+begin
+  -- Leitura primeiro, e sem trava (migration 9664, #5219): a conversa do par
+  -- já existe em quase toda mensagem, e reescrevê-la custava uma posição de
+  -- fila por entrega sem gravar informação nenhuma.
+  select id into v_id from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false;
+  if v_id is not null then return v_id; end if;
+
+  -- O canal da conversa vem da CONEXÃO (#4415): numa conexão de SMS a conversa
+  -- nasce 'sms', em qualquer caminho que a abra (SMS recebido, automação,
+  -- lembrete da agenda, envio por telefone, campanha). Antes era 'whatsapp' fixo.
+  -- Conexão de outra organização ou inexistente cai no padrão de sempre.
+  select case when s.provider = 'twilio' then 'sms' else 'whatsapp' end
+    into v_canal
+    from public.channel_sessions s
+   where s.id = p_session and s.organization_id = p_org;
+
+  -- Corrida de criação: `do nothing` mantém o MESMO alvo de conflito do
+  -- `on conflict` antigo (o unique parcial 1:1), e a releitura devolve a linha
+  -- que a outra transação gravou. Não captura `unique_violation` alheia.
+  insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
+  values (p_org, p_contact, p_session, coalesce(v_canal, 'whatsapp'), 'open', false, 0, '{}'::jsonb)
+  on conflict (organization_id, contact_id, channel_session_id) where is_group = false
+  do nothing
+  returning id into v_id;
+  if v_id is null then
+    select id into v_id from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false;
+  end if;
+  return v_id;
+end; $$;
 
 -- ---- cor escolhida do rótulo do número (migration 9665, #5469) ----
 -- Espelho de supabase/migrations/20261206120003_9665_cor_escolhida_do_numero.sql.
@@ -98191,7 +98209,7 @@ do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
 notify pgrst, 'reload schema';
 
--- ---- canal de SMS (migration 9634, issue #4415) ----
+-- ---- canal de SMS (migration 9673, issue #4415) ----
 -- O vocabulário (`channel_sessions.provider`, `channel_sessions_provider_ref_check`,
 -- `webhook_events_log_provider_check` e `conversations_channel_check`) e as
 -- colunas foram somados nos blocos ÚNICOS de cada constraint, lá em cima, e a

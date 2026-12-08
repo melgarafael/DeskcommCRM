@@ -1,9 +1,12 @@
 -- manifest: canal de SMS (#4415) — fn_upsert_wa_conversation tira o canal da conexão (sms), colunas do número e da conta do fornecedor de SMS, provider 'twilio' nos CHECKs de channel_sessions e webhook_events_log, canal 'sms' em conversations, e um número de SMS = uma conexão ativa, e uma conexão de SMS ativa por organização
 --
--- 9634 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
+-- 9673 · Canal de SMS (issue #4415). Nasceu como 9364 no PR #4574; virou 9611 ao
 -- juntar com a main de 01/12/2026, 9623 em 02/12, quando a 9611 da main (tag de
--- contato novo) entrou antes, e 9634 em 03/12, porque a 9623 também estava em
--- dois PRs abertos.
+-- contato novo) entrou antes, 9634 em 03/12, porque a 9623 também estava em
+-- dois PRs abertos, e 9673 em 08/12: a 9664 da main reescreveu
+-- `fn_upsert_wa_conversation` (leitura antes do INSERT) com 'whatsapp' fixo, e
+-- roda depois de qualquer número menor. Esta migration precisa vir DEPOIS dela,
+-- e o corpo abaixo é o da 9664 com o canal tirado da conexão.
 --
 -- ─── O que entra ────────────────────────────────────────────────────────────
 -- Um provedor de canal de mensagem novo, ao lado de `waha`, `meta_cloud`,
@@ -126,6 +129,14 @@ declare
   v_id uuid;
   v_canal text;
 begin
+  -- Leitura primeiro, e sem trava (migration 9664, #5219): a conversa do par
+  -- já existe em quase toda mensagem, e reescrevê-la custava uma posição de
+  -- fila por entrega sem gravar informação nenhuma.
+  select id into v_id from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false;
+  if v_id is not null then return v_id; end if;
+
   -- O canal da conversa vem da CONEXÃO (#4415): numa conexão de SMS a conversa
   -- nasce 'sms', em qualquer caminho que a abra (SMS recebido, automação,
   -- lembrete da agenda, envio por telefone, campanha). Antes era 'whatsapp' fixo.
@@ -135,11 +146,19 @@ begin
     from public.channel_sessions s
    where s.id = p_session and s.organization_id = p_org;
 
+  -- Corrida de criação: `do nothing` mantém o MESMO alvo de conflito do
+  -- `on conflict` antigo (o unique parcial 1:1), e a releitura devolve a linha
+  -- que a outra transação gravou. Não captura `unique_violation` alheia.
   insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
   values (p_org, p_contact, p_session, coalesce(v_canal, 'whatsapp'), 'open', false, 0, '{}'::jsonb)
   on conflict (organization_id, contact_id, channel_session_id) where is_group = false
-  do update set updated_at = now()
+  do nothing
   returning id into v_id;
+  if v_id is null then
+    select id into v_id from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false;
+  end if;
   return v_id;
 end; $$;
 
