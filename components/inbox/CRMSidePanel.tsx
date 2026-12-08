@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
 import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight, CalendarCheck } from "@/lib/ui/icons";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -35,7 +36,8 @@ import { activityLabel, actorLabel, actorShape } from "@/lib/leads/activity-voca
 import { autorDaIntegracao, type IntegracaoDaAtividade } from "@/lib/leads/integracao-da-atividade";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
-import { MOEDA_PADRAO } from "@/lib/money";
+import { lerCampoDeMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO, formatValorDoNegocio, simboloDaMoeda } from "@/lib/money";
 import { ConversationTagsEditor } from "./ConversationTagsEditor";
 import { ContactTagsEditor } from "./ContactTagsEditor";
 import { ChecklistDoCard } from "./ChecklistDoCard";
@@ -67,6 +69,7 @@ import { AtalhosDoNegocio } from "@/components/kanban/AtalhosDoCard";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
 import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
+import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 
 interface Props {
   conversation: ConversationWithContact | null;
@@ -98,6 +101,8 @@ interface LeadRow {
   title: string;
   status: string;
   value_cents: number | null;
+  /** Com venda registrada o valor é a soma das vendas (migration 9450) — ver `ValorDoNegocio`. */
+  valor_pelas_vendas?: boolean;
   /** Mensalidade do negócio (fatia 1 da #3602); `null`/ausente = sem recorrência. */
   recurring_value_cents?: number | null;
   recurring_period?: string | null;
@@ -721,23 +726,117 @@ function ValorDoNegocio({
   podeEditar: boolean;
   onSalvo: () => void;
 }) {
-  // Uma porta só para "quanto vendeu": o botão "Registrar venda"
-  // abre valor, data, tags e observação, e logo abaixo ficam as vendas já
-  // registradas, com data e lixeira. O Valor do negócio vira a soma delas.
-  // Digitar o Valor e salvar gravava o negócio e NÃO entrava em Vendas — foi
-  // isso que a equipe estranhou, e esse caminho saiu.
   const t = useT();
+  const edit = useEditLead(lead.pipeline_id);
+  // Uma porta só para "quanto vendeu" (#5124): o bloco Vendas, com "Registrar
+  // venda" em cima e as vendas embaixo. O campo ao lado é a ESTIMATIVA, e só
+  // existe enquanto o negócio não tem venda (doc 413, resposta B): ela alimenta
+  // a previsão do funil, as metas e o Faturamento. Com venda, o valor é a soma
+  // (gatilho da 9450) e o campo some. O critério é o do `EditLeadDialog`: a
+  // lista OU a coluna do negócio, para o campo não piscar enquanto a lista carrega.
+  const { data: vendas } = useVendasDoNegocio(lead.id);
+  const temVenda = (Array.isArray(vendas) && vendas.length > 0) || lead.valor_pelas_vendas === true;
+  const textoDoBanco = lead.value_cents == null ? "" : valorDoCampoDeMoeda(lead.value_cents / 100, moeda);
+  const [texto, setTexto] = useState(textoDoBanco);
+  // O valor relido entra no campo quando a pessoa não o mexeu: apagar a última
+  // venda devolve o valor digitado (decisão 2B do doc 396), e o campo volta com
+  // ELE, não com a soma que estava em memória.
+  const [textoCarregado, setTextoCarregado] = useState(textoDoBanco);
+  if (textoCarregado !== textoDoBanco) {
+    setTextoCarregado(textoDoBanco);
+    if (texto === textoCarregado) setTexto(textoDoBanco);
+  }
+  const [erro, setErro] = useState<string | null>(null);
+  // O eco do quadro: dinheiro nunca é interpretado em silêncio.
+  const entendido = texto.trim() === "" ? null : lerCampoDeMoeda(texto, moeda);
+
+  async function salvar() {
+    if (texto.trim() === "") {
+      setErro(t("Informe o valor."));
+      return;
+    }
+    const cents = lerCampoDeMoeda(texto, moeda);
+    if (cents === null) {
+      setErro(t("Valor inválido"));
+      return;
+    }
+    setErro(null);
+    try {
+      await edit.mutateAsync({ leadId: lead.id, patch: { value_cents: cents } });
+      // O que acabou de gravar fica escrito na régua da moeda — «R$ 1.234,56».
+      setTexto(valorDoCampoDeMoeda(cents / 100, moeda));
+      toast.success(t("Valor atualizado."));
+      onSalvo();
+    } catch {
+      // o hook já mostrou o erro
+    }
+  }
+
+  const previsto = temVenda ? null : podeEditar ? (
+    <div className="space-y-1">
+      <label className="block text-xs font-medium text-text" htmlFor={`valor-${lead.id}`}>
+        {t("Valor previsto")} ({simboloDaMoeda(moeda)})
+      </label>
+      <div className="flex items-center gap-1">
+        <Input
+          id={`valor-${lead.id}`}
+          data-testid="inbox-valor-input"
+          className="h-8 text-xs"
+          inputMode="decimal"
+          placeholder="0,00"
+          value={texto}
+          aria-invalid={erro ? true : undefined}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setErro(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void salvar();
+            }
+          }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 shrink-0 text-xs"
+          data-testid="inbox-valor-salvar"
+          disabled={edit.isPending}
+          onClick={() => void salvar()}
+        >
+          {t("Salvar")}
+        </Button>
+      </div>
+      {entendido !== null && (
+        <p className="text-[10px] text-muted-foreground">= {formatValorDoNegocio(entendido, moeda)}</p>
+      )}
+      {erro && <p className="text-[10px] text-error-fg">{erro}</p>}
+    </div>
+  ) : (
+    <div className="space-y-0.5">
+      <span className="block text-xs font-medium text-text">{t("Valor previsto")}</span>
+      <p className="text-xs text-muted-foreground" data-testid="inbox-valor-somente-leitura">
+        {formatMoney(lead.value_cents, lead.currency)}
+      </p>
+    </div>
+  );
+
   return (
-    <div className="space-y-1" data-testid="inbox-valor-do-negocio">
-      <span className="block text-xs font-medium text-text">{t("Vendas")}</span>
-      <VendasDoNegocio
-        leadId={lead.id}
-        titulo={lead.title}
-        moeda={moeda.toUpperCase()}
-        somenteLeitura={!podeEditar}
-        aoMudar={onSalvo}
-        compacto
-      />
+    <div className="space-y-3" data-testid="inbox-valor-do-negocio">
+      {previsto}
+      <div className="space-y-1" data-testid="inbox-vendas">
+        <span className="block text-xs font-medium text-text">{t("Vendas")}</span>
+        <VendasDoNegocio
+          leadId={lead.id}
+          titulo={lead.title}
+          moeda={moeda.toUpperCase()}
+          somenteLeitura={!podeEditar}
+          aoMudar={onSalvo}
+          compacto
+        />
+      </div>
     </div>
   );
 }
@@ -1812,7 +1911,9 @@ export function CRMSidePanel({
             onSelecionar={setLeadAtivoId}
             onSalvo={recarregar}
             podeLevarParaOutroFunil={podeLevarParaOutroFunil}
-            podeEditarValor={podeEditarValor}
+            // Somente leitura (acompanhamento) também tira o campo e o botão de
+            // venda: o bloco de vendas mora dentro deste fieldset.
+            podeEditarValor={podeEditarValor && !readonly}
             moedaDaOrg={activeOrg?.currency ?? MOEDA_PADRAO}
             onTrocouDeNegocio={aoTrocarDeNegocio}
           /></fieldset>

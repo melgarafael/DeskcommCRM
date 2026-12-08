@@ -10596,7 +10596,7 @@
   "O que foi vendido": "What was sold",
   "Registrar": "Record",
   "Não foi possível carregar as vendas.": "Couldn't load sales.",
-  "Nenhuma venda ainda. Use o + ao lado do Valor para registrar.": "No sales yet. Use the + next to Amount to record one.",
+  "Valor previsto": "Expected value",
   "Nenhuma venda registrada neste negócio.": "No sales recorded for this deal.",
   "Apagar venda": "Delete sale",
   "Apagar esta venda? Ela sai do painel de vendas.": "Delete this sale? It will be removed from the sales dashboard.",
