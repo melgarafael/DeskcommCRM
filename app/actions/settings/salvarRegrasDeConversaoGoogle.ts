@@ -34,11 +34,11 @@ import {
 } from "@/lib/conversoes/identificadores-da-conversao";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 import {
-  camposDaRecusaDeConta,
+  avisoDeConta,
   contaAlcancadaPelaAutorizacao,
   lerAutorizacaoDeConversao,
-  recusaDeConta,
   type AutorizacaoDeConversao,
+  type AvisoDeConta,
 } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 const idOpcional = z
@@ -49,7 +49,7 @@ const chaveDaRegra = (r: { stage_id: string; google_customer_id?: string | null 
   `${r.stage_id}:${r.google_customer_id ?? "global"}`;
 
 export type SalvarRegrasResult =
-  | { ok: true }
+  | { ok: true; avisos?: AvisoDeConta[] }
   | {
       ok: false;
       error:
@@ -59,7 +59,6 @@ export type SalvarRegrasResult =
         | "forbidden_role"
         | "mfa_required"
         | "etapa_invalida"
-        | "conta_fora_da_autorizacao"
         | "identificador_invalido"
         | "identificador_exigido_invalido"
         | "erro_ao_gravar";
@@ -186,12 +185,14 @@ export async function salvarRegrasDeConversaoGoogle(
     if (ligadas.some((id) => !validas.has(id))) return { ok: false, error: "etapa_invalida" };
   }
 
-  // A conta de destino tem de ser alcançável pela autorização de ENVIO — a
-  // mesma que a tela usa para montar a lista. Só o formato dos 10 dígitos não
-  // basta: uma conta de outra autorização (a de relatórios) gravaria uma regra
-  // que só falha no primeiro envio (#5359).
+  // A conta de destino é conferida contra a autorização de ENVIO — a mesma
+  // que a tela usa para montar a lista. A conferência AVISA e não recusa: sem
+  // MCC, o token do usuário OAuth também chega às contas de acesso direto
+  // dele, e isso só o Google sabe (#5359). O aviso aparece na hora de gravar,
+  // e não no primeiro envio, longe da tela.
   const explicitasLigadas = regras.filter((r) => r.enabled && r.google_customer_id !== null);
   let autorizacao: AutorizacaoDeConversao | null = null;
+  const avisos: AvisoDeConta[] = [];
   if (explicitasLigadas.length > 0) {
     const leitura = await lerAutorizacaoDeConversao(admin, orgId);
     if (!leitura.ok) {
@@ -199,22 +200,14 @@ export async function salvarRegrasDeConversaoGoogle(
     }
     const daConexao = leitura.autorizacao;
     autorizacao = daConexao;
-    const fora = explicitasLigadas.find(
-      (r) =>
-        !contaAlcancadaPelaAutorizacao(daConexao, {
-          customerId: r.google_customer_id,
-          loginCustomerId: r.google_login_customer_id,
-        }),
-    );
-    if (fora?.google_customer_id) {
-      return {
-        ok: false,
-        error: "conta_fora_da_autorizacao",
-        details: {
-          message: recusaDeConta(fora.google_customer_id, daConexao),
-          recusa: camposDaRecusaDeConta(fora.google_customer_id, daConexao),
-        },
-      };
+    for (const r of explicitasLigadas) {
+      const confirmada = contaAlcancadaPelaAutorizacao(daConexao, {
+        customerId: r.google_customer_id,
+        loginCustomerId: r.google_login_customer_id,
+      });
+      if (!confirmada && r.google_customer_id) {
+        avisos.push(avisoDeConta(r.google_customer_id, daConexao));
+      }
     }
   }
 
@@ -356,5 +349,5 @@ export async function salvarRegrasDeConversaoGoogle(
   });
 
   revalidatePath("/app/settings/conversoes");
-  return { ok: true };
+  return avisos.length > 0 ? { ok: true, avisos } : { ok: true };
 }

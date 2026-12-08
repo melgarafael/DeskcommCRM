@@ -17,6 +17,12 @@
  * e a gravação confere o destino por `contaAlcancadaPelaAutorizacao`. Nenhum
  * dos dois lê `google_ads_reporting_accounts`.
  *
+ * A conferência AVISA, não recusa. O token de envio é de um usuário OAuth, não
+ * de uma conta: ele também chega, sem MCC, a toda conta a que esse usuário tem
+ * acesso direto, e a toda conta sob outro MCC que ele administre. Uma regra
+ * estática não enxerga isso sem perguntar ao Google, e a gravação não pode
+ * depender de rede. Recusar travaria quem já tem uma regra assim ligada.
+ *
  * ─── Por que "alcança" não é só "é a conta da conexão" ──────────────────────
  *
  * A credencial de conversões de uma instalação com MCC envia para as contas
@@ -24,8 +30,8 @@
  * MCC. Essas contas filhas não estão gravadas em lugar nenhum (o Google só as
  * responde pela API, e a gravação não pode depender de rede), então a regra é
  * de ESCOPO, não de lista fechada: vale a conta da conexão e vale a conta que
- * chega pelo MCC da conexão. O que fica de fora — e é o caso do #5359 — é a
- * conta de OUTRA autorização, que a tela mostrava e o envio nunca alcançava.
+ * chega pelo MCC da conexão. O resto não é confirmado — pode ser a conta de
+ * OUTRA autorização (o caso do #5359), e a gravação avisa para conferir.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -57,7 +63,7 @@ export type LeituraDaAutorizacao =
  *
  * Sem conexão utilizável devolve `ok` com os dois campos nulos: não é erro de
  * leitura, é a instalação que ainda não autorizou o envio. A tela mostra a
- * lista vazia e a gravação recusa conta explícita com o motivo.
+ * lista vazia e a gravação avisa sobre a conta explícita, com o motivo.
  */
 export async function lerAutorizacaoDeConversao(
   admin: SupabaseClient,
@@ -87,7 +93,11 @@ export async function lerAutorizacaoDeConversao(
   };
 }
 
-/** A conta de destino está ao alcance da autorização de envio? */
+/**
+ * A conta de destino está CONFIRMADA ao alcance da autorização de envio?
+ * `false` não prova que o envio falha: quer dizer que a regra estática não
+ * confirma, e quem grava é avisado para conferir o acesso.
+ */
 export function contaAlcancadaPelaAutorizacao(
   autorizacao: AutorizacaoDeConversao,
   destino: { customerId: string | null; loginCustomerId: string | null },
@@ -99,8 +109,8 @@ export function contaAlcancadaPelaAutorizacao(
   if (conta === autorizacao.customerId) {
     return login === null || login === autorizacao.loginCustomerId;
   }
-  // Conta filha: só chega pelo MCC da credencial. Sem MCC a autorização
-  // enxerga apenas a conta dela — é exatamente o buraco que o #5359 fecha.
+  // Conta filha: confirmada só pelo MCC da credencial. Sem MCC pode ser
+  // acesso direto do usuário OAuth — ou a conta de relatórios do #5359.
   if (!login) return false;
   return login === autorizacao.loginCustomerId || login === autorizacao.customerId;
 }
@@ -121,8 +131,8 @@ export async function listarContasDeConversao(admin: SupabaseClient, orgId: stri
   return { ok: true as const, contas };
 }
 
-/** Os VALORES da recusa: quem foi recusado, por qual conta o envio sai e sob qual MCC. */
-export interface CamposDaRecusaDeConta {
+/** O aviso em VALORES: a conta não confirmada, a conta de envio e o MCC dela. */
+export interface AvisoDeConta {
   conta: string;
   /** Conta de envio da conexão. `null` quando não há autorização de envio utilizável. */
   envio: string | null;
@@ -131,32 +141,10 @@ export interface CamposDaRecusaDeConta {
 }
 
 /**
- * A recusa em VALORES, para a tela montar a frase no idioma do operador.
- *
- * Texto pronto do servidor não atravessa `t()`: chave montada em runtime não
- * está em dicionário nenhum e o espanhol cai no português. A tela tem os
- * literais em pt e es e só interpola estes valores.
+ * Valores, não texto: a tela tem as frases literais em pt e es e só interpola
+ * estes campos. Texto pronto do servidor não atravessa `t()` — chave montada
+ * em runtime não está em dicionário nenhum e o espanhol cairia no português.
  */
-export function camposDaRecusaDeConta(
-  conta: string,
-  autorizacao: AutorizacaoDeConversao,
-): CamposDaRecusaDeConta {
+export function avisoDeConta(conta: string, autorizacao: AutorizacaoDeConversao): AvisoDeConta {
   return { conta, envio: autorizacao.customerId, mcc: autorizacao.loginCustomerId };
-}
-
-/** A recusa com o nome da conta e o motivo — o texto que o operador lê. */
-export function recusaDeConta(conta: string, autorizacao: AutorizacaoDeConversao): string {
-  const { envio, mcc } = camposDaRecusaDeConta(conta, autorizacao);
-  if (!envio) {
-    return (
-      `A conta ${conta} não pode ser gravada: não há autorização de envio de conversões ` +
-      "conectada. Conectar uma conta para relatórios não autoriza o envio."
-    );
-  }
-  const sufixoDoMcc = mcc ? ` e pelo MCC ${mcc}` : "";
-  return (
-    `A conta ${conta} não é alcançada pela autorização de envio de conversões — ela envia ` +
-    `pela conta ${envio}${sufixoDoMcc}. Conectar uma conta para relatórios não ` +
-    "autoriza o envio; use a conta da conexão ou uma conta sob o MCC dela."
-  );
 }

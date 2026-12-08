@@ -104,19 +104,14 @@ beforeEach(() => {
 
 describe("regras Google por etapa e destino", () => {
   it("permite duas contas na etapa, preserva a identidade do evento e desliga só a chave que saiu", async () => {
-    // A segunda conta é filha do MCC da autorização de envio: o envio a alcança.
-    conexao = { google_customer_id: "123-456-7890", google_login_customer_id: "999-999-9999" };
+    // O fixture da main, sem MCC: a segunda conta grava. Ela não é a conta da
+    // conexão, então volta um aviso para conferir o acesso — e não uma recusa.
     expect(
       await salvarRegrasDeConversaoGoogle([
         { ...regra, google_customer_id: "1234567890" },
-        {
-          ...regra,
-          google_customer_id: "111-222-3333",
-          google_login_customer_id: "9999999999",
-          google_action_id: "77",
-        },
+        { ...regra, google_customer_id: "111-222-3333", google_action_id: "77" },
       ]),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, avisos: [{ conta: "1112223333", envio: "1234567890", mcc: null }] });
     expect(mocks.upsert).toHaveBeenCalledWith(
       [
         expect.objectContaining({
@@ -129,7 +124,6 @@ describe("regras Google por etapa e destino", () => {
           organization_id: "org-sessao",
           event_name: "QualifiedLead",
           google_customer_id: "1112223333",
-          google_login_customer_id: "9999999999",
           google_action_id: "77",
         }),
       ],
@@ -196,18 +190,12 @@ describe("regras Google por etapa e destino", () => {
   });
 
   it("aceita global A mais explícita B na mesma etapa", async () => {
-    conexao = { google_customer_id: "123-456-7890", google_login_customer_id: "999-999-9999" };
     expect(
       await salvarRegrasDeConversaoGoogle([
         regra,
-        {
-          ...regra,
-          google_customer_id: "1112223333",
-          google_login_customer_id: "9999999999",
-          google_action_id: "77",
-        },
+        { ...regra, google_customer_id: "1112223333", google_action_id: "77" },
       ]),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, avisos: [{ conta: "1112223333", envio: "1234567890", mcc: null }] });
     expect(mocks.upsert).toHaveBeenCalledWith(
       [
         expect.objectContaining({ google_customer_id: null }),
@@ -247,7 +235,7 @@ describe("regras Google por etapa e destino", () => {
   });
 });
 
-describe("a conta de destino tem de ser da autorização de ENVIO (#5359)", () => {
+describe("a conta de destino é conferida contra a autorização de ENVIO (#5359)", () => {
   it("grava a conta da própria autorização de envio", async () => {
     expect(
       await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1234567890" }]),
@@ -275,51 +263,50 @@ describe("a conta de destino tem de ser da autorização de ENVIO (#5359)", () =
     );
   });
 
-  it("recusa a conta de outra autorização, nomeando a conta e o motivo", async () => {
-    // 1112223333 só existe na autorização de RELATÓRIOS; o envio sai pela
-    // conta 1234567890 sem MCC, então nunca chega lá.
+  it("avisa sobre a conta de outra autorização, nomeando a conta, e grava", async () => {
+    // 1112223333 sem MCC, conexão 1234567890 sem MCC: pode ser a conta de
+    // relatórios do #5359, pode ser acesso direto do usuário OAuth. Só o Google
+    // sabe; a gravação passa e a tela avisa para conferir.
     const resultado = await salvarRegrasDeConversaoGoogle([
       { ...regra, google_customer_id: "1112223333" },
     ]);
-    expect(resultado).toMatchObject({ ok: false, error: "conta_fora_da_autorizacao" });
-    const mensagem = (resultado as { details?: { message?: string } }).details?.message ?? "";
-    expect(mensagem).toContain("1112223333");
-    expect(mensagem).toContain("1234567890");
-    expect(mensagem).toContain("não é alcançada pela autorização de envio");
-    // A tela não traduz o texto pronto: recebe os VALORES e monta a frase
-    // literal em pt/es, com o nome da conta entrando por interpolação (#5393).
-    expect((resultado as { details?: { recusa?: unknown } }).details?.recusa).toEqual({
-      conta: "1112223333",
-      envio: "1234567890",
-      mcc: null,
+    // A tela não traduz texto pronto: recebe os VALORES e monta a frase
+    // literal em pt/es, com o número da conta entrando por interpolação.
+    expect(resultado).toEqual({
+      ok: true,
+      avisos: [{ conta: "1112223333", envio: "1234567890", mcc: null }],
     });
-    expect(mocks.upsert).not.toHaveBeenCalled();
-    expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.audit).not.toHaveBeenCalled();
-    // A etapa é conferida antes (guarda de escopo da organização); o que importa
-    // é que a recusa não toca a autorização de RELATÓRIOS nem grava nada.
-    expect(consultas.map((c) => c.tabela)).toEqual(["crm_stages", "ad_platform_connections"]);
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      [expect.objectContaining({ google_customer_id: "1112223333" })],
+      expect.anything(),
+    );
+    expect(consultas.map((c) => c.tabela)).not.toContain("google_ads_reporting_accounts");
   });
 
-  it("recusa a conta filha sem o MCC da autorização", async () => {
-    // Com MCC na conexão, a conta filha sem `login-customer-id` não é alcançável.
+  it("avisa sobre a conta filha sem o MCC da autorização, e grava", async () => {
     conexao = { google_customer_id: "123-456-7890", google_login_customer_id: "999-999-9999" };
-    const resultado = await salvarRegrasDeConversaoGoogle([
-      { ...regra, google_customer_id: "1112223333" },
-    ]);
-    expect(resultado).toMatchObject({ ok: false, error: "conta_fora_da_autorizacao" });
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(
+      await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1112223333" }]),
+    ).toEqual({
+      ok: true,
+      avisos: [{ conta: "1112223333", envio: "1234567890", mcc: "9999999999" }],
+    });
+    expect(mocks.upsert).toHaveBeenCalled();
   });
 
-  it("recusa conta explícita quando não há autorização de envio conectada", async () => {
+  it("avisa sobre conta explícita quando não há autorização de envio conectada, e grava", async () => {
     conexao = null;
-    const resultado = await salvarRegrasDeConversaoGoogle([
-      { ...regra, google_customer_id: "1112223333" },
-    ]);
-    expect(resultado).toMatchObject({ ok: false, error: "conta_fora_da_autorizacao" });
-    const mensagem = (resultado as { details?: { message?: string } }).details?.message ?? "";
-    expect(mensagem).toContain("1112223333");
-    expect(mensagem).toContain("não há autorização de envio de conversões");
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(
+      await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1112223333" }]),
+    ).toEqual({ ok: true, avisos: [{ conta: "1112223333", envio: null, mcc: null }] });
+    expect(mocks.upsert).toHaveBeenCalled();
+  });
+
+  it("regra pausada não avisa", async () => {
+    expect(
+      await salvarRegrasDeConversaoGoogle([
+        { ...regra, enabled: false, google_customer_id: "1112223333" },
+      ]),
+    ).toEqual({ ok: true });
   });
 });

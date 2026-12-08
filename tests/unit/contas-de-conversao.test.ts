@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  avisoDeConta,
   contaAlcancadaPelaAutorizacao,
   lerAutorizacaoDeConversao,
   listarContasDeConversao,
-  recusaDeConta,
 } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 /** Cliente mínimo: só a leitura da conexão, encadeada como o supabase-js. */
@@ -128,20 +128,24 @@ describe("o que a autorização de envio alcança", () => {
     ).toBe(false);
   });
 
-  it("recusa a conta de outra autorização, mesmo com formato válido", () => {
-    // A conta 1112223333 é de relatórios: 10 dígitos, e ainda assim fora.
+  it("não confirma a conta de outra autorização, mesmo com formato válido", () => {
+    // 1112223333 sem MCC: pode ser acesso direto do usuário OAuth, pode ser a
+    // conta de relatórios do #5359. A regra estática não decide — quem grava avisa.
     expect(
       contaAlcancadaPelaAutorizacao(direta, { customerId: "1112223333", loginCustomerId: null }),
     ).toBe(false);
   });
 
-  it("a recusa nomeia a conta e o motivo", () => {
-    const semConexao = recusaDeConta("1112223333", { customerId: null, loginCustomerId: null });
-    expect(semConexao).toContain("1112223333");
-    expect(semConexao).toContain("não há autorização de envio de conversões");
-    const comConexao = recusaDeConta("1112223333", comMcc);
-    expect(comConexao).toContain("1112223333");
-    expect(comConexao).toContain("1234567890");
-    expect(comConexao).toContain("MCC 9999999999");
+  it("o aviso leva a conta, a conta de envio e o MCC em valores", () => {
+    expect(avisoDeConta("1112223333", { customerId: null, loginCustomerId: null })).toEqual({
+      conta: "1112223333",
+      envio: null,
+      mcc: null,
+    });
+    expect(avisoDeConta("1112223333", comMcc)).toEqual({
+      conta: "1112223333",
+      envio: "1234567890",
+      mcc: "9999999999",
+    });
   });
 });
