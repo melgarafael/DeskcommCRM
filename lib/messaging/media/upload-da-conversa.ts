@@ -23,7 +23,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { nomeDeArquivoLimpo, NOME_DE_ARQUIVO_MAX } from "./nome-de-arquivo";
 import { extFromMime } from "./types";
-import { type MessageKind, validateOutboundMedia } from "./upload-validation";
+import { mimeParaUpload, type MessageKind, validateOutboundMedia } from "./upload-validation";
 import { transcodificarNotaDeVoz } from "./voice-transcode";
 
 /** O bucket onde a mídia outbound mora — o mesmo do envio e do download. */
@@ -141,15 +141,16 @@ export async function gravarMidiaDaConversa(
   pedido: PedidoDeMidiaDaConversa,
 ): Promise<ResultadoDeMidiaDaConversa> {
   const t = pedido.traduzir ?? ((texto: string) => texto);
+  const mime = mimeParaUpload(pedido.mime, pedido.filename ?? "");
 
-  const verdict = validateOutboundMedia(pedido.mime, pedido.bytes.length);
+  const verdict = validateOutboundMedia(mime, pedido.bytes.length);
   if (!verdict.ok) {
     return { ok: false, code: verdict.code, message: verdict.message };
   }
 
   const audio = await transcodificarNotaDeVoz({
     buffer: pedido.bytes,
-    mime: pedido.mime,
+    mime,
     notaDeVoz: pedido.notaDeVoz ?? false,
   });
 
