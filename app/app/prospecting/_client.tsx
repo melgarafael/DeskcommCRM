@@ -2340,12 +2340,36 @@ export function ProspectingClient() {
                         className="mt-5 space-y-4"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void perform(
-                            { action: "start", id: campaign.id, config },
-                            t(
-                              "Campanha iniciada. A primeira abordagem será preparada após um minuto.",
-                            ),
-                          );
+                          void perform({ action: "start", id: campaign.id, config }, (resposta) => {
+                            // Entrou pausada esperando a janela (#4830, saída 2):
+                            // o aviso é o mesmo motivo do cartão, não a promessa
+                            // de abordagem em um minuto.
+                            const motivo = (resposta as { data?: { motivo?: unknown } }).data
+                              ?.motivo;
+                            // Uma chave literal por ramo: `t(motivo)` não teria espanhol
+                            // conferido (cerca i18n-espanhol-cobre-a-tela). As frases são
+                            // MOTIVO_DA_PAUSA_PELA_JANELA e MOTIVO_DA_ESPERA_PELO_NUMERO de
+                            // lib/prospecting/janela-da-campanha.ts, que não pode vir para o
+                            // navegador (puxa o código do canal).
+                            if (motivo === "Fora do horário da campanha. Ela volta sozinha na próxima abertura.") {
+                              return t("Fora do horário da campanha. Ela volta sozinha na próxima abertura.");
+                            }
+                            if (
+                              motivo ===
+                              "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre."
+                            ) {
+                              return t(
+                                "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre.",
+                              );
+                            }
+                            // Motivo que esta tela não conhece: mostra o texto do servidor,
+                            // nunca a promessa de abordagem em um minuto.
+                            return typeof motivo === "string"
+                              ? motivo
+                              : t(
+                                  "Campanha iniciada. A primeira abordagem será preparada após um minuto.",
+                                );
+                          });
                         }}
                       >
                         {configCompleta && (
