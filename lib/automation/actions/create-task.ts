@@ -21,11 +21,23 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   const titulo = typeof config.titulo === "string" ? config.titulo : "";
   const venceEmDias = typeof config.vence_em_dias === "number" ? config.vence_em_dias : null;
   const prioridade = typeof config.prioridade === "string" ? config.prioridade : null;
-  const atribuirA = atribuicao(config.atribuir_a);
-
   const lead = ctx.context.lead as { id: string } | undefined;
-  const contact = ctx.context.contact as { id: string } | undefined;
+  const contact = ctx.context.contact as { id: string; carteira_user_id?: string | null } | undefined;
 
+  // A32: "dono da carteira" = o dono do CONTATO (`carteira_user_id`), que vem na linha do contato do
+  // contexto (já filtrada pela organização). Vira um responsável fixo antes de gravar, então
+  // `criarTarefaInterna` não sabe que a opção existe. Contato sem dono: recusa por `sem_dono`,
+  // a mesma resposta de "dono do negócio" sem negócio — nunca inventa um responsável.
+  const atribuirA =
+    config.atribuir_a === "dono_da_carteira"
+      ? typeof contact?.carteira_user_id === "string" && contact.carteira_user_id
+        ? { usuario_id: contact.carteira_user_id }
+        : null
+      : atribuicao(config.atribuir_a);
+
+  if (config.atribuir_a === "dono_da_carteira" && !atribuirA && titulo && prioridade && venceEmDias !== null) {
+    return { type: "create_task", status: "skipped", detail: { reason: "sem_dono" } };
+  }
   if (!titulo || venceEmDias === null || !atribuirA || !prioridade) {
     return { type: "create_task", status: "skipped", detail: { reason: "missing_input" } };
   }

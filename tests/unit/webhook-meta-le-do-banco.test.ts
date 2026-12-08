@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as FalhaDeEntrega from "@/lib/messaging/falha-de-entrega";
 
 /**
  * A ROTA DO WEBHOOK LÊ A CREDENCIAL DO BANCO — E O `.env` CONTINUA SENDO O PISO.
@@ -28,13 +29,34 @@ const SEGREDO_DO_ENV = "segredo-do-env-de-teste";
 const TOKEN_DO_ENV = "token-do-env-de-teste";
 const CHALLENGE = "desafio-do-handshake";
 const ingeridos: unknown[] = [];
+const resolverSessaoDoStatus = vi.fn();
+const resolverStatusSemNumero = vi.fn();
+const emitirFalha = vi.fn();
+let numeroDoToken: string | null;
+let wabaDoToken: string | null;
+let mensagensComFalha: Record<string, unknown>[];
+const filtrosDosStatus: Record<string, string>[] = [];
+const filtrosDosCarimbos: Record<string, string>[] = [];
+let erroDosCarimbos: { message: string } | null;
+let erroDoStatus: { message: string } | null;
 
 /** O que o dublê do banco devolve na leitura da credencial. */
 let linhaDoBanco: { app_secret_encrypted: string | null; verify_token_encrypted: string | null } | null = null;
 let erroDaLeitura: { code: string; message: string } | null = null;
 
 vi.mock("@/lib/channels/meta/session", () => ({
-  metaSessionByWebhookToken: async () => SESSAO,
+  metaSessionByWebhookToken: async () => ({
+    ...SESSAO,
+    wabaId: wabaDoToken,
+    phoneNumberId: numeroDoToken,
+  }),
+  metaSessaoDoStatus: (...args: unknown[]) => resolverSessaoDoStatus(...args),
+  metaSessaoUnicaDoStatus: (...args: unknown[]) => resolverStatusSemNumero(...args),
+}));
+
+vi.mock("@/lib/messaging/falha-de-entrega", async (importOriginal) => ({
+  ...await importOriginal<typeof FalhaDeEntrega>(),
+  emitirFalhaDeEntrega: (...args: unknown[]) => emitirFalha(...args),
 }));
 
 vi.mock("@/lib/channels/meta/ingest", () => ({
@@ -47,6 +69,38 @@ vi.mock("@/lib/channels/meta/ingest", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (tabela: string) => {
+      if (tabela === "messages") {
+        const consulta = (filtros: Record<string, string>, gravando: boolean) => ({
+          neq(coluna: string, valor: string) {
+            filtros["neq:" + coluna] = valor;
+            return this;
+          },
+          select() { return this; },
+          eq(coluna: string, valor: string) {
+            filtros[coluna] = valor;
+            return this;
+          },
+          maybeSingle: async () => ({
+            data: gravando ? mensagensComFalha.shift() ?? null : {},
+            error: gravando ? erroDoStatus : erroDosCarimbos,
+          }),
+          then(resolve: (value: { error: typeof erroDoStatus }) => void) {
+            resolve({ error: erroDoStatus });
+          },
+        });
+        return {
+          select: () => {
+            const filtros = {};
+            filtrosDosCarimbos.push(filtros);
+            return consulta(filtros, false);
+          },
+          update: () => {
+            const filtros = {};
+            filtrosDosStatus.push(filtros);
+            return consulta(filtros, true);
+          },
+        };
+      }
       if (tabela !== "platform_meta_app") {
         // A rota também escreve status de mensagem/modelo depois de ingerir;
         // este arquivo só exercita o caminho de entrada.
@@ -92,7 +146,7 @@ function handshake(verifyToken: string) {
 }
 
 /** Um POST bem assinado com o segredo informado — é o que a Meta entrega. */
-function entrega(segredo: string) {
+function entrega(segredo: string, valor?: object) {
   const cru = JSON.stringify({
     object: "whatsapp_business_account",
     entry: [
@@ -101,7 +155,7 @@ function entrega(segredo: string) {
         changes: [
           {
             field: "messages",
-            value: {
+            value: valor ?? {
               metadata: { phone_number_id: "123" },
               messages: [{ id: "wamid.1", from: "5511999999999", type: "text", text: { body: "oi" } }],
             },
@@ -123,6 +177,16 @@ beforeEach(() => {
   erroDaLeitura = null;
   decifrado = {};
   ingeridos.length = 0;
+  filtrosDosStatus.length = 0;
+  filtrosDosCarimbos.length = 0;
+  erroDosCarimbos = null;
+  erroDoStatus = null;
+  resolverSessaoDoStatus.mockReset();
+  resolverStatusSemNumero.mockReset();
+  emitirFalha.mockReset();
+  numeroDoToken = "num-1";
+  wabaDoToken = SESSAO.wabaId;
+  mensagensComFalha = [];
   invalidarAppDaMeta();
   vi.stubEnv("META_APP_SECRET", "");
   vi.stubEnv("META_WEBHOOK_VERIFY_TOKEN", "");
@@ -210,5 +274,103 @@ describe("o caminho ANTIGO fica intacto — instalação que só tem .env", () =
   it("sem nenhuma das duas fontes, o desfecho é o de hoje: 403 no handshake", async () => {
     const res = await GET(handshake("qualquer"), ctx);
     expect(res.status).toBe(403);
+  });
+});
+
+describe("status de mensagem na conta com mais de um número", () => {
+  const statusDoSegundoNumero = {
+    metadata: { phone_number_id: "num-2" },
+    statuses: [{ id: "wamid.fixture", status: "delivered" }],
+  };
+
+  beforeEach(() => {
+    linhaDoBanco = LINHA_CHEIA;
+    decifrado = {
+      [LINHA_CHEIA.app_secret_encrypted]: SEGREDO_DO_BANCO,
+      [LINHA_CHEIA.verify_token_encrypted]: TOKEN_DO_BANCO,
+    };
+  });
+
+  it("grava o status só na sessão do número informado na entrega", async () => {
+    resolverSessaoDoStatus.mockResolvedValue("sess-2");
+    const res = await POST(entrega(SEGREDO_DO_BANCO, statusDoSegundoNumero), ctx);
+    expect(res.status).toBe(200);
+    expect(resolverSessaoDoStatus).toHaveBeenCalledWith(SESSAO.organizationId, "num-2", SESSAO.wabaId);
+    expect(filtrosDosStatus).toEqual([{
+      organization_id: SESSAO.organizationId,
+      channel_session_id: "sess-2",
+      external_id: "wamid.fixture",
+    }]);
+    expect(filtrosDosCarimbos).toEqual(filtrosDosStatus);
+  });
+
+  it("mantém a sessão e a deduplicação na atualização de falha", async () => {
+    resolverSessaoDoStatus.mockResolvedValue("sess-2");
+    mensagensComFalha.push({ id: "mensagem-da-sessao-2" });
+    const evento = {
+      ...statusDoSegundoNumero,
+      statuses: [{ id: "wamid.fixture", status: "failed" }],
+    };
+    const res = await POST(entrega(SEGREDO_DO_BANCO, evento), ctx);
+    expect(res.status).toBe(200);
+    expect(filtrosDosStatus).toEqual([{
+      organization_id: SESSAO.organizationId,
+      channel_session_id: "sess-2",
+      external_id: "wamid.fixture",
+      "neq:status": "failed",
+    }]);
+    expect(filtrosDosCarimbos).toEqual([]);
+    expect((await POST(entrega(SEGREDO_DO_BANCO, evento), ctx)).status).toBe(200);
+    expect(emitirFalha).toHaveBeenCalledTimes(1);
+    expect(emitirFalha).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      falha: expect.objectContaining({ message_id: "mensagem-da-sessao-2" }),
+    }));
+  });
+
+  it("aguarda reentrega sem trocar carimbos se a leitura falha", async () => {
+    resolverSessaoDoStatus.mockResolvedValue("sess-2");
+    erroDosCarimbos = { message: "indisponível" };
+    const res = await POST(entrega(SEGREDO_DO_BANCO, statusDoSegundoNumero), ctx);
+    expect(res.status).toBe(500);
+    expect(filtrosDosStatus).toEqual([]);
+  });
+
+  it("aguarda reentrega quando a escrita falha", async () => {
+    resolverSessaoDoStatus.mockResolvedValue("sess-2");
+    erroDoStatus = { message: "indisponível" };
+    const res = await POST(entrega(SEGREDO_DO_BANCO, statusDoSegundoNumero), ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("preserva o candidato único da conta em uma entrega sem número", async () => {
+    resolverStatusSemNumero.mockResolvedValue("sess-2");
+    const res = await POST(entrega(SEGREDO_DO_BANCO, { statuses: statusDoSegundoNumero.statuses }), ctx);
+    expect(res.status).toBe(200);
+    expect(resolverSessaoDoStatus).not.toHaveBeenCalled();
+    expect(resolverStatusSemNumero).toHaveBeenCalledWith(SESSAO.organizationId, SESSAO.wabaId, "wamid.fixture");
+    expect(filtrosDosStatus[0]).toMatchObject({ channel_session_id: "sess-2" });
+  });
+
+  it("usa a sessão autenticada se o número coincide e a WABA ainda não está cadastrada", async () => {
+    wabaDoToken = null;
+    numeroDoToken = "num-2";
+    const res = await POST(entrega(SEGREDO_DO_BANCO, statusDoSegundoNumero), ctx);
+    expect(res.status).toBe(200);
+    expect(resolverSessaoDoStatus).not.toHaveBeenCalled();
+    expect(filtrosDosStatus[0]).toMatchObject({ channel_session_id: SESSAO.id });
+  });
+
+  it("aguarda reentrega quando a busca da sessão falha", async () => {
+    resolverSessaoDoStatus.mockRejectedValue(new Error("indisponível"));
+    const res = await POST(entrega(SEGREDO_DO_BANCO, statusDoSegundoNumero), ctx);
+    expect(res.status).toBe(500);
+    expect(filtrosDosStatus).toEqual([]);
+  });
+
+  it("ignora o status quando o número não pertence à conta conectada", async () => {
+    resolverSessaoDoStatus.mockResolvedValue(null);
+    const res = await POST(entrega(SEGREDO_DO_BANCO, statusDoSegundoNumero), ctx);
+    expect(res.status).toBe(200);
+    expect(filtrosDosStatus).toEqual([]);
   });
 });

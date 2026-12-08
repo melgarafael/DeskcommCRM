@@ -329,6 +329,10 @@ export const bulkConversationActionSchema = z.discriminatedUnion("action", [
     ids: z.array(z.string().uuid()).min(1),
   }),
   z.object({
+    action: z.literal("mark-unread"),
+    ids: z.array(z.string().uuid()).min(1),
+  }),
+  z.object({
     action: z.literal("pause-ai"),
     ids: z.array(z.string().uuid()).min(1),
   }),
@@ -496,6 +500,16 @@ export const listConversationsQuerySchema = z.object({
    * significar "meu trabalho" para virar "tudo que já toquei".
    */
   exclude_finished: z.boolean().optional(),
+  /**
+   * Esconde SÓ as arquivadas (#5619).
+   *
+   * A aba "Todas" é o fluxo vivo: a conversa arquivada tem aba própria
+   * ("Arquivadas") e some daqui. Não é `exclude_finished`, que também esconde
+   * as fechadas — fechada continua em Todas, porque é histórico de atendimento,
+   * não descarte. Filtro próprio para a tela não precisar listar status no
+   * cliente e para o recorte acontecer no BANCO, junto com a paginação.
+   */
+  exclude_archived: z.boolean().optional(),
   /**
    * Só as conversas encerradas a partir deste instante (`service_closed_at`).
    * A ordem da lista é por última mensagem: sem o recorte no banco, a conversa

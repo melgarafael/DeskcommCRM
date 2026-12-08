@@ -345,6 +345,14 @@ export async function listConversationsHandler(
   if (q.exclude_finished) {
     query = query.not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`);
   }
+  // #5619 — a aba "Todas" mostra o fluxo vivo. Arquivada tem aba própria
+  // ("Arquivadas"), e deixá-la em Todas era o que enchia a lista de quem já foi
+  // dado como perdido. Diferente de `exclude_finished`, AQUI fechada continua:
+  // o recorte é só o arquivo. No BANCO (e não em memória) para cursor e
+  // `has_more` descreverem o conjunto já recortado.
+  if (q.exclude_archived) {
+    query = query.neq("status", "archived");
+  }
   if (q.closed_since) query = query.gte("service_closed_at", q.closed_since);
   if (q.channel_session_id) query = query.eq("channel_session_id", q.channel_session_id);
   // A FILA (#3876). Igualdade numa coluna que existe desde a 9062 — sem `or=`,
@@ -883,6 +891,57 @@ export async function markConversationReadHandler(
     .eq("id", conversationId)
     .eq("organization_id", ctx.organization_id)
     .select(SELECT_COLS)
+    .maybeSingle();
+
+  if (error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  }
+  if (!data) {
+    throw new ApiError(
+      404,
+      "not_found",
+      undefined,
+      ctx.requestId,
+      traduzir("Conversa não encontrada.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+  return data as unknown as Conversation;
+}
+
+// ---------------------------------------------------------------------------
+// mark unread
+// ---------------------------------------------------------------------------
+
+/**
+ * Devolve a conversa ao "não lida", para quem abriu e quer voltar a ela depois.
+ * Só escreve quando o contador está zerado: uma contagem real (mensagens que
+ * chegaram e ninguém leu) não pode virar 1.
+ */
+export async function markConversationUnreadHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  conversationId: string,
+): Promise<Conversation> {
+  const marcada = await supabase
+    .from("conversations")
+    .update({ unread_count_for_assignee: 1 })
+    .eq("id", conversationId)
+    .eq("organization_id", ctx.organization_id)
+    .eq("unread_count_for_assignee", 0)
+    .select(SELECT_COLS)
+    .maybeSingle();
+
+  if (marcada.error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, marcada.error.message);
+  }
+  if (marcada.data) return marcada.data as unknown as Conversation;
+
+  // Nada escrito: ou já estava não lida, ou a conversa não é desta organização.
+  const { data, error } = await supabase
+    .from("conversations")
+    .select(SELECT_COLS)
+    .eq("id", conversationId)
+    .eq("organization_id", ctx.organization_id)
     .maybeSingle();
 
   if (error) {

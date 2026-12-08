@@ -91,6 +91,12 @@ export const AUDIT_ACTIONS = [
   // Uma linha por empresa, em cada rodada que preencheu alguém dela — não uma por contato.
   "contact.address_book_name_filled",
   "contacts.imported",
+  // A foto do contato colocada pela EQUIPE (migration 9663). Par ligar/desligar:
+  // enviar audita o que a rota mediu (tipo declarado × tipo medido nos bytes,
+  // tamanho, se havia foto manual antes), nunca o conteúdo da imagem; remover
+  // audita se o que saiu era mesmo nosso ou foto do WhatsApp.
+  "contacts.avatar_uploaded",
+  "contacts.avatar_removed",
   "contact.anonymized",
   "contact.merge_pending",
   "contact.merged",
@@ -397,6 +403,11 @@ export const AUDIT_ACTIONS = [
   // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
   "channel.device_messages_ignored_updated",
   "channel.acervo_updated",
+  // #4916: o proxy de saída do número (e o padrão da empresa). A auditoria
+  // registra QUEM trocou, o endereço e se a sessão foi reconfigurada — nunca a
+  // senha do proxy.
+  "channel.proxy_updated",
+  "organization.proxy_default_updated",
   // #4670: o interruptor "conversas novas criam negócio" do cartão da conexão.
   // Por CONEXÃO — nunca da organização inteira.
   "channel.negocio_da_conversa_updated",
@@ -430,6 +441,9 @@ export const AUDIT_ACTIONS = [
   // Rótulo interno do canal (channel_sessions.display_name); nada vai ao
   // provedor. Emitida por app/api/v1/channel-sessions/[id]/name.
   "channel.renamed",
+  // Cor do rótulo do canal (channel_sessions.label_color, #5469). Separada de
+  // `renamed` para a trilha distinguir "mudou o nome" de "mudou a cor".
+  "channel.recolored",
   // Funil de entrada do número (migration 9430): onde a conversa nova daquele
   // número vira negócio. Emitida por app/api/v1/channel-sessions/[id]/entrada.
   "channel.entry_pipeline_changed",
@@ -1528,6 +1542,13 @@ export const AUDIT_ACTIONS = [
   // O admin ligou/desligou o PRIMEIRO nome do cliente na mensagem do aviso de
   // transferência. Nasce desligado por privacidade.
   "crm.aviso_nome_na_transferencia_alterado",
+  // A empresa cadastrou um MATERIAL que a IA envia na conversa (#5326). A
+  // pergunta depois é "quem pôs este arquivo na boca do agente, e quando": a
+  // linha da tabela guarda só o estado de agora, e o arquivo no bucket não tem
+  // autor. O metadata leva tipo, tamanho e quantos agentes receberam o material
+  // — nunca o nome do arquivo, porque a trilha é lida por quem opera a
+  // plataforma inteira.
+  "crm.material_created",
   // O admin da plataforma exportou o INVENTÁRIO das instalações em CSV (#2777).
   // É leitura, mas é leitura EM ESCALA DE PLATAFORMA: grava quem, quando, QUANTO
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
@@ -1804,6 +1825,13 @@ export const AUDIT_ACTIONS = [
   "channel.webchat_paused",
   // Destino da venda Google por conta: cadastro/pausa, sem tokens nem dados do contato.
   "google_ads_purchase_destinations.updated",
+  // O convite em aberto mandado pelo WhatsApp de um número conectado (#5714).
+  // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
+  // telefone do convidado, pela mesma razão do aviso de caso.
+  "member.invite_whatsapp_sent",
+  // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
+  // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
+  "channel.proxy_tested",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

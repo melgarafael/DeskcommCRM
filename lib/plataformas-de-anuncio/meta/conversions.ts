@@ -58,6 +58,11 @@
  * deste caso por um motivo mais duro: ele exige `ctwa_clid`, e o formulário não
  * tem um — passar o `fbclid` ali seria entregar ao campo a string errada.
  */
+import {
+  IDENTIFICADORES_DA_META,
+  montarUserDataDaMeta,
+  normalizarEscolhidos,
+} from "@/lib/conversoes/identificadores-do-envio";
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
@@ -88,14 +93,14 @@ const TEMPO_LIMITE_MS = 10_000;
  * SHA-256 hex do valor aparado e em minúsculas, como a plataforma exige para
  * dado pessoal.
  *
- * O cálculo mora em `../identificadores` (#5391), junto das regras de preparo
- * de cada identificador. O preparo daqui fica como estava de propósito: é o que
- * o telefone sempre recebeu, e trocá-lo trocaria o hash de todo contato.
+ * O cálculo mora em `../identificadores` (#5391, fatia 1). Este `hash` fica
+ * como o preparo histórico do telefone, exposto em `INTERNOS` para os testes do
+ * fio; o seletor de identificadores da etapa NÃO passa por aqui — ele usa
+ * `identificadorEmHash`, que aplica a régua de cada campo (#5495).
  */
 function hash(valor: string): string {
   return sha256Hex(valor.trim().toLowerCase());
 }
-
 /**
  * Um 4xx pode ser das duas naturezas, e a diferença decide retry vs. avisar o
  * humano. O código 190 (e a família 102/463) é token — humano. O 613 é
@@ -133,11 +138,8 @@ export function montarUserData(
   // clique — quem tem `ctwa_clid` veio de uma conversa e não tem cookie de
   // página nosso. Sem estes dois campos o evento sai com o telefone e mais
   // nada, e o lead sem telefone saía recusado (a régua acima).
-  if (!comClique && identidadeDoNavegador) {
-    const { fbc, fbp } = identidadeDoNavegador;
-    if (fbc) userData.fbc = fbc;
-    if (fbp) userData.fbp = fbp;
-  }
+  // `fbc`/`fbp` — a identidade da PÁGINA (#2317) — entram pelo seletor da
+  // etapa, logo abaixo, e só no ramo SEM clique.
   // ─── Página ou WABA, só no clique-para-WhatsApp (#2098) ────────────────────
   //
   // A Meta cobra UM dos dois apenas quando a origem é `business_messaging` +
@@ -162,9 +164,33 @@ export function montarUserData(
       });
   }
 
-  // Array de propósito: o formato aceita múltiplos valores por campo, e mandar
-  // string crua onde ele espera lista é aceito com aviso e ignorado no match.
-  if (conversao.telefone) userData.ph = [hash(conversao.telefone)];
+  // ─── O que o CRM sabe, e só o que a ETAPA pediu (#5391) ───────────────────
+  //
+  // A escolha vem em `conversao.identificadores`. Sem ela, o padrão é o
+  // payload de hoje (`ph` + a identidade de página): ligar a lista não pode
+  // ser pré-requisito para o evento continuar saindo. Com ela, sai exatamente
+  // o que foi escolhido — fora da lista não vira campo, e dado ausente não
+  // vira hash de string vazia (`identificadores-do-envio.ts`).
+  //
+  // `fbc`/`fbp` passam pelo MESMO seletor: só no ramo SEM clique (quem tem
+  // `ctwa_clid` veio de uma conversa e não tem cookie nosso) e só quando a
+  // etapa os pede. O ramo com clique os zera explícito porque `dadosDoContato`
+  // também carrega os cookies do metadado — nenhum pode reaparecer num evento
+  // de WhatsApp por engano.
+  const escolhidos = normalizarEscolhidos(
+    conversao.identificadores,
+    IDENTIFICADORES_DA_META,
+    ["ph", "fbc", "fbp"],
+  );
+  Object.assign(
+    userData,
+    montarUserDataDaMeta(escolhidos, {
+      ...conversao.dadosDoContato,
+      telefone: conversao.telefone,
+      fbc: comClique ? null : (identidadeDoNavegador?.fbc ?? null),
+      fbp: comClique ? null : (identidadeDoNavegador?.fbp ?? null),
+    }),
+  );
   return userData;
 }
 
@@ -240,6 +266,8 @@ async function enviar(
     };
   }
 
+  // A montagem do `user_data` mora numa função só (`montarUserData`), porque a
+  // conferência do mínimo da etapa (#5391) pergunta a ELA o que o evento leva.
   const userData = montarUserData(credencial, conversao);
 
   const customData: Record<string, unknown> = {};
@@ -349,4 +377,9 @@ export const transporteMeta: TransporteDeConversao = {
 };
 
 /** Exportados para o teste poder vigiar as regras sem falar com a rede. */
-export const INTERNOS = { hash, classifica4xx, IDADE_MAXIMA_MS, VERSAO_DA_API } as const;
+export const INTERNOS = {
+  hash,
+  classifica4xx,
+  IDADE_MAXIMA_MS,
+  VERSAO_DA_API,
+} as const;

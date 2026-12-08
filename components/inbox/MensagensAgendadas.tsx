@@ -28,6 +28,7 @@ import { apiClient } from "@/lib/api/client";
 import { PencilSimple, Trash } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { instanteDeLocal, parseLocal } from "@/lib/agendamento-mensagem/recorrencia";
 import { desfechoDoAgendamento, type Desfecho } from "@/lib/agendamento-mensagem/desfecho";
 
 interface Agendamento {
@@ -494,7 +495,10 @@ function FormularioDeAgendamento({
   onSalvo: () => Promise<void>;
 }) {
   const t = useT();
-  // A série guarda a hora de parede (`inicio_local`); linha antiga, sem série, cai no `scheduled_at`.
+  const fusoDoNavegador = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  // The saved wall time belongs to its original zone. Legacy rows only have an
+  // instant, which the fields below display in the browser's zone.
+  const fuso = (inicial?.inicio_local && inicial.tz) || fusoDoNavegador;
   const inicio = inicial
     ? inicial.inicio_local
       ? { data: inicial.inicio_local.slice(0, 10), hora: inicial.inicio_local.slice(11, 16) }
@@ -515,11 +519,6 @@ function FormularioDeAgendamento({
     if (!texto.trim()) return toast.error(t("Escreva a mensagem."));
     if (!data || !hora) return toast.error(t("Escolha a data e a hora."));
     if (recorrencia === "a_cada_n_dias" && !intervaloDias) return toast.error(t("Informe de quantos em quantos dias."));
-    // `new Date("AAAA-MM-DDTHH:mm")` lê no fuso do navegador: é a hora que a pessoa viu na tela.
-    // Série em andamento tem o início no passado: na edição, quem decide é o servidor (próxima ocorrência).
-    const quando = new Date(`${data}T${hora}`);
-    if ((!inicial || recorrencia === "nenhuma") && quando.getTime() <= Date.now()) return toast.error(t("Escolha um horário no futuro."));
-
     setSalvando(true);
     // O servidor calcula a primeira ocorrência a partir da hora de parede e do fuso: o cliente não manda `scheduled_at`.
     const corpo = {
@@ -529,10 +528,14 @@ function FormularioDeAgendamento({
       intervalo_dias: recorrencia === "a_cada_n_dias" ? Number(intervaloDias) : null,
       inicio_local: `${data}T${hora}`,
       termino_local: temTermino && termino ? `${termino}T23:59` : null,
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      tz: fuso,
       se_desconectado: seDesconectado,
     };
     try {
+      if (!inicial || recorrencia === "nenhuma") {
+        const quando = instanteDeLocal(parseLocal(corpo.inicio_local), fuso);
+        if (quando.getTime() <= Date.now()) return toast.error(t("Escolha um horário no futuro."));
+      }
       if (inicial) {
         await apiClient.patch(`/api/v1/mensagens-agendadas/${inicial.id}`, corpo);
         toast.success(t("Agendamento atualizado."));
@@ -565,7 +568,16 @@ function FormularioDeAgendamento({
         </div>
         <div className="space-y-1">
           <Label htmlFor="ag-hora">{t("Hora")}</Label>
-          <Input id="ag-hora" type="time" value={hora} onChange={(e) => setHora(e.target.value)} />
+          <Input
+            id="ag-hora"
+            type="time"
+            value={hora}
+            onChange={(e) => setHora(e.target.value)}
+            aria-describedby={fuso !== fusoDoNavegador ? "ag-fuso" : undefined}
+          />
+          {fuso !== fusoDoNavegador && (
+            <p id="ag-fuso" className="text-xs text-muted-foreground">{t("Fuso horário")}: {fuso}</p>
+          )}
         </div>
       </div>
       <div className="space-y-1">

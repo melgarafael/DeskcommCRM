@@ -21,12 +21,30 @@ export interface ImportContactsResult {
   total_linhas: number;
   imported: number;
   skipped_duplicates: number;
+  /** #5296 — só quando a opção "acrescentar etiquetas" vai ligada no lote. */
+  tagged_existing?: number;
+  /** #5296 — quantas etiquetas foram somadas aos contatos que já existiam. */
+  tags_added?: number;
   errors: Array<{ linha: number; motivo: string }>;
 }
 
-export async function enviarLoteDeContatos(texto: string): Promise<ImportContactsResult> {
+export async function enviarLoteDeContatos(
+  texto: string,
+  /** #5649: etiqueta aplicada a TODOS os contatos do lote (a leva da planilha). */
+  etiquetaDaLeva?: string | null,
+  /**
+   * #5296 (saída 2): em vez de pular o contato que já existe, SOMA as etiquetas
+   * da planilha às que ele já tem. Ausente/falso mantém o comportamento de
+   * sempre — o campo só vai no multipart quando a pessoa marcou a opção.
+   */
+  acrescentarEtiquetas = false,
+): Promise<ImportContactsResult> {
   const form = new FormData();
   form.append("file", new File([texto], "lote.csv", { type: "text/csv" }));
+  // Cada lote leva a MESMA etiqueta: a campanha filtra por ela, e um lote sem a
+  // marca sumiria da lista sem ninguém ver.
+  if (etiquetaDaLeva) form.append("tag", etiquetaDaLeva);
+  if (acrescentarEtiquetas) form.append("acrescentar_etiquetas", "true");
   // Fetch cru não passa pelo `apiClient`, que carimba a organização da aba:
   // carimbamos aqui. Uma importação longa atravessa uma troca de organização
   // feita em outra aba, e o lote seguinte deve ser recusado (409), não gravado

@@ -45,6 +45,7 @@ import { TarefasDaDemanda } from "./TarefasDaDemanda";
 import { NovaTarefaDaConversa } from "./NovaTarefaDaConversa";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
+import { PainelDoContatoAbas } from "./painel-do-contato-abas";
 import {
   modulosPadrao,
   type IdModuloDaLateral,
@@ -423,6 +424,22 @@ function faltouMotivoDoGanho(erro: unknown, leadId: string): boolean {
   return Array.isArray(faltando) && faltando.some((c) => (c as { chave?: unknown } | null)?.chave === "won_reason");
 }
 
+/**
+ * As iniciais do avatar do topo fixo (#5472, item 7).
+ *
+ * O CRM não guarda foto de contato, então o "avatar" é o círculo com a inicial
+ * do primeiro e do último nome — o mesmo desenho que os avatares de equipe já
+ * usam. Nome com uma palavra só devolve uma letra; nome vazio, nenhuma (e o
+ * círculo fica vazio, nunca com "undefined").
+ */
+function iniciaisDoNome(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return "";
+  const primeira = partes[0]?.[0] ?? "";
+  const ultima = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "";
+  return `${primeira}${ultima}`.toUpperCase();
+}
+
 /** "Funil · Etapa" — sem isto dois leads de mesmo título ficam idênticos (#943). */
 function ondeEstaOLead(l: LeadRow): string {
   return [l.funil_nome, l.etapa_nome].filter(Boolean).join(" · ");
@@ -567,11 +584,13 @@ function InboxLeadEditor({
           <EtiquetasDoNegocio tags={ativo.tags} />
         </div>
       )}
-      <EtapaDoNegocio
-        key={`etapa-${ativo.id}`}
-        lead={ativo}
-        onMovido={onSalvo}
-      />
+      {/*
+        A ETAPA DO NEGÓCIO SAI DAQUI (#5472, item 8): ela é o dado mais usado por
+        quem vende e passou a viver no cartão em destaque da aba Resumo, que
+        abre sem rolar. Continua o MESMO componente (`EtapaDoNegocio`), uma vez
+        só na tela — duplicar o seletor daria dois combobox com o mesmo nome
+        acessível e duas leituras do mesmo negócio.
+      */}
       {/*
         ABRIR O NEGÓCIO NO QUADRO DO FUNIL (issue #3004).
 
@@ -619,6 +638,53 @@ function InboxLeadEditor({
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * O NEGÓCIO EM DESTAQUE, na primeira aba (#5472, item 8).
+ *
+ * É o dado mais usado por quem vende — empreendimento, onde está no funil, o
+ * valor e a ETAPA, alterável aqui mesmo — e ele ficava no fim de uma coluna de
+ * ~3.700 px, dentro de "Negócios recentes". A aba Resumo abre com ele, então o
+ * cartão aparece sem rolar a 1440×900.
+ *
+ * Nada de seletor novo: quem move a etapa continua sendo o `EtapaDoNegocio` da
+ * entrega anterior (mesma rota, `/api/v1/leads/bulk` ação `move`), agora montado
+ * aqui — e só aqui, para não haver dois combobox com o mesmo nome acessível.
+ */
+function NegocioEmDestaque({
+  lead,
+  moeda,
+  onMovido,
+}: {
+  lead: LeadRow;
+  /** Moeda da organização, reserva de `lead.currency`. */
+  moeda: string;
+  onMovido: () => void;
+}) {
+  const t = useT();
+  return (
+    <section
+      data-testid="inbox-negocio-em-destaque"
+      className="rounded-lg border border-accent/40 bg-accent/5 p-3"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="text-xs font-semibold text-text">{t("Negócio em destaque")}</h3>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+          {formatMoney(lead.value_cents, lead.currency ?? moeda)}
+        </span>
+      </div>
+      <p className="mt-1 truncate text-sm font-medium" title={lead.title}>
+        {lead.title}
+      </p>
+      <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(lead)}>
+        {ondeEstaOLead(lead)}
+      </p>
+      <div className="mt-2">
+        <EtapaDoNegocio key={`destaque-etapa-${lead.id}`} lead={lead} onMovido={onMovido} />
+      </div>
+    </section>
   );
 }
 
@@ -1243,6 +1309,32 @@ export function CRMSidePanel({
    * de "não consegui ler" é a diferença entre informar e mentir.
    */
   const [erro, setErro] = useState(false);
+  /**
+   * A RELEITURA QUE FALHA NÃO É MOTIVO PARA APAGAR A LEITURA QUE DEU CERTO (#4508).
+   *
+   * O efeito abaixo relê o resumo por vários motivos que NÃO trocam de contato
+   * — recebeu mensagem, o dono mudou, o caso foi pausado, alguém apertou
+   * "Tentar de novo". Com o REST lento, essa releitura estoura o tempo e o
+   * `catch` zerava TODAS as seções: quem estava lendo o histórico de um cliente
+   * via "Não consegui ler estes dados." em cada bloco, com o dado que já tinha
+   * na mão indo embora junto. `desatualizado` diz a verdade oposta — o painel
+   * continua mostrando a última leitura DESTE contato e AVISA que ela é velha.
+   *
+   * `erro` segue significando o outro caso, o único em que não há o que
+   * mostrar: falhou e não há leitura anterior deste contato.
+   */
+  const [desatualizado, setDesatualizado] = useState(false);
+  /**
+   * De QUEM é a última leitura que deu certo — a memória que separa "releitura
+   * do mesmo contato falhou" (mantém) de "troquei de contato e falhou" (apaga).
+   *
+   * `useRef`, e não estado: é lida dentro do `catch` do efeito, e virar
+   * dependência faria o efeito rodar de novo só porque a leitura terminou — o
+   * segundo pedido que este painel não pode fazer. Não é `summaryContactId`
+   * pelo mesmo motivo: aquele é estado de RENDERIZAÇÃO (`summaryContactId ===
+   * contactId` decide o que pintar), este é memória de execução.
+   */
+  const contatoLido = useRef<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
   /**
    * Os ids de negócio da ÚLTIMA leitura — a régua para achar o negócio NOVO de
@@ -1285,11 +1377,17 @@ export function CRMSidePanel({
       setLeadAtivoId(null);
       idsDeNegocioVistos.current.clear();
       procurarNovoNegocio.current = false;
+      // Sem contato não há "leitura anterior deste contato" para preservar: a
+      // memória morre junto com a tela, senão voltar para a MESMA pessoa depois
+      // de sair da conversa mostraria o aviso de desatualizado sobre seções
+      // vazias.
+      contatoLido.current = null;
       return;
     }
     const controller = new AbortController();
 
     setErro(false);
+    setDesatualizado(false);
 
     // Pela ROTA, não pelo cliente de navegador: o cookie de sessão é httpOnly,
     // então o supabase-js do browser não vê a sessão e consultava como `anon`
@@ -1313,6 +1411,7 @@ export function CRMSidePanel({
           };
         }>(`/api/v1/contacts/${contactId}/crm-summary`, { signal: controller.signal });
         if (controller.signal.aborted) return;
+        contatoLido.current = contactId;
         setSummaryContactId(contactId);
         setEnrichment(r.data.enrichment ?? null);
         setEnrichmentError(r.data.enrichment_error ?? false);
@@ -1342,8 +1441,24 @@ export function CRMSidePanel({
         setRecusaDeOfertas(r.data.recusa_de_ofertas);
       } catch {
         if (controller.signal.aborted) return;
+        // ─── RELEITURA DO MESMO CONTATO QUE FALHOU: MANTÉM E AVISA (#4508) ──
+        //
+        // O que está na tela é deste contato e veio de uma leitura que deu
+        // certo. Apagar aqui é trocar um problema de rede por perda de dados na
+        // mão de quem atende — e é o que fazia o painel inteiro virar "Não
+        // consegui ler estes dados." a cada solavanco da REST. Desatualizado e
+        // dito em voz alta é melhor que sumido.
+        if (contatoLido.current === contactId) {
+          setDesatualizado(true);
+          return;
+        }
         // Falha NÃO vira lista vazia. Os dados ficam `null` e o painel diz que
-        // não conseguiu ler — nunca que não há.
+        // não conseguiu ler — nunca que não há. Sem leitura anterior deste
+        // contato não há o que preservar: apagar é o certo, e é o que impede o
+        // CRM de um cliente aparecer na conversa de outro.
+        // Apagou: não há mais leitura de ninguém na tela. Sem zerar, voltar ao
+        // contato lido antes cairia no ramo de cima sobre seções vazias.
+        contatoLido.current = null;
         setErro(true);
         setLeads(null);
         setOrders(null);
@@ -1570,31 +1685,70 @@ export function CRMSidePanel({
       </>
     ) : null,
 
-    "tags-do-contato": (
-      <section data-testid="inbox-tags-do-contato" className="space-y-2">
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {tags.map((tag) => (
-              <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
-            ))}
+    /*
+      ETIQUETAS — AS DUAS FONTES NUM BLOCO SÓ (#5212, item 3).
+
+      Eram dois módulos: "Tags do contato" (aba Resumo) e "Tags da conversa"
+      (aba Negócio), com duas entradas no "Personalizar lateral" e dois lugares
+      onde procurar a mesma informação. O item 3 da issue pede o contrário — um
+      bloco com TODAS as etiquetas e um rótulo discreto dizendo de onde cada uma
+      vem, porque ao tirar uma a pessoa precisa saber se está mexendo no
+      cadastro do cliente (vale para todo o histórico) ou só nesta conversa.
+
+      Nada se perdeu na fusão: os chips e o editor do contato continuam os
+      mesmos (`ChipDeEtiqueta`, `ContactTagsEditor`, `contacts.tags`), o editor
+      da conversa continua o mesmo (`ConversationTagsEditor`, que só aparece
+      para quem pode escrever), e a ordem é a de antes: contato primeiro.
+    */
+    tags: (
+      <section data-testid="inbox-tags" className="space-y-3">
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold text-text">{t("Do contato")}</h3>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {tags.map((tag) => (
+                <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-11 px-2 text-xs lg:h-7"
+              disabled={readonly || !contactId}
+              aria-pressed={tagEditorOpen}
+              onClick={() => setTagEditorOpen((v) => !v)}
+            >
+              <Tag size={12} className="mr-1" weight="regular" aria-hidden /> {t("Tags do contato")}
+            </Button>
           </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-11 px-2 text-xs lg:h-7"
-            disabled={readonly || !contactId}
-            aria-pressed={tagEditorOpen}
-            onClick={() => setTagEditorOpen((v) => !v)}
-          >
-            <Tag size={12} className="mr-1" weight="regular" aria-hidden /> {t("Tags do contato")}
-          </Button>
+          {tagEditorOpen && contactId && (
+            // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
+            <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
+          )}
         </div>
-        {tagEditorOpen && contactId && (
-          // Contexto de PESSOA: a etiqueta vai para `contacts.tags` (#2979).
-          <ContactTagsEditor entityId={contactId} orgId={conversation.organization_id} tags={tags} />
-        )}
+        <Separator />
+        {/* Sem permissão de escrita a fonte da conversa continua VISÍVEL (só
+            não editável): o bloco é o mesmo, o que muda é o que ele oferece. */}
+        {!readonly || (conversation.tags ?? []).length > 0 ? (
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-text">{t("Desta conversa")}</h3>
+            {readonly ? (
+              <div className="flex flex-wrap gap-1">
+                {(conversation.tags ?? []).map((tag) => (
+                  <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+                ))}
+              </div>
+            ) : (
+              <ConversationTagsEditor
+                conversationId={conversation.id}
+                orgId={conversation.organization_id}
+                tags={conversation.tags ?? []}
+              />
+            )}
+          </div>
+        ) : null}
       </section>
     ),
 
@@ -1606,7 +1760,9 @@ export function CRMSidePanel({
        não vê o bloco em vez de levar 403. */
     carteira: contactId && podeVerCarteira ? (
       <section data-testid="inbox-bloco-carteira">
-        <CartaoDaCarteira contactId={contactId} />
+        {/* No topo fixo o cartão é o COMPACTO (#5472, item 7): mesmo componente,
+            mesma rota de gravação, sem o título e a frase explicativa. */}
+        <CartaoDaCarteira contactId={contactId} compacto />
       </section>
     ) : null,
 
@@ -1624,17 +1780,6 @@ export function CRMSidePanel({
           onRetry={recarregar}
           sobrescritaVocabulario={personalizacao?.vocabulario ?? null}
         />
-        <Separator />
-      </>
-    ),
-
-    "tags-da-conversa": (
-      <>
-        {!readonly && <ConversationTagsEditor
-          conversationId={conversation.id}
-          orgId={conversation.organization_id}
-          tags={conversation.tags ?? []}
-        />}
         <Separator />
       </>
     ),
@@ -1944,17 +2089,89 @@ export function CRMSidePanel({
           que já tem o próprio gesto de fechar): é por ela que o painel do
           celular chega à personalização. Sem o controle de recolher, o espaço
           dele fica com um vazio — o botão de módulos não muda de lugar. */}
-      <div
-        className="sticky top-0 z-10 -mx-4 -mt-4 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4 py-1"
-        data-testid="inbox-cabecalho-do-painel"
-      >
-        <DialogoDosModulos modulos={modulos} onSalvos={setModulos} />
-        {onAlternarRecolhido ? (
-          <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
-        ) : (
-          <span aria-hidden />
-        )}
-      </div>
+      {/*
+        A CASCA (#5472, itens 7 a 10): topo fixo + quatro abas. Daqui para baixo
+        nada mudou de conteúdo — o `conteudo` é o MESMO mapa de módulos do #3008,
+        e a casca só decide em que aba cada um aparece. Ver
+        `components/inbox/painel-do-contato-abas.tsx` e o mapa em
+        `lib/inbox/abas-do-contato.ts`.
+      */}
+      <PainelDoContatoAbas
+        topo={
+          <div
+            className="flex items-center justify-between gap-2 border-b border-border py-1"
+            data-testid="inbox-cabecalho-do-painel"
+          >
+            <DialogoDosModulos modulos={modulos} onSalvos={setModulos} />
+            {onAlternarRecolhido ? (
+              <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
+            ) : (
+              <span aria-hidden />
+            )}
+          </div>
+        }
+        identidade={
+          <div data-testid="inbox-identidade-do-contato" className="flex items-center gap-2">
+            {/*
+              Avatar de INICIAIS: o painel não tem foto de contato (o CRM não
+              guarda uma) e o mockup pede o círculo do avatar. Ele é decoração —
+              `aria-hidden` —, e o nome ao lado é o texto que o leitor de tela lê.
+            */}
+            <span
+              data-testid="inbox-avatar-do-contato"
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+            >
+              {iniciaisDoNome(displayName)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold" title={displayName}>
+                {displayName}
+              </p>
+              {contact?.phone_number && (
+                <p className="truncate text-xs text-muted-foreground">
+                  {phoneForDisplay(contact.phone_number)}
+                </p>
+              )}
+            </div>
+          </div>
+        }
+        aviso={
+          /*
+            O AVISO DA RELEITURA QUE FALHOU (#4508) — `role="status"` e não
+            `alert`, pelo mesmo critério da faixa da lista (`ConversationList`):
+            ele CONVIVE com o conteúdo, não substitui a tela. Aqui ele fica
+            FORA do topo fixo, logo abaixo das abas: aviso que rola junto é
+            aviso que some.
+          */
+          desatualizado ? (
+            <div
+              data-testid="painel-desatualizado"
+              role="status"
+              aria-live="polite"
+              className="flex shrink-0 flex-col gap-1 rounded-md border border-warning-border bg-warning-bg/40 p-2 text-xs"
+            >
+              <p className="text-foreground">
+                {t("A última leitura deste contato falhou. Os dados abaixo são da leitura anterior.")}
+              </p>
+              <Button size="sm" variant="outline" className="mt-1 self-start" onClick={recarregar}>
+                {t("Tentar de novo")}
+              </Button>
+            </div>
+          ) : null
+        }
+        modulos={modulos}
+        conteudo={conteudo}
+        destaques={{
+          resumo: negocioAtivo ? (
+            <NegocioEmDestaque
+              lead={negocioAtivo}
+              moeda={activeOrg?.currency ?? MOEDA_PADRAO}
+              onMovido={recarregar}
+            />
+          ) : null,
+        }}
+      />
 
       {/* Montado sempre, fora da ordem: o botão que o abre mora no módulo
           Contato, e ele não pode depender de outro módulo estar visível. */}
@@ -1985,17 +2202,6 @@ export function CRMSidePanel({
         />
       )}
 
-      {/* A ORDEM E A VISIBILIDADE ESCOLHIDAS (#3008). O `contents` mantém a
-          pilha do `<aside>` como ela era — o `gap-4` continua valendo entre os
-          módulos, sem um `div` a mais para o layout negociar —, e o
-          `data-modulo` deixa a tela e os testes nomearem o bloco. */}
-      {modulos
-        .filter((modulo) => modulo.visivel)
-        .map((modulo) => (
-          <div key={modulo.id} data-modulo={modulo.id} className="contents">
-            {conteudo[modulo.id]}
-          </div>
-        ))}
     </aside>
   );
 }

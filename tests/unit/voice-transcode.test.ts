@@ -88,11 +88,38 @@ describe("a conversão", () => {
     const run = vi.fn(async (_args: string[], _cwd: string) => {});
     await transcodificarNotaDeVoz(webm, { run });
     const args = run.mock.calls[0]?.[0] ?? [];
-    const filtro = args.indexOf("aresample=first_pts=0");
+    const af = args[args.indexOf("-af") + 1] ?? "";
     // `asetpts=PTS-STARTPTS` NÃO serve: segue negativo com entrada negativa.
-    expect(args).not.toContain("asetpts=PTS-STARTPTS");
-    expect(filtro).toBeGreaterThan(args.indexOf("-i"));
-    expect(args[filtro - 1]).toBe("-af");
+    expect(af).not.toContain("asetpts=PTS-STARTPTS");
+    // A garantia de início zero continua no fim da cadeia, e não sai com o #5637.
+    expect(af).toContain("aresample=first_pts=0");
+    expect(args.indexOf("-af")).toBeGreaterThan(args.indexOf("-i"));
+  });
+
+  it("buraco de timestamp não vira silêncio: as amostras são renumeradas ANTES do aresample", async () => {
+    // #5637: o MediaRecorder do Chrome do Android entrega o 1º pacote perto do
+    // zero e os seguintes depois de um salto de dezenas de segundos. Com
+    // `first_pts` sozinho o aresample compensa pelo timestamp e PREENCHE o salto
+    // com silêncio: 2 s falados chegavam ao destinatário com 29,2 s. Medido aqui
+    // pelo caminho de produção, com um webm de 2 s e salto de +27 s: 29,0 s
+    // (28,1 s de silêncio na frente) antes, 2,0 s sem silêncio depois.
+    //
+    // `asetpts=N/SR/TB` renumera pelo CONTADOR de amostras (N amostras, 1/SR
+    // cada) e ignora o timestamp do arquivo — o salto deixa de existir antes de
+    // o aresample olhar para ele.
+    for (const entrada of [
+      { buffer: Buffer.from("webm-bytes"), mime: "audio/webm;codecs=opus" },
+      { buffer: Buffer.from("m4a-bytes"), mime: "audio/mp4", notaDeVoz: true },
+    ]) {
+      const run = vi.fn(async (_args: string[], _cwd: string) => {});
+      await transcodificarNotaDeVoz(entrada, { run });
+      const args = run.mock.calls[0]?.[0] ?? [];
+      const af = args[args.indexOf("-af") + 1] ?? "";
+      expect(af, entrada.mime).toBe("asetpts=N/SR/TB,aresample=first_pts=0");
+      // A ORDEM é o conserto: renumerar depois do aresample não adianta, o
+      // silêncio já teria sido preenchido.
+      expect(af.indexOf("asetpts=N/SR/TB")).toBeLessThan(af.indexOf("aresample=first_pts=0"));
+    }
   });
 
   it("NÃO chama ffmpeg quando não precisa — conversão à toa é custo puro", async () => {
@@ -143,20 +170,34 @@ describe("a conversão", () => {
 });
 
 describe("o elo que some sem barulho", () => {
-  it("a rota de upload converte ANTES de guardar", () => {
+  // #5836: a gravação saiu do handler HTTP e virou a regra compartilhada em
+  // `lib/messaging/media/upload-da-conversa.ts` (a ferramenta do MCP grava pelo
+  // MESMO caminho). O elo continua armado nos dois lados: a regra converte antes
+  // de guardar, e a rota chega nela — se qualquer uma das duas pontas sumir, o
+  // arquivo volta a ser guardado em `webm` e o canal recusa depois de aceitar.
+  const REGRA = "lib/messaging/media/upload-da-conversa.ts";
+  const ROTA = "app/api/v1/conversations/[id]/media/route.ts";
+
+  it("a gravação converte ANTES de guardar", () => {
     // Converter no envio faria a mesma gravação ser transcodificada por
     // destinatário, e deixaria guardado um formato que só um canal aceita.
-    const fonte = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
+    const fonte = readFileSync(REGRA, "utf8");
     expect(fonte).toContain("transcodificarNotaDeVoz");
-    expect(fonte).toMatch(/upload\(storagePath,\s*buffer,\s*\{\s*contentType:\s*mimeFinal/);
+    expect(fonte).toMatch(/upload\(storagePath,\s*audio\.buffer,\s*\{\s*contentType:\s*audio\.mime/);
+    // A rota não grava sozinha: quem grava é a regra (senão voltariam a existir
+    // duas cópias do caminho, que é o defeito que este PR evita).
+    expect(readFileSync(ROTA, "utf8")).toContain("gravarMidiaDaConversa");
   });
 
   it("devolve o mime do arquivo GUARDADO, não o que chegou", () => {
     // Devolver o original mandaria o canal buscar um `webm` que já não existe —
     // o mesmo defeito, um passo adiante.
-    const fonte = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
-    expect(fonte).toMatch(/media_mime:\s*mimeFinal/);
-    expect(fonte).toMatch(/media_size_bytes:\s*buffer\.length/);
+    const regra = readFileSync(REGRA, "utf8");
+    expect(regra).toMatch(/mime:\s*audio\.mime/);
+    expect(regra).toMatch(/sizeBytes:\s*audio\.buffer\.length/);
+    const rota = readFileSync(ROTA, "utf8");
+    expect(rota).toMatch(/media_mime:\s*midia\.mime/);
+    expect(rota).toMatch(/media_size_bytes:\s*midia\.sizeBytes/);
   });
 });
 
@@ -219,9 +260,14 @@ describe("nota de voz gravada no iPhone (F2)", () => {
   });
 
   it("a rota de upload lê a marca com Zod e a repassa", () => {
-    const fonte = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
-    expect(fonte).toMatch(/z\.literal\("1"\)/);
-    expect(fonte).toMatch(/transcodificarNotaDeVoz\(\{[^}]*notaDeVoz/);
+    const rota = readFileSync("app/api/v1/conversations/[id]/media/route.ts", "utf8");
+    expect(rota).toMatch(/z\.literal\("1"\)/);
+    expect(rota).toMatch(/notaDeVoz/);
+    // Quem transcodifica é a regra compartilhada, com a marca no pedido.
+    const regra = readFileSync("lib/messaging/media/upload-da-conversa.ts", "utf8");
+    expect(regra).toMatch(/transcodificarNotaDeVoz\(\{[^}]*notaDeVoz/);
+    // A ferramenta do MCP NÃO marca nota de voz: o base64 dela é documento.
+    expect(readFileSync("lib/mcp/tools/midia.ts", "utf8")).not.toMatch(/notaDeVoz:\s*true/);
   });
 });
 

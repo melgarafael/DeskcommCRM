@@ -24,7 +24,6 @@ import {
 import { normalizarChaveDeOrcamento } from "@/lib/agent-engine/edge/llm/orcamento";
 import { chaveDeOrcamentoDaInstalacao } from "@/lib/instalacao/comportamento";
 import {
-  LlmNotConfiguredError,
   resolveOrgLlmConfig,
   type LlmEdgeConfig,
   type OrgLlmConfig,
@@ -52,12 +51,29 @@ import { reagirAConclusaoDeDerivacao } from "@/lib/escalacao/handoff-tecnico";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { motivoDaRecusaDeDestino } from "@/lib/automation/destinos-internos-autorizados";
 import { DETALHE_TECNICO } from "@/lib/event-log/aviso-de-evento-morto";
+import { DETALHE_CREDENCIAL_AUSENTE, erroDeConfiguracao } from "@/lib/event-log/erro-de-configuracao";
 import { MENSAGEM_REDIGIDA } from "@/lib/lgpd/cascata";
 import { lerPessoalDaConversa } from "@/lib/contacts/contato-pessoal";
 import { avaliarPedidosFalados } from "@/workers/media-derive-worker.pedidos";
 
 export const MEDIA_DERIVE_CONSUMER_KEY = "media_derive_v1";
 const DRAIN_MAX_ATTEMPTS = 5; // espelho de lib/event-log/drain.ts
+
+/**
+ * O texto do desfecho terminal por falta de credencial (#5862).
+ *
+ * Exportado porque as três frases são CHAVES do dicionário
+ * (`lib/i18n/avisos-da-central.ts`): a Central grava o aviso já no idioma da
+ * organização, e o teste das chaves compara exatamente estes textos com o que
+ * está traduzido — mudar a frase aqui sem mexer lá deixa o espanhol em
+ * português, que é o defeito que aquele teste existe para pegar.
+ */
+export const MOTIVO_SEM_CREDENCIAL =
+  "a organização não tem credencial de IA ativa e válida, e sem ela não há como ler o arquivo — repetir a leitura não muda o resultado";
+export const CONSEQUENCIA_SEM_CREDENCIAL =
+  "A resposta desta conversa não espera mais pela leitura, e este arquivo não é lido depois: configurada a credencial, a próxima já sai com a leitura.";
+export const ORIENTACAO_SEM_CREDENCIAL =
+  "Para resolver, cadastre uma chave ativa e validada em Agente de IA → Provedores, ou aponte o modelo padrão da organização para um provedor que tenha chave.";
 
 // Lista compartilhada com o drain do turno — ver lib/messaging/media/derivable.ts.
 
@@ -258,6 +274,48 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       .filter("body", "isdistinct", MENSAGEM_REDIGIDA);
   };
 
+  /**
+   * ─── FALTA DE CREDENCIAL ENCERRA A DERIVAÇÃO, NA PRIMEIRA (#5862) ────────
+   *
+   * Antes: o erro subia, o handler devolvia `error`, o dreno reagendava em 2^n
+   * minutos e só na QUINTA tentativa este worker gravava `failed` e avisava.
+   * Nesse intervalo `media_derived_status` ficava nulo, a régua do turno o
+   * contava como pendente e TODA resposta com foto da organização esperava o
+   * teto de 120s. Medido em produção (CRM 1.140.0): 2min16s a 2min30s por foto,
+   * contra 20s de texto e áudio, sem nenhum item na Central.
+   *
+   * `failed` é terminal em `DERIVACAO_TERMINADA`: o turno para de esperar já na
+   * primeira passada. O aviso vai junto, com o motivo e o lugar de consertar —
+   * é ele que faltava enquanto o operador via só um agente lento.
+   *
+   * O trade-off é declarado de propósito: esta mídia NÃO é refeita sozinha
+   * quando a credencial aparecer (o evento não fica em `pending` esperando). O
+   * aviso diz isso a quem opera, e a próxima foto já sai com leitura.
+   */
+  const encerrarSemCredencial = async (causa: unknown): Promise<HandlerResult> => {
+    logger.warn("[media-derive] org sem credencial LLM utilizavel: derivacao encerrada na primeira tentativa", {
+      organization_id: row.organization_id,
+      media_type: msg.type,
+      error: causa instanceof Error ? causa.message : String(causa),
+    });
+    try {
+      const { error } = await markFailed(MOTIVO_SEM_CREDENCIAL);
+      if (error) return { consumer_key, status: "error", detail: "failed_status_update_failed" };
+    } catch {
+      // Sem a marca não há desfecho terminal: o dreno tenta de novo, como antes.
+      return { consumer_key, status: "error", detail: "failed_status_update_failed" };
+    }
+    await avisar(
+      msg.organization_id,
+      rotuloDoTipo,
+      MOTIVO_SEM_CREDENCIAL,
+      CONSEQUENCIA_SEM_CREDENCIAL,
+      undefined,
+      ORIENTACAO_SEM_CREDENCIAL,
+    );
+    return { consumer_key, status: "skipped", detail: DETALHE_CREDENCIAL_AUSENTE };
+  };
+
   try {
     const dl = await admin.storage.from("whatsapp-media").download(msg.media_storage_path);
     if (dl.error || !dl.data) throw new Error(`storage_download_failed: ${dl.error?.message ?? "no_data"}`);
@@ -347,11 +405,27 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
         // faltava entregá-la a quem monta a chamada.
         baseUrlDaVisao = llm.baseUrl;
       } catch (err) {
-        // Só a FALTA de credencial deixa áudio e vídeo seguirem com `llm`
-        // nulo: o serviço de transcrição da instalação (degrau 1) não precisa
-        // de chave de IA. Erro passageiro (banco fora, org inexistente) sobe e
-        // vira nova tentativa, como antes.
-        if (!(err instanceof LlmNotConfiguredError) || (msg.type !== "audio" && msg.type !== "video")) {
+        // ─── SEM CREDENCIAL: A ESCADA DE TRANSCRIÇÃO OU O FIM (#5862) ──────
+        //
+        // Áudio e vídeo seguem com `llm` nulo: o serviço de transcrição da
+        // instalação (degrau 1) não precisa de chave de IA, e a escada de
+        // `lib/messaging/media/escada-de-transcricao.ts` decide o degrau. Esse
+        // caminho é o de HOJE e não muda.
+        //
+        // Imagem e documento não têm escada nenhuma atrás: sem credencial não
+        // existe quem descreva a foto. Deixar o erro subir custava 5 tentativas
+        // com espera de 2^n minutos, `media_derived_status` nulo segurando o
+        // turno até o teto e nenhum aviso na Central — o defeito do #5862.
+        // Agora encerra aqui, na PRIMEIRA passada, com `failed` + aviso.
+        //
+        // Erro que NÃO é falta de credencial (banco fora, org inexistente)
+        // continua subindo e virando nova tentativa, como antes.
+        const semCredencial = erroDeConfiguracao(err);
+        const temEscadaDeTranscricao = msg.type === "audio" || msg.type === "video";
+        if (semCredencial && !temEscadaDeTranscricao) {
+          return encerrarSemCredencial(err);
+        }
+        if (!semCredencial) {
           throw err;
         }
         logger.warn("[media-derive] org sem credencial LLM utilizavel, mas midia e audio/video; prosseguindo para escada de transcricao", {
@@ -586,6 +660,18 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     }
     return { consumer_key, status: "ok" };
   } catch (err) {
+    // ─── A MESMA CREDENCIAL TAMBÉM PODE FALTAR MAIS ADIANTE (#5862) ─────────
+    //
+    // O binding de visão e o degrau de transcrição resolvem credencial por
+    // conta própria, e o provedor pode ser resolvido DENTRO de
+    // `deriveMediaText`. Quando a falta de credencial aparece por esses
+    // caminhos ela chega aqui como exceção, e até hoje custava as cinco
+    // tentativas da escada de 2^n mesmo sendo o mesmo desfecho imutável. A
+    // classificação é a mesma (`erroDeConfiguracao`), o desfecho é o mesmo da
+    // resolução do topo: `failed` + aviso na PRIMEIRA tentativa.
+    if (erroDeConfiguracao(err)) {
+      return encerrarSemCredencial(err);
+    }
     if (err instanceof TranscriptionTooLargeError) {
       const motivo = "o áudio excede o limite de 25 MB da transcrição pela OpenRouter e não foi enviado ao serviço";
       try {

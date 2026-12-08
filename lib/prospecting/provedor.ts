@@ -52,6 +52,7 @@ import {
 } from "./provider";
 import { provedorLocalHttp, validarCredencialLocalHttp } from "./provedor-local-http";
 import { provedorScavio, validarCredencialScavio } from "./provedor-scavio";
+import { provedorSerper, validarCredencialSerper } from "./provedor-serper";
 import { provedorDeTeste } from "./provedor-teste";
 import type { SearchInput } from "./schema";
 
@@ -144,6 +145,17 @@ const REGISTRO: Record<string, RegistroDoProvedor> = {
   scavio: {
     provedor: provedorScavio,
     validarCredencial: validarCredencialScavio,
+    exigeCredencialDaOrganizacao: true,
+  },
+  /**
+   * A API da Serper (Google Maps), com a chave DA ORGANIZAÇÃO na mesma coluna
+   * cifrada. Síncrona como a Scavio: a busca roda em `readResults`. A régua é
+   * a busca web mínima (1 crédito), porque a Serper não tem rota gratuita
+   * para conferir a chave.
+   */
+  serper: {
+    provedor: provedorSerper,
+    validarCredencial: validarCredencialSerper,
     exigeCredencialDaOrganizacao: true,
   },
 };
