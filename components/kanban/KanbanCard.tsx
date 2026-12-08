@@ -2,8 +2,11 @@
 import { Draggable } from "@hello-pangea/dnd";
 import { memo, type MouseEvent } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { cn } from "@/lib/utils";
 import { formatValorDoNegocio, MOEDA_PADRAO } from "@/lib/money";
+import { diaMesAno } from "@/lib/i18n/datas";
+import { CalendarBlank } from "@/lib/ui/icons";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
 import type { Lead } from "@/lib/types/leads";
 import type { Stage } from "@/lib/kanban/types";
@@ -95,6 +98,12 @@ function formatValor(cents: number | null, currency: string | null): string | nu
  * legível quando score, próxima ação e alerta chegarem — o card não cresce com
  * dados, ele TROCA de estado.
  *
+ * A ÚNICA exceção declarada é a descrição (#5825): ela existe só quando o
+ * negócio tem descrição, e ocupa no máximo 2 linhas (1 no compacto). O pedido é
+ * ver o assunto sem abrir o card, e o preço é a altura — contido pelo
+ * truncamento, com o texto inteiro no `title`. Negócio sem descrição não paga
+ * nada: o card é bit a bit o de antes.
+ *
  * Cor só aparece na borda esquerda, e só quando o estado pede (Lei C).
  *
  * `memo` (#4788): com props iguais o card não redesenha — marcar, pulsar ou
@@ -134,6 +143,13 @@ export const KanbanCard = memo(function KanbanCard({
   );
   const state = resolveCardState(card, t);
   const age = stageAgeLabel(card.hoursInStage, t);
+
+  // #5825 — o ASSUNTO e o PRAZO na face do card. A formatação da data é a mesma
+  // régua da coluna da Lista (`diaMesAno`): `date` do banco é dia civil, e
+  // `new Date("2026-12-08")` escrito à mão voltaria um dia em UTC-3.
+  const tag = useTagDeIdioma();
+  const fechamento = diaMesAno(card.expectedCloseDate, tag);
+  const rotuloDoPrazo = fechamento ? `${t("Fechamento previsto")}: ${fechamento}` : null;
 
   // Clique ABRE o dossiê; ctrl/cmd+clique SELECIONA; shift+clique estende até a
   // âncora. "Clicar abre" é a convenção mais forte, e seleção múltipla é recurso
@@ -340,6 +356,23 @@ export const KanbanCard = memo(function KanbanCard({
             {!value && !recorrente && "—"}
           </p>
 
+          {/* ②b o ASSUNTO do negócio (#5825) — logo abaixo do valor, onde o
+              gestor já procura o dado do negócio. Cortado em duas linhas (uma no
+              compacto) e com o texto inteiro no `title`; negócio sem descrição
+              não desenha nada, e o card fica exatamente o de antes. */}
+          {card.description && (
+            <p
+              data-testid="card-descricao"
+              title={card.description}
+              className={cn(
+                "mt-0.5 min-w-0 text-[11px] leading-4 whitespace-pre-line text-text-muted",
+                denso ? "line-clamp-1" : "line-clamp-2",
+              )}
+            >
+              {card.description}
+            </p>
+          )}
+
           {/* ③ a linha do agente — um slot, três estados, nunca três blocos. */}
           <div className={cn("flex items-center gap-2 text-xs", denso ? "mt-1 h-5" : "mt-1.5 h-6")}>
             {state.slot.type === "awaiting" && (
@@ -429,6 +462,22 @@ export const KanbanCard = memo(function KanbanCard({
               />
               <TarefasNoCard tarefas={lead.tarefas} />
             </div>
+            {/* #5825 — o PRAZO entre o responsável e o tempo, como o pedido
+                desenha a linha de baixo. Só quando há data legível: negócio sem
+                fechamento previsto mantém o rodapé de antes. `role="img"` porque
+                um span nu não aceita `aria-label` (aria-prohibited-attr). */}
+            {fechamento && rotuloDoPrazo && (
+              <span
+                data-testid="card-fechamento"
+                role="img"
+                aria-label={rotuloDoPrazo}
+                title={rotuloDoPrazo}
+                className="flex shrink-0 items-center gap-0.5 text-[11px] whitespace-nowrap text-text-muted tabular-nums"
+              >
+                <CalendarBlank size={12} aria-hidden />
+                {fechamento}
+              </span>
+            )}
             {naColuna && state.showStageAge && age ? (
               <span className="shrink-0 text-[11px] whitespace-nowrap text-text-muted tabular-nums">
                 {age}
