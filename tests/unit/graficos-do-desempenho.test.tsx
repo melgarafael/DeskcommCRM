@@ -256,7 +256,7 @@ describe("o ranking e Por canal no celular", () => {
 
         // O rótulo é o cabeçalho da coluna, palavra por palavra — e existe.
         expect(ranking.rotulos).toEqual(ranking.colunas);
-        expect(ranking.rotulos).toHaveLength(4);
+        expect(ranking.rotulos).toHaveLength(5);
         expect(canais.rotulos).toEqual(canais.colunas);
         expect(canais.rotulos).toHaveLength(3);
 
@@ -264,11 +264,11 @@ describe("o ranking e Por canal no celular", () => {
         const esperado =
           lingua === "es"
             ? {
-                ranking: ["Ganados", "Perdidos", "Conversaciones", "1ª respuesta (promedio / mediana)"],
+                ranking: ["Ganados", "Con agente de IA", "Perdidos", "Conversaciones", "1ª respuesta (promedio / mediana)"],
                 canais: ["Conversaciones", "1ª respuesta (promedio)", "Aún sin respuesta"],
               }
             : {
-                ranking: ["Ganhos", "Perdidos", "Conversas", "1ª resposta (média / mediana)"],
+                ranking: ["Ganhos", "Com agente de IA", "Perdidos", "Conversas", "1ª resposta (média / mediana)"],
                 canais: ["Conversas", "1ª resposta (média)", "Ainda sem resposta"],
               };
         expect(ranking.rotulos).toEqual(esperado.ranking);
