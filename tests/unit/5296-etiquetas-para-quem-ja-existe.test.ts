@@ -26,6 +26,7 @@ import { createClient } from "@/lib/supabase/server";
 import { POST } from "@/app/api/v1/contacts/import/route";
 import {
   TETO_DE_ETIQUETAS_DO_CONTATO,
+  acrescentarEtiquetasAoContato,
   uniaoDeEtiquetas,
 } from "@/app/api/v1/contacts/import/etiquetas-do-existente";
 
@@ -91,6 +92,7 @@ function contato(id: string, extra: Partial<Linha> = {}): Linha {
     email_normalized: null,
     tags: [],
     is_merged_into: null,
+    is_anonymized: false,
     ...extra,
   };
 }
@@ -401,5 +403,34 @@ describe("#5296 — importar CSV acrescentando etiquetas a quem já existe", () 
       });
       expect(data).toMatchObject({ tagged_existing: 1 });
     }
+  });
+});
+
+describe("#5296 — a gravação repete a condição da leitura", () => {
+  it("contato anonimizado depois da leitura: o UPDATE não toca a ficha, sem novidade e sem evento", async () => {
+    // A leitura viu a ficha viva com ["cliente"]; entre ela e a gravação, a ficha foi anonimizada.
+    const estado = estadoNovo([
+      contato(EXISTENTE, { phone_number: PHONE, tags: ["cliente"], is_anonymized: true }),
+    ]);
+    banco(estado);
+
+    const resultado = await acrescentarEtiquetasAoContato(await createClient(), {
+      organizationId: ORG,
+      contatoId: EXISTENTE,
+      tagsAtuais: ["cliente"],
+      etiquetas: ["interessado"],
+      requestId: "req-1",
+    });
+
+    expect(resultado).toEqual({ tipo: "sem_novidade" });
+    expect(estado.contatos[0]!.tags).toEqual(["cliente"]);
+    expect(
+      estado.updates[0]?.filtros.some(([c, v]) => c === "is_anonymized" && v === false),
+    ).toBe(true);
+    expect(
+      [...estado.rpcs, ...estado.rpcsDoServico].some(
+        (r) => r.params.p_event_type === "contact.tag_added",
+      ),
+    ).toBe(false);
   });
 });
