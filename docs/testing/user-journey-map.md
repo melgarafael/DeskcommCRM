@@ -4856,3 +4856,10 @@ por Playwright em banco fresco do `baseline.sql`, dados falsos).
 | 1 | Abrir o funil: etapa com 1.000 negócios mostra 100 cards, o contador diz 1000; etapa com 50 aparece inteira, sem botão | **PASS** (`evidence/4321-quadro-funil-grande/prova-1-mostrar-mais.png`) |
 | 2 | "Mostrar mais 100" leva a 200 cards; a busca alcança um negócio ainda não desenhado | **PASS** (`evidence/4321-quadro-funil-grande/prova-2-busca.png`) |
 | 3 | Reordenar e mover um card de etapa continua gravando depois de recarregar | **PASS** pelo teclado (`evidence/4321-quadro-funil-grande/prova-3-depois-do-arraste.png`); mouse não medido |
+
+## Painéis de origem e vendas `[P1]`
+
+Em Análise, a gestão lê o funil por período e investiga a atribuição registrada de cada
+contato, inclusive os que chegaram sem rastreio. A jornada automatizada
+(`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
+o filtro de origem e a continuidade até a ficha do contato.

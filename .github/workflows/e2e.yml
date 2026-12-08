@@ -1645,6 +1645,7 @@ jobs:
       # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
       # Graph.
       SPECS_PARTE_8: >-
+        paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
         sidebar-scroll-lock.spec.ts
         meta-lead-submitted-causal.spec.ts
