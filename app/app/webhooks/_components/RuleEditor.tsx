@@ -20,7 +20,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Trash, CaretUp, CaretDown } from "@/lib/ui/icons";
-import { acoesQueFechamLaco, createAutomationRuleSchema, TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
+import {
+  acoesQueFechamLaco,
+  createAutomationRuleSchema,
+  ENTIDADE_ESPERADA_POR_GATILHO,
+  TRIGGER_EVENTS,
+} from "@/lib/schemas/webhooks";
 import {
   DIAS_MAX,
   DIAS_MIN,
@@ -49,6 +54,7 @@ import {
 } from "@/lib/automation/limite-por-contato";
 import {
   CAMPOS_ALTERAVEIS_DO_NEGOCIO,
+  CONDICOES_DO_CHECKLIST,
   CONDICOES_DO_CONTATO,
   OPERADORES_SEM_VALOR,
   operadorCabeNoCampo,
@@ -494,8 +500,21 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
   // As duas condições do contato valem em QUALQUER gatilho: elas perguntam pelo
   // contato do evento, não pelo evento. Por isso entram depois das do gatilho,
   // e não na tabela de cada um (que é por tipo de evento).
+  //
+  // A condição do CHECKLIST (#4717 item 5) é do NEGÓCIO: só aparece nos
+  // gatilhos de NEGÓCIO, os que o motor hidrata com `context.lead` (entidade
+  // `crm_lead`) — inclusive etapa parada, silêncio, data e edição, que são os
+  // que reavaliam o card sem um evento novo. Oferecê-la num gatilho de contato
+  // seria oferecer a regra que nunca dispara.
+  const ehGatilhoDeNegocio = triggerEvent
+    ? ENTIDADE_ESPERADA_POR_GATILHO[triggerEvent] === "crm_lead"
+    : false;
   const curatedFields: CuratedField[] = triggerEvent
-    ? [...CURATED_FIELDS[triggerEvent], ...CONDICOES_DO_CONTATO]
+    ? [
+        ...CURATED_FIELDS[triggerEvent],
+        ...CONDICOES_DO_CONTATO,
+        ...(ehGatilhoDeNegocio ? CONDICOES_DO_CHECKLIST : []),
+      ]
     : [];
   const ehGatilhoDeData = triggerEvent === GATILHO_DE_DATA_DO_FUNIL;
   const ehGatilhoDeTempo =
