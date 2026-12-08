@@ -124,7 +124,9 @@ export function planoDeEtiquetas(
 ): PlanoDeEtiquetas {
   const porTelefone = new Map<string, string[]>();
   let conversas = 0;
-  let semTelefone = 0;
+  // Por chatId, não por etiqueta: o mesmo @lid em duas etiquetas é UMA conversa
+  // sem contato, como o telefone em duas etiquetas é UMA entrada de porTelefone.
+  const semTelefone = new Set<string>();
 
   for (const { nome, chatIds } of entrada) {
     const tag = normalizarTag(nome);
@@ -138,7 +140,7 @@ export function planoDeEtiquetas(
       conversas += 1;
       const telefone = telefoneDoChatId(chatId);
       if (telefone === null) {
-        semTelefone += 1;
+        semTelefone.add(chatId);
         continue;
       }
       const atuais = porTelefone.get(telefone) ?? [];
@@ -150,6 +152,6 @@ export function planoDeEtiquetas(
   return {
     porTelefone: [...porTelefone].map(([telefone, etiquetas]) => ({ telefone, etiquetas })),
     conversas,
-    semTelefone,
+    semTelefone: semTelefone.size,
   };
 }

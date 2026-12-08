@@ -113,6 +113,15 @@ describe("#5296 — o plano agrupa as etiquetas por telefone", () => {
     expect(plano.conversas).toBe(3);
   });
 
+  it("o mesmo @lid em duas etiquetas é UMA conversa sem contato", () => {
+    const plano = planoDeEtiquetas([
+      { nome: "interessados", chatIds: ["123456789012345@lid"] },
+      { nome: "clientes", chatIds: ["123456789012345@lid"] },
+    ]);
+    expect(plano.porTelefone).toEqual([]);
+    expect(plano.semTelefone).toBe(1);
+  });
+
   it("etiqueta sem conversa nenhuma não inventa contato", () => {
     const plano = planoDeEtiquetas([{ nome: "vazia", chatIds: [] }]);
     expect(plano.porTelefone).toEqual([]);
