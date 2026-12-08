@@ -47,7 +47,7 @@ import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
 import { aJanelaRegulatoriaSeAplica, estadoDaJanela } from '@/lib/channels/janela';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
-import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
 import {
   assinadorDoStorage,
   bolhasDoPasso,
@@ -55,6 +55,7 @@ import {
   prepararMidiasDaRespostaRapida,
   type AssinadorDeMidiaDaResposta,
 } from '@/lib/followup/midia-da-resposta-rapida';
+import { resolverMidiaDoPasso } from '@/lib/followup/midia-do-passo';
 import { isStatusSendable } from '@/lib/channels/meta/template-binding';
 import { deriveTemplateContract } from '@/lib/channels/meta/template-contract';
 import {
@@ -173,6 +174,13 @@ export const followupTurnPayloadSchema = z
      * antigos seguem válidos.
      */
     fixed_media_url: z.string().url().max(2000).optional(),
+    /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado. Assinado no ENVIO (`resolverMidiaDoPasso`), nunca no
+     * enfileiramento: a espera de um follow-up é de dias e a URL morreria antes.
+     * Ausente nos jobs já enfileirados — eles seguem byte a byte como antes.
+     */
+    fixed_media_storage_path: z.string().min(1).max(500).optional(),
     /** action mode `template` — `message_templates` (texto) ou `meta_templates` (modelo aprovado do canal). */
     template_id: z.string().uuid().optional(),
     /** action mode `template` — de onde sai cada variável do modelo aprovado (nome do contato, campo do negócio). */
@@ -713,6 +721,7 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
           fixedBody: payload.fixed_body,
           fixedVariacoes: payload.fixed_variacoes,
           fixedMediaUrl: payload.fixed_media_url,
+          fixedMediaStoragePath: payload.fixed_media_storage_path,
           templateId: payload.template_id,
           templateValues: payload.template_values,
           fallbackTemplateId: payload.fallback_template_id,
@@ -925,6 +934,8 @@ async function runFlowDrivenTurn(
     fixedVariacoes: string[] | undefined;
     /** #2734 — mídia opcional (imagem, vídeo, áudio ou documento) do passo `action`/`text`. */
     fixedMediaUrl: string | undefined;
+    /** #5277 (item 1) — o arquivo do passo subido pela tela, assinado na hora do envio. */
+    fixedMediaStoragePath: string | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     fallbackTemplateId: string | undefined;
@@ -1521,6 +1532,8 @@ async function resolveFlowSendBody(
     fixedVariacoes: string[] | undefined;
     /** #2734 — mídia opcional do passo (`media_url` do nó de ação). */
     fixedMediaUrl: string | undefined;
+    /** #5277 (item 1) — arquivo subido pela tela (`media_storage_path` do nó). */
+    fixedMediaStoragePath: string | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     voltaIndex: number | undefined;
@@ -1557,15 +1570,21 @@ async function resolveFlowSendBody(
     // não pode sair) em vez de a fila re-tentar algo que tempo não conserta — e
     // em vez de mandar o texto solto, que era o comportamento equivalente a
     // prometer uma imagem que não vem.
-    if (input.fixedMediaUrl !== undefined) {
-      const url = input.fixedMediaUrl.trim();
-      if (url.length === 0) return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
-      const classificada = classificarMidiaComLegenda(url);
-      if (!classificada.ok) return { tipo: 'recusado', motivo: classificada.motivo };
+    if (input.fixedMediaUrl !== undefined || input.fixedMediaStoragePath !== undefined) {
+      // #5277 (item 1) — a régua é UMA: `resolverMidiaDoPasso` classifica a URL
+      // colada (como antes) E assina o caminho do arquivo subido pela tela, na
+      // hora do envio. Sem arquivo e sem URL vazia, o passo é de texto puro.
+      const resolvida = await resolverMidiaDoPasso(
+        tenantId,
+        { media_url: input.fixedMediaUrl, media_storage_path: input.fixedMediaStoragePath },
+        assinarMidiaDaResposta,
+      );
+      if (!resolvida.ok) return { tipo: 'recusado', motivo: resolvida.motivo };
+      if (resolvida.midia === null) return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
       return {
         tipo: 'texto',
         body,
-        midias: [{ url, type: classificada.type, mime: classificada.mime }],
+        midias: [resolvida.midia],
         ...(variacoes ? { variacoes } : {}),
       };
     }
