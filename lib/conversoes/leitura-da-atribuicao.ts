@@ -17,7 +17,7 @@ import {
   type IdentificadoresGoogle,
 } from "@/lib/plataformas-de-anuncio/google/identificadores";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
-import { fbcDoCliqueDaPagina, fbclidInteiro } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { contatoRestringido } from "@/lib/cadencias/guarda-do-contato";
@@ -32,25 +32,32 @@ export interface AtribuicaoParaEnvio {
   cliqueDeOrigem: string;
   telefone: string | null;
   /**
-   * Presente quando o clique foi capturado na PÁGINA (formulário): a identidade
-   * que a plataforma casa é o `fbc`/`fbp` do navegador, e não o `ctwa_clid` da
-   * conversa. Vem de `source_metadata` — `ad_click_source: "site"` marca a
-   * captura, e as duas chaves são o que o formulário mandou. No lead que veio
-   * pelo link da página, o `fbc` é o que a estampa montou a partir do `fbclid`
-   * e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
+   * Presente quando o clique veio de uma PÁGINA (formulário ou link de WhatsApp
+   * do site): a identidade que a plataforma casa é o `fbc`/`fbp` do navegador,
+   * e não o `ctwa_clid` da conversa. Vem de `source_metadata`:
+   *  - no formulário (`ad_click_source: "site"`, #2317), as duas chaves são o
+   *    que o formulário mandou;
+   *  - no lead que veio pelo link da página (#5190, #5391), leva os cookies
+   *    `_fbc` e `_fbp` originais do Pixel capturados no clique (quando válidos e
+   *    compatíveis com o `fbclid`), ou o `fbc` remontado pela estampa a partir
+   *    do `fbclid` e da hora do clique (`lib/plataformas-de-anuncio/meta/fbc.ts`).
    */
   identidadeDoNavegador?: { fbc: string | null; fbp: string | null };
   /**
    * Os dados do contato que os identificadores escolhidos pela etapa podem
    * usar (#5391). Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
    * marketing) leva SÓ o telefone em `dadosDoContato` e, no lead da página fora
-   * do formulário (`ad_click_source !== "site"`), tem os dois identificadores
-   * novos zerados em `identidadeDoNavegador`: o `fbp` não sai e o `fbc` só sai
-   * quando a ficha tem `fbclid` válido (`fbclidInteiro(meta.fbclid)`), que é o
-   * caso em que ele já saía antes da 4a. O que já saía continua saindo
-   * (telefone, `fbc` com `fbclid` na página e o formulário `#2317`), e o dado
-   * novo nunca sai. Estender a guarda ao telefone ou ao formulário mudaria um
-   * envio que já existe — é decisão do mantenedor, declarada no PR.
+   * do formulário (`ad_click_source !== "site"`), não envia nenhum dos dois
+   * cookies (`_fbc`/`_fbp`) em `identidadeDoNavegador`: o `fbp` vira `null` e o
+   * `fbc` é sempre remontado a partir do `fbclid` com `origem_capturada_em`
+   * (`fbcDoCliqueDaPagina`, nunca o cookie gravado; `null` sem `fbclid`, com
+   * `fbclid` inválido ou de 200 caracteres). Para contatos restringidos
+   * estampados entre a #5190 e a 4a via `[ref:]` com `fbclid`, isso troca o
+   * horário do `fbc` de `cliqueEm` para `origem_capturada_em` (Opção A: sem
+   * alterar a estampa nem criar campo novo em `source_metadata`). O formulário
+   * (`#2317`) e o contato não restringido ficam como estavam — estender a
+   * guarda ao telefone ou ao formulário mudaria um envio que já existe e é
+   * decisão do mantenedor, declarada no PR.
    */
   dadosDoContato?: DadosDoContato;
   identificadoresGoogle?: IdentificadoresGoogle;
@@ -172,14 +179,14 @@ export async function lerAtribuicao(
   // lida, que é a mais próxima do clique que aquele contato guarda. Nunca com a
   // hora da venda. `fbclid` que pode ter sido cortado em 200 e origem deduzida
   // pelo horário ficam sem `fbc` e seguem só com o telefone.
-  const fbc =
-    fbcGravado ??
-    (meta.origem_inferida_por === "horario"
+  const fbcRemontado =
+    meta.origem_inferida_por === "horario"
       ? null
       : fbcDoCliqueDaPagina(
           meta.fbclid,
           typeof meta.origem_capturada_em === "string" ? meta.origem_capturada_em : null,
-        ));
+        );
+  const fbc = fbcGravado ?? fbcRemontado;
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
   const restringido = contatoRestringido(linha);
 
@@ -225,15 +232,18 @@ export async function lerAtribuicao(
     meta.ad_click_source === "site" ||
     (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
   if (daPagina) {
-    // A guarda cobre os identificadores novos da página (#5391): para contato
-    // restringido fora do formulário (`ad_click_source !== "site"`), o `fbp`
-    // não sai e o `fbc` só sai quando a ficha tem `fbclid` válido (o caso em
-    // que ele já saía antes da 4a; sem `fbclid` válido, o `fbc` vindo só do
-    // cookie é dado novo e vira `null`). O formulário (`ad_click_source ===
-    // "site"`, #2317) e o contato não restringido ficam como estavam — estender
-    // é decisão do mantenedor.
+    // A guarda cobre os dois cookies novos da página (#5391, C18): para contato
+    // restringido fora do formulário (`ad_click_source !== "site"`), nenhum dos
+    // dois cookies sai — o `fbc` enviado é sempre o remontado a partir do
+    // `fbclid` com `origem_capturada_em` (nunca `meta.fbc`; `null` sem `fbclid`,
+    // com `fbclid` inválido ou de 200 caracteres). Para contatos restringidos
+    // estampados entre a #5190 e a 4a via `[ref:]` com `fbclid`, isso troca o
+    // horário do `fbc` de `cliqueEm` para `origem_capturada_em` (Opção A: sem
+    // alterar a estampa nem criar campo novo em `source_metadata`). Formulário
+    // (`ad_click_source === "site"`, #2317) e contato não restringido ficam
+    // como estavam — estender é decisão do mantenedor.
     const restringidoDaPagina = restringido && meta.ad_click_source !== "site";
-    const fbcDoEnvio = restringidoDaPagina && !fbclidInteiro(meta.fbclid) ? null : fbc;
+    const fbcDoEnvio = restringidoDaPagina ? fbcRemontado : fbc;
     const fbpDoEnvio = restringidoDaPagina ? null : fbp;
     return {
       temAtribuicao: true,

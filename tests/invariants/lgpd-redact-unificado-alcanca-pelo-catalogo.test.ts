@@ -386,7 +386,7 @@ const DECISOES: Record<string, Decisao> = {
   meta_ads_click_refs: {
     decidida: "manter",
     razao:
-      "token, utm e query_raw de aterrissagem da Meta (incluindo os cookies `_fbc` e `_fbp` do Pixel, validados por lista fechada), mesmo motivo do gclid: identificadores técnicos de campanha e clique, sem texto livre, nome, telefone, e-mail ou IP; o `source_metadata` do contato já é zerado no passo 1 da cascata. O `fbp` do clique continua ligado ao `contact_id` depois da anonimização: limpá-lo junto com o IP da fatia 4b é pergunta aberta ao mantenedor na #5391.",
+      "token, utm e query_raw de aterrissagem da Meta (incluindo os cookies `_fbc` e `_fbp` do Pixel, validados por lista fechada), mesmo motivo do gclid: identificadores técnicos de campanha e clique, sem dado digitado pelo contato (nome, telefone, e-mail) nem IP; os valores de UTM são rótulos definidos por quem monta a campanha; o `source_metadata` do contato já é zerado no passo 1 da cascata. O `fbp` do clique continua ligado ao `contact_id` depois da anonimização: limpá-lo junto com o IP da fatia 4b é pergunta aberta ao mantenedor na #5391.",
   },
   ouvidoria_manifestacoes: {
     decidida: "manter",

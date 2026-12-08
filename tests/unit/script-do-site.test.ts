@@ -4,6 +4,7 @@ import { runInContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 import { CHAVES_DE_CAPTURA_GOOGLE } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
+import { fbcValido, fbpValido } from "@/lib/plataformas-de-anuncio/meta/fbc";
 
 const source = readFileSync("public/rastreio/v1.js", "utf8");
 const windows: JSDOM[] = [];
@@ -518,5 +519,109 @@ describe("cookies _fbc e _fbp do Pixel da Meta no script do site (#5391)", () =>
     expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
       utm_source: "meta",
     });
+  });
+
+  it("quando document.cookie lança exceção, o link sai idêntico ao de hoje (C21)", () => {
+    const html = [
+      '<a id="target" href="https://wa.me/5511999999999?text=original">WhatsApp</a>',
+      '<script src="https://crm.example/rastreio/v1.js" data-org="loja" data-meta-whatsapp="5511999999999"></script>',
+    ].join("");
+    const dom = new JSDOM(html, {
+      url: "https://site.example/?utm_source=meta&utm_campaign=oferta",
+      runScripts: "outside-only",
+    });
+    windows.push(dom);
+    Object.defineProperty(dom.window.document, "cookie", {
+      configurable: true,
+      get() {
+        throw new Error("SecurityError: cookie blocked");
+      },
+    });
+    Object.defineProperty(dom.window.document, "currentScript", {
+      value: dom.window.document.querySelector("script"),
+    });
+
+    expect(() => runInContext(source, dom.getInternalVMContext())).not.toThrow();
+    const link = dom.window.document.querySelector<HTMLAnchorElement>("#target")!;
+    expect(link.href).toBe(
+      "https://crm.example/api/v1/anuncios/meta/loja?utm_source=meta&utm_campaign=oferta",
+    );
+  });
+
+  it("paridade da régua: regex extraídas de public/rastreio/v1.js concordam com fbc.ts em todos os casos (C21)", () => {
+    const matchFbc = /name === "_fbc"[\s\S]*?\/([^\n/]+)\/\.test\(value\)/.exec(source);
+    const matchFbp = /name === "_fbp"[\s\S]*?\/([^\n/]+)\/\.test\(value\)/.exec(source);
+    expect(matchFbc?.[1], "regex de _fbc ausente em public/rastreio/v1.js").toBeTruthy();
+    expect(matchFbp?.[1], "regex de _fbp ausente em public/rastreio/v1.js").toBeTruthy();
+
+    const reFbcScript = new RegExp(matchFbc![1]!);
+    const reFbpScript = new RegExp(matchFbp![1]!);
+
+    const casosFbc: Array<[string, string, boolean]> = [
+      ["padrão", FBC, true],
+      ["subdomínio 0 e 10 dígitos com ponto e til no fbclid", "fb.0.1700000000.IwAR-abc_123.xyz~", true],
+      ["sufixo de 8", `${FBC}.ABcD_9-z`, true],
+      ["sufixo legado de 2", `${FBC}.AB`, true],
+      ["fbclid no teto de 512", `fb.1.1700000000123.${"A".repeat(512)}`, true],
+      ["fbclid de 512 com sufixo de 8", `fb.1.1700000000123.${"A".repeat(512)}.ABcD_9-z`, true],
+      ["fbclid de 512 com sufixo legado de 2", `fb.1.1700000000123.${"A".repeat(512)}.AB`, true],
+      ["vazio", "", false],
+      ["prefixo maiúsculo", `FB.1.1700000000123.${"A".repeat(12)}`, false],
+      ["subdomínio com 2 dígitos", "fb.10.1700000000123.IwSintetico", false],
+      ["timestamp com 9 dígitos", "fb.1.170000000.IwSintetico", false],
+      ["timestamp com 14 dígitos", "fb.1.17000000001234.IwSintetico", false],
+      ["cauda vazia", "fb.1.1700000000123.", false],
+      ["fbclid de 513 sem sufixo", `fb.1.1700000000123.${"A".repeat(513)}`, false],
+      ["fbclid de 513 com sufixo de 8", `fb.1.1700000000123.${"A".repeat(513)}.ABcDEFGh`, false],
+      ["fbclid de 512 com sufixo de 1", `fb.1.1700000000123.${"A".repeat(512)}.A`, false],
+      ["fbclid de 512 com sufixo de 9", `fb.1.1700000000123.${"A".repeat(512)}.ABcDEFGh9`, false],
+      ["sufixo do _fbc com ~ no teto", `fb.1.1700000000123.${"A".repeat(512)}.ABc~EFGh`, false],
+      ["sufixo do _fbc com +", `${FBC}.ABc+EFGh`, false],
+      ["sufixo do _fbc com =", `${FBC}.ABcDEFG=`, false],
+      ["sufixo do _fbc com + no teto", `fb.1.1700000000123.${"A".repeat(512)}.ABc+EFGh`, false],
+      ["sufixo do _fbc com = no teto", `fb.1.1700000000123.${"A".repeat(512)}.ABcDEFG=`, false],
+      ["marcação HTML", "fb.1.1700000000123.<script>", false],
+    ];
+
+    for (const [descricao, valor, esperado] of casosFbc) {
+      const noScript = reFbcScript.test(valor);
+      const noServidor = fbcValido(valor) !== null;
+      expect(noScript, `_fbc script (${descricao})`).toBe(esperado);
+      expect(noServidor, `_fbc servidor (${descricao})`).toBe(esperado);
+      expect(noScript, `_fbc paridade (${descricao})`).toBe(noServidor);
+    }
+
+    const casosFbp: Array<[string, string, boolean]> = [
+      ["padrão", FBP, true],
+      ["subdomínio 0 e 10 dígitos", "fb.0.1700000000.7788", true],
+      ["30 dígitos no teto", `fb.2.1700000000123.${"9".repeat(30)}`, true],
+      ["sufixo de 8", `${FBP}.ABcD_9-z`, true],
+      ["sufixo legado de 2", `${FBP}.AB`, true],
+      ["30 dígitos com sufixo de 8", `fb.2.1700000000123.${"9".repeat(30)}.ABcDEFGh`, true],
+      ["vazio", "", false],
+      ["prefixo maiúsculo", "FB.1.1700000000123.1098115397", false],
+      ["subdomínio com 2 dígitos", "fb.12.1700000000123.1098115397", false],
+      ["timestamp com 9 dígitos", "fb.1.170000000.1098115397", false],
+      ["timestamp com 14 dígitos", "fb.1.17000000001234.1098115397", false],
+      ["cauda vazia", "fb.1.1700000000123.", false],
+      ["cauda alfabética", "fb.1.1700000000123.abc", false],
+      ["31 dígitos", `fb.1.1700000000123.${"9".repeat(31)}`, false],
+      ["31 dígitos com sufixo de 8", `fb.1.1700000000123.${"9".repeat(31)}.ABcDEFGh`, false],
+      ["ponto sem sufixo", `${FBP}.`, false],
+      ["sufixo de 1", `${FBP}.A`, false],
+      ["sufixo de 9", `${FBP}.ABcDEFGh9`, false],
+      ["sufixo com ~", `${FBP}.ABc~EFGh`, false],
+      ["sufixo com +", `${FBP}.ABc+EFGh`, false],
+      ["sufixo com =", `${FBP}.ABcDEFG=`, false],
+      ["dois pontos extras", "fb.1.1700000000123.1098.ABcDEFGh.xy", false],
+    ];
+
+    for (const [descricao, valor, esperado] of casosFbp) {
+      const noScript = reFbpScript.test(valor);
+      const noServidor = fbpValido(valor) !== null;
+      expect(noScript, `_fbp script (${descricao})`).toBe(esperado);
+      expect(noServidor, `_fbp servidor (${descricao})`).toBe(esperado);
+      expect(noScript, `_fbp paridade (${descricao})`).toBe(noServidor);
+    }
   });
 });

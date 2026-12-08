@@ -179,19 +179,22 @@ describe("links rastreáveis", () => {
     expect(row.query_raw).not.toHaveProperty("fbp");
   });
 
-  it("no ramo do Google ignora fbc e fbp mesmo quando chegam na query", async () => {
-    const { admin, from, insert } = make();
-    await destinoDoLink(
-      admin,
-      link,
-      new URLSearchParams({
-        gclid: "clique-google",
-        fbc: "fb.1.1700000000123.IwSintetico",
-        fbp: "fb.1.1700000000123.1098115397",
-      }),
-    );
-    expect(from).toHaveBeenCalledWith("google_ads_click_refs");
-    expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbc");
-    expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbp");
-  });
+  it.each(["gclid", "gbraid", "wbraid"])(
+    "no ramo do Google (%s) ignora fbc e fbp mesmo quando chegam na query (C21)",
+    async (idGoogle) => {
+      const { admin, from, insert } = make();
+      await destinoDoLink(
+        admin,
+        link,
+        new URLSearchParams({
+          [idGoogle]: `clique-${idGoogle}`,
+          fbc: "fb.1.1700000000123.IwSintetico",
+          fbp: "fb.1.1700000000123.1098115397",
+        }),
+      );
+      expect(from).toHaveBeenCalledWith("google_ads_click_refs");
+      expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbc");
+      expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbp");
+    },
+  );
 });
