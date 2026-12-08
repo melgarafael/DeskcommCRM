@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Db } from "@/lib/db";
 
 import { adicionarItemAvulsoAoChecklist, marcarItemDoChecklist } from "./checklist";
+import type { CriarTarefaDoItem } from "./checklist";
 
 /**
  * #4717 item 6 — o item AVULSO no checklist de um card.
@@ -90,7 +91,7 @@ class BancoDoChecklist implements Db {
 }
 
 function criador(fake: BancoDoChecklist) {
-  return vi.fn(async (pedido: { titulo: string }) => {
+  return vi.fn<CriarTarefaDoItem>(async (pedido) => {
     fake.tarefas.push({
       id: AVULSO,
       lead_id: LEAD,
@@ -100,7 +101,7 @@ function criador(fake: BancoDoChecklist) {
       priority: "medium",
       contact_id: null,
     } as never);
-    return { ok: true as const, tarefa_id: AVULSO };
+    return { ok: true as const, tarefa_id: AVULSO, assigned_to: USUARIO };
   });
 }
 
