@@ -94,10 +94,12 @@ export async function acrescentarEtiquetasAoContato(
     .eq("organization_id", args.organizationId)
     .eq("id", args.contatoId)
     .is("is_merged_into", null)
+    // A gravação repete a condição da leitura: ficha anonimizada não ganha etiqueta.
+    .eq("is_anonymized", false)
     .select("id");
   if (erroDoUpdate) return { tipo: "falhou", motivo: erroDoUpdate.message };
-  // Ficha que sumiu (mesclada entre a leitura e a gravação) não é gravada: sem
-  // linha tocada, não há etiqueta nova para anunciar.
+  // Ficha que sumiu (mesclada ou anonimizada entre a leitura e a gravação) não é
+  // gravada: sem linha tocada, não há etiqueta nova para anunciar.
   if (!gravados || gravados.length === 0) return { tipo: "sem_novidade" };
 
   // O evento sai pelo client de SERVIÇO, como no PATCH da ficha

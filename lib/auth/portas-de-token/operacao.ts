@@ -54,7 +54,6 @@ export const MODELOS_DA_OPERACAO: readonly ModeloDePorta[] = [
   // com porta própria e a mesma regra do pool `pg` filtrado por organização.
   "/api/v1/contacts/duplicates/dismiss",
   "/api/v1/contacts/import/agenda",
-  "/api/v1/contacts/import/etiquetas-do-whatsapp",
   "/api/v1/contacts/import",
   "/api/v1/contacts/merge",
   // CONVERSAS E TAGS DE CONVERSA (tarefa 2 da R2). Quem autentica é a própria

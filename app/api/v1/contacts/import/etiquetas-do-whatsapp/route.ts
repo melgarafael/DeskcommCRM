@@ -85,6 +85,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;
+  // Só sessão: a rota aciona o número conectado e fica fora das portas de token
+  // (`lib/auth/portas-de-token/`) até existir um escopo de canal para ela. Token
+  // que chegue mesmo assim leva 403, como em `prospecting/importar`.
+  if (authz.via === "token")
+    return fail("forbidden", "Importar as etiquetas do WhatsApp exige a tela.", 403, { requestId });
   const supabase = authz.supabase;
   const orgId = authz.organizationId;
 

@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { audit } from "@/lib/audit";
 import { getAdapter } from "@/lib/channels";
+import { validateBearerToken } from "@/lib/mcp/auth";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -29,6 +30,13 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true })),
+}));
+vi.mock("@/lib/mcp/auth", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  validateBearerToken: vi.fn(),
+}));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -185,6 +193,31 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/contacts/import/etiquetas-do-whatsapp", () => {
+  it("a rota fica só para a sessão da tela: token recebe 403 e o aparelho nem é consultado", async () => {
+    const estado = estadoNovo([contato("aaaaaaaa-1111-4111-8111-111111111111", { phone_number: TELEFONE })]);
+    banco(estado, { provider: null, status: "WORKING" });
+    const um = adaptador([{ id: "1", nome: "Cliente", tipo: null, ativa: true }], { "1": [`${TELEFONE.slice(1)}@c.us`] });
+    vi.mocked(getAdapter).mockReturnValue(um as never);
+    vi.mocked(validateBearerToken).mockResolvedValue({
+      organizationId: ORG,
+      role: "admin",
+      actor: { type: "api_token", id: "tok-1", role: "admin" },
+      apiTokenId: "tok-1",
+      scopes: ["mcp:read", "mcp:write"],
+    } as never);
+    const req = new NextRequest("http://localhost/api/v1/contacts/import/etiquetas-do-whatsapp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer dsk_abc_def" },
+      body: JSON.stringify({ channel_session_id: CANAL }),
+    });
+
+    const resposta = await POST(req);
+
+    expect(resposta.status).toBe(403);
+    expect((um as unknown as { listLabels: ReturnType<typeof vi.fn> }).listLabels).not.toHaveBeenCalled();
+    expect(estado.updates).toHaveLength(0);
+  });
+
   it("canal de outra organização responde 404 e o aparelho nem é consultado", async () => {
     const estado = estadoNovo();
     banco(estado, null);
