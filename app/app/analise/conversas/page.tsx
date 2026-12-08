@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { z } from "zod";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { tagDeIdioma } from "@/lib/i18n/datas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { consultarConversasEVendas, origens, type LinhaDoPainel } from "@/lib/relatorios/conversas-e-vendas";
@@ -12,27 +14,24 @@ export const metadata = { title: "Conversas e vendas" };
 export const dynamic = "force-dynamic";
 
 const fontes = {
-  meta: { nome: "Meta Ads", cor: "#2563eb" },
-  google: { nome: "Google Ads", cor: "#0f9f78" },
-  outras: { nome: "Outras origens", cor: "#8b5cf6" },
-  sem_origem: { nome: "Não rastreada", cor: "#e28a19" },
+  meta: "#2563eb",
+  google: "#0f9f78",
+  outras: "#8b5cf6",
+  sem_origem: "#e28a19",
 };
+type Rotulos = Record<(typeof origens)[number], string>;
 const filtros = z.object({
   de: z.iso.date(),
   ate: z.iso.date(),
   origem: z.enum(["todas", ...origens]).default("todas"),
 }).refine(({ de, ate }) => de >= "1900-01-01" && ate <= "9998-12-31" && de <= ate && !periodoPassaDoTeto(de, ate));
-const numero = new Intl.NumberFormat("pt-BR");
-const dinheiro = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const percentual = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
-const taxa = (parte: number, total: number) => total ? percentual.format(parte / total) : "—";
 const diaMs = 86_400_000;
 const painel = "min-w-0 rounded-xl border bg-card p-5 text-card-foreground";
 const campo = "rounded-md border bg-background px-3 py-2 text-sm";
 const somar = (linhas: LinhaDoPainel[], chave: Exclude<keyof LinhaDoPainel, "dia" | "origem">) =>
   linhas.reduce((total, linha) => total + linha[chave], 0);
 
-function Barras({ dias, linhas, vendas }: { dias: string[]; linhas: LinhaDoPainel[]; vendas?: boolean }) {
+function Barras({ dias, linhas, vendas, rotulos, t }: { dias: string[]; linhas: LinhaDoPainel[]; vendas?: boolean; rotulos: Rotulos; t: (texto: string) => string }) {
   const porDia = new Map<string, LinhaDoPainel[]>();
   for (const linha of linhas) {
     const grupo = porDia.get(linha.dia) ?? [];
@@ -41,20 +40,20 @@ function Barras({ dias, linhas, vendas }: { dias: string[]; linhas: LinhaDoPaine
   }
   const chave = vendas ? "vendas" : "conversas";
   const maximo = Math.max(1, ...Array.from(porDia.values(), (grupo) => somar(grupo, chave)));
-  if (!somar(linhas, chave)) return <p className="grid h-48 place-items-center rounded-lg bg-muted/40 px-4 text-center text-sm text-muted-foreground">Sem {chave} neste recorte.</p>;
+  if (!somar(linhas, chave)) return <p className="grid h-48 place-items-center rounded-lg bg-muted/40 px-4 text-center text-sm text-muted-foreground">{vendas ? t("Sem vendas neste recorte.") : t("Sem conversas neste recorte.")}</p>;
 
   return (
-    <div className="overflow-x-auto pb-1" tabIndex={0} aria-label={vendas ? "Vendas por dia" : "Conversas por origem e dia"}>
+    <div className="overflow-x-auto pb-1" tabIndex={0} aria-label={vendas ? t("Vendas por dia") : t("Conversas por origem e dia")}>
       <div className="flex gap-1" style={{ minWidth: Math.max(0, dias.length * 28) }}>
         {dias.map((dia) => {
           const grupo = porDia.get(dia) ?? [];
           const total = somar(grupo, chave);
-          const detalhe = grupo.filter((linha) => linha.conversas).map((linha) => `${fontes[linha.origem].nome}: ${linha.conversas}`).join(", ");
+          const detalhe = grupo.filter((linha) => linha.conversas).map((linha) => `${rotulos[linha.origem]}: ${linha.conversas}`).join(", ");
           return (
             <div key={dia} className="min-w-0 flex-1 text-center" title={`${dia}: ${total}${!vendas && detalhe ? ` (${detalhe})` : ""}`}>
               <div className="flex h-40 flex-col justify-end rounded-b border-b bg-muted/20 px-px" aria-hidden="true">
                 {vendas ? <div className="bg-blue-600" style={{ height: `${100 * total / maximo}%` }} /> :
-                  grupo.map((linha) => <div key={linha.origem} style={{ height: `${100 * linha.conversas / maximo}%`, backgroundColor: fontes[linha.origem].cor }} />)}
+                  grupo.map((linha) => <div key={linha.origem} style={{ height: `${100 * linha.conversas / maximo}%`, backgroundColor: fontes[linha.origem] }} />)}
               </div>
               <div className="mt-2 text-[10px] text-muted-foreground">{dia.slice(8)}/{dia.slice(5, 7)}</div>
             </div>
@@ -69,6 +68,18 @@ export default async function ConversasEVendasPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await requireAuth();
+  const t = (texto: string) => traduzir(texto, user.idioma);
+  const tag = tagDeIdioma(user.idioma);
+  const numero = new Intl.NumberFormat(tag);
+  const dinheiro = new Intl.NumberFormat(tag, { style: "currency", currency: "BRL" });
+  const percentual = new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 });
+  const taxa = (parte: number, total: number) => total ? percentual.format(parte / total) : "—";
+  const rotulos: Rotulos = {
+    meta: "Meta Ads",
+    google: "Google Ads",
+    outras: t("Outras origens"),
+    sem_origem: t("Não rastreada"),
+  };
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
   if (ROLE_RANK[org.role] < ROLE_RANK.manager) redirect("/403");
@@ -107,63 +118,63 @@ export default async function ConversasEVendasPage({ searchParams }: {
   const convertidos = somar(dados, "convertidos");
   const semValor = somar(dados, "vendas_sem_valor_brl");
   const csv = [
-    "Data;Origem;Conversas;Contatos;Em negociação;Contatos convertidos;Vendas;Valor em BRL (centavos);Vendas sem valor em BRL",
-    ...dados.map((l) => [l.dia, fontes[l.origem].nome, l.conversas, l.contatos, l.em_negociacao, l.convertidos, l.vendas, l.valor_brl, l.vendas_sem_valor_brl].join(";")),
+    t("Data;Origem;Conversas;Contatos;Em negociação;Contatos convertidos;Vendas;Valor em BRL (centavos);Vendas sem valor em BRL"),
+    ...dados.map((l) => [l.dia, rotulos[l.origem], l.conversas, l.contatos, l.em_negociacao, l.convertidos, l.vendas, l.valor_brl, l.vendas_sem_valor_brl].join(";")),
   ].join("\r\n");
   const etapas = [
-    { nome: "Contatos com conversa nova", total: contatos },
-    { nome: "Contatos com negócio", total: somar(dados, "em_negociacao") },
-    { nome: "Contatos que compraram", total: convertidos },
+    { nome: t("Contatos com conversa nova"), total: contatos },
+    { nome: t("Contatos com negócio"), total: somar(dados, "em_negociacao") },
+    { nome: t("Contatos que compraram"), total: convertidos },
   ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 pb-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Conversas e vendas</h1>
-          <p className="text-sm text-muted-foreground">Acompanhe da origem da conversa até o negócio ganho.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Conversas e vendas")}</h1>
+          <p className="text-sm text-muted-foreground">{t("Acompanhe da origem da conversa até o negócio ganho.")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link className={campo} href="/app/radar">Ver negócios em risco</Link>
-          <Link className={campo} href="/app/analise/leads">Ver leads por origem</Link>
+          <Link className={campo} href="/app/radar">{t("Ver negócios em risco")}</Link>
+          <Link className={campo} href="/app/analise/leads">{t("Ver leads por origem")}</Link>
         </div>
       </header>
       <form className="flex flex-wrap items-end gap-3" method="get">
-        <label className="grid gap-1 text-xs font-medium">De<input className={campo} required type="date" name="de" defaultValue={de} /></label>
-        <label className="grid gap-1 text-xs font-medium">Até<input className={campo} required type="date" name="ate" defaultValue={ate} /></label>
-        <label className="grid gap-1 text-xs font-medium">Origem<select className={campo} name="origem" defaultValue={origem}>
-          <option value="todas">Todas as origens</option>
-          {origens.map((chave) => <option value={chave} key={chave}>{fontes[chave].nome}</option>)}
+        <label className="grid gap-1 text-xs font-medium">{t("De")}<input className={campo} required type="date" name="de" defaultValue={de} /></label>
+        <label className="grid gap-1 text-xs font-medium">{t("Até")}<input className={campo} required type="date" name="ate" defaultValue={ate} /></label>
+        <label className="grid gap-1 text-xs font-medium">{t("Origem")}<select className={campo} name="origem" defaultValue={origem}>
+          <option value="todas">{t("Todas as origens")}</option>
+          {origens.map((chave) => <option value={chave} key={chave}>{rotulos[chave]}</option>)}
         </select></label>
-        <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Aplicar</button>
-        {linhas && <a className={`${campo} ml-auto`} href={`data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + csv)}`} download={`conversas-e-vendas-${de}-${ate}.csv`}>Baixar CSV</a>}
+        <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">{t("Aplicar")}</button>
+        {linhas && <a className={`${campo} ml-auto`} href={`data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + csv)}`} download={`conversas-e-vendas-${de}-${ate}.csv`}>{t("Baixar CSV")}</a>}
       </form>
-      {!resultado.success && <p role="status" className="text-sm text-muted-foreground">Período inválido. Exibindo o mês atual.</p>}
-      {!linhas ? <p role="alert">Não foi possível carregar os dados. Tente aplicar os filtros novamente.</p> : (
+      {!resultado.success && <p role="status" className="text-sm text-muted-foreground">{t("Período inválido. Exibindo o mês atual.")}</p>}
+      {!linhas ? <p role="alert">{t("Não foi possível carregar os dados. Tente aplicar os filtros novamente.")}</p> : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <section className={painel}>
-            <h2 className="font-semibold">Visão geral das conversas</h2>
+            <h2 className="font-semibold">{t("Visão geral das conversas")}</h2>
             <p className="mt-3 text-4xl font-semibold tabular-nums">{numero.format(conversas)}</p>
-            <p className="text-sm text-muted-foreground">Conversas novas</p>
-            {conversasAnteriores > 0 && <p className="mt-1 text-xs text-muted-foreground">{percentual.format(conversas / conversasAnteriores - 1)} em relação ao período anterior</p>}
+            <p className="text-sm text-muted-foreground">{t("Conversas novas")}</p>
+            {conversasAnteriores > 0 && <p className="mt-1 text-xs text-muted-foreground">{percentual.format(conversas / conversasAnteriores - 1)} {t("em relação ao período anterior")}</p>}
             <div className="mt-6 flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden="true">
               <div className="bg-emerald-600" style={{ width: conversas ? `${rastreadas / conversas * 100}%` : 0 }} />
               {conversas > 0 && <div className="flex-1 bg-amber-500" />}
             </div>
             <dl className="mt-4 space-y-2 text-sm">
-              <div className="flex justify-between gap-3"><dt>Rastreadas</dt><dd>{numero.format(rastreadas)} · {taxa(rastreadas, conversas)}</dd></div>
-              <div className="flex justify-between gap-3"><dt>Não rastreadas</dt><dd>{numero.format(conversas - rastreadas)} · {taxa(conversas - rastreadas, conversas)}</dd></div>
+              <div className="flex justify-between gap-3"><dt>{t("Rastreadas")}</dt><dd>{numero.format(rastreadas)} · {taxa(rastreadas, conversas)}</dd></div>
+              <div className="flex justify-between gap-3"><dt>{t("Não rastreadas")}</dt><dd>{numero.format(conversas - rastreadas)} · {taxa(conversas - rastreadas, conversas)}</dd></div>
             </dl>
           </section>
           <section className={painel}>
-            <h2 className="font-semibold">Origem das conversas</h2>
+            <h2 className="font-semibold">{t("Origem das conversas")}</h2>
             <dl className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {origens.map((chave) => <div key={chave}><dt className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: fontes[chave].cor }} />{fontes[chave].nome}</dt><dd className="text-xl font-semibold">{numero.format(somar(dados.filter((linha) => linha.origem === chave), "conversas"))}</dd></div>)}
+              {origens.map((chave) => <div key={chave}><dt className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: fontes[chave] }} />{rotulos[chave]}</dt><dd className="text-xl font-semibold">{numero.format(somar(dados.filter((linha) => linha.origem === chave), "conversas"))}</dd></div>)}
             </dl>
-            <Barras dias={dias} linhas={dados} />
+            <Barras dias={dias} linhas={dados} rotulos={rotulos} t={t} />
           </section>
           <section className={painel}>
-            <h2 className="font-semibold">Funil da jornada de compra</h2>
+            <h2 className="font-semibold">{t("Funil da jornada de compra")}</h2>
             <ol className="mt-4 grid gap-3">
               {etapas.map(({ nome, total }) => <li key={nome}>
                 <div className="mb-1 flex justify-between gap-2 text-sm"><span>{nome}</span><span className="tabular-nums">{numero.format(total)} · {taxa(total, contatos)}</span></div>
@@ -172,18 +183,18 @@ export default async function ConversasEVendasPage({ searchParams }: {
             </ol>
           </section>
           <section className={painel}>
-            <h2 className="font-semibold">Vendas</h2>
+            <h2 className="font-semibold">{t("Vendas")}</h2>
             <dl className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <div><dt className="text-xs text-muted-foreground">Negócios ganhos</dt><dd className="text-xl font-semibold">{numero.format(vendas)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Conversão de contatos</dt><dd className="text-xl font-semibold">{taxa(convertidos, contatos)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Valor dos ganhos em BRL</dt><dd className="text-xl font-semibold">{dinheiro.format(somar(dados, "valor_brl") / 100)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{t("Negócios ganhos")}</dt><dd className="text-xl font-semibold">{numero.format(vendas)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{t("Conversão de contatos")}</dt><dd className="text-xl font-semibold">{taxa(convertidos, contatos)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{t("Valor dos ganhos em BRL")}</dt><dd className="text-xl font-semibold">{dinheiro.format(somar(dados, "valor_brl") / 100)}</dd></div>
             </dl>
-            {semValor > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(semValor)} ganho(s) sem valor registrado em BRL ficam fora da soma.</p>}
-            <Barras dias={dias} linhas={dados} vendas />
+            {semValor > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(semValor)} {t("ganho(s) sem valor registrado em BRL ficam fora da soma.")}</p>}
+            <Barras dias={dias} linhas={dados} rotulos={rotulos} t={t} vendas />
           </section>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Fuso: {fuso}. Origem registrada no contato. O funil conta pessoas com conversa nova no período; vendas são os negócios ganhos nesse mesmo período por essas pessoas. O valor não representa receita recebida.</p>
+      <p className="text-xs text-muted-foreground">{t("Fuso:")} {fuso}{t(". Origem registrada no contato. O funil conta pessoas com conversa nova no período; vendas são os negócios ganhos nesse mesmo período por essas pessoas. O valor não representa receita recebida.")}</p>
     </div>
   );
 }

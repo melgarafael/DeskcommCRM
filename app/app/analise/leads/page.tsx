@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { tagDeIdioma } from "@/lib/i18n/datas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { query } from "@/lib/db";
@@ -14,10 +16,10 @@ export const dynamic = "force-dynamic";
 const chaves = ["meta", "google", "outras", "sem_origem"] as const;
 type Origem = (typeof chaves)[number];
 const origens = {
-  meta: { nome: "Meta Ads", estilo: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200" },
-  google: { nome: "Google Ads", estilo: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" },
-  outras: { nome: "Outras origens", estilo: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200" },
-  sem_origem: { nome: "Sem rastreio", estilo: "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-200" },
+  meta: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
+  google: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  outras: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200",
+  sem_origem: "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-200",
 };
 const filtros = z.object({
   de: z.iso.date(),
@@ -25,12 +27,13 @@ const filtros = z.object({
   origem: z.enum(["todas", ...chaves]).default("todas"),
   pagina: z.coerce.number().int().min(1).max(1_000_000).default(1),
 }).refine(({ de, ate }) => de >= "1900-01-01" && ate <= "9998-12-31" && de <= ate && !periodoPassaDoTeto(de, ate));
+const todasAsChaves = ["todas", ...chaves] as const;
 const tamanho = 25;
 const campo = "rounded-md border bg-background px-3 py-2 text-sm";
 const base = "/app/analise/leads";
 type Lead = {
   id: string;
-  nome: string;
+  nome: string | null;
   criado_em: string;
   origem: Origem;
   fonte: string | null;
@@ -44,6 +47,14 @@ export default async function LeadsPorOrigem({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await requireAuth();
+  const t = (texto: string) => traduzir(texto, user.idioma);
+  const rotulos = {
+    todas: t("Todos os leads"),
+    meta: "Meta Ads",
+    google: "Google Ads",
+    outras: t("Outras origens"),
+    sem_origem: t("Sem rastreio"),
+  };
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
   if (ROLE_RANK[org.role] < ROLE_RANK.manager) redirect("/403");
@@ -60,7 +71,7 @@ export default async function LeadsPorOrigem({ searchParams }: {
     [dados] = await query<Resposta>(
       `with contatos as (
         select id, created_at as criado_em,
-          coalesce(nullif(display_name, ''), nullif(name, ''), 'Contato sem nome') as nome,
+          coalesce(nullif(display_name, ''), nullif(name, '')) as nome,
           case
             when source_metadata->>'ad_platform' = 'meta_ads' then 'meta'
             when source_metadata->>'ad_platform' = 'google_ads' then 'google'
@@ -93,34 +104,35 @@ export default async function LeadsPorOrigem({ searchParams }: {
   const total = origem === "todas" ? totalGeral : dados?.totais[origem] ?? 0;
   const paginas = Math.max(1, Math.ceil(total / tamanho));
   const destino = (filtro: string, numero = 1) => `${base}?${new URLSearchParams({ de, ate, origem: filtro, pagina: String(numero) })}`;
-  const data = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: fuso });
-  const numero = new Intl.NumberFormat("pt-BR");
+  const tag = tagDeIdioma(user.idioma);
+  const data = new Intl.DateTimeFormat(tag, { dateStyle: "short", timeStyle: "short", timeZone: fuso });
+  const numero = new Intl.NumberFormat(tag);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 pb-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Leads por origem</h1>
-          <p className="text-sm text-muted-foreground">Veja quem chegou, de onde veio e quais entradas ficaram sem rastreio.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Leads por origem")}</h1>
+          <p className="text-sm text-muted-foreground">{t("Veja quem chegou, de onde veio e quais entradas ficaram sem rastreio.")}</p>
         </div>
-        <Link className={campo} href="/app/analise/conversas">Ver conversas e vendas</Link>
+        <Link className={campo} href="/app/analise/conversas">{t("Ver conversas e vendas")}</Link>
       </header>
 
       <form method="get" className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-xs font-medium">De<input className={campo} required type="date" name="de" defaultValue={de} /></label>
-        <label className="grid gap-1 text-xs font-medium">Até<input className={campo} required type="date" name="ate" defaultValue={ate} /></label>
+        <label className="grid gap-1 text-xs font-medium">{t("De")}<input className={campo} required type="date" name="de" defaultValue={de} /></label>
+        <label className="grid gap-1 text-xs font-medium">{t("Até")}<input className={campo} required type="date" name="ate" defaultValue={ate} /></label>
         <input type="hidden" name="origem" value={origem} />
-        <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Aplicar período</button>
+        <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">{t("Aplicar período")}</button>
       </form>
-      {!validado.success && <p role="status" className="text-sm text-muted-foreground">Filtros inválidos. Exibindo o mês atual.</p>}
-      {!dados ? <p role="alert">Não foi possível carregar os leads. Tente novamente.</p> : (
+      {!validado.success && <p role="status" className="text-sm text-muted-foreground">{t("Filtros inválidos. Exibindo o mês atual.")}</p>}
+      {!dados ? <p role="alert">{t("Não foi possível carregar os leads. Tente novamente.")}</p> : (
         <>
-          <nav aria-label="Filtrar por origem" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-            {(["todas", ...chaves] as const).map((chave) => (
+          <nav aria-label={t("Filtrar por origem")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+            {todasAsChaves.map((chave) => (
               <Link key={chave} href={destino(chave)} aria-current={origem === chave ? "true" : undefined}
                 className={`rounded-xl border bg-card px-4 py-3 hover:bg-muted ${origem === chave ? "ring-2 ring-primary ring-inset" : ""}`}>
-                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${chave === "todas" ? "bg-muted" : origens[chave].estilo}`}>
-                  {chave === "todas" ? "Todos os leads" : origens[chave].nome}
+                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${chave === "todas" ? "bg-muted" : origens[chave]}`}>
+                  {rotulos[chave]}
                 </span>
                 <strong className="mt-2 block text-2xl tabular-nums">{numero.format(chave === "todas" ? totalGeral : dados.totais[chave] ?? 0)}</strong>
               </Link>
@@ -128,43 +140,43 @@ export default async function LeadsPorOrigem({ searchParams }: {
           </nav>
           <section className="rounded-xl border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-              <h2 className="font-semibold">Entradas no período</h2>
-              <span className="text-xs text-muted-foreground">{numero.format(total)} no filtro · {fuso}</span>
+              <h2 className="font-semibold">{t("Entradas no período")}</h2>
+              <span className="text-xs text-muted-foreground">{numero.format(total)} {t("no filtro")} · {fuso}</span>
             </div>
             {dados.leads.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>
-                    <th className="px-4 py-3" scope="col">Lead</th>
-                    <th className="px-4 py-3" scope="col">Origem</th>
-                    <th className="px-4 py-3" scope="col">Campanha / anúncio</th>
-                    <th className="px-4 py-3" scope="col">Entrada</th>
+                    <th className="px-4 py-3" scope="col">{t("Lead")}</th>
+                    <th className="px-4 py-3" scope="col">{t("Origem")}</th>
+                    <th className="px-4 py-3" scope="col">{t("Campanha / anúncio")}</th>
+                    <th className="px-4 py-3" scope="col">{t("Entrada")}</th>
                   </tr></thead>
                   <tbody className="divide-y">
                     {dados.leads.map((lead) => <tr key={lead.id} className="align-top hover:bg-muted/30">
-                      <th scope="row" className="break-words px-4 py-3 font-medium"><Link className="hover:underline" href={`/app/contacts/${lead.id}`}>{lead.nome}</Link></th>
+                      <th scope="row" className="break-words px-4 py-3 font-medium"><Link className="hover:underline" href={`/app/contacts/${lead.id}`}>{lead.nome ?? t("Contato sem nome")}</Link></th>
                       <td className="px-4 py-3">
-                        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${origens[lead.origem].estilo}`}>{origens[lead.origem].nome}</span>
+                        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${origens[lead.origem]}`}>{rotulos[lead.origem]}</span>
                         {lead.fonte && <p className="mt-1 break-words text-xs text-muted-foreground">{lead.fonte}</p>}
                       </td>
                       <td className="max-w-xs break-words px-4 py-3">
                         <p>{lead.campanha ?? lead.anuncio ?? "—"}</p>
-                        {lead.conjunto && <p className="text-xs text-muted-foreground">Conjunto: {lead.conjunto}</p>}
-                        {lead.campanha && lead.anuncio && <p className="text-xs text-muted-foreground">Anúncio: {lead.anuncio}</p>}
+                        {lead.conjunto && <p className="text-xs text-muted-foreground">{t("Conjunto:")} {lead.conjunto}</p>}
+                        {lead.campanha && lead.anuncio && <p className="text-xs text-muted-foreground">{t("Anúncio:")} {lead.anuncio}</p>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums">{data.format(new Date(lead.criado_em))}</td>
                     </tr>)}
                   </tbody>
                 </table>
               </div>
-            ) : <p className="px-4 py-10 text-center text-sm text-muted-foreground">{pagina > paginas ? "Esta página não tem mais resultados." : "Nenhum lead neste período e origem."}</p>}
-            {(paginas > 1 || pagina > 1) && <nav className="flex items-center justify-between gap-2 border-t px-4 py-3 text-sm" aria-label="Páginas de leads">
-              {pagina > 1 ? <Link className={campo} href={destino(origem, Math.min(pagina - 1, paginas))}>Anterior</Link> : <span />}
-              <span>Página {numero.format(pagina)} de {numero.format(paginas)}</span>
-              {pagina < paginas ? <Link className={campo} href={destino(origem, pagina + 1)}>Próxima</Link> : <span />}
+            ) : <p className="px-4 py-10 text-center text-sm text-muted-foreground">{pagina > paginas ? t("Esta página não tem mais resultados.") : t("Nenhum lead neste período e origem.")}</p>}
+            {(paginas > 1 || pagina > 1) && <nav className="flex items-center justify-between gap-2 border-t px-4 py-3 text-sm" aria-label={t("Páginas de leads")}>
+              {pagina > 1 ? <Link className={campo} href={destino(origem, Math.min(pagina - 1, paginas))}>{t("Anterior")}</Link> : <span />}
+              <span>{t("Página")} {numero.format(pagina)} {t("de")} {numero.format(paginas)}</span>
+              {pagina < paginas ? <Link className={campo} href={destino(origem, pagina + 1)}>{t("Próxima")}</Link> : <span />}
             </nav>}
           </section>
-          <p className="text-xs text-muted-foreground">Uma linha por contato novo, mesmo sem negócio aberto. Campanha, conjunto e anúncio aparecem quando foram capturados. Para investigar entradas sem rastreio, <Link href="/app/settings/conversoes" className="underline">consulte a configuração de conversões e links rastreáveis</Link>.</p>
+          <p className="text-xs text-muted-foreground">{t("Uma linha por contato novo, mesmo sem negócio aberto. Campanha, conjunto e anúncio aparecem quando foram capturados. Para investigar entradas sem rastreio,")} <Link href="/app/settings/conversoes" className="underline">{t("consulte a configuração de conversões e links rastreáveis")}</Link>.</p>
         </>
       )}
     </div>
