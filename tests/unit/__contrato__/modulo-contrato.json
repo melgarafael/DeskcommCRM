@@ -1536,6 +1536,16 @@
       ],
       "resposta": []
     },
+    "/api/v1/pipelines/[id]/board": {
+      "corpo": [
+        {
+          "nome": "janelaDoQuadroSchema",
+          "origem": "@/lib/kanban/paginacao-do-quadro",
+          "hash": "78c1c6e2d3657a7a"
+        }
+      ],
+      "resposta": []
+    },
     "/api/v1/pipelines/[id]/negocios": {
       "corpo": [
         {
