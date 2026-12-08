@@ -126,7 +126,7 @@ Todo objeto é **estrito**: chave desconhecida é recusada (é o que pega erro d
 | `webhook` | Automação (Webhooks) | Por uma regra em Webhooks. | — |
 | `lead_created` | Lead criado | Quando nasce um negócio. | `{}` (opcional) |
 | `stage_change` | Etapa do funil | Quando o lead entra numa etapa. | `{ "stage_id": "<uuid>" }` |
-| `silence` | Silêncio | Quando o contato fica calado. | `threshold_minutes` (5–10080), opcional `max_silence_minutes` (teto: só silêncio recente), `reentry_pause_minutes` (pausa antes de recomeçar para quem já passou pelo fluxo), `reentry_pause_basis`, `max_enrollments_por_contato` (1–50: quantas vezes no total o fluxo pode recomeçar para o mesmo contato), `exige_resposta_da_equipe` (`true` = só alcança quem a equipe já respondeu), `segments` |
+| `silence` | Silêncio | Quando o contato fica calado. | `threshold_minutes` (5–10080), opcional `max_silence_minutes` (teto: só silêncio recente), `reentry_pause_minutes` (pausa antes de recomeçar para quem já passou pelo fluxo), `reentry_pause_basis`, `max_enrollments_por_contato` (1–50: quantas vezes no total o fluxo pode recomeçar para o mesmo contato), `exige_resposta_da_equipe` (`true` = só alcança quem a equipe já respondeu, e o silêncio conta a partir dessa resposta), `segments` |
 | `inbound_after_silence` | Cliente voltou | Quando o contato volta a escrever depois de um tempo parado. | `threshold_minutes` (mínimo 1 h, máximo 90 dias), opcional `segments` |
 | `case_opened` | Agente pediu ajuda | Quando o agente abre um caso. | `{}` (opcional) |
 | `appointment_no_show` | Falta confirmada pela equipe | Quando a equipe confirma a falta num compromisso. | opcional `event_type_ids` (vazio = todos os tipos) |
