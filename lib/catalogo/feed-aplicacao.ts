@@ -10,9 +10,11 @@ import { guardarFotosPorUrl } from "@/lib/catalogo/fotos-por-url";
  *
  * ─── Por que o banco entra por uma interface, e não por um client ───────────
  *
- * Quem aplica é a rota (cliente do usuário, RLS ligada) e o cron (service role,
- * que bypassa RLS). São dois clients com tipos e poderes diferentes; o que os
- * dois precisam fazer é sempre o mesmo trio: inserir, atualizar e desativar.
+ * Quem aplica é a rota (cliente do usuário, RLS ligada; no lote grande que vai
+ * para o `after()`, service role filtrado pela organização do cookie) e o cron
+ * (service role, que bypassa RLS). São clients com tipos e poderes diferentes;
+ * o que todos precisam fazer é sempre o mesmo trio: inserir, atualizar e
+ * desativar.
  * Passar o client cru faria o cron herdar a checagem de papel da sessão (que
  * ele não tem) e a rota herdar o poder de apagar qualquer linha. Com a
  * interface, cada um implementa o trio com o próprio client e a REGRA — o que

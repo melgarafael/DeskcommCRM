@@ -50,7 +50,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * `modulosLigados`.
  */
 import { randomUUID } from "node:crypto";
-import { type NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { audit } from "@/lib/audit";
@@ -77,7 +77,14 @@ import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
-/** Acima disto (ex.: catálogo inicial de 4.000 itens com foto), aplica em segundo plano para não estourar o timeout da requisição. */
+/**
+ * Acima disto (ex.: catálogo inicial de 4.000 itens com foto), a rodada pela URL
+ * SALVA aplica no `after()` para não estourar o timeout da requisição. Só a
+ * fonte salva: é nela que o desfecho fica gravado (`ultimo_resumo`) e é ela que
+ * o cron retoma se o contêiner cair no meio. `itens`, `conteudo` e
+ * `salvar_fonte: false` seguem síncronos — o contrato da /api/v1 de devolver o
+ * desfecho por item na resposta.
+ */
 export const LIMITE_SINCRONO = 100;
 
 /** O teto de itens de UMA rodada — declarado no PR e coberto pelo schema. */
@@ -267,15 +274,16 @@ export async function POST(req: NextRequest): Promise<Response> {
         formato,
         mapeamento: corpo.mapeamento ?? {},
         ativo: true,
+        // Sem resumo (a rodada vai para o segundo plano), a conta de falhas NÃO
+        // recomeça: só quem viu a rodada terminar pode dizer que deu certo.
         ...(resumoFinal
           ? {
               ultima_leitura_em: new Date().toISOString(),
               ultimo_resumo: resumoFinal,
+              falhas_seguidas: 0,
+              ultimo_erro: null,
             }
           : {}),
-        // Quem acabou de aplicar pela tela viu dar certo: a conta de falhas recomeça.
-        falhas_seguidas: 0,
-        ultimo_erro: null,
       },
       { onConflict: "organization_id" },
     );
@@ -294,10 +302,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   };
 
   // Lote grande (ex.: 4.000+ produtos com download de fotos) excede o timeout do
-  // navegador/proxy se rodar síncrono: grava a fonte e aplica em segundo plano.
-  if (plano.criar.length + plano.atualizar.length > LIMITE_SINCRONO) {
-    const fonteSalva = await registrarFonte(supabase, null);
-    void (async () => {
+  // navegador/proxy se rodar síncrono: grava a fonte e aplica no `after()`, como
+  // a entrada de canal (`app/api/v1/webhooks/_entrada-do-canal.ts`) — o
+  // encerramento gracioso espera o pendente, e o que um SIGKILL cortar o cron
+  // `catalog-feed-sync` retoma pela fonte salva. Se a fonte não gravou, não há
+  // onde o desfecho ficar: segue síncrono.
+  const grande = plano.criar.length + plano.atualizar.length > LIMITE_SINCRONO;
+  const fonteSalvaAntes = grande ? await registrarFonte(supabase, null) : null;
+  if (fonteSalvaAntes) {
+    after(async () => {
       try {
         const resultado = await aplicarPlano(criarBanco(admin), plano, {
           orgId,
@@ -328,14 +341,13 @@ export async function POST(req: NextRequest): Promise<Response> {
           request_id: requestId,
           erro: detalhe.slice(0, 300),
         });
-        if (corpo.url && corpo.salvar_fonte !== false) {
-          await admin
-            .from("catalog_feed_sources")
-            .update({ ultimo_erro: detalhe.slice(0, 300) })
-            .eq("organization_id", orgId);
-        }
+        // A tela de Produtos mostra o motivo; o cron retoma a fonte na próxima batida.
+        await admin
+          .from("catalog_feed_sources")
+          .update({ ultimo_erro: detalhe.slice(0, 300) })
+          .eq("organization_id", orgId);
       }
-    })();
+    });
 
     return ok(
       {
@@ -343,7 +355,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         em_andamento: true,
         formato,
         resumo,
-        fonte_salva: fonteSalva,
+        fonte_salva: true,
       },
       { requestId },
     );
