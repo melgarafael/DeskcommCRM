@@ -738,7 +738,85 @@ describe("o `fbc` de quem veio pelo link da página", () => {
     expect(atribuicao.temAtribuicao && atribuicao.atribuicao.identidadeDoNavegador).toBeUndefined();
   });
 
-  it("contato de formulário restrito mantém o comportamento atual (fbp continua saindo, #2317) (C12)", async () => {
+  it("contato da página restrito sem fbclid válido mas com fbc do cookie NÃO leva fbc nem fbp (C14)", async () => {
+    const cookieFbc = `fb.2.1700000000123.${FBCLID}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+
+    for (const extra of [
+      { fbc: cookieFbc, fbp: cookieFbp, origem_capturada_em: MENSAGEM_EM },
+      { fbclid: "fbclid invalido", fbc: cookieFbc, origem_capturada_em: MENSAGEM_EM },
+    ]) {
+      const contatoRestritoSemFbclid = {
+        ...contatoDoLink(extra),
+        consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      };
+
+      const atribuicao = await lerAtribuicao(
+        fakeAdmin({ contacts: contatoRestritoSemFbclid }) as never,
+        ORG,
+        CONTATO,
+      );
+      expect(
+        atribuicao.temAtribuicao && atribuicao.atribuicao.identidadeDoNavegador,
+      ).toBeUndefined();
+
+      vi.mocked(createAdminClient).mockReturnValue(
+        fakeAdmin({
+          crm_leads: { ...leadGanhoSemValor, value_cents: 420_00 },
+          contacts: contatoRestritoSemFbclid,
+          ad_platform_connections: conexaoAtiva,
+        }) as never,
+      );
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+
+      const r = await conversaoDeVendaHandler.handle(evento("lead.won"));
+      expect(r.status).toBe("ok");
+      const ev = corpoEnviado(spy);
+      expect(ev.user_data.ph).toEqual([INTERNOS.hash("5511988887777")]);
+      expect(ev.user_data.fbc).toBeUndefined();
+      expect(ev.user_data.fbp).toBeUndefined();
+      spy.mockRestore();
+    }
+  });
+
+  it("contato da página NÃO restrito sem fbclid mas com fbc do cookie leva o fbc (C14)", async () => {
+    const cookieFbc = `fb.2.1700000000123.${FBCLID}`;
+    const contatoLivreSemFbclid = contatoDoLink({
+      fbc: cookieFbc,
+      origem_capturada_em: MENSAGEM_EM,
+    });
+
+    const atribuicao = await lerAtribuicao(
+      fakeAdmin({ contacts: contatoLivreSemFbclid }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(atribuicao.temAtribuicao && atribuicao.atribuicao.identidadeDoNavegador).toEqual({
+      fbc: cookieFbc,
+      fbp: null,
+    });
+
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        crm_leads: { ...leadGanhoSemValor, value_cents: 420_00 },
+        contacts: contatoLivreSemFbclid,
+        ad_platform_connections: conexaoAtiva,
+      }) as never,
+    );
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+
+    const r = await conversaoDeVendaHandler.handle(evento("lead.won"));
+    expect(r.status).toBe("ok");
+    const ev = corpoEnviado(spy);
+    expect(ev.user_data.fbc).toBe(cookieFbc);
+    expect(ev.user_data.fbp).toBeUndefined();
+  });
+
+  it("contato de formulário restrito mantém o comportamento atual (fbc e fbp continuam saindo, #2317) (C12/C14)", async () => {
     const cookieFbc = `fb.1.1700000000123.${FBCLID}`;
     const cookieFbp = "fb.1.1700000000123.1098115397";
     const contatoFormularioRestrito = {

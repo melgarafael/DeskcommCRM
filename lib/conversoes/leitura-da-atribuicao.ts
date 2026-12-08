@@ -17,7 +17,7 @@ import {
   type IdentificadoresGoogle,
 } from "@/lib/plataformas-de-anuncio/google/identificadores";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
-import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import { fbcDoCliqueDaPagina, fbclidInteiro } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { contatoRestringido } from "@/lib/cadencias/guarda-do-contato";
@@ -43,11 +43,14 @@ export interface AtribuicaoParaEnvio {
   /**
    * Os dados do contato que os identificadores escolhidos pela etapa podem
    * usar (#5391). Contato restringido (anonimizado, bloqueado, pessoal ou que recusou
-   * marketing) leva SÓ o telefone em `dadosDoContato` e tem o `fbp` novo da
-   * página zerado em `identidadeDoNavegador`: o que já saía continua saindo
-   * (telefone, `fbc` da página e o `fbp` do formulário `#2317`), e o dado novo
-   * nunca sai. Estender a guarda ao telefone ou ao formulário mudaria um envio
-   * que já existe — é decisão do mantenedor, declarada no PR.
+   * marketing) leva SÓ o telefone em `dadosDoContato` e, no lead da página fora
+   * do formulário (`ad_click_source !== "site"`), tem os dois identificadores
+   * novos zerados em `identidadeDoNavegador`: o `fbp` não sai e o `fbc` só sai
+   * quando a ficha tem `fbclid` válido (`fbclidInteiro(meta.fbclid)`), que é o
+   * caso em que ele já saía antes da 4a. O que já saía continua saindo
+   * (telefone, `fbc` com `fbclid` na página e o formulário `#2317`), e o dado
+   * novo nunca sai. Estender a guarda ao telefone ou ao formulário mudaria um
+   * envio que já existe — é decisão do mantenedor, declarada no PR.
    */
   dadosDoContato?: DadosDoContato;
   identificadoresGoogle?: IdentificadoresGoogle;
@@ -222,10 +225,16 @@ export async function lerAtribuicao(
     meta.ad_click_source === "site" ||
     (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
   if (daPagina) {
-    // A guarda cobre o `fbp` novo da página (#5391); o `fbc` (que já saía
-    // remontado do `fbclid`) e o formulário (`ad_click_source === "site"`,
-    // #2317) ficam como estavam — estender é decisão do mantenedor.
-    const fbpDoEnvio = restringido && meta.ad_click_source !== "site" ? null : fbp;
+    // A guarda cobre os identificadores novos da página (#5391): para contato
+    // restringido fora do formulário (`ad_click_source !== "site"`), o `fbp`
+    // não sai e o `fbc` só sai quando a ficha tem `fbclid` válido (o caso em
+    // que ele já saía antes da 4a; sem `fbclid` válido, o `fbc` vindo só do
+    // cookie é dado novo e vira `null`). O formulário (`ad_click_source ===
+    // "site"`, #2317) e o contato não restringido ficam como estavam — estender
+    // é decisão do mantenedor.
+    const restringidoDaPagina = restringido && meta.ad_click_source !== "site";
+    const fbcDoEnvio = restringidoDaPagina && !fbclidInteiro(meta.fbclid) ? null : fbc;
+    const fbpDoEnvio = restringidoDaPagina ? null : fbp;
     return {
       temAtribuicao: true,
       atribuicao: {
@@ -233,7 +242,9 @@ export async function lerAtribuicao(
         cliqueDeOrigem: "",
         telefone,
         dadosDoContato,
-        ...(fbc || fbpDoEnvio ? { identidadeDoNavegador: { fbc, fbp: fbpDoEnvio } } : {}),
+        ...(fbcDoEnvio || fbpDoEnvio
+          ? { identidadeDoNavegador: { fbc: fbcDoEnvio, fbp: fbpDoEnvio } }
+          : {}),
       },
     };
   }

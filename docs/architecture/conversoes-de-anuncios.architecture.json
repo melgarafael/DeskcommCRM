@@ -119,7 +119,7 @@
       "lane": "motor",
       "col": 0,
       "type": "component",
-      "label": "Captura Google → referência → contato"
+      "label": "Captura Google/Meta → referência → contato"
     },
     {
       "id": "fichas-google",
@@ -467,7 +467,7 @@
       "id": "e19",
       "from": "script",
       "to": "captura",
-      "label": "clique no número configurado"
+      "label": "clique no número configurado (UTM, fbclid e, na Meta, cookies _fbc/_fbp)"
     },
     {
       "id": "e20",
