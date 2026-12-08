@@ -88,11 +88,17 @@ export const PROXY_INVALIDO =
 export const PROXY_USUARIO_INVALIDO =
   "Usuário do proxy inválido. Use até 200 caracteres, sem espaços nem dois-pontos.";
 
+export const PROXY_SENHA_DE_NOVO =
+  "O servidor ou o usuário do proxy mudou. Informe a senha de novo.";
+
 const ENDERECO = /^(?:(http|https|socks5):\/\/)?(\[[0-9a-fA-F:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?):(\d{1,5})$/i;
 const USUARIO = /^[^\s:]{1,200}$/;
 const SENHA_MAXIMA = 200;
 
-/** O corpo que a tela envia. `senha` ausente = manter a que já está gravada. */
+/**
+ * O corpo que a tela envia. `senha` ausente = manter a que já está gravada,
+ * desde que servidor e usuário sejam os mesmos (ver `normalizarProxyDeSaida`).
+ */
 export interface ProxyInformado {
   endereco: string;
   usuario?: string | null;
@@ -114,7 +120,7 @@ export type ResultadoDoProxy =
  */
 export function normalizarProxyDeSaida(
   entrada: ProxyInformado,
-  senhaAnterior: string | null = null,
+  anterior: ProxyDeSaida | null = null,
 ): ResultadoDoProxy {
   const endereco = typeof entrada.endereco === "string" ? entrada.endereco.trim() : "";
   if (!endereco || /\s/.test(endereco) || endereco.includes("@")) {
@@ -134,15 +140,23 @@ export function normalizarProxyDeSaida(
   const usuario = typeof usuarioBruto === "string" && usuarioBruto.trim() ? usuarioBruto.trim() : null;
   if (usuario && !USUARIO.test(usuario)) return { ok: false, motivo: PROXY_USUARIO_INVALIDO };
 
+  const servidor = `${host}:${porta}`;
+
   // `senha` AUSENTE não é senha vazia: significa "mantenha a que já está
-  // gravada". Sem isso, trocar só o endereço apagaria a credencial em silêncio.
+  // gravada". A senha guardada só é reaproveitada quando o servidor (esquema,
+  // host e porta) e o usuário não mudaram; mudou algum deles, a tela precisa
+  // mandar a senha de novo, e a recusa diz isso em vez de gravar sem senha.
   let senha: string | null;
-  if (entrada.senha === undefined) senha = usuario ? senhaAnterior : null;
-  else if (entrada.senha === null || entrada.senha === "") senha = null;
+  if (entrada.senha === undefined) {
+    const mesmoServidor = anterior !== null && anterior.scheme === scheme
+      && anterior.servidor.toLowerCase() === servidor.toLowerCase() && anterior.usuario === usuario;
+    if (usuario && anterior?.senha && !mesmoServidor) return { ok: false, motivo: PROXY_SENHA_DE_NOVO };
+    senha = usuario && mesmoServidor ? (anterior?.senha ?? null) : null;
+  } else if (entrada.senha === null || entrada.senha === "") senha = null;
   else if (typeof entrada.senha === "string" && entrada.senha.length <= SENHA_MAXIMA && !/[\u0000-\u001f]/.test(entrada.senha)) senha = entrada.senha;
   else return { ok: false, motivo: PROXY_INVALIDO };
 
-  return { ok: true, proxy: { scheme, servidor: `${host}:${porta}`, usuario, senha } };
+  return { ok: true, proxy: { scheme, servidor, usuario, senha } };
 }
 
 /**
