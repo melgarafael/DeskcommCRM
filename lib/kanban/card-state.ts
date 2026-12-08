@@ -1,5 +1,6 @@
 import type { ScoreBand } from "@/lib/kanban/score-band";
 import { resolveLeadOwner, type OwnerDisplay } from "@/lib/kanban/owner";
+import { identidadeDoCard, type IdentidadeDoCard } from "@/lib/kanban/identidade-do-card";
 import type { Lead } from "@/lib/types/leads";
 
 /**
@@ -13,6 +14,11 @@ import type { Lead } from "@/lib/types/leads";
 export interface CardInput {
   id: string;
   title: string;
+  /**
+   * Quem é o cliente, sob o título: o contato (toda instalação) e a empresa (módulo B2B). `null` quando o
+   * título já diz tudo ou não há o que mostrar — o card fica como sempre foi.
+   */
+  identidade?: IdentidadeDoCard | null;
   valueCents: number | null;
   /**
    * A mensalidade do negócio (fatia 1 da #3602) — e `null` quando não há.
@@ -97,6 +103,8 @@ export function buildCardInput(
     | "owner_user_removed"
     | "next_action"
     | "score"
+    | "contact_label"
+    | "contact_company_name"
   >,
   opts: {
     stageName: string;
@@ -130,6 +138,7 @@ export function buildCardInput(
   return {
     id: lead.id,
     title: lead.title,
+    identidade: identidadeDoCard(lead.title, lead.contact_company_name, lead.contact_label),
     valueCents: lead.value_cents,
     // Sem `?? 0`: "não tem mensalidade" e "mensalidade zero" são estados
     // diferentes, e o card só desenha o segundo trecho quando o primeiro não é.
