@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   cursoresPedidos: [] as Array<string | null | undefined>,
+  falharCursor: null as string | null,
 }));
 
 // Três páginas: a mais recente (sem cursor), "c2" e "c3", a última.
@@ -19,7 +20,7 @@ vi.mock("@/hooks/ai/useAgentRuns", () => ({
     return {
       isLoading: false,
       isFetching: false,
-      error: null,
+      error: opts.cursor === mocks.falharCursor && opts.cursor !== null ? new Error("falhou") : null,
       refetch: vi.fn(),
       data: {
         data: pagina.ids.map((id) => ({
@@ -44,6 +45,17 @@ import { RunsTable } from "./RunsTable";
 
 beforeEach(() => {
   mocks.cursoresPedidos = [];
+  mocks.falharCursor = null;
+});
+
+it("permite voltar quando uma página antiga falha", () => {
+  mocks.falharCursor = "c2";
+  render(<RunsTable agentId="agente" active />);
+  fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(screen.getByText("Erro ao carregar execuções.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Próxima página" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Página anterior" }));
+  expect(ultimoCursor()).toBeNull();
 });
 afterEach(cleanup);
 
