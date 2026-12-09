@@ -22,6 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { contatoRestringido } from "@/lib/cadencias/guarda-do-contato";
 import { logger } from "@/lib/logger";
+import { RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO } from "@/lib/retencao/politica";
 import type { DadosDoContato } from "./identificadores-do-envio";
 
 import { ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
@@ -399,7 +400,10 @@ type LeituraDaIdentidadeDoClique =
  *
  * - Filtra por `organization_id` (service role bypassa RLS), `contact_id`,
  *   `matched_at is not null` (deixando de fora cliques apenas reservados pela
- *   inferência por horário) e pelo menos um entre IP ou navegador preenchido.
+ *   inferência por horário), `created_at` dentro de
+ *   `RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO` dias (um clique vencido que o
+ *   cron ainda não redigiu nunca sai à Meta) e pelo menos um entre IP ou
+ *   navegador preenchido.
  * - Ordena por `matched_at desc, created_at desc, id desc` e lê só 1 linha: os
  *   dois campos saem sempre do mesmo clique, sem completar o ausente pela ficha.
  * - Erro de leitura não derruba o envio e nunca registra IP ou navegador no log.
@@ -410,12 +414,16 @@ async function lerIdentidadeDoClique(
   contactId: string,
 ): Promise<LeituraDaIdentidadeDoClique> {
   try {
+    const criadoDesde = new Date(
+      Date.now() - RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO * 24 * 60 * 60 * 1000,
+    ).toISOString();
     const { data, error } = await admin
       .from("meta_ads_click_refs")
       .select("client_ip_address, client_user_agent")
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId)
       .not("matched_at", "is", null)
+      .gte("created_at", criadoDesde)
       .or("client_ip_address.not.is.null,client_user_agent.not.is.null")
       .order("matched_at", { ascending: false })
       .order("created_at", { ascending: false })

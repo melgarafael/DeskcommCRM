@@ -45,6 +45,7 @@ function fakeAdmin(tabelas: Record<string, unknown>) {
         eq: () => construtor,
         neq: () => construtor,
         not: () => construtor,
+        gte: () => construtor,
         or: () => construtor,
         order: () => construtor,
         limit: () => construtor,
@@ -1081,9 +1082,14 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     client_user_agent: string | null;
   }
 
+  function diasAtrasIso(dias: number, deslocamentoMs = 0): string {
+    return new Date(Date.now() - dias * 24 * 60 * 60 * 1000 + deslocamentoMs).toISOString();
+  }
+
   interface ConsultaRegistrada {
     filtrosEq: Array<[string, unknown]>;
     filtrosNot: Array<[string, string, unknown]>;
+    filtrosGte: Array<[string, unknown]>;
     filtrosOr: string[];
     ordenacoes: Array<{ campo: string; ascending: boolean }>;
     limite: number | null;
@@ -1091,7 +1097,7 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
 
   /**
    * Dublê que executa e registra de verdade eq, not("matched_at", "is", null),
-   * or("client_ip_address.not.is.null,client_user_agent.not.is.null"),
+   * gte("created_at", ...), or("client_ip_address.not.is.null,client_user_agent.not.is.null"),
    * order multi-chave e limit sobre `meta_ads_click_refs`.
    */
   function adminComCliques(opts: {
@@ -1115,6 +1121,7 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
         const registro: ConsultaRegistrada = {
           filtrosEq: [],
           filtrosNot: [],
+          filtrosGte: [],
           filtrosOr: [],
           ordenacoes: [],
           limite: null,
@@ -1128,6 +1135,10 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
           },
           not: (campo: string, op: string, valor: unknown) => {
             registro.filtrosNot.push([campo, op, valor]);
+            return q;
+          },
+          gte: (campo: string, valor: unknown) => {
+            registro.filtrosGte.push([campo, valor]);
             return q;
           },
           or: (expr: string) => {
@@ -1145,7 +1156,10 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
           maybeSingle: async () => {
             if (opts.erroCliques instanceof Error) throw opts.erroCliques;
             if (opts.erroCliques) return { data: null, error: opts.erroCliques };
-            let linhas = [...(opts.cliques ?? [])];
+            let linhas = (opts.cliques ?? []).map((l) => ({
+              ...l,
+              created_at: l.created_at ?? diasAtrasIso(1),
+            }));
             for (const [campo, valor] of registro.filtrosEq) {
               linhas = linhas.filter(
                 (l) => (l as unknown as Record<string, unknown>)[campo] === valor,
@@ -1157,6 +1171,15 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
                   (l) => (l as unknown as Record<string, unknown>)[campo] !== null,
                 );
               }
+            }
+            for (const [campo, valor] of registro.filtrosGte) {
+              const corteMs = Date.parse(String(valor));
+              linhas = linhas.filter((l) => {
+                const atual = (l as unknown as Record<string, unknown>)[campo];
+                if (typeof atual !== "string") return false;
+                const atualMs = Date.parse(atual);
+                return !Number.isNaN(atualMs) && !Number.isNaN(corteMs) && atualMs >= corteMs;
+              });
             }
             for (const expr of registro.filtrosOr) {
               const ramos = expr.split(",").map((r) => r.trim());
@@ -1239,64 +1262,70 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     const casado = await casarClickRef({ from: () => clickBuilder } as never, ORG, "K7M2P9", CONTATO);
     expect(casado).not.toBeNull();
 
-    let sourceMetadataEstampado: Record<string, unknown> = {};
-    const adminEstampa = {
-      rpc: async (_nome: string, args: { p_metadata: Record<string, unknown> }) => {
+    let sourceMetadataEstampado: Record<string, unknown> | null = null;
+    const rpcEstampa = vi.fn(
+      async (_nome: string, args: { p_metadata: Record<string, unknown> }) => {
         sourceMetadataEstampado = args.p_metadata;
         return { error: null };
       },
-    };
-    await estamparOrigemDaPagina(adminEstampa as never, ORG, CONTATO, {
+    );
+    await estamparOrigemDaPagina({ rpc: rpcEstampa } as never, ORG, CONTATO, {
       utm: casado!.utm,
       capturadaEm: "2026-11-20T12:01:00.000Z",
       cliqueEm: casado!.criadoEm,
       ...(casado!.cookiesDoPixel ? { cookiesDoPixel: casado!.cookiesDoPixel } : {}),
     });
 
+    expect(rpcEstampa).toHaveBeenCalledTimes(1);
+    expect(sourceMetadataEstampado).not.toBeNull();
+    expect(sourceMetadataEstampado).toMatchObject({
+      utm_source: "ig",
+      fbclid: "IwSinteticoK6",
+    });
     expect(sourceMetadataEstampado).not.toHaveProperty("client_ip_address");
     expect(sourceMetadataEstampado).not.toHaveProperty("client_user_agent");
     expect(JSON.stringify(sourceMetadataEstampado)).not.toContain(ipDoClique);
     expect(JSON.stringify(sourceMetadataEstampado)).not.toContain(uaDoClique);
   });
 
-  it("lê IP e navegador do clique casado mais recente (com filtros, ordem tripla e limit 1) e chega a montarUserDataDaMeta e ao fio (K7)", async () => {
+  it("lê IP e navegador do clique casado mais recente (com filtros, corte de idade, ordem tripla e limit 1) e chega a montarUserDataDaMeta e ao fio (K7)", async () => {
     const mock = adminComCliques({
       contato: contatoDaPagina("meta"),
       cliques: [
         {
           id: "00000000-0000-4000-8000-000000000001",
-          created_at: "2026-11-20T09:00:00.000Z",
+          created_at: diasAtrasIso(2, 0),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T10:00:00.000Z",
+          matched_at: diasAtrasIso(2, 60_000),
           client_ip_address: "192.0.2.10",
           client_user_agent: "NavegadorAntigo/1.0",
         },
         {
           id: "00000000-0000-4000-8000-000000000002",
-          created_at: "2026-11-20T11:00:00.000Z",
+          created_at: diasAtrasIso(1, 0),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
+          matched_at: diasAtrasIso(1, 60_000),
           client_ip_address: "2001:db8::20",
           client_user_agent: "NavegadorMaisRecente/2.0",
         },
         // Cliques de outra org ou outro contato com matched_at ainda mais novo ficam de fora.
         {
           id: "00000000-0000-4000-8000-000000000003",
-          created_at: "2026-11-20T13:00:00.000Z",
+          created_at: diasAtrasIso(0, -120_000),
           organization_id: "99999999-9999-4999-8999-999999999999",
           contact_id: CONTATO,
-          matched_at: "2026-11-20T14:00:00.000Z",
+          matched_at: diasAtrasIso(0, -60_000),
           client_ip_address: "192.0.2.99",
           client_user_agent: "NavegadorOutraOrg/9.0",
         },
         {
           id: "00000000-0000-4000-8000-000000000004",
-          created_at: "2026-11-20T14:00:00.000Z",
+          created_at: diasAtrasIso(0, -120_000),
           organization_id: ORG,
           contact_id: "44444444-4444-4444-8444-444444444444",
-          matched_at: "2026-11-20T15:00:00.000Z",
+          matched_at: diasAtrasIso(0, -30_000),
           client_ip_address: "192.0.2.98",
           client_user_agent: "NavegadorOutroContato/9.0",
         },
@@ -1309,13 +1338,14 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     expect(r.atribuicao.dadosDoContato?.ip).toBe("2001:db8::20");
     expect(r.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorMaisRecente/2.0");
 
-    // Confere explicitamente filtros, ordem tripla determinística e limit 1.
+    // Confere explicitamente filtros, corte de 90 dias, ordem tripla determinística e limit 1.
     expect(mock.ultimaConsulta).toEqual({
       filtrosEq: [
         ["organization_id", ORG],
         ["contact_id", CONTATO],
       ],
       filtrosNot: [["matched_at", "is", null]],
+      filtrosGte: [["created_at", expect.any(String)]],
       filtrosOr: ["client_ip_address.not.is.null,client_user_agent.not.is.null"],
       ordenacoes: [
         { campo: "matched_at", ascending: false },
@@ -1365,19 +1395,19 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       cliques: [
         {
           id: "00000000-0000-4000-8000-000000000009",
-          created_at: "2026-11-20T11:00:00.000Z",
+          created_at: diasAtrasIso(2, 0),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
+          matched_at: diasAtrasIso(1, 0),
           client_ip_address: "192.0.2.11",
           client_user_agent: "NavegadorCriadoAntes/1.0",
         },
         {
           id: "00000000-0000-4000-8000-000000000001",
-          created_at: "2026-11-20T11:30:00.000Z",
+          created_at: diasAtrasIso(2, 1_800_000),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
+          matched_at: diasAtrasIso(1, 0),
           client_ip_address: "192.0.2.12",
           client_user_agent: "NavegadorCriadoDepois/1.0",
         },
@@ -1391,19 +1421,19 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       cliques: [
         {
           id: "00000000-0000-4000-8000-000000000001",
-          created_at: "2026-11-20T11:30:00.000Z",
+          created_at: diasAtrasIso(2, 1_800_000),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
+          matched_at: diasAtrasIso(1, 0),
           client_ip_address: "192.0.2.13",
           client_user_agent: "NavegadorIdMenor/1.0",
         },
         {
           id: "00000000-0000-4000-8000-000000000009",
-          created_at: "2026-11-20T11:30:00.000Z",
+          created_at: diasAtrasIso(2, 1_800_000),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
+          matched_at: diasAtrasIso(1, 0),
           client_ip_address: "192.0.2.14",
           client_user_agent: "NavegadorIdMaior/1.0",
         },
@@ -1419,19 +1449,19 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       cliques: [
         {
           id: "00000000-0000-4000-8000-000000000001",
-          created_at: "2026-11-20T09:00:00.000Z",
+          created_at: diasAtrasIso(2, 0),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T10:00:00.000Z",
+          matched_at: diasAtrasIso(2, 60_000),
           client_ip_address: "192.0.2.15",
           client_user_agent: "NavegadorComIdentidade/1.0",
         },
         {
           id: "00000000-0000-4000-8000-000000000002",
-          created_at: "2026-11-20T11:00:00.000Z",
+          created_at: diasAtrasIso(1, 0),
           organization_id: ORG,
           contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
+          matched_at: diasAtrasIso(1, 60_000),
           client_ip_address: null,
           client_user_agent: null,
         },
@@ -1702,6 +1732,164 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       const tudoLogado = JSON.stringify([...warnSpy.mock.calls, ...errorSpy.mock.calls]);
       expect(tudoLogado).not.toContain("192.0.2.77");
       expect(tudoLogado).not.toContain("NavegadorSecreto/1.0");
+    }
+  });
+
+  it("não usa identidade de clique com mais de 90 dias mesmo ainda preenchido; aceita 89 dias e descarta 91 dias (K7-bis)", async () => {
+    // Só clique de 91 dias ainda preenchido (ex.: entre rodadas do cron ou resto de lote) → ignorado.
+    const soVencido = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          id: "00000000-0000-4000-8000-000000000091",
+          created_at: diasAtrasIso(91),
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: diasAtrasIso(1),
+          client_ip_address: "192.0.2.91",
+          client_user_agent: "NavegadorVencido91d/1.0",
+        },
+      ],
+    });
+    const rVencido = await lerAtribuicao(soVencido.admin as never, ORG, CONTATO);
+    expect(rVencido.temAtribuicao).toBe(true);
+    if (!rVencido.temAtribuicao) return;
+    expect(rVencido.atribuicao.dadosDoContato?.ip).toBeNull();
+    expect(rVencido.atribuicao.dadosDoContato?.userAgent).toBeNull();
+
+    // Clique de 89 dias ainda preenchido convive com um de 91 dias (mesmo com matched_at mais novo):
+    // o de 91 dias fica fora pelo corte de created_at e o de 89 dias entra.
+    const ambos = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          id: "00000000-0000-4000-8000-000000000091",
+          created_at: diasAtrasIso(91),
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: diasAtrasIso(0, -60_000),
+          client_ip_address: "192.0.2.91",
+          client_user_agent: "NavegadorVencido91d/1.0",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000089",
+          created_at: diasAtrasIso(89),
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: diasAtrasIso(2),
+          client_ip_address: "2001:db8::89",
+          client_user_agent: "NavegadorDentro89d/1.0",
+        },
+      ],
+    });
+    const rAmbos = await lerAtribuicao(ambos.admin as never, ORG, CONTATO);
+    expect(rAmbos.temAtribuicao).toBe(true);
+    if (!rAmbos.temAtribuicao) return;
+    expect(rAmbos.atribuicao.dadosDoContato?.ip).toBe("2001:db8::89");
+    expect(rAmbos.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDentro89d/1.0");
+  });
+
+  it("redige IP, navegador, fbc e fbp enviados antes de devolver detalhe de recusa ou erro remoto da Meta (K9-bis)", async () => {
+    const ipEnviado = "2001:db8::42";
+    const uaEnviado = "NavegadorSintetico/9.9 (Linux; K9bis)";
+    const fbcEnviado = "fb.1.1700000000123.IwSinteticoK9bis";
+    const fbpEnviado = "fb.1.1700000000123.9876543210";
+
+    const conversaoBase = {
+      organizationId: ORG,
+      leadId: LEAD,
+      evento: "Purchase" as const,
+      eventoId: `${LEAD}:Purchase`,
+      ocorridoEm: new Date(),
+      cliqueDeOrigem: "",
+      telefone: "5511988887777",
+      identidadeDoNavegador: { fbc: fbcEnviado, fbp: fbpEnviado },
+      dadosDoContato: {
+        telefone: "5511988887777",
+        ip: ipEnviado,
+        userAgent: uaEnviado,
+        fbc: fbcEnviado,
+        fbp: fbpEnviado,
+      },
+      identificadores: ["ph", "fbc", "fbp", "client_ip_address", "client_user_agent"] as const,
+      valorCentavos: 199_00,
+      moeda: "BRL",
+    };
+    const credencial = { datasetId: "123", accessToken: "tok", testEventCode: null };
+
+    // 1) Recusa 400 em JSON refletindo todos os quatro valores (inclusive repetidos e IPv6 em maiúsculas).
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: `Invalid user_data ip=${ipEnviado} fbc=${fbcEnviado}`,
+            error_user_title: `ua=${uaEnviado}`,
+            error_user_msg: `fbp=${fbpEnviado} repeat_ip=${ipEnviado.toUpperCase()}`,
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const r400 = await transporteMeta.enviar(credencial, {
+      ...conversaoBase,
+      identificadores: [...conversaoBase.identificadores],
+    });
+    expect(r400.tipo).toBe("permanente");
+    if (r400.tipo !== "ok") {
+      expect(r400.detalhe).toContain("[redigido]");
+      expect(r400.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
+      expect(r400.detalhe).not.toContain(uaEnviado);
+      expect(r400.detalhe).not.toContain(fbcEnviado);
+      expect(r400.detalhe).not.toContain(fbpEnviado);
+    }
+
+    // 2) Erro 500 não-JSON (gateway/WAF) refletindo os quatro valores perto do corte de 400 caracteres.
+    const prefixo = "gateway_err ".repeat(26); // 312 chars — sem redigir antes do slice, vazaria pedaço no fim
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        `${prefixo}ip=${ipEnviado} ua=${uaEnviado} fbc=${fbcEnviado} fbp=${fbpEnviado}`,
+        { status: 500 },
+      ),
+    );
+    const r500 = await transporteMeta.enviar(credencial, {
+      ...conversaoBase,
+      identificadores: [...conversaoBase.identificadores],
+    });
+    expect(r500.tipo).toBe("transitorio");
+    if (r500.tipo !== "ok") {
+      expect(r500.detalhe).toContain("[redigido]");
+      expect(r500.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
+      expect(r500.detalhe).not.toContain("2001:db8");
+      expect(r500.detalhe).not.toContain(uaEnviado);
+      expect(r500.detalhe).not.toContain("NavegadorSintetico");
+      expect(r500.detalhe).not.toContain(fbcEnviado);
+      expect(r500.detalhe).not.toContain(fbpEnviado);
+    }
+
+    // 3) Throttle 400 (code 613 -> transitorio) refletindo os quatro valores.
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 613,
+            message: `Calls throttled for ${ipEnviado} / ${uaEnviado} / ${fbcEnviado} / ${fbpEnviado}`,
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const r613 = await transporteMeta.enviar(credencial, {
+      ...conversaoBase,
+      identificadores: [...conversaoBase.identificadores],
+    });
+    expect(r613.tipo).toBe("transitorio");
+    if (r613.tipo !== "ok") {
+      expect(r613.detalhe).toContain("[redigido]");
+      expect(r613.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
+      expect(r613.detalhe).not.toContain(uaEnviado);
+      expect(r613.detalhe).not.toContain(fbcEnviado);
+      expect(r613.detalhe).not.toContain(fbpEnviado);
     }
   });
 });

@@ -198,52 +198,119 @@ describe("links rastreáveis", () => {
     },
   );
 
-  it("no ramo da Meta grava IPv4, IPv6 e navegador válidos no clique (K5)", async () => {
+  it("no ramo da Meta com evidência (fbclid, fbc ou fbp) grava IPv4, IPv6, IPv4 mapeado e navegador válidos no clique (K5/K5-bis)", async () => {
     const ua = "NavegadorSintetico/1.0 (Mobile; Teste)";
 
+    // Evidência por fbclid
     const v4 = make();
     await destinoDoLink(
       v4.admin,
       link,
-      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new URLSearchParams({ fbclid: "IwSinteticoV4", utm_campaign: "Lancamento" }),
       new Headers({ "x-forwarded-for": "192.0.2.33, 198.51.100.2", "user-agent": ` ${ua} ` }),
     );
     expect(v4.from).toHaveBeenCalledWith("meta_ads_click_refs");
     expect(v4.insert.mock.calls[0]![0].client_ip_address).toBe("192.0.2.33");
     expect(v4.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
 
+    // Evidência por fbc válido
     const v6 = make();
     await destinoDoLink(
       v6.admin,
       link,
-      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new URLSearchParams({ fbc: "fb.1.1700000000123.IwSinteticoV6", utm_campaign: "Lancamento" }),
       new Headers({ "x-forwarded-for": "2001:db8::99", "user-agent": ua }),
     );
     expect(v6.insert.mock.calls[0]![0].client_ip_address).toBe("2001:db8::99");
     expect(v6.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
 
+    // Evidência por fbp válido
     const v4Mapeado = make();
     await destinoDoLink(
       v4Mapeado.admin,
       link,
-      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new URLSearchParams({ fbp: "fb.1.1700000000123.1098115397", utm_campaign: "Lancamento" }),
       new Headers({ "x-forwarded-for": "::ffff:192.0.2.8", "user-agent": ua }),
     );
     expect(v4Mapeado.insert.mock.calls[0]![0].client_ip_address).toBe("::ffff:192.0.2.8");
+    expect(v4Mapeado.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
   });
 
-  it("no ramo da Meta descarta IP com zona/CIDR/lixo e navegador inválido para null (K5)", async () => {
+  it("no ramo da Meta com evidência descarta IP com zona/CIDR/lixo e navegador inválido para null (K5)", async () => {
     for (const ipRuim of ["fe80::1%eth0", "192.0.2.0/24", "lixo"]) {
       const m = make();
       await destinoDoLink(
         m.admin,
         link,
-        new URLSearchParams({ utm_campaign: "Lancamento" }),
+        new URLSearchParams({ fbclid: "IwSinteticoRuim", utm_campaign: "Lancamento" }),
         new Headers({ "x-forwarded-for": ipRuim, "user-agent": "x".repeat(513) }),
       );
       expect(m.insert.mock.calls[0]![0].client_ip_address).toBeNull();
       expect(m.insert.mock.calls[0]![0].client_user_agent).toBeNull();
     }
+  });
+
+  it("sem evidência da Meta (orgânico, site sem parâmetros Meta, Google por UTM sem auto-tag ou parâmetros Meta inválidos) grava ref e UTMs SEM IP nem navegador (K5-bis)", async () => {
+    const cabecalhos = new Headers({
+      "x-forwarded-for": "192.0.2.55",
+      "user-agent": "NavegadorSintetico/1.0 (NaoDeveGravar)",
+    });
+
+    // 1) Link orgânico
+    const organico = make();
+    await destinoDoLink(
+      organico.admin,
+      { ...link, use_case: "organico", utm: {} },
+      new URLSearchParams({ utm_campaign: "Bio" }),
+      cabecalhos,
+    );
+    expect(organico.from).toHaveBeenCalledWith("meta_ads_click_refs");
+    const rowOrg = organico.insert.mock.calls[0]![0];
+    expect(rowOrg.utm).toEqual({ utm_source: "organico", utm_campaign: "Bio" });
+    expect(rowOrg.client_ip_address ?? null).toBeNull();
+    expect(rowOrg.client_user_agent ?? null).toBeNull();
+
+    // 2) Link de site sem fbclid/fbc/fbp (mesmo com utm_source da Meta)
+    const siteSemMeta = make();
+    await destinoDoLink(
+      siteSemMeta.admin,
+      link,
+      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      cabecalhos,
+    );
+    const rowSite = siteSemMeta.insert.mock.calls[0]![0];
+    expect(rowSite.utm).toEqual({ utm_source: "instagram", utm_campaign: "Lancamento" });
+    expect(rowSite.client_ip_address ?? null).toBeNull();
+    expect(rowSite.client_user_agent ?? null).toBeNull();
+
+    // 3) Google por UTM sem auto-tag (sem gclid/gbraid/wbraid)
+    const googleSemAutoTag = make();
+    await destinoDoLink(
+      googleSemAutoTag.admin,
+      { ...link, utm: {} },
+      new URLSearchParams({ utm_source: "google", utm_medium: "cpc", utm_campaign: "Pesquisa" }),
+      cabecalhos,
+    );
+    const rowGoogleUtm = googleSemAutoTag.insert.mock.calls[0]![0];
+    expect(rowGoogleUtm.utm).toEqual({
+      utm_source: "google",
+      utm_medium: "cpc",
+      utm_campaign: "Pesquisa",
+    });
+    expect(rowGoogleUtm.client_ip_address ?? null).toBeNull();
+    expect(rowGoogleUtm.client_user_agent ?? null).toBeNull();
+
+    // 4) Parâmetros Meta inválidos (macro não resolvida e cookie malformado) não contam como evidência
+    const metaInvalido = make();
+    await destinoDoLink(
+      metaInvalido.admin,
+      link,
+      new URLSearchParams({ fbclid: "{fbclid}", fbc: "invalido", fbp: "fb.1.123.abc" }),
+      cabecalhos,
+    );
+    const rowInv = metaInvalido.insert.mock.calls[0]![0];
+    expect(rowInv.client_ip_address ?? null).toBeNull();
+    expect(rowInv.client_user_agent ?? null).toBeNull();
   });
 
   it.each(["gclid", "gbraid", "wbraid"])(

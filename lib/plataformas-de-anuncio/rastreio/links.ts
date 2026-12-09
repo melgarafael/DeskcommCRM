@@ -1,6 +1,7 @@
 import { logger } from "@/lib/logger";
 import { ipDoClienteParaInet } from "@/lib/http/ip-do-cliente";
 import { navegadorDoCliente } from "@/lib/http/navegador-do-cliente";
+import { normalizarUtm } from "@/lib/leads/origem-do-site";
 import { mensagemComRef, utmsDoLink, type LinkRastreavel, type MetricasLink } from "./contrato";
 export type { LinkRastreavel } from "./contrato";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -35,6 +36,13 @@ export async function destinoDoLink(
   const ids = lerIdentificadoresGoogle(entradas);
   const utm = utmsDoLink(link, search);
   const cookies = ids ? {} : normalizarCookiesDoPixel(entradas);
+  // K5-bis (#5391): no link rastreável, IP e navegador só entram quando o
+  // clique traz evidência real da Meta (`fbclid`, `fbc` ou `fbp` válidos).
+  // Tráfego orgânico, páginas sem esses parâmetros ou Google por UTM sem
+  // auto-tag seguem gravando ref e UTMs como antes, sem identidade do cliente.
+  const temEvidenciaMeta = Boolean(
+    !ids && (normalizarUtm(entradas).fbclid || cookies.fbc || cookies.fbp),
+  );
   const campos = ids
     ? {
         gclid: ids.gclid ?? null,
@@ -50,8 +58,12 @@ export async function destinoDoLink(
     : {
         utm,
         query_raw: { ...utm, ...cookies },
-        client_ip_address: headers ? ipDoClienteParaInet(headers) : null,
-        client_user_agent: headers ? navegadorDoCliente(headers) : null,
+        ...(temEvidenciaMeta
+          ? {
+              client_ip_address: headers ? ipDoClienteParaInet(headers) : null,
+              client_user_agent: headers ? navegadorDoCliente(headers) : null,
+            }
+          : {}),
       };
   let ref = null;
   try {

@@ -114,6 +114,60 @@ function classifica4xx(codigo: number | null, mensagem: string): ResultadoDeEnvi
   return { tipo: "permanente", detalhe: mensagem };
 }
 
+function escaparRegex(texto: string): string {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+interface AlvoDeRedacao {
+  valor: string;
+  ignorarCaixa: boolean;
+}
+
+/**
+ * Valores sensíveis enviados no `user_data` que não podem vazar para o
+ * diagnóstico persistido em `ad_conversion_dispatches.detail` (#5391, K9-bis):
+ * `detail` fica fora do expurgo de 90 dias do clique.
+ */
+function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): AlvoDeRedacao[] {
+  const entradas: Array<[unknown, boolean]> = [
+    [userData.client_ip_address, true],
+    [userData.client_user_agent, false],
+    [userData.fbc, false],
+    [userData.fbp, false],
+  ];
+  const vistos = new Map<string, AlvoDeRedacao>();
+  for (const [bruto, ignorarCaixa] of entradas) {
+    if (typeof bruto !== "string") continue;
+    const limpo = bruto.trim();
+    if (!limpo) continue;
+    const variantes = [limpo];
+    // Em erro não-JSON (ex.: corpo truncado/WAF), caracteres especiais do UA
+    // podem voltar com escape JSON (`\"` ou `\\`).
+    const escapadoJson = JSON.stringify(limpo).slice(1, -1);
+    if (escapadoJson && escapadoJson !== limpo) variantes.push(escapadoJson);
+    for (const valor of variantes) {
+      const chave = ignorarCaixa ? `ci:${valor.toLowerCase()}` : `cs:${valor}`;
+      if (!vistos.has(chave)) vistos.set(chave, { valor, ignorarCaixa });
+    }
+  }
+  // Maiores primeiro para evitar substituição parcial quando um valor contém outro.
+  return [...vistos.values()].sort((a, b) => b.valor.length - a.valor.length);
+}
+
+/** Troca toda ocorrência dos identificadores enviados por `[redigido]`. */
+function redigirDiagnostico(texto: string, alvos: readonly AlvoDeRedacao[]): string {
+  let saida = texto;
+  for (const { valor, ignorarCaixa } of alvos) {
+    if (!valor) continue;
+    if (ignorarCaixa) {
+      saida = saida.replace(new RegExp(escaparRegex(valor), "gi"), "[redigido]");
+    } else {
+      saida = saida.replaceAll(valor, "[redigido]");
+    }
+  }
+  return saida;
+}
+
 /**
  * O `user_data` do evento — a ÚNICA fonte do que ele leva (#5391).
  *
@@ -269,6 +323,7 @@ async function enviar(
   // A montagem do `user_data` mora numa função só (`montarUserData`), porque a
   // conferência do mínimo da etapa (#5391) pergunta a ELA o que o evento leva.
   const userData = montarUserData(credencial, conversao);
+  const alvosDeRedacao = alvosDeRedacaoDoEnvio(userData);
 
   const customData: Record<string, unknown> = {};
   if (ehCompra && conversao.valorCentavos !== null) {
@@ -311,9 +366,10 @@ async function enviar(
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
     });
   } catch (erro) {
+    const detalheRede = erro instanceof Error ? erro.message : "falha de rede";
     return {
       tipo: "transitorio",
-      detalhe: erro instanceof Error ? erro.message : "falha de rede",
+      detalhe: redigirDiagnostico(detalheRede, alvosDeRedacao),
     };
   }
 
@@ -332,7 +388,8 @@ async function enviar(
 
   const texto = await resposta.text().catch(() => "");
   let codigo: number | null = null;
-  let mensagem = texto.slice(0, 400);
+  let mensagem = texto;
+  let recortar = true;
   try {
     const json = JSON.parse(texto) as {
       error?: {
@@ -343,7 +400,10 @@ async function enviar(
       };
     };
     if (typeof json.error?.code === "number") codigo = json.error.code;
-    if (json.error?.message) mensagem = json.error.message;
+    if (json.error?.message) {
+      mensagem = json.error.message;
+      recortar = false;
+    }
     // A frase QUE A META MOSTRA AO USUÁRIO (#2098). O `message` dela é o
     // "Invalid parameter" que não diz nada — foi exatamente isso que escondeu
     // o page_id faltando por quanto tempo. Com `error_user_title` +
@@ -352,11 +412,17 @@ async function enviar(
     if (json.error?.error_user_msg || json.error?.error_user_title) {
       const titulo = json.error.error_user_title?.trim();
       const frase = json.error.error_user_msg?.trim();
-      mensagem = [mensagem, titulo, frase].filter(Boolean).join(" — ").slice(0, 400);
+      mensagem = [mensagem, titulo, frase].filter(Boolean).join(" — ");
+      recortar = true;
     }
   } catch {
     // Corpo não-JSON num erro é o caso de gateway/WAF no meio. Fica o texto cru.
   }
+
+  // Redige ANTES do corte de 400 caracteres para que nenhum pedaço de IP,
+  // navegador, fbc ou fbp refletido pela resposta remota sobreviva no fim.
+  mensagem = redigirDiagnostico(mensagem, alvosDeRedacao);
+  if (recortar) mensagem = mensagem.slice(0, 400);
 
   logger.warn("[conversoes.meta] envio recusado", {
     status: resposta.status,
