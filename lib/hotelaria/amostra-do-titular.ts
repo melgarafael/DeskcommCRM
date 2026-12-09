@@ -20,6 +20,9 @@ export interface IdentificacaoDoTitular {
 /** Menor número que ainda identifica alguém sem DDI: DDD + 8 dígitos. */
 const MINIMO_SEM_DDI = 10;
 
+/** Um número escrito como telefone: dígitos com espaço, ponto, hífen e parênteses no meio. */
+const NUMERO_NO_TEXTO = /\d[\d\s().-]*\d/g;
+
 function digitos(valor: string): string {
   return valor.replace(/\D/g, "");
 }
@@ -46,8 +49,11 @@ export function amostraMencionaTitular(amostra: unknown, titular: IdentificacaoD
   return valores.some((bruto) => {
     const texto = bruto.toLowerCase();
     if (emails.some((e) => texto.includes(e))) return true;
-    const d = digitos(bruto);
-    if (d.length < MINIMO_SEM_DDI) return false;
-    return telefones.some((t) => t === d || t.endsWith(d));
+    // Cada número do texto por si: somar todos os dígitos do campo perdia o
+    // telefone numa observação ("reserva 4471: ligar para (31) 9…").
+    return (bruto.match(NUMERO_NO_TEXTO) ?? []).some((trecho) => {
+      const d = digitos(trecho);
+      return d.length >= MINIMO_SEM_DDI && telefones.some((t) => t === d || t.endsWith(d));
+    });
   });
 }
