@@ -68,6 +68,22 @@ export async function listCompaniesHandler(
   }
 
   const { data, error, count } = await q;
+  if (opts.pagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("companies")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization_id);
+    if (opts.search?.trim()) {
+      const s = `%${opts.search.trim()}%`;
+      contagem = contagem.or(
+        `trade_name.ilike.${s},legal_name.ilike.${s},cnpj.ilike.${s},normalized_cnpj.ilike.${s}`,
+      );
+    }
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      err(ctx, 500, "internal_error", falha?.message ?? "Falha ao contar registros.");
+    return { companies: [], total, has_more: false };
+  }
   if (error) err(ctx, 500, "internal_error", error.message);
 
   const rows = data ?? [];

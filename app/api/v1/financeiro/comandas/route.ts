@@ -41,7 +41,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "financeiro")))
+    return fail("not_found", "Not found", 404, { requestId });
   // Leitura: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
   const authz = await resolveAuthDual(req, {
     requestId,
@@ -60,7 +61,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // precisa dele). Sem `page`, o contrato antigo: as `limit` mais recentes —
   // é o que token e MCP já consomem.
   const pagina = lerPaginaNumerada(url.searchParams);
-  if (pagina && !pagina.success) return fail("validation_failed", "Paginação inválida.", 422, { requestId });
+  if (pagina && !pagina.success)
+    return fail("validation_failed", "Paginação inválida.", 422, { requestId });
   const modoPagina = pagina?.success === true;
   const paginaPedida = modoPagina ? pagina.data.page : 1;
   const porPagina = modoPagina ? pagina.data.per_page : 20;
@@ -92,6 +94,29 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const { data, error, count } = await q;
+  if (modoPagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("sales")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", authz.organizationId);
+    if (status === "open" || status === "finalized" || status === "cancelled") {
+      contagem = contagem.eq("status", status);
+    }
+    const { count: total, error: erroContagem } = await contagem;
+    if (erroContagem || total === null)
+      return fail("internal_error", erroContagem?.message ?? "Erro ao contar comandas.", 500, {
+        requestId,
+      });
+    return ok([], {
+      requestId,
+      meta: {
+        total,
+        page: paginaPedida,
+        per_page: porPagina,
+        total_pages: Math.max(1, Math.ceil(total / porPagina)),
+      },
+    });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const vendas = data ?? [];
@@ -159,7 +184,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "financeiro")))
+    return fail("not_found", "Not found", 404, { requestId });
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -190,9 +216,14 @@ export async function POST(req: NextRequest): Promise<Response> {
       .maybeSingle();
     if (erroContato) return fail("internal_error", erroContato.message, 500, { requestId });
     if (!contato) {
-      return fail("financeiro_contato_fora_da_empresa", "O cliente informado não pertence a esta empresa.", 422, {
-        requestId,
-      });
+      return fail(
+        "financeiro_contato_fora_da_empresa",
+        "O cliente informado não pertence a esta empresa.",
+        422,
+        {
+          requestId,
+        },
+      );
     }
   }
   if (lido.data.appointment_id) {
