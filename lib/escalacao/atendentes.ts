@@ -78,12 +78,13 @@ export async function carregarRosterDeAtendimento(
     }>,
   ): Promise<T[]> {
     const todas: T[] = [];
-    for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+    for (let inicio = 0; ;) {
       const { data, error } = await consulta(inicio, inicio + tamanhoDaFatia - 1);
       if (error) throw new Error(error.message);
       const fatia = (data ?? []) as T[];
       todas.push(...fatia);
-      if (fatia.length < tamanhoDaFatia) return todas;
+      if (fatia.length === 0) return todas;
+      inicio += fatia.length;
     }
   }
   const members = await lerFatias<{ user_id: string; role: Role }>((inicio, fim) =>

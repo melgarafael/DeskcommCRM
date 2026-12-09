@@ -33,7 +33,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const rows: ConviteDeTime[] = [];
   const tamanhoDaFatia = 1000;
-  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+  for (let inicio = 0; ;) {
     const { data, error } = await supabase
       .from("team_invites")
       .select(
@@ -46,7 +46,8 @@ export async function GET(_req: NextRequest): Promise<Response> {
     if (error) return fail("internal_error", error.message, 500, { requestId });
     const fatia = (data ?? []) as ConviteDeTime[];
     rows.push(...fatia);
-    if (fatia.length < tamanhoDaFatia) break;
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
   }
 
   const now = Date.now();

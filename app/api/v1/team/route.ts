@@ -46,7 +46,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
   // exibido na tabela represente todos os membros, inclusive os revogados.
   const members: MembershipRow[] = [];
   const tamanhoDaFatia = 1000;
-  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+  for (let inicio = 0; ;) {
     const { data, error } = await supabase
       .from("user_organizations")
       .select("user_id, role, interface_settings, invited_at, accepted_at, revoked_at, created_at")
@@ -57,7 +57,8 @@ export async function GET(_req: NextRequest): Promise<Response> {
     if (error) return fail("internal_error", error.message, 500, { requestId });
     const fatia = (data ?? []) as MembershipRow[];
     members.push(...fatia);
-    if (fatia.length < tamanhoDaFatia) break;
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
   }
 
   if (!isServiceRoleConfigured() || members.length === 0) {

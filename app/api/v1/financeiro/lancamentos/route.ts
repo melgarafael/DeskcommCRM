@@ -110,6 +110,24 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (status === "pending" || status === "paid") q = q.eq("status", status);
 
   const { data, error, count } = await q;
+  if (pagina?.success && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("financial_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", authz.organizationId);
+    if (de) contagem = contagem.gte("entry_date", de);
+    if (ate) contagem = contagem.lte("entry_date", ate);
+    if (status === "pending" || status === "paid") contagem = contagem.eq("status", status);
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      return fail("internal_error", falha?.message ?? "Falha ao contar lançamentos.", 500, {
+        requestId,
+      });
+    return ok([], {
+      requestId,
+      meta: { total, page: pagina.data.page, page_size: pagina.data.limit },
+    });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   return ok(data ?? [], {
