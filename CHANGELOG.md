@@ -16,7 +16,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A identificação do turno é o id do job — o mesmo que aparece na fila e nas chamadas de modelo. Telefone, e-mail, nome de contato e texto de conversa não aparecem: a tela lê campo a campo o recibo que a API já entrega, e a API nunca devolve a mensagem de erro crua nem o texto da conversa. A lista respeita a organização de quem está logado e a mesma janela de retenção da telemetria de IA; turno já expurgado não aparece, e quando não há nenhum a tela diz isso em vez de ficar em branco.
 
+  Contribuição de @webtecnica (#5857), a partir da issue #3201.
+
 - **O quadro do funil pode ser lido por partes, com cursor** `GET /api/v1/pipelines/{id}/board` passa a aceitar `?limite=` (1 a 500) e `?cursor=`. Com `?limite=`, a resposta traz só aquele pedaço de cards, na ordem do quadro (`position_in_stage`, desempatada por `id`), e o envelope devolve `meta.cursor` e `meta.has_more` para pedir a página seguinte — o banco lê o pedaço, não o funil inteiro. Sem os parâmetros novos, a resposta é exatamente a de antes, e a tela atual não muda. O total por etapa calculado no banco e o "carregar mais" de cada coluna contra o servidor vêm na fatia seguinte.
+
+  Contribuição de @webtecnica (#5855), a partir da issue #4321.
 
 - **Duas campanhas de prospecção podem dividir o mesmo número, cada uma na sua janela** Até aqui o mesmo número de disparo aceitava **uma** campanha em andamento: quem usa um número para dois nichos — um de manhã, outro à tarde — pausava e retomava à mão a cada troca.
 
@@ -24,7 +28,11 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A recusa continua onde ela nasceu: campanha **sem** janela (roda o dia inteiro) ou com janelas que se cruzam no mesmo dia e hora continua recebendo "este número já está em outra campanha em andamento", com o nome de quem ocupa. A janela de disparo do número e a janela da campanha seguem valendo as duas — a campanha só envia onde as duas estão abertas.
 
+  Contribuição de @webtecnica (#5851), a partir da issue #4830.
+
 - **"Testar proxy" prova a saída do número e mostra a cidade do IP** O cartão do proxy, em **Conexões**, ganhou o botão **Testar proxy**: ele faz a chamada de identidade duas vezes — direto e pelo proxy efetivo do número (próprio ou o padrão da empresa) — e mostra o IP observado. Quando os dois IPs são o mesmo, a verificação **reprova** com a frase "O tráfego não saiu pelo proxy", em vez de aceitar um proxy apenas configurado; proxy que não responde, que recusa a credencial e instalação que não alcança o serviço de eco também são ditas pelo nome. O resultado (IP, cidade/UF/país quando o eco os devolve, e o instante) fica guardado no canal, preso ao proxy medido: o cartão exibe a última saída medida sem chamar serviço nenhum ao abrir a tela, e a medição some quando o proxy muda. O eco padrão (`api.ipify.org`) devolve só o IP, e a tela diz "cidade não identificada" — nada é preenchido por dedução. Para ver a cidade, aponte `PROXY_ECHO_URL` (nova, opcional) para um eco que a devolva. O teste confere o destino do proxy como a conexão já confere, e o teste que passa entra na auditoria. Proxy `socks5` não é testável por este caminho e a tela diz isso; `http` e `https` são.
+
+  Contribuição de @webtecnica (#5864), a partir da issue #4916.
 
 - **Importar etiquetas do WhatsApp Business e o passo a passo para trazer a base** Contatos ganhou **"Importar etiquetas do WhatsApp"**: com um número conectado pelo aplicativo (conexão por QR), a importação lê as etiquetas do WhatsApp Business e as conversas de cada uma e **soma** a etiqueta aos contatos que já existem no CRM, casando pelo telefone. É uma passada única — não cria contato, não altera nada no aplicativo e não repete etiqueta se você rodar de novo. As listas embutidas do aplicativo (Não lidas, Grupos, Favoritos) ficam de fora, e conversa de grupo ou sem número resolvido é contada como "sem contato".
 
@@ -32,17 +40,21 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O que **não** entrou: sincronização contínua nos dois sentidos (saída 4 da issue #5296), que depende da decisão de produto sobre qual lado manda quando as etiquetas divergem. Até essa resposta existir, a importação é só de leitura.
 
+  Contribuição de @webtecnica (#5863), a partir da issue #5296.
+
 - **A escolha dos dados do contato por etapa do funil ganhou tela** Em Configurações → Conversões, cada etapa do funil agora mostra quais dados do contato vão junto do evento enviado à Meta e ao Google (telefone, e-mail, nome, cidade, CEP…) e quais deles são obrigatórios para o evento sair. Sem mexer em nada, o envio continua exatamente como antes: o que já saía hoje vem marcado e nenhum dado é obrigatório — o texto na própria etapa diz isso. Marcar um dado como obrigatório faz a conversão só sair quando o contato tem aquele dado.
+
+  Contribuição de @webtecnica (#5816), a partir da issue #5391.
 
 - **A marca do revendedor aparece também dentro das fotos do curso** O curso visual já publicava com a marca do revendedor no site, mas as fotos continuavam mostrando o logo e o nome do produto: elas são imagens de uma instalação real, e a instalação da bancada não tinha marca nenhuma. Agora a mesma configuração que monta o site também personaliza a bancada antes das capturas, nas duas camadas que a foto atravessa — o login e o e-mail, e o menu e as telas internas. Quem revende o curso para o cliente final entrega fotos com a marca dele, e não com a do produto.
 
   A logo entra pelo mesmo verificador de bytes da tela de marca: PNG, lido pela assinatura do arquivo. SVG é recusado, como no produto, porque é XML com script executável; e o WebP, aceito pelo site, não entra nas fotos, porque o bucket do produto não o aceita.
 
-  Contribuição de @kfreitasdev (#5590).
+  Contribuição de @kfreitasdev (#5817), a partir da issue #5590.
 
 - **Quem opera o CRM pelo MCP sobe o próprio arquivo para a conversa** O MCP ganha a ferramenta `crm_upload_conversation_media`: ela recebe a conversa, o nome do arquivo, o tipo (PDF, PNG ou JPG) e o conteúdo em base64, guarda o arquivo no mesmo lugar do upload do CRM e devolve o `storage_path` que o envio de mídia já aceita. Assim o assistente manda um documento que ele mesmo gerou sem precisar de link público — o arquivo deixa de ir para a internet. O limite do MCP é de 10 MB por arquivo (a rota multipart continua aceitando até 50 MB); o servidor MCP passa a aceitar corpos de até ~14 MB para comportar esse arquivo em base64, em vez dos 4 MB de antes. O nome e o conteúdo do arquivo não entram no log de auditoria. Nenhuma ação necessária na VPS.
 
-  Contribuição de @webtecnica (#5866).
+  Contribuição de @webtecnica (#5866), a partir da issue #5836.
 
 - **Mencionar participantes, ou o grupo todo, ao responder em grupo do WhatsApp** Em conversa de grupo do WhatsApp conectado por QR, digitar `@` na resposta abre a lista de participantes do grupo, com **todos** no topo. Escolher alguém escreve `@Nome` no campo; ao enviar, a menção sai de verdade no WhatsApp: fica destacada e notifica a pessoa. **todos** menciona cada participante atual do grupo. Antes, o `@` da resposta não abria lista, e um `@Fulano` digitado saía como texto comum, sem notificar ninguém. Quem precisava marcar alguém tinha de mandar pelo celular.
 
@@ -50,7 +62,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Na API, o envio aceita o campo opcional `mentions`, uma lista com o identificador de cada participante (`<dígitos>@lid` ou `<dígitos>@c.us`), e a nova rota `GET /api/v1/conversations/{id}/group-members` lista os participantes. Conversa individual, outros canais e mensagens sem menção continuam iguais. Nenhuma ação necessária na VPS.
 
-  Contribuição de @guilhermeaa91-projects (#5879).
+  Contribuição de @guilhermeaa91-projects (#5884), a partir da issue #5879.
 
 ### Alterado
 
@@ -58,11 +70,15 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Na mesma direção, os três avisos que um veto pode disparar para a equipe (teto de respostas, interlocutor automático, limite da rede) saíram de três condições aninhadas dentro de `send_message` para um módulo com decisão pura (`avisosDoVeto`) e um executor que só chama as ações pedidas. Prévia continua sem avisar, e a ordem e o efeito de cada aviso são os de antes.
 
-  Contribuição de @webtecnica (#636).
+  Contribuição de @webtecnica (#5841), a partir da issue #636.
 
 - **Botões e filtros ligados passam a ter a cor da marca no funil e em Contatos** Nos botões que ligam e desligam (Compacta e Cor na coluna no funil, Pessoais em Contatos, Tags do contato no painel lateral da conversa) e nos filtros com valor escolhido (Responsável, Status, Motivo, Categoria e Tags no funil; Tag e Origem em Contatos), o estado ligado era difícil de ver ou, no caso do Pessoais, virava preto. Agora o botão ligado ganha um fundo suave e a borda na cor da marca, e o texto continua na cor normal para manter a leitura em qualquer cor de marca, no claro e no escuro. Nada muda de tamanho nem de lugar, e os filtros em "Todos" ficam como sempre.
 
+  Contribuição de @xofrd (#5882).
+
 - **A prévia da importação diz de onde vêm as linhas inválidas** Numa planilha com 1.975 linhas inválidas de 1.999, a prévia dizia só o total. Agora ela acrescenta uma linha com a causa: quantas têm CNPJ inválido, quantas têm telefone inválido e quantas estão em branco. Uma planilha exportada do Excel costuma trazer milhares de linhas em branco no fim, e isso agora aparece de cara em vez de parecer um defeito nos dados.
+
+  Contribuição de @xofrd (#5898).
 
 - **No negócio e no Inbox, um bloco só de vendas, com "Registrar venda" e a lista embaixo** No negócio aberto pelo funil e no painel do negócio no Inbox, o que é venda ficou num bloco só: o botão "Registrar venda", que abre valor, data, tags e observação, e logo abaixo as vendas já registradas, com a data e a lixeira, que pede confirmação. Antes, o campo Valor com "Salvar" ficava ao lado do "+" de venda, e digitar o valor e salvar gravava o negócio sem registrar venda nenhuma. Agora, enquanto o negócio não tem venda, o campo se chama "Valor previsto": é a estimativa que entra na previsão do funil, nas metas e no Faturamento, e segue editável. Quando a primeira venda entra, o campo some e o valor do negócio passa a ser a soma das vendas; ao apagar a última venda, o "Valor previsto" volta com o valor que tinha.
 
@@ -76,7 +92,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O que a tela mostra continua igual, inclusive o "99+" das pastas de histórico e a contagem por fila do seletor. O que diminui é o custo: o histórico é lido uma vez por atualização, não seis. Medido no banco de uma instalação nova com 20 mil conversas a mais, as seis contagens levavam cerca de 3,8 s e a passada única leva cerca de 0,19 s.
 
-  Contribuição de @webtecnica (#4325).
+  Contribuição de @webtecnica (#5856), a partir da issue #4325.
 
 - **Conversões Google sugerem a conta da autorização de envio, e avisam quando a conta da regra não é confirmada** Em Configurações › Conversões, a lista de contas de uma regra do Google vinha da autorização de **relatórios**, enquanto o envio usa a autorização de **conversões**. Dava para escolher uma conta que o envio nunca alcança, e o erro só aparecia no primeiro envio, longe da tela. Agora a lista mostra a conta da conexão de envio.
 
@@ -86,21 +102,29 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Contorno de controle deixa de usar a borda decorativa** A borda que delimita campo, seletor e botão deixa de ser `--color-border-strong` (1,59:1 no tema claro e 1,69:1 no escuro, abaixo do piso de 3:1 para componente) e passa a `--color-border-control`, o token de 3:1 que o #5850 criou. Telas: Google Ads (conta de leitura, seletor de conta e de período, busca da tabela), chips de tipo e de convidados da agenda, anel do dia de hoje e as pílulas de "quem conduz". Só o token mudou — espessura, estilo e layout seguem iguais. `--color-border-strong` continua existindo para o que não é controle (marcador tracejado, conector de canvas, selo de avatar), e a cerca de contraste agora reprova qualquer borda de controle que volte a usá-lo. Nenhuma ação necessária na VPS.
 
+  Contribuição de @webtecnica (#5861), a partir da issue #5847.
+
 - **Foto deixa de esperar minutos quando falta credencial de IA — falha e avisa na primeira tentativa** Quando o modelo padrão da organização apontava para um provedor sem chave (o caso típico de organização nova, em que o agente usa outro provedor), toda foto levava cerca de dois minutos para receber resposta, enquanto texto e áudio saíam em vinte segundos — e a Central ficava vazia nesse intervalo. A leitura da imagem falhava com "organização sem credencial de IA utilizável", mas o produto tratava isso como erro passageiro: tentava de novo com espera crescente (1, 2, 4, 8 minutos) e só na quinta tentativa gravava a falha e avisava. Até lá a mídia ficava sem status, e a resposta de cada conversa esperava o teto de dois minutos antes de seguir sem a leitura.
 
   Agora falta de credencial é reconhecida como erro permanente: a leitura termina em falha na **primeira** passada, com motivo legível e aviso na Central (o mesmo aviso de mídia não lida, que aponta Agente de IA › Provedores), e a resposta deixa de esperar pela leitura. Vale para imagem e documento; áudio e vídeo continuam caindo na escada de transcrição de sempre, porque o serviço de transcrição da instalação não depende de chave de IA. Erro de rede, 5xx e arquivo indisponível continuam sendo tentados com a mesma espera crescente de antes — o que mudou foi só o que nunca melhora esperando.
 
   A mídia que falhou por falta de credencial **não** é lida sozinha depois que a chave aparecer: o aviso diz isso a quem opera, e as mídias seguintes já saem com a leitura. Um erro que sobe de qualquer handler de evento com a mesma classificação também deixa de gastar as cinco tentativas e vira evento morto na primeira, com o aviso correspondente na Central.
 
+  Contribuição de @webtecnica (#5865), a partir da issue #5862.
+
 - **O seletor de produto do catálogo deixa de rolar para o lado com nome longo** No diálogo **Produto do catálogo**, aberto pelo menu **+** da caixa de resposta, um produto de nome longo alargava a lista além da janela: aparecia rolagem horizontal e o preço saía da vista. Agora a lista cabe na largura do diálogo, o nome ocupa até duas linhas e o preço fica sempre visível à direita. Nenhuma ação necessária na VPS. Contribuição de @DevZcastle (#5874).
 
 - **Trava de horário não lê duração como hora** A trava `horario_sem_fonte` do agente deixou de tratar duração como horário citado: "1h30", "1h de antecedência" e "8h antes" não disparam mais veto sozinhos, enquanto "9h30", "9h" e "14:00" continuam a ser conferidos contra a agenda. Sem isso, a resposta do agente era vetada por um horário que nunca foi dito.
+
+  Contribuição de @yunshu0909 (#5890), a partir da issue #5875.
 
 - **Link de convite já aceito leva direto ao app** Quem reabre o link de um convite que já aceitou, dentro das 24 horas de validade do link (pelo e-mail, pelo histórico do navegador ou pelo login que guardou o link), deixa de ver de novo a tela de aceite. Quem segue na equipe vai direto ao app, sem o botão que não fazia mais nada. Quem teve o acesso revogado cai na tela de acesso revogado, em vez da mensagem enganosa de que o convite pode ter vencido. Quem tem outra organização ativa entra nela. Depois das 24 horas, o link segue mostrando que o convite venceu, como antes. Nenhuma ação necessária na VPS.
 
   Contribuição de @gabrielkashimarki (#5877).
 
 - **Imagem sem tipo informado pelo navegador volta a ser anexada na conversa** Alguns navegadores e aplicativos entregam a imagem sem dizer o tipo do arquivo, e a conversa não mostrava a prévia nem aceitava o envio. Agora as imagens JPG, PNG, WebP e GIF são reconhecidas pela extensão do nome; os outros formatos continuam recusados como antes.
+
+  Contribuição de @julioptdev (#5880).
 
 - **A verificação automática de isolamento entre organizações cobre mais caminhos do código** Nada muda na tela nem na atualização. O teste automático que confere se as consultas feitas com o acesso de serviço ficam sempre dentro da organização certa passou a enxergar também as funções que recebem esse acesso pronto, inclusive parte das ferramentas do assistente (MCP). Algumas consultas ganharam a conferência da organização como reforço e continuam encontrando as mesmas linhas.
 
@@ -110,11 +134,17 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Agora as tarefas entram na limpeza, inclusive as que se repetem e as que não têm negócio nem contato, na prévia que a tela mostra antes de confirmar ("tarefas") e no texto da zona de perigo, em todos os idiomas da tela. Os planos de tarefa continuam. Nada muda para quem não usa o botão, e a limpeza continua só na organização de quem está logado: as tarefas de outra organização não são tocadas.
 
+  Contribuição de @xofrd (#5881).
+
 - **Limpar dados de teste não para mais no meio quando há venda registrada, e apaga recebimentos, capturas e ligações** O botão **Limpar dados de teste** apagava os negócios e depois os contatos, mas deixava de fora quatro tabelas que guardam dado do lead. Uma delas fazia o reset **parar no meio**: a venda registrada exige um negócio ou um contato, e quando os dois sumiam o banco recusava a limpeza, com os negócios já apagados e os contatos de pé. As outras três deixavam para trás recebimentos de pagamento, capturas de formulário e webhook (com nome, telefone e e-mail captados) e ligações de voz (com telefone e transcrição).
 
   Agora vendas, recebimentos, capturas de lead e ligações entram na limpeza, na prévia que a tela mostra antes de confirmar e no texto da zona de perigo, nos quatro idiomas. A configuração do CRM continua intacta: funis, etapas, agentes, canais, tokens e as demais configurações não são tocados, e a limpeza segue só na organização de quem está logado.
 
-- **O recontato por silêncio não fala por cima de quem a equipe acabou de responder** Com "Só começar se a equipe já respondeu a última mensagem do cliente" ligado, um cliente calado havia dias entrava no fluxo no minuto seguinte à resposta da vendedora, e o fluxo repetia o recado dela. Agora a resposta da equipe também precisa ficar sem retorno pelo tempo de silêncio do gatilho antes de o fluxo começar. Fluxos com a opção desligada não mudam. Crédito: @agencyspeedagend-del.
+  Contribuição de @xofrd (#5885).
+
+- **O recontato por silêncio não fala por cima de quem a equipe acabou de responder** Com "Só começar se a equipe já respondeu a última mensagem do cliente" ligado, um cliente calado havia dias entrava no fluxo no minuto seguinte à resposta da vendedora, e o fluxo repetia o recado dela. Agora a resposta da equipe também precisa ficar sem retorno pelo tempo de silêncio do gatilho antes de o fluxo começar. Fluxos com a opção desligada não mudam.
+
+  Contribuição de @agencyspeedagend-del (#5883).
 
 ## [1.141.0] — 2026-12-08
 
