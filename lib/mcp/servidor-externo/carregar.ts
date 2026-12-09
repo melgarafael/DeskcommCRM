@@ -33,7 +33,7 @@
  * outra organização) = `null`: falha fechada na ação. Cobre o Conversador e o
  * Operador, que os dois montam ferramentas passando o contato do turno.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { logger } from "@/lib/logger";
@@ -119,7 +119,7 @@ const CANAL_VALIDO = /^[a-z_]{1,32}$/;
  * não fecha a carga.
  */
 export async function cabecalhosDoContato(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   contatoId: string,
   conversaId: string | undefined,
@@ -166,7 +166,7 @@ export async function cabecalhosDoContato(
  * e sem essa chave o turno é o de sempre — catálogo compilado, rede nenhuma.
  */
 export async function carregarServidorMcpExterno(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   opcoes?: OpcoesDeCarga,
 ): Promise<ServidorMcpExternoMontado | null> {
@@ -265,7 +265,7 @@ export async function carregarServidorMcpExterno(
  * justamente o passo ANTES de existir escolha.
  */
 export async function carregarServidorMcpExternoDoTurno(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   toolIds: readonly string[],
   opcoes?: OpcoesDeCarga,
