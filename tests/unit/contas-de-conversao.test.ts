@@ -43,6 +43,7 @@ describe("autorização de envio de conversões é a fonte da lista", () => {
     const leitura = await lerAutorizacaoDeConversao(admin as never, "org-A");
     expect(leitura).toEqual({
       ok: true,
+      conectada: true,
       autorizacao: { customerId: "1234567890", loginCustomerId: null },
     });
     expect(chamadas).toEqual([
@@ -83,6 +84,21 @@ describe("autorização de envio de conversões é a fonte da lista", () => {
     const vazia = { customerId: null, loginCustomerId: null };
     expect(contaAlcancadaPelaAutorizacao(vazia, { customerId: "1112223333", loginCustomerId: null }))
       .toBe(false);
+  });
+
+  it("conectada é a existência do token, não da conta padrão", async () => {
+    expect(await lerAutorizacaoDeConversao(adminCom(null).admin as never, "org-A")).toEqual({
+      ok: true,
+      conectada: false,
+      autorizacao: { customerId: null, loginCustomerId: null },
+    });
+    // O callback do OAuth grava o token antes da conta: conectada, sem conta padrão.
+    const semConta = adminCom({ google_customer_id: null, google_login_customer_id: null });
+    expect(await lerAutorizacaoDeConversao(semConta.admin as never, "org-A")).toEqual({
+      ok: true,
+      conectada: true,
+      autorizacao: { customerId: null, loginCustomerId: null },
+    });
   });
 
   it("falha de leitura não vira lista vazia silenciosa", async () => {
@@ -146,6 +162,11 @@ describe("o que a autorização de envio alcança", () => {
       conta: "1112223333",
       envio: "1234567890",
       mcc: "9999999999",
+    });
+    expect(avisoDeConta("1112223333", { customerId: null, loginCustomerId: null })).toEqual({
+      conta: "1112223333",
+      envio: null,
+      mcc: null,
     });
   });
 });

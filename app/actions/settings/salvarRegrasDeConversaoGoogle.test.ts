@@ -41,7 +41,7 @@ let consultas: Array<{
 }>;
 let existentes: Array<Record<string, unknown>>;
 /** A linha de `ad_platform_connections`: a autorização NATIVA de conversões. */
-let conexao: { google_customer_id: string; google_login_customer_id: string | null } | null;
+let conexao: { google_customer_id: string | null; google_login_customer_id: string | null } | null;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -304,6 +304,30 @@ describe("a conta de destino é conferida contra a autorização de ENVIO (#5359
     expect(mocks.upsert).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("com token e sem conta padrão na conexão, a conta explícita grava e avisa", async () => {
+    // O callback do OAuth grava o token antes de a conta padrão ser escolhida.
+    // Nesse estado o envio funciona para a conta que a regra nomeia: não é
+    // falta de autorização, e a lista não pode deixar de gravar.
+    conexao = { google_customer_id: null, google_login_customer_id: null };
+    expect(
+      await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1112223333" }]),
+    ).toEqual({
+      ok: true,
+      avisos: [{ conta: "1112223333", envio: null, mcc: null }],
+    });
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      [expect.objectContaining({ google_customer_id: "1112223333" })],
+      expect.anything(),
+    );
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          destinos_nao_confirmados: [{ customer_id: "1112223333", login_customer_id: null }],
+        }),
+      }),
+    );
   });
 
   it("sem autorização de envio, a regra global e a pausada seguem gravando", async () => {

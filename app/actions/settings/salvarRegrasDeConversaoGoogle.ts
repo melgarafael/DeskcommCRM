@@ -191,7 +191,8 @@ export async function salvarRegrasDeConversaoGoogle(
   // MCC, o token do usuário OAuth também chega às contas de acesso direto
   // dele, e isso só o Google sabe (#5359). O aviso aparece na hora de gravar,
   // e não no primeiro envio, longe da tela. Sem autorização de envio, porém,
-  // não há token nenhum para chegar à conta: aí a gravação recusa.
+  // não há token nenhum para chegar à conta: aí a gravação recusa. Token sem
+  // conta padrão não é falta de autorização: o envio usa a conta da regra.
   const explicitasLigadas = regras.filter((r) => r.enabled && r.google_customer_id !== null);
   let autorizacao: AutorizacaoDeConversao | null = null;
   const avisos: AvisoDeConta[] = [];
@@ -202,17 +203,16 @@ export async function salvarRegrasDeConversaoGoogle(
     if (!leitura.ok) {
       return { ok: false, error: "erro_ao_gravar", details: { message: leitura.detalhe } };
     }
+    if (!leitura.conectada) return { ok: false, error: "sem_autorizacao_de_envio" };
     const daConexao = leitura.autorizacao;
     autorizacao = daConexao;
-    const envio = daConexao.customerId;
-    if (!envio) return { ok: false, error: "sem_autorizacao_de_envio" };
     for (const r of explicitasLigadas) {
       const confirmada = contaAlcancadaPelaAutorizacao(daConexao, {
         customerId: r.google_customer_id,
         loginCustomerId: r.google_login_customer_id,
       });
       if (!confirmada && r.google_customer_id) {
-        avisos.push(avisoDeConta(r.google_customer_id, { ...daConexao, customerId: envio }));
+        avisos.push(avisoDeConta(r.google_customer_id, daConexao));
         naoConfirmados.push({
           customer_id: r.google_customer_id,
           login_customer_id: r.google_login_customer_id,

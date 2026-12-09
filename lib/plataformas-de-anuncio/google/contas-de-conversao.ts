@@ -53,7 +53,12 @@ export interface ContaDeConversao {
 }
 
 export type LeituraDaAutorizacao =
-  | { ok: true; autorizacao: AutorizacaoDeConversao }
+  /**
+   * `conectada` é a existência do token de envio. Ela não implica `customerId`:
+   * o callback do OAuth grava o token antes de a conta padrão ser escolhida, e
+   * nesse estado o envio funciona para a conta que a regra nomeia.
+   */
+  | { ok: true; conectada: boolean; autorizacao: AutorizacaoDeConversao }
   | { ok: false; detalhe: string };
 
 /**
@@ -61,9 +66,9 @@ export type LeituraDaAutorizacao =
  * usa no envio. Só a existência do refresh token e os identificadores são
  * lidos aqui; o token cifrado nunca sai do banco por esta função.
  *
- * Sem conexão utilizável devolve `ok` com os dois campos nulos: não é erro de
- * leitura, é a instalação que ainda não autorizou o envio. A tela mostra a
- * lista vazia e a gravação recusa a conta explícita: não há token que a alcance.
+ * Sem conexão devolve `ok` com `conectada: false`: não é erro de leitura, é a
+ * instalação que ainda não autorizou o envio. A tela mostra a lista vazia e a
+ * gravação recusa a conta explícita: não há token que a alcance.
  */
 export async function lerAutorizacaoDeConversao(
   admin: SupabaseClient,
@@ -89,6 +94,7 @@ export async function lerAutorizacaoDeConversao(
   ).data;
   return {
     ok: true,
+    conectada: data !== null,
     autorizacao: { customerId: conta ?? null, loginCustomerId: mcc ?? null },
   };
 }
@@ -134,8 +140,8 @@ export async function listarContasDeConversao(admin: SupabaseClient, orgId: stri
 /** O aviso em VALORES: a conta não confirmada, a conta de envio e o MCC dela. */
 export interface AvisoDeConta {
   conta: string;
-  /** Conta de envio da conexão. Sem ela não há aviso: a gravação recusa. */
-  envio: string;
+  /** Conta padrão da conexão de envio. `null` quando a conexão ainda não tem uma. */
+  envio: string | null;
   /** MCC da conexão. `null` no acesso direto. */
   mcc: string | null;
 }
@@ -145,9 +151,6 @@ export interface AvisoDeConta {
  * estes campos. Texto pronto do servidor não atravessa `t()` — chave montada
  * em runtime não está em dicionário nenhum e o espanhol cairia no português.
  */
-export function avisoDeConta(
-  conta: string,
-  autorizacao: AutorizacaoDeConversao & { customerId: string },
-): AvisoDeConta {
+export function avisoDeConta(conta: string, autorizacao: AutorizacaoDeConversao): AvisoDeConta {
   return { conta, envio: autorizacao.customerId, mcc: autorizacao.loginCustomerId };
 }

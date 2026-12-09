@@ -143,6 +143,11 @@ export function RegrasDeConversaoGoogle({
    * espanhol cairia no português.
    */
   function mensagemDoAviso(aviso: AvisoDeConta) {
+    if (!aviso.envio) {
+      return t(
+        "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",
+      ).replace("{conta}", aviso.conta);
+    }
     if (aviso.mcc) {
       return t(
         "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",
