@@ -201,6 +201,9 @@ describe('horários de verdade continuam', () => {
     ['Por volta de 9h, em 09/12.', ['09/12 9h']],
     ['Antes de 9h, em 09/12, tenho 9h30.', ['09/12 9h', '09/12 9h30']],
     ['Quarta (09/12): tenho vaga de 9h30.', ['09/12 9h30']],
+    // A linha seguinte "Duração: 1h" não apaga o 9h30 da linha de cima (o "1h" solto continua sendo lido, como antes).
+    ['Quarta (09/12) às 9h30\nDuração: 1h', ['09/12 9h30', '09/12 1h']],
+    ['Quarta (09/12) às 9h30\nEspera de 10 min', ['09/12 9h30']],
     ['Opção de 10h30 na quarta (09/12).', ['09/12 10h30']],
   ])('%s', (t, esperado) => {
     expect(horariosCitados(t, AGORA_5875, FUSO).map((x) => x.rotulo)).toEqual(esperado);
