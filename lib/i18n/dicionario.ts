@@ -63,6 +63,7 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível carregar os dados. Tente aplicar os filtros novamente.": { es: "No se pudieron cargar los datos. Vuelve a aplicar los filtros." },
   "Visão geral das conversas": { es: "Resumen de conversaciones" },
   "em relação ao período anterior": { es: "respecto al período anterior" },
+  "Comparação com o período anterior indisponível.": { es: "La comparación con el período anterior no está disponible.", en: "Comparison with the previous period is unavailable." },
   "Rastreadas": { es: "Con seguimiento" },
   "Não rastreadas": { es: "Sin seguimiento" },
   "Origem das conversas": { es: "Origen de las conversaciones" },
