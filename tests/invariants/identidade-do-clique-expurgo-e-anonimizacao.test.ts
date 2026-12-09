@@ -512,9 +512,19 @@ describe("query_raw escalar: o expurgo não aborta o lote e o dreno converge", (
 });
 
 describe("o literal dos cookies na SQL é a constante do TypeScript", () => {
-  /** Cada `array['..','..']` do texto, como a lista de chaves entre aspas. */
+  /**
+   * Cada `array['..','..']` do SQL que EXECUTA, como a lista de chaves entre aspas.
+   *
+   * Comentário não conta. O cabeçalho da migration cita o literal ao explicar a
+   * forma da guarda do `query_raw` (linha 40), e isso é documentação, não um
+   * quinto lugar onde a regra é aplicada. A primeira versão deste teste contava o
+   * texto cru, achou 5 onde o SQL tem 4 e reprovou pelo motivo errado: bastaria
+   * reescrever o comentário para o teste mudar de cor sem que o banco mudasse.
+   * (A migration só tem comentário de linha inteira, sem `--` dentro de texto.)
+   */
   function literaisDeArray(texto: string): string[][] {
-    return [...texto.matchAll(/array\s*\[([^\]]*)\]/gi)].map((m) =>
+    const executavel = texto.replace(/--[^\n]*/g, "");
+    return [...executavel.matchAll(/array\s*\[([^\]]*)\]/gi)].map((m) =>
       [...(m[1] ?? "").matchAll(/'([^']*)'/g)].map((k) => k[1] ?? ""),
     );
   }
@@ -548,8 +558,16 @@ describe("o literal dos cookies na SQL é a constante do TypeScript", () => {
 
   it("a migration (índice, expurgo, gatilhos e backfill) usa o mesmo literal em todo lugar", () => {
     const literais = literaisDeArray(readFileSync(MIGRATION, "utf8"));
-    // índice + WHERE do expurgo + WHERE do gatilho + backfill
-    expect(literais.length).toBe(4);
+    // Os QUATRO lugares onde a regra é aplicada, na ordem do arquivo:
+    //   1. o predicado do índice parcial `meta_ads_click_refs_identidade_idx`;
+    //   2. o WHERE do expurgo (`fn_expurgar_identidade_do_clique_vencida`);
+    //   3. o WHERE da limpeza dos gatilhos (`fn_lgpd_limpar_identidade_do_clique`);
+    //   4. o WHERE do backfill ([5/5]).
+    // Um quinto uso é decisão consciente: sobe esta contagem e diz qual é.
+    expect(
+      literais.length,
+      "esperava 4 lugares com o literal dos cookies (índice, expurgo, gatilhos, backfill)",
+    ).toBe(4);
     for (const chaves of literais) expect(chaves).toEqual(esperado);
   });
 });
@@ -616,7 +634,8 @@ describe("anonimização do contato: a identidade sai de TODOS os cliques dele, 
   }
 
   it("os dois gatilhos estão instalados, ativos e no momento certo", () => {
-    const out = sql(`select t.tgname || '=' || t.tgenabled || ':' || pg_get_triggerdef(t.oid)
+    // `tgenabled` é do tipo "char": sem o `::text`, `text || "char"` é ambíguo (42725)
+    const out = sql(`select t.tgname || '=' || t.tgenabled::text || ':' || pg_get_triggerdef(t.oid)
         from pg_trigger t
        where t.tgrelid = 'public.contacts'::regclass and not t.tgisinternal
          and t.tgname in ('trg_contacts_anonimizado_limpa_identidade_do_clique',
