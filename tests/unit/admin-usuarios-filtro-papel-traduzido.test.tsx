@@ -35,7 +35,7 @@ vi.mock("@/hooks/useAdminUsers", () => ({
 }));
 
 vi.mock("@/hooks/useAdminTenants", () => ({
-  useAdminTenants: () => ({ data: { pages: [{ data: [] }] } }),
+  useAdminTenantsTodos: () => ({ data: [], isLoading: false }),
 }));
 
 function placeholdersNoIdioma(locale: "pt-BR" | "es") {
