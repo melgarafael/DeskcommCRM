@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
@@ -13,6 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
+import { useCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
 import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import {
   comandoDaConversa,
@@ -22,11 +23,18 @@ import {
   STATUS_ENCERRADOS,
 } from "@/lib/inbox/comando-da-conversa";
 import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { partesDoTrecho } from "@/lib/inbox/busca-em-mensagens";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { rotuloDoCanalDaConversa } from "@/lib/channels/estado";
+import { ordenarEtiquetasDaLista } from "@/lib/inbox/etiquetas-da-lista";
 /**
  * A régua do "quando" mora em `lib/i18n/hora-curta.ts` desde que o card do funil
  * precisou da MESMA resposta para a última mensagem do negócio. Aqui ela era
@@ -99,6 +107,11 @@ interface Props {
    * QueryClient set". Quem faz o `POST .../usable-for-rag` é a lista.
    */
   onAlternarExemplo?: (id: string, enabled: boolean) => void;
+  /**
+   * Menu do botão direito: marcar a conversa como não lida (ou como lida).
+   * Sem a prop, a linha deixa o menu do navegador como sempre foi.
+   */
+  onMarcarLeitura?: (id: string, naoLida: boolean) => void;
   /**
    * Esta conversa tem uma menção PENDENTE para quem está olhando a lista
    * (#2372). Vem da lista (uma marca só, compartilhada) e não de hook por
@@ -224,6 +237,7 @@ export function ConversationListItem({
   selecionado = false,
   onAlternarSelecao,
   onAlternarExemplo,
+  onMarcarLeitura,
   mencionado = false,
   termoDaBusca = "",
   onToqueLongo,
@@ -234,7 +248,19 @@ export function ConversationListItem({
   const c = conversation.contacts ?? null;
   const displayName = rotuloParaAEquipe(c, t);
   const phoneFallback = c?.phone_number ? phoneForDisplay(c.phone_number) : "??";
-  const tags = [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])];
+  /**
+   * A ORDEM É A DA ISSUE (#5212, item 2): as etiquetas COM cor vêm antes das
+   * sem cor. O teto de 4 (#5214) transforma ordem em ESCOLHA do que aparece —
+   * sem ela, uma etiqueta que a empresa marcou como importante caía no `+N`
+   * atrás de três sem cor. A cor vem do MESMO mapa do chip (`useCoresDasEtiquetas`,
+   * uma leitura por tela no `layout`), e a régua mora em
+   * `lib/inbox/etiquetas-da-lista.ts` porque ela é do produto, não da linha.
+   */
+  const coresDasEtiquetas = useCoresDasEtiquetas();
+  const tags = ordenarEtiquetasDaLista(
+    [...new Set([...(c?.tags ?? []), ...(conversation.tags ?? [])])],
+    coresDasEtiquetas,
+  );
   const visibleTags = tags.slice(0, LIMITE_DE_TAGS_NA_LISTA);
   const hiddenTags = tags.slice(LIMITE_DE_TAGS_NA_LISTA);
   const overflow = tags.length - visibleTags.length;
@@ -383,6 +409,11 @@ export function ConversationListItem({
     Boolean(c?.is_blocked) ||
     Boolean(c?.is_anonymized);
 
+  const [menuEm, setMenuEm] = useState<{ x: number; y: number } | null>(null);
+  // No dedo, segurar a linha já é a seleção (#5589), e o Android dispara
+  // `contextmenu` junto: sem isto os dois gestos abririam ao mesmo tempo.
+  const ultimoPonteiro = useRef("mouse");
+
   return (
     <div
       className={cn(
@@ -392,7 +423,37 @@ export function ConversationListItem({
         "group/linha relative flex w-full items-start border-b border-border/70",
         selecionado && "bg-accent-soft",
       )}
+      onPointerDownCapture={(e) => {
+        ultimoPonteiro.current = e.pointerType;
+      }}
+      onContextMenu={
+        onMarcarLeitura
+          ? (e) => {
+              if (onToqueLongo && ultimoPonteiro.current === "touch") return;
+              e.preventDefault();
+              const caixa = e.currentTarget.getBoundingClientRect();
+              setMenuEm({ x: e.clientX - caixa.left, y: e.clientY - caixa.top });
+            }
+          : undefined
+      }
     >
+      {onMarcarLeitura && menuEm && (
+        <DropdownMenu open onOpenChange={(aberto) => !aberto && setMenuEm(null)}>
+          {/* Âncora sem tamanho no ponto do clique: o menu nasce onde o mouse está. */}
+          <DropdownMenuTrigger asChild>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute h-0 w-0"
+              style={{ left: menuEm.x, top: menuEm.y }}
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" onCloseAutoFocus={(e) => e.preventDefault()}>
+            <DropdownMenuItem onSelect={() => onMarcarLeitura(conversation.id, unread === 0)}>
+              {unread === 0 ? t("Marcar como não lida") : t("Marcar como lida")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {/*
         A CAIXA DE SELEÇÃO (#2484, F1) — fora do botão da linha, de propósito:
         controle interativo dentro de `<button>` é HTML inválido, e o clique na

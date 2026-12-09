@@ -209,17 +209,19 @@ test.describe("filtro por marcador, pela tela", () => {
     await abreConversa(page, a.conversa);
     await page.getByRole("tab", { name: /^Todas/ }).click();
 
-    // 1. Caixa da CONVERSA, pelo editor da conversa. O editor mora na aba
-    // Negócio do painel do contato (#5472): sem trocar de aba o campo ESTÁ no
-    // DOM e fora da vista, e o `fill` consome o prazo inteiro do spec — foi
-    // assim que os três casos desta spec morreram por 5 min no CI do #5792.
-    await abrirAbaDoBloco(page, "tags-da-conversa");
+    // 1. Caixa da CONVERSA, pelo editor da conversa. Desde a #5212 (item 3)
+    // as etiquetas do contato e as da conversa moram no MESMO bloco (`tags`),
+    // na aba Resumo — o `abrirAbaDoBloco` continua no caminho porque é ele que
+    // garante a aba certa se o mapa do produto mudar de novo. Lição do #5792:
+    // campo de aba não ativa ESTÁ no DOM e o `fill` consome o prazo inteiro do
+    // spec (5 min) em vez de falhar rápido.
+    await abrirAbaDoBloco(page, "tags");
     await marcar(page, "Adicionar tag à conversa", `/conversations/${a.conversa}`, tagDaConversa);
 
     // 2. Caixa do CONTATO, noutra conversa — sem recarregar. O editor do
-    // contato fica na aba Resumo.
+    // contato é o mesmo bloco `tags`, aberto pelo botão "Tags do contato".
     await irPelaLista(page, nomeContato, b.conversa);
-    await abrirAbaDoBloco(page, "tags-do-contato");
+    await abrirAbaDoBloco(page, "tags");
     await page.getByRole("button", { name: "Tags do contato", exact: true }).click();
     await marcar(page, "Adicionar tag ao contato", "/contacts/", tagDoContato);
 
@@ -386,17 +388,19 @@ test.describe("filtro por marcador, pela tela", () => {
     await abreConversa(page, a.conversa);
     await page.getByRole("tab", { name: /^Todas/ }).click();
 
-    // 1. Caixa da CONVERSA, pelo editor da conversa. O editor mora na aba
-    // Negócio do painel do contato (#5472): sem trocar de aba o campo ESTÁ no
-    // DOM e fora da vista, e o `fill` consome o prazo inteiro do spec — foi
-    // assim que os três casos desta spec morreram por 5 min no CI do #5792.
-    await abrirAbaDoBloco(page, "tags-da-conversa");
+    // 1. Caixa da CONVERSA, pelo editor da conversa. Desde a #5212 (item 3)
+    // as etiquetas do contato e as da conversa moram no MESMO bloco (`tags`),
+    // na aba Resumo — o `abrirAbaDoBloco` continua no caminho porque é ele que
+    // garante a aba certa se o mapa do produto mudar de novo. Lição do #5792:
+    // campo de aba não ativa ESTÁ no DOM e o `fill` consome o prazo inteiro do
+    // spec (5 min) em vez de falhar rápido.
+    await abrirAbaDoBloco(page, "tags");
     await marcar(page, "Adicionar tag à conversa", `/conversations/${a.conversa}`, tagDaConversa);
 
     // 2. Caixa do CONTATO, noutra conversa — sem recarregar. O editor do
-    // contato fica na aba Resumo.
+    // contato é o mesmo bloco `tags`, aberto pelo botão "Tags do contato".
     await irPelaLista(page, nomeContato, b.conversa);
-    await abrirAbaDoBloco(page, "tags-do-contato");
+    await abrirAbaDoBloco(page, "tags");
     await page.getByRole("button", { name: "Tags do contato", exact: true }).click();
     await marcar(page, "Adicionar tag ao contato", "/contacts/", tagDoContato);
 
@@ -520,8 +524,8 @@ test.describe("filtro por marcador, pela tela", () => {
     await abreConversa(page, alvo.conversa);
     await page.getByRole("button", { name: "Tags do contato", exact: true }).click();
     await marcar(page, "Adicionar tag ao contato", "/contacts/", tagDoContato);
-    // O editor da conversa vive na aba Negócio (#5472).
-    await abrirAbaDoBloco(page, "tags-da-conversa");
+    // O editor da conversa vive no bloco `tags` da aba Resumo (#5212, item 3).
+    await abrirAbaDoBloco(page, "tags");
     await marcar(page, "Adicionar tag à conversa", `/conversations/${alvo.conversa}`, soNaConversa);
 
     // O quadro, com os dois cards.

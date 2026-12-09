@@ -100,7 +100,13 @@ const credencial = vi.hoisted(() => ({
   falhaDoResolvedor: null as null | "sem_credencial" | "erro_passageiro",
 }));
 vi.mock("@/lib/agent-engine/edge/llm/credentials", () => {
-  class LlmNotConfiguredError extends Error {}
+  // O dublê precisa carregar o `name` da classe REAL: a classificação de erro
+  // permanente (#5862, `lib/event-log/erro-de-configuracao.ts`) compara pelo
+  // nome, e um dublê sem ele não representa `LlmNotConfiguredError` — passa a
+  // representar "erro qualquer", que é justamente o que deve ser retentado.
+  class LlmNotConfiguredError extends Error {
+    override readonly name = "llm_not_configured";
+  }
   return {
   LlmNotConfiguredError,
   resolveOrgLlmConfig: vi.fn(async (_db: unknown, _cfg: unknown, _org: string, override?: { provider?: string }) => {
@@ -660,10 +666,17 @@ describe("#5611: organização sem credencial de IA, instalação com serviço d
     expect(vi.mocked(generateText)).not.toHaveBeenCalled();
   });
 
-  it("controle: a imagem continua parando na falta da credencial, como antes", async () => {
+  it("a imagem para JÁ na primeira passada, com o recibo do desfecho terminal (#5862)", async () => {
+    credencial.limiteConhecido = true; // o dublê só encadeia `.filter` (guarda LGPD) neste modo
     const r = await deriveMessageMedia(eventRow());
 
-    expect(r).toMatchObject({ status: "error", detail: "sem credencial de IA" });
+    // Antes (#5611) isto era `error` — o dreno reagendava em 2^n e a foto
+    // esperava a quinta tentativa, com o turno refém do teto de 120s. Falta de
+    // credencial não melhora esperando: agora encerra e avisa na primeira.
+    expect(r).toMatchObject({ status: "skipped", detail: "credencial_ausente" });
+    expect(atualizacoesDaMensagem).toHaveBeenCalledWith(
+      expect.objectContaining({ media_derived_status: "failed" }),
+    );
     expect(vi.mocked(deriveMediaText)).not.toHaveBeenCalled();
   });
 
