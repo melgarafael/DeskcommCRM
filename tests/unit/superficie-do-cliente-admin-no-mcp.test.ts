@@ -149,6 +149,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "sendMessageHandler", origem: "app/api/v1/messages/_handler.ts", classe: "dual" },
   { funcao: "settingsDoFunil", origem: "lib/leads/campos-exigidos.ts", classe: "dual" },
   { funcao: "sincronizaEstagioDoAgente", origem: "lib/leads/agent-stage-sync.ts", classe: "dual" },
+  { funcao: "subirMidiaDaConversa", origem: "lib/messaging/media/upload-da-conversa.ts", classe: "dual" },
   { funcao: "telefonesDaFichaParaIa", origem: "lib/mcp/tools/contacts.ts", classe: "admin" },
   { funcao: "todosOsDetalhes", origem: "lib/catalogo/servicos-supabase.ts", classe: "dual" },
   { funcao: "updateLeadHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },

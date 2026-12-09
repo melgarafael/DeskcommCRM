@@ -84,8 +84,8 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  * importado e membro herdado) e a PASSAGEM provada pela chamada. O contrato do
  * MCP é explícito em `lib/mcp/types.ts` (`supabase:
  * ReturnType<typeof createAdminClient>`), então `ctx.supabase` entra na régua
- * como qualquer outro parâmetro. O que continua fora está na lista abaixo, e
- * cada item é uma decisão — não um esquecimento.
+ * quando o parâmetro `ctx` é ANOTADO (`ctx: McpContext`). O que continua fora
+ * está na lista abaixo, e cada item é uma decisão — não um esquecimento.
  *
  * ## O que este arquivo NÃO mede (declarado, não escondido)
  *
@@ -111,6 +111,13 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  *     O defeito de 14/set segue guardado por um invariante de COMPORTAMENTO,
  *     `tests/invariants/envio-nao-alcanca-conversa-de-outro-tenant.test.ts`,
  *     não por esta varredura.
+ *   - handler de ferramenta MCP com `ctx` sem anotação (`handler: async
+ *     (input, ctx) =>`, tipado só pelo contexto de `McpToolDefinition`): a
+ *     varredura lê AST e não vê o tipo contextual. Medido em 08/12 (fdab16f2):
+ *     101 handlers nessa forma; anotados com `ctx: McpContext` a cerca segue
+ *     verde, e tirar o filtro de org da leitura de `crm_leads` em
+ *     `lib/mcp/tools/retencao.ts` reprova R3 — sem a anotação, a mesma
+ *     retirada passa verde. Cobrir essa forma é o passo seguinte.
  *
  * ## O que foi RETIPADO nesta onda (e por que não há dispensa nova)
  *
