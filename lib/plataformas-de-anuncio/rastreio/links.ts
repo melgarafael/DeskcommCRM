@@ -8,18 +8,37 @@ import { normalizarMetadadosGoogle } from "../google/metadados-da-campanha";
 import { textoSemRef, whatsAppUrl } from "../pagina-de-captura";
 
 export async function listarLinks(admin: SupabaseClient, org: string): Promise<LinkRastreavel[]> {
-  const { data, error } = await admin
-    .from("ad_tracking_links")
-    .select("id,organization_id,name,whatsapp_e164,message_template,use_case,utm,enabled")
-    .eq("organization_id", org)
-    .order("created_at", { ascending: false });
-  if (error) throw new Error("Não foi possível ler os links.");
-  return (data ?? []) as LinkRastreavel[];
+  const links: LinkRastreavel[] = [];
+  const tamanho = 1000;
+  for (let inicio = 0; ; inicio += tamanho) {
+    const { data, error } = await admin
+      .from("ad_tracking_links")
+      .select("id,organization_id,name,whatsapp_e164,message_template,use_case,utm,enabled")
+      .eq("organization_id", org)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + tamanho - 1);
+    if (error) throw new Error("Não foi possível ler os links.");
+    const fatia = (data ?? []) as LinkRastreavel[];
+    links.push(...fatia);
+    if (fatia.length < tamanho) break;
+  }
+  return links;
 }
 export async function metricasLinks(admin: SupabaseClient, org: string): Promise<MetricasLink[]> {
-  const { data, error } = await admin.rpc("fn_metricas_links_rastreaveis", { p_org: org });
-  if (error) throw new Error("Não foi possível ler as métricas dos links.");
-  return (data ?? []) as MetricasLink[];
+  const metricas: MetricasLink[] = [];
+  const tamanho = 1000;
+  for (let inicio = 0; ; inicio += tamanho) {
+    const { data, error } = await admin
+      .rpc("fn_metricas_links_rastreaveis", { p_org: org })
+      .order("link_id", { ascending: true })
+      .range(inicio, inicio + tamanho - 1);
+    if (error) throw new Error("Não foi possível ler as métricas dos links.");
+    const fatia = (data ?? []) as MetricasLink[];
+    metricas.push(...fatia);
+    if (fatia.length < tamanho) break;
+  }
+  return metricas;
 }
 /** Falha da gravação perde atribuição, mas preserva o acesso ao atendimento. */
 export async function destinoDoLink(

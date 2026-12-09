@@ -30,25 +30,41 @@ function err(
 export async function listPeopleHandler(
   supabase: SB,
   ctx: HandlerCtx,
-  opts: { search?: string; limit?: number } = {},
+  opts: {
+    search?: string;
+    limit?: number;
+    pagina?: { page: number; order_by: string; order_dir: "asc" | "desc" };
+  } = {},
 ) {
   const limit = Math.min(opts.limit ?? 50, 100);
   let q = supabase
     .from("people")
-    .select(SELECT)
-    .eq("organization_id", ctx.organization_id)
-    .order("updated_at", { ascending: false })
-    .limit(limit);
+    .select(SELECT, opts.pagina ? { count: "exact" } : undefined)
+    .eq("organization_id", ctx.organization_id);
+  if (opts.pagina) {
+    const inicio = (opts.pagina.page - 1) * limit;
+    q = q
+      .order(opts.pagina.order_by, {
+        ascending: opts.pagina.order_dir === "asc",
+        nullsFirst: false,
+      })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+  } else {
+    q = q.order("updated_at", { ascending: false }).limit(limit);
+  }
 
   if (opts.search?.trim()) {
     const s = `%${opts.search.trim()}%`;
     q = q.or(`full_name.ilike.${s},email.ilike.${s}`);
   }
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) err(ctx, 500, "internal_error", error.message);
-  const people = (data ?? []) as Array<Record<string, unknown> & { id: string; email: string | null }>;
-  if (people.length === 0) return { people };
+  const people = (data ?? []) as Array<
+    Record<string, unknown> & { id: string; email: string | null }
+  >;
+  if (people.length === 0) return { people, total: opts.pagina ? (count ?? 0) : undefined };
 
   // Os e-mails da pessoa são o da ficha E os dos contatos ligados a ela
   // (issue #3198): quem só tem e-mail no contato aparecia com "—" na lista.
@@ -69,6 +85,7 @@ export async function listPeopleHandler(
     porPessoa.set(c.person_id, [...(porPessoa.get(c.person_id) ?? []), c.email]);
   }
   return {
+    total: opts.pagina ? (count ?? 0) : undefined,
     people: people.map((p) => {
       const vistos = new Set<string>();
       const emails = [p.email, ...(porPessoa.get(p.id) ?? [])].filter((e): e is string => {

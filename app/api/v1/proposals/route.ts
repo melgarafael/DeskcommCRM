@@ -4,6 +4,8 @@
  * §5.3): só são alocados no envio (Tarefa 14), para rascunho descartado não
  * queimar número.
  */
+import { z } from "zod";
+import { intervalosDaPaginaPrioritaria } from "@/lib/propostas/paginacao-da-lista";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -26,7 +28,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "viewer", scope: "mcp:read" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "crm_proposals",
+    role: "viewer",
+    scope: "mcp:read",
+  });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_colecao", requestId);
   if (teto) return teto;
@@ -34,11 +41,98 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (desligada) return desligada;
 
   const supabase = authz.supabase;
+  if (req.nextUrl.searchParams.has("page")) {
+    const parsed = z
+      .object({
+        page: z.coerce.number().int().min(1).max(100000),
+        limit: z.coerce.number().int().min(1).max(100).default(20),
+        order_by: z
+          .enum(["prioridade", "titulo", "status", "total_cents", "created_at"])
+          .default("prioridade"),
+        order_dir: z.enum(["asc", "desc"]).default("asc"),
+        status: z.string().max(40).optional(),
+        lead_id: z.uuid().optional(),
+      })
+      .safeParse(Object.fromEntries(req.nextUrl.searchParams));
+    if (!parsed.success)
+      return fail("validation_failed", "Dados inválidos.", 422, {
+        requestId,
+        details: { issues: parsed.error.issues },
+      });
+    const {
+      page,
+      limit,
+      order_by: ordem,
+      order_dir: direcao,
+      status,
+      lead_id: leadId,
+    } = parsed.data;
+    const colunas =
+      "id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id";
+    const base = (contar: boolean) => {
+      let query = supabase
+        .from("crm_proposals")
+        .select(colunas, contar ? { count: "exact", head: true } : undefined)
+        .eq("organization_id", authz.organizationId);
+      if (status) query = query.eq("status", status);
+      if (leadId) query = query.eq("lead_id", leadId);
+      return query;
+    };
+    const prioritaria = <T extends ReturnType<typeof base>>(q: T) =>
+      q.eq("status", "rascunho").not("drafted_by_agent_id", "is", null);
+    const restante = <T extends ReturnType<typeof base>>(q: T) =>
+      q.or("status.neq.rascunho,drafted_by_agent_id.is.null");
+    if (ordem === "prioridade") {
+      const [p, r] = await Promise.all([prioritaria(base(true)), restante(base(true))]);
+      if (p.error || r.error)
+        return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
+      const totalP = p.count ?? 0;
+      const total = totalP + (r.count ?? 0);
+      const intervalos = intervalosDaPaginaPrioritaria(page, limit, totalP);
+      const consultar = (tipo: "p" | "r", intervalo: readonly [number, number] | null) => {
+        if (!intervalo) return Promise.resolve({ data: [], error: null });
+        const q = tipo === "p" ? prioritaria(base(false)) : restante(base(false));
+        return q
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(...intervalo);
+      };
+      const [primeiros, outros] = await Promise.all([
+        consultar("p", intervalos.prioritarias),
+        consultar("r", intervalos.restantes),
+      ]);
+      if (primeiros.error || outros.error)
+        return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
+      return ok([...(primeiros.data ?? []), ...(outros.data ?? [])], {
+        requestId,
+        meta: { total, page, page_size: limit, has_more: page * limit < total },
+      });
+    }
+    const inicio = (page - 1) * limit;
+    let query = supabase
+      .from("crm_proposals")
+      .select(colunas, { count: "exact" })
+      .eq("organization_id", authz.organizationId);
+    if (status) query = query.eq("status", status);
+    if (leadId) query = query.eq("lead_id", leadId);
+    const { data, count, error } = await query
+      .order(ordem, { ascending: direcao === "asc", nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+    if (error) return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
+    const total = count ?? 0;
+    return ok(data ?? [], {
+      requestId,
+      meta: { total, page, page_size: limit, has_more: page * limit < total },
+    });
+  }
   const status = req.nextUrl.searchParams.get("status");
   const leadId = req.nextUrl.searchParams.get("lead_id");
   let q = supabase
     .from("crm_proposals")
-    .select("id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id")
+    .select(
+      "id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id",
+    )
     .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })
     .limit(500);
@@ -61,7 +155,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "agent", scope: "mcp:write" });
+  const authz = await resolveAuthDual(req, {
+    requestId,
+    resource: "crm_proposals",
+    role: "agent",
+    scope: "mcp:write",
+  });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_colecao", requestId);
   if (teto) return teto;
@@ -71,7 +170,10 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const parsed = propostaCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return fail("validation_failed", t("Campos inválidos."), 422, { requestId, details: parsed.error.flatten() });
+    return fail("validation_failed", t("Campos inválidos."), 422, {
+      requestId,
+      details: parsed.error.flatten(),
+    });
   }
   const input = parsed.data;
   const supabase = authz.supabase;
@@ -85,7 +187,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     .eq("organization_id", authz.organizationId)
     .eq("id", input.lead_id)
     .maybeSingle();
-  if (!lead) return fail("not_found", t("Negócio não encontrado nesta organização."), 404, { requestId });
+  if (!lead)
+    return fail("not_found", t("Negócio não encontrado nesta organização."), 404, { requestId });
 
   // crm_proposals.contact_id é NOT NULL (baseline.sql), e crm_leads.contact_id
   // é opcional — um negócio sem contato vinculado quebraria o INSERT com um
@@ -121,12 +224,21 @@ export async function POST(req: NextRequest): Promise<Response> {
   // D11 — a proposta nasce na moeda da organização; item de catálogo em
   // moeda diferente é recusado dentro do resolvedor, nunca convertido.
   const moeda = await moedaDaOrganizacao(supabase, authz.organizationId);
-  const resolvido = await resolverItensDaProposta(supabase, authz.organizationId, input.itens, moeda);
+  const resolvido = await resolverItensDaProposta(
+    supabase,
+    authz.organizationId,
+    input.itens,
+    moeda,
+  );
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
 
-  const { data: org } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("settings")
+    .eq("id", authz.organizationId)
+    .single();
   const padroes = resolverPadroesDaProposta((org as { settings?: unknown } | null)?.settings);
 
   let validUntil = input.valid_until;
@@ -156,7 +268,12 @@ export async function POST(req: NextRequest): Promise<Response> {
     // 23505 = a corrida que a pré-checagem acima não pegou (dois cliques
     // quase simultâneos) — o índice único do banco é quem decide de verdade.
     if ((propErr as { code?: string }).code === "23505") {
-      return fail("validation_failed", t("Este negócio já tem um rascunho de proposta aberto."), 409, { requestId });
+      return fail(
+        "validation_failed",
+        t("Este negócio já tem um rascunho de proposta aberto."),
+        409,
+        { requestId },
+      );
     }
     return fail("internal_error", t("Falha ao criar a proposta."), 500, { requestId });
   }
@@ -184,7 +301,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       // proposta (descartar é de `manager`, e enviada ninguém apaga — 0464).
       // Seguro com service role porque o alvo é a linha que ESTA requisição
       // acabou de criar, na organização da sessão.
-      await createAdminClient().from("crm_proposals").delete().eq("organization_id", authz.organizationId).eq("id", proposta.id);
+      await createAdminClient()
+        .from("crm_proposals")
+        .delete()
+        .eq("organization_id", authz.organizationId)
+        .eq("id", proposta.id);
       return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
     }
   }

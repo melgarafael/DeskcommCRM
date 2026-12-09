@@ -1,10 +1,15 @@
 import { type NextRequest } from "next/server";
+import { parametrosDaPagina } from "@/lib/crm-b2b/paginacao-lista";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { audit } from "@/lib/audit";
 import { processCompaniesPeopleImport } from "@/lib/crm-b2b/import-process";
-import { previaDaImportacao, totaisDaPrevia, type LinhaClassificada } from "@/lib/crm-b2b/import-previa";
+import {
+  previaDaImportacao,
+  totaisDaPrevia,
+  type LinhaClassificada,
+} from "@/lib/crm-b2b/import-previa";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { definirCarteiraDoLote } from "@/lib/crm-b2b/import-carteira";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,16 +76,43 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   try {
     const supabase = authz.supabase;
-    const { data, error } = await supabase
+    const pagina = parametrosDaPagina(
+      req.nextUrl.searchParams,
+      ["created_at", "filename", "status"],
+      "created_at",
+      "desc",
+    );
+    let consulta = supabase
       .from("import_batches")
       .select(
         "id, filename, status, kind, total_rows, processed_rows, successful_rows, failed_rows, conflict_rows, created_by, created_at, completed_at",
+        pagina ? { count: "exact" } : undefined,
       )
-      .eq("organization_id", authz.organizationId)
-      .order("created_at", { ascending: false })
-      .limit(50);
+      .eq("organization_id", authz.organizationId);
+    if (pagina) {
+      const inicio = (pagina.page - 1) * pagina.limit;
+      consulta = consulta
+        .order(pagina.order_by, { ascending: pagina.order_dir === "asc", nullsFirst: false })
+        .order("id", { ascending: true })
+        .range(inicio, inicio + pagina.limit - 1);
+    } else {
+      consulta = consulta.order("created_at", { ascending: false }).limit(50);
+    }
+    const { data, error, count } = await consulta;
     if (error) return fail("internal_error", error.message, 500, { requestId });
-    return ok(data ?? [], { requestId });
+    return ok(data ?? [], {
+      requestId,
+      ...(pagina
+        ? {
+            meta: {
+              total: count ?? 0,
+              page: pagina.page,
+              page_size: pagina.limit,
+              has_more: pagina.page * pagina.limit < (count ?? 0),
+            },
+          }
+        : {}),
+    });
   } catch (e) {
     return handleRouteError(e, requestId);
   }
@@ -120,12 +152,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     const nome = file.name ?? "import.csv";
     if (!isCsvFilename(nome) && !isXlsxFilename(nome)) {
-      return fail(
-        "validation_failed",
-        "Formato não suportado — envie .csv ou .xlsx.",
-        422,
-        { requestId },
-      );
+      return fail("validation_failed", "Formato não suportado — envie .csv ou .xlsx.", 422, {
+        requestId,
+      });
     }
     if (file.size > IMPORT_MAX_BYTES) {
       return fail("validation_failed", "Arquivo grande demais.", 422, { requestId });

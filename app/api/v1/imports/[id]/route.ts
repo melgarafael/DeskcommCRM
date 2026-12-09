@@ -1,3 +1,4 @@
+import { parametrosDaPagina } from "@/lib/crm-b2b/paginacao-lista";
 import { type NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
@@ -47,20 +48,42 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
     if (!batch) return fail("not_found", "Importação não encontrada.", 404, { requestId });
 
     const statusFilter = req.nextUrl.searchParams.get("status");
+    const pagina = parametrosDaPagina(
+      req.nextUrl.searchParams,
+      ["row_number", "status"],
+      "row_number",
+    );
     let rowsQ = supabase
       .from("import_rows")
       .select(
         "id, row_number, status, error, company_id, person_id, contact_id, raw_data, normalized_data, created_at",
+        pagina ? { count: "exact" } : undefined,
       )
       .eq("organization_id", authz.organizationId)
-      .eq("batch_id", id)
-      .order("row_number", { ascending: true })
-      .limit(500);
+      .eq("batch_id", id);
+    if (pagina) {
+      const inicio = (pagina.page - 1) * pagina.limit;
+      rowsQ = rowsQ
+        .order(pagina.order_by, { ascending: pagina.order_dir === "asc" })
+        .order("id", { ascending: true })
+        .range(inicio, inicio + pagina.limit - 1);
+    } else {
+      rowsQ = rowsQ.order("row_number", { ascending: true }).limit(500);
+    }
 
     if (statusFilter) rowsQ = rowsQ.eq("status", statusFilter);
 
-    const { data: rows } = await rowsQ;
-    return ok({ batch, rows: rows ?? [] }, { requestId });
+    const { data: rows, error: erroRows, count } = await rowsQ;
+    if (erroRows) return fail("internal_error", erroRows.message, 500, { requestId });
+    return ok(
+      { batch, rows: rows ?? [] },
+      {
+        requestId,
+        ...(pagina
+          ? { meta: { total: count ?? 0, page: pagina.page, page_size: pagina.limit } }
+          : {}),
+      },
+    );
   } catch (e) {
     return handleRouteError(e, requestId);
   }

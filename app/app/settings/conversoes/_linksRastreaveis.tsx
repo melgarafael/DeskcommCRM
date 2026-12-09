@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { salvarLinkRastreavel } from "@/app/actions/settings/linksRastreaveis";
@@ -44,6 +45,21 @@ export function LinksRastreaveis({
   const t = (v: string) => traduzir(v, idioma);
   const telefoneExemplo = useTelefoneExemplo();
   const router = useRouter();
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordemNome, setOrdemNome] = useState<"original" | "asc" | "desc">("original");
+  const ordenados = useMemo(
+    () =>
+      ordemNome === "original"
+        ? links
+        : [...links].sort((a, b) => {
+            const c = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+            return ordemNome === "asc" ? c : -c;
+          }),
+    [links, ordemNome],
+  );
+  const paginaAtual = Math.min(pagina, Math.max(1, Math.ceil(links.length / tamanho)));
+  const visiveis = ordenados.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
   const [form, setForm] = useState<LinkInput>(initial);
   const draftVersion = useRef(0);
   const [pending, start] = useTransition();
@@ -145,17 +161,35 @@ export function LinksRastreaveis({
         <table className="w-full text-sm">
           <thead>
             <tr>
-              {[t("Nome"), t("Cliques"), t("Contatos"), t("Negócios"), t("Estado"), t("Ação")].map(
-                (h) => (
-                  <th key={h} className="p-2 text-left">
-                    {t(h)}
-                  </th>
-                ),
-              )}
+              <th
+                className="p-2 text-left"
+                aria-sort={
+                  ordemNome === "original"
+                    ? "none"
+                    : ordemNome === "asc"
+                      ? "ascending"
+                      : "descending"
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrdemNome(ordemNome === "asc" ? "desc" : "asc");
+                    setPagina(1);
+                  }}
+                >
+                  {t("Nome")} {ordemNome === "asc" ? "↑" : ordemNome === "desc" ? "↓" : "↕"}
+                </button>
+              </th>
+              {[t("Cliques"), t("Contatos"), t("Negócios"), t("Estado"), t("Ação")].map((h) => (
+                <th key={h} className="p-2 text-left">
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {links.map((l) => {
+            {visiveis.map((l) => {
               const m = metricas?.find((v) => v.link_id === l.id);
               return (
                 <tr key={l.id} className="border-t">
@@ -179,6 +213,19 @@ export function LinksRastreaveis({
           </tbody>
         </table>
       </div>
+      {links.length > 0 && (
+        <Paginacao
+          pagina={paginaAtual}
+          totalDePaginas={Math.max(1, Math.ceil(links.length / tamanho))}
+          total={links.length}
+          tamanho={tamanho}
+          onPagina={setPagina}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+        />
+      )}
       <p className="text-xs text-muted-foreground">
         {t(
           "As contagens usam os registros ainda retidos no CRM. Cliques incluem acessos repetidos; contatos e negócios são distintos por link. Não representam pessoas únicas nem o total histórico após o expurgo.",
@@ -350,7 +397,9 @@ export function LinksRastreaveis({
             )}
           </p>
           <p className="text-sm text-muted-foreground">
-            {t("Para distinguir contas, acrescente google_customer_id ao sufixo de cada conta e use o ID de cliente de dez dígitos. Exemplo: &google_customer_id=1234567890.")}
+            {t(
+              "Para distinguir contas, acrescente google_customer_id ao sufixo de cada conta e use o ID de cliente de dez dígitos. Exemplo: &google_customer_id=1234567890.",
+            )}
           </p>
         </div>
       )}

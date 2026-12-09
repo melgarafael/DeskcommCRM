@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -107,7 +108,30 @@ export function CapturasTab() {
 
   const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useLeadCaptures(filtros);
-  const linhas = data?.pages.flatMap((p) => p.data) ?? [];
+  const chave = JSON.stringify(filtros);
+  const chaveAtual = React.useRef(chave);
+  React.useEffect(() => {
+    chaveAtual.current = chave;
+  }, [chave]);
+  const [chaveDaPagina, setChaveDaPagina] = React.useState(chave);
+  const [pagina, setPagina] = React.useState(1);
+  if (chaveDaPagina !== chave) {
+    setChaveDaPagina(chave);
+    setPagina(1);
+  }
+  const paginasCarregadas = data?.pages.length ?? 0;
+  const linhas = data?.pages[pagina - 1]?.data ?? [];
+  const temProxima = pagina < paginasCarregadas || Boolean(hasNextPage);
+  async function proximaPagina() {
+    if (pagina < paginasCarregadas) {
+      setPagina(pagina + 1);
+      return;
+    }
+    const chaveAntes = chave;
+    const resultado = await fetchNextPage();
+    if (chaveAtual.current === chaveAntes && (resultado.data?.pages.length ?? 0) > pagina)
+      setPagina(pagina + 1);
+  }
   const temFiltro = Object.keys(filtros).length > 0;
 
   return (
@@ -261,7 +285,11 @@ export function CapturasTab() {
                     // célula — que é justamente o que torna uma tabela legível
                     // sem enxergar. Quem carrega o papel de botão é a primeira
                     // célula, que também é o alvo de teclado.
-                    <TableRow key={row.id} className="cursor-pointer" onClick={() => setAberta(row)}>
+                    <TableRow
+                      key={row.id}
+                      className="cursor-pointer"
+                      onClick={() => setAberta(row)}
+                    >
                       <TableCell className="max-w-[220px] truncate font-medium">
                         <button
                           type="button"
@@ -280,7 +308,7 @@ export function CapturasTab() {
                       <TableCell className="max-w-[160px] truncate text-sm text-muted-foreground">
                         {row.source_name}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                      <TableCell className="text-sm whitespace-nowrap text-muted-foreground">
                         {w.data} <span className="tabular-nums">{w.hora}</span>
                       </TableCell>
                       <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
@@ -297,20 +325,17 @@ export function CapturasTab() {
               </TableBody>
             </Table>
           </Card>
-
-          {hasNextPage ? (
-            <div className="flex justify-center">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => fetchNextPage()}
-                disabled={isFetchingNextPage}
-              >
-                {isFetchingNextPage ? t("Carregando…") : t("Carregar mais")}
-              </Button>
-            </div>
-          ) : null}
         </>
+      )}
+
+      {!isLoading && !isError && paginasCarregadas > 0 && (pagina > 1 || linhas.length > 0) && (
+        <PaginacaoPorCursor
+          pagina={pagina}
+          temProxima={temProxima}
+          carregando={isFetchingNextPage}
+          onPagina={setPagina}
+          onProxima={() => void proximaPagina()}
+        />
       )}
 
       <CapturaDetail captura={aberta} onOpenChange={(o) => !o && setAberta(null)} />

@@ -36,17 +36,21 @@ describe("links rastreáveis", () => {
   });
   it("o link nomeado guarda os rótulos da URL e IDs sem substituí-los pelo nome do link", async () => {
     const { admin, insert } = make();
-    await destinoDoLink(admin, link, new URLSearchParams({
-      gclid: "clique",
-      utm_campaign: "Pesquisa Rio",
-      utm_adset: "Grupo Barra",
-      utm_ad: "Criativo A",
-      campaignid: "90071992547409930001",
-      adgroupid: "456",
-      creative: "789",
-      google_customer_id: "1234567890",
-      private_token: "nao-guardar",
-    }));
+    await destinoDoLink(
+      admin,
+      link,
+      new URLSearchParams({
+        gclid: "clique",
+        utm_campaign: "Pesquisa Rio",
+        utm_adset: "Grupo Barra",
+        utm_ad: "Criativo A",
+        campaignid: "90071992547409930001",
+        adgroupid: "456",
+        creative: "789",
+        google_customer_id: "1234567890",
+        private_token: "nao-guardar",
+      }),
+    );
     expect(insert.mock.calls[0]![0].query_raw).toEqual({
       gclid: "clique",
       utm_source: "instagram",
@@ -115,16 +119,35 @@ describe("links rastreáveis", () => {
     const q = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null }),
     };
-    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+    const rpcRange = vi.fn().mockResolvedValue({ data: [], error: null });
+    const rpc = vi.fn(() => ({ order: () => ({ range: rpcRange }) }));
     const admin = { from: vi.fn(() => q), rpc } as unknown as SupabaseClient;
     await listarLinks(admin, "org-a");
     await metricasLinks(admin, "org-a");
     expect(q.eq).toHaveBeenCalledWith("organization_id", "org-a");
     expect(rpc).toHaveBeenCalledWith("fn_metricas_links_rastreaveis", { p_org: "org-a" });
-    rpc.mockResolvedValue({ data: null, error: { message: "erro" } });
+    rpcRange.mockResolvedValue({ data: null, error: { message: "erro" } });
     await expect(metricasLinks(admin, "org-a")).rejects.toThrow();
+  });
+  it("lê todas as fatias de links e métricas", async () => {
+    const registros = Array.from({ length: 1001 }, (_, i) => ({ id: `l-${i}`, link_id: `l-${i}` }));
+    const range = vi.fn(async (inicio: number, fim: number) => ({
+      data: registros.slice(inicio, fim + 1),
+      error: null,
+    }));
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range,
+    };
+    const admin = { from: vi.fn(() => q), rpc: vi.fn(() => q) } as unknown as SupabaseClient;
+    expect(await listarLinks(admin, "org-a")).toHaveLength(1001);
+    expect(await metricasLinks(admin, "org-a")).toHaveLength(1001);
+    expect(range).toHaveBeenCalledWith(1000, 1999);
   });
   it("a liberação pública só alcança um UUID, nunca subrotas", () => {
     expect(isPublicPath(`/api/v1/rastreio/${link.id}`)).toBe(true);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { randomId } from "@/lib/random-id";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -390,6 +391,10 @@ export function ProspectingClient() {
   const [createdAgents, setCreatedAgents] = useState<{ id: string; name: string }[]>([]);
   // As desmarcadas ficam escondidas por padrão; este botão só decide se aparecem.
   const [mostrarDesmarcadas, setMostrarDesmarcadas] = useState(false);
+  // A lista de empresas da campanha vem inteira; a página é um recorte na tela.
+  // A seleção do cabeçalho continua valendo para TODAS as empresas, não só a página.
+  const [paginaDaLista, setPaginaDaLista] = useState(1);
+  const [tamanhoDaLista, setTamanhoDaLista] = useState(20);
   // #4359: a lista principal esconde as arquivadas; este interruptor as traz de
   // volta — sem ele, "arquivar" viraria "perder de vista".
   const [verArquivadas, setVerArquivadas] = useState(false);
@@ -1016,6 +1021,20 @@ export function ProspectingClient() {
   );
   const visiveis =
     canSelect && !mostrarDesmarcadas ? candidates.filter((c) => c.selected !== false) : candidates;
+  // Trocar de campanha ou de recorte volta à página 1; a lista que encolhe
+  // (uma desmarcada sumiu) cai na última página que ainda existe.
+  const chaveDaLista = `${campaign?.id ?? ""}|${mostrarDesmarcadas}|${tamanhoDaLista}`;
+  const [chaveDaListaVista, setChaveDaListaVista] = useState(chaveDaLista);
+  if (chaveDaListaVista !== chaveDaLista) {
+    setChaveDaListaVista(chaveDaLista);
+    setPaginaDaLista(1);
+  }
+  const paginasDaLista = Math.max(1, Math.ceil(visiveis.length / tamanhoDaLista));
+  const paginaVistaDaLista = Math.min(paginaDaLista, paginasDaLista);
+  const visiveisDaPagina = visiveis.slice(
+    (paginaVistaDaLista - 1) * tamanhoDaLista,
+    paginaVistaDaLista * tamanhoDaLista,
+  );
   async function setSelection(candidateIds: string[], selected: boolean) {
     if (!campaign) return;
     await perform(
@@ -3220,7 +3239,7 @@ export function ProspectingClient() {
                         </tr>
                       </thead>
                       <tbody>
-                        {visiveis.map((c) => (
+                        {visiveisDaPagina.map((c) => (
                           <tr key={c.id} className="border-b last:border-0">
                             {canSelect && (
                               <td className="p-4 align-top">
@@ -3338,6 +3357,17 @@ export function ProspectingClient() {
                       </tbody>
                     </table>
                   </div>
+                  {visiveis.length > 0 && (
+                    <Paginacao
+                      className="border-t p-4"
+                      pagina={paginaVistaDaLista}
+                      totalDePaginas={paginasDaLista}
+                      total={visiveis.length}
+                      tamanho={tamanhoDaLista}
+                      onPagina={setPaginaDaLista}
+                      onTamanho={setTamanhoDaLista}
+                    />
+                  )}
                 </Card>
               )}
             </>

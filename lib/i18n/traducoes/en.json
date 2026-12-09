@@ -15277,5 +15277,13 @@
   "order_dir inválido.": "Invalid order_dir.",
   "order_by e order_dir exigem page.": "order_by and order_dir require page.",
   "Status — em andamento primeiro": "Status — in progress first",
-  "Status — encerrados primeiro": "Status — finished first"
+  "Status — encerrados primeiro": "Status — finished first",
+  "A paginação considera as campanhas carregadas.": "Pagination includes the campaigns loaded.",
+  "A paginação considera os contatos carregados.": "Pagination includes the contacts loaded.",
+  "Erro ao carregar chamadas.": "Error loading calls.",
+  "Erro ao carregar importação.": "Error loading import.",
+  "Não foi possível carregar as empresas.": "Could not load companies.",
+  "Não foi possível carregar as importações.": "Could not load imports.",
+  "Não foi possível carregar as pessoas.": "Could not load people.",
+  "Primeiro aguardando revisão": "Awaiting review first"
 }
