@@ -56,7 +56,8 @@ const ler = (caminho: string): string => readFileSync(caminho, "utf8").replace(/
 /** O apêndice: do cabeçalho dele até o cabeçalho do apêndice seguinte. */
 function apendiceDe(baseline: string): string {
   const inicio = baseline.indexOf(MARCA_DO_APENDICE);
-  if (inicio === -1) throw new Error(`O baseline não tem o apêndice da 9673 ("${MARCA_DO_APENDICE}").`);
+  if (inicio === -1)
+    throw new Error(`O baseline não tem o apêndice da 9673 ("${MARCA_DO_APENDICE}").`);
   const fim = baseline.indexOf("\n-- ---- ", inicio + MARCA_DO_APENDICE.length);
   return baseline.slice(inicio, fim === -1 ? undefined : fim + 1);
 }
@@ -68,7 +69,11 @@ function apendiceDe(baseline: string): string {
  * dois arquivos só têm comentário de linha inteira, e errar aqui produziria um falso
  * VERMELHO só se a divergência estivesse depois do hífen; a medida 1 pega o resto.
  */
-const executavel = (sql: string): string => sql.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
+const executavel = (sql: string): string =>
+  sql
+    .replace(/--[^\n]*/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /** A primeira linha em que o corpo da migration deixa de ser o do apêndice, dita com o que cada lado tem. */
 function primeiraDivergencia(corpo: string, apendice: string): string {

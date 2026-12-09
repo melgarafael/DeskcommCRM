@@ -528,11 +528,14 @@ describe("query_raw escalar: o expurgo não aborta o lote e o dreno converge", (
     // O WHERE INTEIRO do lote, como está no corpo (a identidade E o prazo-ou-contato-anonimizado),
     // com os 90 dias no lugar de `v_dias`. Pegar só um pedaço dele deixaria o teste verde com a
     // forma errada ao redor: a identidade DENTRO do `or` não implica o predicado do índice.
-    const where = /from public\.meta_ads_click_refs r\s+where\s+([\s\S]*?)\s+order by created_at/.exec(
-      corpo,
-    )?.[1];
+    const where =
+      /from public\.meta_ads_click_refs r\s+where\s+([\s\S]*?)\s+order by created_at/.exec(
+        corpo,
+      )?.[1];
     expect(where, "não achei o WHERE do lote no corpo do expurgo").toBeDefined();
-    expect(where, "o WHERE do lote perdeu o ramo do contato anonimizado").toContain("is_anonymized");
+    expect(where, "o WHERE do lote perdeu o ramo do contato anonimizado").toContain(
+      "is_anonymized",
+    );
     const plano = sql(`begin;
       set local enable_seqscan = off;
       explain (costs off) select r.id from public.meta_ads_click_refs r
@@ -1179,7 +1182,8 @@ describe("quem pode chamar: só o servidor", () => {
   });
 
   it("o expurgo é security definer com search_path fixo: sem ele o definer resolveria nomes pelo caminho de quem chama", () => {
-    const out = sql(`select p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), '')
+    const out =
+      sql(`select p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), '')
         from pg_proc p where p.oid = 'public.fn_expurgar_identidade_do_clique_vencida(int,int)'::regprocedure;`);
     expect(out).toMatch(/^true\|search_path=public, pg_temp$/);
   });
@@ -1257,7 +1261,9 @@ describe("quem pode chamar: o TEXTO que o self-host aplica também fecha as duas
     );
 
     it("nenhum grant abre função para public, anon ou authenticated", () => {
-      expect(executavel(texto())).not.toMatch(/\bgrant\b[^;]*\bto\s+(public|anon|authenticated)\b/i);
+      expect(executavel(texto())).not.toMatch(
+        /\bgrant\b[^;]*\bto\s+(public|anon|authenticated)\b/i,
+      );
     });
   });
 });
@@ -1353,7 +1359,8 @@ describe("contagem honesta: duas rodadas sobre as mesmas linhas contam cada linh
           );
           const verificar = (): boolean => {
             if (saida.split("\n").includes(marcador)) resolve();
-            else if (fim) reject(new Error(`${aplicacao} terminou sem imprimir ${marcador}: ${erro}`));
+            else if (fim)
+              reject(new Error(`${aplicacao} terminou sem imprimir ${marcador}: ${erro}`));
             else return false;
             clearTimeout(limite);
             return true;
@@ -1426,7 +1433,8 @@ describe("contagem honesta: duas rodadas sobre as mesmas linhas contam cada linh
         "B contou linhas que A já tinha limpado: o UPDATE do expurgo não revalida o predicado de identidade",
       ).toBe("0");
       // o que existe no banco: as seis linhas continuam lá (redige, não apaga) e nenhuma tem identidade
-      const restam = sql(`select 'linhas=' || count(*) from public.meta_ads_click_refs where id in (${IDS});
+      const restam =
+        sql(`select 'linhas=' || count(*) from public.meta_ads_click_refs where id in (${IDS});
         select 'com_identidade=' || count(*) from public.meta_ads_click_refs
           where id in (${IDS}) and (client_ip_address is not null or client_user_agent is not null
             or query_raw ?| array['fbc','fbp']);`);
