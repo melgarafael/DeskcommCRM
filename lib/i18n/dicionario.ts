@@ -53,6 +53,55 @@ import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup"
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Data;Origem;Conversas;Contatos;Contatos com negócio;Contatos com negócio ganho;Vendas;Valor vendido (centavos);Moeda": { es: "Fecha;Origen;Conversaciones;Contactos;Contactos con una oportunidad;Contactos con una oportunidad ganada;Ventas;Valor vendido (centavos);Moneda" },
+  "Conversas e vendas": { es: "Conversaciones y ventas" },
+  "Acompanhe da origem da conversa até o negócio ganho.": { es: "Sigue el recorrido desde el origen de la conversación hasta la venta ganada." },
+  "Ver negócios em risco": { es: "Ver oportunidades en riesgo" },
+  "Ver leads por origem": { es: "Ver leads por origen" },
+  "Baixar CSV": { es: "Descargar CSV" },
+  "Período inválido. Exibindo o mês atual.": { es: "Período no válido. Se muestra el mes actual." },
+  "Não foi possível carregar os dados. Tente aplicar os filtros novamente.": { es: "No se pudieron cargar los datos. Vuelve a aplicar los filtros." },
+  "Visão geral das conversas": { es: "Resumen de conversaciones" },
+  "em relação ao período anterior": { es: "respecto al período anterior" },
+  "Comparação com o período anterior indisponível.": { es: "La comparación con el período anterior no está disponible.", en: "Comparison with the previous period is unavailable." },
+  "Rastreadas": { es: "Con seguimiento" },
+  "Não rastreadas": { es: "Sin seguimiento" },
+  "Origem das conversas": { es: "Origen de las conversaciones" },
+  "Funil da jornada de compra": { es: "Embudo del recorrido de compra" },
+  "Conversão de contatos": { es: "Conversión de contactos" },
+  "Total de vendas": { es: "Total de ventas" },
+  "venda(s) sem valor preenchido: contam em Vendas, mas não no valor.": { es: "venta(s) sin importe indicado: cuentan como ventas, pero no en el importe." },
+  "Fuso:": { es: "Zona horaria:" },
+  "O funil conta contatos com conversa nova até o negócio ganho. O cartão soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.": { es: "El embudo cuenta los contactos con una conversación nueva hasta la oportunidad ganada. La tarjeta suma las ventas registradas de esos contactos y las oportunidades ganadas sin venta registrada. No representa ingresos cobrados." },
+  "Sem vendas neste recorte.": { es: "No hay ventas en esta selección." },
+  "Sem conversas neste recorte.": { es: "No hay conversaciones en esta selección." },
+  "Conversas por origem e dia": { es: "Conversaciones por origen y día" },
+  "Outras origens": { es: "Otros orígenes" },
+  "Não rastreada": { es: "Sin seguimiento" },
+  "Contatos com conversa nova": { es: "Contactos con una conversación nueva" },
+  "Contatos com negócio": { es: "Contactos con una oportunidad" },
+  "Contatos com negócio ganho": { es: "Contactos con una oportunidad ganada" },
+  "Leads por origem": { es: "Leads por origen" },
+  "Veja quem chegou, de onde veio e quais entradas ficaram sem rastreio.": { es: "Consulta quién llegó, de dónde vino y qué entradas quedaron sin seguimiento." },
+  "Ver conversas e vendas": { es: "Ver conversaciones y ventas" },
+  "Aplicar período": { es: "Aplicar período" },
+  "Filtros inválidos. Exibindo o mês atual.": { es: "Filtros no válidos. Se muestra el mes actual." },
+  "Não foi possível carregar os leads. Tente novamente.": { es: "No se pudieron cargar los leads. Inténtalo de nuevo." },
+  "Filtrar por origem": { es: "Filtrar por origen" },
+  "Todos os leads": { es: "Todos los leads" },
+  "Entradas no período": { es: "Entradas en el período" },
+  "no filtro": { es: "en el filtro" },
+  "Campanha / anúncio": { es: "Campaña / anuncio" },
+  "Conjunto:": { es: "Conjunto:" },
+  "Anúncio:": { es: "Anuncio:" },
+  "Esta página não tem mais resultados.": { es: "Esta página ya no tiene resultados." },
+  "Nenhum lead neste período e origem.": { es: "No hay leads para este período y origen." },
+  "Páginas de leads": { es: "Páginas de leads" },
+  "Uma linha por contato novo, mesmo sem negócio aberto. Campanha, conjunto e anúncio aparecem quando foram capturados. Para investigar entradas sem rastreio,": { es: "Una fila por contacto nuevo, incluso si no hay una oportunidad abierta. La campaña, el conjunto y el anuncio se muestran cuando se han registrado. Para investigar entradas sin seguimiento," },
+  "consulte a configuração de conversões e links rastreáveis": { es: "consulta la configuración de conversiones y enlaces con seguimiento" },
+  "Sem rastreio": { es: "Sin seguimiento" },
+  "Origem das conversas, funil de compra e negócios ganhos.": { es: "Origen de las conversaciones, embudo de compra y oportunidades ganadas." },
+  "Veja quem chegou e a origem registrada de cada contato.": { es: "Consulta quién llegó y el origen registrado de cada contacto." },
   "Raio-X de UTMs e cliques": { es: "Radiografía de UTMs y clics" },
   "Últimos 20 leads entrantes (WhatsApp e Webhook). Mostra exatamente quais identificadores e UTMs chegaram para evitar descobrir campanhas sem rastreamento dias depois.": { es: "Últimos 20 leads entrantes (WhatsApp y Webhook). Muestra exactamente qué identificadores y UTMs llegaron para evitar descubrir campañas sin seguimiento días después." },
   "Alerta: anúncio rodando sem sufixo de URL": { es: "Alerta: anuncio publicándose sin sufijo de URL" },
@@ -102,6 +151,10 @@ export const DICIONARIO: Traducoes = {
   "Use 10 dígitos. Deixe o MCC vazio para acesso direto à conta.": { es: "Usa 10 dígitos. Deja el MCC vacío para acceder directamente a la cuenta." },
   "Informe os 10 dígitos da conta de destino e, se houver, do MCC.": { es: "Introduce los 10 dígitos de la cuenta de destino y, si corresponde, del MCC." },
   "Todas as regras usam a autorização de envio da conexão Google acima. Ela precisa ter acesso a cada conta de destino. Conectar uma conta para relatórios não autoriza o envio de conversões.": { es: "Todas las reglas usan la autorización de envío de la conexión Google de arriba. Debe tener acceso a cada cuenta de destino. Conectar una cuenta para informes no autoriza el envío de conversiones." },
+  "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.": { es: "No hay una autorización de envío de conversiones conectada. Conecta Google arriba o pausa las reglas con cuenta de destino: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}) ni se indicó bajo su MCC {mcc}. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero la conexión de envío todavía no tiene cuenta predeterminada. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}). Confira se a autorização de envio tem acesso direto a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}). Comprueba que la autorización de envío tenga acceso directo a ella: conectar una cuenta para informes no autoriza el envío." },
   "Se uma conversão não sair, confira a pendência no Histórico de envios. Pausar uma regra preserva seus campos e o histórico.": { es: "Si una conversión no se envía, revisa el pendiente en el Historial de envíos. Pausar una regla conserva sus campos y el historial." },
   "Toda etapa ligada precisa de nome e ID da ação. Use cada conta de destino uma única vez por etapa.": { es: "Toda etapa activada necesita nombre e ID de la acción. Usa cada cuenta de destino una sola vez por etapa." },
   // Repetição das mensagens agendadas (segunda parte da #3118).
@@ -2441,6 +2494,10 @@ export const DICIONARIO: Traducoes = {
 
   "Abrir conversa": { es: "Abrir conversación" },
   "sem telefone": { es: "sin teléfono" },
+  "Das inválidas:": { es: "De las inválidas:" },
+  "com CNPJ inválido": { es: "con CNPJ inválido" },
+  "com telefone inválido": { es: "con teléfono inválido" },
+  "linhas em branco": { es: "filas en blanco" },
   "Sem telefone no contato: cadastre um telefone para abrir a conversa.": {
     es: "Sin teléfono en el contacto: agrega un teléfono para abrir la conversación.",
   },
@@ -24485,6 +24542,58 @@ export const DICIONARIO: Traducoes = {
     es: "El identificador exigido no está entre los que esta etapa envía",
   },
 
+  // #5391, fatia 5 — a TELA da escolha (app/app/settings/conversoes/
+  // _identificadoresDaEtapa.tsx). A frase de cada recusa dela também mora
+  // aqui: são três motivos, e a ação da pessoa muda com o motivo.
+  "Dados do contato enviados nesta etapa": {
+    es: "Datos del contacto enviados en esta etapa",
+  },
+  "Marque o que vai junto do evento. O que já sai hoje vem marcado, e nada muda até você marcar mais.":
+    {
+      es: "Marca lo que va junto con el evento. Lo que ya se envía hoy viene marcado, y nada cambia hasta que marques más.",
+    },
+  "Esta etapa está como hoje: envia o telefone do contato e os cookies do clique que o lead já traz. Nenhum dado é obrigatório, então o evento continua saindo como sempre saiu.":
+    {
+      es: "Esta etapa está como hoy: envía el teléfono del contacto y las cookies del clic que el lead ya trae. Ningún dato es obligatorio, así que el evento sigue saliendo como siempre salió.",
+    },
+  "Esta etapa está como hoje: pede o telefone do contato, que só sai quando a conexão do Google está com o envio de telefone ligado. Nenhum dado é obrigatório, então a conversão continua saindo como sempre saiu.":
+    {
+      es: "Esta etapa está como hoy: pide el teléfono del contacto, que solo sale cuando la conexión de Google tiene activado el envío de teléfono. Ningún dato es obligatorio, así que la conversión sigue saliendo como siempre salió.",
+    },
+  "A etapa está pausada: a escolha fica guardada e passa a valer quando você ligar o envio.": {
+    es: "La etapa está en pausa: la elección queda guardada y entra en vigor cuando actives el envío.",
+  },
+  "Exigir": { es: "Exigir" },
+  "Marque Enviar para poder exigir este dado.": {
+    es: "Marca Enviar para poder exigir este dato.",
+  },
+  "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.":
+    {
+      es: "El CRM aún no conoce el país del contacto; exigir este dato haría que todas las conversiones de esta etapa se omitan.",
+    },
+  "Sem nada em Exigir, o evento sai mesmo quando falta um dado — se o contato não tem e-mail, o telefone vai sozinho.":
+    {
+      es: "Sin nada en Exigir, el evento sale aunque falte un dato: si el contacto no tiene correo, el teléfono va solo.",
+    },
+  "O IP e o navegador só vão quando o clique do anúncio os trouxe.": {
+    es: "La IP y el navegador solo van cuando el clic del anuncio los trajo.",
+  },
+  "Nome, cidade, IP e navegador ainda não são enviados ao Google por esta integração: lá, cada identidade leva um dado só.":
+    {
+      es: "Nombre, ciudad, IP y navegador todavía no se envían a Google por esta integración: allí, cada identidad lleva un solo dato.",
+    },
+  "Marque ao menos um dado do contato para esta etapa enviar.": {
+    es: "Marca al menos un dato del contacto para que esta etapa envíe.",
+  },
+  "Um dado exigido não está entre os que esta etapa envia. Marque-o em Enviar ou desmarque em Exigir.":
+    {
+      es: "Un dato exigido no está entre los que esta etapa envía. Márcalo en Enviar o desmárcalo en Exigir.",
+    },
+  "Esta integração ainda não envia um dos dados escolhidos para esta plataforma. Desmarque-o para poder salvar.":
+    {
+      es: "Esta integración todavía no envía uno de los datos elegidos a esta plataforma. Desmárcalo para poder guardar.",
+    },
+
   // ─── Convite de equipe pelo WhatsApp (#5714, lib/team/convite-por-whatsapp.ts) ───
   "convite para entrar na equipe": { es: "invitación para unirte al equipo" },
   "Abrir o convite": { es: "Abrir la invitación" },
@@ -24729,6 +24838,24 @@ export const DICIONARIO: Traducoes = {
   "Mostrando os 50 turnos mais recentes desta janela.": {
     es: "Mostrando los 50 turnos más recientes de esta ventana.",
   },
+  // IA › Follow-ups › Fila: paginação numerada e ordenação (components/ui/paginacao.tsx, rota da fila).
+  "Paginação": { es: "Paginación" },
+  "Mostrando {inicio}–{fim} de {total}": { es: "Mostrando {inicio}–{fim} de {total}" },
+  "Primeira página": { es: "Primera página" },
+  "Última página": { es: "Última página" },
+  "Próximo disparo — mais cedo": { es: "Próximo envío — más pronto" },
+  "Próximo disparo — mais tarde": { es: "Próximo envío — más tarde" },
+  "Fluxo — A a Z": { es: "Flujo — A a Z" },
+  "Fluxo — Z a A": { es: "Flujo — Z a A" },
+  "Ver todos os status": { es: "Ver todos los estados" },
+  "A fila é grande: esta ordem considera os itens com disparo mais próximo. Use os filtros para estreitar.": { es: "La cola es grande: este orden considera los elementos con envío más próximo. Usa los filtros para acotar." },
+  "page inválido.": { es: "page inválido." },
+  "Use page ou cursor, não os dois.": { es: "Usa page o cursor, no ambos." },
+  "order_by inválido.": { es: "order_by inválido." },
+  "order_dir inválido.": { es: "order_dir inválido." },
+  "order_by e order_dir exigem page.": { es: "order_by y order_dir requieren page." },
+  "Status — em andamento primeiro": { es: "Estado — en curso primero" },
+  "Status — encerrados primeiro": { es: "Estado — finalizados primero" },
 };
 
 /**
