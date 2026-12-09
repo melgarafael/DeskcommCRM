@@ -75,6 +75,13 @@ export function splitIntoBubbles(text: string, maxChars: number): string[] {
  * começa com minúscula. Sem estas guardas, o parágrafo que estoura o teto era
  * partido no meio do nome ou da frase. Medido em produção (2026-11-23, clínica):
  * duas mensagens do WhatsApp, "Antes, o Dr." e "avalia seu sorriso…".
+ *
+ * E nenhuma pontuação fecha frase quando vem colada no caractere seguinte: fim
+ * de frase é seguido de espaço, quebra de linha ou do fim do texto. Sem esta
+ * guarda, o "?" de uma query string virava fim de frase e as frases eram
+ * rejuntadas com espaço: "https://exemplo.com/pagina/?campo=1" saía como
+ * ".../pagina/? campo=1" (link quebrado no WhatsApp), ou partido entre duas
+ * bolhas quando o corte caía nesse "?" (#5908).
  */
 function splitSentences(text: string): string[] {
   const out: string[] = [];
@@ -85,6 +92,8 @@ function splitSentences(text: string): string[] {
     const end = m.index + m[0].length;
     const prevChar = text[m.index - 1];
     const nextChar = text[end];
+    const coladaNoSeguinte = nextChar !== undefined && !/\s/.test(nextChar);
+    if (coladaNoSeguinte) continue;
     const isNumeroPartido =
       m[0] === "." &&
       prevChar !== undefined &&

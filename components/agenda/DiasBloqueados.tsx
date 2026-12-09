@@ -134,8 +134,8 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
   const lista = query.data ?? [];
 
   const invalidar = () => {
-    // A agenda também muda: um dia fechado tira horários da consulta.
-    void qc.invalidateQueries({ queryKey: ["agenda"] });
+    // A saved exception also changes the available slots in the calendar.
+    return qc.invalidateQueries({ queryKey: ["agenda"] });
   };
 
   const criar = useMutation({
@@ -180,9 +180,11 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
       setMotivo("");
       setRepetirAte("");
       setResultado(r);
-      invalidar();
     },
     onError: showApiError,
+    // A failed batch may have saved earlier dates. Refresh that prefix before
+    // enabling retry so it skips those dates instead of stopping at a conflict.
+    onSettled: invalidar,
   });
 
   const remover = useMutation({

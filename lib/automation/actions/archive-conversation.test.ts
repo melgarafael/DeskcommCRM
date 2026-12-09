@@ -56,12 +56,13 @@ type Linha = {
  * devolve a linha; status igual é idempotente. Sem isso o teste mediria uma
  * função inventada em vez do caminho do produto.
  */
-function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
+function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean; failReadAt?: number } = {}) {
   const linhas = inicial.map((l) => ({ ...l }));
   const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const eventos: Array<Record<string, unknown>> = [];
   const revisoes = new Map<string, number>(linhas.map((l) => [l.id, 0]));
 
+  let reads = 0;
   function consulta() {
     const filtros: Array<[string, unknown]> = [];
     const api: Record<string, unknown> = {};
@@ -74,6 +75,9 @@ function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
       api[metodo] = encadear(metodo);
     }
     api.then = ((ok: (v: unknown) => unknown) => {
+      if (++reads === opcoes.failReadAt) {
+        return ok({ data: null, error: { code: "57014", message: "query canceled" } });
+      }
       const filtradas = linhas.filter((l) =>
         filtros.every(([nome, args]) => {
           const a = args as unknown[];
@@ -87,7 +91,9 @@ function banco(inicial: Linha[], opcoes: { falhaNaRpc?: boolean } = {}) {
       );
       const limite = filtros.find(([nome]) => nome === "limit");
       const n = limite ? Number((limite[1] as unknown[])[0]) : 100;
-      return ok({ data: ordenadas.slice(0, n), error: null });
+      const rows = ordenadas.slice(0, n);
+      const single = filtros.some(([nome]) => nome === "maybeSingle");
+      return ok({ data: single ? rows[0] ?? null : rows, error: null });
     }) as never;
     return api;
   }
@@ -198,6 +204,65 @@ describe("archive_conversation — arquiva pelo caminho do botão", () => {
       status: "archived",
     });
     expect((rastro!.metadata as Record<string, unknown>).caused_by_rule).toBe(REGRA);
+  });
+
+  it("archives the most recent eligible conversation beyond five archived ones", async () => {
+    const archived = Array.from({ length: 5 }, (_, index) => ({
+      ...CONVERSA_ABERTA,
+      id: `archived-${index}`,
+      status: "archived",
+      last_message_at: "2026-12-04T12:00:00Z",
+    }));
+    const b = banco([
+      ...archived,
+      { ...CONVERSA_ABERTA, id: "older", last_message_at: null },
+      CONVERSA_ABERTA,
+      {
+        ...CONVERSA_ABERTA, id: "another-org", organization_id: "other",
+        last_message_at: "2026-12-05T12:00:00Z",
+      },
+      {
+        ...CONVERSA_ABERTA, id: "another-contact", contact_id: "other",
+        last_message_at: "2026-12-05T12:00:00Z",
+      },
+    ]);
+
+    const result = await getAction("archive_conversation")!.execute(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(result).toMatchObject({ status: "success", detail: { conversation_id: CONVERSA } });
+    expect(b.rpcs.map(({ args }) => args.p_conversation)).toEqual([CONVERSA]);
+    expect(b.eventos.map((event) => event.entity_id)).toEqual([CONVERSA]);
+    expect(b.linhas.find((row) => row.id === "older")?.status).toBe("open");
+  });
+
+  it("keeps an explicitly archived conversation as the target", async () => {
+    const b = banco([CONVERSA_ABERTA, { ...CONVERSA_ABERTA, id: "explicit", status: "archived" }]);
+    const context = ctx(b.admin, { ...CONTEXTO_DO_LEAD, conversation: { id: "explicit" } });
+
+    const result = await getAction("archive_conversation")!.execute(context, {});
+
+    expect(result).toMatchObject({ status: "skipped", detail: { reason: "already_archived" } });
+    expect(b.rpcs).toHaveLength(0);
+  });
+
+  it("ignores archived history belonging to another contact or organization", async () => {
+    const archived = { ...CONVERSA_ABERTA, status: "archived" };
+    const b = banco([
+      { ...archived, organization_id: "other" },
+      { ...archived, contact_id: "other" },
+    ]);
+    const result = await getAction("archive_conversation")!.execute(ctx(b.admin, CONTEXTO_DO_LEAD), {});
+
+    expect(result).toMatchObject({ status: "skipped", detail: { reason: "no_conversation" } });
+    expect(b.rpcs).toHaveLength(0);
+  });
+
+  it.each([1, 2])("reports a failed contact lookup on read %i", async (failReadAt) => {
+    const b = banco([{ ...CONVERSA_ABERTA, status: "archived" }], { failReadAt });
+    await expect(getAction("archive_conversation")!.execute(ctx(b.admin, CONTEXTO_DO_LEAD), {}))
+      .rejects.toMatchObject({ code: "57014" });
+    expect(b.rpcs).toHaveLength(0);
+    expect(b.eventos).toHaveLength(0);
   });
 
   it("não arquiva duas vezes: conversa já arquivada é pulada sem evento novo", async () => {
