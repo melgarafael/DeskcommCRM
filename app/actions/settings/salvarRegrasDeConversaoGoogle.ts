@@ -33,6 +33,13 @@ import {
   valoresDosIdentificadores,
 } from "@/lib/conversoes/identificadores-da-conversao";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
+import {
+  avisoDeConta,
+  contaAlcancadaPelaAutorizacao,
+  lerAutorizacaoDeConversao,
+  type AutorizacaoDeConversao,
+  type AvisoDeConta,
+} from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 const idOpcional = z
   .union([idDaContaGoogle, z.literal("")])
@@ -42,7 +49,7 @@ const chaveDaRegra = (r: { stage_id: string; google_customer_id?: string | null 
   `${r.stage_id}:${r.google_customer_id ?? "global"}`;
 
 export type SalvarRegrasResult =
-  | { ok: true }
+  | { ok: true; avisos?: AvisoDeConta[] }
   | {
       ok: false;
       error:
@@ -52,6 +59,7 @@ export type SalvarRegrasResult =
         | "forbidden_role"
         | "mfa_required"
         | "etapa_invalida"
+        | "sem_autorizacao_de_envio"
         | "identificador_invalido"
         | "identificador_exigido_invalido"
         | "erro_ao_gravar";
@@ -178,6 +186,41 @@ export async function salvarRegrasDeConversaoGoogle(
     if (ligadas.some((id) => !validas.has(id))) return { ok: false, error: "etapa_invalida" };
   }
 
+  // A conta de destino é conferida contra a autorização de ENVIO — a mesma
+  // que a tela usa para montar a lista. A conferência AVISA e não recusa: sem
+  // MCC, o token do usuário OAuth também chega às contas de acesso direto
+  // dele, e isso só o Google sabe (#5359). O aviso aparece na hora de gravar,
+  // e não no primeiro envio, longe da tela. Sem autorização de envio, porém,
+  // não há token nenhum para chegar à conta: aí a gravação recusa. Token sem
+  // conta padrão não é falta de autorização: o envio usa a conta da regra.
+  const explicitasLigadas = regras.filter((r) => r.enabled && r.google_customer_id !== null);
+  let autorizacao: AutorizacaoDeConversao | null = null;
+  const avisos: AvisoDeConta[] = [];
+  // O que o aviso disse fica no audit, com o MCC que a REGRA informou.
+  const naoConfirmados: Array<{ customer_id: string; login_customer_id: string | null }> = [];
+  if (explicitasLigadas.length > 0) {
+    const leitura = await lerAutorizacaoDeConversao(admin, orgId);
+    if (!leitura.ok) {
+      return { ok: false, error: "erro_ao_gravar", details: { message: leitura.detalhe } };
+    }
+    if (!leitura.conectada) return { ok: false, error: "sem_autorizacao_de_envio" };
+    const daConexao = leitura.autorizacao;
+    autorizacao = daConexao;
+    for (const r of explicitasLigadas) {
+      const confirmada = contaAlcancadaPelaAutorizacao(daConexao, {
+        customerId: r.google_customer_id,
+        loginCustomerId: r.google_login_customer_id,
+      });
+      if (!confirmada && r.google_customer_id) {
+        avisos.push(avisoDeConta(r.google_customer_id, daConexao));
+        naoConfirmados.push({
+          customer_id: r.google_customer_id,
+          login_customer_id: r.google_login_customer_id,
+        });
+      }
+    }
+  }
+
   // A chave física distingue null (global) de uma conta explícita. Só nesta
   // combinação precisamos resolver o ID global para impedir dois destinos
   // efetivamente iguais, sem ler token ou exigir acesso à API do Google.
@@ -188,14 +231,9 @@ export async function salvarRegrasDeConversaoGoogle(
     (r) => r.enabled && r.google_customer_id !== null && etapasComGlobal.has(r.stage_id),
   );
   if (explicitasComGlobal.length > 0) {
-    const { data: conexao, error } = await admin
-      .from("ad_platform_connections")
-      .select("google_customer_id")
-      .eq("organization_id", orgId)
-      .eq("platform", "google_ads")
-      .maybeSingle();
-    if (error) return { ok: false, error: "erro_ao_gravar" };
-    const padrao = idDaContaGoogle.safeParse(conexao?.google_customer_id?.replace(/\D/g, "")).data;
+    // Mesma leitura da conferência acima: a conta padrão do envio é a que a
+    // credencial usa quando a regra não nomeia destino.
+    const padrao = autorizacao?.customerId ?? null;
     if (padrao && explicitasComGlobal.some((r) => r.google_customer_id === padrao)) {
       return {
         ok: false,
@@ -317,9 +355,10 @@ export async function salvarRegrasDeConversaoGoogle(
     metadata: {
       ligadas: ligadas.length,
       desligadas: regras.length - ligadas.length + sumidas.length,
+      ...(naoConfirmados.length > 0 ? { destinos_nao_confirmados: naoConfirmados } : {}),
     },
   });
 
   revalidatePath("/app/settings/conversoes");
-  return { ok: true };
+  return avisos.length > 0 ? { ok: true, avisos } : { ok: true };
 }

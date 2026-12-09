@@ -27,6 +27,7 @@ import {
 } from "@/lib/conversoes/regras-google";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import type { AvisoDeConta } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
 
@@ -61,6 +62,8 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   forbidden_role: "Só um administrador da organização pode mudar estas regras.",
   mfa_required: "Confirme o segundo fator para salvar esta mudança.",
   etapa_invalida: "Uma das etapas não existe mais ou foi fechada. Atualize a página.",
+  sem_autorizacao_de_envio:
+    "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.",
   erro_ao_gravar: "Não consegui gravar agora. Tente de novo em instantes.",
 };
 
@@ -132,6 +135,34 @@ export function RegrasDeConversaoGoogle({
   contasSugeridas?: ContaSugeridaGoogle[];
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
+
+  /**
+   * O aviso de conta em VALORES: a frase é literal (pt e es, no dicionário) e
+   * só os números entram por placeholder. Traduzir texto pronto do servidor
+   * não funciona — chave montada em runtime não está em dicionário nenhum e o
+   * espanhol cairia no português.
+   */
+  function mensagemDoAviso(aviso: AvisoDeConta) {
+    if (!aviso.envio) {
+      return t(
+        "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",
+      ).replace("{conta}", aviso.conta);
+    }
+    if (aviso.mcc) {
+      return t(
+        "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",
+      )
+        .replace("{conta}", aviso.conta)
+        .replace("{envio}", aviso.envio)
+        .replace("{mcc}", aviso.mcc);
+    }
+    return t(
+      "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}). Confira se a autorização de envio tem acesso direto a ela: conectar uma conta para relatórios não autoriza o envio.",
+    )
+      .replace("{conta}", aviso.conta)
+      .replace("{envio}", aviso.envio);
+  }
+
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -238,6 +269,7 @@ export function RegrasDeConversaoGoogle({
           atual.map((r) => (chavesSalvas.has(r.chave) ? { ...r, descartavel: false } : r)),
         );
         toast.success(t("Regras salvas."));
+        for (const aviso of resultado.avisos ?? []) toast.warning(mensagemDoAviso(aviso));
         router.refresh();
         return;
       }
