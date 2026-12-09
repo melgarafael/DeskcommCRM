@@ -8,6 +8,6 @@ O CRM passa a guardar o IP e o navegador do clique no anúncio da Meta e a envi�
 
 Esses dados saem sozinhos aos 90 dias, e também quando o contato é anonimizado ou excluído. Enquanto estiverem guardados, entram na cópia de dados que o titular pede.
 
-Em instalações atrás da Cloudflare, vale `IP_DO_CLIENTE_HEADER` (como `cf-connecting-ip`) para registrar o endereço real do cliente. Nenhuma ação é necessária nas demais instalações.
+Nenhuma ação é necessária: quem usa o túnel da Cloudflare já recebe o endereço real do cliente sem configurar nada.
 
 Contribuição de @felipebarbosavasconcelos13-coder (#5391).
