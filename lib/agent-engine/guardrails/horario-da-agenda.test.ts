@@ -205,6 +205,13 @@ describe('horários de verdade continuam', () => {
     ['Quarta (09/12) às 9h30\nDuração: 1h', ['09/12 9h30', '09/12 1h']],
     ['Quarta (09/12) às 9h30\nEspera de 10 min', ['09/12 9h30']],
     ['Opção de 10h30 na quarta (09/12).', ['09/12 10h30']],
+    // Hora do dia que a pista de duração não pode esconder (falso negativo vira agendamento errado).
+    ['Venha na quarta (09/12) às 7h de jejum.', ['09/12 7h']],
+    ['Tenho vaga de 2h30 da tarde na quarta (09/12).', ['09/12 2h30']],
+    ['Tenho uma vaga de 3h30 na quarta (09/12).', ['09/12 3h30']],
+    ['Horários de 1h30 na quarta (09/12).', ['09/12 1h30']],
+    ['Quarta (09/12) de 2h30 - 4h.', ['09/12 2h30', '09/12 4h']],
+    ['Quarta (09/12) atendemos até as 4h30.', ['09/12 4h30']],
   ])('%s', (t, esperado) => {
     expect(horariosCitados(t, AGORA_5875, FUSO).map((x) => x.rotulo)).toEqual(esperado);
   });

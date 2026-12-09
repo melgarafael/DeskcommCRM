@@ -55,8 +55,11 @@ const HORA = /\b(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?![\d/])/g;
 const DURACAO_ANTES = /(?:^|[^a-z0-9])(?:de|com|por|durante)\s*$/;
 const DURACAO_DEPOIS = /^\s*(?:de\s+)?(?:antecedencia|duracao|intervalo|espera|jejum|tolerancia)\b/;
 const DURACAO_FRACA = /^\s*(?:antes|depois|apos)\b(?!\s+(?:de|do|da|dos|das)\b)/;
-const NAO_E_DURACAO_ANTES = /(?:antes|depois|apos|a partir|por volta|cerca|horario|hora)\s+de\s*$/;
-const FAIXA_DEPOIS = /^\s*(?:a|as|ate|para)\s+(?:as\s+)?\d{1,2}(?:h|:)/;
+const NAO_E_DURACAO_ANTES = /(?:antes|depois|apos|a partir|por volta|cerca|horarios?|hora|vagas?)\s+de\s*$/;
+const FAIXA_DEPOIS = /^\s*(?:(?:a|as|ate|para)\s+|[-–]\s*)(?:as\s+)?\d{1,2}(?:h|:)/;
+// "às 7h de jejum", "até as 4h30", "2h30 da tarde": a preposição de hora ou o período do dia vencem qualquer pista.
+const HORA_DO_DIA_ANTES = /(?:^|[^a-z0-9])(?:a|as|ate|das|para)\s*$/;
+const PERIODO_DEPOIS = /^\s*(?:da|de)\s+(?:manha|tarde|noite|madrugada)\b/;
 
 /**
  * O número casado por `HORA` é duração, não hora do dia? Puro: só o texto e a posição.
@@ -71,13 +74,15 @@ function eDuracao(h: RegExpMatchArray, corpo: string): boolean {
   // linha "Duração: 1h" não faz do 9h30 uma duração.
   const antes = semAcento(corpo.slice(Math.max(0, pos - 40), pos)).split("\n").pop() ?? "";
   const depois = semAcento(corpo.slice(fim, fim + 40)).split("\n")[0] ?? "";
+  if (HORA_DO_DIA_ANTES.test(antes) || PERIODO_DEPOIS.test(depois)) return false;
   // "1h de antecedência", "2h de espera", "8h de jejum": o depois já diz duração.
   if (DURACAO_DEPOIS.test(depois)) return true;
   // "8h antes", "2h depois": o antes precisa dizer duração ("jejum de 8h antes").
   if (DURACAO_FRACA.test(depois) && DURACAO_ANTES.test(antes) && !NAO_E_DURACAO_ANTES.test(antes)) {
     return true;
   }
-  // "Consulta de 1h30": "de/com/por/durante" antes. Sem minutos, só a hora <= 4 conta como duração; "de 9h" é hora.
+  // "Consulta de 1h30": "de/com/por/durante" antes. Só com minutos e hora <= 4 conta como duração; "9h" sem minutos é hora.
+  // ponytail: hora <= 4 com minutos = duração; teto: agenda 24h que marca de madrugada perde a trava em 'por 3h30'/'com 4h30'; upgrade: comparar com a duração do serviço devolvida pela agenda
   if (
     Number(h[1]) <= 4 &&
     h[2] !== undefined &&
