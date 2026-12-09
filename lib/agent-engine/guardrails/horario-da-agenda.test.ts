@@ -200,6 +200,8 @@ describe('horários de verdade continuam', () => {
     ['Cerca de 9h, em 09/12.', ['09/12 9h']],
     ['Por volta de 9h, em 09/12.', ['09/12 9h']],
     ['Antes de 9h, em 09/12, tenho 9h30.', ['09/12 9h', '09/12 9h30']],
+    ['Quarta (09/12): tenho vaga de 9h30.', ['09/12 9h30']],
+    ['Opção de 10h30 na quarta (09/12).', ['09/12 10h30']],
   ])('%s', (t, esperado) => {
     expect(horariosCitados(t, AGORA_5875, FUSO).map((x) => x.rotulo)).toEqual(esperado);
   });

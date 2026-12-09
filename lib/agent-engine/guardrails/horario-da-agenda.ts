@@ -75,8 +75,9 @@ function eDuracao(h: RegExpMatchArray, corpo: string): boolean {
   if (DURACAO_FRACA.test(depois) && DURACAO_ANTES.test(antes) && !NAO_E_DURACAO_ANTES.test(antes)) {
     return true;
   }
-  // "Consulta de 1h30": "de/com/por/durante" antes. Sem minutos, "de 9h" é hora.
+  // "Consulta de 1h30": "de/com/por/durante" antes. Sem minutos, só a hora <= 4 conta como duração; "de 9h" é hora.
   if (
+    Number(h[1]) <= 4 &&
     h[2] !== undefined &&
     DURACAO_ANTES.test(antes) &&
     !NAO_E_DURACAO_ANTES.test(antes) &&
