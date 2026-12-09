@@ -1,0 +1,934 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { CHAVES_DE_COOKIES_DA_META } from "@/lib/plataformas-de-anuncio/meta/fbc";
+
+import { GOV_ADMIN, GOV_AGENT_A, GOV_ORG, seedGov, sql } from "./gov-helpers";
+import { motivoDoErro } from "./psql-transporte";
+
+/**
+ * A IDENTIDADE DO CLIQUE TEM PRAZO E SAI COM O CONTATO — #5391, fatia 4b.
+ *
+ * ─── O que este arquivo guarda ─────────────────────────────────────────────
+ *
+ * O clique da Meta (`meta_ads_click_refs`, migration 9673) passou a guardar o IP
+ * e o navegador de quem clicou, e já guardava `fbc` e `fbp` no `query_raw`. Os
+ * quatro identificam a pessoa e ficam ligados ao `contact_id`. Guardá-los sem
+ * prazo e sem a saída da LGPD criaria o único lugar do banco em que anonimizar
+ * ou excluir o contato devolve SUCESSO e o que o identifica continua legível: a
+ * contagem fecha, o SLA D+15 é marcado como cumprido, e nada erra nem loga.
+ *
+ * Há três portas, e cada uma tem o seu bloco abaixo:
+ *
+ *   - o PRAZO: `fn_expurgar_identidade_do_clique_vencida` redige o clique com
+ *     mais de 90 dias (o cron `data-retention` a chama em lotes);
+ *   - a ANONIMIZAÇÃO: o gatilho `trg_contacts_anonimizado_limpa_identidade_do_clique`
+ *     roda na virada de `contacts.is_anonymized`, a porta por onde passam o
+ *     pedido formal, o botão da ficha e qualquer caminho que venha (a 0391);
+ *   - a EXCLUSÃO: o gatilho `trg_contacts_excluido_limpa_identidade_do_clique`
+ *     roda ANTES do delete, porque a FK é `on delete set null` e, depois dela, o
+ *     clique já não saberia de quem é.
+ *
+ * ─── As duas metades, e por que as duas ────────────────────────────────────
+ *
+ * Cada caso confere o que SAI (IP, navegador, `fbc`, `fbp`) e o que FICA (a
+ * linha, o token, a UTM, o `fbclid`, o `contact_id`). Um teste que só provasse
+ * que a identidade some ficaria verde com um expurgo que APAGASSE a linha — e a
+ * atribuição histórica, que precisa do token e da UTM, iria junto.
+ *
+ * Todo "depois" tem um "antes" ao lado: sem o controle positivo, um clique que o
+ * seed não gravou deixaria a asserção verde por ausência de dado. O vizinho
+ * (outro contato, outra organização, clique sem dono) é o controle negativo de
+ * um `update` sem filtro.
+ *
+ * ─── Por que cada papel tem o seu caso ─────────────────────────────────────
+ *
+ * O helper `sql()` roda como superusuário e esconde privilégio faltando. A
+ * exclusão é o caso que dói: `fn_apagar_contato_com_historico` é `security
+ * invoker` e roda como `authenticated`, que não tem privilégio nenhum na tabela
+ * de cliques. Se a função do gatilho deixasse de ser `security definer`, TODA
+ * exclusão de contato pela tela passaria a falhar com 42501 e o teste de
+ * superusuário continuaria verde. Por isso a virada da flag e a exclusão rodam
+ * também sob `set local role service_role` e `set local role authenticated`, e
+ * cada caso diz POR QUAL PORTA entrou e prova que mexeu em 1 linha: um UPDATE
+ * que a RLS filtra afeta 0 linhas e deixaria o teste vazio.
+ *
+ * ─── O que NÃO está aqui ───────────────────────────────────────────────────
+ *
+ * A rota que grava o clique, o envio que o lê, o cron que chama o expurgo e a
+ * exportação do titular são da camada de aplicação e têm os testes deles. Aqui
+ * se mede só o banco.
+ *
+ * Dados sintéticos: IPs dos blocos de documentação (192.0.2.0/24 e
+ * 2001:db8::/32) e navegador inventado. Nada de pessoa real.
+ */
+
+beforeAll(seedGov);
+
+const RAIZ = join(__dirname, "..", "..");
+const MIGRATION = join(
+  RAIZ,
+  "supabase",
+  "migrations",
+  "20261208230000_9673_identidade_do_clique.sql",
+);
+
+/** Prefixo próprio deste arquivo: o banco é compartilhado, o namespace não. */
+const ID = (n: number) => `1d3c0000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const CONTATO = ID(1);
+const VIZINHO = ID(2);
+const OUTRA_ORG = ID(3);
+const CONTATO_DA_OUTRA_ORG = ID(4);
+const CLIQUE = (n: number) => ID(100 + n);
+
+const IPV4 = "192.0.2.10";
+const IPV6 = "2001:db8::10";
+const NAVEGADOR = "Mozilla/5.0 (X11; Linux x86_64) NavegadorSintetico/1.0";
+const FBC = "fb.1.1700000000000.FbcSintetico";
+const FBP = "fb.1.1700000000000.1234567890";
+const FBCLID = "FbclidSintetico";
+const UTM = { utm_source: "meta", utm_campaign: "campanha-sintetica" };
+/** O `query_raw` depois da redação: tudo o que não é cookie da Meta. */
+const QUERY_SEM_COOKIES = { ...UTM, fbclid: FBCLID };
+const NULO = "<nulo>";
+/** A forma que o app nunca grava e a coluna aceita: um jsonb ESCALAR. */
+const ESCALAR = `'"fbc"'::jsonb`;
+
+const json = (valor: unknown) => `'${JSON.stringify(valor)}'::jsonb`;
+
+/** O que se sabe de um clique, dentro e fora do banco. */
+interface Estado {
+  /** `undefined` = o padrão (IPv4); `null` = sem IP. */
+  ip?: string | null;
+  /** `undefined` = o padrão; `null` = sem navegador. */
+  navegador?: string | null;
+  /** `fbc` e `fbp` dentro do `query_raw`. Padrão: sim. */
+  cookies?: boolean;
+  /** `undefined` = o titular do cenário; `null` = clique sem contato. */
+  contato?: string | null;
+  /** `false` = só reservado pela inferência por horário (`matched_at` nulo). */
+  casado?: boolean;
+}
+
+interface Clique extends Estado {
+  n: number;
+  /** Idade do clique, como intervalo do Postgres: `"91 days"`. */
+  idade: string;
+  org?: string;
+  /** O `query_raw` INTEIRO, em SQL, para as formas que o app nunca grava. */
+  queryRaw?: string;
+}
+
+function inserir(c: Clique): string {
+  const contato = c.contato === undefined ? CONTATO : c.contato;
+  const ip = c.ip === undefined ? IPV4 : c.ip;
+  const navegador = c.navegador === undefined ? NAVEGADOR : c.navegador;
+  const queryRaw =
+    c.queryRaw ??
+    json({ ...QUERY_SEM_COOKIES, ...((c.cookies ?? true) ? { fbc: FBC, fbp: FBP } : {}) });
+  return `insert into public.meta_ads_click_refs
+      (id, organization_id, contact_id, token, utm, query_raw, created_at, matched_at,
+       client_ip_address, client_user_agent)
+    values ('${CLIQUE(c.n)}', '${c.org ?? GOV_ORG}', ${contato === null ? "null" : `'${contato}'`},
+      'tok-${c.n}', ${json(UTM)}, ${queryRaw},
+      now() - interval '${c.idade}',
+      ${(c.casado ?? true) ? `now() - interval '${c.idade}' + interval '1 minute'` : "null"},
+      ${ip === null ? "null" : `'${ip}'::inet`},
+      ${navegador === null ? "null" : `'${navegador}'`});`;
+}
+
+/**
+ * O clique como o banco o guarda, numa linha só. `<linha ausente>` quando o
+ * clique sumiu: é o que um expurgo que APAGA em vez de redigir deixaria à vista.
+ * Só para `query_raw` OBJETO: o `-` aborta num escalar (para esse, `bruto`).
+ */
+function retrato(rotulo: string, n: number): string {
+  return `select '${rotulo}=' || coalesce((
+      select concat_ws('|',
+        coalesce(host(client_ip_address), '${NULO}'),
+        coalesce(client_user_agent, '${NULO}'),
+        coalesce(query_raw->>'fbc', '${NULO}'),
+        coalesce(query_raw->>'fbp', '${NULO}'),
+        token,
+        coalesce(contact_id::text, '${NULO}'),
+        (matched_at is not null)::text,
+        (utm = ${json(UTM)})::text,
+        ((query_raw - 'fbc' - 'fbp') = ${json(QUERY_SEM_COOKIES)})::text)
+        from public.meta_ads_click_refs where id = '${CLIQUE(n)}'), '<linha ausente>');`;
+}
+
+/** O IP e o `query_raw` crus de um clique, para o caso em que ele é um escalar. */
+function bruto(rotulo: string, n: number): string {
+  return `select '${rotulo}=' || coalesce((
+      select coalesce(host(client_ip_address), '${NULO}') || '|' || query_raw::text
+        from public.meta_ads_click_refs where id = '${CLIQUE(n)}'), '<linha ausente>');`;
+}
+
+/** O retrato de um clique tal como foi inserido, na mesma ordem de `retrato`. */
+function intacto(n: number, e: Estado = {}): string {
+  const cookies = e.cookies ?? true;
+  return [
+    e.ip === undefined ? IPV4 : (e.ip ?? NULO),
+    e.navegador === undefined ? NAVEGADOR : (e.navegador ?? NULO),
+    cookies ? FBC : NULO,
+    cookies ? FBP : NULO,
+    `tok-${n}`,
+    e.contato === undefined ? CONTATO : (e.contato ?? NULO),
+    String(e.casado ?? true),
+    "true", // a UTM da coluna segue igual
+    "true", // o resto do query_raw (UTM e fbclid) segue igual
+  ].join("|");
+}
+
+/** O mesmo clique depois da redação: a identidade foi, o resto ficou. */
+function redigido(n: number, e: Estado = {}): string {
+  return intacto(n, { ...e, ip: null, navegador: null, cookies: false });
+}
+
+/** O valor da linha `chave=...` que o script imprimiu. */
+function valor(saida: string, chave: string): string {
+  const linha = saida.split("\n").find((l) => l.startsWith(`${chave}=`));
+  if (linha === undefined) throw new Error(`a saída não tem "${chave}=": ${saida}`);
+  return linha.slice(chave.length + 1);
+}
+
+function erroDe(script: string): string | null {
+  try {
+    sql(script);
+    return null;
+  } catch (err) {
+    return motivoDoErro(err);
+  }
+}
+
+/** Dentro de um `begin`: roda `corpo` como service_role e volta ao superusuário. */
+const comoServico = (corpo: string): string => `set local role service_role;
+  ${corpo}
+  reset role;`;
+
+/**
+ * Dentro de um `begin`: roda `corpo` na sessão de um membro, com as claims do JWT
+ * montadas como nos irmãos (`sub`, `aal` e `role`), e volta ao superusuário. Sem
+ * as claims, `auth.uid()` é nulo, a RLS filtra tudo e o DML afeta 0 linhas.
+ */
+const comoMembro = (userId: string, corpo: string): string => `set local role authenticated;
+  select set_config('request.jwt.claims', '${JSON.stringify({ sub: userId, aal: "aal2", role: "authenticated" })}', true);
+  ${corpo}
+  reset role;`;
+
+const titular = `insert into public.contacts(id, organization_id, display_name)
+    values ('${CONTATO}', '${GOV_ORG}', 'Titular sintetico');`;
+const outraOrganizacao = `insert into public.organizations (id, slug, legal_name, display_name)
+    values ('${OUTRA_ORG}', 'identidade-do-clique-outra', 'Outra Org Sintetica', 'Outra Org');
+  insert into public.contacts(id, organization_id, display_name)
+    values ('${CONTATO_DA_OUTRA_ORG}', '${OUTRA_ORG}', 'Contato da outra org sintetico');`;
+const EXPURGAR = "public.fn_expurgar_identidade_do_clique_vencida";
+const ANONIMIZAR_CONTATO = `update public.contacts set is_anonymized = true, anonymized_at = now() where id = '${CONTATO}'`;
+
+describe("identidade do clique: as colunas, a trava do navegador e os índices", () => {
+  it("as duas colunas existem, anuláveis, com o tipo do contrato", () => {
+    const out = sql(`select column_name || '=' || data_type || ':' || is_nullable
+        from information_schema.columns
+       where table_schema = 'public' and table_name = 'meta_ads_click_refs'
+         and column_name in ('client_ip_address', 'client_user_agent')
+       order by 1;`);
+    expect(out).toContain("client_ip_address=inet:YES");
+    expect(out).toContain("client_user_agent=text:YES");
+  });
+
+  it("IPv6 fica IPv6: o tipo guarda o endereço como chegou, sem conversão", () => {
+    const out = sql(`begin;
+      ${inserir({ n: 1, idade: "1 day", contato: null, ip: IPV6 })}
+      select 'ip=' || host(client_ip_address) || ':' || family(client_ip_address)
+        from public.meta_ads_click_refs where id = '${CLIQUE(1)}';
+      rollback;`);
+    expect(valor(out, "ip")).toBe(`${IPV6}:6`);
+  });
+
+  const comNavegador = (navegadorSql: string) => `insert into public.meta_ads_click_refs
+      (id, organization_id, token, utm, client_user_agent)
+      values ('${CLIQUE(1)}', '${GOV_ORG}', 'tok-1', ${json(UTM)}, ${navegadorSql});`;
+
+  it.each([
+    ["vazio", "''"],
+    ["com 513 caracteres", "repeat('a', 513)"],
+  ])("o banco recusa o navegador %s", (_nome, navegadorSql) => {
+    const erro = erroDe(`begin; ${comNavegador(navegadorSql)} rollback;`);
+    expect(erro, "o banco aceitou um navegador fora de 1 a 512 caracteres").not.toBeNull();
+    expect(erro).toContain("meta_ads_click_refs_client_user_agent_check");
+  });
+
+  it.each([
+    ["com 1 caractere", "'a'"],
+    ["com 512 caracteres", "repeat('a', 512)"],
+    ["nulo", "null"],
+  ])("o banco aceita o navegador %s", (_nome, navegadorSql) => {
+    const out = sql(`begin; ${comNavegador(navegadorSql)}
+      select 'gravou=' || count(*) from public.meta_ads_click_refs where id = '${CLIQUE(1)}';
+      rollback;`);
+    expect(valor(out, "gravou")).toBe("1");
+  });
+
+  it("o índice do expurgo existe e é PARCIAL: só guarda o clique que ainda carrega identidade", () => {
+    const definicao = sql(`select indexdef from pg_indexes
+       where schemaname = 'public' and indexname = 'meta_ads_click_refs_identidade_idx';`);
+    expect(definicao, "o índice meta_ads_click_refs_identidade_idx não existe").not.toBe("");
+    expect(definicao).toContain("(created_at)");
+    expect(definicao).toMatch(/WHERE/);
+    expect(definicao).toContain("client_ip_address IS NOT NULL");
+    expect(definicao).toContain("client_user_agent IS NOT NULL");
+    // o ramo dos cookies leva a guarda de forma DENTRO do predicado
+    expect(definicao).toContain("jsonb_typeof(query_raw) = 'object'::text");
+  });
+
+  it("o índice por contato existe e é parcial: serve à ação da FK, aos dois gatilhos e ao backfill", () => {
+    const definicao = sql(`select indexdef from pg_indexes
+       where schemaname = 'public' and indexname = 'meta_ads_click_refs_contact_idx';`);
+    expect(definicao, "o índice meta_ads_click_refs_contact_idx não existe").not.toBe("");
+    expect(definicao).toContain("(contact_id)");
+    expect(definicao).toContain("WHERE (contact_id IS NOT NULL)");
+  });
+});
+
+describe("expurgo de 90 dias: REDIGE a identidade e guarda o resto", () => {
+  it("o clique de 91 dias perde IP, navegador, fbc e fbp e mantém UTM, fbclid, token e contato; o de 89 fica", () => {
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "91 days" })}
+      ${inserir({ n: 2, idade: "89 days" })}
+      ${inserir({ n: 3, idade: "120 days", ip: IPV6, casado: false })}
+      ${retrato("antes1", 1)}
+      ${retrato("antes3", 3)}
+      select 'redigidas=' || ${EXPURGAR}();
+      ${retrato("depois1", 1)}
+      ${retrato("depois2", 2)}
+      ${retrato("depois3", 3)}
+      select 'linhas=' || count(*) from public.meta_ads_click_refs
+        where id in ('${CLIQUE(1)}', '${CLIQUE(2)}', '${CLIQUE(3)}');
+      rollback;`);
+    // controle positivo: sem a identidade semeada, "redigido" passaria por vazio
+    expect(valor(out, "antes1")).toBe(intacto(1));
+    expect(valor(out, "antes3")).toBe(intacto(3, { ip: IPV6, casado: false }));
+    expect(valor(out, "redigidas")).toBe("2");
+    expect(valor(out, "depois1")).toBe(redigido(1));
+    expect(valor(out, "depois2")).toBe(intacto(2));
+    // o clique só reservado pela inferência por horário também vence com o prazo
+    expect(valor(out, "depois3")).toBe(redigido(3, { casado: false }));
+    // REDIGE, não apaga: as três linhas continuam lá
+    expect(valor(out, "linhas")).toBe("3");
+  });
+
+  it("o prazo é da instalação: o clique vencido de OUTRA organização também é redigido", () => {
+    const out = sql(`begin; ${titular} ${outraOrganizacao}
+      ${inserir({ n: 1, idade: "91 days" })}
+      ${inserir({ n: 2, idade: "91 days", org: OUTRA_ORG, contato: CONTATO_DA_OUTRA_ORG })}
+      select 'redigidas=' || ${EXPURGAR}();
+      ${retrato("depois1", 1)}
+      ${retrato("depois2", 2)}
+      rollback;`);
+    expect(valor(out, "redigidas")).toBe("2");
+    expect(valor(out, "depois1")).toBe(redigido(1));
+    expect(valor(out, "depois2")).toBe(redigido(2, { contato: CONTATO_DA_OUTRA_ORG }));
+  });
+
+  it("o clique que só tem fbc/fbp também é redigido; o que não tem identidade não conta, e repetir devolve 0", () => {
+    const soCookies = { ip: null, navegador: null } as const;
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "91 days", ...soCookies })}
+      ${inserir({ n: 2, idade: "91 days", ...soCookies, cookies: false })}
+      ${retrato("antes1", 1)}
+      select 'primeira=' || ${EXPURGAR}();
+      ${retrato("depois1", 1)}
+      ${retrato("depois2", 2)}
+      select 'segunda=' || ${EXPURGAR}();
+      rollback;`);
+    expect(valor(out, "antes1")).toBe(intacto(1, soCookies));
+    expect(valor(out, "primeira")).toBe("1");
+    expect(valor(out, "depois1")).toBe(redigido(1));
+    expect(valor(out, "depois2")).toBe(intacto(2, { ...soCookies, cookies: false }));
+    expect(valor(out, "segunda")).toBe("0");
+  });
+
+  it("TODAS as chaves de CHAVES_DE_COOKIES_DA_META saem do query_raw, e as que não são cookie ficam", () => {
+    const cookies = Object.fromEntries(CHAVES_DE_COOKIES_DA_META.map((k) => [k, `valor-de-${k}`]));
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "91 days", ip: null, navegador: null, queryRaw: json({ ...QUERY_SEM_COOKIES, ...cookies }) })}
+      select 'redigidas=' || ${EXPURGAR}();
+      select 'query=' || query_raw::text from public.meta_ads_click_refs where id = '${CLIQUE(1)}';
+      rollback;`);
+    // o clique só tinha cookie como identidade: a linha SÓ foi pega por causa deles
+    expect(valor(out, "redigidas")).toBe("1");
+    expect(JSON.parse(valor(out, "query")) as unknown).toEqual(QUERY_SEM_COOKIES);
+  });
+
+  it.each([[30], [0], [-7]])(
+    "pedir %i dias continua aplicando 90: o clique de 60 dias fica e o de 91 sai",
+    (pedido) => {
+      const out = sql(`begin; ${titular}
+        ${inserir({ n: 1, idade: "60 days" })}
+        ${inserir({ n: 2, idade: "91 days" })}
+        select 'redigidas=' || ${EXPURGAR}(${pedido});
+        ${retrato("depois1", 1)}
+        ${retrato("depois2", 2)}
+        rollback;`);
+      expect(valor(out, "redigidas")).toBe("1");
+      expect(valor(out, "depois1")).toBe(intacto(1));
+      expect(valor(out, "depois2")).toBe(redigido(2));
+    },
+  );
+
+  it("um prazo MAIOR que 90 é respeitado: com 365 o clique de 91 dias fica", () => {
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "91 days" })}
+      ${inserir({ n: 2, idade: "400 days" })}
+      select 'redigidas=' || ${EXPURGAR}(365);
+      ${retrato("depois1", 1)}
+      ${retrato("depois2", 2)}
+      rollback;`);
+    expect(valor(out, "redigidas")).toBe("1");
+    expect(valor(out, "depois1")).toBe(intacto(1));
+    expect(valor(out, "depois2")).toBe(redigido(2));
+  });
+
+  it("o limite por lote é respeitado, e o dreno chega a zero", () => {
+    const cliques = [1, 2, 3, 4, 5];
+    const ids = cliques.map((n) => `'${CLIQUE(n)}'`).join(", ");
+    const out = sql(`begin; ${titular}
+      ${cliques.map((n) => inserir({ n, idade: "91 days" })).join("\n")}
+      select 'lote1=' || ${EXPURGAR}(null, 2);
+      select 'resta1=' || count(*) from public.meta_ads_click_refs
+        where id in (${ids}) and client_ip_address is not null;
+      select 'lote2=' || ${EXPURGAR}(null, 2);
+      select 'lote3=' || ${EXPURGAR}(null, 2);
+      select 'lote4=' || ${EXPURGAR}(null, 2);
+      select 'resta4=' || count(*) from public.meta_ads_click_refs
+        where id in (${ids}) and client_ip_address is not null;
+      rollback;`);
+    expect(valor(out, "lote1")).toBe("2");
+    expect(valor(out, "resta1")).toBe("3");
+    expect(valor(out, "lote2")).toBe("2");
+    expect(valor(out, "lote3")).toBe("1");
+    expect(valor(out, "lote4")).toBe("0");
+    expect(valor(out, "resta4")).toBe("0");
+  });
+
+  it("o limite tem piso de 1: pedir 0 ou menos redige um por vez, não trava nem redige tudo", () => {
+    const out = sql(`begin; ${titular}
+      ${[1, 2, 3].map((n) => inserir({ n, idade: "91 days" })).join("\n")}
+      select 'zero=' || ${EXPURGAR}(null, 0);
+      select 'negativo=' || ${EXPURGAR}(null, -3);
+      rollback;`);
+    expect(valor(out, "zero")).toBe("1");
+    expect(valor(out, "negativo")).toBe("1");
+  });
+
+  it("o limite tem teto de 10000: 10002 cliques vencidos, um lote, 2 sobram", () => {
+    const out = sql(`begin;
+      insert into public.meta_ads_click_refs
+        (organization_id, token, utm, created_at, client_ip_address)
+      select '${GOV_ORG}', 'massa-' || g, ${json(UTM)}, now() - interval '91 days', '${IPV4}'::inet
+        from generate_series(1, 10002) g;
+      select 'lote=' || ${EXPURGAR}(null, 1000000);
+      select 'sobram=' || count(*) from public.meta_ads_click_refs
+        where organization_id = '${GOV_ORG}' and token like 'massa-%' and client_ip_address is not null;
+      rollback;`);
+    expect(valor(out, "lote")).toBe("10000");
+    expect(valor(out, "sobram")).toBe("2");
+  });
+});
+
+describe("query_raw escalar: o expurgo não aborta o lote e o dreno converge", () => {
+  /**
+   * R1 tem IP e `query_raw = '"fbc"'`; R2 não tem IP e tem o mesmo `query_raw`. O
+   * `?|` casa o escalar `"fbc"` como se fosse chave, e o `-` aborta num escalar
+   * (`cannot delete from scalar`). As duas guardas juntas resolvem:
+   *   - sem a do SET, o lote inteiro aborta;
+   *   - sem a do predicado, R2 fica selecionada para sempre e a 2ª chamada
+   *     devolve 1, não 0: o dreno nunca converge;
+   *   - com a guarda como `and` EXTERNO de todo o predicado, R1 nunca é
+   *     redigida e o IP dela fica para sempre.
+   */
+  const R1 = (n: number, idade: string, extra: Partial<Clique> = {}) =>
+    inserir({ n, idade, navegador: null, queryRaw: ESCALAR, ...extra });
+  const R2 = (n: number, idade: string, extra: Partial<Clique> = {}) =>
+    inserir({ n, idade, ip: null, navegador: null, queryRaw: ESCALAR, ...extra });
+
+  it("R1 (IP + escalar) e R2 (só escalar), com mais de 90 dias: a 1ª chamada devolve 1 sem erro e a 2ª devolve 0", () => {
+    const out = sql(`begin; ${titular}
+      ${R1(1, "120 days")}
+      ${R2(2, "120 days")}
+      ${bruto("antes1", 1)}
+      ${bruto("antes2", 2)}
+      select 'primeira=' || ${EXPURGAR}();
+      ${bruto("meio1", 1)}
+      ${bruto("meio2", 2)}
+      select 'segunda=' || ${EXPURGAR}();
+      rollback;`);
+    expect(valor(out, "antes1")).toBe(`${IPV4}|"fbc"`);
+    expect(valor(out, "antes2")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "primeira")).toBe("1");
+    // o IP de R1 saiu, e o escalar fica como está: o `-` nunca chegou a rodar nele
+    expect(valor(out, "meio1")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "meio2")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "segunda")).toBe("0");
+  });
+
+  it("o escalar no meio de um lote de cliques normais não derruba os normais", () => {
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "91 days" })}
+      ${R1(2, "120 days")}
+      ${R2(3, "120 days")}
+      ${inserir({ n: 4, idade: "92 days" })}
+      select 'redigidas=' || ${EXPURGAR}();
+      ${retrato("depois1", 1)}
+      ${retrato("depois4", 4)}
+      select 'segunda=' || ${EXPURGAR}();
+      rollback;`);
+    expect(valor(out, "redigidas")).toBe("3");
+    expect(valor(out, "depois1")).toBe(redigido(1));
+    expect(valor(out, "depois4")).toBe(redigido(4));
+    expect(valor(out, "segunda")).toBe("0");
+  });
+
+  it("o WHERE do expurgo é implicado pelo predicado do índice parcial: o planner usa o índice", () => {
+    const corpo = sql(`select prosrc from pg_proc
+       where oid = 'public.fn_expurgar_identidade_do_clique_vencida(int,int)'::regprocedure;`);
+    const predicado = /and\s+(\(client_ip_address[\s\S]*?\))\s+order by created_at/.exec(
+      corpo,
+    )?.[1];
+    expect(predicado, "não achei o predicado do WHERE no corpo do expurgo").toBeDefined();
+    const plano = sql(`begin;
+      set local enable_seqscan = off;
+      explain (costs off) select id from public.meta_ads_click_refs
+       where created_at < now() - interval '90 days' and ${predicado ?? "false"}
+       order by created_at limit 10;
+      rollback;`);
+    expect(
+      plano,
+      "o WHERE do expurgo deixou de repetir o predicado do índice parcial ao pé da letra",
+    ).toContain("meta_ads_click_refs_identidade_idx");
+  });
+});
+
+describe("o literal dos cookies na SQL é a constante do TypeScript", () => {
+  /** Cada `array['..','..']` do texto, como a lista de chaves entre aspas. */
+  function literaisDeArray(texto: string): string[][] {
+    return [...texto.matchAll(/array\s*\[([^\]]*)\]/gi)].map((m) =>
+      [...(m[1] ?? "").matchAll(/'([^']*)'/g)].map((k) => k[1] ?? ""),
+    );
+  }
+  const esperado = [...CHAVES_DE_COOKIES_DA_META];
+
+  it("CONTROLE: a constante não está vazia e é o par que a SQL conhece", () => {
+    expect(esperado).toEqual(["fbc", "fbp"]);
+  });
+
+  it.each([
+    [
+      "o corpo do expurgo",
+      `select prosrc from pg_proc where oid = 'public.fn_expurgar_identidade_do_clique_vencida(int,int)'::regprocedure;`,
+    ],
+    [
+      "o corpo da função dos gatilhos",
+      `select prosrc from pg_proc where oid = 'public.fn_lgpd_limpar_identidade_do_clique()'::regprocedure;`,
+    ],
+    [
+      "o índice parcial",
+      `select indexdef from pg_indexes where indexname = 'meta_ads_click_refs_identidade_idx';`,
+    ],
+  ])("%s usa exatamente as chaves de CHAVES_DE_COOKIES_DA_META", (_nome, consulta) => {
+    const literais = literaisDeArray(sql(consulta));
+    expect(
+      literais.length,
+      "nenhum array[...] de cookies encontrado: o instrumento está cego",
+    ).toBeGreaterThan(0);
+    for (const chaves of literais) expect(chaves).toEqual(esperado);
+  });
+
+  it("a migration (índice, expurgo, gatilhos e backfill) usa o mesmo literal em todo lugar", () => {
+    const literais = literaisDeArray(readFileSync(MIGRATION, "utf8"));
+    // índice + WHERE do expurgo + WHERE do gatilho + backfill
+    expect(literais.length).toBe(4);
+    for (const chaves of literais) expect(chaves).toEqual(esperado);
+  });
+});
+
+describe("anonimização do contato: a identidade sai de TODOS os cliques dele, por qualquer porta", () => {
+  /**
+   * O titular tem três cliques (casado, só reservado, só com navegador); ao lado
+   * dele, o que NÃO pode ser tocado: o vizinho da mesma organização, o contato
+   * de outra organização, o clique sem dono e — a linha que só o filtro de
+   * organização separa — um clique de OUTRA organização com o mesmo `contact_id`.
+   */
+  const cenario = `${titular}
+    insert into public.contacts(id, organization_id, display_name)
+      values ('${VIZINHO}', '${GOV_ORG}', 'Vizinho sintetico');
+    ${outraOrganizacao}
+    ${inserir({ n: 1, idade: "2 days" })}
+    ${inserir({ n: 2, idade: "1 day", ip: IPV6, casado: false })}
+    ${inserir({ n: 3, idade: "10 days", ip: null, cookies: false })}
+    ${inserir({ n: 4, idade: "2 days", contato: VIZINHO })}
+    ${inserir({ n: 5, idade: "2 days", org: OUTRA_ORG, contato: CONTATO_DA_OUTRA_ORG })}
+    ${inserir({ n: 6, idade: "2 days", contato: null })}
+    ${inserir({ n: 7, idade: "2 days", org: OUTRA_ORG })}`;
+  const retratos = (momento: string) =>
+    [1, 2, 3, 4, 5, 6, 7].map((n) => retrato(`${momento}${n}`, n)).join("\n");
+
+  /** O que cada clique deve ser ANTES de qualquer coisa — o controle positivo do cenário. */
+  const ANTES: ReadonlyArray<readonly [number, Estado]> = [
+    [1, {}],
+    [2, { ip: IPV6, casado: false }],
+    [3, { ip: null, cookies: false }],
+    [4, { contato: VIZINHO }],
+    [5, { contato: CONTATO_DA_OUTRA_ORG }],
+    [6, { contato: null }],
+    [7, {}],
+  ];
+
+  function conferirAntes(out: string): void {
+    for (const [n, estado] of ANTES) {
+      expect(valor(out, `antes${n}`), `o clique ${n} nasceu diferente do cenário`).toBe(
+        intacto(n, estado),
+      );
+    }
+  }
+
+  function conferirDepois(out: string): void {
+    // quem é do titular nesta organização perde a identidade, casado ou não
+    expect(valor(out, "depois1")).toBe(redigido(1));
+    expect(valor(out, "depois2")).toBe(redigido(2, { casado: false }));
+    expect(valor(out, "depois3")).toBe(redigido(3));
+    // quem NÃO é fica exatamente como estava
+    expect(valor(out, "depois4"), "o clique do vizinho foi tocado").toBe(
+      intacto(4, { contato: VIZINHO }),
+    );
+    expect(valor(out, "depois5"), "o clique do contato de outra organização foi tocado").toBe(
+      intacto(5, { contato: CONTATO_DA_OUTRA_ORG }),
+    );
+    expect(valor(out, "depois6"), "o clique sem dono foi tocado").toBe(
+      intacto(6, { contato: null }),
+    );
+    expect(
+      valor(out, "depois7"),
+      "o clique de OUTRA organização com o mesmo contact_id foi tocado: falta o filtro de organização",
+    ).toBe(intacto(7));
+  }
+
+  it("os dois gatilhos estão instalados, ativos e no momento certo", () => {
+    const out = sql(`select t.tgname || '=' || t.tgenabled || ':' || pg_get_triggerdef(t.oid)
+        from pg_trigger t
+       where t.tgrelid = 'public.contacts'::regclass and not t.tgisinternal
+         and t.tgname in ('trg_contacts_anonimizado_limpa_identidade_do_clique',
+                          'trg_contacts_excluido_limpa_identidade_do_clique')
+       order by t.tgname;`);
+    expect(out, "falta um dos dois gatilhos, ou está desligado").toContain(
+      "trg_contacts_anonimizado_limpa_identidade_do_clique=O:",
+    );
+    expect(out).toContain("trg_contacts_excluido_limpa_identidade_do_clique=O:");
+    expect(out).toMatch(/AFTER UPDATE OF is_anonymized ON public\.contacts FOR EACH ROW WHEN/);
+    // ANTES do delete: depois dele a FK já soltou o vínculo e o clique não sabe de quem é
+    expect(out).toMatch(/BEFORE DELETE ON public\.contacts FOR EACH ROW EXECUTE FUNCTION/);
+  });
+
+  it("a função dos gatilhos é security definer, com search_path vazio, e fechada para quem não é servidor", () => {
+    const out =
+      sql(`select p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), '')
+        from pg_proc p where p.oid = 'public.fn_lgpd_limpar_identidade_do_clique()'::regprocedure;`);
+    expect(out, "definer + search_path vazio").toMatch(/^true\|search_path=(""|'')?$/);
+  });
+
+  /**
+   * Cada porta por onde o contato vira `is_anonymized`. O `linhas` mede o que a
+   * virada alcançou (1 = tocou a ficha, 0 = a RLS filtrou e o teste estaria
+   * vazio); nas portas por função, é 1 quando o retorno diz `already_anonymized =
+   * false`, e a contagem da ficha anonimizada confere em seguida.
+   */
+  const PORTAS: ReadonlyArray<{ nome: string; virar: string }> = [
+    {
+      nome: "UPDATE direto, como superusuário (o helper sql)",
+      virar: `with u as (${ANONIMIZAR_CONTATO} returning 1) select 'linhas=' || count(*) from u;`,
+    },
+    {
+      nome: "UPDATE direto, sob service_role",
+      virar: comoServico(
+        `with u as (${ANONIMIZAR_CONTATO} returning 1) select 'linhas=' || count(*) from u;`,
+      ),
+    },
+    {
+      nome: "RPC do pedido formal (fn_lgpd_cascade_redact_contact), sob service_role",
+      virar: comoServico(
+        `select 'linhas=' || case (public.fn_lgpd_cascade_redact_contact('${GOV_ORG}', '${CONTATO}', null) ->> 'already_anonymized')
+           when 'false' then 1 else 0 end;`,
+      ),
+    },
+    {
+      nome: "RPC do botão da ficha (fn_lgpd_anonymize_contact), sob authenticated (admin, aal2)",
+      virar: comoMembro(
+        GOV_ADMIN,
+        `select 'linhas=' || case (public.fn_lgpd_anonymize_contact('${GOV_ORG}', '${CONTATO}') ->> 'already_anonymized')
+           when 'false' then 1 else 0 end;`,
+      ),
+    },
+  ];
+
+  it.each(PORTAS)("$nome: limpa IP, navegador, fbc e fbp do titular e só dele", ({ virar }) => {
+    const out = sql(`begin; ${cenario}
+      ${retratos("antes")}
+      ${virar}
+      select 'anonimizado=' || count(*) from public.contacts where id = '${CONTATO}' and is_anonymized;
+      ${retratos("depois")}
+      rollback;`);
+    conferirAntes(out);
+    // a flag virou de verdade, por UMA linha: sem isto o teste seria vazio
+    expect(valor(out, "linhas")).toBe("1");
+    expect(valor(out, "anonimizado")).toBe("1");
+    conferirDepois(out);
+  });
+
+  it("sob authenticated o UPDATE direto da flag é recusado pelo servidor — por isso a porta do botão é a RPC", () => {
+    const erro = erroDe(`begin; ${cenario}
+      ${comoMembro(GOV_ADMIN, `${ANONIMIZAR_CONTATO};`)}
+      rollback;`);
+    // a RLS deixou a linha passar (as claims valem) e o guarda do servidor a barrou: não é um 0 linhas mudo
+    expect(erro, "o UPDATE direto da flag como authenticated passou").not.toBeNull();
+    expect(erro).toContain("contacts_fusao_e_anonimizacao_so_pelo_servidor");
+  });
+
+  it("editar o contato, ou repetir a flag que já virou, não toca na identidade do clique", () => {
+    const out = sql(`begin; ${cenario}
+      update public.contacts set display_name = 'Outro nome sintetico' where id = '${CONTATO}';
+      ${retratos("editado")}
+      ${ANONIMIZAR_CONTATO};
+      ${inserir({ n: 8, idade: "1 day" })}
+      ${ANONIMIZAR_CONTATO};
+      ${retrato("repetido8", 8)}
+      rollback;`);
+    for (const [n, estado] of ANTES) {
+      expect(valor(out, `editado${n}`), `o clique ${n} mudou sem o contato ser anonimizado`).toBe(
+        intacto(n, estado),
+      );
+    }
+    // o gatilho é da TRANSIÇÃO false → true: um clique gravado depois da virada só sai pelo backfill ou pelo prazo
+    expect(valor(out, "repetido8")).toBe(intacto(8));
+  });
+
+  it("query_raw escalar no clique do titular não derruba a anonimização: o IP sai e o escalar fica", () => {
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "2 days", navegador: null, queryRaw: ESCALAR })}
+      ${inserir({ n: 2, idade: "2 days", ip: null, navegador: null, queryRaw: ESCALAR })}
+      ${inserir({ n: 3, idade: "2 days" })}
+      ${ANONIMIZAR_CONTATO};
+      ${bruto("depois1", 1)}
+      ${bruto("depois2", 2)}
+      ${retrato("depois3", 3)}
+      rollback;`);
+    expect(valor(out, "depois1")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "depois2")).toBe(`${NULO}|"fbc"`);
+    // o escalar não abortou a linha do lado: o clique normal do mesmo contato também saiu
+    expect(valor(out, "depois3")).toBe(redigido(3));
+  });
+});
+
+describe("exclusão do contato: a identidade sai ANTES de a FK soltar o vínculo", () => {
+  const titularEVizinhos = `${titular}
+    insert into public.contacts(id, organization_id, display_name)
+      values ('${VIZINHO}', '${GOV_ORG}', 'Vizinho sintetico');
+    ${outraOrganizacao}
+    ${inserir({ n: 1, idade: "2 days" })}
+    ${inserir({ n: 2, idade: "1 day", ip: IPV6, casado: false })}
+    ${inserir({ n: 3, idade: "10 days", ip: null, cookies: false })}
+    ${inserir({ n: 4, idade: "2 days", contato: VIZINHO })}
+    ${inserir({ n: 5, idade: "2 days", org: OUTRA_ORG, contato: CONTATO_DA_OUTRA_ORG })}
+    ${inserir({ n: 6, idade: "2 days", contato: null })}
+    ${inserir({ n: 7, idade: "2 days", org: OUTRA_ORG })}`;
+  const retratos = (momento: string) =>
+    [1, 2, 3, 4, 5, 6, 7].map((n) => retrato(`${momento}${n}`, n)).join("\n");
+  const EXCLUIR = `select 'apagou=' || public.fn_apagar_contato_com_historico('${CONTATO}', '${GOV_ORG}');`;
+
+  /**
+   * Depois da exclusão a FK (`on delete set null`) soltou o `contact_id` de TODO
+   * clique que apontava para a ficha, inclusive o de outra organização — a FK não
+   * conhece organização. O que separa os dois é a IDENTIDADE: a do titular sai, a
+   * do clique de outra organização fica.
+   */
+  function conferirDepois(out: string): void {
+    expect(valor(out, "apagou")).toBe("true");
+    expect(valor(out, "ficha"), "o gatilho de exclusão devolveu null e CANCELOU o delete").toBe(
+      "0",
+    );
+    expect(valor(out, "depois1")).toBe(redigido(1, { contato: null }));
+    expect(valor(out, "depois2")).toBe(redigido(2, { casado: false, contato: null }));
+    expect(valor(out, "depois3")).toBe(redigido(3, { contato: null }));
+    expect(valor(out, "depois4"), "o clique do vizinho foi tocado").toBe(
+      intacto(4, { contato: VIZINHO }),
+    );
+    expect(valor(out, "depois5"), "o clique do contato de outra organização foi tocado").toBe(
+      intacto(5, { contato: CONTATO_DA_OUTRA_ORG }),
+    );
+    expect(valor(out, "depois6"), "o clique sem dono foi tocado").toBe(
+      intacto(6, { contato: null }),
+    );
+    expect(
+      valor(out, "depois7"),
+      "o clique de OUTRA organização com o mesmo contact_id foi tocado: falta o filtro de organização",
+    ).toBe(intacto(7, { contato: null }));
+  }
+
+  it("excluir sob authenticated (agente da organização): a exclusão não dá 42501 e o clique fica sem identidade", () => {
+    const out = sql(`begin; ${titularEVizinhos}
+      ${retratos("antes")}
+      ${comoMembro(GOV_AGENT_A, EXCLUIR)}
+      select 'ficha=' || count(*) from public.contacts where id = '${CONTATO}';
+      ${retratos("depois")}
+      rollback;`);
+    // o clique do titular existia, com a identidade, antes da exclusão
+    expect(valor(out, "antes1")).toBe(intacto(1));
+    expect(valor(out, "antes2")).toBe(intacto(2, { ip: IPV6, casado: false }));
+    conferirDepois(out);
+  });
+
+  it("excluir sob service_role: mesma coisa", () => {
+    const out = sql(`begin; ${titularEVizinhos}
+      ${retratos("antes")}
+      ${comoServico(EXCLUIR)}
+      select 'ficha=' || count(*) from public.contacts where id = '${CONTATO}';
+      ${retratos("depois")}
+      rollback;`);
+    expect(valor(out, "antes1")).toBe(intacto(1));
+    conferirDepois(out);
+  });
+
+  it("a função dos gatilhos é a mesma da anonimização e devolve a linha antiga: o delete segue", () => {
+    const corpo = sql(`select prosrc from pg_proc
+       where oid = 'public.fn_lgpd_limpar_identidade_do_clique()'::regprocedure;`);
+    expect(corpo).toMatch(/if tg_op = 'DELETE' then\s+return old;/i);
+  });
+
+  it("a soltura da reserva por horário (contact_id = null) NÃO limpa nada", () => {
+    // é o que `lib/leads/origem-por-horario.ts` faz quando a origem não foi gravada: o clique
+    // volta a ser órfão legítimo e a identidade dele fica, porque o gatilho é de contacts
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "2 days", casado: false })}
+      ${retrato("antes", 1)}
+      update public.meta_ads_click_refs set contact_id = null
+       where organization_id = '${GOV_ORG}' and id = '${CLIQUE(1)}'
+         and contact_id = '${CONTATO}' and matched_at is null;
+      ${retrato("depois", 1)}
+      rollback;`);
+    expect(valor(out, "antes")).toBe(intacto(1, { casado: false }));
+    expect(valor(out, "depois")).toBe(intacto(1, { casado: false, contato: null }));
+  });
+
+  it("query_raw escalar no clique do titular não impede a exclusão: o IP sai e o escalar fica", () => {
+    const out = sql(`begin; ${titular}
+      ${inserir({ n: 1, idade: "2 days", navegador: null, queryRaw: ESCALAR })}
+      ${inserir({ n: 2, idade: "2 days", ip: null, navegador: null, queryRaw: ESCALAR })}
+      ${inserir({ n: 3, idade: "2 days" })}
+      ${comoMembro(GOV_AGENT_A, EXCLUIR)}
+      select 'ficha=' || count(*) from public.contacts where id = '${CONTATO}';
+      ${bruto("depois1", 1)}
+      ${bruto("depois2", 2)}
+      ${retrato("depois3", 3)}
+      rollback;`);
+    expect(valor(out, "apagou")).toBe("true");
+    expect(valor(out, "ficha")).toBe("0");
+    expect(valor(out, "depois1")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "depois2")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "depois3")).toBe(redigido(3, { contato: null }));
+  });
+});
+
+describe("o resíduo: reaplicar o apêndice cura o clique que pertence a contato já anonimizado", () => {
+  /** O backfill é o último comando da migration: o único `update ... r` depois das funções. */
+  function backfillDaMigration(): string {
+    const texto = readFileSync(MIGRATION, "utf8").replace(/\r\n/g, "\n");
+    const inicio = texto.lastIndexOf("update public.meta_ads_click_refs r");
+    expect(inicio, "o backfill não está mais no fim da migration").toBeGreaterThan(-1);
+    const comando = texto.slice(inicio);
+    expect(comando).toContain("from public.contacts c");
+    return comando;
+  }
+
+  /** O titular JÁ anonimizado, e o clique gravado para a ficha DEPOIS da virada. */
+  const residuo = `${titular}
+    insert into public.contacts(id, organization_id, display_name)
+      values ('${VIZINHO}', '${GOV_ORG}', 'Vizinho sintetico');
+    ${ANONIMIZAR_CONTATO};
+    ${inserir({ n: 1, idade: "1 day" })}
+    ${inserir({ n: 2, idade: "1 day", navegador: null, queryRaw: ESCALAR })}
+    ${inserir({ n: 3, idade: "1 day", ip: null, navegador: null, queryRaw: ESCALAR })}
+    ${inserir({ n: 4, idade: "1 day", contato: VIZINHO })}
+    ${inserir({ n: 5, idade: "1 day", contato: null })}`;
+
+  it("limpa o resíduo, deixa o escalar e o vizinho como estão, e repetir não muda nada", () => {
+    const backfill = backfillDaMigration();
+    const out = sql(`begin; ${residuo}
+      ${retrato("antes1", 1)}
+      ${bruto("antes2", 2)}
+      ${bruto("antes3", 3)}
+      ${backfill}
+      ${retrato("depois1", 1)}
+      ${bruto("depois2", 2)}
+      ${bruto("depois3", 3)}
+      ${retrato("depois4", 4)}
+      ${retrato("depois5", 5)}
+      ${backfill}
+      ${retrato("repetido1", 1)}
+      rollback;`);
+    // o gatilho NÃO limpou: a virada tinha acontecido antes de o clique existir
+    expect(valor(out, "antes1")).toBe(intacto(1));
+    expect(valor(out, "antes2")).toBe(`${IPV4}|"fbc"`);
+    expect(valor(out, "antes3")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "depois1")).toBe(redigido(1));
+    expect(valor(out, "depois2")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "depois3")).toBe(`${NULO}|"fbc"`);
+    expect(valor(out, "depois4"), "o clique de contato NÃO anonimizado foi tocado").toBe(
+      intacto(4, { contato: VIZINHO }),
+    );
+    expect(valor(out, "depois5"), "o clique sem dono foi tocado").toBe(
+      intacto(5, { contato: null }),
+    );
+    expect(valor(out, "repetido1")).toBe(redigido(1));
+  });
+
+  it("não cruza organizações: o clique de outra organização com o mesmo contact_id fica", () => {
+    const backfill = backfillDaMigration();
+    const out = sql(`begin; ${residuo} ${outraOrganizacao}
+      ${inserir({ n: 6, idade: "1 day", org: OUTRA_ORG })}
+      ${backfill}
+      ${retrato("depois6", 6)}
+      rollback;`);
+    expect(valor(out, "depois6")).toBe(intacto(6));
+  });
+});
+
+describe("quem pode chamar: só o servidor", () => {
+  const FUNCOES = [
+    "public.fn_expurgar_identidade_do_clique_vencida(int,int)",
+    "public.fn_lgpd_limpar_identidade_do_clique()",
+  ];
+
+  it.each(FUNCOES)(
+    "%s: anon e authenticated não executam, por nenhuma das duas origens",
+    (funcao) => {
+      const out = sql(`select 'anon=' || has_function_privilege('anon', '${funcao}', 'execute')
+        || ',authenticated=' || has_function_privilege('authenticated', '${funcao}', 'execute');`);
+      expect(out).toBe("anon=false,authenticated=false");
+    },
+  );
+
+  function erroSob(papel: string): string | null {
+    return erroDe(`begin; set local role ${papel}; select ${EXPURGAR}(); rollback;`);
+  }
+
+  it("o service_role chama o expurgo — controle positivo da sonda", () => {
+    expect(erroSob("service_role")).toBeNull();
+  });
+
+  it.each(["anon", "authenticated"])("%s é barrado ao chamar o expurgo", (papel) => {
+    const erro = erroSob(papel);
+    expect(erro, `\`${papel}\` chamou o expurgo SEM erro`).not.toBeNull();
+    expect(erro).toContain("permission denied");
+  });
+});
