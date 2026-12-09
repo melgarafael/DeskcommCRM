@@ -116,7 +116,7 @@ export function EscolhaDosDadosDaEtapa({
         </p>
       )}
 
-      <div className="mt-3 grid grid-cols-[1fr_4rem_4rem] items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-3 hidden grid-cols-[1fr_4rem_4rem] items-center gap-2 text-xs text-muted-foreground sm:grid">
         <span />
         <span className="text-center">{t("Enviar")}</span>
         <span className="text-center">{t("Exigir")}</span>
@@ -132,48 +132,56 @@ export function EscolhaDosDadosDaEtapa({
           return (
             <li
               key={opcao.valor}
-              className="grid grid-cols-[1fr_4rem_4rem] items-center gap-2 rounded-sm px-1 py-1 odd:bg-muted/40"
+              className="grid grid-cols-2 items-center gap-x-2 gap-y-1 rounded-sm px-1 py-1 odd:bg-muted/40 sm:grid-cols-[1fr_4rem_4rem] sm:gap-y-2"
               data-testid={`dado-${idBase}-${opcao.valor}`}
             >
               <label
                 htmlFor={`enviar-${idBase}-${opcao.valor}`}
-                className="truncate text-sm"
+                className="col-span-2 text-sm break-words sm:col-span-1 sm:truncate"
                 title={rotulo}
               >
                 {rotulo}
               </label>
-              <input
-                id={`enviar-${idBase}-${opcao.valor}`}
-                type="checkbox"
-                className="mx-auto size-4"
-                checked={envia}
-                aria-label={`${t("Enviar")}: ${rotulo}`}
-                data-testid={`enviar-${idBase}-${opcao.valor}`}
-                onChange={(evento) =>
-                  onChange(alternarEnviado(escolha, opcao.valor, evento.target.checked))
-                }
-              />
-              <input
-                id={`exigir-${idBase}-${opcao.valor}`}
-                type="checkbox"
-                className="mx-auto size-4"
-                checked={exige}
-                disabled={!envia || semFonte}
-                aria-label={`${t("Exigir")}: ${rotulo}`}
-                data-testid={`exigir-${idBase}-${opcao.valor}`}
-                title={
-                  semFonte
-                    ? t(
-                        "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.",
-                      )
-                    : envia
-                      ? undefined
-                      : t("Marque Enviar para poder exigir este dado.")
-                }
-                onChange={(evento) =>
-                  onChange(alternarExigido(escolha, opcao.valor, evento.target.checked))
-                }
-              />
+              {/* Abaixo de sm cada caixa traz o próprio rótulo; de sm em diante o label
+                  vira `contents` e a caixa volta a ser célula da grade. */}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground sm:contents">
+                <input
+                  id={`enviar-${idBase}-${opcao.valor}`}
+                  type="checkbox"
+                  className="size-4 shrink-0 sm:mx-auto"
+                  checked={envia}
+                  aria-label={`${t("Enviar")}: ${rotulo}`}
+                  data-testid={`enviar-${idBase}-${opcao.valor}`}
+                  onChange={(evento) =>
+                    onChange(alternarEnviado(escolha, opcao.valor, evento.target.checked))
+                  }
+                />
+                <span className="sm:hidden">{t("Enviar")}</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground sm:contents">
+                <input
+                  id={`exigir-${idBase}-${opcao.valor}`}
+                  type="checkbox"
+                  className="size-4 shrink-0 sm:mx-auto"
+                  checked={exige}
+                  disabled={!envia || semFonte}
+                  aria-label={`${t("Exigir")}: ${rotulo}`}
+                  data-testid={`exigir-${idBase}-${opcao.valor}`}
+                  title={
+                    semFonte
+                      ? t(
+                          "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.",
+                        )
+                      : envia
+                        ? undefined
+                        : t("Marque Enviar para poder exigir este dado.")
+                  }
+                  onChange={(evento) =>
+                    onChange(alternarExigido(escolha, opcao.valor, evento.target.checked))
+                  }
+                />
+                <span className="sm:hidden">{t("Exigir")}</span>
+              </label>
             </li>
           );
         })}
