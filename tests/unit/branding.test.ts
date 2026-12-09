@@ -941,6 +941,17 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint da API da Serper que busca os lugares do Google Maps (`lib/prospecting/provedor-serper.ts`), só para a organização que escolheu `serper` em `settings.prospecting.provider`. É o destino do request, com a chave da PRÓPRIA organização — trocar pelo domínio do revendedor quebraria a chamada.",
   },
+  // ── prospecção: o mapa com raio da busca (`app/app/prospecting/_mapa-da-busca.tsx`) ──
+  "nominatim.openstreetmap.org": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "geocodificação do OpenStreetMap que o NAVEGADOR consulta no mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`): o ponto clicado vira nome de bairro e o botão \"Achar a cidade no mapa\" vira ponto. Só quando a pessoa abre o mapa e clica; o servidor não chama.",
+  },
+  "tile.openstreetmap.org": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "servidor de blocos do OpenStreetMap que o NAVEGADOR baixa para desenhar o mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`). Só quando a pessoa liga a busca por raio; o servidor não chama.",
+  },
   // ── identificador de fio: NÃO é destino de chamada nem texto de tela ──────
   "s.whatsapp.net": {
     categoria: "PROTOCOLO",
