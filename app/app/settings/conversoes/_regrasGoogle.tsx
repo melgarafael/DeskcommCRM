@@ -19,6 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  erroDaEscolha,
+  escolhaInicial,
+  paraPayload,
+  type EscolhaDosIdentificadores,
+} from "@/lib/conversoes/escolha-dos-identificadores";
+import {
   CANAIS_DE_ENTRADA,
   CATEGORIAS_DE_CONVERSAO,
   type CanalDeEntrada,
@@ -30,6 +36,7 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import type { AvisoDeConta } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
+import { EscolhaDosDadosDaEtapa, mensagemDaEscolha } from "./_identificadoresDaEtapa";
 
 export interface EtapaAberta {
   id: string;
@@ -52,6 +59,12 @@ interface Rascunho {
   category: CategoriaDeConversao;
   includedInConversions: boolean;
   channel: CanalDeEntrada;
+  /**
+   * Quais dados do contato esta regra manda (#5391) e qual é o mínimo para a
+   * conversão sair. É por REGRA, não por etapa: a mesma etapa pode apontar
+   * para duas contas, com públicos e exigências diferentes.
+   */
+  escolha: EscolhaDosIdentificadores;
 }
 
 const ERRO_EM_PORTUGUES: Record<string, string> = {
@@ -91,6 +104,7 @@ function novoRascunho(
     category: "DEFAULT",
     includedInConversions: true,
     channel: "todos",
+    escolha: escolhaInicial("google", null),
   };
 }
 
@@ -177,6 +191,7 @@ export function RegrasDeConversaoGoogle({
         destino: r.googleCustomerId ? "especifica" : "padrao",
         googleCustomerId: r.googleCustomerId ?? "",
         googleLoginCustomerId: r.googleLoginCustomerId ?? "",
+        escolha: escolhaInicial("google", r),
       });
       if (daEtapa.length === 0) return [novoRascunho(e.id, `padrao-${e.id}`)];
       return [
@@ -246,6 +261,15 @@ export function RegrasDeConversaoGoogle({
       toast.error(t("Informe os 10 dígitos da conta de destino e, se houver, do MCC."));
       return;
     }
+    // A escolha inválida não vira payload: exigir o que a regra não envia é a
+    // regra impossível (o evento nunca sai), e a action a recusaria depois.
+    for (const r of paraSalvar) {
+      const motivo = erroDaEscolha("google", r.escolha);
+      if (motivo) {
+        toast.error(mensagemDaEscolha(motivo, idioma));
+        return;
+      }
+    }
     startTransition(async () => {
       const resultado = await salvarRegrasDeConversaoGoogle(
         paraSalvar.map((r) => {
@@ -260,6 +284,7 @@ export function RegrasDeConversaoGoogle({
             category: r.category,
             included_in_conversions: r.includedInConversions,
             channel: r.channel,
+            ...paraPayload("google", r.escolha),
           };
         }),
       );
@@ -327,6 +352,8 @@ export function RegrasDeConversaoGoogle({
               .filter((r) => r.stageId === e.id)
               .map((r, indice) => {
                 const idDom = indice === 0 ? e.id : `${e.id}-${r.chave}`;
+                const motivo = erroDaEscolha("google", r.escolha);
+                const erroDosDados = motivo ? mensagemDaEscolha(motivo, idioma) : null;
                 const customerId = r.destino === "especifica" ? r.googleCustomerId : contaPadraoId;
                 const mcc = r.destino === "especifica" ? r.googleLoginCustomerId : contaPadraoMcc;
                 const nomeDaConta = contasSugeridas.find((c) => c.customerId === customerId)?.label;
@@ -554,6 +581,26 @@ export function RegrasDeConversaoGoogle({
                           </Label>
                         </div>
                       </div>
+                    )}
+
+                    {/* #5391: o que esta regra manda do contato. Só o que o
+                        envio do Google sabe montar — telefone e e-mail. */}
+                    <EscolhaDosDadosDaEtapa
+                      plataforma="google"
+                      escolha={r.escolha}
+                      onChange={(escolha) => mudar(r.chave, { escolha })}
+                      idioma={idioma}
+                      idBase={`google-${r.chave}`}
+                      pausada={!r.enabled}
+                    />
+                    {erroDosDados && (
+                      <p
+                        role="alert"
+                        data-testid={`aviso-dados-google-${r.chave}`}
+                        className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
+                      >
+                        {erroDosDados}
+                      </p>
                     )}
                   </div>
                 );
