@@ -51,7 +51,7 @@ export async function GET(_req: NextRequest) {
   };
   const paRows: PlatformAdminRow[] = [];
   const tamanho = 1000;
-  for (let inicio = 0; ; inicio += tamanho) {
+  for (let inicio = 0; ;) {
     const { data, error } = await admin
       .from("platform_admins")
       .select(
@@ -65,7 +65,8 @@ export async function GET(_req: NextRequest) {
     }
     const lote = (data ?? []) as PlatformAdminRow[];
     paRows.push(...lote);
-    if (lote.length < tamanho) break;
+    if (lote.length === 0) break;
+    inicio += lote.length;
   }
 
   if (paRows.length === 0) {

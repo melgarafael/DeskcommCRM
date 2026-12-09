@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
 
   const uoRows: UoRow[] = [];
   const tamanhoDaFatia = 1000;
-  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+  for (let inicio = 0; ;) {
     let query = admin
       .from("user_organizations")
       .select(
@@ -114,7 +114,8 @@ export async function GET(req: NextRequest) {
       return fail("internal_error", "Query failed", 500, { requestId, details: error.message });
     const fatia = (data ?? []) as unknown as UoRow[];
     uoRows.push(...fatia);
-    if (fatia.length < tamanhoDaFatia) break;
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
   }
 
   if (!uoRows || uoRows.length === 0) {

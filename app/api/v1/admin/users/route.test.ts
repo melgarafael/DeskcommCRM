@@ -84,17 +84,21 @@ function makeAdminStub(cfg: Cfg) {
       : { data: { user: null }, error: { message: "not found", status: 404 } };
   });
 
+  let inicio = 0;
+  let fim = 0;
   const builder = {
     select: () => builder,
     order: () => builder,
     // A rota lê em fatias de 1000 (`range`); as linhas do dublê cabem numa só.
-    range: () => builder,
+    range: (de: number, ate: number) => {
+      inicio = de;
+      fim = ate;
+      return builder;
+    },
     eq: () => builder,
-    then(
-      resolve: (v: { data: unknown[] | null; error: unknown }) => unknown,
-    ) {
+    then(resolve: (v: { data: unknown[] | null; error: unknown }) => unknown) {
       return Promise.resolve({
-        data: cfg.uoError ? null : (cfg.uoRows ?? []),
+        data: cfg.uoError ? null : (cfg.uoRows ?? []).slice(inicio, fim + 1),
         error: cfg.uoError ?? null,
       }).then(resolve);
     },
@@ -176,10 +180,7 @@ describe("GET /api/v1/admin/users — ordem por papel", () => {
 describe("GET /api/v1/admin/users — custo no GoTrue", () => {
   it("300 vínculos não viram 300 requests ao Auth", async () => {
     const users = Array.from({ length: 300 }, (_, i) =>
-      authUser(
-        `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, "0")}`,
-        i,
-      ),
+      authUser(`aaaaaaaa-0000-4000-8000-${String(i).padStart(12, "0")}`, i),
     );
     const { stub, listUsers, getUserById } = makeAdminStub({
       uoRows: users.map((u) => uoRow(u.id)),
@@ -229,10 +230,7 @@ describe("GET /api/v1/admin/users — teto de páginas da varredura", () => {
   /** Diretório com MAX_PAGES páginas CHEIAS; `alvo`, se dado, vai na última. */
   function diretorioNoTeto(alvo?: AuthUserStub): AuthUserStub[][] {
     return Array.from({ length: MAX_PAGES }, (_, i) => {
-      const enchimento = authUser(
-        `bbbbbbbb-0000-4000-8000-${String(i).padStart(12, "0")}`,
-        i,
-      );
+      const enchimento = authUser(`bbbbbbbb-0000-4000-8000-${String(i).padStart(12, "0")}`, i);
       return i === MAX_PAGES - 1 && alvo ? [enchimento, alvo] : [enchimento];
     });
   }

@@ -154,7 +154,7 @@ export async function GET(req: NextRequest) {
   let idsPorSeveridade: string[] | null = null;
   if (paginaRespondida !== undefined && order_by === "severity") {
     const chaves: ChaveDeSeveridade[] = [];
-    for (let de = 0; ; de += FATIA_DO_POSTGREST) {
+    for (let de = 0; ;) {
       const { data: lote, error } = await aplicarFiltros(
         admin.from("incidents").select("id, severity"),
       )
@@ -164,7 +164,8 @@ export async function GET(req: NextRequest) {
       if (error) return fail("internal_error", "Failed to fetch incidents", 500, { requestId });
       const linhas = (lote ?? []) as ChaveDeSeveridade[];
       chaves.push(...linhas);
-      if (linhas.length < FATIA_DO_POSTGREST) break;
+      if (linhas.length === 0) break;
+      de += linhas.length;
     }
     // Mesmo default das outras colunas: sem `order_dir`, descendente — aqui,
     // crítico primeiro.

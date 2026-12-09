@@ -27,7 +27,7 @@ describe("GET admin/users modo página", () => {
       created_at: "2026-01-01T00:00:00Z",
     }));
     const range = vi.fn(async (a: number, b: number) => ({
-      data: rows.slice(a, b + 1),
+      data: rows.slice(a, Math.min(b + 1, a + 300)),
       error: null,
     }));
     const query = { order: vi.fn(), eq: vi.fn(), range };
@@ -59,6 +59,6 @@ describe("GET admin/users modo página", () => {
     expect(body.meta).toMatchObject({ total: 1001, total_pages: 51, page: 51 });
     expect(body.data).toHaveLength(1);
     expect(body.data[0]?.email).toBe("pessoa-1000@example.test");
-    expect(range).toHaveBeenCalledTimes(2);
+    expect(range).toHaveBeenCalledTimes(5);
   });
 });

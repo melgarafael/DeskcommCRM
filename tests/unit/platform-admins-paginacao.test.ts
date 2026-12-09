@@ -25,7 +25,7 @@ describe("lista de administradores da plataforma", () => {
       revoke_reason: null,
     }));
     const range = vi.fn(async (a: number, b: number) => ({
-      data: rows.slice(a, b + 1),
+      data: rows.slice(a, Math.min(b + 1, a + 300)),
       error: null,
     }));
     const query = { order: vi.fn(), range };
@@ -43,6 +43,6 @@ describe("lista de administradores da plataforma", () => {
     expect(response.status).toBe(200);
     expect(body.data).toHaveLength(1001);
     expect(body.data[1000]?.user_id).toBe("id-1000");
-    expect(range).toHaveBeenCalledTimes(2);
+    expect(range).toHaveBeenCalledTimes(5);
   });
 });

@@ -70,9 +70,9 @@ function makeAdminStub(cfg: Cfg) {
   const builder = {
     select: () => builder,
     order: () => builder,
-    range: () =>
+    range: (inicio: number, fim: number) =>
       Promise.resolve({
-        data: cfg.rowsError ? null : (cfg.rows ?? []),
+        data: cfg.rowsError ? null : (cfg.rows ?? []).slice(inicio, fim + 1),
         error: cfg.rowsError ?? null,
       }),
   };
