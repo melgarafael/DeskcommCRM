@@ -132,7 +132,8 @@ export function MapaDaBusca({
           ZOOM_INICIAL,
         );
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          attribution: "&copy; OpenStreetMap",
+          // A política de uso dos blocos pede a atribuição com link para a página de direitos.
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
           referrerPolicy: "strict-origin-when-cross-origin",
           maxZoom: 19,
         }).addTo(mapa);

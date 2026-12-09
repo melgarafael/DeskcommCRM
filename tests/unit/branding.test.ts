@@ -947,6 +947,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "geocodificação do OpenStreetMap que o NAVEGADOR consulta no mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`): o ponto clicado vira nome de bairro e o botão \"Achar a cidade no mapa\" vira ponto. Só quando a pessoa abre o mapa e clica; o servidor não chama.",
   },
+  "www.openstreetmap.org": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "link da atribuição \"© OpenStreetMap\" no canto do mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`), que a política de uso dos blocos exige apontar para a página de direitos. É um link que a pessoa clica; nem o navegador nem o servidor o chamam sozinhos.",
+  },
   "tile.openstreetmap.org": {
     categoria: "FORNECEDOR",
     motivo:
