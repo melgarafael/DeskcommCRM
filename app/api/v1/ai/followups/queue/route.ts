@@ -750,9 +750,13 @@ async function paginaDaFila(p: {
       page: corte.pagina,
       page_size: tamanho,
       total_pages: corte.total_de_paginas,
-      // Alguma fonte passou do teto de leitura: a ordem cobre o recorte lido,
-      // não a fila inteira. O total continua sendo a contagem exata do banco.
-      ...(enrollRes.total > enrollRes.linhas.length || promiseRes.total > promiseRes.linhas.length
+      // Por status ou fluxo, alguma fonte passou do teto de leitura: a ordem
+      // cobre o recorte lido, não a fila inteira. Pelo próximo disparo a ordem
+      // é exata — cada fonte já vem ordenada e o merge só precisa das
+      // página × tamanho primeiras de cada uma —, então ler menos que o total
+      // ali é o normal e não liga o aviso. O total segue a contagem exata.
+      ...(ordem !== "next_fire_at" &&
+      (enrollRes.total > enrollRes.linhas.length || promiseRes.total > promiseRes.linhas.length)
         ? { ordem_parcial: true }
         : {}),
     },
