@@ -62,6 +62,8 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   forbidden_role: "Só um administrador da organização pode mudar estas regras.",
   mfa_required: "Confirme o segundo fator para salvar esta mudança.",
   etapa_invalida: "Uma das etapas não existe mais ou foi fechada. Atualize a página.",
+  sem_autorizacao_de_envio:
+    "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.",
   erro_ao_gravar: "Não consegui gravar agora. Tente de novo em instantes.",
 };
 
@@ -141,11 +143,6 @@ export function RegrasDeConversaoGoogle({
    * espanhol cairia no português.
    */
   function mensagemDoAviso(aviso: AvisoDeConta) {
-    if (!aviso.envio) {
-      return t(
-        "A conta {conta} foi salva, mas não há autorização de envio de conversões conectada. Conectar uma conta para relatórios não autoriza o envio.",
-      ).replace("{conta}", aviso.conta);
-    }
     if (aviso.mcc) {
       return t(
         "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.",

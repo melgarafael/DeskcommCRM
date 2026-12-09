@@ -63,7 +63,7 @@ export type LeituraDaAutorizacao =
  *
  * Sem conexão utilizável devolve `ok` com os dois campos nulos: não é erro de
  * leitura, é a instalação que ainda não autorizou o envio. A tela mostra a
- * lista vazia e a gravação avisa sobre a conta explícita, com o motivo.
+ * lista vazia e a gravação recusa a conta explícita: não há token que a alcance.
  */
 export async function lerAutorizacaoDeConversao(
   admin: SupabaseClient,
@@ -134,8 +134,8 @@ export async function listarContasDeConversao(admin: SupabaseClient, orgId: stri
 /** O aviso em VALORES: a conta não confirmada, a conta de envio e o MCC dela. */
 export interface AvisoDeConta {
   conta: string;
-  /** Conta de envio da conexão. `null` quando não há autorização de envio utilizável. */
-  envio: string | null;
+  /** Conta de envio da conexão. Sem ela não há aviso: a gravação recusa. */
+  envio: string;
   /** MCC da conexão. `null` no acesso direto. */
   mcc: string | null;
 }
@@ -145,6 +145,9 @@ export interface AvisoDeConta {
  * estes campos. Texto pronto do servidor não atravessa `t()` — chave montada
  * em runtime não está em dicionário nenhum e o espanhol cairia no português.
  */
-export function avisoDeConta(conta: string, autorizacao: AutorizacaoDeConversao): AvisoDeConta {
+export function avisoDeConta(
+  conta: string,
+  autorizacao: AutorizacaoDeConversao & { customerId: string },
+): AvisoDeConta {
   return { conta, envio: autorizacao.customerId, mcc: autorizacao.loginCustomerId };
 }

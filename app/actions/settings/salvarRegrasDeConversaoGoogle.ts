@@ -59,6 +59,7 @@ export type SalvarRegrasResult =
         | "forbidden_role"
         | "mfa_required"
         | "etapa_invalida"
+        | "sem_autorizacao_de_envio"
         | "identificador_invalido"
         | "identificador_exigido_invalido"
         | "erro_ao_gravar";
@@ -189,10 +190,13 @@ export async function salvarRegrasDeConversaoGoogle(
   // que a tela usa para montar a lista. A conferência AVISA e não recusa: sem
   // MCC, o token do usuário OAuth também chega às contas de acesso direto
   // dele, e isso só o Google sabe (#5359). O aviso aparece na hora de gravar,
-  // e não no primeiro envio, longe da tela.
+  // e não no primeiro envio, longe da tela. Sem autorização de envio, porém,
+  // não há token nenhum para chegar à conta: aí a gravação recusa.
   const explicitasLigadas = regras.filter((r) => r.enabled && r.google_customer_id !== null);
   let autorizacao: AutorizacaoDeConversao | null = null;
   const avisos: AvisoDeConta[] = [];
+  // O que o aviso disse fica no audit, com o MCC que a REGRA informou.
+  const naoConfirmados: Array<{ customer_id: string; login_customer_id: string | null }> = [];
   if (explicitasLigadas.length > 0) {
     const leitura = await lerAutorizacaoDeConversao(admin, orgId);
     if (!leitura.ok) {
@@ -200,13 +204,19 @@ export async function salvarRegrasDeConversaoGoogle(
     }
     const daConexao = leitura.autorizacao;
     autorizacao = daConexao;
+    const envio = daConexao.customerId;
+    if (!envio) return { ok: false, error: "sem_autorizacao_de_envio" };
     for (const r of explicitasLigadas) {
       const confirmada = contaAlcancadaPelaAutorizacao(daConexao, {
         customerId: r.google_customer_id,
         loginCustomerId: r.google_login_customer_id,
       });
       if (!confirmada && r.google_customer_id) {
-        avisos.push(avisoDeConta(r.google_customer_id, daConexao));
+        avisos.push(avisoDeConta(r.google_customer_id, { ...daConexao, customerId: envio }));
+        naoConfirmados.push({
+          customer_id: r.google_customer_id,
+          login_customer_id: r.google_login_customer_id,
+        });
       }
     }
   }
@@ -345,6 +355,7 @@ export async function salvarRegrasDeConversaoGoogle(
     metadata: {
       ligadas: ligadas.length,
       desligadas: regras.length - ligadas.length + sumidas.length,
+      ...(naoConfirmados.length > 0 ? { destinos_nao_confirmados: naoConfirmados } : {}),
     },
   });
 

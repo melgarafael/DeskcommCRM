@@ -294,12 +294,57 @@ describe("a conta de destino é conferida contra a autorização de ENVIO (#5359
     expect(mocks.upsert).toHaveBeenCalled();
   });
 
-  it("avisa sobre conta explícita quando não há autorização de envio conectada, e grava", async () => {
+  it("recusa conta explícita quando não há autorização de envio conectada, e não grava", async () => {
+    // Sem conexão de envio não há token que chegue a conta nenhuma: não é
+    // "não confirmada", é sem destino. A lista inteira volta, sem escrita.
     conexao = null;
     expect(
       await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1112223333" }]),
-    ).toEqual({ ok: true, avisos: [{ conta: "1112223333", envio: null, mcc: null }] });
+    ).toEqual({ ok: false, error: "sem_autorizacao_de_envio" });
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("sem autorização de envio, a regra global e a pausada seguem gravando", async () => {
+    conexao = null;
+    expect(
+      await salvarRegrasDeConversaoGoogle([
+        regra,
+        { ...regra, enabled: false, google_customer_id: "1112223333" },
+      ]),
+    ).toEqual({ ok: true });
     expect(mocks.upsert).toHaveBeenCalled();
+  });
+
+  it("o audit da gravação registra cada destino não confirmado, com o MCC da regra", async () => {
+    conexao = { google_customer_id: "123-456-7890", google_login_customer_id: "999-999-9999" };
+    await salvarRegrasDeConversaoGoogle([
+      { ...regra, google_customer_id: "1234567890" },
+      { ...regra, google_customer_id: "1112223333", google_action_id: "77" },
+      {
+        ...regra,
+        google_customer_id: "4445556666",
+        google_login_customer_id: "8888888888",
+        google_action_id: "78",
+      },
+      {
+        ...regra,
+        google_customer_id: "7778889999",
+        google_login_customer_id: "9999999999",
+        google_action_id: "79",
+      },
+    ]);
+    expect(mocks.audit).toHaveBeenCalledTimes(1);
+    expect(mocks.audit.mock.calls[0][0].metadata.destinos_nao_confirmados).toEqual([
+      { customer_id: "1112223333", login_customer_id: null },
+      { customer_id: "4445556666", login_customer_id: "8888888888" },
+    ]);
+  });
+
+  it("sem destino não confirmado, o audit não ganha o campo", async () => {
+    await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1234567890" }]);
+    expect(mocks.audit.mock.calls[0][0].metadata).not.toHaveProperty("destinos_nao_confirmados");
   });
 
   it("regra pausada não avisa", async () => {

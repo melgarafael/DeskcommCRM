@@ -137,9 +137,9 @@ describe("o que a autorização de envio alcança", () => {
   });
 
   it("o aviso leva a conta, a conta de envio e o MCC em valores", () => {
-    expect(avisoDeConta("1112223333", { customerId: null, loginCustomerId: null })).toEqual({
+    expect(avisoDeConta("1112223333", direta)).toEqual({
       conta: "1112223333",
-      envio: null,
+      envio: "1234567890",
       mcc: null,
     });
     expect(avisoDeConta("1112223333", comMcc)).toEqual({
