@@ -98,6 +98,40 @@ check "em até 12s: 2s de prazo + 5s do -k, com folga" test "${seg:-999}" -le 12
 check "com código de prazo estourado (≠ 0)" \
   bash -c '[ -n "$1" ] && [ "$1" != 0 ]' _ "$(le_rc "$r")"
 
+echo '── 2b. um NETO segura o stdout de quem captura com $(…) (o plugin do `docker compose`)'
+# O GNU `timeout` mata o GRUPO do filho; o do Ubuntu 26.04 (uutils) mata só o
+# filho direto. `docker compose` é o CLI `docker` com o plugin como filho: o
+# `docker` morre e o plugin segue com o pipe. Aqui o neto é o `sleep &` de um
+# script que ignora o TERM e NÃO faz exec — sem o grupo próprio do com_prazo, a
+# captura espera os 20s do neto.
+cat > "$WORK/neto-segura-pipe.sh" <<'SH'
+trap '' TERM
+sleep 20 &
+printf '%s\n' "$!" > "$NETO_PID"
+wait
+SH
+cat > "$WORK/probe-neto.sh" <<'SH'
+set -u
+. "$KIT_DIR/_common.sh"
+set +e
+inicio=$(date +%s)
+x="$(com_prazo 1 bash "$CORPO")"
+rc=$?
+seg=$(( $(date +%s) - inicio ))
+sleep 0.2
+vivo=nao; kill -0 "$(cat "$NETO_PID")" 2>/dev/null && vivo=sim
+printf 'rc=%s seg=%s neto_vivo=%s\n' "$rc" "$seg" "$vivo" > "$SAIDA"
+SH
+timeout -k 2 25 env KIT_DIR="$KIT" CORPO="$WORK/neto-segura-pipe.sh" NETO_PID="$WORK/neto.pid" \
+  SAIDA="$WORK/neto.saida" bash "$WORK/probe-neto.sh" >/dev/null 2>&1
+r="$(cat "$WORK/neto.saida" 2>/dev/null || echo 'matado-pela-guarda')"
+printf '    resultado: %s\n' "$r"
+seg="$(printf '%s\n' "$r" | sed -n 's/.* seg=\([0-9]*\) .*/\1/p')"
+check "a captura terminou" test -n "$seg"
+check "em até 10s: 1s de prazo + 5s do -k, com folga (o neto dormia 20s)" test "${seg:-999}" -le 10
+check "e o neto não ficou órfão" bash -c 'printf "%s" "$1" | grep -qF "neto_vivo=nao"' _ "$r"
+kill "$(cat "$WORK/neto.pid" 2>/dev/null)" 2>/dev/null || true
+
 echo '── 3. o código do comando continua sendo o código do comando'
 r="$( ( . "$KIT/_common.sh"; com_prazo 5 bash "$WORK/rapido.sh" ) 2>&1 )"; rc=$?
 check "comando rápido: rc=0" test "$rc" -eq 0

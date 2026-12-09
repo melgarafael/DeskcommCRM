@@ -1257,12 +1257,30 @@ com_prazo() {  # com_prazo <segundos> <comando...>
   # porque `--foreground` deixa de matar o grupo do filho. Como o stdin já
   # está fechado, o motivo de existir dele (deixar o comando ler o tty) não
   # se aplica, e é o grupo morto que libera a substituição de comando.
+  #
+  # Só que matar o grupo é coisa do GNU `timeout`. O do Ubuntu 26.04 é o
+  # uutils coreutils (0.10.0), que mata SÓ o filho direto — e `docker compose`
+  # é o CLI `docker` com o plugin como processo FILHO: morto o `docker`, o
+  # plugin segue com o pipe aberto. Medido com um `docker` que ignora o TERM e
+  # deixa um neto no stdout, `$(timeout -k 1 1 docker ps)`: 8 s no uutils
+  # contra 2 s no GNU 8.32. Por isso o grupo é NOSSO: `setsid` abre um grupo
+  # novo cujo id é o `$!` (o filho de `&` não lidera grupo, então o `setsid`
+  # não bifurca; o `-w` só importa se bifurcar, num shell com job control, e
+  # aí garante que o `wait` espera o comando), e, terminado o `timeout`, o que
+  # sobrou do grupo morre — com qualquer `timeout`, com ou sem `-k`, e sem
+  # deixar órfão. O código de saída segue o do `timeout` (124/137, ou o do
+  # próprio comando).
   if command -v timeout >/dev/null 2>&1; then
+    local pid rc=0
     if [ -n "$COM_PRAZO_MATA" ]; then
-      timeout -k 5 "$prazo" "$@" </dev/null
+      setsid -w timeout -k 5 "$prazo" "$@" </dev/null &
     else
-      timeout "$prazo" "$@" </dev/null
+      setsid -w timeout "$prazo" "$@" </dev/null &
     fi
+    pid=$!
+    wait "$pid" || rc=$?
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    return "$rc"
   else
     "$@" </dev/null
   fi
