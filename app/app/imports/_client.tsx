@@ -42,6 +42,7 @@ export interface Previa {
     repetidas: number;
     sem_telefone: number;
     invalidas: number;
+    invalidas_por_causa?: { cnpj: number; telefone: number; vazia: number };
   };
   headers: string[];
   linhas_fora: Array<{
@@ -192,6 +193,13 @@ export function ImportsListClient() {
             {t("já existem")}, {previa.previa.conflitos + previa.previa.repetidas} {t("conflitos ou repetidas")},{" "}
             {previa.previa.sem_telefone} {t("sem telefone")}, {previa.previa.invalidas} {t("inválidas")}.
           </p>
+          {previa.previa.invalidas > 0 && previa.previa.invalidas_por_causa ? (
+            <p className="text-sm text-muted-foreground" data-testid="invalidas-por-causa">
+              {t("Das inválidas:")} {previa.previa.invalidas_por_causa.cnpj} {t("com CNPJ inválido")},{" "}
+              {previa.previa.invalidas_por_causa.telefone} {t("com telefone inválido")},{" "}
+              {previa.previa.invalidas_por_causa.vazia} {t("linhas em branco")}.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={uploading || previa.previa.novas + previa.previa.anexadas === 0}

@@ -55,6 +55,9 @@ const CAMPOS_SOLTOS_DE_CONTATO: ReadonlySet<string> = new Set([
   "contact_tags",
   // A main acrescentou ao negócio do quadro o sinal de que o contato tem foto (#4929, `contact_has_avatar`).
   "contact_has_avatar",
+  // O card do quadro passou a trazer o nome do contato e o da empresa: módulo sem `contatos` recebe os dois nulos.
+  "contact_label",
+  "contact_company_name",
 ]);
 
 const PROFUNDIDADE_MAXIMA = 16;
@@ -72,6 +75,8 @@ const CHAVES_DE_NOME: ReadonlySet<string> = new Set([
   "address_book_name",
   "contact_name",
   "contact_display_name",
+  // O nome que o card mostra: filtrado do título como `[contato]`. A empresa NÃO entra (não identifica o titular).
+  "contact_label",
 ]);
 const CHAVES_DE_TELEFONE: ReadonlySet<string> = new Set(["phone_number", "phone", "phone_e164", "contact_phone"]);
 const CHAVES_DE_EMAIL: ReadonlySet<string> = new Set(["email", "contact_email"]);

@@ -1,17 +1,17 @@
 /**
  * O VALOR DO NEGÓCIO SEGUE AS VENDAS — uma porta só para "quanto vendeu".
  *
- *  1. sem venda registrada, o Valor é o campo de sempre (digita e salva), e o
- *     "+" de registrar venda mora AO LADO dele;
- *  2. com venda registrada, o Valor mostra a SOMA das vendas na moeda do
- *     negócio, em leitura, com o "+" para registrar mais;
+ *  1. sem venda registrada, o "Valor previsto" é o campo de sempre (digita e
+ *     salva) — a estimativa (doc 413, resposta B). O "+" saiu de perto dele:
+ *     registrar venda é o botão do bloco Vendas do negócio (#5124);
+ *  2. com venda registrada, o campo SOME: a soma aparece no bloco Vendas;
  *  3. salvar o formulário com venda registrada NÃO manda `value_cents` — a
  *     soma é do banco (migration 9450), e um Salvar de ficha aberta antes da
  *     venda a apagaria;
  *  4. apagar a última venda devolve o valor digitado (decisão 2B do doc 396):
  *     o campo volta editável com o valor RELIDO, não com a soma em memória;
- *  5. abaixo de `agent` (o piso do `POST /api/v1/vendas`) o "+" não aparece —
- *     ele só abriria um diálogo que termina em 403.
+ *  5. a coluna `valor_pelas_vendas` basta para o campo sumir, antes de a lista
+ *     de vendas chegar (o mesmo critério do `EditLeadDialog`).
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -92,12 +92,12 @@ beforeEach(() => {
 });
 
 describe("o Valor do negócio e as vendas registradas", () => {
-  it("sem venda: o Valor é editável, e o '+' de venda fica ao lado dele", async () => {
+  it("sem venda: o Valor previsto é editável, e o '+' não fica mais ao lado dele", async () => {
     render(<LeadFieldsForm lead={negocio} pipelineId={negocio.pipeline_id} />);
 
-    const campo = screen.getByLabelText(/^Valor \(/) as HTMLInputElement;
+    const campo = screen.getByLabelText(/^Valor previsto \(/) as HTMLInputElement;
     expect(campo.readOnly).toBe(false);
-    expect(screen.getByTestId("valor-registrar-venda")).toBeTruthy();
+    expect(screen.queryByTestId("valor-registrar-venda")).toBeNull();
 
     fireEvent.change(campo, { target: { value: "250,00" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -105,19 +105,17 @@ describe("o Valor do negócio e as vendas registradas", () => {
     expect(estado.editarLead.mock.calls[0]![0].patch.value_cents).toBe(25_000);
   });
 
-  it("com vendas: o Valor é a soma na moeda do negócio, em leitura", () => {
+  it("com vendas: o campo some (a soma mora no bloco Vendas)", () => {
     estado.vendas = [
       { id: "v1", valor_cents: 18_000, currency: "BRL" },
       { id: "v2", valor_cents: 12_000, currency: "BRL" },
-      { id: "v3", valor_cents: 5_000, currency: "USD" }, // outra moeda não entra
     ];
     render(<LeadFieldsForm lead={negocio} pipelineId={negocio.pipeline_id} />);
 
-    const campo = screen.getByTestId("valor-pelas-vendas") as HTMLInputElement;
-    expect(campo.readOnly).toBe(true);
-    expect(campo.value).toMatch(/R\$.300,00/);
-    expect(screen.getByTestId("valor-pelas-vendas-legenda").textContent).toContain("3");
-    expect(screen.getByTestId("valor-registrar-venda")).toBeTruthy();
+    expect(screen.queryByLabelText(/^Valor previsto \(/)).toBeNull();
+    expect(document.getElementById("valueReais")).toBeNull();
+    // Controle de vacuidade: o formulário desenhou.
+    expect(screen.getByLabelText("Título")).toBeTruthy();
   });
 
   it("com vendas: salvar o formulário não reescreve o valor", async () => {
@@ -133,23 +131,26 @@ describe("o Valor do negócio e as vendas registradas", () => {
   it("apagar a última venda: o campo volta editável com o valor devolvido pelo banco", () => {
     estado.vendas = [{ id: "v1", valor_cents: 18_000, currency: "BRL" }];
     const { rerender } = render(<LeadFieldsForm lead={negocio} pipelineId={negocio.pipeline_id} />);
+    expect(document.getElementById("valueReais")).toBeNull();
 
     // A venda saiu e o banco devolveu o valor digitado antes dela (R$ 500).
     estado.vendas = [];
     rerender(<LeadFieldsForm lead={{ ...negocio, value_cents: 50_000 }} pipelineId={negocio.pipeline_id} />);
 
-    const campo = screen.getByLabelText(/^Valor \(/) as HTMLInputElement;
+    const campo = screen.getByLabelText(/^Valor previsto \(/) as HTMLInputElement;
     expect(campo.readOnly).toBe(false);
     expect(campo.value).toMatch(/^500/);
   });
 
-  it("viewer: vê o Valor, mas não recebe o '+' de registrar venda", () => {
-    estado.papel = "viewer";
-    estado.vendas = [{ id: "v1", valor_cents: 18_000, currency: "BRL" }];
-    render(<LeadFieldsForm lead={negocio} pipelineId={negocio.pipeline_id} />);
+  it("a coluna valor_pelas_vendas basta: o campo some antes de a lista chegar", async () => {
+    render(
+      <LeadFieldsForm lead={{ ...negocio, valor_pelas_vendas: true }} pipelineId={negocio.pipeline_id} />,
+    );
+    expect(document.getElementById("valueReais")).toBeNull();
 
-    expect(screen.getByTestId("valor-pelas-vendas")).toBeTruthy();
-    expect(screen.queryByTestId("valor-registrar-venda")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(estado.editarLead).toHaveBeenCalled());
+    expect(estado.editarLead.mock.calls[0]![0].patch).not.toHaveProperty("value_cents");
   });
 
   it("EditLeadDialog com vendas: Valor fica em leitura com a soma e Salvar não manda value_cents", async () => {

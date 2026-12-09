@@ -18,7 +18,6 @@ import type { PublishedAgentConfig } from '@/lib/agent-engine/agent/agent-config
 
 const mocks = vi.hoisted(() => ({
   handoff: vi.fn(), byId: vi.fn(), mcp: vi.fn(), model: vi.fn(), cleanup: vi.fn(), operation: vi.fn(),
-  evidence: vi.fn(), nativeUpdate: vi.fn(),
 }));
 vi.mock('@/lib/agent-engine/agent/human-handoff', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(), isLeadInHandoff: mocks.handoff,
@@ -27,19 +26,13 @@ vi.mock('@/lib/agent-engine/agent/agent-config', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(), loadPublishedAgentConfigById: mocks.byId,
 }));
 vi.mock('@/lib/agent-engine/edge/crm/mcp-tools', () => ({ buildMcpTurnTools: mocks.mcp }));
-vi.mock('@/lib/agent-engine/agent/operator-evidence', async importOriginal => ({
-  ...await importOriginal<Record<string, unknown>>(), loadOperatorEvidence: mocks.evidence,
-}));
-vi.mock('@/lib/agent-engine/agent/lead-state-operation', () => ({
-  applyLeadStateUpdateAndMirror: mocks.nativeUpdate,
-}));
 vi.mock('@/lib/agent-engine/edge/llm/run-model-call', () => ({ runModelCall: mocks.model }));
 vi.mock('@/lib/agent-engine/agent/fuso-da-org', () => ({ fusoDaOrganizacao: vi.fn(async () => 'UTC') }));
 vi.mock('@/lib/atendimento/fronteira-server', () => ({
   currentExecutionBoundary: () => undefined, setExecutionAgentOperation: mocks.operation, guardServiceEffect: vi.fn(),
 }));
 
-import { apuraDonoDaPromessa, createOperatorTurnHandler } from '@/lib/agent-engine/agent/operator-turn';
+import { createOperatorTurnHandler } from '@/lib/agent-engine/agent/operator-turn';
 import type { InboundTurnDeps } from '@/lib/agent-engine/agent/inbound-turn';
 
 const ids = {
@@ -55,7 +48,6 @@ const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 const deps = { log, llmCfg: {}, crmCfg: {}, knobs: {} } as unknown as InboundTurnDeps;
 
 const FERRAMENTAS = ['crm_move_lead_stage', 'crm_update_lead', 'crm_manage_tags', 'crm_list_stages'];
-const FERRAMENTAS_MCP = FERRAMENTAS.filter((id) => id !== 'crm_move_lead_stage');
 
 /**
  * Configuração ADVERSA: a lista do Operador é configurável, e nada impede alguém de
@@ -100,10 +92,8 @@ beforeEach(() => {
   mocks.handoff.mockResolvedValue(false);
   mocks.byId.mockResolvedValue(agente());
   mocks.cleanup.mockResolvedValue(undefined);
-  mocks.evidence.mockResolvedValue({ ok: false, reason: 'source_checkpoint_unavailable' });
-  mocks.nativeUpdate.mockResolvedValue({ ok: true, state: { stage: 'qualifying' }, transition: null, message: 'estado atualizado' });
   mocks.mcp.mockResolvedValue({ tools: {}, toolIds: FERRAMENTAS, cleanup: mocks.cleanup });
-  mocks.model.mockResolvedValue({ result: { steps: [{ toolCalls: [{ toolName: 'crm_update_lead' }] }] } });
+  mocks.model.mockResolvedValue({ result: { steps: [{ toolCalls: [{ toolName: 'crm_move_lead_stage' }] }] } });
 });
 
 describe('agente em modo assistido', () => {
@@ -115,15 +105,11 @@ describe('agente em modo assistido', () => {
     expect(mocks.cleanup).toHaveBeenCalledOnce();
   });
 
-  it('entrega o estado pela nativa e preserva as outras capacidades do Operador', async () => {
+  it('só recebe a mão do Operador — as 4 ferramentas de CRM', async () => {
     await rodar(pool());
 
     const mao = mocks.mcp.mock.calls[0]![2] as { toolIds: string[] };
-    expect(mao.toolIds).toEqual(FERRAMENTAS_MCP);
-    const call = mocks.model.mock.calls[0]![2] as { tools: Record<string, unknown> };
-    expect(call.tools).toHaveProperty('update_lead_state');
-    expect(call.tools).not.toHaveProperty('crm_move_lead_stage');
-    expect(call.tools).not.toHaveProperty('send_message');
+    expect(mao.toolIds).toEqual(FERRAMENTAS);
   });
 
   it('com ferramentas de SAÍDA marcadas na lista dele, a mão chega SEM elas', async () => {
@@ -133,7 +119,7 @@ describe('agente em modo assistido', () => {
     await rodar(pool());
 
     const mao = mocks.mcp.mock.calls[0]![2] as { toolIds: string[] };
-    expect(mao.toolIds).toEqual([...FERRAMENTAS_MCP, REMOTA_DE_LEITURA]);
+    expect(mao.toolIds).toEqual([...FERRAMENTAS, REMOTA_DE_LEITURA]);
   });
 
   it('a remota marcada leitura só entra se MONTAR como leitura (remotasSoLeitura)', async () => {
@@ -175,7 +161,7 @@ describe('controles — o que continua barrando', () => {
     await rodar(pool());
 
     const mao = mocks.mcp.mock.calls[0]![2] as { toolIds: string[] };
-    expect(mao.toolIds).toEqual([...FERRAMENTAS_MCP, ...DE_SAIDA]);
+    expect(mao.toolIds).toEqual([...FERRAMENTAS, ...DE_SAIDA]);
     expect(mocks.mcp.mock.calls[0]![4]).toMatchObject({ remotasSoLeitura: false });
   });
 
@@ -183,125 +169,5 @@ describe('controles — o que continua barrando', () => {
     mocks.byId.mockResolvedValue(agente({ operationMode: 'autonomous' as never }));
     await rodar(pool());
     expect(mocks.model).toHaveBeenCalledOnce();
-  });
-});
-
-
-describe('capacidade canônica sem ponte MCP', () => {
-  it('só a capacidade de avanço já chama o modelo com a nativa e os limites publicados', async () => {
-    mocks.byId.mockResolvedValue(agente({
-      operatorToolIds: ['crm_move_lead_stage'], model: 'modelo-de-teste', maxSteps: 3,
-      pipelineIds: [], historyMessageWindow: 20, historyTokenWindow: 5000,
-    }));
-    await rodar(pool());
-    expect(mocks.mcp).not.toHaveBeenCalled();
-    expect(mocks.cleanup).not.toHaveBeenCalled();
-    expect(mocks.model).toHaveBeenCalledOnce();
-    const call = mocks.model.mock.calls[0]![2] as {
-      model: string; maxSteps: number; tools: Record<string, unknown>;
-      messages: Array<{ content: string }>;
-    };
-    expect(call.model).toBe('modelo-de-teste');
-    expect(call.maxSteps).toBe(3);
-    expect(Object.keys(call.tools)).toEqual(['update_lead_state']);
-    expect(call.messages[0]!.content).toContain('Estado canônico já registrado');
-    expect(call.messages[0]!.content).toContain('"stage":"new"');
-  });
-});
-
-
-const MENSAGEM = '22000000-0000-4000-8000-000000000011';
-const ATUALIZACAO = {
-  qualification: { need: 'Prefere somente a opção A' },
-  evidence: [{ message_id: MENSAGEM, quote: 'Quero somente a opção A.' }],
-};
-const FONTE = {
-  ok: true, checkpointId: '22000000-0000-4000-8000-000000000012', stages: [],
-  messages: [{ id: MENSAGEM, direction: 'inbound', author: 'Cliente', source: 'text',
-    text: 'Quero somente a opção A.', sentAt: '2026-11-29T16:00:00.000Z' }],
-};
-
-function modeloChamandoNativa(inputs: unknown[]) {
-  mocks.model.mockImplementation(async (_pool: unknown, _cfg: unknown, call: {
-    tools: Record<string, { execute: (raw: unknown, options: unknown) => Promise<unknown> }>;
-  }) => {
-    for (const raw of inputs) await call.tools.update_lead_state!.execute(raw, {});
-    return { result: { steps: inputs.map(() => ({ toolCalls: [{ toolName: 'update_lead_state' }] })) } };
-  });
-}
-
-describe('a fonte e o resultado pertencem à capacidade que foi entregue', () => {
-  it('sem capacidades não consulta a nova fonte nem o estado e não chama modelo', async () => {
-    mocks.byId.mockResolvedValue(agente({ operatorToolIds: [] }));
-    const p = pool();
-    await rodar(p);
-    expect(mocks.evidence).not.toHaveBeenCalled();
-    expect(mocks.mcp).not.toHaveBeenCalled();
-    expect(mocks.model).not.toHaveBeenCalled();
-    const consultas = p.query.mock.calls as unknown as Array<[string]>;
-    expect(consultas.some(([sql]) => sql.includes('select * from lead_state'))).toBe(false);
-    expect(desfechoGravado(p)).toBeDefined();
-  });
-
-  it('só outras capacidades mantém o briefing anterior sem instruir ferramenta ausente', async () => {
-    mocks.byId.mockResolvedValue(agente({ operatorToolIds: ['crm_update_lead'] }));
-    await rodar(pool());
-    expect(mocks.evidence).not.toHaveBeenCalled();
-    const call = mocks.model.mock.calls[0]![2] as { messages: Array<{ content: string }> };
-    expect(call.messages[0]!.content).not.toContain('update_lead_state');
-    expect(call.messages[0]!.content).not.toContain('Estado canônico já registrado');
-  });
-
-  it('fonte indisponível não conta a tentativa recusada como ação nem dono da promessa', async () => {
-    mocks.byId.mockResolvedValue(agente({ operatorToolIds: ['crm_move_lead_stage'] }));
-    modeloChamandoNativa([ATUALIZACAO]);
-    const p = pool();
-    await rodar(p);
-    const result = desfechoGravado(p)!;
-    expect(result).toMatchObject({
-      desfecho: 'pulado', porque: 'estado_recusado', ferramentas_chamadas: [],
-      codigos_da_recusa: expect.arrayContaining(['invalid_evidence', 'source_checkpoint_unavailable']),
-    });
-    expect(mocks.nativeUpdate).not.toHaveBeenCalled();
-    expect(apuraDonoDaPromessa({
-      ferramentasChamadas: result.ferramentas_chamadas as string[],
-      temRetornoVivo: false, operadorRodou: true, operadorTemFerramentas: true,
-    })).toEqual({ assumida: false, porque: 'operador_nao_agiu' });
-  });
-
-  it('fonte ausente é recusa registrada mesmo se o modelo não tentar ferramenta', async () => {
-    mocks.byId.mockResolvedValue(agente({ operatorToolIds: ['crm_move_lead_stage'] }));
-    mocks.model.mockResolvedValue({ result: { steps: [] } });
-    const p = pool();
-    await rodar(p);
-    expect(desfechoGravado(p)).toMatchObject({
-      desfecho: 'pulado', porque: 'estado_recusado', ferramentas_chamadas: [],
-    });
-  });
-
-  it('Assumir depois da montagem não vira ação cumprida nem alerta redundante', async () => {
-    mocks.byId.mockResolvedValue(agente({ operatorToolIds: ['crm_move_lead_stage'] }));
-    mocks.evidence.mockResolvedValue(FONTE);
-    mocks.handoff.mockResolvedValueOnce(false).mockResolvedValue(true);
-    modeloChamandoNativa([ATUALIZACAO]);
-    const p = pool();
-    await rodar(p);
-    expect(desfechoGravado(p)).toMatchObject({
-      desfecho: 'pulado', porque: 'handoff_humano', ferramentas_chamadas: [],
-      promessa_assumida_por: null,
-    });
-    expect(mocks.nativeUpdate).not.toHaveBeenCalled();
-  });
-
-  it('uma correção posterior bem-sucedida conta só a execução confirmada', async () => {
-    mocks.byId.mockResolvedValue(agente({ operatorToolIds: ['crm_move_lead_stage'] }));
-    mocks.evidence.mockResolvedValue(FONTE);
-    modeloChamandoNativa([{ ...ATUALIZACAO, evidence: [] }, ATUALIZACAO]);
-    const p = pool();
-    await rodar(p);
-    expect(desfechoGravado(p)).toMatchObject({
-      desfecho: 'agiu', ferramentas_chamadas: ['update_lead_state'],
-    });
-    expect(mocks.nativeUpdate).toHaveBeenCalledOnce();
   });
 });

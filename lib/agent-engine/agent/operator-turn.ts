@@ -52,9 +52,7 @@ import { insertInboxItem } from '../db/repository';
 import { buildMcpTurnTools } from '../edge/crm/mcp-tools';
 import { runModelCall } from '../edge/llm/run-model-call';
 import { avisarCapacidadesAusentes } from './inbound-turn';
-import { buildOperatorStateTools, operatorHasLeadStateCapability } from './operator-state-tools';
-import { loadOperatorEvidence, renderOperatorEvidence } from './operator-evidence';
-import { getLeadState, LEAD_STAGE_TRANSITIONS, type LeadStateRow } from './lead-state';
+import { maoDoOperador } from './entrega-de-capacidade';
 import { criaRetornoDbPg } from '../../followup/retorno-pg';
 import { emitAgentActivityForContact } from '../../leads/agent-activity';
 import { copyDaPromessaSemDono } from '../../ai/agent-inbox-copy';
@@ -129,7 +127,6 @@ export function renderBriefingDoOperador(
   promessas: ReturnType<typeof promessasEmAberto>,
   agoraBlock = '',
   ids?: { leadId: string | null; contactId: string; conversationId: string },
-  estadoCanonico?: Pick<LeadStateRow, 'stage' | 'qualification' | 'next_action'> | null,
 ): string {
   // Identificadores REAIS do atendimento. Sem eles o modelo inventava UUIDs
   // zerados (`00000000-…`) em `crm_get_lead`/`crm_get_conversation_history` a
@@ -146,21 +143,8 @@ export function renderBriefingDoOperador(
           'Ao usar ferramentas de lead, use o `lead_id` acima (o card do funil) — nunca invente UUID. ' +
             (ids.leadId === null ? 'Não há card para este contato: não chame ferramentas de lead.' : ''),
         ];
-  const estadoLinhas = estadoCanonico === undefined ? [] : [
-    '',
-    'Estado canônico já registrado (pode estar desatualizado; confira com as mensagens deste turno):',
-    JSON.stringify({
-      stage: estadoCanonico?.stage ?? 'new',
-      qualification: estadoCanonico?.qualification ?? {},
-      next_action: estadoCanonico?.next_action ?? null,
-    }),
-    'Próximos avanços admitidos pela máquina de estados: ' +
-      (LEAD_STAGE_TRANSITIONS[estadoCanonico?.stage ?? 'new'].join(', ') || 'nenhum; estágio terminal') + '.',
-    'Corrigir qualificação ou próxima ação não exige mudar estágio. Só avance quando as mensagens ' +
-      'e os critérios da etapa sustentarem o próximo avanço; não preencha dado que a pessoa não informou.',
-  ];
   const comAgora = (linhas: string[]): string =>
-    (agoraBlock === '' ? linhas : [agoraBlock, '', ...linhas]).concat(idsLinhas, estadoLinhas).join('\n');
+    (agoraBlock === '' ? linhas : [agoraBlock, '', ...linhas]).concat(idsLinhas).join('\n');
   if (declaracao === null) {
     // Ausente ≠ vazia, de novo — e aqui a diferença vira instrução. Dizer ao
     // modelo "não houve declaração" e pedir que ele olhe o estado é diferente de
@@ -226,7 +210,7 @@ export async function cardDoFunil(
  *  alguém faria a seguir, à timeline do lead. */
 export type DesfechoDoOperador =
   | { tipo: 'nada_a_fazer'; porque: 'declaracao_vazia' }
-  | { tipo: 'pulado'; porque: 'papel_desligado' | 'sem_agente' | 'handoff_humano' | 'estado_recusado'; codigos?: readonly string[] }
+  | { tipo: 'pulado'; porque: 'papel_desligado' | 'sem_agente' | 'handoff_humano' }
   | { tipo: 'agiu'; ferramentas: number };
 
 /**
@@ -512,33 +496,8 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
     // Sem ferramenta configurada o papel ainda tem valor e ainda roda: ele
     // registra a promessa em aberto. Chamar o modelo para descobrir que ele não
     // tem mão nenhuma seria gastar a chave do self-hoster para nada.
-    // As fontes são do job que originou este atendimento, nunca da conversa
-    // mais recente do contato. A declaração sozinha não autoriza uma escrita.
-    const temEstadoCanonico = operatorHasLeadStateCapability(agentConfig);
-    const [{ fuso: fusoDoOperador, idioma: idiomaDoOperador }, evidence] = await Promise.all([
-      fatosDaOrganizacao(pool, tenantId, log),
-      temEstadoCanonico ? loadOperatorEvidence(pool, {
-        tenantId,
-        leadId,
-        conversationId: payload.conversation_id,
-        originJobId: payload.origin_job_id,
-      }, {
-        historyMessageWindow: agentConfig.historyMessageWindow,
-        historyTokenWindow: agentConfig.historyTokenWindow,
-        pipelineIds: agentConfig.pipelineIds,
-      }) : Promise.resolve({ ok: false as const, reason: 'source_checkpoint_unavailable' as const }),
-    ]);
-    const stateTools = buildOperatorStateTools({
-      pool,
-      crmCfg: deps.crmCfg,
-      agentConfig,
-      ids: { tenantId, leadId, jobId: job.id, conversationId: payload.conversation_id },
-      idioma: idiomaDoOperador,
-      log,
-      evidence,
-    });
     let mcp: Awaited<ReturnType<typeof buildMcpTurnTools>> = null;
-    const mao = stateTools.mcpConfig;
+    const mao = maoDoOperador(agentConfig);
     if (mao.toolIds.length > 0) {
       try {
         mcp = await buildMcpTurnTools(
@@ -558,7 +517,7 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
           log,
           // No assistido, remota só entra se MONTOU como leitura: a marca no id
           // sozinha não basta para dizer que nada sai.
-          { readOnly: stateTools.mcpReadOnly, remotasSoLeitura: mao.operationMode === 'assisted' },
+          { readOnly: false, remotasSoLeitura: mao.operationMode === 'assisted' },
         );
       } catch (err) {
         // Mesma doutrina do turno do Conversador: capacidade que não montou não
@@ -572,27 +531,28 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
       }
     }
 
-    const tools = { ...mcp?.tools, ...stateTools.tools };
-    const temFerramentas = mcp !== null || stateTools.toolIds.length > 0;
     log.info('operador rodou', {
       promessas: promessas.length,
       intencoes: declaracao?.intencoes.length ?? 0,
       declaracao_ausente: declaracao === null,
       houve_checkpoint: houveCheckpoint,
       model: agentConfig.operatorModel ?? agentConfig.model,
-      tools: [...(mcp?.toolIds ?? []), ...stateTools.toolIds],
+      tools: mcp?.toolIds ?? [],
     });
 
     // O RETORNO É CAPTURADO. Descartá-lo era a raiz de dois defeitos ao mesmo
     // tempo: o desfecho não tinha o que persistir (virou log.info) e o aviso
     // precisou de um proxy — a contagem de promessas DECLARADAS, que é um fato
     // sobre o Conversador, não sobre o Operador.
-    const leadCardId = temFerramentas ? await cardDoFunil(pool, tenantId, leadId, log) : null;
+    const leadCardId = mcp === null ? null : await cardDoFunil(pool, tenantId, leadId, log);
+
+    // Fuso e idioma da organização numa leitura só (#4260, item 1): o system e o
+    // briefing do papel saem na língua do atendimento, sem consulta nova.
+    const { fuso: fusoDoOperador, idioma: idiomaDoOperador } = await fatosDaOrganizacao(pool, tenantId, log);
 
     let saida: Awaited<ReturnType<typeof runModelCall>> | null = null;
     try {
-      if (temFerramentas) {
-        const estadoCanonico = temEstadoCanonico ? await getLeadState(pool, tenantId, leadId) : undefined;
+      if (mcp !== null) {
         saida = await runModelCall(
           pool,
           deps.llmCfg,
@@ -613,11 +573,10 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
                   promessas,
                   renderAgora(deps.clock?.() ?? new Date(), fusoDoOperador),
                   { leadId: leadCardId, contactId: leadId, conversationId: payload.conversation_id },
-                  estadoCanonico,
-                ) + (temEstadoCanonico ? '\n\n' + renderOperatorEvidence(evidence) : ''),
+                ),
               },
             ],
-            tools,
+            tools: mcp.tools,
             maxSteps: agentConfig.maxSteps,
             // O modelo E o provider/credencial, sempre juntos — a regra do PR
             // #151 (`aux-model-args.ts`). Este era o último call site que
@@ -641,25 +600,7 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
       await mcp?.cleanup();
     }
 
-    const chamadasDoModelo = nomesDasFerramentasChamadas(saida);
-    // A nativa nova só assume uma promessa quando seu executor confirmou a
-    // atualização. O caminho MCP legado mantém sua apuração anterior.
-    const ferramentasChamadas = temEstadoCanonico
-      ? [
-          ...chamadasDoModelo.filter((nome) => nome !== 'update_lead_state'),
-          ...stateTools.stateExecutionResults.filter((r) => r.ok).map(() => 'update_lead_state'),
-        ]
-      : chamadasDoModelo;
-    const codigos = stateTools.stateExecutionResults.flatMap((r) => r.ok ? [] : [r.code]);
-    if (temEstadoCanonico && !evidence.ok) codigos.push(evidence.reason);
-    const tentouEstado = stateTools.stateExecutionResults.length > 0 ||
-      chamadasDoModelo.includes('update_lead_state') || (temEstadoCanonico && !evidence.ok);
-    const estadoRecusado = temEstadoCanonico && tentouEstado && ferramentasChamadas.length === 0;
-    if (estadoRecusado && codigos.length === 0) codigos.push('execution_unconfirmed');
-    const handoffTardio = estadoRecusado && codigos.includes('handoff_humano');
-    const desfecho: DesfechoDoOperador = estadoRecusado
-      ? { tipo: 'pulado', porque: handoffTardio ? 'handoff_humano' : 'estado_recusado', codigos: [...new Set(codigos)] }
-      : { tipo: 'agiu', ferramentas: ferramentasChamadas.length };
+    const ferramentasChamadas = nomesDasFerramentasChamadas(saida);
     await registrarDesfecho(
       pool,
       {
@@ -669,9 +610,9 @@ export function createOperatorTurnHandler(deps: InboundTurnDeps) {
         originJobId: payload.origin_job_id,
         conversationId: payload.conversation_id,
         agentId: payload.agent_id,
-        desfecho,
+        desfecho: { tipo: 'agiu', ferramentas: ferramentasChamadas.length },
         promessasDeclaradas: promessas.length,
-        dono: handoffTardio ? null : await apurarComRetorno(pool, tenantId, leadId, promessas.length, {
+        dono: await apurarComRetorno(pool, tenantId, leadId, promessas.length, {
           ferramentasChamadas,
           operadorRodou: true,
           operadorTemFerramentas: agentConfig.operatorToolIds.length > 0,
@@ -824,7 +765,6 @@ export async function registrarDesfecho(
   log.info('operador — desfecho do turno', {
     desfecho: desfecho.tipo,
     porque: 'porque' in desfecho ? desfecho.porque : null,
-    ...('codigos' in desfecho ? { codigos_da_recusa: desfecho.codigos } : {}),
     promessas: entrada.promessasDeclaradas,
     promessa_assumida_por: dono?.assumida === true ? dono.por : null,
     promessa_sem_dono_porque: semDono && dono !== null && !dono.assumida ? dono.porque : null,
@@ -843,7 +783,6 @@ export async function registrarDesfecho(
         JSON.stringify({
           desfecho: desfecho.tipo,
           porque: 'porque' in desfecho ? desfecho.porque : null,
-          ...('codigos' in desfecho ? { codigos_da_recusa: desfecho.codigos } : {}),
           // QUAL agente. Sem esta chave a medida do papel só existe agregada por
           // organização, e o painel que a mostra vive na página de UM agente —
           // apontando ação de configuração para o agente errado (invariante 7:

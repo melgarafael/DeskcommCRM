@@ -111,6 +111,16 @@ body:has([data-marca-org][data-aparencia]) h1 {
    do multiplicador `--spacing`, que fica intocado — o menu não estreita e as
    telas que calculam altura (`InboxLayout`) descontam o MESMO `--space-6` que
    o `<main>` usa de padding, então a conta continua fechando. */
+:root body:has([data-marca-org][data-aparencia-densidade="espacosa"]) {
+  --space-1: 5px;
+  --space-2: 10px;
+  --space-3: 15px;
+  --space-4: 20px;
+  --space-5: 25px;
+  --space-6: 30px;
+  --space-8: 40px;
+}
+
 :root body:has([data-marca-org][data-aparencia-densidade="compacta"]) {
   --space-1: 3px;
   --space-2: 6px;

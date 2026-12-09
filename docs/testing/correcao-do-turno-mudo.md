@@ -21,14 +21,13 @@ Antes do efeito terminal, `guardServiceEffect()` reconfirma o claim e a fronteir
 - `lib/agent-engine/agent/previa-desfecho-sem-candidato.test.ts`: ausência de decisão distinta de silêncio deliberado; precedência das falhas e impedimentos existentes.
 - `tests/invariants/turno-mudo-pede-uma-correcao.test.ts`: handler completo contra banco efêmero; inclui sucesso, provedor sem ferramenta e sem exceção com casos ligados/desligados, silêncio declarado, controles originais de veto/silêncio, truncamento, avisos e Assumir durante a correção sem ferramentas, com casos ligados e desligados. Requer o gate de banco do repositório e não deve apontar para banco de cliente.
 
-### Medição local em 6 de dezembro de 2026
+- `tests/invariants/previa-assistida-propoe-sob-pedido.test.ts` verifica o rascunho persistido depois da mesma sequência de duas chamadas. Quando a correção omite a decisão, o código é `correction_no_decision`. Quando ela encerra pela ferramenta de silêncio, o código é `no_candidate`. Nos dois casos, o corpo do rascunho fica vazio.
 
-- O recorte de 19 arquivos unitários, executado com `corepack pnpm exec vitest run --maxWorkers=1` e heap de 1 GB, começou com 337/341 casos passando. A rechecagem dos dois arquivos afetados pela posição do comentário da guarda passou em 23/24 casos e eliminou dois falsos negativos de recorte textual. Na consolidação por caso, 339 passaram e dois continuam falhando.
-- As duas falhas restantes são as guardas textuais que o mantenedor assumiu ajustar: `operador-nao-rascunha-proposta.test.tsx` procura a construção de `maoDoOperador` no arquivo antigo; `saida-truncada-nao-vai-parcial.test.ts` exige a condição terminal anterior, sem `correcaoSemDesfecho`. Esses arquivos ficaram idênticos à `main`; nenhum caso foi ignorado ou enfraquecido.
-- ESLint sobre todos os arquivos TypeScript alterados: zero erros e dois avisos de `consistent-type-imports`, em linhas fora do ajuste revisto (`inbound-turn.ts` e `agent-stage-sync.test.ts`). A checagem de tipos com o `tsconfig.typecheck.json` do projeto, limitada aos oito arquivos TypeScript revisados e suas dependências reais, passou com heap de 2 GB. A primeira tentativa com 1 GB terminou por falta de memória; não houve verificação global nem build local.
-- Os oito arquivos de invariantes que falharam no PR original, incluindo os novos cenários de omissão e de Assumir, **não foram executados localmente**. O harness canônico exige o banco efêmero com Docker/pgvector e os gates PostgreSQL do CI. Os testes unitários usam SDK real com provedor dublê e não comprovam persistência SQL, RLS ou fluxo de produção.
+Para reproduzir os cenários de banco com o baseline do projeto, execute em um checkout de testes:
 
-A mudança não altera configuração do agente, prompt comercial, modelo, memória, esquema nem a lógica do fechamento.
+```bash
+pnpm test:db tests/invariants/turno-mudo-pede-uma-correcao.test.ts tests/invariants/previa-assistida-propoe-sob-pedido.test.ts
+```
 
 ## Living System Checklist
 

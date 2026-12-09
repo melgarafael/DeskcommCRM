@@ -489,7 +489,23 @@ export async function drainEventLog(
       summary.retried += 1;
     } else if (errors.length) {
       const attempts = row.attempts + 1;
-      const dead = attempts >= MAX_ATTEMPTS;
+      // ─── CONFIGURAÇÃO QUE FALTA NÃO PAGA A ESCADA DE 2^n (#5862) ───────────
+      //
+      // A escada só faz sentido para o que a próxima tentativa pode resolver:
+      // rede, 5xx, arquivo ainda subindo. Falta de credencial de IA é o
+      // contrário — cada tentativa adia o `dead`, o aviso e a resposta do turno
+      // (a mídia fica sem status e a régua a conta como pendente) sem nenhuma
+      // chance de mudar o desfecho. O handler que JÁ sabe classificar o próprio
+      // erro encerra antes; isto aqui é o piso: o erro subiu e foi classificado
+      // na ponte do dispatcher (`HandlerResult.permanent`), e o evento morre na
+      // PRIMEIRA volta.
+      //
+      // `dead` e não `pending` com espera zero: o evento não tem mais próximo
+      // passo, e é `dead` que o `event_dead` da Central e a varredura de
+      // órfãos entendem. O limiar de 5 tentativas continua valendo para todo o
+      // resto — o que muda é só o que nunca vai melhorar esperando.
+      const permanente = errors.some((e) => e.permanent === true);
+      const dead = permanente || attempts >= MAX_ATTEMPTS;
       const motivo = errors.map((e) => `${e.consumer_key}: ${e.detail ?? "error"}`).join("; ");
       await admin
         .from("event_log")

@@ -261,7 +261,7 @@ export async function publicarNoOutlook(
       if (a.location_kind !== "microsoft_teams") return;
       const url = linkDoTeams(evento.onlineMeeting?.joinUrl);
       const instanteAtual = agora.toISOString();
-      const { error } = await db
+      const write = db
         .from("calendar_appointments")
         .update(
           url
@@ -276,18 +276,20 @@ export async function publicarNoOutlook(
         )
         .eq("organization_id", org)
         .eq("id", a.id)
+        .eq("owner_user_id", item.user_id)
+        .eq("location_kind", "microsoft_teams")
         .neq("status", "cancelled");
-      if (error) {
-        logger.warn("[agenda.microsoft.publicacao] link do Teams não gravado", {
-          appointment_id: a.id,
-          code: error.code,
-        });
-      }
+      // Preserve edits made after the appointment was read.
+      const { error } = await (a.meeting_url === null
+        ? write.is("meeting_url", null)
+        : write.eq("meeting_url", a.meeting_url));
+      if (error) throw error;
     };
 
     // Base sem evento = a criação foi pedida e a resposta não chegou. Se o evento
     // existe lá, ele é adotado: repetir o pedido só devolveria "duplicado".
-    if (!vinculo.event_id && vinculo.base_starts_at && vinculo.base_ends_at) {
+    const previousEventId = vinculo.event_id;
+    if (!previousEventId && vinculo.base_starts_at && vinculo.base_ends_at) {
       const de = Math.min(Date.parse(vinculo.base_starts_at), agora.getTime()) - 31 * DIA_MS;
       const ate = Math.max(Date.parse(vinculo.base_ends_at), agora.getTime()) + 366 * DIA_MS;
       const achado = (
@@ -298,9 +300,9 @@ export async function publicarNoOutlook(
         )
       ).find((e) => e.transactionId === vinculo.transaction_id);
       if (achado) {
+        await guardarLinkDoTeams(achado);
         await anotar({ event_id: achado.id, ical_uid: achado.iCalUId ?? null });
         await tirarDoEspelho(achado.iCalUId);
-        await guardarLinkDoTeams(achado);
         vinculo.event_id = achado.id;
         vinculo.ical_uid = achado.iCalUId ?? null;
       }
@@ -338,9 +340,16 @@ export async function publicarNoOutlook(
       situacao: a.status,
       ...assinatura,
     };
-    const outlook = vinculo.event_id
-      ? ladoDoOutlook(await graph.lerEvento(vinculo.event_id))
-      : null;
+    const remote = vinculo.event_id ? await graph.lerEvento(vinculo.event_id) : null;
+    const outlook = ladoDoOutlook(remote);
+    // Existing events can predate link recovery. Use the event we already fetched.
+    if (
+      previousEventId && vivo && remote && outlook &&
+      a.location_kind === "microsoft_teams" && !a.meeting_url &&
+      linkDoTeams(remote.onlineMeeting?.joinUrl)
+    ) {
+      await guardarLinkDoTeams(remote);
+    }
     const decisao =
       vinculo.state === "conflict" && vinculo.resolution
         ? decisaoDaEscolha(vinculo.resolution, crm, outlook)
@@ -383,8 +392,8 @@ export async function publicarNoOutlook(
                 appointment_seen_at: a.updated_at,
                 last_error: null,
                 synced_at: agora.toISOString(),
-                // Os dois lados voltaram a concordar: o conflito acabou.
-                ...(vinculo.state === "conflict"
+                // A recovered creation or a resolved conflict can now use batch reconciliation.
+                ...(vinculo.state === "conflict" || (vinculo.state === "pending" && base !== null)
                   ? { state: "synced", conflict_details: null, resolution: null }
                   : {}),
               },
@@ -420,6 +429,8 @@ export async function publicarNoOutlook(
           vinculo.external_calendar_id,
           corpoDoEventoNovo(paraOutlook!, transacao),
         );
+        // Until the local link is saved, the transaction ID can recover the already-created event.
+        await guardarLinkDoTeams(evento);
         await soltar({
           ...sincronizado(crm),
           transaction_id: transacao,
@@ -427,7 +438,6 @@ export async function publicarNoOutlook(
           ical_uid: evento.iCalUId ?? null,
         });
         await tirarDoEspelho(evento.iCalUId);
-        await guardarLinkDoTeams(evento);
         return "processado";
       }
       case "atualizar":

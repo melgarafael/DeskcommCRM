@@ -176,6 +176,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   // O peso é quase todo a descrição: é ela que ensina o integrador que o
   // arquivo NÃO é lido nem resumido. Medido na criação (2026-11-06), sem gordura.
   "crm_send_material": { tokens: 407, motivo: "material da empresa no caminho de mídia (#4129), medida na criação (2026-11-06)" },
+  // #5836 — a capacidade de WIRE que faltava: sobe o arquivo que o próprio
+  // integrador gerou e devolve o `storage_path` do envio. O peso é a descrição
+  // (a que ensina o par upload → envio) e os quatro campos; medido na criação
+  // em 304, sem gordura.
+  "crm_upload_conversation_media": {
+    tokens: 304,
+    motivo: "ferramenta nova (#5836): upload de mídia por base64 na conversa, a primeira metade do envio sem link público; medida na criação (2026-12-07)",
+  },
   "crm_publish_whatsapp_status": { tokens: 464, motivo: "ferramenta nova do módulo opcional status_whatsapp (#3463), medida na criação (2026-11-10); só é oferecida com o módulo ligado" },
   "crm_start_conversation_and_send": {
     tokens: 634,
@@ -205,7 +213,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_draft_proposal": { tokens: 1059, motivo: BASE },
   "crm_request_human_handoff": { tokens: 583, motivo: BASE },
   "get_lead_context": { tokens: 46, motivo: BASE },
-  "send_message": { tokens: 422, motivo: "Medição do merge (#4129 + Spec 25 R4): `material_id` e a descrição do anexo da empresa entram no envio nativo ANTES da `imagem_url`, cujo bloco já estava na main — 422 é o peso real dos dois, não a soma dos dois tetos" },
+  "send_message": { tokens: 454, motivo: "Medição do merge (#4129 + Spec 25 R4): `material_id` e a descrição do anexo da empresa entram no envio nativo ANTES da `imagem_url`, cujo bloco já estava na main — 422 é o peso real dos dois, não a soma dos dois tetos; +32 do campo `citando` (#4880, ponto 2), MEDIDO pelo próprio teste: o modelo precisa do rótulo no esquema, e a descrição foi encurtada ao mínimo que ainda diz de onde ele vem e o que acontece sem ele" },
   "update_lead_state": { tokens: 240, motivo: BASE },
   "schedule_followup": { tokens: 200, motivo: BASE },
   "save_lead_note": { tokens: 229, motivo: BASE },
@@ -329,7 +337,12 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // Os dois crescimentos convivem no merge da onda 3846: +53 do #2889 e +23 do #4228 sobre a
 // MESMA base (49433). MEDIDO pelo próprio teste na árvore mesclada (o total impresso na
 // falha do `TETO_TOTAL = 0` foi 49509), não somado à mão: 49509 = 49433 + 53 + 23.
-const TETO_TOTAL = 49509;
+// +32 do campo `citando` do `send_message` (#4880, ponto 2) — a citação é opcional e o
+// esquema é o único jeito de o modelo saber que o campo existe. MEDIDO pelo próprio teste
+// nesta árvore (o total impresso na falha foi 49541), não somado à mão: 49541 = 49509 + 32.
+// +304 de `crm_upload_conversation_media` (#5836). MEDIDO pelo próprio teste
+// nesta árvore, não somado à mão: 49845 = 49541 + 304.
+const TETO_TOTAL = 49845;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

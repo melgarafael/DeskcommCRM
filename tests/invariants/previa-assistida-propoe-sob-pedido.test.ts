@@ -94,13 +94,13 @@ const texto = (t: string) => ({
   usage: USO,
   warnings: [],
 });
-const enviar = (body: string) => ({
+const chamarFerramenta = (toolName: string, argumentos: Record<string, string>) => ({
   content: [
     {
       type: "tool-call" as const,
       toolCallId: `c-${randomUUID()}`,
-      toolName: "send_message",
-      input: JSON.stringify({ body }),
+      toolName,
+      input: JSON.stringify(argumentos),
     },
   ],
   finishReason: { unified: "tool-calls" as const, raw: undefined },
@@ -113,7 +113,7 @@ const enviar = (body: string) => ({
  * ninguém disser que uma pessoa pediu o texto. É o dublê da issue.
  */
 interface CenarioDoModelo {
-  textoSolto?: boolean;
+  depoisDoTextoSolto?: "omitir" | "declarar_silencio";
   antesDoSilencio?: () => Promise<void>;
   chamadasComFerramentas?: string[];
   finishReason?: TerminoDoProvider;
@@ -125,11 +125,15 @@ function modelo(prompts: string[], cenario: CenarioDoModelo) {
     prompts.push(prompt);
     if (!options.tools?.length) return texto(FECHAMENTO);
     cenario.chamadasComFerramentas?.push(prompt);
-    if (prompt.includes(MARCA_DO_PEDIDO)) return enviar(TEXTO_PROPOSTO);
+    if (prompt.includes(MARCA_DO_PEDIDO)) return chamarFerramenta("send_message", { body: TEXTO_PROPOSTO });
     if (cenario.antesDoSilencio) await cenario.antesDoSilencio();
     const correcao = JSON.stringify(CORRECAO_DO_TURNO_MUDO).slice(1, -1);
-    return cenario.textoSolto && !prompt.includes(correcao)
-      ? texto(TEXTO_PROPOSTO) : calado(cenario.finishReason);
+    if (cenario.depoisDoTextoSolto) {
+      if (!prompt.includes(correcao)) return texto(TEXTO_PROPOSTO);
+      if (cenario.depoisDoTextoSolto === "declarar_silencio")
+        return chamarFerramenta("finish_without_reply", { reason: "conversation_closed" });
+    }
+    return calado(cenario.finishReason);
   });
 }
 
@@ -386,7 +390,10 @@ describe("Sugerir resposta propõe quando o agente automático calaria (#3281)",
     expect(rascunho?.error_code).toBe("no_candidate");
   });
 
-  it("texto solto usa uma correção canônica e não ganha terceira chamada", async () => {
+  it.each([
+    ["omitir", "correction_no_decision"],
+    ["declarar_silencio", "no_candidate"],
+  ] as const)("texto solto usa uma correção canônica e não ganha terceira chamada (%s)", async (decisao, codigo) => {
     const f = await fixtureAutomática();
     await rajadaDaPessoa(f);
     const agent = await loadAgentVersionConfig(pool, f.org, f.agent, f.version);
@@ -394,7 +401,7 @@ describe("Sugerir resposta propõe quando o agente automático calaria (#3281)",
     const prompts: string[] = [];
     const chamadas: string[] = [];
     await generateReplyDraft(pool, deps(prompts, {
-      textoSolto: true,
+      depoisDoTextoSolto: decisao,
       chamadasComFerramentas: chamadas,
     }), {
       organizationId: f.org,
@@ -406,7 +413,7 @@ describe("Sugerir resposta propõe quando o agente automático calaria (#3281)",
     expect(chamadas).toHaveLength(2);
     expect(prompts.some((p) => p.includes(MARCA_DO_PEDIDO))).toBe(false);
     expect(await ultimoRascunho(f.org, f.conversation)).toMatchObject({
-      status: "failed", original_body: "", error_code: "no_candidate",
+      status: "failed", original_body: "", error_code: codigo,
     });
   });
 

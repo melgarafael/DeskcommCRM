@@ -86,36 +86,41 @@ function contatoDoEvento(ctx: ActionCtx): string | null {
 }
 
 async function conversaPorId(admin: Admin, org: string, id: string): Promise<Conversa | null> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("conversations")
     .select("id, organization_id, contact_id, status")
     .eq("organization_id", org)
     .eq("id", id)
     .maybeSingle();
+  if (error) throw error;
   return (data as Conversa | null) ?? null;
 }
 
-/**
- * A conversa do contato que ainda pode ser arquivada.
- *
- * Um contato pode ter mais de uma conversa (uma por número/canal). A ação pega
- * a de ATIVIDADE mais recente que ainda não está arquivada — arquivar a pasta
- * de novo não é efeito, e escolher a mais antiga mandaria para o arquivo uma
- * conversa que ninguém estava olhando. `limit(5)` basta: se as cinco mais
- * recentes já estão arquivadas, não há o que fazer nesta execução.
- */
+/** Pick the most recently active eligible conversation across the contact's channels. */
 async function conversaDoContato(admin: Admin, org: string, contactId: string): Promise<Alvo> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("conversations")
     .select("id, organization_id, contact_id, status")
     .eq("organization_id", org)
     .eq("contact_id", contactId)
+    .neq("status", "archived")
     .order("last_message_at", { ascending: false, nullsFirst: false })
-    .limit(5);
-  const linhas = (data ?? []) as Conversa[];
-  if (linhas.length === 0) return { conversa: null, motivo: "no_conversation" };
-  const viva = linhas.find((l) => l.status !== "archived");
-  return viva ? { conversa: viva, motivo: null } : { conversa: null, motivo: "already_archived" };
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (data) return { conversa: data as Conversa, motivo: null };
+
+  // Distinguish an archived contact history from a contact that has never had a conversation.
+  const archived = await admin
+    .from("conversations")
+    .select("id")
+    .eq("organization_id", org)
+    .eq("contact_id", contactId)
+    .eq("status", "archived")
+    .limit(1)
+    .maybeSingle();
+  if (archived.error) throw archived.error;
+  return { conversa: null, motivo: archived.data ? "already_archived" : "no_conversation" };
 }
 
 async function resolverAlvo(ctx: ActionCtx): Promise<Alvo> {

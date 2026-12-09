@@ -11,7 +11,6 @@
  * devolve linha de outra org (`null` = item de plataforma).
  */
 import type pg from 'pg';
-import type { Queryable } from '../queue/queue';
 
 // Vocabulário compartilhado de referências navegáveis; linhas legadas seguem defensivas.
 export type { InboxRefKind } from '@/lib/ai/inbox-destino';
@@ -238,7 +237,7 @@ export type InboxDedupe = 'kind' | 'kind_e_ref' | 'kind_e_titulo' | 'kind_ref_e_
  * havia um aviso aberto" é desfecho normal, não erro.
  */
 export async function insertInboxItem(
-  db: Queryable,
+  db: Pick<pg.Pool, "query">,
   tenantId: string | null, // null = plataforma (ex.: infra)
   input: { kind: InboxKind; title: string; severity?: InboxItemRow['severity']; body?: string; refKind?: string; refId?: string },
   dedupe?: InboxDedupe,

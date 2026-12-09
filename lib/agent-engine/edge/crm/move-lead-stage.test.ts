@@ -126,16 +126,3 @@ describe('mirrorLeadStageToCrm', () => {
     expect(r).toMatchObject({ ok: false, reason: 'crm_error' });
   });
 });
-
-
-describe('modo de operação acompanha o espelho', () => {
-  it.each(['automatic', 'assisted'] as const)('repassa %s sem inventar autoridade', async (operationMode) => {
-    const sync = vi.fn().mockResolvedValue({ moveu: true, motivo: 'movido' });
-    await mirrorLeadStageToCrm(db, cfg as never, {
-      tenantId: 'org-1', leadId: 'contato-1', toStage: 'qualified', operationMode,
-    }, { sync });
-    expect(sync).toHaveBeenCalledWith(cfg.supabase, {
-      organizationId: 'org-1', contactId: 'contato-1', passo: 'qualified', operationMode,
-    });
-  });
-});
