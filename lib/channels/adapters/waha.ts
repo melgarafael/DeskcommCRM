@@ -187,6 +187,16 @@ export const wahaAdapter: ChannelAdapter = {
   },
 
   /**
+   * A lista de participantes do grupo (#5879), lida ao vivo do transporte.
+   * Sem transporte configurado, LANÇA — "não deu para ler" não é "grupo vazio".
+   */
+  async participantesDoGrupo(input: { sessionRef: string; groupChatId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.participantesDoGrupo(input.sessionRef, input.groupChatId);
+  },
+
+  /**
    * Agenda do aparelho primeiro (`name`), apelido do perfil se a agenda não
    * tiver. Transporte ausente é `null` — a varredura carimba sem tratar como
    * "não existe".
@@ -315,6 +325,25 @@ export const wahaAdapter: ChannelAdapter = {
     return client.listarGrupos(input.sessionRef);
   },
 
+  /**
+   * As etiquetas do WhatsApp Business da sessão pareada (#5296, saída 3).
+   *
+   * O transporte devolve `{ id, nome, tipo, ativa }`; o filtro do que é
+   * etiqueta de negócio (e não lista embutida) é da regra de importação, não
+   * deste adapter — aqui só se responde o que o aparelho tem.
+   */
+  async listLabels(input: { sessionRef: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.listarEtiquetasDoWhatsapp(input.sessionRef);
+  },
+
+  async listLabelChats(input: { sessionRef: string; labelId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.conversasDaEtiqueta(input.sessionRef, input.labelId);
+  },
+
   async setGroupIntake(input: { sessionRef: string; receive: boolean }) {
     const client = getWahaClient();
     if (!client) return false;
@@ -434,6 +463,9 @@ export const wahaAdapter: ChannelAdapter = {
         // A citação é enfeite da conversa, nunca condição de envio: quando não
         // há, o envio segue igual. Ver `OutboundEnvelope.replyToExternalId`.
         envelope.replyToExternalId ? idCompletoDaMensagem(envelope.replyToExternalId, to) : null,
+        // A menção em grupo (#5879): a mesma régua da citação — sem lista, o
+        // pedido sai igual ao de antes. Ver `OutboundEnvelope.mentions`.
+        envelope.mentions?.length ? envelope.mentions : null,
       );
     }
 

@@ -52,6 +52,7 @@ import {
   type ChannelProvider,
   type ChannelSessionRef,
 } from "@/lib/channels";
+import { PROVIDER_EM_QUE_O_NUMERO_E_A_CONEXAO } from "@/lib/channels/capabilities";
 import {
   defeitoDoNumero,
   julgarQueda,
@@ -71,6 +72,51 @@ export const dynamic = "force-dynamic";
 /** Teto por rodada. Cada sessão é uma chamada de rede ao transporte. */
 const LIMITE = 50;
 
+/**
+ * Linhas lidas por página — a varredura pagina, e isso não é otimização.
+ *
+ * O filtro de categoria (voz, sessão de teste) mora no seam
+ * (`canalConhecidoSemMensagem`, `ehNomeDeSessaoE2E`) e roda DEPOIS da leitura:
+ * reescrevê-lo em SQL criaria uma segunda cópia da lista, que envelhece ao lado
+ * da primeira e passa verde sozinha. A consequência de ler só `LIMITE` linhas é
+ * a metade silenciosa do #5722: 50 linhas de seed/voz enchem os 50 lugares e a
+ * instalação inteira fica sem sonda. Então a leitura vai de página em página até
+ * juntar `LIMITE` linhas SONDÁVEIS.
+ */
+const PAGINA = 100;
+
+/**
+ * Teto de páginas por rodada — o limite DECLARADO da varredura.
+ *
+ * A ordem (mais antigo primeiro) faz a fila andar sozinha: as linhas que sobram
+ * nesta rodada são as sondadas mais recentemente e chegam à cabeça nas rodadas
+ * seguintes, sem cursor em memória e sem tabela de estado nova. O teto existe
+ * para uma tabela patológica (milhares de linhas de categoria, que nunca são
+ * carimbadas) não transformar cada batida de cinco minutos num varredor da
+ * tabela inteira. Acima disso a cobertura completa deixa de ser garantida numa
+ * rodada — é o preço de não gravar "sondado" em quem nunca foi sondado.
+ */
+const PAGINAS_MAX = 20;
+
+/**
+ * O teto de UMA organização nesta rodada (#5722).
+ *
+ * A fila por antiguidade de sonda já garante que toda linha sai da cabeça, mas
+ * não garante que uma organização com muitas sessões MUDAS não ocupe todas as
+ * vagas de uma rodada: as mudas voltam para a cabeça a cada batida (o anti-pisco
+ * precisa observá-las de novo) e a oficial da outra organização fica esperando.
+ * Com `organizações` orgs elegíveis na janela lida, cada uma leva no máximo
+ * `LIMITE - (organizações - 1)` linhas: sobra pelo menos um lugar para cada
+ * outra, e a dominante continua usando o orçamento quando está sozinha.
+ *
+ * O piso é 1: uma instalação com mais organizações do que lugares dá a vez a
+ * `LIMITE` delas por rodada, e as demais entram nas seguintes — a fila carimba
+ * quem foi sondado, então ninguém fica de fora para sempre.
+ */
+function tetoDaOrganizacao(organizacoes: number): number {
+  return Math.max(1, LIMITE - Math.max(0, organizacoes - 1));
+}
+
 type LinhaDeSessao = ChannelSessionRef & {
   id: string;
   organization_id: string;
@@ -79,14 +125,51 @@ type LinhaDeSessao = ChannelSessionRef & {
   status_reason: string | null;
   display_name: string | null;
   phone_number: string | null;
+  warmup_started_at: string | null;
+  is_warmup_complete: boolean;
   archived_at: string | null;
   /** Observações ruins SEGUIDAS — é onde o anti-pisco guarda a contagem. */
   consecutive_health_fails: number | null;
   /** Quando a sessão entrou no status atual — é a idade que o aviso de `STARTING` usa. */
   last_status_change_at: string | null;
+  /**
+   * A VEZ da sessão na fila: a varredura ordena por esta coluna e a carimba a
+   * cada TENTATIVA. `null` = nunca sondada — a cabeça.
+   */
+  health_probe_at: string | null;
   /** Onde o vigia do worker guarda as tentativas de restart (`vigia_starting`). */
   metadata: Record<string, unknown> | null;
 };
+
+/**
+ * A sessão tem vez neste vigia?
+ *
+ * As duas categorias que NÃO têm, e o motivo de cada uma:
+ *
+ *   - Canal CONHECIDO que não transporta mensagem não tem saúde de mensagem a
+ *     vigiar — e a linha de chamada de voz (spec 18) é uma dessas. É decisão de
+ *     escopo, não erro, e um `warn` por sessão de voz a cada minuto seria ruído
+ *     perpétuo. É `canalConhecidoSemMensagem` e não `!transportaMensagem`
+ *     justamente para que um provider DESCONHECIDO não caia aqui em silêncio:
+ *     ele segue para o `getAdapter`, que lança, e o `catch` da iteração deixa o
+ *     rastro.
+ *   - Sessão de teste não é conexão de ninguém (#1032): os seeds do e2e gravam
+ *     em `channel_sessions` e nada apaga a linha, então ela continua aqui entre
+ *     uma suíte e outra — parada, num status que abre aviso. A pergunta
+ *     transformaria esse resíduo de teste em alarme permanente na Central de
+ *     quem opera, e é o alarme que ninguém lê que faz o alarme verdadeiro
+ *     deixar de ser lido. O nome vem do seam (`resolveSessionRef`), como no
+ *     resto do vigia: a lista é a MESMA que a limpeza de fim de suíte apaga.
+ *
+ * Mora numa função porque tem DOIS leitores com a mesma pergunta: a leitura em
+ * páginas (para não gastar os 50 lugares com categoria) e o laço de sonda (para
+ * contar `ignoradas`). Duas cópias divergiriam no dia em que alguém mexesse numa
+ * delas.
+ */
+function temVez(s: LinhaDeSessao): boolean {
+  if (canalConhecidoSemMensagem(s.provider)) return false;
+  return !ehNomeDeSessaoE2E(resolveSessionRef(s));
+}
 
 /** Segundos desde o carimbo, ou `null` quando ele não veio/é ilegível. */
 function segundosDesde(carimbo: string | null | undefined, agoraMs: number): number | null {
@@ -116,9 +199,16 @@ async function idiomaDaOrganizacao(
  */
 const PASSOS_DEPOIS_DO_PORTAO = [
   "const admin",
-  "const {data, error}",
-  "if (error)",
+  "const lidas",
+  "const vistas",
+  "let brutos",
+  "for",
+  "const organizacoes",
+  "const teto",
+  "const porOrganizacao",
   "const sessoes",
+  "let comVez",
+  "for (l of lidas)",
   "let verificadas",
   "const desfechos",
   "let ignoradas",
@@ -145,55 +235,118 @@ async function handle(req: NextRequest): Promise<Response> {
   // Arquivada não é vigiada: ela foi desligada de propósito, e avisar que uma
   // conexão aposentada está parada é exatamente o ruído que faz o operador
   // ignorar a Central.
-  const { data, error } = await admin
-    .from("channel_sessions")
-    .select(
-      `id, organization_id, status, status_reason, display_name, phone_number, archived_at, consecutive_health_fails, last_status_change_at, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`,
-    )
-    .is("archived_at", null)
-    .limit(LIMITE);
+  //
+  // ─── A FILA: quem foi sondado há mais tempo vem primeiro (#5722) ──────────
+  //
+  // `health_probe_at` ordena a varredura (nulos primeiro: quem nunca foi
+  // sondado é a cabeça) e `id` desempata, para a ordem ser ESTÁVEL entre
+  // rodadas. Sem ordenação nenhuma, o Postgres devolve o mesmo lote de 50 toda
+  // vez: a sessão oficial de outra organização ficou com o transporte em
+  // `FAILED` e a coluna em `WORKING` por três rodadas seguidas, porque o vigia
+  // nunca chegou a perguntar por ela. Com a fila nas LINHAS (e não num cursor em
+  // memória) a vez sobrevive ao reinício do agendador.
+  //
+  // A coluna é PRÓPRIA de propósito. `last_health_check_at` significa "última
+  // verificação BEM-SUCEDIDA": a tela de Conexões mostra a idade dela e a
+  // ferramenta MCP `crm_get_channel_status` a entrega aos agentes — carimbá-la
+  // numa pergunta sem resposta faria um transporte fora do ar aparecer como
+  // "Verificado agora". E a fila precisa carimbar a TENTATIVA, inclusive a que
+  // lança: a linha que só é carimbada no sucesso fica na cabeça para sempre.
+  const lidas: LinhaDeSessao[] = [];
+  const vistas = new Set<string>();
+  let brutos = 0;
 
-  if (error) {
-    logger.error("[channel-health] query falhou", { detail: error.message, requestId });
-    return fail("internal_error", error.message, 500, { requestId });
+  for (let pagina = 0; pagina < PAGINAS_MAX && brutos < LIMITE; pagina++) {
+    const { data, error } = await admin
+      .from("channel_sessions")
+      // A string do select fica LITERAL (com o template do seam) para o cliente
+      // tipado inferir as colunas; por constante, ele devolve `GenericStringError`.
+      .select(
+        `id, organization_id, status, status_reason, display_name, phone_number, warmup_started_at, is_warmup_complete, archived_at, consecutive_health_fails, last_status_change_at, health_probe_at, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`,
+      )
+      .is("archived_at", null)
+      .order("health_probe_at", { ascending: true, nullsFirst: true })
+      .order("id", { ascending: true })
+      .range(pagina * PAGINA, pagina * PAGINA + PAGINA - 1);
+
+    if (error) {
+      logger.error("[channel-health] query falhou", { detail: error.message, requestId });
+      return fail("internal_error", error.message, 500, { requestId });
+    }
+
+    const paginaDeLinhas = (data ?? []) as LinhaDeSessao[];
+    const novas = paginaDeLinhas.filter((l) => !vistas.has(l.id));
+
+    for (const l of novas) {
+      vistas.add(l.id);
+      lidas.push(l);
+      if (temVez(l)) brutos++;
+    }
+
+    // Página incompleta = fim da tabela. Nenhuma linha nova = o recorte não
+    // andou (offset ignorado, ou a tabela mudando sob a leitura): para em vez de
+    // reler a mesma página até o teto e sondar a mesma sessão vinte vezes.
+    if (paginaDeLinhas.length < PAGINA || novas.length === 0) break;
   }
 
-  const sessoes = (data ?? []) as LinhaDeSessao[];
+  // ─── A FATIA POR ORGANIZAÇÃO (#5722) ──────────────────────────────────────
+  //
+  // A leitura já trouxe as linhas na ordem da fila. A seleção respeita o teto
+  // por organização (ver `tetoDaOrganizacao`): as linhas de categoria entram na
+  // lista (é delas que sai `ignoradas`), mas não consomem lugar; a linha que
+  // passa do teto da própria organização espera a rodada seguinte, e a fila
+  // garante que a espera não é permanente.
+  const organizacoes = new Set(
+    lidas.filter((l) => temVez(l)).map((l) => l.organization_id),
+  );
+  const teto = tetoDaOrganizacao(organizacoes.size);
+  const porOrganizacao = new Map<string, number>();
+  const sessoes: LinhaDeSessao[] = [];
+  let comVez = 0;
+
+  for (const l of lidas) {
+    if (!temVez(l)) {
+      sessoes.push(l);
+      continue;
+    }
+    if (comVez >= LIMITE) break;
+
+    const usadas = porOrganizacao.get(l.organization_id) ?? 0;
+    if (usadas >= teto) continue;
+
+    porOrganizacao.set(l.organization_id, usadas + 1);
+    sessoes.push(l);
+    comVez++;
+  }
+
   let verificadas = 0;
   const desfechos: Record<string, number> = {};
   let ignoradas = 0;
 
   for (const s of sessoes) {
-    // Canal CONHECIDO que não transporta mensagem não tem saúde de mensagem a
-    // vigiar — e a linha de chamada de voz (spec 18) é uma dessas. Este
-    // `continue` vem ANTES de `getAdapter` de propósito: é decisão de escopo,
-    // não erro, e um `warn` por sessão de voz a cada minuto seria ruído
-    // perpétuo. É `canalConhecidoSemMensagem` e não `!transportaMensagem`
-    // justamente para que um provider DESCONHECIDO não caia aqui em silêncio:
-    // ele segue para o `getAdapter` abaixo, que lança, e o `catch` da iteração
-    // deixa o rastro.
-    if (canalConhecidoSemMensagem(s.provider)) {
+    if (!temVez(s)) {
       ignoradas++;
       continue;
     }
 
     try {
-      // Sessão de teste não é conexão de ninguém (#1032): os seeds do e2e
-      // gravam em `channel_sessions` e nada apaga a linha, então ela continua
-      // aqui entre uma suíte e outra — parada, num status que abre aviso. A
-      // pergunta abaixo transformaria esse resíduo de teste em alarme
-      // permanente na Central de quem opera, e é o alarme que ninguém lê que
-      // faz o alarme verdadeiro deixar de ser lido.
-      //
-      // O nome vem do seam (`resolveSessionRef`), como no resto do vigia: a
-      // rota continua sem nomear coluna nem provedor, e a lista é a MESMA que a
-      // limpeza de fim de suíte apaga — uma segunda cópia envelheceria ao lado
-      // da primeira e passaria verde sozinha.
+      const agora = new Date().toISOString();
+
+      // O CARIMBO DA VEZ vem antes da pergunta, e é ele que faz a fila andar: a
+      // leitura ordena por `health_probe_at`, então a linha carimbada sai da
+      // cabeça e a rodada seguinte começa onde esta parou. Antes da pergunta, e
+      // não depois, porque a sonda que LANÇA — provider que o banco aceita e
+      // esta imagem não conhece, transporte que estoura —, a que volta
+      // `reachable:false` e a que sai pelo `continue` abaixo também precisam
+      // sair: carimbada só no sucesso, uma linha muda ocuparia um dos 50 lugares
+      // em toda rodada, e o bloqueio seria permanente e silencioso.
+      await admin
+        .from("channel_sessions")
+        .update({ health_probe_at: agora })
+        .eq("id", s.id)
+        .eq("organization_id", s.organization_id);
+
       const sessionRef = resolveSessionRef(s);
-      if (ehNomeDeSessaoE2E(sessionRef)) {
-        ignoradas++;
-        continue;
-      }
 
       // Pergunta ao CANAL, não ao provider: quem tem sessão para consultar
       // implementa `checkHealth`; quem não tem simplesmente não o expõe, e o
@@ -215,6 +368,18 @@ async function handle(req: NextRequest): Promise<Response> {
         sessionRef,
       });
       verificadas++;
+
+      // `last_health_check_at` continua querendo dizer "última verificação
+      // BEM-SUCEDIDA" — é a idade que a tela de Conexões e o MCP mostram. Só a
+      // resposta que chegou (`reachable:true`) carimba; a sonda que voltou
+      // `reachable:false` anda na fila pela coluna da vez, não por esta.
+      if (saude.reachable) {
+        await admin
+          .from("channel_sessions")
+          .update({ last_health_check_at: agora })
+          .eq("id", s.id)
+          .eq("organization_id", s.organization_id);
+      }
 
       // ─── UMA pergunta que falha não é uma conexão caída ──────────────────
       //
@@ -275,9 +440,20 @@ async function handle(req: NextRequest): Promise<Response> {
       }
 
       const apelido = s.display_name ?? s.phone_number ?? "sem nome";
+      // The first WORKING webhook starts warmup, even if the phone has yet to
+      // be mirrored. Those connections still need a reconnection alert.
+      const initialPairing = s.provider === PROVIDER_EM_QUE_O_NUMERO_E_A_CONEXAO
+        && s.warmup_started_at === null && s.is_warmup_complete === false
+        && saude.reachable && (saude.status === "SCAN_QR_CODE" || saude.status === "FAILED");
       const desfecho = await sincronizarSaudeDaConexao(
         admin,
-        { id: s.id, organization_id: s.organization_id, status: statusFinal, status_reason: s.status_reason },
+        {
+          id: s.id,
+          organization_id: s.organization_id,
+          status: statusFinal,
+          status_reason: s.status_reason,
+          phone_number: initialPairing ? s.phone_number : undefined,
+        },
         // A IDADE do status vai junto: é o que separa um boot de trinta segundos
         // de uma sessão presa em `STARTING` há três dias (#4870). O contador do
         // vigia (`vigia_starting.esgotado`) sobe o aviso para crítico quando as

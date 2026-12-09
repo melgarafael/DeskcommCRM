@@ -64,11 +64,12 @@ import { z } from "zod";
 export const MODULOS_DA_LATERAL = [
   "contato",
   "anotacoes",
-  "tags-do-contato",
+  // As duas fontes de etiqueta num bloco só (#5212, item 3), na posição em que
+  // as do contato já estavam: agrupar não reordena a lateral.
+  "tags",
   "carteira",
   "anuncio",
   "perfil-enriquecido",
-  "tags-da-conversa",
   "demandas",
   "tarefas",
   "followup",
@@ -95,11 +96,10 @@ export const CHAVE_DOS_MODULOS = "modulos_da_lateral";
 export const ROTULO_DO_MODULO: Record<IdModuloDaLateral, string> = {
   contato: "Contato",
   anotacoes: "Anotações do cliente",
-  "tags-do-contato": "Tags do contato",
+  tags: "Tags",
   carteira: "Carteira",
   anuncio: "Anúncio de origem",
   "perfil-enriquecido": "Sobre a empresa",
-  "tags-da-conversa": "Tags da conversa",
   demandas: "Demandas abertas",
   tarefas: "Tarefas desta demanda",
   followup: "Follow-up",
@@ -130,6 +130,31 @@ export function modulosPadrao(): ModuloDaLateral[] {
 
 export function ehIdDeModulo(valor: unknown): valor is IdModuloDaLateral {
   return typeof valor === "string" && (MODULOS_DA_LATERAL as readonly string[]).includes(valor);
+}
+
+/**
+ * OS IDS QUE JÁ FORAM DOIS E HOJE SÃO UM (#5212, item 3).
+ *
+ * Até o item 3 o painel tinha `tags-do-contato` (aba Resumo) e
+ * `tags-da-conversa` (aba Negócio); os dois viraram `tags`. Quem já usou o
+ * "Personalizar lateral" tem esses ids GRAVADOS no `raw_user_meta_data`, e a
+ * regra do módulo desconhecido os descartaria — o bloco voltaria para o fim da
+ * lateral, e a ordem que a pessoa escolheu sumiria em silêncio. A tradução é
+ * barata, é idempotente e não exige migration de metadata.
+ *
+ * O mapa é lido SÓ na normalização (leitura e gravação). O schema da action
+ * continua exigindo id do catálogo: quem grava é o diálogo, que só conhece os
+ * ids de hoje.
+ */
+const ID_QUE_VIROU_OUTRO: Readonly<Record<string, IdModuloDaLateral>> = {
+  "tags-do-contato": "tags",
+  "tags-da-conversa": "tags",
+};
+
+function idCanonico(valor: unknown): IdModuloDaLateral | null {
+  if (typeof valor !== "string") return null;
+  if (ehIdDeModulo(valor)) return valor;
+  return ID_QUE_VIROU_OUTRO[valor] ?? null;
 }
 
 /**
@@ -166,14 +191,33 @@ export const modulosDaLateralSchema = z
 export function normalizarModulos(entrada: unknown): ModuloDaLateral[] {
   if (!Array.isArray(entrada)) return modulosPadrao();
 
-  const vistos = new Set<IdModuloDaLateral>();
   const ordenados: ModuloDaLateral[] = [];
+  /** id canônico → índice em `ordenados` e o id CRU que o criou. */
+  const posicoes = new Map<IdModuloDaLateral, number>();
+  const origens = new Map<IdModuloDaLateral, string>();
   for (const item of entrada) {
     if (typeof item !== "object" || item === null) continue;
     const cru = item as Record<string, unknown>;
-    if (!ehIdDeModulo(cru.id) || vistos.has(cru.id)) continue;
-    vistos.add(cru.id);
-    ordenados.push({ id: cru.id, visivel: cru.visivel !== false });
+    const id = idCanonico(cru.id);
+    if (id === null) continue;
+    const visivel = cru.visivel !== false;
+    const ja = posicoes.get(id);
+    if (ja === undefined) {
+      posicoes.set(id, ordenados.length);
+      origens.set(id, cru.id as string);
+      ordenados.push({ id, visivel });
+      continue;
+    }
+    // MESMO id repetido: a PRIMEIRA ocorrência manda (contrato do #3008).
+    if (origens.get(id) !== cru.id) {
+      // Dois ids ANTIGOS que hoje são um (#5212, item 3): a posição fica com o
+      // primeiro, e a visibilidade é OU — quem escondeu um dos dois e manteve o
+      // outro visível continua vendo as etiquetas ("esconder por engano é o
+      // erro caro", a régua do resto deste arquivo).
+      const atual = ordenados[ja];
+      if (!atual) continue;
+      ordenados[ja] = { id, visivel: atual.visivel || visivel };
+    }
   }
 
   if (ordenados.length === 0) return modulosPadrao();
@@ -181,7 +225,7 @@ export function normalizarModulos(entrada: unknown): ModuloDaLateral[] {
   // Os que faltaram entram no FIM e VISÍVEIS: módulo novo no produto nasce
   // aparecendo, como nasceu para quem nunca configurou nada.
   for (const id of MODULOS_DA_LATERAL) {
-    if (!vistos.has(id)) ordenados.push({ id, visivel: true });
+    if (!posicoes.has(id)) ordenados.push({ id, visivel: true });
   }
   return ordenados;
 }

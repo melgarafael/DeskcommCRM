@@ -4,7 +4,9 @@ import {
   avaliarCanal,
   DIAS_ATE_AVISAR,
   emModoDeTeste,
+  motivoDoAviso,
   numerosAutorizados,
+  type AtendimentoDoCanal,
   type CanalParaAvaliar,
 } from "@/lib/channels/canal-mudo";
 
@@ -131,5 +133,73 @@ describe("leitura da metadata — o que o operador digitou pode chegar torto", (
     expect(emModoDeTeste({ ai_gate: "open" })).toBe(false);
     expect(emModoDeTeste({ ai_gate_mode: "pre_go_live" })).toBe(false);
     expect(emModoDeTeste(null)).toBe(false);
+  });
+});
+
+/**
+ * #4909, saída 2: o canal fica mudo por MAIS de um motivo.
+ *
+ * A régua de antes olhava só o gate e as listas, então um canal sem agente
+ * publicado (e sem roteador) recebia "autorize os números de teste" — clique
+ * que não faz a IA responder, porque não há quem responda. O aviso só é útil se
+ * disser QUAL bloqueio existe; e não pode alarmar quando está tudo ligado.
+ */
+describe("por que o canal está mudo — agente e roteador (#4909, saída 2)", () => {
+  const comAtendimento = (atendimento: AtendimentoDoCanal): CanalParaAvaliar =>
+    canal({ atendimento });
+
+  it("agente publicado e PAUSADO: o motivo é o agente, não a lista", () => {
+    expect(avaliarCanal(comAtendimento({ agente: "parado", roteadorAtivo: null }), AGORA)).toEqual({
+      acao: "avisar",
+      motivo: "agente_pausado",
+      diasMudo: DIAS_ATE_AVISAR + 1,
+    });
+  });
+
+  it("roteador existente e INATIVO, sem agente no canal: o motivo é o roteador", () => {
+    expect(avaliarCanal(comAtendimento({ agente: null, roteadorAtivo: false }), AGORA)).toEqual({
+      acao: "avisar",
+      motivo: "roteador_inativo",
+      diasMudo: DIAS_ATE_AVISAR + 1,
+    });
+  });
+
+  it("nenhum agente publicado e nenhum roteador: o canal não tem quem responda", () => {
+    expect(avaliarCanal(comAtendimento({ agente: null, roteadorAtivo: null }), AGORA)).toEqual({
+      acao: "avisar",
+      motivo: "sem_agente_no_canal",
+      diasMudo: DIAS_ATE_AVISAR + 1,
+    });
+  });
+
+  it("com agente NO AR, nada de alarme: o motivo segue o de sempre", () => {
+    // A saída 1 e a 3 continuam valendo para este canal — o aviso é o de antes,
+    // e a orientação de autorizar o testador é a certa.
+    const d = avaliarCanal(comAtendimento({ agente: "no_ar", roteadorAtivo: false }), AGORA);
+    expect(d).toMatchObject({ acao: "avisar", motivo: "sem_testador_autorizado" });
+  });
+
+  it("roteador ATIVO cobre o canal mesmo sem agente publicado nele", () => {
+    // O roteador escolhe entre os agentes membros; o canal não está sem quem
+    // responda, então o aviso não pode mandar procurar agente.
+    const d = avaliarCanal(comAtendimento({ agente: null, roteadorAtivo: true }), AGORA);
+    expect(d).toMatchObject({ acao: "avisar", motivo: "sem_testador_autorizado" });
+  });
+
+  it("agente pausado com roteador ATIVO: o roteador cobre, motivo de sempre", () => {
+    // Com o roteador ativo, quem responde é o membro escolhido; a pausa do agente
+    // da sessão não cala o canal, e autorizar testadores muda o resultado.
+    const d = avaliarCanal(comAtendimento({ agente: "parado", roteadorAtivo: true }), AGORA);
+    expect(d).toMatchObject({ acao: "avisar", motivo: "sem_testador_autorizado" });
+  });
+
+  it("sem leitura do atendimento (cron antigo ou leitura que falhou), vale a régua de antes", () => {
+    // O motivo novo é ADITIVO: ausência de dado nunca vira alarme de agente.
+    expect(avaliarCanal(canal(), AGORA)).toMatchObject({
+      acao: "avisar",
+      motivo: "sem_testador_autorizado",
+    });
+    expect(motivoDoAviso(undefined)).toBe("sem_testador_autorizado");
+    expect(motivoDoAviso(null)).toBe("sem_testador_autorizado");
   });
 });

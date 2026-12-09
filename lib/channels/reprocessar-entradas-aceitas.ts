@@ -357,6 +357,7 @@ export async function reprocessarEntradasAceitas(
       .from("webhook_events_log")
       .update({ attempts: tentativas })
       .eq("id", linha.id)
+      .eq("organization_id", linha.organization_id)
       .eq("status", "received")
       .eq("attempts", linha.attempts)
       .select("id");

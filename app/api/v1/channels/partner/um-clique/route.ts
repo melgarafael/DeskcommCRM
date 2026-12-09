@@ -45,7 +45,16 @@ export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
 
 const corpoSchema = z.discriminatedUnion("acao", [
-  z.object({ acao: z.literal("iniciar"), coexistencia: z.boolean() }).strict(),
+  z
+    .object({
+      acao: z.literal("iniciar"),
+      coexistencia: z.boolean(),
+      /** `true` = adicionar um número novo, sem concluir no número que já existe. */
+      adicionar: z.boolean().optional(),
+      /** Reconectar ESTA conexão (o cartão do número), não "a da organização". */
+      sessao_id: z.string().uuid().optional(),
+    })
+    .strict(),
   z
     .object({
       acao: z.literal("concluir"),
@@ -119,10 +128,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     if (corpo.acao === "iniciar") {
       const marca = await marcaDaSaida(orgId);
+      // `adicionar`/`sessaoId` só viajam quando pedidos: a rota já é consumida
+      // por telas e testes que comparam o objeto de opções inteiro, e uma
+      // chave nova com `false`/`undefined` mudaria o contrato sem necessidade.
       const inicio = await iniciarConexaoUmClique(admin, ctx, {
         coexistencia: corpo.coexistencia,
         marca: marca.nome,
         cor: marca.accent,
+        ...(corpo.adicionar === true ? { adicionar: true } : {}),
+        ...(corpo.sessao_id ? { sessaoId: corpo.sessao_id } : {}),
       });
       if (inicio.tipo === "pagina") return ok({ url: inicio.url }, { requestId, headers });
       auditarConexao(

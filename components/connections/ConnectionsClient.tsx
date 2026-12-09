@@ -30,6 +30,8 @@ import { AntiBanSheet } from "./AntiBanSheet";
 import { GruposSheet } from "./GruposSheet";
 import { PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
+import { ProxyDoNumero } from "./ProxyDoNumero";
+import { ProxyPadraoDaEmpresa } from "./ProxyPadraoDaEmpresa";
 import { ChannelHistorico } from "./ChannelHistorico";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { ChannelAparelhoIgnorado } from "./ChannelAparelhoIgnorado";
@@ -618,6 +620,11 @@ export function ConnectionsClient({
         </div>
       )}
 
+      {/* #4916: o padrão da EMPRESA fica no topo da aba por QR, e cada cartão
+          abaixo tem o proxy próprio. A régua é a mesma (`resolverProxyDeSaida`):
+          número, senão empresa, senão nada. */}
+      <ProxyPadraoDaEmpresa />
+
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{t("Carregando conexões…")}</p>
       ) : isError ? (
@@ -667,6 +674,17 @@ export function ConnectionsClient({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <Phone size={16} className="text-muted-foreground" aria-hidden />
+                      {c.label_color && (
+                        // A cor ESCOLHIDA (#5469) à vista também na lista de
+                        // Conexões: o mesmo tom que o rótulo da Inbox usa. O
+                        // nome ao lado continua sendo a informação.
+                        <span
+                          aria-hidden
+                          data-cor-do-canal={c.label_color}
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: c.label_color }}
+                        />
+                      )}
                       <span className="truncate text-sm font-medium">{channelLabel(c, t)}</span>
                       {ehCanalOficial(c) && (
                         <Badge variant="default" className="shrink-0">
@@ -723,12 +741,14 @@ export function ConnectionsClient({
                     de prometer que o contato entra no funil (#5142). */}
                 <FunilDeEntradaDoCartao channelId={c.id} />
                 {dependeDoTransporte(c) && <ChannelAcervo channelId={c.id} />}
+                {dependeDoTransporte(c) && <ProxyDoNumero channelId={c.id} status={c.status} />}
                 {dependeDoTransporte(c) && <ChannelHistorico channelId={c.id} />}
                 <p className="text-xs text-muted-foreground">{t(!policy ? "Consulte os responsáveis em Atendimento." : policy.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : policy.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>
                 <div className="mt-auto flex flex-wrap gap-2">
                   <RenomearConexao
                     channelId={c.id}
                     currentName={c.display_name}
+                    currentColor={c.label_color ?? null}
                     onSaved={() => qc.invalidateQueries({ queryKey: ["channel-sessions"] })}
                   />
                   {/* Some no canal oficial em vez de aparecer desabilitado: não é

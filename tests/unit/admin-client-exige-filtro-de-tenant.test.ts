@@ -5,7 +5,10 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import {
-  ehClienteDeServico,
+  caminhoDaCadeia,
+  caminhosDoClienteAdmin,
+  ehReceptorAdmin,
+  escopoDeTipos,
   nomesDoClienteAdmin,
   passosDaCadeia,
   raizDaCadeia,
@@ -68,11 +71,24 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  * do próprio schema (`supabase/baseline.sql` + migrations), então tabela nova
  * com `organization_id` entra na régua sozinha.
  *
+ * ## A varredura ATRAVESSA o cliente recebido por parâmetro
+ *
+ * A versão anterior media só o cliente CRIADO no arquivo. O handler do MCP
+ * recebe o cliente pronto (`ctx.supabase`), e o arquivo dele nem contém
+ * `createAdminClient` — a varredura pulava o arquivo inteiro. Era o ponto cego
+ * que este arquivo declarava, e é por onde o defeito de 14/set nasceu.
+ *
+ * Agora a varredura usa `ehReceptorAdmin`, o mesmo predicado da cerca irmã de
+ * `organizations`: ele resolve a ORIGEM (`createAdminClient()`), a ANOTAÇÃO do
+ * parâmetro (`admin: ReturnType<typeof createAdminClient>`, inclusive alias
+ * importado e membro herdado) e a PASSAGEM provada pela chamada. O contrato do
+ * MCP é explícito em `lib/mcp/types.ts` (`supabase:
+ * ReturnType<typeof createAdminClient>`), então `ctx.supabase` entra na régua
+ * quando o parâmetro `ctx` é ANOTADO (`ctx: McpContext`). O que continua fora
+ * está na lista abaixo, e cada item é uma decisão — não um esquecimento.
+ *
  * ## O que este arquivo NÃO mede (declarado, não escondido)
  *
- *   - cliente admin RECEBIDO por PARÂMETRO — o caminho de `lib/mcp/server.ts`,
- *     que entrega o cliente de serviço ao mesmo handler. É por onde o defeito
- *     de 14/set nasceu; atravessar arquivos é a varredura seguinte;
  *   - `rpc(...)`: as funções são medidas por
  *     `tests/invariants/hardening-definer-varredura.test.ts` e pelos testes de
  *     ACL de cada domínio;
@@ -86,16 +102,35 @@ import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varre
  *     `organization_id` nenhum. É exatamente a forma do anti-pattern 10 do
  *     CLAUDE.md, e a forma do defeito de 14/set. Medido na triagem, com a
  *     previsão escrita antes de rodar: tirar o filtro de org das duas buscas
- *     da conversa em `messages/_handler.ts` → 6/6 verde (e ali ainda vale o
- *     ponto cego do parâmetro); tirar o filtro de org de uma rota com cliente
- *     admin LOCAL, deixando só `.eq("id")` → 6/6 verde; tirar TODOS os filtros
- *     → vermelho em R2. Cobrar `organization_id` em toda leitura por chave era
- *     "o passo seguinte" — é hoje a **R3** acima: mesma varredura, régua nova,
- *     com as dispensas declaradas e revisáveis em `ESTEIRAS`/
- *     `CHAVE_SEM_TENANT_LIBERADA`.
+ *     da conversa em `messages/_handler.ts` → 6/6 verde; tirar o filtro de org
+ *     de uma rota com cliente admin LOCAL, deixando só `.eq("id")` → 6/6
+ *     verde; tirar TODOS os filtros → vermelho em R2. Cobrar `organization_id`
+ *     em toda leitura por chave era "o passo seguinte" — é hoje a **R3** acima:
+ *     mesma varredura, régua nova, com as dispensas declaradas e revisáveis em
+ *     `ESTEIRAS`/`CHAVE_SEM_TENANT_LIBERADA`.
  *     O defeito de 14/set segue guardado por um invariante de COMPORTAMENTO,
  *     `tests/invariants/envio-nao-alcanca-conversa-de-outro-tenant.test.ts`,
  *     não por esta varredura.
+ *   - handler de ferramenta MCP com `ctx` sem anotação (`handler: async
+ *     (input, ctx) =>`, tipado só pelo contexto de `McpToolDefinition`): a
+ *     varredura lê AST e não vê o tipo contextual. Medido em 08/12 (fdab16f2):
+ *     101 handlers nessa forma; anotados com `ctx: McpContext` a cerca segue
+ *     verde, e tirar o filtro de org da leitura de `crm_leads` em
+ *     `lib/mcp/tools/retencao.ts` reprova R3 — sem a anotação, a mesma
+ *     retirada passa verde. Cobrir essa forma é o passo seguinte.
+ *
+ * ## O que foi RETIPADO nesta onda (e por que não há dispensa nova)
+ *
+ * `proporDadoDoContato`, `vencePropostasDeDado` e `propoeReativacao` recebem o
+ * cliente de serviço e nenhuma chamada de produção lhes passa sessão. Os três
+ * parâmetros passaram de `SupabaseClient` (tipo idêntico, origem não declarada)
+ * para `ReturnType<typeof createAdminClient>`: o mapa de chamadas provou que só
+ * o cliente admin os alcança, e a anotação é o que faz a régua enxergá-los.
+ * Duas funções que recebem o mesmo cliente NÃO foram retipadas nesta onda e
+ * seguem como ponto cego declarado, não escondido: `gravarTelefoneDeFichaVazia`
+ * (privada de `proposta-de-dado.ts`) e `venceReativacoes` (em
+ * `lib/leads/reactivation.ts`, chamada pelo cron `risk-watcher`). As duas
+ * continuam declarando `SupabaseClient`; retipá-las é o passo seguinte.
  */
 
 const RAIZES = ["app", "lib", "workers"] as const;
@@ -166,30 +201,55 @@ const ESTEIRAS: readonly { caminho: string; motivo: string }[] = [
       "O Asterisk entrega só o id do canal. A linha de voice_calls é achada por " +
       "ele, e as escritas seguintes usam o id que essa leitura devolveu.",
   },
-  {
-    caminho: "lib/lgpd/storage-redaction-queue.ts",
-    motivo:
-      "Fila de remoção de mídia: cada item é processado pelo id que o próprio " +
-      "processador acabou de reivindicar.",
-  },
 ];
 
 /**
  * Exceções da R3, cadeia a cadeia, com a razão escrita. Só encolhe.
+ *
+ * A cada entrada exige-se obrigatoriamente: `arquivo`, `tabela` e `funcao`.
+ * A dispensa atinge apenas a função indicada; consultas a mesma tabela
+ * sob outra função continuam sob a régua.
  */
-const CHAVE_SEM_TENANT_LIBERADA: readonly { arquivo: string; tabela: string; motivo: string }[] = [
+const CHAVE_SEM_TENANT_LIBERADA: readonly {
+  arquivo: string;
+  tabela: string;
+  funcao: string;
+  motivo: string;
+}[] = [
+  // Exceções de longa data. A `funcao` casa com o nome que `funcaoQueContem`
+  // extrai do nó que contém a cadeia — `SkillsPage` é o componente default da
+  // página, `revertExtension` é o método do serviço de extensões.
   {
     arquivo: "app/app/ai/skills/page.tsx",
     tabela: "skill_versions",
+    funcao: "SkillsPage",
     motivo:
-      "Mesma leitura da API de skills, feita no servidor da página.",
+      "Segunda busca: os ids vêm de `skill_pointers` já escopada — a ponteira " +
+      "da organização ativa e a de plataforma (`organization_id` nulo) —, então " +
+      "`.in(\"id\", …)` só alcança versões que a consulta anterior podia ver. " +
+      "A versão é imutável e o aviso de versão nova é por `name`, como no " +
+      "GET /api/v1/ai/skills.",
   },
   {
     arquivo: "lib/extensions/service.ts",
     tabela: "extension_operations",
+    funcao: "revertExtension",
     motivo:
       "Operação de extensão é da instalação, com organization_id nulo nas de " +
       "plataforma. A rota de revert é guardada por papel de plataforma.",
+  },
+  {
+    arquivo: "lib/mcp/servidor-externo/do-agente/revogacao.ts",
+    tabela: "mcp_oauth_pedidos",
+    funcao: "revogarVencidas",
+    motivo:
+      "Poda de pedidos de autorização expirados: a rodada do cron varre a " +
+      "instalação inteira e apaga por `expira_em`, sem organização conhecida " +
+      "antes da leitura — mesma razão das ESTEIRAS, mas o arquivo vive em " +
+      "`lib/mcp` porque é chamado pelo cron. A leitura anterior (`contato_mcp_credenciais`) " +
+      "traz `organization_id` e é filtrada adiante. A dispensa é restrita a " +
+      "`revogarVencidas`; outras funções que escrevem/leem `mcp_oauth_pedidos` " +
+      "continuam sob a régua.",
   },
 ];
 
@@ -198,6 +258,8 @@ interface Cadeia {
   linha: number;
   tabela: string;
   cliente: string;
+  /** Função que CONTÉM a cadeia — é o que a dispensa por função restringe. */
+  funcao: string;
   /** `insert`/`upsert` — a linha nova entra aqui. */
   criaLinha: boolean;
   /** Método que restringe (com argumento) em algum passo da cadeia. */
@@ -264,6 +326,10 @@ function identificadores(no: ts.Expression, acc: Set<string>): void {
     return;
   }
   if (ts.isCallExpression(no)) {
+    // O NOME da função também entra: o payload pode ser o RESULTADO de um
+    // helper do próprio arquivo (`insert(avisoDaCentral({ tarefa }))`), e é no
+    // retorno dele que o tenant mora. Sem isto, R1 acusaria código correto.
+    if (ts.isIdentifier(no.expression)) acc.add(no.expression.text);
     for (const a of no.arguments) identificadores(a, acc);
     return;
   }
@@ -294,12 +360,83 @@ function textoDaDeclaracao(fonte: ts.SourceFile, nome: string): string {
   return texto;
 }
 
+/**
+ * O texto dos `return` de uma função declarada no arquivo.
+ *
+ * O payload de R1 nem sempre é variável nem objeto inline: pode ser o RESULTADO
+ * de um helper puro do próprio arquivo (`insert(avisoDaCentral({ tarefa }))`). O
+ * que carrega o tenant está no objeto que a função devolve, algumas telas acima.
+ * Ler só a cadeia daria vermelho em código correto; aqui a régua segue o retorno,
+ * como já segue a declaração da variável.
+ */
+function textoDoRetornoDaFuncao(fonte: ts.SourceFile, nome: string): string {
+  let texto = "";
+  const visitar = (no: ts.Node): void => {
+    let corpo: ts.ConciseBody | undefined;
+    if (ts.isFunctionDeclaration(no) && no.name?.text === nome) {
+      corpo = no.body;
+    } else if (
+      ts.isVariableDeclaration(no) &&
+      ts.isIdentifier(no.name) &&
+      no.name.text === nome &&
+      no.initializer !== undefined &&
+      (ts.isArrowFunction(no.initializer) || ts.isFunctionExpression(no.initializer))
+    ) {
+      corpo = no.initializer.body;
+    }
+    if (corpo !== undefined) {
+      if (ts.isBlock(corpo)) {
+        const retornos: ts.Expression[] = [];
+        const colher = (n: ts.Node): void => {
+          if (ts.isReturnStatement(n) && n.expression !== undefined) retornos.push(n.expression);
+          ts.forEachChild(n, colher);
+        };
+        colher(corpo);
+        for (const r of retornos) texto += `${r.getText(fonte)}\n`;
+      } else {
+        texto += `${corpo.getText(fonte)}\n`;
+      }
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(fonte);
+  return texto;
+}
+
 function analisar(caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
   const texto = readFileSync(caminho, "utf8");
-  if (!texto.includes("createAdminClient")) return [];
+  // O arquivo do handler do MCP NÃO contém `createAdminClient` — o cliente chega
+  // por `ctx.supabase`. Por isso o atalho de desempenho olha `.from(`, não a
+  // fábrica: procurar a fábrica aqui era o que cegava a varredura.
+  if (!texto.includes(".from(")) return [];
 
   const fonte = ts.createSourceFile(caminho, texto, ts.ScriptTarget.Latest, true);
-  const admins = nomesDoClienteAdmin(fonte);
+  return analisarFonte(fonte, caminho, doTenant);
+}
+
+/**
+ * O nome da função que CONTÉM o nó — subindo pelos pais até o primeiro
+ * function-like nomeado. É o que permite a dispensa ser presa a uma função
+ * (`revogarVencidas`) em vez do arquivo inteiro.
+ */
+function funcaoQueContem(no: ts.Node): string {
+  let atual: ts.Node | undefined = no.parent;
+  while (atual !== undefined) {
+    if (ts.isFunctionDeclaration(atual) && atual.name !== undefined) return atual.name.text;
+    if (ts.isMethodDeclaration(atual) && ts.isIdentifier(atual.name)) return atual.name.text;
+    if (ts.isFunctionExpression(atual) || ts.isArrowFunction(atual)) {
+      const pai = atual.parent;
+      if (pai !== undefined && ts.isVariableDeclaration(pai) && ts.isIdentifier(pai.name)) return pai.name.text;
+      if (pai !== undefined && ts.isPropertyAssignment(pai) && ts.isIdentifier(pai.name)) return pai.name.text;
+    }
+    atual = atual.parent;
+  }
+  return "(modulo)";
+}
+
+function analisarFonte(fonte: ts.SourceFile, caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
+  const escopo = escopoDeTipos(fonte);
+  const caminhos = caminhosDoClienteAdmin(fonte);
   const cadeias: Cadeia[] = [];
 
   const visitar = (no: ts.Node): void => {
@@ -314,7 +451,7 @@ function analisar(caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
         argumento !== undefined &&
         ts.isStringLiteral(argumento) &&
         doTenant.has(argumento.text) &&
-        ehClienteDeServico(receptor, admins)
+        ehReceptorAdmin(receptor, fonte, escopo, caminhos)
       ) {
         const passos = passosDaCadeia(no);
         const comArgumento = passos.filter((p) => p.chamada.arguments.length > 0);
@@ -336,7 +473,8 @@ function analisar(caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
             if (primeiro !== undefined) identificadores(primeiro, nomes);
           }
           for (const nome of nomes) {
-            if (textoDaDeclaracao(fonte, nome).includes(COLUNA_DO_TENANT)) {
+            const textoDaFonte = textoDaDeclaracao(fonte, nome) + textoDoRetornoDaFuncao(fonte, nome);
+            if (textoDaFonte.includes(COLUNA_DO_TENANT)) {
               carregaOTenant = true;
               break;
             }
@@ -347,7 +485,8 @@ function analisar(caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
           arquivo: caminhoRelativo(caminho),
           linha: fonte.getLineAndCharacterOfPosition(no.getStart()).line + 1,
           tabela: argumento.text,
-          cliente: raizDaCadeia(receptor) ?? "(inline)",
+          cliente: caminhoDaCadeia(receptor) ?? raizDaCadeia(receptor) ?? "(inline)",
+          funcao: funcaoQueContem(no),
           criaLinha,
           filtra,
           carregaOTenant,
@@ -383,7 +522,7 @@ const porChaveSemTenant = CADEIAS.filter((c) => !c.criaLinha && c.filtra && !c.c
 const chaveSemTenant = porChaveSemTenant
   .filter((c) => !emPlataforma(c))
   .filter((c) => !emEsteira(c))
-  .filter((c) => !CHAVE_SEM_TENANT_LIBERADA.some((e) => e.arquivo === c.arquivo && e.tabela === c.tabela));
+  .filter((c) => !CHAVE_SEM_TENANT_LIBERADA.some((e) => e.arquivo === c.arquivo && e.tabela === c.tabela && e.funcao === c.funcao));
 
 describe("o cliente de serviço também responde ao tenant", () => {
   it("a varredura enxerga o schema e os arquivos (guarda de vacuidade)", () => {
@@ -396,12 +535,36 @@ describe("o cliente de serviço também responde ao tenant", () => {
     expect(DO_TENANT.has("messages")).toBe(true);
   });
 
-  it("a varredura enxerga quem pega o cliente de serviço (controle positivo)", () => {
-    const comAdmin = ARQUIVOS.filter(
-      (a) => nomesDoClienteAdmin(ts.createSourceFile(a, readFileSync(a, "utf8"), ts.ScriptTarget.Latest, true)).size > 0,
+  it(
+    "a varredura enxerga quem pega o cliente de serviço (controle positivo)",
+    () => {
+      const comAdmin = ARQUIVOS.filter(
+        (a) => nomesDoClienteAdmin(ts.createSourceFile(a, readFileSync(a, "utf8"), ts.ScriptTarget.Latest, true)).size > 0,
+      );
+      expect(comAdmin.length).toBeGreaterThan(100);
+      expect(CADEIAS.length, "nenhuma cadeia de service role medida — a régua cegou").toBeGreaterThan(80);
+    },
+    // Relê ~3 mil arquivos só para este controle. Isolado custa ~4 s; sob a
+    // suíte inteira em paralelo passa dos 15 s do teto padrão, e o timeout não
+    // diz nada sobre o produto. O teto maior é da VARREDURA, não da asserção.
+    60_000,
+  );
+
+  it("a varredura atravessa o cliente recebido por parâmetro (controle positivo)", () => {
+    // O caminho do MCP: o handler não CRIA o cliente, recebe `ctx.supabase`. Se a
+    // régua voltar a olhar só `createAdminClient`, este número cai a zero.
+    const porParametro = CADEIAS.filter((c) => c.cliente === "ctx.supabase");
+    expect(
+      porParametro.length,
+      "nenhuma cadeia de `ctx.supabase` medida — o cliente por parâmetro voltou a ser ponto cego",
+    ).toBeGreaterThan(20);
+
+    // Gêmeo conhecido: uma leitura real do MCP que carrega o tenant.
+    const gemeo = porParametro.find(
+      (c) => c.arquivo === "lib/mcp/tools/agentes.ts" && c.tabela === "ai_agent_versions",
     );
-    expect(comAdmin.length).toBeGreaterThan(100);
-    expect(CADEIAS.length, "nenhuma cadeia de service role medida — a régua cegou").toBeGreaterThan(80);
+    expect(gemeo, "a leitura de versões do MCP sumiu — a régua perdeu a referência").toBeDefined();
+    expect(gemeo?.carregaOTenant).toBe(true);
   });
 
   it("a varredura reconhece o payload que carrega o tenant (controle positivo)", () => {
@@ -473,12 +636,97 @@ describe("o cliente de serviço também responde ao tenant", () => {
       expect(e.motivo.trim().length, `esteira sem razão escrita: ${e.caminho}`).toBeGreaterThan(20);
     }
     for (const e of CHAVE_SEM_TENANT_LIBERADA) {
-      const achado = porChaveSemTenant.find((c) => c.arquivo === e.arquivo && c.tabela === e.tabela);
+      const achado = porChaveSemTenant.find((c) => c.arquivo === e.arquivo && c.tabela === e.tabela && c.funcao === e.funcao);
       expect(
         achado,
         `exceção órfã: \`${e.arquivo}\` já não alcança \`${e.tabela}\` sem o tenant — remova de CHAVE_SEM_TENANT_LIBERADA`,
       ).toBeDefined();
       expect(e.motivo.trim().length, `exceção sem razão escrita: ${e.arquivo}`).toBeGreaterThan(20);
     }
+  });
+});
+
+/**
+ * CONTROLES EM MEMÓRIA — a régua provando a si mesma, sem depender do repo.
+ *
+ * A varredura real responde "o código de hoje passa?". Estes casos respondem a
+ * outra pergunta: "a régua ainda DISTINGUE o cliente admin do de sessão, e o
+ * payload que carrega o tenant do que não carrega?". Sem eles, um resolvedor que
+ * passasse a aceitar qualquer parâmetro daria verde em tudo — e o verde não
+ * significaria nada.
+ */
+describe("controles da régua: o parâmetro entra e sai pelo TIPO", () => {
+  const TENANT = new Set(["coisas"]);
+  const analisarTexto = (codigo: string): Cadeia[] =>
+    analisarFonte(
+      ts.createSourceFile("controle.ts", codigo, ts.ScriptTarget.Latest, true),
+      "controle.ts",
+      TENANT,
+    );
+
+  it("enxerga o cliente admin recebido por parâmetro (controle positivo)", () => {
+    const cadeias = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      export async function f(admin: ReturnType<typeof createAdminClient>) {
+        await admin.from("coisas").insert({ id: 1 });
+      }
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]?.cliente).toBe("admin");
+    expect(cadeias[0]?.criaLinha).toBe(true);
+    expect(cadeias[0]?.carregaOTenant).toBe(false);
+  });
+
+  it("NÃO confunde o cliente de SESSÃO com o de serviço (controle negativo)", () => {
+    const cadeias = analisarTexto(`
+      import type { SupabaseClient } from "@supabase/supabase-js";
+      export async function f(admin: SupabaseClient) {
+        await admin.from("coisas").insert({ id: 1 });
+      }
+    `);
+    expect(cadeias).toHaveLength(0);
+  });
+
+  it("C1: atribui a cadeia à FUNÇÃO que a contém, não ao arquivo", () => {
+    // A dispensa por função só é estreita se o nome da função for correto: duas
+    // cadeias no MESMO arquivo, em funções diferentes, precisam sair com nomes
+    // diferentes — senão liberar uma libera a outra.
+    const cadeias = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      export async function revogarVencidas(admin: ReturnType<typeof createAdminClient>) {
+        await admin.from("coisas").delete().eq("id", 1);
+      }
+      export async function outraFuncao(admin: ReturnType<typeof createAdminClient>) {
+        await admin.from("coisas").delete().eq("id", 2);
+      }
+    `);
+    expect(cadeias.map((c) => c.funcao).sort()).toEqual(["outraFuncao", "revogarVencidas"]);
+  });
+
+  it("C2: entrada existente perdendo a classificação é reprovada", () => {
+    // Simula remover a anotação admin: a mesma cadeia deixa de ser medida, e o
+    // inventário irmão acusa a entrada que sumiu.
+    const cadeias = analisarTexto(`
+      import type { SupabaseClient } from "@supabase/supabase-js";
+      export async function f(admin: SupabaseClient) {
+        await admin.from("coisas").select("*");
+      }
+    `);
+    expect(cadeias).toHaveLength(0);
+  });
+
+  it("acompanha o retorno de um helper local no payload (controle positivo de R1)", () => {
+    const cadeias = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      function linha(t: { organization_id: string }) {
+        return { organization_id: t.organization_id, id: 1 };
+      }
+      export async function f(admin: ReturnType<typeof createAdminClient>, t: { organization_id: string }) {
+        await admin.from("coisas").insert(linha(t));
+      }
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]?.criaLinha).toBe(true);
+    expect(cadeias[0]?.carregaOTenant).toBe(true);
   });
 });

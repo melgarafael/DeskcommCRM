@@ -58,6 +58,7 @@ export function EncaminharDialog({
         // depois telefone, depois "Sem nome". É a MESMA régua da lista; uma
         // cadeia montada à mão aqui viraria a sétima cópia.
         rotulo: rotuloDoContato(c.contacts, t),
+        telefone: c.contacts?.phone_number,
       }));
     // A busca ignora caixa E acento (#4072): `joao` acha "João".
     return filtrarDestinos(todos, busca);

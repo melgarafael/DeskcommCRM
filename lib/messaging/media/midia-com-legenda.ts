@@ -10,8 +10,10 @@
  *
  * ═══ Por que o tipo sai do MIME e, sem MIME, da EXTENSÃO URL ═══
  *
- * O campo do editor é uma URL (o upload pela tela é fatia seguinte), e a URL
- * raramente carrega o MIME. Sem uma pista do tipo, o envio teria de escolher
+ * O campo do editor aceita uma URL e, desde a #5277, também o ARQUIVO subido
+ * pela tela (que o envio assina em `lib/followup/midia-do-passo.ts`): nos dois
+ * casos o que chega aqui é uma URL, e ela raramente carrega o MIME. Sem uma
+ * pista do tipo, o envio teria de escolher
  * entre dois erros — mandar tudo como `octet-stream` (o que o WhatsApp entrega
  * como arquivo genérico, não como imagem) ou mandar tudo como imagem (o que
  * quebra o PDF). A extensão é a pista que o operador já dá ao colar o link; o

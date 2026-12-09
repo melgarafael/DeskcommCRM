@@ -23,10 +23,16 @@ describe("cabeçalhos de segurança do painel", () => {
     expect(porNome.get("strict-transport-security")).not.toContain("includeSubDomains");
     const csp = porNome.get("content-security-policy") ?? "";
     expect(csp).toContain("frame-ancestors 'none'");
+    // object-src/base-uri não dependem de nonce: nenhuma tela embute <object>/<embed> e `base-uri`
+    // já existia. Podem ir em ENFORCE sem risco de tela em branco.
+    expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("form-action 'self'");
-    // Curta de propósito: restringir script-src sem nonce quebraria o bootstrap do Next.
+    // Enforce de script-src/style-src fica FORA desta entrega: o Next injeta bootstrap inline e o
+    // app abre WebSocket. Sem nonce e sem medição, uma política disso quebra a tela.
     expect(csp).not.toContain("script-src");
+    expect(csp).not.toContain("style-src");
+    expect(csp).not.toContain("default-src");
 
     // O que já existia não pode cair numa edição futura desta lista.
     expect(porNome.get("x-frame-options")).toBe("DENY");
@@ -34,6 +40,30 @@ describe("cabeçalhos de segurança do painel", () => {
     expect(porNome.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
     // microphone=(self) é o gravador de voz do composer: bloquear quebraria o PTT.
     expect(porNome.get("permissions-policy")).toContain("microphone=(self)");
+  });
+
+  it("script/style/conexão viajam em CSP Report-Only, que reporta e não bloqueia", async () => {
+    const grupos = (await nextConfig.headers?.()) ?? [];
+    const doApp = grupos.find((grupo) => grupo.source === "/((?!chat/).*)");
+    const porNome = new Map((doApp?.headers ?? []).map((h) => [h.key.toLowerCase(), h.value]));
+
+    const relatorio = porNome.get("content-security-policy-report-only") ?? "";
+    expect(
+      relatorio,
+      "a CSP de observação sumiu: sem ela não há como medir o endurecimento",
+    ).not.toBe("");
+    // As quatro diretivas que ainda precisam de medição antes de virar ENFORCE.
+    for (const diretiva of ["script-src", "style-src", "connect-src", "img-src"]) {
+      expect(relatorio, `a diretiva ${diretiva} saiu do relatório`).toContain(diretiva);
+    }
+    // A política de observação é a ALVO, sem escapes: é ela que mede quanto inline/host o app usa.
+    expect(relatorio).not.toContain("unsafe-inline");
+    expect(relatorio).not.toContain("unsafe-eval");
+    // Enquadramento não se duplica: quem manda é o ENFORCE, e um relatório de frame-ancestors
+    // só encheria o console com o iframe do /chat que a rota libera por conexão.
+    expect(relatorio).not.toContain("frame-ancestors");
+    // Report-Only não é cabeçalho de bloqueio: o enforce segue com a política curta.
+    expect(relatorio).not.toContain("default-src 'none'");
   });
 
   it("o service worker continua fora do cache", async () => {
