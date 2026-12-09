@@ -180,10 +180,10 @@ export function RunsTable({ agentId, active }: Props) {
         </Table>
       </div>
 
-      {!isLoading && !error && (pagina > 1 || Boolean(proximoCursor)) && (
+      {!isLoading && (pagina > 1 || (!error && Boolean(proximoCursor))) && (
         <PaginacaoPorCursor
           pagina={pagina}
-          temProxima={Boolean(proximoCursor)}
+          temProxima={!error && Boolean(proximoCursor)}
           carregando={isFetching}
           onPagina={setPagina}
           onProxima={irParaProxima}
