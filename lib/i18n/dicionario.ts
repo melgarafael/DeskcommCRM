@@ -102,6 +102,10 @@ export const DICIONARIO: Traducoes = {
   "Use 10 dígitos. Deixe o MCC vazio para acesso direto à conta.": { es: "Usa 10 dígitos. Deja el MCC vacío para acceder directamente a la cuenta." },
   "Informe os 10 dígitos da conta de destino e, se houver, do MCC.": { es: "Introduce los 10 dígitos de la cuenta de destino y, si corresponde, del MCC." },
   "Todas as regras usam a autorização de envio da conexão Google acima. Ela precisa ter acesso a cada conta de destino. Conectar uma conta para relatórios não autoriza o envio de conversões.": { es: "Todas las reglas usan la autorización de envío de la conexión Google de arriba. Debe tener acceso a cada cuenta de destino. Conectar una cuenta para informes no autoriza el envío de conversiones." },
+  "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.": { es: "No hay una autorización de envío de conversiones conectada. Conecta Google arriba o pausa las reglas con cuenta de destino: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}) ni se indicó bajo su MCC {mcc}. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero la conexión de envío todavía no tiene cuenta predeterminada. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}). Confira se a autorização de envio tem acesso direto a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}). Comprueba que la autorización de envío tenga acceso directo a ella: conectar una cuenta para informes no autoriza el envío." },
   "Se uma conversão não sair, confira a pendência no Histórico de envios. Pausar uma regra preserva seus campos e o histórico.": { es: "Si una conversión no se envía, revisa el pendiente en el Historial de envíos. Pausar una regla conserva sus campos y el historial." },
   "Toda etapa ligada precisa de nome e ID da ação. Use cada conta de destino uma única vez por etapa.": { es: "Toda etapa activada necesita nombre e ID de la acción. Usa cada cuenta de destino una sola vez por etapa." },
   // Repetição das mensagens agendadas (segunda parte da #3118).
@@ -24484,6 +24488,58 @@ export const DICIONARIO: Traducoes = {
   "O identificador exigido não está entre os que esta etapa envia": {
     es: "El identificador exigido no está entre los que esta etapa envía",
   },
+
+  // #5391, fatia 5 — a TELA da escolha (app/app/settings/conversoes/
+  // _identificadoresDaEtapa.tsx). A frase de cada recusa dela também mora
+  // aqui: são três motivos, e a ação da pessoa muda com o motivo.
+  "Dados do contato enviados nesta etapa": {
+    es: "Datos del contacto enviados en esta etapa",
+  },
+  "Marque o que vai junto do evento. O que já sai hoje vem marcado, e nada muda até você marcar mais.":
+    {
+      es: "Marca lo que va junto con el evento. Lo que ya se envía hoy viene marcado, y nada cambia hasta que marques más.",
+    },
+  "Esta etapa está como hoje: envia o telefone do contato e os cookies do clique que o lead já traz. Nenhum dado é obrigatório, então o evento continua saindo como sempre saiu.":
+    {
+      es: "Esta etapa está como hoy: envía el teléfono del contacto y las cookies del clic que el lead ya trae. Ningún dato es obligatorio, así que el evento sigue saliendo como siempre salió.",
+    },
+  "Esta etapa está como hoje: pede o telefone do contato, que só sai quando a conexão do Google está com o envio de telefone ligado. Nenhum dado é obrigatório, então a conversão continua saindo como sempre saiu.":
+    {
+      es: "Esta etapa está como hoy: pide el teléfono del contacto, que solo sale cuando la conexión de Google tiene activado el envío de teléfono. Ningún dato es obligatorio, así que la conversión sigue saliendo como siempre salió.",
+    },
+  "A etapa está pausada: a escolha fica guardada e passa a valer quando você ligar o envio.": {
+    es: "La etapa está en pausa: la elección queda guardada y entra en vigor cuando actives el envío.",
+  },
+  "Exigir": { es: "Exigir" },
+  "Marque Enviar para poder exigir este dado.": {
+    es: "Marca Enviar para poder exigir este dato.",
+  },
+  "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.":
+    {
+      es: "El CRM aún no conoce el país del contacto; exigir este dato haría que todas las conversiones de esta etapa se omitan.",
+    },
+  "Sem nada em Exigir, o evento sai mesmo quando falta um dado — se o contato não tem e-mail, o telefone vai sozinho.":
+    {
+      es: "Sin nada en Exigir, el evento sale aunque falte un dato: si el contacto no tiene correo, el teléfono va solo.",
+    },
+  "O IP e o navegador só vão quando o clique do anúncio os trouxe.": {
+    es: "La IP y el navegador solo van cuando el clic del anuncio los trajo.",
+  },
+  "Nome, cidade, IP e navegador ainda não são enviados ao Google por esta integração: lá, cada identidade leva um dado só.":
+    {
+      es: "Nombre, ciudad, IP y navegador todavía no se envían a Google por esta integración: allí, cada identidad lleva un solo dato.",
+    },
+  "Marque ao menos um dado do contato para esta etapa enviar.": {
+    es: "Marca al menos un dato del contacto para que esta etapa envíe.",
+  },
+  "Um dado exigido não está entre os que esta etapa envia. Marque-o em Enviar ou desmarque em Exigir.":
+    {
+      es: "Un dato exigido no está entre los que esta etapa envía. Márcalo en Enviar o desmárcalo en Exigir.",
+    },
+  "Esta integração ainda não envia um dos dados escolhidos para esta plataforma. Desmarque-o para poder salvar.":
+    {
+      es: "Esta integración todavía no envía uno de los datos elegidos a esta plataforma. Desmárcalo para poder guardar.",
+    },
 
   // ─── Convite de equipe pelo WhatsApp (#5714, lib/team/convite-por-whatsapp.ts) ───
   "convite para entrar na equipe": { es: "invitación para unirte al equipo" },
