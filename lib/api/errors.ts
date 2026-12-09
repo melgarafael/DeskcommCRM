@@ -76,6 +76,7 @@ export const ApiErrorCodes = {
   // paciente/unidade/médico; o resultado lá não foi confirmado; a mudança pedida
   // não existe na API deles; a conexão não pôde ser lida.
   agenda_amigo_context_required: "agenda_amigo_context_required",
+  agenda_feegow_context_required: "agenda_feegow_context_required",
   agenda_amigo_unconfirmed: "agenda_amigo_unconfirmed",
   agenda_amigo_unsupported_change: "agenda_amigo_unsupported_change",
   agenda_provider_unavailable: "agenda_provider_unavailable",

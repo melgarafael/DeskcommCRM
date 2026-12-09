@@ -4,11 +4,13 @@ import { LOCAIS_DE_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { rotuloDoLocal } from "@/lib/agenda/locais";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 import { instanteDoBanco } from "@/lib/tempo/agora";
+import { fusoValido } from "@/lib/tempo/fusos";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
 /** Mutações que tornam qualquer comprovante anterior do turno insuficiente. */
 export const ESCRITAS_DE_AGENDAMENTO: ReadonlySet<string> = new Set([
   "crm_amigo_attendance_create",
+  "crm_feegow_marcar_consulta",
   "crm_amigo_attendance_reschedule",
   "crm_amigo_attendance_cancel",
   "crm_amigo_attendance_status",
@@ -42,7 +44,26 @@ const reciboSchema = z
   })
   .refine((r) => terminaDepois(r.starts_at, r.ends_at));
 
-export type ReciboDeAgendamento = z.infer<typeof reciboSchema>;
+type ReciboLocal = z.infer<typeof reciboSchema>;
+
+const comprovanteFeegow = z.object({
+  fonte: z.literal("feegow"),
+  marcado: z.literal(true),
+  recibo_feegow: z.uuid(),
+  protocolo_feegow: z.number().int().positive(),
+  data: z.iso.date(),
+  horario: z.iso.time({ precision: 0 }),
+});
+type ReciboFeegow = Pick<z.infer<typeof comprovanteFeegow>, "fonte" | "protocolo_feegow" | "data" | "horario"> & {
+  id: string;
+  status: "confirmed";
+  revision: 1;
+};
+export type ReciboDeAgendamento = ReciboLocal | ReciboFeegow;
+
+function reciboDoFeegow(recibo: ReciboDeAgendamento): recibo is ReciboFeegow {
+  return "fonte" in recibo && recibo.fonte === "feegow";
+}
 
 /**
  * Só o RESULTADO estruturado de uma mutação bem-sucedida; nunca argumentos ou prosa.
@@ -63,7 +84,7 @@ export function extrairRecibosDeAgendamento(resultado: unknown): ReciboDeAgendam
       agenda_externa_nunca_lida: z.boolean().optional(),
       resultado_incerto: z.boolean().optional(),
       error: z.unknown().optional(),
-      compromisso: z.unknown(),
+      compromisso: z.unknown().optional(),
     })
     .safeParse(resultado);
   if (
@@ -74,6 +95,11 @@ export function extrairRecibosDeAgendamento(resultado: unknown): ReciboDeAgendam
     r.data.agenda_externa_nunca_lida
   )
     return [];
+  const feegow = comprovanteFeegow.safeParse(resultado);
+  if (feegow.success && !r.data.cancelado) {
+    const { fonte, recibo_feegow: id, protocolo_feegow, data, horario } = feegow.data;
+    return [{ fonte, id, protocolo_feegow, data, horario, status: "confirmed", revision: 1 }];
+  }
   const cancelado = r.data.cancelado === true;
   const operacao =
     cancelado || r.data.marcado === true || r.data.remarcado === true || r.data.confirmado === true;
@@ -120,7 +146,7 @@ const linhaSchema = reciboSchema.and(
 
 type LinhaDeAgendamento = z.infer<typeof linhaSchema>;
 
-export interface EvidenciaDeAgendamento extends ReciboDeAgendamento {
+interface EvidenciaLocal extends ReciboLocal {
   organization_id: string;
   contact_id: string;
   event_type_id: string;
@@ -131,6 +157,15 @@ export interface EvidenciaDeAgendamento extends ReciboDeAgendamento {
   /** Quem atende ESTA reserva (principal primeiro). Só nomes; vazio não comprova ninguém. */
   profissionais: string[];
 }
+
+type EvidenciaFeegow = ReciboFeegow & {
+  organization_id: string;
+  contact_id: string;
+  time_zone: string;
+  profissionais?: never;
+  beneficiario?: never;
+};
+export type EvidenciaDeAgendamento = EvidenciaLocal | EvidenciaFeegow;
 
 interface EscopoDoContato {
   organizationId: string;
@@ -156,7 +191,7 @@ function comprovaReserva(row: LinhaDeAgendamento, escopo: EscopoDoContato): bool
 }
 
 type ReservaConferida = {
-  evidencia: Omit<EvidenciaDeAgendamento, "profissionais">;
+  evidencia: Omit<EvidenciaLocal, "profissionais">;
   idsDosProfissionais: string[];
 };
 
@@ -196,7 +231,7 @@ async function comProfissionais(
   admin: SupabaseClient | undefined,
   escopo: EscopoDoContato,
   reservas: ReservaConferida[],
-): Promise<EvidenciaDeAgendamento[]> {
+): Promise<EvidenciaLocal[]> {
   const ids = [...new Set(reservas.flatMap((r) => r.idsDosProfissionais))];
   let nomes = new Map<string, string | null>();
   if (admin && ids.length > 0) {
@@ -235,6 +270,10 @@ export async function conferirRecibosDeAgendamento(
   recibos: readonly ReciboDeAgendamento[],
 ): Promise<EvidenciaDeAgendamento[]> {
   if (!escopo.contactId || recibos.length === 0) return [];
+  const locais = recibos.filter((r): r is ReciboLocal => !reciboDoFeegow(r));
+  const recibosFeegow = recibos.filter(reciboDoFeegow);
+  const externos = await conferirRecibosFeegow(db, escopo, recibosFeegow);
+  if (!locais.length) return externos;
   const { data, error } = await db
     .from("calendar_appointments")
     .select(
@@ -246,12 +285,12 @@ export async function conferirRecibosDeAgendamento(
     .eq("service_block", false)
     .in(
       "id",
-      recibos.map((r) => r.id),
+      locais.map((r) => r.id),
     );
   if (error) throw new Error("booking_evidence_lookup_failed");
-  if (!data) return [];
+  if (!data) return externos;
 
-  const conferirUm = (recibo: ReciboDeAgendamento): ReservaConferida | null => {
+  const conferirUm = (recibo: ReciboLocal): ReservaConferida | null => {
     const parsed = linhaSchema.safeParse(data.find((r) => (r as { id?: unknown }).id === recibo.id));
     if (!parsed.success) return null;
     const row = parsed.data;
@@ -269,7 +308,7 @@ export async function conferirRecibosDeAgendamento(
   // confirmed: tudo-ou-nada entre eles.
   const confirmados = new Map<string, ReservaConferida>();
   let confirmadosOk = true;
-  for (const recibo of recibos) {
+  for (const recibo of locais) {
     if (recibo.status !== "confirmed") continue;
     const conferida = conferirUm(recibo);
     if (!conferida) {
@@ -281,7 +320,7 @@ export async function conferirRecibosDeAgendamento(
 
   // cancelled: cada um sozinho.
   const cancelados = new Map<string, ReservaConferida>();
-  for (const recibo of recibos) {
+  for (const recibo of locais) {
     if (recibo.status !== "cancelled") continue;
     const conferida = conferirUm(recibo);
     if (conferida) cancelados.set(recibo.id, conferida);
@@ -289,7 +328,7 @@ export async function conferirRecibosDeAgendamento(
 
   // Ordem da evidência = ordem dos recibos recebidos.
   const reservas: ReservaConferida[] = [];
-  for (const recibo of recibos) {
+  for (const recibo of locais) {
     const conferida =
       recibo.status === "confirmed"
         ? (confirmadosOk ? confirmados.get(recibo.id) : undefined)
@@ -297,14 +336,43 @@ export async function conferirRecibosDeAgendamento(
     if (conferida) reservas.push(conferida);
   }
   // Só no final, depois que as linhas passaram nas conferências.
-  return comProfissionais(db, escopo, reservas);
+  return [...await comProfissionais(db, escopo, reservas), ...externos];
+}
+
+async function conferirRecibosFeegow(
+  admin: SupabaseClient,
+  escopo: EscopoDoContato,
+  recibos: readonly ReciboFeegow[],
+): Promise<EvidenciaFeegow[]> {
+  if (!escopo.contactId || recibos.length === 0) return [];
+  const { data, error } = await admin.from("feegow_recibos")
+    .select("id,organization_id,contact_id,estado,protocolo,dia,horario,fuso")
+    .eq("organization_id", escopo.organizationId)
+    .eq("contact_id", escopo.contactId)
+    .eq("estado", "confirmado")
+    .in("id", recibos.map((recibo) => recibo.id));
+  if (error) throw new Error("booking_evidence_lookup_failed");
+  return recibos.flatMap((recibo) => {
+    const linha = data?.find((item) => item.id === recibo.id);
+    if (!linha || linha.organization_id !== escopo.organizationId ||
+      linha.contact_id !== escopo.contactId || linha.estado !== "confirmado" ||
+      linha.protocolo !== recibo.protocolo_feegow || linha.dia !== recibo.data ||
+      linha.horario !== recibo.horario || typeof linha.fuso !== "string" || !fusoValido(linha.fuso)
+    ) return [];
+    return [{
+      ...recibo,
+      organization_id: linha.organization_id,
+      contact_id: linha.contact_id,
+      time_zone: linha.fuso,
+    }];
+  });
 }
 
 /** Teto da lista que vai ao revisor. É o mesmo do recibo de grupo. */
 export const MAXIMO_DE_RESERVAS_NA_REVISAO = 20;
 
-export interface AgendaDaRevisao {
-  evidencias: EvidenciaDeAgendamento[];
+export interface AgendaDaRevisao<T = EvidenciaDeAgendamento> {
+  evidencias: T[];
   /** Há reservas além do teto. Avisa o revisor; não comprova nenhuma delas. */
   parcial: boolean;
 }
@@ -323,7 +391,7 @@ export async function lerReservasConfirmadasDoContato(
   escopo: EscopoDoContato,
   agora: Date,
   admin?: SupabaseClient,
-): Promise<AgendaDaRevisao> {
+): Promise<AgendaDaRevisao<EvidenciaLocal>> {
   if (!escopo.contactId) return { evidencias: [], parcial: false };
   const { rows } = await db.query(
     `select a.id, a.organization_id, a.contact_id, a.event_type_id, a.status,

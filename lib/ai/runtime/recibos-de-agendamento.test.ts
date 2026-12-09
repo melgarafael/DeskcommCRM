@@ -93,7 +93,8 @@ describe("recibos da agenda no coletor do turno", () => {
     efeitos.registrarRecibosDeAgendamento(efeitos.iniciarAgendamento(), resultado);
     resultado.compromisso.starts_at = "2026-12-11T13:00:00Z";
     const leitura = efeitos.recibosDeAgendamento();
-    leitura[0]!.starts_at = "2026-12-12T13:00:00Z";
+    if (!leitura[0] || !("starts_at" in leitura[0])) throw new Error("Recibo local esperado");
+    leitura[0].starts_at = "2026-12-12T13:00:00Z";
     expect(efeitos.recibosDeAgendamento()).toEqual([recibo]);
   });
 });

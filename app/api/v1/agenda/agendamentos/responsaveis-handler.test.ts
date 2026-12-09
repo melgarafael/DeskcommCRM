@@ -25,7 +25,10 @@ vi.mock("@/lib/atendimento/fronteira-server", () => ({
   currentExecutionJob: vi.fn(() => null),
   currentExecutionAgentOperation: vi.fn(() => null),
 }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => false) }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: vi.fn(async () => false),
+  modulosLigados: vi.fn(async () => []),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 // A grade de horário livre é outra peça: aqui basta dizer que o horário pedido está livre.
 vi.mock("@/lib/agenda/consulta", async (importOriginal) => {

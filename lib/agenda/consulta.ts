@@ -2,7 +2,7 @@ import { googleRpc } from "./google/sync-store";
 import { consultarServico, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
 import { lerCorposDoLembrete, lerDegrausSemLink } from "./lembretes";
 import { RECUSA_DE_TIPO_EXTERNO } from "./autoridade";
-import { agendaAuthority, AMIGO_CONTEXT_REQUIRED, providerContext } from "@/lib/amigo/agenda";
+import { agendaAuthority, AMIGO_CONTEXT_REQUIRED, FEEGOW_CONTEXT_REQUIRED, providerContext } from "@/lib/amigo/agenda";
 /**
  * OS HORÁRIOS LIVRES DE UMA ORGANIZAÇÃO — a coleta, num lugar só.
  *
@@ -97,6 +97,7 @@ export type CodigoDeRecusaDaConsulta =
   | "sem_responsavel"
   | "jornada_mal_configurada"
   | "amigo_context_required"
+  | "feegow_context_required"
   | "erro_interno";
 
 export interface ParametrosDaConsulta {
@@ -180,7 +181,7 @@ export type ResultadoDaConsulta =
       /** Sem nome de campo, e diz o que fazer. Plateia: o modelo, e por tabela o cliente. */
       motivoParaCliente: string;
       /** Módulo `amigo`: a agenda da organização é o Amigo, e a vaga vem de lá. */
-      provider?: "amigo";
+      provider?: "amigo" | "feegow";
       provider_context?: ReturnType<typeof providerContext>["provider_context"];
     };
 
@@ -215,7 +216,7 @@ export async function horariosLivresDaOrg(
   // exceção é remarcar um compromisso LOCAL do histórico, que segue a régua daqui.
   try {
     const autoridade = await agendaAuthority(supabase, organizationId);
-    if (autoridade.provider === "amigo") {
+    if (autoridade.provider !== "local") {
       let compromissoLocal = false;
       if (params.ignorarAgendamentoId) {
         const { data, error } = await supabase
@@ -230,11 +231,13 @@ export async function horariosLivresDaOrg(
       if (!compromissoLocal) {
         return {
           ok: false,
-          codigo: "amigo_context_required",
-          motivoParaOperador: AMIGO_CONTEXT_REQUIRED,
+          codigo: autoridade.provider === "amigo" ? "amigo_context_required" : "feegow_context_required",
+          motivoParaOperador: autoridade.provider === "amigo" ? AMIGO_CONTEXT_REQUIRED : FEEGOW_CONTEXT_REQUIRED,
           motivoParaCliente:
-            "Esta agenda é a do sistema da clínica. Consulte as vagas pelas ferramentas do Amigo, com o paciente escolhido; não ofereça horários da agenda local.",
-          provider: "amigo",
+            autoridade.provider === "amigo"
+              ? "Consulte as vagas pelas ferramentas do Amigo, com o paciente escolhido."
+              : "Consulte as vagas pela ferramenta de horários do Feegow.",
+          provider: autoridade.provider,
           provider_context: providerContext(autoridade).provider_context,
         };
       }

@@ -378,9 +378,11 @@ jobs:
         # Voltou: em 04/11 a main sozinha mediu 6,29 GB no `tsc --extendedDiagnostics`
         # (13.203 arquivos, 2,50 M tipos) e o #4005 morreu aqui a 6.048 MB, somando só
         # 1,4%. O crescimento é do projeto, proporcional; 8 GB devolve a folga.
+        # Em 09/12, a prévia da #5564 esgotou os 8 GiB (job 148300202418).
+        # Dê 10 GiB só ao tsc e meça o consumo no log, sem reduzir a cobertura.
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
-        run: pnpm typecheck
+          NODE_OPTIONS: --max-old-space-size=10240
+        run: pnpm typecheck --extendedDiagnostics
 
       # Na parte 2, não na 1: o porquê e a conta estão no cabeçalho do job.
       - name: Lint
