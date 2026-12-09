@@ -1,9 +1,13 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
-import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import {
+  falhaDaEscritaDePlatformAdmin,
+  requirePlatformAdmin,
+} from "@/lib/auth/requirePlatformAdmin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { rankDoPapel } from "@/lib/auth/types";
 import { randomUUID } from "node:crypto";
 
 // ---------------------------------------------------------------------------
@@ -15,6 +19,11 @@ const querySchema = z.object({
   role: z.enum(["viewer", "agent", "manager", "admin"]).optional(),
   q: z.string().optional(),
   cursor: z.string().optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  order_by: z
+    .enum(["email", "full_name", "tenant_name", "role", "last_sign_in_at", "status"])
+    .optional(),
+  order_dir: z.enum(["asc", "desc"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 
@@ -34,9 +43,7 @@ function encodeCursor(payload: CursorPayload): string {
 
 function decodeCursor(cursor: string): CursorPayload | null {
   try {
-    return JSON.parse(
-      Buffer.from(cursor, "base64url").toString("utf-8"),
-    ) as CursorPayload;
+    return JSON.parse(Buffer.from(cursor, "base64url").toString("utf-8")) as CursorPayload;
   } catch {
     return null;
   }
@@ -56,9 +63,7 @@ export async function GET(req: NextRequest) {
     return falhaDaEscritaDePlatformAdmin(err, requestId);
   }
 
-  const parsed = querySchema.safeParse(
-    Object.fromEntries(req.nextUrl.searchParams.entries()),
-  );
+  const parsed = querySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams.entries()));
   if (!parsed.success) {
     return fail("validation_error", "Invalid query params", 400, {
       requestId,
@@ -66,7 +71,10 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const { tenant_id, role, q, cursor, limit } = parsed.data;
+  const { tenant_id, role, q, cursor, limit, page: pagina, order_by, order_dir } = parsed.data;
+  if ((pagina !== undefined && cursor) || (pagina === undefined && (order_by || order_dir))) {
+    return fail("validation_error", "Invalid query params", 400, { requestId });
+  }
   const admin = createAdminClient();
   const cursorPayload = cursor ? decodeCursor(cursor) : null;
 
@@ -89,34 +97,24 @@ export async function GET(req: NextRequest) {
     } | null;
   };
 
-  let uoQuery = admin
-    .from("user_organizations")
-    .select(
-      `
-      user_id,
-      organization_id,
-      role,
-      accepted_at,
-      revoked_at,
-      organizations!user_organizations_organization_id_fkey!inner(display_name, slug)
-    `,
-    )
-    .order("user_id", { ascending: false });
-
-  if (tenant_id) {
-    uoQuery = uoQuery.eq("organization_id", tenant_id);
-  }
-  if (role) {
-    uoQuery = uoQuery.eq("role", role);
-  }
-
-  const { data: uoRows, error: uoError } = await uoQuery;
-
-  if (uoError) {
-    return fail("internal_error", "Query failed", 500, {
-      requestId,
-      details: uoError.message,
-    });
+  const uoRows: UoRow[] = [];
+  const tamanhoDaFatia = 1000;
+  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+    let query = admin
+      .from("user_organizations")
+      .select(
+        `user_id, organization_id, role, accepted_at, revoked_at, organizations!user_organizations_organization_id_fkey!inner(display_name, slug)`,
+      )
+      .order("user_id", { ascending: false })
+      .order("organization_id", { ascending: true });
+    if (tenant_id) query = query.eq("organization_id", tenant_id);
+    if (role) query = query.eq("role", role);
+    const { data, error } = await query.range(inicio, inicio + tamanhoDaFatia - 1);
+    if (error)
+      return fail("internal_error", "Query failed", 500, { requestId, details: error.message });
+    const fatia = (data ?? []) as unknown as UoRow[];
+    uoRows.push(...fatia);
+    if (fatia.length < tamanhoDaFatia) break;
   }
 
   if (!uoRows || uoRows.length === 0) {
@@ -128,7 +126,13 @@ export async function GET(req: NextRequest) {
       requestId,
       metadata: { filters: { tenant_id, role, has_q: !!q }, result_count: 0 },
     });
-    return ok([], { requestId, meta: { has_more: false, cursor: null } });
+    return ok([], {
+      requestId,
+      meta:
+        pagina === undefined
+          ? { has_more: false, cursor: null }
+          : { has_more: false, cursor: null, page: 1, page_size: limit, total: 0, total_pages: 1 },
+    });
   }
 
   // Step 2: get unique user IDs
@@ -207,8 +211,7 @@ export async function GET(req: NextRequest) {
         email: u.email ?? null,
         last_sign_in_at: u.last_sign_in_at ?? null,
         created_at: u.created_at,
-        raw_user_meta_data:
-          (u.user_metadata as Record<string, unknown> | null) ?? null,
+        raw_user_meta_data: (u.user_metadata as Record<string, unknown> | null) ?? null,
       });
     }
 
@@ -272,8 +275,7 @@ export async function GET(req: NextRequest) {
         tenant_name: org.display_name,
         tenant_slug: org.slug,
         email: u.email ?? null,
-        full_name:
-          (u.raw_user_meta_data?.full_name as string | undefined) ?? null,
+        full_name: (u.raw_user_meta_data?.full_name as string | undefined) ?? null,
         last_sign_in_at: u.last_sign_in_at,
         created_at: u.created_at,
       },
@@ -284,37 +286,84 @@ export async function GET(req: NextRequest) {
   if (q) {
     const lq = q.toLowerCase();
     joined = joined.filter(
-      (r) =>
-        r.email?.toLowerCase().includes(lq) ||
-        r.full_name?.toLowerCase().includes(lq),
+      (r) => r.email?.toLowerCase().includes(lq) || r.full_name?.toLowerCase().includes(lq),
     );
   }
 
   // Step 6: sort by last_sign_in_at desc nulls last, then user_id+org_id
   joined.sort((a, b) => {
     if (!a.last_sign_in_at && !b.last_sign_in_at) {
-      return a.user_id < b.user_id ? -1 : 1;
+      return (
+        a.user_id.localeCompare(b.user_id) || a.organization_id.localeCompare(b.organization_id)
+      );
     }
     if (!a.last_sign_in_at) return 1;
     if (!b.last_sign_in_at) return -1;
-    const diff =
-      new Date(b.last_sign_in_at).getTime() -
-      new Date(a.last_sign_in_at).getTime();
+    const diff = new Date(b.last_sign_in_at).getTime() - new Date(a.last_sign_in_at).getTime();
     if (diff !== 0) return diff;
     const uid = a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0;
     if (uid !== 0) return uid;
-    return a.organization_id < b.organization_id ? -1 : 1;
+    return a.organization_id.localeCompare(b.organization_id);
   });
+
+  if (pagina !== undefined) {
+    if (order_by) {
+      const colacao = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+      joined.sort((a, b) => {
+        const valor = (r: JoinedRow): string | null =>
+          order_by === "status" ? (r.revoked_at ? "revogado" : "ativo") : r[order_by];
+        const va = valor(a),
+          vb = valor(b);
+        if (va === null && vb !== null) return 1;
+        if (va !== null && vb === null) return -1;
+        // `role` tem hierarquia (viewer < agent < manager < admin). Colação
+        // alfabética mostraria `admin` primeiro no ascendente — o contrário do
+        // que a coluna promete. O rank vem do helper canônico: compará-lo na mão
+        // aqui na rota é o anti-pattern da invariante G2-01. `status` continua
+        // textual de propósito.
+        const comparacao =
+          order_by === "role"
+            ? rankDoPapel(a.role) - rankDoPapel(b.role)
+            : va !== null && vb !== null
+              ? colacao.compare(va, vb)
+              : 0;
+        return (
+          (order_dir === "desc" ? -comparacao : comparacao) ||
+          a.user_id.localeCompare(b.user_id) ||
+          a.organization_id.localeCompare(b.organization_id)
+        );
+      });
+    }
+    const total = joined.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const pageNumber = Math.min(pagina, totalPages);
+    const linhas = joined.slice((pageNumber - 1) * limit, pageNumber * limit);
+    void audit({
+      action: "platform_admin.users_listed",
+      actorUserId: adminCtx.user.id,
+      actingAsPlatformAdmin: true,
+      bypassedRls: true,
+      requestId,
+      metadata: { filters: { tenant_id, role, has_q: !!q }, result_count: linhas.length },
+    });
+    return ok(linhas, {
+      requestId,
+      meta: {
+        cursor: null,
+        has_more: pageNumber < totalPages,
+        page: pageNumber,
+        page_size: limit,
+        total,
+        total_pages: totalPages,
+      },
+    });
+  }
 
   // Step 7: apply cursor
   if (cursorPayload) {
-    const { last_sign_in_at: cLsi, user_id: cUid, organization_id: cOid } =
-      cursorPayload;
+    const { last_sign_in_at: cLsi, user_id: cUid, organization_id: cOid } = cursorPayload;
     const cursorIdx = joined.findIndex(
-      (r) =>
-        r.last_sign_in_at === cLsi &&
-        r.user_id === cUid &&
-        r.organization_id === cOid,
+      (r) => r.last_sign_in_at === cLsi && r.user_id === cUid && r.organization_id === cOid,
     );
     if (cursorIdx !== -1) {
       joined = joined.slice(cursorIdx + 1);

@@ -42,11 +42,11 @@ function authUser(id: string, n: number): AuthUserStub {
   };
 }
 
-function uoRow(userId: string) {
+function uoRow(userId: string, role = "agent") {
   return {
     user_id: userId,
     organization_id: ORG_ID,
-    role: "agent",
+    role,
     accepted_at: "2026-01-01T00:00:00Z",
     revoked_at: null,
     organizations: { display_name: "Org", slug: "org" },
@@ -87,6 +87,8 @@ function makeAdminStub(cfg: Cfg) {
   const builder = {
     select: () => builder,
     order: () => builder,
+    // A rota lê em fatias de 1000 (`range`); as linhas do dublê cabem numa só.
+    range: () => builder,
     eq: () => builder,
     then(
       resolve: (v: { data: unknown[] | null; error: unknown }) => unknown,
@@ -146,6 +148,28 @@ describe("GET /api/v1/admin/users — envelope", () => {
     // ele só olhasse `body.data`; esta linha é a que reprova.
     expect(body.data).not.toHaveProperty("data");
     expect(body.meta.has_more).toBe(false);
+  });
+});
+
+describe("GET /api/v1/admin/users — ordem por papel", () => {
+  it("ordena por hierarquia (viewer < manager < admin), não alfabeticamente", async () => {
+    const v = authUser("aaaaaaaa-0000-4000-8000-000000000001", 1);
+    const m = authUser("aaaaaaaa-0000-4000-8000-000000000002", 2);
+    const a = authUser("aaaaaaaa-0000-4000-8000-000000000003", 3);
+    const { stub } = makeAdminStub({
+      // Inserção fora de ordem de propósito: quem ordena é a rota, não o banco.
+      uoRows: [uoRow(a.id, "admin"), uoRow(v.id, "viewer"), uoRow(m.id, "manager")],
+      authPages: [[a, v, m]],
+    });
+    vi.mocked(createAdminClient).mockReturnValue(stub as never);
+
+    const { GET } = await import("./route");
+    const res = await GET(req("?page=1&limit=10&order_by=role&order_dir=asc"));
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: Array<{ role: string }> };
+    // Colação alfabética devolveria ["admin", "manager", "viewer"].
+    expect(body.data.map((r) => r.role)).toEqual(["viewer", "manager", "admin"]);
   });
 });
 

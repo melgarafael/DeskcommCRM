@@ -15286,5 +15286,8 @@
   "Não foi possível carregar as importações.": "Could not load imports.",
   "Não foi possível carregar as pessoas.": "Could not load people.",
   "Primeiro aguardando revisão": "Awaiting review first",
-  "Erro ao carregar lançamentos.": "Error loading entries."
+  "Erro ao carregar lançamentos.": "Error loading entries.",
+  "Erro ao carregar incidentes.": "Error loading incidents.",
+  "Erro ao carregar tenants.": "Error loading tenants.",
+  "Erro ao carregar usuários.": "Error loading users."
 }

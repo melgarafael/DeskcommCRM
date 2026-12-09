@@ -32,6 +32,20 @@ export const ROLE_RANK: Record<Role, number> = {
 };
 
 /**
+ * O rank de um role solto (vindo de consulta, não tipado), para ORDENAR uma
+ * lista — ex.: a coluna "Role" do painel da plataforma, que a ordem alfabética
+ * deixava com `admin` antes de `viewer`. Desconhecido vale 0 e afunda.
+ *
+ * NÃO é gate de acesso: quem decide 401/403 é `requireRole()`, e quem compara
+ * contra um mínimo é `roleAtLeast()`. Este helper existe porque `app/api` não
+ * pode ler `ROLE_RANK[` na mão (invariante G2-01, `scripts/lint-role-rank.ts`),
+ * e `roleAtLeast()` sozinho não produz uma ordem total.
+ */
+export function rankDoPapel(role: string | null | undefined): number {
+  return role ? (ROLE_RANK[role as Role] ?? 0) : 0;
+}
+
+/**
  * Compara um role (possivelmente vindo solto de uma consulta, não tipado)
  * contra um mínimo. NÃO é gate de rota — isso é `requireRole()`
  * (`lib/auth/require-role.ts`), o único lugar que decide 403 e aplica o gate

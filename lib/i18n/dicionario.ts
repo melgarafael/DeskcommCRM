@@ -24758,6 +24758,10 @@ export const DICIONARIO: Traducoes = {
   "Primeiro aguardando revisão": { es: "Primero las que esperan revisión" },
   // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
   "Erro ao carregar lançamentos.": { es: "Error al cargar movimientos." },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "Erro ao carregar incidentes.": { es: "Error al cargar incidentes." },
+  "Erro ao carregar tenants.": { es: "Error al cargar empresas." },
+  "Erro ao carregar usuários.": { es: "Error al cargar usuarios." },
 };
 
 /**

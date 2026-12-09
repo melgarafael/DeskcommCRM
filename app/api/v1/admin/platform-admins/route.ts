@@ -1,5 +1,8 @@
 import { type NextRequest } from "next/server";
-import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import {
+  falhaDaEscritaDePlatformAdmin,
+  requirePlatformAdmin,
+} from "@/lib/auth/requirePlatformAdmin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -10,8 +13,7 @@ import { randomUUID } from "node:crypto";
 // This route is strictly READ-ONLY. POST/PATCH/DELETE return 405 explicitly.
 // ---------------------------------------------------------------------------
 
-const T04_MESSAGE =
-  "platform_admins é gerenciado exclusivamente via DBA (Spec 01 §3.4 T-04)";
+const T04_MESSAGE = "platform_admins é gerenciado exclusivamente via DBA (Spec 01 §3.4 T-04)";
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/admin/platform-admins
@@ -36,21 +38,37 @@ export async function GET(_req: NextRequest) {
   // PostgREST responder 42703 "column platform_admins.id does not exist" → 400,
   // e a rota devolvia 500 em toda requisição. Era o PRIMEIRO erro da rota: ela
   // abortava aqui e nunca chegava na resolução de emails.
-  const { data: paRows, error: paError } = await admin
-    .from("platform_admins")
-    .select(
-      "user_id, granted_by, granted_at, scope, mfa_required, reason, revoked_at, revoked_by, revoke_reason",
-    )
-    .order("granted_at", { ascending: false });
-
-  if (paError) {
-    return fail("internal_error", "Query failed", 500, {
-      requestId,
-      details: paError.message,
-    });
+  type PlatformAdminRow = {
+    user_id: string;
+    granted_by: string | null;
+    granted_at: string;
+    scope: string | null;
+    mfa_required: boolean;
+    reason: string | null;
+    revoked_at: string | null;
+    revoked_by: string | null;
+    revoke_reason: string | null;
+  };
+  const paRows: PlatformAdminRow[] = [];
+  const tamanho = 1000;
+  for (let inicio = 0; ; inicio += tamanho) {
+    const { data, error } = await admin
+      .from("platform_admins")
+      .select(
+        "user_id, granted_by, granted_at, scope, mfa_required, reason, revoked_at, revoked_by, revoke_reason",
+      )
+      .order("granted_at", { ascending: false })
+      .order("user_id", { ascending: true })
+      .range(inicio, inicio + tamanho - 1);
+    if (error) {
+      return fail("internal_error", "Query failed", 500, { requestId, details: error.message });
+    }
+    const lote = (data ?? []) as PlatformAdminRow[];
+    paRows.push(...lote);
+    if (lote.length < tamanho) break;
   }
 
-  if (!paRows || paRows.length === 0) {
+  if (paRows.length === 0) {
     void audit({
       action: "platform_admin.platform_admins_listed",
       actorUserId: adminCtx.user.id,
@@ -88,34 +106,38 @@ export async function GET(_req: NextRequest) {
     raw_user_meta_data: Record<string, unknown> | null;
   };
 
-  const resolved = await Promise.all(
-    allUserIds.map(async (uid) => {
-      const { data, error } = await admin.auth.admin.getUserById(uid);
-      if (error) {
-        // Só 404/user_not_found é "esse usuário não existe" — aí o grant é
-        // órfão (o Auth deletou o usuário, o grant não some sozinho) e a linha
-        // sai com email null. Qualquer outro erro é indisponibilidade: o
-        // GoTrue devolve AuthRetryableFetchError SEM lançar em 504/500/socket
-        // fechado, e engolir isso publicava uma tela de admins sem e-mail
-        // nenhum como se fosse o estado real da instalação.
-        const naoExiste =
-          error.status === 404 || error.code === "user_not_found";
-        if (!naoExiste) return { unavailable: error.message } as const;
-        return null;
-      }
-      if (!data?.user) return null;
-      return {
-        id: data.user.id,
-        email: data.user.email ?? null,
-        raw_user_meta_data:
-          (data.user.user_metadata as Record<string, unknown> | null) ?? null,
-      } satisfies AuthUser;
-    }),
-  );
+  const resolverUsuario = async (
+    uid: string,
+  ): Promise<AuthUser | { unavailable: string } | null> => {
+    const { data, error } = await admin.auth.admin.getUserById(uid);
+    if (error) {
+      // Só 404/user_not_found é "esse usuário não existe" — aí o grant é
+      // órfão (o Auth deletou o usuário, o grant não some sozinho) e a linha
+      // sai com email null. Qualquer outro erro é indisponibilidade: o
+      // GoTrue devolve AuthRetryableFetchError SEM lançar em 504/500/socket
+      // fechado, e engolir isso publicava uma tela de admins sem e-mail
+      // nenhum como se fosse o estado real da instalação.
+      const naoExiste = error.status === 404 || error.code === "user_not_found";
+      if (!naoExiste) return { unavailable: error.message } as const;
+      return null;
+    }
+    if (!data?.user) return null;
+    return {
+      id: data.user.id,
+      email: data.user.email ?? null,
+      raw_user_meta_data: (data.user.user_metadata as Record<string, unknown> | null) ?? null,
+    } satisfies AuthUser;
+  };
+  // Limita o fan-out ao Auth também quando a instalação tiver muitos admins.
+  const resolved: Array<AuthUser | { unavailable: string } | null> = [];
+  for (let inicio = 0; inicio < allUserIds.length; inicio += 25) {
+    const lote = await Promise.all(allUserIds.slice(inicio, inicio + 25).map(resolverUsuario));
+    resolved.push(...lote);
+    if (lote.some((r) => r !== null && "unavailable" in r)) break;
+  }
 
   const indisponivel = resolved.find(
-    (r): r is { unavailable: string } =>
-      r !== null && "unavailable" in r,
+    (r): r is { unavailable: string } => r !== null && "unavailable" in r,
   );
   if (indisponivel) {
     return fail("upstream_unavailable", "Auth indisponível", 503, {
@@ -125,9 +147,7 @@ export async function GET(_req: NextRequest) {
   }
 
   const authMap = new Map<string, AuthUser>(
-    resolved
-      .filter((u): u is AuthUser => u !== null && "id" in u)
-      .map((u) => [u.id, u]),
+    resolved.filter((u): u is AuthUser => u !== null && "id" in u).map((u) => [u.id, u]),
   );
 
   // Step 4: build enriched rows
@@ -142,9 +162,7 @@ export async function GET(_req: NextRequest) {
       id: pa.user_id,
       user_id: pa.user_id,
       user_email: targetUser?.email ?? null,
-      user_name:
-        (targetUser?.raw_user_meta_data?.full_name as string | undefined) ??
-        null,
+      user_name: (targetUser?.raw_user_meta_data?.full_name as string | undefined) ?? null,
       granted_by: pa.granted_by,
       granted_by_email: grantedByUser?.email ?? null,
       granted_at: pa.granted_at,
@@ -197,22 +215,15 @@ function methodNotAllowed(req: NextRequest) {
 }
 
 export function POST(req: NextRequest) {
-
   return methodNotAllowed(req);
 }
 
 export function PATCH(req: NextRequest) {
-
   return methodNotAllowed(req);
 }
 
 export function DELETE(req: NextRequest) {
-
   return methodNotAllowed(req);
 }
 
-export type PlatformAdminRow = Awaited<
-  ReturnType<typeof GET>
-> extends Response
-  ? never
-  : never;
+export type PlatformAdminRow = Awaited<ReturnType<typeof GET>> extends Response ? never : never;
