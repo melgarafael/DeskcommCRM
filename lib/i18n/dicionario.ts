@@ -2445,6 +2445,10 @@ export const DICIONARIO: Traducoes = {
 
   "Abrir conversa": { es: "Abrir conversación" },
   "sem telefone": { es: "sin teléfono" },
+  "Das inválidas:": { es: "De las inválidas:" },
+  "com CNPJ inválido": { es: "con CNPJ inválido" },
+  "com telefone inválido": { es: "con teléfono inválido" },
+  "linhas em branco": { es: "filas en blanco" },
   "Sem telefone no contato: cadastre um telefone para abrir a conversa.": {
     es: "Sin teléfono en el contacto: agrega un teléfono para abrir la conversación.",
   },
