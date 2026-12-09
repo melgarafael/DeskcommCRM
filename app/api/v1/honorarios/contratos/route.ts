@@ -14,6 +14,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { lerPaginaNumerada } from "@/lib/api/pagina-numerada";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -63,12 +64,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const leadId = url.searchParams.get("lead_id");
   // Com `page`, a página pedida e o total (o rodapé da tela). Sem `page`, o
   // contrato antigo — os 200 mais recentes — que token e MCP já consomem.
-  const paginaPedida = Number(url.searchParams.get("page"));
-  const modoPagina = Number.isInteger(paginaPedida) && paginaPedida >= 1;
-  const porPagina = Math.min(
-    Math.max(Math.trunc(Number(url.searchParams.get("per_page"))) || 20, 1),
-    100,
-  );
+  const pagina = lerPaginaNumerada(url.searchParams);
+  if (pagina && !pagina.success) return fail("validation_failed", "Paginação inválida.", 422, { requestId });
+  const modoPagina = pagina?.success === true;
+  const paginaPedida = modoPagina ? pagina.data.page : 1;
+  const porPagina = modoPagina ? pagina.data.per_page : 20;
 
   const supabase = authz.supabase;
   // #4845 — a lista é da EMPRESA ATIVA, e o `lead_id` NÃO substitui isto: o id do

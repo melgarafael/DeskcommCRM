@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { lerPaginaNumerada } from "@/lib/api/pagina-numerada";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -29,9 +30,6 @@ export const dynamic = "force-dynamic";
 
 const LIMITE_PADRAO = 50;
 const LIMITE_MAXIMO = 200;
-/** Modo página (a tela): tamanhos do rodapé padronizado. */
-const POR_PAGINA_PADRAO = 20;
-const POR_PAGINA_MAXIMO = 100;
 /** Quantas comandas entram em cada consulta de itens: o `.in` não cresce sem teto. */
 const COMANDAS_POR_LOTE = 50;
 /** Teto de linhas por resposta do PostgREST (`max_rows`): o tamanho da página dos itens. */
@@ -61,12 +59,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   // Com `page`, a rota responde a página pedida e o total (o rodapé da tela
   // precisa dele). Sem `page`, o contrato antigo: as `limit` mais recentes —
   // é o que token e MCP já consomem.
-  const paginaPedida = Number(url.searchParams.get("page"));
-  const modoPagina = Number.isInteger(paginaPedida) && paginaPedida >= 1;
-  const porPagina = Math.min(
-    Math.max(Math.trunc(Number(url.searchParams.get("per_page"))) || POR_PAGINA_PADRAO, 1),
-    POR_PAGINA_MAXIMO,
-  );
+  const pagina = lerPaginaNumerada(url.searchParams);
+  if (pagina && !pagina.success) return fail("validation_failed", "Paginação inválida.", 422, { requestId });
+  const modoPagina = pagina?.success === true;
+  const paginaPedida = modoPagina ? pagina.data.page : 1;
+  const porPagina = modoPagina ? pagina.data.per_page : 20;
 
   const supabase = authz.supabase;
   // #4845 — a lista é da EMPRESA ATIVA. A RLS de `sales` libera todas as empresas
