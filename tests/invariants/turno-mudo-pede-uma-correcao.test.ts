@@ -434,9 +434,14 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     },
   );
 
-  it.each([false, true])(
-    "Assumir durante correção sem ferramentas não abre caso/aviso nem move estado (casos=%s)",
-    async (casosLigados) => {
+  it.each([
+    { casosLigados: false, devolver: false },
+    { casosLigados: true, devolver: false },
+    { casosLigados: false, devolver: true },
+    { casosLigados: true, devolver: true },
+  ])(
+    "Assumir durante a correção invalida o turno antigo (casos=$casosLigados, devolver=$devolver)",
+    async ({ casosLigados, devolver }) => {
       // A RPC usada pela Inbox revoga o claim original; não simulamos a tomada
       // com UPDATE de assigned_to_user_id, que deixaria a autoridade intacta.
       const conversa = casosLigados ? crypto.randomUUID() : CONV;
@@ -445,9 +450,17 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
         [texto("(primeiro texto sem envio)"), texto("(correção sem ferramenta)")],
         async (chamada) => {
           if (chamada === 2) {
-            await pool.query("select fn_conversation_assign($1,$2,$3,'claim',null,false)", [
+            const tomada = await pool.query("select assigned_to_user_id from fn_conversation_assign($1,$2,$3,'claim',null,false)", [
               ORG, conversa, OWNER,
             ]);
+            expect(tomada.rows).toEqual([{ assigned_to_user_id: OWNER }]);
+            if (devolver) {
+              const devolucao = await pool.query(
+                "select assigned_to_user_id from fn_conversation_assign($1,$2,null,'release',$3,true)",
+                [ORG, conversa, OWNER],
+              );
+              expect(devolucao.rows).toEqual([{ assigned_to_user_id: null }]);
+            }
           }
         },
       );
