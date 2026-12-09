@@ -16,10 +16,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { canalQueReportaConversao } from "@/lib/channels/conversao-pelo-canal";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
+import { montarUserDataDaMeta } from "@/lib/conversoes/identificadores-do-envio";
 import { lerAtribuicao } from "@/lib/conversoes/leitura-da-atribuicao";
 import { lerValorDaConversa } from "@/lib/conversoes/valor-da-conversa";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { estamparOrigemDaPagina } from "@/lib/leads/origem-do-site";
+import { logger } from "@/lib/logger";
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
 import { INTERNOS, transporteMeta } from "@/lib/plataformas-de-anuncio/meta/conversions";
 import type { ConversaoOffline } from "@/lib/plataformas-de-anuncio/types";
@@ -42,6 +44,8 @@ function fakeAdmin(tabelas: Record<string, unknown>) {
         select: () => construtor,
         eq: () => construtor,
         neq: () => construtor,
+        not: () => construtor,
+        or: () => construtor,
         order: () => construtor,
         limit: () => construtor,
         maybeSingle: async () => ({ data: tabelas[tabela] ?? null, error: null }),
@@ -95,7 +99,14 @@ function evento(tipo: string): EventRow {
 interface EventoEnviado {
   action_source: string;
   messaging_channel?: string;
-  user_data: { ctwa_clid?: string; ph?: string[]; fbc?: string; fbp?: string };
+  user_data: {
+    ctwa_clid?: string;
+    ph?: string[];
+    fbc?: string;
+    fbp?: string;
+    client_ip_address?: string;
+    client_user_agent?: string;
+  };
   custom_data: { value: number; currency: string; contentName?: string; content_name?: string };
 }
 
@@ -1056,5 +1067,641 @@ describe("o `fbc` de quem veio pelo link da página", () => {
       fbc: cookieFbc,
       fbp: cookieFbp,
     });
+  });
+});
+
+describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () => {
+  interface LinhaDeClique {
+    id?: string;
+    created_at?: string;
+    organization_id: string;
+    contact_id: string | null;
+    matched_at: string | null;
+    client_ip_address: string | null;
+    client_user_agent: string | null;
+  }
+
+  interface ConsultaRegistrada {
+    filtrosEq: Array<[string, unknown]>;
+    filtrosNot: Array<[string, string, unknown]>;
+    filtrosOr: string[];
+    ordenacoes: Array<{ campo: string; ascending: boolean }>;
+    limite: number | null;
+  }
+
+  /**
+   * Dublê que executa e registra de verdade eq, not("matched_at", "is", null),
+   * or("client_ip_address.not.is.null,client_user_agent.not.is.null"),
+   * order multi-chave e limit sobre `meta_ads_click_refs`.
+   */
+  function adminComCliques(opts: {
+    contato: Record<string, unknown>;
+    cliques?: LinhaDeClique[];
+    erroCliques?: { code?: string; message: string } | Error | null;
+  }) {
+    let consultouCliques = 0;
+    let ultimaConsulta: ConsultaRegistrada | null = null;
+    const from = (tabela: string) => {
+      if (tabela === "contacts") {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({ data: opts.contato, error: null }),
+        };
+        return q;
+      }
+      if (tabela === "meta_ads_click_refs") {
+        consultouCliques += 1;
+        const registro: ConsultaRegistrada = {
+          filtrosEq: [],
+          filtrosNot: [],
+          filtrosOr: [],
+          ordenacoes: [],
+          limite: null,
+        };
+        ultimaConsulta = registro;
+        const q = {
+          select: () => q,
+          eq: (campo: string, valor: unknown) => {
+            registro.filtrosEq.push([campo, valor]);
+            return q;
+          },
+          not: (campo: string, op: string, valor: unknown) => {
+            registro.filtrosNot.push([campo, op, valor]);
+            return q;
+          },
+          or: (expr: string) => {
+            registro.filtrosOr.push(expr);
+            return q;
+          },
+          order: (campo: string, cfg?: { ascending?: boolean }) => {
+            registro.ordenacoes.push({ campo, ascending: cfg?.ascending !== false });
+            return q;
+          },
+          limit: (n: number) => {
+            registro.limite = n;
+            return q;
+          },
+          maybeSingle: async () => {
+            if (opts.erroCliques instanceof Error) throw opts.erroCliques;
+            if (opts.erroCliques) return { data: null, error: opts.erroCliques };
+            let linhas = [...(opts.cliques ?? [])];
+            for (const [campo, valor] of registro.filtrosEq) {
+              linhas = linhas.filter(
+                (l) => (l as unknown as Record<string, unknown>)[campo] === valor,
+              );
+            }
+            for (const [campo, op, valor] of registro.filtrosNot) {
+              if (op === "is" && valor === null) {
+                linhas = linhas.filter(
+                  (l) => (l as unknown as Record<string, unknown>)[campo] !== null,
+                );
+              }
+            }
+            for (const expr of registro.filtrosOr) {
+              const ramos = expr.split(",").map((r) => r.trim());
+              linhas = linhas.filter((l) =>
+                ramos.some((ramo) => {
+                  const m = /^([a-z_]+)\.not\.is\.null$/.exec(ramo);
+                  if (!m) return true;
+                  return (l as unknown as Record<string, unknown>)[m[1]!] !== null;
+                }),
+              );
+            }
+            if (registro.ordenacoes.length > 0) {
+              linhas.sort((a, b) => {
+                for (const { campo, ascending } of registro.ordenacoes) {
+                  const va = String((a as unknown as Record<string, unknown>)[campo] ?? "");
+                  const vb = String((b as unknown as Record<string, unknown>)[campo] ?? "");
+                  const cmp = ascending ? va.localeCompare(vb) : vb.localeCompare(va);
+                  if (cmp !== 0) return cmp;
+                }
+                return 0;
+              });
+            }
+            if (registro.limite !== null) linhas = linhas.slice(0, registro.limite);
+            const primeira = linhas[0] ?? null;
+            return {
+              data: primeira
+                ? {
+                    client_ip_address: primeira.client_ip_address,
+                    client_user_agent: primeira.client_user_agent,
+                  }
+                : null,
+              error: null,
+            };
+          },
+        };
+        return q;
+      }
+      const vazio = {
+        select: () => vazio,
+        eq: () => vazio,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return vazio;
+    };
+    return {
+      admin: { from },
+      get consultouCliques() {
+        return consultouCliques;
+      },
+      get ultimaConsulta() {
+        return ultimaConsulta;
+      },
+    };
+  }
+
+  it("casarClickRef e estamparOrigemDaPagina não gravam client_ip_address nem client_user_agent em source_metadata (K6)", async () => {
+    const ipDoClique = "192.0.2.61";
+    const uaDoClique = "NavegadorSintetico/1.0 (K6)";
+    const clickBuilder = {
+      select: () => clickBuilder,
+      update: () => clickBuilder,
+      eq: () => clickBuilder,
+      is: () => clickBuilder,
+      maybeSingle: async () => ({
+        data: {
+          utm: { utm_source: "ig", fbclid: "IwSinteticoK6" },
+          created_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: ipDoClique,
+          client_user_agent: uaDoClique,
+          query_raw: {
+            utm_source: "ig",
+            fbclid: "IwSinteticoK6",
+            client_ip_address: ipDoClique,
+            client_user_agent: uaDoClique,
+          },
+        },
+        error: null,
+      }),
+    };
+    const casado = await casarClickRef({ from: () => clickBuilder } as never, ORG, "K7M2P9", CONTATO);
+    expect(casado).not.toBeNull();
+
+    let sourceMetadataEstampado: Record<string, unknown> = {};
+    const adminEstampa = {
+      rpc: async (_nome: string, args: { p_metadata: Record<string, unknown> }) => {
+        sourceMetadataEstampado = args.p_metadata;
+        return { error: null };
+      },
+    };
+    await estamparOrigemDaPagina(adminEstampa as never, ORG, CONTATO, {
+      utm: casado!.utm,
+      capturadaEm: "2026-11-20T12:01:00.000Z",
+      cliqueEm: casado!.criadoEm,
+      ...(casado!.cookiesDoPixel ? { cookiesDoPixel: casado!.cookiesDoPixel } : {}),
+    });
+
+    expect(sourceMetadataEstampado).not.toHaveProperty("client_ip_address");
+    expect(sourceMetadataEstampado).not.toHaveProperty("client_user_agent");
+    expect(JSON.stringify(sourceMetadataEstampado)).not.toContain(ipDoClique);
+    expect(JSON.stringify(sourceMetadataEstampado)).not.toContain(uaDoClique);
+  });
+
+  it("lê IP e navegador do clique casado mais recente (com filtros, ordem tripla e limit 1) e chega a montarUserDataDaMeta e ao fio (K7)", async () => {
+    const mock = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          created_at: "2026-11-20T09:00:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T10:00:00.000Z",
+          client_ip_address: "192.0.2.10",
+          client_user_agent: "NavegadorAntigo/1.0",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          created_at: "2026-11-20T11:00:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "2001:db8::20",
+          client_user_agent: "NavegadorMaisRecente/2.0",
+        },
+        // Cliques de outra org ou outro contato com matched_at ainda mais novo ficam de fora.
+        {
+          id: "00000000-0000-4000-8000-000000000003",
+          created_at: "2026-11-20T13:00:00.000Z",
+          organization_id: "99999999-9999-4999-8999-999999999999",
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T14:00:00.000Z",
+          client_ip_address: "192.0.2.99",
+          client_user_agent: "NavegadorOutraOrg/9.0",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000004",
+          created_at: "2026-11-20T14:00:00.000Z",
+          organization_id: ORG,
+          contact_id: "44444444-4444-4444-8444-444444444444",
+          matched_at: "2026-11-20T15:00:00.000Z",
+          client_ip_address: "192.0.2.98",
+          client_user_agent: "NavegadorOutroContato/9.0",
+        },
+      ],
+    });
+
+    const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
+    expect(r.temAtribuicao).toBe(true);
+    if (!r.temAtribuicao) return;
+    expect(r.atribuicao.dadosDoContato?.ip).toBe("2001:db8::20");
+    expect(r.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorMaisRecente/2.0");
+
+    // Confere explicitamente filtros, ordem tripla determinística e limit 1.
+    expect(mock.ultimaConsulta).toEqual({
+      filtrosEq: [
+        ["organization_id", ORG],
+        ["contact_id", CONTATO],
+      ],
+      filtrosNot: [["matched_at", "is", null]],
+      filtrosOr: ["client_ip_address.not.is.null,client_user_agent.not.is.null"],
+      ordenacoes: [
+        { campo: "matched_at", ascending: false },
+        { campo: "created_at", ascending: false },
+        { campo: "id", ascending: false },
+      ],
+      limite: 1,
+    });
+
+    // Prova direta em montarUserDataDaMeta com IP e navegador escolhidos na etapa.
+    const userDataDireto = montarUserDataDaMeta(
+      ["ph", "client_ip_address", "client_user_agent"],
+      r.atribuicao.dadosDoContato,
+    );
+    expect(userDataDireto.client_ip_address).toBe("2001:db8::20");
+    expect(userDataDireto.client_user_agent).toBe("NavegadorMaisRecente/2.0");
+    expect(userDataDireto.ph).toEqual([INTERNOS.hash("5511988887777")]);
+
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+    const envio = await transporteMeta.enviar(
+      { datasetId: "123", accessToken: "tok", testEventCode: null },
+      {
+        organizationId: ORG,
+        leadId: LEAD,
+        evento: "Purchase",
+        eventoId: `${LEAD}:Purchase`,
+        ocorridoEm: new Date(),
+        cliqueDeOrigem: r.atribuicao.cliqueDeOrigem,
+        telefone: r.atribuicao.telefone,
+        dadosDoContato: r.atribuicao.dadosDoContato,
+        identificadores: ["ph", "client_ip_address", "client_user_agent"],
+        valorCentavos: 199_00,
+        moeda: "BRL",
+      },
+    );
+    expect(envio.tipo).toBe("ok");
+    const ev = corpoEnviado(spy);
+    expect(ev.user_data.client_ip_address).toBe("2001:db8::20");
+    expect(ev.user_data.client_user_agent).toBe("NavegadorMaisRecente/2.0");
+  });
+
+  it("desempata matched_at igual por created_at desc e depois por id desc, e pula clique casado sem IP nem navegador (K7)", async () => {
+    const empatePorCreatedAt = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          id: "00000000-0000-4000-8000-000000000009",
+          created_at: "2026-11-20T11:00:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.11",
+          client_user_agent: "NavegadorCriadoAntes/1.0",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          created_at: "2026-11-20T11:30:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.12",
+          client_user_agent: "NavegadorCriadoDepois/1.0",
+        },
+      ],
+    });
+    const r1 = await lerAtribuicao(empatePorCreatedAt.admin as never, ORG, CONTATO);
+    expect(r1.temAtribuicao && r1.atribuicao.dadosDoContato?.ip).toBe("192.0.2.12");
+
+    const empatePorId = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          created_at: "2026-11-20T11:30:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.13",
+          client_user_agent: "NavegadorIdMenor/1.0",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000009",
+          created_at: "2026-11-20T11:30:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.14",
+          client_user_agent: "NavegadorIdMaior/1.0",
+        },
+      ],
+    });
+    const r2 = await lerAtribuicao(empatePorId.admin as never, ORG, CONTATO);
+    expect(r2.temAtribuicao && r2.atribuicao.dadosDoContato?.ip).toBe("192.0.2.14");
+
+    // Mais recente sem IP nem navegador (ex.: ambos descartados) é pulado pelo filtro .or(...)
+    // e o anterior casado que tem identidade vence.
+    const maisRecenteSemIdentidade = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          created_at: "2026-11-20T09:00:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T10:00:00.000Z",
+          client_ip_address: "192.0.2.15",
+          client_user_agent: "NavegadorComIdentidade/1.0",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          created_at: "2026-11-20T11:00:00.000Z",
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: null,
+          client_user_agent: null,
+        },
+      ],
+    });
+    const r3 = await lerAtribuicao(maisRecenteSemIdentidade.admin as never, ORG, CONTATO);
+    expect(r3.temAtribuicao && r3.atribuicao.dadosDoContato?.ip).toBe("192.0.2.15");
+    expect(r3.temAtribuicao && r3.atribuicao.dadosDoContato?.userAgent).toBe(
+      "NavegadorComIdentidade/1.0",
+    );
+  });
+
+  it("só reservado (i): contato com origem_inferida_por = 'horario' fica sem atribuição e nem consulta cliques (K7)", async () => {
+    const base = contatoDaPagina("meta");
+    const mock = adminComCliques({
+      contato: {
+        ...base,
+        source_metadata: { ...base.source_metadata, origem_inferida_por: "horario" },
+      },
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: null,
+          client_ip_address: "192.0.2.70",
+          client_user_agent: "NavegadorHorario/1.0",
+        },
+      ],
+    });
+
+    const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
+    expect(r).toEqual({ temAtribuicao: false, motivo: "sem_atribuicao" });
+    expect(mock.consultouCliques).toBe(0);
+  });
+
+  it("só reservado (ii): sem origem_inferida_por, só o filtro matched_at is not null impede ler clique reservado (K7)", async () => {
+    const soReservado = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: null,
+          client_ip_address: "192.0.2.71",
+          client_user_agent: "NavegadorReservado/1.0",
+        },
+      ],
+    });
+    const r1 = await lerAtribuicao(soReservado.admin as never, ORG, CONTATO);
+    expect(r1.temAtribuicao).toBe(true);
+    if (!r1.temAtribuicao) return;
+    expect(r1.atribuicao.dadosDoContato?.ip).toBeNull();
+    expect(r1.atribuicao.dadosDoContato?.userAgent).toBeNull();
+
+    const casadoMaisReservado = adminComCliques({
+      contato: contatoDaPagina("meta"),
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: null,
+          client_ip_address: "192.0.2.72",
+          client_user_agent: "NavegadorReservado/1.0",
+        },
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T10:00:00.000Z",
+          client_ip_address: "192.0.2.73",
+          client_user_agent: "NavegadorCasado/1.0",
+        },
+      ],
+    });
+    const r2 = await lerAtribuicao(casadoMaisReservado.admin as never, ORG, CONTATO);
+    expect(r2.temAtribuicao).toBe(true);
+    if (!r2.temAtribuicao) return;
+    expect(r2.atribuicao.dadosDoContato?.ip).toBe("192.0.2.73");
+    expect(r2.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorCasado/1.0");
+  });
+
+  it("SÓ o ramo Meta de página/ref lê meta_ads_click_refs — CTWA e Google não consultam a tabela (K7)", async () => {
+    const ctwa = adminComCliques({
+      contato: {
+        phone_number: "+55 (11) 98888-7777",
+        source_metadata: { ad_platform: "meta_ads", ad_source_id: "CTWA_CLID_123" },
+      },
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.81",
+          client_user_agent: "NavegadorNaoDeveEntrar/1.0",
+        },
+      ],
+    });
+    const rCtwa = await lerAtribuicao(ctwa.admin as never, ORG, CONTATO);
+    expect(rCtwa.temAtribuicao).toBe(true);
+    if (rCtwa.temAtribuicao) {
+      expect(rCtwa.atribuicao.dadosDoContato?.ip).toBeNull();
+      expect(rCtwa.atribuicao.dadosDoContato?.userAgent).toBeNull();
+    }
+    expect(ctwa.consultouCliques).toBe(0);
+
+    const google = adminComCliques({
+      contato: {
+        phone_number: "+55 (11) 98888-7777",
+        source_metadata: { ad_platform: "google_ads", ad_source_id: "gclid-sintetico-1" },
+      },
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.82",
+          client_user_agent: "NavegadorNaoDeveEntrar/1.0",
+        },
+      ],
+    });
+    const rGoogle = await lerAtribuicao(google.admin as never, ORG, CONTATO);
+    expect(rGoogle.temAtribuicao).toBe(true);
+    if (rGoogle.temAtribuicao) {
+      expect(rGoogle.atribuicao.dadosDoContato?.ip).toBeNull();
+      expect(rGoogle.atribuicao.dadosDoContato?.userAgent).toBeNull();
+    }
+    expect(google.consultouCliques).toBe(0);
+  });
+
+  it("IP e navegador saem em PAR do mesmo clique — campo que faltar fica ausente, sem completar pela ficha nem por outro clique (K7)", async () => {
+    const contatoComFallback = {
+      phone_number: "+55 (11) 98888-7777",
+      source_metadata: {
+        ad_platform: "site",
+        ad_source_id: null,
+        origem: "site",
+        utm_source: "meta",
+        client_ip_address: "192.0.2.90",
+        client_user_agent: "NavegadorDoMetadata/0.9",
+      },
+    };
+
+    const soIpNoMaisRecente = adminComCliques({
+      contato: contatoComFallback,
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T10:00:00.000Z",
+          client_ip_address: "192.0.2.10",
+          client_user_agent: "NavegadorAntigo/1.0",
+        },
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.20",
+          client_user_agent: null,
+        },
+      ],
+    });
+    const r1 = await lerAtribuicao(soIpNoMaisRecente.admin as never, ORG, CONTATO);
+    expect(r1.temAtribuicao).toBe(true);
+    if (!r1.temAtribuicao) return;
+    expect(r1.atribuicao.dadosDoContato?.ip).toBe("192.0.2.20");
+    expect(r1.atribuicao.dadosDoContato?.userAgent).toBeNull();
+
+    const soUaNoMaisRecente = adminComCliques({
+      contato: contatoComFallback,
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: null,
+          client_user_agent: "NavegadorNovo/2.0",
+        },
+      ],
+    });
+    const r2 = await lerAtribuicao(soUaNoMaisRecente.admin as never, ORG, CONTATO);
+    expect(r2.temAtribuicao).toBe(true);
+    if (!r2.temAtribuicao) return;
+    expect(r2.atribuicao.dadosDoContato?.ip).toBeNull();
+    expect(r2.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorNovo/2.0");
+  });
+
+  it("sem nenhum clique com identidade (nenhum clique ou todos já redigidos), preserva fallback de source_metadata (K7)", async () => {
+    const contatoComFallback = {
+      phone_number: "+55 (11) 98888-7777",
+      source_metadata: {
+        ad_platform: "site",
+        ad_source_id: null,
+        origem: "site",
+        utm_source: "meta",
+        client_ip_address: "192.0.2.80",
+        client_user_agent: "NavegadorDoMetadata/1.0",
+      },
+    };
+
+    const semClique = adminComCliques({ contato: contatoComFallback, cliques: [] });
+    const r1 = await lerAtribuicao(semClique.admin as never, ORG, CONTATO);
+    expect(r1.temAtribuicao && r1.atribuicao.dadosDoContato?.ip).toBe("192.0.2.80");
+    expect(r1.temAtribuicao && r1.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDoMetadata/1.0");
+
+    const todosRedigidos = adminComCliques({
+      contato: contatoComFallback,
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: null,
+          client_user_agent: null,
+        },
+      ],
+    });
+    const r2 = await lerAtribuicao(todosRedigidos.admin as never, ORG, CONTATO);
+    expect(r2.temAtribuicao && r2.atribuicao.dadosDoContato?.ip).toBe("192.0.2.80");
+    expect(r2.temAtribuicao && r2.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDoMetadata/1.0");
+  });
+
+  it.each([
+    ["anonimizado", { is_anonymized: true }],
+    ["bloqueado", { is_blocked: true }],
+    ["contato pessoal", { is_personal: true }],
+    ["recusou marketing", { consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } } }],
+  ])("contato restringido (%s) nunca leva IP nem navegador do clique (K7)", async (_motivo, restricao) => {
+    const mock = adminComCliques({
+      contato: { ...contatoDaPagina("meta"), ...restricao },
+      cliques: [
+        {
+          organization_id: ORG,
+          contact_id: CONTATO,
+          matched_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.66",
+          client_user_agent: "NavegadorRestrito/1.0",
+        },
+      ],
+    });
+
+    const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
+    expect(r.temAtribuicao).toBe(true);
+    if (!r.temAtribuicao) return;
+    expect(r.atribuicao.dadosDoContato).toEqual({ telefone: "5511988887777" });
+    expect(mock.consultouCliques).toBe(0);
+  });
+
+  it("erro de leitura na tabela de cliques não derruba o envio e nunca loga IP nem navegador (K7/K9)", async () => {
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    for (const erroCliques of [
+      { code: "08006", message: "falha perto de 192.0.2.77 NavegadorSecreto/1.0" },
+      new Error("timeout 192.0.2.77 NavegadorSecreto/1.0"),
+    ]) {
+      warnSpy.mockClear();
+      errorSpy.mockClear();
+      const mock = adminComCliques({
+        contato: contatoDaPagina("meta"),
+        erroCliques,
+      });
+
+      const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
+      expect(r.temAtribuicao).toBe(true);
+      if (!r.temAtribuicao) return;
+      expect(r.atribuicao.dadosDoContato?.ip).toBeNull();
+      expect(r.atribuicao.dadosDoContato?.userAgent).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const tudoLogado = JSON.stringify([...warnSpy.mock.calls, ...errorSpy.mock.calls]);
+      expect(tudoLogado).not.toContain("192.0.2.77");
+      expect(tudoLogado).not.toContain("NavegadorSecreto/1.0");
+    }
   });
 });

@@ -7,10 +7,10 @@ vi.mock("@/lib/plataformas-de-anuncio/rastreio/links", () => ({ destinoDoLink: m
 import { GET } from "@/app/api/v1/rastreio/[id]/route";
 const id = "12345678-1234-4123-8123-123456789012";
 const q = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
-const request = (key = id) =>
+const request = (key = id, headers: Record<string, string> = { "x-forwarded-for": "192.0.2.1" }) =>
   new NextRequest(
     `https://crm.test/api/v1/rastreio/${key}?organization_id=org-b&to=https://evil.test`,
-    { headers: { "x-forwarded-for": "192.0.2.1" } },
+    { headers },
   );
 beforeEach(() => {
   vi.clearAllMocks();
@@ -31,6 +31,20 @@ describe("rota pública do link", () => {
     expect(q.eq).toHaveBeenCalledWith("id", id);
     expect(q.eq).toHaveBeenCalledWith("enabled", true);
     expect(m.dest.mock.calls[0]![1].organization_id).toBe("org-a");
+  });
+  it("repassa os cabeçalhos da requisição para destinoDoLink capturar IP e navegador (K5)", async () => {
+    const r = await GET(
+      request(id, {
+        "x-forwarded-for": "192.0.2.88",
+        "user-agent": "NavegadorSintetico/1.0 (Teste)",
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+    expect(r.status).toBe(302);
+    const headersPassados = m.dest.mock.calls[0]![3] as Headers | undefined;
+    expect(headersPassados).toBeInstanceOf(Headers);
+    expect(headersPassados?.get("x-forwarded-for")).toBe("192.0.2.88");
+    expect(headersPassados?.get("user-agent")).toBe("NavegadorSintetico/1.0 (Teste)");
   });
   it("link inexistente/desativado não cria clique", async () => {
     q.maybeSingle.mockResolvedValue({ data: null, error: null });

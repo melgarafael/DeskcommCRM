@@ -99,6 +99,16 @@ Quando o anúncio da Meta leva à página, a URL chega com o `fbclid`. Ele é o 
 - **Origem deduzida pelo horário não ganha `fbc` nem `fbp`.** O clique ali pode ser de outra pessoa, e identidade não se manda por palpite.
 - O envio continua `system_generated` (decisão da #2317, em `lib/plataformas-de-anuncio/meta/conversions.ts`). O script lê apenas `_fbc` e `_fbp` válidos de `document.cookie` na hora de montar destinos da Meta e links rastreáveis (nunca no Google); não grava cookies nem dispara evento de Pixel.
 
+## IP e navegador do clique da Meta
+
+As duas rotas públicas de captura da Meta (`/api/v1/anuncios/meta/[org]` e `/api/v1/rastreio/[id]` no ramo da Meta) gravam o IP e o navegador de quem clicou diretamente na linha do clique (`meta_ads_click_refs`), para enriquecer os eventos enviados à Conversions API da Meta (#5391):
+
+- **O que é gravado:** `client_ip_address` (IPv4, IPv6 ou IPv4 mapeado `::ffff:a.b.c.d` como chegou à rota, validado como `inet` por `ipDoClienteParaInet`; identificador de zona `%`, notação CIDR `/` e valores inválidos viram `null`) e `client_user_agent` (somente ASCII imprimível `0x20` a `0x7E`, de 1 a 512 caracteres após `trim`, descartado para `null` fora disso sem nunca cortar). O ramo do Google nos links rastreáveis não grava essas colunas. O casamento (`casarClickRef`) e a estampa não carregam nem copiam IP ou navegador para `contacts.source_metadata`.
+- **Leitura no envio:** `fbc` e `fbp` continuam vindo do primeiro toque gravado na ficha do contato, enquanto IP e navegador vêm em par do clique casado mais recente do contato que tenha IP ou navegador (`organization_id`, `contact_id`, `matched_at` preenchido, ordenado por `matched_at desc, created_at desc, id desc`, `limit 1`), apenas no ramo Meta de página/ref (CTWA e Google não mudam). Cliques reservados pela dedução por horário ficam de fora. O campo que faltar nesse clique fica ausente, sem completar pela ficha nem por outro clique. Sem nenhum clique com identidade, vale o que já existir em `source_metadata`. Contato restringido (anonimizado, bloqueado, pessoal ou com recusa de marketing) não leva IP nem navegador. Erro de leitura na tabela de cliques não derruba o envio e registra o aviso sem o valor do IP.
+- **Por quanto tempo:** 90 dias a partir do clique — um clique com mais de 90 dias já não leva IP nem navegador. O cron diário `data-retention` chama `fn_expurgar_identidade_do_clique_vencida` em lotes para redigir `client_ip_address`, `client_user_agent` e `fbc` e `fbp` do clique (em `query_raw`), preservando a linha, o token, as UTMs e o `fbclid`.
+- **Como sai na anonimização:** quando `contacts.is_anonymized` vira verdadeiro, o gatilho `fn_lgpd_limpar_identidade_do_clique` redige imediatamente `client_ip_address`, `client_user_agent` e `fbc` e `fbp` do clique (em `query_raw`) em todos os cliques do contato na organização (casados e reservados); a cópia de `fbc` e `fbp` na ficha (`contacts.source_metadata`) sai pela anonimização, e o token, as UTMs e o `fbclid` ficam.
+- **`IP_DO_CLIENTE_HEADER` atrás da Cloudflare:** quando a instalação roda atrás da Cloudflare (como no túnel `docker-compose.cloudflared.yml`), a borda acrescenta ao `x-forwarded-for` recebido e envia o endereço real em `cf-connecting-ip`. Configure `IP_DO_CLIENTE_HEADER=cf-connecting-ip` no ambiente do app para que a captura leia o cabeçalho da borda; sem essa variável, `cf-connecting-ip` é ignorado e vale a régua padrão (`x-forwarded-for` → `x-real-ip`).
+
 ## Limites declarados
 
 - **A origem vale só na PRIMEIRA mensagem do contato, e não sobrescreve o primeiro toque.** Testar com um número que já é contato antigo não estampa nada — parece defeito, é a regra funcionando. Quem chegou de anúncio pago primeiro mantém o anúncio pago; quem chegou do site primeiro mantém o site.
@@ -121,4 +131,5 @@ Quando o anúncio da Meta leva à página, a URL chega com o `fbclid`. Ele é o 
 | Consumo na ingestão | `lib/channels/pos-entrada.ts` (`guardarOrigemDaPagina`) |
 | Dedução pelo horário do clique | `lib/leads/origem-por-horario.ts` |
 | Regra do `fbclid` e montagem do `fbc` | `lib/plataformas-de-anuncio/meta/fbc.ts` |
+| Validação do navegador do clique | `lib/http/navegador-do-cliente.ts` |
 | Tela | `app/app/settings/conversoes/` |

@@ -274,6 +274,13 @@
       "col": 2,
       "type": "component",
       "label": "Google Ads API · leitura das campanhas da conta selecionada"
+    },
+    {
+      "id": "data-retention",
+      "lane": "motor",
+      "col": 1,
+      "type": "component",
+      "label": "Cron data-retention · expurgo de identidade do clique (90 dias)"
     }
   ],
   "edges": [
@@ -636,6 +643,18 @@
       "from": "registro-cliques",
       "to": "tela",
       "label": "histórico e pedido de retry autorizado"
+    },
+    {
+      "id": "data-retention-refs",
+      "from": "data-retention",
+      "to": "refs",
+      "label": "redige IP, navegador e fbc/fbp de query_raw após 90 dias"
+    },
+    {
+      "id": "data-retention-audit",
+      "from": "data-retention",
+      "to": "audit",
+      "label": "registra retention.sweep_run quando há redação ou falha"
     }
   ]
 }

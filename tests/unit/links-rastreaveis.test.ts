@@ -197,4 +197,72 @@ describe("links rastreáveis", () => {
       expect(insert.mock.calls[0]![0].query_raw).not.toHaveProperty("fbp");
     },
   );
+
+  it("no ramo da Meta grava IPv4, IPv6 e navegador válidos no clique (K5)", async () => {
+    const ua = "NavegadorSintetico/1.0 (Mobile; Teste)";
+
+    const v4 = make();
+    await destinoDoLink(
+      v4.admin,
+      link,
+      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new Headers({ "x-forwarded-for": "192.0.2.33, 198.51.100.2", "user-agent": ` ${ua} ` }),
+    );
+    expect(v4.from).toHaveBeenCalledWith("meta_ads_click_refs");
+    expect(v4.insert.mock.calls[0]![0].client_ip_address).toBe("192.0.2.33");
+    expect(v4.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
+
+    const v6 = make();
+    await destinoDoLink(
+      v6.admin,
+      link,
+      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new Headers({ "x-forwarded-for": "2001:db8::99", "user-agent": ua }),
+    );
+    expect(v6.insert.mock.calls[0]![0].client_ip_address).toBe("2001:db8::99");
+    expect(v6.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
+
+    const v4Mapeado = make();
+    await destinoDoLink(
+      v4Mapeado.admin,
+      link,
+      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new Headers({ "x-forwarded-for": "::ffff:192.0.2.8", "user-agent": ua }),
+    );
+    expect(v4Mapeado.insert.mock.calls[0]![0].client_ip_address).toBe("::ffff:192.0.2.8");
+  });
+
+  it("no ramo da Meta descarta IP com zona/CIDR/lixo e navegador inválido para null (K5)", async () => {
+    for (const ipRuim of ["fe80::1%eth0", "192.0.2.0/24", "lixo"]) {
+      const m = make();
+      await destinoDoLink(
+        m.admin,
+        link,
+        new URLSearchParams({ utm_campaign: "Lancamento" }),
+        new Headers({ "x-forwarded-for": ipRuim, "user-agent": "x".repeat(513) }),
+      );
+      expect(m.insert.mock.calls[0]![0].client_ip_address).toBeNull();
+      expect(m.insert.mock.calls[0]![0].client_user_agent).toBeNull();
+    }
+  });
+
+  it.each(["gclid", "gbraid", "wbraid"])(
+    "no ramo do Google (%s) NÃO grava client_ip_address nem client_user_agent (K5)",
+    async (idGoogle) => {
+      const { admin, from, insert } = make();
+      await destinoDoLink(
+        admin,
+        link,
+        new URLSearchParams({ [idGoogle]: `clique-${idGoogle}` }),
+        new Headers({
+          "x-forwarded-for": "192.0.2.44",
+          "user-agent": "NavegadorSintetico/1.0 (Teste)",
+        }),
+      );
+      expect(from).toHaveBeenCalledWith("google_ads_click_refs");
+      const row = insert.mock.calls[0]![0];
+      expect(row).not.toHaveProperty("client_ip_address");
+      expect(row).not.toHaveProperty("client_user_agent");
+    },
+  );
 });

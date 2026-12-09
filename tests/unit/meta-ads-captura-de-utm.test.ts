@@ -49,13 +49,14 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { GET } from "@/app/api/v1/anuncios/meta/[org]/route";
+import { logger } from "@/lib/logger";
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
 import { textoSemRef } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
 
-const chamar = (query: string) =>
+const chamar = (query: string, headers: Record<string, string> = { "x-forwarded-for": "192.0.2.7" }) =>
   GET(
     new NextRequest(`https://crm.example/api/v1/anuncios/meta/acme${query}`, {
-      headers: { "x-forwarded-for": "203.0.113.7" },
+      headers,
     }),
     { params: Promise.resolve({ org: "acme" }) },
   );
@@ -205,6 +206,83 @@ describe("GET /api/v1/anuncios/meta/[org]", () => {
     expect(decodeURIComponent(resposta.headers.get("location") ?? "")).not.toContain("[ref:");
     expect(estado.inserts).toHaveLength(0);
   });
+
+  it("grava IPv4, IPv6 e navegador válidos no INSERT do clique (K5)", async () => {
+    const ua = "NavegadorSintetico/1.0 (Linux; Teste)";
+
+    const rV4 = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "192.0.2.15, 198.51.100.1",
+      "user-agent": `  ${ua}  `,
+    });
+    expect(rV4.status).toBe(302);
+    expect(estado.inserts[0]?.client_ip_address).toBe("192.0.2.15");
+    expect(estado.inserts[0]?.client_user_agent).toBe(ua);
+
+    const rV6 = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "2001:db8::42",
+      "user-agent": ua,
+    });
+    expect(rV6.status).toBe(302);
+    expect(estado.inserts[1]?.client_ip_address).toBe("2001:db8::42");
+    expect(estado.inserts[1]?.client_user_agent).toBe(ua);
+
+    const rV4Mapeado = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "::ffff:192.0.2.5",
+      "user-agent": ua,
+    });
+    expect(rV4Mapeado.status).toBe(302);
+    expect(estado.inserts[2]?.client_ip_address).toBe("::ffff:192.0.2.5");
+  });
+
+  it("erro no INSERT do clique loga só codigo, nunca detalhe/error.message com o valor do inet (K9)", async () => {
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    estado.erroDoInsert = {
+      code: "22P02",
+      message: 'invalid input syntax for type inet: "192.0.2.77"',
+    };
+
+    const resposta = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "192.0.2.77",
+      "user-agent": "NavegadorSintetico/1.0 (K9)",
+    });
+
+    expect(resposta.status).toBe(302);
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[plataformas-de-anuncio.captura-de-clique] insert falhou",
+      {
+        tabela: "meta_ads_click_refs",
+        organizationId: "org-a",
+        codigo: "22P02",
+      },
+    );
+    const tudoLogado = JSON.stringify(errorSpy.mock.calls);
+    expect(tudoLogado).not.toContain("192.0.2.77");
+    expect(tudoLogado).not.toContain("invalid input syntax");
+    expect(tudoLogado).not.toContain("NavegadorSintetico");
+    errorSpy.mockRestore();
+  });
+
+  it("descarta IP com zona (%), CIDR (/), lixo e navegador inválido para null sem quebrar o clique (K5)", async () => {
+    const casosIp = ["fe80::1%eth0", "192.0.2.0/24", "2001:db8::/32", "nao-e-ip"];
+    for (const ipRuim of casosIp) {
+      const resposta = await chamar(UTM_COMPLETA, {
+        "x-forwarded-for": ipRuim,
+        "user-agent": "a".repeat(513),
+      });
+      expect(resposta.status).toBe(302);
+      const linha = estado.inserts.at(-1)!;
+      expect(linha.client_ip_address).toBeNull();
+      expect(linha.client_user_agent).toBeNull();
+    }
+
+    const rUaInvalido = await chamar(UTM_COMPLETA, {
+      "x-forwarded-for": "192.0.2.19",
+      "user-agent": "Nav/1.0\x7F",
+    });
+    expect(rUaInvalido.status).toBe(302);
+    expect(estado.inserts.at(-1)?.client_ip_address).toBe("192.0.2.19");
+    expect(estado.inserts.at(-1)?.client_user_agent).toBeNull();
+  });
 });
 
 describe("textoSemRef", () => {
@@ -325,6 +403,42 @@ describe("casarClickRef (Meta)", () => {
       utm: { utm_campaign: "black-friday" },
       criadoEm: "2026-11-20T12:00:00.000Z",
     });
+  });
+
+  it("não pede nem devolve IP ou navegador do clique (K6)", async () => {
+    let colunasSelecionadas = "";
+    const construtor = {
+      update: () => construtor,
+      eq: () => construtor,
+      is: () => construtor,
+      select: (colunas: string) => {
+        colunasSelecionadas = colunas;
+        return construtor;
+      },
+      maybeSingle: async () => ({
+        data: {
+          utm: { utm_campaign: "black-friday" },
+          created_at: "2026-11-20T12:00:00.000Z",
+          client_ip_address: "192.0.2.55",
+          client_user_agent: "NavegadorSintetico/1.0",
+          query_raw: {
+            client_ip_address: "192.0.2.55",
+            client_user_agent: "NavegadorSintetico/1.0",
+          },
+        },
+        error: null,
+      }),
+    };
+    const casado = await casarClickRef({ from: () => construtor } as never, ORG, "K7M2P9", CONTATO);
+
+    expect(colunasSelecionadas).not.toContain("client_ip_address");
+    expect(colunasSelecionadas).not.toContain("client_user_agent");
+    expect(casado).toEqual({
+      utm: { utm_campaign: "black-friday" },
+      criadoEm: "2026-11-20T12:00:00.000Z",
+    });
+    expect(JSON.stringify(casado)).not.toContain("192.0.2.55");
+    expect(JSON.stringify(casado)).not.toContain("NavegadorSintetico/1.0");
   });
 });
 

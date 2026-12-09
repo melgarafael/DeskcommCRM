@@ -1,4 +1,6 @@
 import { logger } from "@/lib/logger";
+import { ipDoClienteParaInet } from "@/lib/http/ip-do-cliente";
+import { navegadorDoCliente } from "@/lib/http/navegador-do-cliente";
 import { mensagemComRef, utmsDoLink, type LinkRastreavel, type MetricasLink } from "./contrato";
 export type { LinkRastreavel } from "./contrato";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,6 +29,7 @@ export async function destinoDoLink(
   admin: SupabaseClient,
   link: LinkRastreavel,
   search: URLSearchParams,
+  headers?: Headers,
 ): Promise<string> {
   const entradas = Object.fromEntries(search.entries());
   const ids = lerIdentificadoresGoogle(entradas);
@@ -44,7 +47,12 @@ export async function destinoDoLink(
           ...ids,
         },
       }
-    : { utm, query_raw: { ...utm, ...cookies } };
+    : {
+        utm,
+        query_raw: { ...utm, ...cookies },
+        client_ip_address: headers ? ipDoClienteParaInet(headers) : null,
+        client_user_agent: headers ? navegadorDoCliente(headers) : null,
+      };
   let ref = null;
   try {
     ref = await criarClickRef(

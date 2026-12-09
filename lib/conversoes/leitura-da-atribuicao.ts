@@ -21,6 +21,7 @@ import { fbcDoCliqueDaPagina } from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { contatoRestringido } from "@/lib/cadencias/guarda-do-contato";
+import { logger } from "@/lib/logger";
 import type { DadosDoContato } from "./identificadores-do-envio";
 
 import { ehPlataformaConhecida } from "@/lib/plataformas-de-anuncio/registry";
@@ -194,29 +195,49 @@ export async function lerAtribuicao(
   const fbp = typeof meta.fbp === "string" && meta.fbp.trim() !== "" ? meta.fbp.trim() : null;
   const restringido = contatoRestringido(linha);
 
-  // O retrato que acompanha a atribuição. Os campos do clique (IP, navegador)
-  // só existem depois da captura da fatia 4; hoje vêm do metadado quando uma
-  // instalação já os grava, e ausentes não viram hash de string vazia.
-  const texto = (valor: unknown) =>
-    typeof valor === "string" && valor.trim() !== "" ? valor.trim() : null;
-  const dadosDoContato: DadosDoContato = restringido
-    ? { telefone }
-    : {
-        telefone,
-        email: linha.email ?? null,
-        nome: linha.name ?? null,
-        nascimento: linha.birthdate ?? null,
-        // Endereço do contato (#5391): o `zp`/`ct`/`st` da Meta só existe se a
-        // leitura trouxer estas três colunas — sem elas o campo nunca sai.
-        cep: linha.zip_code ?? null,
-        cidade: linha.city ?? null,
-        estado: linha.state ?? null,
-        idContato: contactId,
-        ip: texto(meta.client_ip_address),
-        userAgent: texto(meta.client_user_agent),
-        fbc,
-        fbp,
-      };
+  const daPagina =
+    meta.ad_click_source === "site" ||
+    (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
+
+  // O retrato que acompanha a atribuição. Só o ramo Meta de página/ref (não
+  // restringido) lê IP e navegador em par do clique casado mais recente com
+  // identidade em `meta_ads_click_refs` (sem cópia em `source_metadata`); CTWA
+  // e Google não mudam. Sem nenhum clique com identidade, permanece o que
+  // estiver em `source_metadata` quando uma integração já os grava. Ausentes
+  // não viram hash de string vazia.
+  const montarDadosDoContato = (
+    identidadeDoClique?: LeituraDaIdentidadeDoClique,
+  ): DadosDoContato => {
+    if (restringido) return { telefone };
+    const ip =
+      identidadeDoClique?.ok === false
+        ? null
+        : identidadeDoClique?.encontrada
+          ? identidadeDoClique.ip
+          : texto(meta.client_ip_address);
+    const userAgent =
+      identidadeDoClique?.ok === false
+        ? null
+        : identidadeDoClique?.encontrada
+          ? identidadeDoClique.userAgent
+          : texto(meta.client_user_agent);
+    return {
+      telefone,
+      email: linha.email ?? null,
+      nome: linha.name ?? null,
+      nascimento: linha.birthdate ?? null,
+      // Endereço do contato (#5391): o `zp`/`ct`/`st` da Meta só existe se a
+      // leitura trouxer estas três colunas — sem elas o campo nunca sai.
+      cep: linha.zip_code ?? null,
+      cidade: linha.city ?? null,
+      estado: linha.state ?? null,
+      idContato: contactId,
+      ip,
+      userAgent,
+      fbc,
+      fbp,
+    };
+  };
 
   // Quem chegou pela PÁGINA é reportado SEM clique — o `ctwa_clid` é o formato
   // do anúncio clique-pro-WhatsApp e não descreve este lead. Dois casos, um
@@ -232,9 +253,6 @@ export async function lerAtribuicao(
   // O `cliqueDeOrigem` vazio é o que troca a identidade no transporte — é ele
   // que faz o evento sair `system_generated` com `fbc`/`fbp` em vez de
   // `business_messaging` com `ctwa_clid`.
-  const daPagina =
-    meta.ad_click_source === "site" ||
-    (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source));
   if (daPagina) {
     // A guarda cobre os dois cookies novos da página (#5391, C18/C22): a
     // exceção do formulário (#2317) só vale quando `ad_click_source === "site"`
@@ -253,13 +271,16 @@ export async function lerAtribuicao(
     const restringidoDaPagina = restringido && !ehFormulario;
     const fbcDoEnvio = restringidoDaPagina ? fbcRemontado : fbc;
     const fbpDoEnvio = restringidoDaPagina ? null : fbp;
+    const identidadeDoClique = restringido
+      ? undefined
+      : await lerIdentidadeDoClique(admin, organizationId, contactId);
     return {
       temAtribuicao: true,
       atribuicao: {
         plataforma: "meta_ads",
         cliqueDeOrigem: "",
         telefone,
-        dadosDoContato,
+        dadosDoContato: montarDadosDoContato(identidadeDoClique),
         ...(fbcDoEnvio || fbpDoEnvio
           ? { identidadeDoNavegador: { fbc: fbcDoEnvio, fbp: fbpDoEnvio } }
           : {}),
@@ -302,7 +323,7 @@ export async function lerAtribuicao(
       // Só dígitos: a plataforma exige E.164 sem `+` nem separadores ANTES do
       // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
       telefone,
-      dadosDoContato,
+      dadosDoContato: montarDadosDoContato(),
     },
   };
 }
@@ -361,6 +382,73 @@ function registroDeMetadata(metadata: unknown): Record<string, unknown> {
   return metadata && typeof metadata === "object" && !Array.isArray(metadata)
     ? (metadata as Record<string, unknown>)
     : {};
+}
+
+function texto(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() !== "" ? valor.trim() : null;
+}
+
+type LeituraDaIdentidadeDoClique =
+  | { ok: true; encontrada: true; ip: string | null; userAgent: string | null }
+  | { ok: true; encontrada: false }
+  | { ok: false };
+
+/**
+ * Lê IP e navegador em par do clique casado mais recente com identidade em
+ * `meta_ads_click_refs` (#5391, fatia 4b).
+ *
+ * - Filtra por `organization_id` (service role bypassa RLS), `contact_id`,
+ *   `matched_at is not null` (deixando de fora cliques apenas reservados pela
+ *   inferência por horário) e pelo menos um entre IP ou navegador preenchido.
+ * - Ordena por `matched_at desc, created_at desc, id desc` e lê só 1 linha: os
+ *   dois campos saem sempre do mesmo clique, sem completar o ausente pela ficha.
+ * - Erro de leitura não derruba o envio e nunca registra IP ou navegador no log.
+ */
+async function lerIdentidadeDoClique(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactId: string,
+): Promise<LeituraDaIdentidadeDoClique> {
+  try {
+    const { data, error } = await admin
+      .from("meta_ads_click_refs")
+      .select("client_ip_address, client_user_agent")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .not("matched_at", "is", null)
+      .or("client_ip_address.not.is.null,client_user_agent.not.is.null")
+      .order("matched_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle<{
+        client_ip_address: unknown;
+        client_user_agent: string | null;
+      }>();
+
+    if (error) {
+      logger.warn("[conversoes.atribuicao] leitura da identidade do clique falhou", {
+        organizationId,
+        contactId,
+        codigo: error.code ?? null,
+      });
+      return { ok: false };
+    }
+
+    if (!data) return { ok: true, encontrada: false };
+
+    const ip = texto(data.client_ip_address);
+    const userAgent = texto(data.client_user_agent);
+    if (ip === null && userAgent === null) return { ok: true, encontrada: false };
+
+    return { ok: true, encontrada: true, ip, userAgent };
+  } catch {
+    logger.warn("[conversoes.atribuicao] leitura da identidade do clique falhou", {
+      organizationId,
+      contactId,
+    });
+    return { ok: false };
+  }
 }
 
 /**
