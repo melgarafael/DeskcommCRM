@@ -1974,4 +1974,234 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     });
     expect(rVazio).toEqual({ tipo: "permanente", detalhe: "Invalid parameter" });
   });
+
+  it("U18: quando a ficha TEM IP e navegador e a leitura do clique ERRA, o envio sai SEM IP e SEM navegador (K7)", async () => {
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const base = contatoDaPagina("meta");
+      const contatoComIdentidadeNaFicha = {
+        ...base,
+        source_metadata: {
+          ...base.source_metadata,
+          client_ip_address: "192.0.2.84",
+          client_user_agent: "NavegadorDaFichaU18/1.0",
+        },
+      };
+
+      for (const erroCliques of [
+        { code: "08006", message: "erro de leitura" },
+        new Error("timeout na tabela de cliques"),
+      ]) {
+        const mock = adminComCliques({
+          contato: contatoComIdentidadeNaFicha,
+          erroCliques,
+        });
+        const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
+        expect(r.temAtribuicao).toBe(true);
+        if (!r.temAtribuicao) return;
+        expect(r.atribuicao.dadosDoContato?.ip).toBeNull();
+        expect(r.atribuicao.dadosDoContato?.userAgent).toBeNull();
+
+        const fetchSpy = vi
+          .spyOn(globalThis, "fetch")
+          .mockResolvedValueOnce(new Response('{"events_received":1}', { status: 200 }));
+        const envio = await transporteMeta.enviar(
+          { datasetId: "123", accessToken: "tok", testEventCode: null },
+          {
+            organizationId: ORG,
+            leadId: LEAD,
+            evento: "Purchase",
+            eventoId: `${LEAD}:Purchase`,
+            ocorridoEm: new Date(),
+            cliqueDeOrigem: r.atribuicao.cliqueDeOrigem,
+            telefone: r.atribuicao.telefone,
+            dadosDoContato: r.atribuicao.dadosDoContato,
+            identificadores: ["ph", "client_ip_address", "client_user_agent"],
+            valorCentavos: 199_00,
+            moeda: "BRL",
+          },
+        );
+        expect(envio.tipo).toBe("ok");
+        const ev = corpoEnviado(fetchSpy);
+        expect(ev.user_data).not.toHaveProperty("client_ip_address");
+        expect(ev.user_data).not.toHaveProperty("client_user_agent");
+      }
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("redige TODAS as ocorrências repetidas do mesmo valor em message e error_user_msg (replaceAll, não replace) (K9-bis)", async () => {
+    const ipEnviado = "192.0.2.42";
+    const uaEnviado = "NavegadorRepetido/1.0 (Linux)";
+    const fbcEnviado = "fb.1.1700000000123.IwRepetido";
+    const fbpEnviado = "fb.1.1700000000123.4242424242";
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: `ip=${ipEnviado} e de novo ${ipEnviado}; ua=${uaEnviado} / ${uaEnviado}`,
+            error_user_msg: `ip=${ipEnviado}; fbc=${fbcEnviado} ${fbcEnviado}; fbp=${fbpEnviado} ${fbpEnviado}`,
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const res = await transporteMeta.enviar(
+      { datasetId: "123", accessToken: "tok", testEventCode: null },
+      {
+        organizationId: ORG,
+        leadId: LEAD,
+        evento: "Purchase",
+        eventoId: `${LEAD}:Purchase`,
+        ocorridoEm: new Date(),
+        cliqueDeOrigem: "",
+        telefone: "5511988887777",
+        identidadeDoNavegador: { fbc: fbcEnviado, fbp: fbpEnviado },
+        dadosDoContato: {
+          telefone: "5511988887777",
+          ip: ipEnviado,
+          userAgent: uaEnviado,
+          fbc: fbcEnviado,
+          fbp: fbpEnviado,
+        },
+        identificadores: ["ph", "fbc", "fbp", "client_ip_address", "client_user_agent"],
+        valorCentavos: 199_00,
+        moeda: "BRL",
+      },
+    );
+    expect(res.tipo).toBe("permanente");
+    if (res.tipo !== "ok") {
+      expect(res.detalhe).not.toContain(ipEnviado);
+      expect(res.detalhe).not.toContain(uaEnviado);
+      expect(res.detalhe).not.toContain(fbcEnviado);
+      expect(res.detalhe).not.toContain(fbpEnviado);
+      // 3x IP + 2x UA + 2x fbc + 2x fbp = 9 ocorrências redigidas.
+      expect(res.detalhe.match(/\[redigido\]/g)?.length).toBe(9);
+    }
+  });
+
+  it("logger.warn de envio recusado não registra IP, navegador, fbc, fbp nem o texto remoto (K9)", async () => {
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
+    try {
+      const ipEnviado = "192.0.2.43";
+      const uaEnviado = "NavegadorLogRecusa/1.0";
+      const fbcEnviado = "fb.1.1700000000123.IwLogRecusa";
+      const fbpEnviado = "fb.1.1700000000123.4343434343";
+      const marcadorRemoto = "MARCADOR_TEXTO_REMOTO_META_9981";
+
+      const conversao = {
+        organizationId: ORG,
+        leadId: LEAD,
+        evento: "Purchase" as const,
+        eventoId: `${LEAD}:Purchase`,
+        ocorridoEm: new Date(),
+        cliqueDeOrigem: "",
+        telefone: "5511988887777",
+        identidadeDoNavegador: { fbc: fbcEnviado, fbp: fbpEnviado },
+        dadosDoContato: {
+          telefone: "5511988887777",
+          ip: ipEnviado,
+          userAgent: uaEnviado,
+          fbc: fbcEnviado,
+          fbp: fbpEnviado,
+        },
+        identificadores: ["ph", "fbc", "fbp", "client_ip_address", "client_user_agent"],
+        valorCentavos: 199_00,
+        moeda: "BRL",
+      };
+      const credencial = { datasetId: "123", accessToken: "tok", testEventCode: null };
+
+      // 1) Recusa JSON 400
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 100,
+              message: `${marcadorRemoto} ${ipEnviado} ${uaEnviado} ${fbcEnviado} ${fbpEnviado}`,
+            },
+          }),
+          { status: 400 },
+        ),
+      );
+      await transporteMeta.enviar(credencial, conversao);
+
+      // 2) Recusa texto cru 500
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          `${marcadorRemoto} ${ipEnviado} ${uaEnviado} ${fbcEnviado} ${fbpEnviado}`,
+          { status: 500 },
+        ),
+      );
+      await transporteMeta.enviar(credencial, conversao);
+
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy).toHaveBeenCalledWith("[conversoes.meta] envio recusado", expect.any(Object));
+      const tudoLogado = JSON.stringify([
+        ...infoSpy.mock.calls,
+        ...warnSpy.mock.calls,
+        ...errorSpy.mock.calls,
+        ...debugSpy.mock.calls,
+      ]);
+      expect(tudoLogado).not.toContain(ipEnviado);
+      expect(tudoLogado).not.toContain(uaEnviado);
+      expect(tudoLogado).not.toContain(fbcEnviado);
+      expect(tudoLogado).not.toContain(fbpEnviado);
+      expect(tudoLogado).not.toContain(marcadorRemoto);
+    } finally {
+      infoSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      debugSpy.mockRestore();
+    }
+  });
+
+  it("erro de rede no catch do fetch redige IP, navegador, fbc e fbp antes de devolver o detalhe (K9-bis)", async () => {
+    const ipEnviado = "192.0.2.44";
+    const uaEnviado = "NavegadorCatchFetch/1.0 (Linux; +Test)";
+    const fbcEnviado = "fb.1.1700000000123.IwCatchFetch";
+    const fbpEnviado = "fb.1.1700000000123.4444444444";
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
+      new Error(
+        `socket hang up ip=${ipEnviado} ua=${uaEnviado} fbc=${fbcEnviado} fbp=${fbpEnviado}`,
+      ),
+    );
+    const res = await transporteMeta.enviar(
+      { datasetId: "123", accessToken: "tok", testEventCode: null },
+      {
+        organizationId: ORG,
+        leadId: LEAD,
+        evento: "Purchase",
+        eventoId: `${LEAD}:Purchase`,
+        ocorridoEm: new Date(),
+        cliqueDeOrigem: "",
+        telefone: "5511988887777",
+        identidadeDoNavegador: { fbc: fbcEnviado, fbp: fbpEnviado },
+        dadosDoContato: {
+          telefone: "5511988887777",
+          ip: ipEnviado,
+          userAgent: uaEnviado,
+          fbc: fbcEnviado,
+          fbp: fbpEnviado,
+        },
+        identificadores: ["ph", "fbc", "fbp", "client_ip_address", "client_user_agent"],
+        valorCentavos: 199_00,
+        moeda: "BRL",
+      },
+    );
+    expect(res.tipo).toBe("transitorio");
+    if (res.tipo !== "ok") {
+      expect(res.detalhe).toContain("[redigido]");
+      expect(res.detalhe).not.toContain(ipEnviado);
+      expect(res.detalhe).not.toContain(uaEnviado);
+      expect(res.detalhe).not.toContain(fbcEnviado);
+      expect(res.detalhe).not.toContain(fbpEnviado);
+    }
+  });
 });

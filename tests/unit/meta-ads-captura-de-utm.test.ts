@@ -283,6 +283,45 @@ describe("GET /api/v1/anuncios/meta/[org]", () => {
     expect(estado.inserts.at(-1)?.client_ip_address).toBe("192.0.2.19");
     expect(estado.inserts.at(-1)?.client_user_agent).toBeNull();
   });
+
+  it("U23: caminho feliz da captura nunca loga IP, navegador, fbc ou fbp em nenhum nível de log (K9)", async () => {
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
+    try {
+      const ip = "192.0.2.23";
+      const ua = "NavegadorSintetico/1.0 (U23Meta)";
+      const fbc = "fb.1.1700000000123.IwSinteticoU23";
+      const fbp = "fb.1.1700000000123.2323232323";
+
+      const resposta = await chamar(`${UTM_COMPLETA}&fbc=${fbc}&fbp=${fbp}`, {
+        "x-forwarded-for": ip,
+        "user-agent": ua,
+      });
+
+      expect(resposta.status).toBe(302);
+      expect(estado.inserts).toHaveLength(1);
+      expect(estado.inserts[0]?.client_ip_address).toBe(ip);
+      expect(estado.inserts[0]?.client_user_agent).toBe(ua);
+
+      const tudoLogado = JSON.stringify([
+        ...infoSpy.mock.calls,
+        ...warnSpy.mock.calls,
+        ...errorSpy.mock.calls,
+        ...debugSpy.mock.calls,
+      ]);
+      expect(tudoLogado).not.toContain(ip);
+      expect(tudoLogado).not.toContain(ua);
+      expect(tudoLogado).not.toContain(fbc);
+      expect(tudoLogado).not.toContain(fbp);
+    } finally {
+      infoSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      debugSpy.mockRestore();
+    }
+  });
 });
 
 describe("textoSemRef", () => {

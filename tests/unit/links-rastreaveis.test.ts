@@ -12,7 +12,10 @@ import {
   type LinkRastreavel,
 } from "@/lib/plataformas-de-anuncio/rastreio/contrato";
 import { isPublicPath } from "@/lib/auth/public-paths";
-vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
+import { logger } from "@/lib/logger";
+vi.mock("@/lib/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
 const link: LinkRastreavel = {
   id: "11223344-1111-4111-8111-112233445566",
   organization_id: "org-a",
@@ -343,4 +346,38 @@ describe("links rastreáveis", () => {
       expect(row).not.toHaveProperty("client_user_agent");
     },
   );
+
+  it("U23: caminho feliz do link rastreável nunca loga IP, navegador, fbc ou fbp em nenhum nível de log (K9)", async () => {
+    vi.mocked(logger.info).mockClear();
+    vi.mocked(logger.warn).mockClear();
+    vi.mocked(logger.error).mockClear();
+    vi.mocked(logger.debug).mockClear();
+
+    const ip = "192.0.2.24";
+    const ua = "NavegadorSintetico/1.0 (U23Link)";
+    const fbc = "fb.1.1700000000123.IwSinteticoU23Link";
+    const fbp = "fb.1.1700000000123.2424242424";
+    const { admin, insert } = make();
+
+    const dest = await destinoDoLink(
+      admin,
+      link,
+      new URLSearchParams({ fbclid: "IwSinteticoU23Link", fbc, fbp, utm_campaign: "U23" }),
+      new Headers({ "x-forwarded-for": ip, "user-agent": ua }),
+    );
+    expect(dest).toContain("wa.me");
+    expect(insert.mock.calls[0]![0].client_ip_address).toBe(ip);
+    expect(insert.mock.calls[0]![0].client_user_agent).toBe(ua);
+
+    const tudoLogado = JSON.stringify([
+      ...vi.mocked(logger.info).mock.calls,
+      ...vi.mocked(logger.warn).mock.calls,
+      ...vi.mocked(logger.error).mock.calls,
+      ...vi.mocked(logger.debug).mock.calls,
+    ]);
+    expect(tudoLogado).not.toContain(ip);
+    expect(tudoLogado).not.toContain(ua);
+    expect(tudoLogado).not.toContain(fbc);
+    expect(tudoLogado).not.toContain(fbp);
+  });
 });
