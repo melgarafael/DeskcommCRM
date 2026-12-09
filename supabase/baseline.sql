@@ -34386,13 +34386,17 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- aqui quebraria a instalação de quem não tem o módulo — que é a razão de o
 -- arquivo existir.
 
--- ---- relatório financeiro (migrations 0353 + 0356 + 0444) ----
+-- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9675) ----
 -- Agrega NO BANCO: o PostgREST corta em 1000 linhas sem avisar, e somar na
 -- aplicação devolve um número menor com cara de certo (medido nesta base:
 -- R$ 141.436,00 em vez de R$ 641.103,60). Invoker, para a RLS de cada tabela
 -- continuar valendo.
 --
--- O corpo abaixo é o da 0444, que ACRESCENTOU `por_moeda` (os mesmos totais e
+-- O corpo abaixo é o da 9675 (#5902, @samirhvbr), que fez o ramo SEM o módulo
+-- de comandas também separar o caixa por moeda em `por_moeda` (antes era `{}`
+-- fixo, e a tela somava moedas diferentes num bloco só); o ramo com o módulo
+-- e os totais do topo não mudaram. Ela parte da 0444, que ACRESCENTOU
+-- `por_moeda` (os mesmos totais e
 -- listas, separados por moeda — #1531) sobre o da 0356, que ACRESCENTOU
 -- `por_servico` e `por_cliente`; nenhuma das duas mudou a assinatura nem os
 -- campos que já existiam. O apêndice guarda o estado final, nunca as versões
@@ -34418,25 +34422,13 @@ as $fn$
 -- MESMO formato com as seções da comanda vazias e o caixa fechado. Um relatório
 -- que volta `null` faria a tela quebrar num banco sem o módulo, e um relatório
 -- que fingisse "R$ 0,00 em comandas" seria mentira de negócio.
-declare v jsonb;
+declare
+  v jsonb;
+  no_sales jsonb;
 begin
   if to_regclass('public.sales') is null then
-    return jsonb_build_object(
-      'de', p_de,
-      'ate', p_ate,
-      'entradas_cents', coalesce((
-        select sum(amount_cents) from public.financial_entries
-         where organization_id = p_org and status = 'paid' and direction = 'in'
-           and entry_date between p_de and p_ate), 0),
-      'saidas_cents', coalesce((
-        select sum(amount_cents) from public.financial_entries
-         where organization_id = p_org and status = 'paid' and direction = 'out'
-           and entry_date between p_de and p_ate), 0),
-      'saldo_cents', coalesce((
-        select sum(case when direction = 'in' then amount_cents else -amount_cents end)
-          from public.financial_entries
-         where organization_id = p_org and status = 'paid'
-           and entry_date between p_de and p_ate), 0),
+    -- Cash entries remain available on installations without the sales module.
+    no_sales := jsonb_build_object(
       'comandas_finalizadas', 0,
       'comandas_estornadas', 0,
       'faturado_cents', 0,
@@ -34444,8 +34436,31 @@ begin
       'por_forma', '[]'::jsonb,
       'por_profissional', '[]'::jsonb,
       'por_servico', '[]'::jsonb,
-      'por_cliente', '[]'::jsonb,
-      'por_moeda', '{}'::jsonb
+      'por_cliente', '[]'::jsonb
+    );
+    return (
+      with cash as (
+        select currency,
+               coalesce(sum(amount_cents) filter (where direction = 'in'), 0) as received,
+               coalesce(sum(amount_cents) filter (where direction = 'out'), 0) as spent
+          from public.financial_entries
+         where organization_id = p_org and status = 'paid'
+           and entry_date between p_de and p_ate
+         group by currency
+      )
+      select no_sales || jsonb_build_object(
+        'de', p_de,
+        'ate', p_ate,
+        'entradas_cents', coalesce(sum(received), 0),
+        'saidas_cents', coalesce(sum(spent), 0),
+        'saldo_cents', coalesce(sum(received - spent), 0),
+        'por_moeda', coalesce(jsonb_object_agg(currency, no_sales || jsonb_build_object(
+          'entradas_cents', received,
+          'saidas_cents', spent,
+          'saldo_cents', received - spent
+        )), '{}'::jsonb)
+      )
+      from cash
     );
   end if;
 

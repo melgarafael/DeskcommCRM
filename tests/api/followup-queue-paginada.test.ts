@@ -212,6 +212,9 @@ describe("GET /api/v1/ai/followups/queue?page= — páginas numeradas", () => {
     // próximo disparo ascendente; sem data no fim
     expect(p1.corpo.data.map((r) => r.id)).toEqual(["e3", "p2", "p1"]);
     expect(p2.corpo.data.map((r) => r.id)).toEqual(["e1", "e5", "e2"]);
+    // Pela data a ordem é exata mesmo lendo só página × tamanho de cada fonte:
+    // o aviso de ordem parcial não pode ligar aqui (a tela abre nesta ordem).
+    expect(p1.corpo.meta.ordem_parcial).toBeUndefined();
   });
 
   it("Em andamento (live): enrollment que ainda anda + promessa agendada; cancelado e concluído ficam de fora", async () => {
