@@ -26,7 +26,7 @@
  * `COLUNAS`, o assunto some e o teste reprova.
  */
 import { createClient as criarSupabase } from "@supabase/supabase-js";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +39,8 @@ import { DetalheDaCampanha } from "./_client";
 const estado = vi.hoisted(() => ({
   status: "ready" as string,
   metricas: undefined as unknown,
+  erroDeMetricas: false,
+  tentarMetricas: vi.fn(),
 }));
 
 const campanha = vi.hoisted(() => ({
@@ -97,7 +99,7 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
     isError: false,
     refetch: vi.fn(),
   }),
-  useMetricasDaCampanha: () => ({ data: estado.metricas }),
+  useMetricasDaCampanha: () => ({ data: estado.metricas, isError: estado.erroDeMetricas, refetch: estado.tentarMetricas }),
   useDestinatarios: () => ({ data: { pages: [] }, isLoading: false, hasNextPage: false }),
   useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
@@ -141,6 +143,8 @@ const PARADA: Metricas = {
 afterEach(() => {
   estado.status = "ready";
   estado.metricas = undefined;
+  estado.erroDeMetricas = false;
+  estado.tentarMetricas.mockClear();
 });
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -274,5 +278,31 @@ describe("detalhe da campanha de e-mail: o assunto na tela", () => {
     expect(screen.queryByText(/^Assunto/)).toBeNull();
     LINHA.email_subject = ASSUNTO;
     LINHA.message_mode = "email";
+  });
+});
+
+describe("campaign delivery metrics", () => {
+  it("leaves unavailable counts blank and can retry after a metrics error", () => {
+    estado.erroDeMetricas = true;
+    render(<DetalheDaCampanha id="c1" />);
+
+    const sent = screen.getByText("Enviadas", { selector: "p" }).parentElement!;
+    expect(within(sent).getByText("—")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Não foi possível atualizar as métricas da campanha.");
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(estado.tentarMetricas).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the last readable counts if an automatic refresh fails", () => {
+    estado.erroDeMetricas = true;
+    estado.metricas = {
+      ...PARADA,
+      contagem: { ...PARADA.contagem, enviados: 4 },
+    };
+    render(<DetalheDaCampanha id="c1" />);
+
+    const sent = screen.getByText("Enviadas", { selector: "p" }).parentElement!;
+    expect(within(sent).getByText("4")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Não foi possível atualizar as métricas da campanha.");
   });
 });

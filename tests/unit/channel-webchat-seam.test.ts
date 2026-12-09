@@ -36,6 +36,7 @@ describe("capability do chat no site", () => {
       podeReagir: false,
       transmissao: false,
       phonebook: false,
+      whatsappLabels: false,
       statusUpdates: false,
       reportaConversao: false,
       marcaLidasPorMensagem: false,

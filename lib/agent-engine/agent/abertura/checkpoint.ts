@@ -304,8 +304,12 @@ export async function fecharOTurno<R extends { text: string; callId?: string | n
     opcoes.log?.warn('fechamento do turno recusado — pedindo uma correção antes de re-tentar o turno', {
       problemas: err.problemas,
     });
+    // Resposta vazia não vai como turno `assistant`: a Anthropic recusa bloco de texto
+    // vazio com 400, e o 400 não é recusa — pularia a correção e a reserva (#5781). A
+    // correção fica logo depois da instrução de fechamento (dois `user` seguidos, que o
+    // SDK junta numa mensagem só).
     const segunda = await opcoes.pedir([
-      { role: 'assistant', content: primeira.text },
+      ...(primeira.text.trim() ? [{ role: 'assistant' as const, content: primeira.text }] : []),
       { role: 'user', content: correcaoDoFechamento(err.paraOModelo) },
     ]);
     try {

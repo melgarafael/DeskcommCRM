@@ -22,6 +22,16 @@ import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { eventoDaEtapa, VALORES_DE_CATEGORIA } from "@/lib/conversoes/regras-google";
+import {
+  ERRO_EXIGIDO_NAO_ENVIADO,
+  ERRO_IDENTIFICADOR_DESCONHECIDO,
+  ERRO_IDENTIFICADORES_NAO_E_LISTA,
+  identificadoresDaColuna,
+  identificadoresExigidosDaColuna,
+  normalizarIdentificadores,
+  normalizarIdentificadoresExigidos,
+  valoresDosIdentificadores,
+} from "@/lib/conversoes/identificadores-da-conversao";
 import { idDaContaGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 
 const idOpcional = z
@@ -42,6 +52,8 @@ export type SalvarRegrasResult =
         | "forbidden_role"
         | "mfa_required"
         | "etapa_invalida"
+        | "identificador_invalido"
+        | "identificador_exigido_invalido"
         | "erro_ao_gravar";
       details?: unknown;
     };
@@ -57,6 +69,10 @@ const regraSchema = z
     category: z.enum(VALORES_DE_CATEGORIA),
     included_in_conversions: z.boolean(),
     channel: z.enum(["todos", "whatsapp", "outros"]),
+    // #5391 — ausente é o padrão (`[]`): o envio ao Google não muda.
+    identificadores: z.unknown().optional(),
+    // O MÍNIMO para o evento sair: subconjunto de `identificadores`; `[]` = hoje.
+    identificadores_exigidos: z.unknown().optional(),
   })
   .refine((r) => !r.enabled || (r.label.length > 0 && r.google_action_id.length > 0), {
     message: "Regra ligada precisa de nome e de ação de conversão.",
@@ -80,6 +96,56 @@ export async function salvarRegrasDeConversaoGoogle(
   const parsed = entradaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: "validation_failed", details: parsed.error.flatten() };
+  }
+
+  // Nome fora do vocabulário do Google é recusado antes de qualquer escrita, e
+  // com o valor à vista: `fbc`/`fbp`/`db` não existem lá (#5391).
+  const identificadoresPorChave = new Map<string, string[]>();
+  for (const regra of parsed.data) {
+    const pedido = normalizarIdentificadores("google", regra.identificadores);
+    if (!pedido.ok) {
+      return {
+        ok: false,
+        error: "identificador_invalido",
+        details: {
+          stage_id: regra.stage_id,
+          motivo: pedido.motivo,
+          invalidos: pedido.invalidos,
+          message:
+            pedido.motivo === "valor_desconhecido"
+              ? ERRO_IDENTIFICADOR_DESCONHECIDO
+              : ERRO_IDENTIFICADORES_NAO_E_LISTA,
+        },
+      };
+    }
+    identificadoresPorChave.set(chaveDaRegra(regra), pedido.identificadores);
+  }
+
+  // O MÍNIMO da etapa (#5391): vocabulário aqui; o SUBCONJUNTO depois de saber
+  // o que a linha grava (a lista herdada da regra existente também vale).
+  const exigidosPorChave = new Map<string, string[]>();
+  for (const regra of parsed.data) {
+    const exigidos = normalizarIdentificadoresExigidos(
+      "google",
+      regra.identificadores_exigidos,
+      valoresDosIdentificadores("google"),
+    );
+    if (!exigidos.ok) {
+      return {
+        ok: false,
+        error: "identificador_exigido_invalido",
+        details: {
+          stage_id: regra.stage_id,
+          motivo: exigidos.motivo,
+          invalidos: exigidos.invalidos,
+          message:
+            exigidos.motivo === "valor_desconhecido"
+              ? ERRO_IDENTIFICADOR_DESCONHECIDO
+              : ERRO_IDENTIFICADORES_NAO_E_LISTA,
+        },
+      };
+    }
+    exigidosPorChave.set(chaveDaRegra(regra), exigidos.exigidos);
   }
 
   const authUser = await loadAuthUser();
@@ -143,7 +209,9 @@ export async function salvarRegrasDeConversaoGoogle(
 
   const { data: existentes, error: erroLeitura } = await admin
     .from("google_ads_conversion_rules")
-    .select("id, stage_id, event_name, label, google_action_id, google_customer_id")
+    .select(
+      "id, stage_id, event_name, label, google_action_id, google_customer_id, identificadores, identificadores_exigidos",
+    )
     .eq("organization_id", orgId);
   if (erroLeitura) return { ok: false, error: "erro_ao_gravar" };
   type Existente = {
@@ -153,6 +221,8 @@ export async function salvarRegrasDeConversaoGoogle(
     label: string;
     google_action_id: string;
     google_customer_id: string | null;
+    identificadores: unknown;
+    identificadores_exigidos: unknown;
   };
   const regrasExistentes = (existentes ?? []) as Existente[];
   const existentePorDestino = new Map(regrasExistentes.map((r) => [chaveDaRegra(r), r]));
@@ -165,6 +235,10 @@ export async function salvarRegrasDeConversaoGoogle(
       // Desligada com campos vazios preserva o que já estava gravado: as
       // colunas são NOT NULL, e todas as linhas do upsert levam as mesmas.
       const antes = existentePorDestino.get(chaveDaRegra(r));
+      const identificadores =
+        r.identificadores === null || r.identificadores === undefined
+          ? identificadoresDaColuna("google", antes?.identificadores)
+          : identificadoresPorChave.get(chaveDaRegra(r));
       return {
         organization_id: orgId,
         stage_id: r.stage_id,
@@ -177,9 +251,39 @@ export async function salvarRegrasDeConversaoGoogle(
         included_in_conversions: r.included_in_conversions,
         channel: r.channel,
         enabled: r.enabled,
+        identificadores,
+        identificadores_exigidos:
+          r.identificadores_exigidos === null || r.identificadores_exigidos === undefined
+            ? identificadoresExigidosDaColuna(
+                "google",
+                antes?.identificadores_exigidos,
+                identificadores ?? [],
+              )
+            : exigidosPorChave.get(chaveDaRegra(r)),
         updated_by: authUser.id,
       };
     });
+
+  // Não dá para exigir o que a etapa não envia (mesma trava do CHECK no banco).
+  const exigidoNaoEnviado = linhas.find((l) =>
+    (l.identificadores_exigidos ?? []).some(
+      (valor) => !(l.identificadores ?? []).includes(valor),
+    ),
+  );
+  if (exigidoNaoEnviado) {
+    return {
+      ok: false,
+      error: "identificador_exigido_invalido",
+      details: {
+        stage_id: exigidoNaoEnviado.stage_id,
+        motivo: "exigido_nao_enviado",
+        invalidos: (exigidoNaoEnviado.identificadores_exigidos ?? []).filter(
+          (valor) => !(exigidoNaoEnviado.identificadores ?? []).includes(valor),
+        ),
+        message: ERRO_EXIGIDO_NAO_ENVIADO,
+      },
+    };
+  }
 
   if (linhas.length > 0) {
     const { error } = await admin

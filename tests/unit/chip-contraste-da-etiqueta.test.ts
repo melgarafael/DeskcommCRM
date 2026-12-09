@@ -281,7 +281,7 @@ describe("o caminho único de render do chip", () => {
     expect(usos, "nenhum uso de <ChipDeEtiqueta> encontrado — a varredura parou de funcionar").toBeGreaterThan(0);
   });
 
-  it("`estiloDoChip` é importado só pelo chip e pelo rótulo do canal — ninguém mais pinta pela paleta", () => {
+  it("`estiloDoChip` só é importado por quem PINTA a paleta — ninguém mais", () => {
     const importadores: string[] = [];
     for (const arquivo of arquivosDaUi()) {
       const texto = readFileSync(join(raiz, arquivo), "utf8");
@@ -291,8 +291,12 @@ describe("o caminho único de render do chip", () => {
     // mesma régua de frente. Ele não é chip de etiqueta (não lê o mapa de
     // etiquetas nem tem nome de tag), e a frente continua vindo de
     // `estiloDoChip`, nunca de classe: é o segundo usuário legítimo da régua.
+    // O seletor da cor do número é o TERCEIRO, e pelo mesmo motivo: a prévia
+    // tem de mostrar exatamente a cor que o rótulo vai usar — se ela pintasse
+    // por conta própria, a pessoa escolheria uma cor e veria outra.
     expect(importadores.sort()).toEqual([
       "components/channels/RotuloDoCanal.tsx",
+      "components/channels/SeletorDeCorDoCanal.tsx",
       "components/tags/ChipDeEtiqueta.tsx",
     ]);
   });

@@ -140,6 +140,15 @@ export interface FollowupJobRequest {
      */
     fixed_media_url?: string;
     /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado (`{org}/followups/<uuid>.<ext>`). Vai no job como
+     * REFERÊNCIA, nunca como URL assinada: a espera de um follow-up é de dias, e
+     * a assinatura morreria antes do disparo. Quem assina é o envio
+     * (`resolverMidiaDoPasso`). Ausente nos jobs já enfileirados e no passo só
+     * com `media_url` — os dois seguem como antes.
+     */
+    fixed_media_storage_path?: string;
+    /**
      * action (mode 'template') — id em `message_templates` (texto pronto) OU em
      * `meta_templates` (modelo aprovado do canal, o único que sai com a janela de 24 h
      * fechada). O turno resolve qual dos dois é e envia sem modelo de IA.
@@ -511,6 +520,10 @@ function turnPayloadExtras(
         ? { fixed_variacoes: ordem.map((redacao) => interpolarVolta(redacao, events, contexto)) }
         : {}),
       ...(node.config.media_url ? { fixed_media_url: node.config.media_url } : {}),
+      // #5277 — o arquivo subido na tela vai como CAMINHO: quem assina é o envio.
+      ...(node.config.media_storage_path
+        ? { fixed_media_storage_path: node.config.media_storage_path }
+        : {}),
     };
   }
   if (node.type === "action" && node.config.mode === "template") {
@@ -1082,11 +1095,13 @@ async function processEnrollment(
     // retorno: o atendimento que o originou ACABOU. Quem espera dias volta e
     // encontra a inscrição cancelada com um motivo que parece rotina.
     //
-    // Reancorar aqui não é opção: `beginServiceAtOrigin` é explícito em
-    // "nunca usado por job/tick/retry", e fronteira nula é recusada de
-    // propósito (`assertCurrentServiceBoundary`, e o teste que a vigia). Enquanto
-    // a decisão de arquitetura não vem, o dever é tornar a perda VISÍVEL — um
-    // acompanhamento que some sem aviso é a ilha que a doutrina proíbe.
+    // Reancorar aqui não é opção: `beginServiceAtOrigin` abre atendimento no
+    // momento da INSCRIÇÃO (à mão ou pelo gatilho de evento — doc 478), nunca
+    // para renovar a fronteira de uma inscrição que já existe; e fronteira nula
+    // é recusada de propósito (`assertCurrentServiceBoundary`, e o teste que a
+    // vigia). Reancorar no tick seria outra decisão; até lá, o dever é tornar a
+    // perda VISÍVEL — um acompanhamento que some sem aviso é a ilha que a
+    // doutrina proíbe.
     // O MOTIVO NOMEIA A CAUSA (as duas guardas lançam o MESMO erro). Para o
     // `dormente` o ramo abaixo só alcança a FRONTEIRA — a guarda de agenda é
     // pulada para ele, acima — mas a frase sai da mesma tabela, para que

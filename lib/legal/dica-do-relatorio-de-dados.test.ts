@@ -82,7 +82,7 @@ describe("no Brasil, fora do português, o texto é o da main", () => {
     );
   });
 
-  it("em inglês (catálogo em construção), byte a byte a frase de antes do #2503", () => {
+  it("em inglês (catálogo servido), byte a byte a frase de antes do #2503", () => {
     const catalogo = JSON.parse(
       readFileSync(path.join(process.cwd(), "lib/i18n/traducoes/en.json"), "utf8"),
     ) as Record<string, string>;

@@ -139,6 +139,16 @@ export interface SendMessageInput {
    * IA sem depender de cruzar o caminho do Storage.
    */
   materialId?: string;
+  /**
+   * A mensagem desta conversa que ESTA resposta cita (#4880, ponto 2) — o id da
+   * NOSSA linha (`messages.id`), nunca o do provider.
+   *
+   * Atravessa sem tradução até `corpoDoEnvio`, que o entrega ao handler como
+   * `reply_to_message_id`: é lá que a linha citada é conferida (mesma conversa,
+   * não apagada) e o `external_id` dela vira `replyToExternalId` no envelope.
+   * Ausente = envio de hoje, byte a byte.
+   */
+  replyToMessageId?: string;
 }
 
 /**
@@ -187,6 +197,10 @@ export function corpoDoEnvio(
         : { type: 'text' as const }),
     // Foto sem legenda vai sem `body`: o schema do envio pede corpo não vazio.
     ...(input.body !== '' || !input.media ? { body: input.body } : {}),
+    // #4880 — a citação pedida pelo agente. O handler confere que a linha é
+    // DESTA conversa e não está apagada, e é ele que resolve o `external_id`.
+    // Sem o campo, o corpo do envio é o de hoje byte a byte.
+    ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
     metadata: {
       idempotency_key: idempotencyKey,
       ...(input.materialId ? { material_id: input.materialId } : {}),

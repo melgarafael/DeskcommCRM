@@ -42,6 +42,8 @@ function fakeDb(opts: {
   noDeGatilho?: string | null;
   pedeAgente?: boolean;
   jaVivo?: boolean;
+  /** #5545: a fronteira recusou — o mesmo desfecho que o adapter de produção dá. */
+  stale?: boolean;
   registro: Registro;
 }): GatilhoEtapaDb {
   return {
@@ -57,6 +59,7 @@ function fakeDb(opts: {
       return { id: opts.noDeGatilho ?? "t1", pedeAgente: opts.pedeAgente ?? true };
     },
     async insereEnrollment(input) {
+      if (opts.stale) return { inserted: false, id: null, reason: "stale_origin" };
       if (opts.jaVivo) return { inserted: false, id: null };
       opts.registro.enrollments.push(input);
       return { inserted: true, id: ENROLLMENT };
@@ -112,7 +115,10 @@ describe("aplicaGatilhoDeEtapa — o que NÃO dispara", () => {
     const reg = registro();
     const s = await aplicaGatilhoDeEtapa(
       { db: fakeDb({ pointers: [pointerArmado], registro: reg }), gateDb: fakeGate([]), clock: CLOCK },
-      evento({ event_type: "lead.created" }),
+      // `lead.created` deixou de ser "outro tipo": desde #5501 ele é o segundo
+      // evento deste motor (nascimento já na etapa). "Outro" passa a ser um
+      // fato de lead que não descreve etapa nenhuma.
+      evento({ event_type: "lead.won" }),
     );
     expect(s.matched).toBe(false);
     expect(reg.enrollments).toHaveLength(0);
@@ -271,6 +277,25 @@ describe("aplicaGatilhoDeEtapa — o enrollment que nasce", () => {
         idempotency_key: "gatilho-etapa:e0000000-0000-4000-8000-000000000001",
       },
     ]);
+  });
+
+  it("origem obsoleta → contado, sem inscrição e SEM proveniência órfã (#5545: o aviso fica no handler)", async () => {
+    const reg = registro();
+    const s = await aplicaGatilhoDeEtapa(
+      {
+        db: fakeDb({ pointers: [pointerArmado], stale: true, registro: reg }),
+        gateDb: fakeGate([{ agentId: AGENT, pointerIds: [POINTER] }]),
+        clock: CLOCK,
+      },
+      evento(),
+    );
+    expect(s.enrolled).toBe(0);
+    expect(s.skipped_stale_origin).toBe(1);
+    expect(s.skipped_existing).toBe(0);
+    expect(reg.enrollments).toHaveLength(0);
+    // Sem enrollment não há a que pendurar proveniência — linha órfã apontaria
+    // para o vazio e insinuaria inscrição que não existiu.
+    expect(reg.eventos).toHaveLength(0);
   });
 
   it("contato já vivo em algum fluxo → skip silencioso, e SEM linha de proveniência órfã", async () => {
