@@ -150,6 +150,10 @@ export const DICIONARIO: Traducoes = {
   "Use 10 dígitos. Deixe o MCC vazio para acesso direto à conta.": { es: "Usa 10 dígitos. Deja el MCC vacío para acceder directamente a la cuenta." },
   "Informe os 10 dígitos da conta de destino e, se houver, do MCC.": { es: "Introduce los 10 dígitos de la cuenta de destino y, si corresponde, del MCC." },
   "Todas as regras usam a autorização de envio da conexão Google acima. Ela precisa ter acesso a cada conta de destino. Conectar uma conta para relatórios não autoriza o envio de conversões.": { es: "Todas las reglas usan la autorización de envío de la conexión Google de arriba. Debe tener acceso a cada cuenta de destino. Conectar una cuenta para informes no autoriza el envío de conversiones." },
+  "Não há autorização de envio de conversões conectada. Conecte o Google acima ou pause as regras com conta de destino: conectar uma conta para relatórios não autoriza o envio.": { es: "No hay una autorización de envío de conversiones conectada. Conecta Google arriba o pausa las reglas con cuenta de destino: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}) ni se indicó bajo su MCC {mcc}. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero la conexión de envío todavía no tiene cuenta predeterminada. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
+  "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}). Confira se a autorização de envio tem acesso direto a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}). Comprueba que la autorización de envío tenga acceso directo a ella: conectar una cuenta para informes no autoriza el envío." },
   "Se uma conversão não sair, confira a pendência no Histórico de envios. Pausar uma regra preserva seus campos e o histórico.": { es: "Si una conversión no se envía, revisa el pendiente en el Historial de envíos. Pausar una regla conserva sus campos y el historial." },
   "Toda etapa ligada precisa de nome e ID da ação. Use cada conta de destino uma única vez por etapa.": { es: "Toda etapa activada necesita nombre e ID de la acción. Usa cada cuenta de destino una sola vez por etapa." },
   // Repetição das mensagens agendadas (segunda parte da #3118).
@@ -2489,6 +2493,10 @@ export const DICIONARIO: Traducoes = {
 
   "Abrir conversa": { es: "Abrir conversación" },
   "sem telefone": { es: "sin teléfono" },
+  "Das inválidas:": { es: "De las inválidas:" },
+  "com CNPJ inválido": { es: "con CNPJ inválido" },
+  "com telefone inválido": { es: "con teléfono inválido" },
+  "linhas em branco": { es: "filas en blanco" },
   "Sem telefone no contato: cadastre um telefone para abrir a conversa.": {
     es: "Sin teléfono en el contacto: agrega un teléfono para abrir la conversación.",
   },
@@ -7878,6 +7886,13 @@ export const DICIONARIO: Traducoes = {
   Atendente: { es: "Asesor" },
   "Atendentes para mencionar": { es: "Asesores para mencionar" },
   "Nenhum atendente encontrado.": { es: "Ningún asesor encontrado." },
+  "Participantes para mencionar": { es: "Participantes para mencionar" },
+  todos: { es: "todos" },
+  "Nenhum participante encontrado.": { es: "Ningún participante encontrado." },
+  "Carregando participantes…": { es: "Cargando participantes…" },
+  "Menciona todos os participantes do grupo": { es: "Menciona a todos los participantes del grupo" },
+  "Esta conversa não é um grupo.": { es: "Esta conversación no es un grupo." },
+  "O WhatsApp desta conexão não respondeu.": { es: "El WhatsApp de esta conexión no respondió." },
   "Escolha o atendente": { es: "Elige el asesor" },
   "Endereço (URL)": { es: "Dirección (URL)" },
   "Segredo (opcional)": { es: "Secreto (opcional)" },
@@ -19793,9 +19808,14 @@ export const DICIONARIO: Traducoes = {
   "pessoas": { es: "personas" },
   "propostas": { es: "propuestas" },
   "pedidos": { es: "pedidos" },
+  "tarefas": { es: "tareas" },
+  "vendas": { es: "ventas" },
+  "recebimentos": { es: "cobros" },
+  "captações de lead": { es: "capturas de leads" },
+  "ligações": { es: "llamadas" },
   "agendamentos": { es: "citas" },
   "importações": { es: "importaciones" },
-  "Apaga de vez as mensagens, conversas, negócios, contatos, agendamentos, pedidos, empresas, pessoas e importações desta organização. Serve para entregar o CRM configurado e limpo, depois de testar.": { es: "Elimina definitivamente los mensajes, conversaciones, negocios, contactos, citas, pedidos, empresas, personas e importaciones de esta organización. Sirve para entregar el CRM configurado y limpio, después de probar." },
+  "Apaga de vez as mensagens, conversas, negócios, contatos, agendamentos, pedidos, tarefas, vendas, recebimentos, captações de lead, ligações, empresas, pessoas e importações desta organização. Serve para entregar o CRM configurado e limpo, depois de testar.": { es: "Elimina definitivamente los mensajes, conversaciones, negocios, contactos, citas, pedidos, tareas, ventas, cobros, capturas de leads, llamadas, empresas, personas e importaciones de esta organización. Sirve para entregar el CRM configurado y limpio, después de probar." },
   "Continuam de pé: as pessoas da equipe, as configurações, os funis e etapas, os agentes de IA, os canais de WhatsApp já conectados e o registro de auditoria.": { es: "Se mantienen: las personas del equipo, las configuraciones, los embudos y etapas, los agentes de IA, los canales de WhatsApp ya conectados y el registro de auditoría." },
   "Recusou receber contato comercial": { es: "Rechazó recibir contacto comercial" },
   "Excluído à mão desta campanha": { es: "Excluido manualmente de esta campaña" },
@@ -24521,6 +24541,58 @@ export const DICIONARIO: Traducoes = {
     es: "El identificador exigido no está entre los que esta etapa envía",
   },
 
+  // #5391, fatia 5 — a TELA da escolha (app/app/settings/conversoes/
+  // _identificadoresDaEtapa.tsx). A frase de cada recusa dela também mora
+  // aqui: são três motivos, e a ação da pessoa muda com o motivo.
+  "Dados do contato enviados nesta etapa": {
+    es: "Datos del contacto enviados en esta etapa",
+  },
+  "Marque o que vai junto do evento. O que já sai hoje vem marcado, e nada muda até você marcar mais.":
+    {
+      es: "Marca lo que va junto con el evento. Lo que ya se envía hoy viene marcado, y nada cambia hasta que marques más.",
+    },
+  "Esta etapa está como hoje: envia o telefone do contato e os cookies do clique que o lead já traz. Nenhum dado é obrigatório, então o evento continua saindo como sempre saiu.":
+    {
+      es: "Esta etapa está como hoy: envía el teléfono del contacto y las cookies del clic que el lead ya trae. Ningún dato es obligatorio, así que el evento sigue saliendo como siempre salió.",
+    },
+  "Esta etapa está como hoje: pede o telefone do contato, que só sai quando a conexão do Google está com o envio de telefone ligado. Nenhum dado é obrigatório, então a conversão continua saindo como sempre saiu.":
+    {
+      es: "Esta etapa está como hoy: pide el teléfono del contacto, que solo sale cuando la conexión de Google tiene activado el envío de teléfono. Ningún dato es obligatorio, así que la conversión sigue saliendo como siempre salió.",
+    },
+  "A etapa está pausada: a escolha fica guardada e passa a valer quando você ligar o envio.": {
+    es: "La etapa está en pausa: la elección queda guardada y entra en vigor cuando actives el envío.",
+  },
+  "Exigir": { es: "Exigir" },
+  "Marque Enviar para poder exigir este dado.": {
+    es: "Marca Enviar para poder exigir este dato.",
+  },
+  "O CRM ainda não sabe o país do contato; exigir este dado faria todas as conversões desta etapa saírem puladas.":
+    {
+      es: "El CRM aún no conoce el país del contacto; exigir este dato haría que todas las conversiones de esta etapa se omitan.",
+    },
+  "Sem nada em Exigir, o evento sai mesmo quando falta um dado — se o contato não tem e-mail, o telefone vai sozinho.":
+    {
+      es: "Sin nada en Exigir, el evento sale aunque falte un dato: si el contacto no tiene correo, el teléfono va solo.",
+    },
+  "O IP e o navegador só vão quando o clique do anúncio os trouxe.": {
+    es: "La IP y el navegador solo van cuando el clic del anuncio los trajo.",
+  },
+  "Nome, cidade, IP e navegador ainda não são enviados ao Google por esta integração: lá, cada identidade leva um dado só.":
+    {
+      es: "Nombre, ciudad, IP y navegador todavía no se envían a Google por esta integración: allí, cada identidad lleva un solo dato.",
+    },
+  "Marque ao menos um dado do contato para esta etapa enviar.": {
+    es: "Marca al menos un dato del contacto para que esta etapa envíe.",
+  },
+  "Um dado exigido não está entre os que esta etapa envia. Marque-o em Enviar ou desmarque em Exigir.":
+    {
+      es: "Un dato exigido no está entre los que esta etapa envía. Márcalo en Enviar o desmárcalo en Exigir.",
+    },
+  "Esta integração ainda não envia um dos dados escolhidos para esta plataforma. Desmarque-o para poder salvar.":
+    {
+      es: "Esta integración todavía no envía uno de los datos elegidos a esta plataforma. Desmárcalo para poder guardar.",
+    },
+
   // ─── Convite de equipe pelo WhatsApp (#5714, lib/team/convite-por-whatsapp.ts) ───
   "convite para entrar na equipe": { es: "invitación para unirte al equipo" },
   "Abrir o convite": { es: "Abrir la invitación" },
@@ -24765,6 +24837,24 @@ export const DICIONARIO: Traducoes = {
   "Mostrando os 50 turnos mais recentes desta janela.": {
     es: "Mostrando los 50 turnos más recientes de esta ventana.",
   },
+  // IA › Follow-ups › Fila: paginação numerada e ordenação (components/ui/paginacao.tsx, rota da fila).
+  "Paginação": { es: "Paginación" },
+  "Mostrando {inicio}–{fim} de {total}": { es: "Mostrando {inicio}–{fim} de {total}" },
+  "Primeira página": { es: "Primera página" },
+  "Última página": { es: "Última página" },
+  "Próximo disparo — mais cedo": { es: "Próximo envío — más pronto" },
+  "Próximo disparo — mais tarde": { es: "Próximo envío — más tarde" },
+  "Fluxo — A a Z": { es: "Flujo — A a Z" },
+  "Fluxo — Z a A": { es: "Flujo — Z a A" },
+  "Ver todos os status": { es: "Ver todos los estados" },
+  "A fila é grande: esta ordem considera os itens com disparo mais próximo. Use os filtros para estreitar.": { es: "La cola es grande: este orden considera los elementos con envío más próximo. Usa los filtros para acotar." },
+  "page inválido.": { es: "page inválido." },
+  "Use page ou cursor, não os dois.": { es: "Usa page o cursor, no ambos." },
+  "order_by inválido.": { es: "order_by inválido." },
+  "order_dir inválido.": { es: "order_dir inválido." },
+  "order_by e order_dir exigem page.": { es: "order_by y order_dir requieren page." },
+  "Status — em andamento primeiro": { es: "Estado — en curso primero" },
+  "Status — encerrados primeiro": { es: "Estado — finalizados primero" },
 };
 
 /**

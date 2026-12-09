@@ -8,7 +8,7 @@
  * de cookie).
  */
 import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 import {
   listContactsHandler,
@@ -33,7 +33,7 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
  * organização é explícito nas duas leituras, e `wa_lid` fica de fora.
  */
 async function telefonesDaFichaParaIa(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   contactId: string,
 ) {
