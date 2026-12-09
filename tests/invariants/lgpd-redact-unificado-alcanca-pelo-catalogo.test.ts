@@ -384,9 +384,10 @@ const DECISOES: Record<string, Decisao> = {
     razao: "Extrato de pontos (quantidade, reason em vocabulário, idempotency_key): dado do PROGRAMA de fidelidade, e o histórico de saldo precisa fechar. A pessoa por trás já está anônima na cascata.",
   },
   meta_ads_click_refs: {
-    decidida: "manter",
+    decidida: "redigir",
+    caminho: "gatilho",
     razao:
-      "token, utm e query_raw de aterrissagem da Meta (incluindo os cookies `_fbc` e `_fbp` do Pixel, validados por lista fechada), mesmo motivo do gclid: identificadores técnicos de campanha e clique, sem dado digitado pelo contato (nome, telefone, e-mail) nem IP; os valores de UTM são rótulos definidos por quem monta a campanha; o `source_metadata` do contato já é zerado no passo 1 da cascata. O `fbp` do clique continua ligado ao `contact_id` depois da anonimização: limpá-lo junto com o IP da fatia 4b é pergunta aberta ao mantenedor na #5391.",
+      "9673 (#5391, fatia 4b): o clique da Meta guarda o IP e o navegador de quem clicou, e o `query_raw` guarda os cookies `fbc` e `fbp` DO CLIQUE — os quatro identificam a pessoa e seguem ligados ao `contact_id`. A virada de is_anonymized limpa os quatro de TODOS os cliques do contato, os casados e os que a inferência por horário só reservou, pelo gatilho `fn_lgpd_limpar_identidade_do_clique` (a mesma porta da 0391, por onde passam o pedido formal e o botão da ficha); a exclusão do contato passa pela mesma função, num gatilho BEFORE DELETE, porque a FK solta o vínculo e o clique ficaria órfão com a identidade legível. A cópia de `fbc` e `fbp` que mora na ficha (`source_metadata`) sai pela anonimização, como já saía, e é outro dado. Ficam o token, a UTM e o `fbclid`: rótulo de campanha e identificador do anúncio, sem dado digitado pelo contato, e é o que mantém a atribuição histórica. Para quem não foi anonimizado, o prazo de 90 dias é de `fn_expurgar_identidade_do_clique_vencida`.",
   },
   ouvidoria_manifestacoes: {
     decidida: "manter",
