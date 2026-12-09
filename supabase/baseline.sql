@@ -88834,8 +88834,8 @@ grant execute on function public.fn_inbox_contagens(
   uuid[], uuid[], uuid[], uuid[], integer
 ) to authenticated, service_role;
 
--- ---- identidade do clique: IP e navegador com prazo de 90 dias e fora na anonimização e na exclusão (migration 9673) ----
--- Espelho de supabase/migrations/20261208230000_9673_identidade_do_clique.sql.
+-- ---- identidade do clique: IP e navegador com prazo de 90 dias e fora na anonimização e na exclusão (migration 9676) ----
+-- Espelho de supabase/migrations/20261209231500_9676_identidade_do_clique.sql.
 -- O clique da Meta passa a guardar o IP e o navegador de quem clicou (a Meta os pede no evento de
 -- conversão e só o clique os conhece). Por serem dado pessoal, saem por três portas: aos 90 dias
 -- (fn_expurgar_identidade_do_clique_vencida, chamada em lotes pelo cron `data-retention`, redige a
