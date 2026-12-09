@@ -119,6 +119,12 @@ export async function GET(req: NextRequest): Promise<Response> {
       .order(ordem, { ascending: direcao === "asc", nullsFirst: false })
       .order("id", { ascending: true })
       .range(inicio, inicio + limit - 1);
+    if (error?.code === "PGRST103") {
+      const { count: total, error: falha } = await base(true);
+      if (falha || total === null)
+        return fail("internal_error", "Falha ao contar propostas.", 500, { requestId });
+      return ok([], { requestId, meta: { total, page, page_size: limit, has_more: false } });
+    }
     if (error) return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
     const total = count ?? 0;
     return ok(data ?? [], {

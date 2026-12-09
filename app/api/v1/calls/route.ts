@@ -145,6 +145,21 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (q.direction) query = query.eq("direction", q.direction);
 
   const { data, error, count } = await query;
+  if (q.page !== undefined && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("voice_calls")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("provider", "sip");
+    if (pessoais.length > 0) contagem = contagem.not("contact_id", "in", `(${pessoais.join(",")})`);
+    if (q.direction) contagem = contagem.eq("direction", q.direction);
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      return fail("internal_error", falha?.message ?? "Falha ao contar chamadas.", 500, {
+        requestId,
+      });
+    return ok([], { requestId, meta: { total, page: q.page, page_size: q.limit } });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const rows = (data ?? []).map((row) => {
