@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TeamInvitesClient } from "./TeamInvitesClient";
 
 const convites = Array.from({ length: 25 }, (_, i) => ({
@@ -25,7 +26,11 @@ vi.mock("@/hooks/team/useRevokeInvite", () => ({ useRevokeInvite: () => ({ isPen
 describe("tabela de convites", () => {
   it("ordena todos os convites antes de dividi-los em páginas", async () => {
     const user = userEvent.setup();
-    render(<TeamInvitesClient canManage={false} />);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TeamInvitesClient canManage={false} />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText("pessoa24@example.com")).toBeInTheDocument();
     expect(screen.queryByText("pessoa00@example.com")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /E-mail/ }));
