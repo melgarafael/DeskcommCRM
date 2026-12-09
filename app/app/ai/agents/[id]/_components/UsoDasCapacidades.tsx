@@ -19,7 +19,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import { useT } from "@/hooks/i18n/useT";
-import type { CapacidadeComUso, SinalDeUso } from "@/lib/ai/agents/uso-de-capacidades";
+import type { CapacidadeComUso, SinalDeUso, TermoSemResultado } from "@/lib/ai/agents/uso-de-capacidades";
+import { AVISO_DE_BUSCA_VAZIA } from "@/lib/i18n/busca-de-ferramentas";
+import { preencher } from "@/lib/i18n/idioma-do-aviso";
 
 interface Props {
   agentId: string;
@@ -32,6 +34,12 @@ interface Resposta {
     versao_lida: { id: string; status: string } | null;
     resumo: { usos: number; falhas: number; precisam_de_atencao: number };
     capacidades: CapacidadeComUso[];
+    /**
+     * Os termos que foram procurados e não acharam nada (#484, caminho 3).
+     * Opcional porque um servidor anterior a esta entrega não manda o campo —
+     * a tela não pode quebrar por causa disso, só não mostrar o bloco.
+     */
+    termos_sem_resultado?: TermoSemResultado[];
   };
 }
 
@@ -110,6 +118,11 @@ export function UsoDasCapacidades({ agentId, active }: Props) {
   }
 
   const { janela_em_dias, resumo, capacidades, versao_lida } = query.data;
+  // "Procurou e não achou" ≠ "não usou". O número do topo não muda: este bloco
+  // só ACRESCENTA o que o painel já recebia da rota desde o caminho 2 e não
+  // mostrava — sem ele, "3 usos, 3 falhas" não dizia que os três eram o MESMO
+  // termo fora do cadastro.
+  const termosSemResultado = query.data.termos_sem_resultado ?? [];
 
   return (
     <div className="flex flex-col gap-4" data-testid="uso-das-capacidades">
@@ -152,6 +165,33 @@ export function UsoDasCapacidades({ agentId, active }: Props) {
           {query.isFetching ? t("Atualizando…") : t("Atualizar")}
         </Button>
       </div>
+
+      {termosSemResultado.length > 0 ? (
+        <div
+          data-testid="buscas-sem-resultado"
+          className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3"
+        >
+          <p className="text-sm font-medium">{t(AVISO_DE_BUSCA_VAZIA.painelTitulo)}</p>
+          <p className="pt-1 text-xs text-muted-foreground">{t(AVISO_DE_BUSCA_VAZIA.painelCorpo)}</p>
+          <ul className="flex flex-col gap-1 pt-2 text-xs">
+            {termosSemResultado.map((termo) => (
+              <li key={`${termo.tool_name}:${termo.termo}`} className="flex flex-wrap items-baseline gap-2">
+                <span className="font-medium">«{termo.termo}»</span>
+                <span className="text-muted-foreground">
+                  {preencher(
+                    t(
+                      termo.falhas === 1 && termo.total === 1
+                        ? AVISO_DE_BUSCA_VAZIA.painelLinhaSingular
+                        : AVISO_DE_BUSCA_VAZIA.painelLinha,
+                    ),
+                    { falhas: termo.falhas, total: termo.total },
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {capacidades.length === 0 ? (
         <p
