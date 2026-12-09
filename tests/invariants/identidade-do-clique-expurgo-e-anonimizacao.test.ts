@@ -521,98 +521,28 @@ describe("query_raw escalar: o expurgo não aborta o lote e o dreno converge", (
     expect(valor(out, "depois4")).toBe(redigido(4));
     expect(valor(out, "segunda")).toBe("0");
   });
-});
 
-/**
- * O texto de um bloco `nome as ( ... )` do corpo de uma função, pelo balanço de parênteses
- * (o corpo do expurgo não tem parêntese dentro de texto entre aspas).
- */
-function bloco(corpo: string, nome: string): string | undefined {
-  const abre = new RegExp(`\\b${nome}\\s+as\\s*\\(`).exec(corpo);
-  if (!abre) return undefined;
-  const inicio = abre.index + abre[0].length;
-  let fundo = 1;
-  for (let i = inicio; i < corpo.length; i++) {
-    if (corpo[i] === "(") fundo++;
-    else if (corpo[i] === ")" && --fundo === 0) return corpo.slice(inicio, i);
-  }
-  return undefined;
-}
-
-describe("o expurgo é a união de dois conjuntos: o dos vencidos fica no índice parcial", () => {
-  /**
-   * O clique de contato anonimizado entrou no expurgo como um `or exists (...)` no WHERE do
-   * prazo, e foi reprovado por desempenho. Medido com 1 milhão de cliques (300 mil com
-   * identidade) e 500 mil contatos (2 mil anonimizados): subconsulta não entra em predicado
-   * de índice parcial, então a última chamada do dia, a que não acha nada, lia o índice
-   * inteiro (300 mil linhas, uns 300 ms) para decidir que não havia nada a fazer. Com os
-   * dois conjuntos unidos ela cai para uns 70 ms, quase todos da leitura de `contacts`; o
-   * dos vencidos é um intervalo vazio no índice parcial (centésimos de ms).
-   *
-   * O resultado é o MESMO nos dois desenhos, e por isso os blocos de comportamento não o
-   * enxergam. Este guarda a FORMA que mantém a última chamada barata, no texto do corpo
-   * que o banco tem e no plano do conjunto que depende do índice.
-   */
-  const corpo = () =>
-    sql(`select prosrc from pg_proc
-          where oid = 'public.fn_expurgar_identidade_do_clique_vencida(int,int)'::regprocedure;`);
-
-  it("CONTROLE: o extrator acha os três blocos do corpo", () => {
-    const c = corpo();
-    for (const nome of ["vencidos", "de_contato_anonimizado", "lote"]) {
-      expect(bloco(c, nome), `não achei o bloco ${nome} no corpo do expurgo`).toBeDefined();
-    }
-  });
-
-  it("o lote une os dois conjuntos com `union`, e cada conjunto e a união respeitam o limite do lote", () => {
-    const c = corpo();
-    const lote = bloco(c, "lote") ?? "";
-    expect(lote).toMatch(/from vencidos\s+union\s+select[\s\S]*from de_contato_anonimizado/i);
-    expect(
-      lote,
-      "`union all` contaria duas vezes o clique que vence E é de contato anonimizado",
-    ).not.toMatch(/union\s+all/i);
-    expect(lote).toMatch(/order by created_at\s+limit v_limite/i);
-    expect(bloco(c, "vencidos")).toMatch(/limit v_limite/i);
-    expect(bloco(c, "de_contato_anonimizado")).toMatch(/limit v_limite/i);
-  });
-
-  it("o conjunto dos vencidos não olha o contato: um `or exists` ali tira o índice parcial do caminho", () => {
-    const vencidos = bloco(corpo(), "vencidos") ?? "";
-    expect(vencidos).toMatch(/created_at\s*<\s*now\(\)/i);
-    expect(vencidos).not.toMatch(/is_anonymized|contacts|exists/i);
-  });
-
-  it("o conjunto do contato anonimizado junta contacts por id E organização, exige is_anonymized is true e não olha a idade", () => {
-    const anonimizado = bloco(corpo(), "de_contato_anonimizado") ?? "";
-    expect(anonimizado).toMatch(/public\.contacts c\s+join public\.meta_ads_click_refs r/i);
-    expect(anonimizado).toMatch(/r\.contact_id\s*=\s*c\.id/);
-    expect(anonimizado, "falta a igualdade de organização").toMatch(
-      /r\.organization_id\s*=\s*c\.organization_id/,
-    );
-    expect(anonimizado).toMatch(/c\.is_anonymized is true/);
-    expect(anonimizado, "o contato anonimizado não espera o prazo").not.toMatch(
-      /v_dias|created_at\s*</i,
-    );
-  });
-
-  it("o WHERE do conjunto dos vencidos implica o predicado do índice parcial: o planner usa o índice", () => {
-    const vencidos = bloco(corpo(), "vencidos") ?? "";
-    // O WHERE INTEIRO do conjunto, como está no corpo (a identidade E o prazo), com os 90 dias no
-    // lugar de `v_dias`. Pegar só um pedaço dele deixaria o teste verde com a forma errada ao
-    // redor: a identidade DENTRO de um `or` não implica o predicado do índice.
-    const where = /\bwhere\s+([\s\S]*?)\s+order by r\.created_at/i.exec(vencidos)?.[1];
-    expect(where, "não achei o WHERE do conjunto dos vencidos").toBeDefined();
+  it("o WHERE do lote implica o predicado do índice parcial: o planner usa o índice", () => {
+    const corpo = sql(`select prosrc from pg_proc
+       where oid = 'public.fn_expurgar_identidade_do_clique_vencida(int,int)'::regprocedure;`);
+    // O WHERE INTEIRO do lote, como está no corpo (a identidade E o prazo-ou-contato-anonimizado),
+    // com os 90 dias no lugar de `v_dias`. Pegar só um pedaço dele deixaria o teste verde com a
+    // forma errada ao redor: a identidade DENTRO do `or` não implica o predicado do índice.
+    const where = /from public\.meta_ads_click_refs r\s+where\s+([\s\S]*?)\s+order by created_at/.exec(
+      corpo,
+    )?.[1];
+    expect(where, "não achei o WHERE do lote no corpo do expurgo").toBeDefined();
+    expect(where, "o WHERE do lote perdeu o ramo do contato anonimizado").toContain("is_anonymized");
     const plano = sql(`begin;
       set local enable_seqscan = off;
       explain (costs off) select r.id from public.meta_ads_click_refs r
        where ${(where ?? "false").replace(/v_dias/g, "90")}
-       order by r.created_at limit 10;
+       order by created_at limit 10;
       rollback;`);
     expect(
       plano,
-      "o WHERE do conjunto dos vencidos deixou de implicar o predicado do índice parcial: a " +
-        "identidade tem de ser um conjunto E do WHERE, ao pé da letra, e não ficar dentro de um `or`",
+      "o WHERE do lote deixou de implicar o predicado do índice parcial: a identidade tem de ser um " +
+        "conjunto E do WHERE, ao pé da letra, e não ficar dentro do `or` do prazo",
     ).toContain("meta_ads_click_refs_identidade_idx");
   });
 });
@@ -852,18 +782,17 @@ describe("o literal dos cookies na SQL é a constante do TypeScript", () => {
 
   it("a migration (índice, expurgo, gatilhos e backfill) usa o mesmo literal em todo lugar", () => {
     const literais = literaisDeArray(readFileSync(MIGRATION, "utf8"));
-    // Os SEIS lugares onde a regra é aplicada, na ordem do arquivo:
+    // Os CINCO lugares onde a regra é aplicada, na ordem do arquivo:
     //   1. o predicado do índice parcial `meta_ads_click_refs_identidade_idx`;
-    //   2. o conjunto dos VENCIDOS do expurgo (`fn_expurgar_identidade_do_clique_vencida`);
-    //   3. o conjunto do CONTATO ANONIMIZADO do mesmo expurgo;
-    //   4. a REVALIDAÇÃO no UPDATE do mesmo expurgo (a contagem honesta);
-    //   5. o WHERE da limpeza dos gatilhos (`fn_lgpd_limpar_identidade_do_clique`);
-    //   6. o WHERE do backfill ([5/5]).
-    // Um sétimo uso é decisão consciente: sobe esta contagem e diz qual é.
+    //   2. o WHERE do lote do expurgo (`fn_expurgar_identidade_do_clique_vencida`);
+    //   3. a REVALIDAÇÃO no UPDATE do mesmo expurgo (a contagem honesta);
+    //   4. o WHERE da limpeza dos gatilhos (`fn_lgpd_limpar_identidade_do_clique`);
+    //   5. o WHERE do backfill ([5/5]).
+    // Um sexto uso é decisão consciente: sobe esta contagem e diz qual é.
     expect(
       literais.length,
-      "esperava 6 lugares com o literal dos cookies (índice, os dois conjuntos e a revalidação do expurgo, gatilhos, backfill)",
-    ).toBe(6);
+      "esperava 5 lugares com o literal dos cookies (índice, lote e revalidação do expurgo, gatilhos, backfill)",
+    ).toBe(5);
     for (const chaves of literais) expect(chaves).toEqual(esperado);
   });
 });

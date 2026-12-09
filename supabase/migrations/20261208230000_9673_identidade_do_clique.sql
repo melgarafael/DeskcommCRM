@@ -57,13 +57,14 @@
 -- `meta_ads_click_refs_contact_idx` serve à ação da FK, aos dois gatilhos e ao
 -- backfill: a coluna tinha FK e nenhum índice, e sem ele cada contato anonimizado
 -- ou excluído varreria a tabela inteira.
--- O clique de contato anonimizado NÃO é um `or exists (...)` no mesmo WHERE do prazo:
--- subconsulta não entra em predicado de índice parcial, então o índice por `created_at`
--- não atenderia esse ramo, e a última chamada do dia (a que não acha nada) varreria a
--- janela inteira de 90 dias com uma busca em `contacts` por linha. São DOIS conjuntos
--- unidos: os vencidos, pelo índice parcial; e os de contato anonimizado, juntando
--- `contacts` ao `meta_ads_click_refs_contact_idx`. Cada um respeita o limite do lote, e
--- a união fica com os mais antigos até esse limite.
+-- O ramo do contato anonimizado é um filtro POR CIMA do índice (subconsulta não entra
+-- em predicado de índice parcial): o índice segue sendo o caminho de acesso e só guarda
+-- quem ainda carrega identidade. O planejador resolve o `exists` como uma tabela de hash
+-- dos contatos anonimizados, lida uma vez por chamada. Medido contra a alternativa de
+-- dois conjuntos unidos (`union`), com 300 mil cliques com identidade: no lote cheio o
+-- `exists` leva cerca de 27 ms e o `union` cerca de 122 ms; na chamada final, a que vem
+-- incompleta, o `exists` percorre o índice parcial inteiro (cerca de 300 ms) e o `union`
+-- não (cerca de 75 ms). Nenhuma das duas formas ganha nos dois casos, e fica a mais simples.
 --
 -- ─── Rodadas concorrentes ────────────────────────────────────────────────────
 -- O UPDATE do expurgo repete o predicado de identidade. Duas rodadas que escolhem o
@@ -104,10 +105,9 @@ create index if not exists meta_ads_click_refs_contact_idx
   where contact_id is not null;
 
 -- [3/5] o prazo e o contato anonimizado: o expurgo
--- Redige o clique que passou do prazo E o que pertence a contato já anonimizado, de qualquer
--- idade: dois conjuntos unidos (`union`, para o clique que está nos dois contar uma vez), cada
--- um com o limite do lote, e a união fica com os mais antigos até esse limite. O UPDATE repete
--- o predicado de identidade: duas rodadas concorrentes não contam a mesma linha duas vezes.
+-- Redige o clique que passou do prazo OU que pertence a contato já anonimizado, de qualquer
+-- idade. O UPDATE repete o predicado de identidade: duas rodadas concorrentes não contam a
+-- mesma linha duas vezes.
 create or replace function public.fn_expurgar_identidade_do_clique_vencida(
   p_retencao_dias int default null,
   p_limite int default null
@@ -122,41 +122,26 @@ declare
   v_redigidas int;
 begin
   with vencidos as (
-    select r.id, r.created_at
+    select id
       from public.meta_ads_click_refs r
-     where (r.client_ip_address is not null
-            or r.client_user_agent is not null
-            or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']))
-       and r.created_at < now() - make_interval(days => v_dias)
-     order by r.created_at
+     where (client_ip_address is not null
+            or client_user_agent is not null
+            or (jsonb_typeof(query_raw) = 'object' and query_raw ?| array['fbc','fbp']))
+       and (created_at < now() - make_interval(days => v_dias)
+            or exists (select 1
+                         from public.contacts c
+                        where c.id = r.contact_id
+                          and c.organization_id = r.organization_id
+                          and c.is_anonymized is true))
+     order by created_at
      limit v_limite
-  ),
-  de_contato_anonimizado as (
-    select r.id, r.created_at
-      from public.contacts c
-      join public.meta_ads_click_refs r
-        on r.contact_id = c.id
-       and r.organization_id = c.organization_id
-     where c.is_anonymized is true
-       and (r.client_ip_address is not null
-            or r.client_user_agent is not null
-            or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']))
-     order by r.created_at
-     limit v_limite
-  ),
-  lote as (
-    select id, created_at from vencidos
-    union
-    select id, created_at from de_contato_anonimizado
-    order by created_at
-    limit v_limite
   )
   update public.meta_ads_click_refs r
      set client_ip_address = null,
          client_user_agent = null,
          query_raw = case when jsonb_typeof(query_raw) = 'object' then query_raw - 'fbc' - 'fbp' else query_raw end
-    from lote l
-   where r.id = l.id
+    from vencidos v
+   where r.id = v.id
      and (r.client_ip_address is not null
           or r.client_user_agent is not null
           or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']));
