@@ -88,6 +88,9 @@ export async function GET(req: NextRequest): Promise<Response> {
         return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
       const totalP = p.count ?? 0;
       const total = totalP + (r.count ?? 0);
+      if ((page - 1) * limit >= total) {
+        return ok([], { requestId, meta: { total, page, page_size: limit, has_more: false } });
+      }
       const intervalos = intervalosDaPaginaPrioritaria(page, limit, totalP);
       const consultar = (tipo: "p" | "r", intervalo: readonly [number, number] | null) => {
         if (!intervalo) return Promise.resolve({ data: [], error: null });
