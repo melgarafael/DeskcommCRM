@@ -88824,7 +88824,8 @@ grant execute on function public.fn_inbox_contagens(
 -- O clique da Meta passa a guardar o IP e o navegador de quem clicou (a Meta os pede no evento de
 -- conversão e só o clique os conhece). Por serem dado pessoal, saem por três portas: aos 90 dias
 -- (fn_expurgar_identidade_do_clique_vencida, chamada em lotes pelo cron `data-retention`, redige a
--- linha e não a apaga), na virada de `contacts.is_anonymized` e na exclusão do contato
+-- linha e não a apaga; a mesma rodada redige, sem olhar a idade, o clique de contato já
+-- anonimizado), na virada de `contacts.is_anonymized` e na exclusão do contato
 -- (fn_lgpd_limpar_identidade_do_clique, o desenho da 0391). Token, UTM e fbclid ficam.
 -- A narrativa inteira está na migration.
 -- [1/5] as colunas
@@ -88850,7 +88851,11 @@ create index if not exists meta_ads_click_refs_contact_idx
   on public.meta_ads_click_refs (contact_id)
   where contact_id is not null;
 
--- [3/5] o prazo: o expurgo
+-- [3/5] o prazo e o contato anonimizado: o expurgo
+-- Redige o clique que passou do prazo E o que pertence a contato já anonimizado, de qualquer
+-- idade: dois conjuntos unidos (`union`, para o clique que está nos dois contar uma vez), cada
+-- um com o limite do lote, e a união fica com os mais antigos até esse limite. O UPDATE repete
+-- o predicado de identidade: duas rodadas concorrentes não contam a mesma linha duas vezes.
 create or replace function public.fn_expurgar_identidade_do_clique_vencida(
   p_retencao_dias int default null,
   p_limite int default null
@@ -88865,21 +88870,44 @@ declare
   v_redigidas int;
 begin
   with vencidos as (
-    select id
-      from public.meta_ads_click_refs
-     where created_at < now() - make_interval(days => v_dias)
-       and (client_ip_address is not null
-            or client_user_agent is not null
-            or (jsonb_typeof(query_raw) = 'object' and query_raw ?| array['fbc','fbp']))
-     order by created_at
+    select r.id, r.created_at
+      from public.meta_ads_click_refs r
+     where (r.client_ip_address is not null
+            or r.client_user_agent is not null
+            or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']))
+       and r.created_at < now() - make_interval(days => v_dias)
+     order by r.created_at
      limit v_limite
+  ),
+  de_contato_anonimizado as (
+    select r.id, r.created_at
+      from public.contacts c
+      join public.meta_ads_click_refs r
+        on r.contact_id = c.id
+       and r.organization_id = c.organization_id
+     where c.is_anonymized is true
+       and (r.client_ip_address is not null
+            or r.client_user_agent is not null
+            or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']))
+     order by r.created_at
+     limit v_limite
+  ),
+  lote as (
+    select id, created_at from vencidos
+    union
+    select id, created_at from de_contato_anonimizado
+    order by created_at
+    limit v_limite
   )
   update public.meta_ads_click_refs r
      set client_ip_address = null,
          client_user_agent = null,
          query_raw = case when jsonb_typeof(query_raw) = 'object' then query_raw - 'fbc' - 'fbp' else query_raw end
-    from vencidos v
-   where r.id = v.id;
+    from lote l
+   where r.id = l.id
+     and (r.client_ip_address is not null
+          or r.client_user_agent is not null
+          or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']));
   get diagnostics v_redigidas = row_count;
   return v_redigidas;
 end;

@@ -672,6 +672,11 @@ export interface MetaCtwaClickRow {
  * clique. O prazo de 90 dias, a anonimização e a exclusão os tiram do banco, então,
  * enquanto existem, são dado dele — e o acesso os entrega.
  *
+ * Só entra o clique CASADO (`matched_at` não nulo): o `[ref:]` da mensagem dele
+ * provou que o clique é dele. A reserva da inferência por horário é palpite e pode
+ * ser o clique de outra pessoa; entregá-la daria a ele o IP e o navegador de um
+ * terceiro.
+ *
  * Ficam de fora, de propósito: o token do clique, o link e os ids internos, e o
  * resto do `query_raw` (a query da URL como chegou): dele só saem `fbclid`, `fbc`
  * e `fbp`.
@@ -2371,6 +2376,13 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   // dois cliques no mesmo instante não podem trocar de página entre uma leitura e
   // outra. A conversão de tipo é deliberada: o tipo gerado do banco só ganha as
   // colunas da 9673 quando for regenerado, e a leitura tem de compilar antes e depois.
+  //
+  // SÓ os cliques CASADOS (`matched_at` não nulo). A reserva da inferência por horário
+  // é palpite: se A clica e B abre uma conversa na janela, o clique de A pode ficar
+  // reservado para B (`lib/leads/origem-por-horario.ts`), e a cópia de B levaria o IP,
+  // o navegador e os cookies de A. O filtro vai NA CONSULTA, em toda página: filtrar
+  // depois de ler encolheria a página, e o laço, que só para quando a página vem
+  // curta, pararia cedo e deixaria cliques do titular de fora.
   const meta_ads_click_refs: MetaAdsClickRow[] = [];
   if (contactId) {
     for (let offset = 0; ; offset += 500) {
@@ -2379,6 +2391,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .select("created_at, matched_at, utm, query_raw, client_ip_address, client_user_agent")
         .eq("organization_id", organizationId)
         .eq("contact_id", contactId)
+        .not("matched_at", "is", null)
         .order("created_at")
         .order("id")
         .range(offset, offset + 499);
