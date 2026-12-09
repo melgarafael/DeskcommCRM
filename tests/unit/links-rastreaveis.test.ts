@@ -234,6 +234,17 @@ describe("links rastreáveis", () => {
     );
     expect(v4Mapeado.insert.mock.calls[0]![0].client_ip_address).toBe("::ffff:192.0.2.8");
     expect(v4Mapeado.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
+
+    // Link orgânico que chega com fbclid válido também grava IP e navegador (evidência da Meta prevalece)
+    const orgComFbclid = make();
+    await destinoDoLink(
+      orgComFbclid.admin,
+      { ...link, use_case: "organico", utm: {} },
+      new URLSearchParams({ fbclid: "IwSinteticoOrg" }),
+      new Headers({ "x-forwarded-for": "192.0.2.34", "user-agent": ua }),
+    );
+    expect(orgComFbclid.insert.mock.calls[0]![0].client_ip_address).toBe("192.0.2.34");
+    expect(orgComFbclid.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
   });
 
   it("no ramo da Meta com evidência descarta IP com zona/CIDR/lixo e navegador inválido para null (K5)", async () => {

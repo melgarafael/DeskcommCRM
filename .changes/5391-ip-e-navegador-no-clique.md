@@ -6,7 +6,7 @@ titulo: Conversões da Meta passam a levar o IP e o navegador do clique no anún
 
 O CRM passa a guardar o IP e o navegador do clique no anúncio da Meta e a enviá-los à Meta somente quando a etapa escolhe esses identificadores, para melhorar o pareamento das conversões. Contatos restringidos continuam sem levar esses dados, e os cliques do Google não mudam.
 
-Esses dados saem sozinhos aos 90 dias, e também quando o contato é anonimizado ou excluído. Enquanto estiverem guardados, entram na cópia de dados que o titular pede.
+Passados 90 dias, esses dados deixam de ir à Meta e são limpos pela rotina diária de retenção; também saem quando o contato é anonimizado ou excluído. Enquanto estiverem guardados, entram na cópia de dados que o titular pede.
 
 Nenhuma ação é necessária: quem usa o túnel da Cloudflare já recebe o endereço real do cliente sem configurar nada.
 

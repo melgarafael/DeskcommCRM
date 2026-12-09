@@ -1735,63 +1735,101 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     }
   });
 
-  it("não usa identidade de clique com mais de 90 dias mesmo ainda preenchido; aceita 89 dias e descarta 91 dias (K7-bis)", async () => {
-    // Só clique de 91 dias ainda preenchido (ex.: entre rodadas do cron ou resto de lote) → ignorado.
-    const soVencido = adminComCliques({
-      contato: contatoDaPagina("meta"),
-      cliques: [
-        {
-          id: "00000000-0000-4000-8000-000000000091",
-          created_at: diasAtrasIso(91),
-          organization_id: ORG,
-          contact_id: CONTATO,
-          matched_at: diasAtrasIso(1),
-          client_ip_address: "192.0.2.91",
-          client_user_agent: "NavegadorVencido91d/1.0",
-        },
-      ],
-    });
-    const rVencido = await lerAtribuicao(soVencido.admin as never, ORG, CONTATO);
-    expect(rVencido.temAtribuicao).toBe(true);
-    if (!rVencido.temAtribuicao) return;
-    expect(rVencido.atribuicao.dadosDoContato?.ip).toBeNull();
-    expect(rVencido.atribuicao.dadosDoContato?.userAgent).toBeNull();
+  it("não usa identidade de clique com mais de 90 dias mesmo ainda preenchido; aceita 89 dias e fronteira exata de 90 dias, descarta 91 dias e cai na ficha (K7-bis)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-09T12:00:00.000Z"));
 
-    // Clique de 89 dias ainda preenchido convive com um de 91 dias (mesmo com matched_at mais novo):
-    // o de 91 dias fica fora pelo corte de created_at e o de 89 dias entra.
-    const ambos = adminComCliques({
-      contato: contatoDaPagina("meta"),
-      cliques: [
-        {
-          id: "00000000-0000-4000-8000-000000000091",
-          created_at: diasAtrasIso(91),
-          organization_id: ORG,
-          contact_id: CONTATO,
-          matched_at: diasAtrasIso(0, -60_000),
-          client_ip_address: "192.0.2.91",
-          client_user_agent: "NavegadorVencido91d/1.0",
+      // Só clique de 91 dias ainda preenchido (ex.: entre rodadas do cron ou resto de lote) →
+      // ignorado; sem identidade elegível no clique, cai no que source_metadata já trazia.
+      const base = contatoDaPagina("meta");
+      const soVencidoComFallback = adminComCliques({
+        contato: {
+          ...base,
+          source_metadata: {
+            ...base.source_metadata,
+            client_ip_address: "192.0.2.88",
+            client_user_agent: "NavegadorDaFicha/1.0",
+          },
         },
-        {
-          id: "00000000-0000-4000-8000-000000000089",
-          created_at: diasAtrasIso(89),
-          organization_id: ORG,
-          contact_id: CONTATO,
-          matched_at: diasAtrasIso(2),
-          client_ip_address: "2001:db8::89",
-          client_user_agent: "NavegadorDentro89d/1.0",
-        },
-      ],
-    });
-    const rAmbos = await lerAtribuicao(ambos.admin as never, ORG, CONTATO);
-    expect(rAmbos.temAtribuicao).toBe(true);
-    if (!rAmbos.temAtribuicao) return;
-    expect(rAmbos.atribuicao.dadosDoContato?.ip).toBe("2001:db8::89");
-    expect(rAmbos.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDentro89d/1.0");
+        cliques: [
+          {
+            id: "00000000-0000-4000-8000-000000000091",
+            created_at: diasAtrasIso(91),
+            organization_id: ORG,
+            contact_id: CONTATO,
+            matched_at: diasAtrasIso(1),
+            client_ip_address: "192.0.2.91",
+            client_user_agent: "NavegadorVencido91d/1.0",
+          },
+        ],
+      });
+      const rVencido = await lerAtribuicao(soVencidoComFallback.admin as never, ORG, CONTATO);
+      expect(rVencido.temAtribuicao).toBe(true);
+      if (!rVencido.temAtribuicao) return;
+      expect(rVencido.atribuicao.dadosDoContato?.ip).toBe("192.0.2.88");
+      expect(rVencido.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDaFicha/1.0");
+
+      // Fronteira exata de 90 dias (created_at === now - 90d) → aceita (>= o corte, espelhando `<` do expurgo).
+      const fronteira90 = adminComCliques({
+        contato: contatoDaPagina("meta"),
+        cliques: [
+          {
+            id: "00000000-0000-4000-8000-000000000090",
+            created_at: diasAtrasIso(90),
+            organization_id: ORG,
+            contact_id: CONTATO,
+            matched_at: diasAtrasIso(1),
+            client_ip_address: "192.0.2.90",
+            client_user_agent: "NavegadorFronteira90d/1.0",
+          },
+        ],
+      });
+      const r90 = await lerAtribuicao(fronteira90.admin as never, ORG, CONTATO);
+      expect(r90.temAtribuicao).toBe(true);
+      if (!r90.temAtribuicao) return;
+      expect(r90.atribuicao.dadosDoContato?.ip).toBe("192.0.2.90");
+      expect(r90.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorFronteira90d/1.0");
+
+      // Clique de 89 dias ainda preenchido convive com um de 91 dias (mesmo com matched_at mais novo):
+      // o de 91 dias fica fora pelo corte de created_at e o de 89 dias entra.
+      const ambos = adminComCliques({
+        contato: contatoDaPagina("meta"),
+        cliques: [
+          {
+            id: "00000000-0000-4000-8000-000000000091",
+            created_at: diasAtrasIso(91),
+            organization_id: ORG,
+            contact_id: CONTATO,
+            matched_at: diasAtrasIso(0, -60_000),
+            client_ip_address: "192.0.2.91",
+            client_user_agent: "NavegadorVencido91d/1.0",
+          },
+          {
+            id: "00000000-0000-4000-8000-000000000089",
+            created_at: diasAtrasIso(89),
+            organization_id: ORG,
+            contact_id: CONTATO,
+            matched_at: diasAtrasIso(2),
+            client_ip_address: "2001:db8::89",
+            client_user_agent: "NavegadorDentro89d/1.0",
+          },
+        ],
+      });
+      const rAmbos = await lerAtribuicao(ambos.admin as never, ORG, CONTATO);
+      expect(rAmbos.temAtribuicao).toBe(true);
+      if (!rAmbos.temAtribuicao) return;
+      expect(rAmbos.atribuicao.dadosDoContato?.ip).toBe("2001:db8::89");
+      expect(rAmbos.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDentro89d/1.0");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("redige IP, navegador, fbc e fbp enviados antes de devolver detalhe de recusa ou erro remoto da Meta (K9-bis)", async () => {
+  it("redige IP, navegador (literal com metacaracteres), fbc e fbp ANTES do slice(0, 400) em 4xx, 429 e 5xx, sem trocar vazio/ausente (K9-bis)", async () => {
     const ipEnviado = "2001:db8::42";
-    const uaEnviado = "NavegadorSintetico/9.9 (Linux; K9bis)";
+    // Metacaracteres de RegExp propositais: ( ) + . / [ ] * ? ^ $
+    const uaEnviado = "Mozilla/5.0 (Linux; Android 14; +Test.*[a-z]?^$) AppleWebKit/537.36";
     const fbcEnviado = "fb.1.1700000000123.IwSinteticoK9bis";
     const fbpEnviado = "fb.1.1700000000123.9876543210";
 
@@ -1840,15 +1878,17 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       expect(r400.detalhe).toContain("[redigido]");
       expect(r400.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
       expect(r400.detalhe).not.toContain(uaEnviado);
+      expect(r400.detalhe).not.toContain("AppleWebKit");
       expect(r400.detalhe).not.toContain(fbcEnviado);
       expect(r400.detalhe).not.toContain(fbpEnviado);
     }
 
-    // 2) Erro 500 não-JSON (gateway/WAF) refletindo os quatro valores perto do corte de 400 caracteres.
-    const prefixo = "gateway_err ".repeat(26); // 312 chars — sem redigir antes do slice, vazaria pedaço no fim
+    // 2) Armadilha (a): navegador longo posicionado na fronteira do corte de 400 caracteres em 500 texto cru.
+    // Sem redigir ANTES do slice(0, 400), sobraria um pedaço do navegador cortado ao meio no fim.
+    const prefixo = "gateway_err ".repeat(31); // 372 chars -> uaEnviado atravessa a marca 400
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
-        `${prefixo}ip=${ipEnviado} ua=${uaEnviado} fbc=${fbcEnviado} fbp=${fbpEnviado}`,
+        `${prefixo}ua=${uaEnviado} ip=${ipEnviado} fbc=${fbcEnviado} fbp=${fbpEnviado}`,
         { status: 500 },
       ),
     );
@@ -1858,16 +1898,37 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     });
     expect(r500.tipo).toBe("transitorio");
     if (r500.tipo !== "ok") {
+      expect(r500.detalhe).toMatch(/^500: /);
       expect(r500.detalhe).toContain("[redigido]");
+      expect(r500.detalhe).not.toContain("Mozilla/5.0");
+      expect(r500.detalhe).not.toContain("Android 14");
       expect(r500.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
-      expect(r500.detalhe).not.toContain("2001:db8");
-      expect(r500.detalhe).not.toContain(uaEnviado);
-      expect(r500.detalhe).not.toContain("NavegadorSintetico");
       expect(r500.detalhe).not.toContain(fbcEnviado);
       expect(r500.detalhe).not.toContain(fbpEnviado);
     }
 
-    // 3) Throttle 400 (code 613 -> transitorio) refletindo os quatro valores.
+    // 3) 429 (status na frente -> transitorio) refletindo todos os quatro valores.
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        `rate_limited ip=${ipEnviado} ua=${uaEnviado} fbc=${fbcEnviado} fbp=${fbpEnviado}`,
+        { status: 429 },
+      ),
+    );
+    const r429 = await transporteMeta.enviar(credencial, {
+      ...conversaoBase,
+      identificadores: [...conversaoBase.identificadores],
+    });
+    expect(r429.tipo).toBe("transitorio");
+    if (r429.tipo !== "ok") {
+      expect(r429.detalhe).toMatch(/^429: /);
+      expect(r429.detalhe).toContain("[redigido]");
+      expect(r429.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
+      expect(r429.detalhe).not.toContain("Mozilla/5.0");
+      expect(r429.detalhe).not.toContain(fbcEnviado);
+      expect(r429.detalhe).not.toContain(fbpEnviado);
+    }
+
+    // 4) Throttle 400 (code 613 -> transitorio) refletindo os quatro valores.
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -1887,9 +1948,30 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     if (r613.tipo !== "ok") {
       expect(r613.detalhe).toContain("[redigido]");
       expect(r613.detalhe.toLowerCase()).not.toContain(ipEnviado.toLowerCase());
-      expect(r613.detalhe).not.toContain(uaEnviado);
+      expect(r613.detalhe).not.toContain("Mozilla/5.0");
       expect(r613.detalhe).not.toContain(fbcEnviado);
       expect(r613.detalhe).not.toContain(fbpEnviado);
     }
+
+    // 5) Armadilha (c): valores ausentes ou vazios não corrompem a mensagem (não espalham [redigido]).
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ error: { code: 100, message: "Invalid parameter" } }),
+        { status: 400 },
+      ),
+    );
+    const rVazio = await transporteMeta.enviar(credencial, {
+      ...conversaoBase,
+      identidadeDoNavegador: { fbc: "", fbp: "   " },
+      dadosDoContato: {
+        telefone: "5511988887777",
+        ip: "",
+        userAgent: null,
+        fbc: null,
+        fbp: "",
+      },
+      identificadores: [...conversaoBase.identificadores],
+    });
+    expect(rVazio).toEqual({ tipo: "permanente", detalhe: "Invalid parameter" });
   });
 });

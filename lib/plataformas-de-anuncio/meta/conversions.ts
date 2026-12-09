@@ -114,56 +114,49 @@ function classifica4xx(codigo: number | null, mensagem: string): ResultadoDeEnvi
   return { tipo: "permanente", detalhe: mensagem };
 }
 
-function escaparRegex(texto: string): string {
-  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-interface AlvoDeRedacao {
-  valor: string;
-  ignorarCaixa: boolean;
-}
-
 /**
  * Valores sensíveis enviados no `user_data` que não podem vazar para o
  * diagnóstico persistido em `ad_conversion_dispatches.detail` (#5391, K9-bis):
  * `detail` fica fora do expurgo de 90 dias do clique.
+ *
+ * A troca é sempre LITERAL (`replaceAll` de string, nunca `RegExp`): o
+ * navegador carrega `( ) + . /` e outros metacaracteres, e valores ausentes ou
+ * vazios são ignorados antes de entrar na lista para nunca casar `""`.
  */
-function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): AlvoDeRedacao[] {
+function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): string[] {
   const entradas: Array<[unknown, boolean]> = [
     [userData.client_ip_address, true],
     [userData.client_user_agent, false],
     [userData.fbc, false],
     [userData.fbp, false],
   ];
-  const vistos = new Map<string, AlvoDeRedacao>();
-  for (const [bruto, ignorarCaixa] of entradas) {
+  const vistos = new Set<string>();
+  for (const [bruto, incluirCaixaDoIp] of entradas) {
     if (typeof bruto !== "string") continue;
     const limpo = bruto.trim();
     if (!limpo) continue;
     const variantes = [limpo];
+    if (incluirCaixaDoIp) {
+      variantes.push(limpo.toLowerCase(), limpo.toUpperCase());
+    }
     // Em erro não-JSON (ex.: corpo truncado/WAF), caracteres especiais do UA
     // podem voltar com escape JSON (`\"` ou `\\`).
     const escapadoJson = JSON.stringify(limpo).slice(1, -1);
     if (escapadoJson && escapadoJson !== limpo) variantes.push(escapadoJson);
     for (const valor of variantes) {
-      const chave = ignorarCaixa ? `ci:${valor.toLowerCase()}` : `cs:${valor}`;
-      if (!vistos.has(chave)) vistos.set(chave, { valor, ignorarCaixa });
+      if (valor) vistos.add(valor);
     }
   }
   // Maiores primeiro para evitar substituição parcial quando um valor contém outro.
-  return [...vistos.values()].sort((a, b) => b.valor.length - a.valor.length);
+  return [...vistos].sort((a, b) => b.length - a.length);
 }
 
-/** Troca toda ocorrência dos identificadores enviados por `[redigido]`. */
-function redigirDiagnostico(texto: string, alvos: readonly AlvoDeRedacao[]): string {
+/** Troca literalmente toda ocorrência dos identificadores enviados por `[redigido]`. */
+function redigirDiagnostico(texto: string, alvos: readonly string[]): string {
   let saida = texto;
-  for (const { valor, ignorarCaixa } of alvos) {
+  for (const valor of alvos) {
     if (!valor) continue;
-    if (ignorarCaixa) {
-      saida = saida.replace(new RegExp(escaparRegex(valor), "gi"), "[redigido]");
-    } else {
-      saida = saida.replaceAll(valor, "[redigido]");
-    }
+    saida = saida.replaceAll(valor, "[redigido]");
   }
   return saida;
 }
