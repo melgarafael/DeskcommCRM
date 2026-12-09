@@ -336,15 +336,24 @@ describe("a conta de destino é conferida contra a autorização de ENVIO (#5359
       },
     ]);
     expect(mocks.audit).toHaveBeenCalledTimes(1);
-    expect(mocks.audit.mock.calls[0][0].metadata.destinos_nao_confirmados).toEqual([
-      { customer_id: "1112223333", login_customer_id: null },
-      { customer_id: "4445556666", login_customer_id: "8888888888" },
-    ]);
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          destinos_nao_confirmados: [
+            { customer_id: "1112223333", login_customer_id: null },
+            { customer_id: "4445556666", login_customer_id: "8888888888" },
+          ],
+        }),
+      }),
+    );
   });
 
   it("sem destino não confirmado, o audit não ganha o campo", async () => {
     await salvarRegrasDeConversaoGoogle([{ ...regra, google_customer_id: "1234567890" }]);
-    expect(mocks.audit.mock.calls[0][0].metadata).not.toHaveProperty("destinos_nao_confirmados");
+    // Metadata exato: a regra global que saiu da lista conta como desligada.
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { ligadas: 1, desligadas: 1 } }),
+    );
   });
 
   it("regra pausada não avisa", async () => {
