@@ -65,7 +65,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // Com `page`, a página pedida e o total (o rodapé da tela). Sem `page`, o
   // contrato antigo — os 200 mais recentes — que token e MCP já consomem.
   const pagina = lerPaginaNumerada(url.searchParams);
-  if (pagina && !pagina.success) return fail("validation_failed", "Paginação inválida.", 422, { requestId });
+  if (pagina && !pagina.success)
+    return fail("validation_failed", "Paginação inválida.", 422, { requestId });
   const modoPagina = pagina?.success === true;
   const paginaPedida = modoPagina ? pagina.data.page : 1;
   const porPagina = modoPagina ? pagina.data.per_page : 20;
@@ -91,6 +92,27 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (leadId) q = q.eq("lead_id", leadId);
 
   const { data, error, count } = await q;
+  if (modoPagina && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("honorarios_contratos")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", authz.organizationId);
+    if (leadId) contagem = contagem.eq("lead_id", leadId);
+    const { count: total, error: erroContagem } = await contagem;
+    if (erroContagem || total === null)
+      return fail("internal_error", erroContagem?.message ?? "Erro ao contar contratos.", 500, {
+        requestId,
+      });
+    return ok([], {
+      requestId,
+      meta: {
+        total,
+        page: paginaPedida,
+        per_page: porPagina,
+        total_pages: Math.max(1, Math.ceil(total / porPagina)),
+      },
+    });
+  }
   if (error) {
     if (moduloNaoInstalado(error)) {
       return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });

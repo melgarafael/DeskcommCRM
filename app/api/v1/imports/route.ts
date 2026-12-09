@@ -99,6 +99,20 @@ export async function GET(req: NextRequest): Promise<Response> {
       consulta = consulta.order("created_at", { ascending: false }).limit(50);
     }
     const { data, error, count } = await consulta;
+    if (pagina && error?.code === "PGRST103") {
+      const { count: total, error: falha } = await supabase
+        .from("import_batches")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", authz.organizationId);
+      if (falha || total === null)
+        return fail("internal_error", falha?.message ?? "Falha ao contar importações.", 500, {
+          requestId,
+        });
+      return ok([], {
+        requestId,
+        meta: { total, page: pagina.page, page_size: pagina.limit, has_more: false },
+      });
+    }
     if (error) return fail("internal_error", error.message, 500, { requestId });
     return ok(data ?? [], {
       requestId,
@@ -217,7 +231,9 @@ export async function POST(req: NextRequest): Promise<Response> {
         .in("role", ["agent", "manager", "admin"])
         .maybeSingle();
       if (membroErr) {
-        return fail("internal_error", "Não foi possível conferir o dono escolhido.", 500, { requestId });
+        return fail("internal_error", "Não foi possível conferir o dono escolhido.", 500, {
+          requestId,
+        });
       }
       if (!membro) {
         return fail(
@@ -302,7 +318,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       resourceType: "import_batches",
       resourceId: batch.id,
       requestId,
-      metadata: { ...summary, ...(carteira ? { carteira_dono: donoId, carteira } : {}) } as unknown as Record<string, unknown>,
+      metadata: {
+        ...summary,
+        ...(carteira ? { carteira_dono: donoId, carteira } : {}),
+      } as unknown as Record<string, unknown>,
     });
 
     return ok(

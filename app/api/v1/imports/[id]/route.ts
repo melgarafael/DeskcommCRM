@@ -74,6 +74,23 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
     if (statusFilter) rowsQ = rowsQ.eq("status", statusFilter);
 
     const { data: rows, error: erroRows, count } = await rowsQ;
+    if (pagina && erroRows?.code === "PGRST103") {
+      let contagem = supabase
+        .from("import_rows")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", authz.organizationId)
+        .eq("batch_id", id);
+      if (statusFilter) contagem = contagem.eq("status", statusFilter);
+      const { count: total, error: falha } = await contagem;
+      if (falha || total === null)
+        return fail("internal_error", falha?.message ?? "Falha ao contar linhas.", 500, {
+          requestId,
+        });
+      return ok(
+        { batch, rows: [] },
+        { requestId, meta: { total, page: pagina.page, page_size: pagina.limit } },
+      );
+    }
     if (erroRows) return fail("internal_error", erroRows.message, 500, { requestId });
     return ok(
       { batch, rows: rows ?? [] },
