@@ -91,6 +91,9 @@ const DIVIDA_LGPD_CONHECIDA: Record<string, string> = {
     "(`fn_lgpd_limpar_identidade_do_clique`, desenho da 0391) anula IP e navegador e tira `fbc` e `fbp` do " +
     "`query_raw` de TODOS os cliques do contato na virada de is_anonymized, e o gatilho " +
     "`trg_contacts_excluido_limpa_identidade_do_clique` faz o mesmo antes de a ficha ser excluída. " +
+    "O clique que só é ligado ao contato DEPOIS da virada (casamento tardio ou reserva por horário) escapa " +
+    "dos dois gatilhos e sai na próxima rodada do cron `data-retention`, pelo ramo do contato anonimizado de " +
+    "`fn_expurgar_identidade_do_clique_vencida`, que redige sem olhar a idade. " +
     "`tests/invariants/identidade-do-clique-expurgo-e-anonimizacao.test.ts` prova o efeito pela virada real, " +
     "pela cascata real e pelo botão da ficha, não pelo símbolo. A entrada existe só porque ESTE instrumento lê " +
     "UMA função e não enxerga gatilho — a mesma razão de lead_notes e crm_tasks. Sai no mesmo dia que elas: " +
