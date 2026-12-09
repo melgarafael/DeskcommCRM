@@ -269,12 +269,13 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
   }
 
   if (cadencia.configuracao.paradas.ganhoOuPerdido) {
-    const { data: lead } = await admin
+    const { data: lead, error: leadError } = await admin
       .from("crm_leads")
       .select("status")
       .eq("id", inscricao.lead_id)
       .eq("organization_id", inscricao.organization_id)
       .maybeSingle();
+    if (leadError) throw new Error("cadencia_processing_failed");
     if (lead && (lead as { status: string }).status !== "open") {
       await pararInscricao(admin, inscricao, "ganho_ou_perdido");
       return { desfecho: "parada" as const };
@@ -316,12 +317,13 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
       return { desfecho: "adiada" as const };
     }
 
-    const { data: contatoRow } = await admin
+    const { data: contatoRow, error: contactError } = await admin
       .from("contacts")
       .select("email, name, display_name, is_anonymized, is_blocked, is_personal, consent")
       .eq("id", inscricao.contact_id)
       .eq("organization_id", inscricao.organization_id)
       .maybeSingle();
+    if (contactError) throw new Error("cadencia_processing_failed");
     const contato = contatoRow as
       | { email: string | null; name: string | null; display_name: string | null; is_anonymized: boolean; is_blocked: boolean; is_personal: boolean; consent: unknown }
       | null;

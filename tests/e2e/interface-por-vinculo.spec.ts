@@ -175,8 +175,8 @@ test("interface por membro atualiza ao vivo, preserva formulário e convite apli
     });
     await page.goto("/app/team");
     await customize(page, emails[3]!, "Produtos");
+    // Convite já aceito por quem está logado não pede aceite de novo: o link vai direto ao app.
     await guest.goto(link);
-    await guest.getByRole("button", { name: /aceitar/i }).click();
     await guest.waitForURL("**/app/products");
     // A coluna também descreve a seleção para quem só pode consultar a equipe.
     await customize(page, emails[2]!, "Produtos");

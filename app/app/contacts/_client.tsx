@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useT } from "@/hooks/i18n/useT";
-import { Plus, DownloadSimple, MagnifyingGlass, UploadSimple, UsersThree, ArrowsClockwise } from "@/lib/ui/icons";
+import { Plus, DownloadSimple, MagnifyingGlass, UploadSimple, UsersThree, ArrowsClockwise, Tag } from "@/lib/ui/icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -27,6 +27,7 @@ import { BarraDeContatosEmLote } from "@/components/contacts/BarraDeContatosEmLo
 import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
 import { NewContactDialog } from "@/components/contacts/NewContactDialog";
 import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
+import { ImportWhatsAppLabelsDialog } from "@/components/contacts/ImportWhatsAppLabelsDialog";
 import { SyncPhoneContactsDialog } from "@/components/contacts/SyncPhoneContactsDialog";
 import { TAG_DE_CLIENTE } from "@/lib/contacts/cliente";
 import { queryDaExportacao, type FormatoDeExport } from "@/lib/contacts/exportar";
@@ -80,6 +81,7 @@ export function ContactsListClient() {
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [importEtiquetasOpen, setImportEtiquetasOpen] = useState(false);
   const [duplicadosOpen, setDuplicadosOpen] = useState(false);
 
   useEffect(() => {
@@ -280,6 +282,14 @@ export function ContactsListClient() {
             <ArrowsClockwise size={16} weight="bold" aria-hidden />
             <span>{t("Sincronizar agenda")}</span>
           </Button>
+          {/* #5296 (saída 3): a etiqueta que a pessoa já organizou no
+              aplicativo WhatsApp Business entra pelo mesmo lugar que as outras
+              portas de "trazer base de fora". O diálogo só aparece com canal
+              que declara a capability — a tela não pergunta provider. */}
+          <Button variant="outline" onClick={() => setImportEtiquetasOpen(true)}>
+            <Tag size={16} weight="bold" aria-hidden />
+            <span>{t("Importar etiquetas do WhatsApp")}</span>
+          </Button>
           {/*
             A porta de VOLTA do mesmo dado: importar sem exportar deixava o CRM
             como saída única (SSH + psql), e o celular nem importa CSV — importa
@@ -330,7 +340,7 @@ export function ContactsListClient() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+            <Button variant="outline" size="sm" ativo={tags.length > 0} disabled={tagOptions.length === 0}>
               {tags[0] ? <PontoDaEtiqueta tag={tags[0]} className="mr-2" /> : null}
               {/* Resumo, e não a lista inteira: o gatilho tem a largura do filtro de
                   origem ao lado. Uma etiqueta mostra o nome; duas mostram a
@@ -400,7 +410,7 @@ export function ContactsListClient() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" ativo={!!source}>
               {t(SOURCE_OPTIONS.find((s) => s.value === source)?.label ?? "Origem")}
             </Button>
           </DropdownMenuTrigger>
@@ -417,7 +427,7 @@ export function ContactsListClient() {
             desmarcar em lote mental (abre a ficha e desmarca um a um). O
             `data-testid` é contrato do e2e da spec. */}
         <Button
-          variant={soPessoais ? "default" : "outline"}
+          variant="outline"
           size="sm"
           data-testid="filtro-pessoais"
           aria-pressed={soPessoais}
@@ -557,6 +567,7 @@ export function ContactsListClient() {
       <NewContactDialog open={createOpen} onOpenChange={setCreateOpen} />
       <ImportContactsDialog open={importOpen} onOpenChange={setImportOpen} />
       <SyncPhoneContactsDialog open={syncOpen} onOpenChange={setSyncOpen} />
+      <ImportWhatsAppLabelsDialog open={importEtiquetasOpen} onOpenChange={setImportEtiquetasOpen} />
       <MergeDialog open={duplicadosOpen} onOpenChange={setDuplicadosOpen} />
     </div>
   );

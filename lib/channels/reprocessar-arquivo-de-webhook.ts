@@ -224,7 +224,11 @@ async function executarReplay(admin: Admin, now: Date, requestId: string): Promi
           avisar: true,
         });
       } else {
-        await admin.from("webhook_events_log").update({ attempts: tentativas }).eq("id", linha.id);
+        await admin
+          .from("webhook_events_log")
+          .update({ attempts: tentativas })
+          .eq("id", linha.id)
+          .eq("organization_id", linha.organization_id);
         r.ainda_falhando += 1;
       }
       continue;
