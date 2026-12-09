@@ -94,18 +94,22 @@ export default async function ConversasEVendasPage({ searchParams }: {
   const deAnterior = dataIso(inicio - diasNoPeriodo * diaMs);
   const ateAnterior = dataIso(inicio - diaMs);
   const moeda = org.currency?.trim().toUpperCase() || MOEDA_PADRAO;
-  let resposta: Awaited<ReturnType<typeof consultarConversasEVendas>> | null = null;
-  let conversasAnteriores = 0;
-  try {
-    const [dados, anterior] = await Promise.all([
-      consultarConversasEVendas(org.orgId, janelaDoRelatorio(de, ate, fuso), origem, moeda),
-      consultarConversasAnteriores(org.orgId, janelaDoRelatorio(deAnterior, ateAnterior, fuso)),
-    ]);
-    resposta = dados;
-    conversasAnteriores = anterior.reduce((total, linha) =>
-      origem === "todas" || linha.origem === origem ? total + linha.conversas : total, 0);
-  } catch (erro) {
+  const [atual, anterior] = await Promise.allSettled([
+    consultarConversasEVendas(org.orgId, janelaDoRelatorio(de, ate, fuso), origem, moeda),
+    consultarConversasAnteriores(org.orgId, janelaDoRelatorio(deAnterior, ateAnterior, fuso)),
+  ]);
+  const resposta = atual.status === "fulfilled" ? atual.value : null;
+  if (atual.status === "rejected") {
+    const erro = atual.reason;
     logger.error("painel_conversas_e_vendas.consulta_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
+  }
+  const conversasAnteriores = anterior.status === "fulfilled"
+    ? anterior.value.reduce((total, linha) =>
+      origem === "todas" || linha.origem === origem ? total + linha.conversas : total, 0)
+    : null;
+  if (anterior.status === "rejected") {
+    const erro = anterior.reason;
+    logger.warn("painel_conversas_e_vendas.comparacao_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
   }
 
   const dias = [];
@@ -155,7 +159,8 @@ export default async function ConversasEVendasPage({ searchParams }: {
             <h2 className="font-semibold">{t("Visão geral das conversas")}</h2>
             <p className="mt-3 text-4xl font-semibold tabular-nums">{numero.format(conversas)}</p>
             <p className="text-sm text-muted-foreground">{t("Conversas novas")}</p>
-            {conversasAnteriores > 0 && <p className="mt-1 text-xs text-muted-foreground">{percentual.format(conversas / conversasAnteriores - 1)} {t("em relação ao período anterior")}</p>}
+            {conversasAnteriores !== null && conversasAnteriores > 0 && <p className="mt-1 text-xs text-muted-foreground">{percentual.format(conversas / conversasAnteriores - 1)} {t("em relação ao período anterior")}</p>}
+            {conversasAnteriores === null && <p className="mt-1 text-xs text-muted-foreground">{t("Comparação com o período anterior indisponível.")}</p>}
             <div className="mt-6 flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden="true">
               <div className="bg-emerald-600" style={{ width: conversas ? `${rastreadas / conversas * 100}%` : 0 }} />
               {conversas > 0 && <div className="flex-1 bg-amber-500" />}
