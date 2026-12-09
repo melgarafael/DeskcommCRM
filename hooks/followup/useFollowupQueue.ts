@@ -62,7 +62,7 @@ export interface FollowupQueueMeta {
   page_size: number;
   total_pages: number;
   has_more: boolean;
-  /** A ordem por status/fluxo leu até o teto por fonte e não cobriu a fila inteira. */
+  /** Ordem por status/fluxo com a fila acima do teto de leitura: cobre o recorte, não a fila inteira. */
   ordem_parcial?: boolean;
 }
 

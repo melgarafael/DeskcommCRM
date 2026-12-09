@@ -27,7 +27,9 @@
  *   asc|desc): devolve `meta.total`, `page`, `page_size`, `total_pages` — a
  *   tela pagina numerada em vez de acumular "Carregar mais". As regras de
  *   ordem e corte moram em `lib/followup/fila-paginada.ts`. Sem `page`, o modo
- *   cursor acima segue intacto para quem já integra.
+ *   cursor acima segue intacto para quem já integra. Por status/fluxo a ordem
+ *   precisa da fila inteira em memória: acima de `TETO_DE_CHAVES_POR_FONTE`
+ *   por fonte, a resposta vem com `meta.ordem_parcial` e a tela avisa.
  */
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -43,7 +45,6 @@ import {
   ORDENS_DA_FILA,
   STATUS_DE_ENROLLMENT_EM_ANDAMENTO,
   STATUS_EM_ANDAMENTO,
-  TETO_DE_CHAVES_POR_FONTE,
   cortarPagina,
   janelaPorFonte,
   type ChaveDaFila,
@@ -75,7 +76,9 @@ function encodeCursor(p: CursorPayload): string {
 }
 function decodeCursor(raw: string): CursorPayload | null {
   try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Partial<CursorPayload>;
+    const parsed = JSON.parse(
+      Buffer.from(raw, "base64url").toString("utf8"),
+    ) as Partial<CursorPayload>;
     if (typeof parsed.id !== "string") return null;
     if (parsed.next_fire_at !== null && typeof parsed.next_fire_at !== "string") return null;
     return { next_fire_at: parsed.next_fire_at ?? null, id: parsed.id };
@@ -169,8 +172,12 @@ export function enrollmentToQueueRow(e: {
 }
 
 /** Chave de ordenação/seek: null (infinito) sempre vem por último. */
-function sortCompare(a: { next_fire_at: string | null; id: string }, b: { next_fire_at: string | null; id: string }): number {
-  if (a.next_fire_at === null && b.next_fire_at === null) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+function sortCompare(
+  a: { next_fire_at: string | null; id: string },
+  b: { next_fire_at: string | null; id: string },
+): number {
+  if (a.next_fire_at === null && b.next_fire_at === null)
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   if (a.next_fire_at === null) return 1;
   if (b.next_fire_at === null) return -1;
   const ta = Date.parse(a.next_fire_at);
@@ -218,7 +225,8 @@ const SELECT_ENROLLMENT_TOKEN =
   "id, pointer_id, contact_id, status, current_node_id, next_eval_at, outcome, updated_at, agent_id";
 const SELECT_PROMESSA_SESSAO =
   "id, contact_id, next_run_at, enabled, cancelled_at, last_error, payload, contacts:contact_id(id, name, display_name, phone_number)";
-const SELECT_PROMESSA_TOKEN = "id, contact_id, next_run_at, enabled, cancelled_at, last_error, payload";
+const SELECT_PROMESSA_TOKEN =
+  "id, contact_id, next_run_at, enabled, cancelled_at, last_error, payload";
 
 /**
  * Linhas cruas → `QueueRow`. Token: a service role ignora RLS e o embed do
@@ -232,16 +240,25 @@ async function hidratar(
   organizationId: string,
   enrollBrutos: EnrollmentBruto[],
   promiseBrutas: PromiseBruta[],
-): Promise<{ ok: true; enrollRows: QueueRow[]; promiseRows: QueueRow[] } | { ok: false; message: string }> {
+): Promise<
+  { ok: true; enrollRows: QueueRow[]; promiseRows: QueueRow[] } | { ok: false; message: string }
+> {
   const contatosPorId = new Map<string, ContactRow>();
   const fluxosPorId = new Map<string, { name: string }>();
   const agentesPorId = new Map<string, { name: string }>();
   if (via === "token") {
     const idsDeContato = [
-      ...new Set([...enrollBrutos.map((e) => e.contact_id), ...promiseBrutas.map((j) => j.contact_id)]),
+      ...new Set([
+        ...enrollBrutos.map((e) => e.contact_id),
+        ...promiseBrutas.map((j) => j.contact_id),
+      ]),
     ];
-    const idsDeFluxo = [...new Set(enrollBrutos.map((e) => e.pointer_id).filter((v): v is string => v !== null))];
-    const idsDeAgente = [...new Set(enrollBrutos.map((e) => e.agent_id).filter((v): v is string => v !== null))];
+    const idsDeFluxo = [
+      ...new Set(enrollBrutos.map((e) => e.pointer_id).filter((v): v is string => v !== null)),
+    ];
+    const idsDeAgente = [
+      ...new Set(enrollBrutos.map((e) => e.agent_id).filter((v): v is string => v !== null)),
+    ];
 
     if (idsDeContato.length > 0) {
       const { data, error } = await supabase
@@ -284,7 +301,8 @@ async function hidratar(
       next_eval_at: e.next_eval_at,
       status: e.status,
       outcome: e.outcome,
-      contacts: via === "session" ? (e.contacts ?? null) : (contatosPorId.get(e.contact_id) ?? null),
+      contacts:
+        via === "session" ? (e.contacts ?? null) : (contatosPorId.get(e.contact_id) ?? null),
       followup_flow_pointers:
         via === "session"
           ? (e.followup_flow_pointers ?? null)
@@ -301,7 +319,8 @@ async function hidratar(
   );
 
   const promiseRows: QueueRow[] = promiseBrutas.map((j) => {
-    const contact = via === "session" ? embedded(j.contacts ?? null) : (contatosPorId.get(j.contact_id) ?? null);
+    const contact =
+      via === "session" ? embedded(j.contacts ?? null) : (contatosPorId.get(j.contact_id) ?? null);
     const payload = (j.payload ?? {}) as { reason?: string; promise?: string };
     return {
       source: "promise",
@@ -331,7 +350,11 @@ async function hidratar(
 const FATIA_DO_POSTGREST = 1000;
 
 async function lerChavesEmFatias<T>(
-  montar: (de: number, ate: number, contar: boolean) => PromiseLike<{
+  montar: (
+    de: number,
+    ate: number,
+    contar: boolean,
+  ) => PromiseLike<{
     data: unknown[] | null;
     error: { message: string } | null;
     count?: number | null;
@@ -388,7 +411,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("invalid_request", t("cursor inválido."), 400, { requestId });
   }
   const limitParam = Number(sp.get("limit") ?? "20");
-  const limit = Number.isFinite(limitParam) ? Math.min(100, Math.max(1, Math.trunc(limitParam))) : 20;
+  const limit = Number.isFinite(limitParam)
+    ? Math.min(100, Math.max(1, Math.trunc(limitParam)))
+    : 20;
 
   // Modo página (`page`): total, páginas numeradas e ordenação global. Sem
   // `page`, o modo cursor de sempre — quem integra por ele não muda nada.
@@ -462,7 +487,14 @@ export async function GET(req: NextRequest): Promise<Response> {
         requestId,
         meta:
           pagina !== null
-            ? { cursor: null, has_more: false, total: 0, page: 1, page_size: tamanho, total_pages: 1 }
+            ? {
+                cursor: null,
+                has_more: false,
+                total: 0,
+                page: 1,
+                page_size: tamanho,
+                total_pages: 1,
+              }
             : { cursor: null, has_more: false },
       });
     }
@@ -548,7 +580,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const hasMore = merged.length > limit;
   const page = merged.slice(0, limit);
   const last = page[page.length - 1];
-  const nextCursor = hasMore && last ? encodeCursor({ next_fire_at: last.next_fire_at, id: last.id }) : null;
+  const nextCursor =
+    hasMore && last ? encodeCursor({ next_fire_at: last.next_fire_at, id: last.id }) : null;
 
   return ok<QueueRow[]>(page, { requestId, meta: { cursor: nextCursor, has_more: hasMore } });
 }
@@ -572,11 +605,16 @@ async function paginaDaFila(p: {
   const { supabase, organizationId, filtros, ordem, direcao, tamanho, requestId } = p;
   const janela = janelaPorFonte(ordem, p.pagina, tamanho);
   // Pela data, o banco entrega já na direção pedida; nas outras ordens, a leitura
-  // vai pela data ascendente para que, se o teto cortar, fique o mais próximo.
+  // vai pela data ascendente antes de ordenar todas as chaves em memória.
   const ascendente = ordem === "next_fire_at" ? direcao === "asc" : true;
 
-  const [enrollRes, promiseRes, fluxosRes] = await Promise.all([
-    lerChavesEmFatias<{ id: string; status: string; next_eval_at: string | null; pointer_id: string | null }>(
+  const [enrollRes, promiseRes] = await Promise.all([
+    lerChavesEmFatias<{
+      id: string;
+      status: string;
+      next_eval_at: string | null;
+      pointer_id: string | null;
+    }>(
       (de, ate, contar) =>
         filtrarEnrollments(
           supabase
@@ -603,7 +641,10 @@ async function paginaDaFila(p: {
             filtrarPromessas(
               supabase
                 .from("cron_jobs")
-                .select("id, next_run_at, enabled, cancelled_at, last_error", contar ? { count: "exact" } : undefined)
+                .select(
+                  "id, next_run_at, enabled, cancelled_at, last_error",
+                  contar ? { count: "exact" } : undefined,
+                )
                 .eq("organization_id", organizationId)
                 .eq("kind", "at")
                 .eq("job_kind", "followup_turn")
@@ -614,15 +655,27 @@ async function paginaDaFila(p: {
             ),
           janela,
         ),
-    ordem === "flow"
-      ? supabase.from("followup_flow_pointers").select("id, name").eq("organization_id", organizationId)
-      : Promise.resolve({ data: [] as Array<{ id: string; name: string }>, error: null }),
   ]);
   if (!enrollRes.ok) return fail("internal_error", enrollRes.message, 500, { requestId });
   if (!promiseRes.ok) return fail("internal_error", promiseRes.message, 500, { requestId });
-  if (fluxosRes.error) return fail("internal_error", fluxosRes.error.message, 500, { requestId });
-
-  const nomeDoFluxo = new Map(((fluxosRes.data ?? []) as Array<{ id: string; name: string }>).map((f) => [f.id, f.name]));
+  const nomeDoFluxo = new Map<string, string>();
+  if (ordem === "flow") {
+    const ids = [
+      ...new Set(
+        enrollRes.linhas.map((e) => e.pointer_id).filter((id): id is string => id !== null),
+      ),
+    ];
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await supabase
+        .from("followup_flow_pointers")
+        .select("id, name")
+        .eq("organization_id", organizationId)
+        .in("id", ids.slice(i, i + 100));
+      if (error) return fail("internal_error", error.message, 500, { requestId });
+      for (const f of (data ?? []) as Array<{ id: string; name: string }>)
+        nomeDoFluxo.set(f.id, f.name);
+    }
+  }
   const chavesDeEnrollment: ChaveDaFila[] = enrollRes.linhas.map((e) => ({
     source: "enrollment",
     id: e.id,
@@ -647,14 +700,6 @@ async function paginaDaFila(p: {
     p.pagina,
     tamanho,
   );
-  // Página pedida além do fim (linhas canceladas encolheram a contagem): o corte
-  // devolve a última, e a janela lida — maior que ela — já a contém.
-  // Parcial quando o teto cortou alguma fonte antes do que a página precisava.
-  const ordemParcial =
-    janela === TETO_DE_CHAVES_POR_FONTE &&
-    (enrollRes.total > TETO_DE_CHAVES_POR_FONTE || promiseRes.total > TETO_DE_CHAVES_POR_FONTE) &&
-    (ordem !== "next_fire_at" || p.pagina * tamanho > TETO_DE_CHAVES_POR_FONTE);
-
   const idsDeEnrollment = corte.chaves.filter((c) => c.source === "enrollment").map((c) => c.id);
   const idsDePromessa = corte.chaves.filter((c) => c.source === "promise").map((c) => c.id);
   const [enrollFull, promiseFull] = await Promise.all([
@@ -674,7 +719,8 @@ async function paginaDaFila(p: {
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (enrollFull.error) return fail("internal_error", enrollFull.error.message, 500, { requestId });
-  if (promiseFull.error) return fail("internal_error", promiseFull.error.message, 500, { requestId });
+  if (promiseFull.error)
+    return fail("internal_error", promiseFull.error.message, 500, { requestId });
 
   const hidratado = await hidratar(
     supabase,
@@ -687,7 +733,9 @@ async function paginaDaFila(p: {
 
   // A ordem é a do corte; a hidratação volta na ordem do banco.
   const porChave = new Map(
-    [...hidratado.enrollRows, ...hidratado.promiseRows].map((r) => [`${r.source}:${r.id}`, r] as const),
+    [...hidratado.enrollRows, ...hidratado.promiseRows].map(
+      (r) => [`${r.source}:${r.id}`, r] as const,
+    ),
   );
   const linhas = corte.chaves
     .map((c) => porChave.get(`${c.source}:${c.id}`))
@@ -702,7 +750,11 @@ async function paginaDaFila(p: {
       page: corte.pagina,
       page_size: tamanho,
       total_pages: corte.total_de_paginas,
-      ...(ordemParcial ? { ordem_parcial: true } : {}),
+      // Alguma fonte passou do teto de leitura: a ordem cobre o recorte lido,
+      // não a fila inteira. O total continua sendo a contagem exata do banco.
+      ...(enrollRes.total > enrollRes.linhas.length || promiseRes.total > promiseRes.linhas.length
+        ? { ordem_parcial: true }
+        : {}),
     },
   });
 }

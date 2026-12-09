@@ -26,18 +26,6 @@ export type DirecaoDaOrdem = "asc" | "desc";
 export const STATUS_EM_ANDAMENTO = "live" as const;
 export const STATUS_DE_ENROLLMENT_EM_ANDAMENTO = STATUS_CANCELAVEIS;
 
-/** Tamanhos de página que a rota aceita no modo página. */
-export const TAMANHOS_DE_PAGINA = [20, 50, 100] as const;
-
-/**
- * Teto de chaves lidas por fonte quando a ordem não é o próximo disparo. Pela
- * data o banco já entrega na ordem e a rota lê só até o fim da página pedida;
- * por status ou por fluxo a ordem é a da tela (não a alfabética do valor
- * gravado), então as chaves vêm para a memória. Passou do teto, a rota avisa
- * (`ordem_parcial`) em vez de fingir que ordenou tudo.
- */
-export const TETO_DE_CHAVES_POR_FONTE = 5000;
-
 /**
  * A ordem em que os status aparecem quando se ordena por status: primeiro o que
  * está andando, depois o que parou, depois o que terminou. Enrollment e promessa
@@ -84,7 +72,13 @@ function porDisparo(a: ChaveDaFila, b: ChaveDaFila, dir: DirecaoDaOrdem): number
   if (a.next_fire_at === null) return 1;
   if (b.next_fire_at === null) return -1;
   const d = Date.parse(a.next_fire_at) - Date.parse(b.next_fire_at);
-  return dir === "asc" ? d : -d;
+  // Postgres preserves microseconds while Date.parse truncates to milliseconds.
+  // Compare the remaining fractional digits before falling back to the id.
+  const fracao = (valor: string) => (valor.match(/\.(\d+)/)?.[1] ?? "").padEnd(9, "0").slice(3, 9);
+  const restoA = fracao(a.next_fire_at);
+  const restoB = fracao(b.next_fire_at);
+  const resultado = d || (restoA < restoB ? -1 : restoA > restoB ? 1 : 0);
+  return dir === "asc" ? resultado : -resultado;
 }
 
 const colacao = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
@@ -121,15 +115,27 @@ export function compararNaFila(ordem: OrdemDaFila, dir: DirecaoDaOrdem) {
 }
 
 /**
+ * Teto de chaves lidas por fonte quando a ordem NÃO é a do banco.
+ *
+ * Ordenar por status/fluxo exige a fila inteira em memória: sem teto, uma fila
+ * de 50 mil enrollments custaria ~50 fatias de PostgREST MAIS ~500 requests de
+ * nome de fluxo, em série, por clique de página — timeout de proxy numa VPS
+ * pequena, não lentidão. Acima do teto a rota devolve a ordem do recorte lido
+ * (o que dispara mais cedo) e avisa em `meta.ordem_parcial`. O tamanho da fila
+ * (`meta.total`) continua sendo a contagem exata do banco.
+ */
+export const TETO_DE_CHAVES_POR_FONTE = 20_000;
+
+/**
  * Quantas chaves cada fonte precisa entregar para a página `pagina` sair certa.
  *
  * Pela data, o banco já ordena: a página N da união está garantidamente dentro
  * das primeiras `N × tamanho` linhas de cada fonte (o mesmo argumento do
- * "k-way merge" do modo cursor). Pelas outras ordens, não há atalho: lê-se até o
- * teto.
+ * "k-way merge" do modo cursor). Pelas outras ordens não há atalho: lê-se tudo,
+ * até o teto acima — abaixo dele a ordem continua sendo a da fila inteira.
  */
 export function janelaPorFonte(ordem: OrdemDaFila, pagina: number, tamanho: number): number {
-  if (ordem === "next_fire_at") return Math.min(pagina * tamanho, TETO_DE_CHAVES_POR_FONTE);
+  if (ordem === "next_fire_at") return pagina * tamanho;
   return TETO_DE_CHAVES_POR_FONTE;
 }
 
@@ -159,11 +165,16 @@ export function cortarPagina(
   const totalDePaginas = Math.max(1, Math.ceil(total / tamanho));
   const pagina = Math.min(Math.max(1, paginaPedida), totalDePaginas);
   const todas = fontes.flatMap((f) => f.chaves).sort(compararNaFila(ordem, dir));
-  const inicio = (pagina - 1) * tamanho;
+  // Com a ordem parcial (fila acima do teto de leitura), a página pedida pode
+  // passar do que foi lido: devolve a última página que existe no recorte, não
+  // uma página vazia no meio de uma fila que sabidamente tem linha.
+  const ultimaLegivel = Math.max(1, Math.ceil(todas.length / tamanho));
+  const paginaServida = Math.min(pagina, ultimaLegivel);
+  const inicio = (paginaServida - 1) * tamanho;
   return {
     chaves: todas.slice(inicio, inicio + tamanho),
     total,
     total_de_paginas: totalDePaginas,
-    pagina,
+    pagina: paginaServida,
   };
 }

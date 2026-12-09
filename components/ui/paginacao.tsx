@@ -1,25 +1,19 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useT } from "@/hooks/i18n/useT";
 import { CaretDoubleLeft, CaretDoubleRight, CaretLeft, CaretRight } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
-/**
- * Os números que cabem no rodapé: sempre a primeira e a última, a atual e as
- * vizinhas; o resto vira reticências. Com 7 páginas ou menos, todas.
- */
-export function paginasVisiveis(atual: number, total: number): Array<number | "…"> {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const meio = [atual - 1, atual, atual + 1].filter((n) => n > 1 && n < total);
-  const saida: Array<number | "…"> = [1];
-  if (meio[0]! > 2) saida.push("…");
-  saida.push(...meio);
-  if (meio[meio.length - 1]! < total - 1) saida.push("…");
-  saida.push(total);
-  return saida;
-}
+export { paginasVisiveis } from "@/lib/paginacao/paginas-visiveis";
+import { paginasVisiveis } from "@/lib/paginacao/paginas-visiveis";
 
 interface Props {
   pagina: number;
@@ -32,6 +26,11 @@ interface Props {
   tamanhos?: readonly number[];
   /** Enquanto a próxima página chega: os botões não aceitam outro clique. */
   carregando?: boolean;
+  /**
+   * Coluna estreita (ex.: a lista lateral de comandas): o layout do celular em
+   * qualquer largura — anterior/próxima e "2 / 18", sem os números.
+   */
+  compacto?: boolean;
   className?: string;
 }
 
@@ -49,8 +48,11 @@ export function Paginacao({
   onTamanho,
   tamanhos = [20, 50, 100],
   carregando = false,
+  compacto = false,
   className,
 }: Props) {
+  // Some no celular; com `compacto`, some sempre.
+  const soLargo = compacto ? "hidden" : "max-sm:hidden";
   const t = useT();
   const inicio = total === 0 ? 0 : (pagina - 1) * tamanho + 1;
   const fim = Math.min(pagina * tamanho, total);
@@ -90,7 +92,7 @@ export function Paginacao({
         <Button
           variant="ghost"
           size="sm"
-          className="max-sm:hidden"
+          className={soLargo}
           onClick={() => onPagina(1)}
           disabled={naPrimeira || carregando}
           aria-label={t("Primeira página")}
@@ -107,12 +109,12 @@ export function Paginacao({
           <CaretLeft size={14} aria-hidden />
         </Button>
 
-        <span className="px-2 text-text-muted sm:hidden">
+        <span className={cn("px-2 text-text-muted", !compacto && "sm:hidden")}>
           {pagina} / {totalDePaginas}
         </span>
         {paginasVisiveis(pagina, totalDePaginas).map((n, i) =>
           n === "…" ? (
-            <span key={`r${i}`} className="px-1 text-text-muted max-sm:hidden" aria-hidden>
+            <span key={`r${i}`} className={cn("px-1 text-text-muted", soLargo)} aria-hidden>
               …
             </span>
           ) : (
@@ -120,7 +122,7 @@ export function Paginacao({
               key={n}
               variant={n === pagina ? "outline" : "ghost"}
               size="sm"
-              className="min-w-8 px-2 max-sm:hidden"
+              className={cn("min-w-8 px-2", soLargo)}
               onClick={() => onPagina(n)}
               disabled={carregando && n !== pagina}
               aria-label={`${t("Página")} ${n}`}
@@ -143,7 +145,7 @@ export function Paginacao({
         <Button
           variant="ghost"
           size="sm"
-          className="max-sm:hidden"
+          className={soLargo}
           onClick={() => onPagina(totalDePaginas)}
           disabled={naUltima || carregando}
           aria-label={t("Última página")}

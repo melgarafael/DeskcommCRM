@@ -24,11 +24,21 @@ describe("compararNaFila — próximo disparo", () => {
   ];
 
   it("ascendente: mais cedo primeiro, empate pelo id, sem data no fim", () => {
-    expect(ids([...linhas].sort(compararNaFila("next_fire_at", "asc")))).toEqual(["a", "b", "c", "nulo"]);
+    expect(ids([...linhas].sort(compararNaFila("next_fire_at", "asc")))).toEqual([
+      "a",
+      "b",
+      "c",
+      "nulo",
+    ]);
   });
 
   it("descendente: mais tarde primeiro, e o sem data continua no fim", () => {
-    expect(ids([...linhas].sort(compararNaFila("next_fire_at", "desc")))).toEqual(["c", "a", "b", "nulo"]);
+    expect(ids([...linhas].sort(compararNaFila("next_fire_at", "desc")))).toEqual([
+      "c",
+      "a",
+      "b",
+      "nulo",
+    ]);
   });
 });
 
@@ -78,16 +88,22 @@ describe("janelaPorFonte", () => {
     expect(janelaPorFonte("next_fire_at", 3, 20)).toBe(60);
   });
 
-  it("pelas outras ordens lê até o teto", () => {
+  it("pelas outras ordens lê até o teto — acima dele, a rota avisa `ordem_parcial`", () => {
     expect(janelaPorFonte("status", 1, 20)).toBe(TETO_DE_CHAVES_POR_FONTE);
     expect(janelaPorFonte("flow", 1, 20)).toBe(TETO_DE_CHAVES_POR_FONTE);
+    // O teto não pode depender da página pedida: senão a última página leria
+    // mais que a primeira e a ordem mudaria de uma para outra.
+    expect(janelaPorFonte("status", 900, 20)).toBe(TETO_DE_CHAVES_POR_FONTE);
   });
 });
 
 describe("cortarPagina", () => {
   // 25 enrollments e 10 promessas, intercalados pela data.
   const enrollments = Array.from({ length: 25 }, (_, i) =>
-    chave({ id: `e${String(i).padStart(2, "0")}`, next_fire_at: new Date(Date.UTC(2026, 11, 1, i * 2)).toISOString() }),
+    chave({
+      id: `e${String(i).padStart(2, "0")}`,
+      next_fire_at: new Date(Date.UTC(2026, 11, 1, i * 2)).toISOString(),
+    }),
   );
   const promessas = Array.from({ length: 10 }, (_, i) =>
     chave({
@@ -111,7 +127,14 @@ describe("cortarPagina", () => {
   });
 
   it("a janela por fonte basta: ler só N×tamanho de cada uma dá a mesma página que ler tudo", () => {
-    const tudo = cortarPagina([{ chaves: enrollments }, { chaves: promessas }], 35, "next_fire_at", "asc", 2, 10);
+    const tudo = cortarPagina(
+      [{ chaves: enrollments }, { chaves: promessas }],
+      35,
+      "next_fire_at",
+      "asc",
+      2,
+      10,
+    );
     const janela = janelaPorFonte("next_fire_at", 2, 10);
     const lido = cortarPagina(
       [{ chaves: enrollments.slice(0, janela) }, { chaves: promessas.slice(0, janela) }],
@@ -133,5 +156,32 @@ describe("cortarPagina", () => {
   it("fila vazia é uma página vazia, não página zero", () => {
     const r = cortarPagina([{ chaves: [] }], 0, "status", "asc", 1, 20);
     expect(r).toMatchObject({ pagina: 1, total_de_paginas: 1, total: 0, chaves: [] });
+  });
+
+  it("com a leitura truncada, página além do recorte devolve a última lida, não uma vazia", () => {
+    // Fila de 50 mil, teto de leitura em 20: o total continua honesto, mas a
+    // página 2.500 não existe no recorte — o que não pode é responder "vazio"
+    // no meio de uma fila que tem linha.
+    const lidas = enrollments.slice(0, 20);
+    const r = cortarPagina([{ chaves: lidas }], 50_000, "status", "asc", 2_500, 20);
+    expect(r.total).toBe(50_000);
+    expect(r.total_de_paginas).toBe(2_500);
+    expect(r.pagina).toBe(1);
+    expect(r.chaves).toHaveLength(20);
+    expect(ids(r.chaves)).toEqual(ids(lidas));
+  });
+});
+
+describe("precisão de datas", () => {
+  it("ordena microssegundos antes de desempatar pelo id", () => {
+    const base = { source: "enrollment" as const, status: "active", flow_name: null };
+    const itens = [
+      { ...base, id: "a", next_fire_at: "2026-12-08T12:00:00.000900Z" },
+      { ...base, id: "z", next_fire_at: "2026-12-08T12:00:00.000100Z" },
+    ];
+    expect(itens.sort(compararNaFila("next_fire_at", "asc")).map((i) => i.id)).toEqual(["z", "a"]);
+  });
+  it("permite alcançar páginas além de cinco mil itens", () => {
+    expect(janelaPorFonte("next_fire_at", 301, 20)).toBe(6020);
   });
 });

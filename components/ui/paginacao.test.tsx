@@ -44,3 +44,14 @@ describe("<Paginacao>", () => {
     expect(screen.getByTestId("paginacao-resumo").textContent).toBe("Mostrando 21–35 de 35");
   });
 });
+
+describe("<Paginacao compacto>", () => {
+  it("numa coluna estreita esconde os números em qualquer largura e mostra 'página / total'", () => {
+    render(
+      <Paginacao pagina={2} totalDePaginas={18} total={347} tamanho={20} onPagina={vi.fn()} compacto />,
+    );
+    expect(screen.getByRole("button", { name: "Página 3" })).toHaveClass("hidden");
+    expect(screen.getByRole("button", { name: "Primeira página" })).toHaveClass("hidden");
+    expect(screen.getByText("2 / 18")).not.toHaveClass("sm:hidden");
+  });
+});
