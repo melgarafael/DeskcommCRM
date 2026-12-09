@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Painéis de origem e vendas",
+    "subtitle": "Atribuição registrada no CRM, da entrada ao desfecho comercial",
+    "output": "paineis-de-origem-e-vendas.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    {"id": "dados", "label": "Dados"},
+    {"id": "analise", "label": "Análise"},
+    {"id": "acao", "label": "Próxima ação"}
+  ],
+  "mainPath": ["crm", "conversas", "leads", "contato"],
+  "nodes": [
+    {"id": "crm", "lane": "dados", "col": 0, "type": "component", "label": "Contatos, conversas, negócios e vendas registradas da organização ativa"},
+    {"id": "conversas", "lane": "analise", "col": 1, "type": "component", "label": "Conversas e vendas · /app/analise/conversas"},
+    {"id": "leads", "lane": "analise", "col": 2, "type": "component", "label": "Leads por origem · /app/analise/leads"},
+    {"id": "contato", "lane": "acao", "col": 3, "type": "component", "label": "Ficha e histórico do contato"},
+    {"id": "radar", "lane": "acao", "col": 2, "type": "component", "label": "Radar de risco · negócios que precisam de ação"},
+    {"id": "rastreio", "lane": "acao", "col": 4, "type": "component", "label": "Configurações de conversões e links rastreáveis"}
+  ],
+  "edges": [
+    {"id": "crm-conversas", "from": "crm", "to": "conversas", "label": "agregados diários e regra do Painel de Vendas na moeda da organização"},
+    {"id": "crm-leads", "from": "crm", "to": "leads", "label": "data de cadastro e atribuição registrada"},
+    {"id": "conversas-leads", "from": "conversas", "to": "leads", "label": "investigar a carteira de entradas"},
+    {"id": "leads-contato", "from": "leads", "to": "contato", "label": "continuar na ficha real"},
+    {"id": "conversas-radar", "from": "conversas", "to": "radar", "label": "priorizar negócios em risco"},
+    {"id": "leads-rastreio", "from": "leads", "to": "rastreio", "label": "corrigir a coleta para entradas futuras"}
+  ]
+}
