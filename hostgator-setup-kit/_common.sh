@@ -42,8 +42,8 @@ arquitetura_suportada_pelo_kit() {
 # `waha_pin_antigo_do_kit`, para quem já instalou acompanhar.
 imagem_waha_padrao_para_arquitetura() {  # <arquitetura> → imagem; pura no argumento
   case "${1:-}" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.10.1' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.10.1' ;;
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.11.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.11.1' ;;
   esac
 }
 imagem_waha_padrao_para_host() {
@@ -58,7 +58,7 @@ imagem_waha_padrao_para_host() {
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:latest-2026.11.1) return 0 ;;
   esac
   return 1
 }
@@ -69,11 +69,14 @@ waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WA
 # depois do "logging in" e nem sessão nova conseguia pedir QR. Só o 2026.8.1 em
 # diante entende WAHA_NOWEB_WA_VERSION=auto-web (o 2026.7.2 loga "invalid
 # format" e segue com a embutida), então quem tem este pin no .env só sai dele
-# trocando a imagem. Troca SÓ os pins que o próprio kit gravou; uma tag que o
-# operador escolheu fica como está. Pura no argumento.
+# trocando a imagem. O 2026.10.1 que veio depois conecta e envia, mas o NOWEB
+# dele para de receber mensagens (devlikeapro/waha#2346, corrigido na
+# 2026.11.1; #5548). Troca SÓ os pins que o próprio kit gravou; uma tag que o
+# operador escolheu (outro digest, WAHA Plus) fica como está. Pura no argumento.
 waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in
     devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
+    devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:noweb-arm-2026.10.1) return 0 ;;
   esac
   return 1
 }
@@ -1367,6 +1370,21 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
   printf 'docker-buildx (Ubuntu/Debian) ou docker-buildx-plugin (repositório oficial do Docker)'
 }
 
+# O plugin buildx está instalado? → rc=0 quando sim; quando falta, imprime o
+# motivo (com o pacote DESTA VPS) e devolve 1.
+#
+# É a decisão ÚNICA dos dois pré-voos. Sem ela, `docker buildx imagetools
+# inspect` falha do mesmo jeito que um registro fora do ar, e a recusa sai como
+# "registro inacessível" — o dono vai caçar rede/DNS de uma VPS cuja rede está
+# boa (#2648, #2754). O pré-voo geral já fazia esta pergunta; o do ARM64 roda
+# ANTES dele em ARM64 e ia direto à sonda de manifesto (#5821).
+motivo_sem_buildx() {  # <versão alvo> → vazio = plugin instalado; texto = motivo
+  local versao="${1:-}"
+  com_prazo 20 docker buildx version >/dev/null 2>&1 && return 0
+  printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $(pacote_do_buildx)."
+  return 1
+}
+
 # O preflight: dá para atualizar sem derrubar o que está no ar?
 # → 0 = pode seguir; 1 = NÃO pode, com o motivo na stdout.
 #
@@ -1375,7 +1393,7 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
 # qualquer `docker stop` — o `refuse` devolve RC 3, que o agent.sh lê como
 # "esta atualização nunca começou" e não tenta desfazer nada.
 preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
-  local versao="${1:-}" veredito pacote_buildx
+  local versao="${1:-}" veredito motivo
   versao="${versao#v}"
   if ! com_prazo 30 docker info >/dev/null 2>&1; then
     printf '%s' "o Docker não respondeu em 30s (daemon parado ou travado — veja 'systemctl status docker' e 'journalctl -u docker -n 100')."
@@ -1481,10 +1499,10 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
   build_local_pedido && return 0
   # Sem o plugin buildx a sonda abaixo falha nas quatro imagens, e o motivo
   # sairia como "registro fora (DNS/rede)" — diagnóstico errado, e o dono iria
-  # mexer na rede de uma VPS cuja rede está boa.
-  if ! com_prazo 20 docker buildx version >/dev/null 2>&1; then
-    pacote_buildx="$(pacote_do_buildx)"
-    printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $pacote_buildx."
+  # mexer na rede de uma VPS cuja rede está boa. A pergunta e a mensagem moram
+  # em `motivo_sem_buildx`, que o pré-voo do ARM64 também usa (#5821).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s' "$motivo"
     return 1
   fi
   veredito="$(veredito_das_imagens_da_release "$versao")"
@@ -2987,12 +3005,20 @@ preflight_instalacao() { # <X.Y.Z> <linux/platform> <WAHA_IMAGE efetiva>
 # para não rejeitar falsamente a instalação.
 # WAHA customizada/Plus nunca é substituída nem na sonda nem no update.
 preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE carregada
-  local tag="${1:-}" plataforma="${2:-}" versao waha
+  local tag="${1:-}" plataforma="${2:-}" versao waha motivo
   if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Atualização exige tag numérica publicada (vX.Y.Z): %s\n' "$tag" >&2
     return 1
   fi
   versao="${tag#v}"
+  # Antes de perguntar ao registro: a sonda de manifesto precisa do plugin
+  # buildx, e sem ele TODA imagem falha. Culpar o registro aqui manda o dono
+  # caçar rede/DNS de uma VPS cuja rede está boa (é o defeito da #5821, no
+  # caminho que roda ANTES do preflight geral — que já fazia esta pergunta).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s\n' "$motivo" >&2
+    return 1
+  fi
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
     waha="$(imagem_waha_padrao_para_arquitetura arm64)"
@@ -3190,7 +3216,7 @@ gravar_imagens() {
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA atualizado para {1}: o WhatsApp deixou de aceitar a versão anterior)" "$WAHA_IMAGE")"
+    c_ylw "$(t "  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)" "$WAHA_IMAGE")"
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então

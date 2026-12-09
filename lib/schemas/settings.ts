@@ -33,8 +33,6 @@ import { mostrarQuandoSchema } from "./mostrar-quando";
 /**
  * Os idiomas que a interface REALMENTE serve.
  *
- * `en-US` saiu: esteve na lista desde sempre e nunca teve uma linha de
- * tradução — escolhê-lo não mudava nada. Espanhol entrou quando passou a mudar.
  * A fonte é `lib/i18n/idiomas`, para a validação e o dicionário não divergirem:
  * um idioma aceito aqui e desconhecido lá cairia no padrão em silêncio.
  */

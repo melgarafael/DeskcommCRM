@@ -44,11 +44,11 @@ const LATERAL_DE_HOJE = [
   "contato",
   // O bloco de notas da equipe: logo abaixo do contato, à mão.
   "anotacoes",
-  "tags-do-contato",
+  // Um bloco para as duas fontes de etiqueta (#5212, item 3).
+  "tags",
   "carteira",
   "anuncio",
   "perfil-enriquecido",
-  "tags-da-conversa",
   "demandas",
   "tarefas",
   "followup",
@@ -60,6 +60,22 @@ const LATERAL_DE_HOJE = [
   "atividade",
   "acervo",
 ];
+
+/**
+ * A ORDEM EM QUE A LATERAL DESENHA, na árvore do DOM (#5472).
+ *
+ * Desde as abas do painel do contato a carteira vive no TOPO FIXO — ela é o
+ * primeiro `[data-modulo]` do documento, e não o quarto. O resto segue a ordem
+ * do catálogo, porque as quatro abas cortam essa ordem em pedaços contíguos
+ * (é o contrato de `lib/inbox/abas-do-contato.ts`): agrupar não reordena.
+ */
+const DESENHO_NO_DOM = ["carteira", ...LATERAL_DE_HOJE.filter((id) => id !== "carteira")];
+
+/** Os módulos desenhados DENTRO de uma aba, na ordem do DOM. */
+const modulosNaAba = (aba: string) =>
+  Array.from(document.querySelectorAll(`[data-aba="${aba}"] [data-modulo]`)).map((el) =>
+    el.getAttribute("data-modulo"),
+  );
 
 /**
  * O "servidor" da preferência: o que a action gravou e o que a próxima carga
@@ -229,7 +245,7 @@ describe("#3008 — CONTROLE: usuário novo vê a lateral de hoje", () => {
     montar();
     await screen.findByTestId("inbox-demandas");
 
-    expect(modulosNaTela()).toEqual(LATERAL_DE_HOJE);
+    expect(modulosNaTela()).toEqual(DESENHO_NO_DOM);
     expect(modulosNaTela()).toHaveLength(MODULOS_DA_LATERAL.length);
   });
 
@@ -310,18 +326,20 @@ describe("#3008 — desligar um módulo o tira da lateral, e a escolha sobrevive
 });
 
 describe("#3008 — reordenar persiste", () => {
-  it("a ordem gravada desenha a lateral na ordem escolhida", async () => {
+  it("a ordem gravada desenha os blocos na ordem escolhida DENTRO da aba", async () => {
+    // Desde as abas (#5472) a ordem é a da aba: três módulos da aba Negócio,
+    // gravados de trás para frente, têm de sair nessa ordem lá dentro.
     h.gravado = normalizarModulos([
-      { id: "acervo", visivel: true },
-      { id: "atividade", visivel: true },
-      { id: "pedidos", visivel: true },
+      { id: "memoria", visivel: true },
+      { id: "demandas", visivel: true },
+      { id: "leads", visivel: true },
     ]);
     montar();
 
     await screen.findByTestId("inbox-contato");
-    const naTela = modulosNaTela();
-    expect(naTela.slice(0, 3)).toEqual(["acervo", "atividade", "pedidos"]);
+    expect(modulosNaAba("negocio").slice(0, 3)).toEqual(["memoria", "demandas", "leads"]);
     // Nada foi perdido na ida e volta pelo metadata.
+    const naTela = modulosNaTela();
     expect(naTela).toHaveLength(MODULOS_DA_LATERAL.length);
     expect(new Set(naTela).size).toBe(MODULOS_DA_LATERAL.length);
   });
@@ -333,11 +351,12 @@ describe("#3008 — reordenar persiste", () => {
     const { u, dialogo } = await abrirDialogo();
     await waitFor(() => expect(h.capturado.onDragEnd).not.toBeNull());
 
-    // "acervo" (último) é solto no topo: o gesto do operador, não um atalho.
+    // "pedidos" (o último da aba Negócio) é solto no topo: o gesto do operador,
+    // não um atalho. Desde as abas (#5472) o que se vê é a ordem DENTRO da aba.
     await act(async () => {
       h.capturado.onDragEnd?.({
-        draggableId: "acervo",
-        source: { droppableId: "modulos-da-lateral", index: LATERAL_DE_HOJE.length - 1 },
+        draggableId: "pedidos",
+        source: { droppableId: "modulos-da-lateral", index: LATERAL_DE_HOJE.indexOf("pedidos") },
         destination: { droppableId: "modulos-da-lateral", index: 0 },
         reason: "DROP",
         type: "DEFAULT",
@@ -349,13 +368,13 @@ describe("#3008 — reordenar persiste", () => {
     await waitFor(() => expect(h.salvar).toHaveBeenCalledTimes(1));
 
     const enviado = h.salvar.mock.calls[0]![0] as ModuloDaLateral[];
-    expect(enviado[0]).toEqual({ id: "acervo", visivel: true });
+    expect(enviado[0]).toEqual({ id: "pedidos", visivel: true });
     expect(enviado).toHaveLength(MODULOS_DA_LATERAL.length);
     expect(new Set(enviado.map((m) => m.id)).size).toBe(MODULOS_DA_LATERAL.length);
     expect(enviado.map((m) => m.id)).not.toEqual(LATERAL_DE_HOJE);
 
-    // E a lateral passa a desenhar a nova ordem, sem recarregar a página.
-    await waitFor(() => expect(modulosNaTela()[0]).toBe("acervo"));
+    // E a aba redesenha na nova ordem, sem recarregar a página.
+    await waitFor(() => expect(modulosNaAba("negocio")[0]).toBe("pedidos"));
   });
 
   it("os botões movem para quem não arrasta — subir o último módulo o põe em primeiro", async () => {
@@ -389,7 +408,7 @@ describe("#3008 — reordenar persiste", () => {
     await u.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
 
     expect(h.salvar).not.toHaveBeenCalled();
-    expect(modulosNaTela()).toEqual(LATERAL_DE_HOJE);
+    expect(modulosNaTela()).toEqual(DESENHO_NO_DOM);
     expect(screen.getByTestId("inbox-bloco-acervo")).toBeInTheDocument();
   });
 });
@@ -408,7 +427,7 @@ describe("#3008 — falha de gravação não mente para quem configurou", () => 
     // Nada de otimismo: o módulo continua na lateral, porque o servidor não
     // gravou. Sumir na tela e voltar no próximo carregamento é o defeito.
     expect(screen.getByTestId("inbox-bloco-acervo")).toBeInTheDocument();
-    expect(modulosNaTela()).toEqual(LATERAL_DE_HOJE);
+    expect(modulosNaTela()).toEqual(DESENHO_NO_DOM);
   });
 });
 
@@ -439,7 +458,9 @@ describe("#3008 — no celular, a faixa da engrenagem não cobre o X do Sheet", 
       </QueryClientProvider>,
     );
 
-    const faixa = await screen.findByTestId("inbox-cabecalho-do-painel");
+    // O elemento `sticky` do painel virou o TOPO FIXO inteiro (#5472: faixa,
+    // identidade, carteira e abas), então é ele que precisa ficar sob o X.
+    const faixa = await screen.findByTestId("inbox-topo-do-contato");
     const fechar = screen.getByRole("button", { name: "Fechar" });
 
     expect(zIndex(faixa)).toBeGreaterThan(0);

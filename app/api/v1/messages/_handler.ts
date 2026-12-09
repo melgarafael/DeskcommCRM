@@ -110,6 +110,10 @@ import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
 import type { Message } from "@/lib/types/messaging";
+import { jidsDeMencao, participanteDoJid } from "@/lib/grupos/mencao-no-envio";
+import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
+import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
+import type { RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
 
 type SB = SupabaseClient;
 
@@ -1223,6 +1227,24 @@ export async function sendMessageHandler(
     citada = alvo as { id: string; external_id: string | null };
   }
 
+  // ─── A menção em grupo (#5879) ─────────────────────────────────────────────
+  //
+  // Só em GRUPO e só em TEXTO: é o único caminho do transporte que leva
+  // `mentions`, e fora dele a lista é ignorada — nunca motivo de recusa (a
+  // menção é enfeite, como a citação). JID malformado já foi barrado no schema;
+  // `jidsDeMencao` só tira repetição. O nome de cada um é resolvido AQUI, pela
+  // mesma régua da menção recebida (`rotularParticipantes`), para a bolha da
+  // enviada e a da recebida mostrarem o mesmo nome para a mesma pessoa.
+  const jidsMencionados = c.is_group && input.type === "text" ? jidsDeMencao(input.mentions) : [];
+  const mencoesDoEnvio: RemetenteDeGrupo[] =
+    jidsMencionados.length > 0
+      ? await rotularParticipantes(
+          supabase,
+          ctx.organization_id,
+          jidsMencionados.map(participanteDoJid).filter((m): m is RemetenteDeGrupo => m !== null),
+        )
+      : [];
+
   // ─── "Em nome de" (#1613): o CTX é a única porta ───────────────────────────
   //
   // O campo existe no input — quem o envia o declara —, mas gravar autoria é
@@ -1308,6 +1330,10 @@ export async function sendMessageHandler(
     // A classificação institucional também é carimbada só pelo servidor após
     // validação do escopo `messages:institutional`: cliente HTTP não pode forjar.
     [CHAVE_DO_MODO_DE_ENVIO]: _modoDeEnvioDoCliente,
+    // As menções são do SERVIDOR (#5879): gravadas a partir de `input.mentions`
+    // já validado. Uma lista forjada no `metadata` desenharia na bolha um nome
+    // que o WhatsApp nunca notificou.
+    [CHAVE_DAS_MENCOES]: _mencoesDoCliente,
     ...metadataDeEntrada
   } = input.metadata ?? {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce
@@ -1385,6 +1411,9 @@ export async function sendMessageHandler(
       // não escolhe como a própria chamada aparece na conversa.
       ...(nomeDaIntegracao ? { [CHAVE_DO_NOME_DA_INTEGRACAO]: nomeDaIntegracao } : {}),
       ...(ehInstitucional ? { [CHAVE_DO_MODO_DE_ENVIO]: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
+      // O MESMO formato da menção recebida (`lib/messaging/mencoes-de-grupo.ts`):
+      // a bolha resolve as duas pela mesma função, sem caminho novo (#5879).
+      ...(mencoesDoEnvio.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoesDoEnvio } : {}),
       ...(botoesDoModeloEnviado.length > 0 ? { [CHAVE_DOS_BOTOES_DO_MODELO]: botoesDoModeloEnviado } : {}),
       // Os dois nomes viajam GRAVADOS porque o balão não faz join: "Fulano ·
       // via {token}" é desenhado da própria linha. Vêm DEPOIS de
@@ -1837,6 +1866,7 @@ export async function sendMessageHandler(
           kind: input.type,
           body: corpoDoCanal(input.body ?? "") ?? "",
           replyToExternalId: citada?.external_id ?? null,
+          ...(jidsMencionados.length > 0 ? { mentions: jidsMencionados } : {}),
           ...lidas,
         }));
       }
@@ -2126,7 +2156,12 @@ export async function sendMessageHandler(
     last_outbound_at: now,
     last_message_at: now,
     last_message_preview: previewFrom({
-      body: input.body,
+      // A lista da Inbox mostra o NOME, não `@<lid>` — a mesma correção que a
+      // ingestão de grupo faz na recebida (#3566), agora na enviada (#5879).
+      body:
+        mencoesDoEnvio.length > 0
+          ? textoComMencoesResolvidas(input.body ?? null, mencoesDoEnvio) ?? undefined
+          : input.body,
       media_url: input.media_url,
       media_storage_path: input.media_storage_path,
       type: input.type,

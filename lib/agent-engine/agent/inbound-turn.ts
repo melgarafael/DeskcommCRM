@@ -3,6 +3,8 @@ import { prospectingConversationContext } from "@/lib/prospecting/context";
 import { setExecutionAgentOperation } from '@/lib/atendimento/fronteira-server';
 import { TIPOS_DE_CASO, TIPOS_DE_CASO_PARA_A_IA } from "@/lib/ai/case-copy";
 import { DEFAULT_CHANNEL_PROVIDER } from '@/lib/channels/capabilities';
+// #4880 (ponto 2) — "este canal sabe citar?" (medido por adaptador).
+import { canalCitaMensagem, canalConhecido } from '@/lib/channels/citacao';
 import { randomUUID } from 'node:crypto';
 import {
   applyPreviewPolicy,
@@ -71,6 +73,11 @@ import {
   type LeadContextResult,
 } from '../edge/crm/get-lead-context';
 import { semACitacao } from './citacao-da-bolha';
+// #4880 (ponto 2) — o desfecho da citação pedida pelo modelo, e o rótulo `ref`.
+import {
+  decidirCitacaoDoEnvio,
+  resolverCitacaoDoEnvio,
+} from './citacao-do-envio';
 import { esperarMidiaDerivavel } from './espera-da-midia';
 import { derivacaoPendenteDoGatilho, marcarRespostaSemTexto } from '@/lib/escalacao/handoff-tecnico';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
@@ -327,8 +334,6 @@ import { diffCheckpoint } from '@/lib/leads/checkpoint-diff';
 import { CORRECAO_DO_TURNO_MUDO, PASSOS_DA_CORRECAO, turnoMudoPedeCorrecao } from './turno-mudo';
 // A21 — o limite de resposta que a PRÓPRIA REDE impõe (TikTok): janela, teto e reserva.
 import {
-  CODIGOS_DO_LIMITE_DA_REDE,
-  avisarEquipeDoLimiteDaRede,
   carregarLimiteDaRede,
   carregarRedeDoCanal,
   configDoAgenteNaRede,
@@ -338,20 +343,23 @@ import {
 import { limitesDaRede, politicaDaRede } from '@/lib/channels/social/limites-da-rede';
 // #4590 — o teto de respostas por CONVERSA e os seus defaults (N/W). Fica em
 // `agent/` porque a conta é do atendimento; a cadeia só sabe aplicá-la.
-import {
-  CODIGO_DO_TETO_DE_RESPOSTAS,
-  avisarEquipeDoTetoDeRespostas,
-  lerTetoDoAntiBan,
-  resolverTetoDeRespostasDaOrganizacao,
-  silenciarConversaPeloTeto,
-} from './teto-de-respostas';
+import { lerTetoDoAntiBan, resolverTetoDeRespostasDaOrganizacao } from './teto-de-respostas';
 // #4590 item 2 — reconhecer o outro lado como atendimento automático. Mesmo
 // caminho de armar e mesmo ponto de aplicar os efeitos do veto que o teto.
 import {
   CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
-  silenciarConversaPorInterlocutorAutomatico,
   type FamiliaDePista,
 } from './interlocutor-automatico';
+// ── Recorte 2 do #636 ────────────────────────────────────────────────────────
+// Quais avisos um veto da cadeia `before_send` dispara (teto de respostas,
+// interlocutor automático, limite da rede) e o que o envio deixou de elo no
+// rastro do turno moram em `./envio/`: a decisão é pura e testável sem banco, e
+// o turno só entrega o estado dele.
+import { avisarEquipePeloVeto, avisosDoVeto } from './envio/aviso-do-veto';
+// ── Recorte 3 do #636 ────────────────────────────────────────────────────────
+// O rastro encadeia turno → decisão → envio em memória (sem consulta nova);
+// quem persiste continua sendo `before_send_traces`/`agent_turn_traces`.
+import { criarRastroDoEnvio, resumoDoRastro } from './envio/rastro-do-envio';
 import {
   avisarEquipeDaFalhaPermanenteDeEnvio,
   desfechoDosEnvios,
@@ -392,7 +400,7 @@ import { fatosDaOrganizacao } from './fatos-da-organizacao';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import { blocoDoFeriado, ehFeriadoNacionalNoFuso, lerFeriadoDoTurno } from './feriado-nacional';
-import { blocosNoIdioma, diretivaDeIdioma, ferramentasNoIdioma } from './idioma-do-turno';
+import { blocosNoIdioma, conjuncaoDeFerramentas, diretivaDeIdioma, falaDoMotor, ferramentasNoIdioma } from './idioma-do-turno';
 import type { Idioma } from './idioma-do-turno';
 import { renderAgora } from '@/lib/tempo/agora';
 import { decidirElegibilidadeDaConversa } from '@/lib/ai/elegibilidade/consulta-pg';
@@ -575,6 +583,12 @@ export const AGENT_TOOL_DEFS = {
         .describe(
           'URL de imagem (jpg, png, webp) copiada de um resultado de dados deste turno; outra URL não é ' +
             'buscada. O texto vira a legenda. Não use com produto_codigo.',
+        ),
+      citando: z
+        .string()
+        .optional()
+        .describe(
+          '`ref` da mensagem do histórico que esta resposta CITA; omitido, a mensagem sai solta.',
         ),
     }),
   },
@@ -1373,7 +1387,7 @@ export const AUTORIA_SYSTEM_BLOCK =
  * pra essas outras decisões (aprovar desconto, exceção de política etc.),
  * porque este parágrafo só fala de checar/marcar horário.
  */
-function agendaSystemBlock(toolIds: readonly string[]): string {
+function agendaSystemBlock(toolIds: readonly string[], idioma: Idioma = 'pt-BR'): string {
   // ⚠️ Os nomes de ferramenta deste bloco saem TODOS da lista do PRÓPRIO agente —
   // nenhum vem escrito à mão. Desde a #831 as combinações são muitas (quem tem só a
   // conjunta, quem tem só a avulsa, quem tem as duas, com ou sem a consulta e a
@@ -1386,61 +1400,79 @@ function agendaSystemBlock(toolIds: readonly string[]): string {
   const tem = (nome: string): boolean => toolIds.includes(nome);
   const marcar = nomesDasFerramentas(
     ['crm_book_appointment', 'crm_find_and_book_appointment'].filter(tem),
+    // A conjunção ("ou"/"o") muda com o idioma; os nomes de ferramenta não.
+    conjuncaoDeFerramentas(idioma),
   );
   const remarcacao = tem('crm_reschedule_appointment')
-    ? ' (ou `crm_reschedule_appointment`, para remarcação)'
+    ? falaDoMotor(' (ou `crm_reschedule_appointment`, para remarcação)', idioma)
     : '';
 
   return (
-    '## Agenda — nunca confirme sem checar\n' +
-    'Você só pode dizer a um lead que um horário/consulta/visita está confirmado DEPOIS de chamar ' +
-    `${marcar}${remarcacao} e ver o retorno confirmando o ` +
-    'sucesso. Isso vale mesmo quando o lead já aceitou um horário que você ofereceu — aceite verbal não é ' +
-    'reserva. NUNCA diga "confirmado", "está marcado" ou equivalente baseado só no histórico da conversa. ' +
-    // ⚠️ A ressalva é obrigatória: sem ela este parágrafo ENSINA o erro. Num tipo
-    // que exige aprovação, marcar devolve `aguarda_confirmacao: true` e o
-    // compromisso nasce `pending` — dizer "confirmado" ali é afirmar o que
-    // ninguém aprovou, e o cliente aparece num horário que pode ser recusado.
-    '⚠️ EXCEÇÃO: se o retorno trouxer `aguarda_confirmacao: true`, o horário foi apenas RESERVADO e ' +
-    'ainda depende de alguém da equipe aprovar. Nesse caso NÃO diga que está confirmado: diga que ' +
-    'separou o horário e que a equipe confirma. ' +
-    'Se ainda não chamou a ferramenta neste turno, chame antes de responder; se a chamada falhar ou você não ' +
-    'tiver certeza do resultado, diga que vai verificar e NÃO afirme que está confirmado.\n' +
-    // Sem a ferramenta que só CONSULTA, este parágrafo não tem o que mandar
-    // chamar: mandar chamar uma que MARCA seria mandar reservar um horário que o
-    // lead só mencionou. Quem tem a conjunta recebe o parágrafo dela, abaixo, e o
-    // gate de agenda continua armado para os dois.
+    falaDoMotor(
+      '## Agenda — nunca confirme sem checar\nVocê só pode dizer a um lead que um horário/consulta/visita está confirmado DEPOIS de chamar ',
+      idioma,
+    ) +
+    `${marcar}${remarcacao}` +
+    falaDoMotor(
+      ' e ver o retorno confirmando o sucesso. Isso vale mesmo quando o lead já aceitou um horário que você ofereceu — aceite verbal não é reserva. NUNCA diga "confirmado", "está marcado" ou equivalente baseado só no histórico da conversa. ' +
+        // ⚠️ A ressalva é obrigatória: sem ela este parágrafo ENSINA o erro. Num tipo
+        // que exige aprovação, marcar devolve `aguarda_confirmacao: true` e o
+        // compromisso nasce `pending` — dizer "confirmado" ali é afirmar o que
+        // ninguém aprovou, e o cliente aparece num horário que pode ser recusado.
+        '⚠️ EXCEÇÃO: se o retorno trouxer `aguarda_confirmacao: true`, o horário foi apenas RESERVADO e ' +
+        'ainda depende de alguém da equipe aprovar. Nesse caso NÃO diga que está confirmado: diga que ' +
+        'separou o horário e que a equipe confirma. ' +
+        'Se ainda não chamou a ferramenta neste turno, chame antes de responder; se a chamada falhar ou você não ' +
+        'tiver certeza do resultado, diga que vai verificar e NÃO afirme que está confirmado.\n',
+      idioma,
+    ) +
     (tem('crm_find_free_slots')
-      ? 'Isso NÃO é desculpa para procrastinar: se o lead mencionou (agora ou em qualquer mensagem anterior da ' +
-        'conversa) um dia/horário específico que ainda não foi checado, chame `crm_find_free_slots` ' +
-        'NESTE turno antes de responder — não repita "vou verificar/confirmar e te aviso" sem ter chamado a ' +
-        'ferramenta. Um "vou verificar" só é aceitável na MESMA resposta em que você já chamou a ferramenta e ' +
-        'ela falhou ou não trouxe resultado; nunca como substituto de chamar.\n'
+      ? falaDoMotor(
+          // Sem a ferramenta que só CONSULTA, este parágrafo não tem o que mandar
+          // chamar: mandar chamar uma que MARCA seria mandar reservar um horário que o
+          // lead só mencionou. Quem tem a conjunta recebe o parágrafo dela, abaixo, e o
+          // gate de agenda continua armado para os dois.
+          'Isso NÃO é desculpa para procrastinar: se o lead mencionou (agora ou em qualquer mensagem anterior da ' +
+            'conversa) um dia/horário específico que ainda não foi checado, chame `crm_find_free_slots` ' +
+            'NESTE turno antes de responder — não repita "vou verificar/confirmar e te aviso" sem ter chamado a ' +
+            'ferramenta. Um "vou verificar" só é aceitável na MESMA resposta em que você já chamou a ferramenta e ' +
+            'ela falhou ou não trouxe resultado; nunca como substituto de chamar.\n',
+          idioma,
+        )
       : '') +
     // Preservar o `inicio` é o contrato de `crm_book_appointment` (`starts_at`). A
     // conjunta recebe dia e hora, não o instante — o parágrafo não se aplica a ela.
     (tem('crm_find_free_slots') && tem('crm_book_appointment')
-      ? 'Se o lead escolheu um horário que VOCÊ já ofereceu nesta conversa com `crm_find_free_slots`, ele já ' +
-        'foi checado: preserve o `inicio` que a ferramenta devolveu e chame `crm_book_appointment` ' +
-        'diretamente. ' +
-        'NÃO consulte de novo montando datas/horas em UTC; só consulte outra vez se a reserva recusar o horário.\n'
+      ? falaDoMotor(
+          'Se o lead escolheu um horário que VOCÊ já ofereceu nesta conversa com `crm_find_free_slots`, ele já ' +
+            'foi checado: preserve o `inicio` que a ferramenta devolveu e chame `crm_book_appointment` ' +
+            'diretamente. ' +
+            'NÃO consulte de novo montando datas/horas em UTC; só consulte outra vez se a reserva recusar o horário.\n',
+          idioma,
+        )
       : '') +
     // Issue #831: consultar e encerrar o turno é o meio-caminho que deixa o lead sem
     // agendamento. Quando a ferramenta conjunta existe, ela é o caminho PREFERIDO —
     // confirmar o horário e gravar deixa de ser decisão de duas etapas do modelo.
     (tem('crm_find_and_book_appointment')
-      ? 'Se o lead já disse DIA e HORA, use `crm_find_and_book_appointment`: ela ' +
-        'confere a disponibilidade e grava o compromisso na MESMA chamada. Ela é o caminho preferido nesse caso ' +
-        '— não consulte e pare por aí, deixando o lead sem horário marcado. Se o horário ' +
-        'pedido não estiver livre, ela devolve os horários do dia; ofereça um deles ao lead.\n'
+      ? falaDoMotor(
+          'Se o lead já disse DIA e HORA, use `crm_find_and_book_appointment`: ela ' +
+            'confere a disponibilidade e grava o compromisso na MESMA chamada. Ela é o caminho preferido nesse caso ' +
+            '— não consulte e pare por aí, deixando o lead sem horário marcado. Se o horário ' +
+            'pedido não estiver livre, ela devolve os horários do dia; ofereça um deles ao lead.\n',
+          idioma,
+        )
       : '') +
-    'Checar e marcar horário com as ferramentas de agenda está SEMPRE dentro da sua ' +
-    'autonomia quando essas ferramentas estão disponíveis para você — mesmo que as instruções da empresa ' +
-    'peçam para encaminhar decisões fora da sua autonomia a um gerente/responsável nomeado (ex.: "fale com o ' +
-    'Fulano"). Isso vale para OUTRAS decisões (desconto, exceção de política, algo que a ferramenta não ' +
-    'cobre) — nunca para simplesmente consultar ou marcar um horário que a ferramenta resolve sozinha. NÃO ' +
-    'diga "vou confirmar/verificar com [nome de pessoa/equipe]" para justificar não ter chamado a ferramenta: ' +
-    'chame primeiro, e só fale de encaminhar a alguém se a ferramenta genuinamente não resolver.'
+    falaDoMotor(
+      'Checar e marcar horário com as ferramentas de agenda está SEMPRE dentro da sua ' +
+        'autonomia quando essas ferramentas estão disponíveis para você — mesmo que as instruções da empresa ' +
+        'peçam para encaminhar decisões fora da sua autonomia a um gerente/responsável nomeado (ex.: "fale com o ' +
+        'Fulano"). Isso vale para OUTRAS decisões (desconto, exceção de política, algo que a ferramenta não ' +
+        'cobre) — nunca para simplesmente consultar ou marcar um horário que a ferramenta resolve sozinha. NÃO ' +
+        'diga "vou confirmar/verificar com [nome de pessoa/equipe]" para justificar não ter chamado a ferramenta: ' +
+        'chame primeiro, e só fale de encaminhar a alguém se a ferramenta genuinamente não resolver.',
+      idioma,
+    )
   );
 }
 
@@ -1553,20 +1585,21 @@ export function blocoDoModoDePrevia(kind: TurnPreview['kind']): string {
  * A régua é o que o agente TEM: os dois blocos de ensino nomeiam ferramentas, e
  * nomear uma ferramenta ausente faz o modelo tentar chamá-la.
  *
- * ⚠️ O bloco `agendaSystemBlock` (quem MARCA horário) segue em português por
- * exceção declarada em `idioma-do-turno.ts`: ele é composto ramo a ramo por
- * `tem(ferramenta)`, e traduzir exige um segundo texto por ramo — trabalho que
- * não cabe nesta fatia e que o bloco da cadeia (este sim traduzido) cobre no
- * caminho do turno.
+ * O bloco `agendaSystemBlock` (quem MARCA horário) é o ÚNICO residente composto
+ * ramo a ramo por `tem(ferramenta)`: o texto muda conforme as ferramentas do
+ * agente, então o bloco inteiro não cabe numa entrada do dicionário. Ele
+ * traduz os pedaços FIXOS por `falaDoMotor` (ver o corpo da função); os nomes
+ * de ferramenta viajam iguais em qualquer idioma. Antes da onda 3828 ficava em
+ * português em qualquer locale — era a exceção declarada em `idioma-do-turno.ts`.
  */
-export function blocosDeAgendaResidentes(toolIds: readonly string[]): string[] {
+export function blocosDeAgendaResidentes(toolIds: readonly string[], idioma: Idioma = 'pt-BR'): string[] {
   const blocos: string[] = [];
   // A regua de "quem marca" e a da main (#831): `temFerramentaDeMarcacao` conta
   // tambem `crm_find_and_book_appointment`, e o texto do bloco nomeia so as
   // ferramentas que ESTE agente tem — usar o texto fixo aqui desfaria a #831 no
   // caminho do turno.
   if (temFerramentaDeMarcacao(toolIds)) {
-    blocos.push(agendaSystemBlock(toolIds));
+    blocos.push(agendaSystemBlock(toolIds, idioma));
   } else if (toolIds.includes('crm_find_free_slots')) {
     // Só consulta: o bloco de cima nomeia uma ferramenta que ele não tem.
     blocos.push(AGENDA_CONSULTA_SYSTEM_BLOCK);
@@ -1678,7 +1711,7 @@ export interface BlocosDoSistemaDoTurno {
 export function blocosDoSistemaDoTurno(input: BlocosDoSistemaDoTurno): string[] {
   const blocos: string[] = [...BLOCOS_FIXOS_DA_PLATAFORMA];
   if (input.casosLigados) blocos.push(CASES_SYSTEM_BLOCK);
-  blocos.push(...blocosDeAgendaResidentes(input.toolIds));
+  blocos.push(...blocosDeAgendaResidentes(input.toolIds, input.idioma));
   blocos.push(...blocosDeInteresseExternoResidentes(input.toolIds));
   blocos.push(input.promptDoAgente);
   if (input.previewKind !== null) blocos.push(blocoDoModoDePrevia(input.previewKind));
@@ -3932,9 +3965,12 @@ async function executarTurnoDoAgente(
       return { ok: false as const, error: { code,
         message: vetosComerciaisSemPendencia >= 2 ? ERRO_COMERCIAL_SEM_PENDENCIA_2 : ERRO_COMERCIAL_SEM_PENDENCIA_1 } };
     }
+    // Chamada só DEPOIS de `const rastroDoEnvio` (cerca no recorte-3): o
+    // closure lê o rastro na hora em que roda, não na hora em que nasce.
     const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
       ...avisoDaEscalacao().base,
       motivo: 'outro',
+      aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
     });
     const briefing = montarBriefingDaPassagem({ checkpoint: null, pendentesDoCliente: [],
       motivo: { codigo: 'restricao_comercial', texto: traduzir('Resposta comercial barrada; valores e negociação são exclusivos da equipe.', idiomaDaOrg) }, idioma: idiomaDaOrg });
@@ -4822,6 +4858,12 @@ async function executarTurnoDoAgente(
     return { active: ferramentas.length > 0, ferramentas, efeitos: efeitosDoTurno };
   };
   const outcomes: ChannelSendResult[] = [];
+  // Recorte 3 do #636 — o elo turno → decisão → envio. Vive no closure (nasce e
+  // morre com o turno), é só memória: cada passagem pela cadeia `before_send`
+  // registra um elo, e o fecho do turno loga o resumo UMA vez. Quem persiste a
+  // decisão continua sendo `before_send_traces`/`agent_turn_traces` — nada de
+  // consulta nova por mensagem.
+  const rastroDoEnvio = criarRastroDoEnvio({ turnoId: job?.id ?? preview?.runId ?? null });
   // O canal recusou um envio DESTE turno em definitivo (`falha-permanente-de-envio.ts`).
   // Daqui em diante nada mais sai neste turno: cada nova tentativa seria outro
   // balão vermelho na conversa, com o mesmo destino.
@@ -5193,6 +5235,9 @@ async function executarTurnoDoAgente(
             });
           },
         });
+        // Recorte 3 do #636: o template também deixa elo — ele é uma mensagem
+        // enviada como qualquer outra.
+        rastroDoEnvio.registrarCadeia(chain);
 
         if (chain.status === 'vetoed' && chain.code === 'commercial_requires_human') {
           return passarComercialParaEquipe(chain.code);
@@ -5308,6 +5353,8 @@ async function executarTurnoDoAgente(
         material_id,
         cliente_pediu,
         imagem_url,
+        // #4880 (ponto 2) — o rótulo da mensagem que esta resposta cita.
+        citando,
         // #4228: no modo `agente_decide` é o modelo que pede a nota de voz,
         // envio a envio. Nos outros modos o campo nem chega ao modelo.
         falar,
@@ -5315,6 +5362,59 @@ async function executarTurnoDoAgente(
         const numeroDaCandidata = ++tentativasDeEnvio;
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
         if (falhaPermanenteNoTurno) return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
+        // ─── A CITAÇÃO (#4880, ponto 2) ──────────────────────────────────────
+        // Resolvida AQUI, antes da cadeia e fora do lock do número (a leitura é
+        // banco, não canal). Nada de envio é reimplementado: o id da linha
+        // viaja no próprio `send` abaixo e o handler traduz para o id do
+        // provider — o mesmo caminho que a tela usa desde sempre.
+        //
+        // Três desfechos, e a régua é a da doutrina: citação é enfeite da
+        // conversa, nunca condição de envio. Rótulo que não resolve NÃO derruba
+        // a mensagem (sai solta, motivo no log); a única recusa é o canal que
+        // SABEMOS que não cita, porque ali o silêncio ensinaria o modelo a
+        // repetir um pedido que nunca vai sair.
+        let citacaoDoEnvio: string | null = null;
+        const refDaCitacao = (citando ?? '').trim();
+        if (refDaCitacao !== '' && !preview) {
+          let provider: string | null = null;
+          try {
+            provider = await loadChannelProvider(pool, tenantId, input.channelSessionId);
+          } catch (err) {
+            // Sem saber o canal não se recusa nem se inventa: o envio sai solto.
+            runLog.warn('canal da citação não lido — a mensagem sai solta', {
+              job_id: job?.id ?? null,
+              error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+            });
+          }
+          const conhecido = canalConhecido(provider);
+          const cita = canalCitaMensagem(provider);
+          // Canal conhecido que não cita: a consulta nem acontece (recusa antes).
+          const alvo =
+            !conhecido || cita
+              ? await resolverCitacaoDoEnvio(pool, {
+                  tenantId,
+                  conversationId: input.conversationId,
+                  ref: refDaCitacao,
+                })
+              : null;
+          const decisao = decidirCitacaoDoEnvio({
+            ref: refDaCitacao,
+            canalConhecido: conhecido,
+            canalCita: cita,
+            alvo,
+          });
+          if (decisao.acao === 'recusar') {
+            return { ok: false, error: { code: decisao.code, message: decisao.message } };
+          }
+          if (decisao.acao === 'solta') {
+            runLog.info('citacao nao resolvida — a mensagem sai solta', {
+              job_id: job?.id ?? null,
+              conversation_id: input.conversationId,
+              motivo: decisao.motivo,
+            });
+          }
+          if (decisao.acao === 'citar') citacaoDoEnvio = decisao.id;
+        }
         // O texto sai no formato do WhatsApp — sem `\n` literal nem
         // `**negrito**` de Markdown na tela do cliente. Antes de qualquer gate,
         // para que o corpo vazio, as bolhas e a pausa humana meçam o que sai.
@@ -5720,6 +5820,12 @@ async function executarTurnoDoAgente(
                 // hash de idempotência do ledger (ver o comentário de
                 // `SendMessageInput.voz` em send-message.ts).
                 body: falado,
+                // #4880 (ponto 2) — a nota de voz é a primeira (e única)
+                // mensagem física deste envio quando o turno fala: ela leva o
+                // fio da citação, como o texto levaria.
+                ...(citacaoDoEnvio !== null && seqDesteEnvio === envioSeqDoEnvio
+                  ? { replyToMessageId: citacaoDoEnvio }
+                  : {}),
                 voz: {
                   textoOriginal: texto,
                   apiKey: voz.apiKey,
@@ -5946,6 +6052,14 @@ async function executarTurnoDoAgente(
                   conversationId: input.conversationId,
                   body: corpo,
                   ...(media ? { media } : {}),
+                  // #4880 (ponto 2) — só a PRIMEIRA bolha do envio leva a
+                  // citação: um `send_message` fatiado em três não precisa de
+                  // três fios apontando para a mesma mensagem. `seq` já avançou
+                  // (uma unidade por bolha), então `seq === seqDoEnvio` marca a
+                  // primeira mensagem física deste envio.
+                  ...(citacaoDoEnvio !== null && seq === seqDoEnvio
+                    ? { replyToMessageId: citacaoDoEnvio }
+                    : {}),
                   // Só a bolha QUE CARREGA o arquivo leva o id do material: é o
                   // metadata que faz os freios de reenvio contarem uma vez.
                   ...(media && materialApresentado ? { materialId: materialApresentado } : {}),
@@ -6027,6 +6141,9 @@ async function executarTurnoDoAgente(
             'a IA prometeu humano sem caso aberto (fail-safe do guardrail)',
           );
           let chain = await runBeforeSend(beforeSendArgs);
+          // Recorte 3 do #636: a 1ª tentativa já vira elo — inclusive quando ela
+          // veta e um fail-safe re-roda a cadeia (o veto não some do rastro).
+          rastroDoEnvio.registrarCadeia(chain);
           if (
             chain.status === 'vetoed' &&
             (chain.code === 'horario_sem_fonte' || chain.code === 'agenda_confirmou_sem_marcar')
@@ -6110,6 +6227,7 @@ async function executarTurnoDoAgente(
               hasOpenCase: true,
               openedCaseThisTurn: true,
             });
+            rastroDoEnvio.registrarCadeia(chain);
           }
           if (chain.status === 'vetoed' && chain.code === 'commercial_requires_human') {
             return passarComercialParaEquipe(chain.code);
@@ -6194,6 +6312,7 @@ async function executarTurnoDoAgente(
               hasOpenCase: hasOpenCase || openedCaseThisTurn,
               enforceInternalVocabulary: false,
             });
+            rastroDoEnvio.registrarCadeia(chain);
           }
           if (chain.status === 'vetoed') {
             // Cap de warm-up/diário: reescrever o texto não resolve (é rate limit, não
@@ -6207,58 +6326,51 @@ async function executarTurnoDoAgente(
             ) {
               pacingCapVeto = { code: chain.code, nextAllowedAt: chain.nextAllowedAt };
             }
-            // #4590 — o teto calou a conversa: a equipe é avisada na Central, um
-            // aviso aberto por conversa (dedupe no repositório), e a conversa é
-            // PAUSADA pelo caminho do atendente (`bot_silenced_until`, horizonte
-            // limitado e reversível). Os números são os da ORGANIZAÇÃO que armou o
-            // gate — não o env da instalação, que pode ser outro. Nunca lança.
-            if (chain.code === CODIGO_DO_TETO_DE_RESPOSTAS && !preview) {
-              const tetoQueVale =
-                tetoDoTurno ??
-                lerTetoDoAntiBan(null, deps.knobs.tetoDeRespostas);
-              await avisarEquipeDoTetoDeRespostas(pool, {
+            // Recorte 2 do #636 — QUAIS avisos este veto pede é decisão pura do
+            // módulo (`envio/aviso-do-veto.ts`); o turno entrega o estado dele
+            // (organização, conversa, knobs do número) e o executor chama só as
+            // ações pedidas. Antes eram três `if` aninhados aqui dentro: o
+            // quarto aviso entrava no lugar errado. Prévia devolve lista vazia
+            // (ela não toca no canal) e envio que saiu também.
+            const avisosDoVetoDoEnvio = avisosDoVeto({
+              status: chain.status,
+              codigo: chain.code,
+              isPreview: Boolean(preview),
+            });
+            if (avisosDoVetoDoEnvio.length > 0) {
+              // #4590 — o teto calou a conversa: a equipe é avisada na Central,
+              // um aviso aberto por conversa (dedupe no repositório), e a
+              // conversa é PAUSADA pelo caminho do atendente
+              // (`bot_silenced_until`, horizonte limitado e reversível). Os
+              // números são os da ORGANIZAÇÃO que armou o gate — não o env da
+              // instalação, que pode ser outro. Nunca lança.
+              const tetoQueVale = avisosDoVetoDoEnvio.includes('teto_de_respostas')
+                ? (tetoDoTurno ?? lerTetoDoAntiBan(null, deps.knobs.tetoDeRespostas))
+                : null;
+              // #4590 item 2 — a leitura das pistas/famílias é do turno: o
+              // detalhe nasce no `trace` da cadeia, não no estado do envio.
+              const detalhe =
+                chain.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO
+                  ? chain.trace.find((t) => t.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO)?.detail
+                  : undefined;
+              await avisarEquipePeloVeto({
+                avisos: avisosDoVetoDoEnvio,
                 organizationId: tenantId,
                 conversationId: input.conversationId,
-                porConversa: tetoQueVale.porConversa,
-                janelaMinutos: tetoQueVale.janelaMinutos,
+                codigo: chain.code,
+                mensagem: chain.message,
+                pool,
                 log: runLog,
-              });
-              if (tetoQueVale.silenciarMinutos > 0) {
-                await silenciarConversaPeloTeto(pool, {
-                  organizationId: tenantId,
-                  conversationId: input.conversationId,
-                  minutos: tetoQueVale.silenciarMinutos,
-                  log: runLog,
-                });
-              }
-            }
-            // #4590 item 2 — do outro lado parece atendimento automático: aviso na
-            // Central e, SÓ depois dele, o silêncio da conversa. A função nunca
-            // lança e não silencia quando o aviso não gravou.
-            if (chain.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO && !preview) {
-              const detalhe = chain.trace.find(
-                (t) => t.code === CODIGO_DO_INTERLOCUTOR_AUTOMATICO,
-              )?.detail;
-              await silenciarConversaPorInterlocutorAutomatico(pool, {
-                organizationId: tenantId,
-                conversationId: input.conversationId,
+                teto: {
+                  porConversa: tetoQueVale?.porConversa ?? 0,
+                  janelaMinutos: tetoQueVale?.janelaMinutos ?? 0,
+                  silenciarMinutos: tetoQueVale?.silenciarMinutos ?? 0,
+                },
                 pistas: Number(detalhe?.pistas ?? 0),
                 familias:
                   typeof detalhe?.familias === 'string' && detalhe.familias.length > 0
                     ? (detalhe.familias.split(',') as FamiliaDePista[])
                     : [],
-                log: runLog,
-              });
-            }
-            // A21 — o limite que a REDE impõe: a IA não tenta de novo (o texto do veto já diz
-            // "encerre o turno") e a equipe é AVISADA na Central, um aviso por conversa e motivo.
-            if (!preview && (CODIGOS_DO_LIMITE_DA_REDE as readonly string[]).includes(chain.code)) {
-              await avisarEquipeDoLimiteDaRede(pool, {
-                organizationId: tenantId,
-                conversationId: input.conversationId,
-                codigo: chain.code,
-                mensagem: chain.message,
-                log: runLog,
               });
             }
             if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
@@ -6591,6 +6703,7 @@ async function executarTurnoDoAgente(
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
+                  aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                 })
               : ({ avisado: true } as const);
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o
@@ -7590,6 +7703,7 @@ async function executarTurnoDoAgente(
                 });
               },
             });
+            rastroDoEnvio.registrarCadeia(chain);
             return chain.status === 'vetoed' ? 'blocked' : chain.outcome.kind;
           },
         },
@@ -8299,6 +8413,7 @@ async function executarTurnoDoAgente(
                 });
               },
             });
+            rastroDoEnvio.registrarCadeia(chain);
             return chain.status !== 'vetoed' && (chain.outcome.kind === 'sent' || chain.outcome.kind === 'already_sent');
           },
         },
@@ -8790,6 +8905,12 @@ async function executarTurnoDoAgente(
       input.tracoDoTurno.desfecho.messagesSent = outcomes.length;
       input.tracoDoTurno.desfecho.model = turn.model;
     }
+
+    // Recorte 3 do #636 — o elo turno → decisão → envio, UMA linha por turno.
+    // Só ids e códigos (o módulo monta por lista branca); `null` quando o turno
+    // não passou pela cadeia — rastro vazio seria indistinguível de "não medido".
+    const resumoDoEnvio = resumoDoRastro(rastroDoEnvio);
+    if (resumoDoEnvio !== null) runLog.info('rastro do envio do turno', resumoDoEnvio);
 
     runLog.info('turno do agente concluído', {
       kind: liveJob().kind,

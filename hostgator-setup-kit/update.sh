@@ -316,8 +316,18 @@ fi
 # construção local não depende do registro, e recusá-la aqui a anularia
 # justamente com o registro fora.
 PLATAFORMA_HOST="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
-if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido && ! preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST"; then
-  refuse "A versão $TARGET_TAG não está completa para $PLATAFORMA_HOST ou a WAHA configurada é incompatível. Não alterei banco, imagens nem código. Confira o registry e repita."
+if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido; then
+  # O motivo vem da própria sonda, e não de uma frase fixa: falta do plugin
+  # buildx, imagem publicada pela metade e registro fora têm causas (e
+  # consertos) diferentes. Carimbar "não está completa... confira o registry"
+  # nas três mandava caçar rede numa VPS cuja rede está boa (#5821) — e a
+  # sonda já sabe dizer qual das três é.
+  if ! MOTIVO_PLATAFORMA="$(preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST" 2>&1)"; then
+    refuse "Atualização NÃO começou — nada foi parado, nada foi baixado, e a versão atual segue no ar.
+  Motivo: $MOTIVO_PLATAFORMA
+  Não alterei banco, imagens nem código. Resolva o motivo acima e rode de novo:
+    bash hostgator-setup-kit/update.sh"
+  fi
 fi
 if [ -n "$MESMA_TAG" ] && [ -n "$FORCE" ]; then
   # Com --force na mesma tag ninguém conferiu a imagem: quem chega aqui pediu

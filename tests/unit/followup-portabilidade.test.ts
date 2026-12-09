@@ -59,6 +59,7 @@ const nomesVazios = (): NomesDaOrigem => ({
 });
 
 const contaVazia = (): ContextoDaConta => ({
+  pipelinePorEtapa: new Map(),
   stages: new Map(),
   templates: new Map(),
   users: new Set(),
@@ -492,6 +493,45 @@ describe("importação: referências", () => {
     const r = reconciliarComAConta(idaEVolta(exportar(g)), contaVazia());
     const fim = r.graph.nodes.find((n) => n.id === "e1");
     expect(fim?.type === "end" && fim.config.ao_finalizar).toEqual({ tipo: "nada" });
+  });
+
+  it("remaps entry stages in a service flow and flags only the ambiguous ones", () => {
+    const retained = "11111111-1111-4111-8111-111111111111";
+    const ambiguous = "22222222-2222-4222-8222-222222222222";
+    const graph = grafo([]);
+    graph.settings = {
+      max_tentativas_pergunta: 4,
+      gatilhos: ["help"],
+      etapas_do_funil: [retained, ETAPA_ORIGEM, ambiguous],
+    };
+    const nomes = nomesVazios();
+    nomes.stages.set(ETAPA_ORIGEM, "Proposta · Vendas");
+    nomes.stages.set(ambiguous, "Novo · Vendas");
+    const file = exportar(graph, nomes);
+    file.flow.surface = "atendimento";
+    const conta = contaVazia();
+    conta.stages.set(retained, "Novo · A");
+    conta.stages.set(ETAPA_DESTINO, "Proposta · Vendas");
+    conta.stages.set("another", "Novo · B");
+    const result = reconciliarComAConta(idaEVolta(file), conta);
+    expect(result.graph.settings).toEqual({
+      ...graph.settings,
+      etapas_do_funil: [retained, ETAPA_DESTINO],
+    });
+    expect(result.pendencias).toEqual([
+      { codigo: "etapa_remapeada", bloqueia: false, referencia: "Proposta · Vendas" },
+      { codigo: "etapa_nao_encontrada", bloqueia: true, referencia: "Novo · Vendas" },
+    ]);
+  });
+
+  it("removes unresolved service entry stages from older files without stage names", () => {
+    const graph = grafo([]);
+    graph.settings = { max_tentativas_pergunta: 3, etapas_do_funil: [ETAPA_ORIGEM] };
+    const file = exportar(graph);
+    file.flow.surface = "atendimento";
+    const result = reconciliarComAConta(idaEVolta(file), contaVazia());
+    expect(result.graph.settings).toEqual({ max_tentativas_pergunta: 3 });
+    expect(result.pendencias).toEqual([{ codigo: "etapa_nao_encontrada", bloqueia: true }]);
   });
 
   it("gatilho de etapa sem par volta a manual (preservando cancel_on_reply) e bloqueia", () => {

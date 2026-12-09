@@ -84,6 +84,12 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   "crm_move_lead_stage",
   // `app/api/v1/messages/` — exige `agent`. Responder cliente é o trabalho do dia.
   "crm_send_whatsapp_message",
+  // #5836 — `app/api/v1/conversations/[id]/media/` (POST) exige `agent` com o
+  // escopo `mcp:write` (`resolveAuthDual`): é o PRIMEIRO passo do envio de
+  // arquivo, e quem envia por token precisa subir o arquivo antes de mandar. O
+  // poder concedido é MENOR que o do envio — a ferramenta grava um objeto no
+  // bucket da própria organização, não alcança o cliente.
+  "crm_upload_conversation_media",
   // #4129 — `lib/mcp/tools/messages.ts`: mesma rota e mesmo papel da irmã acima
   // (`app/api/v1/messages/`, `agent`), e é a MESMA capacidade de mandar arquivo
   // ao cliente por uma conversa que já existe. Enviar o catálogo é o trabalho do
