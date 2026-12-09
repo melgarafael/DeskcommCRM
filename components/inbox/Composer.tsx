@@ -29,6 +29,8 @@ import {
 } from "@/components/inbox/composer/MentionMenu";
 import { resolveSlash, TemplateMenu } from "@/components/inbox/composer/TemplateMenu";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
+import { useMembrosDoGrupo } from "@/hooks/inbox/useMembrosDoGrupo";
+import { corpoComMencoesDoGrupo, opcoesDeMencaoDoGrupo } from "@/lib/grupos/mencao-no-compositor";
 import { useCreateNote } from "@/hooks/inbox/useCreateNote";
 import { useGruposDeRespostas, useMessageTemplates } from "@/hooks/inbox/useMessageTemplates";
 import { X } from "lucide-react";
@@ -118,6 +120,13 @@ function avisoDeRascunhoIndisponivel(motivo: MotivoDeRecusa, t: (texto: string) 
 
 interface Props {
   conversationId: string;
+  /**
+   * A conversa é um grupo num canal que sabe mencionar (#5879): o `@` da
+   * RESPOSTA abre a lista de participantes, e as escolhas saem como menção de
+   * verdade no WhatsApp. Ausente/`false`, o `@` da resposta é texto comum, como
+   * sempre foi.
+   */
+  mencaoNoGrupo?: boolean;
   /** Liga as mensagens agendadas: botão ao lado do Enviar, ou item do "+" abaixo de `sm` (a conversa tem contato e número). */
   agendamentoLigado?: boolean;
   initialDraft?: string;
@@ -209,6 +218,7 @@ interface Props {
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   {
     conversationId,
+    mencaoNoGrupo = false,
     agendamentoLigado = false,
     initialDraft = "",
     rascunhoGuardado,
@@ -390,9 +400,21 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   // SÓ em nota: a menção é assunto interno, e uma menção no campo de resposta
   // sairia para o cliente como texto solto. A query roda enquanto a lista está
   // aberta — fechou o `@`, não há porque ir buscar os atendentes.
-  const gatilho = mode === "note" && !mencaoDispensada ? resolverMencao(text, caret) : null;
-  const membros = useAssignableMembers(gatilho !== null);
-  const opcoes = gatilho ? opcoesDeMencao(membros.data ?? [], gatilho.query, t) : [];
+  //
+  // #5879: na RESPOSTA de um grupo o `@` também abre, com os PARTICIPANTES do
+  // grupo no lugar dos atendentes — e aí a menção sai, de propósito, para o
+  // WhatsApp. Fora de grupo a resposta segue sem menu, pelo motivo de sempre.
+  const mencaoNaResposta = mode === "reply" && mencaoNoGrupo;
+  const gatilho = (mode === "note" || mencaoNaResposta) && !mencaoDispensada ? resolverMencao(text, caret) : null;
+  const membros = useAssignableMembers(gatilho !== null && mode === "note");
+  // A lista do grupo fica viva enquanto houver menção no campo, e não só com o
+  // menu aberto: o envio precisa dela para "todos" virar a lista inteira.
+  const participantes = useMembrosDoGrupo(conversationId, mencaoNaResposta && (gatilho !== null || mencoes.length > 0));
+  const opcoes = !gatilho
+    ? []
+    : mencaoNaResposta
+      ? opcoesDeMencaoDoGrupo(participantes.data ?? [], gatilho.query, t)
+      : opcoesDeMencao(membros.data ?? [], gatilho.query, t);
   const mencaoAberta = gatilho !== null;
   const opcaoAtual = opcoes[mencaoIndice] ?? opcoes[0];
 
@@ -589,10 +611,16 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     // `contato` montado uma linha acima, e a MESMA `interpolateTemplate`. Só a
     // RESPOSTA passa por aqui: a nota interna não vai ao cliente e continua
     // levando o texto como escrito (fronteira do `janelaFechada`, #2744).
+    // #5879: na resposta de grupo, o `@Nome` escolhido vira `@<dígitos>` ANTES
+    // da interpolação (o token não tem `{{ }}`, então ela não o toca), e a
+    // lista de quem é mencionado viaja junto. Fora de grupo, nada muda.
+    const doGrupo = mencaoNaResposta
+      ? corpoComMencoesDoGrupo(legivel, mencoes, participantes.data ?? [])
+      : { corpo: legivel, mentions: [] as string[] };
     const corpo =
       mode === "note"
         ? embutirMencoes(legivel, mencoes)
-        : interpolateTemplate(legivel, contato, instanteDoCompositor());
+        : interpolateTemplate(doGrupo.corpo, contato, instanteDoCompositor());
 
     setText("");
     // #4148: o clique no "Enviar" deixa o foco no BOTÃO, e este mesmo commit o
@@ -648,9 +676,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         body: corpo,
         type: "text",
         ...(respondendo ? { reply_to_message_id: respondendo.id } : {}),
+        ...(doGrupo.mentions.length > 0 ? { mentions: doGrupo.mentions } : {}),
       },
       {
         onSuccess: () => {
+          // As menções DESTA mensagem saem da lista; a da próxima, escolhida
+          // enquanto esta estava no ar, fica (o mesmo cuidado da nota).
+          if (mencaoNaResposta) setMencoes((atual) => atual.filter((m) => !mencoesEnviadas.includes(m)));
           // A citação vale para UMA mensagem. Mantê-la depois do envio faria a
           // próxima frase sair citando algo que o atendente já respondeu.
           onCancelarResposta?.();
@@ -1137,6 +1169,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           opcoes={opcoes}
           indice={opcaoAtual ? opcoes.indexOf(opcaoAtual) : 0}
           onPick={escolherMencao}
+          publico={mencaoNaResposta ? "participantes" : "atendentes"}
+          carregando={mencaoNaResposta && participantes.isLoading}
         />
         {/* O AVISO DO RASCUNHO SUGERIDO (issue #1611) — acima dos modos, sempre
             que a resposta está liberada. Nada aqui envia: a faixa só diz de onde

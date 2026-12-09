@@ -307,6 +307,40 @@ export class WahaSessionError extends Error {
 
 const errorEnvelope = z.object({ statusCode: z.number(), error: z.string(), message: z.string() });
 
+/**
+ * O leitor da lista de participantes (`participantesDoGrupo`), puro para o
+ * teste ler a forma medida sem rede. Aceita a v2 (`{ id, pn }`) e a v1
+ * (`{ id, phoneNumber }`); `id` em `@lid` vira `lid`, e o telefone sai em
+ * E.164 (`+<dígitos>`) — o MESMO formato do `group_sender` e das menções
+ * recebidas, para a lista e a bolha procurarem o contato pela mesma chave.
+ */
+export function lerParticipantesDoGrupo(
+  bruto: unknown,
+): Array<{ jid: string; lid: string | null; phone: string | null }> {
+  if (!Array.isArray(bruto)) return [];
+  const vistos = new Set<string>();
+  const lista: Array<{ jid: string; lid: string | null; phone: string | null }> = [];
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const id = typeof o.id === "string" ? o.id : null;
+    const m = id ? /^(\d{5,40})@(lid|c\.us|s\.whatsapp\.net)$/.exec(id) : null;
+    if (!m) continue;
+    const [, digitos, sufixo] = m as unknown as [string, string, string];
+    // O envio aceita `@lid` e `@c.us`; o `@s.whatsapp.net` da v1 é o mesmo
+    // telefone com outro sufixo.
+    const jid = sufixo === "lid" ? `${digitos}@lid` : `${digitos}@c.us`;
+    if (vistos.has(jid)) continue;
+    vistos.add(jid);
+    const pnBruto = typeof o.pn === "string" ? o.pn : typeof o.phoneNumber === "string" ? o.phoneNumber : null;
+    const pn = pnBruto ? /^(\d{8,15})@/.exec(pnBruto)?.[1] ?? null : null;
+    const telefoneDoId = sufixo === "lid" ? null : digitos.length >= 8 && digitos.length <= 15 ? digitos : null;
+    const telefone = pn ?? telefoneDoId;
+    lista.push({ jid, lid: sufixo === "lid" ? digitos : null, phone: telefone ? `+${telefone}` : null });
+  }
+  return lista;
+}
+
 /** Envelopes exatos observados/upstream; não há allowlist genérica de 409. */
 function knownSessionConflict(body: unknown, status: number, operation: SessionOperation, name: string): boolean {
   const parsed = errorEnvelope.safeParse(body);
@@ -646,6 +680,33 @@ export class WahaClient {
       grupos.push({ chatId, subject });
     }
     return grupos;
+  }
+
+  /**
+   * Quem está no grupo — a lista de quem a equipe pode mencionar (#5879).
+   *
+   * `GET /api/{session}/groups/{id}/participants/v2`. Medido no WAHA 2026.11.1
+   * (NOWEB) num grupo real: um ARRAY de `{ id, pn, role }`, com `id` em
+   * `<dígitos>@lid` e o telefone à parte em `pn` (`<dígitos>@c.us`). A rota v1
+   * (`/participants`) devolve o mesmo com outros nomes (`phoneNumber` em
+   * `@s.whatsapp.net`, `admin`), e o leitor aceita as duas formas para não
+   * depender de qual delas o WAHA da instalação tem.
+   *
+   * O `jid` devolvido é o endereço que o envio passa em `mentions`: é o `id` do
+   * participante como veio. Item fora do formato é descartado um a um.
+   * LANÇA `waha_group_participants_<status>`, como os vizinhos.
+   */
+  async participantesDoGrupo(
+    session: string,
+    groupChatId: string,
+  ): Promise<Array<{ jid: string; lid: string | null; phone: string | null }>> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/participants/v2`,
+      { headers: { "X-Api-Key": this.apiKey, Accept: "application/json" } },
+    );
+    if (!res.ok) throw new Error(`waha_group_participants_${res.status}`);
+    const bruto: unknown = await res.json().catch(() => null);
+    return lerParticipantesDoGrupo(bruto);
   }
 
   /**
@@ -1093,6 +1154,7 @@ export class WahaClient {
     chatId: string,
     text: string,
     replyTo?: string | null,
+    mentions?: readonly string[] | null,
   ): Promise<unknown> {
     const res = await this.fetchComTeto(`${this.baseUrl}/api/sendText`, {
       method: "POST",
@@ -1101,8 +1163,16 @@ export class WahaClient {
         "Content-Type": "application/json",
       },
       // Só entra quando existe: mandar `reply_to: null` é pedir para citar
-      // "nada", e a API não tem por que ser gentil com isso.
-      body: JSON.stringify({ session, chatId, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      // "nada", e a API não tem por que ser gentil com isso. A mesma régua vale
+      // para `mentions` (#5879): lista vazia não vai, e o corpo de quem não
+      // menciona ninguém continua byte a byte o de antes.
+      body: JSON.stringify({
+        session,
+        chatId,
+        text,
+        ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(mentions?.length ? { mentions: [...mentions] } : {}),
+      }),
     });
     if (!res.ok) throw new Error(`waha_${res.status}`);
     return res.json();
