@@ -56,7 +56,7 @@ const DURACAO_ANTES = /(?:^|[^a-z0-9])(?:de|com|por|durante)\s*$/;
 const DURACAO_DEPOIS = /^\s*(?:de\s+)?(?:antecedencia|duracao|intervalo|espera|jejum|tolerancia)\b/;
 const DURACAO_FRACA = /^\s*(?:antes|depois|apos)\b(?!\s+(?:de|do|da|dos|das)\b)/;
 const NAO_E_DURACAO_ANTES = /(?:antes|depois|apos|a partir|por volta|cerca|horario|hora)\s+de\s*$/;
-const FAIXA_DEPOIS = /^\s*(?:a|as|ate|para)\s+\d{1,2}(?:h|:)/;
+const FAIXA_DEPOIS = /^\s*(?:a|as|ate|para)\s+(?:as\s+)?\d{1,2}(?:h|:)/;
 
 /**
  * O número casado por `HORA` é duração, não hora do dia? Puro: só o texto e a posição.
@@ -67,8 +67,8 @@ function eDuracao(h: RegExpMatchArray, corpo: string): boolean {
   if (h[3] !== undefined) return false;
   const pos = h.index ?? 0;
   const fim = pos + h[0].length;
-  const antes = semAcento(corpo.slice(Math.max(0, pos - 40), pos));
-  const depois = semAcento(corpo.slice(fim, fim + 40));
+  const antes = semAcento(corpo.slice(Math.max(0, pos - 40), pos).split('\n').pop() ?? '').replace(/\*/g, '');
+  const depois = semAcento(corpo.slice(fim, fim + 40).split('\n')[0] ?? '').replace(/\*/g, '');
   // "1h de antecedência", "2h de espera", "8h de jejum": o depois já diz duração.
   if (DURACAO_DEPOIS.test(depois)) return true;
   // "8h antes", "2h depois": o antes precisa dizer duração ("jejum de 8h antes").
