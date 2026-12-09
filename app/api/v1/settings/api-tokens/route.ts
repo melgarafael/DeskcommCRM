@@ -29,13 +29,22 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const { org: activeOrg } = authz;
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("api_tokens")
-    .select(SELECT_COLS)
-    .eq("organization_id", activeOrg.orgId)
-    .order("created_at", { ascending: false });
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-  return ok(data ?? [], { requestId });
+  const tokens: Array<Record<string, unknown>> = [];
+  const tamanhoDaFatia = 1000;
+  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+    const { data, error } = await supabase
+      .from("api_tokens")
+      .select(SELECT_COLS)
+      .eq("organization_id", activeOrg.orgId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + tamanhoDaFatia - 1);
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const fatia = data ?? [];
+    tokens.push(...fatia);
+    if (fatia.length < tamanhoDaFatia) break;
+  }
+  return ok(tokens, { requestId });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {

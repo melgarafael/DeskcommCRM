@@ -65,6 +65,23 @@ export async function GET(req: NextRequest): Promise<Response> {
   const de = url.searchParams.get("de");
   const ate = url.searchParams.get("ate");
   const status = url.searchParams.get("status");
+  const pageRaw = url.searchParams.get("page");
+  const pagina =
+    pageRaw === null
+      ? null
+      : z
+          .object({
+            page: z.coerce.number().int().min(1).max(100000),
+            limit: z.coerce.number().int().min(1).max(100).default(20),
+            order_dir: z.enum(["asc", "desc"]).default("desc"),
+          })
+          .safeParse({
+            page: pageRaw,
+            limit: url.searchParams.get("limit") ?? undefined,
+            order_dir: url.searchParams.get("order_dir") ?? undefined,
+          });
+  if (pagina && !pagina.success)
+    return fail("validation_failed", "Paginação inválida.", 422, { requestId });
 
   const supabase = authz.supabase;
   // #4845 — o extrato é da EMPRESA ATIVA. A RLS de `financial_entries` libera
@@ -74,19 +91,33 @@ export async function GET(req: NextRequest): Promise<Response> {
     .from("financial_entries")
     .select(
       "id, account_id, account_plan_id, sale_id, direction, amount_cents, currency, description, entry_date, status, paid_at, origin, reverses_entry_id, created_at",
+      pagina?.success ? { count: "exact" } : undefined,
     )
-    .eq("organization_id", authz.organizationId)
-    .order("entry_date", { ascending: false })
-    .limit(LIMITE_MAXIMO);
+    .eq("organization_id", authz.organizationId);
+  if (pagina?.success) {
+    const { page, limit, order_dir } = pagina.data;
+    const inicio = (page - 1) * limit;
+    q = q
+      .order("entry_date", { ascending: order_dir === "asc" })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + limit - 1);
+  } else {
+    q = q.order("entry_date", { ascending: false }).limit(LIMITE_MAXIMO);
+  }
 
   if (de) q = q.gte("entry_date", de);
   if (ate) q = q.lte("entry_date", ate);
   if (status === "pending" || status === "paid") q = q.eq("status", status);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  return ok(data ?? [], { requestId });
+  return ok(data ?? [], {
+    requestId,
+    ...(pagina?.success
+      ? { meta: { total: count ?? 0, page: pagina.data.page, page_size: pagina.data.limit } }
+      : {}),
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {

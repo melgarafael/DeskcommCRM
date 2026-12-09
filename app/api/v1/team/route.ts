@@ -42,23 +42,23 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const { org: activeOrg } = authz;
 
   const supabase = await createClient();
-  const { data: rows, error } = await supabase
-    .from("user_organizations")
-    .select("user_id, role, interface_settings, invited_at, accepted_at, revoked_at, created_at")
-    .eq("organization_id", activeOrg.orgId)
-    // Revogado CONTINUA na lista, com `revoked_at` preenchido — a tela o
-    // distingue. Filtrá-lo aqui fazia a revogação sumir com a pessoa, e sem a
-    // linha não há de onde reativar: a única volta era emitir convite novo, um
-    // caminho longo e cheio de beco (medido em 2026-09-10, numa instalação
-    // real, com alguém de verdade preso nele).
-    //
-    // Quem lê esta lista já é `manager` ou mais — a linha não conta a ninguém
-    // nada que a pessoa não pudesse ver antes da revogação.
-    .order("created_at", { ascending: true });
-
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-
-  const members: MembershipRow[] = (rows ?? []) as MembershipRow[];
+  // O PostgREST limita cada resposta: percorremos as fatias para que o total
+  // exibido na tabela represente todos os membros, inclusive os revogados.
+  const members: MembershipRow[] = [];
+  const tamanhoDaFatia = 1000;
+  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+    const { data, error } = await supabase
+      .from("user_organizations")
+      .select("user_id, role, interface_settings, invited_at, accepted_at, revoked_at, created_at")
+      .eq("organization_id", activeOrg.orgId)
+      .order("created_at", { ascending: true })
+      .order("user_id", { ascending: true })
+      .range(inicio, inicio + tamanhoDaFatia - 1);
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const fatia = (data ?? []) as MembershipRow[];
+    members.push(...fatia);
+    if (fatia.length < tamanhoDaFatia) break;
+  }
 
   if (!isServiceRoleConfigured() || members.length === 0) {
     const degraded: MemberDto[] = members.map((m) => ({
@@ -71,17 +71,24 @@ export async function GET(_req: NextRequest): Promise<Response> {
   }
 
   const admin = createAdminClient();
-  const enriched: MemberDto[] = await Promise.all(
-    members.map(async (m) => {
-      const { data: userRes } = await admin.auth.admin.getUserById(m.user_id);
-      const u = userRes?.user;
-      return {
-        ...m,
-        email: u?.email ?? null,
-        full_name: (u?.user_metadata?.full_name as string | undefined) ?? null,
-        last_sign_in_at: u?.last_sign_in_at ?? null,
-      };
-    }),
-  );
+  // Enriquecer todos os membros ao mesmo tempo sobrecarrega o Auth em equipes
+  // grandes. Limite a concorrência sem descartar entradas da lista.
+  const enriched: MemberDto[] = [];
+  for (let inicio = 0; inicio < members.length; inicio += 20) {
+    const lote = await Promise.all(
+      members.slice(inicio, inicio + 20).map(async (m) => {
+        const { data: userRes } = await admin.auth.admin.getUserById(m.user_id);
+        const u = userRes?.user;
+        return {
+          ...m,
+          email: u?.email ?? null,
+          full_name: (u?.user_metadata?.full_name as string | undefined) ?? null,
+          last_sign_in_at: u?.last_sign_in_at ?? null,
+        };
+      }),
+    );
+    enriched.push(...lote);
+  }
+
   return ok(enriched, { requestId });
 }

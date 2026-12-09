@@ -63,6 +63,7 @@ function fazerSupabase(resolve: Resolver) {
       is: () => chain,
       in: () => chain,
       order: () => chain,
+      range: () => chain,
       limit: () => chain,
       update: () => chain,
       insert: () => Promise.resolve({ data: null, error: null }),
@@ -292,6 +293,7 @@ function supabaseQueRegistraIn(resolve: Resolver) {
         return chain;
       },
       order: () => chain,
+      range: () => chain,
       limit: () => chain,
       maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
       then: (res: (v: unknown) => unknown) =>

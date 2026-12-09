@@ -185,6 +185,29 @@ describe("GET /api/v1/financeiro/comandas — a lista de comandas", () => {
 
     expect(comandas.map((c) => c.id)).toEqual(["comanda-b-1"]);
   });
+
+  it("no modo página (a tela), conta e corta só as comandas da empresa ativa, mais recentes primeiro", async () => {
+    const { GET } = await import("@/app/api/v1/financeiro/comandas/route");
+    const pagina = async (n: number) => {
+      const res = await GET(
+        pedidoGet(`http://localhost/api/v1/financeiro/comandas?page=${n}&per_page=1`),
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        data: Array<{ id: string; total_cents: number }>;
+        meta: { total: number; page: number; per_page: number; total_pages: number };
+      };
+    };
+
+    const primeira = await pagina(1);
+    expect(primeira.meta).toEqual({ total: 2, page: 1, per_page: 1, total_pages: 2 });
+    expect(primeira.data.map((c) => c.id)).toEqual(["comanda-a-2"]);
+
+    const segunda = await pagina(2);
+    expect(segunda.data.map((c) => c.id)).toEqual(["comanda-a-1"]);
+    // O total da comanda aberta continua vindo dos itens, também na página.
+    expect(segunda.data[0]!.total_cents).toBe(5000);
+  });
 });
 
 describe("GET /api/v1/financeiro/lancamentos — o caixa", () => {
@@ -256,6 +279,25 @@ describe("GET /api/v1/honorarios/contratos — o filtro `lead_id` não substitui
     semear();
 
     expect((await listar(`?lead_id=${LEAD_DA_A}`)).map((c) => c.id)).toEqual(["contrato-a"]);
+  });
+
+  it("no modo página (a tela), o total conta só os contratos da empresa ativa", async () => {
+    semear();
+    mundo.semear("honorarios_contratos", [
+      { id: "contrato-a2", organization_id: A, lead_id: LEAD_DA_A, modelo: "fixo", valor_fixo_cents: 200000, created_at: "2026-12-02T00:00:00Z" },
+    ]);
+    const { GET } = await import("@/app/api/v1/honorarios/contratos/route");
+    const res = await GET(
+      pedidoGet("http://localhost/api/v1/honorarios/contratos?page=2&per_page=1"),
+    );
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as {
+      data: Array<{ id: string }>;
+      meta: { total: number; page: number; per_page: number; total_pages: number };
+    };
+    expect(corpo.meta).toEqual({ total: 2, page: 2, per_page: 1, total_pages: 2 });
+    expect(corpo.data).toHaveLength(1);
+    expect(JSON.stringify(corpo)).not.toContain("contrato-b");
   });
 
   it("B continua vendo o contrato dela", async () => {

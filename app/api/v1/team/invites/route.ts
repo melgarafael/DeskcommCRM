@@ -31,18 +31,26 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const { org: activeOrg } = authz;
 
   const supabase = await createClient();
-  const { data: rows, error } = await supabase
-    .from("team_invites")
-    .select(
-      "id, organization_id, email, role, interface_settings, invited_by, inviter_name, email_dispatched, created_at, last_sent_at, resend_count, expires_at, accepted_at, revoked_at",
-    )
-    .eq("organization_id", activeOrg.orgId)
-    .order("created_at", { ascending: false });
-
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  const rows: ConviteDeTime[] = [];
+  const tamanhoDaFatia = 1000;
+  for (let inicio = 0; ; inicio += tamanhoDaFatia) {
+    const { data, error } = await supabase
+      .from("team_invites")
+      .select(
+        "id, organization_id, email, role, interface_settings, invited_by, inviter_name, email_dispatched, created_at, last_sent_at, resend_count, expires_at, accepted_at, revoked_at",
+      )
+      .eq("organization_id", activeOrg.orgId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + tamanhoDaFatia - 1);
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const fatia = (data ?? []) as ConviteDeTime[];
+    rows.push(...fatia);
+    if (fatia.length < tamanhoDaFatia) break;
+  }
 
   const now = Date.now();
-  const invites = ((rows ?? []) as ConviteDeTime[]).map((row) => {
+  const invites = rows.map((row) => {
     const status = statusConvite(row, now);
     return {
       ...row,
