@@ -5,10 +5,11 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { consultarConversasEVendas, origens, type LinhaDoPainel } from "@/lib/relatorios/conversas-e-vendas";
+import { consultarConversasAnteriores, consultarConversasEVendas, origens, type LinhaDoPainel } from "@/lib/relatorios/conversas-e-vendas";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
-import { fusoDoRelatorio, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
+import { fusoDoRelatorio, janelaDoRelatorio, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
 import { logger } from "@/lib/logger";
+import { formatCents, MOEDA_PADRAO } from "@/lib/money";
 
 export const metadata = { title: "Conversas e vendas" };
 export const dynamic = "force-dynamic";
@@ -71,7 +72,6 @@ export default async function ConversasEVendasPage({ searchParams }: {
   const t = (texto: string) => traduzir(texto, user.idioma);
   const tag = tagDeIdioma(user.idioma);
   const numero = new Intl.NumberFormat(tag);
-  const dinheiro = new Intl.NumberFormat(tag, { style: "currency", currency: "BRL" });
   const percentual = new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 });
   const taxa = (parte: number, total: number) => total ? percentual.format(parte / total) : "—";
   const rotulos: Rotulos = {
@@ -93,38 +93,37 @@ export default async function ConversasEVendasPage({ searchParams }: {
   const dataIso = (instante: number) => new Date(instante).toISOString().slice(0, 10);
   const deAnterior = dataIso(inicio - diasNoPeriodo * diaMs);
   const ateAnterior = dataIso(inicio - diaMs);
-  let linhas: LinhaDoPainel[] | null = null;
+  const moeda = org.currency?.trim().toUpperCase() || MOEDA_PADRAO;
+  let resposta: Awaited<ReturnType<typeof consultarConversasEVendas>> | null = null;
   let conversasAnteriores = 0;
   try {
     const [dados, anterior] = await Promise.all([
-      consultarConversasEVendas(org.orgId, de, ate, fuso),
-      consultarConversasEVendas(org.orgId, deAnterior, ateAnterior, fuso),
+      consultarConversasEVendas(org.orgId, janelaDoRelatorio(de, ate, fuso), origem, moeda),
+      consultarConversasAnteriores(org.orgId, janelaDoRelatorio(deAnterior, ateAnterior, fuso)),
     ]);
-    const recortar = (registros: LinhaDoPainel[]) =>
-      origem === "todas" ? registros : registros.filter((linha) => linha.origem === origem);
-    linhas = recortar(dados);
-    conversasAnteriores = somar(recortar(anterior), "conversas");
+    resposta = dados;
+    conversasAnteriores = anterior.reduce((total, linha) =>
+      origem === "todas" || linha.origem === origem ? total + linha.conversas : total, 0);
   } catch (erro) {
     logger.error("painel_conversas_e_vendas.consulta_falhou", { erro: erro instanceof Error ? erro.message : String(erro) });
   }
 
   const dias = [];
   for (let dia = de; dia <= ate; dia = proximoDia(dia)) dias.push(dia);
-  const dados = linhas ?? [];
+  const dados = resposta?.linhas ?? [];
   const conversas = somar(dados, "conversas");
   const contatos = somar(dados, "contatos");
   const rastreadas = somar(dados.filter((linha) => linha.origem !== "sem_origem"), "conversas");
   const vendas = somar(dados, "vendas");
   const convertidos = somar(dados, "convertidos");
-  const semValor = somar(dados, "vendas_sem_valor_brl");
   const csv = [
-    t("Data;Origem;Conversas;Contatos;Em negociação;Contatos convertidos;Vendas;Valor em BRL (centavos);Vendas sem valor em BRL"),
-    ...dados.map((l) => [l.dia, rotulos[l.origem], l.conversas, l.contatos, l.em_negociacao, l.convertidos, l.vendas, l.valor_brl, l.vendas_sem_valor_brl].join(";")),
+    t("Data;Origem;Conversas;Contatos;Contatos com negócio;Contatos com negócio ganho;Vendas;Valor vendido (centavos);Moeda"),
+    ...dados.map((l) => [l.dia, rotulos[l.origem], l.conversas, l.contatos, l.em_negociacao, l.convertidos, l.vendas, l.valor_centavos, moeda].join(";")),
   ].join("\r\n");
   const etapas = [
     { nome: t("Contatos com conversa nova"), total: contatos },
     { nome: t("Contatos com negócio"), total: somar(dados, "em_negociacao") },
-    { nome: t("Contatos que compraram"), total: convertidos },
+    { nome: t("Contatos com negócio ganho"), total: convertidos },
   ];
 
   return (
@@ -147,10 +146,10 @@ export default async function ConversasEVendasPage({ searchParams }: {
           {origens.map((chave) => <option value={chave} key={chave}>{rotulos[chave]}</option>)}
         </select></label>
         <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">{t("Aplicar")}</button>
-        {linhas && <a className={`${campo} ml-auto`} href={`data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + csv)}`} download={`conversas-e-vendas-${de}-${ate}.csv`}>{t("Baixar CSV")}</a>}
+        {resposta && <a className={`${campo} ml-auto`} href={`data:text/csv;charset=utf-8,${encodeURIComponent("\uFEFF" + csv)}`} download={`conversas-e-vendas-${de}-${ate}.csv`}>{t("Baixar CSV")}</a>}
       </form>
       {!resultado.success && <p role="status" className="text-sm text-muted-foreground">{t("Período inválido. Exibindo o mês atual.")}</p>}
-      {!linhas ? <p role="alert">{t("Não foi possível carregar os dados. Tente aplicar os filtros novamente.")}</p> : (
+      {!resposta ? <p role="alert">{t("Não foi possível carregar os dados. Tente aplicar os filtros novamente.")}</p> : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <section className={painel}>
             <h2 className="font-semibold">{t("Visão geral das conversas")}</h2>
@@ -185,16 +184,17 @@ export default async function ConversasEVendasPage({ searchParams }: {
           <section className={painel}>
             <h2 className="font-semibold">{t("Vendas")}</h2>
             <dl className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <div><dt className="text-xs text-muted-foreground">{t("Negócios ganhos")}</dt><dd className="text-xl font-semibold">{numero.format(vendas)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{t("Total de vendas")}</dt><dd className="text-xl font-semibold">{numero.format(vendas)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">{t("Conversão de contatos")}</dt><dd className="text-xl font-semibold">{taxa(convertidos, contatos)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">{t("Valor dos ganhos em BRL")}</dt><dd className="text-xl font-semibold">{dinheiro.format(somar(dados, "valor_brl") / 100)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{t("Valor vendido")} ({moeda})</dt><dd className="text-xl font-semibold">{formatCents(somar(dados, "valor_centavos"), moeda)}</dd></div>
             </dl>
-            {semValor > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(semValor)} {t("ganho(s) sem valor registrado em BRL ficam fora da soma.")}</p>}
+            {resposta.semValor > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(resposta.semValor)} {t("venda(s) sem valor preenchido: contam em Vendas, mas não no valor.")}</p>}
+            {resposta.outraMoeda > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(resposta.outraMoeda)} {t("venda(s) em outra moeda: contam em Vendas, mas não no valor.")}</p>}
             <Barras dias={dias} linhas={dados} rotulos={rotulos} t={t} vendas />
           </section>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{t("Fuso:")} {fuso}{t(". Origem registrada no contato. O funil conta pessoas com conversa nova no período; vendas são os negócios ganhos nesse mesmo período por essas pessoas. O valor não representa receita recebida.")}</p>
+      <p className="text-xs text-muted-foreground">{t("Fuso:")} {fuso}. {t("O funil conta contatos com conversa nova até o negócio ganho. O cartão soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.")}</p>
     </div>
   );
 }

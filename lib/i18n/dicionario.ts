@@ -53,7 +53,7 @@ import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup"
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
-  "Data;Origem;Conversas;Contatos;Em negociação;Contatos convertidos;Vendas;Valor em BRL (centavos);Vendas sem valor em BRL": { es: "Fecha;Origen;Conversaciones;Contactos;En negociación;Contactos convertidos;Ventas;Valor en BRL (centavos);Ventas sin valor en BRL" },
+  "Data;Origem;Conversas;Contatos;Contatos com negócio;Contatos com negócio ganho;Vendas;Valor vendido (centavos);Moeda": { es: "Fecha;Origen;Conversaciones;Contactos;Contactos con una oportunidad;Contactos con una oportunidad ganada;Ventas;Valor vendido (centavos);Moneda" },
   "Conversas e vendas": { es: "Conversaciones y ventas" },
   "Acompanhe da origem da conversa até o negócio ganho.": { es: "Sigue el recorrido desde el origen de la conversación hasta la venta ganada." },
   "Ver negócios em risco": { es: "Ver oportunidades en riesgo" },
@@ -68,10 +68,10 @@ export const DICIONARIO: Traducoes = {
   "Origem das conversas": { es: "Origen de las conversaciones" },
   "Funil da jornada de compra": { es: "Embudo del recorrido de compra" },
   "Conversão de contatos": { es: "Conversión de contactos" },
-  "Valor dos ganhos em BRL": { es: "Valor de las ventas ganadas en BRL" },
-  "ganho(s) sem valor registrado em BRL ficam fora da soma.": { es: "ventas ganadas sin valor registrado en BRL quedan fuera de la suma." },
+  "Total de vendas": { es: "Total de ventas" },
+  "venda(s) sem valor preenchido: contam em Vendas, mas não no valor.": { es: "venta(s) sin importe indicado: cuentan como ventas, pero no en el importe." },
   "Fuso:": { es: "Zona horaria:" },
-  ". Origem registrada no contato. O funil conta pessoas com conversa nova no período; vendas são os negócios ganhos nesse mesmo período por essas pessoas. O valor não representa receita recebida.": { es: ". El origen es el registrado en el contacto. El embudo cuenta a las personas con una conversación nueva en el período; las ventas son las oportunidades ganadas de esas personas en ese mismo período. El valor no representa ingresos cobrados." },
+  "O funil conta contatos com conversa nova até o negócio ganho. O cartão soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.": { es: "El embudo cuenta los contactos con una conversación nueva hasta la oportunidad ganada. La tarjeta suma las ventas registradas de esos contactos y las oportunidades ganadas sin venta registrada. No representa ingresos cobrados." },
   "Sem vendas neste recorte.": { es: "No hay ventas en esta selección." },
   "Sem conversas neste recorte.": { es: "No hay conversaciones en esta selección." },
   "Conversas por origem e dia": { es: "Conversaciones por origen y día" },
@@ -79,7 +79,7 @@ export const DICIONARIO: Traducoes = {
   "Não rastreada": { es: "Sin seguimiento" },
   "Contatos com conversa nova": { es: "Contactos con una conversación nueva" },
   "Contatos com negócio": { es: "Contactos con una oportunidad" },
-  "Contatos que compraram": { es: "Contactos que compraron" },
+  "Contatos com negócio ganho": { es: "Contactos con una oportunidad ganada" },
   "Leads por origem": { es: "Leads por origen" },
   "Veja quem chegou, de onde veio e quais entradas ficaram sem rastreio.": { es: "Consulta quién llegó, de dónde vino y qué entradas quedaron sin seguimiento." },
   "Ver conversas e vendas": { es: "Ver conversaciones y ventas" },

@@ -31,6 +31,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
   const semId = randomUUID();
   const sessao = randomUUID();
   const negocio = randomUUID();
+  const venda = randomUUID();
   const outraOrg = randomUUID();
   const outroContato = randomUUID();
   const marcadoEm = "2020-02-10T15:00:00Z";
@@ -67,6 +68,11 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
       created_at: marcadoEm, closed_at: marcadoEm, currency: "BRL", value_cents: 12500,
     });
     expect(ganho.error).toBeNull();
+    const registrada = await admin.from("vendas_registradas").insert({
+      id: venda, organization_id: creds.org_id, contact_id: semId,
+      data: dia, currency: "BRL", valor_cents: 7500,
+    });
+    expect(registrada.error).toBeNull();
 
     await page.goto("/login");
     await page.locator("#email").fill(creds.users.manager.email);
@@ -77,7 +83,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     await page.getByRole("link", { name: /Conversas e vendas/ }).click();
     await aplicarPeriodo(page, "/app/analise/conversas", dia, "Aplicar");
     await expect(page.getByRole("heading", { name: "Funil da jornada de compra" })).toBeVisible();
-    await expect(page.getByText(/R\$\s*125,00/)).toBeVisible();
+    await expect(page.getByText(/R\$\s*200,00/)).toBeVisible();
     await expect(page.getByText("50%", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Baixar CSV" })).toHaveAttribute("download", /^conversas-e-vendas-/);
     await info.attach("conversas-e-vendas", { body: await page.screenshot(), contentType: "image/png" });
@@ -94,6 +100,7 @@ test("gestor encontra a origem registrada, filtra e abre a ficha do contato", as
     await expect(page).toHaveURL(new RegExp(`/app/contacts/${metaId}`));
   } finally {
     const limpezas = [
+      await admin.from("vendas_registradas").delete().eq("organization_id", creds.org_id).eq("id", venda),
       await admin.from("crm_leads").delete().eq("organization_id", creds.org_id).eq("id", negocio),
       await admin.from("conversations").delete().eq("organization_id", creds.org_id).eq("channel_session_id", sessao),
       await admin.from("channel_sessions").delete().eq("organization_id", creds.org_id).eq("id", sessao),

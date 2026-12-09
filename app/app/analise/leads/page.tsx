@@ -8,13 +8,12 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { query } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
+import { origemDoContatoSql, origens as chaves, type Origem } from "@/lib/relatorios/conversas-e-vendas";
 import { fusoDoRelatorio, inicioDoDia, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
 
 export const metadata = { title: "Leads por origem" };
 export const dynamic = "force-dynamic";
 
-const chaves = ["meta", "google", "outras", "sem_origem"] as const;
-type Origem = (typeof chaves)[number];
 const origens = {
   meta: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
   google: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
@@ -72,13 +71,7 @@ export default async function LeadsPorOrigem({ searchParams }: {
       `with contatos as (
         select id, created_at as criado_em,
           coalesce(nullif(display_name, ''), nullif(name, '')) as nome,
-          case
-            when source_metadata->>'ad_platform' = 'meta_ads' then 'meta'
-            when source_metadata->>'ad_platform' = 'google_ads' then 'google'
-            when nullif(trim(source_metadata->>'utm_source'), '') is not null
-              or nullif(trim(source_metadata->>'ad_platform'), '') is not null then 'outras'
-            else 'sem_origem'
-          end as origem,
+          ${origemDoContatoSql} as origem,
           nullif(trim(source_metadata->>'utm_source'), '') as fonte,
           nullif(trim(source_metadata->>'utm_campaign'), '') as campanha,
           coalesce(nullif(source_metadata->>'ad_title', ''), nullif(source_metadata->>'utm_ad', ''),
