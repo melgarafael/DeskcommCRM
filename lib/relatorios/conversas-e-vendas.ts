@@ -1,4 +1,4 @@
-﻿import { query, queryOne } from "@/lib/db";
+import { query, queryOne } from "@/lib/db";
 import type { JanelaDoRelatorio } from "@/lib/relatorios/janela";
 import { montarPainelDeVendas, type NegocioDoPainel, type VendaRegistradaDoPainel } from "./painel-de-vendas";
 
