@@ -67,8 +67,8 @@ function eDuracao(h: RegExpMatchArray, corpo: string): boolean {
   if (h[3] !== undefined) return false;
   const pos = h.index ?? 0;
   const fim = pos + h[0].length;
-  const antes = semAcento(corpo.slice(Math.max(0, pos - 40), pos).split('\n').pop() ?? '').replace(/\*/g, '');
-  const depois = semAcento(corpo.slice(fim, fim + 40).split('\n')[0] ?? '').replace(/\*/g, '');
+  const antes = semAcento(corpo.slice(Math.max(0, pos - 40), pos));
+  const depois = semAcento(corpo.slice(fim, fim + 40));
   // "1h de antecedência", "2h de espera", "8h de jejum": o depois já diz duração.
   if (DURACAO_DEPOIS.test(depois)) return true;
   // "8h antes", "2h depois": o antes precisa dizer duração ("jejum de 8h antes").
