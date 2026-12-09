@@ -73,6 +73,7 @@ vi.mock("@/lib/supabase/admin", () => {
       },
       eq: () => q,
       in: () => q,
+      not: () => q,
       or: () => q,
       order: () => q,
       limit: (n: number) => {

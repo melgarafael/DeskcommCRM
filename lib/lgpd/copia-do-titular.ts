@@ -121,7 +121,7 @@ export const O_QUE_FICA = {
   meta_ctwa_click_dispatches:
     "os cliques dele em anúncios que abriram uma conversa, quando foram recebidos e o resultado do envio à plataforma",
   meta_ads_click_refs:
-    "os cliques dele em links de anúncios: quando, a campanha de origem e o que o navegador dele deixou no clique — o IP, o navegador e os cookies `fbc` e `fbp` (a anonimização e o prazo de 90 dias os apagam)",
+    "os cliques dele em links de anúncios que a própria mensagem dele confirmou (o palpite por horário não vai: pode ser de outra pessoa): quando, a campanha de origem e o que o navegador dele deixou no clique — o IP, o navegador e os cookies `fbc` e `fbp` (a anonimização e o prazo de 90 dias os apagam)",
   cases:
     "que o atendimento dele parou e foi para a equipe: quando, por qual caminho e como terminou (o texto que a IA digitou ao abrir sai: `CAMPOS_DA_EQUIPE`)",
   case_events:
