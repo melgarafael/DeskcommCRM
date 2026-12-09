@@ -14,6 +14,40 @@ vi.mock("@/lib/crm-b2b/route-helpers", async (importOriginal) => ({
 import { GET } from "@/app/api/v1/imports/route";
 
 describe("GET importações paginadas", () => {
+  it("reconta a organização quando a página está além do fim", async () => {
+    const filtros: string[] = [];
+    let consultas = 0;
+    auth.supabase = {
+      from: () => {
+        consultas++;
+        const atual = consultas;
+        const q = {
+          select: () => q,
+          eq: (campo: string, valor: string) => {
+            filtros.push(`${campo}:${valor}`);
+            return q;
+          },
+          order: () => q,
+          range: () => q,
+          then: (resolve: (value: unknown) => unknown) =>
+            Promise.resolve(
+              atual === 1
+                ? { data: null, count: null, error: { code: "PGRST103", message: "range" } }
+                : { data: null, count: 21, error: null },
+            ).then(resolve),
+        };
+        return q;
+      },
+    };
+    const resposta = await GET(new NextRequest("http://localhost/api/v1/imports?page=4&limit=10"));
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toMatchObject({
+      data: [],
+      meta: { total: 21, page: 4, page_size: 10, has_more: false },
+    });
+    expect(filtros).toEqual(["organization_id:org-a", "organization_id:org-a"]);
+  });
+
   it("aplica organização, ordenação e corte antes de devolver total", async () => {
     const linhas = Array.from({ length: 45 }, (_, i) => ({
       id: String(i).padStart(3, "0"),
