@@ -1231,6 +1231,14 @@ if timeout -k 1 5 true >/dev/null 2>&1; then
 else
   COM_PRAZO_MATA=
 fi
+# O grupo próprio do com_prazo depende de `setsid -w` (util-linux); sem ele (ou
+# com o `setsid` do busybox, que não tem `-w`) todo comando falharia na hora —
+# então cai no caminho de antes, `timeout` em primeiro plano.
+if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then
+  COM_PRAZO_GRUPO=1
+else
+  COM_PRAZO_GRUPO=
+fi
 
 com_prazo() {  # com_prazo <segundos> <comando...>
   local prazo="$1"; shift
@@ -1270,20 +1278,21 @@ com_prazo() {  # com_prazo <segundos> <comando...>
   # sobrou do grupo morre — com qualquer `timeout`, com ou sem `-k`, e sem
   # deixar órfão. O código de saída segue o do `timeout` (124/137, ou o do
   # próprio comando).
-  if command -v timeout >/dev/null 2>&1; then
-    local pid rc=0
-    if [ -n "$COM_PRAZO_MATA" ]; then
-      setsid -w timeout -k 5 "$prazo" "$@" </dev/null &
-    else
-      setsid -w timeout "$prazo" "$@" </dev/null &
-    fi
-    pid=$!
-    wait "$pid" || rc=$?
-    kill -KILL -- "-$pid" 2>/dev/null || true
-    return "$rc"
-  else
+  if ! command -v timeout >/dev/null 2>&1; then
     "$@" </dev/null
+    return
   fi
+  local pid rc=0 k=()
+  [ -n "$COM_PRAZO_MATA" ] && k=(-k 5)
+  if [ -z "$COM_PRAZO_GRUPO" ]; then
+    timeout "${k[@]}" "$prazo" "$@" </dev/null
+    return
+  fi
+  setsid -w timeout "${k[@]}" "$prazo" "$@" </dev/null &
+  pid=$!
+  wait "$pid" || rc=$?
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  return "$rc"
 }
 
 # As QUATRO imagens da release estão prontas no registro?

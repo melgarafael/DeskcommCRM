@@ -139,6 +139,30 @@ check "e a saída passa intacta" test "$r" = ok
 r="$( ( . "$KIT/_common.sh"; com_prazo 5 bash "$WORK/falha.sh" ) 2>&1 )"; rc=$?
 check "comando que falha: rc=7 (não vira 124)" test "$rc" -eq 7
 
+echo '── 3b. sem `setsid -w` (busybox, sem util-linux): o caminho de antes, não falha geral'
+# Dublê de `setsid` que sai 1 na frente do PATH: a sonda da carga tem de
+# desligar o grupo próprio, e o com_prazo seguir com o `timeout` em primeiro
+# plano — o código do comando, a saída e o prazo continuam valendo.
+mkdir -p "$WORK/sem-setsid"
+printf '#!/bin/sh\nexit 1\n' > "$WORK/sem-setsid/setsid"
+chmod +x "$WORK/sem-setsid/setsid"
+printf 'sleep 20\n' > "$WORK/dorme.sh"
+sem_setsid() { PATH="$WORK/sem-setsid:$PATH" bash -c '. "$1/_common.sh"; set +e; shift; "$@"' _ "$KIT" "$@"; }
+r="$(sem_setsid declare -p COM_PRAZO_GRUPO)"
+check "a sonda da carga desligou o grupo próprio (COM_PRAZO_GRUPO vazio)" \
+  test "$r" = 'declare -- COM_PRAZO_GRUPO=""'
+r="$(sem_setsid com_prazo 5 bash "$WORK/rapido.sh" 2>&1)"; rc=$?
+check "comando rápido: rc=0 e a saída intacta" test "$rc:$r" = "0:ok"
+sem_setsid com_prazo 5 bash "$WORK/falha.sh" >/dev/null 2>&1; rc=$?
+check "comando que falha: rc=7" test "$rc" -eq 7
+inicio=$(date +%s)
+# Sem guarda externa: o `sleep 20` não ignora o TERM, então até o defeito
+# termina — o que se cobra é o tempo e o 124.
+x="$(sem_setsid com_prazo 1 bash "$WORK/dorme.sh")"; r=$?
+seg=$(( $(date +%s) - inicio ))
+printf '    resultado: rc=%s seg=%s\n' "$r" "$seg"
+check "o prazo vale: rc=124 em ≤ 5s para um prazo de 1s" bash -c '[ "$1" = 124 ] && [ "$2" -le 5 ]' _ "$r" "$seg"
+
 echo "── 4. o healthcheck chega ao veredito com um app que responde"
 mkdir -p "$WORK/bin" "$WORK/projeto"
 printf 'services:\n  app:\n    image: x\n' > "$WORK/projeto/docker-compose.prod.yml"
