@@ -39,7 +39,7 @@ describe("tabela de usuários da plataforma", () => {
         onTamanho={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Email/ }));
+    fireEvent.click(screen.getByRole("button", { name: /E-mail/ }));
     expect(ordenar).toHaveBeenCalledWith("email");
     fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
     expect(pagina).toHaveBeenCalledWith(2);
