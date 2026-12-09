@@ -737,6 +737,42 @@ describe("expurgo e contato anonimizado: a identidade sai sem esperar o prazo, m
   });
 });
 
+describe("o clique que só guarda o navegador: o expurgo o alcança pelas duas portas", () => {
+  /**
+   * Sem IP e sem fbc/fbp, o navegador é a ÚNICA identidade do clique. O UPDATE do expurgo
+   * repete o predicado de identidade: se ali faltar `r.client_user_agent`, o clique é
+   * selecionado, não é atualizado, a contagem volta 0 e o navegador fica para sempre. Nos
+   * outros casos do expurgo ele vem junto de IP ou cookie, que bastam para alcançar a linha.
+   */
+  const soNavegador = { ip: null, cookies: false } as const;
+
+  it.each([
+    { porta: "vencido há 91 dias", idade: "91 days", preparar: "" },
+    {
+      porta: "de 1 dia, de contato já anonimizado",
+      idade: "1 day",
+      preparar: `${ANONIMIZAR_CONTATO};`,
+    },
+  ])(
+    "clique $porta: a 1ª chamada devolve 1 e zera o navegador, e a 2ª devolve 0",
+    ({ idade, preparar }) => {
+      const out = sql(`begin; ${titular}
+        ${preparar}
+        ${inserir({ n: 1, idade, ...soNavegador })}
+        ${retrato("antes", 1)}
+        select 'primeira=' || ${EXPURGAR}();
+        ${retrato("depois", 1)}
+        select 'segunda=' || ${EXPURGAR}();
+        rollback;`);
+      // controle positivo: o navegador estava lá, e era a única identidade
+      expect(valor(out, "antes")).toBe(intacto(1, soNavegador));
+      expect(valor(out, "primeira")).toBe("1");
+      expect(valor(out, "depois")).toBe(redigido(1, soNavegador));
+      expect(valor(out, "segunda")).toBe("0");
+    },
+  );
+});
+
 describe("o literal dos cookies na SQL é a constante do TypeScript", () => {
   /**
    * Cada `array['..','..']` do SQL que EXECUTA, como a lista de chaves entre aspas.
