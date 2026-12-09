@@ -101,7 +101,7 @@ import {
 import type { ProviderRegistry } from '../edge/llm/providers';
 import { HANDOFF_REASON_ORCAMENTO } from '../edge/llm/orcamento';
 import { bindingOuNulo } from '../edge/llm/binding-do-ponto';
-import { abreAvisoDoEspelhoRecusado, mirrorLeadStageToCrm } from '../edge/crm/move-lead-stage';
+import { applyLeadStateUpdateAndMirror } from './lead-state-operation';
 import { insertInboxItem } from '../db/repository';
 import { criarConferidorDeAfirmacoes } from '@/lib/ai/decisao/afirmacao-de-fato';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -145,7 +145,6 @@ import {
   ultimaRespostaDaIa,
 } from '../edge/crm/intervalo-entre-respostas';
 import {
-  applyLeadStateUpdate,
   getLeadState,
   type LeadStage,
   type LeadStateRow,
@@ -6521,62 +6520,18 @@ async function executarTurnoDoAgente(
       ...AGENT_TOOL_DEFS.update_lead_state,
       execute: async (raw) => {
         try {
-          const update = await applyLeadStateUpdate(
+          const update = await applyLeadStateUpdateAndMirror(
             pool,
+            deps.crmCfg,
             { tenantId, leadId, jobId: liveJob().id },
             raw,
+            {
+              ...(agentConfig !== null ? { pipelineIds: agentConfig.pipelineIds, operationMode: agentConfig.operationMode } : {}),
+              idioma: idiomaDaOrg,
+              log: runLog,
+            },
           );
-          if (!update.ok) {
-            return update; // erro de ensino (payload fora da whitelist / transição inválida)
-          }
-          if (update.transition !== null) {
-            // Espelho no CRM. Falha NUNCA reverte o harness (fonte da verdade do
-            // funil) nem falha o job: humano resolve via inbox_items. Os motivos
-            // de MIRROR_WARN_ONLY (tenant sem mapa; humano moveu o card antes) são
-            // só warn — estado legítimo do produto não é incidente. Os outros dois
-            // merecem aviso PRÓPRIO, cada um no seu: `fora_do_escopo` (nada quebrou,
-            // o dono decide se libera o funil) e `perda_sem_motivo` (#917 — o card
-            // não anda porque a perda exige um motivo que só o humano pode dar).
-            const mirror = await mirrorLeadStageToCrm(pool, deps.crmCfg, {
-              tenantId,
-              leadId,
-              toStage: update.transition.to,
-              ...(agentConfig !== null ? { pipelineIds: agentConfig.pipelineIds } : {}),
-              ...(update.transition.reason !== undefined
-                ? { reason: update.transition.reason }
-                : {}),
-            });
-            if (!mirror.ok) {
-              // `to_stage` continua sendo o PASSO INTERNO do agente — o log é
-              // diagnóstico de quem depura, não texto para o dono (#3148).
-              runLog.warn('espelho de stage no CRM falhou — harness mantido', {
-                to_stage: update.transition.to,
-                reason: mirror.reason,
-              });
-              // QUAL aviso cada recusa produz, e como ele deixa de se repetir, é
-              // decisão de `move-lead-stage` — aqui só se passa o motivo, o lead e
-              // o NOME da etapa do funil. Ver `abreAvisoDoEspelhoRecusado`:
-              // escrever o `insertInboxItem` à mão neste ponto é o que deixava o
-              // `dedupe` sem guarda.
-              //
-              // ⚠️ `etapaDoFunil` (o `stageName` que o resolvedor devolve) e NÃO
-              // `update.transition.to`: o aviso da Central nomeia a etapa do quadro
-              // do dono ("Perdido"), não o passo interno do atendimento ("lost",
-              // issue #3148). Quando o nome não foi resolvido (recusa de escopo,
-              // que decide antes de ler as etapas) o aviso usa um texto de reserva
-              // legível — nunca o rótulo interno.
-              await abreAvisoDoEspelhoRecusado(pool, tenantId, {
-                // O NEGÓCIO resolvido pelo espelho, não `leadId` (que aqui é o
-                // contact_id): a Central abre o aviso por `crm_leads.id`.
-                ...(mirror.negocioId !== undefined ? { negocioId: mirror.negocioId } : {}),
-                motivo: mirror.reason,
-                detalhe: mirror.detail,
-                etapaDeDestino: update.transition.to,
-                ...(mirror.stageName !== undefined ? { etapaDoFunil: mirror.stageName } : {}),
-                idioma: idiomaDaOrg,
-              });
-            }
-          }
+          if (!update.ok) return update;
           // F3-11: o estágio que o modelo confirmou (a máquina F2-10 gravou) — base da
           // comparação com a sugestão do classificador no fechamento do run.
           confirmedStage = update.state.stage;

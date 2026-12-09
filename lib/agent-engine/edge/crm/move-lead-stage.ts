@@ -342,6 +342,8 @@ export async function mirrorLeadStageToCrm(
     reason?: string;
     /** Funis autorizados na versão publicada; ausente só no caminho legado. */
     pipelineIds?: readonly string[];
+    /** Preserva a aprovação humana nas automações disparadas pelo movimento. */
+    operationMode?: 'automatic' | 'assisted';
   },
   deps: Deps = {},
 ): Promise<MirrorResult> {
@@ -355,6 +357,7 @@ export async function mirrorLeadStageToCrm(
       contactId: input.leadId,
       passo: input.toStage,
       ...(input.pipelineIds !== undefined ? { escopoDeFunis: input.pipelineIds } : {}),
+      ...(input.operationMode !== undefined ? { operationMode: input.operationMode } : {}),
     });
 
     if (r.moveu || r.motivo === 'ja_esta_la') return { ok: true };
