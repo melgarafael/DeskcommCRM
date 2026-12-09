@@ -3,6 +3,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ImportsListClient } from "./_client";
 
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useUser: () => ({ id: "user-1" }),
+  useActiveOrg: () => ({ role: "agent" }),
+}));
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("lista de importações", () => {
