@@ -29,6 +29,9 @@ export const dynamic = "force-dynamic";
 
 const LIMITE_PADRAO = 50;
 const LIMITE_MAXIMO = 200;
+/** Modo página (a tela): tamanhos do rodapé padronizado. */
+const POR_PAGINA_PADRAO = 20;
+const POR_PAGINA_MAXIMO = 100;
 /** Quantas comandas entram em cada consulta de itens: o `.in` não cresce sem teto. */
 const COMANDAS_POR_LOTE = 50;
 /** Teto de linhas por resposta do PostgREST (`max_rows`): o tamanho da página dos itens. */
@@ -55,6 +58,15 @@ export async function GET(req: NextRequest): Promise<Response> {
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
   const limite = Math.min(Number(url.searchParams.get("limit")) || LIMITE_PADRAO, LIMITE_MAXIMO);
+  // Com `page`, a rota responde a página pedida e o total (o rodapé da tela
+  // precisa dele). Sem `page`, o contrato antigo: as `limit` mais recentes —
+  // é o que token e MCP já consomem.
+  const paginaPedida = Number(url.searchParams.get("page"));
+  const modoPagina = Number.isInteger(paginaPedida) && paginaPedida >= 1;
+  const porPagina = Math.min(
+    Math.max(Math.trunc(Number(url.searchParams.get("per_page"))) || POR_PAGINA_PADRAO, 1),
+    POR_PAGINA_MAXIMO,
+  );
 
   const supabase = authz.supabase;
   // #4845 — a lista é da EMPRESA ATIVA. A RLS de `sales` libera todas as empresas
@@ -68,16 +80,21 @@ export async function GET(req: NextRequest): Promise<Response> {
     // o embed traria item de outra organização; os itens vêm abaixo, com a organização.
     .select(
       "id, number, status, contact_id, attendant_user_id, appointment_id, discount_cents, total_cents, currency, payment_method_id, notes, finalized_at, cancelled_at, reversed_at, created_at",
+      modoPagina ? { count: "exact" } : undefined,
     )
     .eq("organization_id", authz.organizationId)
     .order("number", { ascending: false })
-    .limit(limite);
+    // `id` desempata: dois `number` iguais (dado legado) não trocam de página.
+    .order("id", { ascending: false });
+  q = modoPagina
+    ? q.range((paginaPedida - 1) * porPagina, paginaPedida * porPagina - 1)
+    : q.limit(limite);
 
   if (status === "open" || status === "finalized" || status === "cancelled") {
     q = q.eq("status", status);
   }
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const vendas = data ?? [];
@@ -124,6 +141,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     };
   });
 
+  if (modoPagina) {
+    const total = count ?? 0;
+    return ok(comandas, {
+      requestId,
+      meta: {
+        total,
+        page: paginaPedida,
+        per_page: porPagina,
+        total_pages: Math.max(1, Math.ceil(total / porPagina)),
+      },
+    });
+  }
   return ok(comandas, { requestId });
 }
 

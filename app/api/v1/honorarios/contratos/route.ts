@@ -61,6 +61,14 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const url = new URL(req.url);
   const leadId = url.searchParams.get("lead_id");
+  // Com `page`, a página pedida e o total (o rodapé da tela). Sem `page`, o
+  // contrato antigo — os 200 mais recentes — que token e MCP já consomem.
+  const paginaPedida = Number(url.searchParams.get("page"));
+  const modoPagina = Number.isInteger(paginaPedida) && paginaPedida >= 1;
+  const porPagina = Math.min(
+    Math.max(Math.trunc(Number(url.searchParams.get("per_page"))) || 20, 1),
+    100,
+  );
 
   const supabase = authz.supabase;
   // #4845 — a lista é da EMPRESA ATIVA, e o `lead_id` NÃO substitui isto: o id do
@@ -71,13 +79,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     .from("honorarios_contratos")
     .select(
       "id, lead_id, modelo, valor_fixo_cents, percentual_exito, repasse_advogado_pct, created_at",
+      modoPagina ? { count: "exact" } : undefined,
     )
     .eq("organization_id", authz.organizationId)
     .order("created_at", { ascending: false })
-    .limit(200);
+    // `id` desempata: dois contratos no mesmo instante não trocam de página.
+    .order("id", { ascending: false });
+  q = modoPagina
+    ? q.range((paginaPedida - 1) * porPagina, paginaPedida * porPagina - 1)
+    : q.limit(200);
   if (leadId) q = q.eq("lead_id", leadId);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) {
     if (moduloNaoInstalado(error)) {
       return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });
@@ -85,6 +98,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("internal_error", error.message, 500, { requestId });
   }
 
+  if (modoPagina) {
+    const total = count ?? 0;
+    return ok(data ?? [], {
+      requestId,
+      meta: {
+        total,
+        page: paginaPedida,
+        per_page: porPagina,
+        total_pages: Math.max(1, Math.ceil(total / porPagina)),
+      },
+    });
+  }
   return ok(data ?? [], { requestId });
 }
 

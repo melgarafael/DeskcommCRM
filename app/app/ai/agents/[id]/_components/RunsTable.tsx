@@ -2,12 +2,15 @@
 /**
  * RunsTable — tabela de execuções com Realtime (S-13.12).
  *
- * Mostra a página mais recente (limit 25). Click numa row → drawer com trace.
+ * Abre na página mais recente (25 por página) e navega para as anteriores pelo
+ * cursor da rota — sem total, que a rota não conhece. Click numa row → drawer
+ * com trace.
  */
 import * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import {
   Table,
   TableBody,
@@ -48,10 +51,25 @@ function fmtCost(cents: number | null): string {
 
 export function RunsTable({ agentId, active }: Props) {
   const t = useT();
+  // cursores[i] abre a página i + 1; a primeira é a mais recente (sem cursor).
+  const [cursores, setCursores] = React.useState<Array<string | null>>([null]);
+  const [pagina, setPagina] = React.useState(1);
   const { data, isLoading, error, refetch, isFetching } = useAgentRuns(agentId, {
     enabled: active,
     realtime: active,
+    cursor: cursores[pagina - 1] ?? null,
   });
+  const proximoCursor = data?.meta?.has_more ? (data.meta.cursor ?? null) : null;
+
+  function irParaProxima() {
+    if (!proximoCursor) return;
+    setCursores((atual) => {
+      const novo = atual.slice(0, pagina);
+      novo[pagina] = proximoCursor;
+      return novo;
+    });
+    setPagina(pagina + 1);
+  }
   const [selected, setSelected] = React.useState<AgentRunRow | null>(null);
   const [open, setOpen] = React.useState(false);
 
@@ -61,7 +79,11 @@ export function RunsTable({ agentId, active }: Props) {
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          {isLoading ? t("Carregando…") : `${rows.length} ${t("execuções recentes")}`}
+          {isLoading
+            ? t("Carregando…")
+            : pagina === 1
+              ? `${rows.length} ${t("execuções recentes")}`
+              : t("página {atual}").replace("{atual}", String(pagina))}
         </p>
         <Button
           variant="outline"
@@ -157,6 +179,16 @@ export function RunsTable({ agentId, active }: Props) {
           </TableBody>
         </Table>
       </div>
+
+      {!isLoading && !error && (pagina > 1 || Boolean(proximoCursor)) && (
+        <PaginacaoPorCursor
+          pagina={pagina}
+          temProxima={Boolean(proximoCursor)}
+          carregando={isFetching}
+          onPagina={setPagina}
+          onProxima={irParaProxima}
+        />
+      )}
 
       <RunDetailDrawer run={selected} open={open} onOpenChange={setOpen} />
     </div>
