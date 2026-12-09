@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetchWahaMedia } from "@/lib/messaging/media/waha-source";
-import { MediaTooLargeError } from "@/lib/messaging/media/types";
+import { MAX_MEDIA_BYTES, MAX_MEDIA_MB, MediaTooLargeError } from "@/lib/messaging/media/types";
 
 const WAHA_BASE = "http://localhost:3030";
 
@@ -69,19 +69,45 @@ describe("fetchWahaMedia", () => {
     );
   });
 
-  it("rejeita mídia acima de 50MB", async () => {
+  // O teto vem da constante, não de um literal: com `60 * 1024 * 1024` fixo o
+  // teste passou a exercitar o caminho de SUCESSO no dia em que o teto subiu
+  // para 100 MB (#5305) e ficou verde sem testar recusa nenhuma.
+  it(`rejeita mídia acima do teto (${MAX_MEDIA_MB} MB)`, async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
         new Response(new ArrayBuffer(8), {
           status: 200,
-          headers: { "content-type": "video/mp4", "content-length": String(60 * 1024 * 1024) },
+          headers: {
+            "content-type": "video/mp4",
+            "content-length": String(MAX_MEDIA_BYTES + 1),
+          },
         }),
       ),
     );
     await expect(fetchWahaMedia(`${WAHA_BASE}/api/files/big.mp4`)).rejects.toThrow(
       MediaTooLargeError,
     );
+  });
+
+  // Fronteira inclusiva: exatamente o teto baixa (a régua é `>`, não `>=`). Sem
+  // este par, uma recusa cedo demais (>=) passaria só com o teste de cima.
+  it(`aceita mídia exatamente no teto (${MAX_MEDIA_MB} MB)`, async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(new ArrayBuffer(8), {
+          status: 200,
+          headers: {
+            "content-type": "video/mp4",
+            "content-length": String(MAX_MEDIA_BYTES),
+          },
+        }),
+      ),
+    );
+    const media = await fetchWahaMedia(`${WAHA_BASE}/api/files/limite.mp4`);
+    expect(media.buffer.byteLength).toBe(8);
+    expect(media.mime).toBe("video/mp4");
   });
 
   it("usa hintMime quando o content-type vem vazio", async () => {

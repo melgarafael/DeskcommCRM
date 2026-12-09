@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const corpo = await lerCorpoComTeto(req, MAX_MEDIA_BYTES + 1_048_576, {
     requestId,
     idioma: authz.idioma ?? IDIOMA_PADRAO,
-    acimaDoTeto: t("Arquivo acima de 50MB."),
+    acimaDoTeto: t(MENSAGEM_ACIMA_DO_TETO),
   });
   if (!corpo.ok) return corpo.response;
   const form = await corpo.corpo.formData().catch(() => null);

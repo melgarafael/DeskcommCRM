@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "next-env.d.ts",
+    "types/**/*.d.ts",
+    "lib/messaging/media/types.ts",
+    "lib/messaging/media/upload-validation.ts",
+    "lib/waha/limites-de-envio.ts",
+    "lib/leads/anexos-do-negocio.ts",
+    "lib/materiais/materiais.ts",
+    "lib/prospecting/arquivo-da-abordagem.ts",
+    "lib/prospecting/midia-da-abordagem.ts",
+    "lib/i18n/prospeccao-arquivo-da-abordagem.ts",
+    "app/api/v1/leads/[id]/attachments/route.ts",
+    "app/api/v1/conversations/[id]/media/route.ts",
+    "app/api/v1/conversations/[id]/notes/media/route.ts",
+    "components/prospecting/ArquivoDaAbordagem.tsx",
+    "components/kanban/FileUploadCustomField.tsx",
+    "components/inbox/Composer.tsx",
+    "tests/unit/anexo-de-100-mb.test.ts"
+  ]
+}
