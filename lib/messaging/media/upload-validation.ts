@@ -1,5 +1,5 @@
 /** Validação do upload outbound (Onda 2). Allowlist por categoria + cap MAX_MEDIA_BYTES. */
-import { MAX_MEDIA_BYTES, recusaDeAnexoGrande } from "@/lib/messaging/media/types";
+import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 
 export type MessageKind = "image" | "video" | "audio" | "document";
 
