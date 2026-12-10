@@ -24,7 +24,8 @@ import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
 import { maskPhone } from "@/lib/lgpd/mask";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
-import { amostraMencionaTitular } from "@/lib/hotelaria/amostra-do-titular";
+import { trechoDaAmostraDoTitular } from "@/lib/hotelaria/amostra-do-titular";
+import { mapeamentoSchema } from "@/lib/hotelaria/mapeamento";
 import type { Json } from "@/lib/database.types";
 
 // ---------------------------------------------------------------------------
@@ -1806,9 +1807,10 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
 
       // A amostra em captura é da organização e é apagada quando o titular pede
       // anonimização (`fn_hotelaria_redigir_titular`). Entra na cópia só a que
-      // o menciona — as outras seriam o dado de outro hóspede.
+      // o menciona, e dela só o trecho dele: a entrega pode trazer reservas de
+      // outros hóspedes (o `lista` do tradutor diz onde elas estão).
       const { data: amostras, error: erroAmostras } = await admin.from("hotelaria_propriedades")
-        .select("id, nome, amostra_em, amostra")
+        .select("id, nome, amostra_em, amostra, mapeamento")
         .eq("organization_id", organizationId).not("amostra", "is", null).limit(100);
       if (erroAmostras) throw new Error("hotelaria_export_load_failed");
       const titular = {
@@ -1818,9 +1820,11 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           ...telefonesExtras.map((t) => t.phone_number),
         ],
       };
-      hotelaria_amostras = (amostras ?? [])
-        .filter((p) => amostraMencionaTitular(p.amostra, titular))
-        .map((p) => ({ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: p.amostra }));
+      hotelaria_amostras = (amostras ?? []).flatMap((p) => {
+        const mapa = mapeamentoSchema.safeParse(p.mapeamento);
+        const trecho = trechoDaAmostraDoTitular(p.amostra, titular, mapa.success ? mapa.data.lista : undefined);
+        return trecho === null ? [] : [{ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: trecho }];
+      });
     }
   }
 

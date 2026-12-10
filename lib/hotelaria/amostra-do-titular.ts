@@ -11,6 +11,7 @@
  * telefone dele (com ou sem DDI, com ou sem o nono dígito).
  */
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { lerCaminho } from "@/lib/hotelaria/mapeamento";
 
 export interface IdentificacaoDoTitular {
   emails: readonly string[];
@@ -56,4 +57,55 @@ export function amostraMencionaTitular(amostra: unknown, titular: IdentificacaoD
       return d.length >= MINIMO_SEM_DDI && telefones.some((t) => t === d || t.endsWith(d));
     });
   });
+}
+
+/**
+ * Só o pedaço da amostra que é do titular. Uma entrega do PMS pode trazer
+ * várias reservas, de vários hóspedes: entregar a amostra inteira mandaria a
+ * ele o dado dos outros (aviso 2 do veredito da T1).
+ *
+ * - Com o tradutor já dizendo onde está a lista (`mapeamento.lista`), saem só
+ *   as reservas da lista que o mencionam.
+ * - Sem isso (a captura vem ANTES do tradutor pronto), toda lista no caminho
+ *   até a menção fica só com os itens que o mencionam, inteiros; lista vizinha
+ *   que não o menciona sai; o resto (dados da entrega, do hotel) fica.
+ *
+ * `null` quando ele não aparece.
+ */
+export function trechoDaAmostraDoTitular(
+  amostra: unknown,
+  titular: IdentificacaoDoTitular,
+  lista?: string,
+): unknown {
+  if (!amostraMencionaTitular(amostra, titular)) return null;
+  const menciona = (v: unknown) => amostraMencionaTitular(v, titular);
+
+  if (lista !== undefined) {
+    const itens = lerCaminho(amostra, lista);
+    if (Array.isArray(itens)) return itens.filter(menciona);
+  }
+
+  const podar = (valor: unknown, profundidade: number): unknown => {
+    if (profundidade > 32) return null;
+    if (Array.isArray(valor)) return valor.filter(menciona);
+    if (valor === null || typeof valor !== "object") return valor;
+    const saida: Record<string, unknown> = {};
+    for (const [chave, v] of Object.entries(valor as Record<string, unknown>)) {
+      if (Array.isArray(v) || (v !== null && typeof v === "object")) {
+        if (menciona(v)) saida[chave] = podar(v, profundidade + 1);
+        else if (!Array.isArray(v) && !temLista(v, 0)) saida[chave] = v;
+      } else {
+        saida[chave] = v;
+      }
+    }
+    return saida;
+  };
+  return podar(amostra, 0);
+}
+
+function temLista(valor: unknown, profundidade: number): boolean {
+  if (profundidade > 32) return false;
+  if (Array.isArray(valor)) return true;
+  if (valor === null || typeof valor !== "object") return false;
+  return Object.values(valor as Record<string, unknown>).some((v) => temLista(v, profundidade + 1));
 }
