@@ -237,7 +237,7 @@ describe("#5873 — 400 da Anthropic no seam", () => {
     expect(normalizarErro(erroQueSubiu).http_status).toBe(503);
     // ...e a falta de saldo da principal não desaparece: a fila a reconhece na causa.
     expect(provedorSemSaldo(erroQueSubiu)).toBe("anthropic");
-    expect(deveEsperarSaldo({ created_at: new Date(Date.now() - 60_000).toISOString() }, erroQueSubiu)).toBe(true);
+    expect(deveEsperarSaldo({ created_at: new Date(Date.now() - 60_000) }, erroQueSubiu)).toBe(true);
     // O teto da espera não mudou nesta issue: 6 h.
     expect(JANELA_DA_ESPERA_MS).toBe(6 * 60 * 60_000);
     // Uma tentativa em cada ponta; a recusa não vira laço.
