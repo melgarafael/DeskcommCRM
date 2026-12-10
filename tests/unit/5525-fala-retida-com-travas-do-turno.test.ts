@@ -97,6 +97,8 @@ describe("#5525 — as travas moram num ponto só do turno", () => {
     // Os dois consumidores: o `...(await travasDoCorpoDoModelo())` do send_message e o
     // `travas: await travasDoCorpoDoModelo()` da fala retida.
     expect(fonte.match(/await travasDoCorpoDoModelo\(\)/g) ?? []).toHaveLength(2);
-    expect(fonte).toContain("corpo: { texto: decisao.corpoRetido, travas: await travasDoCorpoDoModelo() }");
+    // #5530: as travas da fala retida somam o teto de respostas — ver
+    // `5530-fala-retida-respeita-o-teto.test.ts`.
+    expect(fonte).toMatch(/texto: decisao\.corpoRetido,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(\)\)/);
   });
 });

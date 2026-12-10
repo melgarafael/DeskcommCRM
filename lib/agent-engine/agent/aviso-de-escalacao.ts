@@ -116,6 +116,9 @@ export type TravasDoCorpoDoModelo = Pick<
   | 'horariosDaAgenda'
   | 'registro'
   | 'conferirAfirmacoes'
+  // #5530 — o teto anti-ban de respostas por conversa (#4590). A fala retida é uma
+  // RESPOSTA do modelo como o `send_message`; sem ele, ela saía como a N+1.
+  | 'tetoDeRespostas'
 >;
 
 export interface AvisoDeEscalacaoOpts {

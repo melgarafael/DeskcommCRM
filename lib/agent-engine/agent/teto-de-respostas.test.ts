@@ -524,7 +524,9 @@ describe("fiação do teto no turno", () => {
     expect(trecho).toMatch(/janelaMinutos:\s*tetoDoTurno\.janelaMinutos/);
     expect(trecho).toMatch(/tetoDoTurno !== null/);
     // Só onde houve mensagem recebida, e nunca na prévia (o Testar não entrega nada).
-    expect(FONTE_INBOUND).toMatch(/eResposta && !preview[\s\S]{0,120}resolverTetoDeRespostasDaOrganizacao\(pool, /);
+    // #5530: a resolução mora em `tetoDoTurnoDeResposta`, que o send_message e a fala
+    // retida chamam — a condição é a mesma, num ponto só.
+    expect(FONTE_INBOUND).toMatch(/eTurnoDeResposta\(liveJob\(\)\) && !preview[\s\S]{0,120}resolverTetoDeRespostasDaOrganizacao\(pool, /);
   });
 
   it("o veto do teto no send_message AVISA a equipe na Central e PAUSA a conversa, fora da prévia", () => {

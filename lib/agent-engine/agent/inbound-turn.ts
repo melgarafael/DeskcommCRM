@@ -4883,6 +4883,17 @@ async function executarTurnoDoAgente(
   // Um ponto só, para os dois caminhos por onde um texto escrito pelo modelo chega ao
   // cliente: o `send_message` e a fala retida que o `request_human_handoff` devolve pela
   // cadeia do aviso. Lidas no momento do envio (os coletores do turno já estão certos).
+  // #4590/#5530 — os números do teto de respostas por conversa, resolvidos num ponto só
+  // para o `send_message` e a fala retida. `null` = não arma: não é turno de resposta
+  // (follow-up é retomada) ou é prévia (não entrega nada ao cliente).
+  const tetoDoTurnoDeResposta = async () =>
+    eTurnoDeResposta(liveJob()) && !preview
+      ? await resolverTetoDeRespostasDaOrganizacao(pool, {
+          organizationId: tenantId,
+          base: deps.knobs.tetoDeRespostas,
+          log: runLog,
+        })
+      : null;
   const travasDoCorpoDoModelo = async (): Promise<TravasDoCorpoDoModelo> => ({
     // A rede contra vazamento de vocabulário interno arma só para corpo do MODELO: é o
     // único caminho em que o veto vira erro instrutivo que ele pode consertar. O
@@ -5903,14 +5914,7 @@ async function executarTurnoDoAgente(
           // padrão de quem nunca configurou. Uma leitura por chave primária, só no
           // caminho de resposta em produção (`preview` não arma e não paga a
           // consulta). `null` = não é turno de resposta: nada a resolver.
-          const tetoDoTurno =
-            eResposta && !preview
-              ? await resolverTetoDeRespostasDaOrganizacao(pool, {
-                  organizationId: tenantId,
-                  base: deps.knobs.tetoDeRespostas,
-                  log: runLog,
-                })
-              : null;
+          const tetoDoTurno = await tetoDoTurnoDeResposta();
           // Args reusados EXATAMENTE (mesmo objeto) no re-run do fail-safe abaixo — só
           // hasOpenCase/openedCaseThisTurn mudam depois do auto-abre-caso.
           const beforeSendArgs = {
@@ -6757,12 +6761,29 @@ async function executarTurnoDoAgente(
           // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
           // a fala do modelo para a frase genérica (ou para o silêncio).
           const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0);
+          // #5530 — a fala retida é RESPOSTA do modelo e conta no teto da conversa
+          // como o `send_message`: sem saldo, ela não sai, e a passagem segue.
+          const tetoDaFalaRetida = decisao.corpoRetido !== null ? await tetoDoTurnoDeResposta() : null;
           const desfechoDoRetido =
             decisao.corpoRetido !== null
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
-                  corpo: { texto: decisao.corpoRetido, travas: await travasDoCorpoDoModelo() },
+                  corpo: {
+                    texto: decisao.corpoRetido,
+                    travas: {
+                      ...(await travasDoCorpoDoModelo()),
+                      ...(tetoDaFalaRetida !== null
+                        ? {
+                            tetoDeRespostas: {
+                              conversationId: input.conversationId,
+                              porConversa: tetoDaFalaRetida.porConversa,
+                              janelaMinutos: tetoDaFalaRetida.janelaMinutos,
+                            },
+                          }
+                        : {}),
+                    },
+                  },
                   aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                 })
               : null;
