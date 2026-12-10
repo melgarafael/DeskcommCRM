@@ -138,9 +138,11 @@ import {
   completeJob,
   faltaParaOProximoJob,
   reapExpiredJobs,
+  renovarLease,
   type JobKind,
   type JobRow,
 } from "@/lib/agent-engine/queue/queue";
+import { comLeaseVivo } from "@/lib/agent-engine/queue/lease-vivo";
 
 export interface JobHandlerContext {
   workerId: string;
@@ -243,7 +245,7 @@ export async function startWorker(
   const bootReap = await reapExpiredJobs(pool, {
     visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS,
   });
-  if (bootReap.revived + bootReap.dead > 0) {
+  if (bootReap.revived + bootReap.dead + bootReap.concluidos > 0) {
     log.warn("órfãos soltos no boot", bootReap);
   }
 
@@ -276,7 +278,9 @@ export async function startWorker(
     );
     reapExpiredJobs(pool, { visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS })
       .then((reaped) => {
-        if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
+        if (reaped.revived + reaped.dead + reaped.concluidos > 0) {
+          log.warn("reaper devolveu jobs órfãos", reaped);
+        }
       })
       .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) }));
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
@@ -451,7 +455,24 @@ export async function startWorker(
         });
         return;
       }
-      await withServiceJob(pool, job, () => handler(job, pool, { workerId }));
+      // #5926 — o turno de resposta pode passar do lease (600 s por default):
+      // quem prova que o worker está vivo não é o `locked_at`, é a batida. Ela
+      // vale para o turno do agente; os demais kinds têm o próprio relógio e
+      // ficam de fora para não mudar o contrato deles.
+      const executar = () => handler(job, pool, { workerId });
+      await withServiceJob(pool, job, () =>
+        job.kind === "inbound_turn"
+          ? comLeaseVivo(
+              {
+                renovar: () => renovarLease(pool, { jobId: job.id, workerId }),
+                intervaloMs: Math.max(1, Math.floor(env.QUEUE_VISIBILITY_TIMEOUT_MS / 3)),
+                log,
+                jobId: job.id,
+              },
+              executar,
+            )
+          : executar(),
+      );
       await completeJob(pool, job.id, workerId, undefined, claimOfJob(job)?.acquired_at);
       log.info("job concluído", { job_id: job.id, kind: job.kind });
       if (esperouPorSaldo(job)) {

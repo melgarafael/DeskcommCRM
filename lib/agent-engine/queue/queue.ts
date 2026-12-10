@@ -205,7 +205,11 @@ const CLAIM_SQL = `
     for update of j skip locked
   )
   update job_queue
-  set status = 'running', locked_by = $2, locked_at = now(), attempts = attempts + 1
+  set status = 'running', locked_by = $2, locked_at = now(), attempts = attempts + 1,
+      -- A marca de renovação é do lease ANTERIOR (#5926): sem apagá-la no claim,
+      -- a próxima execução herdaria a batida da que morreu e o reaper nunca mais
+      -- devolveria este job. O operador - do jsonb preserva o resto do payload.
+      payload = job_queue.payload - 'lease_renovado_em'
   where id in (select id from runnable)
   returning *, locked_at::text as claim_acquired_at`;
 
@@ -310,6 +314,44 @@ export async function claimJobs(pool: Pool, opts: ClaimOptions): Promise<JobRow[
   } finally {
     client.release(erroNaTransacao);
   }
+}
+
+/**
+ * Renova o lease de um job 'running' SEM mexer em `locked_at` (#5926).
+ *
+ * O lease é `QUEUE_VISIBILITY_TIMEOUT_MS` (600 s por default, `env.ts:88`) e o
+ * turno de resposta pode passar disso — modelo lento, fila de mídia, laço de
+ * ferramentas. Sem renovação, o reaper devolve o job no meio do turno e um segundo
+ * worker o pega com o primeiro ainda rodando: o cliente recebe a bolha 1 da
+ * primeira execução e a bolha 2 da segunda (`send_ledger` só barra a MESMA bolha,
+ * `unique (job_id, seq)`; a reexecução recomeça o `seq` do zero).
+ *
+ * ─── Por que a batida NÃO é um `locked_at = now()` ────────────────────────────
+ *
+ * `locked_at` é a MARCA DA AQUISIÇÃO: `claim_acquired_at` nasce dele no claim e é
+ * comparado por igualdade em `completeJob`, `failJob`, `cancelJob`,
+ * `rescheduleJob` e na cerca do turno autônomo (`fronteira-server.ts:103`). Mexer
+ * nele a cada batida invalidaria o lease que o próprio worker está usando — o
+ * turno morreria em `StaleServiceBoundaryError` na hora de enviar. Então a
+ * renovação vai no `payload`, que já carrega marcadores deste tipo
+ * (`held_run_after`), e só o reaper a lê como âncora de idade.
+ *
+ * Devolve `false` quando a linha não é mais deste worker (lease perdido): quem
+ * chama para de renovar e o turno segue para a cerca de envio, que é quem recusa
+ * o efeito de uma execução que já não é dona do job.
+ */
+export async function renovarLease(
+  db: Queryable,
+  job: { jobId: string; workerId: string },
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `update job_queue
+        set payload = coalesce(payload, '{}'::jsonb)
+                      || jsonb_build_object('lease_renovado_em', now())
+      where id = $1 and status = 'running' and locked_by = $2`,
+    [job.jobId, job.workerId],
+  );
+  return (rowCount ?? 0) === 1;
 }
 
 /**
@@ -483,14 +525,34 @@ export async function rescheduleJob(
 }
 
 /**
- * Reaper do visibility timeout: job 'running' com locked_at mais velho que o timeout
- * é de um worker morto — volta a 'pending' (re-claim) ou, se já esgotou max_attempts,
- * vira 'dead' + agent_inbox_items. Timeout é knob (QUEUE_VISIBILITY_TIMEOUT_MS, env.ts).
+ * Reaper do visibility timeout: job 'running' cujo lease venceu é de um worker
+ * morto — volta a 'pending' (re-claim) ou, se já esgotou max_attempts, vira 'dead'
+ * + agent_inbox_items. Timeout é knob (QUEUE_VISIBILITY_TIMEOUT_MS, env.ts).
+ *
+ * ─── A idade do lease conta a BATIDA, não só o `locked_at` (#5926) ────────────
+ *
+ * O turno de resposta pode passar do lease. `renovarLease` grava
+ * `payload.lease_renovado_em` enquanto o worker está VIVO (e o claim apaga a
+ * marca), então a idade que importa é a maior das duas: `locked_at` — que
+ * continua sendo a marca da aquisição, comparada por igualdade no
+ * `completeJob`/`failJob`/cerca do turno — e a última batida. Sem o `greatest`,
+ * um turno de 12 minutos perdia o lease aos 10 e era reexecutado com o primeiro
+ * ainda mandando bolhas.
+ *
+ * ─── O turno que JÁ falou não volta para a fila ──────────────────────────────
+ *
+ * Devolver o lease de um `inbound_turn` que já entregou bolha (`send_ledger`
+ * `accepted`/`queued`) entrega o MESMO job a uma segunda execução, que recomeça o
+ * `seq` do zero: a bolha 1 vira `already_sent` e a 2 sai — o cliente recebe a
+ * resposta de duas execuções. A régua de "já respondido" não cobre isto de
+ * propósito (ignora as linhas do próprio job, `turno-ja-respondido.ts:145`), então
+ * quem fecha a porta é o reaper: esse job vira `done` em vez de `pending`.
+ * `accepted`/`queued` são os mesmos estados que a régua conta como resposta.
  */
 export async function reapExpiredJobs(
   db: Queryable,
   opts: { visibilityTimeoutMs: number },
-): Promise<{ revived: number; dead: number }> {
+): Promise<{ revived: number; dead: number; concluidos: number }> {
   const { rows } = await db.query<{ id: string; status: JobStatus }>(
     `with expired as (
        update job_queue
@@ -501,10 +563,19 @@ export async function reapExpiredJobs(
            select 1 from send_ledger l where l.organization_id=job_queue.organization_id
            and l.job_id=job_queue.id and l.seq=1 and l.status='accepted'
          ) then 'pending'
+         -- #5926: o turno que já falou não é reexecutado — vira 'done'.
+         when kind='inbound_turn' and exists(
+           select 1 from send_ledger l where l.organization_id=job_queue.organization_id
+           and l.job_id=job_queue.id and l.status in ('accepted','queued')
+         ) then 'done'
          when attempts >= max_attempts then 'dead' else 'pending' end,
            locked_by = null, locked_at = null,
            last_error = coalesce(last_error, 'visibility timeout excedido (worker morto?)')
-       where status = 'running' and locked_at < now() - ($1 * interval '1 millisecond')
+       where status = 'running'
+         and greatest(
+               locked_at,
+               coalesce((payload->>'lease_renovado_em')::timestamptz, locked_at)
+             ) < now() - ($1 * interval '1 millisecond')
        -- last_error PRECISA sair no returning: a CTE do alerta abaixo só
        -- enxerga as colunas devolvidas aqui, não as da tabela. Faltando ela, a
        -- query inteira morre com "column last_error does not exist" — e como
@@ -532,6 +603,7 @@ export async function reapExpiredJobs(
   return {
     revived: rows.filter((r) => r.status === 'pending').length,
     dead: rows.filter((r) => r.status === 'dead').length,
+    concluidos: rows.filter((r) => r.status === 'done').length,
   };
 }
 
