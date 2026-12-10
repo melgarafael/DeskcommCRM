@@ -172,10 +172,10 @@ describe("processNode — espera com horário", () => {
     const domingo10h = new Date("2026-11-01T13:00:00.000Z");
     const r = processNode({
       node: espera({ mode: "fixed", duration_ms: 24 * H, ate_o_horario: COMERCIAL }),
-      // #5752: a resposta só corta uma espera que ESTACIONOU (`waitElapsed`) —
-      // o wake que chega antes disso é a mensagem que a classificação ainda
-      // estava aplicando, e cortá-la é o defeito da issue.
-      edges: ARESTAS, enrollment: inscricao(), lead: lead(), clock: () => domingo10h, waitElapsed: true, wokeEarly: true,
+      // #5759: a resposta chega na 1ª passada (antes de a espera estacionar), logo
+      // depois de um envio — o evento do passo anterior não é classificação, então
+      // o wake corta a espera. O horário segura o toque proativo, não a resposta.
+      edges: ARESTAS, enrollment: inscricao(), lead: lead(), clock: () => domingo10h, waitElapsed: false, wokeEarly: true,
     });
     expect(r).toEqual({ kind: "advance", next_node_id: "envio", next_eval_at: domingo10h });
   });
