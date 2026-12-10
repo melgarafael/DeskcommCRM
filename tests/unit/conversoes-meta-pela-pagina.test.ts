@@ -2543,6 +2543,18 @@ describe("detalhe remoto da Meta (#5391, K9-quinquies)", () => {
     });
   });
 
+  // O teste acima só cobre o surrogate ALTO: trocar apenas ele deixaria o BAIXO passar.
+  it("substitui surrogate BAIXO isolado no texto JSON por U+FFFD", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response('{"error":{"message":"Ponta \\udc00 solta"}}', { status: 400 }),
+    );
+
+    await expect(transporteMeta.enviar(credencial, conversaoComIdentidade())).resolves.toEqual({
+      tipo: "permanente",
+      detalhe: "Ponta \uFFFD solta",
+    });
+  });
+
   it.each(["userAgent", "fbc", "fbp"] as const)(
     "chega ao fetch com surrogate isolado em %s",
     async (campo) => {
@@ -2581,6 +2593,79 @@ describe("detalhe remoto da Meta (#5391, K9-quinquies)", () => {
         tipo: "permanente",
         detalhe: preenchimento + "[redi",
       });
+    },
+  );
+
+  // Robô que se identifica com "+http://<ip>/robo": o navegador contém o IP. Os alvos maiores
+  // saem primeiro; trocando o IP antes, o navegador deixa de casar e o resto dele fica legível.
+  const navegadorComIp = `Mozilla/5.0 (compatible; RoboK9/1.0; +http://${identidade.ip}/robo)`;
+  const casosDeNavegadorComIp = formatosDeRedacao.map(([formato, montarCorpo]) => ({
+    formato,
+    montarCorpo,
+  }));
+
+  it.each(casosDeNavegadorComIp)(
+    "redige por inteiro o navegador que contém o IP, em $formato",
+    async ({ montarCorpo }) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(montarCorpo("recusou ua=" + navegadorComIp), { status: 400 }),
+      );
+
+      await expect(
+        transporteMeta.enviar(
+          credencial,
+          conversaoComIdentidade({ ...identidade, userAgent: navegadorComIp }),
+        ),
+      ).resolves.toEqual({ tipo: "permanente", detalhe: "recusou ua=[redigido]" });
+    },
+  );
+
+  // String ou array no topo também é JSON: o corpo cru nunca vira detalhe, porque o IP escapado
+  // (`\u002e`) não casa a troca literal e volta a ser legível quando decodificado.
+  const ipEscapado = identidade.ip.replaceAll(".", "\\u002e");
+
+  it.each([
+    { forma: "string", corpo: `"${ipEscapado}"` },
+    { forma: "array", corpo: `["${ipEscapado}"]` },
+  ])("corpo JSON com $forma no topo sai com o diagnóstico local", async ({ corpo }) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(corpo, { status: 400 }));
+
+    const resultado = await transporteMeta.enviar(credencial, conversaoComIdentidade());
+
+    const detalhe = resultado.tipo === "ok" ? "" : resultado.detalhe;
+    const decodificado = detalhe.replace(/\\u([0-9a-f]{4})/gi, (_trecho, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+    expect(decodificado).not.toContain(identidade.ip);
+    expect(resultado).toEqual({
+      tipo: "permanente",
+      detalhe: "A Meta respondeu HTTP 400 sem mensagem de texto",
+    });
+  });
+
+  // Gateway que devolve o corpo como texto, com o navegador na forma de escape JSON: só a
+  // variante escapada dos alvos casa esse eco.
+  it.each([
+    {
+      caso: "aspas",
+      userAgent: 'NavegadorK9Escape/1.0 ("modo")',
+      eco: 'NavegadorK9Escape/1.0 (\\"modo\\")',
+    },
+    {
+      caso: "barra invertida",
+      userAgent: "NavegadorK9Escape/1.0 (C:\\agente)",
+      eco: "NavegadorK9Escape/1.0 (C:\\\\agente)",
+    },
+  ])(
+    "redige o navegador com $caso ecoado com escape JSON em corpo não-JSON",
+    async ({ userAgent, eco }) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(`WAF bloqueou ua="${eco}"`, { status: 400 }),
+      );
+
+      await expect(
+        transporteMeta.enviar(credencial, conversaoComIdentidade({ ...identidade, userAgent })),
+      ).resolves.toEqual({ tipo: "permanente", detalhe: 'WAF bloqueou ua="[redigido]"' });
     },
   );
 });
