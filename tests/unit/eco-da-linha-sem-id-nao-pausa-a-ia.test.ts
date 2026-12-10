@@ -254,12 +254,13 @@ function banco(linhas: Linha[]) {
           // Sem modelar isso, o dublê mentia: devolvia linha mesmo quando o
           // UPDATE condicional não casaria, e o log da pausa sumia no teste.
           enc.or = (expressao: string) => {
-            const limite = /bot_silenced_until\.lt\."([^"]+)"/.exec(expressao);
+            const achado = /bot_silenced_until\.lt\."([^"]+)"/.exec(expressao);
+            const limite = achado?.[1] ?? null;
             const aceitaNulo = expressao.includes("bot_silenced_until.is.null");
             if (silencioAntes == null) {
               casa = aceitaNulo;
-            } else if (limite) {
-              const ate = Date.parse(limite[1]);
+            } else if (limite !== null) {
+              const ate = Date.parse(limite);
               // `'infinity'` nunca é menor que um instante finito.
               casa =
                 silencioAntes !== "infinity" &&
