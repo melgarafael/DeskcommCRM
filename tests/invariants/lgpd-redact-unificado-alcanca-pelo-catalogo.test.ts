@@ -246,6 +246,11 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "cascata",
     razao: "0482 (grupos na inbox, #1647): subject é o NOME do grupo e vira null; contact_id aponta para o placeholder do grupo (contacts.kind = 'whatsapp_group'), e número, conversa e liga/desliga ficam. O que o TITULAR escreveu em grupo é redigido pelo gatilho fn_redigir_conversas_ao_anonimizar, em messages.",
   },
+  channel_comments: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao: "9678 (#4075) + 9679: o texto do comentário e quem o escreveu (author_id, author_username, author_name) saem na virada de is_anonymized pelo gatilho fn_reply_redact (a porta da 0391/0494, a mesma de ai_reply_drafts); a LINHA fica porque a chave única (org, provider, external_id) é a trava de reentrega do provedor e o vínculo com o post é o histórico do gatilho.",
+  },
   // ── redigir pela virada de is_anonymized (gatilho) ────────────────────────
   vendas_registradas: {
     decidida: "redigir",
@@ -384,8 +389,10 @@ const DECISOES: Record<string, Decisao> = {
     razao: "Extrato de pontos (quantidade, reason em vocabulário, idempotency_key): dado do PROGRAMA de fidelidade, e o histórico de saldo precisa fechar. A pessoa por trás já está anônima na cascata.",
   },
   meta_ads_click_refs: {
-    decidida: "manter",
-    razao: "token/utm/query de aterrissagem da Meta, mesmo motivo do gclid: identificador de campanha que só serve enquanto existir — apagar desfaz a atribuição sem proteger texto de ninguém.",
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9681 (#5391, fatia 4b): o clique da Meta guarda o IP e o navegador de quem clicou, e o `query_raw` guarda os cookies `fbc` e `fbp` DO CLIQUE — os quatro identificam a pessoa e seguem ligados ao `contact_id`. A virada de is_anonymized limpa os quatro de TODOS os cliques do contato, os casados e os que a inferência por horário só reservou, pelo gatilho `fn_lgpd_limpar_identidade_do_clique` (a mesma porta da 0391, por onde passam o pedido formal e o botão da ficha); a exclusão do contato passa pela mesma função, num gatilho BEFORE DELETE, porque a FK solta o vínculo e o clique ficaria órfão com a identidade legível. A cópia de `fbc` e `fbp` que mora na ficha (`source_metadata`) sai pela anonimização, como já saía, e é outro dado. Ficam o token, a UTM e o `fbclid`: rótulo de campanha e identificador do anúncio, sem dado digitado pelo contato, e é o que mantém a atribuição histórica. Para quem não foi anonimizado, o prazo de 90 dias é de `fn_expurgar_identidade_do_clique_vencida`.",
   },
   ouvidoria_manifestacoes: {
     decidida: "manter",

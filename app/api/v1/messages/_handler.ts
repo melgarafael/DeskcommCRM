@@ -2176,6 +2176,9 @@ export async function sendMessageHandler(
     // a conversa contando a espera que a própria resposta acabou de encerrar.
     awaiting_since: c.last_inbound_at,
   };
+  // #5925 (a) — a janela de 5 min de quem NÃO é o dono é gravada à parte, com
+  // condição (ver abaixo do UPDATE principal).
+  let silencioDeQuemNaoEDono: string | undefined;
   // Resposta humana pela TELA ou envio EM NOME DE uma pessoa (#3421): as duas
   // decisões são de gente da equipe, e a segunda gravava a linha sem calar a
   // IA — ela respondia junto com o atendente. O envio em nome de atravessa a
@@ -2216,12 +2219,33 @@ export async function sendMessageHandler(
       // Quem não é o dono (colega comentando, conversa sem responsável): a janela
       // deslizante de 5 minutos de sempre. Não assume a conversa por ninguém nem
       // cala a IA para sempre por uma resposta pontual.
-      const silenceUntil = extendBotSilence(c.bot_silenced_until, now);
-      if (silenceUntil) conversationUpdate.bot_silenced_until = silenceUntil;
+      silencioDeQuemNaoEDono = extendBotSilence(c.bot_silenced_until, now);
     }
   }
 
   await supabase.from("conversations").update(conversationUpdate).eq("id", c.id);
+
+  // #5925 (a) — `extendBotSilence` decide sobre o valor LIDO no começo do
+  // handler. Se alguém gravou um silêncio maior no meio do envio (o `'infinity'`
+  // de uma pausa por integração ou de um "Assumir"), gravar a janela no UPDATE
+  // acima, que vai só por `id`, encurtava esse silêncio para 5 min — contra a
+  // promessa de `extendBotSilence`. Por isso a janela vai numa escrita própria
+  // que só pega a linha se o silêncio ATUAL for nulo ou menor que a janela
+  // (`'infinity'` nunca é menor). Os outros campos acima continuam sendo
+  // gravados de qualquer jeito.
+  if (silencioDeQuemNaoEDono) {
+    const { error: erroDoSilencio } = await supabase
+      .from("conversations")
+      .update({ bot_silenced_until: silencioDeQuemNaoEDono })
+      .eq("id", c.id)
+      .or(`bot_silenced_until.is.null,bot_silenced_until.lt."${silencioDeQuemNaoEDono}"`);
+    if (erroDoSilencio) {
+      logger.warn("messages: janela de silêncio de quem não é o dono não gravada", {
+        conversation_id: c.id,
+        error: erroDoSilencio.message,
+      });
+    }
+  }
 
   // Envio pelo CRM não passa por `fn_mark_conversation_message` — carimba o
   // contato aqui para /app/contacts refletir a resposta (migration 0162).

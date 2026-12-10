@@ -7,14 +7,28 @@ import { sincronizarRecebimentoDeGrupos } from "./sincronizar-filtro";
 const ORG = "11111111-1111-4111-8111-111111111111";
 const SESS = "22222222-2222-4222-8222-222222222222";
 
-function adminComLigados(ligados: number | Error) {
+/**
+ * O dublê do cliente de banco conhece DUAS consultas: a contagem de grupos
+ * ligados em `channel_session_groups` e — só quando a contagem é ZERO — o
+ * `metadata` da conexão em `channel_sessions`, onde mora a liberação da
+ * leitura de grupos (#5365).
+ */
+function adminDoTeste(
+  opts:
+    | number
+    | Error
+    | { ligados?: number | Error; metadata?: unknown; erroAoLerSessao?: boolean } = {},
+) {
+  const o = typeof opts === "number" || opts instanceof Error ? { ligados: opts } : opts;
+  const ligados = o.ligados ?? 0;
   const filtros: Array<[string, unknown]> = [];
   const tabelas: string[] = [];
-  const builder = {
-    select: () => builder,
+
+  const contagem = {
+    select: () => contagem,
     eq(c: string, v: unknown) {
       filtros.push([c, v]);
-      return builder;
+      return contagem;
     },
     then(res: (v: unknown) => unknown, rej: (e: unknown) => unknown) {
       return ligados instanceof Error
@@ -22,10 +36,19 @@ function adminComLigados(ligados: number | Error) {
         : Promise.resolve({ count: ligados, error: null }).then(res, rej);
     },
   };
+  const sessao = {
+    select: () => sessao,
+    eq: () => sessao,
+    maybeSingle: async () =>
+      o.erroAoLerSessao
+        ? { data: null, error: new Error("fora do ar") }
+        : { data: { metadata: o.metadata ?? {} }, error: null },
+  };
+
   const admin = {
     from: (t: string) => {
       tabelas.push(t);
-      return builder;
+      return (t === "channel_sessions" ? sessao : contagem) as unknown;
     },
   } as unknown as SupabaseClient;
   return { admin, filtros, tabelas };
@@ -35,7 +58,7 @@ const e = { organizationId: ORG, channelSessionId: SESS, sessionRef: "sess_x" };
 
 describe("sincronizarRecebimentoDeGrupos", () => {
   it("sessão com grupo ligado no banco pede ao WhatsApp para RECEBER grupos, filtrando pela organização", async () => {
-    const { admin, filtros, tabelas } = adminComLigados(2);
+    const { admin, filtros, tabelas } = adminDoTeste(2);
     const definir = vi.fn(async () => true);
     await expect(sincronizarRecebimentoDeGrupos(admin, definir, e)).resolves.toBe(
       "sincronizado",
@@ -52,14 +75,48 @@ describe("sincronizarRecebimentoDeGrupos", () => {
   });
 
   it("sessão sem nenhum grupo ligado pede para IGNORAR grupos", async () => {
-    const { admin } = adminComLigados(0);
+    const { admin, tabelas } = adminDoTeste({ ligados: 0, metadata: {} });
+    const definir = vi.fn(async () => true);
+    await sincronizarRecebimentoDeGrupos(admin, definir, e);
+    expect(definir).toHaveBeenCalledWith("sess_x", false);
+    // O metadata só é consultado quando não há grupo ligado: caminho quente intacto.
+    expect(tabelas).toEqual(["channel_session_groups", "channel_sessions"]);
+  });
+
+  it("#5365: nenhum grupo ligado, mas a leitura LIBERADA na aba: a (re)conexão mantém o recebimento", async () => {
+    const { admin } = adminDoTeste({
+      ligados: 0,
+      metadata: { leitura_de_grupos_liberada: true },
+    });
+    const definir = vi.fn(async () => true);
+    await expect(sincronizarRecebimentoDeGrupos(admin, definir, e)).resolves.toBe(
+      "sincronizado",
+    );
+    // Seguir o passo "reinicie a sessão" pelo CRM não pode desfazer o conserto.
+    expect(definir).toHaveBeenCalledWith("sess_x", true);
+  });
+
+  it("#5365: liberação gravada com outro valor volta a ignorar grupos (a régua é `=== true`)", async () => {
+    const { admin } = adminDoTeste({
+      ligados: 0,
+      metadata: { leitura_de_grupos_liberada: "sim" },
+    });
     const definir = vi.fn(async () => true);
     await sincronizarRecebimentoDeGrupos(admin, definir, e);
     expect(definir).toHaveBeenCalledWith("sess_x", false);
   });
 
   it("banco indisponível: não decide às cegas, não toca no WhatsApp", async () => {
-    const { admin } = adminComLigados(new Error("fora do ar"));
+    const { admin } = adminDoTeste(new Error("fora do ar"));
+    const definir = vi.fn(async () => true);
+    await expect(sincronizarRecebimentoDeGrupos(admin, definir, e)).resolves.toBe(
+      "sem_leitura",
+    );
+    expect(definir).not.toHaveBeenCalled();
+  });
+
+  it("#5365: metadata ilegível com zero grupos também é 'não sei' — não desfaz a liberação por palpite", async () => {
+    const { admin } = adminDoTeste({ ligados: 0, erroAoLerSessao: true });
     const definir = vi.fn(async () => true);
     await expect(sincronizarRecebimentoDeGrupos(admin, definir, e)).resolves.toBe(
       "sem_leitura",
@@ -68,7 +125,7 @@ describe("sincronizarRecebimentoDeGrupos", () => {
   });
 
   it("nunca lança, nem quando o WhatsApp falha — a conexão do número vale mais que o filtro", async () => {
-    const { admin } = adminComLigados(1);
+    const { admin } = adminDoTeste(1);
     const definir = vi.fn(async () => {
       throw new Error("timeout");
     });
