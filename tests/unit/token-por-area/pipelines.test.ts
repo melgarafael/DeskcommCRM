@@ -531,7 +531,11 @@ describe.each(CASOS)("$nome — token por área", (caso) => {
     tokenDe(ORG_A, TOKEN_A, "admin");
     const res = await chamar(caso, TOKEN_A);
     expect(res.status).toBe(caso.sucessoStatus);
-    expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A)).toEqual([]);
+    // `platform_config` e `modulos_instalados` são tabelas da INSTALAÇÃO, sem coluna de organização: o portão
+    // do módulo Empresas e pessoas as lê uma vez por quadro. Só elas saem da cerca.
+    expect(
+      cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: TABELAS_DA_INSTALACAO }),
+    ).toEqual([]);
     expect(rpcsForaDaOrganizacao(falso.rpcs, ORG_A)).toEqual([]);
     if (caso.escrita) {
       expect(audit).toHaveBeenCalledWith(
@@ -620,6 +624,9 @@ describe.each(CASOS)("$nome — token por área", (caso) => {
 // ===========================================================================
 // Borda do proxy: cada porta nova libera o caminho com UUID e nada além dele
 // ===========================================================================
+/** Tabelas da INSTALAÇÃO (sem `organization_id`) que o portão do módulo `crm_b2b` lê no quadro. */
+const TABELAS_DA_INSTALACAO = ["platform_config", "modulos_instalados"] as const;
+
 describe("PUBLIC_PATHS — borda das portas de pipelines", () => {
   const COM_ID = [
     "/api/v1/pipelines/[id]",
@@ -694,7 +701,11 @@ describe("GET board — token lê só a própria organização, sem escrever", (
     expect(texto).toContain("Agente Triagem A");
     const tabelas = falso.cadeias.map((c) => c.tabela);
     expect(tabelas).toEqual(expect.arrayContaining(TABELAS_DOS_AUXILIARES));
-    expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A)).toEqual([]);
+    // `platform_config` e `modulos_instalados` são tabelas da INSTALAÇÃO, sem coluna de organização: o portão
+    // do módulo Empresas e pessoas as lê uma vez por quadro. Só elas saem da cerca.
+    expect(
+      cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: TABELAS_DA_INSTALACAO }),
+    ).toEqual([]);
     expect(cadeiasDeEscrita(falso.cadeias).map((c) => c.tabela)).not.toContain("agent_inbox_items");
     expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
     expect(audit).not.toHaveBeenCalled();

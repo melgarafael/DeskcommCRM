@@ -206,6 +206,9 @@ test.describe("dossiê do follow-up — ler a história e intervir", () => {
     // --- 1. da fila para o dossiê, pelo clique ---
     await page.goto("/app/ai/followups");
     await page.getByRole("tab", { name: "Fila" }).click();
+    // A fila abre em "Em andamento"; o cenário pode já ter terminado.
+    await page.getByLabel("Filtrar por status").click();
+    await page.getByRole("option", { name: "Todos os status", exact: true }).click();
     await page.getByLabel("Buscar contato").fill(cenario.contactName);
     // Espera a RESPOSTA da fila, não um relógio: o debounce é de 250ms e o
     // servidor sob carga leva mais que o timeout padrão de 5s do expect —
@@ -449,6 +452,9 @@ test.describe("dossiê do follow-up — ler a história e intervir", () => {
     // --- da fila para o dossiê, pelo clique ---
     await page.goto("/app/ai/followups");
     await page.getByRole("tab", { name: "Fila" }).click();
+    // A fila abre em "Em andamento"; o cenário pode já ter terminado.
+    await page.getByLabel("Filtrar por status").click();
+    await page.getByRole("option", { name: "Todos os status", exact: true }).click();
     await page.getByLabel("Buscar contato").fill(cenario.contactName);
     await page.waitForResponse(
       (r) => r.url().includes("/api/v1/ai/followups/queue") && r.url().includes("q=") && r.status() === 200,

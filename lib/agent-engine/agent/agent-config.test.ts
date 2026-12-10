@@ -26,6 +26,18 @@ describe('loadPublishedAgentConfig — campos de RAG', () => {
     expect(cfg?.ragSimilarityThreshold).toBe(0.8);
   });
 
+  it('expõe o `ai_agents.config` cru para a consulta obrigatória (#4358)', async () => {
+    const cfg = await loadPublishedAgentConfig(
+      poolWith({ ...baseRow, config: { consultar_base_sempre: true } }),
+      'org1',
+      'cs1',
+    );
+    expect(
+      cfg?.config?.consultar_base_sempre,
+      'o config do agente não chega ao turno: `consultar_base_sempre` gravaria e o modelo responderia sem consultar',
+    ).toBe(true);
+  });
+
   // 0.40 e não 0.72: o limiar foi CALIBRADO com medição na migration 0097
   // (pergunta literal 0.849, paráfrase 0.49–0.65, irrelevante 0.27). O banco
   // moveu o default e ESTE fallback ficou para trás — e é ele que vale, porque

@@ -196,6 +196,15 @@ export type ActivityType =
    */
   | "task_plan_applied"
   /**
+   * UM ITEM AVULSO entrou no checklist do card (#4717, item 6).
+   *
+   * Tipo próprio, e não `task_created`: quem lê a timeline precisa distinguir
+   * "alguém combinou uma tarefa" de "alguém acrescentou uma etapa à cadência
+   * deste card". A linha carrega `source_id` = id da tarefa, e é ela que
+   * `lib/tarefas/checklist.ts` lê para incluir o item na lista.
+   */
+  | "task_checklist_item_added"
+  /**
    * DOIS CADASTROS DA MESMA PESSOA VIRARAM UM. Emitido por
    * `fn_mesclar_contatos` (migration 0215) em cada negócio que o contato
    * vencedor passou a ter — inclusive nos que ELE não tinha e herdou do
@@ -379,6 +388,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
   task_plan_applied: "Plano de tarefas aplicado",
+  task_checklist_item_added: "Item acrescentado ao checklist do card",
   // Rótulo com OBJETO e sem jargão de banco: "Mesclado" sozinho é palavra de
   // engenheiro. O que aconteceu, para quem lê a timeline do negócio, é que dois
   // cadastros da mesma pessoa viraram um — e é por isso que este negócio pode

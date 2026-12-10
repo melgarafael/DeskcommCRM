@@ -575,7 +575,7 @@
         {
           "id": "p3",
           "titulo": "Quando ninguém está livre",
-          "texto": "Se não há ninguém disponível, o sistema espera alguns segundos e tenta de novo. É o campo \"Backoff (s)\", a espera entre tentativas, que começa em 60. Depois do número de \"Tentativas máx.\" (5 de início), aparece em \"Alertas\" (o sino) o aviso \"Uma conversa aguarda um responsável\", e o sistema passa a tentar de 15 em 15 minutos. O botão \"Salvar\" acende quando você muda algo.",
+          "texto": "Se não há ninguém disponível, o sistema espera alguns segundos e tenta de novo. É o campo \"Espera entre tentativas (segundos)\", que começa em 60. Depois do número de \"Tentativas máx.\" (5 de início), aparece em \"Alertas\" (o sino) o aviso \"Uma conversa aguarda um responsável\", e o sistema passa a tentar de 15 em 15 minutos. O botão \"Salvar\" acende quando você muda algo.",
           "rota": "/app/team?aba=atendimento",
           "destaques": [
             {
@@ -587,7 +587,7 @@
             },
             {
               "alvo": {
-                "rotulo": "Backoff (s)"
+                "rotulo": "Espera entre tentativas (segundos)"
               },
               "rotulo": "Intervalo entre tentativas",
               "tipo": "caixa"

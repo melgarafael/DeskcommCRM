@@ -20,7 +20,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Trash, CaretUp, CaretDown } from "@/lib/ui/icons";
-import { acoesQueFechamLaco, createAutomationRuleSchema, TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
+import {
+  acoesQueFechamLaco,
+  createAutomationRuleSchema,
+  ENTIDADE_ESPERADA_POR_GATILHO,
+  TRIGGER_EVENTS,
+} from "@/lib/schemas/webhooks";
 import {
   DIAS_MAX,
   DIAS_MIN,
@@ -39,7 +44,9 @@ import {
   DIAS_DE_ANTECEDENCIA_MAX,
   configDoAniversario,
 } from "@/lib/automation/aniversario-do-contato";
+import { GATILHO_COMENTARIO, configDoComentario } from "@/lib/automation/gatilho-do-comentario";
 import { configAoSalvarDaTela } from "@/lib/automation/config-ao-salvar";
+import { DIAS_DA_SEMANA, type AgendaDoGatilho } from "@/lib/automation/gatilho-de-agenda";
 import {
   INTERVALO_POR_CONTATO_MAX_HORAS,
   INTERVALO_POR_CONTATO_MIN_HORAS,
@@ -48,6 +55,7 @@ import {
 } from "@/lib/automation/limite-por-contato";
 import {
   CAMPOS_ALTERAVEIS_DO_NEGOCIO,
+  CONDICOES_DO_CHECKLIST,
   CONDICOES_DO_CONTATO,
   OPERADORES_SEM_VALOR,
   operadorCabeNoCampo,
@@ -254,6 +262,15 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // #4900 — o caso: desfecho (`event.status`) e os campos do contato.
   "ai.case_opened": CASO_FIELDS,
   "ai.case_closed": CASO_FIELDS,
+
+  // #4075 — o comentário é de um CONTATO que pode nem ter ficha ainda: as
+  // condições perguntam por QUEM comentou (tags) e pelo TEXTO do comentário. O
+  // post e a palavra são a configuração do gatilho, não condição — como o campo
+  // de data no gatilho de data do funil.
+  "instagram.comment": [
+    { value: "event.text", label: "Texto do comentário", op: "contains" },
+    { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
+  ],
 };
 
 export const OP_LABELS: Record<Op, string> = {
@@ -332,9 +349,68 @@ interface ConfigDoTempo {
   pipeline_id: string;
   /** Recorte da etapa, só no gatilho de etapa parada: `""` = qualquer etapa. */
   stage_id: string;
+  /**
+   * A janela de RELÓGIO da regra (#4595, saída 2): em que dias da semana e a
+   * que hora o aviso pode sair, no fuso da empresa.
+   *
+   * `hora_da_agenda` é TEXTO pelo mesmo motivo dos outros N da tela: `""` é
+   * "sem janela" (o comportamento de antes da feature) e não pode virar `0`,
+   * que seria "à meia-noite". `dias_da_agenda` vazio com hora preenchida é
+   * "todo dia nessa hora" — a mesma régua de `lib/automation/gatilho-de-agenda.ts`.
+   */
+  dias_da_agenda: number[];
+  hora_da_agenda: string;
 }
 
 const QUALQUER_FONTE = "__qualquer_fonte__";
+
+/**
+ * Lista digitada com vírgula → lista de verdade (#4075).
+ *
+ * Espaços nas pontas e item vazio caem fora: "QUERO, , link" é o que sai de um
+ * teclado de celular, e uma palavra vazia no banco casaria TODO comentário
+ * (`includes("")`). Quem também recusa a lista vazia é o schema.
+ */
+function separarPorVirgula(texto: string): string[] {
+  return texto
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+/**
+ * A janela do gatilho de tempo sai numa unidade só (#5356): o schema recusa
+ * `dias` e `horas` juntos. A tela só desenha dias, então campo vazio numa regra
+ * gravada em horas (pela API) mantém as horas, e dias digitados trocam a
+ * unidade. Sem isto, a regra em horas não era mais salvável pela tela.
+ */
+function janelaNumaUnidadeSo(config: Record<string, unknown>): Record<string, unknown> {
+  const { dias, horas, ...resto } = config;
+  if (Number.isNaN(dias) && horas !== undefined && horas !== null) return { ...resto, horas };
+  return { ...resto, dias };
+}
+
+/**
+ * #4595 — os rótulos dos dias, na ordem de `DIAS_DA_SEMANA` (domingo = 0).
+ *
+ * As MESMAS palavras da recorrência de tarefas: quem montou "toda segunda às
+ * 9h" numa tarefa lê os botões iguais aqui, e o dicionário não ganha um segundo
+ * vocabulário para a mesma escolha.
+ */
+const ROTULOS_DOS_DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+
+/**
+ * A janela de relógio (#4595) no formato da API: `null` quando não há hora
+ * (sem janela — o comportamento de antes da feature) e `{dias, hora}` quando
+ * há. Hora digitada fora de 0–23 NÃO é corrigida aqui: o schema recusa com a
+ * frase própria, e a tela mostra o erro em vez de gravar um horário que o motor
+ * não vai respeitar.
+ */
+function agendaDaTela(config: ConfigDoTempo): AgendaDoGatilho | null {
+  const texto = config.hora_da_agenda.trim();
+  if (texto === "") return null;
+  return { dias: [...config.dias_da_agenda].sort((a, b) => a - b), hora: Number(texto) };
+}
 
 export function RuleEditor({ open, onOpenChange, rule }: Props) {
   const t = useT();
@@ -358,6 +434,19 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     proteger_pela_agenda: false,
     pipeline_id: "",
     stage_id: "",
+    dias_da_agenda: [],
+    hora_da_agenda: "",
+  });
+  /**
+   * A configuração do gatilho do COMENTÁRIO (#4075), como TEXTO separado por
+   * vírgula — é o formato que o operador digita ("QUERO, link, preço").
+   *
+   * A conversão para lista acontece no salvar, e o schema é quem recusa lista
+   * vazia de palavras: campo vazio não vira "vale para todo comentário".
+   */
+  const [configDoComentarioNaTela, setConfigDoComentarioNaTela] = React.useState({
+    posts: "",
+    palavras: "",
   });
   const [webhookSourceId, setWebhookSourceId] = React.useState(QUALQUER_FONTE);
   /**
@@ -418,6 +507,14 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     setActions((rule?.actions as ActionItem[] | undefined) ?? []);
     const sourceId = rule?.trigger_config?.webhook_source_id;
     setWebhookSourceId(typeof sourceId === "string" ? sourceId : QUALQUER_FONTE);
+    // #4075 — o MESMO leitor que o motor usa (`comentarioCasa`). Regra antiga
+    // (sem as chaves) abre com os dois campos vazios, e o schema recusa salvar
+    // sem palavra — em vez de a tela inventar "qualquer palavra".
+    const comentarioGuardado = configDoComentario(rule?.trigger_config);
+    setConfigDoComentarioNaTela({
+      posts: (comentarioGuardado?.posts ?? []).join(", "),
+      palavras: (comentarioGuardado?.palavras ?? []).join(", "),
+    });
     setUmaVezPorContato(rule?.trigger_config?.uma_vez_por_contato === true);
     // O intervalo pela MESMA régua do motor: valor guardado fora de 1..720 abre
     // como vazio, em vez de a tela mostrar um N que o motor não vai respeitar.
@@ -445,27 +542,49 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     const etapaGuardada = configDaEtapaParada(rule?.trigger_config);
     const tempoGuardado = silencioGuardado ?? etapaGuardada;
     setConfigDoTempo({
-      dias: tempoGuardado ? String(tempoGuardado.dias) : DIAS_PADRAO,
+      dias: tempoGuardado
+        ? tempoGuardado.dias === null
+          ? ""
+          : String(tempoGuardado.dias)
+        : DIAS_PADRAO,
       direcao: silencioGuardado ? silencioGuardado.direcao : "da_equipe",
       proteger_pela_agenda: tempoGuardado ? tempoGuardado.proteger_pela_agenda : false,
       // A tela agora MOSTRA o recorte gravado (#2483): `""` quando não há, que
       // é o mesmo "todos/qualquer" da limpeza. Nada é inventado.
       pipeline_id: tempoGuardado?.pipeline_id ?? "",
       stage_id: etapaGuardada?.stage_id ?? "",
+      // A janela de relógio (#4595) volta pelo mesmo leitor da varredura: sem
+      // `agenda` gravada, a hora abre vazia e nenhum dia fica marcado.
+      dias_da_agenda: tempoGuardado?.agenda?.dias ?? [],
+      hora_da_agenda: tempoGuardado?.agenda ? String(tempoGuardado.agenda.hora) : "",
     });
   }, [open, rule]);
 
   // As duas condições do contato valem em QUALQUER gatilho: elas perguntam pelo
   // contato do evento, não pelo evento. Por isso entram depois das do gatilho,
   // e não na tabela de cada um (que é por tipo de evento).
+  //
+  // A condição do CHECKLIST (#4717 item 5) é do NEGÓCIO: só aparece nos
+  // gatilhos de NEGÓCIO, os que o motor hidrata com `context.lead` (entidade
+  // `crm_lead`) — inclusive etapa parada, silêncio, data e edição, que são os
+  // que reavaliam o card sem um evento novo. Oferecê-la num gatilho de contato
+  // seria oferecer a regra que nunca dispara.
+  const ehGatilhoDeNegocio = triggerEvent
+    ? ENTIDADE_ESPERADA_POR_GATILHO[triggerEvent] === "crm_lead"
+    : false;
   const curatedFields: CuratedField[] = triggerEvent
-    ? [...CURATED_FIELDS[triggerEvent], ...CONDICOES_DO_CONTATO]
+    ? [
+        ...CURATED_FIELDS[triggerEvent],
+        ...CONDICOES_DO_CONTATO,
+        ...(ehGatilhoDeNegocio ? CONDICOES_DO_CHECKLIST : []),
+      ]
     : [];
   const ehGatilhoDeData = triggerEvent === GATILHO_DE_DATA_DO_FUNIL;
   const ehGatilhoDeTempo =
     triggerEvent === GATILHO_SILENCIO || triggerEvent === GATILHO_ETAPA_PARADA;
   const ehGatilhoDeNovoContato = triggerEvent === "lead.created";
   const ehGatilhoDoAniversario = triggerEvent === "contact.birthday";
+  const ehGatilhoDoComentario = triggerEvent === GATILHO_COMENTARIO;
   const camposDeData = camposDeDataDoNegocio(
     (pipelinesRes?.data ?? []).find((p) => p.id === configDaData.pipeline_id)?.settings ?? null,
   );
@@ -543,25 +662,39 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
             },
           })
         : ehGatilhoDeTempo
-          ? configAoSalvarDaTela({
-              gatilhoDaRegra: rule?.trigger_event,
-              configDaRegra: rule?.trigger_config,
-              gatilhoDaTela: triggerEvent,
-              configDaTela: {
-                // O mesmo cuidado do gatilho de data: campo vazio vira NaN e o
-                // schema recusa com a mensagem certa, em vez de gravar N=0.
-                dias: configDoTempo.dias.trim() === "" ? Number.NaN : Number(configDoTempo.dias),
-                ...(triggerEvent === GATILHO_SILENCIO ? { direcao: configDoTempo.direcao } : {}),
-                proteger_pela_agenda: configDoTempo.proteger_pela_agenda,
-                // O recorte da varredura (#2483): a tela DESENHA e GRAVA o funil
-                // (nos dois gatilhos de tempo) e a etapa (só no de etapa
-                // parada). "" = todos/qualquer, que a API guarda como `null`.
-                pipeline_id: configDoTempo.pipeline_id || null,
-                ...(triggerEvent === GATILHO_ETAPA_PARADA
-                  ? { stage_id: configDoTempo.stage_id || null }
-                  : {}),
-              },
-            })
+          ? (() => {
+              // #4595 — a janela de relógio. Sem hora não há janela, e a chave
+              // precisa SAIR do que está gravado: o merge com a configuração
+              // antiga a manteria para sempre, e o operador não teria como
+              // desligar a restrição (mesmo cuidado do `repetir_apos_horas`).
+              const agenda = agendaDaTela(configDoTempo);
+              const config = janelaNumaUnidadeSo(
+                configAoSalvarDaTela({
+                  gatilhoDaRegra: rule?.trigger_event,
+                  configDaRegra: rule?.trigger_config,
+                  gatilhoDaTela: triggerEvent,
+                  configDaTela: {
+                    // O mesmo cuidado do gatilho de data: campo vazio vira NaN e o
+                    // schema recusa com a mensagem certa, em vez de gravar N=0.
+                    dias: configDoTempo.dias.trim() === "" ? Number.NaN : Number(configDoTempo.dias),
+                    ...(triggerEvent === GATILHO_SILENCIO
+                      ? { direcao: configDoTempo.direcao }
+                      : {}),
+                    proteger_pela_agenda: configDoTempo.proteger_pela_agenda,
+                    // O recorte da varredura (#2483): a tela DESENHA e GRAVA o funil
+                    // (nos dois gatilhos de tempo) e a etapa (só no de etapa
+                    // parada). "" = todos/qualquer, que a API guarda como `null`.
+                    pipeline_id: configDoTempo.pipeline_id || null,
+                    ...(triggerEvent === GATILHO_ETAPA_PARADA
+                      ? { stage_id: configDoTempo.stage_id || null }
+                      : {}),
+                    ...(agenda ? { agenda } : {}),
+                  },
+                }),
+              );
+              if (!agenda) delete config.agenda;
+              return config;
+            })()
           : ehGatilhoDeNovoContato
             ? (() => {
                 // Trilha idêntica à de `triggerConfigDaTela` (o desenho): o N vai
@@ -602,7 +735,21 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                         : Number(antecedenciaDoAniversario),
                   },
                 })
-              : // Gatilho sem configuração própria: `configDaTela` vazio devolve o
+              : ehGatilhoDoComentario
+                ? configAoSalvarDaTela({
+                    gatilhoDaRegra: rule?.trigger_event,
+                    configDaRegra: rule?.trigger_config,
+                    gatilhoDaTela: triggerEvent,
+                    configDaTela: {
+                      // Lista vazia de POSTS é "qualquer post" (o caso do
+                      // anúncio). Lista vazia de PALAVRAS é recusada pelo
+                      // schema: sem palavra não há gatilho, e "qualquer
+                      // comentário" responderia até a reclamação.
+                      posts: separarPorVirgula(configDoComentarioNaTela.posts),
+                      palavras: separarPorVirgula(configDoComentarioNaTela.palavras),
+                    },
+                  })
+                : // Gatilho sem configuração própria: `configDaTela` vazio devolve o
               // que está guardado quando o gatilho não mudou — é assim que uma
               // opção gravada pela API (o "uma vez por contato", #2974, cujo
               // controle só é desenhado no gatilho de contato novo) sobrevive a
@@ -767,6 +914,52 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     "O aviso sai N dias antes da data de nascimento, sempre às 9h no fuso da organização. Deixe 0 para avisar no próprio dia. Cada contato recebe um aviso por ano, por automação.",
                   )}
                 </p>
+              </div>
+            ) : null}
+
+            {/* #4075 — o comentário num post do Instagram. O post é o RECORTE
+                e a palavra é o GATILHO: posts vazios valem para o perfil
+                inteiro (o caso do anúncio), palavra vazia é recusada pelo
+                schema — uma regra sem palavra responderia até a reclamação. */}
+            {ehGatilhoDoComentario ? (
+              <div className="space-y-3 rounded-sm border border-border p-3">
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    "A automação roda quando alguém comentar um destes posts com uma destas palavras. Acentos e maiúsculas não importam.",
+                  )}
+                </p>
+                <div className="space-y-1">
+                  <Label htmlFor="posts-do-comentario">{t("Posts (opcional)")}</Label>
+                  <Input
+                    id="posts-do-comentario"
+                    value={configDoComentarioNaTela.posts}
+                    onChange={(e) =>
+                      setConfigDoComentarioNaTela((prev) => ({ ...prev, posts: e.target.value }))
+                    }
+                    placeholder={t("Qualquer post do perfil")}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Cole o link do post (abra o post e copie o endereço). Separe por vírgula. Deixe vazio para valer em qualquer post do perfil.",
+                    )}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="palavras-do-comentario">{t("Palavras-chave")}</Label>
+                  <Input
+                    id="palavras-do-comentario"
+                    value={configDoComentarioNaTela.palavras}
+                    onChange={(e) =>
+                      setConfigDoComentarioNaTela((prev) => ({ ...prev, palavras: e.target.value }))
+                    }
+                    placeholder={t("ex.: QUERO")}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Separe por vírgula. O comentário dispara quando o texto contiver uma destas palavras.",
+                    )}
+                  </p>
+                </div>
               </div>
             ) : null}
 
@@ -975,6 +1168,67 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       </Select>
                     </div>
                   ) : null}
+                </div>
+
+                {/* #4595 — QUANDO o aviso pode sair. Sem hora, ele sai na
+                    primeira verificação depois do prazo, como sempre saiu; com
+                    hora (e, se quiser, dias), só nesse dia da semana e hora do
+                    fuso da empresa. Nada é enviado ao cliente por causa disto:
+                    a janela só decide quando a REGRA é avaliada. */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="w-32 space-y-1">
+                      <Label htmlFor="hora-do-tempo">{t("Hora do aviso")}</Label>
+                      <Input
+                        id="hora-do-tempo"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={23}
+                        placeholder={t("Qualquer hora")}
+                        value={configDoTempo.hora_da_agenda}
+                        onChange={(e) =>
+                          setConfigDoTempo((prev) => ({ ...prev, hora_da_agenda: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>{t("Dia da semana")}</Label>
+                      <div
+                        className="flex flex-wrap gap-1"
+                        role="group"
+                        aria-label={t("Dia da semana")}
+                      >
+                        {DIAS_DA_SEMANA.map((dia) => (
+                          <Button
+                            key={dia}
+                            type="button"
+                            size="sm"
+                            variant={
+                              configDoTempo.dias_da_agenda.includes(dia) ? "primary" : "outline"
+                            }
+                            aria-pressed={configDoTempo.dias_da_agenda.includes(dia)}
+                            disabled={configDoTempo.hora_da_agenda.trim() === ""}
+                            onClick={() =>
+                              setConfigDoTempo((prev) => ({
+                                ...prev,
+                                dias_da_agenda: prev.dias_da_agenda.includes(dia)
+                                  ? prev.dias_da_agenda.filter((d) => d !== dia)
+                                  : [...prev.dias_da_agenda, dia],
+                              }))
+                            }
+                          >
+                            {t(ROTULOS_DOS_DIAS[dia])}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Com a hora e sem dia, o aviso sai todo dia nessa hora. Marcando dias, sai só nesses dias. Sem hora, sai na primeira verificação depois do prazo, em qualquer dia e hora — sempre no fuso da empresa.",
+                    )}
+                  </p>
                 </div>
 
                 <label className="flex items-center gap-2 text-sm">

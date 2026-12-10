@@ -179,6 +179,28 @@ export interface ActivityRow {
 }
 
 /**
+ * O comentário que o titular escreveu num post do canal (`channel_comments`,
+ * migrations 9678/9679). A 9679 o põe no redator da virada — `author_id` vira
+ * `'removido'`, `author_username`/`author_name` viram nulo e `text` vira
+ * `'[comentário anonimizado]'`; a linha fica (é a trava de reentrega do
+ * provedor). O export entrega o que a redação apaga, e só para o `contact_id`
+ * da ficha: mesmo predicado da 9679 (`organization_id` + `contact_id`).
+ */
+export interface ChannelCommentRow {
+  id: string;
+  provider: string;
+  platform: string;
+  external_id: string;
+  post_id: string;
+  author_id: string;
+  author_username: string | null;
+  author_name: string | null;
+  text: string | null;
+  comment_created_at: string | null;
+  created_at: string;
+}
+
+/**
  * A proposta de campo lida num documento do negócio (`lead_field_proposals`,
  * migration 0772).
  *
@@ -667,6 +689,42 @@ export interface MetaCtwaClickRow {
 }
 
 /**
+ * O clique do titular no link de um anúncio da Meta, com o que o navegador dele
+ * deixou nele (migration 9681): o IP, o navegador e os cookies `fbc` e `fbp` do
+ * clique. O prazo de 90 dias, a anonimização e a exclusão os tiram do banco, então,
+ * enquanto existem, são dado dele — e o acesso os entrega.
+ *
+ * Só entra o clique CASADO (`matched_at` não nulo): o `[ref:]` da mensagem dele
+ * provou que o clique é dele. A reserva da inferência por horário é palpite e pode
+ * ser o clique de outra pessoa; entregá-la daria a ele o IP e o navegador de um
+ * terceiro.
+ *
+ * Ficam de fora, de propósito: o token do clique, o link e os ids internos, e o
+ * resto do `query_raw` (a query da URL como chegou): dele só saem `fbclid`, `fbc`
+ * e `fbp`.
+ */
+export interface MetaAdsClickRow {
+  created_at: string;
+  matched_at: string | null;
+  utm: Json;
+  fbclid: string | null;
+  fbc: string | null;
+  fbp: string | null;
+  client_ip_address: string | null;
+  client_user_agent: string | null;
+}
+
+/** A linha de `meta_ads_click_refs` como o banco a devolve, só com o que o acesso lê. */
+interface MetaAdsClickDbRow {
+  created_at: string;
+  matched_at: string | null;
+  utm: Json;
+  query_raw: Json | null;
+  client_ip_address: string | null;
+  client_user_agent: string | null;
+}
+
+/**
  * Uma campanha que falou com este titular (migration 0374).
  *
  * O texto vai junto porque é o que foi DITO a ele; o telefone não, porque ele já
@@ -822,6 +880,14 @@ export interface ExportPayload {
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
+  /**
+   * Os comentários do titular nos posts do canal (9678). A 9679 os põe no
+   * redator da virada, e esta é a outra metade: ausente quando vazio — quem
+   * nunca comentou não ganha uma chave a mais no `data.json` dourado —, e
+   * presente sempre que houver linha, porque é o texto que a anonimização
+   * apaga.
+   */
+  channel_comments?: ChannelCommentRow[];
   checkpoints: CheckpointRow[];
   /** Opcionais: payload gerado antes da 9095 não os tem. */
   mcp_pedidos_de_acesso?: AcessoMcpRow[];
@@ -866,6 +932,14 @@ export interface ExportPayload {
    * não tem cliques; tokens de claim e detalhes internos não são coletados.
    */
   meta_ctwa_click_dispatches?: MetaCtwaClickRow[];
+  /**
+   * O clique no link de um anúncio da Meta guarda o IP, o navegador e os cookies
+   * do clique (migration 9681). O prazo de 90 dias, a anonimização e a exclusão os
+   * tiram, e o que se tira a pedido do titular se entrega a pedido dele. Ausente
+   * quando vazio, como os cliques acima, para preservar a cópia de quem não tem
+   * clique; o token do clique e os ids internos não são coletados.
+   */
+  meta_ads_click_refs?: MetaAdsClickRow[];
   /**
    * Casos, linha do tempo do caso e demandas (migration 0280).
    *
@@ -1211,6 +1285,32 @@ export function toolCallsParaOTitular(toolCalls: unknown): unknown[] {
       }),
     };
   });
+}
+
+const ehObjetoSolto = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Um texto não vazio, ou `null`: o que o clique guardou, sem inventar o que não guardou. */
+const textoOuNulo = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/**
+ * O clique como o titular o recebe. Do `query_raw` saem só `fbclid`, `fbc` e `fbp`.
+ * `query_raw` que não é objeto (a 9681 também o trata assim ao limpar) entrega os
+ * dois cookies como `null`, e o `fbclid` cai para a UTM, onde ele também mora.
+ */
+function cliqueDeAnuncioDoTitular(r: MetaAdsClickDbRow): MetaAdsClickRow {
+  const bruto = ehObjetoSolto(r.query_raw) ? r.query_raw : {};
+  const utm = ehObjetoSolto(r.utm) ? r.utm : {};
+  return {
+    created_at: r.created_at,
+    matched_at: r.matched_at,
+    utm: r.utm,
+    fbclid: textoOuNulo(bruto.fbclid) ?? textoOuNulo(utm.fbclid),
+    fbc: textoOuNulo(bruto.fbc),
+    fbp: textoOuNulo(bruto.fbp),
+    client_ip_address: r.client_ip_address,
+    client_user_agent: r.client_user_agent,
+  };
 }
 
 export async function collectExportData(args: CollectArgs): Promise<ExportPayload> {
@@ -1781,6 +1881,39 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Comentários nos posts — contact_id direto em channel_comments (9678/9679).
+  //
+  // ⚠️ ESTA É A OUTRA METADE DA 9679, e faltava: a migration põe
+  // `channel_comments` no redator da virada (`fn_reply_redact` — o comentário
+  // fica sem handle e sem texto quando o titular é anonimizado), mas ninguém
+  // acrescentou a tabela ao EXPORT. O titular exercia o Art. 18 II e recebia um
+  // relatório que não mencionava nenhum comentário que ele escreveu. O filtro é
+  // o MESMO predicado do `update` da 9679 (`organization_id` + `contact_id`),
+  // para que a leitura alcance exatamente as linhas que a redação alcança.
+  // `tests/unit/lgpd-exporta-o-que-redige.test.ts:146` é a cerca: vermelho
+  // antes deste bloco, com `channel_comments` como tabela faltando.
+  let channel_comments: ChannelCommentRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("channel_comments")
+      .select(
+        "id, provider, platform, external_id, post_id, author_id, author_username, author_name, text, comment_created_at, created_at",
+      )
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("comment_created_at", { ascending: false, nullsFirst: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] channel_comments load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("channel_comments", data, 500);
+      channel_comments = data;
+    }
+  }
+
   // Resumos do agente — contact_id direto em lead_checkpoints.
   let checkpoints: CheckpointRow[] = [];
   if (contactId) {
@@ -2299,6 +2432,40 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // O clique no link do anúncio guarda IP, navegador e os cookies do clique
+  // (migration 9681). O prazo e a anonimização os tiram, então o acesso os entrega,
+  // inclusive além da primeira página. A leitura é pelo contato E pela organização
+  // (a chave de serviço não filtra sozinha), e `created_at` seguido de `id` ordena:
+  // dois cliques no mesmo instante não podem trocar de página entre uma leitura e
+  // outra. A conversão de tipo é deliberada: o tipo gerado do banco só ganha as
+  // colunas da 9681 quando for regenerado, e a leitura tem de compilar antes e depois.
+  //
+  // SÓ os cliques CASADOS (`matched_at` não nulo). A reserva da inferência por horário
+  // é palpite: se A clica e B abre uma conversa na janela, o clique de A pode ficar
+  // reservado para B (`lib/leads/origem-por-horario.ts`), e a cópia de B levaria o IP,
+  // o navegador e os cookies de A. O filtro vai NA CONSULTA, em toda página: filtrar
+  // depois de ler encolheria a página, e o laço, que só para quando a página vem
+  // curta, pararia cedo e deixaria cliques do titular de fora.
+  const meta_ads_click_refs: MetaAdsClickRow[] = [];
+  if (contactId) {
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await admin
+        .from("meta_ads_click_refs")
+        .select("created_at, matched_at, utm, query_raw, client_ip_address, client_user_agent")
+        .eq("organization_id", organizationId)
+        .eq("contact_id", contactId)
+        .not("matched_at", "is", null)
+        .order("created_at")
+        .order("id")
+        .range(offset, offset + 499);
+      // Uma falha não pode virar um relatório que diz que não guardamos dados.
+      if (error) throw error;
+      const pagina = (data ?? []) as unknown as MetaAdsClickDbRow[];
+      meta_ads_click_refs.push(...pagina.map(cliqueDeAnuncioDoTitular));
+      if (pagina.length < 500) break;
+    }
+  }
+
   // Audit log extract (best-effort: rows where metadata.contact_id matches).
   let audit_log_extract: AuditRow[] = [];
   if (contactId) {
@@ -2775,6 +2942,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...(amigoInstalado ? { amigo_vinculos } : {}),
     orders,
     activities,
+    ...(channel_comments.length > 0 ? { channel_comments } : {}),
     checkpoints,
     mcp_pedidos_de_acesso: mcpPedidos,
     mcp_acessos: mcpAcessos,
@@ -2793,6 +2961,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     voice_calls,
     prospecting_candidates,
     ...(meta_ctwa_click_dispatches.length > 0 ? { meta_ctwa_click_dispatches } : {}),
+    ...(meta_ads_click_refs.length > 0 ? { meta_ads_click_refs } : {}),
     cases,
     case_events,
     demandas,

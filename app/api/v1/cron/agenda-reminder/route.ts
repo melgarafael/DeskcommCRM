@@ -146,6 +146,7 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTORIDADE_LOCAL } from "@/lib/agenda/autoridade";
+import { aplicarMolde } from "@/lib/agenda/molde";
 import { resolverRemetenteDoLembrete, type CanalDoLembrete } from "@/lib/agenda/remetente-do-lembrete";
 import {
   lerModeloDoLembrete,
@@ -260,10 +261,7 @@ function tipoDe(linha: CompromissoAVencer): TipoDoCompromisso | null {
  * frase.
  */
 export function aplicarMoldeDoLembrete(molde: string, pecas: Record<string, string>): string {
-  return molde.replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (literal, raw: string) => {
-    const v = pecas[raw.toLowerCase()];
-    return v === undefined ? literal : v;
-  });
+  return aplicarMolde(molde, pecas);
 }
 
 /**

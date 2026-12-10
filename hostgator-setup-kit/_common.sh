@@ -38,22 +38,45 @@ arquitetura_suportada_pelo_kit() {
 # WAHA publica NOWEB em tags distintas por arquitetura. O instalador grava
 # essa referência no .env; `enter_project` também cobre um .env antigo sem a
 # variável. A tag é fixa e corresponde à mesma versão funcional em ambas.
-imagem_waha_padrao_para_host() {
-  case "$(uname -m 2>/dev/null || true)" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.7.2' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.7.2' ;;
+# Bumpar é junto com o `docker-compose.prod.yml`, e a tag que sai entra em
+# `waha_pin_antigo_do_kit`, para quem já instalou acompanhar.
+imagem_waha_padrao_para_arquitetura() {  # <arquitetura> → imagem; pura no argumento
+  case "${1:-}" in
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.11.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.11.1' ;;
   esac
+}
+imagem_waha_padrao_para_host() {
+  imagem_waha_padrao_para_arquitetura "$(uname -m 2>/dev/null || true)"
 }
 
 # Quem já roda em ARM (#1266) tem no .env o WAHA que o install.sh antigo
-# gravava — `devlikeapro/waha` e, desde 13/08/2026, `latest-2026.7.2` —, e os
-# dois índices só têm linux/amd64. Troca SÓ esses valores conhecidos (e o vazio,
+# gravava — `devlikeapro/waha` e, desde 13/08/2026, `latest-…` —, e esses
+# índices só têm linux/amd64. Troca SÓ esses valores conhecidos (e o vazio,
 # em que o default do compose seria o amd64); qualquer outra escolha do
-# operador, WAHA Plus inclusive, fica intacta. Pura no argumento, como a de cima.
+# operador, WAHA Plus inclusive, fica intacta. Pura nos argumentos.
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:latest-2026.11.1) return 0 ;;
+  esac
+  return 1
+}
+
+# O pin que o kit gravava ANTES, nas duas arquiteturas. Em 30/11/2026 o
+# WhatsApp passou a recusar a versão do WhatsApp Web embutida no 2026.7.2
+# (2.3000.1043857760): as sessões NOWEB caíam com "Connection Failure" logo
+# depois do "logging in" e nem sessão nova conseguia pedir QR. Só o 2026.8.1 em
+# diante entende WAHA_NOWEB_WA_VERSION=auto-web (o 2026.7.2 loga "invalid
+# format" e segue com a embutida), então quem tem este pin no .env só sai dele
+# trocando a imagem. O 2026.10.1 que veio depois conecta e envia, mas o NOWEB
+# dele para de receber mensagens (devlikeapro/waha#2346, corrigido na
+# 2026.11.1; #5548). Troca SÓ os pins que o próprio kit gravou; uma tag que o
+# operador escolheu (outro digest, WAHA Plus) fica como está. Pura no argumento.
+waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 = trocar
+  case "${1:-}" in
+    devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
+    devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:noweb-arm-2026.10.1) return 0 ;;
   esac
   return 1
 }
@@ -622,8 +645,48 @@ sincronizar_signup_mode_do_gotrue() {
 # kit, `SITE_URL` + caminho, que o próprio kit gravou antes do #2587: esse é
 # reescrito para a base nova, e é assim que quem já instalou recebe o conserto.
 BASE_INTERNA_DO_APP="http://app:3000"
-gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP>
-  local env_sb="$1" base="${2:-}" site chave caminho valor atual
+
+# ── O IDIOMA do assunto dos e-mails de acesso (#4302) ──────────────────────
+#
+# O CORPO do molde já sai no idioma da instalação: quem o serve é o app
+# (`/email-templates/...`), que lê `APP_LOCALE`. O ASSUNTO, não: o GoTrue o lê
+# de `GOTRUE_MAILER_SUBJECTS_*`, e quem grava essa chave é este kit. Enquanto
+# ela era português fixo, uma instalação em espanhol recebia « Confirma tu
+# correo » no corpo e « Confirme seu e-mail » na caixa de entrada — meio e-mail
+# traduzido, que é o defeito relatado na issue.
+idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
+  local env_app="${1:-${PROJECT_DIR:-$PWD}/.env}" valor
+  valor="$(valor_do_env "$env_app" APP_LOCALE)"
+  case "$valor" in
+    es|es-*) printf 'es' ;;
+    2)       printf 'es' ;;
+    *)       printf 'pt-BR' ;;
+  esac
+}
+
+# A frase LITERAL de cada idioma — nunca um molde com variável. Chave que falta
+# no dicionário cai no português em silêncio, e é assim que o espanhol vira
+# português; por isso cada idioma tem a sua linha, e o texto é o mesmo título
+# do molde no dicionário da interface (`lib/i18n/dicionario.ts`), cobrado por
+# `tests/unit/email-do-sistema-segue-o-idioma.test.ts`.
+assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recovery> <idioma> [marca]
+  local modelo="$1" idioma="$2" marca="${3:-}" frase
+  case "$modelo:$idioma" in
+    confirmation:es) frase="Confirma tu correo" ;;
+    confirmation:*)  frase="Confirme seu e-mail" ;;
+    recovery:es)     frase="Restablecer tu contraseña" ;;
+    recovery:*)      frase="Redefinir sua senha" ;;
+    *) return 1 ;;
+  esac
+  if [ -n "${marca//[[:space:]]/}" ]; then
+    printf '%s — %s' "$frase" "$marca"
+  else
+    printf '%s' "$frase"
+  fi
+}
+
+gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP> [.env do app]
+  local env_sb="$1" base="${2:-}" env_app="${3:-${PROJECT_DIR:-$PWD}/.env}" site chave caminho valor atual idioma modelo semente semente_pt
   [ -f "$env_sb" ] || return 0
   case "$base" in https://?*|"$BASE_INTERNA_DO_APP") base="${base%/}" ;; *) return 0 ;; esac
   site="$(valor_do_env "$env_sb" SITE_URL)"; site="${site%/}"
@@ -653,15 +716,29 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # produto vazaria nos e-mails dele. O texto é o título do molde
   # (`lib/email/templates/acesso-gotrue.ts`). Valor já presente manda, como no
   # molde: o assunto que o operador escreveu fica.
+  #
+  # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
+  # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
+  # presente manda" é a semente que este próprio kit gravou em português antes
+  # deste conserto: numa instalação hoje em espanhol ela é reescrita, e o que o
+  # operador digitou (qualquer outro texto) continua intocado.
+  idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
-    [ -z "$(valor_do_env "$env_sb" "$chave")" ] || continue
-    valor="${!chave:-}"
-    if [ -z "$valor" ]; then
-      case "$chave" in
-        *CONFIRMATION) valor="Confirme seu e-mail" ;;
-        *) valor="Redefinir sua senha" ;;
-      esac
+    case "$chave" in
+      *CONFIRMATION) modelo=confirmation ;;
+      *)             modelo=recovery ;;
+    esac
+    semente="$(assunto_do_email_de_acesso "$modelo" "$idioma")"
+    semente_pt="$(assunto_do_email_de_acesso "$modelo" pt-BR)"
+    atual="$(valor_do_env "$env_sb" "$chave")"
+    if [ -n "$atual" ]; then
+      if [ "$idioma" = "es" ] && [ "$atual" = "$semente_pt" ]; then
+        set_env_var "$env_sb" "$chave" "$semente"
+      fi
+      continue
     fi
+    valor="${!chave:-}"
+    [ -n "$valor" ] || valor="$semente"
     set_env_var "$env_sb" "$chave" "$valor"
   done
   return 0
@@ -761,7 +838,7 @@ atualizar_supabase_single_server() {
   # #2109 — no corpo desta função, e não numa linha do update.sh, pelo mesmo
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
-  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP"
+  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
   dc_supabase up -d --wait || return 1
   # #1653 — a sincronização do modo de cadastro mora AQUI, no corpo desta
   # função, e não numa linha do update.sh. Na atualização que traz este
@@ -1154,6 +1231,14 @@ if timeout -k 1 5 true >/dev/null 2>&1; then
 else
   COM_PRAZO_MATA=
 fi
+# O grupo próprio do com_prazo depende de `setsid -w` (util-linux); sem ele (ou
+# com o `setsid` do busybox, que não tem `-w`) todo comando falharia na hora —
+# então cai no caminho de antes, `timeout` em primeiro plano.
+if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then
+  COM_PRAZO_GRUPO=1
+else
+  COM_PRAZO_GRUPO=
+fi
 
 com_prazo() {  # com_prazo <segundos> <comando...>
   local prazo="$1"; shift
@@ -1180,15 +1265,34 @@ com_prazo() {  # com_prazo <segundos> <comando...>
   # porque `--foreground` deixa de matar o grupo do filho. Como o stdin já
   # está fechado, o motivo de existir dele (deixar o comando ler o tty) não
   # se aplica, e é o grupo morto que libera a substituição de comando.
-  if command -v timeout >/dev/null 2>&1; then
-    if [ -n "$COM_PRAZO_MATA" ]; then
-      timeout -k 5 "$prazo" "$@" </dev/null
-    else
-      timeout "$prazo" "$@" </dev/null
-    fi
-  else
+  #
+  # Só que matar o grupo é coisa do GNU `timeout`. O do Ubuntu 26.04 é o
+  # uutils coreutils (0.10.0), que mata SÓ o filho direto — e `docker compose`
+  # é o CLI `docker` com o plugin como processo FILHO: morto o `docker`, o
+  # plugin segue com o pipe aberto. Medido com um `docker` que ignora o TERM e
+  # deixa um neto no stdout, `$(timeout -k 1 1 docker ps)`: 8 s no uutils
+  # contra 2 s no GNU 8.32. Por isso o grupo é NOSSO: `setsid` abre um grupo
+  # novo cujo id é o `$!` (o filho de `&` não lidera grupo, então o `setsid`
+  # não bifurca; o `-w` só importa se bifurcar, num shell com job control, e
+  # aí garante que o `wait` espera o comando), e, terminado o `timeout`, o que
+  # sobrou do grupo morre — com qualquer `timeout`, com ou sem `-k`, e sem
+  # deixar órfão. O código de saída segue o do `timeout` (124/137, ou o do
+  # próprio comando).
+  if ! command -v timeout >/dev/null 2>&1; then
     "$@" </dev/null
+    return
   fi
+  local pid rc=0 k=()
+  [ -n "$COM_PRAZO_MATA" ] && k=(-k 5)
+  if [ -z "$COM_PRAZO_GRUPO" ]; then
+    timeout "${k[@]}" "$prazo" "$@" </dev/null
+    return
+  fi
+  setsid -w timeout "${k[@]}" "$prazo" "$@" </dev/null &
+  pid=$!
+  wait "$pid" || rc=$?
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  return "$rc"
 }
 
 # As QUATRO imagens da release estão prontas no registro?
@@ -1293,6 +1397,21 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
   printf 'docker-buildx (Ubuntu/Debian) ou docker-buildx-plugin (repositório oficial do Docker)'
 }
 
+# O plugin buildx está instalado? → rc=0 quando sim; quando falta, imprime o
+# motivo (com o pacote DESTA VPS) e devolve 1.
+#
+# É a decisão ÚNICA dos dois pré-voos. Sem ela, `docker buildx imagetools
+# inspect` falha do mesmo jeito que um registro fora do ar, e a recusa sai como
+# "registro inacessível" — o dono vai caçar rede/DNS de uma VPS cuja rede está
+# boa (#2648, #2754). O pré-voo geral já fazia esta pergunta; o do ARM64 roda
+# ANTES dele em ARM64 e ia direto à sonda de manifesto (#5821).
+motivo_sem_buildx() {  # <versão alvo> → vazio = plugin instalado; texto = motivo
+  local versao="${1:-}"
+  com_prazo 20 docker buildx version >/dev/null 2>&1 && return 0
+  printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $(pacote_do_buildx)."
+  return 1
+}
+
 # O preflight: dá para atualizar sem derrubar o que está no ar?
 # → 0 = pode seguir; 1 = NÃO pode, com o motivo na stdout.
 #
@@ -1301,7 +1420,7 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
 # qualquer `docker stop` — o `refuse` devolve RC 3, que o agent.sh lê como
 # "esta atualização nunca começou" e não tenta desfazer nada.
 preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
-  local versao="${1:-}" veredito pacote_buildx
+  local versao="${1:-}" veredito motivo
   versao="${versao#v}"
   if ! com_prazo 30 docker info >/dev/null 2>&1; then
     printf '%s' "o Docker não respondeu em 30s (daemon parado ou travado — veja 'systemctl status docker' e 'journalctl -u docker -n 100')."
@@ -1407,10 +1526,10 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
   build_local_pedido && return 0
   # Sem o plugin buildx a sonda abaixo falha nas quatro imagens, e o motivo
   # sairia como "registro fora (DNS/rede)" — diagnóstico errado, e o dono iria
-  # mexer na rede de uma VPS cuja rede está boa.
-  if ! com_prazo 20 docker buildx version >/dev/null 2>&1; then
-    pacote_buildx="$(pacote_do_buildx)"
-    printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $pacote_buildx."
+  # mexer na rede de uma VPS cuja rede está boa. A pergunta e a mensagem moram
+  # em `motivo_sem_buildx`, que o pré-voo do ARM64 também usa (#5821).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s' "$motivo"
     return 1
   fi
   veredito="$(veredito_das_imagens_da_release "$versao")"
@@ -1443,6 +1562,155 @@ build_local_permitido() {  # build_local_permitido <versão alvo>
     0|nao|não|no) return 1 ;;  # quem opera proibiu de propósito
   esac
   [ "$(veredito_das_imagens_da_release "${1:-}")" != "indisponivel" ]
+}
+
+# ── O `up -d` falhou com a imagem do app JÁ no disco: construir não conserta ─
+#
+# MEDIDO numa VPS x86_64 atualizando da 1.122.0 para a 1.136.0 (05/12/2026): as
+# imagens publicadas desceram inteiras, mas o Caddy recriado não conseguiu a
+# porta 443 (`failed to bind host port 0.0.0.0:443/tcp: address already in
+# use` — um `tailscale serve` a ocupava na interface da tailnet). O `up -d`
+# saiu com erro, o update.sh leu isso como "as imagens não servem para esta
+# VPS", anunciou um problema de ARQUITETURA e passou 15 minutos construindo as
+# três imagens na VPS. O app quebrou no `pnpm build`, o worker e o scheduler
+# ficaram rodando imagens feitas ali, e o CRM seguiu fora do ar porque a porta
+# continuava ocupada — nenhuma construção libera porta.
+#
+# A construção local só existe para quando a imagem do app NÃO chegou ao disco
+# (arquitetura sem manifest, tag ainda publicando, pacote privado: #1060/#1143).
+# Com ela presente, a causa da falha é outra — porta ocupada, dependência que
+# não ficou saudável, volume — e o caminho é parar e dizer qual. O gatilho
+# continua sendo o código de saída do `up -d`; o que se acrescenta é perguntar
+# ao DISCO, nunca ao texto do erro, se faltou imagem.
+#
+# → 0 = a imagem do app desta versão está no disco (não construa).
+imagem_do_app_no_disco() {
+  [ -n "${APP_IMAGE:-}" ] || return 1
+  docker image inspect "$APP_IMAGE" >/dev/null 2>&1
+}
+
+# Explica a falha de subida que NÃO é de imagem. A porta é a única causa que o
+# texto do Docker identifica com segurança (as duas formas que ele usa), e é a
+# que mais engana: o contêiner fica `Created`, o `docker ps` não mostra nada
+# rodando, e quem segura a porta é um processo de FORA do Docker. Por isso a
+# saída diz qual processo a ocupa (`ss -ltnp`), em vez de mandar procurar.
+explicar_falha_da_subida() {  # explicar_falha_da_subida <arquivo com a saída do up -d>
+  local saida="${1:-}" porta=""
+  if [ -f "$saida" ] && grep -qE 'address already in use|port is already allocated' "$saida"; then
+    porta="$(grep -oE '(:|0\.0\.0\.0:|\]:)[0-9]{2,5}(/tcp| failed| )' "$saida" | grep -oE '[0-9]{2,5}' | head -1 || true)"
+  fi
+  c_red "$(t "✖ A atualização não terminou: as imagens desta versão chegaram, mas um serviço não subiu.")"
+  c_ylw "$(t "  Não é problema de imagem nem de arquitetura — construir aqui não resolveria.")"
+  if [ -n "$porta" ]; then
+    c_ylw "$(t "  A porta {1} já está ocupada por outro programa deste servidor:" "$porta")"
+    ss -ltnp 2>/dev/null | awk -v p=":$porta" '$4 ~ p"$"' | grep -v docker-proxy | sed 's/^/    /' || true
+    c_ylw "$(t "  Libere a porta {1} (ou mude o outro programa para outra porta) e rode a atualização de novo." "$porta")"
+  else
+    c_ylw "$(t "  O motivo está logo acima, na saída do Docker.")"
+  fi
+  c_ylw "$(t "  A versão anterior volta sozinha no fim desta saída.")"
+}
+
+# ── As imagens da versão nova descem COM O CRM NO AR (#5580) ────────────────
+#
+# MEDIDO em duas VPS atualizando para a v1.132.0: ~3 min de CRM fora do ar, e o
+# tempo era quase todo do download. O `update.sh` parava app, worker e scheduler
+# para mexer no banco e só DEPOIS baixava as imagens — nada no download precisa
+# deles parados. Baixar antes da pausa deixa a parada do tamanho do banco mais o
+# `up -d`, que sobe imagens já no disco.
+#
+# O download roda num SUBSHELL, com as imagens da versão alvo só no ambiente
+# dele, e NÃO grava o `.env`. É isso que preserva a volta: o snapshot dos pins
+# (`armar_rollback_de_versao`) tem de ler o `.env` da versão anterior, e o
+# gatilho de saída (`restaurar_servicos`) sobe com o ambiente do processo — um
+# `export` aqui fora faria a "volta" de uma falha no banco subir a versão nova.
+# Quem grava os pins continua sendo `gravar_imagens`, no mesmo lugar de antes.
+#
+# As quatro imagens nossas vão com `always`, e não com o `missing` que o `.env`
+# vai receber: isto é `pull`, não `up`. O `always` aqui só pergunta ao registro
+# (o Docker reaproveita as camadas que já tem), e é o que faz chegar uma imagem
+# republicada sob a mesma tag — o caso "o código já está na versão, mas o app
+# roda uma imagem antiga". Também impede que um `*_PULL_POLICY=never` herdado
+# do `.env` faça o `pull` pular o app (#5116). O WAHA segue a mesma troca que
+# `gravar_imagens` fará (ARM64, pin antigo do kit): se as duas divergirem, o
+# custo é só o `up -d` baixar a peça que faltou, com o CRM já parado.
+#
+# Imagem LOCAL de serviço de terceiros (ex.: `WAHA_IMAGE=waha-local:…`, feita
+# na própria VPS, sem registro) não derruba mais o pull: o serviço `waha` tem
+# `pull_policy: missing` no compose, e o Compose pula a imagem que já está no
+# disco (medido no Compose v5.5.1: "Skipped Image is already present locally",
+# rc 0). `--ignore-pull-failures` NÃO serve — sai 0 mesmo quando a imagem do
+# APP falha, e esconderia justamente o caso que a decisão abaixo precisa ver.
+#
+# Mas `missing` para TODA imagem do WAHA congelaria quem segue uma tag MÓVEL
+# (`devlikeapro/waha` sem tag, que o install.sh gravou entre 02/07 e 13/08/2026,
+# `:latest`, `waha-plus`): antes, o `dc pull` do passo 5 baixava de novo; com
+# `missing`, a imagem presente é pulada para sempre. Por isso o pull decide a
+# política pela mutabilidade da tag (packaging.md, invariante 5) — só aqui, no
+# subshell: o `up -d` segue com o `missing` do compose e não amarra a subida do
+# CRM ao Docker Hub. Um `WAHA_PULL_POLICY` escrito no `.env` pelo operador vence.
+#
+# → 0 = todas baixadas; 1 = a do app veio, falta outra peça (worker, scheduler
+# e voz têm `build:` e o Compose os constrói no `up -d`); 2 = a do app NÃO veio
+# — quem chamou consulta o portão `build_local_permitido` ANTES de parar o CRM.
+# Tag fixa (número de versão ou digest) → `missing`; tag móvel (sem tag,
+# `latest`, `noweb`…) → `always`. Imagem feita na própria VPS (está no disco e
+# nunca veio de registro: sem RepoDigests) → `missing`, senão o pull a procura
+# num registro onde ela não existe (#5580).
+politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|always
+  local img="${1:-}" tag
+  case "$img" in *@sha256:*) printf missing; return 0 ;; esac
+  tag="${img##*/}"
+  case "$tag" in *:*) tag="${tag##*:}" ;; *) tag="" ;; esac
+  case "$tag" in *[0-9].[0-9]*) printf missing; return 0 ;; esac
+  if [ "$(docker image inspect --format '{{len .RepoDigests}}' "$img" 2>/dev/null)" = 0 ]; then
+    printf missing; return 0
+  fi
+  printf always
+}
+
+baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo>
+  local envfile="${1:-.env}" versao="${2:-}"
+  versao="${versao#v}"
+  (
+    export APP_IMAGE="${IMG_APP}:${versao}" APP_PULL_POLICY=always
+    export WORKER_IMAGE="${IMG_WORKER}:${versao}" WORKER_PULL_POLICY=always
+    export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${versao}" SCHEDULER_PULL_POLICY=always
+    export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${versao}" VOICE_AGENT_PULL_POLICY=always
+    waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
+    if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
+       || waha_pin_antigo_do_kit "$waha_atual"; then
+      WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
+    fi
+    if [ -z "${WAHA_PULL_POLICY:-}" ]; then
+      WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
+      export WAHA_PULL_POLICY
+    fi
+    dc pull && exit 0
+    # ── A RETENTATIVA (#5196) ───────────────────────────────────────────────
+    # MEDIDO: o preflight confirmou as imagens no GHCR e o pull caiu no meio com
+    # `read: connection reset by peer` — queda TRANSITÓRIA da CDN. Uma segunda
+    # tentativa custa só as camadas que faltam. UMA vez, não um laço: contra
+    # registro fora do ar, laço vira atualização que nunca termina.
+    c_ylw "$(t "⚠ O download das imagens da versão {1} falhou na primeira tentativa." "$versao")"
+    c_ylw "$(t "  Queda passageira de rede é comum: vou tentar UMA vez mais (o CRM segue no ar).")"
+    if dc pull; then
+      c_grn "$(t "✓ O download passou na segunda tentativa — nada será construído aqui por causa dele.")"
+      exit 0
+    fi
+    # Os dois diagnósticos contam coisas distintas: "o app veio e falta outra
+    # peça" × "o app não veio", que aponta para a versão ainda publicando (ou o
+    # pacote privado) — e só o segundo pede a decisão do portão.
+    if dc pull app >/dev/null 2>&1; then
+      c_ylw "$(t "⚠ Não consegui baixar todas as imagens da versão {1} (nem na segunda tentativa)." "$versao")"
+      c_ylw "$(t "  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado).")"
+      c_ylw "$(t "  A construção leva a versão e a revisão junto (#5196): não é imagem anônima.")"
+      exit 1
+    fi
+    c_ylw "$(t "⚠ Não consegui baixar a imagem do APP na versão {1} (nem na segunda tentativa)." "$versao")"
+    c_ylw "$(t "  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR.")"
+    exit 2
+  )
 }
 
 # Por que o portão recusou? Ecoa UM motivo, pronto para a mensagem da recusa.
@@ -1554,12 +1822,30 @@ conferir_config_do_proxy() {
 # e é justamente esse o caso em que a imagem nova recusa o arquivo do operador.
 # A lista vem do `config --services`, que só lista serviço de profile ativo
 # (nomear à mão ligaria profile desligado).
+#
+# Falha com a imagem do app JÁ no disco não é de imagem: aqui mesmo a função
+# explica a causa e ENCERRA a atualização (`exit 1`; a volta para a versão
+# anterior é do `trap` do update.sh), em vez de devolver 1 ao portão do build.
+# Mora AQUI, e não numa linha do update.sh, pelo motivo do #1653: na
+# atualização que traz o conserto quem executa é o update.sh ANTIGO, que relê
+# este arquivo e chama `if ! subir_o_parque` (toda versão desde a v1.85.0).
+# Quem pediu a construção DE PROPÓSITO (DESKCOMM_BUILD_LOCAL=1) continua tendo
+# o que pediu; a guarda vale para a decisão que o script toma sozinho.
 subir_o_parque() {
-  [ -n "${PROXY_RECUSA:-}" ] || { dc up -d; return; }
-  local servicos
-  servicos="$(dc config --services | grep -vx caddy)" || return 1
-  # shellcheck disable=SC2086  # um nome de serviço por palavra
-  dc up -d $servicos
+  local servicos="" saida rc=0
+  if [ -n "${PROXY_RECUSA:-}" ]; then
+    servicos="$(dc config --services | grep -vx caddy)" || return 1
+  fi
+  saida="$(mktemp)"
+  # shellcheck disable=SC2086  # um nome de serviço por palavra (vazio = todos)
+  dc up -d $servicos 2>&1 | tee "$saida" || rc="${PIPESTATUS[0]}"
+  if [ "$rc" -ne 0 ] && ! build_local_pedido && imagem_do_app_no_disco; then
+    explicar_falha_da_subida "$saida"
+    rm -f "$saida"
+    exit 1
+  fi
+  rm -f "$saida"
+  return "$rc"
 }
 
 # Recria o Caddy, que lê o Caddyfile por bind mount de arquivo e por isso não
@@ -1582,8 +1868,9 @@ recriar_o_proxy() {
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────
 #
-# `gravar_imagens` troca os OITO pins de versão do `.env` ANTES de baixar
-# qualquer coisa, e o `update.sh` exporta as quatro imagens por cima. Daí em
+# `gravar_imagens` troca os OITO pins de versão do `.env` com o CRM já parado
+# (as imagens desceram antes, sem tocar o `.env` — #5580), e o `update.sh`
+# exporta as quatro imagens por cima. Daí em
 # diante, TODO `docker compose up -d` usa o endereço da versão NOVA — inclusive
 # o da volta, o do gatilho de saída e o do `up -d` manual que o dono roda
 # depois. Se a nova imagem não existe (registro fora, publicação incompleta),
@@ -1700,9 +1987,9 @@ VIGIA_JANELA_SEGUNDOS=$((2 * 60 * 60))
 #     release, não um solavanco do Docker.
 VIGIA_FALHAS_SEGUIDAS=2
 
-# A marca que autoriza a volta automática. Chamada pelo `update.sh` no único
-# ponto em que a atualização já se comprometeu (preflight passou) — antes
-# disso nada foi tocado e não há o que desfazer.
+# A marca que autoriza a volta automática. Chamada pelo `update.sh` depois do
+# backup e do checkout da versão nova — logo antes de mexer no que está no ar.
+# Uma atualização que para antes disso não trocou nada no ar: não há o que desfazer.
 #
 # Só arma com nome de VERSÃO PUBLICADA: instalação fora de release não tem tag
 # para onde voltar, e `update.sh --to <sha>` tentaria puxar uma imagem com o
@@ -2739,20 +3026,31 @@ preflight_instalacao() { # <X.Y.Z> <linux/platform> <WAHA_IMAGE efetiva>
   fi
 }
 
-# Confere uma atualização real sem mudar o .env. No ARM64 legado, apenas os
-# defaults AMD64 conhecidos serão migrados por gravar_imagens DEPOIS do backup;
-# a sonda usa o destino futuro para não rejeitar falsamente a instalação.
+# Confere uma atualização real sem mudar o .env. No ARM64 legado, os defaults
+# AMD64 conhecidos — e, em qualquer arquitetura, o pin antigo do kit — serão
+# migrados por gravar_imagens DEPOIS do backup; a sonda usa o destino futuro
+# para não rejeitar falsamente a instalação.
 # WAHA customizada/Plus nunca é substituída nem na sonda nem no update.
 preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE carregada
-  local tag="${1:-}" plataforma="${2:-}" versao waha
+  local tag="${1:-}" plataforma="${2:-}" versao waha motivo
   if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Atualização exige tag numérica publicada (vX.Y.Z): %s\n' "$tag" >&2
     return 1
   fi
   versao="${tag#v}"
+  # Antes de perguntar ao registro: a sonda de manifesto precisa do plugin
+  # buildx, e sem ele TODA imagem falha. Culpar o registro aqui manda o dono
+  # caçar rede/DNS de uma VPS cuja rede está boa (é o defeito da #5821, no
+  # caminho que roda ANTES do preflight geral — que já fazia esta pergunta).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s\n' "$motivo" >&2
+    return 1
+  fi
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
-    waha='devlikeapro/waha:noweb-arm-2026.7.2'
+    waha="$(imagem_waha_padrao_para_arquitetura arm64)"
+  elif waha_pin_antigo_do_kit "$waha"; then
+    waha="$(imagem_waha_padrao_para_arquitetura "${plataforma#linux/}")"
   fi
   preflight_imagens_crm "$versao" "$plataforma" || return 1
   if ! manifesto_tem_plataforma "$waha" "$plataforma"; then
@@ -2928,11 +3226,12 @@ gravar_imagens() {
   # `APP_PULL_POLICY=never` da execução anterior faz o `dc pull` pular o app
   # justamente na atualização que troca a imagem dele (#5116).
   reexportar_pull_policies "$envfile"
-  # O WAHA de quem já roda em ARM mora AQUI, e não numa linha do update.sh: é
-  # esta função que o update.sh ANTIGO chama depois de reler o kit, então é
-  # assim que a troca chega já na atualização que a traz. O export vale porque
-  # o compose prefere a variável do ambiente (que o enter_project exportou com o
-  # valor velho) à do .env.
+  # O WAHA de quem já roda em ARM — e o pin antigo do kit, em qualquer
+  # arquitetura — mora AQUI, e não numa linha do update.sh: é esta função que o
+  # update.sh ANTIGO chama depois de reler o kit, então é assim que a troca
+  # chega já na atualização que a traz. O export vale porque o compose prefere
+  # a variável do ambiente (que o enter_project exportou com o valor velho) à
+  # do .env.
   local waha_atual
   waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
   if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual"; then
@@ -2940,10 +3239,15 @@ gravar_imagens() {
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
     c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
+  elif waha_pin_antigo_do_kit "$waha_atual"; then
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+    export WAHA_IMAGE
+    set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
+    c_ylw "$(t "  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)" "$WAHA_IMAGE")"
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
-  # o par chega já na primeira atualização. E chega antes do pull e do `up -d`.
+  # o par chega já na primeira atualização. E chega antes do `up -d`.
   completar_par_vapid "$envfile"
   # A conversão do consentimento de telemetria (#4936) mora aqui pelo mesmo
   # motivo: a chamada no corpo do update.sh só existe a partir da versão que a

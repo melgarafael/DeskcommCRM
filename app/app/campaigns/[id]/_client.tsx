@@ -33,6 +33,7 @@ import {
   useModelosDaCampanha,
   type AcaoDeCampanha,
   type CampanhaDetalhada,
+  type Metricas,
 } from "@/hooks/campanhas/useCampanhas";
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
@@ -41,6 +42,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { ArrowBendUpLeft } from "@/lib/ui/icons";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
+import { oQueSegura } from "@/lib/campanhas/o-que-segura";
 
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
@@ -228,10 +230,19 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <div className="grid gap-4 sm:grid-cols-4">
         <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
-        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? 0} />
-        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? 0} />
-        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? 0} />
+        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? null} />
+        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? null} />
+        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? null} />
       </div>
+
+      {metricas.isError && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-error-fg">
+          <p>{t("Não foi possível atualizar as métricas da campanha.")}</p>
+          <Button variant="outline" size="sm" disabled={metricas.isFetching} onClick={() => metricas.refetch()}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      )}
 
       {m && (
         <Card className="space-y-2 p-4">
@@ -254,6 +265,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam} {t("falharam")}{" "}
             · {m.contagem.optOut} {t("pediram para parar")}
           </p>
+          <OQueSeguraOEnvio campanha={c} metricas={m} />
         </Card>
       )}
 
@@ -511,6 +523,67 @@ function NumerosDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
 }
 
 /**
+ * O QUE SEGURA O ENVIO, no card de Progresso.
+ *
+ * A pessoa da #5421 viu "Na fila" e 0% por ~5 minutos e pausou sem saber o que
+ * travava. O motivo FINO da rodada (`canal:sem_numero_livre`, `ritmo:*`, teto)
+ * mora só na memória do worker — não há coluna e esta onda não abre migration.
+ * O que a tela tem é o estado das conexões: com nenhum número `WORKING` a frase
+ * é um fato, não um palpite; com todos no ar ela aponta onde conferir o resto.
+ */
+function OQueSeguraOEnvio({
+  campanha,
+  metricas,
+}: {
+  campanha: CampanhaDetalhada;
+  metricas: Metricas;
+}) {
+  const t = useT();
+  const canais = useChannelSessions();
+  // O pool são só os ids que existem: campanha de e-mail tem
+  // `channel_session_id` NULO (#5440, `campaigns_numero_ou_email_check`) e não
+  // tem número nenhum. "Número sem id" não é número — entrando na lista, ele
+  // virava um item sem rótulo (o `.slice` abaixo estourava no nulo) e diria
+  // "nenhum número conectado" para uma campanha que não usa número.
+  const ids = [campanha.channel_session_id, ...(campanha.channel_session_ids ?? [])].filter(
+    (id): id is string => id !== null,
+  );
+  const numeros = ids.map((id) => {
+    const canal = (canais.data ?? []).find((x) => x.id === id);
+    return {
+      id,
+      rotulo: canal ? channelLabel(canal, t) : id.slice(0, 8),
+      status: canal?.status ?? null,
+    };
+  });
+  const espera = oQueSegura({
+    status: campanha.status,
+    pendentes: metricas.contagem.pendentes,
+    enviados: metricas.contagem.enviados,
+    numeros,
+  });
+  if (!espera) return null;
+
+  return (
+    <p className="text-sm text-warning-fg" data-testid="o-que-segura">
+      {espera.tipo === "sem_numero_conectado" ? (
+        <>
+          <strong>{t("Nenhum número desta campanha está conectado agora")}</strong>{" "}
+          ({espera.numeros.join(", ")}).{" "}
+          {t("Reconecte em Conexões: enquanto nenhum número estiver no ar, a fila não anda.")}
+        </>
+      ) : (
+        <>
+          {t(
+            "Os números estão conectados, então o que segura é o ritmo: janela do número (padrão 7h–22h no fuso da conexão), aquecimento ou teto diário. Confira em Conexões › Proteção de envio.",
+          )}
+        </>
+      )}
+    </p>
+  );
+}
+
+/**
  * O ritmo, editável com a campanha EM PÉ.
  *
  * A API aceita mexer no ritmo em qualquer estado vivo (só conteúdo e público
@@ -694,11 +767,11 @@ function numero(valor: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function Numero({ titulo, valor }: { titulo: string; valor: number }) {
+function Numero({ titulo, valor }: { titulo: string; valor: number | null }) {
   return (
     <Card className="p-4">
       <p className="text-sm text-muted-foreground">{titulo}</p>
-      <p className="text-2xl font-semibold">{valor}</p>
+      <p className="text-2xl font-semibold">{valor ?? "—"}</p>
     </Card>
   );
 }

@@ -22,11 +22,19 @@ class Consulta {
   ordem = "";
   filtros: Array<[string, unknown]> = [];
   incluidos: Array<[string, unknown[]]> = [];
+  naoNulos: string[] = [];
   faixa: [number, number] = [0, 999];
   constructor(readonly tabela: string) {}
   select(colunas: string) { this.colunas = colunas; return this; }
   eq(campo: string, valor: unknown) { this.filtros.push([campo, valor]); return this; }
   in(campo: string, valores: unknown[]) { this.incluidos.push([campo, valores]); return this; }
+  /** `.not(campo, "is", null)` — a única forma que o coletor usa (cliques da Meta só os casados); qualquer outra recusa alto. */
+  not(campo: string, operador: string, valor: unknown) {
+    if (operador !== "is" || valor !== null)
+      throw new Error(`filtro não suportado: not(${campo}, ${operador})`);
+    this.naoNulos.push(campo);
+    return this;
+  }
   order(campo: string) { this.ordem = campo; return this; }
   limit(total: number) { this.faixa = [0, total - 1]; return this; }
   range(inicio: number, fim: number) { this.faixa = [inicio, fim]; return this; }
@@ -40,6 +48,7 @@ class Consulta {
     const dados = (rows[this.tabela] ?? [])
       .filter((r) => this.filtros.every(([campo, valor]) => r[campo] === valor))
       .filter((r) => this.incluidos.every(([campo, valores]) => valores.includes(r[campo])))
+      .filter((r) => this.naoNulos.every((campo) => r[campo] != null))
       .sort((a, b) => String(a[this.ordem]).localeCompare(String(b[this.ordem])))
       .slice(this.faixa[0], this.faixa[1] + 1)
       .map((r) => Object.fromEntries(this.colunas.split(",").map((c) => c.trim()).map((c) => [c, r[c]])));

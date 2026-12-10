@@ -100,6 +100,8 @@ export const O_QUE_FICA = {
     "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",
   activities: "o que foi registrado sobre ele e quando",
+  channel_comments:
+    "os comentários que ele escreveu nos posts do canal: o texto, o handle e quando comentou — o que a anonimização da 9679 apaga (seção só do data.json, como `activities`)",
   checkpoints: "o resumo que a máquina fez da conversa com ele (LGPD art. 20)",
   mcp_pedidos_de_acesso: "os links de autorização gerados para ele acessar sistemas externos, e quando foram usados",
   mcp_acessos: "os sistemas externos que ele autorizou o agente a acessar, com os escopos e as datas (nunca o token)",
@@ -120,6 +122,8 @@ export const O_QUE_FICA = {
     "o dado público do negócio dele que originou a abordagem (origem dos dados, art. 19, II)",
   meta_ctwa_click_dispatches:
     "os cliques dele em anúncios que abriram uma conversa, quando foram recebidos e o resultado do envio à plataforma",
+  meta_ads_click_refs:
+    "os cliques dele em links de anúncios que a própria mensagem dele confirmou (o palpite por horário não vai: pode ser de outra pessoa): quando, a campanha de origem e o que o navegador dele deixou no clique — o IP, o navegador e os cookies `fbc` e `fbp` (a anonimização e o prazo de 90 dias os apagam)",
   cases:
     "que o atendimento dele parou e foi para a equipe: quando, por qual caminho e como terminou (o texto que a IA digitou ao abrir sai: `CAMPOS_DA_EQUIPE`)",
   case_events:

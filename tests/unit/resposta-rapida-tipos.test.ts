@@ -1,17 +1,18 @@
 /**
- * A RÉGUA ÚNICA DA RESPOSTA RÁPIDA (#3009).
+ * A RÉGUA ÚNICA DA RESPOSTA RÁPIDA (#3009, ampliada pela #5277).
  *
  * A #3009 enumera SETE conteúdos — texto, imagem, áudio e as quatro combinações
  * — e cobra que a escolha seja "totalmente flexível": nenhum campo obrigatório,
  * e o operador pode cadastrar só um áudio, só uma imagem, ou uma mensagem com
- * texto e imagem. Até aqui o produto conhecia três deles: a tela tinha um MODO
- * (texto com mensagem obrigatória, ou áudio sozinho), e o tipo do recurso era um
- * booleano "tem áudio" repetido em cada leitor.
+ * texto e imagem. A #5277 acrescenta o VÍDEO MP4 como quarto conteúdo, com as
+ * oito combinações que ele forma ao lado dos outros (quinze tipos no total).
  *
- * Este arquivo prende a régua em si, longe do React: os sete tipos, as duas
- * recusas (sem conteúdo nenhum, mais de um áudio) e a leitura da linha gravada —
- * em que o tipo de cada mídia sai do CAMINHO do arquivo, nunca do `media_mime`
- * da linha, que é gravável pelo PostgREST.
+ * Este arquivo prende a régua em si, longe do React: os tipos, as três recusas
+ * (sem conteúdo nenhum, mais de um áudio, mais de um vídeo) e a leitura da
+ * linha gravada — em que o tipo de cada mídia sai do CAMINHO do arquivo, nunca
+ * do `media_mime` da linha, que é gravável pelo PostgREST.
+ *
+ * Os casos específicos do vídeo estão em `resposta-rapida-video-5277.test.ts`.
  *
  * Quem lê a régua: a barra do Inbox (renderiza o botão), o envio
  * (`Composer.applyTemplate`, que recusa com motivo visível) e o cadastro
@@ -23,6 +24,7 @@ import { describe, expect, it } from "vitest";
 import {
   MOTIVO_RESPOSTA_RAPIDA_AUDIOS_DEMAIS,
   MOTIVO_RESPOSTA_RAPIDA_SEM_CONTEUDO,
+  MOTIVO_RESPOSTA_RAPIDA_VIDEOS_DEMAIS,
   TIPOS_DE_RESPOSTA_RAPIDA,
   conteudoDaRespostaRapida,
   lerRespostaRapida,
@@ -43,17 +45,17 @@ const audio = (n: number) => ({
   media_size_bytes: 10,
 });
 
-describe("os sete tipos de resposta rápida (#3009)", () => {
+describe("os tipos de resposta rápida (#3009, #5277)", () => {
   it.each([
-    ["texto", { texto: "Oi", imagens: 0, audios: 0 }, ["texto"]],
-    ["imagem", { texto: "", imagens: 1, audios: 0 }, ["imagem"]],
-    ["audio", { texto: "", imagens: 0, audios: 1 }, ["audio"]],
-    ["texto+imagem", { texto: "Oi", imagens: 2, audios: 0 }, ["texto", "imagem"]],
-    ["texto+audio", { texto: "Oi", imagens: 0, audios: 1 }, ["texto", "audio"]],
-    ["imagem+audio", { texto: "", imagens: 1, audios: 1 }, ["imagem", "audio"]],
+    ["texto", { texto: "Oi", imagens: 0, videos: 0, audios: 0 }, ["texto"]],
+    ["imagem", { texto: "", imagens: 1, videos: 0, audios: 0 }, ["imagem"]],
+    ["audio", { texto: "", imagens: 0, videos: 0, audios: 1 }, ["audio"]],
+    ["texto+imagem", { texto: "Oi", imagens: 2, videos: 0, audios: 0 }, ["texto", "imagem"]],
+    ["texto+audio", { texto: "Oi", imagens: 0, videos: 0, audios: 1 }, ["texto", "audio"]],
+    ["imagem+audio", { texto: "", imagens: 1, videos: 0, audios: 1 }, ["imagem", "audio"]],
     [
       "texto+imagem+audio",
-      { texto: "Oi", imagens: 1, audios: 1 },
+      { texto: "Oi", imagens: 1, videos: 0, audios: 1 },
       ["texto", "imagem", "audio"],
     ],
   ] as const)("%s é aceito e vira um discriminante", (tipo, conteudo, conteudos) => {
@@ -62,35 +64,35 @@ describe("os sete tipos de resposta rápida (#3009)", () => {
     if (!leitura.ok) return;
     expect(leitura.tipo).toBe(tipo);
     expect(leitura.conteudos).toEqual(conteudos);
-    // O tipo é SEMPRE um dos sete — o vocabulário é fechado e o nome é a ordem
+    // O tipo é SEMPRE um dos 15 — o vocabulário é fechado e o nome é a ordem
     // canônica, não a ordem em que o operador preencheu a tela.
     expect(TIPOS_DE_RESPOSTA_RAPIDA).toContain(leitura.tipo);
   });
 
   it("a ordem do nome é canônica: imagem+áudio não vira 'audio+imagem'", () => {
-    const leitura = lerRespostaRapida({ texto: "", imagens: 3, audios: 1 });
+    const leitura = lerRespostaRapida({ texto: "", imagens: 3, videos: 0, audios: 1 });
     expect(leitura.ok && leitura.tipo).toBe("imagem+audio");
   });
 
   it("as contagens voltam como vieram — é delas que a tela tira os ícones", () => {
-    const leitura = lerRespostaRapida({ texto: "Oi", imagens: 3, audios: 1 });
-    expect(leitura).toMatchObject({ ok: true, texto: "Oi", imagens: 3, audios: 1 });
+    const leitura = lerRespostaRapida({ texto: "Oi", imagens: 3, videos: 0, audios: 1 });
+    expect(leitura).toMatchObject({ ok: true, texto: "Oi", imagens: 3, videos: 0, audios: 1 });
   });
 
   it("o texto volta como o operador escreveu, sem aparo da régua", () => {
     // Quem envia usa o corpo do jeito que está — a régua só decide se ele CONTA
     // como conteúdo (espaço em branco não conta).
-    const leitura = lerRespostaRapida({ texto: "  Oi  ", imagens: 0, audios: 1 });
+    const leitura = lerRespostaRapida({ texto: "  Oi  ", imagens: 0, videos: 0, audios: 1 });
     expect(leitura.ok && leitura.texto).toBe("  Oi  ");
   });
 });
 
-describe("as duas recusas da régua", () => {
+describe("as três recusas da régua", () => {
   it("sem conteúdo nenhum: motivo, não uma resposta vazia", () => {
     for (const conteudo of [
-      { texto: "", imagens: 0, audios: 0 },
-      { texto: "   \n\t ", imagens: 0, audios: 0 },
-      { texto: null, imagens: 0, audios: 0 },
+      { texto: "", imagens: 0, videos: 0, audios: 0 },
+      { texto: "   \n\t ", imagens: 0, videos: 0, audios: 0 },
+      { texto: null, imagens: 0, videos: 0, audios: 0 },
     ]) {
       expect(lerRespostaRapida(conteudo)).toEqual({
         ok: false,
@@ -100,27 +102,38 @@ describe("as duas recusas da régua", () => {
   });
 
   it("texto em branco com mídia continua valendo (o branco não conta, a mídia conta)", () => {
-    expect(lerRespostaRapida({ texto: "   ", imagens: 1, audios: 0 })).toMatchObject({
+    expect(lerRespostaRapida({ texto: "   ", imagens: 1, videos: 0, audios: 0 })).toMatchObject({
       ok: true,
       tipo: "imagem",
     });
   });
 
   it("mais de um áudio: recusado, porque dois áudios são uma fila e não um tipo", () => {
-    expect(lerRespostaRapida({ texto: "", imagens: 0, audios: 2 })).toEqual({
+    expect(lerRespostaRapida({ texto: "", imagens: 0, videos: 0, audios: 2 })).toEqual({
       ok: false,
       motivo: MOTIVO_RESPOSTA_RAPIDA_AUDIOS_DEMAIS,
     });
     // Com texto ou imagem junto, a recusa é a mesma: o problema é o segundo
     // áudio, não o que veio acompanhando.
-    expect(lerRespostaRapida({ texto: "Oi", imagens: 1, audios: 2 })).toEqual({
+    expect(lerRespostaRapida({ texto: "Oi", imagens: 1, videos: 0, audios: 2 })).toEqual({
       ok: false,
       motivo: MOTIVO_RESPOSTA_RAPIDA_AUDIOS_DEMAIS,
     });
   });
 
+  it("mais de um vídeo: recusado pelo motivo próprio (#5277)", () => {
+    expect(lerRespostaRapida({ texto: "", imagens: 0, videos: 2, audios: 0 })).toEqual({
+      ok: false,
+      motivo: MOTIVO_RESPOSTA_RAPIDA_VIDEOS_DEMAIS,
+    });
+    expect(lerRespostaRapida({ texto: "Oi", imagens: 1, videos: 2, audios: 0 })).toEqual({
+      ok: false,
+      motivo: MOTIVO_RESPOSTA_RAPIDA_VIDEOS_DEMAIS,
+    });
+  });
+
   it("as contagens não podem ser negativas (nem viram tipo por acidente)", () => {
-    const leitura = lerRespostaRapida({ texto: "", imagens: -1, audios: -1 });
+    const leitura = lerRespostaRapida({ texto: "", imagens: -1, videos: -1, audios: -1 });
     expect(leitura).toEqual({ ok: false, motivo: MOTIVO_RESPOSTA_RAPIDA_SEM_CONTEUDO });
   });
 });
@@ -130,11 +143,13 @@ describe("a leitura da LINHA gravada", () => {
     expect(conteudoDaRespostaRapida({ body: "Oi" })).toEqual({
       texto: "Oi",
       imagens: 0,
+      videos: 0,
       audios: 0,
     });
     expect(conteudoDaRespostaRapida({ body: "Oi", midias: null })).toEqual({
       texto: "Oi",
       imagens: 0,
+      videos: 0,
       audios: 0,
     });
     expect(lerRespostaRapidaGravada({ body: "Oi" })).toMatchObject({ ok: true, tipo: "texto" });
@@ -148,13 +163,13 @@ describe("a leitura da LINHA gravada", () => {
         body: "Oi",
         midias: [{ ...audio(1), media_mime: "image/jpeg" }],
       }),
-    ).toEqual({ texto: "Oi", imagens: 0, audios: 1 });
+    ).toEqual({ texto: "Oi", imagens: 0, videos: 0, audios: 1 });
     expect(
       conteudoDaRespostaRapida({
         body: "Oi",
         midias: [{ ...imagem(1), media_mime: "audio/ogg" }],
       }),
-    ).toEqual({ texto: "Oi", imagens: 1, audios: 0 });
+    ).toEqual({ texto: "Oi", imagens: 1, videos: 0, audios: 0 });
   });
 
   it("uma linha com imagem E áudio lê como texto+imagem+audio", () => {
@@ -166,6 +181,7 @@ describe("a leitura da LINHA gravada", () => {
       ok: true,
       tipo: "texto+imagem+audio",
       imagens: 1,
+      videos: 0,
       audios: 1,
     });
   });

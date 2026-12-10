@@ -155,6 +155,7 @@ function tentaEnviar(
     now: Date;
     armado?: boolean;
     knobs?: { porConversa: number; janelaMinutos: number };
+    send?: Parameters<typeof runBeforeSend>[0]["send"];
   },
 ): ReturnType<typeof runBeforeSend> {
   return runBeforeSend({
@@ -179,7 +180,7 @@ function tentaEnviar(
             ...knobsDoTetoDeRespostas(input.knobs),
           },
         }),
-    send: async () => ({ kind: "sent", idempotencyKey: "k", messageId: "m" }),
+    send: input.send ?? (async () => ({ kind: "sent", idempotencyKey: "k", messageId: "m" })),
   });
 }
 
@@ -245,6 +246,71 @@ describe("N+2 respostas seguidas na janela param na N-ésima", () => {
     });
     const r = await tentaEnviar(b, { now: COMECO });
     expect(r.status).toBe("sent");
+  });
+});
+
+// #5924 — o gate roda uma vez por envio, mas o teto conta cada mensagem física.
+// Com 19/20, uma resposta de 3 bolhas fechava em 22. O envio passa a receber o
+// saldo lido sob o lock, e o turno corta bolhas e fotos nele.
+describe("o envio recebe o saldo do teto, e a resposta em bolhas não passa dele (#5924)", () => {
+  function comLinhas(n: number) {
+    return bancada({
+      linhas: Array.from({ length: n }, (_, i) =>
+        respostaDaIa(CONVERSA_A, new Date(COMECO.getTime() - (i + 1) * 60_000)),
+      ),
+    });
+  }
+  // A assinatura do `send` da cadeia: corpo e, quando o teto foi lido, o saldo.
+  const enviou = async (_body: string, _saldo?: { respostasQueCabem?: number }) => ({
+    kind: "sent" as const,
+    idempotencyKey: "k",
+    messageId: "m",
+  });
+
+  it("com 19/20 na janela, o envio recebe que cabe 1 mensagem", async () => {
+    const send = vi.fn(enviou);
+    const r = await tentaEnviar(comLinhas(TETO_DE_RESPOSTAS_PADRAO - 1), { now: COMECO, send });
+    expect(r.status).toBe("sent");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[1]).toEqual({ respostasQueCabem: 1 });
+  });
+
+  it("com 15/20, cabem 5", async () => {
+    const send = vi.fn(enviou);
+    await tentaEnviar(comLinhas(15), { now: COMECO, send });
+    expect(send.mock.calls[0]?.[1]).toEqual({ respostasQueCabem: TETO_DE_RESPOSTAS_PADRAO - 15 });
+  });
+
+  it("sem o teto armado, o envio é chamado só com o corpo, como antes", async () => {
+    const send = vi.fn(enviou);
+    await tentaEnviar(comLinhas(TETO_DE_RESPOSTAS_PADRAO - 1), { now: COMECO, send, armado: false });
+    expect(send.mock.calls[0]).toHaveLength(1);
+  });
+
+  it("leitura quebrada (naJanela null): nenhum saldo inventado", async () => {
+    const b = bancada({ linhas: [], falharContagem: true });
+    const send = vi.fn(enviou);
+    await tentaEnviar(b, { now: COMECO, send });
+    expect(send.mock.calls[0]).toHaveLength(1);
+  });
+
+  it("o veto NÃO manda passar a conversa para uma pessoa", async () => {
+    const r = await tentaEnviar(comLinhas(TETO_DE_RESPOSTAS_PADRAO), { now: COMECO });
+    expect(r.status).toBe("vetoed");
+    if (r.status !== "vetoed") throw new Error("inalcançável");
+    // Lendo "deixe a conversa para uma pessoa", o modelo chamava request_human_handoff
+    // ('infinity'): 58 de 60 turnos medidos; com este texto, 0 de 60.
+    expect(r.message).not.toMatch(/pessoa|humano|atendente|equipe assuma/i);
+    expect(r.message).toMatch(/Encerre o turno sem chamar nenhuma ferramenta/);
+  });
+
+  it("no turno, bolhas e fotos do envio são cortadas pelo saldo E pelo teto do turno", () => {
+    expect(FONTE_INBOUND).toMatch(/send: \(finalBody: string, saldo\?: SaldoDoEnvio\) =>/);
+    expect(FONTE_INBOUND).toMatch(
+      /const ultimaSeqNoTeto =\s*saldo\?\.respostasQueCabem !== undefined\s*\? seqDoEnvio - 1 \+ saldo\.respostasQueCabem/,
+    );
+    expect(FONTE_INBOUND).toMatch(/restantes: restantesNoEnvio,/);
+    expect(FONTE_INBOUND).toMatch(/maxBubbles: Math\.max\(1, restantesNoEnvio\(\)\)/);
   });
 });
 
@@ -458,20 +524,42 @@ describe("fiação do teto no turno", () => {
     expect(trecho).toMatch(/janelaMinutos:\s*tetoDoTurno\.janelaMinutos/);
     expect(trecho).toMatch(/tetoDoTurno !== null/);
     // Só onde houve mensagem recebida, e nunca na prévia (o Testar não entrega nada).
-    expect(FONTE_INBOUND).toMatch(/eResposta && !preview[\s\S]{0,120}resolverTetoDeRespostasDaOrganizacao\(pool, /);
+    // #5530: a resolução mora em `tetoDoTurnoDeResposta`, que o send_message e a fala
+    // retida chamam — a condição é a mesma, num ponto só.
+    expect(FONTE_INBOUND).toMatch(/eTurnoDeResposta\(liveJob\(\)\) && !preview[\s\S]{0,120}resolverTetoDeRespostasDaOrganizacao\(pool, /);
   });
 
   it("o veto do teto no send_message AVISA a equipe na Central e PAUSA a conversa, fora da prévia", () => {
-    const i = FONTE_INBOUND.indexOf("chain.code === CODIGO_DO_TETO_DE_RESPOSTAS && !preview");
+    // Recorte 2 do #636: os três `if` do pós-veto saíram do turno para
+    // `envio/aviso-do-veto.ts` (decisão pura `avisosDoVeto` + executor
+    // `avisarEquipePeloVeto`). A fiação que esta cerca vigia é a MESMA — só
+    // mudou de arquivo: o turno entrega o estado dele (código do veto, prévia,
+    // conversa, knobs da organização) e o executor do módulo chama o aviso e a
+    // pausa. Por isso as asserções abaixo cobrem os dois arquivos.
+    const i = FONTE_INBOUND.indexOf("const avisosDoVetoDoEnvio = avisosDoVeto({");
     expect(i, "o turno não reage ao veto do teto").toBeGreaterThan(0);
-    const trecho = FONTE_INBOUND.slice(i, i + 1_200);
-    expect(trecho).toMatch(/await avisarEquipeDoTetoDeRespostas\(pool,/);
+    const trecho = FONTE_INBOUND.slice(i, i + 2_200);
+    expect(trecho).toMatch(/await avisarEquipePeloVeto\(\{/);
     expect(trecho).toMatch(/conversationId:\s*input\.conversationId/);
-    // A pausa usa o caminho do atendente (`bot_silenced_until`), com o horizonte
-    // da organização — e pode ser desligada (`silenciarMinutos > 0`).
-    expect(trecho).toMatch(/tetoQueVale\.silenciarMinutos > 0/);
-    expect(trecho).toMatch(/await silenciarConversaPeloTeto\(pool,/);
-    expect(trecho).toMatch(/minutos:\s*tetoQueVale\.silenciarMinutos/);
+    // Fora da prévia: quem informa isso à decisão é o turno.
+    expect(trecho).toMatch(/isPreview:\s*Boolean\(preview\)/);
+    // A pausa usa o horizonte da organização e pode ser desligada (0 minuto).
+    expect(trecho).toMatch(/silenciarMinutos:\s*tetoQueVale\?\.silenciarMinutos/);
+
+    // O executor do módulo: aviso na Central e pausa pelo caminho do atendente
+    // (`bot_silenced_until`), na ordem aviso → pausa.
+    const FONTE_AVISO = fs.readFileSync(
+      path.join(process.cwd(), "lib/agent-engine/agent/envio/aviso-do-veto.ts"),
+      "utf8",
+    );
+    expect(FONTE_AVISO).toMatch(/codigo === CODIGO_DO_TETO_DE_RESPOSTAS/);
+    expect(FONTE_AVISO).toMatch(/await avisarEquipeDoTetoDeRespostas\(pool,/);
+    expect(FONTE_AVISO).toMatch(/await silenciarConversaPeloTeto\(pool,/);
+    expect(FONTE_AVISO).toMatch(/minutos:\s*silenciarMinutos/);
+    // Prévia e envio que saiu não pedem aviso nenhum — a decisão pura é quem barra.
+    expect(FONTE_AVISO).toMatch(
+      /if \(entrada\.isPreview \|\| entrada\.status !== "vetoed"\) return \[\];/,
+    );
   });
 
   it("o follow-up determinístico NÃO arma — ali não houve mensagem recebida", () => {

@@ -97,7 +97,14 @@ case " $* " in
   # (AVISO_PRESO=1), e a imagem local é a mesma do registro (IMAGEM_EM_DIA=1) —
   # a combinação que leva o update.sh à saída "nada a atualizar".
   *" ps "*) [ "${AVISO_PRESO:-0}" = "1" ] && printf 'deskcomm-manutencao\n' ;;
-  *" image inspect "*) [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'x@sha256:aaa\n' ;;
+  # Com ARQ_DIFERENTE=1 (caso 12) o pull não trouxe nada, então a imagem do app
+  # também NÃO está no disco até o build local — é o que o update.sh pergunta
+  # antes de construir (`imagem_do_app_no_disco`).
+  *" image inspect "*)
+    if [ "${ARQ_DIFERENTE:-0}" = "1" ] && [ ! -f "${DOCKER_BUILD_FEITO:-/nao-existe}" ]; then
+      exit 1
+    fi
+    [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'x@sha256:aaa\n' ;;
   *" imagetools inspect "*) [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'Digest: sha256:aaa\n' ;;
   # Aplicação do baseline. Só com BASELINE_ROTEIRO no ambiente (caso 4c): cada
   # chamada imprime a próxima passada do roteiro. Fora dele, sai limpa como antes.
@@ -279,10 +286,12 @@ check "passou da guarda e rodou o backup" test -f "$BACKUP_MARK"
 # O pré-voo de PLATAFORMA (`preflight_plataforma_atualizacao`) é só do ARM64:
 # no AMD64 toda imagem publicada tem amd64. O preflight geral da #1955
 # (`preflight_atualizacao`) consulta o buildx em toda arquitetura, de propósito
-# e com motivo nomeado — por isso a régua aqui é a RECUSA do pré-voo ARM, não
-# o `imagetools` no log do docker. Se o AMD64 voltar a passar por ele, este
-# dublê (sem registro) faz o pré-voo recusar, e a mensagem aparece na saída.
-check "em AMD64 a atualização não passa pelo pré-voo de plataforma do ARM64" bash -c "! grep -q 'não está completa para' '$OUTFILE'"
+# e com motivo nomeado — por isso a régua aqui não é `imagetools` no log do
+# docker, que o geral também usa. O que é EXCLUSIVO do pré-voo ARM é a sonda de
+# manifesto bruta (`imagetools inspect --raw`, dentro de
+# `manifesto_tem_plataforma`); se o AMD64 voltar a passar por ele, a sonda
+# aparece neste log.
+check "em AMD64 a atualização não passa pelo pré-voo de plataforma do ARM64" bash -c "! grep -q 'imagetools inspect --raw' '$DOCKER_LOG'"
 
 echo "── 4. Atualização de verdade grava a imagem no .env, sem duplicar a chave"
 # Estado de quem sofreu um rollback antes: o agente deixou a imagem apontando
@@ -418,7 +427,13 @@ check "só permissão: uma passada (repetir não cura)" test "$(grep -c -- '-f /
 check "  sem a metade de banco ocupado (não houve disputa)" test -z "$(grep 'Parte não aplicou' "$OUTFILE" || true)"
 check "  e o FIM orienta a conexão do dono" test -n "$(tail -n 8 "$OUTFILE" | grep -F 'SUPABASE_DB_ADMIN_URL' || true)"
 check "  e PARA com 1, sem baixar a imagem nova" test "$RC" -eq 1
-check "  (nenhum pull depois do banco)" test -z "$(grep -E ' pull( |$)' "$DOCKER_LOG" || true)"
+# Desde a #5580 as imagens descem ANTES do banco, com o CRM no ar — então o log
+# TEM pull. O que esta prova guarda é o que vem DEPOIS da aplicação do baseline:
+# com o banco pela metade, nada da versão nova desce nem sobe.
+check "  (nenhum pull depois do banco)" \
+  test -z "$(awk '/-f \/b\.sql/{b=1; next} b && / pull( |$)/' "$DOCKER_LOG" || true)"
+check "  (e as imagens desceram ANTES do banco, com o CRM no ar)" \
+  test -n "$(awk '/-f \/b\.sql/{exit} / pull( |$)/' "$DOCKER_LOG" || true)"
 
 # Erro que repetir não cura DEPOIS de um `drop policy` que o `create` não refez.
 # A parada por banco incompleto vem DEPOIS da conferência das regras: saindo

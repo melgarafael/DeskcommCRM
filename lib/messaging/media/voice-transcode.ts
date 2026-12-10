@@ -142,24 +142,40 @@ export const ENTRADA_ACEITA = [
  * Opus mono de 24k em quadros de 20 ms, começando no instante ZERO: o que o
  * WhatsApp grava e o que o canal oficial aceita.
  *
- * O `aresample=first_pts=0` é o que decide a recusa. O webm do Chrome às vezes
- * começa alguns milissegundos ANTES do zero, e o ffmpeg leva esse início
- * negativo para o ogg (a primeira página com granule menor que o pre-skip).
- * Medido numa instalação em 19/11/2026, em 37 notas de voz de dois dias: as 11
- * recusadas com `131053` começavam todas em tempo negativo (−48 a −360
- * amostras), e as 26 entregues começavam todas em zero ou depois — com quadro
- * de 2,5, 20 ou 60 ms. O quadro de 2,5 ms, culpado na primeira correção, só
- * andava junto. Zerado o início, o arquivo recusado fica igual ao entregue.
+ * O `asetpts=N/SR/TB` vem ANTES do `aresample`, e não é enfeite: ele renumera as
+ * amostras pelo CONTADOR (`N` amostras, `1/SR` cada), ignorando o timestamp que
+ * veio escrito no arquivo. O `first_pts` do `aresample` confia nesse timestamp:
+ * quando o MediaRecorder do Chrome do Android entrega o 1º pacote perto do zero
+ * e os seguintes depois de um salto, o `aresample` preenche o salto inteiro com
+ * SILÊNCIO. Era o defeito #5637 — 2 s falados chegavam com 29,2 s.
  *
- * NÃO troque por `asetpts=PTS-STARTPTS`: foi a primeira tentativa, e ela segue
- * negativa quando o webm de ENTRADA já começa antes do zero (o decodificador
- * descarta o pre-skip antes do filtro ver o quadro). Uma nota assim foi
- * recusada em produção com o `asetpts` no ar (19/11/2026, 13h23). O
- * `aresample=first_pts=0` completa ou corta a borda e dá início 0 em todo caso
- * medido (−13 ms, −0,5 ms, 0 ms e o arquivo recusado).
+ * Medido com o caminho de produção (`transcodificarNotaDeVoz`, 05/12/2026): um
+ * webm de 2 s com salto de +27 s no 2º pacote saía em 29,0 s com 28,1 s de
+ * silêncio na frente pelo filtro antigo, e sai em 2,0 s sem silêncio com o
+ * `asetpts` na frente. O arquivo sem salto sai igual dos dois jeitos.
+ *
+ * O `aresample=first_pts=0` continua sendo o que decide a recusa por `131053`,
+ * e é por isso que ele NÃO sai: o webm do Chrome às vezes começa alguns
+ * milissegundos ANTES do zero, e o ffmpeg leva esse início negativo para o ogg
+ * (a primeira página com granule menor que o pre-skip). Medido numa instalação
+ * em 19/11/2026, em 37 notas de voz de dois dias: as 11 recusadas com `131053`
+ * começavam todas em tempo negativo (−48 a −360 amostras), e as 26 entregues
+ * começavam todas em zero ou depois — com quadro de 2,5, 20 ou 60 ms. O quadro
+ * de 2,5 ms, culpado na primeira correção, só andava junto. Zerado o início, o
+ * arquivo recusado fica igual ao entregue. O `N/SR/TB` já entrega PTS zero na
+ * primeira amostra, então o `aresample` fica no fim como rede de segurança da
+ * borda (corta o que passar do zero, completa o que faltar).
+ *
+ * NÃO troque por `asetpts=PTS-STARTPTS`: ele CONSERVA o intervalo entre os
+ * pacotes, então o salto continua salto e o buraco continua virando silêncio
+ * (medido: 29,0 s no mesmo arquivo). E ele segue negativo quando o webm de
+ * ENTRADA já começa antes do zero (o decodificador descarta o pre-skip antes do
+ * filtro ver o quadro): uma nota assim foi recusada em produção com o `asetpts`
+ * no ar (19/11/2026, 13h23). O `N/SR/TB` resolve os dois porque não olha para o
+ * timestamp de entrada — o contador começa em 0 e anda 1 amostra por vez.
  */
 export const CODEC_NOTA_DE_VOZ = [
-  "-af", "aresample=first_pts=0",
+  "-af", "asetpts=N/SR/TB,aresample=first_pts=0",
   "-c:a", "libopus", "-b:a", "24k", "-ac", "1", "-ar", "48000", "-frame_duration", "20",
 ] as const;
 

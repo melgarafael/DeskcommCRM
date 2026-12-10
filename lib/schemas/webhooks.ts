@@ -24,6 +24,11 @@ import {
   configDaEtapaParada,
   configDoSilencio,
 } from "@/lib/automation/gatilhos-de-tempo";
+import {
+  MENSAGEM_DA_AGENDA_INVALIDA,
+  lerAgendaDoGatilho,
+} from "@/lib/automation/gatilho-de-agenda";
+import { GATILHO_COMENTARIO, configDoComentario } from "@/lib/automation/gatilho-do-comentario";
 
 /**
  * Os gatilhos que o motor reconhece, e a entidade que cada um tem que trazer.
@@ -163,6 +168,14 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // `event.status` — é o que separa "caso resolvido leva o card para Resolvido"
   // de "caso cancelado leva para Cancelado".
   "ai.case_closed": "agent_case",
+
+  // O COMENTÁRIO de um post do Instagram (#4075): "comente QUERO que eu te
+  // mando o link". Diferente de todos os outros, ele nasce FORA do CRM (no
+  // webhook do canal social) e a entidade é o CONTATO que comentou — é ele que
+  // as ações de mensagem/tag/atribuição alcançam. O recorte "só neste post, só
+  // com esta palavra" mora em `trigger_config` e é aplicado por
+  // `lib/automation/recorte-do-gatilho.ts`.
+  "instagram.comment": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
@@ -792,6 +805,8 @@ const acoesFixas = [
       vence_em_dias: z.number().int().min(0).max(365),
       atribuir_a: z.union([
         z.literal("dono_do_lead"),
+        // A32: o dono da carteira do contato (`contacts.carteira_user_id`), o mesmo nome do `assign_owner`.
+        z.literal("dono_da_carteira"),
         z.object({ usuario_id: z.string().uuid() }),
       ]),
       prioridade: z.enum(["low", "medium", "high", "urgent"]),
@@ -835,6 +850,15 @@ const acoesFixas = [
   // O e-mail para uma pessoa da equipe não mora mais nesta ação: ele é o
   // destinatário `membro_da_equipe` do `send_email`, com o teto de envios por
   // organização valendo e a variável `{{resumo}}` disponível no modelo.
+  // #5619 — a ação que tira a conversa da frente quando o negócio foi dado como
+  // perdido. Config vazia DE PROPÓSITO: não há destino, número nem texto a
+  // escolher. O que a regra declara é o GESTO (arquivar), e o alvo é a conversa
+  // do contato do próprio evento. Qualquer campo aqui seria uma segunda decisão
+  // escondida numa ação que a issue pediu explícita.
+  z.object({
+    type: z.literal("archive_conversation"),
+    config: z.object({}),
+  }),
   z.object({
     type: z.literal("notify_team"),
     // `strictObject` SÓ aqui, entre as ações: é o único destino que a regra não
@@ -1017,6 +1041,7 @@ export const createAutomationRuleSchema = z
   })
   .superRefine(exigirConfigDoGatilhoDeData)
   .superRefine(exigirConfigDosGatilhosDeTempo)
+  .superRefine(exigirConfigDoComentario)
   .superRefine(exigirIdDaFonteWebhook)
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
@@ -1105,12 +1130,29 @@ function exigirConfigDosGatilhosDeTempo(
   regra: { trigger_event: string; trigger_config?: Record<string, unknown> },
   ctx: z.RefinementCtx,
 ): void {
+  // #4595 — a janela de relógio da regra ("só na sexta às 18h") tem frase
+  // própria: "escolha N dias de silêncio" não diz o que corrigir quando o
+  // problema é o dia da semana ou a hora. A leitura é a MESMA da varredura, e
+  // agenda ausente (ou `null`) segue valendo — é o modo de antes da feature.
+  const ehGatilhoDeTempo =
+    regra.trigger_event === GATILHO_SILENCIO || regra.trigger_event === GATILHO_ETAPA_PARADA;
+  const agendaInvalida =
+    ehGatilhoDeTempo && lerAgendaDoGatilho(regra.trigger_config?.agenda).estado === "invalida";
+  if (agendaInvalida) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["trigger_config", "agenda"],
+      message: MENSAGEM_DA_AGENDA_INVALIDA,
+    });
+    return;
+  }
   if (regra.trigger_event === GATILHO_SILENCIO) {
     if (configDoSilencio(regra.trigger_config)) return;
     ctx.addIssue({
       code: "custom",
       path: ["trigger_config"],
-      message: "Escolha há quantos dias de silêncio e de quem é o silêncio (equipe, cliente ou qualquer).",
+      message:
+        "Escolha há quantos dias (ou horas, na espera do cliente) de silêncio e de quem é o silêncio (equipe, cliente ou qualquer).",
     });
     return;
   }
@@ -1134,6 +1176,28 @@ function exigirConfigDoGatilhoDeData(
     code: "custom",
     path: ["trigger_config"],
     message: "Escolha o funil, o campo de data e em quantos dias avisar.",
+  });
+}
+
+/**
+ * O gatilho do COMENTÁRIO sem a configuração dele é uma regra que NUNCA dispara
+ * (não há post nem palavra para casar) — ou, pior, uma regra que dispararia em
+ * TODO comentário, se o leitor tratasse ausência como "qualquer". Recusar na
+ * porta é o único desfecho honesto, como nos irmãos de data e de tempo.
+ */
+function exigirConfigDoComentario(
+  // `trigger_event` OPCIONAL: no PATCH parcial o campo pode faltar, e exigir o
+  // tipo obrigatório aqui fazia o `.superRefine` do update não casar com o
+  // schema (TS2345) — o irmão de tempo sobrevive a um cast, este não precisa.
+  regra: { trigger_event?: string; trigger_config?: Record<string, unknown> },
+  ctx: z.RefinementCtx,
+): void {
+  if (regra.trigger_event !== GATILHO_COMENTARIO) return;
+  if (configDoComentario(regra.trigger_config)) return;
+  ctx.addIssue({
+    code: "custom",
+    path: ["trigger_config"],
+    message: "Escolha pelo menos uma palavra-chave (e, se quiser, os posts em que ela vale).",
   });
 }
 
@@ -1167,6 +1231,9 @@ export const updateAutomationRuleSchema = z
   .superRefine(exigirIdDaFonteWebhook)
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
+  // O PATCH que troca o gatilho PARA o do comentário sem a configuração: mesma
+  // recusa da criação (#4075).
+  .superRefine(exigirConfigDoComentario)
   // Só vê o laço quando o PATCH traz gatilho E ações; o PATCH parcial é
   // conferido contra a regra gravada na rota.
   .superRefine(recusarLacoDeLead);

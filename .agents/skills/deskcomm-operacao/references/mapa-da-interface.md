@@ -104,6 +104,8 @@ Hub: "Ver tudo em Análise" → `/app/analise`
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
 | Desempenho | Análise → Desempenho `/app/metrics` | Atrito, funil e desempenho por atendente. | todos |  |
+| Conversas e vendas | Análise → Hub "Ver tudo em Análise" → Conversas e vendas `/app/analise/conversas` | Conversas por origem, funil de compra e negócios ganhos no período. | gerente ou acima |  |
+| Leads por origem | Análise → Hub "Ver tudo em Análise" → Leads por origem `/app/analise/leads` | Contatos novos com origem, campanha e anúncio quando registrados; leva à ficha do contato. | gerente ou acima |  |
 | Meta Ads | Análise → Meta Ads `/app/ads/meta` | Quanto custou cada resultado das campanhas que trazem gente para cá. | gerente ou acima |  |
 | Atividades | Análise → Atividades `/app/activities` | Relatório do que a equipe e os agentes fizeram no período: quanto, quem e de que tipo. | todos |  |
 | Painel de atendimento | Análise → Hub "Ver tudo em Análise" → Painel de atendimento `/app/painel` | Quem espera resposta, quem está em atendimento e quem foi atendido hoje, por número. | todos | Só aparece se o módulo `painel_atendimento` estiver ligado. |
@@ -188,7 +190,7 @@ administra a organização (a empresa). Títulos medidos no próprio arquivo da 
 | `/admin/email` | Servidor de e-mail da instalação (título da aba; não conferi o cabeçalho visível) |
 | `/admin/extensoes` | Extensões da instalação |
 | `/admin/google` | Google Agenda da instalação (título da aba; não conferi o cabeçalho visível) |
-| `/admin/marca` | Marca |
+| `/admin/marca` | Marca — inclui a seção "Atalhos no menu": até 3 links que aparecem no fim do menu lateral de todas as empresas e abrem em nova aba |
 | `/admin/meta` | API Oficial da Meta da instalação (título da aba; não conferi o cabeçalho visível) |
 | `/admin/modulos` | Módulos da instalação |
 | `/admin/sistema` | Recursos opcionais |

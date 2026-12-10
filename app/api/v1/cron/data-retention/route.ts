@@ -76,6 +76,7 @@ import {
   RETENCAO_ESPELHO_AGENDA_DIAS_PISO,
   RETENCAO_FILA_DIAS_PADRAO,
   RETENCAO_FILA_DIAS_PISO,
+  RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
   RETENCAO_MIDIA_DIAS_PISO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PADRAO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PISO,
@@ -225,6 +226,11 @@ export interface ResultadoDaRetencao {
   lotes_tracos: number;
   tracos_tem_resto: boolean;
   retencao_traco_dias: number;
+  /** A identidade do clique Meta redigida após 90 dias (IP, navegador e fbc/fbp de query_raw, #5391). */
+  identidade_do_clique_redigida: number;
+  lotes_identidade_do_clique: number;
+  identidade_do_clique_tem_resto: boolean;
+  retencao_identidade_do_clique_dias: number;
   retencao_fila_dias: number;
   retencao_auditoria_dias: number;
   retencao_espelho_dias: number;
@@ -290,7 +296,8 @@ export interface PodaDb {
       | "fn_expurgar_ritmo_de_envio_vencido"
       | "fn_expurgar_copias_enviadas_vencidas"
       | "fn_expurgar_checkpoints_superados"
-      | "fn_expurgar_traco_do_turno_vencido",
+      | "fn_expurgar_traco_do_turno_vencido"
+      | "fn_expurgar_identidade_do_clique_vencida",
     args: { p_retencao_dias: number; p_limite: number },
   ): Promise<{ data: number | null; error: { message: string } | null }>;
   /**
@@ -360,7 +367,8 @@ async function drenar(
     | "fn_expurgar_ritmo_de_envio_vencido"
     | "fn_expurgar_copias_enviadas_vencidas"
     | "fn_expurgar_checkpoints_superados"
-    | "fn_expurgar_traco_do_turno_vencido",
+    | "fn_expurgar_traco_do_turno_vencido"
+    | "fn_expurgar_identidade_do_clique_vencida",
   dias: number,
 ): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
   let apagadas = 0;
@@ -721,6 +729,21 @@ export async function podarHistorico(
   const ritmoDrenado = await executarDreno(falhas, "fn_expurgar_ritmo_de_envio_vencido", () => drenar(db, "fn_expurgar_ritmo_de_envio_vencido", ritmoDeEnvio.dias), zerado);
   const copiasDrenadas = await executarDreno(falhas, "fn_expurgar_copias_enviadas_vencidas", () => drenar(db, "fn_expurgar_copias_enviadas_vencidas", copiasEnviadas.dias), zerado);
   const checkpointsDrenados = await executarDreno(falhas, "fn_expurgar_checkpoints_superados", () => drenar(db, "fn_expurgar_checkpoints_superados", checkpoints.dias), zerado);
+  // A identidade do clique Meta (#5391, fatia 4b): redige IP, navegador e as
+  // chaves fbc/fbp de query_raw depois de 90 dias, preservando a linha, o token,
+  // as UTMs e o fbclid. Sem variável de ambiente nova — o prazo fixo de 90 dias
+  // e o piso moram no corpo da função no banco.
+  const identidadeDoClique = await executarDreno(
+    falhas,
+    "fn_expurgar_identidade_do_clique_vencida",
+    () =>
+      drenar(
+        db,
+        "fn_expurgar_identidade_do_clique_vencida",
+        RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+      ),
+    zerado,
+  );
 
   // A DÉCIMA SÉTIMA etapa não é poda de banco: é a limpeza do Storage que a
   // #5139 pediu. O arquivo da primeira abordagem sobe para `{org}/prospecting/`
@@ -814,6 +837,10 @@ export async function podarHistorico(
     lotes_checkpoints: checkpointsDrenados.lotes,
     checkpoints_tem_resto: checkpointsDrenados.temResto,
     retencao_checkpoints_dias: checkpoints.dias,
+    identidade_do_clique_redigida: identidadeDoClique.apagadas,
+    lotes_identidade_do_clique: identidadeDoClique.lotes,
+    identidade_do_clique_tem_resto: identidadeDoClique.temResto,
+    retencao_identidade_do_clique_dias: RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
     // #5139 — os órfãos da abordagem removidos do Storage, com a trilha
     // caminho+bytes. Contagem separada do resto: é a única etapa que apaga
     // OBJETO, não linha de banco.
@@ -925,19 +952,23 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // #5139: uma rodada que só removeu arquivo órfão da abordagem apagou OBJETO
     // do Storage — mutação que precisa de trilha como qualquer DELETE. Sem esta
     // linha, a limpeza existiria e seria indistinguível de "nada a fazer".
-    resultado.arquivos_orfaos_da_abordagem_removidos > 0
+    resultado.arquivos_orfaos_da_abordagem_removidos > 0 ||
+    // #5391: redigir IP, navegador e fbc/fbp de cliques vencidos altera dado
+    // pessoal e precisa deixar rastro na trilha de retenção.
+    resultado.identidade_do_clique_redigida > 0
   );
 }
 
 /**
  * A fonte da limpeza de Storage da #5139, montada sobre o admin client.
  *
- * `organizacoes` e `caminhosReferenciados` são as duas leituras de banco; o
- * resto é o Storage. O `list` pagina em lotes de 100 (o default do storage-js),
- * como `apagarDadosOperacionaisDaOrg` faz: sem o laço, uma organização com mais
- * de 100 arquivos de abordagem deixaria órfãos para trás. A paginação usa
- * `offset` porque aqui LISTAMOS tudo antes de remover — a lista não muda debaixo
- * do pé.
+ * `organizacoes` e `estadoDasAbordagens` são as duas leituras de banco — a
+ * segunda leva, na mesma consulta, as referências e a ATIVIDADE das campanhas
+ * (#5331, item 4); o resto é o Storage. O `list` pagina em lotes de 100 (o
+ * default do storage-js), como `apagarDadosOperacionaisDaOrg` faz: sem o laço,
+ * uma organização com mais de 100 arquivos de abordagem deixaria órfãos para
+ * trás. A paginação usa `offset` porque aqui LISTAMOS tudo antes de remover — a
+ * lista não muda debaixo do pé.
  */
 const TAMANHO_DO_LOTE_DE_LISTAGEM = 100;
 /** Teto de páginas por organização (5 000 arquivos). O cron é diário e repete. */
@@ -964,18 +995,23 @@ export function fonteDaProspeccaoDoAdmin(
       return pagina.linhas.map((linha) => linha.id);
     },
 
-    async caminhosReferenciados(organizationId) {
+    async estadoDasAbordagens(organizationId) {
       // AQUI o corte do `max_rows` é perigoso: uma organização com mais de
       // 1.000 campanhas (as arquivadas contam — arquivar não apaga o arquivo)
       // teria as referências das últimas linhas invisíveis, e o arquivo delas
       // seria removido como se fosse órfão. A leitura pagina por `id` e, se o
       // teto de páginas for atingido sem provar o fim, a organização FALHA
       // (nada é removido por ela) em vez de remover com prova incompleta.
-      const pagina = await lerPaginado<{ config: unknown }>(
+      //
+      // `updated_at` e `status` vêm na MESMA leitura (#5331, item 4): a carência
+      // da poda é da ABORDAGEM, e é esta linha que responde "alguma abordagem
+      // desta organização mexeu depois do limite, ou ainda está na fila?" sem
+      // uma segunda varredura da tabela.
+      const pagina = await lerPaginado<{ config: unknown; updated_at: string; status: string }>(
         (inicio, fim, contar) =>
           admin
             .from("prospecting_campaigns")
-            .select("config", { count: contar ? "exact" : undefined })
+            .select("config,updated_at,status", { count: contar ? "exact" : undefined })
             .eq("organization_id", organizationId)
             .order("id")
             .range(inicio, fim),
@@ -989,14 +1025,30 @@ export function fonteDaProspeccaoDoAdmin(
         throw new Error("prospecting_campaigns: leitura truncada — referências incompletas");
       }
       const caminhos: string[] = [];
+      let ultimaAtividade: number | null = null;
+      let emFila = false;
       for (const linha of pagina.linhas) {
         const config = linha.config as
           | { midia_da_abordagem?: { storage_path?: unknown } }
           | null;
         const caminho = config?.midia_da_abordagem?.storage_path;
         if (typeof caminho === "string" && caminho.length > 0) caminhos.push(caminho);
+        // A ATIVIDADE da campanha: `running` é a fila do canal andando (o envio
+        // diário não regrava `updated_at` a cada mensagem), e `updated_at` é a
+        // última gravação do registro (criar, configurar, iniciar, retomar,
+        // pausar, arquivar). Carimbo ilegível não vira "velho": fica de fora do
+        // máximo e a decisão volta para o arquivo, como antes desta fatia.
+        if (linha.status === "running") emFila = true;
+        const instante = Date.parse(linha.updated_at);
+        if (!Number.isNaN(instante) && (ultimaAtividade === null || instante > ultimaAtividade)) {
+          ultimaAtividade = instante;
+        }
       }
-      return caminhos;
+      return {
+        caminhosReferenciados: caminhos,
+        ultimaAtividadeEm: ultimaAtividade === null ? null : new Date(ultimaAtividade),
+        emFila,
+      };
     },
 
     storageDaAbordagem(_organizationId) {
