@@ -235,7 +235,7 @@ describe("#5525 item 2 — a frase literal da issue", () => {
         body: "Vou passar o horário de atendimento para você: de segunda a sexta, das 9h às 18h.",
       }),
     );
-    expect(r.code).not.toBe("handoff_promise_without_handoff");
+    expect(r.status === "vetoed" ? r.code : null).not.toBe("handoff_promise_without_handoff");
   });
 });
 

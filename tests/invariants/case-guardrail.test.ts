@@ -74,12 +74,9 @@ describe("casePromiseGate — a invariante sagrada (spec 15 §10.2, Wave 4)", ()
     expect(verdict.pass).toBe(true);
   });
 
-  it("pass: casesEnabled=false com texto comum sem promessa — o CASO não é exigido (#5525)", () => {
-    // #5525: com casos desligados o gate deixou de ser no-op para a PASSAGEM
-    // explícita ("vou acionar o responsável" sem `request_human_handoff` agora é
-    // vetada) — o corpo aqui é texto comum, sem promessa, e segue passando.
+  it("pass: casesEnabled=false — gate OFF (org não habilitou casos humanos)", () => {
     const verdict = casePromiseGate.evaluate(
-      baseCtx({ casesEnabled: false, body: "vou confirmar o valor pra você" }),
+      baseCtx({ casesEnabled: false, body: "vou acionar o responsável" }),
     );
     expect(verdict.pass).toBe(true);
   });
@@ -93,9 +90,9 @@ describe("casePromiseGate — a invariante sagrada (spec 15 §10.2, Wave 4)", ()
 
   it("retrocompatibilidade: GateContext sem os 3 campos novos não é o cenário real (TS exige-os) — o " +
     "default seguro mora em runBeforeSend (casesEnabled ausente nos args ?? false); aqui provamos que, " +
-    "com o valor default explícito, um texto comum já é no-op", () => {
+    "com o valor default explícito, o gate já é no-op", () => {
     const verdict = casePromiseGate.evaluate(
-      baseCtx({ body: "Claro, segue o orçamento" }), // casesEnabled/hasOpenCase/openedCaseThisTurn = defaults (false)
+      baseCtx({ body: "vou acionar o responsável" }), // casesEnabled/hasOpenCase/openedCaseThisTurn = defaults (false)
     );
     expect(verdict.pass).toBe(true);
   });
