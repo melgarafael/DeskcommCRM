@@ -57,6 +57,12 @@ export interface OpcoesDoDubleDoHandler {
    * guarda do envio não restringe ninguém — o comportamento de antes.
    */
   politicasDeNumero?: LinhaDoDuble[];
+  /**
+   * Linhas de `contacts` que a LEITURA enxerga (`select … .in(coluna, valores)`),
+   * usadas pelo nome do participante mencionado em grupo (#5879). Padrão VAZIO:
+   * ninguém é contato, e a menção fica sem nome — como antes de existir leitura.
+   */
+  contatos?: LinhaDoDuble[];
   responsaveisDeNumero?: LinhaDoDuble[];
   /**
    * As sessões que a guarda do envio lê por lista (`.in("id", ...)`) para saber
@@ -391,6 +397,31 @@ export function criarDubleDoHandler(
             capturas.patches.contacts!.push(patch);
             return cadeiaAguardavel("contacts", capturas);
           },
+          // A leitura de nomes (#5879): `eq` + `in` + `is` + `limit`, filtrando
+          // as linhas de `opcoes.contatos` como o PostgREST filtraria.
+          select: () => {
+            const eqs: Array<[string, unknown]> = [];
+            let dentro: [string, unknown[]] | null = null;
+            const leitura = {
+              eq: (coluna: string, valor: unknown) => {
+                eqs.push([coluna, valor]);
+                return leitura;
+              },
+              in: (coluna: string, valores: unknown[]) => {
+                dentro = [coluna, valores];
+                return leitura;
+              },
+              is: () => leitura,
+              limit: async () => ({
+                data: (opcoes.contatos ?? []).filter(
+                  (linha) =>
+                    eqs.every(([c, v]) => linha[c] === v) && (!dentro || dentro[1].includes(linha[dentro[0]])),
+                ),
+                error: null,
+              }),
+            };
+            return leitura;
+          },
         };
       }
 
@@ -593,15 +624,17 @@ export function criarDubleDoHandler(
               },
               order: () => cadeia,
               limit: () => cadeia,
-              // A leitura em lote devolve as linhas como elas estão, sem casar
-              // filtro: é o acumulado do dublê legado, e é ele que faz o aviso
-              // ao lead enxergar as falas da IA em vez de esquecer cada insert.
+              // A leitura em lote casa os filtros como o PostgREST faria. Era
+              // frouxa ("devolve as linhas como estão") e isso passou a mentir
+              // para a guarda 3 do aviso ao lead (#4804): a leitura da resposta
+              // de uma PESSOA filtra por `sent_via` no banco, e um dublê que
+              // ignora o filtro devolvia a fala da IA como se fosse de gente.
               then: (
                 resolve: (v: { data: LinhaDoDuble[]; error: null }) => unknown,
                 reject?: (e: unknown) => unknown,
               ) =>
                 Promise.resolve({
-                  data: mensagens.map((r) => ({ ...r })),
+                  data: filtrarMensagens(filtros).map((r) => ({ ...r })),
                   error: null,
                 }).then(resolve, reject),
               maybeSingle: async () => {

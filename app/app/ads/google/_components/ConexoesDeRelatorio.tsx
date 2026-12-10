@@ -6,8 +6,8 @@ import type { ContaDeRelatorio } from "@/lib/plataformas-de-anuncio/google/conta
 
 export type RemoverConta = (id: string) => Promise<{ ok: true } | { ok: false; detalhe: string }>;
 
-const campo = "min-h-9 rounded-md border border-border-strong bg-surface px-3 text-sm text-text";
-const botao = "min-h-9 cursor-pointer rounded-md border border-border-strong bg-surface px-3 text-sm font-semibold text-accent hover:bg-accent-soft disabled:opacity-60";
+const campo = "min-h-9 rounded-md border border-border-control bg-surface px-3 text-sm text-text";
+const botao = "min-h-9 cursor-pointer rounded-md border border-border-control bg-surface px-3 text-sm font-semibold text-accent hover:bg-accent-soft disabled:opacity-60";
 const padraoId = "[0-9]{10}|[0-9]{3}-[0-9]{3}-[0-9]{4}";
 const ROTA_DE_CONEXAO = "/api/v1/plataformas-de-anuncio/google/connect";
 

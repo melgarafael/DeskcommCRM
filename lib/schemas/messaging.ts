@@ -6,6 +6,7 @@
  * (quando o payload entra na pipeline pós-verificação HMAC).
  */
 import { z } from "zod";
+import { JID_DE_MENCAO, MAXIMO_DE_MENCOES } from "@/lib/grupos/mencao-no-envio";
 import { COMANDOS_DO_BANCO, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
@@ -123,6 +124,18 @@ const camposDoEnvio = z.object({
    * o vocabulário do canal, que é justamente o que o seam existe para evitar.
    */
   reply_to_message_id: z.string().uuid().optional(),
+  /**
+   * Quem esta mensagem MENCIONA, em conversa de GRUPO (#5879): o JID de cada
+   * participante (`<dígitos>@lid` ou `<dígitos>@c.us`), com o `@<dígitos>`
+   * correspondente já no `body` — ou `@todos` com a lista inteira.
+   *
+   * Opcional e sem default: quem não manda não ganha chave nova no corpo
+   * validado, e o hash da idempotência de quem já integra não muda. Fora de
+   * grupo, ou em mensagem que não é texto, o campo é ignorado — a menção nunca
+   * é motivo de recusa. Quem grava `metadata.mentions` é o servidor, a partir
+   * desta lista: a mesma chave vinda no `metadata` do cliente é descartada.
+   */
+  mentions: z.array(z.string().regex(JID_DE_MENCAO)).max(MAXIMO_DE_MENCOES).optional(),
   /**
    * Quem DECIDIU este envio, quando quem aperta é um token (#1613).
    *
@@ -329,6 +342,10 @@ export const bulkConversationActionSchema = z.discriminatedUnion("action", [
     ids: z.array(z.string().uuid()).min(1),
   }),
   z.object({
+    action: z.literal("mark-unread"),
+    ids: z.array(z.string().uuid()).min(1),
+  }),
+  z.object({
     action: z.literal("pause-ai"),
     ids: z.array(z.string().uuid()).min(1),
   }),
@@ -496,6 +513,16 @@ export const listConversationsQuerySchema = z.object({
    * significar "meu trabalho" para virar "tudo que já toquei".
    */
   exclude_finished: z.boolean().optional(),
+  /**
+   * Esconde SÓ as arquivadas (#5619).
+   *
+   * A aba "Todas" é o fluxo vivo: a conversa arquivada tem aba própria
+   * ("Arquivadas") e some daqui. Não é `exclude_finished`, que também esconde
+   * as fechadas — fechada continua em Todas, porque é histórico de atendimento,
+   * não descarte. Filtro próprio para a tela não precisar listar status no
+   * cliente e para o recorte acontecer no BANCO, junto com a paginação.
+   */
+  exclude_archived: z.boolean().optional(),
   /**
    * Só as conversas encerradas a partir deste instante (`service_closed_at`).
    * A ordem da lista é por última mensagem: sem o recorte no banco, a conversa

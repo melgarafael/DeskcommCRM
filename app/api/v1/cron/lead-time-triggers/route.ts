@@ -35,6 +35,15 @@
  * gera lembrete, pelo MESMO caminho das ações de mensagem
  * (`lib/agenda/protecao-followup.ts`). Opt-in porque há operação que quer o
  * lembrete mesmo com reunião marcada — e a recusa seria invisível.
+ *
+ * ═══ A JANELA DE RELÓGIO DA REGRA (#4595) ═══
+ *
+ * Opcional por regra (`agenda`): "só na sexta às 18h", lida no fuso da
+ * ORGANIZAÇÃO. A espera (N dias) continua sendo medida como sempre — o que a
+ * janela decide é QUANDO a varredura aceita avaliar a regra, e não há segunda
+ * régua de disparo: a chave do `event_log` continua sendo a âncora, então uma
+ * semana sem mensagem gera UM lembrete, mesmo com a janela semanal. Sem
+ * `agenda`, nada muda: a primeira rodada depois do prazo dispara.
  */
 import { randomUUID } from "node:crypto";
 
@@ -43,7 +52,12 @@ import type { NextRequest } from "next/server";
 import { protecaoAgendaSupabase } from "@/lib/agenda/protecao-followup";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { TAMANHO_DO_LOTE, TETO_POR_ORGANIZACAO } from "@/lib/automation/cron-de-data";
+import {
+  TAMANHO_DO_LOTE,
+  TETO_POR_ORGANIZACAO,
+  eHoraDoDisparoDaAgenda,
+  fusoDaOrganizacao,
+} from "@/lib/automation/cron-de-data";
 import {
   GATILHO_ETAPA_PARADA,
   GATILHO_SILENCIO,
@@ -111,7 +125,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const orgsComRegra = [...new Set(todasAsRegras.map((r) => r.organization_id))];
   const { data: organizacoes } = await admin
     .from("organizations")
-    .select("id")
+    .select("id, timezone")
     .in("id", orgsComRegra.slice(0, TAMANHO_DO_LOTE));
 
   let emitidos = 0;
@@ -123,6 +137,10 @@ async function handle(req: NextRequest): Promise<Response> {
 
   for (const organizacao of organizacoes ?? []) {
     const org = organizacao.id as string;
+    // O fuso é o da ORGANIZAÇÃO (#4595): a janela de relógio da regra é lida no
+    // calendário de quem a escreveu, nunca no do contêiner — que em Docker é
+    // UTC e faria "sexta às 18h" disparar às 15h de Brasília.
+    const fuso = fusoDaOrganizacao(organizacao.timezone as string | null);
 
     for (const regra of todasAsRegras) {
       if (regra.organization_id !== org) continue;
@@ -135,6 +153,28 @@ async function handle(req: NextRequest): Promise<Response> {
         // casa com nada e não impede as irmãs de rodar.
         pular("config_invalida");
         continue;
+      }
+
+      // ═══ A JANELA DE RELÓGIO DA REGRA (#4595, saída 2) ═══
+      //
+      // "Só na sexta às 18h" é uma restrição de QUANDO avaliar, e não de quanto
+      // esperar: o prazo (N dias) continua sendo medido como sempre. Sem
+      // `agenda` a pergunta nem é feita — é o modo de antes desta feature, e é o
+      // que toda regra gravada antes dela tem.
+      const agenda = (silencio ?? etapa)?.agenda ?? null;
+      if (agenda) {
+        try {
+          if (!eHoraDoDisparoDaAgenda(agenda, agora, fuso)) {
+            pular("fora_da_agenda");
+            continue;
+          }
+        } catch {
+          // Fuso inexistente na organização: sem saber que horas são lá, a
+          // regra não dispara (falha fechada) e as outras organizações seguem —
+          // o mesmo tratamento de `lead-date-field-due`.
+          pular("fuso_invalido");
+          continue;
+        }
       }
 
       const candidatos: Candidato[] = [];

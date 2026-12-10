@@ -44,7 +44,7 @@ const filtroSchema = z.union([
   z.string().uuid(),
 ]);
 
-/** Códigos, e não frases: a tela traduz (pt-BR/es). */
+/** Códigos, e não frases: a tela traduz (pt-BR/es/en). */
 export type ErroDoFiltroDasTarefas = "sessao" | "somente_leitura" | "validacao" | "falha";
 
 export type RespostaDoFiltroDasTarefas =

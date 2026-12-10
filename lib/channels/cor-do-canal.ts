@@ -44,7 +44,7 @@
  * cara de quem está lendo — e "a cor mudou sozinha" é pior do que "a cor
  * apareceu um instante depois".
  */
-import { PALETA_DE_ETIQUETAS } from "@/lib/tags/cor-da-etiqueta";
+import { normalizarCorDeEtiqueta, PALETA_DE_ETIQUETAS } from "@/lib/tags/cor-da-etiqueta";
 
 /** Os mesmos oito tons medidos das etiquetas. Ver o cabeçalho de `cor-da-etiqueta`. */
 export const CORES_DE_CANAL: readonly string[] = PALETA_DE_ETIQUETAS;
@@ -74,12 +74,49 @@ export function tomBaseDoCanal(id: string): string | null {
  * A ordem de entrada NÃO importa (os ids são ordenados antes): a mesma
  * organização produz o mesmo mapa em qualquer tela. A ordem de desempate é a
  * dos ids, e não a da lista visível — filtrar a Inbox não repinta nada.
+ *
+ * ─── A escolha vence a derivação (item 1 da #5469) ─────────────────────────
+ *
+ * `escolhidas` é o `label_color` gravado na tela de Conexões, por id. Quem tem
+ * cor escolhida sai com ela — o operador pediu aquele tom. Quem não tem
+ * continua derivando do id, exatamente como antes: passar `{}` (ou omitir)
+ * devolve o mapa byte a byte igual ao da #5500, que é o que garante "sem cor
+ * escolhida, tudo continua como hoje".
+ *
+ * ─── A escolha também OCUPA o tom ──────────────────────────────────────────
+ *
+ * Sem reservar o tom escolhido, o desempate por colisão poderia entregar o
+ * MESMO tom a outro número — e dois números com a mesma cor é o defeito que a
+ * paleta mediu para não repetir. Por isso a primeira passada é a das escolhas;
+ * a segunda (a derivação) pula os tons já tomados.
+ *
+ * Dois números com a MESMA cor escolhida a dedo continuam iguais: aí não há
+ * colisão de acaso, há uma decisão do operador — e trocar o tom de um deles
+ * seria desfazer a escolha que ele acabou de fazer.
  */
-export function coresDosCanais(ids: readonly string[]): Record<string, string> {
+export function coresDosCanais(
+  ids: readonly string[],
+  escolhidas: Readonly<Record<string, string | null | undefined>> = {},
+): Record<string, string> {
   const unicos = Array.from(new Set(ids.filter((id) => Boolean(id)))).sort();
   const usados = new Set<number>();
   const mapa: Record<string, string> = {};
+  const semEscolha: string[] = [];
+
+  // 1ª passada: a escolha, normalizada (tom antigo da #2373 vira o novo).
   for (const id of unicos) {
+    const escolhida = normalizarCorDeEtiqueta(escolhidas[id]);
+    if (escolhida === null) {
+      semEscolha.push(id);
+      continue;
+    }
+    mapa[id] = escolhida;
+    const indice = CORES_DE_CANAL.indexOf(escolhida);
+    if (indice >= 0) usados.add(indice);
+  }
+
+  // 2ª passada: a derivação de sempre, agora pulando os tons escolhidos.
+  for (const id of semEscolha) {
     let indice = hashDoCanal(id) % CORES_DE_CANAL.length;
     for (let passo = 0; passo < CORES_DE_CANAL.length; passo++) {
       if (!usados.has(indice)) break;

@@ -51,6 +51,9 @@ vi.mock("@/hooks/leads/useLeadTimeline", () => ({
   }),
 }));
 vi.mock("./ContatoDoNegocio", () => ({ ContatoDoNegocio: () => <div data-peca="contato" /> }));
+vi.mock("@/components/inbox/AnotacoesDoCliente", () => ({
+  AnotacoesDoCliente: () => <div data-peca="anotacoes" />,
+}));
 vi.mock("./LeadFieldsForm", () => ({ LeadFieldsForm: () => <div data-peca="campos" /> }));
 vi.mock("./TarefasDoNegocio", () => ({ TarefasDoNegocio: () => <div data-peca="tarefas" /> }));
 vi.mock("./PropostasDoNegocio", () => ({ PropostasDoNegocio: () => null }));

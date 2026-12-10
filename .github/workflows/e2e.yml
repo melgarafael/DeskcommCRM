@@ -1645,6 +1645,7 @@ jobs:
       # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
       # Graph.
       SPECS_PARTE_8: >-
+        paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
         sidebar-scroll-lock.spec.ts
         meta-lead-submitted-causal.spec.ts
@@ -1856,7 +1857,7 @@ jobs:
           # isso em 01/09/2026 (o digest do `latest` virou 2026.8.2 enquanto o
           # pin seguia em 2026.7.2). Medido no run 35095923107: com `:latest` o
           # contêiner NÃO sobe. Bumpar é junto com o compose.
-          WAHA_IMAGE: devlikeapro/waha:latest-2026.10.1
+          WAHA_IMAGE: devlikeapro/waha:latest-2026.11.1
           REDIS_IMAGE: redis:7-alpine
           # O MESMO digest do compose: `:latest` é tag móvel. Medido em
           # 2026-09-16 com `docker buildx imagetools inspect`: o `:latest` de

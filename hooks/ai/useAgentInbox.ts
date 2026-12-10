@@ -16,6 +16,8 @@ export interface AgentInboxItem {
   status: "open" | "ack" | "resolved";
   created_at: string;
   destination: DestinoDoAviso;
+  /** Negócio do aviso (tarefa e conversa incluídas), resolvido pela rota — #5351. */
+  negocio_id?: string | null;
   /** Só nos avisos da cobrança, e só para quem administra: o link que paga em um clique. */
   link_de_pagamento?: string | null;
 }

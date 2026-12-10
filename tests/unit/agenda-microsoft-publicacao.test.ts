@@ -80,6 +80,8 @@ let escopos: string[];
 let escritas: Array<{ tabela: string; operacao: string; valores?: Record<string, unknown> }>;
 const rpc = vi.fn(async () => ({ data: { applied: true }, error: null }));
 
+let failNextLinkWrite = false;
+let linkFilters: Record<string, unknown> = {};
 function db() {
   return {
     rpc,
@@ -103,7 +105,12 @@ function db() {
         return { data: null, error: null };
       };
       const elo: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "or"]) elo[m] = () => elo;
+      const equalities: Record<string, unknown> = {};
+      for (const m of ["select", "neq", "or"]) elo[m] = () => elo;
+      for (const m of ["eq", "is"]) elo[m] = (column: string, value: unknown) => {
+        equalities[column] = value;
+        return elo;
+      };
       for (const m of ["update", "upsert", "delete"])
         elo[m] = (valores?: Record<string, unknown>) => {
           operacao = m;
@@ -112,7 +119,16 @@ function db() {
         };
       elo.single = async () => fim();
       elo.maybeSingle = async () => fim();
-      elo.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(ok);
+      elo.then = (ok: (r: unknown) => unknown) => {
+        if (tabela === "calendar_appointments" && operacao === "update") {
+          linkFilters = equalities;
+          if (failNextLinkWrite) {
+            failNextLinkWrite = false;
+            return Promise.resolve({ data: null, error: { code: "57014", message: "query canceled" } }).then(ok);
+          }
+        }
+        return Promise.resolve({ data: null, error: null }).then(ok);
+      };
       return elo;
     },
   } as never;
@@ -135,6 +151,8 @@ beforeEach(() => {
   vinculo = { ...vinculoVazio };
   escopos = ["Calendars.ReadWrite"];
   escritas = [];
+  failNextLinkWrite = false;
+  linkFilters = {};
   rpc.mockClear();
   emitir.mockClear();
 });
@@ -328,6 +346,50 @@ describe("link do Teams", () => {
     expect(noCompromisso()).toEqual([
       expect.objectContaining({ meeting_state: "ready", meeting_url: LINK, meeting_last_error: null }),
     ]);
+  });
+
+  it("does not lose the Teams link after one database write fails", async () => {
+    const remote = { ...eventoComLink(LINK), transactionId: "tx" };
+    const buscar = vi.fn(async (url: string, init: RequestInit) => {
+      if (init.method === "POST") return http(201, remote);
+      if (url.includes("calendarView")) return http(200, { value: [remote] });
+      return http(200, remote);
+    });
+    failNextLinkWrite = true;
+    await expect(rodarComo(comTeams, buscar)).resolves.toBe("falha");
+    expect(ultimoVinculo().next_attempt_at).toBe("2026-11-30T09:15:00.000Z");
+    for (const write of escritas) {
+      if (write.tabela === "calendar_appointment_outlook" && write.operacao === "update") {
+        Object.assign(vinculo, write.valores);
+      }
+    }
+    escritas = [];
+    await rodarComo(comTeams, buscar);
+    expect(noCompromisso()).toEqual([expect.objectContaining({ meeting_state: "ready", meeting_url: LINK })]);
+    expect(ultimoVinculo()).toMatchObject({ state: "synced" });
+    expect(buscar.mock.calls.map(([, init]) => init.method)).toEqual(["POST", "GET", "GET"]);
+  });
+
+  it("recovers an already synced Teams link from the regular event read", async () => {
+    vinculo = { ...sincronizado };
+    const buscar = vi.fn(async (_url: string, _init: RequestInit) => http(200, eventoComLink(LINK)));
+
+    await rodarComo(comTeams, buscar);
+
+    expect(buscar.mock.calls.map(([, init]) => init.method)).toEqual(["GET"]);
+    expect(noCompromisso()).toEqual([expect.objectContaining({ meeting_state: "ready", meeting_url: LINK })]);
+    expect(linkFilters).toMatchObject({
+      owner_user_id: item.user_id, location_kind: "microsoft_teams", meeting_url: null,
+    });
+  });
+
+  it("keeps an existing local link on a regular read", async () => {
+    vinculo = { ...sincronizado };
+    const buscar = vi.fn(async () => http(200, eventoComLink(LINK)));
+
+    await rodarComo({ ...comTeams, meeting_url: "https://teams.live.com/meet/existing" }, buscar);
+
+    expect(noCompromisso()).toEqual([]);
   });
 
   it("o link não vira o local do evento (senão ele seria reescrito a cada volta)", async () => {

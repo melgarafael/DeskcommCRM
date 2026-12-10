@@ -16,6 +16,10 @@ import {
 } from "@/lib/channels/social/catalog";
 import { listSocialAccounts, socialRequest, SocialError } from "@/lib/channels/social/client";
 import {
+  estadoDosWebhooksSociais,
+  type EstadoDoWebhook,
+} from "@/lib/channels/social/estado-do-webhook";
+import {
   readSocialIntegration,
   configureSocialIntegration,
   desvincularPerfilSocial,
@@ -64,6 +68,39 @@ function publicBase(): string {
     throw new SocialError("Configure o endereço público da instalação.", 422);
   return url.origin;
 }
+/**
+ * O endereço público para COMPARAR o webhook, sem derrubar o GET quando ele
+ * ainda não está configurado (dev, e2e, instalação sem `DOMAIN`).
+ *
+ * `publicBase()` é a régua da ação (recusa 422); o aviso de desalinhamento não
+ * pode ser a razão de a lista não abrir — sem endereço não há o que comparar.
+ */
+function basePublicaParaAviso(): string | null {
+  try {
+    return publicBase();
+  } catch {
+    return null;
+  }
+}
+/**
+ * Anexa o estado do webhook e o status EFETIVO ao canal.
+ *
+ * `status` continua sendo a coluna do banco — é ela que as ações da tela leem e
+ * que decide o envio. `status_efetivo` é o que o cartão mostra: quando a
+ * assinatura está no domínio antigo (ou ausente), ele deixa de dizer `WORKING`.
+ */
+function comAvisoDoWebhook<T extends { status: string }>(
+  canal: T | null,
+  estado?: EstadoDoWebhook,
+) {
+  if (!canal) return null;
+  return {
+    ...canal,
+    status_efetivo:
+      !estado || estado.status === "alinhado" ? canal.status : estado.status.toUpperCase(),
+    webhook: estado ?? null,
+  };
+}
 function failure(error: unknown, requestId: string) {
   return fail(
     "social_unavailable",
@@ -82,6 +119,10 @@ export async function GET() {
     const db = createAdminClient();
     const config = await readSocialIntegration(db, auth.org.orgId);
     const channels = await socialChannels(db, auth.org.orgId);
+    const base = basePublicaParaAviso();
+    const estadosDoWebhook = base
+      ? await estadoDosWebhooksSociais(db, auth.org.orgId, base)
+      : new Map<string, EstadoDoWebhook>();
     const accounts = config ? await listSocialAccounts(config.key, config.profileId) : [];
     const contaNoPerfil = new Set(accounts.map((a) => a._id));
     // Sem integração não há perfil para comparar: tudo órfão seria ruído, e a
@@ -104,7 +145,10 @@ export async function GET() {
             display_name: a.displayName,
             active: a.isActive,
             inbox_supported: inboxSupported(a.platform),
-            channel: channels.find((c) => c.accountId === a._id) ?? null,
+            channel: (() => {
+              const canal = channels.find((c) => c.accountId === a._id) ?? null;
+              return comAvisoDoWebhook(canal, canal ? estadosDoWebhook.get(canal.id) : undefined);
+            })(),
           })),
         // Canal ativo cuja conta saiu do perfil (removida e recriada no
         // provedor, ou perfil trocado por fora): a faixa do topo o lê e o

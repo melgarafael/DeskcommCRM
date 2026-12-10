@@ -39,6 +39,7 @@ import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { configAssinatura } from "@/lib/messaging/assinatura";
+import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
 /** Quem decide: o servidor inteiro, a empresa, cada agente, ou o arquivo do servidor. */
 export type NivelDoRecurso = "instalacao" | "organizacao" | "agente" | "servidor";
@@ -600,8 +601,13 @@ const DA_EMPRESA: RecursoOpcional[] = [
     padrao: "ligado",
     quemDecide: "manager",
     href: "/app/settings/tenant/agenda",
-    // Mesma régua do banco (`fn_colegas_podem_mexer_na_agenda`): só o `false` explícito desliga.
-    ler: peloSettings((s) => s.colegas_podem_mexer_na_agenda !== false),
+    // Mesma régua do banco (`fn_regra_dos_colegas_na_agenda`): só o `false` explícito desliga, e o
+    // modo por setor (#5304) vale para uns e não para outros — é "varia", nunca "ligado".
+    ler: (f) => {
+      if (f.settings === null) return "nao_lido";
+      const { modo } = regraDaOrganizacao(f.settings);
+      return modo === "setores" ? "varia" : modo === "todos" ? "ligado" : "desligado";
+    },
   },
   {
     id: "conta_de_email_da_empresa",
