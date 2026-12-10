@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +20,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { PainelDoCanvas } from "@/components/visual/PainelDoCanvas";
 import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
+import { MaisAcoesDoCanvas, useDesktopDoCanvas } from "@/components/visual/MaisAcoesDoCanvas";
 import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
 import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
 import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
@@ -121,12 +122,6 @@ interface Props {
   regra: AutomationRuleRow | null;
 }
 
-function observarDesktop(atualizar: () => void) {
-  const media = window.matchMedia("(min-width: 1024px)");
-  media.addEventListener("change", atualizar);
-  return () => media.removeEventListener("change", atualizar);
-}
-
 export function CanvasDaAutomacao({ regra }: Props) {
   const t = useT();
   const router = useRouter();
@@ -150,7 +145,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const [problemasGerais, setProblemasGerais] = useState<ProblemaDoDesenho[]>([]);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [paletaAberta, setPaletaAberta] = useState(false);
-  const desktop = useSyncExternalStore(observarDesktop, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
+  const desktop = useDesktopDoCanvas();
   const [abrirResumo, setResumoAberto] = useState<boolean | null>(null);
   const resumoAberto = abrirResumo ?? desktop;
   const [estiloConexao, alternarEstiloConexoes] = useEstiloConexao();
@@ -443,60 +438,68 @@ export function CanvasDaAutomacao({ regra }: Props) {
       }}
     >
       <div className={`pointer-events-none z-30 flex flex-col items-start gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between ${barraCanvasPosicao}`}>
-        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible">
-          <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Digite o nome da automação")}
-            descricao={t("Nome da automação")} voltarPara={VOLTAR} />
-          <Badge variant={regra && ativo ? "success" : "neutral"}>
-            {!regra ? t("Ainda não criada") : ativo ? t("Ativa") : t("Pausada")}
-          </Badge>
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1">
+          <div className="flex max-w-full items-center gap-2 lg:contents">
+            <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Digite o nome da automação")}
+              descricao={t("Nome da automação")} voltarPara={VOLTAR} />
+            <Badge className="shrink-0" variant={regra && ativo ? "success" : "neutral"}>
+              {!regra ? t("Ainda não criada") : ativo ? t("Ativa") : t("Pausada")}
+            </Badge>
+          </div>
           {sujo ? (
             <Badge variant="warning" data-testid="designer-alteracoes">
               {t("Alterações não salvas")}
             </Badge>
           ) : null}
         </div>
-        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible">
-          <Controls position="top-right" orientation="horizontal" showInteractive
-            className="!static !m-0 !shadow-xs" aria-label={t("Controles do canvas")} />
-          <BotaoEstiloConexao estilo={estiloConexao} onClick={alternarEstiloConexoes} />
-          <Button type="button" variant="outline" size="sm" onClick={() => {
-            setNoSelecionado(null);
-            setLigacaoSelecionada(null);
-            setResumoAberto(!resumoAberto || Boolean(painel));
-          }} aria-expanded={resumoAberto && !painel}>
-            {t("Resumo")}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => reorganizar(desenho)}>
-            <TreeStructure size={14} aria-hidden className="mr-1" />
-            {t("Organizar")}
-          </Button>
-          {podeExcluir ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-destructive"
-              onClick={() => setConfirmarExclusao(true)}
-              data-testid="designer-excluir"
-            >
-              <Trash size={14} aria-hidden className="mr-1" />
-              {selecionado ? t("Excluir caixa") : t("Excluir ligação")}
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1">
+          <div className="flex items-center gap-2 lg:contents">
+            <Controls position="top-right" orientation="horizontal" showInteractive
+              className="!static !m-0 !shadow-xs pointer-coarse:[&_button]:size-11!" aria-label={t("Controles do canvas")} />
+            <BotaoEstiloConexao estilo={estiloConexao} onClick={alternarEstiloConexoes} />
+          </div>
+          <div className="flex max-w-full flex-wrap items-center gap-2 lg:contents">
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              setNoSelecionado(null);
+              setLigacaoSelecionada(null);
+              setResumoAberto(!resumoAberto || Boolean(painel));
+            }} aria-expanded={resumoAberto && !painel}>
+              {t("Resumo")}
             </Button>
-          ) : null}
-          <Button type="button" size="sm" onClick={() => void salvar()} disabled={salvando} data-testid="designer-salvar">
-            {salvando ? t("Salvando…") : regra ? t("Salvar alterações") : t("Criar automação")}
-          </Button>
-          {regra ? (
-            <label className="flex items-center gap-2 text-sm text-text">
-              <Switch
-                checked={ativo}
-                disabled={atualizar.isPending}
-                onCheckedChange={alternarAtivo}
-                aria-label={ativo ? t("Pausar automação") : t("Ligar automação")}
-              />
-              {ativo ? t("Ligada") : t("Pausada")}
-            </label>
-          ) : null}
+            <Button type="button" size="sm" onClick={() => void salvar()} disabled={salvando} data-testid="designer-salvar">
+              {salvando ? t("Salvando…") : regra ? t("Salvar alterações") : t("Criar automação")}
+            </Button>
+          </div>
+          <MaisAcoesDoCanvas desktop={desktop}>
+            <Button type="button" variant="outline" size="sm" onClick={() => reorganizar(desenho)}>
+              <TreeStructure size={14} aria-hidden className="mr-1" />
+              {t("Organizar")}
+            </Button>
+            {podeExcluir ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                onClick={() => setConfirmarExclusao(true)}
+                data-testid="designer-excluir"
+              >
+                <Trash size={14} aria-hidden className="mr-1" />
+                {selecionado ? t("Excluir caixa") : t("Excluir ligação")}
+              </Button>
+            ) : null}
+            {regra ? (
+              <label className="flex items-center gap-2 text-sm text-text">
+                <Switch
+                  checked={ativo}
+                  disabled={atualizar.isPending}
+                  onCheckedChange={alternarAtivo}
+                  aria-label={ativo ? t("Pausar automação") : t("Ligar automação")}
+                />
+                {ativo ? t("Ligada") : t("Pausada")}
+              </label>
+            ) : null}
+          </MaisAcoesDoCanvas>
         </div>
       </div>
 
