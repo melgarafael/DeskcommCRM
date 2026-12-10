@@ -1304,25 +1304,30 @@ describe("quem pode chamar: o TEXTO que o self-host aplica também fecha as duas
   });
 });
 
-describe("contagem honesta: duas rodadas sobre as mesmas linhas contam cada linha UMA vez", () => {
+describe("duas sessões: depois de esperar o lock, o expurgo só redige e conta o que ainda se qualifica", () => {
   /**
-   * O número que o expurgo devolve é o que o cron registra e o que o SLA da LGPD cita. Duas
-   * rodadas que escolhem o mesmo lote (o cron sobreposto a uma chamada manual, ou a si
-   * mesmo) não podem somar mais linhas do que existem: a segunda ESPERA o lock da primeira
-   * e, ao acordar, reavalia a linha. Se o UPDATE só conferir o id, a linha já limpa passa e
-   * é recontada.
+   * O lote é escolhido antes do lock. Quem muda a linha nesse meio tempo faz o UPDATE do
+   * expurgo ESPERAR e reavaliá-la, e o que ele não repetir no próprio WHERE continua valendo
+   * pelo que a linha era. São dois estragos, um caso para cada:
    *
-   * Duas sessões de verdade, e a SOBREPOSIÇÃO é provada, não suposta pelo relógio: a sessão A
-   * trava as seis linhas e só é solta depois de o banco mostrar a B esperando por ela.
-   * Cada sessão é um psql próprio (`docker exec`), com `application_name` para o
-   * `pg_stat_activity` achar quem é quem.
+   *   - CONTAGEM (identidade): duas rodadas sobre o mesmo lote, como o cron sobreposto a uma
+   *     chamada manual, somariam mais linhas do que existem. É o número que o cron registra e
+   *     que o SLA da LGPD cita.
+   *   - PERDA (motivo): a reserva de um contato anonimizado, promovida a um contato ativo,
+   *     teria o clique recente DESTE apagado, sem volta.
    *
-   * Aceita os dois desenhos honestos: B esperar e acordar com 0 (revalidar o predicado no
-   * UPDATE), ou B pular as linhas travadas e terminar com 0 sem esperar.
+   * Duas sessões de verdade, e a SOBREPOSIÇÃO é provada, não suposta pelo relógio: a sessão que
+   * trava só é solta depois de o banco mostrar a outra esperando por ela. Cada sessão é um
+   * psql próprio (`docker exec`), com `application_name` para o `pg_stat_activity` achar quem
+   * é quem.
    *
-   * Os cliques ficam COMMITADOS (duas sessões não enxergam a transação uma da outra) e são
-   * apagados no `finally`: o expurgo age na tabela inteira, e o que sobrasse mudaria a
-   * contagem de qualquer teste depois deste, por isso este bloco é o último do arquivo.
+   * Na contagem valem os dois desenhos honestos: B esperar e acordar com 0, ou pular as linhas
+   * travadas e terminar com 0. Na promoção a espera é exigida: sem ela a reavaliação depois do
+   * lock não roda, e o verde não diria nada.
+   *
+   * Cliques e contatos ficam COMMITADOS (duas sessões não enxergam a transação uma da outra) e
+   * são apagados no `finally`: o expurgo age na tabela inteira, e o que sobrasse mudaria a
+   * contagem de qualquer teste depois, por isso este bloco é o último do arquivo.
    */
   const CONTAINER = process.env.TEST_DB_CONTAINER as string;
   const SEIS = [1, 2, 3, 4, 5, 6];
@@ -1417,10 +1422,21 @@ describe("contagem honesta: duas rodadas sobre as mesmas linhas contam cada linh
 
   const dormir = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  /** B está esperando por um lock que A segura? */
-  const BLOQUEADA = `select count(*) from pg_stat_activity b
+  /**
+   * Dá até 30 s para `sessao` (de nome `espera`) parar num lock que a sessão `trava` segura.
+   * `false` se ela terminou sem esperar, ou se o prazo acabou.
+   */
+  async function esperouNoLock(sessao: Sessao, espera: string, trava: string): Promise<boolean> {
+    const bloqueada = `select count(*) from pg_stat_activity b
       join pg_stat_activity a on a.pid = any (pg_blocking_pids(b.pid))
-     where b.application_name = 'expurgo_b' and a.application_name = 'expurgo_a';`;
+     where b.application_name = '${espera}' and a.application_name = '${trava}';`;
+    const inicio = Date.now();
+    while (!sessao.terminou() && Date.now() - inicio < 30_000) {
+      if (sql(bloqueada) === "1") return true;
+      await dormir(100);
+    }
+    return false;
+  }
 
   it("A trava as seis linhas, B espera, A redige as seis e confirma: A conta 6, B conta 0, a soma é o que existe", async () => {
     sql(SEIS.map((n) => inserir({ n, idade: "91 days", contato: null })).join("\n"));
@@ -1444,15 +1460,7 @@ describe("contagem honesta: duas rodadas sobre as mesmas linhas contam cada linh
       const saidaB = b.encerrar();
 
       // só solta A depois de ver B esperando por ela, ou B já terminada (o desenho que pula as travadas)
-      const inicio = Date.now();
-      let esperou = false;
-      while (!b.terminou() && Date.now() - inicio < 30_000) {
-        if (sql(BLOQUEADA) === "1") {
-          esperou = true;
-          break;
-        }
-        await dormir(100);
-      }
+      const esperou = await esperouNoLock(b, "expurgo_b", "expurgo_a");
       expect(
         esperou || b.terminou(),
         "B nem esperou por A nem terminou em 30 s: a sobreposição não foi provada, e o resultado abaixo seria vazio",
@@ -1481,6 +1489,60 @@ describe("contagem honesta: duas rodadas sobre as mesmas linhas contam cada linh
       // com commit já dado, é só fechar uma entrada que já fechou
       await Promise.allSettled(sessoes.map((s) => s.encerrar()));
       sql(`delete from public.meta_ads_click_refs where id in (${IDS});`);
+    }
+  }, 60_000);
+
+  it("a reserva do anonimizado vira clique de contato ativo durante a espera: 0 redigidas, e o IP e o navegador ficam", async () => {
+    const sessoes: Sessao[] = [];
+    try {
+      sql(`${titular}
+        insert into public.contacts(id, organization_id, display_name)
+          values ('${VIZINHO}', '${GOV_ORG}', 'Vizinho sintetico');
+        ${ANONIMIZAR_CONTATO};
+        ${inserir({ n: 1, idade: "1 day", casado: false })}`);
+      // controle positivo: antes da promoção, a reserva está no lote do expurgo
+      const controle = sql(`begin; select 'controle=' || ${EXPURGAR}(); rollback;`);
+      expect(valor(controle, "controle")).toBe("1");
+
+      // a promoção é o UPDATE do `casarClickRef` (troca o dono e casa de uma vez), e segura o lock
+      const promocao = abrirSessao("promocao_da_reserva");
+      sessoes.push(promocao);
+      promocao.escrever(`begin;
+        set local role service_role;
+        with p as (
+          update public.meta_ads_click_refs set contact_id = '${VIZINHO}', matched_at = now()
+           where organization_id = '${GOV_ORG}' and token = 'tok-1' and matched_at is null
+          returning 1)
+        select 'promovidas=' || count(*) from p;
+        \\echo PROMOVIDA\n`);
+      await promocao.aguardar("PROMOVIDA");
+
+      // o expurgo escolhe o lote pela linha antiga (reservada para o anonimizado) e para no lock
+      const expurgo = abrirSessao("expurgo_da_promocao");
+      sessoes.push(expurgo);
+      expurgo.escrever(`begin;
+        set local role service_role;
+        select 'redigidas=' || ${EXPURGAR}();
+        commit;\n`);
+      const saidaDoExpurgo = expurgo.encerrar();
+      expect(
+        await esperouNoLock(expurgo, "expurgo_da_promocao", "promocao_da_reserva"),
+        "o expurgo não esperou a promoção: a reavaliação depois do lock não foi exercida",
+      ).toBe(true);
+
+      promocao.escrever("commit;\n");
+      expect(valor(await promocao.encerrar(), "promovidas"), "a promoção não pegou a reserva").toBe(
+        "1",
+      );
+      expect(
+        valor(await saidaDoExpurgo, "redigidas"),
+        "o expurgo redigiu o clique que passou a ser de um contato ativo: o UPDATE não revalida o motivo",
+      ).toBe("0");
+      expect(valor(sql(retrato("depois", 1)), "depois")).toBe(intacto(1, { contato: VIZINHO }));
+    } finally {
+      await Promise.allSettled(sessoes.map((s) => s.encerrar()));
+      sql(`delete from public.meta_ads_click_refs where id = '${CLIQUE(1)}';
+        delete from public.contacts where id in ('${CONTATO}', '${VIZINHO}');`);
     }
   }, 60_000);
 });

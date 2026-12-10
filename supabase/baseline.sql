@@ -88868,8 +88868,9 @@ create index if not exists meta_ads_click_refs_contact_idx
 
 -- [3/5] o prazo e o contato anonimizado: o expurgo
 -- Redige o clique que passou do prazo OU que pertence a contato já anonimizado, de qualquer
--- idade. O UPDATE repete o predicado de identidade: duas rodadas concorrentes não contam a
--- mesma linha duas vezes.
+-- idade. O UPDATE repete as duas condições, porque a linha pode mudar enquanto ele espera o
+-- lock: a de identidade (rodadas concorrentes não contam a mesma linha duas vezes) e a do
+-- motivo (a reserva promovida a um contato ativo não perde um clique recente).
 create or replace function public.fn_expurgar_identidade_do_clique_vencida(
   p_retencao_dias int default null,
   p_limite int default null
@@ -88906,7 +88907,13 @@ begin
    where r.id = v.id
      and (r.client_ip_address is not null
           or r.client_user_agent is not null
-          or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']));
+          or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']))
+     and (r.created_at < now() - make_interval(days => v_dias)
+          or exists (select 1
+                       from public.contacts c
+                      where c.id = r.contact_id
+                        and c.organization_id = r.organization_id
+                        and c.is_anonymized is true));
   get diagnostics v_redigidas = row_count;
   return v_redigidas;
 end;
