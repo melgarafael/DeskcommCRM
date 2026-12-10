@@ -203,8 +203,36 @@ describe("#5181 — o ganho pelo menu do card pergunta o motivo", () => {
     const user = userEvent.setup();
     montar({ won_reasons: ["Renovação"], won_reason_required: true });
     post.mockRejectedValueOnce(
-      new ApiError(422, "won_reason_invalid", undefined, "req-1", "motivo fora do vocabulário"),
+      new ApiError(
+        422,
+        "won_reason_invalid",
+        undefined,
+        "req-1",
+        "Este motivo de ganho não está na lista do funil. Use um destes: Renovação.",
+      ),
     );
+
+    await abrirOGanho(user);
+    await screen.findByText("Escolha o motivo do ganho deste funil.");
+    await user.click(screen.getByRole("radio", { name: "Renovação" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ganho" }));
+
+    const alerta = await screen.findByRole("alert");
+    // O texto é o DO SERVIDOR, com a lista que ele aceita agora — não uma
+    // segunda frase que esconderia a lista (#5181, item 3).
+    expect(alerta.textContent).toBe(
+      "Este motivo de ganho não está na lista do funil. Use um destes: Renovação.",
+    );
+    // A caixa NÃO some na recusa: é dentro dela que está a lista para reler.
+    expect(screen.getByText("Escolha o motivo do ganho deste funil.")).toBeTruthy();
+    expect(toastDeErro).not.toHaveBeenCalled();
+  });
+
+  it("sem message útil na recusa, a caixa mostra a frase localizada — nunca o código do erro", async () => {
+    const user = userEvent.setup();
+    montar({ won_reasons: ["Renovação"], won_reason_required: true });
+    // ApiError sem message usa o PRÓPRIO código como message; a caixa não pode mostrá-lo.
+    post.mockRejectedValueOnce(new ApiError(422, "won_reason_invalid", undefined, "req-1"));
 
     await abrirOGanho(user);
     await screen.findByText("Escolha o motivo do ganho deste funil.");
@@ -215,9 +243,7 @@ describe("#5181 — o ganho pelo menu do card pergunta o motivo", () => {
     expect(alerta.textContent).toBe(
       "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.",
     );
-    // A caixa NÃO some na recusa: é dentro dela que está a lista para reler.
-    expect(screen.getByText("Escolha o motivo do ganho deste funil.")).toBeTruthy();
-    expect(toastDeErro).not.toHaveBeenCalled();
+    expect(alerta.textContent).not.toContain("won_reason_invalid");
   });
 
   it("#5340 — depois da recusa, a escolha que saiu da lista não fica marcada e o botão volta a ficar desabilitado", async () => {

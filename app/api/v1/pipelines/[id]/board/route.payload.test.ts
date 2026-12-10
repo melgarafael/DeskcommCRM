@@ -24,6 +24,9 @@ import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// O portão do módulo Empresas e pessoas pergunta à INSTALAÇÃO (cliente admin): aqui ele fica desligado, e o
+// teste de custo prova que o quadro sem B2B não lê empresa nenhuma.
+vi.mock("@/lib/kanban/empresa-no-card-ligada", () => ({ empresaNoCardLigada: vi.fn(async () => false) }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({
     id: "11111111-1111-4111-8111-111111111111",
@@ -231,10 +234,10 @@ describe("GET /board — o payload do card (fatia 1 do #3945)", () => {
     // E cada coluna é lida UMA vez, mesmo com 12 contatos distintos: as leituras
     // por contato vão em lote (`buscaEmLotes`), não em laço.
     const porTabela = (t: string) => consultasGrande.filter((x) => x === t).length;
-    // Duas leituras de `crm_leads`, e nenhuma é por card: o quadro em si e os
-    // candidatos da próxima ação (que precisam ver os negócios abertos do
-    // contato para saber se a proposta é ambígua).
-    expect(porTabela("crm_leads")).toBe(2);
+    // Uma leitura de `crm_leads`: o quadro em si. Os candidatos da próxima ação
+    // só são pedidos para contato COM proposta (#4321), e aqui não há nenhuma —
+    // o caso com proposta está em `route-proxima-acao.test.ts`.
+    expect(porTabela("crm_leads")).toBe(1);
     expect(porTabela("conversations")).toBe(1);
     // Duas leituras de `contacts`, e as duas são UMA por quadro: a dos contatos
     // pessoais (que o card não lista) e a dos marcadores/telefone do card.

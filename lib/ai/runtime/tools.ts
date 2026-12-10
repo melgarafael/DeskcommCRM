@@ -38,6 +38,7 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
 import { recusaDeCapacidadeParaOModelo } from "@/lib/mcp/recusa-para-o-modelo";
 import { tamanhoDoResultado } from "@/lib/mcp/resultado-bytes";
+import { abreAvisoDeBuscaVazia, buscaVaziaAVisar } from "@/lib/ai/agents/aviso-de-busca-vazia";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { completarDestinoDoNegocio } from "@/lib/external-db/receitas/destino-pela-referencia";
@@ -724,6 +725,26 @@ function wrapMcpTool(
             ? {}
             : { motivo: motivoDoNegocioAMao }),
         });
+        // O TERCEIRO caminho do #484: o vazio declarado também AVISA na Central.
+        //
+        // O audit (caminhos 1 e 2) guarda a falha e o termo, e nem quem opera o
+        // agente nem o dono da loja leem audit log — o painel só é aberto por
+        // quem já desconfia. Sem este aviso, "procurou e não achou" continuava
+        // indistinguível de "não houve uso" fora do painel. Quem decide é
+        // `buscaVaziaAVisar`: só o vazio DECLARADO (motivo) e COM termo, para
+        // não transformar resposta vazia legítima em alarme. A gravação é
+        // acessória e NUNCA lança — o turno do cliente segue.
+        const vazioAVisar = buscaVaziaAVisar({ motivoDoVazio, termo: termoBuscado });
+        if (vazioAVisar !== null) {
+          void abreAvisoDeBuscaVazia(input.supabase, {
+            organizationId: input.ctx.organizationId,
+            requestId: input.ctx.requestId,
+            toolName: def.name,
+            capacidade: catalogEntry(def.name)?.rotulo ?? null,
+            termo: vazioAVisar.termo,
+          });
+        }
+
         // O MESMO critério do audit: vazio declarado não é efeito (#484).
         anotarEfeito(motivoDoVazio === null ? "produziu_efeito" : "falhou");
         if (geracaoDaAgenda !== undefined && motivoDoVazio === null) {

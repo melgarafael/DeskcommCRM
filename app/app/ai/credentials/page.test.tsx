@@ -29,18 +29,21 @@ const {
   createClientMock,
   moduloLigadoMock,
   criarSessaoPkceMock,
+  marcaDaSaidaMock,
 } = vi.hoisted(() => ({
   requireAuthMock: vi.fn(),
   resolveActiveOrgMock: vi.fn(),
   createClientMock: vi.fn(),
   moduloLigadoMock: vi.fn(),
   criarSessaoPkceMock: vi.fn(),
+  marcaDaSaidaMock: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/server", () => ({
   requireAuth: requireAuthMock,
   resolveActiveOrg: resolveActiveOrgMock,
 }));
+vi.mock("@/lib/branding/saida", () => ({ marcaDaSaida: marcaDaSaidaMock }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientMock }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: moduloLigadoMock }));
@@ -83,6 +86,9 @@ function clienteDeTeste(tabelas: Record<string, unknown>) {
 }
 
 function preparar({ ligado }: { ligado: boolean }) {
+  // Os dublês são de módulo: sem limpar, a chamada de um caso aparece no
+  // seguinte e a asserção `not.toHaveBeenCalled` mente.
+  vi.clearAllMocks();
   requireAuthMock.mockResolvedValue({
     id: "11111111-1111-4111-8111-111111111111",
     idioma: "pt-BR",
@@ -92,6 +98,7 @@ function preparar({ ligado }: { ligado: boolean }) {
   resolveActiveOrgMock.mockResolvedValue({ orgId: ORG, role: "admin" });
   moduloLigadoMock.mockResolvedValue(ligado);
   criarSessaoPkceMock.mockReturnValue({ url: "https://exemplo.invalid/auth", codeVerifier: "verifier" });
+  marcaDaSaidaMock.mockResolvedValue({ nome: "Marca Padrão do Teste" });
   createClientMock.mockReturnValue(
     clienteDeTeste({ organizations: { settings: {} } }),
   );
@@ -133,5 +140,45 @@ describe("#4438 IA › Credenciais — a tela diz que a assinatura do ChatGPT ex
       screen.queryByTestId("aviso-login-codex-desligado"),
       "o aviso apareceu com o recurso LIGADO — quem já usa o recurso veria um aviso de recurso desligado",
     ).toBeNull();
+  });
+});
+
+/**
+ * #5343 — o nome que a OpenAI sugere no consentimento é o da MARCA.
+ *
+ * Quem conecta é a empresa, com a própria conta do ChatGPT, e quem vê a tela de
+ * consentimento é o cliente final dela: numa instalação renomeada em
+ * `/admin/marca`, o campo "Nome" vinha preenchido com o nome do produto
+ * ORIGINAL. O conserto é a tela entregar a marca RESOLVIDA (banco → `.env` →
+ * padrão) ao link — e o link é montado aqui, na página.
+ *
+ * Este caso mede a CONCORDÂNCIA entre as duas pontas: a marca que a tela leu e
+ * o nome que entrou no link. Sem ele, cada ponta podia estar "certa" sozinha e
+ * o consentimento continuar sugerindo outra empresa.
+ */
+describe("#5343 o link do consentimento leva a marca, não o nome do produto original", () => {
+  it("a marca resolvida da tela entra no link como sugestão de nome", async () => {
+    preparar({ ligado: true });
+    marcaDaSaidaMock.mockResolvedValue({ nome: "Vendas Turbo" });
+
+    await CredentialsPage();
+
+    expect(
+      marcaDaSaidaMock,
+      "a tela não leu a marca: o consentimento da OpenAI volta a sugerir o nome do produto original",
+    ).toHaveBeenCalledWith(ORG);
+    expect(
+      criarSessaoPkceMock,
+      "o link foi montado sem o nome da marca — o campo “Nome” da OpenAI sai com o nome errado",
+    ).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ nomeDoAgente: "Vendas Turbo" }));
+  });
+
+  it("com o recurso desligado não há link para montar: a marca não é lida à toa", async () => {
+    preparar({ ligado: false });
+
+    await CredentialsPage();
+
+    expect(criarSessaoPkceMock).not.toHaveBeenCalled();
+    expect(marcaDaSaidaMock).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { redeSocialEmUso } from "@/lib/channels/social/em-uso";
 import { modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
@@ -33,6 +34,11 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * tela, a API, a planilha e a busca do agente perguntam aqui antes de mostrá-lo.
  * Desligar não apaga o que foi guardado. A chave mora em
  * `settings.catalogo.capacidade`.
+ *
+ * `rede_social` (#4075): a empresa conectou uma conta de rede social. Não é
+ * chave que se liga: o sinal é a conexão (`lib/channels/social/em-uso.ts`), como
+ * o tronco salvo é o da telefonia. Decide se o gatilho do comentário no
+ * Instagram aparece no editor de regras.
  */
 export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
@@ -40,6 +46,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "cadencias",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
+  "rede_social",
 ] as const;
 export type CapacidadeDaOrganizacao = (typeof CAPACIDADES_DA_ORGANIZACAO)[number];
 
@@ -60,6 +67,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   cadencias: "cadencias",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
+  rede_social: null,
 };
 
 function objeto(v: unknown): Record<string, unknown> | null {
@@ -75,12 +83,13 @@ function objeto(v: unknown): Record<string, unknown> | null {
  * que o cliente salvou (ver `lib/telefonia/em-uso.ts`). Quem já tem o dado em
  * mãos não paga uma consulta; quem não tem usa `capacidadesDaOrganizacao()`.
  * O padrão `false` mantém intacto todo chamador que só pergunta por propostas
- * (os crons do doc 79).
+ * (os crons do doc 79). `redeSocialConectada` segue o mesmo desenho.
  */
 export function capacidadesLigadas(
   settings: unknown,
   modulos: readonly ModuloOpcional[],
   telefoniaEmUsoDaOrganizacao = false,
+  redeSocialConectada = false,
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
   const propostas = objeto(objeto(settings)?.proposals);
@@ -100,6 +109,7 @@ export function capacidadesLigadas(
   }
   if (objeto(objeto(settings)?.catalogo)?.apresentacao === true) daEmpresa.push("apresentacao_do_catalogo");
   if (objeto(objeto(settings)?.catalogo)?.capacidade === true) daEmpresa.push("capacidade_do_produto");
+  if (redeSocialConectada) daEmpresa.push("rede_social");
   return daEmpresa;
 }
 
@@ -109,10 +119,11 @@ export async function capacidadesDaOrganizacao(
   organizationId: string,
 ): Promise<CapacidadeDaOrganizacao[]> {
   try {
-    const [{ data, error }, modulos, telefonia] = await Promise.all([
+    const [{ data, error }, modulos, telefonia, redeSocial] = await Promise.all([
       db.from("organizations").select("settings").eq("id", organizationId).maybeSingle(),
       modulosLigados(db, organizationId),
       telefoniaEmUso(db, organizationId),
+      redeSocialEmUso(db, organizationId),
     ]);
     if (error) {
       logger.warn("capacidades da organização: leitura recusada — tratando todas como desligadas", {
@@ -121,7 +132,7 @@ export async function capacidadesDaOrganizacao(
       });
       return [];
     }
-    return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia);
+    return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia, redeSocial);
   } catch (erro) {
     logger.warn("capacidades da organização: leitura falhou — tratando todas como desligadas", {
       organization_id: organizationId,

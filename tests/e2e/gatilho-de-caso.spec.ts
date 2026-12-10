@@ -300,6 +300,9 @@ test.describe("gatilho de caso aberto", () => {
       // dezenas de follow-ups ela sai da primeira página. Medido: a asserção sem
       // busca reprovou com 0 linhas num banco com 52 enrollments, sendo que a
       // API devolvia a linha corretamente. É também o que o operador faria.
+      // A fila abre em "Em andamento"; o cancelado só aparece com todos os status.
+      await page.getByLabel("Filtrar por status").click();
+      await page.getByRole("option", { name: "Todos os status", exact: true }).click();
       await page.getByLabel("Buscar contato").fill(cenario.contactName);
       const linhaCancelada = page.getByTestId("queue-row").filter({ hasText: cenario.contactName });
       await expect(linhaCancelada).toHaveCount(1, { timeout: ESPERA });

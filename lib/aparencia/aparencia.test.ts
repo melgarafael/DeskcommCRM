@@ -23,7 +23,7 @@ import { CHAVES_DE_FONTE, FONTES } from "./fontes";
  *    de hoje, byte a byte.
  *  - `settings` é jsonb livre: nada que esteja lá derruba o layout de `/app`.
  *  - Nenhum template pinta o que não é dele: todo seletor carrega o id.
- *  - Os 10 passam no piso de contraste da WCAG nos DOIS modos.
+ *  - Todos os templates do catálogo passam no piso de contraste da WCAG nos DOIS modos.
  */
 
 /** As partes de uma lista de seletores, sem quebrar a vírgula de dentro de `:is(...)`. */
@@ -87,6 +87,11 @@ describe("aparenciaDeSettings — ler o jsonb sem confiar nele", () => {
     expect(lida.raio).toBe("medio");
     expect(lida.cor_secundaria).toBeNull();
   });
+
+  it("densidade espaçosa volta como foi gravada; densidade desconhecida cai em confortável", () => {
+    expect(aparenciaDeSettings({ aparencia: { densidade: "espacosa" } }).densidade).toBe("espacosa");
+    expect(aparenciaDeSettings({ aparencia: { densidade: "gigante" } }).densidade).toBe(AJUSTES_PADRAO.densidade);
+  });
 });
 
 describe("atributosDaAparencia — o que o marcador de /app carrega", () => {
@@ -118,6 +123,15 @@ describe("atributosDaAparencia — o que o marcador de /app carrega", () => {
       atributosDaAparencia({ ...AJUSTES_PADRAO, template: "aurora", densidade: "confortavel", efeitos: "completo" }),
     ).toEqual({ "data-aparencia": "aurora" });
   });
+
+  it("densidade espaçosa emite data-aparencia-densidade=espacosa", () => {
+    expect(
+      atributosDaAparencia({ ...AJUSTES_PADRAO, template: "estudio", densidade: "espacosa" }),
+    ).toEqual({
+      "data-aparencia": "estudio",
+      "data-aparencia-densidade": "espacosa",
+    });
+  });
 });
 
 describe("cssDaCorSecundaria", () => {
@@ -133,11 +147,11 @@ describe("cssDaCorSecundaria", () => {
   });
 });
 
-describe("catálogo — os 10 templates", () => {
-  it("são dez, com id único no formato de atributo", () => {
-    expect(TEMPLATES).toHaveLength(10);
+describe("catálogo — os 12 templates", () => {
+  it("são doze, com id único no formato de atributo", () => {
+    expect(TEMPLATES).toHaveLength(12);
     const ids = TEMPLATES.map((t) => t.id);
-    expect(new Set(ids).size).toBe(10);
+    expect(new Set(ids).size).toBe(12);
     for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9-]{1,31}$/);
   });
 
@@ -229,11 +243,11 @@ describe("cssDoTemplate — o CSS que pinta a organização", () => {
     }
   });
 
-  it("menu escuro em template claro troca o logo do revendedor (só nesses quatro)", () => {
+  it("menu escuro em template claro troca o logo do revendedor (só nesses cinco)", () => {
     const comTroca = TEMPLATES.filter((t) =>
       cssDoTemplate(t, { escopo: escopoDoTemplate(t.id) })!.includes('[data-logo="escuro"]'),
     ).map((t) => t.id);
-    expect(comTroca.sort()).toEqual(["neon", "obsidiana", "safira", "vinho"]);
+    expect(comTroca.sort()).toEqual(["grafite", "neon", "obsidiana", "safira", "vinho"]);
   });
 
   it("nenhum template vaza: todo seletor carrega o id do próprio template", () => {

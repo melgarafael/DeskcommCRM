@@ -342,6 +342,21 @@ export const actionConfigSchema = z.discriminatedUnion('mode', [
      * conhece; um campo novo e opcional é aceito pelos antigos).
      */
     media_url: z.string().url().max(2000).optional(),
+    /**
+     * #5277 (item 1) — A MÍDIA DO PASSO ENVIADA PELA TELA, guardada como CAMINHO
+     * do bucket privado (`{org}/followups/<uuid>.<ext>`), não como URL: uma URL
+     * assinada morreria durante a espera de dias do follow-up. Quem assina é o
+     * envio (`resolverMidiaDoPasso`), com a service role. Opcional e ADITIVO: os
+     * grafos publicados só têm `media_url` e continuam válidos byte a byte — e,
+     * quando as duas chaves existem, o caminho vence (quem subiu um arquivo está
+     * trocando o anexo).
+     */
+    media_storage_path: z.string().min(1).max(500).optional(),
+    /**
+     * #5277 (item 1) — o nome ORIGINAL do arquivo subido, só para a tela mostrar
+     * "tabela-de-precos.pdf" em vez do uuid do bucket. Não vai para o envio.
+     */
+    media_name: z.string().trim().min(1).max(200).optional(),
   }),
   z.strictObject({
     mode: z.literal('ai_message'),

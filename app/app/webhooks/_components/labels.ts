@@ -25,7 +25,9 @@ export type ActionType =
   // #2642 — o único destino que não é o lead: a EQUIPE.
   | "notify_team"
   // #3881 — a automação escolhe a FILA da conversa (módulo `setores`).
-  | "define_sector";
+  | "define_sector"
+  // #5619 — arquiva a conversa do contato (o funil não é tocado).
+  | "archive_conversation";
 
 export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "lead.created": "Quando entrar um contato novo (webhook)",
@@ -81,6 +83,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // o fato que a regra escuta. "Recebida" separa da ligação FEITA que ninguém
   // atendeu — essa não é perdida, e não dispara este gatilho.
   "voice_call.missed": "Quando uma ligação recebida não for atendida",
+
+  // #4075 — o fato novo vem de FORA do CRM (comentário num post do Instagram):
+  // a frase diz o canal e o ato, e o post/palavra ficam na configuração logo
+  // abaixo. "Palavra-chave" é o termo que quem compra o produto usa.
+  "instagram.comment": "Quando alguém comentar uma palavra-chave num post do Instagram",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {
@@ -111,6 +118,8 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   // #3881 — a frase diz o que muda na operação (a conversa passa a ser
   // distribuída para quem atende aquele setor) e não fala em "sector_id".
   define_sector: "Definir o setor da conversa",
+  // #5619 — a frase diz o GESTO e o alcance: arquiva a conversa, não o card.
+  archive_conversation: "Arquivar a conversa do cliente (o negócio não muda de etapa)",
 };
 
 /**
@@ -135,6 +144,8 @@ export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[
  */
 const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
   "voice_call.missed": "telefonia",
+  // #4075 — o comentário só chega por uma conta social conectada.
+  "instagram.comment": "rede_social",
 };
 
 export function gatilhoOferecido(

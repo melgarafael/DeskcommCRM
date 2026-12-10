@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@b4c1c13cdced -->
+<!-- traduzido-de: docs/white-label.md@bd1a0ad881fd -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -119,8 +119,11 @@ The boundary, which is deliberate:
 | Inside the system (`/app/...`), after signing in | The **organization's**, if it has one; otherwise the installation's |
 | Access e-mails (account confirmation, password recovery) | The **installation's** |
 | Team invite, LGPD e-mails | The **organization's** that sent them |
+| OpenAI consent screen (AI › Credentials › Connect the ChatGPT subscription) | The **organization's**, if it has one; otherwise the installation's |
 
 The reason login is left out is not a limitation: **before the person signs in, the system does not know which organization they belong to.** Painting the login with the color of one of them would be picking one in the dark.
+
+**The suggested name in the ChatGPT subscription login also follows the brand** — and it is still only a suggestion. The “Name” field on OpenAI's consent screen opens with your brand's name (the organization's, if it has one; otherwise the installation's), and whoever connects can change it right there before continuing. The connection panel shows the name that will appear and says it can be edited.
 
 This does not make the dedicated installation obsolete — see the comparison below, which still holds on infrastructure, isolation and sales pitch.
 
@@ -208,6 +211,19 @@ Even so, the two models serve different purposes:
 | **Best for** | Reselling under the client's brand | Your own operation serving several accounts |
 
 If your client asks "where does my data live?", the dedicated installation has the simpler answer to give — and to defend.
+
+### A partner with its own client book
+
+There is a level between the installation administrator and the client, and it is **not** a `platform_admin` with less power: it is an **organization enabled as an agency**. Whoever administers that organization creates the organizations of its own clients and enters them to manage them, without seeing your organizations or another agency's.
+
+The `agencias` module ships **off** (`lib/instalacao/modulos.ts`, key `MODULO_AGENCIAS`). Off, the screen does not exist, the routes answer 404 and the database refuses (`fn_agencias_ligado`). With it on, you enable the organization in **Platform Admin → Tenants → [organization]** (`app/admin/(protected)/tenants/[id]/page.tsx`), set the **client limit** and choose whether those clients are included in the agency's commercial agreement.
+
+- **What it sees.** Only its own book: `Settings → Company → Client organizations` (`app/app/settings/organizacoes/page.tsx`) lists that agency's links, and the `agencia_clientes_leitura` policy returns no row from another one.
+- **What it creates.** `fn_agencia_criar_cliente` creates the organization, the link to the agency and the creation receipt in the same transaction, within the limit. With billing on, it only creates if you marked the clients as included.
+- **How it enters.** It does not become a member: it opens a session of up to one hour (`fn_agencia_abrir_cliente`) with the agency's name in the audit trail (`agency.session_started`), and the link cannot become an invite, a membership or a permanent token (`fn_agencia_barrar_acesso_permanente`).
+- **The proof.** `tests/invariants/agencias.test.ts` proves, through the authentication path production uses, that the agency cannot read another organization or open another agency's client.
+
+**What this level does not do:** it does not bill the partner's clients (reseller billing is another thing, [ADR-0004](adr/0004-cobranca-do-revendedor.md)); it does not hand the created organization over to a responsible person — creation does not ask for an e-mail, so the organization is born with no one able to log in, and inviting whoever will use it is a separate step; it does not give each organization its own domain; and it is not a multi-level hierarchy (an agency cannot create another agency, `agencia_cliente_nao_pode_ser_agencia`). To run the book with health, agent template and per-client acceptance, what exists is the platform administration — the agency console is still a [draft](specs/19-spec-console-de-agencia.md).
 
 ---
 

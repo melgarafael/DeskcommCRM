@@ -92,8 +92,9 @@ const CORPO_DA_ROTA: ApiSuccess<CreateContactResult> = {
     contact: CONTATO,
     action: "created",
     // O que a rota devolve para ficha manual com telefone e canal pronto
-    // (#5335): a conversa nasce no próprio POST. O diálogo não lê este campo —
-    // ele abre pelo caminho do Inbox —, mas o corpo tem de fechar o tipo.
+    // (#5335): a conversa nasce no próprio POST. Aqui ela abriu (`true`), então
+    // o diálogo segue o caminho do Inbox como sempre — só o negativo
+    // (`sem_whatsapp`) dispensa a abertura (#5293).
     conversa: { aberta: true, conversationId: "conv-1" },
   },
 };

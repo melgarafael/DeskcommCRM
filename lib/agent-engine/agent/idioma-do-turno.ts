@@ -42,10 +42,13 @@
  *     `update_lead_state` (a que carrega a regra do item 1) é traduzida e as
  *     demais ficam registradas aqui como pendência declarada, não como
  *     esquecimento.
- *  2. `agendaSystemBlock(toolIds)`: o texto é COMPOSTO por `tem(ferramenta)` —
- *     cada ramo nomeia um conjunto diferente de ferramentas. Traduzir exige um
- *     segundo texto por ramo, e o ganho é nulo hoje (o bloco vizinho, o da
- *     cadeia de dois passos, fala o idioma). Fica registrado.
+ *  2. `agendaSystemBlock(toolIds, idioma)`: o texto é COMPOSTO por
+ *     `tem(ferramenta)` — cada ramo nomeia um conjunto diferente de
+ *     ferramentas. Por isso ele não entra no dicionário como bloco inteiro:
+ *     cada pedaço FIXO passa por `falaDoMotor` no próprio construtor, e os
+ *     nomes de ferramenta (código) viajam iguais em qualquer idioma. Em
+ *     `pt-BR` cada pedaço volta byte a byte; a tradução acontece só onde há
+ *     prosa. Era a exceção declarada até a onda 3828.
  *  3. O JSON do fechamento (`commitments`, `objections`, `next_action`,
  *     `rolling_summary`, `declaracao`…) tem chaves que o parser lê: a prosa em
  *     volta muda de língua, as chaves não.
@@ -86,6 +89,19 @@ export function idiomaDoMotor(bruto: string | null | undefined): Idioma {
  * português), e não dado de operador escolhido na tela.
  */
 export const falaDoMotor = (texto: string, idioma: Idioma): string => traduzir(texto, idioma);
+
+/**
+ * A conjunção entre NOMES DE FERRAMENTA no texto do prompt (`"`a` ou `b`"`).
+ *
+ * Não mora no dicionário de UI: são dois caracteres que juntam CÓDIGO (nomes de
+ * tool), e uma chave genérica `" ou "` colidiria com qualquer `" ou "` de tela.
+ * Aqui é o módulo do idioma — o único ponto que pode decidir comparando o
+ * locale, por desenho (ver o cabeçalho). `pt-BR` devolve o `" ou "` de hoje
+ * byte a byte; o espanhol recebe o `" o "` que fecha a frase.
+ */
+export function conjuncaoDeFerramentas(idioma: Idioma): string {
+  return idioma === 'es' ? ' o ' : ' ou ';
+}
 
 /**
  * As ferramentas com a descrição no idioma do turno.
