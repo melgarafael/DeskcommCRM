@@ -55,6 +55,13 @@ beforeEach(() => {
 });
 
 describe("portão do piso ocioso", () => {
+  it("a confirmação considera compromissos pendentes e confirmados no retrato compartilhado", async () => {
+    const db = banco({ ...TUDO_VAZIO, confirmacao_de_presenca: true });
+    expect(await recursoTemTrabalho("confirmacao_de_presenca", 1_000, db.portao)).toBe(true);
+    const sql = db.consultas[0]?.replace(/\s+/g, " ");
+    expect(sql).toContain("from calendar_appointments where status in ('pending', 'confirmed') ) as confirmacao_de_presenca");
+  });
+
   it("o sinal do histórico também olha a recuperação de queda (Spec 32), não só a importação rodando", async () => {
     // Sem isto a rota sairia antes de abrir a recuperação: uma queda do número numa
     // instalação sem importação alguma nunca recuperaria nada.

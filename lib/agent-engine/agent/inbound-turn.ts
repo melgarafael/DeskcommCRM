@@ -298,6 +298,7 @@ import {
   runBeforeSend,
   tipoDeEnvio,
   type GateContext,
+  type SaldoDoEnvio,
   VETOS_IRREVOGAVEIS,
 } from '../guardrails/before-send';
 // #3333 — o predicado único do efeito, do lado de quem PERGUNTA. Do lado de quem RESPONDE é
@@ -6015,7 +6016,7 @@ async function executarTurnoDoAgente(
             },
             // `finalBody` = corpo após a cadeia (o disclosureGate F4-05 pode prependar o
             // disclosure via inject); é ELE que vai ao canal, não o `body` capturado da tool.
-            send: (finalBody: string) => {
+            send: (finalBody: string, saldo?: SaldoDoEnvio) => {
               pararDigitando(); // a mensagem sai agora; renovar depois dela mentiria
               const sleep =
                 deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -6034,6 +6035,16 @@ async function executarTurnoDoAgente(
               // envio levam todos esse `envioSeq` para o ledger; o reprocesso lê
               // por ele e não mistura o envio seguinte.
               const seqDoEnvio = seq + 1;
+              // #5924 — o teto de respostas da CONVERSA conta cada mensagem física
+              // (bolha e foto), mas o gate roda uma vez por envio. O saldo lido sob o
+              // lock corta as bolhas e as fotos deste envio junto com o teto do turno:
+              // com 19/20, uma resposta de 3 bolhas sai em 1 (o resto vai junto na
+              // última, como já faz o teto do turno). Sem saldo, vale só o do turno.
+              const ultimaSeqNoTeto =
+                saldo?.respostasQueCabem !== undefined
+                  ? seqDoEnvio - 1 + saldo.respostasQueCabem
+                  : Number.POSITIVE_INFINITY;
+              const restantesNoEnvio = () => Math.min(maxSendsPerTurn - seq, ultimaSeqNoTeto - seq);
               let parteAceita = false;
               const enviarAoCanal = async (
                 corpo: string,
@@ -6101,7 +6112,7 @@ async function executarTurnoDoAgente(
                     {
                       sleep,
                       jitter,
-                      restantes: () => maxSendsPerTurn - seq,
+                      restantes: restantesNoEnvio,
                       ...(limitesDoCanal !== null
                         ? { legendaSeparada: true, maxFotos: maxFotosDaRede }
                         : {}),
@@ -6111,9 +6122,9 @@ async function executarTurnoDoAgente(
                         sendInBubbles(texto, {
                           enabled: agentConfig?.splitMessages ?? false,
                           maxChars: agentConfig?.splitMaxChars ?? 600,
-                          // O teto do turno vale para as bolhas: o que passa dele vai
-                          // junto na última.
-                          maxBubbles: Math.max(1, maxSendsPerTurn - seq),
+                          // O teto do turno e o da conversa (#5924) valem para as bolhas:
+                          // o que passa deles vai junto na última.
+                          maxBubbles: Math.max(1, restantesNoEnvio()),
                           sleep,
                           jitter,
                           // A pausa humana do turno NÃO mora mais aqui: ela subiu para

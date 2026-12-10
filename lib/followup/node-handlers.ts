@@ -441,6 +441,64 @@ export function resolveWaitPhase(events: EnrollmentEventRef[], nodeId: string, s
 }
 
 /**
+ * O evento que FECHOU o passo anterior — a prova de COMO a inscrição chegou
+ * ao nó atual. `null` quando a trilha não guarda esse passo (inscrição legada,
+ * trilha sintética, replay de captação).
+ *
+ * Todo passo que move a inscrição grava UM evento com a chave
+ * `${nó}:${passos_taken}` e sobe `steps_taken` em 1 — tanto `engine.applyResult`
+ * quanto `turn-bridge.applyStep`. Logo o passo anterior é o evento cuja chave
+ * termina exatamente em `:${passos-1}`, SEM sufixo (`:wake`, `:adiado:…`,
+ * `:espera:…`, `:falha` não fecham passo) e podendo pertencer a OUTRO nó — é o
+ * caso normal de quem acabou de chegar à espera. Vale o último na ordem do
+ * banco (`created_at` ascendente), que é o que de fato fechou o passo.
+ */
+export function eventoDoPassoAnterior(
+  events: EnrollmentEventRef[],
+  stepsTaken: number,
+): EnrollmentEventRef | null {
+  if (!Number.isInteger(stepsTaken) || stepsTaken <= 0) return null;
+  const chaveDoPasso = new RegExp(`^.+:${stepsTaken - 1}$`);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const evento = events[i]!;
+    if (typeof evento.idempotency_key !== "string") continue;
+    if (!chaveDoPasso.test(evento.idempotency_key)) continue;
+    return evento;
+  }
+  return null;
+}
+
+/**
+ * A mensagem que gravou o `inbound_woke` é CONTINUAÇÃO do que a inscrição
+ * acabou de classificar? (a única razão para NÃO cortar uma espera que ainda
+ * não estacionou)
+ *
+ * #5752 × #5759 — a mesma janela (inscrição já no nó de espera, com
+ * `next_eval_at = now`, antes do 1º tick) tem duas causas opostas:
+ *
+ *  - a classificação aplicada avançou para a espera (#5752): o 2º inbound da
+ *    mesma rajada é continuação da conversa que foi classificada — não corta,
+ *    senão saem duas mensagens em menos de 1 min;
+ *  - um envio anterior avançou para a espera (#5759): a mensagem é resposta ao
+ *    que o lead acabou de receber — TEM de cortar, senão a resposta é engolida
+ *    pela duração inteira da espera.
+ *
+ * O sinal é o evento do passo anterior, que já está na trilha: `ai_classified`
+ * é a classificação que avançou para cá. Envio (`action_sent`), trigger,
+ * condição, repetição ou trilha sem o passo ⇒ NÃO é continuação ⇒ corta, que é
+ * o comportamento de antes da #5752. A escolha de falhar para esse lado é
+ * deliberada: sem a prova do `ai_classified`, segurar a resposta de um lead por
+ * dias custa mais que o risco de rajada que a #5752 fechou — e o fluxo que a
+ * #5752 descreve sempre carrega o `ai_classified` que o trouxe até aqui.
+ */
+export function inboundEContinuacaoDaClassificacao(
+  events: EnrollmentEventRef[],
+  stepsTaken: number,
+): boolean {
+  return eventoDoPassoAnterior(events, stepsTaken)?.event_type === "ai_classified";
+}
+
+/**
  * Piso do inbound que casa neste `match_reply`: o instante em que a espera
  * começou, não o `updated_at` da inscrição.
  *
@@ -680,6 +738,13 @@ export function evaluateCondition(
  * disambiguates the two (own marker event, distinct from the
  * `classify_enqueued` event `waitElapsed` checks): `true` re-enqueues a fresh
  * classify turn with the real reply instead of auto-advancing via `no_reply`.
+ *
+ * Para o `wait`, `waitElapsed` significa que a espera JÁ estacionou (`wait_started`
+ * gravado) — e é o ÚNICO estado em que um wake pode cortá-la sem mais perguntas
+ * (#5752). Na PRIMEIRA passada o wake pode ser continuação da conversa que a
+ * classificação acabou de aplicar (`continuacaoDaClassificacao`, lido do evento
+ * do passo anterior) — aí não corta; qualquer outro wake corta, como antes
+ * (#5759).
  */
 export function processNode(input: {
   node: FlowNode;
@@ -689,6 +754,12 @@ export function processNode(input: {
   clock: () => Date;
   waitElapsed?: boolean;
   wokeEarly?: boolean;
+  /** wait: o wake da 1ª passada é continuação do que a inscrição acabou de
+   *  classificar (`ai_classified` no evento do passo anterior) — a mensagem já
+   *  estava sendo processada quando a espera nasceu, então NÃO corta. Resolvido
+   *  pelo engine com `inboundEContinuacaoDaClassificacao`; ausente = não é
+   *  continuação (corta), o comportamento de antes da #5752. */
+  continuacaoDaClassificacao?: boolean;
   /** Last inbound `messages.body` for this contact/conversation — engine loads on `match_reply` + wokeEarly. */
   lastInboundBody?: string;
   /** action occupancy guard: a `turn_enqueued` event for THIS stay on the action node already
@@ -725,6 +796,7 @@ export function processNode(input: {
     lead,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,
@@ -769,7 +841,22 @@ export function processNode(input: {
       // não um atraso obrigatório depois de cada envio. Vale também com horário
       // (`ate_o_horario`): ele segura o toque PROATIVO, não a resposta a quem
       // acabou de escrever.
-      if (wokeEarly) {
+      //
+      // #5752 × #5759 — a PRIMEIRA passada (antes do `wait_started`) tem de
+      // separar os dois wakes que chegam na mesma janela `next_eval_at = now`:
+      //
+      //  - continuação do que a inscrição acabou de CLASSIFICAR
+      //    (`continuacaoDaClassificacao`, provado pelo `ai_classified` do passo
+      //    anterior): a mensagem já estava sendo processada quando a espera
+      //    nasceu — não corta, senão a espera de dias passa em 0 s e o lead
+      //    recebe a 2ª mensagem 45 s depois da 1ª;
+      //  - resposta ao ENVIO que veio antes da espera (`action_sent` no passo
+      //    anterior): o lead falou depois de receber — corta, senão o 1º tick
+      //    estaciona pela duração inteira e a resposta nunca mais é lida.
+      //
+      // Depois de estacionar (`waitElapsed`, o `wait_started` em
+      // `${nó}:${passos-1}`) qualquer wake corta, como sempre cortou.
+      if (wokeEarly && (waitElapsed || !continuacaoDaClassificacao)) {
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };
