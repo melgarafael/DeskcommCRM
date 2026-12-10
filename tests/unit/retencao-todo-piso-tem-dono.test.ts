@@ -102,6 +102,9 @@ const SEM_FUNCAO_NO_SQL: Record<string, string> = {
   // A razão está escrita em `politica.ts`, ao lado da declaração — a captação é
   // a mesma exceção, com a mesma frase.
   RASCUNHO: "admin client",
+  // Módulo Hotelaria (decisão L8): o recibo de entrega. DELETE do admin client,
+  // chamado só onde o módulo está instalado — a tabela não existe nos outros.
+  RECEBIMENTOS_DA_HOTELARIA: "admin client",
 };
 
 function paresDeclarados(): string[] {

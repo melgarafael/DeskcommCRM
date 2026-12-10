@@ -367,6 +367,29 @@ export const RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO = 90;
 export const RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PISO = 90;
 
 /**
+ * 90 dias para o RECIBO DE ENTREGA DA HOTELARIA (`hotelaria_recebimentos`,
+ * módulo opcional, decisão L8 do plano 2026-12-03-hotelaria). Knob
+ * `HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS`.
+ *
+ * O recibo não guarda o conteúdo da reserva — só origem, estado, motivo da
+ * recusa e os ids. Ele responde "a reserva chegou? por que foi recusada?", que é
+ * pergunta de semanas. Apagar o recibo `processado` não reabre mensagem em
+ * dobro: a reentrega idêntica de uma reserva com mais de 90 dias encontra o
+ * MESMO status gravado e a transição não emite evento (`decidirTransicao`).
+ *
+ * Quem aplica é o cron `data-retention`, em lotes, com este piso aplicado NO
+ * TYPESCRIPT: a poda é um DELETE do admin client
+ * (`app/api/v1/cron/data-retention/route.ts`), não uma `security definer` — a
+ * tabela só existe onde o módulo foi instalado, e a poda só é chamada lá. É a
+ * MESMA exceção declarada para a captação e o rascunho acima; por isso a cerca
+ * `tests/unit/retencao-todo-piso-tem-dono.test.ts` a lista em
+ * `SEM_FUNCAO_NO_SQL`, com esta razão escrita aqui.
+ */
+export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PADRAO = 90;
+/** Piso de 7 dias: o recibo de uma integração que acabou de falhar ainda é a pista de quem configura. */
+export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO = 7;
+
+/**
  * Teto de 36500 dias (100 anos) para todo knob que passa por
  * `interpretarRetencao`. Os dois do arquivo de webhooks
  * (`WEBHOOK_LOG_*_RETENTION_DAYS`) NÃO passam por essa função, mas importam

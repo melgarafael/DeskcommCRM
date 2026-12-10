@@ -311,3 +311,61 @@ describe("data-retention × expurgo da identidade do clique Meta (#5391, K8)", (
     expect(houveEfeito(r2)).toBe(true);
   });
 });
+
+describe("data-retention × recibo de entrega da hotelaria (módulo opcional, decisão L8)", () => {
+  function dbDaHotelaria(lotes: number[], opts: { erro?: boolean } = {}) {
+    const cortes: Array<{ antesDe: string; lote: number }> = [];
+    const restante = [...lotes];
+    const { db } = dbZerado();
+    const comHotelaria: PodaDb = {
+      ...db,
+      async apagarRecebimentosDaHotelaria(antesDe, lote) {
+        cortes.push({ antesDe, lote });
+        if (opts.erro) return { data: null, error: { message: "relation does not exist (dublê)" } };
+        return { data: restante.shift() ?? 0, error: null };
+      },
+    };
+    return { db: comHotelaria, cortes };
+  }
+
+  it("sem o módulo instalado (método não injetado), o relatório não ganha chave nem a rodada efeito", async () => {
+    const { db } = dbZerado();
+    const r = await podarHistorico(db, {});
+    expect(r).not.toHaveProperty("recebimentos_da_hotelaria_apagados");
+    expect(r).not.toHaveProperty("retencao_recebimentos_da_hotelaria_dias");
+    expect(houveEfeito(r)).toBe(false);
+  });
+
+  it("corta pelo recebimento há 90 dias, em lotes, e preenche o relatório", async () => {
+    const antes = Date.now();
+    const { db, cortes } = dbDaHotelaria([TAMANHO_DO_LOTE, 5]);
+    const r = await podarHistorico(db, {});
+    expect(cortes).toHaveLength(2);
+    expect(cortes[0]!.lote).toBe(TAMANHO_DO_LOTE);
+    const corte = Date.parse(cortes[0]!.antesDe);
+    expect(Math.abs(corte - (antes - 90 * 86_400_000))).toBeLessThan(60_000);
+    expect(r.recebimentos_da_hotelaria_apagados).toBe(TAMANHO_DO_LOTE + 5);
+    expect(r.lotes_recebimentos_da_hotelaria).toBe(2);
+    expect(r.recebimentos_da_hotelaria_tem_resto).toBe(false);
+    expect(r.retencao_recebimentos_da_hotelaria_dias).toBe(90);
+    expect(houveEfeito(r)).toBe(true);
+  });
+
+  it("o knob abaixo do piso vira 7 dias, com aviso", async () => {
+    const antes = Date.now();
+    const { db, cortes } = dbDaHotelaria([0]);
+    const r = await podarHistorico(db, { HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: "1" });
+    expect(r.retencao_recebimentos_da_hotelaria_dias).toBe(7);
+    expect(Math.abs(Date.parse(cortes[0]!.antesDe) - (antes - 7 * 86_400_000))).toBeLessThan(60_000);
+    expect(r.avisos.some((a) => a.includes("HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS"))).toBe(true);
+    expect(houveEfeito(r)).toBe(false);
+  });
+
+  it("falha da poda é nomeada e as irmãs seguem", async () => {
+    const { db } = dbDaHotelaria([], { erro: true });
+    const r = await podarHistorico(db, {});
+    expect(r.falhas.some((f) => f.startsWith("hotelaria_recebimentos"))).toBe(true);
+    expect(r.recebimentos_da_hotelaria_apagados).toBe(0);
+    expect(r.jobs_apagados).toBe(0);
+  });
+});
