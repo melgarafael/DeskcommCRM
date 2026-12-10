@@ -35,8 +35,10 @@
  * `runAgentTurn` não tem seam de teste (precedente: `5530-fala-retida-respeita-
  * o-teto.test.ts`, `case-guardrail.test.ts`). O COMPORTAMENTO é medido pelas
  * peças reais que o turno encadeia (`runBeforeSend` com o gate real do teto e
- * `avisarLeadDaEscalacao` real, sobre um pool que conta como o banco conta); a
- * FIAÇÃO dentro do turno é medida na árvore sintática de `inbound-turn.ts`.
+ * `avisarLeadDaEscalacao` real, sobre um pool que conta como o banco conta). A
+ * FIAÇÃO é medida na árvore sintática: a da borda na de `aviso-de-escalacao.ts`,
+ * e a do turno na de `inbound-turn.ts` — todo objeto com `origem: tipoDeEnvio(`
+ * tem de levar `tetoDeRespostasBase`, o padrão de instalação do teto.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -259,6 +261,33 @@ describe("#5938 — a fiação: o aviso arma o teto na BORDA ÚNICA, não em cad
     const trecho = args[0]!.getText();
     expect(trecho, "o aviso voltou a mandar sem consultar o teto").toMatch(/tetoDeRespostas\s*:/);
     expect(trecho).toMatch(/conversationId:\s*ids\.conversationId/);
+  });
+
+  it("todo aviso do turno leva o padrão de instalação do teto (`tetoDeRespostasBase`)", () => {
+    // Sem isto, uma instalação com TETO_DE_RESPOSTAS_POR_CONVERSA no env teria
+    // o aviso medido contra o padrão do produto e o `send_message` contra o env.
+    const turno = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
+    const raiz = ts.createSourceFile("inbound-turn.ts", turno, ts.ScriptTarget.Latest, true);
+    const semBase: string[] = [];
+    let avisos = 0;
+    const visitar = (no: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(no)) {
+        const nomes = no.properties.map((p) => (p.name !== undefined && ts.isIdentifier(p.name) ? p.name.text : ""));
+        const origem = no.properties.find(
+          (p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "origem",
+        );
+        if (origem !== undefined && ts.isPropertyAssignment(origem) && origem.initializer.getText().startsWith("tipoDeEnvio(")) {
+          avisos += 1;
+          if (!nomes.includes("tetoDeRespostasBase")) {
+            semBase.push(`linha ${raiz.getLineAndCharacterOfPosition(no.getStart()).line + 1}`);
+          }
+        }
+      }
+      ts.forEachChild(no, visitar);
+    };
+    visitar(raiz);
+    expect(avisos).toBeGreaterThanOrEqual(5);
+    expect(semBase, "aviso sem o padrão de instalação do teto").toEqual([]);
   });
 
   it("o teto é resolvido pela MESMA função do turno, e só quando o envio é resposta", () => {
