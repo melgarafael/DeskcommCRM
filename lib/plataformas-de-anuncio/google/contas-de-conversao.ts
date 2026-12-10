@@ -137,6 +137,45 @@ export async function listarContasDeConversao(admin: SupabaseClient, orgId: stri
   return { ok: true as const, contas };
 }
 
+/**
+ * Normaliza os identificadores que a TELA recebe do estado da conexão de envio.
+ *
+ * `lerEstadoDaConexaoGoogle` devolve o que está gravado na coluna, e a coluna
+ * aceita o formato legado com hífens (`123-456-7890`). Comparar a regra
+ * (sempre em 10 dígitos) com o valor cru marcaria a conta da própria conexão
+ * como "sem acesso" — falso positivo. A normalização mora aqui, junto da
+ * comparação, para a tela e a gravação verem a mesma coisa.
+ */
+export function autorizacaoDoEstadoDoEnvio(estado: {
+  customerId: string | null;
+  loginCustomerId: string | null;
+}): AutorizacaoDeConversao {
+  const conta = idDaContaGoogle.safeParse(normalizarIdLegado(estado.customerId ?? "")).data;
+  const mcc = idDaContaGoogle.safeParse(normalizarIdLegado(estado.loginCustomerId ?? "")).data;
+  return { customerId: conta ?? null, loginCustomerId: mcc ?? null };
+}
+
+/**
+ * A regra nomeia uma conta explícita que a autorização de envio NÃO confirma?
+ *
+ * Regra sem conta (destino "conta padrão") usa a conta da conexão e nunca é
+ * marcada. A conferência é a MESMA da gravação (`contaAlcancadaPelaAutorizacao`),
+ * sobre a MESMA autorização (`ad_platform_connections`): a tela não inventa uma
+ * segunda régua nem olha as contas de relatórios (#5359).
+ */
+export function regraSemAcessoConfirmado(
+  autorizacao: AutorizacaoDeConversao,
+  regra: { googleCustomerId?: string | null; googleLoginCustomerId?: string | null },
+): boolean {
+  const conta = idDaContaGoogle.safeParse(normalizarIdLegado(regra.googleCustomerId ?? "")).data;
+  if (!conta) return false;
+  const mcc = idDaContaGoogle.safeParse(normalizarIdLegado(regra.googleLoginCustomerId ?? "")).data;
+  return !contaAlcancadaPelaAutorizacao(autorizacao, {
+    customerId: conta,
+    loginCustomerId: mcc ?? null,
+  });
+}
+
 /** O aviso em VALORES: a conta não confirmada, a conta de envio e o MCC dela. */
 export interface AvisoDeConta {
   conta: string;
