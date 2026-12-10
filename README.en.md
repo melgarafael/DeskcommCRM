@@ -121,12 +121,16 @@ doesn't recreate the user, and resumes where it stopped.
 
 ### Another host? (Hostinger, Coolify, Dokploy, CapRover…)
 
-It works. If your VPS already ships with its **own reverse proxy** occupying ports 80/443, the
-installer **detects that on its own** and publishes the CRM through it, instead of trying to
-start a Caddy that wouldn't fit. In one specific case — a proxy on `--network host`, as
-Hostinger does — it **asks instead of guessing**, because publishing behind the wrong proxy
-"successfully" installs a mute website. Details in
-[`hostgator-setup-kit/README.md`](hostgator-setup-kit/README.md).
+With **Supabase Cloud**, `install.sh` detects an existing Traefik reverse proxy on ports 80
+and 443 and publishes the CRM through it. If it finds Traefik using host networking
+(`--network host`), the interactive installer asks you to confirm that it serves your domain.
+
+With **Supabase on the same VPS**, `install-single-server.sh` defaults to Caddy, which needs
+those same ports. To use your host's Traefik, prefix the installer command with
+`REVERSE_PROXY=traefik`. If Traefik uses a separate Docker network, also set `TRAEFIK_NETWORK`
+to that network's name in the same command. Leave `TRAEFIK_NETWORK` unset for host networking.
+See the [Coolify installation command](docs/saas/coolify.md#passo-5--instalar-o-crm-e-o-banco)
+and the [kit's reverse proxy guide](hostgator-setup-kit/README.md#vps-que-já-vem-com-proxy-próprio-hostinger-coolify-dokploy).
 
 ### First access
 
