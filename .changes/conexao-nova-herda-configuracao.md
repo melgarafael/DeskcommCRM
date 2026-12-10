@@ -14,7 +14,12 @@ diferente conforme a conexão por onde ele escrevia.
 
 Agora a conversa que **nasce** herda, da conversa mais recente do mesmo contato
 na mesma organização, o agente de IA publicado, a regra de distribuição
-(modo, destino padrão e responsáveis) e o estado de pré-go-live. Nada é
+(modo, destino padrão e responsáveis) e o estado de pré-go-live. A herança vale
+para a **troca de conexão**: a conexão de origem precisa ter saído do ar
+(`STOPPED`/`FAILED`/…, nunca `WORKING`) e, quando as duas declaram telefone, ele
+tem de ser o mesmo número canônico. Duas conexões de números **diferentes**,
+ambas no ar, continuam independentes, cada uma com o seu agente e a sua
+distribuição. Nada é
 fundido e nada é migrado: as conversas antigas continuam onde estão, com o
 histórico e o dono que tinham, e a conversa nova nasce sem dono — o que se herda
 é a configuração da conexão, não a atribuição de ninguém. Conexão que já tem

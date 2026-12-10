@@ -1,12 +1,18 @@
--- manifest: **A conexão nova herda a configuração da conversa mais recente do mesmo contato (#4013).** `conversations` é única por `(organization_id, contact_id, channel_session_id)`: quando o mesmo telefone volta por OUTRA conexão (a empresa trocou a API oficial pelo QR, ou abriu uma conexão nova para o mesmo aparelho), cada cliente ganha uma conversa nova — e ela nascia sem agente (`conversations.active_ai_agent_id` nulo), sem regra de distribuição (`channel_routing_policies` só na conexão antiga) e em pré-go-live (`channel_sessions.metadata.ai_gate_mode`, o estado de fábrica). A troca de VENDEDOR já tinha tratamento (`fn_conversa_que_continua`, 9054); a troca de CONEXÃO não tinha. Aqui a conversa que NASCE herda as três peças da conversa mais recente do mesmo contato na MESMA organização, e só o que falta: agente já configurado, conexão com política própria e conexão que saiu do pré-go-live não são tocados. Não funde conversas, não migra histórico, não apaga a antiga, não atribui a ninguém e não mexe na régua de distribuição — herda a configuração dela. A herança do agente também grava o vínculo versão↔número (`ai_agent_version_channels`, 0665), que é o que faz o seletor e o portão do dreno enxergarem a versão publicada na conexão nova. `create or replace` em `fn_upsert_wa_conversation` (mesma aridade) + função nova; sem tabela, coluna, policy ou dado novo; apêndice idempotente no `baseline.sql` ANTES da VARREDURA anon.
--- 9215 — a conexão nova herda agente, regra de distribuição e pré-go-live (#4013)
+-- manifest: **A conversa que NASCE numa conexão nova herda agente, regra de distribuição e pré-go-live da conexão anterior do mesmo contato (#4013).** `conversations` é única por `(organization_id, contact_id, channel_session_id)`: quando o mesmo telefone volta por OUTRA conexão (a empresa trocou a API oficial pelo QR, ou abriu uma conexão nova para o mesmo aparelho), cada cliente ganha conversa nova numa conexão que nunca foi configurada — sem agente (`ai_agent_versions.channel_session_id` aponta para a antiga), sem `channel_routing_policies` e em pré-go-live (`channel_sessions.metadata.ai_gate_mode`, o estado de fábrica). A troca de VENDEDOR já tinha tratamento (`fn_conversa_que_continua`, 9054); a troca de CONEXÃO não tinha. Aqui a conversa que nasce herda as três peças da conversa mais recente do mesmo contato na MESMA organização, e só o que falta — e só quando a conexão de origem saiu do ar (`status <> 'WORKING'`), que é a troca medida: conexões de números diferentes, ambas no ar, continuam independentes. Não funde conversas, não migra histórico, não apaga a antiga, não atribui a ninguém. A herança do agente grava o vínculo versão↔número (`ai_agent_version_channels`, 0665), que é o que faz o seletor e o portão do dreno enxergarem a versão publicada na conexão nova. `create or replace` em `fn_upsert_wa_conversation` (mesma aridade, corpo VIGENTE da 9664 preservado) + função nova; sem tabela, coluna, policy ou dado novo.
+-- 9681 — a conexão nova herda agente, regra de distribuição e pré-go-live (#4013)
+--
+-- ⚠️ A ORDEM IMPORTA, e é o motivo de esta migration ser 9681 e não 9215: as
+-- 9315, 9347 e 9664 também fazem `create or replace` em
+-- `fn_upsert_wa_conversation`. Uma migration numerada antes delas teria a
+-- herança APAGADA pela última — o corpo abaixo é o da 9664 (leitura primeiro,
+-- sem `do update set updated_at`) com a chamada da herança no ramo de INSERT.
 --
 -- Nada aqui cria dono: a conversa nasce sem `assigned_to_user_id`, como hoje. O
 -- que se copia é CONFIGURAÇÃO (quem atende pelo número, para quem ele distribui,
 -- a IA está liberada?) — não atribuição, não fila, não histórico.
 --
 -- Idempotente por construção: cada peça só é gravada quando falta na conexão
--- nova (`active_ai_agent_id is null`, sessão sem policy, sessão no estado de
+-- nova (`active_ai_agent_id` nulo, sessão sem policy, sessão no estado de
 -- fábrica do pré-go-live) e o vínculo versão↔número entra com `on conflict do
 -- nothing`. Rodar duas vezes não muda o resultado.
 
@@ -23,6 +29,8 @@ as $fn$
 declare
   v_conversa        public.conversations;
   v_origem          public.conversations;
+  v_sessao_origem   public.channel_sessions;
+  v_sessao_nova     public.channel_sessions;
   v_agente          uuid;
   v_versao          uuid;
   v_politica        uuid;
@@ -44,24 +52,52 @@ begin
     return jsonb_build_object('aplicado', false, 'motivo', 'conversa_inexistente_ou_grupo');
   end if;
 
+  select cs.* into v_sessao_nova
+    from public.channel_sessions cs
+   where cs.organization_id = v_conversa.organization_id
+     and cs.id = v_conversa.channel_session_id;
+
   -- "A conversa mais recente do mesmo contato": a MESMA busca de
   -- `fn_conversa_que_continua` (mesma organização, mesmo contato, 1:1, ordem por
-  -- updated_at desc, id) — trocando "o número do destino" por "qualquer outra
-  -- conexão". A organização entra no WHERE, nunca no JOIN: conversa de outra
+  -- updated_at desc, id) — trocando "o número do destino" por "outra conexão que
+  -- saiu do ar". A organização entra no WHERE, nunca no JOIN: conversa de outra
   -- empresa não é fonte.
+  --
+  -- ⚠️ O FILTRO DA SESSÃO DE ORIGEM é o que separa "o mesmo número voltou" de
+  -- "esta empresa tem dois números": quem está `WORKING` está no ar e é dono da
+  -- própria configuração. Só a conexão que saiu do ar (STOPPED/FAILED/STARTING/
+  -- SCAN_QR_CODE) é a antecessora do número que voltou. E, quando as duas
+  -- conexões declaram telefone, eles têm de ser o MESMO número canônico
+  -- (`fn_telefone_canonico`: dígitos, nono dígito do celular BR) — telefone
+  -- diferente é outro número, mesmo com a conexão antiga desligada.
   select s.* into v_origem
     from public.conversations s
+    join public.channel_sessions o
+      on o.organization_id = s.organization_id
+     and o.id = s.channel_session_id
    where s.organization_id = v_conversa.organization_id
      and s.contact_id = v_conversa.contact_id
      and s.is_group = false
      and s.id <> v_conversa.id
      and s.channel_session_id <> v_conversa.channel_session_id
+     and o.status <> 'WORKING'
+     and (
+       o.phone_number is null
+       or v_sessao_nova.phone_number is null
+       or public.fn_telefone_canonico(o.phone_number)
+          = public.fn_telefone_canonico(v_sessao_nova.phone_number)
+     )
    order by s.updated_at desc, s.id
    limit 1;
 
   if not found then
     return jsonb_build_object('aplicado', false, 'motivo', 'sem_conversa_anterior_em_outra_conexao');
   end if;
+
+  select cs.* into v_sessao_origem
+    from public.channel_sessions cs
+   where cs.organization_id = v_origem.organization_id
+     and cs.id = v_origem.channel_session_id;
 
   -- ─── 1. o agente de IA publicado ───────────────────────────────────────────
   -- Só quando a conexão nova NÃO tem agente próprio: versão publicada apontando
@@ -193,15 +229,8 @@ begin
   -- Mora em `channel_sessions.metadata` (`ai_gate` + `ai_gate_mode` +
   -- `ai_test_phone_numbers`), que é o que `decidirElegibilidadeDaConversa` lê.
   -- A conexão nova nasce no estado de fábrica; é só nesse estado que ela herda.
-  select coalesce(cs.metadata, '{}'::jsonb) into v_meta_nova
-    from public.channel_sessions cs
-   where cs.organization_id = v_conversa.organization_id
-     and cs.id = v_conversa.channel_session_id;
-
-  select coalesce(cs.metadata, '{}'::jsonb) into v_meta_origem
-    from public.channel_sessions cs
-   where cs.organization_id = v_origem.organization_id
-     and cs.id = v_origem.channel_session_id;
+  v_meta_nova := coalesce(v_sessao_nova.metadata, '{}'::jsonb);
+  v_meta_origem := coalesce(v_sessao_origem.metadata, '{}'::jsonb);
 
   if v_meta_nova is not null and v_meta_origem is not null then
     v_heranca := jsonb_strip_nulls(jsonb_build_object(
@@ -258,25 +287,47 @@ grant execute on function public.fn_conexao_nova_herda_configuracao(uuid, uuid)
   to service_role;
 
 comment on function public.fn_conexao_nova_herda_configuracao(uuid, uuid) is
-  'A conversa que NASCE numa conexão em que o mesmo contato já tem conversa mais antiga herda dela o agente de IA publicado (conversations.active_ai_agent_id + vínculo versão↔número), a regra de distribuição (channel_routing_policies + responsibles) e o estado de pré-go-live (channel_sessions.metadata.ai_gate/ai_gate_mode/ai_test_phone_numbers) — só o que falta na conexão nova. Não funde conversas, não migra histórico, não atribui a ninguém (#4013).';
+  'A conversa que NASCE numa conexão nova herda da conversa mais recente do mesmo contato, numa conexão que SAIU DO AR do mesmo telefone canônico, o agente de IA publicado (conversations.active_ai_agent_id + vínculo versão↔número), a regra de distribuição (channel_routing_policies + responsibles) e o estado de pré-go-live (channel_sessions.metadata.ai_gate/ai_gate_mode/ai_test_phone_numbers) — só o que falta na conexão nova. Conexões de números diferentes, ambas no ar, não se misturam. Não funde conversas, não migra histórico, não atribui a ninguém (#4013).';
 
 -- ─── a entrada chama a herança só quando a conversa NASCE ────────────────────
--- `create or replace` na MESMA aridade: nenhuma chamada muda.
+-- `create or replace` na MESMA aridade: nenhuma chamada muda. O corpo é o
+-- VIGENTE na `main` (9664 — leitura primeiro, sem `do update set updated_at`;
+-- reescrever "de memória" a partir da versão antiga traria de volta a posição
+-- de fila que a #5219 tirou). A herança entra no ramo de INSERT, que é o único
+-- em que a conversa nasceu NESTA chamada: a releitura do ramo de corrida
+-- devolve linha que outra transação criou, e essa outra já herdou.
 create or replace function public.fn_upsert_wa_conversation(
   p_org uuid, p_contact uuid, p_session uuid
 ) returns uuid language plpgsql security definer set search_path = public as $$
-declare v_id uuid; v_criada boolean;
+declare v_id uuid;
 begin
+  -- Leitura primeiro, e sem trava: a conversa do par já existe em quase toda
+  -- mensagem, e é por isso que o `do update` custava uma posição de fila por
+  -- entrega sem gravar informação nenhuma.
+  select id into v_id from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false;
+  if v_id is not null then return v_id; end if;
+
+  -- Corrida de criação: `do nothing` mantém o MESMO alvo de conflito do
+  -- `on conflict` antigo (o unique parcial 1:1), e a releitura devolve a linha
+  -- que a outra transação gravou. Não captura `unique_violation` alheia.
   insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
   values (p_org, p_contact, p_session, 'whatsapp', 'open', false, 0, '{}'::jsonb)
   on conflict (organization_id, contact_id, channel_session_id) where is_group = false
-  do update set updated_at = now()
-  returning id, (xmax = 0) into v_id, v_criada;
+  do nothing
+  returning id into v_id;
+
+  if v_id is null then
+    select id into v_id from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false;
+    return v_id;
+  end if;
+
   -- #4013: só a conversa que NASCE herda. A que já existe foi configurada (ou
   -- não) pelo dono, e mensagem nova não é evento de configuração.
-  if coalesce(v_criada, false) then
-    perform public.fn_conexao_nova_herda_configuracao(p_org, v_id);
-  end if;
+  perform public.fn_conexao_nova_herda_configuracao(p_org, v_id);
   return v_id;
 end; $$;
 

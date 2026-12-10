@@ -77,6 +77,12 @@ const S6_OLD = "d4013000-0000-4000-8000-000000001012";
 const S6_NEW = "d4013000-0000-4000-8000-000000001013";
 const S7_OLD = "d4013000-0000-4000-8000-000000001014";
 const S7_NEW = "d4013000-0000-4000-8000-000000001015";
+/** Dois números DIFERENTES, ambos no ar: não é troca de conexão, são duas conexões. */
+const S8_A = "d4013000-0000-4000-8000-000000001016";
+const S8_B = "d4013000-0000-4000-8000-000000001017";
+/** Mesmo cliente, conexão antiga FORA do ar mas de OUTRO telefone: também não é a mesma linha. */
+const S9_OLD = "d4013000-0000-4000-8000-000000001018";
+const S9_NEW = "d4013000-0000-4000-8000-000000001019";
 
 const AG_X = "d4013000-0000-4000-8000-000000002002";
 const AG_X1 = "d4013000-0000-4000-8000-000000002001";
@@ -99,6 +105,8 @@ const C4 = "d4013000-0000-4000-8000-000000005004";
 const C5 = "d4013000-0000-4000-8000-000000005005";
 const C6 = "d4013000-0000-4000-8000-000000005006";
 const C7 = "d4013000-0000-4000-8000-000000005007";
+const C8 = "d4013000-0000-4000-8000-000000005008";
+const C9 = "d4013000-0000-4000-8000-000000005009";
 
 const POL1 = "d4013000-0000-4000-8000-000000006001";
 const POL3 = "d4013000-0000-4000-8000-000000006003";
@@ -115,6 +123,8 @@ let conv4 = "";
 let conv5 = "";
 let conv6 = "";
 let conv7 = "";
+let conv8 = "";
+let conv9 = "";
 
 /** Estado medido ANTES do primeiro upsert — é o RED literal na conexão nova. */
 let antesS1: { conversas: number; portao: boolean | null; agente: string | null } = {
@@ -161,21 +171,28 @@ insert into public.user_organizations (user_id, organization_id, role, accepted_
   ('${U1}', '${ORG}', 'agent', now()),
   ('${U2}', '${ORG}', 'agent', now());
 
-insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted, metadata) values
-  ('${S1_OLD}', '${ORG}', 'h4013-s1old', '\\x00', '{"ai_gate":"open","ai_gate_mode":"open"}'),
-  ('${S1_NEW}', '${ORG}', 'h4013-s1new', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
-  ('${S2_NEW}', '${ORG}', 'h4013-s2new', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
-  ('${S3_OLD}', '${ORG}', 'h4013-s3old', '\\x00', '{"ai_gate":"open","ai_gate_mode":"open"}'),
-  ('${S3_OWN}', '${ORG}', 'h4013-s3own', '\\x00', '{"ai_gate":"open","ai_gate_mode":"open"}'),
-  ('${S4_NEW}', '${ORG}', 'h4013-s4new', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
-  ('${S4_B}', '${ORG_B}', 'h4013-s4b', '\\x00', '{"ai_gate":"open","ai_gate_mode":"open"}'),
-  ('${S5_A}', '${ORG}', 'h4013-s5a', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":["+5511900000501"]}'),
-  ('${S5_B}', '${ORG}', 'h4013-s5b', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":["+5511900000502"]}'),
-  ('${S5_NEW}', '${ORG}', 'h4013-s5new', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
-  ('${S6_OLD}', '${ORG}', 'h4013-s6old', '\\x00', '{"ai_gate":"open","ai_gate_mode":"open"}'),
-  ('${S6_NEW}', '${ORG}', 'h4013-s6new', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
-  ('${S7_OLD}', '${ORG}', 'h4013-s7old', '\\x00', '{"ai_gate":"open","ai_gate_mode":"open"}'),
-  ('${S7_NEW}', '${ORG}', 'h4013-s7new', '\\x00', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}');
+-- O status é a régua da troca de conexão: quem saiu do ar (STOPPED) é a
+-- antecessora do número que voltou; quem está WORKING é dono da própria
+-- configuração e não empresta nada (caso h).
+insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted, status, phone_number, metadata) values
+  ('${S1_OLD}', '${ORG}', 'h4013-s1old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S1_NEW}', '${ORG}', 'h4013-s1new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S2_NEW}', '${ORG}', 'h4013-s2new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S3_OLD}', '${ORG}', 'h4013-s3old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S3_OWN}', '${ORG}', 'h4013-s3own', '\\x00', 'WORKING', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S4_NEW}', '${ORG}', 'h4013-s4new', '\\x00', 'STOPPED', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S4_B}', '${ORG_B}', 'h4013-s4b', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S5_A}', '${ORG}', 'h4013-s5a', '\\x00', 'STOPPED', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":["+5511900000501"]}'),
+  ('${S5_B}', '${ORG}', 'h4013-s5b', '\\x00', 'STOPPED', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":["+5511900000502"]}'),
+  ('${S5_NEW}', '${ORG}', 'h4013-s5new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S6_OLD}', '${ORG}', 'h4013-s6old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S6_NEW}', '${ORG}', 'h4013-s6new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S7_OLD}', '${ORG}', 'h4013-s7old', '\\x00', 'STOPPED', null, '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S7_NEW}', '${ORG}', 'h4013-s7new', '\\x00', 'WORKING', null, '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S8_A}', '${ORG}', 'h4013-s8a', '\\x00', 'WORKING', '+5511900000016', '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S8_B}', '${ORG}', 'h4013-s8b', '\\x00', 'WORKING', '+5511900000017', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}'),
+  ('${S9_OLD}', '${ORG}', 'h4013-s9old', '\\x00', 'STOPPED', '+5511900000018', '{"ai_gate":"open","ai_gate_mode":"open"}'),
+  ('${S9_NEW}', '${ORG}', 'h4013-s9new', '\\x00', 'WORKING', '+5511900000019', '{"ai_gate":"allowlist","ai_gate_mode":"pre_go_live","ai_test_phone_numbers":[]}');
 
 -- C4 e o contato da outra empresa têm o MESMO telefone: se a busca ignorasse a
 -- organização, o agente da outra empresa apareceria aqui.
@@ -187,7 +204,9 @@ insert into public.contacts (id, organization_id, phone_number, display_name) va
   ('d4013000-0000-4000-8000-000000005014', '${ORG_B}', '+5511900000004', 'C4 da outra empresa'),
   ('${C5}', '${ORG}', '+5511900000005', 'C5'),
   ('${C6}', '${ORG}', '+5511900000006', 'C6'),
-  ('${C7}', '${ORG}', '+5511900000007', 'C7');
+  ('${C7}', '${ORG}', '+5511900000007', 'C7'),
+  ('${C8}', '${ORG}', '+5511900000008', 'C8'),
+  ('${C9}', '${ORG}', '+5511900000009', 'C9');
 
 insert into public.ai_agents (id, organization_id, name, system_prompt) values
   ('${AG_X1}', '${ORG}', 'Agente da conexao mais velha', 'x'),
@@ -196,7 +215,9 @@ insert into public.ai_agents (id, organization_id, name, system_prompt) values
   ('${AG_OWN}', '${ORG}', 'Agente proprio da conexao nova', 'x'),
   ('${AG_ARCHIVED}', '${ORG}', 'Agente arquivado', 'x'),
   ('${AG_B}', '${ORG_B}', 'Agente da outra empresa', 'x'),
-  ('${AG_X7}', '${ORG}', 'Agente da conversa encerrada', 'x');
+  ('${AG_X7}', '${ORG}', 'Agente da conversa encerrada', 'x'),
+  ('d4013000-0000-4000-8000-000000002008', '${ORG}', 'Agente do outro numero, que continua no ar', 'x'),
+  ('d4013000-0000-4000-8000-000000002009', '${ORG}', 'Agente do telefone antigo, que saiu do ar', 'x');
 
 insert into public.ai_agent_versions
   (id, organization_id, agent_id, version_number, system_prompt, provider, model, status, channel_session_id) values
@@ -206,7 +227,9 @@ insert into public.ai_agent_versions
   ('${V_OWN}', '${ORG}', '${AG_OWN}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S3_OWN}'),
   ('d4013000-0000-4000-8000-000000003005', '${ORG}', '${AG_ARCHIVED}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S6_OLD}'),
   ('d4013000-0000-4000-8000-000000003006', '${ORG_B}', '${AG_B}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S4_B}'),
-  ('d4013000-0000-4000-8000-000000003007', '${ORG}', '${AG_X7}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S7_OLD}');
+  ('d4013000-0000-4000-8000-000000003007', '${ORG}', '${AG_X7}', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S7_OLD}'),
+  ('d4013000-0000-4000-8000-000000003008', '${ORG}', 'd4013000-0000-4000-8000-000000002008', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S8_A}'),
+  ('d4013000-0000-4000-8000-000000003009', '${ORG}', 'd4013000-0000-4000-8000-000000002009', 1, 'x', 'anthropic', 'claude-sonnet-4-6', 'published', '${S9_OLD}');
 
 update public.ai_agents a set published_version_id = v.id
   from public.ai_agent_versions v
@@ -221,7 +244,9 @@ insert into public.channel_routing_policies
   ('${POL3}', '${ORG}', '${S3_OWN}', 'manual', null),
   ('d4013000-0000-4000-8000-000000006005', '${ORG}', '${S5_B}', 'load', null),
   ('d4013000-0000-4000-8000-000000006006', '${ORG}', '${S6_OLD}', 'round_robin', null),
-  ('d4013000-0000-4000-8000-000000006007', '${ORG}', '${S7_OLD}', 'round_robin', null);
+  ('d4013000-0000-4000-8000-000000006007', '${ORG}', '${S7_OLD}', 'round_robin', null),
+  ('d4013000-0000-4000-8000-000000006008', '${ORG}', '${S8_A}', 'load', null),
+  ('d4013000-0000-4000-8000-000000006009', '${ORG}', '${S9_OLD}', 'manual', null);
 
 insert into public.channel_routing_responsibles (organization_id, policy_id, user_id) values
   ('${ORG}', '${POL1}', '${U1}'),
@@ -229,7 +254,9 @@ insert into public.channel_routing_responsibles (organization_id, policy_id, use
   ('${ORG}', '${POL3}', '${U2}'),
   ('${ORG}', 'd4013000-0000-4000-8000-000000006005', '${U2}'),
   ('${ORG}', 'd4013000-0000-4000-8000-000000006006', '${U2}'),
-  ('${ORG}', 'd4013000-0000-4000-8000-000000006007', '${U2}');
+  ('${ORG}', 'd4013000-0000-4000-8000-000000006007', '${U2}'),
+  ('${ORG}', 'd4013000-0000-4000-8000-000000006008', '${U2}'),
+  ('${ORG}', 'd4013000-0000-4000-8000-000000006009', '${U2}');
 
 -- as conversas anteriores: cada contato já falava por OUTRA conexão
 insert into public.conversations
@@ -240,7 +267,9 @@ insert into public.conversations
   ('d4013000-0000-4000-8000-000000007051', '${ORG}', '${C5}', '${S5_A}', 'open', now() - interval '5 hours'),
   ('d4013000-0000-4000-8000-000000007052', '${ORG}', '${C5}', '${S5_B}', 'open', now() - interval '1 hour'),
   ('d4013000-0000-4000-8000-000000007006', '${ORG}', '${C6}', '${S6_OLD}', 'open', now() - interval '2 hours'),
-  ('d4013000-0000-4000-8000-000000007007', '${ORG}', '${C7}', '${S7_OLD}', 'closed', now() - interval '2 hours');
+  ('d4013000-0000-4000-8000-000000007007', '${ORG}', '${C7}', '${S7_OLD}', 'closed', now() - interval '2 hours'),
+  ('d4013000-0000-4000-8000-000000007008', '${ORG}', '${C8}', '${S8_A}', 'open', now() - interval '2 hours'),
+  ('d4013000-0000-4000-8000-000000007009', '${ORG}', '${C9}', '${S9_OLD}', 'open', now() - interval '2 hours');
 `);
 }
 
@@ -268,6 +297,8 @@ beforeAll(async () => {
   conv5 = upsert(ORG, C5, S5_NEW);
   conv6 = upsert(ORG, C6, S6_NEW);
   conv7 = upsert(ORG, C7, S7_NEW);
+  conv8 = upsert(ORG, C8, S8_B);
+  conv9 = upsert(ORG, C9, S9_NEW);
 });
 
 afterAll(async () => {
@@ -416,6 +447,28 @@ describe("a conexão nova herda a configuração da conversa anterior (#4013)", 
     expect(um(`select count(*) from public.conversations where contact_id = '${C5}' and organization_id = '${ORG}';`)).toBe("3");
     // e a configuração antiga continua na conexão antiga
     expect(um(`select id from public.channel_routing_policies where channel_session_id = '${S1_OLD}';`)).toBe(POL1);
+  });
+
+  it("lado oposto (h): dois números DIFERENTES, ambos no ar, continuam independentes", async () => {
+    // C8 falava pelo número A (no ar) e escreveu para o número B (também no ar).
+    // Não é troca de conexão: é outra linha da mesma empresa, com a própria
+    // configuração. Nada é herdado — nem agente, nem policy, nem pré-go-live.
+    expect(um(`select coalesce(active_ai_agent_id::text, '-') from public.conversations where id = '${conv8}';`)).toBe("-");
+    expect(um(`select count(*) from public.ai_agent_version_channels where channel_session_id = '${S8_B}';`)).toBe("0");
+    expect(um(`select count(*) from public.channel_routing_policies where channel_session_id = '${S8_B}';`)).toBe("0");
+    expect(um(`select metadata ->> 'ai_gate_mode' from public.channel_sessions where id = '${S8_B}';`)).toBe("pre_go_live");
+    // e o número A segue com o agente dele, intocado
+    expect(um(`select count(*) from public.ai_agent_versions where channel_session_id = '${S8_A}' and status = 'published';`)).toBe("1");
+    expect(um(`select distribution_mode from public.channel_routing_policies where channel_session_id = '${S8_A}';`)).toBe("load");
+    expect(await haQuemAtendaASessao(pool, ORG, S8_B)).toBe(false);
+  });
+
+  it("lado oposto (i): conexão antiga FORA do ar mas de OUTRO telefone também não é fonte", () => {
+    // S9_OLD está STOPPED, mas o telefone canônico dela é outro: desligar o
+    // número 18 não faz da conexão do 19 a sucessora dele.
+    expect(um(`select coalesce(active_ai_agent_id::text, '-') from public.conversations where id = '${conv9}';`)).toBe("-");
+    expect(um(`select count(*) from public.channel_routing_policies where channel_session_id = '${S9_NEW}';`)).toBe("0");
+    expect(um(`select metadata ->> 'ai_gate_mode' from public.channel_sessions where id = '${S9_NEW}';`)).toBe("pre_go_live");
   });
 
   it("só a conversa que NASCE herda: a existente não é reconfigurada pelo upsert", () => {
