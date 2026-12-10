@@ -114,8 +114,14 @@ describe("sendInBubbles", () => {
   it("o turno passa o que resta do teto nos DOIS pontos: a pausa humana e o envio", () => {
     // A pausa é medida pela 1ª bolha do MESMO fatiamento que vai ao canal; com
     // maxBubbles 1 a 1ª bolha é o texto inteiro, então os dois têm de receber o teto.
+    // A pausa roda ANTES do lock do número, então só conhece o teto do turno; o
+    // envio, sob o lock, corta também pelo saldo do teto da conversa (#5924), que
+    // é sempre <= o do turno. A pausa pode medir uma 1ª bolha menor que a enviada.
     const turno = readFileSync("lib/agent-engine/agent/inbound-turn.ts", "utf8");
-    expect(turno.match(/Math\.max\(1, maxSendsPerTurn - seq\)/g)?.length).toBe(2);
-    expect(turno).toMatch(/maxBubbles: Math\.max\(1, maxSendsPerTurn - seq\)/);
+    expect(turno.match(/Math\.max\(1, maxSendsPerTurn - seq\)/g)?.length).toBe(1);
+    expect(turno).toMatch(/maxBubbles: Math\.max\(1, restantesNoEnvio\(\)\)/);
+    expect(turno).toMatch(
+      /const restantesNoEnvio = \(\) => Math\.min\(maxSendsPerTurn - seq, ultimaSeqNoTeto - seq\)/,
+    );
   });
 });

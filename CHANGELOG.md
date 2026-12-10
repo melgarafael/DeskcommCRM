@@ -8,6 +8,100 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.143.0] — 2026-12-10
+
+### Adicionado
+
+- **Conversões marca na tela a regra do Google cuja conta a autorização de envio não alcança** A tela de Conversões confere, ao abrir, se a autorização de envio do Google alcança a conta que cada regra de etapa nomeia — com a mesma função que o salvamento usa, e só sobre a autorização de envio. A regra que aponta para uma conta de outro vínculo (por exemplo, a conta conectada só para relatórios) aparece com "Sem acesso confirmado", o número e o que fazer: usar a conta da conexão, informar o MCC que a administra ou reconectar o Google com um usuário que tenha acesso a ela. Sem token de envio conectado, a tela diz que falta a autorização em vez de marcar cada regra. A leitura das regras da etapa passou a ter ordem declarada, para o evento enviado não depender da ordem que o banco devolve. Crédito: @webtecnica (#5936).
+
+- **Veja de onde vêm os contatos e acompanhe os negócios ganhos** Em Análise, filtre conversas e contatos por período e origem, encontre entradas sem rastreio e abra a ficha de cada contato. O painel mostra o funil e as vendas desses contatos na moeda da empresa, com a mesma regra do Painel de Vendas e exportação em CSV. Crédito: @LukasWyver (#5878).
+
+- **Prospecção com busca num raio do mapa e filtros na lista de empresas** Na busca de empresas da Prospecção dá para marcar um ponto no mapa e buscar num raio de 1 a 50 km em volta dele, em vez de digitar só a cidade. O nome do lugar clicado vira o nome da campanha. A opção aparece quando o provedor de busca da organização é a Apify ou a Serper; com a Scavio ou o engine local, a busca continua pela cidade ou região. Na lista de empresas da campanha, quatro filtros recortam a vista: tem WhatsApp (só o confirmado), sem site, só rede social e com e-mail. Com um filtro ligado, "marcar todas" marca só as empresas filtradas. Filtrar não muda a fila nem apaga ninguém. Crédito: @arthurbarreto07 (#5923).
+
+### Alterado
+
+- **Fila de follow-ups com páginas numeradas, ordenação e filtro "Em andamento"** A aba **IA › Follow-ups › Fila** acumulava linhas com "Carregar mais", e a página
+  crescia sem fim. Agora a lista mostra 20 itens por página (ou 50 ou 100), com
+  "Mostrando 21–40 de 347" e navegação numerada no rodapé.
+
+  As colunas **Fluxo / Promessa**, **Próximo disparo** e **Status** ordenam ao
+  clique, e a ordem vale para a fila inteira, não só para a página visível. No
+  celular, a ordem fica num seletor acima da lista. Acima de 20 mil itens por
+  fonte, a ordem por fluxo ou por status cobre o recorte mais próximo de disparar
+  e a tela avisa — o total continua sendo o da fila inteira.
+
+  A fila abre em **Em andamento**: o que ainda vai disparar, promessas agendadas
+  incluídas. Cancelados e concluídos continuam a um clique, em "Todos os status".
+
+  A API `GET /api/v1/ai/followups/queue` ganhou o modo página (`page`, `order_by`,
+  `order_dir`, com `meta.total` e `meta.total_pages`) e o status `live`. Sem
+  `page`, a paginação por cursor continua igual.
+
+  Crédito: @rrfj10 (#5897).
+
+### Corrigido
+
+- **A confirmação de presença poupa consultas quando a agenda está vazia** O cron de follow-up consulta o estado da agenda junto com as outras filas. Quando há um compromisso pendente ou confirmado, a rotina de confirmação verifica o prazo da organização. Quando a agenda está vazia, o follow-up prossegue sem essa chamada ao banco. Crédito: @Sillybilly08 (#5758).
+
+- **Central de avisos › o alerta de negócio parado diz QUAL negócio esfriou e leva direto nele** Na Central de avisos, o alerta "Decida sobre N negócios parados — a sugestão de
+  retomar venceu" dizia que um negócio esfriou, mas não mostrava qual, e o botão
+  "Abrir Radar" abria a lista inteira — a pessoa tinha de adivinhar a demanda
+  comparando o histórico de cada uma.
+
+  Agora o aviso mostra o nome e a etapa do negócio que o gerou — lidos NA HORA,
+  da base, e não copiados para dentro do aviso. Com um negócio só, o título o
+  nomeia e o botão vira "Abrir negócio", direto para o card. Com vários, o aviso
+  continua sendo UM só — não vira uma enxurrada de alertas — e lista cada negócio
+  com nome e etapa, cada um levando ao seu próprio card.
+
+  O aviso guarda apenas o id do negócio, e a tela resolve nome e etapa ao vivo, com
+  o acesso de quem está lendo. Assim o nome acompanha renomeações e trocas de etapa
+  sem reescrever o aviso — e, quando o titular pede anonimização, o aviso passa a
+  mostrar o rótulo anônimo, porque não existe cópia do nome guardada nele.
+
+  Crédito: @webtecnica (#5514), sobre o relato de @DIOGRO83 no #5238.
+
+- **A visão e a transcrição pelo modelo da conversa aplicam o degrau do Haiku 5.5** O worker de mídia precificava a visão da imagem e a transcrição feita pelo modelo da conversa com o preço puro da tabela, sem o degrau do Claude Haiku 5.5 — era o único dos dez chamadores da #5239 que ainda ficava fora da regra. Acima de 100 mil tokens de entrada, a Anthropic cobra 5× pela chamada inteira, e a linha de `llm_calls` (que a tela de Uso de IA e o teto de orçamento somam) saía até 5× abaixo da fatura. O número gravado passa a sair da mesma porta dos outros chamadores, e vale para o preço da tabela do motor e para o do catálogo da instalação; em chamadas de até 100 mil tokens nada muda, e nenhum outro modelo ganha faixa. Crédito: @webtecnica (#5935).
+
+- **Anexo acima de 50 MB é recusado na hora de escolher, não depois de subir** O Inbox já prometia 50 MB e o servidor já recusava acima disso, mas a tela só descobria no fim do upload: a barra andava, o arquivo subia para o Storage e o envio falhava depois — ou pior, a mensagem ficava gravada e o canal recusava. Agora a escolha do arquivo confere o mesmo teto, com a mesma régua que o servidor usa, e avisa na hora ("O arquivo excede o limite de 50 MB."). A recusa do servidor continua valendo para quem chama a API direto, por token ou por MCP, e o anexo do negócio (campo de arquivo do funil) passa a ler o mesmo número em vez de uma cópia local. Arquivos entre 16 e 50 MB continuam subindo e ficando no CRM: o limite de 16 MB do WhatsApp vale para o envio, não para o anexo. Crédito: @webtecnica (#5487).
+
+- **A OpenAI sugere o nome da sua marca no login da assinatura do ChatGPT** Em IA › Credenciais › Conectar a assinatura do ChatGPT, a tela de consentimento da OpenAI abria com o campo “Nome” preenchido com o nome do produto original — numa instalação renomeada em `/admin/marca`, o cliente final do revendedor lia a marca de outra empresa antes de autorizar. Agora a sugestão é a marca resolvida da empresa que está conectando (a da organização, quando ela tem uma; senão, a da instalação), pelo mesmo caminho que o resto do produto usa para nome e e-mail. Continua sendo só sugestão: o campo é editável na própria tela da OpenAI, e o painel de conexão segue mostrando qual nome vai aparecer. Nada muda para quem já conectou — o identificador do aplicativo na autorização não foi tocado. Crédito: @webtecnica (#5934).
+
+- **Com os casos desligados, o agente não anuncia mais a passagem para atendimento humano sem de fato acioná-la** Quando os casos humanos estão desligados (o padrão), o agente às vezes respondia "vou passar seu pedido para atendimento humano" e encerrava o turno sem chamar a ferramenta de passagem. O cliente lia o aviso, a conversa continuava com a IA e ninguém da equipe era acionado: nenhum aviso aparecia na Central e nenhum push saía. Agora, nessa mesma situação, a mensagem é barrada e devolvida ao modelo para ele chamar a passagem no mesmo turno (ou reescrever sem prometer a pessoa), e a frase "para atendimento humano" passou a ser reconhecida como promessa de passagem.
+  Se a passagem vem depois, a frase do próprio modelo é entregue ao cliente junto dela — na ordem de sempre, aviso e só então a passagem —, e não a frase genérica do sistema; se a passagem não vem, a frase retida não sai e o cliente não lê promessa que ninguém cumpre. O freio vale só para a fala do agente no turno de atendimento: a resposta aprovada por uma pessoa, o follow-up e os textos cadastrados no roteador seguem saindo como antes. A promessa de retorno ("nossa equipe vai te responder") e as mensagens comuns seguem como antes. Nada a fazer na atualização.
+
+  Crédito: @webtecnica (#5530), sobre o relato de @renatomprado no #5525.
+
+- **As cercas de administrador de plataforma conferem também INSERT e DELETE** As policies de escrita das fatias da #5422 deixaram de ser uma `for all` e passaram a ser três (`_write` em UPDATE, `_insert`, `_delete`), todas com a mesma expressão. As duas cercas de administrador de plataforma conferiam só a `_write`, então o INSERT e o DELETE das 26 tabelas ficavam cobertos apenas pelo invariante de alcance de cada fatia — e uma regressão que perdesse o ramo `full` no DELETE não teria cerca nenhuma reclamando. Agora as duas medem os três comandos: catálogo (comando por policy e `fn_is_platform_admin_full` no INSERT e no DELETE, sem a função pura) e comportamento (`support_readonly` escreve 0 e `full` escreve 1; com fator cadastrado, `aal1` é recusado e `aal2` passa). Nada de produto, baseline ou workflow mudou: é teste, e a prova é a sabotagem que deixa as cercas vermelhas. Crédito: @webtecnica (#5937).
+
+- **A espera longa logo depois de uma classificação não é mais pulada quando o lead manda duas mensagens seguidas** No fluxo "vai pensar", quando o lead mandava duas mensagens seguidas, a segunda chegava enquanto a primeira ainda estava sendo classificada. O sistema entendia que a espera longa que vem logo depois já tinha sido respondida, e o lead recebia a próxima mensagem menos de um minuto depois. Agora a mensagem que faz parte da conversa que acabou de ser classificada não encurta essa espera, e ela dura o tempo configurado. Quem responde a uma mensagem enviada pelo follow-up, ou responde durante a espera, continua recebendo a próxima mensagem na hora. Você não precisa fazer nada. Crédito: @webtecnica (#5759), sobre o relato de @Todoroski22 no #5752.
+
+- **Importar um fluxo de follow-up não guarda mais o funil de outra conta no gatilho «Lead criado»** O gatilho «Lead criado» filtra por funil (#4587) e esse filtro guarda o UUID do funil. Ao importar um `.fluxo.json` de outra conta, o id vinha no arquivo, a importação dizia «nenhuma pendência» e o rascunho ficava com o funil da conta de ORIGEM: publicado, o fluxo não casava card nenhum da conta de destino e não avisava ninguém. Agora cada id do gatilho é conferido contra os funis da conta que importa — o funil da própria conta passa intacto, com a etiqueta e a política de resposta — e um funil que não existe aqui volta o gatilho para Manual, com pendência que bloqueia e manda escolher o gatilho antes de publicar. O arquivo v1 não traz o nome do funil, então não há remapeamento automático: casar por nome fica para um formato versionado. Fluxos já importados não são alterados; para corrigi-los, reabra o gatilho no editor. Crédito: @webtecnica (#5933), sobre o relato de @samirhvbr no #5790.
+
+- **A autorização para de consultar as agências do Supabase a cada requisição** Toda requisição autenticada (o documento, os prefetches do RSC e cada chamada da API) lia a tabela de agências do Supabase para responder quais agências a pessoa administra — mesmo quando a resposta não podia ser outra. O interruptor do módulo **Agências** passou a ser consultado DENTRO da mesma janela curta de cache da resposta: com o módulo desligado, a tabela de agências não é lida e o custo cai a duas consultas por sessão a cada 30 s (antes era uma leitura da tabela de agências por requisição); com o módulo ligado, a resposta "não administro agência nenhuma" também atravessa requisições. A lista de agências que a pessoa administra volta exatamente como antes quando existe — essa não é guardada, para que uma revogação valha na hora —, e uma falha de leitura não fica guardada como "nenhuma": a requisição seguinte já pergunta de novo. Numa sessão já aberta quando o módulo é ligado, a agência pode levar até 30 s para aparecer; uma sessão nova vê na hora. Nada a fazer na atualização. Crédito: @webtecnica (#5802), sobre o relato de @TOSTES-LAB no #5794.
+
+- **Retome os dias fora da rotina depois de uma falha no lote** Se uma repetição semanal falhar depois de salvar alguns dias, a agenda mostra o que já foi gravado antes de permitir uma nova tentativa. Assim, você pode tentar novamente sem ficar preso no conflito de um dia já salvo. Os campos preenchidos e o aviso da falha continuam disponíveis. Crédito: @samirhvbr (#5906).
+
+- **Conversas e vendas continua disponível se a comparação falhar** Em Análise, os números e o CSV do período escolhido continuam disponíveis quando a leitura do período anterior falha. A tela avisa que a comparação está indisponível. Crédito: @samirhvbr (#5911).
+
+- **A automação de arquivamento encontra a conversa aberta mesmo após cinco arquivadas** Quando um negócio era marcado como perdido, a ação **Arquivar a conversa do cliente** podia deixar a conversa aberta na fila se o contato tivesse cinco conversas arquivadas com atividade mais recente. Agora a ação considera todas as conversas do contato e arquiva a mais recente entre as que ainda não estão arquivadas. Crédito: @samirhvbr (#5903).
+
+- **Produtos continuam ativos quando o feed XML chega incompleto** A sincronização sinaliza erro se o feed XML terminar antes de fechar o catálogo. Os produtos existentes ficam como estavam, e a próxima leitura completa pode atualizar o catálogo normalmente. Crédito: @samirhvbr (#5901).
+
+- **Diagnóstico e atualização não ficam presos em VPS com Ubuntu 26.04** Numa VPS com Ubuntu 26.04, um passo do diagnóstico ou da atualização que esperava uma resposta do Docker podia continuar parado depois do prazo, porque o comando que conta o tempo nessa versão do sistema encerra só uma parte do que estava rodando. Agora, estourado o prazo, tudo o que o passo iniciou é encerrado, e o script segue para o próximo passo como nas outras versões do Ubuntu.
+
+- **O faturamento separa as moedas do caixa mesmo sem o módulo de comandas** Quem usa o caixa sem instalar Comandas agora vê um saldo para cada moeda do período. Antes, R$ 50 e € 200 podiam aparecer juntos como R$ 250. Os lançamentos já gravados continuam como estavam. Crédito: @samirhvbr (#5902).
+
+- **O diagnóstico termina mesmo se o modelo de e-mail do Supabase próprio parar de responder** O healthcheck continua até a verificação de TLS e devolve o estado do app quando a consulta do modelo de e-mail trava. Se o Docker demorar demais para listar ou inspecionar os contêineres, o diagnóstico avisa que a consulta ficou incompleta. Crédito: @samirhvbr (#5913).
+
+- **Áudio em preparação deixa de tocar depois que você sai da conversa** Quando o aparelho precisa preparar um áudio para reproduzi-lo, sair da conversa cancela essa espera. Uma resposta atrasada não começa a tocar fora da tela, não deixa o áudio ocupando memória e não mostra avisos de uma conversa que você já fechou. A reprodução e a nova tentativa enquanto a conversa está aberta continuam disponíveis. Crédito: @samirhvbr (#5914).
+
+- **Links com "?" chegam inteiros quando a resposta é dividida em mensagens curtas** Com "Responder em várias mensagens curtas" ligado, uma resposta longa que trazia um link com "?" (por exemplo, um link de cadastro com `?campo=1`) chegava ao cliente com um espaço depois do "?", ou com o link partido entre duas mensagens. Agora a pontuação dentro de um link não é tratada como fim de frase, e o link chega inteiro. Crédito: @angelusbr (#5915).
+
+- **Falha temporária ao salvar o link do Teams tem nova tentativa** Se o Outlook já criou a reunião e o CRM falhou ao guardar o link, a agenda volta a buscá-lo na reunião existente. O link fica disponível no compromisso e nos lembretes sem criar outro convite. Crédito: @samirhvbr (#5912).
+
+- **O teto de respostas por conversa não passa do limite com respostas em várias mensagens, e não cala mais a conversa sem prazo** Com "Responder em várias mensagens curtas" ligado (ou com foto junto), uma resposta que chegava perto do teto saía inteira e passava dele: com 19 de 20, uma resposta de 3 mensagens fechava a janela em 22. Agora as mensagens e as fotos de cada resposta são cortadas no que ainda cabe no teto, e o texto que sobra vai junto na última. Além disso, quando o teto barra uma resposta, a IA não passa mais a conversa para a equipe por conta própria (o que a deixava calada até alguém devolver à mão): ela só encerra o turno, e valem a pausa e o aviso à equipe que o próprio teto já faz. Crédito: @angelusbr (#5929).
+
 ## [1.142.0] — 2026-12-09
 
 ### Adicionado
@@ -21927,7 +22021,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.142.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.143.0...HEAD
+[1.143.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.142.0...v1.143.0
 [1.142.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.141.0...v1.142.0
 [1.141.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.140.0...v1.141.0
 [1.140.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.139.0...v1.140.0

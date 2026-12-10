@@ -37,6 +37,14 @@ import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { ProspectingAgentBuilder, type CreatedProspectingAgent } from "./_create-agent";
 import { AuditoriaDoCandidato, type PreviaDaAbordagem } from "./_auditoria-site";
 import { BaixarLista } from "./_baixar-lista";
+import { MapaDaBusca, geocodificar, nomeDoPonto, type PontoDoMapa } from "./_mapa-da-busca";
+import { RAIOS_DA_TELA } from "@/lib/prospecting/area-da-busca";
+import {
+  FILTROS_DA_LISTA,
+  contagemPorFiltro,
+  filtrarCandidatos,
+  type FiltroDaLista,
+} from "@/lib/prospecting/filtros-da-lista";
 import { ArquivoDaAbordagem } from "@/components/prospecting/ArquivoDaAbordagem";
 import type { ProspectingAgentSetupInput } from "@/lib/prospecting/agent-setup-schema";
 import { TETO_DIARIO_DE_MIDIA_POR_NUMERO } from "@/lib/prospecting/midia-da-abordagem";
@@ -107,6 +115,8 @@ type Candidate = {
 };
 type State = {
   configured: boolean;
+  /** O provedor da organização busca por ponto e raio (`area-da-busca.ts`). Ausente = não. */
+  aceita_area?: boolean;
   campaigns: Campaign[];
   candidates: Candidate[];
   agents: { id: string; name: string }[];
@@ -357,6 +367,11 @@ export function ProspectingClient() {
   const [selected, setSelected] = useState<string | null>(null);
   const [niche, setNiche] = useState("");
   const [location, setLocation] = useState("");
+  // Busca por ponto e raio no mapa (`area-da-busca.ts`). Desligada: a busca é pelo texto.
+  const [usarMapa, setUsarMapa] = useState(false);
+  const [centro, setCentro] = useState<PontoDoMapa | null>(null);
+  const [raioKm, setRaioKm] = useState<number>(5);
+  const [achandoNoMapa, setAchandoNoMapa] = useState(false);
   const [limit, setLimit] = useState(20);
   const [budget, setBudget] = useState(1);
   const [enrich, setEnrich] = useState(true);
@@ -390,6 +405,8 @@ export function ProspectingClient() {
   const [createdAgents, setCreatedAgents] = useState<{ id: string; name: string }[]>([]);
   // As desmarcadas ficam escondidas por padrão; este botão só decide se aparecem.
   const [mostrarDesmarcadas, setMostrarDesmarcadas] = useState(false);
+  // Filtros da lista (`filtros-da-lista.ts`): só escondem da vista, não mudam a fila.
+  const [filtros, setFiltros] = useState<ReadonlySet<FiltroDaLista>>(new Set());
   // #4359: a lista principal esconde as arquivadas; este interruptor as traz de
   // volta — sem ele, "arquivar" viraria "perder de vista".
   const [verArquivadas, setVerArquivadas] = useState(false);
@@ -1014,8 +1031,21 @@ export function ProspectingClient() {
       !c.lead_id &&
       (c.status === "new" || (c.status === "skipped" && c.error === RAZAO_NAO_SELECIONADA)),
   );
-  const visiveis =
+  const antesDosFiltros =
     canSelect && !mostrarDesmarcadas ? candidates.filter((c) => c.selected !== false) : candidates;
+  const visiveis = filtrarCandidatos(antesDosFiltros, filtros);
+  const contagemDosFiltros = contagemPorFiltro(antesDosFiltros);
+  // Com filtro ligado, "marcar todas" age sobre o que está NA VISTA: quem filtra
+  // "tem WhatsApp" e marca todas quer abordar essas, não as escondidas.
+  const elegiveisNaVista = canSelect ? visiveis.filter(marcavel) : [];
+  const todasNaVistaMarcadas =
+    elegiveisNaVista.length > 0 && elegiveisNaVista.every((c) => c.selected !== false);
+  const ROTULOS_DOS_FILTROS: Record<FiltroDaLista, string> = {
+    whatsapp: t("Tem WhatsApp"),
+    sem_site: t("Sem site"),
+    so_rede_social: t("Só rede social"),
+    com_email: t("Com e-mail"),
+  };
   async function setSelection(candidateIds: string[], selected: boolean) {
     if (!campaign) return;
     await perform(
@@ -1338,7 +1368,11 @@ export function ProspectingClient() {
               className="mt-4 space-y-4"
               onSubmit={async (e) => {
                 e.preventDefault();
-                const fingerprint = JSON.stringify([niche, location, limit, budget, enrich, avaliarSite, gerarPrevia]);
+                const area =
+                  usarMapa && centro && data?.aceita_area
+                    ? { lat: centro.lat, lon: centro.lon, raio_km: raioKm }
+                    : undefined;
+                const fingerprint = JSON.stringify([niche, location, area, limit, budget, enrich, avaliarSite, gerarPrevia]);
                 if (searchAttempt.current?.fingerprint !== fingerprint)
                   searchAttempt.current = { fingerprint, id: randomId() };
                 const success = await perform(
@@ -1354,6 +1388,7 @@ export function ProspectingClient() {
                       enrich,
                       avaliar_site: avaliarSite,
                       gerar_previa: avaliarSite && gerarPrevia,
+                      ...(area ? { area } : {}),
                     },
                   },
                   t("Solicitação registrada. Acompanhe o estado da busca nesta tela."),
@@ -1390,6 +1425,75 @@ export function ProspectingClient() {
                   className="mt-1"
                 />
               </div>
+              {data?.aceita_area ? (
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={usarMapa}
+                      onChange={(e) => setUsarMapa(e.target.checked)}
+                      className="mt-1"
+                    />
+                    {t("Buscar num raio em volta de um ponto do mapa")}
+                  </label>
+                  {usarMapa ? (
+                    <>
+                      <MapaDaBusca
+                        centro={centro}
+                        raioKm={raioKm}
+                        aoEscolherPonto={async (ponto) => {
+                          setCentro(ponto);
+                          const nome = await nomeDoPonto(
+                            ponto,
+                            data?.organization_locale ?? "pt-BR",
+                          ).catch(() => null);
+                          if (nome) setLocation(nome.slice(0, 160));
+                        }}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor="prospecting-raio" className="text-sm">
+                          {t("Raio")}
+                        </Label>
+                        <select
+                          id="prospecting-raio"
+                          value={raioKm}
+                          onChange={(e) => setRaioKm(Number(e.target.value))}
+                          className="h-9 rounded-md border bg-background px-2 text-sm"
+                        >
+                          {RAIOS_DA_TELA.map((r) => (
+                            <option key={r} value={r}>
+                              {r} km
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={achandoNoMapa || location.trim().length < 2}
+                          onClick={async () => {
+                            setAchandoNoMapa(true);
+                            const ponto = await geocodificar(
+                              location.trim(),
+                              data?.organization_locale ?? "pt-BR",
+                            ).catch(() => null);
+                            setAchandoNoMapa(false);
+                            if (ponto) setCentro(ponto);
+                            else setError(t("Não achei esse local no mapa. Clique no mapa para marcar o ponto."));
+                          }}
+                        >
+                          {achandoNoMapa ? t("Aguarde…") : t("Achar a cidade no mapa")}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {centro
+                          ? t("A busca fica no círculo marcado. O nome do lugar vira o nome da campanha.")
+                          : t("Clique no mapa para marcar o centro da busca.")}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label htmlFor="prospecting-limit">{t("Até quantas empresas")}</Label>
@@ -1452,7 +1556,11 @@ export function ProspectingClient() {
                   "A pesquisa usa seu saldo da Apify. A quantidade encontrada pode ser menor que o limite. Nenhuma abordagem começa nesta etapa.",
                 )}
               </p>
-              <Button className="w-full" type="submit" disabled={busy || !data?.configured}>
+              <Button
+                className="w-full"
+                type="submit"
+                disabled={busy || !data?.configured || (usarMapa && !!data?.aceita_area && !centro)}
+              >
                 {busy ? t("Aguarde…") : t("Buscar empresas")}
               </Button>
             </form>
@@ -3189,6 +3297,57 @@ export function ProspectingClient() {
                       )}
                     </div>
                   </div>
+                  {candidates.length > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 border-b px-4 py-3"
+                      role="group"
+                      aria-label={t("Filtrar a lista")}
+                    >
+                      <span className="text-xs text-muted-foreground">{t("Filtrar:")}</span>
+                      {FILTROS_DA_LISTA.map((f) => {
+                        const ligado = filtros.has(f);
+                        return (
+                          <button
+                            key={f}
+                            type="button"
+                            aria-pressed={ligado}
+                            onClick={() =>
+                              setFiltros((atual) => {
+                                const proximo = new Set(atual);
+                                if (proximo.has(f)) proximo.delete(f);
+                                else proximo.add(f);
+                                return proximo;
+                              })
+                            }
+                            className={`rounded-full border px-3 py-1 text-xs ${ligado ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground"}`}
+                          >
+                            {ROTULOS_DOS_FILTROS[f]} ({contagemDosFiltros[f]})
+                          </button>
+                        );
+                      })}
+                      {filtros.size > 0 && (
+                        <>
+                          <span className="text-xs text-muted-foreground">
+                            {`${visiveis.length}/${antesDosFiltros.length}`}
+                          </span>
+                          <button
+                            type="button"
+                            className="text-xs underline"
+                            onClick={() => setFiltros(new Set())}
+                          >
+                            {t("Limpar filtros")}
+                          </button>
+                        </>
+                      )}
+                      {filtros.has("whatsapp") && whatsappVerificados === 0 && (
+                        <span className="basis-full text-xs text-muted-foreground">
+                          {t(
+                            "Nenhum telefone desta lista foi conferido no WhatsApp ainda. A conferência roda com o módulo de conferir WhatsApp ligado.",
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
@@ -3198,13 +3357,21 @@ export function ProspectingClient() {
                               <label className="flex items-center gap-2">
                                 <input
                                   type="checkbox"
-                                  checked={allSelected}
-                                  disabled={busy || elegiveis.length === 0}
+                                  checked={filtros.size ? todasNaVistaMarcadas : allSelected}
+                                  disabled={
+                                    busy ||
+                                    (filtros.size ? elegiveisNaVista : elegiveis).length === 0
+                                  }
                                   onChange={() =>
-                                    setSelection(
-                                      elegiveis.map((c) => c.id),
-                                      !allSelected,
-                                    )
+                                    filtros.size
+                                      ? setSelection(
+                                          elegiveisNaVista.map((c) => c.id),
+                                          !todasNaVistaMarcadas,
+                                        )
+                                      : setSelection(
+                                          elegiveis.map((c) => c.id),
+                                          !allSelected,
+                                        )
                                   }
                                   aria-label={t("Alternar seleção de todas as empresas")}
                                 />
