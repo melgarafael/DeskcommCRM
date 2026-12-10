@@ -149,6 +149,37 @@ describe("Hotelaria — SQL opcional e fronteira entre organizações", () => {
       reset role; select (select status from public.hotelaria_reservas where external_id='R-2') || ':' || ${eventosDeA};`)).toBe("confirmada:0");
   });
 
+  it("volta inteira do CAS: o updated_at lido pelo cliente, intacto, vence; truncado em milissegundos perde", () => {
+    // Aviso 1 da T1. `to_json(updated_at)` é a forma exata que o PostgREST
+    // devolve ao supabase-js (`…T10:00:00.123456+00:00`), e é ela que a
+    // ingestão repassa como `p_esperado`. Os microssegundos são fixados para o
+    // controle negativo não depender da sorte do relógio.
+    expect(sql(`set local role service_role;
+      select ${gravar(reserva(), "null", "[]")};
+      reset role;
+      update public.hotelaria_reservas set updated_at='2026-12-10T10:00:00.123456Z' where external_id='R-2';
+      set local role service_role;
+      select to_json(updated_at)#>>'{}' as lido from public.hotelaria_reservas where external_id='R-2' \\gset
+      select coalesce(${gravar(reserva({ status: "hospedada" }), "'2026-12-10T10:00:00.123Z'::timestamptz")}->>'conflito', 'venceu') as truncado \\gset
+      select ${gravar(reserva({ status: "hospedada" }), ":'lido'::timestamptz")}->>'updated_at' as devolvido \\gset
+      select coalesce(${gravar(reserva({ status: "finalizada" }), ":'devolvido'::timestamptz")}->>'conflito', 'venceu') as segunda \\gset
+      reset role;
+      select :'lido' || '|' || :'truncado' || '|' || :'segunda' || '|' || (select status from public.hotelaria_reservas where external_id='R-2');`))
+      .toBe("2026-12-10T10:00:00.123456+00:00|true|venceu|finalizada");
+  });
+
+  it("o reserva_id de cada evento é o id da linha gravada, mesmo na reserva nova", () => {
+    const comPlaceholder = JSON.stringify([
+      { tipo: "hotelaria.reserva_confirmada", contact_id: contactA, payload: { reserva_id: null, status: "confirmada" } },
+    ]);
+    expect(sql(`set local role service_role;
+      select ${gravar(reserva(), "null", comPlaceholder)}->>'reserva_id' as gravada \\gset
+      reset role;
+      select (select count(*) from public.event_log where organization_id='${a}' and event_type='hotelaria.reserva_confirmada'
+        and payload->>'reserva_id' = :'gravada' and payload->>'status' = 'confirmada')::text
+        || ':' || (select count(*) from public.hotelaria_reservas where id = (:'gravada')::uuid and external_id='R-2')::text;`)).toBe("1:1");
+  });
+
   it("fn_hotelaria_gravar_reserva recusa evento fora de hotelaria.* e contato de outra organização, sem gravar", () => {
     const foraDoVocabulario = JSON.stringify([{ tipo: "lead.won", contact_id: contactA, payload: {} }]);
     expect(sql(`set local role service_role; ${denied(`perform ${gravar(reserva(), "null", foraDoVocabulario)}`, "22023")}`)).toBe("ok");

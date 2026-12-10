@@ -27,7 +27,8 @@
 --     evento sai;
 --   * `p_eventos` é uma lista de `{tipo, contact_id, payload}`; `tipo` só no
 --     vocabulário `hotelaria.*` e `contact_id` só da própria organização —
---     a função não é uma porta para emitir evento qualquer do núcleo.
+--     a função não é uma porta para emitir evento qualquer do núcleo. O
+--     `payload.reserva_id` de cada evento é sempre o id da linha gravada.
 
 create or replace function public.fn_hotelaria_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
@@ -270,8 +271,11 @@ begin
   end if;
 
   for v_evento in select e from jsonb_array_elements(v_eventos) as t(e) loop
+    -- O `reserva_id` do evento é sempre o da linha gravada AQUI: a reserva nova
+    -- só ganha id nesta transação, e quem chama não tem como sabê-lo antes.
     perform public.emit_event(v_evento->>'tipo', 'contact', (v_evento->>'contact_id')::uuid,
-      coalesce(v_evento->'payload', '{}'::jsonb), '{}'::jsonb, p_org);
+      (case when jsonb_typeof(v_evento->'payload') = 'object' then v_evento->'payload' else '{}'::jsonb end)
+        || jsonb_build_object('reserva_id', v_id), '{}'::jsonb, p_org);
   end loop;
 
   return jsonb_build_object('reserva_id', v_id, 'updated_at', v_updated);
