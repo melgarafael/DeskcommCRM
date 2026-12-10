@@ -13,12 +13,14 @@ import { beforeEach, describe, expect, it } from "vitest";
  * executar ações. O caminho inteiro é provado aqui, na ordem em que ele
  * acontece:
  *
- *   1. webhook assinado com `comment.created` → linha em `channel_comments` e
- *      UM evento `instagram.comment` no log;
+ *   1. webhook assinado com `comment.received` (a forma do SDK do provedor) →
+ *      linha em `channel_comments` e UM evento `instagram.comment` no log;
  *   2. esse evento → o motor roda a regra da organização, com o contato certo;
  *   3. os lados opostos: sem a palavra, com a palavra escrita com acento/caixa
  *      diferentes, comentário do próprio perfil, post diferente do configurado,
- *      reentrega do provedor, outra organização e automação desligada.
+ *      reentrega do provedor, outra organização e automação desligada;
+ *   4. quando a ficha nasce (doc 496, 2-A): só quando o comentário casa uma
+ *      regra ligada, ou quando a pessoa já é contato.
  *
  * O dublê de banco é o mínimo que MORDE: `eq` filtra de verdade, `insert` grava,
  * o índice único de `channel_comments` recusa a segunda entrega e o
@@ -30,8 +32,11 @@ const ORG_A = "11111111-1111-4111-8111-1111111111a1";
 const ORG_B = "11111111-1111-4111-8111-1111111111b1";
 const SESSAO = "22222222-2222-4222-8222-22222222222a";
 const CONTA = "conta-instagram-1";
-const POST = "post-1";
-const OUTRO_POST = "post-2";
+/** O id DA REDE (`platformPostId`) e o código do link do mesmo post. */
+const POST = "17890000000000001";
+const OUTRO_POST = "17890000000000002";
+const CODIGO = "ABC123";
+const LINK = `https://www.instagram.com/p/${CODIGO}/`;
 const REGRA = "33333333-3333-4333-8333-3333333333a1";
 const SECRET = "segredo-longo-o-suficiente-para-assinar";
 
@@ -54,6 +59,7 @@ function zerar() {
     },
   ];
   estado.contacts = [];
+  estado.contact_identities = [];
   estado.channel_comments = [];
   estado.automation_rules = [];
   estado.automation_rule_runs = [];
@@ -61,7 +67,7 @@ function zerar() {
   execucoes.length = 0;
 }
 
-/** Chave do índice único de `channel_comments` (migration 9220). */
+/** Chave do índice único de `channel_comments` (migration 9678). */
 const chaveDoComentario = (l: Linha) => `${l.organization_id}|${l.provider}|${l.external_id}`;
 
 /**
@@ -81,7 +87,8 @@ function construtor(nome: string, op: "select" | "insert" | "update" | "upsert",
   // vez, na primeira resolução. Sem a trava, o encadeamento gravaria duas.
   let resolvido: { data: Linha[]; error: null } | null = null;
 
-  const casam = (l: Linha) => filtros.every(([coluna, valor]) => l[coluna] === valor);
+  // Coluna ausente na linha do dublê lê como NULL, como no banco (`is(..., null)`).
+  const casam = (l: Linha) => filtros.every(([coluna, valor]) => (l[coluna] ?? null) === valor);
 
   const resolver = (): { data: Linha[]; error: null } => {
     if (resolvido) return resolvido;
@@ -180,21 +187,30 @@ registerAction({
   },
 });
 
-/** Payload de comentário — a forma declarada em `lib/channels/zernio/comentario.ts`. */
+/**
+ * Payload de comentário na forma do SDK do provedor (`@zernio/node` 0.3.143,
+ * `WebhookPayloadComment`): `postId` é o id INTERNO e vem nulo para post feito
+ * fora do provedor; o id da rede é `platformPostId`; o endereço é `post.permalink`.
+ */
 function payloadDoComentario(over: Linha = {}, comentario: Linha = {}) {
   return {
     id: "evt-comentario-1",
-    event: "comment.created",
-    account: { id: CONTA, platform: "instagram" },
+    event: "comment.received",
+    account: { id: CONTA, platform: "instagram", username: "loja" },
     comment: {
       id: "comentario-1",
-      postId: POST,
+      postId: null,
+      platformPostId: POST,
       platform: "instagram",
       text: "QUERO o link",
-      from: { id: "autor-1", username: "cliente", name: "Cliente" },
+      author: { id: "autor_1", username: "cliente", name: "Cliente" },
       createdAt: "2026-11-05T12:00:00.000Z",
+      isReply: false,
+      parentCommentId: null,
       ...comentario,
     },
+    post: { id: null, platformPostId: POST, permalink: LINK },
+    timestamp: "2026-11-05T12:00:01.000Z",
     ...over,
   };
 }
@@ -273,7 +289,8 @@ describe("RED que virou GREEN — o comentário com a palavra dispara UMA ação
       platform: "instagram",
       external_id: "comentario-1",
       post_id: POST,
-      author_id: "autor-1",
+      post_url: LINK,
+      author_id: "autor_1",
       author_username: "cliente",
       text: "QUERO o link",
       contact_id: "contacts-1",
@@ -289,6 +306,7 @@ describe("RED que virou GREEN — o comentário com a palavra dispara UMA ação
     expect(eventos[0]!.payload).toMatchObject({
       comment_id: "comentario-1",
       post_id: POST,
+      post_url: LINK,
       text: "QUERO o link",
       channel_session_id: SESSAO,
       contact_id: "contacts-1",
@@ -311,15 +329,18 @@ describe("RED que virou GREEN — o comentário com a palavra dispara UMA ação
 });
 
 describe("os lados opostos", () => {
-  it("(a) comentário SEM a palavra não executa nada", async () => {
-    await entregar(payloadDoComentario({}, { text: "que post lindo" }));
+  it("(a) comentário SEM a palavra, de quem não é contato: nada é gravado, nenhuma ficha nasce", async () => {
+    const r = await entregar(payloadDoComentario({}, { text: "que post lindo" }));
     await drenar();
 
-    // A linha e o evento existem — o comentário chegou. O que não existe é ação.
-    expect(estado.channel_comments).toHaveLength(1);
-    expect(eventos).toHaveLength(1);
+    expect((r as { ok: true; body: Linha }).body).toMatchObject({
+      status: "ignored",
+      reason: "comentario_sem_regra_nem_ficha",
+    });
+    expect(estado.channel_comments).toHaveLength(0);
+    expect(estado.contacts).toHaveLength(0);
+    expect(eventos).toHaveLength(0);
     expect(execucoes).toEqual([]);
-    expect(estado.automation_rule_runs).toHaveLength(0);
   });
 
   it("(b) palavra com acento e caixa diferentes casa — a mesma régua do `contains`", async () => {
@@ -332,8 +353,8 @@ describe("os lados opostos", () => {
 
   it("(c) comentário do PRÓPRIO perfil não vira evento nem dispara", async () => {
     const r = await entregar(
-      payloadDoComentario({ account: { id: CONTA, platform: "instagram", selfId: "perfil-1" } }, {
-        from: { id: "perfil-1", username: "loja", isSelf: true },
+      payloadDoComentario({ account: { id: CONTA, platform: "instagram" } }, {
+        author: { id: "perfil-1", username: "outro-nome", isOwnAccount: true },
         text: "QUERO — resposta da própria loja",
       }),
     );
@@ -348,10 +369,16 @@ describe("os lados opostos", () => {
   });
 
   it("(d) comentário em OUTRO post não executa a regra que escolheu um post", async () => {
-    await entregar(payloadDoComentario({}, { id: "comentario-2", postId: OUTRO_POST, text: "QUERO" }));
+    await entregar(
+      payloadDoComentario(
+        { post: { id: null, platformPostId: OUTRO_POST, permalink: "https://www.instagram.com/p/OUTRO9/" } },
+        { id: "comentario-2", platformPostId: OUTRO_POST, text: "QUERO" },
+      ),
+    );
     await drenar();
 
-    expect(eventos).toHaveLength(1);
+    expect(eventos).toHaveLength(0);
+    expect(estado.contacts).toHaveLength(0);
     expect(execucoes).toEqual([]);
   });
 
@@ -385,7 +412,70 @@ describe("os lados opostos", () => {
     await entregar(payloadDoComentario());
     await drenar();
 
-    expect(eventos).toHaveLength(1);
+    expect(eventos).toHaveLength(0);
+    expect(estado.contacts).toHaveLength(0);
     expect(execucoes).toEqual([]);
+  });
+});
+
+describe("o post da regra é o LINK que o operador cola (doc 496, 1-A)", () => {
+  it("link /p/ casa pelo código do endereço que o provedor manda", async () => {
+    estado.automation_rules = [regraDaPalavra({ trigger_config: { posts: [LINK], palavras: ["QUERO"] } })];
+    await entregar(payloadDoComentario());
+    await drenar();
+
+    expect(execucoes).toEqual([REGRA]);
+  });
+
+  it("link /reel/ com parâmetros casa o mesmo código", async () => {
+    estado.automation_rules = [
+      regraDaPalavra({
+        trigger_config: { posts: [`https://www.instagram.com/reel/${CODIGO}/?igsh=xyz`], palavras: ["QUERO"] },
+      }),
+    ];
+    await entregar(payloadDoComentario());
+    await drenar();
+
+    expect(execucoes).toEqual([REGRA]);
+  });
+
+  it("link de outro post não casa, e sem endereço no payload o link não adivinha", async () => {
+    estado.automation_rules = [
+      regraDaPalavra({ trigger_config: { posts: ["https://www.instagram.com/p/OUTRO9/"], palavras: ["QUERO"] } }),
+    ];
+    await entregar(payloadDoComentario());
+    estado.automation_rules = [regraDaPalavra({ trigger_config: { posts: [LINK], palavras: ["QUERO"] } })];
+    await entregar(
+      payloadDoComentario({ post: { id: null, platformPostId: POST, permalink: null } }, { id: "comentario-3" }),
+    );
+    await drenar();
+
+    expect(eventos).toHaveLength(0);
+    expect(execucoes).toEqual([]);
+  });
+});
+
+describe("quando a ficha nasce (doc 496, 2-A)", () => {
+  it("comentário SEM regra de quem JÁ é contato fica no histórico dele, sem evento", async () => {
+    estado.contacts = [{ id: "ficha-antiga", organization_id: ORG_A, social_identity: `instagram:${CONTA}:autor_1` }];
+    const r = await entregar(payloadDoComentario({}, { text: "que post lindo" }));
+
+    expect((r as { ok: true; body: Linha }).body).toMatchObject({ status: "ingested", reason: "sem_regra" });
+    expect(estado.channel_comments).toHaveLength(1);
+    expect(estado.channel_comments![0]).toMatchObject({ contact_id: "ficha-antiga" });
+    expect(estado.contacts).toHaveLength(1);
+    expect(eventos).toHaveLength(0);
+  });
+
+  it("a identidade que a fusão repontou é achada: o comentário cai na ficha que ficou, sem criar outra", async () => {
+    estado.contacts = [{ id: "ficha-que-ficou", organization_id: ORG_A, social_identity: null }];
+    estado.contact_identities = [
+      { organization_id: ORG_A, canal: "instagram", identificador: "autor_1", contact_id: "ficha-que-ficou" },
+    ];
+    await entregar(payloadDoComentario());
+
+    expect(estado.contacts).toHaveLength(1);
+    expect(estado.channel_comments![0]).toMatchObject({ contact_id: "ficha-que-ficou" });
+    expect(eventos[0]).toMatchObject({ entity_id: "ficha-que-ficou" });
   });
 });

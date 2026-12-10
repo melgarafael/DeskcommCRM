@@ -27,16 +27,26 @@
  *
  * ─── O contato é o MESMO da DM ────────────────────────────────────────────
  *
- * A âncora é a identidade social que o canal já usa
- * (`<plataforma>:<conta>:<autor>`, ver `upsertSocialContact`). Reusar a função
- * — em vez de escrever a resolução aqui — é o que faz quem comentou e depois
- * chamou no direct ser UMA ficha só.
+ * A resolução é a da mensagem direta (`contatoDaRedeSocial`): procura primeiro
+ * em `contact_identities`, onde a fusão de fichas deixa a identidade, e depois
+ * pela âncora `<plataforma>:<conta>:<autor>`. Reusar a função é o que faz quem
+ * comentou e depois chamou no direct ser UMA ficha só — inclusive depois de
+ * uma fusão.
+ *
+ * ─── Quando a ficha nasce (doc 496, 2-A) ──────────────────────────────────
+ *
+ * Só quando o comentário CASA uma regra ligada. O comentário que não casa
+ * nada fica guardado apenas se a pessoa já é contato (sem evento: não há regra
+ * para ele); o de desconhecido que não casa nada não é gravado. Criar ficha
+ * para todo comentário faria de cada curioso do perfil um dado pessoal sem
+ * finalidade.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { comentarioCasa, configDoComentario, GATILHO_COMENTARIO } from "@/lib/automation/gatilho-do-comentario";
 import { logger } from "@/lib/logger";
 import { PLATAFORMA_DO_COMENTARIO, parseZernioComment, type ZernioComment } from "./comentario";
-import { upsertSocialContact } from "./ingest";
+import { contatoDaRedeSocial, fichaExistenteDaRedeSocial } from "./ingest";
 
 export interface ZernioCommentIngestResult {
   status: "ingested" | "duplicate" | "ignored";
@@ -75,12 +85,13 @@ export async function ingestZernioComment(
 
   const conta = comentario.accountId ?? input.accountId ?? null;
   const identidade = `${PLATAFORMA_DO_COMENTARIO}:${conta ?? ""}:${comentario.authorId}`;
-  const contactId = await upsertSocialContact(
-    admin,
-    input.organizationId,
-    identidade,
-    comentario.authorName,
-  );
+  const social = { platform: PLATAFORMA_DO_COMENTARIO, participantId: comentario.authorId };
+
+  const casaUmaRegra = await algumaRegraCasa(admin, input.organizationId, comentario);
+  const contactId = casaUmaRegra
+    ? await contatoDaRedeSocial(admin, input.organizationId, identidade, comentario.authorName, social)
+    : await fichaExistenteDaRedeSocial(admin, input.organizationId, identidade, social);
+  if (!contactId) return { status: "ignored", reason: "comentario_sem_regra_nem_ficha" };
 
   const { data: inseridas, error } = await admin
     .from("channel_comments")
@@ -92,6 +103,7 @@ export async function ingestZernioComment(
         platform: comentario.platform,
         external_id: comentario.externalId,
         post_id: comentario.postId,
+        post_url: comentario.postUrl,
         author_id: comentario.authorId,
         author_username: comentario.authorUsername,
         author_name: comentario.authorName,
@@ -110,6 +122,9 @@ export async function ingestZernioComment(
     return { status: "duplicate", commentId: comentario.externalId, contactId };
   }
 
+  // Sem regra que case, o comentário fica só como histórico da ficha.
+  if (!casaUmaRegra) return { status: "ingested", reason: "sem_regra", commentId: comentario.externalId, contactId };
+
   await emitirEventoDoComentario(admin, {
     organizationId: input.organizationId,
     channelSessionId: input.channelSessionId,
@@ -118,6 +133,29 @@ export async function ingestZernioComment(
   });
 
   return { status: "ingested", commentId: comentario.externalId, contactId };
+}
+
+/**
+ * Alguma regra LIGADA do comentário casa com este? A mesma régua que o motor
+ * aplica depois (`comentarioCasa`), lida aqui só para decidir se a ficha nasce.
+ * Erro de leitura lança: o provedor reentrega, e nada foi gravado ainda.
+ */
+async function algumaRegraCasa(
+  admin: SupabaseClient,
+  organizationId: string,
+  comentario: ZernioComment,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("automation_rules")
+    .select("trigger_config")
+    .eq("organization_id", organizationId)
+    .eq("trigger_event", GATILHO_COMENTARIO)
+    .eq("is_active", true);
+  if (error) throw new Error("comment_rules_lookup_failed");
+  const doEvento = { post_id: comentario.postId, post_url: comentario.postUrl, text: comentario.text };
+  return ((data as { trigger_config?: unknown }[] | null) ?? []).some((regra) =>
+    comentarioCasa(configDoComentario(regra.trigger_config), doEvento),
+  );
 }
 
 /**
@@ -142,6 +180,7 @@ async function emitirEventoDoComentario(
       channel_session_id: p.channelSessionId,
       comment_id: p.comentario.externalId,
       post_id: p.comentario.postId,
+      post_url: p.comentario.postUrl,
       platform: p.comentario.platform,
       text: p.comentario.text,
       author_id: p.comentario.authorId,
