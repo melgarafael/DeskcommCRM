@@ -42,6 +42,24 @@ const ORG = "00000000-0000-4000-8000-000005891";
 const WAHA_BASE = "http://localhost:3030";
 
 /**
+ * A sonda do adapter, sem tropeçar no contrato opcional.
+ *
+ * `checkHealth` é OPCIONAL em `ChannelAdapter` (`lib/channels/types.ts:714`):
+ * nem todo canal sabe responder "você está de pé?". Chamar direto no valor de
+ * `getAdapter` é TS2532/TS2722 no `pnpm typecheck`, que cobre `tests/**`
+ * (o `verify-parte (10)` reprovou o PR por isso). Aqui o teste diz, em uma
+ * linha, que o WAHA **tem** a sonda — e falha com mensagem legível se um dia
+ * deixar de ter.
+ */
+async function sondaDaSessao() {
+  const adapter = getAdapter("waha");
+  const sonda = adapter.checkHealth;
+  if (!sonda) throw new Error("o adapter do WAHA perdeu o checkHealth");
+  return sonda.call(adapter, { organizationId: ORG, sessionRef: "vendas" });
+}
+
+
+/**
  * O CORPO da recusa, como o WAHA devolve (HTTP 500): o código do WhatsApp não
  * está no status, está aqui. O caminho de `sendText`, `sendContactVcard` e
  * `sendMedia` é o mesmo.
@@ -173,7 +191,7 @@ describe("a sonda da sessão (checkHealth)", () => {
       messageCapping: null,
     });
 
-    const saude = await getAdapter("waha").checkHealth({ organizationId: ORG, sessionRef: "vendas" });
+    const saude = await sondaDaSessao();
 
     // `WORKING` de propósito: responder quem já está na conversa funciona.
     expect(saude).toMatchObject({
@@ -189,7 +207,7 @@ describe("a sonda da sessão (checkHealth)", () => {
       messageCapping: { cappingStatus: "CAPPED", cycleEnd: 1785553199 },
     });
 
-    const saude = await getAdapter("waha").checkHealth({ organizationId: ORG, sessionRef: "vendas" });
+    const saude = await sondaDaSessao();
 
     expect(saude).toMatchObject({
       reachable: true,
@@ -201,7 +219,7 @@ describe("a sonda da sessão (checkHealth)", () => {
   it("build que não publica os campos declara que NÃO mediu (não fecha aviso alheio)", async () => {
     stubSessao({ id: "5531****8888@c.us" });
 
-    const saude = await getAdapter("waha").checkHealth({ organizationId: ORG, sessionRef: "vendas" });
+    const saude = await sondaDaSessao();
 
     expect(saude.detail).toBeNull();
     expect(saude.defeitosSemMedida).toEqual(["envio_restrito"]);
@@ -210,7 +228,7 @@ describe("a sonda da sessão (checkHealth)", () => {
   it("sessão sem restrição não declara não-medida: esta sonda mediu e está limpa", async () => {
     stubSessao({ reachoutTimelock: { isActive: false }, messageCapping: { cappingStatus: "NONE" } });
 
-    const saude = await getAdapter("waha").checkHealth({ organizationId: ORG, sessionRef: "vendas" });
+    const saude = await sondaDaSessao();
 
     expect(saude.detail).toBeNull();
     expect(saude.defeitosSemMedida).toBeUndefined();
@@ -224,7 +242,7 @@ describe("a sonda da sessão (checkHealth)", () => {
       vi.fn().mockResolvedValue(Response.json({ message: "Network error" }, { status: 502 })),
     );
 
-    const saude = await getAdapter("waha").checkHealth({ organizationId: ORG, sessionRef: "vendas" });
+    const saude = await sondaDaSessao();
 
     expect(saude.reachable).toBe(false);
     // Fora do ar é do ramo de queda: o detalhe traz o erro do transporte, e
@@ -380,7 +398,7 @@ describe("o envio anota o motivo na conexão", () => {
     await anotarDefeitoDoEnvio(admin, { organizationId: ORG, channelSessionId: "sess-1", detalhe: `${PREFIXO_ENVIO_RESTRITO}475` });
     const updates = escritas.filter((e) => e.tabela === "channel_sessions");
     expect(updates).toHaveLength(1);
-    expect(updates[0].payload).not.toHaveProperty("status");
+    expect(updates[0]?.payload).not.toHaveProperty("status");
   });
 
   it("motivo de outro dono não é sobrescrito — e nem avisa pelo caminho do envio", async () => {

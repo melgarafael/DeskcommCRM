@@ -32,6 +32,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 import { PROVIDERS_DE_MENSAGEM } from "./capabilities";
 import { startingPresoHa, limitesDoStartingPreso } from "./starting-preso";
@@ -196,7 +197,10 @@ export async function anotarDefeitoDoEnvio(
     admin,
     { id: input.channelSessionId, organization_id: input.organizationId, status: STATUS_SAUDAVEL },
     { reachable: true, status: STATUS_SAUDAVEL, detail: input.detalhe },
-    linha.display_name ?? linha.phone_number ?? "sem nome",
+    rotuloDoContato(
+      { display_name: linha.display_name, phone_number: linha.phone_number },
+      (texto) => traduzir(texto, input.idioma ?? "pt-BR"),
+    ),
     "varredura",
     input.idioma ?? "pt-BR",
   );
