@@ -79,4 +79,25 @@ describe("renderDocumentoPdf", () => {
     expect(texto).not.toContain("Prévia — sem número");
     expect(texto).not.toContain("Proposta 0000");
   });
+
+  it("sem itens, o total zerado não aparece; com itens, aparece", async () => {
+    const semItens = await extractPdfText(await renderDocumentoPdf({ ...BASE, itens: [], totalCents: 0 }));
+    expect(semItens).not.toContain("Total:");
+    expect(semItens).not.toContain("0,00");
+    expect(await extractPdfText(await renderDocumentoPdf(BASE))).toContain("Total:");
+  });
+
+  it("o markdown da seção e das condições sai interpretado, sem os símbolos", async () => {
+    const texto = await extractPdfText(
+      await renderDocumentoPdf({
+        ...BASE,
+        secoes: [{ ...secao("a"), body: "**Condições**\n- primeira\n\nAssinatura: ____/____/______" }],
+        condicoes: "Pague *hoje*",
+      }),
+    );
+    expect(texto).toContain("Condições");
+    expect(texto).toContain("primeira");
+    expect(texto).toContain("____/____/______");
+    expect(texto).not.toContain("*");
+  });
 });

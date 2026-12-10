@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
@@ -411,5 +411,32 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/recarregue antes de editar/i);
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalEditorClient — descartar e total", () => {
+  it("descartar pede confirmação no modal do sistema; cancelar não apaga", async () => {
+    const apagar = vi.fn().mockRejectedValue(new Error("parou aqui"));
+    Object.assign(apiClient, { delete: apagar });
+    const nativo = vi.spyOn(window, "confirm");
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar rascunho" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+    expect(apagar).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar rascunho" }));
+    const modal = await screen.findByRole("alertdialog");
+    fireEvent.click(within(modal).getByRole("button", { name: "Descartar rascunho" }));
+    await waitFor(() => expect(apagar).toHaveBeenCalledWith("/api/v1/proposals/p1"));
+    expect(nativo).not.toHaveBeenCalled();
+  });
+
+  it("sem itens, o total zerado não aparece", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await screen.findByDisplayValue("Proposta X");
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
   });
 });
