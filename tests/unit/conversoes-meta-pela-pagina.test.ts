@@ -2204,4 +2204,113 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       expect(res.detalhe).not.toContain(fbpEnviado);
     }
   });
+
+  it("429 e 500 com error.message numérico ou objeto, e error_user_title/error_user_msg não-string, devolvem desfecho sem lançar TypeError (K9-ter)", async () => {
+    const ipEnviado = "192.0.2.45";
+    const uaEnviado = "NavegadorK9Ter/1.0 (Linux)";
+    const fbcEnviado = "fb.1.1700000000123.IwK9Ter";
+    const fbpEnviado = "fb.1.1700000000123.4545454545";
+
+    const credencial = { datasetId: "123", accessToken: "tok", testEventCode: null };
+    const conversao = {
+      organizationId: ORG,
+      leadId: LEAD,
+      evento: "Purchase" as const,
+      eventoId: `${LEAD}:Purchase`,
+      ocorridoEm: new Date(),
+      cliqueDeOrigem: "",
+      telefone: "5511988887777",
+      identidadeDoNavegador: { fbc: fbcEnviado, fbp: fbpEnviado },
+      dadosDoContato: {
+        telefone: "5511988887777",
+        ip: ipEnviado,
+        userAgent: uaEnviado,
+        fbc: fbcEnviado,
+        fbp: fbpEnviado,
+      },
+      identificadores: ["ph", "fbc", "fbp", "client_ip_address", "client_user_agent"],
+      valorCentavos: 199_00,
+      moeda: "BRL",
+    };
+
+    const casosTransitorios: Array<{ status: number; corpo: Record<string, unknown> }> = [
+      {
+        status: 429,
+        corpo: { error: { code: 613, message: 12345, detail: ipEnviado } },
+      },
+      {
+        status: 500,
+        corpo: { error: { code: 1, message: 999, ua: uaEnviado } },
+      },
+      {
+        status: 429,
+        corpo: { error: { code: 613, message: { reason: "limit", ip: ipEnviado, fbc: fbcEnviado } } },
+      },
+      {
+        status: 500,
+        corpo: { error: { code: 2, message: { nested: uaEnviado, fbp: fbpEnviado } } },
+      },
+    ];
+
+    for (const { status, corpo } of casosTransitorios) {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(JSON.stringify(corpo), { status }),
+      );
+      const res = await transporteMeta.enviar(credencial, conversao);
+      expect(res.tipo).toBe("transitorio");
+      if (res.tipo !== "ok") {
+        expect(res.detalhe.startsWith(`${status}: `)).toBe(true);
+        expect(res.detalhe).toContain("[redigido]");
+        expect(res.detalhe).not.toContain(ipEnviado);
+        expect(res.detalhe).not.toContain(uaEnviado);
+        expect(res.detalhe).not.toContain(fbcEnviado);
+        expect(res.detalhe).not.toContain(fbpEnviado);
+      }
+    }
+
+    // error_user_title numérico e error_user_msg objeto não lançam TypeError no trim()
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: `Invalid ip=${ipEnviado}`,
+            error_user_title: 4001,
+            error_user_msg: `Faltou dado ua=${uaEnviado}`,
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const rTitleNum = await transporteMeta.enviar(credencial, conversao);
+    expect(rTitleNum.tipo).toBe("permanente");
+    if (rTitleNum.tipo !== "ok") {
+      expect(rTitleNum.detalhe).toContain("[redigido]");
+      expect(rTitleNum.detalhe).toContain("Faltou dado");
+      expect(rTitleNum.detalhe).not.toContain(ipEnviado);
+      expect(rTitleNum.detalhe).not.toContain(uaEnviado);
+    }
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: `Invalid fbc=${fbcEnviado}`,
+            error_user_title: "Titulo",
+            error_user_msg: { texto: fbpEnviado },
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const rMsgObj = await transporteMeta.enviar(credencial, conversao);
+    expect(rMsgObj.tipo).toBe("permanente");
+    if (rMsgObj.tipo !== "ok") {
+      expect(rMsgObj.detalhe).toContain("Titulo");
+      expect(rMsgObj.detalhe).toContain("[redigido]");
+      expect(rMsgObj.detalhe).not.toContain(fbcEnviado);
+      expect(rMsgObj.detalhe).not.toContain(fbpEnviado);
+    }
+  });
 });

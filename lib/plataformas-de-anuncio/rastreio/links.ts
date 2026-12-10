@@ -36,13 +36,12 @@ export async function destinoDoLink(
   const ids = lerIdentificadoresGoogle(entradas);
   const utm = utmsDoLink(link, search);
   const cookies = ids ? {} : normalizarCookiesDoPixel(entradas);
-  // K5-bis (#5391): no link rastreável, IP e navegador só entram quando o
-  // clique traz evidência real da Meta (`fbclid`, `fbc` ou `fbp` válidos).
-  // Tráfego orgânico, páginas sem esses parâmetros ou Google por UTM sem
-  // auto-tag seguem gravando ref e UTMs como antes, sem identidade do cliente.
-  const temEvidenciaMeta = Boolean(
-    !ids && (normalizarUtm(entradas).fbclid || cookies.fbc || cookies.fbp),
-  );
+  // K5-ter (#5391): no link rastreável, IP e navegador só entram quando o
+  // clique traz evidência de clique na Meta (`fbclid` na requisição ou `fbc`
+  // válido). `fbp` sozinho é cookie de navegador e não indica clique; tráfego
+  // orgânico, páginas sem `fbclid`/`fbc` ou Google por UTM sem auto-tag (mesmo
+  // com `fbp`) seguem gravando ref e UTMs como antes, sem IP nem navegador.
+  const temEvidenciaMeta = Boolean(!ids && (normalizarUtm(entradas).fbclid || cookies.fbc));
   const campos = ids
     ? {
         gclid: ids.gclid ?? null,

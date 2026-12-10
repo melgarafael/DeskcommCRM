@@ -280,7 +280,7 @@
       "lane": "motor",
       "col": 1,
       "type": "component",
-      "label": "Cron data-retention · expurgo de identidade do clique (90 dias)"
+      "label": "Cron data-retention · expurgo de identidade do clique (90 dias ou contato anonimizado)"
     }
   ],
   "edges": [
@@ -648,7 +648,7 @@
       "id": "data-retention-refs",
       "from": "data-retention",
       "to": "refs",
-      "label": "redige IP, navegador e fbc/fbp de query_raw após 90 dias"
+      "label": "redige colunas IP e navegador e remove fbc/fbp de query_raw (após 90 dias ou em contato já anonimizado)"
     },
     {
       "id": "data-retention-audit",

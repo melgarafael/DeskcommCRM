@@ -386,15 +386,22 @@ async function enviar(
   try {
     const json = JSON.parse(texto) as {
       error?: {
-        code?: number;
-        message?: string;
-        error_user_title?: string;
-        error_user_msg?: string;
+        code?: unknown;
+        message?: unknown;
+        error_user_title?: unknown;
+        error_user_msg?: unknown;
       };
-    };
-    if (typeof json.error?.code === "number") codigo = json.error.code;
-    if (json.error?.message) {
-      mensagem = json.error.message;
+    } | null;
+    const erroRemoto =
+      json && typeof json === "object" && json.error && typeof json.error === "object"
+        ? json.error
+        : null;
+    if (typeof erroRemoto?.code === "number") codigo = erroRemoto.code;
+    // K9-ter (#5391): `message`, `error_user_title` e `error_user_msg` só entram
+    // quando são string; fora disso (número/objeto em 429/500), fica o texto
+    // cru para ser redigido e cortado sem lançar TypeError antes do retry.
+    if (typeof erroRemoto?.message === "string" && erroRemoto.message.length > 0) {
+      mensagem = erroRemoto.message;
       recortar = false;
     }
     // A frase QUE A META MOSTRA AO USUÁRIO (#2098). O `message` dela é o
@@ -402,9 +409,11 @@ async function enviar(
     // o page_id faltando por quanto tempo. Com `error_user_title` +
     // `error_user_msg` o `detail` do livro-razão passa a nomear a causa, que é
     // o que quem opera consegue corrigir. Cortado em 400, como o texto cru.
-    if (json.error?.error_user_msg || json.error?.error_user_title) {
-      const titulo = json.error.error_user_title?.trim();
-      const frase = json.error.error_user_msg?.trim();
+    const titulo =
+      typeof erroRemoto?.error_user_title === "string" ? erroRemoto.error_user_title.trim() : "";
+    const frase =
+      typeof erroRemoto?.error_user_msg === "string" ? erroRemoto.error_user_msg.trim() : "";
+    if (titulo || frase) {
       mensagem = [mensagem, titulo, frase].filter(Boolean).join(" — ");
       recortar = true;
     }

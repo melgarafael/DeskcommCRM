@@ -201,7 +201,7 @@ describe("links rastreáveis", () => {
     },
   );
 
-  it("no ramo da Meta com evidência (fbclid, fbc ou fbp) grava IPv4, IPv6, IPv4 mapeado e navegador válidos no clique (K5/K5-bis)", async () => {
+  it("no ramo da Meta com evidência de clique (fbclid ou fbc válido) grava IPv4, IPv6, IPv4 mapeado e navegador válidos no clique (K5/K5-ter)", async () => {
     const ua = "NavegadorSintetico/1.0 (Mobile; Teste)";
 
     // Evidência por fbclid
@@ -227,18 +227,18 @@ describe("links rastreáveis", () => {
     expect(v6.insert.mock.calls[0]![0].client_ip_address).toBe("2001:db8::99");
     expect(v6.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
 
-    // Evidência por fbp válido
+    // IPv4 mapeado com evidência válida (fbclid)
     const v4Mapeado = make();
     await destinoDoLink(
       v4Mapeado.admin,
       link,
-      new URLSearchParams({ fbp: "fb.1.1700000000123.1098115397", utm_campaign: "Lancamento" }),
+      new URLSearchParams({ fbclid: "IwSinteticoV4Map", utm_campaign: "Lancamento" }),
       new Headers({ "x-forwarded-for": "::ffff:192.0.2.8", "user-agent": ua }),
     );
     expect(v4Mapeado.insert.mock.calls[0]![0].client_ip_address).toBe("::ffff:192.0.2.8");
     expect(v4Mapeado.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
 
-    // Link orgânico que chega com fbclid válido também grava IP e navegador (evidência da Meta prevalece)
+    // Link orgânico que chega com fbclid válido também grava IP e navegador (evidência de clique da Meta prevalece)
     const orgComFbclid = make();
     await destinoDoLink(
       orgComFbclid.admin,
@@ -248,6 +248,22 @@ describe("links rastreáveis", () => {
     );
     expect(orgComFbclid.insert.mock.calls[0]![0].client_ip_address).toBe("192.0.2.34");
     expect(orgComFbclid.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
+
+    // UTM do Google sem auto-tag MAS com fbc válido: fbc comprova clique da Meta e grava IP/navegador
+    const googleUtmComFbc = make();
+    await destinoDoLink(
+      googleUtmComFbc.admin,
+      { ...link, utm: {} },
+      new URLSearchParams({
+        utm_source: "google",
+        utm_medium: "cpc",
+        fbc: "fb.1.1700000000123.IwSinteticoMisto",
+      }),
+      new Headers({ "x-forwarded-for": "192.0.2.35", "user-agent": ua }),
+    );
+    expect(googleUtmComFbc.from).toHaveBeenCalledWith("meta_ads_click_refs");
+    expect(googleUtmComFbc.insert.mock.calls[0]![0].client_ip_address).toBe("192.0.2.35");
+    expect(googleUtmComFbc.insert.mock.calls[0]![0].client_user_agent).toBe(ua);
   });
 
   it("no ramo da Meta com evidência descarta IP com zona/CIDR/lixo e navegador inválido para null (K5)", async () => {
@@ -264,13 +280,14 @@ describe("links rastreáveis", () => {
     }
   });
 
-  it("sem evidência da Meta (orgânico, site sem parâmetros Meta, Google por UTM sem auto-tag ou parâmetros Meta inválidos) grava ref e UTMs SEM IP nem navegador (K5-bis)", async () => {
+  it("sem evidência de clique da Meta (orgânico, site sem fbclid/fbc, Google por UTM sem auto-tag, só fbp ou parâmetros Meta inválidos) grava ref e UTMs SEM IP nem navegador (K5-ter)", async () => {
     const cabecalhos = new Headers({
       "x-forwarded-for": "192.0.2.55",
       "user-agent": "NavegadorSintetico/1.0 (NaoDeveGravar)",
     });
+    const fbpValido = "fb.1.1700000000123.1098115397";
 
-    // 1) Link orgânico
+    // 1) Link orgânico sem evidência
     const organico = make();
     await destinoDoLink(
       organico.admin,
@@ -284,12 +301,25 @@ describe("links rastreáveis", () => {
     expect(rowOrg.client_ip_address ?? null).toBeNull();
     expect(rowOrg.client_user_agent ?? null).toBeNull();
 
-    // 2) Link de site sem fbclid/fbc/fbp (mesmo com utm_source da Meta)
+    // 2) Link orgânico só com fbp válido: fbp é cookie de navegador e NÃO indica clique
+    const organicoSoFbp = make();
+    await destinoDoLink(
+      organicoSoFbp.admin,
+      { ...link, use_case: "organico", utm: {} },
+      new URLSearchParams({ utm_campaign: "Bio", fbp: fbpValido }),
+      cabecalhos,
+    );
+    const rowOrgFbp = organicoSoFbp.insert.mock.calls[0]![0];
+    expect(rowOrgFbp.query_raw.fbp).toBe(fbpValido);
+    expect(rowOrgFbp.client_ip_address ?? null).toBeNull();
+    expect(rowOrgFbp.client_user_agent ?? null).toBeNull();
+
+    // 3) Link de site sem fbclid/fbc (mesmo com utm_source da Meta e fbp válido)
     const siteSemMeta = make();
     await destinoDoLink(
       siteSemMeta.admin,
       link,
-      new URLSearchParams({ utm_campaign: "Lancamento" }),
+      new URLSearchParams({ utm_campaign: "Lancamento", fbp: fbpValido }),
       cabecalhos,
     );
     const rowSite = siteSemMeta.insert.mock.calls[0]![0];
@@ -297,7 +327,7 @@ describe("links rastreáveis", () => {
     expect(rowSite.client_ip_address ?? null).toBeNull();
     expect(rowSite.client_user_agent ?? null).toBeNull();
 
-    // 3) Google por UTM sem auto-tag (sem gclid/gbraid/wbraid)
+    // 4) Google por UTM sem auto-tag (sem gclid/gbraid/wbraid)
     const googleSemAutoTag = make();
     await destinoDoLink(
       googleSemAutoTag.admin,
@@ -314,7 +344,29 @@ describe("links rastreáveis", () => {
     expect(rowGoogleUtm.client_ip_address ?? null).toBeNull();
     expect(rowGoogleUtm.client_user_agent ?? null).toBeNull();
 
-    // 4) Parâmetros Meta inválidos (macro não resolvida e cookie malformado) não contam como evidência
+    // 5) Google por UTM sem auto-tag COM fbp válido: fbp sozinho não ativa coleta de IP/navegador
+    const googleUtmComFbp = make();
+    await destinoDoLink(
+      googleUtmComFbp.admin,
+      { ...link, utm: {} },
+      new URLSearchParams({
+        utm_source: "google",
+        utm_medium: "cpc",
+        utm_campaign: "Pesquisa",
+        fbp: fbpValido,
+      }),
+      cabecalhos,
+    );
+    const rowGoogleFbp = googleUtmComFbp.insert.mock.calls[0]![0];
+    expect(rowGoogleFbp.utm).toEqual({
+      utm_source: "google",
+      utm_medium: "cpc",
+      utm_campaign: "Pesquisa",
+    });
+    expect(rowGoogleFbp.client_ip_address ?? null).toBeNull();
+    expect(rowGoogleFbp.client_user_agent ?? null).toBeNull();
+
+    // 6) Parâmetros Meta inválidos (macro não resolvida e cookie malformado) não contam como evidência
     const metaInvalido = make();
     await destinoDoLink(
       metaInvalido.admin,
