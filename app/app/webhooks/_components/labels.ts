@@ -89,6 +89,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // A nota da pesquisa de satisfação — a do encerramento ou a pedida por
   // automação (`request_satisfaction`). O valor fica em `event.nota`.
   "satisfaction.rated": "Quando o cliente responder a nota de 1 a 5",
+
+  // #4075 — o fato novo vem de FORA do CRM (comentário num post do Instagram):
+  // a frase diz o canal e o ato, e o post/palavra ficam na configuração logo
+  // abaixo. "Palavra-chave" é o termo que quem compra o produto usa.
+  "instagram.comment": "Quando alguém comentar uma palavra-chave num post do Instagram",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {
@@ -147,6 +152,8 @@ export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[
  */
 const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
   "voice_call.missed": "telefonia",
+  // #4075 — o comentário só chega por uma conta social conectada.
+  "instagram.comment": "rede_social",
 };
 
 export function gatilhoOferecido(

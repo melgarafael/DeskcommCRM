@@ -189,8 +189,14 @@ import {
   avisarLeadLendoOContato,
   type AvisoDeEscalacaoIds,
   type AvisoDeEscalacaoOpts,
+  type TravasDoCorpoDoModelo,
   type DesfechoDoAviso,
 } from './aviso-de-escalacao';
+import {
+  criarAvisoDePassagemPendente,
+  decidirAvisoAntesDaPassagem,
+  reterPromessaDePassagem,
+} from './aviso-de-passagem-pendente';
 import {
   applyRequestHumanHandoff,
   buildHandoffSummary,
@@ -298,6 +304,7 @@ import {
   runBeforeSend,
   tipoDeEnvio,
   type GateContext,
+  type SaldoDoEnvio,
   VETOS_IRREVOGAVEIS,
 } from '../guardrails/before-send';
 // #3333 — o predicado único do efeito, do lado de quem PERGUNTA. Do lado de quem RESPONDE é
@@ -4592,6 +4599,20 @@ async function executarTurnoDoAgente(
   // tente de novo o que a cadeia proíbe — ver `VETOS_IRREVOGAVEIS`.
   let vetoIrrevogavel = false;
   let passouParaAEquipe = false;
+  // #5525 — A FALA DO MODELO QUE ANUNCIAVA A PASSAGEM E FOI VETADA POR NÃO VIR
+  // ACOMPANHADA DA TOOL. O `casePromiseGate` veta a promessa que sairia sozinha
+  // (casos desligados, sem `request_human_handoff` no turno) e a devolve ao modelo
+  // como erro de ensino. Mas a frase não é lixo: ela é o aviso que o cliente devia
+  // ler, e a ordem que o produto prescreve é avisar ANTES e só então passar. Aqui
+  // ela fica guardada e sai NA HORA da passagem, pela mesma cadeia do aviso de
+  // escalação (`avisarLeadDaEscalacao`, `corpo`) — antes de `performHumanHandoff`
+  // armar o `force_human`. Sem isso o cliente recebia a frase genérica do piso no
+  // lugar da que o modelo escreveu, ou (pior) nada, e o aviso da Central diria que
+  // ele não foi avisado. Nunca sai sozinha: se o modelo nunca chamar a tool, o
+  // corpo morre com o turno e o cliente não ouve promessa que ninguém cumpre.
+  // O estado e a decisão moram em `aviso-de-passagem-pendente.ts` (testável; o
+  // `execute` desta tool não é) — aqui só se retém e se consome.
+  const avisoDePassagemPendente = criarAvisoDePassagemPendente();
   // Teto de mensagens físicas por turno (F2-15b) — `seq` JÁ é a contagem certa: ele só
   // avança quando o envio de fato sai pro canal (send_message + send_template, bolhas
   // incluídas), nunca em veto de gate. Checar `seq` antes de tentar o próximo envio
@@ -4857,6 +4878,52 @@ async function executarTurnoDoAgente(
       agentConfig === null ? [] : ferramentasDeRegistroDoAgente(agentConfig.toolIds);
     return { active: ferramentas.length > 0, ferramentas, efeitos: efeitosDoTurno };
   };
+  // ── AS TRAVAS DE CONTEÚDO DO CORPO DO MODELO (#5525) ──────────────────────────────────
+  //
+  // Um ponto só, para os dois caminhos por onde um texto escrito pelo modelo chega ao
+  // cliente: o `send_message` e a fala retida que o `request_human_handoff` devolve pela
+  // cadeia do aviso. Lidas no momento do envio (os coletores do turno já estão certos).
+  // #4590/#5530 — os números do teto de respostas por conversa, resolvidos num ponto só
+  // para o `send_message` e a fala retida. `null` = não arma: não é turno de resposta
+  // (follow-up é retomada) ou é prévia (não entrega nada ao cliente).
+  const tetoDoTurnoDeResposta = async () =>
+    eTurnoDeResposta(liveJob()) && !preview
+      ? await resolverTetoDeRespostasDaOrganizacao(pool, {
+          organizationId: tenantId,
+          base: deps.knobs.tetoDeRespostas,
+          log: runLog,
+        })
+      : null;
+  const travasDoCorpoDoModelo = async (): Promise<TravasDoCorpoDoModelo> => ({
+    // A rede contra vazamento de vocabulário interno arma só para corpo do MODELO: é o
+    // único caminho em que o veto vira erro instrutivo que ele pode consertar. O
+    // `send_template` fica desarmado de propósito — o texto lá é do humano e já aprovado
+    // pela Meta; vetá-lo devolveria ao modelo a culpa por uma frase que não é dele. O
+    // follow-up determinístico idem (ver GateContext.internalVocabularyEnforced).
+    enforceInternalVocabulary: true,
+    // Afirmação clínica: mesma razão do vocabulário (só o corpo do MODELO), e só para a
+    // organização que ligou a camada — ver `GateContext.clinicalClaimEnforced`. Sem linha,
+    // desligada: não há padrão de ambiente para uma proteção que só faz sentido em saúde.
+    enforceClinicalClaim: camadaLigada(camadas.afirmacao_clinica, false),
+    enforceCommercialRestriction: restricaoComercial,
+    // `active` é ter QUALQUER ferramenta de agenda: um agente que só CONSULTA promete
+    // "vou verificar" igual, e enquanto a condição era só `crm_book_appointment` ele
+    // ficava sem o gate. Quem não tem ferramenta de agenda nenhuma segue desarmado —
+    // vetá-lo não teria cura.
+    agenda: {
+      active: agentConfig !== null && temFerramentaDeAgenda(agentConfig.toolIds),
+      ferramentas: agentConfig === null ? [] : ferramentasDeAgendaDoAgente(agentConfig.toolIds),
+      toolCalledThisTurn: agendaToolCalledThisTurn,
+    },
+    horariosDaAgenda: (await leituraDosCompromissos, horariosDaAgenda()),
+    // #3333 — o gate lê o predicado único do efeito no momento do envio (as tools do
+    // modelo rodam em passos anteriores do MESMO loop, então o coletor já está certo).
+    // `registroDoTurno()` devolve o MESMO `efeitosDoTurno` que a ponte alimenta.
+    registro: registroDoTurno(),
+    // Conferência de fato (#2231): só corpo do modelo, pelo mesmo motivo do vocabulário
+    // interno. Um `null` devolvido (não conferido) é fail-open.
+    conferirAfirmacoes,
+  });
   const outcomes: ChannelSendResult[] = [];
   // Recorte 3 do #636 — o elo turno → decisão → envio. Vive no closure (nasce e
   // morre com o turno), é só memória: cada passagem pela cadeia `before_send`
@@ -5847,14 +5914,7 @@ async function executarTurnoDoAgente(
           // padrão de quem nunca configurou. Uma leitura por chave primária, só no
           // caminho de resposta em produção (`preview` não arma e não paga a
           // consulta). `null` = não é turno de resposta: nada a resolver.
-          const tetoDoTurno =
-            eResposta && !preview
-              ? await resolverTetoDeRespostasDaOrganizacao(pool, {
-                  organizationId: tenantId,
-                  base: deps.knobs.tetoDeRespostas,
-                  log: runLog,
-                })
-              : null;
+          const tetoDoTurno = await tetoDoTurnoDeResposta();
           // Args reusados EXATAMENTE (mesmo objeto) no re-run do fail-safe abaixo — só
           // hasOpenCase/openedCaseThisTurn mudam depois do auto-abre-caso.
           const beforeSendArgs = {
@@ -5905,44 +5965,26 @@ async function executarTurnoDoAgente(
             // vez de abrir caso ao lado da passagem. Lido do conjunto REAL, não da
             // coluna: o turno pode ter removido a ferramenta (`handoff_tool_enabled`).
             handoffDisponivel: rawTools.request_human_handoff !== undefined,
+            // #5525 — a PASSAGEM foi acionada nesta rodada? `passouParaAEquipe` é
+            // setado no `execute` de `request_human_handoff` (antes de a passagem
+            // concluir) e lido aqui na hora do envio, depois de as tools rodarem.
+            // O `casePromiseGate` usa o FATO da chamada para não vetar quem JÁ
+            // passou: com casos desligados, a promessa explícita de passagem saía
+            // sem a chamada que a cumpre e o cliente ficava esperando.
+            handoffFeitoNesteTurno: passouParaAEquipe,
             // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
             // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
             // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
             // que o MODELO promete. Ver `GateContext.humanPromiseExtraTargets`.
             humanPromiseExtraTargets: agentConfig?.handoffKeywords ?? [],
-            // A rede contra vazamento de vocabulário interno arma AQUI e só aqui: este é
-            // o único corpo escrito pelo MODELO, e o único caminho em que o veto vira
-            // erro instrutivo que ele pode consertar no turno seguinte. O `send_template`
-            // (mais acima) fica desarmado de propósito — o texto lá é do humano e já
-            // aprovado pela Meta; vetá-lo devolveria ao modelo a culpa por uma frase que
-            // não é dele, e a única saída seria o silêncio. O follow-up determinístico
-            // idem (ver GateContext.internalVocabularyEnforced).
-            enforceInternalVocabulary: true,
-            // Afirmação clínica: mesma razão do vocabulário (só o corpo do MODELO), e
-            // só para a organização que ligou a camada — ver
-            // `GateContext.clinicalClaimEnforced`. Sem linha, desligada: não há padrão de
-            // ambiente para uma proteção que só faz sentido em saúde.
-            enforceClinicalClaim: camadaLigada(camadas.afirmacao_clinica, false),
-            enforceCommercialRestriction: restricaoComercial,
-            // Mesmo padrão do vocabulário interno: só o `send_message` arma — é o único
-            // corpo escrito pelo modelo. `active` é ter QUALQUER ferramenta de agenda:
-            // um agente que só CONSULTA promete "vou verificar" igual, e enquanto a
-            // condição era só `crm_book_appointment` ele ficava sem o gate. Quem não tem
-            // ferramenta de agenda nenhuma segue desarmado — vetá-lo não teria cura.
-            agenda: {
-              active: agentConfig !== null && temFerramentaDeAgenda(agentConfig.toolIds),
-              ferramentas: agentConfig === null ? [] : ferramentasDeAgendaDoAgente(agentConfig.toolIds),
-              toolCalledThisTurn: agendaToolCalledThisTurn,
-            },
-            horariosDaAgenda: (await leituraDosCompromissos, horariosDaAgenda()),
+            // As travas de CONTEÚDO do corpo do modelo (vocabulário interno, afirmação
+            // clínica, restrição comercial, agenda, registro, conferência de fato) vêm
+            // de `travasDoCorpoDoModelo` — o mesmo ponto que a fala retida do #5525 usa.
+            ...(await travasDoCorpoDoModelo()),
             followup: {
               disponivel: rawTools.schedule_followup !== undefined,
               agendadoNesteTurno: followupAgendadoNesteTurno,
             },
-            // #3333 — o gate lê o predicado único do efeito no momento do envio (as tools do
-            // modelo rodam em passos anteriores do MESMO loop, então o coletor já está certo
-            // aqui). `registroDoTurno()` devolve o MESMO `efeitosDoTurno` que a ponte alimenta.
-            registro: registroDoTurno(),
             // Só o `send_message` do `inbound_turn` arma: é o único corpo escrito pelo modelo
             // com a correção do turno mudo atrás. Ver `GateContext.lastroComercial`.
             ...(job?.kind === 'inbound_turn' ? { lastroComercial: await lastroComercialPara(body) } : {}),
@@ -5954,10 +5996,6 @@ async function executarTurnoDoAgente(
             ...(semanticClassifier !== undefined
               ? { classifyPromiseSemantic: semanticClassifier }
               : {}),
-            // Conferência de fato (#2231): só o `send_message` arma, pelo mesmo
-            // motivo do vocabulário interno — é o único corpo escrito pelo
-            // modelo. Um `null` devolvido (não conferido) é fail-open.
-            conferirAfirmacoes,
             // Pausa humana do turno, paga FORA do lock do número (issue #654). Antes ela
             // era paga dentro do `send` logo abaixo (via `antesDaPrimeira`), e o `send`
             // só acontece com o `pg_advisory_xact_lock` do canal na mão — cada turno
@@ -6015,7 +6053,7 @@ async function executarTurnoDoAgente(
             },
             // `finalBody` = corpo após a cadeia (o disclosureGate F4-05 pode prependar o
             // disclosure via inject); é ELE que vai ao canal, não o `body` capturado da tool.
-            send: (finalBody: string) => {
+            send: (finalBody: string, saldo?: SaldoDoEnvio) => {
               pararDigitando(); // a mensagem sai agora; renovar depois dela mentiria
               const sleep =
                 deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -6034,6 +6072,16 @@ async function executarTurnoDoAgente(
               // envio levam todos esse `envioSeq` para o ledger; o reprocesso lê
               // por ele e não mistura o envio seguinte.
               const seqDoEnvio = seq + 1;
+              // #5924 — o teto de respostas da CONVERSA conta cada mensagem física
+              // (bolha e foto), mas o gate roda uma vez por envio. O saldo lido sob o
+              // lock corta as bolhas e as fotos deste envio junto com o teto do turno:
+              // com 19/20, uma resposta de 3 bolhas sai em 1 (o resto vai junto na
+              // última, como já faz o teto do turno). Sem saldo, vale só o do turno.
+              const ultimaSeqNoTeto =
+                saldo?.respostasQueCabem !== undefined
+                  ? seqDoEnvio - 1 + saldo.respostasQueCabem
+                  : Number.POSITIVE_INFINITY;
+              const restantesNoEnvio = () => Math.min(maxSendsPerTurn - seq, ultimaSeqNoTeto - seq);
               let parteAceita = false;
               const enviarAoCanal = async (
                 corpo: string,
@@ -6101,7 +6149,7 @@ async function executarTurnoDoAgente(
                     {
                       sleep,
                       jitter,
-                      restantes: () => maxSendsPerTurn - seq,
+                      restantes: restantesNoEnvio,
                       ...(limitesDoCanal !== null
                         ? { legendaSeparada: true, maxFotos: maxFotosDaRede }
                         : {}),
@@ -6111,9 +6159,9 @@ async function executarTurnoDoAgente(
                         sendInBubbles(texto, {
                           enabled: agentConfig?.splitMessages ?? false,
                           maxChars: agentConfig?.splitMaxChars ?? 600,
-                          // O teto do turno vale para as bolhas: o que passa dele vai
-                          // junto na última.
-                          maxBubbles: Math.max(1, maxSendsPerTurn - seq),
+                          // O teto do turno e o da conversa (#5924) valem para as bolhas:
+                          // o que passa deles vai junto na última.
+                          maxBubbles: Math.max(1, restantesNoEnvio()),
                           sleep,
                           jitter,
                           // A pausa humana do turno NÃO mora mais aqui: ela subiu para
@@ -6315,6 +6363,15 @@ async function executarTurnoDoAgente(
             rastroDoEnvio.registrarCadeia(chain);
           }
           if (chain.status === 'vetoed') {
+            // #5525 — a promessa de PASSAGEM barrada porque a tool não foi chamada
+            // não é descartada: ela vira o aviso que sai JUNTO da passagem, quando
+            // (e se) o modelo chamar `request_human_handoff` neste turno. Ver
+            // `avisoDePassagemPendente`.
+            if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body)) {
+              runLog.info('promessa de passagem retida — sai junto da tool, se ela vier', {
+                job_id: job?.id ?? null,
+              });
+            }
             // Cap de warm-up/diário: reescrever o texto não resolve (é rate limit, não
             // conteúdo) — ensinar o modelo a "tentar de novo" só gasta passo. Guardamos
             // pra reagendar o JOB inteiro depois que o turno terminar (mesmo padrão de
@@ -6698,14 +6755,48 @@ async function executarTurnoDoAgente(
           // em cima seria o robô dizendo duas vezes a mesma coisa, com palavras
           // diferentes. Confiamos na fala dele e registramos que o piso não foi
           // preciso.
-          const aviso =
-            seq === 0
+          // #5525 — a promessa de passagem que o gate reteve neste turno é ELA que
+          // o cliente lê agora: o modelo avisou, mas o aviso não podia sair antes
+          // da tool que o cumpre. Sai pela mesma cadeia do piso — e, como ele,
+          // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
+          // a fala do modelo para a frase genérica (ou para o silêncio).
+          const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0);
+          // #5530 — a fala retida é RESPOSTA do modelo e conta no teto da conversa
+          // como o `send_message`: sem saldo, ela não sai, e a passagem segue.
+          const tetoDaFalaRetida = decisao.corpoRetido !== null ? await tetoDoTurnoDeResposta() : null;
+          const desfechoDoRetido =
+            decisao.corpoRetido !== null
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
+                  corpo: {
+                    texto: decisao.corpoRetido,
+                    travas: {
+                      ...(await travasDoCorpoDoModelo()),
+                      ...(tetoDaFalaRetida !== null
+                        ? {
+                            tetoDeRespostas: {
+                              conversationId: input.conversationId,
+                              porConversa: tetoDaFalaRetida.porConversa,
+                              janelaMinutos: tetoDaFalaRetida.janelaMinutos,
+                            },
+                          }
+                        : {}),
+                    },
+                  },
                   aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                 })
-              : ({ avisado: true } as const);
+              : null;
+          const aviso =
+            desfechoDoRetido?.avisado === true
+              ? desfechoDoRetido
+              : decisao.piso
+                ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
+                    ...avisoDaEscalacao().base,
+                    motivo: 'pediu_humano',
+                    aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
+                  })
+                : ({ avisado: true } as const);
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o
           // checkpoint durável e `inboundsPendentes` é o que o cliente disse e
           // ainda não foi respondido — os dois já estão em memória, então o
