@@ -98156,6 +98156,14 @@ create index if not exists idx_channel_sessions_probe_fila
 comment on column public.channel_sessions.health_probe_at is
   'A vez da sessão na fila da varredura de saúde: carimbada a cada TENTATIVA de sonda (inclusive a que lança ou não responde). NULL = nunca sondada, a cabeça da fila. NÃO é "última verificação bem-sucedida" — essa é last_health_check_at.';
 
+-- ---- a fila da devolução de handoff anda por `id` dentro da organização (migration 9669) ----
+-- Espelho de supabase/migrations/20261210024443_9669_fila_da_devolucao_de_handoff.sql.
+-- A varredura lia 500 conversas sem ordenação nem cursor, e as inelegíveis
+-- (sessão sem agente/roteador) voltavam em toda rodada: a fila passa a ser
+-- `id > último lido`, com o cursor por organização na `watchdog_cursors`.
+create index if not exists idx_conversations_org_id
+  on public.conversations (organization_id, id);
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
