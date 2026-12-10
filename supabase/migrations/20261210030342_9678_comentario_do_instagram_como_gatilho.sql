@@ -38,6 +38,10 @@ create table if not exists public.channel_comments (
   -- Id do comentário NO provedor. Chave da reentrega, junto com org e provider.
   external_id text not null,
   post_id text not null,
+  -- Endereço público do post (`post.permalink` do provedor). É contra ele que o
+  -- link colado na regra é comparado (doc 496, 1-A); nulo quando o provedor não
+  -- guardou endereço, e aí vale o id da rede (`post_id`).
+  post_url text,
   author_id text not null,
   author_username text,
   author_name text,

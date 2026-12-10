@@ -180,11 +180,11 @@ export interface ActivityRow {
 
 /**
  * O comentário que o titular escreveu num post do canal (`channel_comments`,
- * migrations 9220/9248). A 9248 o põe no redator da virada — `author_id` vira
+ * migrations 9678/9679). A 9679 o põe no redator da virada — `author_id` vira
  * `'removido'`, `author_username`/`author_name` viram nulo e `text` vira
  * `'[comentário anonimizado]'`; a linha fica (é a trava de reentrega do
  * provedor). O export entrega o que a redação apaga, e só para o `contact_id`
- * da ficha: mesmo predicado da 9248 (`organization_id` + `contact_id`).
+ * da ficha: mesmo predicado da 9679 (`organization_id` + `contact_id`).
  */
 export interface ChannelCommentRow {
   id: string;
@@ -845,7 +845,7 @@ export interface ExportPayload {
   orders: OrderRow[];
   activities: ActivityRow[];
   /**
-   * Os comentários do titular nos posts do canal (9220). A 9248 os põe no
+   * Os comentários do titular nos posts do canal (9678). A 9679 os põe no
    * redator da virada, e esta é a outra metade: ausente quando vazio — quem
    * nunca comentou não ganha uma chave a mais no `data.json` dourado —, e
    * presente sempre que houver linha, porque é o texto que a anonimização
@@ -1811,14 +1811,14 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
-  // Comentários nos posts — contact_id direto em channel_comments (9220/9248).
+  // Comentários nos posts — contact_id direto em channel_comments (9678/9679).
   //
-  // ⚠️ ESTA É A OUTRA METADE DA 9248, e faltava: a migration põe
+  // ⚠️ ESTA É A OUTRA METADE DA 9679, e faltava: a migration põe
   // `channel_comments` no redator da virada (`fn_reply_redact` — o comentário
   // fica sem handle e sem texto quando o titular é anonimizado), mas ninguém
   // acrescentou a tabela ao EXPORT. O titular exercia o Art. 18 II e recebia um
   // relatório que não mencionava nenhum comentário que ele escreveu. O filtro é
-  // o MESMO predicado do `update` da 9248 (`organization_id` + `contact_id`),
+  // o MESMO predicado do `update` da 9679 (`organization_id` + `contact_id`),
   // para que a leitura alcance exatamente as linhas que a redação alcança.
   // `tests/unit/lgpd-exporta-o-que-redige.test.ts:146` é a cerca: vermelho
   // antes deste bloco, com `channel_comments` como tabela faltando.

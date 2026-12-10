@@ -144,7 +144,7 @@ beforeAll(() => {
             values (v_org, v_conv, v_sess, v_contact, 'text', 'inbound', 'rls invariant probe');
         end if;
 
-        -- migration 9220 (#4075) — o comentário do Instagram guardado como fato.
+        -- migration 9678 (#4075) — o comentário do Instagram guardado como fato.
         -- O texto é o que o cliente escreveu PUBLICAMENTE num post; vazar a linha
         -- entrega ao vizinho quem comentou o quê, e com que palavra — que é
         -- exatamente o que o gatilho da automação usa para agir.
@@ -771,7 +771,7 @@ beforeAll(() => {
  * cabeçalho do caso de `contact_field_proposals` abaixo.
  */
 export const TABLES = [
-  // migration 9220 (#4075) — comentário público do Instagram como fato do CRM.
+  // migration 9678 (#4075) — comentário público do Instagram como fato do CRM.
   "channel_comments",
   // migration 9336 (#3118, primeira parte) — a mensagem agendada na conversa. A
   // leitura exige a conversa visível pela sessão; a semente usa v_conv, sem dono,

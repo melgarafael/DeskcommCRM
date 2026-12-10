@@ -2,7 +2,7 @@
 --
 -- ─── O QUE FALTAVA ──────────────────────────────────────────────────────────
 --
--- A 9220 criou `channel_comments` guardando o TEXTO do comentário e quem o
+-- A 9678 criou `channel_comments` guardando o TEXTO do comentário e quem o
 -- escreveu (`author_id`, `author_username`, `author_name`), com FK para
 -- `contacts`. Ninguém a acrescentou ao redator da virada de `is_anonymized`, e
 -- o modo de falha é o mudo de sempre: anonimizar devolve SUCESSO, a contagem

@@ -249,7 +249,7 @@ const DECISOES: Record<string, Decisao> = {
   channel_comments: {
     decidida: "redigir",
     caminho: "gatilho",
-    razao: "9220 (#4075) + 9248: o texto do comentário e quem o escreveu (author_id, author_username, author_name) saem na virada de is_anonymized pelo gatilho fn_reply_redact (a porta da 0391/0494, a mesma de ai_reply_drafts); a LINHA fica porque a chave única (org, provider, external_id) é a trava de reentrega do provedor e o vínculo com o post é o histórico do gatilho.",
+    razao: "9678 (#4075) + 9679: o texto do comentário e quem o escreveu (author_id, author_username, author_name) saem na virada de is_anonymized pelo gatilho fn_reply_redact (a porta da 0391/0494, a mesma de ai_reply_drafts); a LINHA fica porque a chave única (org, provider, external_id) é a trava de reentrega do provedor e o vínculo com o post é o histórico do gatilho.",
   },
   // ── redigir pela virada de is_anonymized (gatilho) ────────────────────────
   vendas_registradas: {
