@@ -2582,6 +2582,12 @@ export async function deteccoesDeterministicasDoAssistido(
       // #2112: o TIPO do turno decide a janela do aviso — inbound/case respondem,
       // follow-up dispara. Mesmo discriminador do resto do turno (`eTurnoDeResposta`).
       origem: tipoDeEnvio(eTurnoDeResposta(job)),
+      // #5938 — o teto de respostas do aviso é resolvido pela cadeia
+      // (`avisarLeadDaEscalacao`), mas com o MESMO padrão de instalação que o
+      // `send_message` usa: sem isto uma instalação que sobe com
+      // `TETO_DE_RESPOSTAS_POR_CONVERSA` baixo teria o teto valendo só no envio
+      // do modelo.
+      tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
       now: clock(),
       log,
       ...(lgpd !== undefined ? { lgpd } : {}),
@@ -2814,6 +2820,8 @@ export async function runAgentTurn(
               // #2112: a escolta roda no turno INTEIRO, inclusive num follow-up —
               // o tipo do turno é o que diz qual janela o gate do aviso avalia.
               origem: tipoDeEnvio(eTurnoDeResposta(job)),
+              // #5938 — mesmo padrão de instalação do teto que o `send_message` usa.
+              tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
               now: deps.clock?.() ?? new Date(),
               log: logDaEscolta,
               ...(deps.knobs.disclosureMode !== undefined
@@ -2993,6 +3001,8 @@ async function escalarComercialAntesDoModelo(
       motivo: 'outro',
       channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p, deps.crmCfg)))(pool),
       origem: tipoDeEnvio(eTurnoDeResposta(job)),
+      // #5938 — mesmo padrão de instalação do teto que o `send_message` usa.
+      tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
       now: deps.clock?.() ?? new Date(),
       log,
       ...(deps.knobs.disclosureMode !== undefined ? { disclosureMode: deps.knobs.disclosureMode } : {}),
@@ -3317,6 +3327,8 @@ async function executarTurnoDoAgente(
           channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p,
             agente ? { ...deps.crmCfg, agentActorId: agente.agentId } : deps.crmCfg)))(pool),
           origem: tipoDeEnvio(eTurnoDeResposta(liveJob())),
+          // #5938 — mesmo padrão de instalação do teto que o `send_message` usa.
+          tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
           now: clock(),
           log: runLog,
           ...(deps.knobs.disclosureMode !== undefined
@@ -3991,6 +4003,9 @@ async function executarTurnoDoAgente(
       // (retomada), e o aviso de escalação dentro dele tem de cair na janela de
       // `window_*`. Mesmo discriminador do resto do turno.
       origem: tipoDeEnvio(eTurnoDeResposta(liveJob())),
+      // #5938 — ver o mesmo campo no closure acima: o aviso consulta o teto com
+      // o padrão da instalação igual ao do `send_message`.
+      tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
       now: clock(),
       log: runLog,
       lgpd,

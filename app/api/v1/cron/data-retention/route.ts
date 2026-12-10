@@ -76,6 +76,7 @@ import {
   RETENCAO_ESPELHO_AGENDA_DIAS_PISO,
   RETENCAO_FILA_DIAS_PADRAO,
   RETENCAO_FILA_DIAS_PISO,
+  RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
   RETENCAO_MIDIA_DIAS_PISO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PADRAO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PISO,
@@ -225,6 +226,11 @@ export interface ResultadoDaRetencao {
   lotes_tracos: number;
   tracos_tem_resto: boolean;
   retencao_traco_dias: number;
+  /** A identidade do clique Meta redigida após 90 dias (IP, navegador e fbc/fbp de query_raw, #5391). */
+  identidade_do_clique_redigida: number;
+  lotes_identidade_do_clique: number;
+  identidade_do_clique_tem_resto: boolean;
+  retencao_identidade_do_clique_dias: number;
   retencao_fila_dias: number;
   retencao_auditoria_dias: number;
   retencao_espelho_dias: number;
@@ -290,7 +296,8 @@ export interface PodaDb {
       | "fn_expurgar_ritmo_de_envio_vencido"
       | "fn_expurgar_copias_enviadas_vencidas"
       | "fn_expurgar_checkpoints_superados"
-      | "fn_expurgar_traco_do_turno_vencido",
+      | "fn_expurgar_traco_do_turno_vencido"
+      | "fn_expurgar_identidade_do_clique_vencida",
     args: { p_retencao_dias: number; p_limite: number },
   ): Promise<{ data: number | null; error: { message: string } | null }>;
   /**
@@ -360,7 +367,8 @@ async function drenar(
     | "fn_expurgar_ritmo_de_envio_vencido"
     | "fn_expurgar_copias_enviadas_vencidas"
     | "fn_expurgar_checkpoints_superados"
-    | "fn_expurgar_traco_do_turno_vencido",
+    | "fn_expurgar_traco_do_turno_vencido"
+    | "fn_expurgar_identidade_do_clique_vencida",
   dias: number,
 ): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
   let apagadas = 0;
@@ -721,6 +729,21 @@ export async function podarHistorico(
   const ritmoDrenado = await executarDreno(falhas, "fn_expurgar_ritmo_de_envio_vencido", () => drenar(db, "fn_expurgar_ritmo_de_envio_vencido", ritmoDeEnvio.dias), zerado);
   const copiasDrenadas = await executarDreno(falhas, "fn_expurgar_copias_enviadas_vencidas", () => drenar(db, "fn_expurgar_copias_enviadas_vencidas", copiasEnviadas.dias), zerado);
   const checkpointsDrenados = await executarDreno(falhas, "fn_expurgar_checkpoints_superados", () => drenar(db, "fn_expurgar_checkpoints_superados", checkpoints.dias), zerado);
+  // A identidade do clique Meta (#5391, fatia 4b): redige IP, navegador e as
+  // chaves fbc/fbp de query_raw depois de 90 dias, preservando a linha, o token,
+  // as UTMs e o fbclid. Sem variável de ambiente nova — o prazo fixo de 90 dias
+  // e o piso moram no corpo da função no banco.
+  const identidadeDoClique = await executarDreno(
+    falhas,
+    "fn_expurgar_identidade_do_clique_vencida",
+    () =>
+      drenar(
+        db,
+        "fn_expurgar_identidade_do_clique_vencida",
+        RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+      ),
+    zerado,
+  );
 
   // A DÉCIMA SÉTIMA etapa não é poda de banco: é a limpeza do Storage que a
   // #5139 pediu. O arquivo da primeira abordagem sobe para `{org}/prospecting/`
@@ -814,6 +837,10 @@ export async function podarHistorico(
     lotes_checkpoints: checkpointsDrenados.lotes,
     checkpoints_tem_resto: checkpointsDrenados.temResto,
     retencao_checkpoints_dias: checkpoints.dias,
+    identidade_do_clique_redigida: identidadeDoClique.apagadas,
+    lotes_identidade_do_clique: identidadeDoClique.lotes,
+    identidade_do_clique_tem_resto: identidadeDoClique.temResto,
+    retencao_identidade_do_clique_dias: RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
     // #5139 — os órfãos da abordagem removidos do Storage, com a trilha
     // caminho+bytes. Contagem separada do resto: é a única etapa que apaga
     // OBJETO, não linha de banco.
@@ -925,7 +952,10 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // #5139: uma rodada que só removeu arquivo órfão da abordagem apagou OBJETO
     // do Storage — mutação que precisa de trilha como qualquer DELETE. Sem esta
     // linha, a limpeza existiria e seria indistinguível de "nada a fazer".
-    resultado.arquivos_orfaos_da_abordagem_removidos > 0
+    resultado.arquivos_orfaos_da_abordagem_removidos > 0 ||
+    // #5391: redigir IP, navegador e fbc/fbp de cliques vencidos altera dado
+    // pessoal e precisa deixar rastro na trilha de retenção.
+    resultado.identidade_do_clique_redigida > 0
   );
 }
 

@@ -25,6 +25,7 @@ class ReadQuery {
   columns = "";
   filters: [string, unknown][] = [];
   inFilters: [string, unknown[]][] = [];
+  notNulls: string[] = [];
   page: [number, number] = [0, 1000];
   constructor(readonly table: string) {}
   select(columns: string) {
@@ -37,6 +38,12 @@ class ReadQuery {
   }
   in(key: string, values: unknown[]) {
     this.inFilters.push([key, values]);
+    return this;
+  }
+  // `.not(coluna, "is", null)`: a única forma que o coletor usa (cliques da Meta: só os casados).
+  not(key: string, op: string, value: unknown) {
+    if (op !== "is" || value !== null) throw Error("filtro não suportado");
+    this.notNulls.push(key);
     return this;
   }
   order() {
@@ -66,6 +73,7 @@ class ReadQuery {
     const data = (rows[this.table] ?? [])
       .filter((row) => this.filters.every(([key, value]) => row[key] === value))
       .filter((row) => this.inFilters.every(([key, values]) => values.includes(row[key])))
+      .filter((row) => this.notNulls.every((key) => row[key] != null))
       .slice(this.page[0], this.page[1] + 1)
       .map((row) =>
         Object.fromEntries(
