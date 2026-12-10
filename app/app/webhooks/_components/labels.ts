@@ -144,6 +144,8 @@ export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[
  */
 const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
   "voice_call.missed": "telefonia",
+  // #4075 — o comentário só chega por uma conta social conectada.
+  "instagram.comment": "rede_social",
 };
 
 export function gatilhoOferecido(
