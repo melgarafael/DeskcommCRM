@@ -98272,6 +98272,13 @@ comment on column public.channel_sessions.health_probe_at is
 -- `id > último lido`, com o cursor por organização na `watchdog_cursors`.
 create index if not exists idx_conversations_org_id
   on public.conversations (organization_id, id);
+-- O índice novo fazia o plano genérico em cache do EXISTS do gatilho
+-- `trg_conversa_calcula_trava_do_contato` varrer a organização a cada linha
+-- numa tabela sem ANALYZE (inserção em lote quadrática; medido no #5931:
+-- 13,3 s → 0,65 s em 9.000 linhas). A última definição da função está acima
+-- (migration 0658), então nenhum `create or replace` posterior desfaz o SET.
+alter function public.fn_conversa_calcula_trava_do_contato()
+  set plan_cache_mode = force_custom_plan;
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --

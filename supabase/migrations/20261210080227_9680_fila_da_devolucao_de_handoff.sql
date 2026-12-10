@@ -1,4 +1,4 @@
--- manifest: índice `conversations (organization_id, id)` — a fila da devolução de handoff anda por `id` dentro da organização (#5905).
+-- manifest: índice `conversations (organization_id, id)` — a fila da devolução de handoff anda por `id` dentro da organização (#5905); o gatilho `fn_conversa_calcula_trava_do_contato` passa a replanejar a cada execução, para o índice novo não deixar a inserção em lote quadrática.
 --
 -- A varredura de retorno de handoff (`app/api/v1/cron/handoff-devolucao/route.ts`)
 -- lia as conversas com `.limit(500)` e SEM ordenação nem cursor: o Postgres
@@ -17,3 +17,13 @@
 -- falha de build ficaria pulado pelo `if not exists` para sempre.
 create index if not exists idx_conversations_org_id
   on public.conversations (organization_id, id);
+
+-- Com o índice acima, o plano genérico que o plpgsql guarda em cache para o
+-- EXISTS de `fn_conversa_calcula_trava_do_contato` (gatilho
+-- `trg_conversa_calcula_trava_do_contato`) passava a usar `(organization_id, id)`
+-- numa tabela ainda sem ANALYZE, percorrendo a organização inteira a cada linha:
+-- inserção em lote num único comando ficava quadrática (medido no #5931: 9.000
+-- linhas em 13,3 s; com o plano por execução, 0,65 s). O plano por execução
+-- volta a escolher o índice único (organização, contato, sessão).
+alter function public.fn_conversa_calcula_trava_do_contato()
+  set plan_cache_mode = force_custom_plan;
