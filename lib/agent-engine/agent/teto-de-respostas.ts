@@ -264,7 +264,12 @@ export const tetoDeRespostasGate: Gate = {
         `esta conversa já recebeu ${estado.naJanela} resposta(s) automática(s) em ` +
         `${estado.janelaMinutos} min (teto: ${estado.porConversa}). ` +
         'Não reescreva a mensagem — o limite é de quantidade, não de conteúdo. ' +
-        'Encerre o turno e deixe a conversa para uma pessoa.',
+        // #5924 — o texto NÃO manda passar a conversa a uma pessoa: lendo "deixe a
+        // conversa para uma pessoa", o modelo chamava request_human_handoff, que grava
+        // 'infinity' (medido: 58 de 60 turnos em dois modelos; 0 de 60 sem a frase).
+        // O aviso à equipe é do próprio teto (`avisarEquipeDoTetoDeRespostas`), e a
+        // pausa, quando ligada, também; a passagem não é decisão deste veto.
+        'Encerre o turno sem chamar nenhuma ferramenta: o sistema já avisa a equipe.',
       detail: {
         na_janela: estado.naJanela,
         teto: estado.porConversa,

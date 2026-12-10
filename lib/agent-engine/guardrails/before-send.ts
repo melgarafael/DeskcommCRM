@@ -1812,7 +1812,21 @@ export interface RunBeforeSendArgs {
    * corpo FINAL (o disclosureGate F4-05 pode emendá-lo via `amendBody`): quem monta o send DEVE
    * enviar este `body`, não o corpo original capturado antes da cadeia.
    */
-  send: (body: string) => Promise<ChannelSendResult>;
+  send: (body: string, saldo?: SaldoDoEnvio) => Promise<ChannelSendResult>;
+}
+
+/**
+ * O que ainda cabe nos limites lidos sob o lock, entregue ao `send` (#5924).
+ * Ausente = nenhum limite lido nesta tentativa (o `send` segue como antes).
+ */
+export interface SaldoDoEnvio {
+  /**
+   * Quantas mensagens físicas ainda cabem no teto de respostas da CONVERSA
+   * (`porConversa - naJanela`, sempre >= 1 quando o gate passou). O teto conta
+   * cada bolha e cada foto (`teto-de-respostas.ts`), mas o gate roda uma vez
+   * por envio: sem este número, uma resposta de 3 bolhas com 19/20 fechava em 22.
+   */
+  respostasQueCabem?: number;
 }
 
 /** Pure chain shared by real delivery and preview; no locks, writes or transport. */
@@ -2283,7 +2297,16 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     // ctx.body é o corpo FINAL (emendado pelo disclosureGate F4-05 quando aplicável).
     if (args.approvedReply && ctx.body !== args.body)
       throw new Error('reply_body_changed_reapproval_required');
-    const outcome = await args.send(ctx.body);
+    // #5924 — o gate do teto passou com `naJanela < porConversa`; o envio leva o
+    // saldo para cortar as bolhas e fotos nele (ver `SaldoDoEnvio`).
+    const respostasQueCabem =
+      respostasDaConversa?.naJanela != null
+        ? Math.max(1, respostasDaConversa.porConversa - respostasDaConversa.naJanela)
+        : undefined;
+    const outcome =
+      respostasQueCabem !== undefined
+        ? await args.send(ctx.body, { respostasQueCabem })
+        : await args.send(ctx.body);
 
     // Registra pacing + copy SÓ no envio físico fresco ('sent'). 'already_sent'/'queued'
     // já foram (ou serão) contabilizados na tentativa original — o ledger F2-06 faz as
