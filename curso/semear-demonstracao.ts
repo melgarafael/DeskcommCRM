@@ -26,6 +26,8 @@ import pg from "pg";
 import { exigirBancoLocal, exigirHttpLocal, validarOrganizacoesExtras } from "./seguranca";
 import { commitDaFoto, idiomaDaCaptura } from "./configuracao";
 import { textoDaDemonstracao as demo } from "./espanhol-demonstracao";
+import { aplicarMarcaNaBancada, clienteDaBancada } from "./marca-da-bancada";
+import { lerMarca } from "./marca";
 
 const SENHA = process.env.CURSO_SENHA ?? "Curso!Demo2026";
 let db: ReturnType<typeof criarBanco>;
@@ -469,6 +471,36 @@ export function versaoDasFotos(): string {
   return versao;
 }
 
+/**
+ * A MARCA DA BANCADA, quando o revendedor pediu.
+ *
+ * O `CURSO_MARCA` aponta para o MESMO arquivo JSON que monta o site
+ * (`curso/montar.ts` → `curso/marca.ts`). Sem essa variável, a bancada fica
+ * com a marca do produto — que é o comportamento de antes, e o que a publicação
+ * atual usa.
+ *
+ * O DONO da instalação é quem assina a escrita: ele é admin da organização, e
+ * as funções do banco re-resolvem o papel e recusam quem não for (42501).
+ */
+async function aplicarMarcaDaBancadaSePedida(org: string, atorId: string): Promise<void> {
+  const arquivo = process.env.CURSO_MARCA;
+  if (!arquivo) return;
+  const raiz = path.dirname(path.dirname(new URL(import.meta.url).pathname));
+  const marca = lerMarca(readFileSync(path.resolve(arquivo), "utf8"));
+  const cliente = clienteDaBancada(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+  );
+  const gravada = await aplicarMarcaNaBancada({
+    db: cliente,
+    organizationId: org,
+    actorId: atorId,
+    marca,
+    curso: raiz,
+  });
+  console.info(`marca da bancada aplicada: ${gravada.nome} (${gravada.cor})`);
+}
+
 export async function confirmarVersaoDaInstalacao(
   versao = versaoDasFotos(),
   publicada = versao,
@@ -588,6 +620,19 @@ export async function semearBase(): Promise<Contexto> {
   }
   const saida = path.join(path.dirname(new URL(import.meta.url).pathname), "saida");
   await voltarAoEstadoDeFabrica(org, saida);
+  // A MARCA DA BANCADA, DEPOIS do estado de fábrica. O `CURSO_MARCA` é o MESMO
+  // arquivo que monta o site (ver `curso/marca.ts`): a marca do site e a das
+  // fotos não podem divergir, e dois arquivos divergentes são um defeito
+  // esperando acontecer.
+  //
+  // A ordem é a que importa: a restauração regrava a linha de `platform_branding`
+  // e o `settings` da organização a partir do snapshot. Aplicada ANTES, a marca
+  // seria desfeita na mesma rodada (bancada já usada) ou congelada no snapshot
+  // e herdada por rodadas sem `CURSO_MARCA` (bancada nova). Depois, o snapshot
+  // guarda sempre a marca do PRODUTO, e a do revendedor só existe na rodada que
+  // a pede. Reaplicar a cada lição não deixa órfão: o caminho do logo é derivado
+  // do conteúdo e o envio usa `upsert`, então grava o mesmo objeto.
+  await aplicarMarcaDaBancadaSePedida(org, donoId);
   await confirmarVersaoDaInstalacao();
   semErro(
     await db

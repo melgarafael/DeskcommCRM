@@ -252,7 +252,9 @@ export function applyFilters(
     if (!passaMarcador(l)) return false;
     if (
       search &&
-      !termoSemAcento(`${l.title} ${l.description ?? ""} ${l.contact_phone ?? ""}`).includes(search) &&
+      !termoSemAcento(
+        `${l.title} ${l.description ?? ""} ${l.contact_phone ?? ""} ${l.contact_label ?? ""} ${l.contact_company_name ?? ""}`,
+      ).includes(search) &&
       !(buscaDeTelefone && (l.contact_phone ?? "").replace(/\D/g, "").includes(buscaDeTelefone))
     )
       return false;

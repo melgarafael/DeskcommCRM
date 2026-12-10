@@ -50,7 +50,7 @@ import type {
 } from '@/lib/escalacao/passagem';
 
 import type { ChannelAdapter } from '../channel-adapter';
-import { runBeforeSend, type TipoDeEnvio } from '../guardrails/before-send';
+import { runBeforeSend, type BeforeSendResult, type TipoDeEnvio } from '../guardrails/before-send';
 import type { LgpdInput } from '../guardrails/lgpd/legal-basis';
 import type { Logger } from '../obs/logger';
 
@@ -125,6 +125,13 @@ export interface AvisoDeEscalacaoOpts {
    * caminho de resposta (#1984), e omitir o campo não pode abrir o disparo.
    */
   origem?: TipoDeEnvio;
+  /**
+   * Chamado UMA vez com o que a cadeia devolveu, vetado ou enviado (#636,
+   * recorte 3). É por aqui que o rastro do envio do turno enxerga o aviso: sem
+   * isto, o aviso passa pela cadeia e o rastro mostra o veto comercial sem o
+   * envio que veio depois. Observação pura — não muda o desfecho do aviso.
+   */
+  aoPassarPelaCadeia?: (chain: BeforeSendResult) => void;
 }
 
 /**
@@ -207,6 +214,7 @@ export async function avisarLeadDaEscalacao(
           body: finalBody,
         }),
     });
+    opts.aoPassarPelaCadeia?.(chain);
 
     if (chain.status === 'vetoed') {
       opts.log.info('aviso de escalação vetado pela cadeia — a passagem acontece assim mesmo', {

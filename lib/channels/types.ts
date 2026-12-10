@@ -122,6 +122,21 @@ export interface ChannelCapabilities {
    */
   phonebook: boolean;
   /**
+   * O canal expõe as ETIQUETAS do WhatsApp Business (as do aplicativo) e as
+   * conversas de cada uma?
+   *
+   * Nasce da mesma diferença física de `phonebook`: as etiquetas são do
+   * aplicativo com aparelho pareado, e o transporte que conversa com ele as
+   * devolve por REST (`GET /api/{sessão}/labels` e
+   * `GET /api/{sessão}/labels/{id}/chats`). A API oficial não tem o conceito —
+   * lá o marcador é `conversation` da WABA, que este produto não espelha.
+   *
+   * É a pergunta que a tela faz para decidir se OFERECE "Importar etiquetas do
+   * WhatsApp" (#5296, saída 3); quem executa confirma de novo pela presença de
+   * `listLabels`/`listLabelChats` no adapter.
+   */
+  whatsappLabels: boolean;
+  /**
    * O canal publica STATUS (o recado de imagem que some em 24 horas)?
    *
    * Nasce de uma diferença de plataforma, não de gosto: o Status é do app do
@@ -207,6 +222,21 @@ export interface ChannelGroup {
 }
 
 /**
+ * Uma etiqueta do WhatsApp Business, como o transporte a devolve (#5296).
+ *
+ * `tipo` é o `type` do WhatsApp — `5` personalizada, `4` modelo, ausente/`0`
+ * antiga, `1` Não lidas, `2` Grupos, `3` Favoritos, `16` Leads —, e é o campo
+ * que separa etiqueta de NEGÓCIO de lista embutida do aplicativo. `ativa`
+ * `false` é lista que o usuário desligou; `null` = o provedor não informou.
+ */
+export interface ChannelLabel {
+  id: string;
+  nome: string;
+  tipo: number | null;
+  ativa: boolean | null;
+}
+
+/**
  * A organização em nome de quem a operação de canal acontece.
  *
  * Existe porque `sessionRef` sozinho NÃO identifica uma linha: ele é um
@@ -274,6 +304,19 @@ export interface OutboundEnvelope extends ChannelTenantScope {
    * `undefined` = envio solto, que é o caso comum.
    */
   replyToExternalId?: string | null;
+  /**
+   * Quem esta mensagem MENCIONA num grupo (#5879), como JID do participante
+   * (`<dígitos>@lid` ou `<dígitos>@c.us`). O corpo já leva `@<dígitos>` de cada
+   * um — ou `@todos`, quando a lista é o grupo inteiro.
+   *
+   * Mesma régua do `replyToExternalId`: OPCIONAL, e canal que não sabe
+   * mencionar ignora. A menção é enfeite da conversa; recusar a mensagem por
+   * não saber mencionar seria trocar a mensagem pelo enfeite. Só o caminho de
+   * TEXTO a leva — quem monta o envelope não a põe em mídia nem em cartão.
+   *
+   * `undefined` (ou lista vazia) = ninguém mencionado, o caso comum.
+   */
+  mentions?: string[];
   /**
    * As mensagens do cliente que ESTA resposta lê, pelo id que o PROVIDER conhece
    * (`messages.external_id` das linhas de entrada) — para o canal marcá-las como
@@ -512,6 +555,23 @@ export interface ChannelAdapter {
   ): Promise<boolean | null>;
 
   /**
+   * Quem está num GRUPO — a lista de quem a equipe pode mencionar (#5879).
+   *
+   * `jid` é o endereço que o envio passa em `OutboundEnvelope.mentions`; `lid`
+   * e `phone` (E.164) são o que o CRM usa para achar o contato e o nome.
+   * LANÇA quando a plataforma não respondeu — quem chama decide falhar macio.
+   *
+   * OPCIONAL: só implementa quem sabe mencionar. A resposta declarativa da
+   * mesma pergunta, para quem decide sem um adapter em mãos (a tela), é
+   * `canalMencionaEmGrupo` (`lib/channels/mencao-em-grupo.ts`), e um teste
+   * confere que as duas não divergem.
+   */
+  participantesDoGrupo?(input: {
+    sessionRef: string;
+    groupChatId: string;
+  }): Promise<Array<{ jid: string; lid: string | null; phone: string | null }>>;
+
+  /**
    * Gestão das definições aprovadas — criar, editar, apagar.
    *
    * OPCIONAL pelo mesmo motivo dos dois métodos acima: nem todo canal expõe
@@ -671,6 +731,23 @@ export interface ChannelAdapter {
     limit: number;
     offset: number;
   }): Promise<ContatoDoAparelho[]>;
+
+  /**
+   * As etiquetas do aplicativo WhatsApp Business que a sessão pareada tem
+   * (#5296, saída 3). Ausente = o canal não expõe etiquetas.
+   *
+   * OPCIONAL como os demais: a tela pergunta a capability `whatsappLabels`
+   * antes de oferecer o gesto, e quem executa testa a presença do método em
+   * vez de perguntar QUAL provider é.
+   */
+  listLabels?(input: ChannelTenantScope & { sessionRef: string }): Promise<ChannelLabel[]>;
+
+  /**
+   * Os JIDs das conversas marcadas com uma etiqueta (`@c.us`, `@g.us`, `@lid`).
+   * O filtro do que casa com contato é de `lib/contacts/etiquetas-do-whatsapp`,
+   * não do adapter: grupo e `@lid` CHEGAM aqui e são contados lá.
+   */
+  listLabelChats?(input: ChannelTenantScope & { sessionRef: string; labelId: string }): Promise<string[]>;
 
   /** Grupos do número. Ausente = o canal não lista grupos. */
   listGroups?(input: { sessionRef: string }): Promise<ChannelGroup[]>;

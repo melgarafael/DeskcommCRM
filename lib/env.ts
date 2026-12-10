@@ -139,6 +139,11 @@ const schema = z.object({
   // recusa a exceção se a URL do app não for loopback. Vazio mantém HTTPS público.
   EXTENSIONS_LOCAL_CATALOG_ORIGIN: z.string().optional().default(""),
 
+  // Eco de IP do "Testar proxy" (#4916). Vazio = api.ipify.org (só IP). Lido
+  // por `urlDoEco()` direto do process.env, no clique; declarado aqui para
+  // constar do contrato de env.
+  PROXY_ECHO_URL: z.string().optional().default(""),
+
   /**
    * Retenção do arquivo do corpo cru dos webhooks (`webhook_events_log`).
    *

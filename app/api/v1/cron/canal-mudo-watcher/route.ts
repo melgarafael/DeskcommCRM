@@ -35,9 +35,12 @@ import {
   avaliarCanal,
   DIAS_ATE_AVISAR,
   KIND_CANAL_MUDO,
+  type AtendimentoDoCanal,
   type CanalParaAvaliar,
   type MotivoDaResolucao,
+  type MotivoDoAviso,
 } from "@/lib/channels/canal-mudo";
+import { estadoDoAgente } from "@/lib/ai/agents/no-ar";
 import { REDES_COM_TESTADOR_SOCIAL } from "@/lib/ai/elegibilidade/pre-go-live";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
@@ -130,6 +133,163 @@ function corpoDoAviso(canal: CanalLido | undefined, idioma: Idioma): string {
       );
 }
 
+/**
+ * #4909, saída 2 — o motivo NOMEADO do silêncio, quando não é a lista.
+ *
+ * A frase entra DEPOIS do texto de antes, e só quando existe bloqueio novo: as
+ * saídas 1 e 3 (nome da conexão e "contas de teste") continuam mandando no
+ * texto gravado, byte a byte. O que se acrescenta é o que faltava — o clique que
+ * faz a IA voltar a responder. `null` = há agente no ar e/ou roteador ligado:
+ * nada a acrescentar, nada de alarme.
+ */
+function fraseDoMotivo(
+  canal: CanalLido | undefined,
+  motivo: MotivoDoAviso,
+  idioma: Idioma,
+): string | null {
+  const contas = ehCanalSocial(canal);
+  switch (motivo) {
+    case "sem_testador_autorizado":
+      return null;
+    case "agente_pausado":
+      return traduzir(
+        contas
+          ? "O agente publicado que atende este canal está pausado: em IA › Agentes, retome-o para a IA voltar a responder — autorizar contas de teste não muda isso."
+          : "O agente publicado que atende este canal está pausado: em IA › Agentes, retome-o para a IA voltar a responder — autorizar números de teste não muda isso.",
+        idioma,
+      );
+    case "roteador_inativo":
+      return traduzir(
+        "O roteador deste canal está inativo e nenhum agente publicado responde por ele: em IA › Roteadores, ligue o roteador, ou ligue um agente a este canal.",
+        idioma,
+      );
+    case "sem_agente_no_canal":
+      return traduzir(
+        contas
+          ? "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele antes de autorizar contas de teste ou abrir o canal ao público."
+          : "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele antes de autorizar números de teste ou abrir o canal ao público.",
+        idioma,
+      );
+  }
+}
+
+/** Teto de ids por consulta `.in(...)`: 500 uuids numa URL só estoura o limite. */
+const LOTE_DE_IDS = 100;
+
+function emLotes<T>(itens: T[]): T[][] {
+  const lotes: T[][] = [];
+  for (let i = 0; i < itens.length; i += LOTE_DE_IDS) lotes.push(itens.slice(i, i + LOTE_DE_IDS));
+  return lotes;
+}
+
+interface VersaoPublicada {
+  id: string;
+  agent_id: string;
+  channel_session_id: string;
+}
+
+interface FatosDoAgenteNoCanal {
+  id: string;
+  archived_at: string | null;
+  paused_at: string | null;
+  published_version_id: string | null;
+}
+
+interface RoteadorDoCanal {
+  channel_session_id: string;
+  is_active: boolean;
+}
+
+/**
+ * Quem atende cada canal hoje (#4909, saída 2): a versão PUBLICADA do agente
+ * que aponta para a conexão, o estado desse agente e o roteador do canal.
+ *
+ * O vínculo é o mesmo que o turno usa (`ai_agent_versions.channel_session_id`
+ * casado com `ai_agents.published_version_id`), e o estado é o de
+ * `estadoDoAgente` — nunca um `if` próprio sobre `paused_at`, que é como as duas
+ * réguas se desencontram.
+ *
+ * `null` = a leitura falhou. Quem chama segue com a régua de antes: o aviso não
+ * pode deixar de ser gravado porque uma tabela não respondeu.
+ */
+async function lerAtendimento(
+  admin: ReturnType<typeof createAdminClient>,
+  canais: CanalLido[],
+  requestId: string,
+): Promise<Map<string, AtendimentoDoCanal> | null> {
+  const porCanal = new Map<string, AtendimentoDoCanal>();
+  if (canais.length === 0) return porCanal;
+  const ids = canais.map((c) => c.id);
+
+  try {
+    // O roteador: existe (qualquer linha) e está ligado (alguma `is_active`).
+    const roteador = new Map<string, boolean>();
+    for (const lote of emLotes(ids)) {
+      const { data, error } = await admin
+        .from("ai_routers")
+        .select("channel_session_id, is_active")
+        .in("channel_session_id", lote);
+      if (error) throw new Error(error.message);
+      for (const r of (data ?? []) as RoteadorDoCanal[]) {
+        roteador.set(
+          r.channel_session_id,
+          (roteador.get(r.channel_session_id) ?? false) || r.is_active === true,
+        );
+      }
+    }
+
+    const versoes: VersaoPublicada[] = [];
+    for (const lote of emLotes(ids)) {
+      const { data, error } = await admin
+        .from("ai_agent_versions")
+        .select("id, agent_id, channel_session_id")
+        .eq("status", "published")
+        .in("channel_session_id", lote);
+      if (error) throw new Error(error.message);
+      versoes.push(...((data ?? []) as VersaoPublicada[]));
+    }
+
+    const agentes = new Map<string, FatosDoAgenteNoCanal>();
+    const idsDosAgentes = [...new Set(versoes.map((v) => v.agent_id))];
+    for (const lote of emLotes(idsDosAgentes)) {
+      const { data, error } = await admin
+        .from("ai_agents")
+        .select("id, archived_at, paused_at, published_version_id")
+        .in("id", lote);
+      if (error) throw new Error(error.message);
+      for (const a of (data ?? []) as FatosDoAgenteNoCanal[]) agentes.set(a.id, a);
+    }
+
+    const estadoPorCanal = new Map<string, "no_ar" | "parado">();
+    for (const versao of versoes) {
+      const agente = agentes.get(versao.agent_id);
+      // Só a versão que É o ponteiro publicado do agente atende pelo canal: uma
+      // publicação antiga ainda marcada `published` não responde por ninguém.
+      if (agente === undefined || agente.published_version_id !== versao.id) continue;
+      const estado = estadoDoAgente(agente) === "no_ar" ? "no_ar" : "parado";
+      // Basta um agente no ar no canal para ele não estar sem quem responda.
+      if (estado === "no_ar" || !estadoPorCanal.has(versao.channel_session_id)) {
+        estadoPorCanal.set(versao.channel_session_id, estado);
+      }
+    }
+
+    for (const canal of canais) {
+      porCanal.set(canal.id, {
+        agente: estadoPorCanal.get(canal.id) ?? null,
+        roteadorAtivo: roteador.has(canal.id) ? (roteador.get(canal.id) ?? false) : null,
+      });
+    }
+  } catch (erro) {
+    logger.warn("[canal-mudo-watcher] leitura do atendimento falhou; vale a régua de antes", {
+      detail: erro instanceof Error ? erro.message : String(erro),
+      requestId,
+    });
+    return null;
+  }
+
+  return porCanal;
+}
+
 const MOTIVO_LEGIVEL: Record<MotivoDaResolucao, string> = {
   ganhou_numero: "o canal ganhou número autorizado",
   saiu_do_modo_de_teste: "o canal saiu do modo de teste",
@@ -196,6 +356,9 @@ async function handle(req: NextRequest): Promise<Response> {
   }
 
   const canais = (canaisBruto ?? []) as CanalLido[];
+  // #4909, saída 2: o motivo do silêncio (agente/roteador). Leitura que falha
+  // devolve `null` e o aviso sai com a régua de antes — nunca some por isso.
+  const atendimento = await lerAtendimento(admin, canais, requestId);
   let avisados = 0;
   let resolvidos = 0;
   const idiomas = new Map<string, Idioma>();
@@ -228,7 +391,10 @@ async function handle(req: NextRequest): Promise<Response> {
   };
 
   for (const canal of canais) {
-    const desfecho = avaliarCanal(canal, agora);
+    const desfecho = avaliarCanal(
+      { ...canal, atendimento: atendimento?.get(canal.id) ?? null },
+      agora,
+    );
     const aberto = abertos.get(canal.id);
     abertos.delete(canal.id);
 
@@ -239,6 +405,10 @@ async function handle(req: NextRequest): Promise<Response> {
     if (desfecho.acao === "aguardar" || aberto) continue;
 
     const idioma = await idiomaDoAviso(admin, canal.organization_id, idiomas);
+    // O texto de antes manda; o motivo novo só ACRESCENTA a frase do bloqueio.
+    const frase = fraseDoMotivo(canal, desfecho.motivo, idioma);
+    const corpoDoSilencio =
+      frase === null ? corpoDoAviso(canal, idioma) : `${corpoDoAviso(canal, idioma)} ${frase}`;
     const { data } = await admin
       .from("agent_inbox_items")
       .insert({
@@ -250,7 +420,7 @@ async function handle(req: NextRequest): Promise<Response> {
         severity: "warn",
         title: tituloDoAviso(canal, idioma),
         body:
-          `${corpoDoAviso(canal, idioma)}\n\n` +
+          `${corpoDoSilencio}\n\n` +
           preencher(traduzir("Assim há {dias} dia(s).", idioma), { dias: desfecho.diasMudo }),
         ref_kind: "channel_session",
         ref_id: canal.id,
