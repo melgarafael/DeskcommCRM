@@ -974,6 +974,24 @@ export const NAV_CATALOG = [
     minRole: "viewer",
   },
   {
+    href: "/app/analise/conversas",
+    label: "Conversas e vendas",
+    description: "Origem das conversas, funil de compra e negócios ganhos.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+    minRole: "manager",
+  },
+  {
+    href: "/app/analise/leads",
+    label: "Leads por origem",
+    description: "Veja quem chegou e a origem registrada de cada contato.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+    minRole: "manager",
+  },
+  {
     href: "/app/metrics",
     label: "Desempenho",
     description: "Atrito, funil e desempenho por atendente.",
@@ -1306,6 +1324,19 @@ export const NAV_CATALOG = [
     // SEM `sidebar`: fica só no hub. Trocar a marca é tarefa de uma vez, e
     // agrupar o menu já o fez crescer — duas telas a mais estouraram a dobra em
     // 900px, medido pelo e2e `navegacao.spec.ts`.
+  },
+  {
+    // O arquivo que a IA ENVIA na conversa (#5326) — catálogo, tabela de
+    // preços, depoimento em vídeo. `manager`, o mesmo papel que a rota
+    // `POST /api/v1/materiais` cobra. SEM `sidebar`, como a Marca: chega-se
+    // pelo hub de Configurações.
+    href: "/app/settings/materiais",
+    label: "Materiais da empresa",
+    description: "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.",
+    icon: "FileText",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
   },
   {
     href: "/app/settings/aparencia",

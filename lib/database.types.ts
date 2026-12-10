@@ -5724,6 +5724,7 @@ export type Database = {
           engine: string;
           entry_pipeline_id: string | null;
           entry_stage_id: string | null;
+          health_probe_at: string | null;
           id: string;
           is_warmup_complete: boolean | null;
           label_color: string | null;
@@ -5771,6 +5772,7 @@ export type Database = {
           engine?: string;
           entry_pipeline_id?: string | null;
           entry_stage_id?: string | null;
+          health_probe_at?: string | null;
           id?: string;
           is_warmup_complete?: never;
           label_color?: string | null;
@@ -5817,6 +5819,7 @@ export type Database = {
           engine?: string;
           entry_pipeline_id?: string | null;
           entry_stage_id?: string | null;
+          health_probe_at?: string | null;
           id?: string;
           is_warmup_complete?: never;
           label_color?: string | null;

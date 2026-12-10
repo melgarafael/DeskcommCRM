@@ -1,9 +1,10 @@
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { linksParaExibir } from "@/lib/leads/links-de-contato";
 import type { Lead } from "@/lib/types/leads";
 
 type DadosDoContato = Pick<
   Lead,
-  "contact_phone" | "contact_email" | "contact_links" | "contact_has_avatar"
+  "contact_phone" | "contact_email" | "contact_links" | "contact_has_avatar" | "contact_label"
 >;
 
 /** A linha de `contacts` como o quadro a lê — as colunas que esta regra usa. */
@@ -15,6 +16,9 @@ export interface LinhaDoContatoNoQuadro {
   is_anonymized: boolean | null;
   /** Só se pergunta se EXISTE: o caminho do arquivo não sai no payload. */
   avatar_storage_path?: string | null;
+  /** O nome entra na MESMA leitura de `contacts`: nenhuma consulta nova. */
+  name?: string | null;
+  display_name?: string | null;
 }
 
 /**
@@ -40,11 +44,13 @@ export function anexarDadosDoContato(leads: Lead[], contatos: LinhaDoContatoNoQu
   for (const contato of contatos) {
     if (contato.is_anonymized) continue;
     const links = linksParaExibir(contato.custom_fields);
+    const rotulo = nomeDoContato(contato);
     const dados: DadosDoContato = {
       ...(contato.phone_number ? { contact_phone: contato.phone_number } : {}),
       ...(contato.email ? { contact_email: contato.email } : {}),
       ...(links.length > 0 ? { contact_links: links } : {}),
       ...(contato.avatar_storage_path ? { contact_has_avatar: true as const } : {}),
+      ...(rotulo ? { contact_label: rotulo } : {}),
     };
     if (Object.keys(dados).length > 0) porContato.set(contato.id, dados);
   }

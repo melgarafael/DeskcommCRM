@@ -321,11 +321,13 @@ export async function rotacionarCredencial(
 export async function lerBaseUrlDaCredencial(
   admin: ReturnType<typeof createAdminClient>,
   credentialId: string,
+  organizationId: string,
 ): Promise<string | undefined> {
   const { data, error } = await admin
     .from("ai_provider_credentials")
     .select("base_url")
     .eq("id", credentialId)
+    .eq("organization_id", organizationId)
     .maybeSingle();
   if (error) return undefined;
   const url = typeof data?.base_url === "string" ? data.base_url.trim() : "";
@@ -351,7 +353,9 @@ async function validarEmSegundoPlano(
     // chamador: cadastrar e revalidar testam exatamente o que o runtime vai
     // usar, e a rotação (que não mexe no endereço) continua revalidando com ele.
     const baseUrl =
-      provider === "custom" ? await lerBaseUrlDaCredencial(admin, credentialId) : undefined;
+      provider === "custom"
+        ? await lerBaseUrlDaCredencial(admin, credentialId, organizationId)
+        : undefined;
     const r = await validateProviderKey(provider, apiKey, baseUrl);
     await admin
       .from("ai_provider_credentials")

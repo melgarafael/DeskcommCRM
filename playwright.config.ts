@@ -223,5 +223,8 @@ export default defineConfig({
     // fonte não colide consigo mesma.
     timeout: 120_000,
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  // A suíte lê o português do produto. Sem `locale`, o Chromium manda
+  // `Accept-Language: en-US`, e desde que o `en` é servido a tela anônima
+  // (login, cadastro) sai em inglês. Spec que mede outro idioma declara o seu.
+  projects: [{ name: "chromium", use: { browserName: "chromium", locale: "pt-BR" } }],
 });

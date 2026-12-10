@@ -51,6 +51,19 @@ function semear(org: string, tag: string): void {
     insert into public.contacts (id, organization_id, display_name, person_id, company_id)
       values ('${id("3333")}', '${org}', 'Contato ${tag}', '${id("2222")}', '${id("1111")}')
       on conflict (id) do nothing;
+    -- A tarefa liga ao contato com SET NULL; sem raiz própria ela sobrava órfã.
+    insert into public.crm_tasks (id, organization_id, title, contact_id)
+      values ('${id("5555")}', '${org}', 'Tarefa ${tag}', '${id("3333")}') on conflict (id) do nothing;
+    -- A venda exige lead OU contato (CHECK) e as duas FKs são SET NULL: com o contato apagado
+    -- e sem raiz própria, o reset era recusado (23514).
+    insert into public.vendas_registradas (id, organization_id, contact_id, valor_cents, data)
+      values ('${id("6666")}', '${org}', '${id("3333")}', 100000, current_date) on conflict (id) do nothing;
+    insert into public.pagamento_recebimentos (id, organization_id, provedor, aviso_token_hash, valor_cents)
+      values ('${id("7777")}', '${org}', 'teste', repeat('a', 64), 100) on conflict (id) do nothing;
+    insert into public.webhook_lead_captures (id, organization_id, source_name, contact_id, outcome)
+      values ('${id("8888")}', '${org}', 'teste', '${id("3333")}', 'criado') on conflict (id) do nothing;
+    insert into public.voice_calls (id, organization_id, contact_id, direction, peer_phone, status)
+      values ('${id("9999")}', '${org}', '${id("3333")}', 'inbound', '+5511900000000', 'ended') on conflict (id) do nothing;
     insert into public.import_batches (id, organization_id, filename)
       values ('${id("4444")}', '${org}', 'teste-${tag}.csv') on conflict (id) do nothing;
     insert into public.import_rows (organization_id, batch_id, row_number, company_id, person_id, contact_id)
@@ -63,7 +76,7 @@ function contar(tabela: string, org: string): number {
   return Number(sql(`select count(*) from public.${tabela} where organization_id = '${org}';`));
 }
 
-const TABELAS_DO_MODULO = ["companies", "people", "company_people", "import_batches", "import_rows", "contacts"];
+const TABELAS_DO_MODULO = ["companies", "people", "company_people", "import_batches", "import_rows", "contacts", "crm_tasks", "vendas_registradas", "pagamento_recebimentos", "webhook_lead_captures", "voice_calls"];
 
 describe("limpar dados de teste: empresas, pessoas e importações saem, a vizinha fica", () => {
   beforeAll(() => {

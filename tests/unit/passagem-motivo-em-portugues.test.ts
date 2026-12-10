@@ -7,6 +7,7 @@ import { DICIONARIO } from "@/lib/i18n/dicionario";
 import {
   FRASE_DO_MOTIVO,
   FRASE_DO_MOTIVO_DO_AVISO,
+  FRASE_DO_PORQUE_DO_AVISO,
   MOTIVOS_DA_PASSAGEM,
   MOTIVOS_DO_AVISO,
 } from "@/lib/escalacao/passagem";
@@ -183,6 +184,7 @@ describe("o motivo da passagem tem frase em português", () => {
     const semEspanhol = [
       ...Object.values(FRASE_DO_MOTIVO),
       ...Object.values(FRASE_DO_MOTIVO_DO_AVISO),
+      ...Object.values(FRASE_DO_PORQUE_DO_AVISO),
     ].filter((frase) => DICIONARIO[frase]?.es === undefined);
     expect(
       semEspanhol,

@@ -424,6 +424,58 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     });
   });
 
+  it("round-trips the reply destination only inside the mapped trigger pipeline", async () => {
+    const id = randomUUID();
+    const reply = randomUUID();
+    const mappedReply = randomUUID();
+    const base = { organization_id: ORG_ID, is_archived: false };
+    const source = makeDb({
+      followup_flow_pointers: [{
+        id, organization_id: ORG_ID, name: "Reply", surface: "followup",
+        draft_graph: grafoQueMove(ETAPA_OUTRA),
+        trigger_config: {
+          kind: "stage_change", params: { stage_id: ETAPA_OUTRA },
+          move_to_stage_on_reply: reply, cancel_on_reply: true,
+        },
+        handoff_policy: "pause",
+      }],
+      crm_stages: [
+        { ...base, id: ETAPA_OUTRA, name: "New", pipeline_id: PIPE_OUTRA },
+        { ...base, id: reply, name: "Replied", pipeline_id: PIPE_OUTRA },
+      ],
+      crm_pipelines: [{ id: PIPE_OUTRA, organization_id: ORG_ID, name: "Sales" }],
+    });
+    session("manager", source);
+    const { GET } = await import("@/app/api/v1/ai/followup-flows/[id]/export/route");
+    const { data: { file } } = await (await GET(getReq(), ctx(id))).json();
+    const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
+    for (const pipeline of [PIPE, PIPE_OUTRA]) {
+      const target = makeDb({
+        crm_stages: [
+          { ...base, id: ETAPA_AQUI, name: "New", pipeline_id: PIPE },
+          { ...base, id: mappedReply, name: "Replied", pipeline_id: pipeline },
+        ],
+        crm_pipelines: [
+          { id: PIPE, organization_id: ORG_ID, name: "Sales" },
+          { id: PIPE_OUTRA, organization_id: ORG_ID, name: "Support" },
+        ],
+      });
+      session("manager", target);
+      const res = await POST(await postReq({ file }));
+      expect(res.status).toBe(201);
+      const { data } = await res.json();
+      expect(data.flow.trigger_config).toEqual({
+        kind: "stage_change", params: { stage_id: ETAPA_AQUI }, cancel_on_reply: true,
+        ...(pipeline === PIPE ? { move_to_stage_on_reply: mappedReply } : {}),
+      });
+      expect(data.pendencias).toContainEqual({
+        codigo: pipeline === PIPE ? "etapa_remapeada" : "etapa_nao_encontrada",
+        bloqueia: pipeline !== PIPE,
+        referencia: "Replied · Sales",
+      });
+    }
+  });
+
   it("exportar e importar na MESMA conta mantém tudo, sem pendência", async () => {
     const id = randomUUID();
     const db = makeDb({

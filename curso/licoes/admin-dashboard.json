@@ -251,7 +251,7 @@
         {
           "id": "p6",
           "titulo": "Abrindo a empresa do alerta",
-          "texto": "Clicar numa linha leva você à tela com os detalhes do problema. Os alertas de fila e de IA abrem a página de saúde daquela empresa; os de LGPD abrem a tela \"LGPD\" do Admin. Aqui, o cartão \"Orçamento IA\" mostra o gasto do mês, que é o que decide se a IA para. Ele está em 0%: os 87% do alerta eram o gasto acumulado. Os outros cartões em amarelo (\"WAHA\", \"Nuvemshop\" e \"Audit Lag\") só dizem que essa empresa de exemplo ainda não ligou esses canais nem tem atividade registrada; não é defeito. Para voltar ao painel, clique em \"Dashboard\" no menu.",
+          "texto": "Clicar numa linha leva você à tela com os detalhes do problema. Os alertas de fila e de IA abrem a página de saúde daquela empresa; os de LGPD abrem a tela \"LGPD\" do Admin. Aqui, o cartão \"Orçamento IA\" mostra o gasto do mês, que é o que decide se a IA para. Ele está em 0%: os 87% do alerta eram o gasto acumulado. Os outros cartões em amarelo (\"WAHA\", \"Nuvemshop\" e \"Atraso da auditoria\") só dizem que essa empresa de exemplo ainda não ligou esses canais nem tem atividade registrada; não é defeito. Para voltar ao painel, clique em \"Dashboard\" no menu.",
           "antes": [
             {
               "acao": "click",

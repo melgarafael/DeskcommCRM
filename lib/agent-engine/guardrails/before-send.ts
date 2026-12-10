@@ -1084,10 +1084,10 @@ export function anunciaVerificacaoDeAgenda(body: string): boolean {
  * "`a`, `b` ou `c`". Usado pelo veto de agenda e pelo bloco residente de agenda
  * (`inbound-turn.ts`), que precisam nomear as MESMAS ferramentas do mesmo jeito.
  */
-export function nomesDasFerramentas(nomes: readonly string[]): string {
+export function nomesDasFerramentas(nomes: readonly string[], conjuncao = ' ou '): string {
   const marcados = nomes.map((n) => `\`${n}\``);
   if (marcados.length <= 1) return marcados.join('');
-  return `${marcados.slice(0, -1).join(', ')} ou ${marcados[marcados.length - 1]}`;
+  return `${marcados.slice(0, -1).join(', ')}${conjuncao}${marcados[marcados.length - 1]}`;
 }
 
 /**
