@@ -108,7 +108,9 @@ import { StaleServiceBoundaryError, parseServiceBoundary, assertCurrentServiceBo
  * `exige_resposta_da_equipe` fecha isso: só entra quem já tem resposta nossa
  * DEPOIS da última mensagem dele, medido por conversa (`last_outbound_at >` o
  * inbound vencedor), na MESMA consulta que já decide o silêncio — nenhuma ida
- * a mais ao banco. Fica **desligado por default**: ligá-lo para todos calaria
+ * a mais ao banco. A resposta só conta depois de envelhecer o limiar inteiro:
+ * com o knob ligado, o silêncio que vale é o do cliente DEPOIS da nossa
+ * resposta, não desde a última mensagem dele. Fica **desligado por default**: ligá-lo para todos calaria
  * fluxos de silêncio já publicados em outras instalações, que é dado alheio.
  * Quem quer a proteção liga no painel do gatilho.
  *
@@ -825,8 +827,17 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
             // OUTRA conversa do mesmo contato não quita a última mensagem dele.
             // `Date.parse` de valor inválido é NaN, e `NaN > at` é falso — data
             // estragada lê como "não respondido", nunca como respondido.
+            //
+            // E a resposta tem de ter o SEU silêncio também: o limiar passa a
+            // contar dela. Sem isto, quem a equipe respondeu agora há pouco
+            // (depois de dias sem responder) virava "silencioso há dias e
+            // respondido" no tick seguinte, e o fluxo falava por cima da
+            // pessoa — medido numa instalação em 07/12/2026: vendedora escreveu
+            // 11:59, inscrição 12:00, a IA repetiu o recado às 12:03.
             respondido:
-              row.last_outbound_at != null && Date.parse(row.last_outbound_at) > at,
+              row.last_outbound_at != null &&
+              Date.parse(row.last_outbound_at) > at &&
+              Date.parse(row.last_outbound_at) <= cutoff,
             pessoaNoComando:
               row.assignee_kind === "user" ||
               row.contacts?.force_human === true ||

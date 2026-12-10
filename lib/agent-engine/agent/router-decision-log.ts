@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { costCents } from '@/lib/agent-engine/edge/llm/pricing';
+import { costCentsComDegrau } from '@/lib/agent-engine/edge/llm/pricing';
 import type { EscolhaDoJev } from '@/lib/ai/decisao/roteador';
 import type { TurnAgentResolution } from './resolve-turn-agent';
 import { logger } from '@/lib/logger';
@@ -34,7 +34,7 @@ export async function registrarDecisaoDoRoteador(db: pg.Pool, dados: {
       );
       custoTradicional = rows[0]?.cost_cents == null ? null : Number(rows[0].cost_cents);
     }
-    const custoJev = !dados.jevSolicitado ? 0 : dados.jev === null ? null : costCents(dados.jev.modelo, {
+    const custoJev = !dados.jevSolicitado ? 0 : dados.jev === null ? null : costCentsComDegrau(dados.jev.modelo, {
       inputTokens: dados.jev.tokensDeEntrada,
       outputTokens: dados.jev.tokensDeSaida,
       cacheReadTokens: 0,

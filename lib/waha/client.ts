@@ -9,9 +9,26 @@ import { z } from "zod";
 import { describeWahaServer, type WahaServerCapabilities } from "@/lib/channels/waha-server";
 
 import { logger } from "@/lib/logger";
+import {
+  aplicarProxyNaConfig,
+  proxyConfereNaConfig,
+  proxyParaConfigDoWaha,
+  ProxyRecusadoError,
+  recusaDoDestinoDoProxy,
+  type ProxyDeSaida,
+} from "@/lib/channels/proxy-de-saida";
 import { wahaPayloadSchema, type WahaPayload } from "@/lib/waha/envelope";
 import { classificarFalhaDeAlcance, explicarFalhaDeAlcance } from "@/lib/net/alcance";
 import { TETO_DE_MIDIA_MS } from "@/lib/waha/teto-de-midia";
+
+/** Uma etiqueta do WhatsApp Business como o transporte a entrega (#5296). */
+export interface EtiquetaDoWhatsappDoCanal {
+  id: string;
+  nome: string;
+  /** `type` do WhatsApp: 5 personalizada, 4 modelo, 0/ausente antiga. */
+  tipo: number | null;
+  ativa: boolean | null;
+}
 
 /**
  * AS CONVERSAS QUE O CRM NÃO ATENDE, E POR ISSO NÃO PRECISA RECEBER.
@@ -113,6 +130,19 @@ export const ACERVO_DO_HISTORICO = {
 export interface OpcoesDeAcervo {
   /** Guarda (`true`) ou desliga (`false`) o acervo; ausente = não mexe. */
   guardarHistorico?: boolean;
+  /**
+   * Proxy de saída da sessão (#4916): `undefined` = não mexe (o corpo de
+   * `createSession` continua idêntico ao de antes do recurso), `null` = remove
+   * o proxy da config, objeto = aplica. Quem resolve número → empresa → nada é
+   * `resolverProxyDeSaida`, em `lib/channels/proxy-de-saida.ts`.
+   */
+  proxy?: ProxyDeSaida | null;
+  /**
+   * Aplica o proxy MESMO quando a comparação diz que ele já está igual. Só o
+   * PATCH do cartão usa: a senha não volta na leitura do WAHA, então trocar só
+   * a senha não seria detectado — e o operador confirmou a reconexão.
+   */
+  forcarProxy?: boolean;
 }
 
 /** O `store` que a sessão TEM hoje — `null` = a engine está no default (desligado). */
@@ -277,6 +307,40 @@ export class WahaSessionError extends Error {
 
 const errorEnvelope = z.object({ statusCode: z.number(), error: z.string(), message: z.string() });
 
+/**
+ * O leitor da lista de participantes (`participantesDoGrupo`), puro para o
+ * teste ler a forma medida sem rede. Aceita a v2 (`{ id, pn }`) e a v1
+ * (`{ id, phoneNumber }`); `id` em `@lid` vira `lid`, e o telefone sai em
+ * E.164 (`+<dígitos>`) — o MESMO formato do `group_sender` e das menções
+ * recebidas, para a lista e a bolha procurarem o contato pela mesma chave.
+ */
+export function lerParticipantesDoGrupo(
+  bruto: unknown,
+): Array<{ jid: string; lid: string | null; phone: string | null }> {
+  if (!Array.isArray(bruto)) return [];
+  const vistos = new Set<string>();
+  const lista: Array<{ jid: string; lid: string | null; phone: string | null }> = [];
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const id = typeof o.id === "string" ? o.id : null;
+    const m = id ? /^(\d{5,40})@(lid|c\.us|s\.whatsapp\.net)$/.exec(id) : null;
+    if (!m) continue;
+    const [, digitos, sufixo] = m as unknown as [string, string, string];
+    // O envio aceita `@lid` e `@c.us`; o `@s.whatsapp.net` da v1 é o mesmo
+    // telefone com outro sufixo.
+    const jid = sufixo === "lid" ? `${digitos}@lid` : `${digitos}@c.us`;
+    if (vistos.has(jid)) continue;
+    vistos.add(jid);
+    const pnBruto = typeof o.pn === "string" ? o.pn : typeof o.phoneNumber === "string" ? o.phoneNumber : null;
+    const pn = pnBruto ? /^(\d{8,15})@/.exec(pnBruto)?.[1] ?? null : null;
+    const telefoneDoId = sufixo === "lid" ? null : digitos.length >= 8 && digitos.length <= 15 ? digitos : null;
+    const telefone = pn ?? telefoneDoId;
+    lista.push({ jid, lid: sufixo === "lid" ? digitos : null, phone: telefone ? `+${telefone}` : null });
+  }
+  return lista;
+}
+
 /** Envelopes exatos observados/upstream; não há allowlist genérica de 409. */
 function knownSessionConflict(body: unknown, status: number, operation: SessionOperation, name: string): boolean {
   const parsed = errorEnvelope.safeParse(body);
@@ -372,6 +436,16 @@ export class WahaClient {
     // o corpo é byte a byte o de sempre. Ver ACERVO_DO_HISTORICO.
     const config: Record<string, unknown> = { ignore: CONVERSAS_IGNORADAS };
     if (opcoes.guardarHistorico) config.noweb = { store: ACERVO_DO_HISTORICO };
+    // #4916: só entra quando a conexão TEM proxy (próprio ou herdado do padrão
+    // da empresa). Sem proxy, o corpo continua byte a byte o de sempre.
+    // O destino é conferido AQUI, onde o proxy entra na sessão, e não só em
+    // quem chama: o padrão da empresa e o `metadata` são graváveis por outros
+    // caminhos além da rota.
+    if (opcoes.proxy) {
+      const recusa = await recusaDoDestinoDoProxy(opcoes.proxy);
+      if (recusa) throw new ProxyRecusadoError(recusa);
+      config.proxy = proxyParaConfigDoWaha(opcoes.proxy);
+    }
     const res = await this.fetchComTeto(`${this.baseUrl}/api/sessions`, {
       method: "POST",
       headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
@@ -399,7 +473,11 @@ export class WahaClient {
     // fullSync é da vinculação). Sem a opção, o critério é o de sempre
     // e o store fica como estava (ver OpcoesDeAcervo).
     const acervoFalta = !acervoEstaConferido(creation.session.config, opcoes.guardarHistorico);
-    if (!creation.created && (!filtersCurrent || acervoFalta)) await this.convergirConfigDaSessao(name, opcoes);
+    // #4916: proxy trocado (ou removido) só vale na sessão existente pela
+    // convergência — `POST /api/sessions` não aplica config em sessão que já
+    // existe. `undefined` continua não tocando em nada.
+    const proxyFalta = opcoes.proxy !== undefined && !proxyConfereNaConfig(creation.session.config, opcoes.proxy);
+    if (!creation.created && (!filtersCurrent || acervoFalta || proxyFalta)) await this.convergirConfigDaSessao(name, opcoes);
     return this.startExistingSession(name);
   }
 
@@ -478,6 +556,15 @@ export class WahaClient {
    * economia — trocar mensagem por byte é o negócio errado.
    */
   async convergirConfigDaSessao(name: string, opcoes: OpcoesDeAcervo = {}): Promise<boolean> {
+    // Mesma conferência de `createSession`: este PUT é o outro lugar onde um
+    // proxy entra na sessão. Recusado, nada é reescrito.
+    if (opcoes.proxy) {
+      const recusa = await recusaDoDestinoDoProxy(opcoes.proxy);
+      if (recusa) {
+        logger.warn("[waha] proxy recusado na conferência do destino; a config da sessão fica como está", { recusa });
+        return false;
+      }
+    }
     const url = `${this.baseUrl}/api/sessions/${encodeURIComponent(name)}`;
     try {
       const atual = await this.fetchComTeto(url, { headers: { "X-Api-Key": this.apiKey } });
@@ -527,9 +614,14 @@ export class WahaClient {
       // O acervo entra na MESMA régua do filtro: sem isto, quem ligou a opção em
       // um número já pareado nunca teria o PUT (o filtro já estava certo), e
       // quem desligou levaria um restart para reafirmar o default da engine.
-      if (filtroConferido && acervoEstaConferido(sessao.config, guardarHistorico)) return true;
+      // O proxy (#4916) segue a mesma régua: só PUT quando ele difere do que a
+      // sessão tem — e `undefined` nunca é "difere", para a reconexão de quem
+      // não usa proxy continuar sem restart.
+      const proxyConferido = opcoes.proxy === undefined || (!opcoes.forcarProxy && proxyConfereNaConfig(sessao.config, opcoes.proxy));
+      if (filtroConferido && acervoEstaConferido(sessao.config, guardarHistorico) && proxyConferido) return true;
       const config: Record<string, unknown> = { ...sessao.config, ignore: { ...CHAVES_DO_FILTRO_FIXAS, groups: groupsAtual } };
       aplicarAcervoNaConfig(config, guardarHistorico);
+      if (opcoes.proxy !== undefined) aplicarProxyNaConfig(config, opcoes.proxy);
 
       const res = await this.fetchComTeto(url, {
         method: "PUT",
@@ -588,6 +680,33 @@ export class WahaClient {
       grupos.push({ chatId, subject });
     }
     return grupos;
+  }
+
+  /**
+   * Quem está no grupo — a lista de quem a equipe pode mencionar (#5879).
+   *
+   * `GET /api/{session}/groups/{id}/participants/v2`. Medido no WAHA 2026.11.1
+   * (NOWEB) num grupo real: um ARRAY de `{ id, pn, role }`, com `id` em
+   * `<dígitos>@lid` e o telefone à parte em `pn` (`<dígitos>@c.us`). A rota v1
+   * (`/participants`) devolve o mesmo com outros nomes (`phoneNumber` em
+   * `@s.whatsapp.net`, `admin`), e o leitor aceita as duas formas para não
+   * depender de qual delas o WAHA da instalação tem.
+   *
+   * O `jid` devolvido é o endereço que o envio passa em `mentions`: é o `id` do
+   * participante como veio. Item fora do formato é descartado um a um.
+   * LANÇA `waha_group_participants_<status>`, como os vizinhos.
+   */
+  async participantesDoGrupo(
+    session: string,
+    groupChatId: string,
+  ): Promise<Array<{ jid: string; lid: string | null; phone: string | null }>> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/participants/v2`,
+      { headers: { "X-Api-Key": this.apiKey, Accept: "application/json" } },
+    );
+    if (!res.ok) throw new Error(`waha_group_participants_${res.status}`);
+    const bruto: unknown = await res.json().catch(() => null);
+    return lerParticipantesDoGrupo(bruto);
   }
 
   /**
@@ -650,6 +769,73 @@ export class WahaClient {
       conversas.push({ chatId, ultimaEm: typeof ultima === "number" ? ultima : null, posicao: opts.offset + i });
     });
     return { conversas, lidas: bruto.length };
+  }
+
+  /**
+   * As etiquetas do WhatsApp Business da sessão (#5296, saída 3).
+   *
+   * Endpoint medido na doc do provedor (disponível em todos os engines, NOWEB
+   * inclusive): `GET /api/{sessão}/labels`. A resposta traz, no MESMO lugar,
+   * as listas embutidas do aplicativo — quem separa etiqueta de negócio de
+   * "Não lidas"/"Grupos" é `etiquetasImportaveis` (`lib/contacts`), não este
+   * cliente. Aqui só se traduz o envelope e se recusa o que não é lista:
+   * resposta 200 que não é array lança, porque virar lista vazia faria a rota
+   * dizer "não há etiqueta" quando houve falha de formato.
+   */
+  async listarEtiquetasDoWhatsapp(session: string): Promise<EtiquetaDoWhatsappDoCanal[]> {
+    const res = await this.fetchComTeto(`${this.baseUrl}/api/${encodeURIComponent(session)}/labels`, {
+      headers: { "X-Api-Key": this.apiKey },
+    });
+    if (!res.ok) throw new Error(`waha_labels_${res.status}`);
+    const bruto = (await res.json().catch(() => null)) as unknown;
+    if (!Array.isArray(bruto)) throw new Error("waha_labels_invalido");
+    const etiquetas: EtiquetaDoWhatsappDoCanal[] = [];
+    for (const item of bruto) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const id = typeof o.id === "string" ? o.id : typeof o.id === "number" ? String(o.id) : null;
+      const nome = typeof o.name === "string" ? o.name : null;
+      if (id === null || nome === null) continue;
+      etiquetas.push({
+        id,
+        nome,
+        tipo: typeof o.type === "number" ? o.type : null,
+        ativa: typeof o.isActive === "boolean" ? o.isActive : null,
+      });
+    }
+    return etiquetas;
+  }
+
+  /**
+   * Os JIDs das conversas de uma etiqueta (`GET /api/{sessão}/labels/{id}/chats`).
+   *
+   * O formato do item depende do engine, como no endpoint de chats: o id vem
+   * como string OU como `{ _serialized }`. Grupo e status são cortados aqui
+   * porque não são conversa 1:1 em NENHUM consumidor deste cliente; `@lid`
+   * passa, e quem decide que ele não tem telefone é o plano da importação.
+   */
+  async conversasDaEtiqueta(session: string, labelId: string): Promise<string[]> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/labels/${encodeURIComponent(labelId)}/chats`,
+      { headers: { "X-Api-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`waha_etiqueta_${res.status}`);
+    const bruto = (await res.json().catch(() => null)) as unknown;
+    if (!Array.isArray(bruto)) throw new Error("waha_etiqueta_invalida");
+    const conversas: string[] = [];
+    for (const item of bruto) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const id = o.id;
+      const chatId =
+        typeof id === "string" ? id
+        : id && typeof id === "object" && typeof (id as Record<string, unknown>)._serialized === "string"
+          ? ((id as Record<string, unknown>)._serialized as string)
+          : null;
+      if (!chatId || chatId.endsWith("@g.us") || chatId === "status@broadcast") continue;
+      conversas.push(chatId);
+    }
+    return conversas;
   }
 
   /**
@@ -968,6 +1154,7 @@ export class WahaClient {
     chatId: string,
     text: string,
     replyTo?: string | null,
+    mentions?: readonly string[] | null,
   ): Promise<unknown> {
     const res = await this.fetchComTeto(`${this.baseUrl}/api/sendText`, {
       method: "POST",
@@ -976,8 +1163,16 @@ export class WahaClient {
         "Content-Type": "application/json",
       },
       // Só entra quando existe: mandar `reply_to: null` é pedir para citar
-      // "nada", e a API não tem por que ser gentil com isso.
-      body: JSON.stringify({ session, chatId, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      // "nada", e a API não tem por que ser gentil com isso. A mesma régua vale
+      // para `mentions` (#5879): lista vazia não vai, e o corpo de quem não
+      // menciona ninguém continua byte a byte o de antes.
+      body: JSON.stringify({
+        session,
+        chatId,
+        text,
+        ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(mentions?.length ? { mentions: [...mentions] } : {}),
+      }),
     });
     if (!res.ok) throw new Error(`waha_${res.status}`);
     return res.json();

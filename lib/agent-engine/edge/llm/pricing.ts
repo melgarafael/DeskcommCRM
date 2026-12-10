@@ -49,7 +49,7 @@
  * contrato escrito acima.
  */
 
-import { multiplicadorDoDegrau } from '@/lib/ai/custo-escalonado';
+import { multiplicadorDoDegrau, centsComDegrau } from '@/lib/ai/custo-escalonado';
 
 import type { CacheTtl } from './stable-prefix';
 
@@ -347,6 +347,28 @@ export function costCents(
       usage.outputTokens * p.output * fatorSaida) /
     1_000_000;
   return usd * 100;
+}
+
+/**
+ * O centavo de UMA requisição, com o degrau do Haiku 5.5 aplicado (#5239).
+ *
+ * Para quem precifica uma chamada SÓ — sem `steps`, porque não há laço de
+ * ferramentas atrás do número (as tarefas do Jev, o classificador de sentimento,
+ * a mídia). É a MESMA regra de `lib/ai/custo-escalonado.ts`, e o `inputTokens`
+ * recebido é a entrada dessa requisição — nada de contagem inventada.
+ *
+ * Preço desconhecido continua `null` (ver `centsComDegrau`). Quem tem mais de
+ * um passo NÃO usa esta função: passa os `steps` para `computeCostCents` (rota
+ * nativa) ou cai em `custoPorPassosComDegrauDoHaiku` (seam do agente), que
+ * aplicam o fator sobre a entrada de CADA passo.
+ */
+export function costCentsComDegrau(
+  model: string,
+  usage: TokenUsage,
+  cacheTtl: CacheTtl = '1h',
+  em: Date = new Date(),
+): number | null {
+  return centsComDegrau(costCents(model, usage, cacheTtl, em), model, usage.inputTokens);
 }
 
 // US$ por minuto, só modelos cobrados por DURAÇÃO e só da OpenAI. Fonte:
