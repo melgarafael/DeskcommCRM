@@ -663,4 +663,64 @@ describe("drainEventLog — o desfecho é de quem tem o claim (#5927)", () => {
     expect(final.consumed_by).toContain(chave);
     expect(final.attempts).toBe(1);
   });
+
+  it.each(["ok", "retry", "error"] as const)(
+    "lento (%s) termina com a linha RE-RECLAMADA por outro dreno e ainda processing: a ficha barra o desfecho e ele não entra no resumo",
+    async (desfechoDoLento) => {
+      const tipo = `test.drain_dono_reclamada_${desfechoDoLento}`;
+      const chave = `test-drain-dono-reclamada-${desfechoDoLento}`;
+      const lentoDentro = portao();
+      const lentoSolto = portao();
+      const outroDentro = portao();
+      const outroSolto = portao();
+      let execucoes = 0;
+      registerHandler({
+        key: chave,
+        naOrgParada: "roda",
+        events: [tipo],
+        async handle() {
+          execucoes += 1;
+          if (execucoes === 1) {
+            lentoDentro.abrir();
+            await lentoSolto.aberto;
+            return {
+              consumer_key: chave,
+              status: desfechoDoLento,
+              detail: "o lento terminou depois de perder a posse",
+              retry_at: new Date(Date.now() + 3600_000).toISOString(),
+            };
+          }
+          outroDentro.abrir();
+          await outroSolto.aberto;
+          return { consumer_key: chave, status: "ok" };
+        },
+      });
+      const id = emitDrainCase("n/a", tipo);
+
+      const lento = drainEventLog(fakeAdminClient(), { limit: 50, varrerPresos: false });
+      await lentoDentro.aberto;
+      envelhecer(id);
+      // o reaper devolve e OUTRO dreno reclama: a linha volta a processing, com ficha nova
+      const outro = drainEventLog(fakeAdminClient(), { limit: 50 });
+      await outroDentro.aberto;
+      const antes = rowState(id);
+      expect(antes.status).toBe("processing");
+
+      // o lento termina agora, com a linha de outro dono, em processing
+      lentoSolto.abrir();
+      const resumoDoLento = await lento;
+      expect(rowState(id), "o lento gravou por cima de um claim vivo de outro dreno").toEqual(antes);
+      expect(resumoDoLento.done, "o lento contou um desfecho que não gravou").toBe(0);
+      expect(resumoDoLento.retried).toBe(0);
+      expect(resumoDoLento.failed).toBe(0);
+      expect(resumoDoLento.dead).toBe(0);
+
+      outroSolto.abrir();
+      const resumoDoOutro = await outro;
+      expect(resumoDoOutro.done).toBe(1);
+      expect(rowState(id).status).toBe("done");
+      expect(rowState(id).attempts).toBe(1);
+    },
+  );
 });
+
