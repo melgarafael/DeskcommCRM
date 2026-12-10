@@ -36,9 +36,9 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import {
   autorizacaoDoEstadoDoEnvio,
   regraSemAcessoConfirmado,
-  type AvisoDeConta,
   type AutorizacaoDeConversao,
-} from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
+} from "@/lib/plataformas-de-anuncio/google/alcance-da-autorizacao";
+import type { AvisoDeConta } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
 import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
 import { EscolhaDosDadosDaEtapa, mensagemDaEscolha } from "./_identificadoresDaEtapa";
