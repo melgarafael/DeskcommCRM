@@ -54,9 +54,12 @@ describe("Auditoria da plataforma › filtros Ações e Ator", () => {
   it("em espanhol, o filtro e o campo de ator aparecem em espanhol", () => {
     montar("es");
     expect(screen.getByRole("button", { name: "Acciones" })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Ator (ID de usuario)")).toBeInTheDocument();
+    // "Ator" é a palavra PORTUGUESA: o dicionário já traduz "Ator" como "Actor",
+    // e o campo não pode aparecer meio em espanhol e meio em português.
+    expect(screen.getByPlaceholderText("Actor (ID de usuario)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
     expect(screen.queryByPlaceholderText("Actor (user ID)")).toBeNull();
+    expect(screen.queryByPlaceholderText("Ator (ID de usuario)")).toBeNull();
   });
 
   it("o texto mudou, mas o filtro continua disparando actions e actor_user_id", async () => {
