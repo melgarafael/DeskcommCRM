@@ -454,6 +454,50 @@ describe("drainEventLog — cron driver genérico do event_log (migration 0037)"
     expect(rowState(emCurso).status, "reclamou um evento que estava em curso").toBe("processing");
   });
 
+  /**
+   * Tipo de consumidor dedicado fica com o reaper DELE. O `processing` de um
+   * `ai_agent.dispatch_requested` pode ser o tick do agent-engine ainda vivo
+   * (o turno do cliente já enfileirado, faltando só gravar `done`): recolhê-lo
+   * daqui gastava a tentativa e, na última, marcava `dead` com aviso crítico.
+   * O preso de tipo tratado ao lado é o controle — sem ele, este caso passaria
+   * com o reaper desligado.
+   */
+  it("caso 11 — preso de tipo SEM handler (consumidor dedicado) não é recolhido; o de tipo tratado sim", async () => {
+    // Insert direto: `emit_event` reserva o tipo do despacho para o servidor.
+    const dedicado = lastLine(
+      sql(`with novo as (
+             insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload, status)
+             values ('${GOV_ORG}', 'ai_agent.dispatch_requested', 'message', gen_random_uuid(), '{}'::jsonb, 'pending')
+             returning id)
+           select id from novo;`),
+    );
+    const tratado = emitDrainCase("ok");
+    sql(`
+      alter table public.event_log disable trigger trg_event_log_touch;
+      update public.event_log
+         set status = 'processing', updated_at = now() - interval '30 minutes',
+             attempts = case when id = '${dedicado}' then 4 else 0 end
+       where id in ('${dedicado}', '${tratado}');
+      alter table public.event_log enable trigger trg_event_log_touch;
+    `);
+    const avisosAntes = sql(
+      `select count(*) from public.agent_inbox_items where kind = 'event_dead' and organization_id = '${GOV_ORG}';`,
+    );
+
+    await drainEventLog(fakeAdminClient(), { limit: 50 });
+
+    const row = rowState(dedicado);
+    expect(row.status, "o reaper genérico recolheu o evento de outro consumidor").toBe("processing");
+    expect(row.attempts).toBe(4);
+    expect(row.last_error).toBeNull();
+    expect(
+      sql(`select count(*) from public.agent_inbox_items where kind = 'event_dead' and organization_id = '${GOV_ORG}';`),
+      "aviso de evento morto aberto para o evento de outro consumidor",
+    ).toBe(avisosAntes);
+    // controle: o de tipo tratado, preso igual, voltou e foi processado
+    expect(rowState(tratado).status, "o reaper deixou de recolher o próprio tipo").toBe("done");
+  });
+
   it.each(["retry", "error"] as const)("claim tardio respeita o %s gravado pelo outro dreno", async (modo) => {
     const tipo = `test.drain_concorrente_${modo}`;
     const chave = `test-drain-concorrente-${modo}`;
