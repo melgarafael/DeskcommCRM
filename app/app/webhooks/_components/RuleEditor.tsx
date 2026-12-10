@@ -53,6 +53,7 @@ import {
   type EstadiaNaTela,
 } from "@/lib/hotelaria/gatilhos";
 import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
+import { CapacidadesDoSeletor } from "@/components/variaveis/SeletorDeVariavel";
 import { configAoSalvarDaTela } from "@/lib/automation/config-ao-salvar";
 import { DIAS_DA_SEMANA, type AgendaDoGatilho } from "@/lib/automation/gatilho-de-agenda";
 import {
@@ -1474,12 +1475,15 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     </Button>
                   </div>
                 </div>
-                <ActionConfigForm
-                  action={action}
-                  onChange={(next) =>
-                    setActions((prev) => prev.map((a, i) => (i === idx ? next : a)))
-                  }
-                />
+                {/* `{{reserva.*}}` (hotelaria) só aparece no seletor com a capacidade. */}
+                <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
+                  <ActionConfigForm
+                    action={action}
+                    onChange={(next) =>
+                      setActions((prev) => prev.map((a, i) => (i === idx ? next : a)))
+                    }
+                  />
+                </CapacidadesDoSeletor.Provider>
               </div>
             ))}
             <Select

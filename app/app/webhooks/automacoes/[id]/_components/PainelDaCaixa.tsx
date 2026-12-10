@@ -24,6 +24,7 @@ import {
 import { DIAS_MAX, DIAS_MIN, GATILHO_DE_DATA_DO_FUNIL } from "@/lib/automation/gatilho-de-data-do-funil";
 import { GATILHO_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
 import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
+import { CapacidadesDoSeletor } from "@/components/variaveis/SeletorDeVariavel";
 import {
   DIRECOES_DO_SILENCIO,
   GATILHO_ETAPA_PARADA,
@@ -552,6 +553,8 @@ export function PainelDaAcao({
   onAcao: (acao: AcaoDaRegra) => void;
 }) {
   const t = useT();
+  // As variáveis de módulo opcional (`{{reserva.*}}`) só aparecem com a capacidade ligada.
+  const capacidadesLigadas = useCapacidadesLigadas();
   const visual = visualDaAcao(acao.type);
   if (acao.type === "ai_decide") {
     const opcoes = Array.isArray(acao.config.opcoes)
@@ -603,10 +606,12 @@ export function PainelDaAcao({
         </p>
       ) : null}
       {conhecida ? (
-        <ActionConfigForm
-          action={acao as unknown as ActionItem}
-          onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
-        />
+        <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
+          <ActionConfigForm
+            action={acao as unknown as ActionItem}
+            onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
+          />
+        </CapacidadesDoSeletor.Provider>
       ) : (
         <p className="text-sm text-text-muted">
           {t("Esta ação não existe nesta instalação. Exclua a caixa ou escolha outra ação.")}

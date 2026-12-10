@@ -6,7 +6,6 @@ import { ChevronDown, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useCapacidadesLigadas } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import {
@@ -18,6 +17,18 @@ import {
   type GrupoDeVariavel,
   type Resolvedor,
 } from "@/lib/variaveis/catalogo";
+
+/**
+ * As capacidades da organização (`hotelaria`, …) que o seletor respeita.
+ *
+ * Contexto PRÓPRIO, e não `useCapacidadesLigadas` do `AuthProvider`: o seletor
+ * mora em formulários que muitos testes renderizam com o `AuthProvider`
+ * mockado, e um símbolo novo dele quebraria todos. Quem sabe as capacidades (a
+ * gaveta de regra e o canvas, que já as leem para o seletor de gatilho) envolve
+ * o formulário com este provider. Padrão vazio = o lado seguro: a variável de
+ * módulo fica escondida.
+ */
+export const CapacidadesDoSeletor = React.createContext<readonly string[]>([]);
 
 /**
  * Um item que a tela conhece e o catálogo não enumera: campo criado pela
@@ -61,8 +72,8 @@ export function SeletorDeVariavel({
   const [busca, setBusca] = React.useState("");
   const idDoSeletor = React.useId();
   // Variável de módulo opcional (a `{{reserva.*}}` da hotelaria) só aparece com
-  // a capacidade ligada; fora do provider a lista vem vazia e ela fica escondida.
-  const capacidades = useCapacidadesLigadas();
+  // a capacidade ligada; sem quem informe, a lista vem vazia e ela fica escondida.
+  const capacidades = React.useContext(CapacidadesDoSeletor);
 
   const grupos = React.useMemo(() => {
     // O curinga (`lead.*`) NÃO é item de inserir: `{{lead.*}}` não casa com a
