@@ -98265,8 +98265,8 @@ create index if not exists idx_channel_sessions_probe_fila
 comment on column public.channel_sessions.health_probe_at is
   'A vez da sessão na fila da varredura de saúde: carimbada a cada TENTATIVA de sonda (inclusive a que lança ou não responde). NULL = nunca sondada, a cabeça da fila. NÃO é "última verificação bem-sucedida" — essa é last_health_check_at.';
 
--- ---- a fila da devolução de handoff anda por `id` dentro da organização (migration 9677) ----
--- Espelho de supabase/migrations/20261210030000_9677_fila_da_devolucao_de_handoff.sql.
+-- ---- a fila da devolução de handoff anda por `id` dentro da organização (migration 9680) ----
+-- Espelho de supabase/migrations/20261210080227_9680_fila_da_devolucao_de_handoff.sql.
 -- A varredura lia 500 conversas sem ordenação nem cursor, e as inelegíveis
 -- (sessão sem agente/roteador) voltavam em toda rodada: a fila passa a ser
 -- `id > último lido`, com o cursor por organização na `watchdog_cursors`.
