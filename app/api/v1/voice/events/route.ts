@@ -33,6 +33,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { resolveWacallsSession } from "@/lib/wacalls/session";
 import { getWacallsClient } from "@/lib/wacalls/client";
+import { motivoDoFimDoPareamento } from "@/lib/wacalls/motivo-do-pareamento";
 import { nomeDaSessaoDeVoz } from "@/lib/wacalls/nome-da-sessao";
 import { env } from "@/lib/env";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
@@ -69,6 +70,15 @@ export async function GET(): Promise<Response> {
   // emitir `logged_out` para a que está sendo apagada — encerrar a stream por
   // isso esconderia o QR novo que vem logo atrás.
   let sessaoDoQrNaTela: string | null = null;
+  // A sessão mais recente que este relay viu nascer com o nome desta
+  // organização — `Manager.Create` emite `session-list` ANTES de começar a
+  // parear, então ela é a que está pareando agora. É o segundo guarda contra o
+  // `logged_out` da sessão antiga (o primeiro é `pareadas`, abaixo).
+  let sessaoMaisNova: string | null = null;
+  // Sessões que já apareceram COM jid: `logged_out` nelas é aparelho
+  // DESVINCULADO, desfecho que a ponte do worker já grava em `STOPPED` — não é
+  // pareamento falhado e não encerra esta stream.
+  const pareadas = new Set<string>();
 
   const upstream = await fetch(`${env.WACALLS_API_BASE_URL}/api/events`, {
     headers: {
@@ -117,7 +127,13 @@ export async function GET(): Promise<Response> {
                 ? (ev["sessions"] as Array<Record<string, unknown>>)
                 : [];
               for (const s of lista) {
-                if (s["name"] === nome && typeof s["id"] === "string") nossas.add(s["id"]);
+                if (s["name"] !== nome || typeof s["id"] !== "string") continue;
+                nossas.add(s["id"]);
+                // `Infos()` anda na ORDEM de criação, então o último com o
+                // nosso nome é o mais novo: o que este pareamento acabou de
+                // criar.
+                sessaoMaisNova = s["id"];
+                if (typeof s["jid"] === "string" && s["jid"]) pareadas.add(s["id"]);
               }
               continue;
             }
@@ -141,13 +157,46 @@ export async function GET(): Promise<Response> {
             // caso "timeout" → `setAuth(logged_out)`). Sem repassar isto, a tela
             // mantinha o último QR — um código morto, que não faz nada ao ser
             // escaneado. A sessão fica para trás sem QR; o próximo "Parear" a
-            // apaga e cria outra (ver a rota de pareamento). Só a sessão do QR
-            // exibido — ver `sessaoDoQrNaTela`.
-            if (ev["state"] === "logged_out" && ev["sessionId"] === sessaoDoQrNaTela) {
-              controller.enqueue(encoder.encode(sseLine({ type: "expired" })));
-              controller.close();
-              reader.cancel().catch(() => {});
-              return;
+            // apaga e cria outra (ver a rota de pareamento).
+            //
+            // É também o desfecho do pareamento que morre ANTES do primeiro
+            // código: o caso da #4937, em que o WhatsApp recusa a versão do
+            // cliente embutido no serviço de voz (`err-client-outdated` →
+            // `setAuth(logged_out)`). Antes, só a sessão do QR exibido era
+            // tratada (`sessaoDoQrNaTela`); sem QR, o evento caía no vazio, a
+            // stream seguia aberta e a tela girava "Preparando o código…" para
+            // sempre, sem erro e sem pista.
+            //
+            // Só a sessão do QR exibido e a MAIS NOVA encerram a stream, e
+            // nunca uma que já tinha jid: ver `sessaoMaisNova` e `pareadas`.
+            if (
+              ev["state"] === "logged_out" &&
+              (ev["sessionId"] === sessaoDoQrNaTela || ev["sessionId"] === sessaoMaisNova) &&
+              !pareadas.has(ev["sessionId"])
+            ) {
+              const motivo = motivoDoFimDoPareamento({
+                state: ev["state"],
+                paired: ev["paired"],
+                // O serviço de 18/11 NÃO manda texto: `AuthSnapshot` é
+                // `state`/`paired`/`qr` (`internal/app/events/broker.go`), e o
+                // `err-client-outdated` fica no log dele. Lido por defesa — é o
+                // que faz o motivo sair NOMEADO (`client_outdated`) no dia em
+                // que o serviço passar a repassar o erro.
+                erro: ev["error"] ?? ev["reason"] ?? ev["message"],
+                teveQr: ev["sessionId"] === sessaoDoQrNaTela,
+              });
+              if (motivo) {
+                controller.enqueue(
+                  encoder.encode(
+                    sseLine(
+                      motivo === "codigo_venceu" ? { type: "expired" } : { type: "failed", motivo },
+                    ),
+                  ),
+                );
+                controller.close();
+                reader.cancel().catch(() => {});
+                return;
+              }
             }
           }
         }

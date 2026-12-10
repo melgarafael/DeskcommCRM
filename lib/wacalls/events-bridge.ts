@@ -17,6 +17,7 @@ import type pg from 'pg';
 import { phoneLookupVariants } from '@/lib/channels/phone-variants';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { motivoDaChamadaEmPortugues } from '@/lib/wacalls/motivo-da-chamada';
+import { motivoDoFimDoPareamento } from '@/lib/wacalls/motivo-do-pareamento';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import { fatosDaOrganizacao } from '../agent-engine/agent/fatos-da-organizacao';
@@ -33,6 +34,14 @@ export interface WacallsBridgeConfig {
 export interface WacallsSessionMap {
   channelSessionId: string;
   organizationId: string;
+  /**
+   * Um código de pareamento desta sessão chegou a aparecer? Só a memória desta
+   * ponte sabe: o evento de fim não diz se houve código, e "venceu" e "morreu
+   * antes de gerar" são desfechos DIFERENTES para quem está na tela. Perde-se
+   * no restart do worker — no pior caso o motivo sai `sem_codigo`, que é o
+   * honesto quando não se sabe.
+   */
+  qrVisto?: boolean;
 }
 
 /**
@@ -182,37 +191,93 @@ async function resolveSession(
 async function handleAuthState(
   pool: pg.Pool,
   sess: WacallsSessionMap,
-  ev: { paired: boolean; state: string; qr?: string },
+  // `error` não vem da imagem de 18/11 (`AuthSnapshot` = state/paired/qr), mas
+  // é lido por defesa: é o que nomeia `client_outdated` quando o serviço passar
+  // a repassar o erro do whatsmeow no evento.
+  ev: { paired: boolean; state: string; qr?: string; error?: unknown },
   log: Logger,
 ): Promise<void> {
   if (!ev.paired) {
-    // O APARELHO FOI DESVINCULADO — pelo celular (WhatsApp › Aparelhos
-    // conectados), por `Logout`, ou por o WhatsApp ter derrubado o vínculo.
+    // Durante o pareamento o upstream emite `paired:false` com `state:"qr"` a
+    // cada código novo. Guardar que HOUVE código é o que separa "o código
+    // venceu" (tentar de novo é o certo) de "morreu antes de gerar" (tentar de
+    // novo não resolve) no desfecho gravado logo abaixo.
+    if (ev.state === 'qr') {
+      sess.qrVisto = true;
+      return;
+    }
+    if (ev.state !== 'logged_out') return;
+
+    // ═══ O FIM DO PAREAMENTO, COM O MOTIVO — #4937 ═══
+    //
+    // Esta ponte só gravava desfecho para sessão que JÁ estava pareada
+    // (`wacalls_paired_at is not null`). Um pareamento que morresse antes do
+    // primeiro código — o caso do `err-client-outdated`, a recusa de versão do
+    // cliente pelo WhatsApp — deixava a linha em `STARTING` para sempre, com
+    // cara de pareamento em andamento. `status_reason` passa a guardar o motivo
+    // nomeado (`lib/wacalls/motivo-do-pareamento.ts`), e a tela o mostra.
+    const motivo = motivoDoFimDoPareamento({
+      state: ev.state,
+      paired: ev.paired,
+      // O serviço de 18/11 não manda texto (`AuthSnapshot` = state/paired/qr).
+      // Quando mandar, a recusa de versão sai como `client_outdated`.
+      erro: ev.error,
+      teveQr: sess.qrVisto === true,
+    });
+    sess.qrVisto = false;
+    if (!motivo) return;
+
+    // 1º — PAREAMENTO QUE NUNCA VIROU APARELHO: estado explícito, com o motivo.
+    // A comparação por PAR evita reescrever a linha a cada repetição do
+    // desfecho (o upstream repete `auth-state`) — `status_reason` é vocabulário
+    // fechado, então dá para comparar direto.
+    const { rowCount: falhou } = await pool.query(
+      `update channel_sessions
+          set status = 'FAILED',
+              status_reason = $2,
+              last_status_change_at = now(),
+              updated_at = now()
+        where id = $1 and wacalls_paired_at is null
+          and (status, status_reason) is distinct from ('FAILED', $2::text)`,
+      [sess.channelSessionId, motivo],
+    );
+    if (falhou) {
+      log.warn('wacalls: pareamento não subiu', {
+        channel_session_id: sess.channelSessionId,
+        motivo,
+      });
+      return;
+    }
+
+    // 2º — A SESSÃO ESTAVA PAREADA: o aparelho foi desvinculado — pelo celular
+    // (WhatsApp › Aparelhos conectados), por `Logout`, ou por o WhatsApp ter
+    // derrubado o vínculo.
     // O upstream emite `auth-state {state:"logged_out", paired:false}` e esta
     // ponte ignorava: `wacalls_paired_at` ficava preenchido para sempre, a tela
     // seguia dizendo "pareado", o botão "Chamar" continuava oferecido para uma
     // sessão sem aparelho, e parear de novo recebia 409 `voice_already_paired`
     // (`app/api/v1/voice/sessions/pair/route.ts`) — um beco sem saída.
     //
-    // SÓ `logged_out`. Durante o pareamento o upstream emite `paired:false` com
-    // `state:"qr"` a cada código novo, e isso não desfaz nada. A guarda
-    // `wacalls_paired_at is not null` torna o QR vencido de uma sessão que
-    // nunca pareou (também `logged_out`) um no-op.
-    if (ev.state !== 'logged_out') return;
+    // A guarda `wacalls_paired_at is not null` torna o QR vencido de uma sessão
+    // que nunca pareou um no-op — esse caso já saiu acima, como `FAILED`.
     const { rowCount } = await pool.query(
       `update channel_sessions
           set wacalls_paired_at = null,
               status = 'STOPPED',
+              status_reason = 'aparelho_desvinculado',
               last_status_change_at = now(),
               updated_at = now()
         where id = $1 and wacalls_paired_at is not null`,
       [sess.channelSessionId],
     );
     if (rowCount) {
-      log.warn('wacalls: aparelho de voz desvinculado', { channel_session_id: sess.channelSessionId });
+      log.warn('wacalls: aparelho de voz desvinculado', {
+        channel_session_id: sess.channelSessionId,
+      });
     }
     return;
   }
+  sess.qrVisto = false;
   //
   // A guarda era `wacalls_paired_at is distinct from now()`, e o comentário
   // dizia que isso evitava reescrever a cada heartbeat. Não evitava nada:
@@ -228,6 +293,11 @@ async function handleAuthState(
     `update channel_sessions c
         set wacalls_paired_at = coalesce(c.wacalls_paired_at, now()),
             status = 'WORKING',
+            -- O motivo de um pareamento que falhou antes não sobrevive ao
+            -- sucesso: a tela lê status_reason, e "pareado" com motivo de
+            -- falha ao lado é a mesma mentira em outro sentido (#4937).
+            status_reason = null,
+            last_status_change_at = now(),
             updated_at = now()
        from (select id, wacalls_paired_at as antes from channel_sessions where id = $1) o
       where c.id = o.id
@@ -650,7 +720,12 @@ export async function despacharEventoWacalls(
       return;
     }
     case 'auth-state':
-      await handleAuthState(pool, sess, ev as { paired: boolean; state: string; qr?: string }, log);
+      await handleAuthState(
+        pool,
+        sess,
+        ev as { paired: boolean; state: string; qr?: string; error?: unknown },
+        log,
+      );
       return;
     case 'call-status':
       await handleCallStatus(
