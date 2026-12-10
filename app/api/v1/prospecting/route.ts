@@ -19,7 +19,10 @@ import {
 import { listarCampanhasDaLista } from "@/lib/prospecting/campanhas-da-lista";
 import { arquivadaEm } from "@/lib/prospecting/arquivamento";
 import { configPadraoDaOrganizacao } from "@/lib/prospecting/config-padrao";
-import { provedorExigeCredencialDaOrganizacao } from "@/lib/prospecting/provedor";
+import {
+  provedorAceitaArea,
+  provedorExigeCredencialDaOrganizacao,
+} from "@/lib/prospecting/provedor";
 import { auditarSite } from "@/lib/prospecting/site-fetch";
 import {
   aprovarPrevia,
@@ -173,12 +176,16 @@ export async function GET(req: NextRequest) {
     const configured =
       !!settings.rows.length ||
       !(await provedorExigeCredencialDaOrganizacao(db, org).catch(() => true));
+    // A tela só oferece o mapa com raio a quem o provedor atende (`area-da-busca.ts`).
+    // Escolha desconhecida não derruba a lista: sem mapa, e a busca falha fechado no POST.
+    const aceitaArea = await provedorAceitaArea(db, org).catch(() => false);
     const personalizacao = lerPersonalizacao(
       (organizacao.rows[0] as { settings?: unknown } | undefined)?.settings,
     );
     return ok(
       {
         configured,
+        aceita_area: aceitaArea,
         campaigns,
         candidates: candidates.rows,
         previa_padrao: previaPadrao,
