@@ -17118,8 +17118,8 @@ export const DICIONARIO: Traducoes = {
   },
   "Novo número": { es: "Nuevo número" },
   "Nenhum número cadastrado ainda.": { es: "Aún no hay números registrados." },
-  "Cadastre o número (DID) que vai receber ligações. O troncal de voz já está configurado pela plataforma.": {
-    es: "Registra el número (DID) que recibirá las llamadas. La plataforma ya configuró el troncal de voz.",
+  "Cadastre o número (DID) que vai receber ligações. Ele usa o trunk SIP cadastrado em Configurações › Trunk SIP.": {
+    es: "Registra el número (DID) que recibirá las llamadas. Usa el trunk SIP registrado en Configuración › Trunk SIP.",
   },
   "Número (E.164)": { es: "Número (E.164)" },
   "Rótulo (opcional)": { es: "Etiqueta (opcional)" },
