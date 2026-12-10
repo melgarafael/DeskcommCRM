@@ -643,6 +643,51 @@ export const TEMPLATES: readonly Template[] = [
       },
     },
   },
+  {
+    id: "estudio",
+    nome: "Estúdio",
+    categoria: "Neutro e leve",
+    descricao:
+      "Papel off-white limpo, cantos generosos, sombras suaves e azul cobalto nas ações. Visual leve e arejado com Plus Jakarta Sans.",
+    fonteTexto: "jakarta",
+    fonteTitulo: "jakarta",
+    forma: {
+      ...SEM_RESPIRO,
+      raios: ["10px", "12px", "16px", "20px"],
+      menuRaioItem: "12px", menuDesfoque: "0px", indicadorLargura: "0px",
+      tituloPeso: "600", tituloEspaco: "-0.025em",
+    },
+    cores: {
+      claro: {
+        fundo: "#f7f7f4", superficie: "#ffffff", elevada: "#f0f0eb",
+        texto: "#111111", textoSuave: "#555555", textoSutil: "#737370", borda: "#e5e5e0", bordaForte: "#d4d4ce",
+        acento: "#2563eb",
+        casca: `radial-gradient(820px 380px at 85% -10%, ${tinta(sec("#2563eb"), 8)}, transparent 60%), #f7f7f4`,
+        cascaSutil: "#f7f7f4",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(247 247 244 / 0.88)",
+        sombras: sombras("17 17 17", 0.9),
+        menu: {
+          fundo: "#ffffff", fundoSolido: "#ffffff", texto: "#111111", textoSuave: "#5c5c58", borda: "#e5e5e0",
+          ativoFundo: "#eff4ff", ativoFundoSolido: "#eff4ff", ativoTexto: "#1d4ed8",
+          brilho: "none", indicador: "transparent",
+        },
+      },
+      escuro: {
+        fundo: "#0f1012", superficie: "#17181c", elevada: "#1f2126",
+        texto: "#f5f5f2", textoSuave: "#a6a8ad", textoSutil: "#85888f", borda: "#26282e", bordaForte: "#343740",
+        acento: "#60a5fa",
+        casca: `radial-gradient(820px 420px at 85% -10%, ${tinta(sec("#2563eb"), 16)}, transparent 60%), #0f1012`,
+        cascaSutil: "#0f1012",
+        conteudo: "transparent", conteudoSombra: "none", topo: "rgb(15 16 18 / 0.86)",
+        sombras: sombras("0 0 0", 3.5),
+        menu: {
+          fundo: "#131417", fundoSolido: "#131417", texto: "#ecece9", textoSuave: "#96989e", borda: "#26282e",
+          ativoFundo: "rgb(37 99 235 / 0.18)", ativoFundoSolido: "#1c2842", ativoTexto: "#93c5fd",
+          brilho: "none", indicador: "transparent",
+        },
+      },
+    },
+  },
 ];
 
 const POR_ID: ReadonlyMap<string, Template> = new Map(TEMPLATES.map((t) => [t.id, t]));

@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { NegocioCitado } from "@/lib/ai/inbox-destino";
+import type { createAdminClient } from "@/lib/supabase/admin";
+
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
@@ -43,7 +45,7 @@ export interface PropostaCriada {
  * garante no banco, e aqui a gente evita o erro em vez de tratá-lo.
  */
 export async function propoeReativacao(
-  admin: SupabaseClient,
+  admin: ReturnType<typeof createAdminClient>,
   input: {
     organizationId: string;
     leadId: string;
@@ -69,6 +71,7 @@ export async function propoeReativacao(
     .from("crm_leads")
     .select("contact_id")
     .eq("id", input.leadId)
+    .eq("organization_id", input.organizationId)
     .maybeSingle();
   if (!(alvo as { contact_id: string | null } | null)?.contact_id) return null;
 
@@ -76,6 +79,7 @@ export async function propoeReativacao(
     .from("crm_lead_reactivations")
     .select("id")
     .eq("lead_id", input.leadId)
+    .eq("organization_id", input.organizationId)
     .eq("status", "pending")
     .maybeSingle();
   if (viva) return null;

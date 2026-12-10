@@ -56,6 +56,7 @@ describe("traduzir", () => {
 describe("normalizar o idioma que veio do perfil", () => {
   it("aceita os que sabemos servir", () => {
     expect(normalizarIdioma("es")).toBe("es");
+    expect(normalizarIdioma("en")).toBe("en");
     expect(normalizarIdioma("pt-BR")).toBe("pt-BR");
   });
 
@@ -74,7 +75,7 @@ describe("Accept-Language de quem ainda não tem sessão", () => {
   // consultar — sem isto, um visitante em espanhol via anônimo cai sempre em
   // português, mesmo que o navegador dele diga `es` na frente da lista.
   it("acha o primeiro idioma suportado na ORDEM de preferência, não no maior q", () => {
-    expect(parseAcceptLanguage("en;q=0.9,es;q=0.8")).toBe("es");
+    expect(parseAcceptLanguage("en;q=0.9,es;q=0.8")).toBe("en");
   });
 
   it("reconhece a família do idioma, não só a tag exata", () => {
@@ -83,7 +84,7 @@ describe("Accept-Language de quem ainda não tem sessão", () => {
   });
 
   it("sem nenhum idioma suportado na lista, devolve null (cai no padrão depois)", () => {
-    expect(parseAcceptLanguage("en-US,en;q=0.9,fr;q=0.8")).toBeNull();
+    expect(parseAcceptLanguage("fr-FR,de;q=0.9")).toBeNull();
   });
 
   it("cabeçalho ausente ou vazio devolve null", () => {

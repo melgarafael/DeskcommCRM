@@ -240,8 +240,11 @@ Não avaliado por falta de execução/instância:
 - Cabeçalhos de segurança, e este é MEDIDO em vez de "não avaliado": `next.config.ts` manda,
   em toda resposta, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`,
   HSTS de um ano **sem** `includeSubDomains` (o domínio é do cliente e pode ser o apex) e uma
-  CSP curta — `frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, **sem**
-  `script-src`, porque o Next injeta bootstrap inline. Quem reprova a regressão é
+  CSP curta — `frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`,
+  **sem** `script-src`, porque o Next injeta bootstrap inline. Ao lado dela vai uma
+  `Content-Security-Policy-Report-Only` (#5210) que observa `script-src`, `style-src`,
+  `connect-src` e `img-src` com a política alvo, não bloqueia nada e não tem coletor: as
+  violações só aparecem no console do navegador. Quem reprova a regressão é
   `tests/unit/cabecalhos-de-seguranca-do-painel.test.ts`.
 - Storage: se o bucket `whatsapp-media` está privado de fato e se a expiração das signed
   URLs é adequada.

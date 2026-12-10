@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { credenciaisBasic } from "./clientes";
-import { enderecosOAuth, escoposPedidos, escritaOferecida, recursoConfere } from "./config";
+import { enderecosOAuth, escoposConcedidos, escoposPedidos, escritaOferecida, recursoConfere } from "./config";
 import { pedidoDeAutorizacaoSchema, pedidoDeTokenSchema, redirectUriAceitavel } from "./esquemas";
 import { desafioBearer, metadadosDoRecurso, metadadosDoServidor } from "./metadados";
 import { urlDeVoltaComCodigo, urlDeVoltaComErro } from "./respostas";
@@ -20,7 +20,9 @@ describe("descoberta (RFC 9728 / RFC 8414)", () => {
     expect(metadadosDoRecurso(E)).toEqual({
       resource: "https://crm.exemplo.com/api/mcp",
       authorization_servers: ["https://crm.exemplo.com"],
-      scopes_supported: ["mcp:read", "mcp:write"],
+      // #5313 — o anúncio passa a citar os dois escopos finos; anunciar não
+      // concede: quem concede é o consentimento, com a caixa marcada.
+      scopes_supported: ["mcp:read", "mcp:write", "contacts:write", "conversations:write"],
       bearer_methods_supported: ["header"],
     });
   });
@@ -46,8 +48,10 @@ describe("descoberta (RFC 9728 / RFC 8414)", () => {
 });
 
 describe("escopos e recurso", () => {
-  it("só os escopos do MCP contam; desconhecidos são ignorados", () => {
+  it("só os escopos conhecidos contam — os finos inclusive; desconhecidos são ignorados", () => {
     expect(escoposPedidos("openid mcp:write offline_access mcp:read")).toEqual(["mcp:read", "mcp:write"]);
+    expect(escoposPedidos("mcp:read contacts:write")).toEqual(["mcp:read", "contacts:write"]);
+    expect(escoposPedidos("conversations:write")).toEqual(["conversations:write"]);
     expect(escoposPedidos(undefined)).toEqual([]);
   });
 
@@ -55,6 +59,23 @@ describe("escopos e recurso", () => {
     expect(escritaOferecida([])).toBe(true);
     expect(escritaOferecida(["mcp:read"])).toBe(false);
     expect(escritaOferecida(["mcp:read", "mcp:write"])).toBe(true);
+    // Cliente que só sabe pedir o escopo fino também pediu escrita.
+    expect(escritaOferecida(["mcp:read", "contacts:write"])).toBe(true);
+    expect(escritaOferecida(["conversations:write"])).toBe(true);
+  });
+
+  it("os escopos finos só entram com a caixa à parte (#5313, doc 442 opção B)", () => {
+    expect(escoposConcedidos("leitura_e_escrita", true)).toEqual([
+      "mcp:read",
+      "mcp:write",
+      "contacts:write",
+      "conversations:write",
+    ]);
+    // "Ler e alterar" sem a caixa: como sempre foi.
+    expect(escoposConcedidos("leitura_e_escrita", false)).toEqual(["mcp:read", "mcp:write"]);
+    // "Somente ler" nunca eleva, nem com a caixa (a rota já recusa essa combinação).
+    expect(escoposConcedidos("leitura", false)).toEqual(["mcp:read"]);
+    expect(escoposConcedidos("leitura", true)).toEqual(["mcp:read"]);
   });
 
   it("resource (RFC 8707) tem de ser este MCP — barra final tolerada", () => {

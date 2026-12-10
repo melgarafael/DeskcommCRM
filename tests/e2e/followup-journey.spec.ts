@@ -651,6 +651,9 @@ test.describe("followup — jornada completa (Task 8.3)", () => {
       // `goto`, não `reload`: a página aberta agora é o dossiê (passo 6).
       await page.goto("/app/ai/followups");
       await page.getByRole("tab", { name: "Fila" }).click();
+      // A fila abre em "Em andamento"; o concluído só aparece com todos os status.
+      await page.getByLabel("Filtrar por status").click();
+      await page.getByRole("option", { name: "Todos os status", exact: true }).click();
       await page.getByLabel("Buscar contato").fill(seed.contactName);
       const finalRow = page
         .locator('[data-testid="queue-row"]', { hasText: seed.contactName })
