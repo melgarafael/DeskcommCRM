@@ -189,6 +189,7 @@ import {
   avisarLeadLendoOContato,
   type AvisoDeEscalacaoIds,
   type AvisoDeEscalacaoOpts,
+  type TravasDoCorpoDoModelo,
   type DesfechoDoAviso,
 } from './aviso-de-escalacao';
 import {
@@ -4876,6 +4877,41 @@ async function executarTurnoDoAgente(
       agentConfig === null ? [] : ferramentasDeRegistroDoAgente(agentConfig.toolIds);
     return { active: ferramentas.length > 0, ferramentas, efeitos: efeitosDoTurno };
   };
+  // ── AS TRAVAS DE CONTEÚDO DO CORPO DO MODELO (#5525) ──────────────────────────────────
+  //
+  // Um ponto só, para os dois caminhos por onde um texto escrito pelo modelo chega ao
+  // cliente: o `send_message` e a fala retida que o `request_human_handoff` devolve pela
+  // cadeia do aviso. Lidas no momento do envio (os coletores do turno já estão certos).
+  const travasDoCorpoDoModelo = async (): Promise<TravasDoCorpoDoModelo> => ({
+    // A rede contra vazamento de vocabulário interno arma só para corpo do MODELO: é o
+    // único caminho em que o veto vira erro instrutivo que ele pode consertar. O
+    // `send_template` fica desarmado de propósito — o texto lá é do humano e já aprovado
+    // pela Meta; vetá-lo devolveria ao modelo a culpa por uma frase que não é dele. O
+    // follow-up determinístico idem (ver GateContext.internalVocabularyEnforced).
+    enforceInternalVocabulary: true,
+    // Afirmação clínica: mesma razão do vocabulário (só o corpo do MODELO), e só para a
+    // organização que ligou a camada — ver `GateContext.clinicalClaimEnforced`. Sem linha,
+    // desligada: não há padrão de ambiente para uma proteção que só faz sentido em saúde.
+    enforceClinicalClaim: camadaLigada(camadas.afirmacao_clinica, false),
+    enforceCommercialRestriction: restricaoComercial,
+    // `active` é ter QUALQUER ferramenta de agenda: um agente que só CONSULTA promete
+    // "vou verificar" igual, e enquanto a condição era só `crm_book_appointment` ele
+    // ficava sem o gate. Quem não tem ferramenta de agenda nenhuma segue desarmado —
+    // vetá-lo não teria cura.
+    agenda: {
+      active: agentConfig !== null && temFerramentaDeAgenda(agentConfig.toolIds),
+      ferramentas: agentConfig === null ? [] : ferramentasDeAgendaDoAgente(agentConfig.toolIds),
+      toolCalledThisTurn: agendaToolCalledThisTurn,
+    },
+    horariosDaAgenda: (await leituraDosCompromissos, horariosDaAgenda()),
+    // #3333 — o gate lê o predicado único do efeito no momento do envio (as tools do
+    // modelo rodam em passos anteriores do MESMO loop, então o coletor já está certo).
+    // `registroDoTurno()` devolve o MESMO `efeitosDoTurno` que a ponte alimenta.
+    registro: registroDoTurno(),
+    // Conferência de fato (#2231): só corpo do modelo, pelo mesmo motivo do vocabulário
+    // interno. Um `null` devolvido (não conferido) é fail-open.
+    conferirAfirmacoes,
+  });
   const outcomes: ChannelSendResult[] = [];
   // Recorte 3 do #636 — o elo turno → decisão → envio. Vive no closure (nasce e
   // morre com o turno), é só memória: cada passagem pela cadeia `before_send`
@@ -5936,39 +5972,14 @@ async function executarTurnoDoAgente(
             // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
             // que o MODELO promete. Ver `GateContext.humanPromiseExtraTargets`.
             humanPromiseExtraTargets: agentConfig?.handoffKeywords ?? [],
-            // A rede contra vazamento de vocabulário interno arma AQUI e só aqui: este é
-            // o único corpo escrito pelo MODELO, e o único caminho em que o veto vira
-            // erro instrutivo que ele pode consertar no turno seguinte. O `send_template`
-            // (mais acima) fica desarmado de propósito — o texto lá é do humano e já
-            // aprovado pela Meta; vetá-lo devolveria ao modelo a culpa por uma frase que
-            // não é dele, e a única saída seria o silêncio. O follow-up determinístico
-            // idem (ver GateContext.internalVocabularyEnforced).
-            enforceInternalVocabulary: true,
-            // Afirmação clínica: mesma razão do vocabulário (só o corpo do MODELO), e
-            // só para a organização que ligou a camada — ver
-            // `GateContext.clinicalClaimEnforced`. Sem linha, desligada: não há padrão de
-            // ambiente para uma proteção que só faz sentido em saúde.
-            enforceClinicalClaim: camadaLigada(camadas.afirmacao_clinica, false),
-            enforceCommercialRestriction: restricaoComercial,
-            // Mesmo padrão do vocabulário interno: só o `send_message` arma — é o único
-            // corpo escrito pelo modelo. `active` é ter QUALQUER ferramenta de agenda:
-            // um agente que só CONSULTA promete "vou verificar" igual, e enquanto a
-            // condição era só `crm_book_appointment` ele ficava sem o gate. Quem não tem
-            // ferramenta de agenda nenhuma segue desarmado — vetá-lo não teria cura.
-            agenda: {
-              active: agentConfig !== null && temFerramentaDeAgenda(agentConfig.toolIds),
-              ferramentas: agentConfig === null ? [] : ferramentasDeAgendaDoAgente(agentConfig.toolIds),
-              toolCalledThisTurn: agendaToolCalledThisTurn,
-            },
-            horariosDaAgenda: (await leituraDosCompromissos, horariosDaAgenda()),
+            // As travas de CONTEÚDO do corpo do modelo (vocabulário interno, afirmação
+            // clínica, restrição comercial, agenda, registro, conferência de fato) vêm
+            // de `travasDoCorpoDoModelo` — o mesmo ponto que a fala retida do #5525 usa.
+            ...(await travasDoCorpoDoModelo()),
             followup: {
               disponivel: rawTools.schedule_followup !== undefined,
               agendadoNesteTurno: followupAgendadoNesteTurno,
             },
-            // #3333 — o gate lê o predicado único do efeito no momento do envio (as tools do
-            // modelo rodam em passos anteriores do MESMO loop, então o coletor já está certo
-            // aqui). `registroDoTurno()` devolve o MESMO `efeitosDoTurno` que a ponte alimenta.
-            registro: registroDoTurno(),
             // Só o `send_message` do `inbound_turn` arma: é o único corpo escrito pelo modelo
             // com a correção do turno mudo atrás. Ver `GateContext.lastroComercial`.
             ...(job?.kind === 'inbound_turn' ? { lastroComercial: await lastroComercialPara(body) } : {}),
@@ -5980,10 +5991,6 @@ async function executarTurnoDoAgente(
             ...(semanticClassifier !== undefined
               ? { classifyPromiseSemantic: semanticClassifier }
               : {}),
-            // Conferência de fato (#2231): só o `send_message` arma, pelo mesmo
-            // motivo do vocabulário interno — é o único corpo escrito pelo
-            // modelo. Um `null` devolvido (não conferido) é fail-open.
-            conferirAfirmacoes,
             // Pausa humana do turno, paga FORA do lock do número (issue #654). Antes ela
             // era paga dentro do `send` logo abaixo (via `antesDaPrimeira`), e o `send`
             // só acontece com o `pg_advisory_xact_lock` do canal na mão — cada turno
@@ -6744,7 +6751,7 @@ async function executarTurnoDoAgente(
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
-                  corpo: decisao.corpoRetido,
+                  corpo: { texto: decisao.corpoRetido, travas: await travasDoCorpoDoModelo() },
                   aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                 })
               : null;

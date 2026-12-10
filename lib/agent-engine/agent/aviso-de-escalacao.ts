@@ -50,7 +50,12 @@ import type {
 } from '@/lib/escalacao/passagem';
 
 import type { ChannelAdapter } from '../channel-adapter';
-import { runBeforeSend, type BeforeSendResult, type TipoDeEnvio } from '../guardrails/before-send';
+import {
+  runBeforeSend,
+  type BeforeSendResult,
+  type RunBeforeSendArgs,
+  type TipoDeEnvio,
+} from '../guardrails/before-send';
 import type { LgpdInput } from '../guardrails/lgpd/legal-basis';
 import type { Logger } from '../obs/logger';
 
@@ -94,6 +99,25 @@ export interface AvisoDeEscalacaoIds {
   jobId: string;
 }
 
+/**
+ * #5525 — as travas de CONTEÚDO que o turno aplica a um corpo escrito pelo modelo.
+ *
+ * O texto deste arquivo é nosso e passa sem elas. Um corpo do MODELO não: ele é
+ * julgado pelas mesmas travas em qualquer caminho por onde chegue ao cliente.
+ * Quem as monta é o turno (`inbound-turn.ts`), num ponto só, para o `send_message`
+ * e a fala retida não divergirem.
+ */
+export type TravasDoCorpoDoModelo = Pick<
+  RunBeforeSendArgs,
+  | 'enforceInternalVocabulary'
+  | 'enforceClinicalClaim'
+  | 'enforceCommercialRestriction'
+  | 'agenda'
+  | 'horariosDaAgenda'
+  | 'registro'
+  | 'conferirAfirmacoes'
+>;
+
 export interface AvisoDeEscalacaoOpts {
   motivo: MotivoDoAviso;
   channel: ChannelAdapter;
@@ -117,8 +141,12 @@ export interface AvisoDeEscalacaoOpts {
    * é verdadeira agora (a passagem acontece na linha seguinte), e trocá-la pela
    * frase genérica seria perder o que o cliente já ia ler. Ausente = a frase do
    * produto (`textoDoAviso`), como sempre.
+   *
+   * O texto vem SEMPRE com as travas do turno: é um corpo do modelo, e as travas
+   * de conteúdo valem para ele aqui como valem no `send_message`. O tipo não deixa
+   * passar um sem o outro.
    */
-  corpo?: string;
+  corpo?: { texto: string; travas: TravasDoCorpoDoModelo };
   disclosureMode?: 'inject' | 'veto';
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -175,7 +203,7 @@ export async function avisarLeadDaEscalacao(
       opts.corpo === undefined
         ? (await expectativaDeAtendimento(pool, ids.tenantId, opts.now)).quem
         : null;
-    body = opts.corpo ?? textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    body = opts.corpo?.texto ?? textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
   } catch (err) {
     // `expectativaDeAtendimento` já tem rede própria; se ainda assim quebrar,
     // a frase conservadora (sem prazo) é a certa — nunca a ausência de frase.
@@ -218,6 +246,11 @@ export async function avisarLeadDaEscalacao(
       // cliente que PEDIU uma pessoa não era avisado de nada (o desfecho ainda
       // diria à Central "motivo desconhecido") — a regressão que o #5525 mediu.
       handoffFeitoNesteTurno: true,
+      // #5525 — corpo do MODELO: as travas de conteúdo do turno entram por cima dos
+      // desarmes acima (o `enforceCommercialRestriction: false` é para o NOSSO texto).
+      // Se uma delas vetar, o desfecho volta `avisado: false` e o chamador decide o
+      // que sai no lugar (o piso, quando o modelo ainda não falou no turno).
+      ...(opts.corpo !== undefined ? opts.corpo.travas : {}),
       // Mesmo débito declarado no caminho do agente e no da re-entrada: o
       // daily_message_limit do CRM ainda não é lido no runtime.
       crmDailyLimit: null,
