@@ -24,11 +24,11 @@ import { SPINNING_DEFAULTS } from "@/lib/agent-engine/spinning/defaults";
  * naquele turno. A família do RETORNO ("nossa equipe vai te responder") continua
  * no caminho do `followup`, e o texto comum continua passando.
  *
- * NOTA DE COBERTURA (declarada no PR): a frase LITERAL da issue ("para
- * atendimento humano") não está no vocabulário de alvos do detector atual
- * (`atendente`, `equipe`, `time`, `setor`, `responsável`…). Estes casos usam a
- * família que o detector JÁ pega; estender o léxico é assunto de
- * `human-promise.ts`, fora do escopo deste conserto.
+ * NOTA DE COBERTURA: a frase LITERAL da issue ("para atendimento humano") não
+ * casava no detector e passava pelo freio. O léxico foi ESTENDIDO com o composto
+ * "atendimento humano" (`human-promise.ts`), e o caso literal está em
+ * `tests/unit/5525-cr-chamadores-e-lexico.test.ts` — aqui os casos usam a família
+ * que já era coberta, para separar "o freio veta" de "o léxico alcança".
  */
 
 function baseCtx(overrides: Partial<GateContext> = {}): GateContext {
@@ -62,13 +62,24 @@ const PROMESSA_DE_PASSAGEM =
 const PROMESSA_DE_RETORNO = "Nossa equipe vai te responder em breve.";
 
 describe("#5525 — casos desligados, promessa de passagem sem a chamada", () => {
-  it("(a) promessa explícita + handoffFeitoNesteTurno ausente → VETA com a razão da passagem", () => {
-    const v = casePromiseGate.evaluate(baseCtx({ body: PROMESSA_DE_PASSAGEM }));
+  it("(a) o turno de inbound INFORMA handoffFeitoNesteTurno: false → VETA com a razão da passagem", () => {
+    const v = casePromiseGate.evaluate(
+      baseCtx({ body: PROMESSA_DE_PASSAGEM, handoffFeitoNesteTurno: false }),
+    );
     expect(v).toMatchObject({
       pass: false,
       code: "handoff_promise_without_handoff",
       reason: RAZAO_DE_PASSAGEM_SEM_CASO,
     });
+  });
+
+  it("(a2) campo AUSENTE → PASSA: o freio é opt-in, e quem não é o turno não é cobrado", () => {
+    // CR do mantenedor (#5525): com `handoffFeitoNesteTurno ?? false` o freio
+    // valia para a resposta aprovada por uma pessoa, o follow-up, a pergunta do
+    // roteiro, o aviso de troca de agente e o template — nenhum deles tem modelo
+    // no laço para reescrever. A presença do campo é o que arma o freio.
+    const v = casePromiseGate.evaluate(baseCtx({ body: PROMESSA_DE_PASSAGEM }));
+    expect(v).toEqual({ pass: true });
   });
 
   it("(b) a MESMA frase com a passagem acionada neste turno → PASSA", () => {

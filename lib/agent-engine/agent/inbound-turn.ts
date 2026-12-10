@@ -192,6 +192,11 @@ import {
   type DesfechoDoAviso,
 } from './aviso-de-escalacao';
 import {
+  criarAvisoDePassagemPendente,
+  decidirAvisoAntesDaPassagem,
+  reterPromessaDePassagem,
+} from './aviso-de-passagem-pendente';
+import {
   applyRequestHumanHandoff,
   buildHandoffSummary,
   detectAmbiguousOptOut,
@@ -4603,7 +4608,9 @@ async function executarTurnoDoAgente(
   // lugar da que o modelo escreveu, ou (pior) nada, e o aviso da Central diria que
   // ele não foi avisado. Nunca sai sozinha: se o modelo nunca chamar a tool, o
   // corpo morre com o turno e o cliente não ouve promessa que ninguém cumpre.
-  let avisoDePassagemPendente: string | null = null;
+  // O estado e a decisão moram em `aviso-de-passagem-pendente.ts` (testável; o
+  // `execute` desta tool não é) — aqui só se retém e se consome.
+  const avisoDePassagemPendente = criarAvisoDePassagemPendente();
   // Teto de mensagens físicas por turno (F2-15b) — `seq` JÁ é a contagem certa: ele só
   // avança quando o envio de fato sai pro canal (send_message + send_template, bolhas
   // incluídas), nunca em veto de gate. Checar `seq` antes de tentar o próximo envio
@@ -6338,8 +6345,7 @@ async function executarTurnoDoAgente(
             // não é descartada: ela vira o aviso que sai JUNTO da passagem, quando
             // (e se) o modelo chamar `request_human_handoff` neste turno. Ver
             // `avisoDePassagemPendente`.
-            if (chain.code === 'handoff_promise_without_handoff') {
-              avisoDePassagemPendente = body;
+            if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body)) {
               runLog.info('promessa de passagem retida — sai junto da tool, se ela vier', {
                 job_id: job?.id ?? null,
               });
@@ -6732,24 +6738,24 @@ async function executarTurnoDoAgente(
           // da tool que o cumpre. Sai pela mesma cadeia do piso — e, como ele,
           // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
           // a fala do modelo para a frase genérica (ou para o silêncio).
-          const avisoRetido = avisoDePassagemPendente;
-          avisoDePassagemPendente = null;
+          const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0);
           const desfechoDoRetido =
-            avisoRetido !== null
+            decisao.corpoRetido !== null
               ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                   ...avisoDaEscalacao().base,
                   motivo: 'pediu_humano',
-                  corpo: avisoRetido,
+                  corpo: decisao.corpoRetido,
                   aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                 })
               : null;
           const aviso =
             desfechoDoRetido?.avisado === true
               ? desfechoDoRetido
-              : seq === 0
+              : decisao.piso
                 ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
                     ...avisoDaEscalacao().base,
                     motivo: 'pediu_humano',
+                    aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
                   })
                 : ({ avisado: true } as const);
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o

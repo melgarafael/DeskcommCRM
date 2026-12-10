@@ -300,7 +300,8 @@ export interface GateContext {
    * false = feature off para a org: não há CASO para exigir; mas a promessa explícita de
    * PASSAGEM ainda é cobrada contra o fato da passagem no turno (#5525, ver
    * `handoffFeitoNesteTurno`) — sem isso o cliente lia o aviso e ninguém acionava
-   * atendimento. `hasOpenCase` (lido no turno via `hasOpenCaseForContact`) OU
+   * atendimento. Essa cobrança é OPT-IN: só existe para o chamador que informa
+   * `handoffFeitoNesteTurno`. `hasOpenCase` (lido no turno via `hasOpenCaseForContact`) OU
    * `openedCaseThisTurn` (a IA já chamou `open_human_case` neste turno) tornam o gate
    * no-op também — com casos ligados, só veta quando a candidata promete humano E não há
    * caso nenhum.
@@ -328,8 +329,19 @@ export interface GateContext {
    * `casePromiseGate` liberava a promessa e o cliente esperava um atendente que
    * ninguém acionou. O valor vem de `passouParaAEquipe` (`inbound-turn.ts`), setado
    * no `execute` de `request_human_handoff` — é o FATO da chamada no turno, não a
-   * prova de que ela concluiu (ver a limitação declarada no PR #5525). Ausente/false
-   * = nenhuma passagem acionada neste turno.
+   * prova de que ela concluiu (ver a limitação declarada no PR #5525).
+   *
+   * **A PRESENÇA do campo é o que ARMA o freio (#5525, CR do mantenedor).** Ele é
+   * opt-in, como `internalVocabularyEnforced`: só cobra de quem sabe responder
+   * "houve passagem neste turno?". Quem não informa não é vetado — e isso importa
+   * porque o freio não devolve texto ao modelo fora do laço do agente:
+   * `approved-reply.ts` transforma veto em `settle('failed')` (o texto que uma
+   * PESSOA aprovou não sairia), o aviso de troca de agente do roteador e a
+   * pergunta do roteiro são texto cadastrado pelo dono, e o follow-up é
+   * determinístico. O único chamador que informa o campo com valor real é o turno
+   * de inbound (o corpo do modelo); `aviso-de-escalacao.ts` informa `true` porque
+   * a passagem é a linha seguinte dele. Ausente = freio DE ARMAS BAIXADAS, e não
+   * "nenhuma passagem no turno".
    */
   handoffFeitoNesteTurno?: boolean;
   /**
@@ -796,7 +808,15 @@ export const casePromiseGate: Gate = {
     // logo `handoffExplicito` é falso para a família do RETORNO — ela segue no
     // ramo do `followup` acima (`followup_promise_without_followup`, #3725/#3816).
     if (!ctx.casesEnabled) {
-      if (handoffExplicito) {
+      // #5525 (CR do mantenedor) — o freio é OPT-IN: só cobra de quem INFORMA o
+      // campo (o turno de inbound, que sabe ler `passouParaAEquipe`). Medido no
+      // CR: com `?? false` na montagem do contexto, o freio valia também para a
+      // resposta aprovada por uma pessoa (`approved-reply.ts` virava
+      // `settle('failed')`), para o aviso de troca de agente do roteador, para o
+      // follow-up, para a pergunta do roteiro e para o template — nenhum deles
+      // tem modelo no laço para reescrever, e nenhum foi pedido por esta issue.
+      // Chamador que não conhece o campo não muda de comportamento.
+      if (handoffExplicito && ctx.handoffFeitoNesteTurno !== undefined) {
         // A passagem JÁ foi acionada neste turno: a promessa tem a ação que a
         // cumpre, e o aviso pode sair.
         if (ctx.handoffFeitoNesteTurno === true) return { pass: true };
@@ -1720,7 +1740,13 @@ export interface RunBeforeSendArgs {
   openedCaseThisTurn?: boolean;
   /** Ver `GateContext.handoffDisponivel` (#5191). Ausente = passagem fora do turno. */
   handoffDisponivel?: boolean;
-  /** Ver `GateContext.handoffFeitoNesteTurno` (#5525). Ausente = nenhuma passagem no turno. */
+  /**
+   * Ver `GateContext.handoffFeitoNesteTurno` (#5525). **A presença arma o freio de
+   * promessa-de-passagem nos casos DESLIGADOS**; ausente = freio desarmado (o
+   * chamador não sabe se houve passagem — resposta aprovada, follow-up, textos do
+   * roteador, template). Quem informa aqui é o turno de inbound, com
+   * `passouParaAEquipe`, e o aviso de escalação, com `true`.
+   */
   handoffFeitoNesteTurno?: boolean;
   /** Ver `GateContext.humanPromiseExtraTargets`. Ausente = só cargos genéricos. */
   humanPromiseExtraTargets?: readonly string[];
@@ -2153,7 +2179,14 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       hasOpenCase: args.hasOpenCase ?? false,
       openedCaseThisTurn: args.openedCaseThisTurn ?? false,
       handoffDisponivel: args.handoffDisponivel ?? false,
-      handoffFeitoNesteTurno: args.handoffFeitoNesteTurno ?? false,
+      // #5525 — PRESENÇA, não valor: `undefined` aqui é o que deixa o freio de
+      // promessa-de-passagem desarmado para os chamadores que não informam o
+      // campo (resposta aprovada, follow-up, textos do roteador, template). Um
+      // `?? false` transformava "não sei" em "não houve passagem" e vetava os
+      // cinco. Ver `GateContext.handoffFeitoNesteTurno`.
+      ...(args.handoffFeitoNesteTurno !== undefined
+        ? { handoffFeitoNesteTurno: args.handoffFeitoNesteTurno }
+        : {}),
       ...(args.humanPromiseExtraTargets !== undefined
         ? { humanPromiseExtraTargets: args.humanPromiseExtraTargets }
         : {}),
