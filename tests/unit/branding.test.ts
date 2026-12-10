@@ -215,6 +215,12 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
       "header que o webhook de ENTRADA exige de quem envia. Renomear invalida a assinatura de todo integrador já configurado, e o sintoma para ele é 401 sem explicação. A rota que confere e a tela que ensina importam ESTA constante — o literal não se repete mais em nenhuma das duas",
     marcas: ["x-deskcomm-signature"],
   },
+  "lib/hotelaria/autenticacao.ts": {
+    categoria: "PROTOCOLO",
+    motivo:
+      "header do segredo que o webhook da HOTELARIA aceita de quem não sabe assinar (PMS como a Cloudbeds, Zapier, Make). É configurado uma vez no sistema do hotel; renomear faz toda entrega voltar 401. A rota e o teste importam ESTA constante",
+    marcas: ["x-deskcomm-segredo"],
+  },
   "lib/automation/actions/call-webhook.ts": {
     categoria: "PROTOCOLO",
     motivo:

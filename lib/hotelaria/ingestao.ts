@@ -538,6 +538,20 @@ async function registrarSucesso(admin: SupabaseClient, propriedade: PropriedadeL
 }
 
 /**
+ * Uma entrega recusada ANTES da tradução (o corpo nem é JSON): o mesmo registro
+ * de falha da tradução recusada — recibo `recusado`, `falhas_seguidas` e o aviso
+ * na travessia do limite —, para quem configura ver o motivo no mesmo lugar.
+ */
+export async function registrarEntregaRecusada(
+  admin: SupabaseClient,
+  entrada: EntradaDaEntrega,
+  erros: ErroDeCampo[],
+): Promise<ResultadoDaEntrega> {
+  const recibos = await registrarFalha(admin, entrada, erros);
+  return { http: 422, recibos, erros };
+}
+
+/**
  * Processa uma entrega inteira. Nunca grava nada fora da organização da
  * propriedade, que quem chama resolveu de fonte confiável (token do caminho,
  * Bearer ou sessão) — nunca do corpo. Lança só em erro de banco no meio da

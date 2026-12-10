@@ -110,6 +110,10 @@ CRONS="
 # agenda de uma conexão ativa por volta. Com o módulo desligado, a rota sai na
 # primeira linha sem tocar em tabela.
 */5 * * * *|60|api/v1/cron/amigo-sync
+# O ROBÔ DA HOTELARIA (módulo opcional). Para o adaptador de PMS que sabe buscar,
+# uma propriedade por volta relê o que mudou. Não instalado, a rota sai na
+# primeira linha; sem adaptador que sincronize, sai sem ler tabela nenhuma.
+*/10 * * * *|120|api/v1/cron/hotelaria-sincronizar
 # O LEMBRETE DE TAREFA. A cada 5 minutos porque a antecedência é escolhida
 # pela PESSOA (15 min, 1 h que é o padrão, ou 1 dia): uma varredura mais lenta
 # transformaria avisar 15 minutos antes em avisar até 20. Barato: só tarefa

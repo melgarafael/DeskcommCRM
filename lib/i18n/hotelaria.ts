@@ -15,4 +15,16 @@ export const TEXTOS_HOTELARIA = {
   "Reserva recebida do hotel": { es: "Reserva recibida del hotel" },
   "Status da reserva mudou": { es: "Cambió el estado de la reserva" },
   "Datas da reserva mudaram": { es: "Cambiaron las fechas de la reserva" },
+  // API de reservas (app/api/v1/hotelaria/reservas).
+  "Hotelaria não está ligada nesta empresa.": { es: "La hotelería no está activada en esta empresa." },
+  "O corpo precisa ser um JSON válido.": { es: "El cuerpo debe ser un JSON válido." },
+  "Informe o propriedade_id da reserva.": { es: "Indique el propriedade_id de la reserva." },
+  "Idempotency-Key deve ser UUID.": { es: "Idempotency-Key debe ser un UUID." },
+  "Falha ao receber a reserva.": { es: "Error al recibir la reserva." },
+  "Propriedade não encontrada nesta empresa.": { es: "Propiedad no encontrada en esta empresa." },
+  "A reserva não segue o contrato. Confira os campos listados.": {
+    es: "La reserva no sigue el contrato. Revise los campos indicados.",
+  },
+  "Filtro de reservas inválido.": { es: "Filtro de reservas inválido." },
+  "Falha ao listar as reservas.": { es: "Error al listar las reservas." },
 } as const;

@@ -61,6 +61,10 @@ it("todo handler mutante do app declara guarda de suporte ou é infraestrutura i
   // Busca do token do módulo `connected` (spec 33, F2): quem chama é o servidor do módulo, autenticado
   // pela assinatura do segredo da instalação, sem cookie nem ator — a guarda não teria sessão para ler.
   if(path==="app/api/v1/extensions/token/route.ts")continue;
+  // O webhook da hotelaria (módulo opcional): quem chama é o sistema do hotel (PMS),
+  // autenticado pela assinatura ou pelo segredo da propriedade, sem cookie nem ator —
+  // a mesma natureza de `webhooks/`. A API de reservas, que aceita sessão, tem a guarda.
+  if(path==="app/api/v1/hotelaria/entrada/[token]/route.ts")continue;
   if(path.includes("/impersonate"))continue; // início/fim autenticam a posse e têm contrato próprio
   const source=ts.createSourceFile(path,readFileSync(path,"utf8"),ts.ScriptTarget.Latest,true);
   // DUAS FORMAS de exportar um handler, e o gate precisa das duas. A varredura
