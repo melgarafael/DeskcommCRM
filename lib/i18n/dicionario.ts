@@ -17285,6 +17285,14 @@ export const DICIONARIO: Traducoes = {
   "Configure a integração primeiro.": { es: "Configura la integración primero." },
   "Não foi possível recuperar a assinatura da conexão.": { es: "No se pudo recuperar la suscripción de la conexión." },
   "Receber no atendimento": { es: "Recibir en atención" },
+  "Conectar canal para comentários": { es: "Conectar canal para comentarios" },
+  "Remover canal": { es: "Quitar canal" },
+  "Canal conectado. O CRM lê os comentários dos vídeos deste canal; mensagens diretas desta rede não entram na caixa de entrada.": {
+    es: "Canal conectado. El CRM lee los comentarios de los vídeos de este canal; los mensajes directos de esta red no entran en la bandeja de entrada.",
+  },
+  "Conecte o canal para ler os comentários dos vídeos. Mensagens diretas desta rede não entram na caixa de entrada.": {
+    es: "Conecta el canal para leer los comentarios de los vídeos. Los mensajes directos de esta red no entran en la bandeja de entrada.",
+  },
   "Remover do atendimento": { es: "Quitar de la atención" },
   "Desconectar conta": { es: "Desconectar cuenta" },
   "Desconectar esta conta?": { es: "¿Desconectar esta cuenta?" },

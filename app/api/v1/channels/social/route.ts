@@ -13,6 +13,7 @@ import {
   SOCIAL_NETWORKS,
   SOCIAL_PROVIDER_LABEL,
   inboxSupported,
+  leComentarios,
 } from "@/lib/channels/social/catalog";
 import { listSocialAccounts, socialRequest, SocialError } from "@/lib/channels/social/client";
 import {
@@ -145,9 +146,20 @@ export async function GET() {
             display_name: a.displayName,
             active: a.isActive,
             inbox_supported: inboxSupported(a.platform),
+            // Rede que só LÊ comentário (YouTube): o cartão oferece conectar o
+            // canal, e não "receber no atendimento".
+            comentarios_supported: leComentarios(a.platform),
             channel: (() => {
               const canal = channels.find((c) => c.accountId === a._id) ?? null;
-              return comAvisoDoWebhook(canal, canal ? estadosDoWebhook.get(canal.id) : undefined);
+              if (!canal) return null;
+              const deComentarios = canal.metadata?.canal_de_comentarios === true;
+              // Canal de comentário não assina webhook: cobrar assinatura dele
+              // seria acusar um defeito que não existe.
+              const comAviso = comAvisoDoWebhook(
+                canal,
+                deComentarios ? undefined : estadosDoWebhook.get(canal.id),
+              );
+              return comAviso ? { ...comAviso, canal_de_comentarios: deComentarios } : null;
             })(),
           })),
         // Canal ativo cuja conta saiu do perfil (removida e recriada no

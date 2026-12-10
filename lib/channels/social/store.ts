@@ -7,8 +7,9 @@ import { lerLimiteEstourado } from "@/lib/cobranca/limites";
 import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
 import { resolverSaudeDaConexaoRemovida } from "@/lib/channels/health";
 import { logger } from "@/lib/logger";
-import { inboxSupported, SOCIAL_PROVIDER } from "./catalog";
+import { inboxSupported, leComentarios, SOCIAL_PROVIDER } from "./catalog";
 import { listSocialAccounts, socialRequest, SocialError } from "./client";
+import { identidadeDoCanalSocial } from "./youtube/identidade";
 
 export async function readSocialIntegration(db: SupabaseClient, org: string) {
   const { data, error } = await db
@@ -154,11 +155,74 @@ export async function connectSocialInbox(
   const account = accounts.find((a) => a._id === accountId);
   if (!account || !account.isActive)
     throw new SocialError("Conta ausente ou desconectada neste perfil.", 422);
-  if (!inboxSupported(account.platform))
+  if (!inboxSupported(account.platform) && !leComentarios(account.platform))
     throw new SocialError("O atendimento desta rede ainda não está disponível no CRM.", 422);
+  // A identidade do canal é derivada ANTES de qualquer escrita: rede que exige
+  // a chave e não a tem (conta sem id no provedor, id fora da forma) recusa
+  // aqui, em vez de criar sessão que a leitura recusaria depois — longe de quem
+  // podia corrigir. Ver `./youtube/identidade.ts`.
+  const identidade = identidadeDoCanalSocial(account);
+  /**
+   * Rede com leitura de comentário e SEM atendimento: o canal nasce para ler
+   * conversa pública, não para receber mensagem direta. Não assina webhook.
+   */
+  const somenteLeitura = !inboxSupported(account.platform);
   const existing = (await socialChannels(db, org)).find((c) => c.accountId === accountId);
-  if (existing?.metadata.social_webhook_id && existing.status === "WORKING")
+  // `already_connected` só quando não há o que reparar. Sessão antiga de antes
+  // da identidade existir (metadata só com `social_platform`) cai no caminho de
+  // baixo e é consertada pela MESMA escrita — não há segundo caminho.
+  const identidadeGravada = Object.entries(identidade).every(
+    ([chave, valor]) => existing?.metadata?.[chave] === valor,
+  );
+  if (existing?.metadata.social_webhook_id && existing.status === "WORKING" && identidadeGravada)
     return { channel_id: existing.id, already_connected: true };
+  if (somenteLeitura) {
+    const metadata = {
+      ...(existing?.metadata ?? metadataInicialDoCanal()),
+      social_platform: account.platform,
+      ...identidade,
+      // Marca o canal como de COMENTÁRIO: a tela mostra o cartão certo, a
+      // conferência de webhook não cobra assinatura, e o seletor de canal de
+      // agente não o oferece como destino de mensagem (`lib/channels/selectable.ts`).
+      canal_de_comentarios: true,
+    };
+    let channelId = existing?.id;
+    if (!channelId) {
+      const { data, error } = await db
+        .from("channel_sessions")
+        .insert({
+          organization_id: org,
+          provider: SOCIAL_PROVIDER,
+          zernio_account_id: accountId,
+          // `zernio_token_encrypted` fica nulo: este canal não envia pelo
+          // provedor — a leitura de comentário usa a chave da API do YouTube.
+          // Sem webhook não há segredo de assinatura a guardar; a coluna é NOT
+          // NULL, e o byte zero é o mesmo "sem segredo" do canal de voz.
+          webhook_secret_encrypted: Buffer.from([0]),
+          display_name: `${account.platform} · ${account.username ?? account.displayName ?? accountId}`,
+          status: "WORKING",
+          metadata,
+        })
+        .select("id")
+        .single();
+      // Limite de canais do plano (spec cobrança §5): sobe CRU para a rota dizer o número.
+      if (lerLimiteEstourado(error)) throw error;
+      if (error || !data)
+        throw new SocialError(
+          "Não foi possível criar o canal. Atualize a lista antes de tentar novamente.",
+          409,
+        );
+      channelId = data.id as string;
+    } else {
+      const { error } = await db
+        .from("channel_sessions")
+        .update({ status: "WORKING", metadata })
+        .eq("organization_id", org)
+        .eq("id", channelId);
+      if (error) throw new SocialError("Não foi possível atualizar o canal. Tente novamente.", 500);
+    }
+    return { channel_id: channelId, already_connected: !!existing };
+  }
   let token = randomBytes(24).toString("hex");
   let secret = randomBytes(32).toString("hex");
   if (existing) {
@@ -201,6 +265,7 @@ export async function connectSocialInbox(
   const metadata = {
     ...(existing?.metadata ?? metadataInicialDoCanal()),
     social_platform: account.platform,
+    ...identidade,
   };
   let channelId = existing?.id;
   if (!channelId) {
