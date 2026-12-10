@@ -16,6 +16,7 @@ vi.mock("@/lib/instalacao/modulos", () => ({
   modulosLigados: async () => [],
   moduloLigadoComMemo: async () => false,
   moduloLigadoComMemoPositivo: async () => false,
+  estadoDoModuloComMemoPositivo: async () => "desligado",
 }));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => ({}) }));

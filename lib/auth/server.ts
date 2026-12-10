@@ -23,7 +23,7 @@ import { agindoPeloPoderDePlataforma } from "@/lib/auth/poder-de-plataforma";
 import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { senhaProvisoriaPendente } from "@/lib/auth/senha-provisoria";
-import { moduloLigadoComMemoPositivo } from "@/lib/instalacao/modulos";
+import { estadoDoModuloComMemoPositivo } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -403,17 +403,34 @@ const suporteDaSessao = cache(
  * ficou de fora; o relato mediu 37 idas a `agencia_configuracoes` em 3 minutos
  * com a aba parada, num Supabase Free que respondeu 57014/504 sob carga.
  *
- * Duas defesas, na ordem em que se aplicam:
+ * ─── #5802: a resposta INTEIRA (gate incluso) é o que se guarda ─────────────
  *
- *  1. GATE DE MÓDULO, antes da consulta: desligado, a resposta é `[]` por
- *     regra da RLS e a ida ao banco não podia mudar nada. Zero leituras.
- *  2. CACHE CURTO, o mesmo `comCacheCurto` do #3696, e só para a AUSÊNCIA
- *     (`guardar`): "não administro agência nenhuma" é o caso de quase todo
- *     mundo e um "nenhuma" obsoleto só pode NEGAR — a mesma régua do poder de
- *     plataforma positivo. A lista NÃO VAZIA é poder de agência e não se
- *     guarda: a revogação pode vir de fora do processo (SQL direto, outra
- *     instância) e passaria a valer até o TTL. Erro de leitura também não é
- *     guardado (erro é incidente, não estado) e continua virando `[]`.
+ * O gate de módulo nasceu FORA do cache, na primeira linha da função. Com o
+ * módulo desligado — o padrão de toda instalação — ele relia `platform_config`
+ * a cada requisição e a contagem de idas ao PostgREST DOBRAVA (3 → 6 em três
+ * requisições da mesma sessão), justamente a régua do #5794. Agora o gate é a
+ * PRIMEIRA coisa do `carregar`: a resposta do cache por sessão é "as agências
+ * desta pessoa, ou nenhuma porque o módulo está desligado", e as duas valem os
+ * mesmos 30 s.
+ *
+ * Consequências declaradas:
+ *
+ *  - sessão já aberta quando a chave é ligada vê a agência em até 30 s (a mesma
+ *    janela que o "nenhuma agência" já tinha); sessão NOVA — a agência que
+ *    acabou de entrar, a cena do e2e do #5802 — lê a chave na hora, porque a
+ *    chave do cache é por sessão;
+ *  - ERRO de leitura não é "desligado": `estadoDoModulo` devolve três estados e
+ *    o erro é LANÇADO dentro do `carregar`, que por contrato não guarda o que
+ *    estourou. A requisição vira lista vazia (o login não cai) e a seguinte já
+ *    pergunta de novo — nada de 30 s de "desligado" por incidente de rede;
+ *  - o gate lê com o cliente de SERVIÇO: `platform_config` e
+ *    `modulos_instalados` são revogados de `authenticated` (com a sessão,
+ *    42501 → "desligado" sempre). Mesmo padrão de `lib/agencias/modulo.ts`. A
+ *    leitura da lista abaixo segue com a sessão, porque quem decide é a RLS.
+ *
+ * E a lista NÃO VAZIA continua não sendo guardada: é poder de agência, e a
+ * revogação pode vir de fora do processo (SQL direto, outra instância). Um
+ * "nenhuma" obsoleto só pode NEGAR — a mesma régua do poder de plataforma.
  *
  * A chave leva a SESSÃO junto do usuário, como `suporteDaSessao`: a RLS resolve
  * `auth.session_id` e o cookie identifica o token — sem isso o cache misturaria
@@ -425,20 +442,14 @@ const agenciasQueAdministro = cache(
     sessao: SessaoDosCookies | null,
     supabase: Awaited<ReturnType<typeof createClient>>,
   ): Promise<string[]> => {
-    // #5794: com o módulo desligado a RLS `fn_agencia_pode_gerir` já devolve
-    // vazio — a leitura abaixo seria uma ida ao banco por requisição para
-    // confirmar o que o gate já sabe. Mesmo gate dos outros módulos da
-    // instalação, com o memo guardando SÓ o "ligado": um "desligado" memorizado
-    // negaria a delegação recém-concedida (o e2e que estourou 240 s no #5802 —
-    // ligar a chave e a agência ficar sem seletor de organização até expirar).
-    // O gate lê com o cliente de SERVIÇO: `platform_config` e `modulos_instalados`
-    // são revogados de `authenticated` (com a sessão, 42501 → "desligado" sempre).
-    // Mesmo padrão de `lib/agencias/modulo.ts`. A leitura da lista abaixo segue
-    // com a sessão, porque quem decide a lista é a RLS.
-    if (!(await moduloLigadoComMemoPositivo(createAdminClient(), "agencias"))) return [];
     // Sem cookie de sessão reconhecível não há chave — e sem chave não se
-    // cacheia nada. Caminho direto, como antes do #3696.
-    if (!sessao) return (await lerAgencias(supabase)) ?? [];
+    // cacheia nada. Caminho direto, como antes do #3696: a pergunta do módulo
+    // também é feita direto.
+    if (!sessao) {
+      const estado = await estadoDoModuloComMemoPositivo(createAdminClient(), "agencias");
+      if (estado !== "ligado") return [];
+      return (await lerAgencias(supabase)) ?? [];
+    }
     try {
       return await comCacheCurto({
         chave: `agencias:${userId}:${sessao.chave}`,
@@ -447,16 +458,26 @@ const agenciasQueAdministro = cache(
         // janela em que uma agência revogada continue valendo.
         guardar: (ids) => ids.length === 0,
         carregar: async () => {
+          // #5802: o gate DENTRO da carga. Desligado, a resposta é `[]` e vai
+          // para o cache junto — 2 idas por sessão a cada 30 s, em vez de duas
+          // a cada requisição. O memo positivo do gate cobre o caso oposto
+          // (módulo em uso com lista não vazia, que não se guarda).
+          const estado = await estadoDoModuloComMemoPositivo(createAdminClient(), "agencias");
+          // ERRO não é "desligado": `carregar` que lança não guarda nada
+          // (contrato do `comCacheCurto`), e é assim que o incidente de leitura
+          // fica fora do cache. O `catch` abaixo devolve lista vazia e o login
+          // segue — o comportamento que o revisor elogiou no #5802.
+          if (estado === "erro") throw new Error("leitura_do_modulo_de_agencias_falhou");
+          if (estado === "desligado") return [];
           const ids = await lerAgencias(supabase);
-          // `carregar` que lança não guarda nada (contrato do `comCacheCurto`):
-          // é assim que o erro fica fora do cache.
           if (ids === null) throw new Error("leitura_de_agencias_falhou");
           return ids;
         },
       });
     } catch {
       // Falha = lista vazia, como antes: o módulo opcional não derruba as telas
-      // de quem não é agência. O `logger.warn` já saiu de `lerAgencias`.
+      // de quem não é agência. O `logger.warn` já saiu de `lerAgencias` (e o do
+      // gate, de `lib/instalacao/modulos.ts`).
       return [];
     }
   },
