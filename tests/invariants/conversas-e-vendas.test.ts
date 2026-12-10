@@ -43,7 +43,7 @@ it("soma as vendas na moeda da organização e por origem, sem duplicar ganhos",
       await cliente.query(`insert into public.crm_leads (id, organization_id, contact_id, title, pipeline_id, stage_id,
         status, currency, value_cents, created_at, closed_at)
         select $1, $2, $3, 'Ganho QA', pipeline_id, id, 'won', 'MXN', $4, $5, $5
-        from public.crm_stages where organization_id = $2 limit 1`, [id, org, contato, valor, quando]);
+        from public.crm_stages where organization_id = $2 and is_won limit 1`, [id, org, contato, valor, quando]);
     }
     await cliente.query(`insert into public.vendas_registradas (organization_id, lead_id, contact_id, valor_cents, currency, data)
       values ($1, null, $3, 30000, 'MXN', '2026-11-30'),
