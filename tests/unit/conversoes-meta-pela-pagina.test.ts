@@ -2205,10 +2205,11 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     }
   });
 
-  it("429 e 500 com error.message numérico ou objeto, e error_user_title/error_user_msg não-string, devolvem desfecho sem lançar TypeError (K9-ter)", async () => {
+  it("JSON sem campos de texto (message numérico/objeto com escapes \\u002e e \\/, ou sem error) usa detalhe local; não-JSON redige encodeURIComponent; todo detalhe remoto corta em 400 (K9-ter/K9-quater)", async () => {
     const ipEnviado = "192.0.2.45";
-    const uaEnviado = "NavegadorK9Ter/1.0 (Linux)";
-    const fbcEnviado = "fb.1.1700000000123.IwK9Ter";
+    const ipV6Enviado = "2001:db8::45";
+    const uaEnviado = "NavegadorK9Quater/1.0 (Linux; Test)";
+    const fbcEnviado = "fb.1.1700000000123.IwK9Quater";
     const fbpEnviado = "fb.1.1700000000123.4545454545";
 
     const credencial = { datasetId: "123", accessToken: "tok", testEventCode: null };
@@ -2233,42 +2234,129 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       moeda: "BRL",
     };
 
-    const casosTransitorios: Array<{ status: number; corpo: Record<string, unknown> }> = [
+    // 1) 429 e 500 com error.message numérico ou objeto contendo escapes JSON equivalentes
+    // (`\u002e` no IP e `\/` no navegador): corpo JSON NUNCA vira detalhe bruto; sai detalhe local.
+    const corpoJsonEscapes500 =
+      '{"error":{"code":2,"message":{"ip":"192\\u002e0\\u002e2\\u002e45","ua":"NavegadorK9Quater\\/1.0 (Linux; Test)","fbc":"fb\\u002e1\\u002e1700000000123\\u002eIwK9Quater"}}}';
+    const corpoJsonEscapes429 =
+      '{"error":{"code":613,"message":{"ip":"192\\u002e0\\u002e2\\u002e45","ua":"NavegadorK9Quater\\/1.0 (Linux; Test)"}}}';
+    const casosJsonSemTexto: Array<{ status: number; corpoBruto: string; codigoEsperado: number | null }> = [
       {
         status: 429,
-        corpo: { error: { code: 613, message: 12345, detail: ipEnviado } },
+        corpoBruto: JSON.stringify({ error: { code: 613, message: 12345, detail: ipEnviado } }),
+        codigoEsperado: 613,
       },
       {
         status: 500,
-        corpo: { error: { code: 1, message: 999, ua: uaEnviado } },
+        corpoBruto: JSON.stringify({ error: { code: 1, message: 999, ua: uaEnviado } }),
+        codigoEsperado: 1,
       },
       {
         status: 429,
-        corpo: { error: { code: 613, message: { reason: "limit", ip: ipEnviado, fbc: fbcEnviado } } },
+        corpoBruto: corpoJsonEscapes429,
+        codigoEsperado: 613,
       },
       {
         status: 500,
-        corpo: { error: { code: 2, message: { nested: uaEnviado, fbp: fbpEnviado } } },
+        corpoBruto: corpoJsonEscapes500,
+        codigoEsperado: 2,
+      },
+      // JSON válido sem campo `error`
+      {
+        status: 500,
+        corpoBruto:
+          '{"ok":false,"ip":"192\\u002e0\\u002e2\\u002e45","ua":"NavegadorK9Quater\\/1.0 (Linux; Test)"}',
+        codigoEsperado: null,
       },
     ];
 
-    for (const { status, corpo } of casosTransitorios) {
-      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-        new Response(JSON.stringify(corpo), { status }),
-      );
+    for (const { status, corpoBruto, codigoEsperado } of casosJsonSemTexto) {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(corpoBruto, { status }));
       const res = await transporteMeta.enviar(credencial, conversao);
       expect(res.tipo).toBe("transitorio");
       if (res.tipo !== "ok") {
-        expect(res.detalhe.startsWith(`${status}: `)).toBe(true);
-        expect(res.detalhe).toContain("[redigido]");
+        const detalheEsperado =
+          codigoEsperado !== null
+            ? `${status}: A Meta respondeu HTTP ${status} sem mensagem de texto (código ${codigoEsperado})`
+            : `${status}: A Meta respondeu HTTP ${status} sem mensagem de texto`;
+        expect(res.detalhe).toBe(detalheEsperado);
+        // Garante também que nenhum pedaço do detalhe pode ser decodificado via JSON.parse
+        // recuperando IP, navegador, fbc ou fbp (ex.: `\u002e` ou `\/`).
+        const inicioJson = res.detalhe.indexOf("{");
+        if (inicioJson >= 0) {
+          const decodificado = JSON.stringify(JSON.parse(res.detalhe.slice(inicioJson)));
+          expect(decodificado).not.toContain(ipEnviado);
+          expect(decodificado).not.toContain(uaEnviado);
+        }
         expect(res.detalhe).not.toContain(ipEnviado);
+        expect(res.detalhe).not.toContain("\\u002e");
         expect(res.detalhe).not.toContain(uaEnviado);
+        expect(res.detalhe).not.toContain("NavegadorK9Quater");
         expect(res.detalhe).not.toContain(fbcEnviado);
         expect(res.detalhe).not.toContain(fbpEnviado);
+        expect(res.detalhe).not.toContain("{");
       }
     }
 
-    // error_user_title numérico e error_user_msg objeto não lançam TypeError no trim()
+    // JSON 400 com `error.message` string contendo escapes `\u002e` e `\/` no fio:
+    // JSON.parse decodifica para a string real e a redação troca tudo por [redigido].
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        '{"error":{"code":100,"message":"Parametro invalido ip=192\\u002e0\\u002e2\\u002e45 ua=NavegadorK9Quater\\/1.0 (Linux; Test)"}}',
+        { status: 400 },
+      ),
+    );
+    const r400StringEscapes = await transporteMeta.enviar(credencial, conversao);
+    expect(r400StringEscapes.tipo).toBe("permanente");
+    if (r400StringEscapes.tipo !== "ok") {
+      expect(r400StringEscapes.detalhe).toBe("Parametro invalido ip=[redigido] ua=[redigido]");
+      expect(r400StringEscapes.detalhe).not.toContain(ipEnviado);
+      expect(r400StringEscapes.detalhe).not.toContain(uaEnviado);
+    }
+
+    // JSON válido sem campo `error` em 400 também cai no detalhe local sem vazar o corpo
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        '{"status":"bad_request","ip":"192\\u002e0\\u002e2\\u002e45","ua":"NavegadorK9Quater\\/1.0 (Linux; Test)"}',
+        { status: 400 },
+      ),
+    );
+    const r400SemError = await transporteMeta.enviar(credencial, conversao);
+    expect(r400SemError.tipo).toBe("permanente");
+    if (r400SemError.tipo !== "ok") {
+      expect(r400SemError.detalhe).toBe("A Meta respondeu HTTP 400 sem mensagem de texto");
+      expect(r400SemError.detalhe).not.toContain("192");
+      expect(r400SemError.detalhe).not.toContain("NavegadorK9Quater");
+    }
+
+    // 2) Corpo NÃO-JSON (gateway/WAF) com valores em encodeURIComponent (inclusive IPv6)
+    const conversaoV6 = {
+      ...conversao,
+      dadosDoContato: { ...conversao.dadosDoContato, ip: ipV6Enviado },
+    };
+    const ipEnc = encodeURIComponent(ipV6Enviado);
+    const uaEnc = encodeURIComponent(uaEnviado);
+    const fbcEnc = encodeURIComponent(fbcEnviado);
+    const fbpEnc = encodeURIComponent(fbpEnviado);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        `<html>WAF blocked ip=${ipEnc}&ua=${uaEnc}&fbc=${fbcEnc}&fbp=${fbpEnc}</html>`,
+        { status: 502 },
+      ),
+    );
+    const rWafEnc = await transporteMeta.enviar(credencial, conversaoV6);
+    expect(rWafEnc.tipo).toBe("transitorio");
+    if (rWafEnc.tipo !== "ok") {
+      expect(rWafEnc.detalhe).toContain("[redigido]");
+      expect(rWafEnc.detalhe).not.toContain(ipEnc);
+      expect(rWafEnc.detalhe).not.toContain(uaEnc);
+      expect(rWafEnc.detalhe).not.toContain(fbcEnc);
+      expect(rWafEnc.detalhe).not.toContain(fbpEnc);
+      expect(rWafEnc.detalhe).not.toContain("2001%3Adb8");
+      expect(rWafEnc.detalhe).not.toContain("NavegadorK9Quater");
+    }
+
+    // 3) error_user_title numérico e error_user_msg objeto não lançam TypeError no trim()
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -2311,6 +2399,51 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       expect(rMsgObj.detalhe).toContain("[redigido]");
       expect(rMsgObj.detalhe).not.toContain(fbcEnviado);
       expect(rMsgObj.detalhe).not.toContain(fbpEnviado);
+    }
+
+    // 4) Corte em 400 após a redação: message de 430 caracteres com título só de espaços
+    // sai com até 400 (e redige antes de cortar).
+    const msgLonga430 = `${"a".repeat(385)} ip=${ipEnviado} ${"b".repeat(30)}`;
+    expect(msgLonga430.length).toBeGreaterThanOrEqual(430);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: msgLonga430,
+            error_user_title: "    ",
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const rCorteTituloEspacos = await transporteMeta.enviar(credencial, conversao);
+    expect(rCorteTituloEspacos.tipo).toBe("permanente");
+    if (rCorteTituloEspacos.tipo !== "ok") {
+      expect(rCorteTituloEspacos.detalhe.length).toBeLessThanOrEqual(400);
+      expect(rCorteTituloEspacos.detalhe).toContain("[redigido]");
+      expect(rCorteTituloEspacos.detalhe).not.toContain(ipEnviado);
+    }
+
+    // Também corta em 400 depois da redação quando há título preenchido
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: msgLonga430,
+            error_user_title: "Parametro invalido",
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const rCorteComTitulo = await transporteMeta.enviar(credencial, conversao);
+    expect(rCorteComTitulo.tipo).toBe("permanente");
+    if (rCorteComTitulo.tipo !== "ok") {
+      expect(rCorteComTitulo.detalhe.length).toBeLessThanOrEqual(400);
+      expect(rCorteComTitulo.detalhe).toContain("[redigido]");
+      expect(rCorteComTitulo.detalhe).not.toContain(ipEnviado);
     }
   });
 });

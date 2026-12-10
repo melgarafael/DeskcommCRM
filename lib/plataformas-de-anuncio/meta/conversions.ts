@@ -135,16 +135,18 @@ function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): string[] {
     if (typeof bruto !== "string") continue;
     const limpo = bruto.trim();
     if (!limpo) continue;
-    const variantes = [limpo];
-    if (incluirCaixaDoIp) {
-      variantes.push(limpo.toLowerCase(), limpo.toUpperCase());
-    }
-    // Em erro não-JSON (ex.: corpo truncado/WAF), caracteres especiais do UA
-    // podem voltar com escape JSON (`\"` ou `\\`).
-    const escapadoJson = JSON.stringify(limpo).slice(1, -1);
-    if (escapadoJson && escapadoJson !== limpo) variantes.push(escapadoJson);
-    for (const valor of variantes) {
-      if (valor) vistos.add(valor);
+    const base = incluirCaixaDoIp
+      ? [limpo, limpo.toLowerCase(), limpo.toUpperCase()]
+      : [limpo];
+    for (const item of base) {
+      if (!item) continue;
+      vistos.add(item);
+      // Em erro não-JSON de gateway/WAF, o valor pode voltar URL-encoded
+      // (encodeURIComponent) ou com escape JSON (`\"` / `\\`).
+      const codificadoUrl = encodeURIComponent(item);
+      if (codificadoUrl && codificadoUrl !== item) vistos.add(codificadoUrl);
+      const escapadoJson = JSON.stringify(item).slice(1, -1);
+      if (escapadoJson && escapadoJson !== item) vistos.add(escapadoJson);
     }
   }
   // Maiores primeiro para evitar substituição parcial quando um valor contém outro.
@@ -381,50 +383,59 @@ async function enviar(
 
   const texto = await resposta.text().catch(() => "");
   let codigo: number | null = null;
-  let mensagem = texto;
-  let recortar = true;
+  let mensagem: string;
+  let ehJson = false;
+  let json: unknown = null;
   try {
-    const json = JSON.parse(texto) as {
-      error?: {
-        code?: unknown;
-        message?: unknown;
-        error_user_title?: unknown;
-        error_user_msg?: unknown;
-      };
-    } | null;
-    const erroRemoto =
-      json && typeof json === "object" && json.error && typeof json.error === "object"
-        ? json.error
-        : null;
-    if (typeof erroRemoto?.code === "number") codigo = erroRemoto.code;
-    // K9-ter (#5391): `message`, `error_user_title` e `error_user_msg` só entram
-    // quando são string; fora disso (número/objeto em 429/500), fica o texto
-    // cru para ser redigido e cortado sem lançar TypeError antes do retry.
-    if (typeof erroRemoto?.message === "string" && erroRemoto.message.length > 0) {
-      mensagem = erroRemoto.message;
-      recortar = false;
-    }
-    // A frase QUE A META MOSTRA AO USUÁRIO (#2098). O `message` dela é o
-    // "Invalid parameter" que não diz nada — foi exatamente isso que escondeu
-    // o page_id faltando por quanto tempo. Com `error_user_title` +
-    // `error_user_msg` o `detail` do livro-razão passa a nomear a causa, que é
-    // o que quem opera consegue corrigir. Cortado em 400, como o texto cru.
-    const titulo =
-      typeof erroRemoto?.error_user_title === "string" ? erroRemoto.error_user_title.trim() : "";
-    const frase =
-      typeof erroRemoto?.error_user_msg === "string" ? erroRemoto.error_user_msg.trim() : "";
-    if (titulo || frase) {
-      mensagem = [mensagem, titulo, frase].filter(Boolean).join(" — ");
-      recortar = true;
-    }
+    json = JSON.parse(texto);
+    ehJson = true;
   } catch {
     // Corpo não-JSON num erro é o caso de gateway/WAF no meio. Fica o texto cru.
   }
 
-  // Redige ANTES do corte de 400 caracteres para que nenhum pedaço de IP,
-  // navegador, fbc ou fbp refletido pela resposta remota sobreviva no fim.
-  mensagem = redigirDiagnostico(mensagem, alvosDeRedacao);
-  if (recortar) mensagem = mensagem.slice(0, 400);
+  if (ehJson) {
+    // K9-quater (#5391): corpo que é JSON NUNCA vira detalhe bruto — escapes
+    // equivalentes como `\u002e` e `\/` escapariam da troca literal e seriam
+    // reversíveis. Só entram `message`, `error_user_title` e `error_user_msg`
+    // quando forem string (já decodificados pelo JSON.parse), redigidos e
+    // cortados em 400. Sem nenhum campo em texto, sai um diagnóstico local.
+    const erroRemoto =
+      json &&
+      typeof json === "object" &&
+      !Array.isArray(json) &&
+      "error" in json &&
+      json.error &&
+      typeof json.error === "object" &&
+      !Array.isArray(json.error)
+        ? (json.error as Record<string, unknown>)
+        : null;
+    if (typeof erroRemoto?.code === "number" && Number.isFinite(erroRemoto.code)) {
+      codigo = erroRemoto.code;
+    }
+    const msg = typeof erroRemoto?.message === "string" ? erroRemoto.message.trim() : "";
+    // A frase QUE A META MOSTRA AO USUÁRIO (#2098). O `message` dela é o
+    // "Invalid parameter" que não diz nada — foi exatamente isso que escondeu
+    // o page_id faltando por quanto tempo. Com `error_user_title` +
+    // `error_user_msg` o `detail` do livro-razão passa a nomear a causa, que é
+    // o que quem opera consegue corrigir.
+    const titulo =
+      typeof erroRemoto?.error_user_title === "string" ? erroRemoto.error_user_title.trim() : "";
+    const frase =
+      typeof erroRemoto?.error_user_msg === "string" ? erroRemoto.error_user_msg.trim() : "";
+    const partes = [msg, titulo, frase].filter(Boolean);
+    if (partes.length > 0) {
+      mensagem = redigirDiagnostico(partes.join(" — "), alvosDeRedacao).slice(0, 400);
+    } else {
+      mensagem =
+        codigo !== null
+          ? `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto (código ${codigo})`
+          : `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto`;
+    }
+  } else {
+    // Redige ANTES do corte de 400 caracteres para que nenhum pedaço de IP,
+    // navegador, fbc ou fbp refletido pela resposta remota sobreviva no fim.
+    mensagem = redigirDiagnostico(texto, alvosDeRedacao).slice(0, 400);
+  }
 
   logger.warn("[conversoes.meta] envio recusado", {
     status: resposta.status,
