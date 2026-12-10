@@ -71,7 +71,7 @@ const DRAIN_KNOBS = {
 
 type Modules = {
   createInboundTurnHandler: typeof InboundTurn.createInboundTurnHandler;
-  queue: typeof Queue.queue;
+  queue: typeof Queue;
   drainTick: typeof Drain.drainTick;
   createLogger: typeof ObsLogger.createLogger;
   createFakeRegistry: typeof Providers.createFakeRegistry;

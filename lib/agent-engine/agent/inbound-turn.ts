@@ -9086,6 +9086,12 @@ async function executarTurnoDoAgente(
       classificadores_ms: duracaoDosClassificadoresMs,
     });
   } finally {
+    // Turno que terminou sem enviar (veto, handoff, erro) também para de renovar.
+    pararDigitando();
+    await mcpCleanup?.();
+    // A anotação do #5928 vem DEPOIS do "digitando…": parar de renovar é o
+    // primeiro trabalho do fechamento, e nenhuma escrita de marca pode adiar o
+    // fim do indicador.
     // #5928 — o turno que LEU a transcrição e teve a resposta aceita fecha a
     // marca dizendo isso. Roda no `finally` de propósito: um turno que enviou e
     // morreu depois no fechamento também respondeu com o texto, e é o envio
@@ -9113,9 +9119,6 @@ async function executarTurnoDoAgente(
         });
       }
     }
-    // Turno que terminou sem enviar (veto, handoff, erro) também para de renovar.
-    pararDigitando();
-    await mcpCleanup?.();
   }
 }
 

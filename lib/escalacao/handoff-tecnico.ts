@@ -31,6 +31,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 import { DERIVACAO_TERMINADA } from "@/lib/messaging/media/derivable";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 
 /** Chave do objeto dentro de `conversations.metadata`. */
 export const CHAVE_DO_HANDOFF_TECNICO = "handoff_tecnico";
@@ -115,12 +116,18 @@ export function lerMarcaDeRespostaSemTexto(metadata: unknown): MarcaDeRespostaSe
   if (typeof campos.message_id !== "string") return null;
   if (typeof campos.job_id !== "string") return null;
   if (typeof campos.marcado_em !== "string") return null;
+  // #5928 — o carimbo do turno passa pela borda canônica: a decisão é sobre
+  // INSTANTE, não sobre a forma com que o transporte o entregou. O `typeof`
+  // anterior lia `Date` como ausente (o molde do #3846) e uma anotação
+  // ilegível silenciava o turno tardio; normalizada, ela só conta quando é
+  // datável — valor corrompido deixa a marca aberta, que é o lado seguro.
+  const textoUsadoEm = instanteDoBanco(campos.texto_usado_em);
   return {
     message_id: campos.message_id,
     job_id: campos.job_id,
     marcado_em: campos.marcado_em,
     ...(typeof campos.resolvido_em === "string" ? { resolvido_em: campos.resolvido_em } : {}),
-    ...(typeof campos.texto_usado_em === "string" ? { texto_usado_em: campos.texto_usado_em } : {}),
+    ...(textoUsadoEm !== null ? { texto_usado_em: textoUsadoEm } : {}),
     ...(typeof campos.motivo_do_fechamento === "string"
       ? { motivo_do_fechamento: campos.motivo_do_fechamento }
       : {}),
