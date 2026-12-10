@@ -34386,7 +34386,7 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- aqui quebraria a instalação de quem não tem o módulo — que é a razão de o
 -- arquivo existir.
 
--- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9675) ----
+-- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9675 + 9676) ----
 -- Agrega NO BANCO: o PostgREST corta em 1000 linhas sem avisar, e somar na
 -- aplicação devolve um número menor com cara de certo (medido nesta base:
 -- R$ 141.436,00 em vez de R$ 641.103,60). Invoker, para a RLS de cada tabela
@@ -34402,6 +34402,62 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- campos que já existiam. O apêndice guarda o estado final, nunca as versões
 -- empilhadas — senão quem lê o baseline vê a definição antiga primeiro e
 -- conclui que ela é a que vale.
+--
+-- A 9676 (#5904) troca UMA linha do corpo: o período da COMANDA passa a ser
+-- medido no fuso da organização (`fn_dia_no_fuso_da_organizacao`), não no fuso
+-- da sessão. O resto — assinatura, grants, campos, contas e o lado do caixa —
+-- é o da 9675.
+
+-- ─── #5904 — o dia de uma venda é o dia da ORGANIZAÇÃO, não o do servidor ────
+--
+-- O relatório financeiro classificava a comanda com `finalized_at::date`, e o
+-- `::date` de um `timestamptz` acontece no fuso da SESSÃO do Postgres. Numa
+-- instalação cujo servidor roda em UTC — o caso de qualquer VPS — uma venda das
+-- 23:30 em São Paulo (01:30Z do dia seguinte) entrava no dia 1º, e o fechamento
+-- do mês perdia a venda do último dia enquanto o mês seguinte ganhava uma que
+-- não é dele. Trocar `timezone` da sessão movia a MESMA venda de volta, com as
+-- mesmas datas pedidas: o total do faturamento dependia de configuração de
+-- servidor, não do fato de negócio.
+--
+-- A régua é a que a tela de Faturamento já usa para escolher o período (#2943):
+-- o dia CIVIL no fuso declarado da organização (`organizations.timezone`), que
+-- o onboarding grava e a tela de Configurações edita. Nada de offset fixo: o
+-- `at time zone` resolve o deslocamento — inclusive o horário de verão, onde o
+-- dia pode ter 23 ou 25 horas.
+--
+-- ⚠️ Por que uma função e não um `coalesce` copiado em cada chamador: a regra
+-- ("dia de negócio = dia no fuso da empresa") é uma só, e a próxima leitura do
+-- faturamento tem de chamar a MESMA. A resolução do fuso repete a degradação de
+-- `fn_fuso_valido` (fuso inexistente cai no padrão do produto em vez de
+-- derrubar o relatório com 22023) porque aquela é `service_role`-only e este
+-- relatório é INVOKER — chamá-la daqui daria `permission denied` para
+-- `authenticated`.
+--
+-- INVOKER de propósito: ela só lê uma linha de `organizations`, e a RLS dessa
+-- tabela é justamente o que garante que uma sessão não resolve o fuso de uma
+-- empresa que não enxerga.
+create or replace function public.fn_dia_no_fuso_da_organizacao(
+  p_org uuid,
+  p_instante timestamptz
+)
+returns date
+language sql
+stable
+set search_path = ''
+as $$
+  select (p_instante at time zone coalesce(
+    (select z.name
+       from public.organizations o
+       join pg_timezone_names z on z.name = btrim(o.timezone)
+      where o.id = p_org),
+    'America/Sao_Paulo'))::date
+$$;
+
+-- `anon` fica fora: o relatório já é negado a ele, e a sonda de fuso de uma
+-- empresa não precisa ser alcançável sem sessão.
+revoke execute on function public.fn_dia_no_fuso_da_organizacao(uuid, timestamptz) from public, anon;
+grant execute on function public.fn_dia_no_fuso_da_organizacao(uuid, timestamptz) to authenticated, service_role;
+
 create or replace function public.fn_relatorio_financeiro(
   p_org uuid,
   p_de date,
@@ -34483,7 +34539,10 @@ begin
       from public.sales
      where organization_id = $1
        and finalized_at is not null
-       and finalized_at::date between $2 and $3
+       -- O dia da VENDA é o dia civil no fuso da ORGANIZAÇÃO (#5904). O
+       -- `finalized_at::date` acontecia no fuso da SESSÃO: numa VPS em UTC,
+       -- uma venda das 23:30 em São Paulo caía no dia seguinte e trocava de mês.
+       and public.fn_dia_no_fuso_da_organizacao($1, finalized_at) between $2 and $3
   ),
   por_forma as (
     select coalesce(pm.name, 'Sem forma') as nome,
