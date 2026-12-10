@@ -56,7 +56,7 @@ import {
   googleAdsEstaConfigurado,
 } from "@/lib/plataformas-de-anuncio/google/config";
 import { lerEstadoDaConexaoGoogle } from "@/lib/plataformas-de-anuncio/google/estado-da-conexao";
-import { listarContasDeRelatorio } from "@/lib/plataformas-de-anuncio/google/contas-de-relatorio";
+import { listarContasDeConversao } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 import { lerEstadoDaCaptura } from "@/lib/plataformas-de-anuncio/landing-config";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -170,9 +170,10 @@ export default async function ConversoesPage({
     // Falha na leitura das regras não derruba a tela: o editor some e o resto fica.
     listarRegrasGoogle(admin, activeOrg.orgId).catch(() => null),
     listarRegrasMeta(admin, activeOrg.orgId).catch(() => null),
-    // Só metadados para sugerir nomes/IDs: a autorização de envio é validada separadamente.
+    // A MESMA autorização que o envio usa (#5359): a lista da tela e a
+    // validação da gravação leem daqui, nunca das contas de relatório.
     aba === "configuracao"
-      ? listarContasDeRelatorio(admin, activeOrg.orgId).catch(() => null)
+      ? listarContasDeConversao(admin, activeOrg.orgId).catch(() => null)
       : null,
     aba === "configuracao" || aba === "diagnostico"
       ? listarDestinosVendaGoogle(admin, activeOrg.orgId).catch(() => null)
@@ -251,7 +252,8 @@ export default async function ConversoesPage({
           habilitada: estadoGoogle.habilitada,
           temRefreshToken: estadoGoogle.temRefreshToken,
           customerId: estadoGoogle.customerId,
-          temAcaoDeVenda: Boolean(estadoGoogle.conversionActionId) ||
+          temAcaoDeVenda:
+            Boolean(estadoGoogle.conversionActionId) ||
             Boolean(destinosVendaGoogle?.some((d) => d.enabled)),
           etapasAbertas: etapasAbertas.length,
         }).catch(() => null)
@@ -373,7 +375,9 @@ export default async function ConversoesPage({
             <RaioXDeRastreamento resumo={raioX} idioma={idioma} />
           ) : (
             <p className="rounded-md border p-4 text-sm">
-              {t("Não consegui ler o raio-x de rastreamento agora. Atualize a página em instantes.")}
+              {t(
+                "Não consegui ler o raio-x de rastreamento agora. Atualize a página em instantes.",
+              )}
             </p>
           )}
           {diagnostico ? (
@@ -476,6 +480,15 @@ export default async function ConversoesPage({
               contaPadraoId={estadoGoogle.customerId}
               contaPadraoMcc={estadoGoogle.loginCustomerId}
               contasSugeridas={contasGoogleSugeridas?.ok ? contasGoogleSugeridas.contas : []}
+              autorizacaoDeEnvio={
+                estadoGoogle.temRefreshToken
+                  ? {
+                      customerId: estadoGoogle.customerId,
+                      loginCustomerId: estadoGoogle.loginCustomerId,
+                    }
+                  : null
+              }
+              listaIndisponivel={contasGoogleSugeridas !== null && !contasGoogleSugeridas.ok}
               podeCriarAcao={googleAdsEstaConfigurado("google_ads") && estadoGoogle.temRefreshToken}
             />
           )}

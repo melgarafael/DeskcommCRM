@@ -34395,13 +34395,17 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- aqui quebraria a instalação de quem não tem o módulo — que é a razão de o
 -- arquivo existir.
 
--- ---- relatório financeiro (migrations 0353 + 0356 + 0444) ----
+-- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9675) ----
 -- Agrega NO BANCO: o PostgREST corta em 1000 linhas sem avisar, e somar na
 -- aplicação devolve um número menor com cara de certo (medido nesta base:
 -- R$ 141.436,00 em vez de R$ 641.103,60). Invoker, para a RLS de cada tabela
 -- continuar valendo.
 --
--- O corpo abaixo é o da 0444, que ACRESCENTOU `por_moeda` (os mesmos totais e
+-- O corpo abaixo é o da 9675 (#5902, @samirhvbr), que fez o ramo SEM o módulo
+-- de comandas também separar o caixa por moeda em `por_moeda` (antes era `{}`
+-- fixo, e a tela somava moedas diferentes num bloco só); o ramo com o módulo
+-- e os totais do topo não mudaram. Ela parte da 0444, que ACRESCENTOU
+-- `por_moeda` (os mesmos totais e
 -- listas, separados por moeda — #1531) sobre o da 0356, que ACRESCENTOU
 -- `por_servico` e `por_cliente`; nenhuma das duas mudou a assinatura nem os
 -- campos que já existiam. O apêndice guarda o estado final, nunca as versões
@@ -34427,25 +34431,13 @@ as $fn$
 -- MESMO formato com as seções da comanda vazias e o caixa fechado. Um relatório
 -- que volta `null` faria a tela quebrar num banco sem o módulo, e um relatório
 -- que fingisse "R$ 0,00 em comandas" seria mentira de negócio.
-declare v jsonb;
+declare
+  v jsonb;
+  no_sales jsonb;
 begin
   if to_regclass('public.sales') is null then
-    return jsonb_build_object(
-      'de', p_de,
-      'ate', p_ate,
-      'entradas_cents', coalesce((
-        select sum(amount_cents) from public.financial_entries
-         where organization_id = p_org and status = 'paid' and direction = 'in'
-           and entry_date between p_de and p_ate), 0),
-      'saidas_cents', coalesce((
-        select sum(amount_cents) from public.financial_entries
-         where organization_id = p_org and status = 'paid' and direction = 'out'
-           and entry_date between p_de and p_ate), 0),
-      'saldo_cents', coalesce((
-        select sum(case when direction = 'in' then amount_cents else -amount_cents end)
-          from public.financial_entries
-         where organization_id = p_org and status = 'paid'
-           and entry_date between p_de and p_ate), 0),
+    -- Cash entries remain available on installations without the sales module.
+    no_sales := jsonb_build_object(
       'comandas_finalizadas', 0,
       'comandas_estornadas', 0,
       'faturado_cents', 0,
@@ -34453,8 +34445,31 @@ begin
       'por_forma', '[]'::jsonb,
       'por_profissional', '[]'::jsonb,
       'por_servico', '[]'::jsonb,
-      'por_cliente', '[]'::jsonb,
-      'por_moeda', '{}'::jsonb
+      'por_cliente', '[]'::jsonb
+    );
+    return (
+      with cash as (
+        select currency,
+               coalesce(sum(amount_cents) filter (where direction = 'in'), 0) as received,
+               coalesce(sum(amount_cents) filter (where direction = 'out'), 0) as spent
+          from public.financial_entries
+         where organization_id = p_org and status = 'paid'
+           and entry_date between p_de and p_ate
+         group by currency
+      )
+      select no_sales || jsonb_build_object(
+        'de', p_de,
+        'ate', p_ate,
+        'entradas_cents', coalesce(sum(received), 0),
+        'saidas_cents', coalesce(sum(spent), 0),
+        'saldo_cents', coalesce(sum(received - spent), 0),
+        'por_moeda', coalesce(jsonb_object_agg(currency, no_sales || jsonb_build_object(
+          'entradas_cents', received,
+          'saidas_cents', spent,
+          'saldo_cents', received - spent
+        )), '{}'::jsonb)
+      )
+      from cash
     );
   end if;
 
@@ -88876,6 +88891,116 @@ grant execute on function public.fn_inbox_contagens(
   uuid[], uuid[], uuid[], uuid[], integer
 ) to authenticated, service_role;
 
+-- ---- aviso de negócio parado nomeia o negócio (migration 9676, #5238) ----
+-- Espelho de supabase/migrations/20261210021509_9676_aviso_de_negocio_parado_nomeia_o_negocio.sql.
+-- O aviso agrupado guarda a lista `[{id}]` dos negócios que o geraram: um item
+-- continua sendo UM aviso, mas a Central passa a nomear e linkar cada negócio.
+-- SÓ o id: nome e etapa saem da leitura autenticada, porque a cascata de
+-- anonimização da LGPD não alcança jsonb gravado. Mora antes da cascata 9243,
+-- como os demais blocos de schema do apêndice.
+alter table public.agent_inbox_items
+  add column if not exists negocios jsonb not null default '[]'::jsonb;
+
+comment on column public.agent_inbox_items.negocios is
+  'Ids dos negócios citados por um aviso da Central (#5238), no formato [{id}]. SÓ o id: nome e etapa são lidos ao vivo (crm_leads.title + crm_stages.name), porque a cascata de anonimização da LGPD não alcança jsonb gravado e um nome guardado aqui sobreviveria à anonimização do titular. Vazio quando o alvo único já está em ref_kind/ref_id. É a lista que a Central usa para linkar cada negócio direto, em vez de mandar a pessoa procurá-lo no Radar.';
+
+-- ---- o comentário do Instagram: fato e gatilho (migration 9678, #4075) ----
+-- Espelho da 9678. Fica ANTES da cascata da 9243 e da VARREDURA anon: o redator
+-- da virada (bloco da 9679, logo abaixo) passa a escrever nesta tabela, e o
+-- bloco de dados da 9243, no fim do arquivo, dispara esse redator. A RLS e o
+-- `revoke ... from anon` vêm ESCRITOS aqui, sem contar com varredura nenhuma.
+--
+-- A chave única é a trava da reentrega do provedor: o mesmo comentário enviado
+-- duas vezes não vira duas linhas, dois eventos e duas ações.
+create table if not exists public.channel_comments (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  channel_session_id uuid not null references public.channel_sessions (id) on delete cascade,
+  provider text not null,
+  platform text not null,
+  external_id text not null,
+  post_id text not null,
+  post_url text,
+  author_id text not null,
+  author_username text,
+  author_name text,
+  text text,
+  contact_id uuid references public.contacts (id) on delete set null,
+  comment_created_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint channel_comments_entrega_unica unique (organization_id, provider, external_id)
+);
+
+create index if not exists channel_comments_por_post_idx
+  on public.channel_comments (organization_id, post_id, comment_created_at desc);
+
+create index if not exists channel_comments_por_contato_idx
+  on public.channel_comments (organization_id, contact_id);
+
+alter table public.channel_comments enable row level security;
+revoke all on public.channel_comments from anon;
+
+-- Grant do tamanho do uso, explícito: tabela criada depois de 30/10/2026 nasce
+-- inalcançável pela Data API na Supabase da nuvem sem ele. A sessão só LÊ (a
+-- policy é de select); quem grava é o servidor, com a service role.
+grant select on table public.channel_comments to authenticated;
+grant select, insert, update, delete on table public.channel_comments to service_role;
+
+drop policy if exists channel_comments_select on public.channel_comments;
+create policy channel_comments_select
+  on public.channel_comments
+  for select
+  using (
+    public.fn_is_platform_admin_full()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+-- As travas de suporte (0274) enumeram o catálogo: esta tabela nasceu depois da
+-- chamada delas, então precisa da função de novo aqui — senão a instalação nova
+-- fica sem as `support_write_*` que a atualização tem.
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
+
+-- ---- o comentário do Instagram sai na anonimização (migration 9679, #4075) ----
+-- Espelho exato da 9679. Cria FUNÇÃO, então entra ANTES da VARREDURA anon (0116),
+-- que é de propósito o último bloco do arquivo que cria função, e logo depois
+-- da tabela que ela redige (bloco da 9678, acima).
+--
+-- ─── O QUE FALTAVA ──────────────────────────────────────────────────────────
+--
+-- A 9678 criou `channel_comments` guardando o TEXTO do comentário e quem o
+-- escreveu (`author_id`, `author_username`, `author_name`), com FK para
+-- `contacts`. Ninguém a acrescentou ao redator da virada de `is_anonymized`, e
+-- o modo de falha é o mudo de sempre: anonimizar devolve SUCESSO, a contagem
+-- fecha, o SLA D+15 é marcado como cumprido, e o comentário — com o handle de
+-- quem exerceu o direito — continua legível.
+--
+-- ─── POR QUE NO REDATOR DA VIRADA, e não na cascata ─────────────────────────
+--
+-- `fn_reply_redact` é a porta que os DOIS caminhos de anonimização atravessam
+-- (o pedido formal, que passa por `fn_lgpd_cascade_redact_contact`, e o botão da
+-- ficha, que vira `is_anonymized` direto): o gatilho `trg_reply_redact` é AFTER
+-- UPDATE OF is_anonymized em `contacts` com a condição `new.is_anonymized and
+-- not old.is_anonymized`. É o mesmo desenho da 0391/0494, que já alcança
+-- `ai_reply_drafts`, `lead_notes` e `lead_state` por aqui.
+--
+-- A LINHA FICA, o conteúdo sai: a chave única `(organization_id, provider,
+-- external_id)` é a trava de reentrega do provedor e o vínculo com o post é o
+-- que sustenta o histórico do gatilho. O que identifica a pessoa e o que ela
+-- escreveu vira resíduo — `author_id` recebe o tombstone `'removido'` (a coluna
+-- é NOT NULL) e o texto vira `'[comentário anonimizado]'`.
+--
+-- Idempotente (`create or replace`), mesma assinatura e mesmo grant do 0227
+-- (revoke repetido para o arquivo ficar autocontido).
+
+create or replace function public.fn_reply_redact() returns trigger language plpgsql security definer set search_path=public as $$
+begin
+ update public.ai_reply_drafts set original_body=null,edited_body=null,approved_body=null,proposals='[]',trace='[]',feedback=null,status=case when status='sent' then status else 'stale' end,error_code='redacted',updated_at=now() where organization_id=new.organization_id and contact_id=new.id;
+ update public.job_queue set payload='{}',status=case when status in('pending','running') then 'failed' else status end,locked_by=null,locked_at=null,last_error='reply_redacted' where organization_id=new.organization_id and contact_id=new.id and kind='approved_reply';
+ update public.channel_comments set author_id='removido',author_username=null,author_name=null,text=case when text is null then null else '[comentário anonimizado]' end where organization_id=new.organization_id and contact_id=new.id;
+ return new;
+end;$$;
+revoke all on function public.fn_reply_redact() from public,anon,authenticated;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -96609,7 +96734,6 @@ do $conversations_select$ begin
     );
 end $conversations_select$;
 
-
 -- ---- followup send_when_assigned (migration 9213) ----
 -- #3974: envia o passo de TEXTO do follow-up mesmo com a conversa atribuída a uma
 -- pessoa. Fica no apêndice, e não no create table do bloco 0054, porque o
@@ -98197,6 +98321,21 @@ create index if not exists idx_channel_sessions_probe_fila
 
 comment on column public.channel_sessions.health_probe_at is
   'A vez da sessão na fila da varredura de saúde: carimbada a cada TENTATIVA de sonda (inclusive a que lança ou não responde). NULL = nunca sondada, a cabeça da fila. NÃO é "última verificação bem-sucedida" — essa é last_health_check_at.';
+
+-- ---- a fila da devolução de handoff anda por `id` dentro da organização (migration 9680) ----
+-- Espelho de supabase/migrations/20261210080227_9680_fila_da_devolucao_de_handoff.sql.
+-- A varredura lia 500 conversas sem ordenação nem cursor, e as inelegíveis
+-- (sessão sem agente/roteador) voltavam em toda rodada: a fila passa a ser
+-- `id > último lido`, com o cursor por organização na `watchdog_cursors`.
+create index if not exists idx_conversations_org_id
+  on public.conversations (organization_id, id);
+-- O índice novo fazia o plano genérico em cache do EXISTS do gatilho
+-- `trg_conversa_calcula_trava_do_contato` varrer a organização a cada linha
+-- numa tabela sem ANALYZE (inserção em lote quadrática; medido no #5931:
+-- 13,3 s → 0,65 s em 9.000 linhas). A última definição da função está acima
+-- (migration 0658), então nenhum `create or replace` posterior desfaz o SET.
+alter function public.fn_conversa_calcula_trava_do_contato()
+  set plan_cache_mode = force_custom_plan;
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --

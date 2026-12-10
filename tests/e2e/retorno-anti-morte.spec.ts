@@ -136,6 +136,10 @@ test("uma pessoa desmarca o retorno pela fila, e o agente descobre", async ({ pa
   await captura(page, "w2-retorno-dialogo-de-cancelamento.png");
   await page.getByRole("button", { name: "Cancelar retorno" }).click();
 
+  // A fila abre em "Em andamento"; cancelada, a promessa sai dessa vista e só
+  // aparece com todos os status.
+  await page.getByLabel("Filtrar por status").click();
+  await page.getByRole("option", { name: "Todos os status", exact: true }).click();
   // ⚠️ "Cancelada", não "Concluída". Antes desta wave `enabled=false` era as duas
   // coisas, e a fila dizia ao operador que a mensagem tinha saído.
   await expect(linha).toContainText("Cancelada", { timeout: 15_000 });

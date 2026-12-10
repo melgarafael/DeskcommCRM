@@ -25,6 +25,8 @@ export interface OpcaoDeMencao {
   membro: MembroDeMencao;
   /** O que a lista MOSTRA e o que o corpo GRAVA — o mesmo texto, sempre. */
   rotulo: string;
+  /** Uma linha de apoio sob o rótulo (o "todos" do grupo diz o que faz, #5879). */
+  detalhe?: string;
 }
 
 /**
@@ -91,19 +93,32 @@ interface Props {
   opcoes: OpcaoDeMencao[];
   indice: number;
   onPick: (opcao: OpcaoDeMencao) => void;
+  /**
+   * De quem é a lista (#5879): os ATENDENTES, na nota interna (o padrão), ou os
+   * PARTICIPANTES do grupo, na resposta. Muda só o que a lista diz de si — o
+   * rótulo acessível e a frase de lista vazia; o comportamento é o mesmo.
+   */
+  publico?: "atendentes" | "participantes";
+  /** A lista ainda está chegando (participantes do grupo, lidos ao vivo). */
+  carregando?: boolean;
 }
 
-export function MentionMenu({ open, opcoes, indice, onPick }: Props) {
+export function MentionMenu({ open, opcoes, indice, onPick, publico = "atendentes", carregando = false }: Props) {
   const t = useT();
   if (!open) return null;
+  const vazio = carregando
+    ? t("Carregando participantes…")
+    : publico === "participantes"
+      ? t("Nenhum participante encontrado.")
+      : t("Nenhum atendente encontrado.");
   return (
     <div
       role="listbox"
-      aria-label={t("Atendentes para mencionar")}
+      aria-label={publico === "participantes" ? t("Participantes para mencionar") : t("Atendentes para mencionar")}
       className="absolute bottom-14 left-3 z-30 max-h-64 w-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
     >
       {opcoes.length === 0 ? (
-        <div className="px-3 py-2 text-xs text-muted-foreground">{t("Nenhum atendente encontrado.")}</div>
+        <div className="px-3 py-2 text-xs text-muted-foreground">{vazio}</div>
       ) : (
         opcoes.map((opcao, i) => (
           <button
@@ -120,7 +135,12 @@ export function MentionMenu({ open, opcoes, indice, onPick }: Props) {
             // blur do clique não estraga nada, e o foco volta na inserção.
             onClick={() => onPick(opcao)}
           >
-            <span className="truncate font-medium">{opcao.rotulo}</span>
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{opcao.rotulo}</span>
+              {opcao.detalhe ? (
+                <span className="truncate text-xs text-muted-foreground">{opcao.detalhe}</span>
+              ) : null}
+            </span>
           </button>
         ))
       )}

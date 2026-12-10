@@ -314,6 +314,19 @@ export interface OutboundEnvelope extends ChannelTenantScope {
    */
   replyToExternalId?: string | null;
   /**
+   * Quem esta mensagem MENCIONA num grupo (#5879), como JID do participante
+   * (`<dígitos>@lid` ou `<dígitos>@c.us`). O corpo já leva `@<dígitos>` de cada
+   * um — ou `@todos`, quando a lista é o grupo inteiro.
+   *
+   * Mesma régua do `replyToExternalId`: OPCIONAL, e canal que não sabe
+   * mencionar ignora. A menção é enfeite da conversa; recusar a mensagem por
+   * não saber mencionar seria trocar a mensagem pelo enfeite. Só o caminho de
+   * TEXTO a leva — quem monta o envelope não a põe em mídia nem em cartão.
+   *
+   * `undefined` (ou lista vazia) = ninguém mencionado, o caso comum.
+   */
+  mentions?: string[];
+  /**
    * As mensagens do cliente que ESTA resposta lê, pelo id que o PROVIDER conhece
    * (`messages.external_id` das linhas de entrada) — para o canal marcá-las como
    * lidas depois do envio (o visto azul, #2981).
@@ -551,6 +564,23 @@ export interface ChannelAdapter {
   ): Promise<boolean | null>;
 
   /**
+   * Quem está num GRUPO — a lista de quem a equipe pode mencionar (#5879).
+   *
+   * `jid` é o endereço que o envio passa em `OutboundEnvelope.mentions`; `lid`
+   * e `phone` (E.164) são o que o CRM usa para achar o contato e o nome.
+   * LANÇA quando a plataforma não respondeu — quem chama decide falhar macio.
+   *
+   * OPCIONAL: só implementa quem sabe mencionar. A resposta declarativa da
+   * mesma pergunta, para quem decide sem um adapter em mãos (a tela), é
+   * `canalMencionaEmGrupo` (`lib/channels/mencao-em-grupo.ts`), e um teste
+   * confere que as duas não divergem.
+   */
+  participantesDoGrupo?(input: {
+    sessionRef: string;
+    groupChatId: string;
+  }): Promise<Array<{ jid: string; lid: string | null; phone: string | null }>>;
+
+  /**
    * Gestão das definições aprovadas — criar, editar, apagar.
    *
    * OPCIONAL pelo mesmo motivo dos dois métodos acima: nem todo canal expõe
@@ -733,6 +763,17 @@ export interface ChannelAdapter {
 
   /** Liga/desliga o recebimento de grupos na sessão; `true` só com a troca confirmada. */
   setGroupIntake?(input: { sessionRef: string; receive: boolean }): Promise<boolean>;
+
+  /**
+   * O filtro de grupos da sessão, só para LEITURA. `ignoreGroups: true`
+   * explica uma lista vazia sem que o número esteja fora de grupo nenhum
+   * (#5365). `null` = não deu para ler — e aí não se declara causa.
+   *
+   * Opcional como os demais: canal que não expõe config não implementa.
+   */
+  lerFiltroDeGrupos?(input: {
+    sessionRef: string;
+  }): Promise<{ ignoreGroups: boolean; storeEnabled: boolean } | null>;
 
   /**
    * Envia uma DEFINIÇÃO APROVADA — o único caminho de volta quando a janela de

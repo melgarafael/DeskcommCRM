@@ -48,6 +48,10 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
     ["contacts", t("contatos")],
     ["crm_leads", t("negócios")],
     ["crm_tasks", t("tarefas")],
+    ["vendas_registradas", t("vendas")],
+    ["pagamento_recebimentos", t("recebimentos")],
+    ["webhook_lead_captures", t("captações de lead")],
+    ["voice_calls", t("ligações")],
     ["crm_proposals", t("propostas")],
     ["orders", t("pedidos")],
     ["calendar_appointments", t("agendamentos")],
@@ -111,7 +115,7 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
         </h2>
         <p className="text-sm text-muted-foreground">
           {t(
-            "Apaga de vez as mensagens, conversas, negócios, contatos, agendamentos, pedidos, tarefas, empresas, pessoas e importações desta organização. Serve para entregar o CRM configurado e limpo, depois de testar.",
+            "Apaga de vez as mensagens, conversas, negócios, contatos, agendamentos, pedidos, tarefas, vendas, recebimentos, captações de lead, ligações, empresas, pessoas e importações desta organização. Serve para entregar o CRM configurado e limpo, depois de testar.",
           )}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">

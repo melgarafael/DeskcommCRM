@@ -322,6 +322,7 @@
       "DELETE /api/v1/messages/[id]/hide",
       "GET /api/v1/conversations",
       "GET /api/v1/conversations/[id]",
+      "GET /api/v1/conversations/[id]/group-members",
       "GET /api/v1/conversations/[id]/messages",
       "GET /api/v1/conversations/[id]/notes",
       "GET /api/v1/conversations/[id]/notes/[id]/media",
@@ -1121,7 +1122,7 @@
         {
           "nome": "createAutomationRuleSchema",
           "origem": "@/lib/schemas",
-          "hash": "7f5ae4be2ea70bf9"
+          "hash": "d353ef9a944ede73"
         }
       ],
       "resposta": []

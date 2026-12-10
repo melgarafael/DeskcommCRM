@@ -193,6 +193,8 @@ export function montarPainelDeVendas(entrada: {
   negocios: readonly NegocioDoPainel[];
   janela: JanelaDoRelatorio;
   moedaDaOrganizacao: string;
+  /** O painel de origem exporta uma linha por dia, mesmo em janelas longas. */
+  granularidadeDaSerie?: GranularidadeDoPainel;
   /** Funil e tag JÁ normalizada (`normalizarTagDoRelatorio`). Ausente = sem recorte. */
   filtro?: FiltroDoRelatorio;
   /** Vendas registradas com `data` dentro da janela. */
@@ -206,8 +208,8 @@ export function montarPainelDeVendas(entrada: {
   const filtro: FiltroDoRelatorio = entrada.filtro ?? { pipeline_id: null, tag: null };
   const moeda = entrada.moedaDaOrganizacao.trim().toUpperCase();
   const comRegistro = entrada.negociosComVendaRegistrada ?? new Set<string>();
-  const granularidade: GranularidadeDoPainel =
-    diasDaJanela(janela.de, janela.ate) > DIAS_DA_SERIE_DIARIA ? "mes" : "dia";
+  const granularidade = entrada.granularidadeDaSerie ??
+    (diasDaJanela(janela.de, janela.ate) > DIAS_DA_SERIE_DIARIA ? "mes" : "dia");
 
   const inicio = Date.parse(janela.from);
   const fim = Date.parse(janela.to);
