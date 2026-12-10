@@ -2447,3 +2447,125 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     }
   });
 });
+
+describe("detalhe remoto da Meta (#5391, K9-quinquies)", () => {
+  const credencial = { datasetId: "123", accessToken: "tok", testEventCode: null };
+  const identidade = {
+    ip: "203.0.113.42",
+    userAgent: "NavegadorK9Unicode/1.0",
+    fbc: "fb.1.1700000000123.IwK9Unicode",
+    fbp: "fb.1.1700000000123.4242424242",
+  };
+
+  function conversaoComIdentidade(valores = identidade): ConversaoOffline {
+    return {
+      organizationId: ORG,
+      leadId: LEAD,
+      evento: "Purchase",
+      eventoId: LEAD + ":Purchase",
+      ocorridoEm: new Date(),
+      cliqueDeOrigem: "",
+      telefone: "5511988887777",
+      identidadeDoNavegador: { fbc: valores.fbc, fbp: valores.fbp },
+      dadosDoContato: { ...valores, telefone: "5511988887777" },
+      identificadores: ["ph", "fbc", "fbp", "client_ip_address", "client_user_agent"],
+      valorCentavos: 199_00,
+      moeda: "BRL",
+    };
+  }
+
+  const mensagemJson = (texto: string) => JSON.stringify({ error: { message: texto } });
+  const corpoBruto = (texto: string) => texto;
+  const formatos = [
+    ["message", mensagemJson],
+    [
+      "message com título",
+      (texto: string) =>
+        JSON.stringify({ error: { message: texto, error_user_title: "Título" } }),
+    ],
+    [
+      "error_user_msg",
+      (texto: string) => JSON.stringify({ error: { error_user_msg: texto } }),
+    ],
+    ["não-JSON", corpoBruto],
+  ] as const;
+  const cortes = [
+    { inicio: 397, sufixoEsperado: "😀x" },
+    { inicio: 398, sufixoEsperado: "😀" },
+    { inicio: 399, sufixoEsperado: "" },
+  ];
+  const casosUnicode = [400, 429, 500].flatMap((status) =>
+    formatos.flatMap(([formato, montarCorpo]) =>
+      cortes.map((corte) => ({ status, formato, montarCorpo, ...corte })),
+    ),
+  );
+
+  it.each(casosUnicode)(
+    "preserva pares UTF-16 em $formato, HTTP $status, emoji no índice $inicio",
+    async ({ status, montarCorpo, inicio, sufixoEsperado }) => {
+      const preenchimento = "a".repeat(inicio);
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(montarCorpo(preenchimento + "😀xyz"), { status }),
+      );
+
+      const resultado = await transporteMeta.enviar(credencial, conversaoComIdentidade());
+      const prefixo = status === 400 ? "" : status + ": ";
+      expect(resultado).toEqual({
+        tipo: status === 400 ? "permanente" : "transitorio",
+        detalhe: prefixo + preenchimento + sufixoEsperado,
+      });
+      if (resultado.tipo !== "ok") {
+        const surrogateIsolado =
+          /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+        expect(resultado.detalhe).not.toMatch(surrogateIsolado);
+        expect(resultado.detalhe.slice(prefixo.length).length).toBeLessThanOrEqual(400);
+      }
+    },
+  );
+
+  it("substitui surrogate isolado no texto JSON por U+FFFD", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response('{"error":{"message":"Ponta \\ud83d solta"}}', { status: 400 }),
+    );
+
+    await expect(transporteMeta.enviar(credencial, conversaoComIdentidade())).resolves.toEqual({
+      tipo: "permanente",
+      detalhe: "Ponta \uFFFD solta",
+    });
+  });
+
+  it.each(["userAgent", "fbc", "fbp"] as const)(
+    "chega ao fetch com surrogate isolado em %s",
+    async (campo) => {
+      const valor = identidade[campo] + "\ud83d";
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(mensagemJson(valor), { status: 400 }),
+      );
+
+      await expect(
+        transporteMeta.enviar(credencial, conversaoComIdentidade({ ...identidade, [campo]: valor })),
+      ).resolves.toEqual({ tipo: "permanente", detalhe: "[redigido]" });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  const formatosDeRedacao = [["JSON", mensagemJson], ["não-JSON", corpoBruto]] as const;
+  const casosDeRedacao = formatosDeRedacao.flatMap(([formato, montarCorpo]) =>
+    Object.entries(identidade).map(([campo, valor]) => ({ formato, montarCorpo, campo, valor })),
+  );
+
+  it.each(casosDeRedacao)(
+    "redige o identificador inteiro antes de cortar $campo em $formato",
+    async ({ montarCorpo, valor }) => {
+      const preenchimento = "a".repeat(395);
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(montarCorpo(preenchimento + valor), { status: 400 }),
+      );
+
+      await expect(transporteMeta.enviar(credencial, conversaoComIdentidade())).resolves.toEqual({
+        tipo: "permanente",
+        detalhe: preenchimento + "[redi",
+      });
+    },
+  );
+});

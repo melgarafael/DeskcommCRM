@@ -143,8 +143,12 @@ function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): string[] {
       vistos.add(item);
       // Em erro não-JSON de gateway/WAF, o valor pode voltar URL-encoded
       // (encodeURIComponent) ou com escape JSON (`\"` / `\\`).
-      const codificadoUrl = encodeURIComponent(item);
-      if (codificadoUrl && codificadoUrl !== item) vistos.add(codificadoUrl);
+      try {
+        const codificadoUrl = encodeURIComponent(item);
+        if (codificadoUrl && codificadoUrl !== item) vistos.add(codificadoUrl);
+      } catch {
+        // Um surrogate isolado impede só a variante de URL.
+      }
       const escapadoJson = JSON.stringify(item).slice(1, -1);
       if (escapadoJson && escapadoJson !== item) vistos.add(escapadoJson);
     }
@@ -161,6 +165,18 @@ function redigirDiagnostico(texto: string, alvos: readonly string[]): string {
     saida = saida.replaceAll(valor, "[redigido]");
   }
   return saida;
+}
+
+
+/** Redige e limita o trecho remoto, preservando pares UTF-16 válidos. */
+function prepararDetalheRemoto(texto: string, alvos: readonly string[]): string {
+  const limite = 400;
+  const redigido = redigirDiagnostico(texto, alvos);
+  // Com a flag u, pares válidos são lidos como um ponto de código.
+  const bemFormado = redigido.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
+  const ultimaUnidade = bemFormado.charCodeAt(limite - 1);
+  const comecaPar = ultimaUnidade >= 0xd800 && ultimaUnidade <= 0xdbff;
+  return bemFormado.slice(0, comecaPar ? limite - 1 : limite);
 }
 
 /**
@@ -424,7 +440,7 @@ async function enviar(
       typeof erroRemoto?.error_user_msg === "string" ? erroRemoto.error_user_msg.trim() : "";
     const partes = [msg, titulo, frase].filter(Boolean);
     if (partes.length > 0) {
-      mensagem = redigirDiagnostico(partes.join(" — "), alvosDeRedacao).slice(0, 400);
+      mensagem = prepararDetalheRemoto(partes.join(" — "), alvosDeRedacao);
     } else {
       mensagem =
         codigo !== null
@@ -432,9 +448,7 @@ async function enviar(
           : `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto`;
     }
   } else {
-    // Redige ANTES do corte de 400 caracteres para que nenhum pedaço de IP,
-    // navegador, fbc ou fbp refletido pela resposta remota sobreviva no fim.
-    mensagem = redigirDiagnostico(texto, alvosDeRedacao).slice(0, 400);
+    mensagem = prepararDetalheRemoto(texto, alvosDeRedacao);
   }
 
   logger.warn("[conversoes.meta] envio recusado", {
