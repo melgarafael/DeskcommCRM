@@ -51,6 +51,8 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: { message: string
   constructor(
     private table: string,
     private antesDoClaim?: () => Promise<void>,
+    /** #5927 — roda antes do UPDATE do reaper (o que devolve um preso à fila). */
+    private antesDoReaper?: () => Promise<void>,
   ) {}
 
   select(cols: string): this {
@@ -180,6 +182,12 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: { message: string
       if (this.mode === "update" && this.updateData?.status === "processing") {
         await this.antesDoClaim?.();
       }
+      if (
+        this.mode === "update" &&
+        String(this.updateData?.last_error ?? "").startsWith("tentativa não voltou")
+      ) {
+        await this.antesDoReaper?.();
+      }
       const needsRows = this.mode === "select" || this.selectAfterUpdate;
       if (needsRows) {
         // json_agg over a multi-column row inserts line breaks between fields
@@ -210,7 +218,10 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: { message: string
   }
 }
 
-function fakeAdminClient(antesDoClaim?: () => Promise<void>): SupabaseClient {
+function fakeAdminClient(
+  antesDoClaim?: () => Promise<void>,
+  antesDoReaper?: () => Promise<void>,
+): SupabaseClient {
   // Uma intercalação por cliente: o outro dreno termina entre a leitura do lote
   // e o UPDATE do primeiro claim, ambos contra o Postgres real.
   let pendente = antesDoClaim;
@@ -219,7 +230,15 @@ function fakeAdminClient(antesDoClaim?: () => Promise<void>): SupabaseClient {
     pendente = undefined;
     await executar?.();
   };
-  return { from: (table: string) => new FakeQuery(table, intercalar) } as unknown as SupabaseClient;
+  let reaperPendente = antesDoReaper;
+  const intercalarNoReaper = async () => {
+    const executar = reaperPendente;
+    reaperPendente = undefined;
+    await executar?.();
+  };
+  return {
+    from: (table: string) => new FakeQuery(table, intercalar, intercalarNoReaper),
+  } as unknown as SupabaseClient;
 }
 
 function emitDrainCase(mode: string, eventType = "test.drain_case"): string {
@@ -502,5 +521,146 @@ describe("drainEventLog — cron driver genérico do event_log (migration 0037)"
     const exato = await noLimite(prazo);
     expect(exato.error).toBeNull();
     expect(exato.data).toEqual([{ id }]);
+  });
+});
+
+/**
+ * #5927 — quem perdeu o claim não decide mais nada sobre a linha.
+ *
+ * Duas portas, as duas contra o Postgres real (com `trg_event_log_touch`, que
+ * reescreve `updated_at` em todo UPDATE):
+ *   1. o REAPER leu a linha presa, e antes do UPDATE dele outro dreno a devolveu
+ *      e a reclamou: o UPDATE só filtrava `status = 'processing'`, tomava o
+ *      claim de quem estava vivo e o handler rodava em dobro;
+ *   2. o handler passou da janela, o reaper devolveu a linha e outro dreno a
+ *      concluiu: o desfecho do lento era gravado só por `id`, e `done` voltava a
+ *      `pending` (e o handler rodaria uma terceira vez).
+ */
+describe("drainEventLog — o desfecho é de quem tem o claim (#5927)", () => {
+  /** Linha em `processing` há 11 min, sem passar pelo trigger que reescreve `updated_at`. */
+  function envelhecer(id: string): void {
+    sql(`
+      set session_replication_role = replica;
+      update public.event_log
+         set status = 'processing', updated_at = now() - interval '11 minutes'
+       where id = '${id}';
+    `);
+  }
+
+  function portao(): { abrir: () => void; aberto: Promise<void> } {
+    let abrir!: () => void;
+    const aberto = new Promise<void>((r) => (abrir = r));
+    return { abrir, aberto };
+  }
+
+  beforeAll(() => {
+    seedGov();
+  });
+
+  it("o reaper que leu a linha presa não toma o claim de quem a reclamou depois", async () => {
+    const tipo = "test.drain_dono_reaper";
+    const chave = "test-drain-dono-reaper";
+    const dentro = portao();
+    const solto = portao();
+    let execucoes = 0;
+    let emCurso = 0;
+    let pico = 0;
+    registerHandler({
+      key: chave,
+      naOrgParada: "roda",
+      events: [tipo],
+      async handle() {
+        execucoes += 1;
+        emCurso += 1;
+        pico = Math.max(pico, emCurso);
+        if (execucoes === 1) {
+          dentro.abrir();
+          await solto.aberto;
+        }
+        emCurso -= 1;
+        return { consumer_key: chave, status: "ok" };
+      },
+    });
+    const id = emitDrainCase("n/a", tipo);
+    envelhecer(id);
+
+    // Entre a leitura dos presos e o UPDATE deste reaper, outro dreno devolve a
+    // linha, a reclama e fica no handler.
+    let outro: Promise<unknown> | undefined;
+    const reaperAtrasado = fakeAdminClient(undefined, async () => {
+      outro = drainEventLog(fakeAdminClient(), { limit: 50 });
+      await dentro.aberto;
+    });
+    await drainEventLog(reaperAtrasado, { limit: 50 });
+
+    expect(pico, "o handler rodou em dobro: o reaper tomou o claim de quem estava vivo").toBe(1);
+    expect(execucoes).toBe(1);
+    expect(rowState(id).status).toBe("processing");
+    solto.abrir();
+    await outro;
+    expect(rowState(id).status).toBe("done");
+    expect(rowState(id).consumed_by).toContain(chave);
+  });
+
+  it("controle: sem outro dreno no meio, o reaper devolve o preso e ele é processado", async () => {
+    const tipo = "test.drain_dono_controle";
+    const chave = "test-drain-dono-controle";
+    let execucoes = 0;
+    registerHandler({
+      key: chave,
+      naOrgParada: "roda",
+      events: [tipo],
+      async handle() {
+        execucoes += 1;
+        return { consumer_key: chave, status: "ok" };
+      },
+    });
+    const id = emitDrainCase("n/a", tipo);
+    envelhecer(id);
+
+    await drainEventLog(fakeAdminClient(), { limit: 50 });
+
+    expect(execucoes).toBe(1);
+    expect(rowState(id).status).toBe("done");
+    expect(rowState(id).attempts).toBe(1);
+  });
+
+  it("handler mais longo que a janela: o desfecho dele não sobrescreve o de quem concluiu depois", async () => {
+    const tipo = "test.drain_dono_lento";
+    const chave = "test-drain-dono-lento";
+    const dentro = portao();
+    const solto = portao();
+    let execucoes = 0;
+    registerHandler({
+      key: chave,
+      naOrgParada: "roda",
+      events: [tipo],
+      async handle() {
+        execucoes += 1;
+        if (execucoes === 1) {
+          dentro.abrir();
+          await solto.aberto;
+          return { consumer_key: chave, status: "error", detail: "o lento falhou no fim" };
+        }
+        return { consumer_key: chave, status: "ok" };
+      },
+    });
+    const id = emitDrainCase("n/a", tipo);
+
+    const lento = drainEventLog(fakeAdminClient(), { limit: 50, varrerPresos: false });
+    await dentro.aberto;
+    envelhecer(id);
+    // O reaper devolve, outro dreno reclama e conclui.
+    await drainEventLog(fakeAdminClient(), { limit: 50 });
+    expect(rowState(id).status).toBe("done");
+
+    solto.abrir();
+    await lento;
+
+    expect(execucoes).toBe(2);
+    const final = rowState(id);
+    expect(final.status, "o desfecho do lento sobrescreveu o done").toBe("done");
+    expect(final.consumed_by).toContain(chave);
+    expect(final.attempts).toBe(1);
   });
 });
