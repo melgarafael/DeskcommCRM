@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { NegocioCitado } from "@/lib/ai/inbox-destino";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -115,73 +114,32 @@ interface PropostaVencida {
   lead_id: string;
   organization_id: string;
   expires_at: string;
-  crm_leads: { title: string; contact_id: string | null } | null;
+  // `title` NÃO entra: o nome do negócio é dado pessoal e este arquivo só
+  // precisa do contato. Quem mostra o nome o resolve na leitura (#5238).
+  crm_leads: { contact_id: string | null } | null;
 }
 
 /**
- * O negócio como o aviso passa a nomeá-lo.
+ * O negócio como o aviso o cita: SÓ o id.
  *
- * `id` é o que o link precisa; `nome` e `etapa` são o que a pessoa lê para
- * saber QUAL demanda esfriou. Sem a etapa, dois negócios homônimos do mesmo
- * funil continuam indistinguíveis — e é justamente a comparação que a pessoa
- * fazia à mão no Radar.
+ * `nome` e `etapa` são resolvidos ao vivo, na leitura autenticada da Central
+ * (`lib/ai/inbox-destino.ts`) — nunca gravados aqui. A cascata de anonimização
+ * não alcança `agent_inbox_items.negocios`, então um nome guardado aqui
+ * sobreviveria ao pedido de esquecimento do titular.
  */
-export type NegocioDoAviso = NegocioCitado;
+export type NegocioDoAviso = { id: string };
 
-/**
- * Nome e etapa dos negócios citados pelo aviso.
- *
- * ⚠️ UMA consulta para o lote, nunca uma por negócio: o Radar já tem N alertas
- * demais para a Central gastar N idas ao banco no caminho do vencimento.
- * `crm_stages!crm_leads_stage_id_fkey(name)` nomeia a FK porque desde a 0426
- * existem DUAS de `crm_leads` para `crm_stages` (`stage_id` e
- * `lost_from_stage_id`) — sem a dica o PostgREST responde PGRST201 e a Central
- * inteira cai com 500. O filtro de organização é o mesmo da leitura que trouxe
- * as propostas — id de negócio de outro tenant não entra na lista.
- */
-async function nomesDosNegocios(
-  admin: SupabaseClient,
-  organizationId: string,
-  ids: string[],
-  semNome: string,
-): Promise<Map<string, NegocioDoAviso>> {
-  const porId = new Map<string, NegocioDoAviso>();
-  const unicos = [...new Set(ids)];
-  if (unicos.length === 0) return porId;
-  const { data } = await admin
-    .from("crm_leads")
-    .select("id, title, crm_stages!crm_leads_stage_id_fkey(name)")
-    .eq("organization_id", organizationId)
-    .in("id", unicos);
-  for (const linha of (data ?? []) as unknown as Array<{
-    id: string;
-    title: string | null;
-    crm_stages: { name: string | null } | null;
-  }>) {
-    porId.set(linha.id, {
-      id: linha.id,
-      nome: linha.title?.trim() || semNome,
-      etapa: linha.crm_stages?.name?.trim() || null,
-    });
-  }
-  return porId;
-}
-
-/** Lista já gravada no aviso — lida de forma defensiva porque veio do banco. */
-function listaGuardada(bruto: unknown): NegocioDoAviso[] {
+/** Ids já gravados no aviso — lidos de forma defensiva porque vêm do banco. */
+function idsGuardados(bruto: unknown): string[] {
   if (!Array.isArray(bruto)) return [];
-  const lista: NegocioDoAviso[] = [];
+  const ids: string[] = [];
   for (const item of bruto) {
     if (!item || typeof item !== "object") continue;
-    const { id, nome, etapa } = item as Record<string, unknown>;
+    const { id } = item as Record<string, unknown>;
     if (typeof id !== "string" || id === "") continue;
-    lista.push({
-      id,
-      nome: typeof nome === "string" ? nome : "",
-      etapa: typeof etapa === "string" && etapa !== "" ? etapa : null,
-    });
+    ids.push(id);
   }
-  return lista;
+  return ids;
 }
 
 function montaTextoDoAviso(
@@ -190,20 +148,15 @@ function montaTextoDoAviso(
 ): { title: string; body: string } {
   const total = negocios.length;
   const um = total === 1;
-  const primeiro = negocios[0];
   return {
-    // Um negócio só é NOMEADO no título: é o que a pessoa vê na fila e o que
-    // responde "qual demanda esfriou". Vários continuam por contagem no título,
-    // porque a lista completa mora logo abaixo, com nome e etapa de cada um.
+    // O título NÃO nomeia o negócio: nome e etapa são lidos ao vivo na Central
+    // (#5238), porque jsonb gravado sobrevive à anonimização do titular. Com um
+    // negócio o texto é o genérico; a leitura o nomeia quando pode vê-lo.
     title: preencher(
       um
-        ? primeiro?.etapa
-          ? traduzir("Decida sobre «{negocio}» na etapa «{etapa}» — a sugestão de retomar venceu", idioma)
-          : traduzir("Decida sobre «{negocio}» — a sugestão de retomar venceu", idioma)
+        ? traduzir("Decida sobre um negócio parado — a sugestão de retomar venceu", idioma)
         : traduzir("Decida sobre {n} negócios parados — a sugestão de retomar venceu", idioma),
-      um
-        ? { negocio: primeiro?.nome ?? "", etapa: primeiro?.etapa ?? "" }
-        : { n: total },
+      { n: total },
     ),
     body: preencher(
       um
@@ -240,7 +193,10 @@ export async function venceReativacoes(
 ): Promise<ResultadoDoVencimento> {
   const { data, error } = await admin
     .from("crm_lead_reactivations")
-    .select("id, lead_id, organization_id, expires_at, crm_leads(title, contact_id)")
+    // `crm_leads` só pelo `contact_id` (vínculo da atividade). O TÍTULO do
+    // negócio não é lido aqui: ele é dado pessoal e quem o mostra o resolve na
+    // leitura (#5238).
+    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id)")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .lt("expires_at", now.toISOString());
@@ -302,15 +258,8 @@ export async function venceReativacoes(
       .maybeSingle();
     // A Central mostra o texto como foi gravado: o aviso nasce no idioma da organização.
     const idioma = await idiomaDoAviso(admin, organizationId);
-    const semNome = traduzir("sem título", idioma);
-    const nomes = await nomesDosNegocios(admin, organizationId, expiradas.map((p) => p.lead_id), semNome);
-    const novos = expiradas.map<NegocioDoAviso>((p) =>
-      nomes.get(p.lead_id) ?? {
-        id: p.lead_id,
-        nome: p.crm_leads?.title?.trim() || semNome,
-        etapa: null,
-      },
-    );
+    // SÓ o id: nome e etapa do negócio são lidos ao vivo na Central (#5238).
+    const novos = expiradas.map<NegocioDoAviso>((p) => ({ id: p.lead_id }));
 
     if (!jaAberto) {
       const { title, body } = montaTextoDoAviso(idioma, novos);
@@ -324,8 +273,9 @@ export async function venceReativacoes(
           title,
           body,
           // Um único negócio leva direto a ele ("Abrir negócio"); vários listam
-          // nome e etapa de cada um e mantêm o link para o Radar. `negocios`
-          // guarda a lista nos dois casos — o aviso diz QUAL negócio o gerou.
+          // cada um e mantêm o link para o Radar. `negocios` guarda os IDS nos
+          // dois casos — o aviso diz QUAL negócio o gerou, e o nome sai da
+          // leitura autenticada, nunca daqui.
           ref_kind: unico ? "lead" : "organization",
           ref_id: unico ? unico.id : organizationId,
           negocios: novos,
@@ -341,21 +291,16 @@ export async function venceReativacoes(
         negocios?: unknown;
       };
       // O aviso aberto nasceu com um negócio só (formato antigo) ou com a lista
-      // gravada. Os dois entram na MESMA lista para o aviso reusado contar e
-      // nomear todos — trocar a identidade sem perder o que já estava lá.
-      const anteriores = listaGuardada(aberto.negocios);
-      const idsAnteriores =
-        anteriores.length > 0
-          ? anteriores.map((n) => n.id)
-          : aberto.ref_kind === "lead" && aberto.ref_id
-            ? [aberto.ref_id]
-            : [];
-      const ids = [...new Set([...idsAnteriores, ...novos.map((n) => n.id)])];
+      // gravada. Os dois entram na MESMA lista para o aviso reusado contar todos
+      // — trocar a identidade sem perder o que já estava lá.
+      const idsAnteriores = (() => {
+        const gravados = idsGuardados(aberto.negocios);
+        if (gravados.length > 0) return gravados;
+        return aberto.ref_kind === "lead" && aberto.ref_id ? [aberto.ref_id] : [];
+      })();
+      const ids = [...new Set([...idsAnteriores, ...novos.map((negocio) => negocio.id)])];
       if (ids.length > idsAnteriores.length) {
-        const todos = await nomesDosNegocios(admin, organizationId, ids, semNome);
-        const lista = ids.map<NegocioDoAviso>(
-          (id) => todos.get(id) ?? { id, nome: semNome, etapa: null },
-        );
+        const lista: NegocioDoAviso[] = ids.map((id) => ({ id }));
         const { title, body } = montaTextoDoAviso(idioma, lista);
         const unico = lista.length === 1 ? lista[0] : undefined;
         await admin

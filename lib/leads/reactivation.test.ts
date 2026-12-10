@@ -56,6 +56,8 @@ function criarAdminMock(
 ) {
   const insertsInbox: Array<Record<string, unknown>> = [];
   const updatesInbox: Array<{ id: string; payload: Record<string, unknown> }> = [];
+  /** Toda vez que o código pediu `crm_leads`: o produtor não deve pedir. */
+  const consultasCrmLeads: string[] = [];
   const client = {
     from(tabela: string) {
       if (tabela === "crm_lead_reactivations") {
@@ -76,19 +78,22 @@ function criarAdminMock(
       }
       if (tabela === "crm_leads") {
         return {
-          select: () => ({
-            eq: () => ({
-              in: async (_coluna: string, ids: string[]) => ({
-                data: ids.flatMap((id) => {
-                  const loja = lojas[id];
-                  return loja
-                    ? [{ id, title: loja.nome, crm_stages: loja.etapa ? { name: loja.etapa } : null }]
-                    : [];
+          select: (colunas?: string) => {
+            consultasCrmLeads.push(String(colunas ?? ""));
+            return {
+              eq: () => ({
+                in: async (_coluna: string, ids: string[]) => ({
+                  data: ids.flatMap((id) => {
+                    const loja = lojas[id];
+                    return loja
+                      ? [{ id, title: loja.nome, crm_stages: loja.etapa ? { name: loja.etapa } : null }]
+                      : [];
+                  }),
+                  error: null,
                 }),
-                error: null,
               }),
-            }),
-          }),
+            };
+          },
         };
       }
       if (tabela === "agent_inbox_items") {
@@ -131,7 +136,7 @@ function criarAdminMock(
     },
   } as unknown as SupabaseClient;
 
-  return { client, insertsInbox, updatesInbox };
+  return { client, insertsInbox, updatesInbox, consultasCrmLeads };
 }
 
 const LOJAS: Record<string, LojaMock> = {
@@ -141,8 +146,8 @@ const LOJAS: Record<string, LojaMock> = {
 };
 
 describe("venceReativacoes", () => {
-  it("para 1 negócio parado, nomeia o negócio no título e leva direto a ele", async () => {
-    const { client, insertsInbox } = criarAdminMock(
+  it("para 1 negócio parado, o aviso guarda SÓ o id — o nome é resolvido na leitura", async () => {
+    const { client, insertsInbox, consultasCrmLeads } = criarAdminMock(
       [proposta(PROP_1, LEAD_1, "Empresa Alpha")],
       null,
       LOJAS,
@@ -158,19 +163,18 @@ describe("venceReativacoes", () => {
       ref_kind: "lead",
       ref_id: LEAD_1,
     });
-    // O TÍTULO carrega o nome e a etapa: é o que a pessoa lê na fila.
-    expect(String(aviso.title)).toContain("Empresa Alpha");
-    expect(String(aviso.title)).toContain("Em negociação");
-    expect(String(aviso.title)).toContain("a sugestão de retomar venceu");
-    // A identidade também vai ESTRUTURADA — é dela que nasce o link direto.
-    expect(aviso.negocios).toEqual([
-      { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
-    ]);
-    // O corpo é prosa e continua sem repetir o nome (a lista é o lugar do dado).
+    // O TÍTULO gravado NÃO carrega o nome: nome e etapa nascem na leitura da
+    // Central (#5238) — jsonb gravado sobrevive à anonimização do titular.
+    expect(String(aviso.title)).toBe("Decida sobre um negócio parado — a sugestão de retomar venceu");
+    // A identidade vai ESTRUTURADA, mas só pelo id — é dele que nasce o link.
+    expect(aviso.negocios).toEqual([{ id: LEAD_1 }]);
+    // Nem o corpo, nem o título, nem a lista guardam o nome.
     expect(String(aviso.body)).not.toContain("Empresa Alpha");
+    // E o produtor nem LÊ o título do negócio: o dado pessoal não passa por aqui.
+    expect(consultasCrmLeads).toEqual([]);
   });
 
-  it("para 3 negócios parados, lista cada um com nome e etapa e mantém o lote único", async () => {
+  it("para 3 negócios parados, a lista guarda os 3 ids e mantém o lote único", async () => {
     const { client, insertsInbox } = criarAdminMock(
       [
         proposta(PROP_1, LEAD_1, "Empresa Alpha"),
@@ -193,12 +197,8 @@ describe("venceReativacoes", () => {
     });
     expect(String(aviso.title)).toContain("3 negócios");
     expect(String(aviso.body)).toContain("3 negócios");
-    // Cada negócio com o SEU id, nome e etapa — sem perder nenhum no caminho.
-    expect(aviso.negocios).toEqual([
-      { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
-      { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
-      { id: LEAD_3, nome: "Empresa Gama", etapa: "Qualificação" },
-    ]);
+    // Cada negócio com o SEU id — sem perder nenhum no caminho e sem nome.
+    expect(aviso.negocios).toEqual([{ id: LEAD_1 }, { id: LEAD_2 }, { id: LEAD_3 }]);
   });
 
   it("quando já existe aviso aberto apontando para 1 negócio e outro vence, a lista guarda os dois", async () => {
@@ -217,10 +217,7 @@ describe("venceReativacoes", () => {
       payload: {
         ref_kind: "organization",
         ref_id: ORG,
-        negocios: [
-          { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
-          { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
-        ],
+        negocios: [{ id: LEAD_1 }, { id: LEAD_2 }],
       },
     });
     expect(String(updatesInbox[0]?.payload.title)).toContain("2 negócios");
@@ -246,15 +243,17 @@ describe("venceReativacoes", () => {
     expect(res).toEqual({ vencidas: 1, itensDeCaixa: 0, falhasDeAtividade: 0 });
     expect(insertsInbox).toHaveLength(0);
     expect(updatesInbox).toHaveLength(1);
+    // A linha aberta é de antes da troca: trazia nome. Ele é DESCARTADO — o
+    // aviso reescrito guarda só ids, sem herdar o nome antigo.
     expect(updatesInbox[0]?.payload.negocios).toEqual([
-      { id: LEAD_1, nome: "Empresa Alpha", etapa: "Em negociação" },
-      { id: LEAD_2, nome: "Empresa Beta", etapa: "Proposta enviada" },
-      { id: LEAD_3, nome: "Empresa Gama", etapa: "Qualificação" },
+      { id: LEAD_1 },
+      { id: LEAD_2 },
+      { id: LEAD_3 },
     ]);
     expect(String(updatesInbox[0]?.payload.title)).toContain("3 negócios");
   });
 
-  it("negócio sem etapa nomeia só o nome — sem marcador vazando no título", async () => {
+  it("aviso de 1 negócio sem etapa não vaza marcador nem nome no título", async () => {
     const { client, insertsInbox } = criarAdminMock(
       [proposta(PROP_1, LEAD_1, "Empresa Alpha")],
       null,
@@ -263,7 +262,7 @@ describe("venceReativacoes", () => {
 
     await venceReativacoes(client, ORG, new Date("2026-01-02T00:00:00Z"));
     const aviso = insertsInbox[0]!;
-    expect(String(aviso.title)).toBe("Decida sobre «Empresa Alpha» — a sugestão de retomar venceu");
-    expect(aviso.negocios).toEqual([{ id: LEAD_1, nome: "Empresa Alpha", etapa: null }]);
+    expect(String(aviso.title)).toBe("Decida sobre um negócio parado — a sugestão de retomar venceu");
+    expect(aviso.negocios).toEqual([{ id: LEAD_1 }]);
   });
 });

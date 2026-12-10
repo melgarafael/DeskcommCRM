@@ -59,7 +59,10 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "Cliente faltou e não respondeu à recuperação": { es: "El cliente faltó y no respondió a la recuperación" },
   "As mensagens de reengajamento pós-falta foram enviadas e o cliente não respondeu. Decida o próximo passo e mova o card no funil.": { es: "Se enviaron los mensajes de reenganche tras la inasistencia y el cliente no respondió. Decide el siguiente paso y mueve la tarjeta en el embudo." },
   // (#5238) O aviso nomeia o negócio no título — a etapa entra junto quando a
-  // sugestão venceu com o card parado numa etapa conhecida.
+  // sugestão venceu com o card parado numa etapa conhecida. ESSAS frases nascem
+  // na LEITURA (`lib/ai/inbox-destino.ts`), com nome e etapa ao vivo; o que fica
+  // gravado é o genérico abaixo.
+  "Decida sobre um negócio parado — a sugestão de retomar venceu": { es: "Decide sobre un negocio detenido — la sugerencia de retomarlo venció" },
   "Decida sobre «{negocio}» — a sugestão de retomar venceu": { es: "Decide sobre «{negocio}» — la sugerencia de retomarlo venció" },
   "Decida sobre «{negocio}» na etapa «{etapa}» — a sugestão de retomar venceu": { es: "Decide sobre «{negocio}» en la etapa «{etapa}» — la sugerencia de retomarlo venció" },
   "Decida sobre {n} negócio parado — a sugestão de retomar venceu": { es: "Decide sobre {n} negocio detenido — la sugerencia de retomarlo venció" },
