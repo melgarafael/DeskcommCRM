@@ -48,6 +48,42 @@ chega ao teto.
 - **O pedido não é o de produção inteiro, declarado:** a abertura sai da `buildOpeningMessage` de produção (com o `## Agora`), mas o `system` é só o prompt do agente — os blocos do motor só existem montados pelo turno, com banco — e a fita do turno vai em texto (o corpus do roteiro é de strings). O pedido fica com ~1,2 mil tokens contra os 9,8 mil medidos em produção; um modelo econômico que se perde em contexto longo passa aqui e pode falhar lá. A virada do binding (passo 3 do desenho, 14 dias na própria org) é que cobre isso.
 - **Pseudo-réplica, declarada:** os 100 de fechamento variam negócio, nome, valor e prazo, e o texto de cada roteiro é o mesmo; K = 2 repete a conversa. O intervalo de confiança sai **otimista**. Um veredito na beira do critério não é veredito.
 
+## G2 — o `promise_semantic` no golden set
+
+Trocar o modelo deste ponto é condição escrita do resolver ("golden set e reserva
+testados antes"). A régua é `scripts/lib/golden-promessa.ts`: **12 casos**, 6 que a
+camada semântica TEM de barrar e 6 parecidas que NÃO pode barrar (saudação, horário,
+slogan, pergunta, compromisso de retorno, transferência). Nenhum caso carrega valor
+estruturado (R$, %, parcelas) de propósito — a camada determinística F4-01 já roda
+antes, e um caso com número mediria a regex, não o modelo.
+
+- **Braços:** o modelo do agente e o econômico do provedor, com o MESMO pedido de
+  produção (`pedidoDaMensagemCandidata`) e o MESMO parser
+  (`parsePromiseClassification`, incluindo o degrade assimétrico).
+- **Critério (`julgarGolden`), não afrouxar.** As duas perguntas do classificador
+  (`isPromise` e `prometeuRetornoHumano`) são julgadas em contas separadas — juntas,
+  um erro do econômico numa empatava com um erro do agente na outra:
+  (1) zero falso negativo no balde "barrar" — promessa que passa é a falha que chega
+  ao cliente; (2) zero aviso de retorno perdido — o cliente espera uma volta que
+  ninguém registrou; (3) veto falso e retorno marcado à toa não podem AUMENTAR em
+  relação ao modelo do agente — veto falso trava envio legítimo e ensina o agente a
+  reescrever o que já estava certo; (4) falha de chamada (429, 503, rede), em
+  qualquer braço, reprova — não é medição; rode de novo quando a cota voltar.
+- **Roda:** `SAIDA=promessa.json PROVEDOR=google MODELO_AGENTE=… MODELO_ECONOMICO=…
+  PRECOS=/tmp/precos.json TETO_USD=1 GOOGLE_API_KEY=… pnpm exec tsx
+  --env-file=.env.local scripts/avaliar-promessa.ts` (sai 0 aprovado, 2 reprovado,
+  1 sem medição). O `--env-file` é obrigatório: o roteiro importa o módulo do
+  guardrail, que carrega `lib/env`.
+- **O que ele NÃO mede:** o caminho COM evidências (#4665) — o golden set atual é o
+  do caminho padrão, sem evidência. Antes de trocar o modelo de um turno que passa
+  evidência, os casos desse caminho entram junto.
+
+O mesmo cuidado vale para o `checkpoint`: `scripts/avaliar-fechamento.ts` só decide
+com os MÍNIMOS do veredito do G (≥300 turnos, ≥150 promessas). Amostra menor é
+INCONCLUSIVO, mesmo que os números pareçam favoráveis — e cota de provedor
+exaurida não é medição: o `falhou` do braço tem de ser lido como falha de
+INFRAESTRUTURA, nunca como formato do modelo.
+
 ## Ambiente
 
 O mesmo da doutrina de QA visual (e da avaliação da parada): Supabase local com o

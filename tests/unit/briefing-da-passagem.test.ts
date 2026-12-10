@@ -345,3 +345,31 @@ describe("campos coletados — o dado determinístico que um fluxo recolheu", ()
     expect(b.body).not.toContain("• c12: v");
   });
 });
+
+/**
+ * O CORTE DE 24 H (#5793) NA CENTRAL — sem motivo fechado novo.
+ *
+ * O emissor devolve um `porque` técnico; a coluna da passagem continua `null`
+ * (não há valor novo no CHECK do banco). A lista de avisos lê o `porque` no
+ * instante e traduz — o cliente que não escreve há mais de um dia não pode ler
+ * "motivo desconhecido" para uma decisão que o produto tomou de propósito.
+ */
+describe("o corte de 24 h se explica na Central", () => {
+  const entrada = {
+    motivoCodigo: "low_confidence" as const,
+    aviso: { avisado: false },
+    porque: "cliente_sem_mensagem_recente",
+  };
+
+  it("o porque técnico vira a frase de gente", () => {
+    const corpo = corpoCurtoDoAviso(entrada, (t) => t);
+    expect(corpo).toContain("O cliente não escreve há mais de um dia");
+    expect(corpo).not.toContain("motivo desconhecido");
+  });
+
+  it("a mesma frase tem espanhol", () => {
+    const corpo = corpoCurtoDoAviso(entrada, (t) => traduzir(t, "es"));
+    expect(corpo).toContain("El cliente no escribe desde hace más de un día");
+    expect(corpo).not.toContain("motivo desconocido");
+  });
+});

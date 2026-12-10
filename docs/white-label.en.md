@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@120e11feaad1 -->
+<!-- traduzido-de: docs/white-label.md@bd1a0ad881fd -->
 
 [🇧🇷 Português](white-label.md) · 🇺🇸 English · [🇪🇸 Español](white-label.es.md)
 
@@ -40,7 +40,17 @@ Example:
 }
 ```
 
-**Color per section of the side menu.** The menu has stable classes meant for this CSS. Every group has `nav-grupo`, and each one also has its own: `nav-grupo-atendimento`, `nav-grupo-crm`, `nav-grupo-ia`, `nav-grupo-canais`, `nav-grupo-analise` and `nav-grupo-organizacao` (the footer, with Settings and Help). Each destination has its own too: `nav-item-inbox`, `nav-item-kanban`, and so on. These classes are part of the screen contract and do not change between releases; the Tailwind utility classes do.
+**Color per section of the side menu.** The menu has stable classes meant for this CSS. Every group has `nav-grupo`, and each one also has its own: `nav-grupo-atendimento`, `nav-grupo-crm`, `nav-grupo-ia`, `nav-grupo-canais`, `nav-grupo-analise` and `nav-grupo-organizacao` (the footer, with Settings and Help), plus `nav-grupo-modulos` on the Modules group, which only shows up when the organization has an active connected module. Each destination has its own too: `nav-item-inbox`, `nav-item-kanban`, `nav-item-crm` (the "See all in CRM" link), and so on. The item of the open screen — and only it — also carries `nav-item-ativo`. These classes are part of the screen contract and do not change between releases; the Tailwind utility classes do.
+
+`nav-item-ativo` is what solves the contrast of the open item: it is the only one that already has a background in the accent color, and a rule that paints the whole menu (`.nav-grupo-crm .rounded-md:hover`) reaches it too. Since the validator accepts neither attribute selectors nor `:not()`, use the class: give the open item its own color, or repeat the menu's neutral background on it.
+
+```css
+.nav-grupo .rounded-md { background-color: #f4f1ea; }
+.nav-grupo .rounded-md:hover { background-color: #e9e4d8; }
+.nav-grupo .nav-item-ativo, .nav-grupo .nav-item-ativo:hover { background-color: #2f6f8f; color: #ffffff; }
+```
+
+Start the open item's selector with `.nav-grupo`, as in the group rule: with equal weight, the later rule wins; `.nav-item-ativo` alone loses to `.nav-grupo .rounded-md`, and the open item ends up with white text on the neutral background.
 
 **Color per section of the content.** Every screen's content container carries `tela-secao` and, when the route is in the navigation registry, the section's class too: `tela-secao-atendimento`, `tela-secao-crm`, `tela-secao-ia`, `tela-secao-canais`, `tela-secao-analise` and `tela-secao-organizacao` — with it, `.tela-secao-crm .rounded-lg { border-top-color: #1d4ed8; }` applies only on CRM screens. A route outside the registry keeps only `tela-secao`.
 
@@ -109,8 +119,11 @@ The boundary, which is deliberate:
 | Inside the system (`/app/...`), after signing in | The **organization's**, if it has one; otherwise the installation's |
 | Access e-mails (account confirmation, password recovery) | The **installation's** |
 | Team invite, LGPD e-mails | The **organization's** that sent them |
+| OpenAI consent screen (AI › Credentials › Connect the ChatGPT subscription) | The **organization's**, if it has one; otherwise the installation's |
 
 The reason login is left out is not a limitation: **before the person signs in, the system does not know which organization they belong to.** Painting the login with the color of one of them would be picking one in the dark.
+
+**The suggested name in the ChatGPT subscription login also follows the brand** — and it is still only a suggestion. The “Name” field on OpenAI's consent screen opens with your brand's name (the organization's, if it has one; otherwise the installation's), and whoever connects can change it right there before continuing. The connection panel shows the name that will appear and says it can be edited.
 
 This does not make the dedicated installation obsolete — see the comparison below, which still holds on infrastructure, isolation and sales pitch.
 
@@ -198,6 +211,19 @@ Even so, the two models serve different purposes:
 | **Best for** | Reselling under the client's brand | Your own operation serving several accounts |
 
 If your client asks "where does my data live?", the dedicated installation has the simpler answer to give — and to defend.
+
+### A partner with its own client book
+
+There is a level between the installation administrator and the client, and it is **not** a `platform_admin` with less power: it is an **organization enabled as an agency**. Whoever administers that organization creates the organizations of its own clients and enters them to manage them, without seeing your organizations or another agency's.
+
+The `agencias` module ships **off** (`lib/instalacao/modulos.ts`, key `MODULO_AGENCIAS`). Off, the screen does not exist, the routes answer 404 and the database refuses (`fn_agencias_ligado`). With it on, you enable the organization in **Platform Admin → Tenants → [organization]** (`app/admin/(protected)/tenants/[id]/page.tsx`), set the **client limit** and choose whether those clients are included in the agency's commercial agreement.
+
+- **What it sees.** Only its own book: `Settings → Company → Client organizations` (`app/app/settings/organizacoes/page.tsx`) lists that agency's links, and the `agencia_clientes_leitura` policy returns no row from another one.
+- **What it creates.** `fn_agencia_criar_cliente` creates the organization, the link to the agency and the creation receipt in the same transaction, within the limit. With billing on, it only creates if you marked the clients as included.
+- **How it enters.** It does not become a member: it opens a session of up to one hour (`fn_agencia_abrir_cliente`) with the agency's name in the audit trail (`agency.session_started`), and the link cannot become an invite, a membership or a permanent token (`fn_agencia_barrar_acesso_permanente`).
+- **The proof.** `tests/invariants/agencias.test.ts` proves, through the authentication path production uses, that the agency cannot read another organization or open another agency's client.
+
+**What this level does not do:** it does not bill the partner's clients (reseller billing is another thing, [ADR-0004](adr/0004-cobranca-do-revendedor.md)); it does not hand the created organization over to a responsible person — creation does not ask for an e-mail, so the organization is born with no one able to log in, and inviting whoever will use it is a separate step; it does not give each organization its own domain; and it is not a multi-level hierarchy (an agency cannot create another agency, `agencia_cliente_nao_pode_ser_agencia`). To run the book with health, agent template and per-client acceptance, what exists is the platform administration — the agency console is still a [draft](specs/19-spec-console-de-agencia.md).
 
 ---
 

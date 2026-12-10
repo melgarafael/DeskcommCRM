@@ -89,6 +89,12 @@ const triggerConfigSchema = z
         exclude_sources: [],
       }),
     concurrency: z.enum(["one_per_conversation", "one_per_contact"]).default("one_per_conversation"),
+    // Retomar ao devolver: quando a equipe devolve o atendimento ao automático
+    // e a última fala é dela, o agente continua NA HORA, sem esperar o cliente
+    // escrever (lib/escalacao/retomada-ao-devolver.ts). Opcional e sem default
+    // de propósito: versão antiga sem o campo lê como desligado, e salvar uma
+    // versão não grava a chave em quem nunca mexeu.
+    resume_on_handback: z.boolean().optional(),
   })
   .strict();
 
@@ -267,10 +273,13 @@ const versionShapeSchema = z
     // não se liga por acidente.
     voz_enabled: z.boolean().default(false),
     // `quando_pede` (#4345) é o quarto comportamento: espelhar o áudio do
-    // cliente OU falar quando ele pedir por escrito / avisar que não lê. Os
-    // três valores antigos continuam com o mesmo significado — o default segue
-    // `espelhar`, então nenhuma versão existente muda de comportamento.
-    voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede"]).default("espelhar"),
+    // cliente OU falar quando ele pedir por escrito / avisar que não lê.
+    // `agente_decide` (#4228) é o quinto: a voz fica pronta no turno e o
+    // modelo escolhe, envio a envio, com `falar: true` no `send_message` —
+    // o áudio do cliente continua espelhado. Os valores antigos continuam com
+    // o mesmo significado, e o default segue `espelhar`, então nenhuma versão
+    // existente muda de comportamento.
+    voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede", "agente_decide"]).default("espelhar"),
     operator_enabled: z.boolean().default(false),
     // `.nullable()` e não opcional: null é o valor que SIGNIFICA "herda o modelo
     // do Conversador". Omitir seria indistinguível de "ainda não decidi".

@@ -139,6 +139,11 @@ const schema = z.object({
   // recusa a exceção se a URL do app não for loopback. Vazio mantém HTTPS público.
   EXTENSIONS_LOCAL_CATALOG_ORIGIN: z.string().optional().default(""),
 
+  // Eco de IP do "Testar proxy" (#4916). Vazio = api.ipify.org (só IP). Lido
+  // por `urlDoEco()` direto do process.env, no clique; declarado aqui para
+  // constar do contrato de env.
+  PROXY_ECHO_URL: z.string().optional().default(""),
+
   /**
    * Retenção do arquivo do corpo cru dos webhooks (`webhook_events_log`).
    *
@@ -708,6 +713,15 @@ const schema = z.object({
    */
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),
+
+  /**
+   * Chave PRIVADA (PEM PKCS#8, curva P-256) com que o host assina o JWT de contexto do módulo
+   * conectado (spec 33, F3). Vazio = recurso desligado: a rota de contexto responde 503 e, sem
+   * `MODULE_JWT_PRIVATE_KEY`, o módulo fica como `viewer` — lê o que um visitante lê; rotas que
+   * cobram `agent` respondem 403 `forbidden_role`. A chave só acrescenta a identificação da
+   * pessoa, com teto `manager`. Instalação fresca não precisa dela. Nunca vai a log.
+   */
+  MODULE_JWT_PRIVATE_KEY: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

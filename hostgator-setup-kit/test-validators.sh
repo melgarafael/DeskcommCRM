@@ -146,6 +146,49 @@ echo "e-mail"
 ok "aceita e-mail válido"     pass   v_email "voce@empresa.com.br"
 ok "rejeita sem @"            reject v_email "voce.empresa.com.br"          "inválido"
 
+echo "idioma: três códigos (pt-BR, es, en), e o atalho numérico do menu"
+# O `en` já era idioma do PRODUTO — `lib/i18n/registro.ts` o registra com nível
+# `telas_principais` e o catálogo vive em `lib/i18n/traducoes/en.json`. Quem não o
+# conhecia era o instalador: o menu oferecia dois e a normalização do `.env`
+# mandava para pt-BR tudo que não fosse espanhol (#755).
+#
+# A lista aqui é a do REGISTRO do produto, não uma terceira: `en` e não `en-US`
+# (com a tag pura o navegador resolve data e número pela região de quem lê), e
+# `en-US` de propósito NÃO entra — quem digitar isso no `.env` à mão cai no
+# padrão na gravação, em vez de gravar um código que o produto não tem.
+ok "aceita pt-BR (código)"     pass   v_locale "pt-BR"
+ok "aceita pt-BR (opção 1)"    pass   v_locale "1"
+ok "aceita es (código)"        pass   v_locale "es"
+ok "aceita es (opção 2)"       pass   v_locale "2"
+ok "aceita en (código)"        pass   v_locale "en"
+ok "aceita en (opção 3)"       pass   v_locale "3"
+ok "aceita Enter (vazio)"      pass   v_locale ""
+# A recusa só conta se a MENSAGEM ensinar a opção nova: um menu que aceita `3` e
+# uma mensagem que não o cita deixa quem digitou `4` sem saber que o inglês existe.
+ok "rejeita opção fora do menu"   reject v_locale "4"     "3 (English)"
+ok "rejeita código não registrado" reject v_locale "en-US" "3 (English)"
+
+echo "idioma: a gravação usa a MESMA tabela da validação (o código, não o número)"
+# `codigo_do_idioma` é a tabela única das duas pontas. Duas listas divergem no
+# primeiro idioma novo, e o sintoma é mudo: o menu aceita `3`, a normalização não
+# conhece `3` e a instalação nasce em português — foi o defeito do modo `--yes`,
+# que não passa por `v_locale` nenhuma e por isso nem recusa nem avisa.
+for par in "1:pt-BR" "2:es" "3:en" "pt-BR:pt-BR" "es:es" "en:en" ":pt-BR"; do
+  entrada="${par%%:*}"; esperado="${par##*:}"; obtido=""
+  obtido="$(codigo_do_idioma "$entrada" 2>/dev/null || true)"
+  if [ "$obtido" != "$esperado" ]; then
+    printf '  ✗ idioma [%s] devia virar [%s] e virou [%s]\n' \
+      "${entrada:-Enter}" "$esperado" "${obtido:-(vazio)}"; fail=1
+  else
+    printf '  ✓ idioma [%s] → [%s]\n' "${entrada:-Enter}" "$obtido"
+  fi
+done
+if codigo_do_idioma "en-US" >/dev/null 2>&1; then
+  printf '  ✗ en-US foi aceito pela tabela — os códigos são os de lib/i18n/registro.ts\n'; fail=1
+else
+  printf '  ✓ en-US (fora do registro) é recusado; o .env cai no padrão pt-BR\n'
+fi
+
 echo "URL do Supabase: a da nuvem E a de um Supabase próprio"
 # O gate de formato exigia `.supabase.co` e matava quem roda Supabase
 # self-hosted com a frase "Ela termina em .supabase.co" — recusa do dado CERTO, e
@@ -814,6 +857,64 @@ saude_ok "degraded: serviço opcional sem config" saudavel degraded "$DEGRADED"
 saude_ok "unhealthy AINDA QUE o redis esteja ok" nao      unhealthy "$UNHEALTHY"
 saude_ok "porta aberta, app mudo"                nao      ''        ''
 saude_ok "proxy devolveu HTML de erro"           nao      ''        '<html>502 Bad Gateway</html>'
+
+echo "prazo dos comandos com o docker (#5055)"
+# `com_prazo` é o que impede o healthcheck de parar num `docker compose exec`
+# que herda o terminal: o filho, em grupo de processos fora do primeiro plano,
+# PARA ao ler o stdin (SIGTTIN), e o TERM do prazo fica pendente num processo
+# parado — o `timeout` espera por ele para sempre. Fechar o stdin tira a leitura
+# do terminal; o `-k` garante que quem ignora o TERM também não prenda o passo.
+# A prova de TEMPO (o healthcheck terminando com o app mudo) fica em
+# tests/shell/healthcheck-com-prazo-nao-trava.test.sh; aqui a leitura é do
+# contrato, que é o que qualquer refatoração futura de `com_prazo` pode quebrar.
+corpo_do_prazo="$(awk '/^com_prazo\(\)/{dentro=1} dentro{print} dentro && /^}/{exit}' ./_common.sh)"
+if printf '%s' "$corpo_do_prazo" | grep -q '</dev/null'; then
+  printf '  ✓ com_prazo fecha o stdin de quem roda sob prazo\n'
+else
+  printf '  ✗ com_prazo não fecha o stdin: um `docker compose exec` sob prazo para no terminal (SIGTTIN) e o passo não termina\n'; fail=1
+fi
+if printf '%s' "$corpo_do_prazo" | grep -q -- '-k 5'; then
+  printf '  ✓ com_prazo mata à força 5s depois do prazo (-k)\n'
+else
+  printf '  ✗ com_prazo não usa -k: um comando que ignora o TERM prende o passo para sempre\n'; fail=1
+fi
+
+wait_recovers_after_probe_timeout() (
+  local dir deadline body rc=0
+  deadline="$(command -v timeout)"
+  dir="$(mktemp -d)" || return 1
+  [ -n "$dir" ] && [ "$dir" != / ] && [ -d "$dir" ] || return 1
+  trap 'rm -rf "$dir"' EXIT
+  # The first Docker invocation stalls. Scale the per-probe deadline down so
+  # the test finishes quickly, using the real timeout to stop the child.
+  cat > "$dir/docker" <<'STUB'
+#!/usr/bin/env bash
+if mkdir "$PROBE_TEST_DIR/first-attempt" 2>/dev/null; then
+  exec sleep 12
+fi
+printf 'healthy\n%s\n' "$PROBE_TEST_BODY"
+STUB
+  cat > "$dir/timeout" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = 30 ] || exit 2
+shift
+exec "$PROBE_TEST_TIMEOUT" 1s "$@"
+STUB
+  chmod +x "$dir/docker" "$dir/timeout"
+  # An outer deadline keeps the test bounded even if the first probe regresses.
+  body="$(PROBE_TEST_DIR="$dir" PROBE_TEST_TIMEOUT="$deadline" PROBE_TEST_BODY="$HEALTHY" \
+    PATH="$dir:$PATH" "$deadline" 6s bash -c '. ./_common.sh; wait_app_healthy 2 0')" || rc=$?
+  if [ "$rc" -ne 0 ] || [ "$body" != "$HEALTHY" ]; then
+    printf '  ✗ the second health probe should recover after the first stalls (exit %s)\n' "$rc"
+    return 1
+  fi
+  printf '  ✓ the second health probe recovered after the first timed out\n'
+)
+if command -v timeout >/dev/null 2>&1; then
+  wait_recovers_after_probe_timeout || fail=1
+else
+  printf '  - skipped the stalled Docker probe fixture because coreutils timeout is unavailable\n'
+fi
 
 echo "healthcheck.sh: veredito pelo status GERAL e código de saída (#4087)"
 # O defeito: o healthcheck procurava `"status":"ok"` no JSON cru. `ok` é o
@@ -2391,6 +2492,132 @@ STUB
 ) || fail=1
 rm -rf "$TMP3B"
 
+echo "integração: instalação em inglês — o terceiro idioma chega ao .env E ao banco (#755)"
+# A tradução inglesa já existia no produto (`lib/i18n/registro.ts:101`, nível
+# `telas_principais`, catálogo em `lib/i18n/traducoes/en.json`); o que faltava era
+# o INSTALADOR aceitar `en` — nas DUAS pontas, que recusavam por caminhos
+# diferentes e com a mesma frase de menu: a entrevista não aceitava a opção `3`
+# (`v_locale`) e o `--yes` morria em `APP_LOCALE inválido` ao validar o `.env`.
+# Medido antes do conserto: `install.sh --yes` com `APP_LOCALE=en` aborta em
+# "✖ APP_LOCALE inválido: Escolha 1 (Português) ou 2 (Español)".
+#
+# As três rodadas (pt-BR, es, en) usam o MESMO molde de sandbox e o MESMO `.env`
+# de partida; o que muda é uma linha. O diff no fim é o controle de que o idioma
+# novo não mexeu em mais nada.
+TMP_EN="$(mktemp -d)"
+(
+  # Um sandbox por idioma, e não três rodadas no mesmo: a segunda instalação no
+  # mesmo diretório toma outro caminho (o schema já existe e ela reaplica o
+  # baseline), então a terceira rodada mediria outra coisa — e o teste passaria a
+  # depender da ORDEM das rodadas, que é o oposto de medir o idioma.
+  sandbox_ingles() {  # sandbox_ingles <raiz> <pasta do projeto>
+    montar_vps "$1" "$2" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+# O SQL do bootstrap entra por STDIN (`psql … <<SQL`), e o dublê de `docker` só
+# veria o argv: sem guardar o stdin, não haveria como provar que o idioma chegou
+# ao BANCO — a asserção pararia no `.env`. Só o ramo do `psql` consome stdin, de
+# propósito: um `cat` incondicional comeria a fila de respostas das entrevistas.
+case " $* " in
+  *" psql "*) cat >> "${DOCKER_LOG}.stdin" ;;
+  *)
+    case "$1" in
+      compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac ;;
+    esac ;;
+esac
+exit 0
+STUB
+  }
+
+  # Segredos FIXOS no `.env` semeado: o install.sh SORTEIA estes quando faltam
+  # (`: "${INTERNAL_SECRET:=$(gen_hex)}"`, install.sh:1586-1603). Num teste cujo
+  # controle é o `diff` do arquivo gerado, valor sorteado é ruído que parece
+  # defeito — as três rodadas sairiam diferentes em treze chaves e o diff nunca
+  # fecharia. Valor curto de propósito: o que se mede aqui é que eles chegam
+  # iguais nas três rodadas, não o formato (nenhum deles é validado no install).
+  # Chave sorteada NOVA no install.sh precisa entrar nesta lista — o diff do fim
+  # diz qual. O par VAPID fica de fora porque quem o gera é o `completar_par_vapid`,
+  # e as duas linhas dele são filtradas do diff.
+  SEGREDOS_FIXOS='INTERNAL_SECRET=fixo-interno
+INTERNAL_CRON_SECRET=fixo-cron
+NUVEMSHOP_OAUTH_ENCRYPTION_KEY=fixo-nuvemshop
+CPF_ENCRYPTION_KEY=fixo-cpf
+AI_CRED_AES_KEY=fixo-ia
+WAHA_BYO_ENCRYPTION_KEY=fixo-waha
+IMPERSONATE_COOKIE_SECRET=fixo-impersonate
+LGPD_SIGNING_KEY=fixo-lgpd
+WAHA_HMAC_SECRET=fixo-hmac
+SRH_TOKEN=fixo-srh
+WAHA_API_KEY=fixo-waha-api
+WACALLS_ADMIN_PASSWORD=fixo-wacalls
+WACALLS_API_TOKEN=fixo-wacalls-token'
+
+  instalar_em() {  # instalar_em <pt-BR|es|en> → o install.sh --yes, com aquele idioma no .env
+    printf '%s\n%s\nAPP_LOCALE=%s\n' "$BASE_ENV" "$SEGREDOS_FIXOS" "$1" > "$VPS_PROJ/.env"
+    : > "${VPS_LOG}.stdin"
+    (cd "$VPS_PROJ" && env PATH="$VPS_RAIZ/bin:$PATH" DOCKER_LOG="$VPS_LOG" \
+      CRONTAB_SANDBOX="$CRONTAB_SANDBOX" SUPABASE_ACCESS_TOKEN= \
+      DESKCOMM_RELEASES_LATEST_URL=https://api.github.com/repos/exemplo/releases/latest \
+      bash "$VPS_RAIZ/install.sh" --yes </dev/null 2>&1 || true) | sed -E 's/\x1b\[[0-9;]*m//g'
+  }
+
+  for idioma in pt-BR es en; do
+    # Mesmo NOME de projeto nos três: o nome entra em chave derivada do diretório,
+    # e o diff do fim tem de isolar o idioma, não o sandbox.
+    sandbox_ingles "$TMP_EN/vps-$idioma" "crm"
+    saida="$(instalar_em "$idioma")"
+    # Sem a âncora do fim, um install que morresse antes passaria: a ausência do
+    # idioma errado no .env não é prova de instalação que rodou.
+    if ! grep -q 'Instalação concluída' <<<"$saida"; then
+      printf '  ✗ a instalação em %s não chegou à tela final — cenário inconclusivo\n' "$idioma"
+      printf '     última linha: %s\n' "$(printf '%s' "$saida" | grep -v '^$' | tail -1)"
+      exit 1
+    fi
+    gravado="$(valor_no_env "$VPS_PROJ/.env" APP_LOCALE)"
+    if [ "$gravado" != "$idioma" ]; then
+      printf '  ✗ instalação em %s gravou APP_LOCALE=[%s] no .env\n' "$idioma" "${gravado:-(ausente)}"
+      printf '     a normalização precisa usar a MESMA tabela do v_locale (codigo_do_idioma):\n'
+      printf '     duas listas deixam o menu aceitar 3 e a gravação cair em pt-BR, sem erro.\n'
+      exit 1
+    fi
+    cp "$VPS_PROJ/.env" "$TMP_EN/env-$idioma"
+    cp "${VPS_LOG}.stdin" "$TMP_EN/sql-$idioma" 2>/dev/null || : > "$TMP_EN/sql-$idioma"
+    printf '  ✓ instalação em %s: .env com APP_LOCALE=%s e tela final\n' "$idioma" "$gravado"
+  done
+
+  # O BANCO, e não só o arquivo: a organização nasce com o locale escolhido (é ela
+  # que responde pelos convidados que ainda não existem), e o usuário dono também.
+  if ! grep -q "'Minha Empresa','en'" "$TMP_EN/sql-en"; then
+    printf '  ✗ o INSERT de organizations não levou o locale em inglês\n'
+    printf '     SQL capturado: %s\n' "$(grep -m1 'values (' "$TMP_EN/sql-en" || echo '(nenhum)')"
+    exit 1
+  fi
+  if ! grep -q "set locale = 'en'" "$TMP_EN/sql-en"; then
+    printf '  ✗ a re-execução não leva o inglês para a organização que ainda está no padrão\n'
+    exit 1
+  fi
+  printf '  ✓ o inglês chega ao banco: organizations.locale e o update da re-execução\n'
+
+  # CONTROLE — o idioma novo muda UMA linha do arquivo gerado. Se `en` mexesse em
+  # outra chave (imagem, tag, proxy), o diff abaixo mostra; e pt-BR × es continua
+  # byte a byte igual ao que sempre foi. Ficam de fora as duas linhas do par VAPID,
+  # que a instalação sorteia por conta própria (`completar_par_vapid`, ADR-0006) e
+  # não têm relação com o idioma.
+  for par in "pt-BR es" "pt-BR en"; do
+    set -- $par
+    if ! diff -u <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY)=' "$TMP_EN/env-$1") \
+                 <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY)=' "$TMP_EN/env-$2") \
+                 > "$TMP_EN/diff-$1-$2"; then
+      printf '  ✗ o .env gerado em %s e em %s difere em algo além do idioma:\n' "$1" "$2"
+      sed 's/^/       /' "$TMP_EN/diff-$1-$2" | head -30
+      exit 1
+    fi
+    printf '  ✓ .env de %s × %s: idêntico fora a linha do APP_LOCALE (%s bytes)\n' \
+      "$1" "$2" "$(wc -c < "$TMP_EN/env-$2" | tr -d ' ')"
+  done
+) || fail=1
+rm -rf "$TMP_EN"
+
 echo "packaging: a instalação resolve a última versão publicada"
 # O outro lado da regra de ouro: com um remoto que TEM tags, o install precisa
 # escolher a maior — e não a primeira que aparecer. `git ls-remote` devolve por
@@ -2761,8 +2988,15 @@ echo "integração: consentimento de telemetria no --yes (issue #668)"
 # O que este bloco acrescenta aos testes de presença de texto: ele RODA o
 # install.sh e lê o `.env` que sobrou, que é o arquivo com que a pessoa fica. A
 # distinção que a issue pede é entre "nunca decidiu" (chave AUSENTE) e "aceitou"
-# (chave declarada e VAZIA) — as duas viram texto igual em qualquer grep do
-# fonte, e só aparecem no comportamento.
+# (chave DECLARADA com o token `comunidade`) — as duas viram texto igual em
+# qualquer grep do fonte, e só aparecem no comportamento.
+#
+# A #4936 mudou o token do aceite: vazio deixou de significar "Sentry do
+# projeto" e passou a significar DESLIGADO (lib/sentry/dsn.ts), então o que o
+# install.sh grava no "sim" é `SENTRY_DSN=comunidade`. A chave vazia que ficou
+# de quem instalou antes continua sendo PRESERVADA na reexecução (é escolha
+# registrada, não lacuna) e quem a converte é o update.sh — por isso o cenário
+# dela está aqui, esperando o vazio e não o token.
 #
 # O caso (a) COPIA do template as linhas do Sentry em vez de reescrevê-las: é
 # assim que reativar a chave lá reprova aqui. Sem isso, o cenário mediria o
@@ -2810,7 +3044,14 @@ STUB
   }
   telemetria_ok "template copiado (sem escolha): o --yes grava off, não consente por ninguém" \
     "$SENTRY_DO_TEMPLATE" '"off"'
-  telemetria_ok "quem ACEITOU (chave declarada e vazia) continua aceitando na reexecução" \
+  # `comunidade` é o token do "sim" desde a #4936: vazio passou a significar
+  # DESLIGADO (lib/sentry/dsn.ts), então quem aceitou precisa de valor próprio —
+  # e o DSN do projeto não vai para o .env do cliente.
+  telemetria_ok "quem ACEITOU (SENTRY_DSN=comunidade) continua aceitando na reexecução" \
+    "SENTRY_DSN='comunidade'" '"comunidade"'
+  # E quem aceitou ANTES desta versão (chave declarada e vazia) não é convertido
+  # aqui: o install preserva o que está escrito e quem converte é o update.sh.
+  telemetria_ok "chave vazia legada é preservada pelo install (a conversão é do update.sh)" \
     "SENTRY_DSN=''" '""'
   telemetria_ok "DSN próprio sobrevive à reexecução" \
     "SENTRY_DSN='https://abc123@o0.ingest.sentry.io/42'" '"https://abc123@o0.ingest.sentry.io/42"'
@@ -4243,6 +4484,60 @@ if [ -n "$crases_no_sql" ]; then
 else
   printf '  ✓ o heredoc do bootstrap do dono está livre de crase\n'
 fi
+
+echo "troca do e-mail de login (change-email.sh, issue #5073)"
+# O caminho e o corpo do PUT são montados por duas funções PURAS de _common.sh
+# (`url_admin_user`, `corpo_troca_de_email`) justamente para serem conferidos
+# aqui, sem VPS e sem GoTrue. O que este bloco NÃO prova: que o GoTrue aceita o
+# pedido — isso foi medido com um servidor de mentira no PR da #5073, e é
+# declarado como não medido contra um GoTrue real.
+#
+# O corpo é comparado BYTE A BYTE: `email_confirm` ausente faria o GoTrue
+# mandar a confirmação para o endereço novo e a troca ficaria pendente para
+# sempre numa instalação sem SMTP — um "campo a mais" aqui é a diferença entre
+# o dono entrar e o dono não entrar.
+url_supabase_antes="${NEXT_PUBLIC_SUPABASE_URL:-}"
+NEXT_PUBLIC_SUPABASE_URL="https://abcdefghijklmnop.supabase.co"
+uid_teste="11111111-2222-3333-4444-555555555555"
+
+corpo_esperado='{"email":"dono@empresa.com.br","email_confirm":true}'
+corpo_obtido="$(corpo_troca_de_email dono@empresa.com.br 2>/dev/null)"
+if [ "$corpo_obtido" = "$corpo_esperado" ]; then
+  printf '  ✓ o corpo é exatamente %s\n' "$corpo_esperado"
+else
+  printf '  ✗ o corpo saiu %s (esperado %s)\n' "$corpo_obtido" "$corpo_esperado"; fail=1
+fi
+
+url_esperada="https://abcdefghijklmnop.supabase.co/auth/v1/admin/users/${uid_teste}"
+url_obtida="$(url_admin_user "$uid_teste")"
+if [ "$url_obtida" = "$url_esperada" ]; then
+  printf '  ✓ o caminho é /auth/v1/admin/users/<uid>\n'
+else
+  printf '  ✗ o caminho saiu %s\n' "$url_obtida"; fail=1
+fi
+
+# Barra final no .env (quem edita à mão deixa) não pode virar `//auth/v1`.
+NEXT_PUBLIC_SUPABASE_URL="https://abcdefghijklmnop.supabase.co/"
+if [ "$(url_admin_user "$uid_teste")" = "$url_esperada" ]; then
+  printf '  ✓ a barra final do NEXT_PUBLIC_SUPABASE_URL não vira barra dupla\n'
+else
+  printf '  ✗ barra final no NEXT_PUBLIC_SUPABASE_URL quebrou o caminho: %s\n' "$(url_admin_user "$uid_teste")"; fail=1
+fi
+
+# Guarda do corpo: aspa ou barra invertida no endereço quebrariam o JSON, e um
+# corpo quebrado o GoTrue recusaria com uma mensagem que não fala do endereço.
+if corpo_troca_de_email 'dono"x@empresa.com.br' >/dev/null 2>&1; then
+  printf '  ✗ aspa no endereço passou pela guarda do corpo — o JSON sairia quebrado\n'; fail=1
+else
+  printf '  ✓ aspa no endereço é recusada antes de virar corpo JSON\n'
+fi
+if corpo_troca_de_email 'dono\x@empresa.com.br' >/dev/null 2>&1; then
+  printf '  ✗ barra invertida no endereço passou pela guarda do corpo\n'; fail=1
+else
+  printf '  ✓ barra invertida no endereço é recusada antes de virar corpo JSON\n'
+fi
+
+NEXT_PUBLIC_SUPABASE_URL="$url_supabase_antes"
 
 echo
 if [ "$fail" = 0 ]; then echo "todos os validadores passaram"; else echo "FALHOU"; fi

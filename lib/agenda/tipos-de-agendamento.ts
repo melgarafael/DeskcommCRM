@@ -73,7 +73,7 @@ const CATEGORIAS = [
   "outro",
 ] as const;
 
-const LOCAIS = ["in_person", "phone", "whatsapp", "video_link", "google_meet"] as const;
+const LOCAIS = ["in_person", "phone", "whatsapp", "video_link", "google_meet", "microsoft_teams"] as const;
 
 /**
  * Os limites são os MESMOS do CHECK do banco, e isso é deliberado.
@@ -237,6 +237,55 @@ export const alterarSchema = z.object(camposDoTipo).partial().extend({
       }
       return out;
     }),
+  /**
+   * Os degraus que saem SEM o link da reunião (#5154). Lista de minutos; vazio
+   * = todos levam, o padrão de sempre. Mora só no PATCH pelo mesmo motivo dos
+   * textos: o tipo nasce com um degrau, e ele nasce levando o link.
+   *
+   * A tela grava a lista INTEIRA a cada salvamento (como `reminder_bodies`),
+   * então degrau que muda de minutos ou some não deixa entrada velha para trás.
+   * O teto é o de degraus: 1 principal + os extras.
+   */
+  reminder_sem_link_offsets_minutes: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(15, { message: "O lembrete precisa sair pelo menos 15 minutos antes do compromisso." })
+        .max(10_080, { message: "O lembrete não pode sair mais de 7 dias (10080 minutos) antes." }),
+    )
+    .max(TETO_DE_LEMBRETES_EXTRAS + 1, {
+      message: `No máximo ${TETO_DE_LEMBRETES_EXTRAS + 1} lembretes por tipo.`,
+    })
+    // Ordem e repetição são ruído de formulário, não escolha: some aqui uma vez.
+    .transform((v) => [...new Set(v)].sort((a, b) => b - a))
+    .optional(),
+  /**
+   * A MENSAGEM DO LINK DO MEET, por tipo de agendamento (#5062).
+   *
+   * Mesmo contrato de `reminder_body`: vazio vira `null`, e `null` é a frase de
+   * fábrica. Sem este caminho, a entrega do link era a única mensagem ao
+   * cliente que não dava para ajustar — quem atende "diagnóstico rápido"
+   * recebia "Sua reunião está marcada para" e contradizia o agente.
+   *
+   * `meeting_rescheduled_body` é a frase da remarcação. Repetir a de primeiro
+   * envio, com outra data, faz o cliente achar que o sistema errou.
+   *
+   * Mora só no PATCH pelo mesmo motivo de `reminder_body`: o tipo nasce com a
+   * frase de fábrica, e quem quer outra escreve depois. Variáveis:
+   * `{{data}}`, `{{hora}}`, `{{dia_da_semana}}`, `{{quando}}`, `{{link}}`,
+   * `{{fuso}}`.
+   */
+  meeting_delivery_body: z
+    .string()
+    .max(1000, { message: "A mensagem do link do Meet cabe em 1000 caracteres." })
+    .nullish()
+    .transform((v) => (v == null ? v : v.trim() === "" ? null : v.trim())),
+  meeting_rescheduled_body: z
+    .string()
+    .max(1000, { message: "A mensagem da remarcação cabe em 1000 caracteres." })
+    .nullish()
+    .transform((v) => (v == null ? v : v.trim() === "" ? null : v.trim())),
 });
 
 export const desativarSchema = z.object({ id: z.string().uuid() });

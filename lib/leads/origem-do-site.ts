@@ -39,6 +39,13 @@
  *   5. marcador ilegível é ignorado em silêncio, e a ingestão segue. A mensagem
  *      do cliente JÁ está gravada quando este código roda.
  */
+import {
+  fbcCompativelComFbclid,
+  fbcDoCliqueDaPagina,
+  fbclidInteiro,
+  normalizarCookiesDoPixel,
+  type CookiesDoPixelMeta,
+} from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -70,7 +77,14 @@ export const CHAVES_DE_UTM = [
   "fbclid",
 ] as const;
 
-/** Teto por valor. Nada legítimo chega perto disso; colagem aleatória chega. */
+/**
+ * Teto por valor. Nada legítimo chega perto disso; colagem aleatória chega.
+ *
+ * Vale para os rótulos de campanha. O `fbclid` tem regra própria
+ * (`fbclidInteiro`, até 512): ele é identificador de clique, e os da Meta
+ * passam de 200 caracteres. Cortado aqui, virava um `fbc` que não casa com
+ * clique nenhum (#5190).
+ */
 const TAMANHO_MAXIMO_DO_VALOR = 200;
 
 /**
@@ -81,16 +95,18 @@ const TAMANHO_MAXIMO_DO_VALOR = 200;
  * podia montar um link que a ingestão descartava em silêncio — um defeito que
  * não dói em teste nem em log, dói na atribuição de quem confiou no link.
  *
- * O número: o pior caso plausível são as dez chaves de campanha no teto de
- * valor (200 caracteres cada), que dão 2868 caracteres de base64url em ASCII e
- * cabem aqui dentro. O que passar do teto é RECUSADO, nunca truncado — cortar a
- * UTM no meio gravaria uma campanha que ninguém montou.
+ * O número: o pior caso plausível são as nove chaves de rótulo no teto de valor
+ * (200 caracteres cada) mais um `fbclid` no teto dele (512), que dão 3284
+ * caracteres de base64url em ASCII e cabem aqui dentro. O que passar do teto é
+ * RECUSADO, nunca truncado — cortar a UTM no meio gravaria uma campanha que
+ * ninguém montou.
  *
  * O teto NÃO subiu quando `utm_adset`, `utm_ad` e `utm_placement` entraram: as
- * três chaves novas custam 861 caracteres, e a folga de 3000 já as cobria. Subir
- * o número junto teria escondido que a folga existia.
+ * três chaves novas custam 861 caracteres, e a folga de 3000 já as cobria. Subiu
+ * de 3000 para 3400 quando o `fbclid` passou a atravessar inteiro (#5190): com
+ * 512 caracteres o pior caso foi de 2868 para 3284, e a folga antiga acabou.
  */
-export const TAMANHO_MAXIMO_DO_CODIGO = 3000;
+export const TAMANHO_MAXIMO_DO_CODIGO = 3400;
 
 export interface OrigemDaPagina {
   /** Só chaves de `CHAVES_DE_UTM`, já normalizadas, e nunca vazio. */
@@ -104,6 +120,19 @@ export interface OrigemDaPagina {
    * forma).
    */
   capturadaEm: string | null;
+  /**
+   * Quando o servidor gravou o CLIQUE que trouxe estas UTMs (`created_at` da
+   * linha em `meta_ads_click_refs`). Só existe no caminho do `[ref:]`; o
+   * `[dk1:]` não tem clique gravado, e aí o `fbclid` é visto pela primeira vez
+   * na leitura da mensagem (`capturadaEm`). É o instante que entra no `fbc`.
+   */
+  cliqueEm?: string | null;
+  /**
+   * Cookies `_fbc`/`_fbp` gravados pelo Pixel da Meta na página e capturados no
+   * clique (`meta_ads_click_refs.query_raw`, #5391). Ficam fora de `utm` para
+   * não entrarem como rótulo de campanha nem no `[dk1:]`.
+   */
+  cookiesDoPixel?: CookiesDoPixelMeta;
 }
 
 const RE_DO_CODIGO = new RegExp(
@@ -126,7 +155,12 @@ export function normalizarUtm(carga: unknown): Record<string, string> {
     const chave = bruta.trim().toLowerCase();
     if (!(CHAVES_DE_UTM as readonly string[]).includes(chave)) continue;
     if (typeof valor !== "string") continue;
-    const limpo = valor.trim().slice(0, TAMANHO_MAXIMO_DO_VALOR);
+    // O `fbclid` atravessa INTEIRO ou não atravessa: cortar um identificador
+    // de clique gravaria um clique que não existe.
+    const limpo =
+      chave === "fbclid"
+        ? (fbclidInteiro(valor) ?? "")
+        : valor.trim().slice(0, TAMANHO_MAXIMO_DO_VALOR);
     if (limpo === "") continue;
     utm[chave] = limpo;
   }
@@ -198,6 +232,23 @@ export function extrairOrigemDaPagina(texto: string | null | undefined): OrigemD
  * `inferencia` marca a origem que NÃO veio de um código no texto, e sim do
  * horário de um clique sem dono (`lib/leads/origem-por-horario.ts`). Ela vira
  * `origem_inferida_por` no metadata, para a ficha dizer que é dedução.
+ *
+ * ─── O `fbc` e o `fbp` ──────────────────────────────────────────────────────
+ *
+ * Quando o clique trouxe o cookie `_fbc` do Pixel (`cookiesDoPixel.fbc`), ele
+ * vence o `fbc` remontado pelo `fbclid` apenas quando o clique NÃO tem `fbclid`
+ * ou quando a cauda do cookie (tudo depois do terceiro ponto) é igual ao
+ * `fbclid` inteiro do clique — ou igual a `<fbclid>.<sufixo>` da biblioteca de
+ * parâmetros da Meta (2 a 8 caracteres de `[A-Za-z0-9_-]`) (#5391). Se o
+ * navegador ainda carregava um `_fbc` de um clique antigo e a pessoa chegou
+ * com um `fbclid` novo antes de o Pixel atualizar o cookie, vale o `fbc`
+ * remontado do `fbclid` atual. Sem cookie compatível, o `fbc` continua sendo
+ * montado AQUI a partir do `fbclid` e do instante em que o servidor viu o
+ * clique (`cliqueEm`, ou a leitura do código quando não há clique gravado). O
+ * `_fbp` válido do cookie é do navegador (não do clique) e é gravado como
+ * `fbp`, preservando o sufixo opcional sem alteração. Origem deduzida pelo
+ * horário NUNCA ganha `fbc` nem `fbp`: o clique ali pode ser de outra pessoa,
+ * e identidade não se manda por palpite.
  */
 export async function estamparOrigemDaPagina(
   admin: Admin,
@@ -206,6 +257,20 @@ export async function estamparOrigemDaPagina(
   origem: OrigemDaPagina,
   inferencia?: { inferidaPor: "horario"; sourceAnterior: string | null },
 ): Promise<boolean> {
+  const cookies = inferencia ? {} : normalizarCookiesDoPixel(origem.cookiesDoPixel);
+  const fbclidAtual = fbclidInteiro(origem.utm.fbclid);
+  const cookieFbcCompativel =
+    cookies.fbc && (!fbclidAtual || fbcCompativelComFbclid(cookies.fbc, fbclidAtual))
+      ? cookies.fbc
+      : null;
+  const fbc = inferencia
+    ? null
+    : (cookieFbcCompativel ??
+      fbcDoCliqueDaPagina(origem.utm.fbclid, origem.cliqueEm ?? origem.capturadaEm));
+  const fbp = inferencia ? null : (cookies.fbp ?? null);
+  const utm = Object.fromEntries(
+    Object.entries(origem.utm).filter(([chave]) => chave !== "fbc" && chave !== "fbp"),
+  );
   const { error } = await admin.rpc("fn_estampar_atribuicao_de_anuncio", {
     p_org: organizationId,
     p_contact: contactId,
@@ -223,7 +288,9 @@ export async function estamparOrigemDaPagina(
             origem_inferida_source_anterior: inferencia.sourceAnterior,
           }
         : {}),
-      ...origem.utm,
+      ...utm,
+      ...(fbc ? { fbc } : {}),
+      ...(fbp ? { fbp } : {}),
     },
   });
   return !error;

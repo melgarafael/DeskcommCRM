@@ -92,6 +92,12 @@ describe("o diálogo pede legenda só onde ela chega (#3151)", () => {
     },
   );
 
+  it("mostra a prévia de uma imagem conhecida mesmo sem tipo informado pelo navegador", () => {
+    montar([arquivo("print.png", "")]);
+
+    expect(screen.getByRole("img", { name: "print.png" })).toBeTruthy();
+  });
+
   it("CONTROLE: fila MISTA (imagem + áudio) mantém o campo e a legenda inicial", () => {
     const { onSend, enviar } = montar([IMAGEM, AUDIO], "Olha a tabela");
 
@@ -122,6 +128,27 @@ describe("o diálogo pede legenda só onde ela chega (#3151)", () => {
 
     expect(onSend).toHaveBeenCalledWith("Ouvir antes de ligar");
   });
+});
+
+it("blocks dismissal while sending and restores it when sending finishes", () => {
+  const onCancel = vi.fn();
+  const props = { files: [DOCUMENTO], onCancel, onSend: vi.fn() };
+  const { rerender } = render(<AttachmentPreviewDialog {...props} sending />);
+
+  expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  const close = screen.getByRole("button", { name: "Fechar" });
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(close);
+  expect(onCancel).not.toHaveBeenCalled();
+  expect(close).toBeDisabled();
+
+  rerender(<AttachmentPreviewDialog {...props} sending={false} />);
+
+  expect(close).toBeEnabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  fireEvent.click(close);
+  expect(onCancel).toHaveBeenCalledTimes(2);
 });
 
 describe("a régua pura do envio (#3151)", () => {

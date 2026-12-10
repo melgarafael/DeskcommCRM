@@ -102,6 +102,8 @@ export const O_QUE_FICA = {
   cobrancas_avulsas:
     "as cobranças avulsas dele: a descrição (que a anonimização redige), o valor, a moeda, o vencimento, o estado e o negócio/conversa a que estão presas",
   activities: "o que foi registrado sobre ele e quando",
+  channel_comments:
+    "os comentários que ele escreveu nos posts do canal: o texto, o handle e quando comentou — o que a anonimização da 9679 apaga (seção só do data.json, como `activities`)",
   checkpoints: "o resumo que a máquina fez da conversa com ele (LGPD art. 20)",
   mcp_pedidos_de_acesso: "os links de autorização gerados para ele acessar sistemas externos, e quando foram usados",
   mcp_acessos: "os sistemas externos que ele autorizou o agente a acessar, com os escopos e as datas (nunca o token)",
@@ -112,6 +114,7 @@ export const O_QUE_FICA = {
   proposals: "as propostas comerciais enviadas a ele",
   tasks: "o que se combinou fazer para ele",
   scheduled_messages: "as mensagens agendadas para ele: o texto, o horário e se saíram",
+  vendas_registradas: "as vendas registradas nos negócios dele: valor, dia, etiquetas e a observação",
   webhook_captures:
     "o que ele enviou num formulário, com o IP e o navegador de onde enviou: dado dele, origem do contato (art. 19, II)",
   audit_log_extract: "o registro de quem acessou e mudou os dados dele (o PDF já entrega)",
@@ -121,6 +124,8 @@ export const O_QUE_FICA = {
     "o dado público do negócio dele que originou a abordagem (origem dos dados, art. 19, II)",
   meta_ctwa_click_dispatches:
     "os cliques dele em anúncios que abriram uma conversa, quando foram recebidos e o resultado do envio à plataforma",
+  meta_ads_click_refs:
+    "os cliques dele em links de anúncios que a própria mensagem dele confirmou (o palpite por horário não vai: pode ser de outra pessoa): quando, a campanha de origem e o que o navegador dele deixou no clique — o IP, o navegador e os cookies `fbc` e `fbp` (a anonimização e o prazo de 90 dias os apagam)",
   cases:
     "que o atendimento dele parou e foi para a equipe: quando, por qual caminho e como terminou (o texto que a IA digitou ao abrir sai: `CAMPOS_DA_EQUIPE`)",
   case_events:
@@ -208,6 +213,7 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
  */
 export const NOTAS_SOBRE_O_TITULAR: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   sales: { notes: "anotação que o atendente escreveu na comanda" },
+  vendas_registradas: { observacao: "anotação que a equipe escreveu na venda registrada" },
   "b2b.pessoa": { notes: "anotação da equipe sobre a pessoa na base de empresas" },
   "b2b.vinculos": { notes: "anotação da equipe sobre o vínculo com a empresa" },
   contact_field_proposals: { motivo_recusa: "por que a equipe recusou a proposta de gravar um dado dele" },

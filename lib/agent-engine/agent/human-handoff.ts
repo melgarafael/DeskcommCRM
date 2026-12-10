@@ -49,11 +49,15 @@ import {
   type OrigemDaPassagem,
 } from '@/lib/escalacao/passagem';
 import { traduzir } from '@/lib/i18n/dicionario';
+import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
 import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 import { CONVERSATION_TERMINAL_STATUSES } from '@/lib/schemas';
 import { ehOptOutProvavel } from '@/lib/opt-out/deteccao';
+import { semACitacao } from './citacao-da-bolha';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
+import { entregarAoDonoDoHandoff } from '@/lib/escalacao/destino-do-handoff';
+import { portaDaEntregaPg } from '@/lib/escalacao/destino-do-handoff-pg';
 
 import type { DesfechoDoAviso } from './aviso-de-escalacao';
 
@@ -79,12 +83,30 @@ function normalize(text: string): string {
 /**
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
- * sobre o texto normalizado (sem acento).
+ * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
+ * sem pedir, não casa: o turno segue para o modelo (issue 5631).
  */
 const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   /\b(?:falar|conversar)\s+com\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|consultor|vendedor|representante|responsavel)\b/,
   /\bme\s+(?:passa|passe|transfere|transfira|encaminha|encaminhe|manda|mande)\s+(?:pra|para|pro)\s+(?:um[a]?\s+)?(?:atendente|humano|pessoa|gente|setor|comercial)\b/,
-  /\batendimento\s+humano\b/,
+  // "atendimento humano" só é PEDIDO com intenção junto (issue 5631): a expressão
+  // solta casava a fala DESCRITIVA do lead ("estamos com o atendimento humano nos
+  // horários tranquilos") e passava a conversa antes do modelo. Sem intenção, o
+  // turno segue para o modelo, que tem a tool `request_human_handoff` e decide.
+  //   - verbo de vontade/necessidade: "quero / preciso do / prefiro … atendimento humano";
+  /(?<!\bnao\s)\b(?:quero|queria|gostaria\s+de|prefiro|preferia|preciso\s+d[eo]|precisava\s+d[eo]|solicito|peco)\s+(?:um\s+|o\s+)?atendimento\s+humano\b/,
+  //   - encaminhamento: "me passa pro / me transfere para o atendimento humano";
+  /\bme\s+(?:passa|passe|passar|transfere|transfira|transferir|encaminha|encaminhe|encaminhar|manda|mande|mandar|coloca|coloque|colocar)\s+(?:pra|para|pro|ao|no)\s+(?:o\s+)?atendimento\s+humano\b/,
+  //   - contato: "falar com o atendimento humano";
+  /\b(?:falar|conversar)\s+com\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - chamado no INÍCIO da frase: "chama o atendimento humano", "cadê o atendimento humano?".
+  //     A âncora impede "a gente chama o atendimento humano de suporte" (descrição);
+  /(?:^|[.!?,]\s*)\W*(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  //   - a mensagem INTEIRA é o pedido: "Atendimento humano", "por favor atendimento humano", "atendimento humano urgente";
+  /^\W*(?:(?:oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|por\s+favor)\W+)?atendimento\s+humano(?:\W+(?:por\s+favor|pf|pfv|pfvr|agora|urgente|ja))*\W*$/,
+  //   - a mensagem ABRE com a pergunta: "tem atendimento humano?", "vcs tem atendimento humano? preciso…".
+  //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
+  /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
 ];
 
@@ -214,6 +236,20 @@ export function ehMenuDeOpcoesNumeradas(mensagem: string): boolean {
 }
 
 /**
+ * Menu que PEDE a escolha: instrução explícita ("digite o número") E duas opções
+ * numeradas. É o sinal de menu que o follow-up usa (doc 422): as duas metades
+ * sozinhas são frase de cliente — "1. preço / 2. prazo" numera dúvidas, e "me
+ * manda o menu de opções" cita a instrução sem montar opção nenhuma.
+ */
+export function ehMenuQuePedeEscolha(mensagem: string): boolean {
+  if (mensagem.trim() === '') return false;
+  const normalizada = normalize(mensagem);
+  if (!INSTRUCOES_DE_MENU.some((re) => re.test(normalizada))) return false;
+  const opcoes = normalizada.match(OPCAO_NUMERADA);
+  return opcoes !== null && new Set(opcoes.map((o) => o.replace(/\D/gu, ''))).size >= 2;
+}
+
+/**
  * O pedido casado é UMA OPÇÃO do menu? (marca 1, a que a guarda usa)
  *
  * Ser menu não basta: uma pessoa que numera as próprias dúvidas ("1. o preço /
@@ -269,7 +305,7 @@ export function chegouNaJanelaDaSaudacaoAutomatica(
   let avaliada: MensagemDoHistorico | null = null;
   for (let i = historico.length - 1; i >= 0; i -= 1) {
     const m = historico[i];
-    if (m !== undefined && m.direction === 'inbound' && m.body.trim() === corpo) {
+    if (m !== undefined && m.direction === 'inbound' && semACitacao(m.body).trim() === corpo) {
       avaliada = m;
       break;
     }
@@ -406,6 +442,123 @@ export async function isLeadInHandoff(
     escopo === '' ? [tenantId, leadId] : [tenantId, leadId, conversationId],
   );
   return rows[0]?.handoff === true;
+}
+
+/**
+ * A IA ainda pode ENTREGAR esta mensagem, agora?
+ *
+ * A pergunta é a do instante do envio, não a do começo do turno. O turno decide
+ * falar pelo gate completo (`isLeadInHandoff` + elegibilidade, que inclui o veto
+ * do dono humano), mas entre essa decisão e a entrega há o modelo, as tools e o
+ * ritmo de digitação — segundos a minutos. Uma pessoa que assume nesse meio-tempo
+ * não pode receber uma bolha da IA por cima da sua primeira frase.
+ *
+ * Por isso a reconferência lê as DUAS travas da conversa:
+ *   1. `isLeadInHandoff` — contato travado, sempre-humano, silêncio em vigor;
+ *   2. o dono humano (`assignee_kind = 'user'`), que é veto absoluto do gate
+ *      (`donoHumanoVetaIA`, `lib/ai/elegibilidade/ia-com-dono.ts`) e que o item 1
+ *      NÃO enxerga: o rodízio atribui sem gravar silêncio, e "Assumir" pode
+ *      chegar por um caminho que ainda não gravou o `'infinity'`.
+ * O modo "IA com o dono" (#3967) continua liberando o item 2 pela MESMA função do
+ * gate (`donoHumanoVetaIA` + `lerModoIaComDono`), lida sobre a linha da conversa:
+ * uma segunda escrita da regra, em SQL, divergiria dela na primeira mudança.
+ *
+ * `organization_id` entra nas duas leituras: o pool é de serviço e não passa
+ * pela RLS. Falha de leitura propaga — o envio não acontece com o estado
+ * desconhecido (a fila re-tenta o job pela MESMA chave de idempotência).
+ */
+export async function iaVetadaNoEnvio(
+  db: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  conversationId: string,
+  opcoes: { jobDoTurno?: string } = {},
+): Promise<boolean> {
+  if (!(await travasDaConversaVetam(db, tenantId, leadId, conversationId))) return false;
+  // #5259: o turno que TRANSFERIU não está diante de "uma pessoa assumiu" — as
+  // duas travas acima foram gravadas por ele mesmo (`fn_conversation_assign`
+  // grava dono humano E silêncio sem prazo na mesma transação).
+  if (opcoes.jobDoTurno === undefined) return true;
+  return !(await soOProprioTurnoAtribuiu(db, tenantId, leadId, conversationId, opcoes.jobDoTurno));
+}
+
+async function travasDaConversaVetam(
+  db: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  conversationId: string,
+): Promise<boolean> {
+  if (await isLeadInHandoff(db, tenantId, leadId, { conversationId })) return true;
+  const { rows } = await db.query<{ assignee_kind: string | null; metadata: unknown }>(
+    `select v.assignee_kind, v.metadata
+       from conversations v
+      where v.organization_id = $1 and v.id = $2`,
+    [tenantId, conversationId],
+  );
+  const conversa = rows[0];
+  if (!conversa) return false;
+  return donoHumanoVetaIA({
+    assigneeKind: conversa.assignee_kind,
+    iaComDono: lerModoIaComDono(conversa.metadata),
+  });
+}
+
+/**
+ * O veto em vigor é SÓ o que a atribuição deste turno gravou? (#5259)
+ *
+ * O agente transfere com `crm_assign_conversation` e avisa o cliente em seguida.
+ * `fn_conversation_assign` grava o dono humano e `bot_silenced_until = 'infinity'`
+ * juntos, e o evento de atribuição leva `source_job_id` — campo que só o runtime
+ * escreve (#3926, migration 9103). Sem esta leitura, o aviso de transferência
+ * era recusado como `pessoa_assumiu_a_conversa` e o cliente ficava sem resposta.
+ *
+ * Libera somente quando TUDO vale:
+ *   - a ÚLTIMA atribuição da conversa veio deste job, e o dono atual é o que ela
+ *     gravou (outro ator, ou o dono trocado depois, gera evento mais novo → veta);
+ *   - nenhuma fala humana (Inbox ou aparelho) na conversa desde que o job nasceu;
+ *   - nenhuma trava do CONTATO (`force_human`, sempre-humano, contato interno) —
+ *     essas não são gravadas pela atribuição.
+ * Vale só para o resto DESTE turno: o próximo turno passa pelo gate do começo,
+ * que vê o dono humano e não fala.
+ */
+async function soOProprioTurnoAtribuiu(
+  db: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  conversationId: string,
+  jobDoTurno: string,
+): Promise<boolean> {
+  const { rows } = await db.query<{ do_proprio_turno: boolean }>(
+    `select (
+       not c.force_human
+       and not c.ai_opt_out
+       and not ${sqlContatoInterno('c')}
+       and v.assignee_kind = 'user'
+       and e.source_job_id = $4
+       and e.to_user_id = v.assigned_to_user_id
+       and not exists (
+         select 1 from messages m
+          where m.organization_id = $1 and m.conversation_id = v.id
+            and m.direction = 'outbound'
+            and m.sent_via in ('user', 'crm', 'external_device')
+            and m.type not in ('reaction', 'system')
+            and m.created_at >= j.created_at
+       )
+     ) as do_proprio_turno
+       from conversations v
+       join contacts c on c.organization_id = v.organization_id and c.id = v.contact_id
+       join job_queue j on j.organization_id = v.organization_id and j.id = $4
+       cross join lateral (
+         select e.source_job_id, e.to_user_id
+           from conversation_assignment_events e
+          where e.organization_id = $1 and e.conversation_id = v.id
+          order by e.created_at desc
+          limit 1
+       ) e
+      where v.organization_id = $1 and c.id = $2 and v.id = $3`,
+    [tenantId, leadId, conversationId, jobDoTurno],
+  );
+  return rows[0]?.do_proprio_turno === true;
 }
 
 export interface HandoffIds {
@@ -710,6 +863,83 @@ export async function performHumanHandoff(
     });
   }
 
+  // (f) A ENTREGA AO DONO — item 3 da #3804.
+  //
+  // A conversa que a IA passa para uma pessoa vai para QUEM É O DONO dela: o
+  // responsável do negócio e/ou o dono da carteira do contato, conforme a
+  // configuração da organização (`settings.atendimento.destino_do_handoff`, a
+  // MESMA forma do modo `destino` da ação de atribuir). A decisão inteira mora
+  // em `entregarAoDonoDoHandoff`; aqui só se entrega a porta do pool e o
+  // desfecho vira linha de log.
+  //
+  // Sem a chave, `entregarAoDonoDoHandoff` devolve `sem_configuracao` ANTES de
+  // qualquer leitura de negócio/contato e sem escrita nenhuma: o handoff de
+  // quem não configurou é byte a byte o de hoje. E passagem feita por uma
+  // PESSOA (o "Assumir eu" dos casos) devolve `origem_humana`: quem está na
+  // conversa não perde o dono por causa de uma configuração.
+  //
+  // Falhar AQUI não pode derrubar a passagem — `force_human` já está gravado, a
+  // conversa já saiu do automático e a Central já tem o aviso. O erro vira log,
+  // e a conversa fica na fila humana como ficava antes desta entrega.
+  try {
+    await guardServiceEffect();
+    const desfecho = await entregarAoDonoDoHandoff(portaDaEntregaPg(db), {
+      organizationId: ids.tenantId,
+      conversationId: ids.conversationId,
+      origem: opts.passagem?.origem ?? null,
+    });
+    if (desfecho.entregue) {
+      opts.log.info('handoff entregue ao dono configurado pela organização', {
+        destino: desfecho.motivo,
+        para_user_id: desfecho.user_id,
+        descartes: desfecho.descartes.length,
+      });
+    } else if (desfecho.motivo !== 'sem_configuracao' && desfecho.motivo !== 'origem_humana') {
+      // `sem_configuracao`/`origem_humana` são o caminho de sempre, não notícia.
+      // O resto é a entrega tentada e não concluída, e quem opera precisa saber.
+      opts.log.warn('handoff não entregue ao dono configurado', {
+        motivo: desfecho.motivo,
+        ...(desfecho.erro !== undefined ? { erro: desfecho.erro.slice(0, 200) } : {}),
+        descartes: desfecho.descartes.length,
+      });
+    }
+  } catch (err) {
+    opts.log.warn('handoff: entrega ao dono não concluída', {
+      error: err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido',
+    });
+  }
+
+  // (g) A DISTRIBUIÇÃO — #5684.
+  //
+  // A passagem que NÃO nasce de mensagem do cliente não acordava a distribuição:
+  // até aqui o pedido só existia no número que ligou `ai_wait_minutes` (#3966) e
+  // nos casos em que a organização configurou `destino_do_handoff` (passo f).
+  // Numa instalação em rodízio ou menor carga, a passagem técnica ou de
+  // segurança deixava a conversa parada — e, depois do teto do #5683, ela não
+  // voltava mais sozinha.
+  //
+  // A porta é a de sempre: `fn_request_channel_routing`, por dentro de
+  // `fn_pedir_roteamento_da_conversa`, que aplica a MESMA régua do worker
+  // (número que distribui sozinho) e pula conversa com dono — por isso este
+  // passo vem DEPOIS da entrega ao dono: quem acabou de ser atribuído não pede.
+  //
+  // Falhar aqui não derruba a passagem, pela mesma razão do passo (f):
+  // `force_human` já está gravado e a Central já tem o aviso. O erro vira log.
+  try {
+    await guardServiceEffect();
+    const distribuiu = await db.query<{ pediu: boolean }>(
+      'select public.fn_pedir_roteamento_da_conversa($1, $2) as pediu',
+      [ids.tenantId, ids.conversationId],
+    );
+    if (distribuiu.rows[0]?.pediu === true) {
+      opts.log.info('handoff: conversa devolvida à distribuição do número');
+    }
+  } catch (err) {
+    opts.log.warn('handoff: pedido de distribuição não nasceu', {
+      error: err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido',
+    });
+  }
+
   // PII fora do log — e agora de verdade. A linha anterior logava `opts.reason`,
   // que no caminho do caso escalado É O TEXTO QUE O ATENDENTE ESCREVEU sobre o
   // cliente: o comentário "PII fora do log" já era falso quando foi escrito. O
@@ -796,11 +1026,15 @@ async function corpoDaCentral(
   const idioma = opts.passagem?.idioma ?? (await idiomaDaOrganizacao(db, tenantId, opts.log));
   const t = (texto: string): string => traduzir(texto, idioma);
   const aviso = opts.avisoAoLead === undefined ? null : desfechoDaPassagem(opts.avisoAoLead);
+  // O código técnico fica fora da LINHA (a coluna é traduzida pela tela), mas a
+  // Central o lê no instante: o corte de 24 h do #5793 não tem valor novo no
+  // vocabulário fechado e precisa de uma frase de gente mesmo assim.
+  const porque = opts.avisoAoLead?.avisado === false ? opts.avisoAoLead.porque : null;
   if (opts.passagem === undefined) {
-    const linha = linhaDoAvisoAoCliente(aviso, t);
+    const linha = linhaDoAvisoAoCliente(aviso, t, porque);
     return [`${t('Motivo')}: ${opts.reason}.`, ...(linha === null ? [] : [linha])].join(' · ');
   }
-  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso }, t);
+  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso, porque }, t);
 }
 
 /**

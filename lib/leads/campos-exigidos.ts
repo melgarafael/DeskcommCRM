@@ -51,6 +51,15 @@ import { camposVisiveis } from "@/lib/schemas/mostrar-quando";
 import type { CustomFieldDef } from "@/lib/schemas/settings";
 
 /**
+ * O TETO DA LISTA NA RECUSA (#5181, item 3).
+ *
+ * A issue pede "até uns 10, para não ficar enorme"; o funil aceita cadastrar
+ * até 50. Acima de 10 a frase fecha com `…` — os aceitos continuam todos
+ * válidos, o que muda é só quanto cabe na mensagem.
+ */
+const MAX_MOTIVOS_NA_RECUSA = 10;
+
+/**
  * `crm_pipelines.settings` do funil do lead — a carga que TODOS os caminhos
  * fazem antes de validar.
  *
@@ -364,11 +373,29 @@ export function recusaDeMotivoDoGanho(input: {
   );
   if (aceitos.has(motivo)) return null;
 
+  const idioma = input.idioma ?? IDIOMA_PADRAO;
+
+  // Só entra na frase o motivo que a ENTRADA consegue casar: a comparação é
+  // por igualdade depois do `trim`, então " Renovação " nunca seria aceito.
+  // Uma lista que só tem itens assim não pode virar "Use um destes:" vazio.
+  const lista = [...aceitos].filter((m) => m.length > 0 && m === m.trim());
+  if (lista.length === 0) {
+    return {
+      codigo: "won_reason_invalid",
+      mensagem: traduzir(
+        "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.",
+        idioma,
+      ),
+    };
+  }
+
+  const visiveis = lista.slice(0, MAX_MOTIVOS_NA_RECUSA).join(", ");
+  const fim = lista.length > MAX_MOTIVOS_NA_RECUSA ? "…" : ".";
   return {
     codigo: "won_reason_invalid",
     mensagem: traduzir(
-      "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.",
-      input.idioma ?? IDIOMA_PADRAO,
-    ),
+      "Este motivo de ganho não está na lista do funil. Use um destes: {motivos}",
+      idioma,
+    ).replace("{motivos}", () => `${visiveis}${fim}`),
   };
 }

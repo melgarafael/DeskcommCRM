@@ -30,10 +30,15 @@ const estado = vi.hoisted(() => ({
   portaoOcioso: true,
   /** A chave `catalogo_por_feed` da instalação. */
   moduloLigado: true,
+  /** As empresas com linha `desligado` em `organization_modules` (#4871). */
+  empresasDesligadas: [] as string[],
+  /** A leitura da camada por empresa falhou: falha fechada, ninguém processado. */
+  leituraDaEmpresaFalhou: false,
 }));
 
 function cadeia(tabela: string) {
   const passo: Record<string, unknown> = {};
+  let depois: string | undefined;
   const registrar = (tipo: string) => (valor?: unknown) => {
     if (tipo === "insert" || tipo === "update" || tipo === "delete" || tipo === "upsert") {
       estado.escritas.push({ tabela, tipo, valor });
@@ -45,6 +50,10 @@ function cadeia(tabela: string) {
     passo[verbo] = registrar(verbo);
   }
   passo.eq = () => passo;
+  passo.gt = (_coluna: string, valor: string) => {
+    depois = valor;
+    return passo;
+  };
   passo.single = async () => ({ data: null, error: null });
   passo.maybeSingle = async () => ({ data: null, error: null });
   passo.then = (resolve: (v: unknown) => unknown) => {
@@ -52,7 +61,11 @@ function cadeia(tabela: string) {
     // A régua da organização operante lê `organizations` numa rodada com fonte:
     // nenhuma org parada neste duplo, e a lista vazia é o que ela devolve.
     if (tabela === "organizations") return Promise.resolve({ data: [], error: null }).then(resolve);
-    return Promise.resolve({ data: estado.produtos, error: null }).then(resolve);
+    const produtos = estado.produtos as { id: string }[];
+    const pagina = produtos.filter((p) => !depois || p.id > depois)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .slice(0, 1000);
+    return Promise.resolve({ data: pagina, error: null }).then(resolve);
   };
   return passo;
 }
@@ -65,7 +78,15 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
 vi.mock("@/lib/catalogo/feed-remoto", () => ({ buscarFeedDaUrl: vi.fn() }));
 vi.mock("@/lib/instalacao/modulos", () => ({
-  moduloLigado: vi.fn(async (_db: unknown, modulo: string) => modulo === "catalogo_por_feed" && estado.moduloLigado),
+  // O TERCEIRO argumento é o que este arquivo passou a cobrar (#4871): sem ele,
+  // a decisão é da instalação e a empresa que desligou continua sendo atendida.
+  moduloLigado: vi.fn(
+    async (_db: unknown, modulo: string, organizacaoId?: string | null) =>
+      modulo === "catalogo_por_feed" &&
+      estado.moduloLigado &&
+      !(organizacaoId && estado.leituraDaEmpresaFalhou) &&
+      !(organizacaoId && estado.empresasDesligadas.includes(organizacaoId)),
+  ),
 }));
 
 /**
@@ -97,6 +118,8 @@ beforeEach(() => {
   estado.produtos = [];
   estado.portaoOcioso = true;
   estado.moduloLigado = true;
+  estado.empresasDesligadas = [];
+  estado.leituraDaEmpresaFalhou = false;
   PisoOcioso.esquecerRetrato();
 });
 
@@ -133,6 +156,47 @@ describe("GET /api/v1/cron/catalog-feed-sync — o portão", () => {
 });
 
 describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
+  it("updates an existing feed product beyond the PostgREST row cap", async () => {
+    estado.portaoOcioso = false;
+    estado.fontes = [{
+      id: "fonte",
+      organization_id: ORG_ID,
+      url: "https://revenda.example/feed.json",
+      formato: "json",
+      mapeamento: {},
+    }];
+    const produtos = Array.from({ length: 1001 }, (_, i) => ({
+      id: `p-${String(i).padStart(4, "0")}`,
+      id_externo: `SKU-${i}`,
+      nome: "Carregador",
+      descricao: null,
+      preco_cents: 1000,
+      fotos: null,
+      quantidade: 1,
+      ativo: true,
+    }));
+    estado.produtos = produtos;
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: JSON.stringify(produtos.map((p, i) => ({
+        id: p.id_externo,
+        nome: p.nome,
+        preco: i === 1000 ? 12 : 10,
+      }))),
+    });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const res = await GET(pedido());
+
+    expect(res.status).toBe(200);
+    expect(await dadosDe(res)).toMatchObject({
+      fontes: [{ criados: 0, atualizados: 1, desativados: 0, inalterados: 1000 }],
+    });
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([
+      { tabela: "catalog_products", tipo: "update", valor: { preco_cents: 1200 } },
+    ]);
+  });
+
   it("sincroniza a fonte ativa: cria, atualiza e desativa sem apagar", async () => {
     estado.portaoOcioso = false;
     estado.fontes = [
@@ -180,6 +244,65 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
     expect(dados.fontes[0]).toMatchObject({ criados: 1, atualizados: 1, desativados: 1 });
     expect(estado.escritas.filter((e) => e.tipo === "delete")).toEqual([]);
     expect(estado.escritas.some((e) => e.tipo === "update" && (e.valor as { ativo?: boolean }).ativo === false)).toBe(true);
+  });
+
+  it("fonte XML (Google Merchant) é lida como XML na rodada automática, não como JSON", async () => {
+    estado.portaoOcioso = false;
+    estado.fontes = [
+      { organization_id: ORG_ID, url: "https://revenda.example/feed.xml", formato: "xml", mapeamento: {} },
+    ];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: `<?xml version="1.0"?><rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Fone</g:title><g:price>149.90 BRL</g:price></item>
+        <item><g:id>SKU-2</g:id><g:title>Carregador</g:title><g:price>89,90</g:price></item>
+      </channel></rss>`,
+    });
+
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    const dados = (await dadosDe(await GET(pedido()))) as { fontes: Record<string, unknown>[] };
+
+    expect(dados.fontes[0]).toMatchObject({ criados: 2, erros: 0 });
+    expect(dados.fontes[0]).not.toHaveProperty("falhou");
+  });
+
+  it("keeps existing products active when the XML feed ends midway through the catalog", async () => {
+    estado.portaoOcioso = false;
+    estado.fontes = [{
+      id: "fonte",
+      organization_id: ORG_ID,
+      url: "https://revenda.example/feed.xml",
+      formato: "xml",
+      mapeamento: {},
+      falhas_seguidas: 0,
+    }];
+    estado.produtos = [1, 2].map((i) => ({
+      id: `p-${i}`,
+      id_externo: `SKU-${i}`,
+      nome: `Product ${i}`,
+      descricao: null,
+      preco_cents: 1000,
+      fotos: null,
+      quantidade: null,
+      ativo: true,
+    }));
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: `<rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Product 1</g:title><g:price>10.00 BRL</g:price></item>
+        <item><g:id>SKU-2`,
+    });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([]);
+    expect(dados).toMatchObject({ fontes: [{ desativados: 0, falhou: expect.any(String) }] });
+    expect(estado.escritas).toContainEqual({
+      tabela: "catalog_feed_sources",
+      tipo: "update",
+      valor: expect.objectContaining({ falhas_seguidas: 1, ultimo_erro: expect.any(String) }),
+    });
   });
 
   it("fonte com defeito não desfaz as outras", async () => {
@@ -356,3 +479,93 @@ describe("catalog-feed-sync — o teto proporcional é FALHA da rodada", () => {
     expect(estado.escritas.some((e) => e.tabela === "agent_inbox_items" && e.tipo === "insert")).toBe(true);
   });
 });
+
+/**
+ * A EMPRESA na ponta (#4871) — a rodada INTEIRA, com as duas empresas juntas.
+ *
+ * O defeito medido na main: `sincronizarFontes` perguntava a chave UMA vez, sem
+ * `organizationId`, então a linha `desligado` de `organization_modules` era
+ * ignorada — o feed da empresa que desligou continuava sendo buscado e o preço
+ * dela reescrito, a cada 2 h. Aqui as duas empresas estão na MESMA batida de
+ * propósito: pular a desligada não pode custar a rodada da ligada.
+ */
+describe("catalog-feed-sync — a empresa que desligou o módulo (#4871)", () => {
+  const LIGADA = "44444444-4444-4444-8444-444444444444";
+  const DESLIGADA = "55555555-5555-4555-8555-555555555555";
+  const fonteDe = (id: string, organization_id: string, url: string) => ({
+    id,
+    organization_id,
+    url,
+    formato: "json" as const,
+    mapeamento: {},
+    falhas_seguidas: 0,
+  });
+
+  beforeEach(() => {
+    estado.portaoOcioso = false;
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: JSON.stringify([{ id: "SKU-1", nome: "Fone", preco: 10 }]),
+    });
+  });
+
+  it("instalação ligada + empresa desligada: a desligada NÃO tem o feed buscado, e a ligada roda na MESMA execução", async () => {
+    estado.fontes = [
+      fonteDe("f-desligada", DESLIGADA, "https://desligada.example/feed.json"),
+      fonteDe("f-ligada", LIGADA, "https://ligada.example/feed.json"),
+    ];
+    estado.empresasDesligadas = [DESLIGADA];
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const resultado = (await sincronizarFontes(clienteFalso as never))!;
+
+    // A desligada: nada sai para a internet, nada é escrito, e o motivo é a chave.
+    expect(vi.mocked(buscarFeedDaUrl)).not.toHaveBeenCalledWith("https://desligada.example/feed.json");
+    expect(vi.mocked(buscarFeedDaUrl)).toHaveBeenCalledWith("https://ligada.example/feed.json");
+    expect(resultado[0]).toMatchObject({ organization_id: DESLIGADA, falhou: "modulo_desligado_na_empresa" });
+    expect(estado.escritas.some((e) => (e.valor as { organization_id?: string }).organization_id === DESLIGADA)).toBe(false);
+    // A ligada, na MESMA rodada: o produto nasce com o tenant explícito.
+    expect(resultado[1]).toMatchObject({ organization_id: LIGADA, criados: 1 });
+    const criado = estado.escritas.find((e) => e.tabela === "catalog_products" && e.tipo === "insert");
+    expect(criado?.valor).toMatchObject({ organization_id: LIGADA, id_externo: "SKU-1" });
+  });
+
+  it("sem linha da empresa: herda a instalação e o feed dela é buscado", async () => {
+    estado.fontes = [fonteDe("f-herda", LIGADA, "https://herda.example/feed.json")];
+    estado.empresasDesligadas = [];
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const resultado = (await sincronizarFontes(clienteFalso as never))!;
+
+    expect(resultado[0]).toMatchObject({ organization_id: LIGADA, criados: 1 });
+    expect(vi.mocked(buscarFeedDaUrl)).toHaveBeenCalledWith("https://herda.example/feed.json");
+  });
+
+  it("leitura da camada por empresa falhou: NINGUÉM é processado (não assume ligado)", async () => {
+    estado.fontes = [
+      fonteDe("f-herda", LIGADA, "https://herda.example/feed.json"),
+      fonteDe("f-outra", DESLIGADA, "https://outra.example/feed.json"),
+    ];
+    estado.leituraDaEmpresaFalhou = true;
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const resultado = (await sincronizarFontes(clienteFalso as never))!;
+
+    expect(vi.mocked(buscarFeedDaUrl)).not.toHaveBeenCalled();
+    expect(estado.escritas).toEqual([]);
+    expect(resultado.map((f) => f.falhou)).toEqual(["modulo_desligado_na_empresa", "modulo_desligado_na_empresa"]);
+  });
+
+  it("instalação desligada: nem a empresa ligada roda — a instalação é teto", async () => {
+    estado.moduloLigado = false;
+    estado.fontes = [fonteDe("f-ligada", LIGADA, "https://ligada.example/feed.json")];
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const resultado = await sincronizarFontes(clienteFalso as never);
+
+    expect(resultado).toBeNull();
+    expect(vi.mocked(buscarFeedDaUrl)).not.toHaveBeenCalled();
+    expect(estado.escritas).toEqual([]);
+  });
+});
+

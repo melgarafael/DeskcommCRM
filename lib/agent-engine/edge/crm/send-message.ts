@@ -59,6 +59,17 @@ export interface SendMessageInput {
   jobId: string;
   /** Posição da mensagem no turno (1..n) — com jobId forma a identidade da intenção. */
   seq: number;
+  /**
+   * `seq` da PRIMEIRA mensagem física do ENVIO (#4370, migration 9407).
+   *
+   * Vai para `send_ledger.envio_seq` e é o que permite ao reprocesso ler só as
+   * bolhas deste envio. `seq` continua sendo a identidade da intenção
+   * (`unique (job_id, seq)`), intocada; `envioSeq` é a fronteira. `input` desce
+   * inteiro até `sendWithLedger` como `Intent`, então o campo atravessa sem
+   * tradução. Ausente = NULL (follow-up de mensagem única, envio fixo). A nota de
+   * voz do `send_message` leva o mesmo `envioSeq` das bolhas que ela substitui.
+   */
+  envioSeq?: number;
   conversationId: string;
   body: string;
   /**
@@ -128,6 +139,16 @@ export interface SendMessageInput {
    * IA sem depender de cruzar o caminho do Storage.
    */
   materialId?: string;
+  /**
+   * A mensagem desta conversa que ESTA resposta cita (#4880, ponto 2) — o id da
+   * NOSSA linha (`messages.id`), nunca o do provider.
+   *
+   * Atravessa sem tradução até `corpoDoEnvio`, que o entrega ao handler como
+   * `reply_to_message_id`: é lá que a linha citada é conferida (mesma conversa,
+   * não apagada) e o `external_id` dela vira `replyToExternalId` no envelope.
+   * Ausente = envio de hoje, byte a byte.
+   */
+  replyToMessageId?: string;
 }
 
 /**
@@ -176,6 +197,10 @@ export function corpoDoEnvio(
         : { type: 'text' as const }),
     // Foto sem legenda vai sem `body`: o schema do envio pede corpo não vazio.
     ...(input.body !== '' || !input.media ? { body: input.body } : {}),
+    // #4880 — a citação pedida pelo agente. O handler confere que a linha é
+    // DESTA conversa e não está apagada, e é ele que resolve o `external_id`.
+    // Sem o campo, o corpo do envio é o de hoje byte a byte.
+    ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
     metadata: {
       idempotency_key: idempotencyKey,
       ...(input.materialId ? { material_id: input.materialId } : {}),
@@ -305,9 +330,11 @@ export async function sendTurnMessage(
       // A linha já tinha desfecho TERMINAL antes de chegarmos aqui — não há
       // síntese a fazer nem envio a tentar; o resultado É esse desfecho.
       if (err instanceof VozLedgerTerminalError) {
-        return err.kind === 'already_sent'
-          ? { kind: 'already_sent', idempotencyKey: err.key, crmMessageId: err.crmMessageId }
-          : { kind: 'blocked', idempotencyKey: err.key };
+        if (err.kind === 'already_sent')
+          return { kind: 'already_sent', idempotencyKey: err.key, crmMessageId: err.crmMessageId };
+        if (err.kind === 'failed_permanent')
+          return { kind: 'failed', idempotencyKey: err.key, crmMessageId: err.crmMessageId, permanente: true };
+        return { kind: 'blocked', idempotencyKey: err.key };
       }
       // ⚠️ ACHADO NA REVISÃO, ANTES DA FASE 7: isto já foi `throw err` — e
       // derrubava o TURNO INTEIRO (o cliente não recebia resposta nenhuma)

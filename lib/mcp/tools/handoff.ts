@@ -120,6 +120,43 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       leadId = leadRow?.id ?? null;
     }
 
+    // INB-12: mesmos elegíveis do worker de roteamento (G5) — um algoritmo só.
+    // (9062) Com fila na conversa, o escopo é a FILA: o handoff da IA não
+    // entrega a quem não atende o setor que a pessoa escolheu. Sem fila, o
+    // escopo é o de sempre (o número).
+    // Módulo `setores` desligado ⇒ a fila não manda (mesma regra do worker).
+    // Calculados UMA vez: com `target_user_id` a conta é feita antes do
+    // orquestrador (ver `pularEntregaAoDono` abaixo) e reaproveitada no rodízio.
+    let elegiveisCalculados: Promise<Awaited<ReturnType<typeof loadEligibleAttendants>>> | null = null;
+    const elegiveis = () => (elegiveisCalculados ??= (async () => {
+      const now = new Date();
+      const sectorId = conv.sector_id && (await moduloLigado(ctx.supabase, "setores")) ? conv.sector_id : null;
+      try {
+        return await loadEligibleAttendants(ctx.supabase, ctx.organizationId, now, sectorId
+          ? { kind: "sector", sectorId, channelSessionId: conv.channel_session_id }
+          : { kind: "conversation_channel", channelSessionId: conv.channel_session_id });
+      } catch (error) {
+        if (!(error instanceof InvalidRoutingSector)) throw error;
+        // A fila sumiu no meio do caminho: a FK já deixou a conversa sem fila.
+        // Segue pelo caminho de sempre em vez de falhar o handoff.
+        return loadEligibleAttendants(ctx.supabase, ctx.organizationId, now, {
+          kind: "conversation_channel", channelSessionId: conv.channel_session_id,
+        });
+      }
+    })());
+
+    // #3804, item 3 de 04/11 — o ALVO EXPLÍCITO vence o dono configurado.
+    // O agente que passa `target_user_id` pediu uma pessoa; se ela pode receber
+    // agora, o orquestrador não entrega ao dono da carteira/negócio e o claim
+    // abaixo atribui ao alvo. Alvo inelegível não pula nada: a entrega ao dono
+    // age como se o alvo não tivesse sido pedido (e, sem ela, o rodízio G5).
+    // Leitura que falhou aqui não impede a passagem: conta como alvo não
+    // confirmado, e o erro reaparece no rodízio abaixo, como sempre apareceu.
+    const alvo = input.target_user_id;
+    const alvoElegivel = alvo
+      ? await elegiveis().then((lista) => lista.some((e) => e.userId === alvo), () => false)
+      : false;
+
     // O `reason` que o agente externo mandou é TEXTO LIVRE de fora. Ele passa a
     // virar código quando corresponde a um do nosso vocabulário, e o texto vai
     // para `content` na linha da passagem.
@@ -143,6 +180,7 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
         cliente_quer: input.cliente_quer ?? null,
       },
       leadId,
+      pularEntregaAoDono: alvoElegivel,
       metadata: {
         source: "ai_agent",
         urgency: input.urgency,
@@ -155,27 +193,35 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
     let queued = false;
     let position: number | null = null;
 
-    if (result.triggered) {
+    /**
+     * #3804, item 3 — o motor já entregou a conversa a quem a configuração da
+     * organização mandou (responsável do negócio / dono da carteira).
+     *
+     * Nesse caso esta ferramenta NÃO escolhe de novo: o `fn_channel_routing_claim`
+     * responderia `already_assigned` (a conversa já tem dono) e a ferramenta
+     * devolveria "falhou" para uma entrega que deu certo. Quem decidiu foi o
+     * orquestrador, e o desfecho dele é a resposta.
+     *
+     * `user_id` nulo com `entregue: true` é o fallback em RODÍZIO: a conversa
+     * foi para a distribuição do canal, que é a fila — e a posição continua
+     * sendo calculada abaixo, como em qualquer conversa na fila.
+     */
+    const decisaoDoMotor = result.entrega?.entregue === true ? result.entrega : null;
+    if (decisaoDoMotor?.user_id) {
+      assignedUserId = decisaoDoMotor.user_id;
+    } else if (decisaoDoMotor) {
+      queued = true;
+      position = await getQueuePosition(
+        ctx.supabase,
+        ctx.organizationId,
+        conv.awaiting_since ?? null,
+        new Date(),
+      );
+    }
+
+    if (result.triggered && decisaoDoMotor === null) {
       const now = new Date();
-      // INB-12: mesmos elegíveis do worker de roteamento (G5) — um algoritmo só.
-      // (9062) Com fila na conversa, o escopo é a FILA: o handoff da IA não
-      // entrega a quem não atende o setor que a pessoa escolheu. Sem fila, o
-      // escopo é o de sempre (o número).
-      // Módulo `setores` desligado ⇒ a fila não manda (mesma regra do worker).
-      const sectorId = conv.sector_id && (await moduloLigado(ctx.supabase, "setores")) ? conv.sector_id : null;
-      let eligibles: Awaited<ReturnType<typeof loadEligibleAttendants>>;
-      try {
-        eligibles = await loadEligibleAttendants(ctx.supabase, ctx.organizationId, now, sectorId
-          ? { kind: "sector", sectorId, channelSessionId: conv.channel_session_id }
-          : { kind: "conversation_channel", channelSessionId: conv.channel_session_id });
-      } catch (error) {
-        if (!(error instanceof InvalidRoutingSector)) throw error;
-        // A fila sumiu no meio do caminho: a FK já deixou a conversa sem fila.
-        // Segue pelo caminho de sempre em vez de falhar o handoff.
-        eligibles = await loadEligibleAttendants(ctx.supabase, ctx.organizationId, now, {
-          kind: "conversation_channel", channelSessionId: conv.channel_session_id,
-        });
-      }
+      const eligibles = await elegiveis();
       const picked =
         input.target_user_id && eligibles.some((e) => e.userId === input.target_user_id)
           ? input.target_user_id
@@ -294,7 +340,8 @@ function motivoDoAgenteExterno(texto: string | null | undefined): HandoffReason 
   return codigo === "suspected_optout" ||
     codigo === "caso_escalado" ||
     codigo === "verificacao_manual" ||
-    codigo === "restricao_comercial"
+    codigo === "restricao_comercial" ||
+    codigo === "teto_do_visitante_anonimo"
     ? "low_confidence"
     : codigo;
 }

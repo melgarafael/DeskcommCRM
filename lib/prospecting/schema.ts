@@ -11,6 +11,8 @@ import {
   TAMANHO_MAXIMO_DO_TEXTO_DA_SAIDA,
 } from "@/lib/prospecting/rodape-de-saida";
 import { normalizarTags, TAMANHO_MAXIMO_DA_TAG } from "@/lib/contacts/tag-normalizada";
+import { areaDaBuscaSchema } from "./area-da-busca";
+import { janelaDaCampanhaSchema } from "./janela-da-campanha";
 
 /**
  * Os dois números do RITMO da campanha, com os mesmos limites no início e no
@@ -39,6 +41,10 @@ export const ofertasDaCampanhaSchema = z
   .max(3)
   .default(["site"]);
 
+/** Fonte do ângulo da primeira mensagem (`config.fonte_da_abordagem`). */
+export const FONTES_DA_ABORDAGEM = ["estrategia", "agente"] as const;
+export type FonteDaAbordagem = (typeof FONTES_DA_ABORDAGEM)[number];
+
 /**
  * O que se edita numa campanha já iniciada e pausada: o texto e as ofertas.
  * Mora aqui, e não dentro do schema da rota, para o servidor e a tela usarem a
@@ -62,6 +68,9 @@ export const briefingDaCampanhaSchema = z
     // Ausente = não mexe: o interruptor da ficha digital só é gravado quando a tela o
     // manda, e uma edição de texto antiga não o reescreve por acidente.
     usar_ficha_digital: z.boolean().optional(),
+    // Ausente = não mexe, pela mesma razão: de onde vem a primeira mensagem só muda
+    // quando a tela manda.
+    fonte_da_abordagem: z.enum(FONTES_DA_ABORDAGEM).optional(),
   })
   .strict();
 export type OfertaDaCampanha = (typeof OFERTAS_DA_CAMPANHA)[number];
@@ -153,6 +162,16 @@ export const campaignConfigSchema = z
     usar_ficha_digital: z.boolean().optional(),
     daily_limit: LIMITE_DIARIO.default(10),
     interval_minutes: INTERVALO_MINUTOS.default(15),
+    /**
+     * A JANELA DA CAMPANHA (#4830, saída 1) — dias e horas em que ESTA campanha
+     * pode disparar, no fuso da organização. Opcional de propósito: ausente =
+     * o comportamento de hoje (só a janela do número decide). As duas se
+     * CRUZAM, não se substituem.
+     *
+     * Não tem `.default()`: campanha gravada antes desta chave existir
+     * continua SEM a chave, e nada muda para ela.
+     */
+    janela: janelaDaCampanhaSchema.optional(),
     legal_basis_ref: z.string().trim().min(3).max(500),
     // QUANDO a empresa entra no CRM. `on_start`: contato, negócio e conversa de TODA a fila
     // nascem ao iniciar (o comportamento de sempre). `on_send`: cada empresa nasce só na
@@ -167,6 +186,12 @@ export const campaignConfigSchema = z
     // O padrão é `first_message`: configuração gravada antes desta chave existir segue
     // igual, sem ninguém editar nada.
     exit_offer: z.enum(["first_message", "second_message"]).default("first_message"),
+    // DE ONDE VEM O ÂNGULO da primeira mensagem. `estrategia`: o bloco de estratégia e a
+    // auditoria do site entram por cima do prompt do agente (o de sempre). `agente`: o
+    // prompt do agente é a referência principal, sem ângulo de auditoria — as regras de
+    // transparência da abordagem fria e a saída continuam nos dois modos. O padrão é
+    // `estrategia`: configuração gravada antes desta chave existir segue igual.
+    fonte_da_abordagem: z.enum(FONTES_DA_ABORDAGEM).default("estrategia"),
     // TEXTO PRÓPRIO DA SAÍDA (#4370) — opcional, escrito pelo DONO da campanha e
     // nunca pelo modelo: a mesma redação sai em todos os envios e é auditável.
     // Vazio/ausente = a frase padrão de `rodape-de-saida.ts`, byte por byte.
@@ -245,6 +270,12 @@ export const campaignConfigSchema = z
     // `editBriefing`. A prévia guarda o carimbo com que nasceu e o envio só usa a
     // que tem o carimbo atual (`previaDoAgente`). Ausente = nunca editada.
     briefing_editado_em: z.string().datetime().optional(),
+    // APROVAÇÃO HUMANA DA PRÉVIA ANTES DO PRIMEIRO CONTATO — opção da campanha.
+    // `true`: iniciar, retomar e o envio só seguem com a prévia de cada empresa
+    // ainda não abordada aprovada por uma pessoa. Sem `.default()`, pelo mesmo
+    // motivo de `usar_ficha_digital`: ausente = DESLIGADA, e configuração gravada
+    // antes desta chave existir segue byte a byte igual.
+    exigir_aprovacao_da_previa: z.boolean().optional(),
   })
   .strict();
 export const searchSchema = z
@@ -259,6 +290,9 @@ export const searchSchema = z
     // NOVA (que grava as duas chaves); campanha antiga, sem a chave, não gera prévia.
     avaliar_site: z.boolean().default(true),
     gerar_previa: z.boolean().default(true),
+    // Ponto no mapa + raio (`area-da-busca.ts`). Opcional: sem ela, a busca é pelo
+    // texto de `location`, como sempre. Provedor que não aceita área recusa a busca.
+    area: areaDaBuscaSchema.optional(),
   })
   .strict();
 export const prospectingInputSchema = z.discriminatedUnion("action", [
@@ -302,6 +336,16 @@ export const prospectingInputSchema = z.discriminatedUnion("action", [
       selected: z.boolean(),
     })
     .strict(),
+  // Leva as empresas AINDA NÃO ABORDADAS de uma campanha pausada ou concluída para uma
+  // campanha nova em preparação — para trocar de número ou de agente sem perder a lista.
+  // `request_id` torna a repetição inofensiva (mesmo recibo, nenhuma campanha a mais).
+  z
+    .object({
+      action: z.literal("move_list"),
+      id: z.string().uuid(),
+      request_id: z.string().uuid(),
+    })
+    .strict(),
   // Trocar as etiquetas de contato DEPOIS de iniciada, com a campanha pausada (spec 27). Só vale
   // para os contatos criados dali em diante; quem já foi abordado não é reescrito. Mesma régua
   // de `adjust_pace`: lista vazia é um ajuste válido (tira as etiquetas), campo a mais é 422.
@@ -328,6 +372,10 @@ export const prospectingInputSchema = z.discriminatedUnion("action", [
       // Opcional: quem edita só o texto (ou um cliente antigo da API) não mexe no
       // interruptor. Quando vem, é ele que passa a valer para as próximas conversas.
       usar_ficha_digital: briefingDaCampanhaSchema.shape.usar_ficha_digital,
+      // Opcional pelo mesmo motivo: de onde vem a primeira mensagem (`estrategia` ou
+      // `agente`). Trocar a fonte não custa a lista — a fila fica e o próximo envio já sai
+      // pela fonte nova.
+      fonte_da_abordagem: briefingDaCampanhaSchema.shape.fonte_da_abordagem,
     })
     .strict(),
   // Reanálise manual da auditoria (spec 24): reescreve `data.site` na hora.
@@ -346,6 +394,15 @@ export const prospectingInputSchema = z.discriminatedUnion("action", [
       action: z.literal("prever_abordagem"),
       id: z.string().uuid(),
       candidate_id: z.string().uuid(),
+      config: campaignConfigSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("aprovar_previa"),
+      id: z.string().uuid(),
+      candidate_id: z.string().uuid(),
+      config: campaignConfigSchema.optional(),
     })
     .strict(),
   // Verificação de site sob demanda (spec 24): enriquece o próximo lote da
@@ -421,6 +478,16 @@ export const importarPlanilhaCamposSchema = z
   .strict()
   .transform((c) => ({ ...c, gerar_previa: c.avaliar_site && c.gerar_previa }));
 export type ImportarPlanilhaCampos = z.output<typeof importarPlanilhaCamposSchema>;
+/**
+ * Os campos de TEXTO do formulário multipart de "adicionar empresas" a uma
+ * campanha EXISTENTE (#4359, item 2). Estrito e mínimo: a campanha de destino é
+ * o único campo, e `organization_id` no corpo é 422 — a organização vem da
+ * sessão. Nome, nicho e origem continuam os da campanha, que não é reconfigurada.
+ */
+export const adicionarEmpresasCamposSchema = z
+  .object({ campanha_id: z.string().uuid() })
+  .strict();
+export type AdicionarEmpresasCampos = z.infer<typeof adicionarEmpresasCamposSchema>;
 /** Motivo gravado quando o operador desmarca uma empresa na preparação da campanha. */
 export const RAZAO_NAO_SELECIONADA = "Não selecionada pelo operador.";
 /**

@@ -120,9 +120,10 @@ describe("a chamada que falha vira linha no log", () => {
 
   it("não cobra tokens nem custo de uma chamada que não aconteceu", async () => {
     const { linhaDeErro } = await chamarComErro(new Error("boom"));
-    // input_tokens/output_tokens são zero literais no SQL; o custo é null —
-    // "não sei" e não "de graça", a mesma doutrina de cost_cents.
-    expect(linhaDeErro!.sql).toMatch(/0, 0, 0, 0, null/);
+    // Sem passo concluído, os tokens são zero e o custo é null — "não sei" e
+    // não "de graça", a mesma doutrina de cost_cents. Desde a #5019 os valores
+    // vão como parâmetros (14..18) depois dos campos do erro.
+    expect(linhaDeErro!.params.slice(14, 19)).toEqual([0, 0, 0, 0, null]);
   });
 });
 

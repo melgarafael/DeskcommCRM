@@ -5,6 +5,12 @@
  * stages (ordered by position) + open leads (excluding archived). All RLS-
  * filtered to the caller's org via cookie session.
  *
+ * Leitura por JANELA (#4321, passo 2): com `?limite=` (e `?cursor=` para a
+ * página seguinte) a rota lê um PEDAÇO do funil no banco, na ordem declarada
+ * `(position_in_stage, id)`, e o envelope devolve `meta.cursor`/`meta.has_more`.
+ * Sem esses parâmetros nada muda: a rota lê como sempre leu. O desenho está em
+ * `lib/kanban/paginacao-do-quadro.ts`; as réguas, em `route-janela.test.ts`.
+ *
  * Why this exists: previously useBoard hit supabase-js directly from the
  * browser. The auth cookie is httpOnly, which the browser Supabase client
  * cannot read — auth.uid() came back null and RLS dropped the pipeline row,
@@ -15,8 +21,14 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
+import { extractBearer } from "@/lib/mcp/auth";
+import { moduloSemContato, redigirContatoParaModulo } from "@/lib/modulo/redigir-contato";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import {
   roteiaProximasAcoes,
@@ -24,15 +36,34 @@ import {
   type PropostaAmbigua,
 } from "@/lib/leads/next-action";
 import type { LeadCandidate } from "@/lib/leads/active-lead";
-import { anexarDadosDoContato, type LinhaDoContatoNoQuadro } from "@/lib/kanban/dados-do-contato";
+import {
+  anexarDadosDoContato,
+  anexarNomeDoContato,
+  type LinhaDoContatoNoQuadro,
+  type NomeDoContatoNoQuadro,
+} from "@/lib/kanban/dados-do-contato";
 import {
   anexarAnexosAosNegocios,
   type LinhaDoAnexoNoQuadro,
 } from "@/lib/kanban/anexos-no-card";
 import { camposDeArquivoDoNegocio } from "@/lib/leads/campos-do-funil";
+import {
+  filtroDepoisDoCursor,
+  janelaDoQuadroSchema,
+  lerCursorDoQuadro,
+  lerJanela,
+} from "@/lib/kanban/paginacao-do-quadro";
 import { diasDeRecorte, recortaEncerradosAntigos } from "@/lib/kanban/recorte-de-encerrados";
 import { anexarTarefasAosNegocios, type LinhaDaTarefaNoQuadro } from "@/lib/kanban/tarefas-no-quadro";
 import { withOwnerUserNames } from "@/lib/kanban/nome-do-dono";
+import { empresaNoCardLigada } from "@/lib/kanban/empresa-no-card-ligada";
+import {
+  anexarEmpresaDoContato,
+  type ContatoComEmpresa,
+  type EmpresaDoQuadro,
+  type VinculoDaPessoa,
+} from "@/lib/kanban/empresa-no-card";
+import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 import { createClient } from "@/lib/supabase/server";
@@ -61,7 +92,7 @@ interface RouteCtx {
  * RLS do caller, nunca do body.
  */
 async function withOwnerAgents(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
 ): Promise<{ leads: Lead[]; error: string | null }> {
@@ -145,7 +176,7 @@ async function withOwnerAgents(
  * do handler — o que não pode é o usuário perder o board por causa do aviso.
  */
 async function avisaAmbiguas(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   ambiguas: PropostaAmbigua[],
 ): Promise<void> {
@@ -195,7 +226,7 @@ async function avisaAmbiguas(
  * lugar onde o CHECK de coerência não alcança.
  */
 async function withScores(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
 ): Promise<{ leads: Lead[]; error: string | null }> {
@@ -267,7 +298,7 @@ async function withScores(
  * custaria outra ida ao banco por quadro aberto.
  */
 async function withConversas(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
 ): Promise<{ leads: Lead[]; error: string | null }> {
@@ -280,7 +311,7 @@ async function withConversas(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("conversations")
-      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags")
+      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags, channel_session_id")
       .eq("organization_id", organizationId)
       .in("contact_id", lote)
       .order("last_message_at", { ascending: false, nullsFirst: false }),
@@ -296,6 +327,7 @@ async function withConversas(
     last_message_at: string | null;
     unread_count_for_assignee: number | null;
     tags: string[] | null;
+    channel_session_id: string | null;
   }>) {
     // Os marcadores somam TODAS as conversas; a linha do card é só a mais recente.
     for (const tag of row.tags ?? []) {
@@ -310,6 +342,9 @@ async function withConversas(
       preview: row.last_message_preview,
       last_message_at: row.last_message_at,
       unread: row.unread_count_for_assignee ?? 0,
+      // #5469: o card do funil pinta o rótulo do canal pela cor do número; o id
+      // é o que liga o card à lista de canais (mesma cor da Inbox).
+      channel_session_id: row.channel_session_id ?? null,
     });
   }
 
@@ -350,9 +385,11 @@ async function withConversas(
  * (`anexarDadosDoContato`): uma consulta por quadro, não duas.
  */
 async function withMarcadoresDoContato(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leadsDoQuadro: Lead[],
+  /** Só módulo sem `contatos`: lê também o nome, para o filtro de texto livre (a resposta continua sem ele). */
+  lerNome = false,
 ): Promise<{ leads: Lead[]; error: string | null }> {
   const contactIds = [
     ...new Set(leadsDoQuadro.map((l) => l.contact_id).filter((c): c is string => !!c)),
@@ -362,14 +399,30 @@ async function withMarcadoresDoContato(
   const { data, error } = await buscaEmLotes(contactIds, (lote) =>
     supabase
       .from("contacts")
-      .select("id, tags, phone_number, email, custom_fields, is_anonymized")
+      .select(
+        "id, tags, phone_number, email, custom_fields, is_anonymized, avatar_storage_path, name, display_name",
+      )
       .eq("organization_id", organizationId)
       .in("id", lote),
   );
   if (error) return { leads: leadsDoQuadro, error: error.message };
 
   const linhas = (data ?? []) as Array<{ id: string; tags: string[] | null } & LinhaDoContatoNoQuadro>;
-  const leads = anexarDadosDoContato(leadsDoQuadro, linhas);
+  let leads = anexarDadosDoContato(leadsDoQuadro, linhas);
+
+  // Só módulo sem `contatos`: uma leitura À PARTE do nome, que serve ao filtro de texto livre e é
+  // anulada na resposta. A consulta de cima fica igual para sessão e módulo com `contatos`.
+  if (lerNome) {
+    const nomes = await buscaEmLotes(contactIds, (lote) =>
+      supabase
+        .from("contacts")
+        .select("id, name, display_name, is_anonymized")
+        .eq("organization_id", organizationId)
+        .in("id", lote),
+    );
+    if (nomes.error) return { leads: leadsDoQuadro, error: nomes.error.message };
+    leads = anexarNomeDoContato(leads, (nomes.data ?? []) as NomeDoContatoNoQuadro[]);
+  }
 
   const porContato = new Map<string, string[]>();
   for (const row of linhas) {
@@ -388,40 +441,45 @@ async function withMarcadoresDoContato(
 }
 
 async function withNextActions(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
   defaultPipelineId: string | null,
+  abreAvisos: boolean,
 ): Promise<{ leads: Lead[]; error: string | null }> {
   const contactIds = [
     ...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c)),
   ];
   if (contactIds.length === 0) return { leads, error: null };
 
-  const [{ data: estados, error: estadosErr }, { data: candidatos, error: candErr }] =
-    await Promise.all([
-      buscaEmLotes(contactIds, (lote) =>
-        supabase
-          .from("lead_state")
-          .select("contact_id, next_action, next_action_seq, updated_at")
-          .eq("organization_id", organizationId)
-          .in("contact_id", lote)
-          .not("next_action", "is", null),
-      ),
-      buscaEmLotes(contactIds, (lote) =>
-        supabase
-          .from("crm_leads")
-          .select(
-            "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
-          )
-          .eq("organization_id", organizationId)
-          .eq("status", "open")
-          .in("contact_id", lote),
-      ),
-    ]);
+  const { data: estados, error: estadosErr } = await buscaEmLotes(contactIds, (lote) =>
+    supabase
+      .from("lead_state")
+      .select("contact_id, next_action, next_action_seq, updated_at")
+      .eq("organization_id", organizationId)
+      .in("contact_id", lote)
+      .not("next_action", "is", null),
+  );
   if (estadosErr) return { leads, error: estadosErr.message };
+  if (estados.length === 0) return { leads, error: null };
+
+  // Os candidatos SÓ de quem tem proposta (#4321): o roteador só olha os
+  // negócios do contato que está em `estados`. Pedi-los para o quadro inteiro
+  // custava uma consulta de `crm_leads` a cada 100 contatos em toda carga, para
+  // quase sempre descartar tudo.
+  const { data: candidatos, error: candErr } = await buscaEmLotes(
+    [...new Set((estados as EstadoDoContato[]).map((e) => e.contact_id))],
+    (lote) =>
+      supabase
+        .from("crm_leads")
+        .select(
+          "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
+        )
+        .eq("organization_id", organizationId)
+        .eq("status", "open")
+        .in("contact_id", lote),
+  );
   if (candErr) return { leads, error: candErr.message };
-  if (!estados || estados.length === 0) return { leads, error: null };
 
   const { porLead, ambiguas } = roteiaProximasAcoes(
     estados as EstadoDoContato[],
@@ -435,7 +493,13 @@ async function withNextActions(
   // de negócios abertos AGORA, e é aqui que esse olhar acontece. Fazer no
   // momento da escrita da proposta perderia o caso em que o segundo negócio
   // nasce depois dela.
-  await avisaAmbiguas(supabase, organizationId, ambiguas);
+  //
+  // Só na SESSÃO (`abreAvisos`). Leitura com token de integração não abre aviso:
+  // o GET do token tem escopo `config:read` e não pode gravar em
+  // `agent_inbox_items` como efeito colateral (nem sai em `api_audit_log`). A
+  // resposta continua trazendo o `next_action` calculado; o aviso aparece quando
+  // alguém abre o quadro pela sessão.
+  if (abreAvisos) await avisaAmbiguas(supabase, organizationId, ambiguas);
 
   if (porLead.size === 0) return { leads, error: null };
 
@@ -461,7 +525,7 @@ async function withNextActions(
  * justamente no dia em que não sabe.
  */
 async function withTarefas(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
 ): Promise<{ leads: Lead[]; error: string | null; truncado: boolean }> {
@@ -511,7 +575,7 @@ async function withTarefas(
  * depender desta contagem para deixar o negócio andar.
  */
 async function withAnexos(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   organizationId: string,
   leads: Lead[],
   campos: ReturnType<typeof camposDeArquivoDoNegocio>,
@@ -548,6 +612,76 @@ async function withAnexos(
 }
 
 /**
+ * Anexa o NOME DA EMPRESA do contato — só com o módulo Empresas e pessoas ligado (`crm_b2b`).
+ * Três leituras por QUADRO, em lote, nunca por card; nenhuma quando o módulo está desligado ou o quadro
+ * não tem contato. Falha aqui NÃO derruba o quadro (é exibição, como o nome do dono): o card só fica sem a
+ * empresa, e o motivo vai para o log sem dado pessoal. `organization_id` explícito em toda consulta: no
+ * caminho do token o cliente é o admin.
+ */
+async function withEmpresaDoContato(
+  supabase: SupabaseClient,
+  organizationId: string,
+  leads: Lead[],
+): Promise<{ leads: Lead[] }> {
+  const contactIds = [...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c))];
+  if (contactIds.length === 0) return { leads };
+  if (!(await empresaNoCardLigada(organizationId))) return { leads };
+
+  const contatos = await buscaEmLotes(contactIds, (lote) =>
+    supabase
+      .from("contacts")
+      .select("id, person_id, company_id, is_anonymized")
+      .eq("organization_id", organizationId)
+      .in("id", lote),
+  );
+  if (contatos.error) {
+    logger.warn("[quadro] empresa do contato não lida (contatos)", { organizationId, erro: contatos.error.message });
+    return { leads };
+  }
+  const vivos = ((contatos.data ?? []) as ContatoComEmpresa[]).filter((c) => !c.is_anonymized);
+
+  const pessoas = [...new Set(vivos.map((c) => c.person_id).filter((p): p is string => !!p))];
+  // `truncado` é ignorado de propósito: só faltaria a empresa em algum card, nunca um card.
+  const vinculos = await lerPaginadoEmLotes<VinculoDaPessoa>(pessoas, (lote, inicio, fim, contar) =>
+    supabase
+      .from("company_people")
+      .select("person_id, company_id, is_primary, created_at, id", contar ? { count: "exact" } : undefined)
+      .eq("organization_id", organizationId)
+      .in("person_id", lote)
+      .order("created_at", { ascending: true })
+      .order("id")
+      .range(inicio, fim),
+  );
+  if (vinculos.erro) {
+    logger.warn("[quadro] empresa do contato não lida (vínculos)", { organizationId, erro: vinculos.erro });
+    return { leads };
+  }
+
+  const empresaIds = [
+    ...new Set(
+      [...vivos.map((c) => c.company_id), ...vinculos.linhas.map((v) => v.company_id)].filter(
+        (e): e is string => !!e,
+      ),
+    ),
+  ];
+  const empresas = await buscaEmLotes(empresaIds, (lote) =>
+    supabase
+      .from("companies")
+      .select("id, trade_name, legal_name")
+      .eq("organization_id", organizationId)
+      .in("id", lote),
+  );
+  if (empresas.error) {
+    logger.warn("[quadro] empresa do contato não lida (empresas)", { organizationId, erro: empresas.error.message });
+    return { leads };
+  }
+
+  return {
+    leads: anexarEmpresaDoContato(leads, vivos, vinculos.linhas, (empresas.data ?? []) as EmpresaDoQuadro[]),
+  };
+}
+
+/**
  * As colunas do negócio que o quadro REALMENTE entrega (#4321).
  *
  * O `select("*")` antigo puxava a linha inteira de `crm_leads` — colunas que
@@ -572,6 +706,12 @@ const COLUNAS_DO_QUADRO = [
   "description",
   "status",
   "lost_reason",
+  // #4191: a ficha do negócio desenha a classificação comercial a partir do
+  // card que o quadro já entregou — sem estas três, a ficha pediria uma
+  // segunda consulta só para saber se o negócio está classificado.
+  "nao_comercial_em",
+  "nao_comercial_motivo",
+  "nao_comercial_por",
   "position_in_stage",
   "value_cents",
   "recurring_value_cents",
@@ -600,6 +740,30 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { id: pipelineId } = await ctx.params;
 
+  // Token de integração (receita B): `config:read` e papel admin, com o teto do
+  // token. Sem `Authorization`, o ramo de sessão abaixo segue como era.
+  if (extractBearer(req.headers.get("authorization"))) {
+    const authz = await resolveAuthDual(req, {
+      requestId,
+      resource: "pipeline_board",
+      role: "viewer",
+      scope: "config:read",
+      tokenRole: "admin",
+    });
+    if (!authz.ok) return authz.response;
+    const teto = await tetoDeEscritaDoToken(authz, "pipelines.board", requestId);
+    if (teto) return teto;
+    return responder(
+      authz.supabase,
+      authz.organizationId,
+      pipelineId,
+      req,
+      requestId,
+      authz.idioma ?? IDIOMA_PADRAO,
+      authz,
+    );
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -609,54 +773,141 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
   const authUser = await loadAuthUser();
-  const t = (texto: string) => traduzir(texto, authUser?.idioma ?? "pt-BR");
+  return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR");
+}
 
-  // O funil vem PRIMEIRO, sozinho: é desta linha — a única que a RLS do caller
-  // deixou passar — que sai a organização do quadro (#4321). Ela é a org da
-  // SESSÃO, nunca um id do corpo da requisição: um funil de outra organização
-  // nem chega a existir para quem pediu.
-  const { data: pipeline, error: pipelineErr } = await supabase
-    .from("crm_pipelines")
-    .select("*")
-    .eq("id", pipelineId)
-    .maybeSingle();
+/**
+ * O resultado da leitura dos negócios — as duas formas, num tipo só.
+ *
+ * O caminho de hoje (`lerPaginado`) lê TUDO e prova o fim; a janela
+ * (`lerJanela`) lê um pedaço e diz se há mais. `temMais`/`cursor` só existem na
+ * janela — a resposta sem `?limite=` não ganha `meta` nenhum.
+ */
+interface LeituraDoQuadro {
+  linhas: Lead[];
+  truncado: boolean;
+  erro: string | null;
+  temMais?: boolean;
+  cursor?: string | null;
+}
+
+/**
+ * O corpo do quadro, com o cliente e o filtro de organização já decididos pelo
+ * portão. `orgDoToken` é `null` na sessão: a organização sai do próprio funil,
+ * como sempre saiu. No token ela vem da linha do token e entra em cada consulta
+ * à mão, porque o cliente é o admin (service role, sem RLS).
+ */
+async function responder(
+  supabase: SupabaseClient,
+  orgDoToken: string | null,
+  pipelineId: string,
+  req: NextRequest,
+  requestId: string,
+  idioma: Idioma,
+  /** Só no caminho do token: módulo sem a área `contatos` não recebe dado de contato (Spec 33, F3). */
+  quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
+): Promise<Response> {
+  const t = (texto: string) => traduzir(texto, idioma);
+
+  // ─── A JANELA (#4321, passo 2) ──────────────────────────────────────────
+  // `?limite=` LIGA a leitura por pedaço; `?cursor=` pede a seguinte. Sem
+  // `limite` nada disto existe e a rota responde o de sempre — a tela não sabe
+  // destes parâmetros, e não precisa saber para continuar funcionando.
+  //
+  // A validação vem ANTES de qualquer consulta: limite fora da faixa ou cursor
+  // malformado não podem virar "leu o funil inteiro e devolveu a página 1",
+  // que é o desfecho silencioso de ignorar o parâmetro.
+  //
+  // ⚠️ Com janela, o `?lead=` do dossiê só é mantido pelo recorte de encerrados
+  // se o negócio cair NO PEDAÇO lido. Quem pagina não deve contar com ele — o
+  // dossiê tem porta própria (`GET /api/v1/leads/[id]`) e a tela de hoje não
+  // manda `limite`, então o comportamento dela não mudou.
+  const paramsDaJanela = janelaDoQuadroSchema.safeParse({
+    limite: req.nextUrl.searchParams.get("limite") ?? undefined,
+    cursor: req.nextUrl.searchParams.get("cursor") ?? undefined,
+  });
+  if (!paramsDaJanela.success) {
+    return fail("validation_failed", t("Query inválida."), 422, {
+      requestId,
+      details: paramsDaJanela.error.flatten().fieldErrors as Record<string, unknown>,
+    });
+  }
+  const limite = paramsDaJanela.data.limite;
+  let filtroDoCursor: string | null = null;
+  if (paramsDaJanela.data.cursor) {
+    // Cursor SEM limite não abre janela: ele seria ignorado e a resposta
+    // voltaria com o funil inteiro depois de o cliente pedir "a próxima
+    // página" — a tela mostraria a página 1 de novo, sem erro nenhum.
+    if (limite === undefined) {
+      return fail("validation_failed", t("Query inválida."), 422, {
+        requestId,
+        details: { cursor: ["cursor exige `limite`"] },
+      });
+    }
+    const cursor = lerCursorDoQuadro(paramsDaJanela.data.cursor);
+    if (!cursor) return fail("invalid_cursor", t("Cursor inválido."), 400, { requestId });
+    filtroDoCursor = filtroDepoisDoCursor(cursor);
+  }
+
+  let consultaDoFunil = supabase.from("crm_pipelines").select("*").eq("id", pipelineId);
+  if (orgDoToken) consultaDoFunil = consultaDoFunil.eq("organization_id", orgDoToken);
+  const { data: pipeline, error: pipelineErr } = await consultaDoFunil.maybeSingle();
   if (pipelineErr) return fail("internal_error", pipelineErr.message, 500, { requestId });
   if (!pipeline) return fail("resource_not_found", t("Pipeline não encontrado."), 404, { requestId });
 
-  const organizationId = (pipeline as Pipeline).organization_id;
+  // Etapas e negócios filtram pela organização do funil nos dois ramos: a RLS
+  // só vale na sessão, e o token usa o cliente admin.
+  const orgId = (pipeline as Pipeline).organization_id;
+
+  // A consulta dos negócios SEM o recorte: quem decide entre "ler tudo, provando
+  // o fim" (hoje) e "um pedaço com cursor" (janela) é o chamador. O cursor entra
+  // antes do `range` porque ele é FILTRO: sem ele, a página seguinte releria do
+  // começo e repetiria cards.
+  const consultaDosNegocios = (inicio: number, fim: number, contar: boolean) => {
+    let consulta = supabase
+      .from("crm_leads")
+      // O genérico explícito (`<string, Lead>`) porque a lista de colunas é
+      // montada em tempo de execução: sem ele o tipo da linha vira
+      // `GenericStringError[]` e o `lerPaginado<Lead>` não fecha.
+      .select<string, Lead>(COLUNAS_DO_QUADRO, contar ? { count: "exact" } : undefined)
+      // O `organization_id` não é redundância com a RLS: é a PRIMEIRA coluna de
+      // `idx_crm_leads_org_pipeline_position_id` (`supabase/baseline.sql`). Sem
+      // ele o índice não serve e a consulta varre o funil inteiro filtrando a
+      // organização linha a linha.
+      .eq("organization_id", orgId)
+      .eq("pipeline_id", pipelineId)
+      .neq("status", "archived")
+      .order("position_in_stage")
+      .order("id");
+    if (filtroDoCursor) consulta = consulta.or(filtroDoCursor);
+    return consulta.range(inicio, fim);
+  };
+
+  const promessaDosLeads: Promise<LeituraDoQuadro> =
+    limite === undefined
+      ? lerPaginado<Lead>(consultaDosNegocios)
+      : lerJanela<Lead>(consultaDosNegocios, limite);
 
   const [{ data: stages, error: stagesErr }, leituraDosLeads] = await Promise.all([
     supabase
       .from("crm_stages")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("pipeline_id", pipelineId)
       .eq("is_archived", false)
       .order("position"),
-    // ─── A LEITURA PAGINADA (#4321) ────────────────────────────────────────
+    // ─── A LEITURA (#4321) ────────────────────────────────────────────────
     // O PostgREST corta TODA resposta em `max_rows` (1000, `supabase/config.toml`)
     // sem erro: sem `.range()` o quadro de um funil grande chegava com um pedaço
-    // arbitrário e a tela dizia que era o funil inteiro. `lerPaginado` lê por
-    // páginas e prova o fim pelo `count` exato da primeira — quando não consegue
-    // provar (mais páginas que o teto), devolve `truncado` e a resposta AVISA.
+    // arbitrário e a tela dizia que era o funil inteiro.
     //
-    // O `organization_id` não é redundância com a RLS: é a PRIMEIRA coluna de
-    // `idx_crm_leads_org_pipeline_position_id` (`supabase/baseline.sql`). Sem
-    // ele o índice não serve e a consulta varre o funil inteiro filtrando a
-    // organização linha a linha.
-    lerPaginado<Lead>((inicio, fim, contar) =>
-      supabase
-        .from("crm_leads")
-        // O genérico explícito (`<string, Lead>`) porque a lista de colunas é
-        // montada em tempo de execução: sem ele o tipo da linha vira
-        // `GenericStringError[]` e o `lerPaginado<Lead>` não fecha.
-        .select<string, Lead>(COLUNAS_DO_QUADRO, contar ? { count: "exact" } : undefined)
-        .eq("organization_id", organizationId)
-        .eq("pipeline_id", pipelineId)
-        .neq("status", "archived")
-        .order("position_in_stage")
-        .order("id")
-        .range(inicio, fim),
-    ),
+    // No caminho de HOJE (`lerPaginado`) o quadro lê o funil inteiro e prova o
+    // fim pelo `count` exato da primeira página — quando não consegue provar
+    // (mais páginas que o teto), devolve `truncado` e a resposta AVISA.
+    //
+    // Com `?limite=`, `lerJanela` lê `limite + 1` linhas e para: o funil não é
+    // percorrido, e o "tem mais" sai da linha extra.
+    promessaDosLeads,
   ]);
 
   if (stagesErr) return fail("internal_error", stagesErr.message, 500, { requestId });
@@ -732,6 +983,9 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     (pipeline as Pipeline).organization_id,
     leadsComNomeDoDono,
     (pipelinePadrao as { id: string } | null)?.id ?? null,
+    // Aviso de ambiguidade é efeito de escrita: só a sessão o abre (ver
+    // `withNextActions`). Com token (`orgDoToken` preenchido) a leitura é pura.
+    orgDoToken === null,
   );
   if (leadsComAcao.error) {
     return fail("internal_error", leadsComAcao.error, 500, { requestId });
@@ -751,10 +1005,18 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // vigiam (`kanban-atalho-conversa`, `funil-mostra-dados-do-cliente`,
   // `funil-filtro-de-tag-le-as-duas-caixas`). A ordem não muda o resultado: cada
   // etapa só acrescenta o próprio campo ao lead.
-  const leadsComTarefas = await withTarefas(
+  //
+  // A EMPRESA do contato (módulo B2B) entra aqui também, antes das tarefas, pelo mesmo motivo: cada etapa
+  // só acrescenta o próprio campo ao lead.
+  const leadsComEmpresa = await withEmpresaDoContato(
     supabase,
     (pipeline as Pipeline).organization_id,
     leadsComScore.leads,
+  );
+  const leadsComTarefas = await withTarefas(
+    supabase,
+    (pipeline as Pipeline).organization_id,
+    leadsComEmpresa.leads,
   );
   if (leadsComTarefas.error) {
     return fail("internal_error", leadsComTarefas.error, 500, { requestId });
@@ -792,6 +1054,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     supabase,
     (pipeline as Pipeline).organization_id,
     leadsComConversa.leads,
+    quemChama ? moduloSemContato(quemChama) : false,
   );
   if (leadsComMarcadores.error) {
     return fail("internal_error", leadsComMarcadores.error, 500, { requestId });
@@ -811,8 +1074,26 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     ...(truncado ? { truncado: true as const } : {}),
   };
 
-  return ok(board, {
+  // A JANELA anda no ENVELOPE (`meta`), não no corpo: `data` continua com as
+  // três chaves de sempre. Sem `?limite=`, `meta` nem existe — o corpo é o de
+  // hoje, byte a byte, e é o que o caso (c) de `route-janela.test.ts` tranca.
+  //
+  // Nada de `total` aqui: o número honesto por etapa é `count(*)`/`sum()` no
+  // banco (RPC `security invoker`), porque os recortes de EXIBIÇÃO — contato
+  // pessoal e encerrados antigos — saem depois da leitura. Um `total` daqui
+  // prometeria mais cards do que o quadro pode mostrar.
+  const meta =
+    limite === undefined
+      ? undefined
+      : {
+          cursor: leituraDosLeads.cursor ?? null,
+          has_more: leituraDosLeads.temMais === true,
+          limite,
+        };
+
+  return ok(quemChama ? redigirContatoParaModulo(quemChama, board) : board, {
     requestId,
+    ...(meta ? { meta } : {}),
     headers: truncado ? { "X-Quadro-Truncado": "1" } : undefined,
   });
 }

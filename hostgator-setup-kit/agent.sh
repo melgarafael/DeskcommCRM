@@ -366,6 +366,12 @@ PIN_FALTANDO="$(pin_incompleto .env)" || PIN_FALTANDO=""
 # e o próximo ciclo (5 minutos) pega.
 exec 9>"$LOCK"
 flock -n 9 || exit 0
+# #5052 — o `update.sh` chamado daqui é FILHO e herda este descritor, então a
+# trava já é dele. Esta variável é o contrato explícito disso: o `update.sh` a
+# lê e reaproveita o fd herdado em vez de abrir um novo, que faria o botão
+# travar contra o próprio pai (o cadeado é da descrição de arquivo). Não muda
+# nada do que se observa daqui: sem o cadeado, o agente segue saindo calado.
+export DESKCOMM_UPDATE_LOCK_FD=9
 
 # ── 3. O app caiu logo após uma atualização? (#2757) ───────────────────────
 #
@@ -378,8 +384,9 @@ flock -n 9 || exit 0
 # Esta seção é a resposta, e ela roda ANTES do heartbeat de propósito: com o
 # app fora do ar o POST não tem resposta, e o `|| exit 0` logo abaixo encerraria
 # o agente — o cenário inteiro desta vigília. A marca que a autoriza nasce no
-# `update.sh` (passo 1.6), e quem a desarma é a própria vigília: app
-# respondendo, janela vencida ou volta já disparada.
+# `update.sh` (depois do backup e do checkout), e quem a encerra é a própria
+# vigília: janela vencida ou volta prestes a ser disparada. Uma sonda boa só
+# zera a contagem de falhas — a marca fica até a janela fechar.
 DE_VOLTA="$(vigia_ler)" || DE_VOLTA=""
 if [ -n "$DE_VOLTA" ]; then
   if app_esta_no_ar; then
@@ -448,6 +455,44 @@ fi
 # (o cadeado já está na mão desde a seção 2 — a vigência também dispara
 # atualização, e as duas não podem correr ao mesmo tempo.)
 report() { post "{\"kind\":\"run_progress\",\"run_id\":\"${RUN_ID}\",\"step\":\"$1\"}" >/dev/null; }
+
+# ── 4.0 A janela de manutenção (#4334) ──────────────────────────────────────
+#
+# Esta é a ÚNICA coisa que a janela segura, e ela vem DEPOIS de tudo que precisa
+# continuar vivo: o heartbeat já foi (o painel sabe da versão e de que há
+# atualização esperando) e a vigília da volta já rodou na seção 3. O desenho
+# anterior deste PR abria a janela no HORÁRIO DA LINHA do cron — e aí, fora da
+# janela, batimento e vigília paravam junto, que é o que o mantenedor recusou:
+# um app que cai às 6h05 depois de uma atualização das 5h55 ficava sem a volta
+# automática até a madrugada seguinte.
+#
+# Fora da janela: anuncia e NÃO executa. O pedido segue de pé (o run continua em
+# `dispatched`, a fonte de verdade do "há pedido?"), e o próximo ciclo — 5
+# minutos, sempre — reavalia. Nada é perdido, nada precisa ser pedido de novo.
+#
+# A decisão é da `janela_aberta` (_common.sh): 0 = executa, 1 = fora da janela,
+# 2 = valor recusado (avisa e executa, que é o de hoje). `|| JANELA_RC=$?` e não
+# `JANELA_RC=$?` numa linha só: com `set -e`, um retorno != 0 mataria a rodada
+# antes de qualquer decisão.
+#
+# Fora da janela, o agente também CONTA ao painel quando o pedido vai rodar
+# (`run_scheduled`, a cada ciclo): é o que faz a tela dizer "agendada para
+# 02h00" em vez de "perdi contato", e a cerca das extensões continuar de pé
+# enquanto o pedido espera (#4334). Se o recado falhar, nada muda aqui — o
+# pedido segue esperando a janela e o próximo ciclo conta de novo.
+JANELA_RC=0
+janela_aberta "${SYSTEM_UPDATE_WINDOW:-}" || JANELA_RC=$?
+if [ "$JANELA_RC" -eq 1 ]; then
+  log_err "há pedido de atualização aberto (run ${RUN_ID}) e a janela de manutenção (${SYSTEM_UPDATE_WINDOW}, fuso ${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADRAO}) está fechada — não executo agora; o pedido fica de pé e o próximo ciclo (5 min) reavalia"
+  PROXIMA_ABERTURA="$(janela_proxima_abertura "${SYSTEM_UPDATE_WINDOW}")" || PROXIMA_ABERTURA=""
+  if [ -n "$PROXIMA_ABERTURA" ]; then
+    post "{\"kind\":\"run_scheduled\",\"run_id\":\"${RUN_ID}\",\"scheduled_for_epoch\":${PROXIMA_ABERTURA}}" >/dev/null || true
+  fi
+  exit 0
+fi
+if [ "$JANELA_RC" -eq 2 ]; then
+  log_err "SYSTEM_UPDATE_WINDOW recusado ('${SYSTEM_UPDATE_WINDOW}') — executo como antes da janela, assim que o pedido chegar. Use 5 campos (minuto hora dia mês dia-da-semana) com os três últimos em '*' e o minuto cobrindo algum múltiplo de 5, ex.: '*/5 2-5 * * *'"
+fi
 
 # Guarda a imagem em execução ANTES de puxar a nova: é por onde a gente volta
 # se o app novo não subir. `docker compose images -q` pode sair != 0 sempre
@@ -559,8 +604,10 @@ set -e
 # ── 5. O app voltou? Se não, volta a imagem anterior. ───────────────────────
 STATUS="success"
 if [ $RC -eq "$REFUSED_RC" ]; then
-  # O update.sh recusou ANTES de tocar em qualquer coisa (alvo anterior ao
-  # instalado, ou impossível ter certeza). Não há nada a desfazer: reiniciar o
+  # O update.sh recusou ANTES de parar o CRM (alvo anterior ao instalado,
+  # impossível ter certeza, ou — desde a #5580 — a imagem do app não desceu com
+  # o registro fora, e o código voltou para a versão de antes). O que roda é a
+  # versão anterior, intacta. Não há nada a desfazer: reiniciar o
   # container e reescrever o .env aqui seria inventar um estrago — e reportar
   # "voltei para a versão anterior" seria a mentira que esta feature passou uma
   # onda inteira consertando. O motivo em português já está no log.
@@ -582,7 +629,7 @@ elif [ $RC -ne 0 ]; then
          dc up -d "${ROLLBACK_ARGS[@]}" >>"$LOG" 2>&1; then
       STATUS="failed_rolled_back"
       # Persiste a volta: o update.sh já gravou as imagens NOVAS (quebradas) no
-      # .env antes do pull. Sem reescrever aqui, o próximo `up -d` — o do
+      # .env antes do `up -d`. Sem reescrever aqui, o próximo `up -d` — o do
       # cliente, semanas depois — traria o app quebrado de volta e desfaria o
       # rollback em silêncio. Os IDs guardados são LOCAIS (não tags do
       # registro), então a política de pull precisa ir junto.

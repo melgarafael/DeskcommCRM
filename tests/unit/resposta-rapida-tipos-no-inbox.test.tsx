@@ -37,12 +37,8 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("@/hooks/inbox/useSendMessage", () => ({
   useSendMessage: () => ({
-    // O envio de verdade é assíncrono; aqui o `onSuccess` é chamado na hora para
-    // a fila andar — é o que faz o 2º anexo sair depois do 1º.
-    mutate: (payload: unknown, opcoes?: { onSuccess?: () => void }) => {
-      h.enviar(payload);
-      opcoes?.onSuccess?.();
-    },
+    mutate: h.enviar,
+    mutateAsync: async (payload: unknown) => h.enviar(payload),
     isPending: false,
   }),
 }));
@@ -90,12 +86,15 @@ const TEXTO_ID = "aaaaaaaa-1111-4111-8111-111111111111";
 const AUDIO_ID = "bbbbbbbb-2222-4222-8222-222222222222";
 const COMBINADA_ID = "cccccccc-3333-4333-8333-333333333333";
 const VAZIA_ID = "dddddddd-4444-4444-8444-444444444444";
+const VIDEO_ID = "eeeeeeee-5555-4555-8555-555555555555";
 
 const ARQUIVO_IMAGEM = "0a0b0c0d-0000-4000-8000-000000000002.jpg";
 const ARQUIVO_AUDIO = "0a0b0c0d-0000-4000-8000-000000000003.ogg";
+const ARQUIVO_VIDEO = "0a0b0c0d-0000-4000-8000-000000000004.mp4";
 const AUDIO_PATH = `${ORG}/templates/${AUDIO_ID}/${ARQUIVO_AUDIO}`;
 const IMAGEM_PATH = `${ORG}/templates/${COMBINADA_ID}/${ARQUIVO_IMAGEM}`;
 const AUDIO_COMBINADA_PATH = `${ORG}/templates/${COMBINADA_ID}/${ARQUIVO_AUDIO}`;
+const VIDEO_PATH = `${ORG}/templates/${VIDEO_ID}/${ARQUIVO_VIDEO}`;
 
 /**
  * As quatro respostas que a barra desenha:
@@ -140,6 +139,14 @@ const RECURSOS = [
     shortcut: null,
     owner_user_id: null,
     midias: [],
+  },
+  {
+    id: VIDEO_ID,
+    title: "Vídeo curto",
+    body: "",
+    shortcut: null,
+    owner_user_id: null,
+    midias: [{ storage_path: VIDEO_PATH, media_mime: "video/mp4", media_size_bytes: 8192 }],
   },
 ];
 
@@ -217,6 +224,23 @@ describe("cadastro (#3009): o caso novo é aceito, o vazio é recusado com motiv
       (chamada) => (chamada[0] as { file: File }).file.name,
     );
     expect(subidos).toEqual(["tabela.png", "explicacao.ogg"]);
+    expect(h.toastErro).not.toHaveBeenCalled();
+  });
+
+  it("só vídeo MP4: aceito sem texto e o arquivo sobe (#5277)", async () => {
+    renderFormulario();
+    nomear("Só o vídeo");
+    fireEvent.change(document.getElementById("tpl-midias")!, {
+      target: { files: [arquivo("curto.mp4", "video/mp4")] },
+    });
+    submeter();
+
+    await waitFor(() => expect(h.criarTemplate).toHaveBeenCalledTimes(1));
+    expect(h.criarTemplate.mock.calls[0]![1]).toMatchObject({ title: "Só o vídeo", body: "" });
+    await waitFor(() => expect(h.subirTemplate).toHaveBeenCalledTimes(1));
+    expect(h.subirTemplate.mock.calls[0]![0]).toMatchObject({
+      file: expect.objectContaining({ name: "curto.mp4", type: "video/mp4" }),
+    });
     expect(h.toastErro).not.toHaveBeenCalled();
   });
 
@@ -308,6 +332,11 @@ describe("barra do Inbox (#3009): o tipo vem da régua", () => {
     const vazia = botao(/resposta vazia/i);
     expect(vazia).toHaveAttribute("data-recurso-tipo", "invalida");
     expect(vazia).toHaveAttribute("title", MOTIVO_RESPOSTA_RAPIDA_SEM_CONTEUDO);
+
+    // #5277 — o vídeo tem ícone e tipo próprios: não é anunciado como imagem.
+    const soVideo = botao(/vídeo curto/i);
+    expect(soVideo).toHaveAttribute("data-recurso-tipo", "video");
+    expect(soVideo.textContent).toBe("🎬 Vídeo curto");
   });
 });
 

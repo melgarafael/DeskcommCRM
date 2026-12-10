@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { nomeDaFotoDoFeed } from "@/lib/catalogo/foto-do-feed";
 import {
   MINIMO_PARA_O_TETO,
   type ProdutoDoCatalogo,
@@ -44,6 +45,7 @@ const existente = (over: Partial<ProdutoDoCatalogo> = {}): ProdutoDoCatalogo => 
   preco_cents: 100_000,
   fotos: null,
   quantidade: 0,
+  controla_estoque: true,
   ativo: true,
   ...over,
 });
@@ -170,17 +172,19 @@ describe("planejarFeed: o plano da rodada", () => {
   it("compara as fotos NA ORDEM e preço em centavos", () => {
     const feed = feedDe([{ id: "SKU-1", nome: "Fone Bluetooth", preco: "1.000,00", fotos: FOTOS }]);
 
+    // O banco guarda CAMINHOS, não URLs: o que a rodada anterior gravou (#5604).
+    const CAMINHOS = FOTOS.map((url) => `org/p-existente/${nomeDaFotoDoFeed(url)}.jpg`);
     const igual = planejarFeed({
       conteudo: feed,
       formato: "json",
-      existentes: [existente({ fotos: FOTOS })],
+      existentes: [existente({ fotos: CAMINHOS })],
     });
     expect(igual.ok && igual.plano.atualizar).toHaveLength(0);
 
     const invertida = planejarFeed({
       conteudo: feed,
       formato: "json",
-      existentes: [existente({ fotos: [...FOTOS].reverse() })],
+      existentes: [existente({ fotos: [...CAMINHOS].reverse() })],
     });
     expect(invertida.ok && invertida.plano.atualizar).toHaveLength(1);
     expect(invertida.ok && invertida.plano.atualizar[0]!.mudou).toContain("fotos");
@@ -302,5 +306,141 @@ describe("planejarFeed: o plano da rodada", () => {
 
     expect(resultado.ok && resultado.plano.recusa).toBe(null);
     expect(resultado.ok && resultado.plano.desativar).toHaveLength(3);
+  });
+});
+
+describe("planejarFeed: XML padrão Google Merchant / Yampi", () => {
+  it("lê RSS 2.0 com CDATA, preço em BRL, sale_price e imagens adicionais", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+  <channel>
+    <title>Loja Exemplo</title>
+    <link>https://loja.example</link>
+    <description>Feed Google Shopping</description>
+    <item>
+      <g:id>CARTAO-300G</g:id>
+      <g:title><![CDATA[Cartão de Visita Couchê 300g & Verniz]]></g:title>
+      <g:description><![CDATA[Impressão 4x4 com laminação fosca]]></g:description>
+      <g:price>149.90 BRL</g:price>
+      <g:sale_price>119.90 BRL</g:sale_price>
+      <g:image_link>https://cdn.loja.example/capa.jpg</g:image_link>
+      <g:additional_image_link>https://cdn.loja.example/detalhe-1.jpg</g:additional_image_link>
+      <g:additional_image_link>https://cdn.loja.example/detalhe-2.jpg</g:additional_image_link>
+      <g:availability>in stock</g:availability>
+    </item>
+    <item>
+      <g:id>BANNER-90</g:id>
+      <g:title>Banner Lona 90x120</g:title>
+      <g:price>89,90 BRL</g:price>
+      <g:image_link>https://cdn.loja.example/banner.jpg</g:image_link>
+    </item>
+  </channel>
+</rss>`;
+
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", moeda: "BRL", existentes: [] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.errosPorItem).toEqual([]);
+    expect(resultado.plano.criar).toEqual([
+      {
+        id_externo: "CARTAO-300G",
+        codigo: "CARTAO-300G",
+        nome: "Cartão de Visita Couchê 300g & Verniz",
+        descricao: "Impressão 4x4 com laminação fosca",
+        preco_cents: 11_990,
+        fotos: [
+          "https://cdn.loja.example/capa.jpg",
+          "https://cdn.loja.example/detalhe-1.jpg",
+          "https://cdn.loja.example/detalhe-2.jpg",
+        ],
+        quantidade: null,
+      },
+      {
+        id_externo: "BANNER-90",
+        codigo: "BANNER-90",
+        nome: "Banner Lona 90x120",
+        descricao: null,
+        preco_cents: 8_990,
+        fotos: ["https://cdn.loja.example/banner.jpg"],
+        quantidade: null,
+      },
+    ]);
+  });
+
+  it("lê Atom (<entry>) e decodifica entidades padrão", () => {
+    const atom = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:g="http://base.google.com/ns/1.0">
+  <title>Feed Atom</title>
+  <entry>
+    <g:id>ATOM-1</g:id>
+    <g:title>Caneca &amp; Pires</g:title>
+    <g:price>45.00 BRL</g:price>
+  </entry>
+</feed>`;
+
+    const resultado = planejarFeed({ conteudo: atom, formato: "xml", moeda: "BRL", existentes: [] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.criar).toHaveLength(1);
+    expect(resultado.plano.criar[0]).toMatchObject({
+      id_externo: "ATOM-1",
+      nome: "Caneca & Pires",
+      preco_cents: 4_500,
+    });
+  });
+
+  it("recusa XML com DOCTYPE/ENTITY (XXE) e página HTML", () => {
+    const xxe = `<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "bar">]><rss><channel><item><g:id>1</g:id></item></channel></rss>`;
+    const html = `<!DOCTYPE html><html><body>Erro 502</body></html>`;
+
+    expect(planejarFeed({ conteudo: xxe, formato: "xml", moeda: "BRL", existentes: [] }).ok).toBe(false);
+    expect(planejarFeed({ conteudo: html, formato: "xml", moeda: "BRL", existentes: [] }).ok).toBe(false);
+  });
+
+  it("recusa preço com texto arbitrário mesmo quando aceita moeda ISO", () => {
+    const xml = `<rss><channel><item><g:id>1</g:id><g:title>Item</g:title><g:price>100.00 promo</g:price></item></channel></rss>`;
+
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", moeda: "BRL", existentes: [] });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.criar).toHaveLength(0);
+    expect(resultado.plano.errosPorItem).toHaveLength(1);
+  });
+
+  const itemComPromocao = (janela: string) =>
+    `<rss><channel><item><g:id>P-1</g:id><g:title>Item</g:title><g:price>149.90 BRL</g:price>` +
+    `<g:sale_price>119.90 BRL</g:sale_price>${janela}</item></channel></rss>`;
+  const precoCom = (conteudo: string, agora = new Date("2026-12-07T12:00:00Z")) => {
+    const resultado = planejarFeed({ conteudo, formato: "xml", moeda: "BRL", agora, existentes: [] });
+    return resultado.ok ? resultado.plano.criar[0]?.preco_cents : undefined;
+  };
+
+  it("sale_price vale dentro da janela de sale_price_effective_date, e fora dela vale o price", () => {
+    const janela = "<g:sale_price_effective_date>2026-12-01T00:00-0300/2026-12-31T23:59-0300</g:sale_price_effective_date>";
+    expect(precoCom(itemComPromocao(janela))).toBe(11_990);
+    expect(precoCom(itemComPromocao(janela), new Date("2027-01-02T12:00:00Z"))).toBe(14_990);
+    expect(precoCom(itemComPromocao("<g:sale_price_effective_date>ontem</g:sale_price_effective_date>"))).toBe(14_990);
+    expect(precoCom(itemComPromocao(""))).toBe(11_990);
+  });
+
+  it("sale_price NÃO vale em feed JSON/CSV: a coluna que já existia não troca o preço na atualização", () => {
+    const json = JSON.stringify([{ id: "P-1", nome: "Item", preco: "149,90", sale_price: "119,90" }]);
+    const csv = "id;nome;preco;sale_price\nP-1;Item;149,90;119,90";
+    for (const [conteudo, formato] of [[json, "json"], [csv, "csv"]] as const) {
+      const resultado = planejarFeed({ conteudo, formato, moeda: "BRL", existentes: [] });
+      expect(resultado.ok && resultado.plano.criar[0]?.preco_cents).toBe(14_990);
+    }
+  });
+
+  it("preço com sigla só vale na moeda da organização", () => {
+    const xml = `<rss><channel><item><g:id>1</g:id><g:title>Item</g:title><g:price>29.90 USD</g:price></item></channel></rss>`;
+    const resultado = planejarFeed({ conteudo: xml, formato: "xml", moeda: "BRL", existentes: [] });
+
+    expect(resultado.ok && resultado.plano.criar).toEqual([]);
+    expect(resultado.ok && resultado.plano.errosPorItem).toHaveLength(1);
+    expect(precoCom(xml.replace("USD", "brl"))).toBe(2_990);
   });
 });

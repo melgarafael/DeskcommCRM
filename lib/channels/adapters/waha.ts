@@ -70,6 +70,28 @@ function idCompletoDaMensagem(externalId: string, chatId: string): string {
   return externalId.includes("_") ? externalId : `true_${chatId}_${bareWaMessageId(externalId)}`;
 }
 
+/**
+ * Recorta os ids lidos ao chat DESTA resposta (#5015).
+ *
+ * O id serializado carrega o próprio chat (`false_<chat>_<id>`), e o WAHA lê
+ * cada um no chat que ele traz — o `chatId` do pedido não o restringe. Uma ficha
+ * com dois números junta numa conversa só mensagens de dois chats; responder a
+ * um não pode marcar como lidas as do outro. Fica o que é do endereço do envio
+ * ou do chat da mensagem mais nova, que é a que está sendo respondida (a resposta
+ * volta pelo número que escreveu por último) — assim o `@lid` da mesma conta,
+ * que não bate com o `@c.us` do envio, não se perde. Id sem chat não é
+ * endereçável e sai. Sem nada que fique, `undefined`: o pedido de antes.
+ */
+function lidasNesteChat(ids: readonly string[] | undefined, to: string): string[] | undefined {
+  if (!ids || ids.length === 0) return undefined;
+  const chatDaMaisNova = chatIdFromWaMessageId(ids[ids.length - 1]!);
+  const ficam = ids.filter((id) => {
+    const chat = chatIdFromWaMessageId(id);
+    return chat !== null && (chat === to || chat === chatDaMaisNova);
+  });
+  return ficam.length > 0 ? ficam : undefined;
+}
+
 export const wahaAdapter: ChannelAdapter = {
   provider: "waha",
 
@@ -162,6 +184,16 @@ export const wahaAdapter: ChannelAdapter = {
     const client = getWahaClient();
     if (!client) return null;
     return numeroTemContaNoWhatsapp(client, input.sessionRef, input.phone);
+  },
+
+  /**
+   * A lista de participantes do grupo (#5879), lida ao vivo do transporte.
+   * Sem transporte configurado, LANÇA — "não deu para ler" não é "grupo vazio".
+   */
+  async participantesDoGrupo(input: { sessionRef: string; groupChatId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("canal_nao_configurado");
+    return client.participantesDoGrupo(input.sessionRef, input.groupChatId);
   },
 
   /**
@@ -293,10 +325,35 @@ export const wahaAdapter: ChannelAdapter = {
     return client.listarGrupos(input.sessionRef);
   },
 
+  /**
+   * As etiquetas do WhatsApp Business da sessão pareada (#5296, saída 3).
+   *
+   * O transporte devolve `{ id, nome, tipo, ativa }`; o filtro do que é
+   * etiqueta de negócio (e não lista embutida) é da regra de importação, não
+   * deste adapter — aqui só se responde o que o aparelho tem.
+   */
+  async listLabels(input: { sessionRef: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.listarEtiquetasDoWhatsapp(input.sessionRef);
+  },
+
+  async listLabelChats(input: { sessionRef: string; labelId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.conversasDaEtiqueta(input.sessionRef, input.labelId);
+  },
+
   async setGroupIntake(input: { sessionRef: string; receive: boolean }) {
     const client = getWahaClient();
     if (!client) return false;
     return client.definirRecebimentoDeGrupos(input.sessionRef, input.receive);
+  },
+
+  async lerFiltroDeGrupos(input: { sessionRef: string }) {
+    const client = getWahaClient();
+    if (!client) return null;
+    return client.lerFiltroDeGrupos(input.sessionRef);
   },
 
   /**
@@ -412,6 +469,9 @@ export const wahaAdapter: ChannelAdapter = {
         // A citação é enfeite da conversa, nunca condição de envio: quando não
         // há, o envio segue igual. Ver `OutboundEnvelope.replyToExternalId`.
         envelope.replyToExternalId ? idCompletoDaMensagem(envelope.replyToExternalId, to) : null,
+        // A menção em grupo (#5879): a mesma régua da citação — sem lista, o
+        // pedido sai igual ao de antes. Ver `OutboundEnvelope.mentions`.
+        envelope.mentions?.length ? envelope.mentions : null,
       );
     }
 
@@ -428,10 +488,15 @@ export const wahaAdapter: ChannelAdapter = {
     // "entregue" que chegasse durante o visto se perderia, e a mensagem ficaria
     // em "enviada" (o efeito descrito em `session-reconciler.ts`). O helper
     // nunca rejeita, então não há rejeição solta.
+    //
+    // Os ids das mensagens lidas vêm de quem montou o envelope (#5015): o NOWEB
+    // sem "Guardar histórico" só aceita marcar por mensagem.
+    const lidas = lidasNesteChat(envelope.readExternalIds, to);
     void marcarConversaComoLida({
       organizationId: envelope.organizationId,
       sessionName: envelope.sessionRef,
       chatId: to,
+      ...(lidas ? { messageIds: lidas } : {}),
     });
 
     return { externalId: parseWahaMessageId(res) };

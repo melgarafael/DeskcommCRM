@@ -91,13 +91,14 @@ permissions:
 # esta política não converte cancelamento em prova nem dispensa os cinco gates.
 
 jobs:
-  # A suíte de unit em SETE partes paralelas (duas até 22/09/2026, três até
-  # 23/10/2026, seis até 16/11/2026), mais duas partes sem unit: a OITAVA com
-  # cercas e o kit bash menos o seu arquivo mais pesado, a NONA só com esse
-  # arquivo (desde 16/11/2026; antes a 7 e a 8, e antes disso cercas e kit
-  # inteiro moravam numa parte só, a 4 até 23/10 e a 7 até 03/11) — ver o fim
-  # deste bloco. O typecheck, que era da parte 1 desde sempre, passou a morar na
-  # NONA em 16/11/2026. O check obrigatório `verify` é o agregador lá embaixo —
+  # A suíte de unit em OITO partes paralelas (duas até 22/09/2026, três até
+  # 23/10/2026, seis até 16/11/2026, sete até 01/12/2026), mais duas partes sem
+  # unit: a NONA com cercas e o kit bash menos o seu arquivo mais pesado, a
+  # DÉCIMA só com esse arquivo (desde 01/12/2026; a 8 e a 9 de 16/11 a 01/12, a
+  # 7 e a 8 antes disso, e antes ainda cercas e kit inteiro moravam numa parte
+  # só, a 4 até 23/10 e a 7 até 03/11) — ver o fim deste bloco. O typecheck, que
+  # era da parte 1 desde sempre, mora na parte do kit pesado desde 16/11/2026
+  # (a NONA até 01/12, a DÉCIMA hoje). O check obrigatório `verify` é o agregador lá embaixo —
   # mesmo padrão do `invariants`.
   #
   # Medido em 18/09/2026: o `verify` inteiro levava 712 s de mediana nos verdes e
@@ -108,8 +109,8 @@ jobs:
   # arquivo: cada parte roda metade (`--shard`) e paga metade do jsdom.
   #
   # Os passos de arquivo inteiro rodam cada um numa parte só: as três
-  # auditorias na 1; lint na 2; typecheck na 9 (era na 1 até 16/11/2026, ver o
-  # fim deste bloco); cercas e kit bash na última (na 3 até
+  # auditorias na 1; lint na 2; typecheck na 10 (era na 1 até 16/11/2026 e na 9
+  # até 01/12/2026, ver o fim deste bloco); cercas e kit bash na última (na 3 até
   # 08/10/2026) — é o que equilibra as partes (a conta está no fim deste bloco). O `--shard` corta por CONTAGEM de
   # arquivos, não por tempo; quem
   # equilibra o relógio é onde moram estes passos. A divisão em partes é o
@@ -217,6 +218,45 @@ jobs:
   # rodada — o job já está vermelho, e é o mesmo desenho de hoje, em que
   # typecheck vermelho na 1 já pulava o shard 1. Custo: um job a mais por rodada
   # (preâmbulo ~25-35 s) na fila de runners.
+  #
+  # A OITAVA PARTE DE UNIT (01/12/2026); cercas+kit viram a 9, kit pesado +
+  # typecheck a 10. A parte 2 estourou o orçamento duas vezes no mesmo dia, sem
+  # teste falhando: 13 min no PR #5440 e 13 min no PR #5447 (run 46721583531,
+  # job 142908139066). Medido nos jobs `verify-parte` de 59 rodadas de ci.yml
+  # concluídas, criadas em 01/12/2026 entre 11:55Z e 21:49Z (job inteiro, de
+  # `started_at` a `completed_at`; só os que EXECUTARAM — success + failure):
+  #
+  #     parte  n   média  mediana  máx   (min)   o que mora nela
+  #       1    52   8,9    8,5     10,9          unit 1/7 + auditorias
+  #       2    51  10,8   10,5     13,8          unit 2/7 + lint
+  #       3    51   8,6    8,2     10,6          unit 3/7
+  #       4    52   8,7    8,7     10,6          unit 4/7
+  #       5    50   9,4    9,0     11,3          unit 5/7
+  #       6    50   8,5    8,1     13,2          unit 6/7 (um único 744 s de unit)
+  #       7    52   8,4    7,9     10,4          unit 7/7
+  #       8    53   6,5    6,7      8,2          cercas + kit menos o pesado
+  #       9    54   6,7    6,8      7,5          kit pesado + typecheck
+  #
+  # A parte 2 passou de 12,0 min de job em 19 de 51; o passo de orçamento só
+  # reprova a partir de 13 min inteiros, e 6 jobs passaram de 13,0. O relógio
+  # da 2 não é um shard pior: `Unit tests` ali tem média 471 s (máx 596),
+  # dentro da faixa das outras (466–526 s de média) — é o lint (média 140 s,
+  # máx 187) em cima de uma fatia normal. Nas 49 rodadas com as sete fatias de
+  # unit completas, a suíte somou mediana 3416 s (máx 4043) e a fatia mais
+  # pesada de cada rodada teve mediana 601 s (máx 744; 1,22× a média). Os 66
+  # `cancelled` foram classificados: os de mais de 15 min nunca executaram um
+  # passo (esperavam executor), e os que executaram foram cortados no meio do
+  # `Unit tests` aos 8–10 min (cancel-in-progress de head novo) — nenhum no
+  # teto.
+  #
+  # PREVISÃO, não medição: com oito fatias a fatia média cai de ~488 s para
+  # ~427 s (3416/8), e cada parte perde ~1/8 do seu unit. Aplicado job a job na
+  # parte 2 medida (job − unit/8): mediana 9,6 min, máx 12,6 — nenhuma das 51 a
+  # 13. A folga no pior caso é de ~0,4 min, e a suíte cresce; quando a 2 voltar
+  # a estourar, o próximo passo é tirar o lint dela para a 10 (kit pesado +
+  # typecheck, máx 7,5 hoje): somado job a job dá mediana 8,9, máx 10,1 min na
+  # 10. Não entra agora porque muda onde um vermelho de typecheck esconde o
+  # lint e mistura duas causas numa só medição. Custo: um job a mais por rodada.
   verify-parte:
     # Guarda de travamento. O DETECTOR de crescimento é o passo `Orçamento de
     # tempo` no fim de cada parte; a medição que justifica o número está em
@@ -232,7 +272,7 @@ jobs:
       # Sem fail-fast: um vermelho numa parte não esconde o da outra.
       fail-fast: false
       matrix:
-        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v7
 
@@ -314,14 +354,14 @@ jobs:
       # em segundos; dentro da suíte longa, o mesmo vermelho chegava aos 7–12
       # minutos. Rodam UMA vez: o passo de unit abaixo pula o projeto `cercas`.
       # Seleção e medições: o bloco `projects` de vitest.config.ts.
-      # Na parte 8, junto do kit bash: o porquê e a conta estão no cabeçalho do job.
+      # Na parte 9, junto do kit bash: o porquê e a conta estão no cabeçalho do job.
       - name: Cercas estruturais
-        if: matrix.parte == 8
+        if: matrix.parte == 9
         run: pnpm cercas
 
       - name: Typecheck
-        if: matrix.parte == 9
-        # NA NONA, NÃO NA 1 (16/11/2026). O typecheck é custo FIXO de ~190 s e a
+        if: matrix.parte == 10
+        # NA DÉCIMA (a do kit pesado; era a NONA de 16/11 a 01/12/2026), NÃO NA 1 (16/11/2026). O typecheck é custo FIXO de ~190 s e a
         # parte 1 é a que carrega o shard mais pesado de unit: medido na `main`
         # `e490c6baa5` (run 43953228646), parte 1 = 13,7 min (unit 591 s +
         # typecheck 191 s) e a parte da 8, que só tinha o kit pesado, 3,7 min.
@@ -338,9 +378,15 @@ jobs:
         # Voltou: em 04/11 a main sozinha mediu 6,29 GB no `tsc --extendedDiagnostics`
         # (13.203 arquivos, 2,50 M tipos) e o #4005 morreu aqui a 6.048 MB, somando só
         # 1,4%. O crescimento é do projeto, proporcional; 8 GB devolve a folga.
+        # Voltou de novo em 09/12: a main morreu aqui nos runs 48307474761 e
+        # 48360232764, passando nos vizinhos, e o #5644 morreu três vezes
+        # seguidas com Mark-Compact em 8.048 MB. 12 GB cabem nos 16 GB do
+        # runner público. O `--extendedDiagnostics` deixa o "Memory used" de
+        # toda rodada no log: a próxima subida se decide pela curva medida, sem
+        # esperar o estouro.
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
-        run: pnpm typecheck
+          NODE_OPTIONS: --max-old-space-size=12288
+        run: pnpm typecheck --extendedDiagnostics
 
       # Na parte 2, não na 1: o porquê e a conta estão no cabeçalho do job.
       - name: Lint
@@ -427,13 +473,13 @@ jobs:
           echo "OK — ${total} migrations na árvore, nenhum NNNN nem timestamp repetido."
 
       # `--project produto` é o `pnpm test:unit` MENOS as cercas, que já
-      # rodaram acima; `--shard` divide os arquivos entre as partes 1 a 7. Juntos
-      # são a suíte inteira, uma vez só. As partes 8 e 9 não rodam unit: são
+      # rodaram acima; `--shard` divide os arquivos entre as partes 1 a 8. Juntos
+      # são a suíte inteira, uma vez só. As partes 9 e 10 não rodam unit: são
       # cercas e kit bash (cabeçalho do job). Localmente o comando continua sendo
       # `pnpm test:unit`, sem recorte.
-      - name: Unit tests (parte ${{ matrix.parte }}/7)
-        if: matrix.parte != 8 && matrix.parte != 9
-        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/7
+      - name: Unit tests (parte ${{ matrix.parte }}/8)
+        if: matrix.parte != 9 && matrix.parte != 10
+        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/8
 
       # O MAPA DA SKILL COBRE O MENU? — aviso, nunca reprova.
       #
@@ -491,16 +537,16 @@ jobs:
       # escolher OpenRouter travava o instalador num laço, escolher OpenAI
       # deixava o .env pela metade — passaram por todos os checks verdes. 15s.
       #
-      # Em DOIS pedaços desde 03/11/2026: a parte 9 roda só o arquivo mais pesado
-      # do kit, a 8 roda as cercas e todo o resto. O porquê e a medida estão no
+      # Em DOIS pedaços desde 03/11/2026: a parte 10 roda só o arquivo mais pesado
+      # do kit, a 9 roda as cercas e todo o resto. O porquê e a medida estão no
       # cabeçalho do job. O corte é feito sobre o próprio `pnpm test:shell`
       # (scripts/test-shell-parte.sh), então o package.json continua sendo a
-      # única lista e teste novo cai na parte 8 sem editar o CI.
+      # única lista e teste novo cai na parte 9 sem editar o CI.
       - name: Kit self-host (bash)
-        if: matrix.parte == 8 || matrix.parte == 9
+        if: matrix.parte == 9 || matrix.parte == 10
         env:
           KIT_PESADO: tests/shell/install-nao-deixa-temporario.test.sh
-        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 9 && 'so' || 'menos' }} "$KIT_PESADO"
+        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 10 && 'so' || 'menos' }} "$KIT_PESADO"
 
       - name: Orçamento de tempo do verify-parte
         if: always()
@@ -554,6 +600,12 @@ jobs:
           # 3,7 min): a parte nova sozinha deixaria a 1 em ~12,3 min, e só tirar
           # o typecheck deixaria 1,5 min de folga. A conta está no cabeçalho do
           # job.
+          #
+          # 01/12/2026: a parte 2 (unit + lint) estourou com 13 min nos PRs
+          # #5440 e #5447 (run 46721583531, job 142908139066), sem teste
+          # falhando. O conserto foi a OITAVA parte de unit (cercas+kit na 9,
+          # kit pesado+typecheck na 10), de novo sem subir este número. A
+          # medição por parte e a previsão estão no cabeçalho do job.
           #
           # ── OS 100 CANCELADOS, E POR QUE ELES NÃO CENSURAM ESTA CONTA ────
           #
@@ -700,9 +752,10 @@ jobs:
     # medido — não há Docker onde esta matriz foi escrita —, e existe para o
     # vermelho continuar falando de schema: mantido em 20, a perna morreria por
     # relógio no meio da segunda passada.
-    timeout-minutes: 45
+    timeout-minutes: 60
     # 30 → 45 em 10/11/2026 (doc de decisão 302): cortada por relógio aos 30 min
-    # no pg15 e no pg17, também na `main`. Razão inteira em
+    # no pg15 e no pg17, também na `main`. 45 → 60 em 26/11/2026 (doc 421, issue
+    # #1149): verde de 28 a 44 min e 10 cortes aos 45 em 60 rodadas. Razão inteira em
     # tests/unit/preambulo-do-ci-nao-come-o-relogio.test.ts (TETOS).
     # RUNNERS PRÓPRIOS (VPS `deskcomm-vps`, aprovados pelo dono em 12/11/2026).
     # Por quê: a fila do Actions (teto de jobs simultâneos) segura esta matriz,
