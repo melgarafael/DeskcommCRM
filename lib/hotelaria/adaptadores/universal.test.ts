@@ -40,7 +40,8 @@ const booking = {
   amount: 1200.5,
 };
 
-descreverConformidade(ADAPTADORES.universal, {
+// O kit confere que este é o mesmo objeto registrado em ADAPTADORES.universal.
+descreverConformidade(adaptadorUniversal, {
   ctx,
   entregasValidas: [
     { corpo: { bookings: [booking] }, cabecalhos: {} },
