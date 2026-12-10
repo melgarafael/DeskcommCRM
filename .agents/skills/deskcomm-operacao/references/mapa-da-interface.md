@@ -104,6 +104,8 @@ Hub: "Ver tudo em Análise" → `/app/analise`
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
 | Desempenho | Análise → Desempenho `/app/metrics` | Atrito, funil e desempenho por atendente. | todos |  |
+| Conversas e vendas | Análise → Hub "Ver tudo em Análise" → Conversas e vendas `/app/analise/conversas` | Conversas por origem, funil de compra e negócios ganhos no período. | gerente ou acima |  |
+| Leads por origem | Análise → Hub "Ver tudo em Análise" → Leads por origem `/app/analise/leads` | Contatos novos com origem, campanha e anúncio quando registrados; leva à ficha do contato. | gerente ou acima |  |
 | Meta Ads | Análise → Meta Ads `/app/ads/meta` | Quanto custou cada resultado das campanhas que trazem gente para cá. | gerente ou acima |  |
 | Atividades | Análise → Atividades `/app/activities` | Relatório do que a equipe e os agentes fizeram no período: quanto, quem e de que tipo. | todos |  |
 | Painel de atendimento | Análise → Hub "Ver tudo em Análise" → Painel de atendimento `/app/painel` | Quem espera resposta, quem está em atendimento e quem foi atendido hoje, por número. | todos | Só aparece se o módulo `painel_atendimento` estiver ligado. |

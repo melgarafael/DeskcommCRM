@@ -7,7 +7,8 @@
  * (`admin-client-exige-filtro-de-tenant`, que cobra o filtro no caminho que a
  * RLS NÃO vê). Os dois precisam da mesma coisa: resolver o identificador-raiz de
  * uma cadeia `x.from(...).eq(...)` e saber quais nomes, NAQUELE arquivo, vieram
- * de `createAdminClient()`.
+ * de `createAdminClient()` — ou de um parâmetro provado pelo TIPO, que é o
+ * caminho de `ctx.supabase` em `lib/mcp/server.ts`.
  *
  * Resolver o identificador é o ponto, e não um detalhe de estilo: procurar a
  * string "createAdminClient" no arquivo inteiro daria verde para um handler que
@@ -766,13 +767,12 @@ function todasAsFuncoesProvam(
  * True quando a raiz da cadeia é cliente de SERVIÇO: nome declarado de
  * `createAdminClient()` naquele arquivo, ou a própria fábrica inline.
  *
- * O que fica de fora DESTA função, de propósito: cliente admin recebido por
- * PARÂMETRO (o caminho de `lib/mcp/server.ts`, que entrega o cliente de serviço
- * ao handler). Quem responde por ele é `caminhosDoClienteAdmin`, pela anotação
- * de tipo — e quem consome as duas respostas hoje é só a cerca de
- * `organizations`. Somar as duas aqui mudaria o conjunto de cadeias que
- * `admin-client-exige-filtro-de-tenant` mede, e esse é outro veredito: lá o
- * recorte do parâmetro está declarado no docstring do próprio teste.
+ * Esta é a metade de ORIGEM: cliente criado no próprio arquivo. O cliente
+ * recebido por PARÂMETRO (o caminho de `lib/mcp/server.ts`, que entrega o
+ * cliente de serviço ao handler) é a outra metade, e quem responde pelas duas
+ * juntas é `ehReceptorAdmin`. A cerca de `organizations` usa o predicado
+ * completo; a de tenant passou a usar também — sem isso, `ctx.supabase` ficava
+ * fora da varredura e o ponto cego seguia declarado, mas não medido.
  */
 export function ehClienteDeServico(raiz: ts.Expression, admins: ReadonlySet<string>): boolean {
   const nome = raizDaCadeia(raiz);

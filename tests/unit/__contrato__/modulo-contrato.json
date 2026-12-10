@@ -101,6 +101,7 @@
       "GET /api/v1/ai/followup-flows",
       "GET /api/v1/ai/followup-flows/[id]",
       "GET /api/v1/ai/followup-flows/[id]/export",
+      "GET /api/v1/ai/followup-flows/midia",
       "GET /api/v1/ai/followup-flows/modelos-aprovados",
       "GET /api/v1/ai/followups/enrollments",
       "GET /api/v1/ai/followups/enrollments/[id]",
@@ -153,6 +154,7 @@
       "POST /api/v1/ai/followup-flows/[id]/duplicate",
       "POST /api/v1/ai/followup-flows/from-model",
       "POST /api/v1/ai/followup-flows/import",
+      "POST /api/v1/ai/followup-flows/midia",
       "POST /api/v1/ai/followups/enrollments/[id]/cancel",
       "POST /api/v1/ai/followups/enrollments/[id]/pause",
       "POST /api/v1/ai/followups/enrollments/[id]/snooze",
@@ -320,6 +322,7 @@
       "DELETE /api/v1/messages/[id]/hide",
       "GET /api/v1/conversations",
       "GET /api/v1/conversations/[id]",
+      "GET /api/v1/conversations/[id]/group-members",
       "GET /api/v1/conversations/[id]/messages",
       "GET /api/v1/conversations/[id]/notes",
       "GET /api/v1/conversations/[id]/notes/[id]/media",
@@ -409,6 +412,8 @@
       "POST /api/v1/leads",
       "POST /api/v1/leads/[id]/attachments",
       "POST /api/v1/leads/[id]/checklist/[id]",
+      "POST /api/v1/leads/[id]/checklist/aplicar",
+      "POST /api/v1/leads/[id]/checklist/itens",
       "POST /api/v1/leads/[id]/classificacao-comercial",
       "POST /api/v1/leads/[id]/clone",
       "POST /api/v1/leads/[id]/contact",
@@ -1117,7 +1122,7 @@
         {
           "nome": "createAutomationRuleSchema",
           "origem": "@/lib/schemas",
-          "hash": "7f5ae4be2ea70bf9"
+          "hash": "d353ef9a944ede73"
         }
       ],
       "resposta": []
@@ -1327,6 +1332,26 @@
       ],
       "resposta": []
     },
+    "/api/v1/leads/[id]/checklist/aplicar": {
+      "corpo": [
+        {
+          "nome": "aplicarSchema",
+          "origem": "local",
+          "hash": "1b15ba81f90bd631"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/leads/[id]/checklist/itens": {
+      "corpo": [
+        {
+          "nome": "itemSchema",
+          "origem": "local",
+          "hash": "03fde68daab14995"
+        }
+      ],
+      "resposta": []
+    },
     "/api/v1/leads/at-risk": {
       "corpo": [
         {
@@ -1508,6 +1533,16 @@
           "nome": "bodySchema",
           "origem": "local",
           "hash": "341874070d107bdd"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/pipelines/[id]/board": {
+      "corpo": [
+        {
+          "nome": "janelaDoQuadroSchema",
+          "origem": "@/lib/kanban/paginacao-do-quadro",
+          "hash": "78c1c6e2d3657a7a"
         }
       ],
       "resposta": []

@@ -16,8 +16,10 @@
  * `readSearch` devolve `SUCCEEDED` e é `readResults` que busca as páginas.
  * O crédito só é gasto quando o resultado vai ser gravado.
  *
- * Da página 2 em diante a Serper exige o centro do mapa (`ll`). A busca não
- * tem centro (só texto), então vale o `ll` que a página 1 devolve.
+ * Da página 2 em diante a Serper exige o centro do mapa (`ll`). A busca só por
+ * texto não tem centro, então vale o `ll` que a página 1 devolve. Com área
+ * (`area-da-busca.ts`), o `ll` sai dela desde a página 1: o centro clicado e o
+ * zoom que enquadra o raio.
  *
  * ─── TRADUÇÃO DE CAMPOS, NA BORDA ──────────────────────────────────────────
  *
@@ -34,6 +36,7 @@
 import { IDIOMA_PADRAO, IDIOMAS, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 
+import { areaDaBuscaSchema, llDaArea, type AreaDaBusca } from "./area-da-busca";
 import { ProspectingError, type OpcoesDaBusca } from "./provider";
 import type { DadosDaExecucao, ProvedorDeBusca } from "./provedor";
 import type { SearchInput } from "./schema";
@@ -66,6 +69,8 @@ interface BuscaCodificada {
   location: string;
   limit: number;
   idioma?: Idioma;
+  /** Ponto e raio do mapa. Ausente = busca só pelo texto, como antes. */
+  area?: AreaDaBusca;
 }
 
 function codificar(input: SearchInput, idioma: Idioma): string {
@@ -74,6 +79,7 @@ function codificar(input: SearchInput, idioma: Idioma): string {
     location: input.location,
     limit: input.limit,
     idioma,
+    ...(input.area ? { area: input.area } : {}),
   };
   return MARCA + Buffer.from(JSON.stringify(carga), "utf8").toString("base64url");
 }
@@ -87,7 +93,8 @@ function decodificar(id: string): BuscaCodificada {
         typeof carga?.niche === "string" &&
         typeof carga?.location === "string" &&
         typeof carga?.limit === "number" &&
-        (carga.idioma === undefined || IDIOMAS.includes(carga.idioma))
+        (carga.idioma === undefined || IDIOMAS.includes(carga.idioma)) &&
+        (carga.area === undefined || areaDaBuscaSchema.safeParse(carga.area).success)
       )
         return carga as BuscaCodificada;
     } catch {
@@ -178,7 +185,8 @@ async function buscar(chave: string, carga: BuscaCodificada): Promise<Record<str
   const q = `${carga.niche} ${CONECTIVO[idioma]} ${carga.location}`;
   const vistos = new Set<string>();
   const itens: Record<string, unknown>[] = [];
-  let ll: string | undefined;
+  // Com área, o centro do mapa vem dela desde a página 1 e o zoom enquadra o raio.
+  let ll: string | undefined = carga.area ? llDaArea(carga.area) : undefined;
   for (let page = 1; itens.length < carga.limit; page += 1) {
     if (page > 1 && !ll) break;
     let corpo: unknown;

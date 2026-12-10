@@ -31,7 +31,7 @@
  * elegível ao envio) mora em `tests/invariants/contato-tipo-coluna.test.ts`,
  * que roda por `pnpm test:db` — invariante de banco não roda por `vitest run`.
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -214,7 +214,8 @@ describe("painel da conversa — o selo do tipo (issue 3005, fatia 1)", () => {
 
     // O cartão do contato renderizou (o nome está lá) e NÃO há selo de tipo:
     // um selo em toda conversa não informaria nada (a régua do "Pessoal").
-    expect(await screen.findByText("Operadora Sul")).toBeTruthy();
+    // Escopado ao bloco Contato: o nome também aparece no topo fixo (#5472).
+    expect(await within(await screen.findByTestId("inbox-contato")).findByText("Operadora Sul")).toBeTruthy();
     expect(screen.queryByText("Fornecedor")).toBeNull();
   });
 });

@@ -85,6 +85,16 @@ export function envioAnunciaAcaoSeguinte(
   );
 }
 
+/**
+ * O `code` do erro de ensino que a cadeia devolveu ao modelo (veto), quando houve.
+ * Um veto NÃO é envio: `ok` é false e o corpo não chegou ao cliente. Quem precisa
+ * saber se a promessa foi barrada (e não cumprida) lê daqui.
+ */
+function codigoDoErro(valor: unknown): string | undefined {
+  const erro = campo(campo(valor, 'error'), 'code');
+  return typeof erro === 'string' ? erro : undefined;
+}
+
 export function criarParadaAposEnvioFinal(opcoes: {
   handoffKeywords: readonly string[];
   casoAbertoNesteTurno: () => boolean;
@@ -113,6 +123,24 @@ export function criarParadaAposEnvioFinal(opcoes: {
         ),
       );
     const retornoGarantido = humanoAcionado || opcoes.retornoAgendadoNesteTurno();
+    // #5525 — a promessa de PASSAGEM VETADA também segura o laço. O `casePromiseGate`
+    // barra, com os casos desligados, o aviso de passagem que sairia sem
+    // `request_human_handoff`; o veto devolve o erro ao modelo, mas o envio NÃO conta
+    // como aceito (`ok` é false), e sem esta leitura a trava enxergaria um turno sem
+    // promessa nenhuma e pararia no próximo envio neutro — deixando o modelo sem o
+    // passo em que ele chama a tool. O cliente ficaria com a promessa retida e sem
+    // passagem, que é metade do defeito que o gate veio fechar (a outra metade é a
+    // promessa sair sozinha). Vale só enquanto a passagem não aconteceu.
+    const promessaDePassagemVetada =
+      !humanoAcionado &&
+      steps.some((s) =>
+        s.toolResults.some(
+          (r) =>
+            r.toolName === 'send_message' &&
+            codigoDoErro(r.output) === 'handoff_promise_without_handoff',
+        ),
+      );
+    if (promessaDePassagemVetada) return false;
     // A trava olha TODO envio que saiu no turno, não só o do último passo: o
     // modelo manda 2-4 mensagens seguidas, e a promessa feita no passo 1 sem
     // marca continua devendo a ação quando o passo 2 marca um corpo neutro.
