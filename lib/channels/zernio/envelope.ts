@@ -80,16 +80,18 @@ const zernioMessageSchema = z.looseObject({
  * O comentário de um post (#4075).
  *
  * Tipado pelo mesmo motivo dos irmãos: quem lê o envelope JÁ validado
- * (`./ingest-comentario.ts`) confia na forma. As grafias alternativas
- * (`post_id`/`post`/`media`, `content`/`body`) são as da Meta — o leitor as
- * aceita porque o fio do comentário não foi medido contra o provedor; ver o
- * cabeçalho de `./comentario.ts`.
+ * (`./ingest-comentario.ts`) confia na forma. Os campos do provedor seguem o
+ * SDK dele (`WebhookPayloadComment`); as grafias alternativas
+ * (`post_id`/`post`/`media`, `content`/`body`, `from`/`sender`) são as da Meta,
+ * lidas só como reserva — ver o cabeçalho de `./comentario.ts`.
  */
 const zernioCommentSchema = z.looseObject({
   id: texto,
   commentId: texto,
   platformCommentId: texto,
   postId: texto,
+  platformPostId: texto,
+  permalink: texto,
   post_id: texto,
   post: z.looseObject({ id: texto }).nullish(),
   media: z.looseObject({ id: texto }).nullish(),
@@ -102,9 +104,12 @@ const zernioCommentSchema = z.looseObject({
   created_at: texto,
   timestamp: texto,
   authorId: texto,
-  from: zernioSenderSchema.extend({ isSelf: z.boolean().nullish() }).nullish(),
+  from: zernioSenderSchema.nullish(),
   sender: z.looseObject({ id: texto, username: texto, name: texto }).nullish(),
-  author: z.looseObject({ id: texto, username: texto, name: texto }).nullish(),
+  /** `isOwnAccount`: o comentário é do PRÓPRIO perfil conectado. */
+  author: z
+    .looseObject({ id: texto, username: texto, name: texto, isOwnAccount: z.boolean().nullish() })
+    .nullish(),
 });
 
 export const zernioEnvelopeSchema = z.looseObject({
@@ -125,6 +130,8 @@ export const zernioEnvelopeSchema = z.looseObject({
     })
     .nullish(),
   comment: zernioCommentSchema.nullish(),
+  /** O post do comentário: id da rede e endereço público (doc 496, 1-A). */
+  post: z.looseObject({ platformPostId: texto, permalink: texto }).nullish(),
   conversation: z.looseObject({ participantId: texto, participantName: texto }).nullish(),
   template: z.looseObject({ name: texto, status: texto, reason: texto }).nullish(),
   /** `phoneNumber` decide se o evento de número é DESTA sessão (ver `zernioInbound`). */

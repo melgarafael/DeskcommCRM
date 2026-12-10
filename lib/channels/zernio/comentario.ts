@@ -13,20 +13,24 @@
  * `./webhook.ts`: o que decide *o que o payload diz* prova-se sem
  * infraestrutura; o que escreve mora em `./ingest-comentario.ts`.
  *
- * ─── O FIO NÃO FOI MEDIDO CONTRA O PROVEDOR ────────────────────────────────
+ * ─── O FIO, conferido contra o SDK do provedor ────────────────────────────
  *
- * Declarado, e não escondido: não houve credencial de conta comercial para
- * disparar um comentário de verdade e ler o payload. O nome do evento e a
- * grafia dos campos abaixo seguem a forma que o provedor já usa nos eventos de
- * mensagem (`event`, `account`, objeto do fato, `from` com `id`/`username`), e
- * os LEITORES aceitam as grafias alternativas que a Meta usa
- * (`postId`/`post_id`, `text`/`content`/`body`, `from`/`sender`/`author`).
+ * A primeira versão adivinhava o fio pela forma dos eventos de mensagem, e
+ * errou três coisas que o SDK oficial (`@zernio/node` 0.3.143, tipo
+ * `WebhookPayloadComment`) diz com todas as letras:
  *
- * O que protege o primeiro dia real: o corpo cru de TODO webhook é arquivado
- * antes de qualquer leitura (`arquivo-de-webhook`), então a primeira entrega
- * de verdade — casando ou não — deixa o payload no banco. Se o nome do evento
- * for outro, quem investigar lê o arquivo e troca a constante
- * `EVENTO_DE_COMENTARIO`; o resto do caminho não muda.
+ * - o evento é `comment.received`, não `comment.created` — com o nome errado
+ *   NENHUM comentário entrava;
+ * - `comment.postId` é o id INTERNO do provedor e vem `null` para post que não
+ *   foi publicado por ele (o caso comum: o post feito no próprio app). O id da
+ *   rede é `comment.platformPostId`, e o endereço público é `post.permalink`;
+ * - a marca do próprio perfil é `author.isOwnAccount`.
+ *
+ * Os leitores das grafias da Meta (`post_id`, `content`, `from`/`sender`)
+ * ficam como reserva, atrás dos campos do SDK. O que segue sem medida é uma
+ * entrega real: o corpo cru de TODO webhook é arquivado antes de qualquer
+ * leitura (`arquivo-de-webhook`), então a primeira entrega de verdade deixa o
+ * payload no banco para conferir.
  */
 type Bruto = Record<string, unknown>;
 
@@ -34,8 +38,8 @@ const obj = (v: unknown): Bruto | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Bruto) : null;
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
-/** O nome do evento de comentário no fio. Um só lugar para trocar quando medir. */
-export const EVENTO_DE_COMENTARIO = "comment.created";
+/** O nome do evento de comentário no fio (SDK do provedor, `WebhookPayloadComment`). */
+export const EVENTO_DE_COMENTARIO = "comment.received";
 
 /** A rede cujo comentário este leitor aceita. Facebook entra pelo mesmo desenho. */
 export const PLATAFORMA_DO_COMENTARIO = "instagram";
@@ -43,8 +47,13 @@ export const PLATAFORMA_DO_COMENTARIO = "instagram";
 export interface ZernioComment {
   /** Id do comentário NO PROVEDOR — é a chave de idempotência da reentrega. */
   externalId: string;
-  /** Post comentado. É o recorte "só neste post" da regra. */
+  /** Post comentado, pelo id DA REDE. É o recorte "só neste post" da regra. */
   postId: string;
+  /**
+   * Endereço público do post (`post.permalink`). É o que o operador cola na
+   * regra (doc 496, 1-A); `null` quando o provedor não guardou endereço.
+   */
+  postUrl: string | null;
   platform: string;
   /** O texto do comentário, já sem espaços nas pontas. */
   text: string;
@@ -90,17 +99,22 @@ export function parseZernioComment(payload: unknown): ZernioComment | null {
   const externalId = str(c.id) ?? str(c.commentId) ?? str(c.platformCommentId);
   if (!externalId) return null;
 
-  // O post: `postId` é a grafia do provedor; as outras são as da Meta.
+  const post = obj(p.post);
+  // O post: o id DA REDE primeiro. `comment.postId` é o id interno do provedor,
+  // nulo para post feito fora dele — descartar o comentário por isso perdia o
+  // caso comum. As grafias da Meta ficam como reserva.
   const postId =
-    str(c.postId) ??
+    str(c.platformPostId) ??
+    str(post?.platformPostId) ??
     str(c.post_id) ??
     str(obj(c.post)?.id) ??
     str(obj(c.media)?.id) ??
-    str(c.mediaId);
+    str(c.mediaId) ??
+    str(c.postId);
   if (!postId) return null;
 
-  // O autor: `from` é a grafia do provedor; `sender`/`author` são as irmãs.
-  const autor = obj(c.from) ?? obj(c.sender) ?? obj(c.author);
+  // O autor: `author` é a grafia do provedor; `from`/`sender` são as reservas.
+  const autor = obj(c.author) ?? obj(c.from) ?? obj(c.sender);
   const authorId = str(autor?.id) ?? str(c.authorId);
   if (!authorId) return null;
 
@@ -114,6 +128,7 @@ export function parseZernioComment(payload: unknown): ZernioComment | null {
   return {
     externalId,
     postId,
+    postUrl: str(post?.permalink) ?? str(c.permalink),
     platform: PLATAFORMA_DO_COMENTARIO,
     // Comentário sem texto (só emoji em anexo, por exemplo) não casa palavra
     // nenhuma — mas continua sendo linha gravada, para o histórico não mentir.
@@ -124,7 +139,7 @@ export function parseZernioComment(payload: unknown): ZernioComment | null {
     accountId: str(conta?.id) ?? str(conta?.accountId) ?? str(p.accountId),
     createdAt: str(c.createdAt) ?? str(c.created_at) ?? str(c.timestamp),
     fromSelf:
-      autor?.isSelf === true ||
+      autor?.isOwnAccount === true ||
       (idDaConta !== null && proprioId !== null && idDaConta === proprioId) ||
       (usuarioDaConta !== null && proprioNome !== null && usuarioDaConta === proprioNome),
   };
