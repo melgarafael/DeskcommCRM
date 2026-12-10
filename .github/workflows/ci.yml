@@ -378,9 +378,15 @@ jobs:
         # Voltou: em 04/11 a main sozinha mediu 6,29 GB no `tsc --extendedDiagnostics`
         # (13.203 arquivos, 2,50 M tipos) e o #4005 morreu aqui a 6.048 MB, somando só
         # 1,4%. O crescimento é do projeto, proporcional; 8 GB devolve a folga.
+        # Voltou de novo em 09/12: a main morreu aqui nos runs 48307474761 e
+        # 48360232764, passando nos vizinhos, e o #5644 morreu três vezes
+        # seguidas com Mark-Compact em 8.048 MB. 12 GB cabem nos 16 GB do
+        # runner público. O `--extendedDiagnostics` deixa o "Memory used" de
+        # toda rodada no log: a próxima subida se decide pela curva medida, sem
+        # esperar o estouro.
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
-        run: pnpm typecheck
+          NODE_OPTIONS: --max-old-space-size=12288
+        run: pnpm typecheck --extendedDiagnostics
 
       # Na parte 2, não na 1: o porquê e a conta estão no cabeçalho do job.
       - name: Lint
