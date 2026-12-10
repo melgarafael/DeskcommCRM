@@ -225,6 +225,24 @@ describe("processNode — wait until_lead_date", () => {
     });
   });
 
+  it("imune: a resposta na 1ª passada NÃO corta, a espera dorme até o dia (#5896)", () => {
+    const imune = noEsperaPorData({ mode: "until_lead_date", key: "retomar_em", immune_to_reply: true });
+    const r = processNode({
+      node: imune,
+      edges: [arestaSempre],
+      enrollment: enrollment(),
+      lead: lead({ retomar_em: "2026-12-02" }),
+      clock: clockEm(AGORA),
+      waitElapsed: false,
+      wokeEarly: true,
+    } as never);
+    expect(r).toEqual({
+      kind: "wait",
+      next_eval_at: new Date("2026-12-02T03:00:00.000Z"),
+      wake_status: "dormente",
+    });
+  });
+
   it("sem key definida é o mesmo que campo vazio", () => {
     const semChave = noEsperaPorData({ mode: "until_lead_date" });
     const r = processNode({
