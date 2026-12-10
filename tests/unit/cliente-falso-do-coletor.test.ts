@@ -15,6 +15,13 @@ import { clienteSqlDoColetor } from "@/tests/helpers/coletor-em-sql";
 const emMemoria = (linhas: Linha[] = [{ id: "a" }]) =>
   clienteEmMemoria({ linhas: () => ({ t: linhas }) });
 
+/** `JSON.stringify` lança nele: a mensagem de recusa não pode depender disso. */
+const circular: Record<string, unknown> = {};
+circular.eu = circular;
+
+/** `->>` devolve texto: um segundo passo depois dele não existe no Postgres. */
+const NO_MEIO = "metadata->>group_sender->>phone";
+
 /** Um `pg.Pool` só com `query`: guarda o que foi mandado e responde o mínimo, ou o erro pedido. */
 function poolFalso(codigoDoErro?: string) {
   const enviados: Array<{ sql: string; valores: unknown[] }> = [];
@@ -68,6 +75,51 @@ describe("o que está fora da superfície lança, nomeando método e forma", () 
       naConsulta("range", 0, Number.MAX_SAFE_INTEGER),
       "range(0, 9007199254740991)",
     ],
+    ["order com bigint", naConsulta("order", "a", { ascending: 1n }), "order(a, ascending=1)"],
+    [
+      "order com objeto circular",
+      naConsulta("order", "a", { nullsFirst: circular }),
+      "order(a, nullsFirst=[object Object])",
+    ],
+    [
+      "order com opção herdada",
+      naConsulta("order", "a", Object.create({ nullsFirst: "false" })),
+      'order(a, nullsFirst="false")',
+    ],
+    [
+      "order com opção não enumerável",
+      naConsulta("order", "a", Object.defineProperty({}, "ascending", { value: "desc" })),
+      'order(a, ascending="desc")',
+    ],
+    [
+      "order com opção herdada que não conhece",
+      naConsulta("order", "a", Object.create({ referencedTable: "x" })),
+      "order(a, referencedTable)",
+    ],
+    [
+      "select com head herdado que não é boolean",
+      () =>
+        emMemoria()
+          .from("t")
+          .select("id", Object.create({ head: "true" })),
+      'select(opção head="true")',
+    ],
+    ["->> no meio, na projeção", () => emMemoria().from("t").select(NO_MEIO), `select(${NO_MEIO})`],
+    [
+      "->> no meio, na projeção com apelido",
+      () => emMemoria().from("t").select(`tel:${NO_MEIO}`),
+      `select(tel:${NO_MEIO})`,
+    ],
+    [
+      "->> no meio, na projeção em SQL",
+      () => clienteSqlDoColetor(poolFalso().pool).from("t").select(NO_MEIO),
+      `select(${NO_MEIO})`,
+    ],
+    ["->> no meio, no eq", naConsulta("eq", NO_MEIO, "x"), `eq(${NO_MEIO})`],
+    ["->> no meio, no in", naConsulta("in", NO_MEIO, ["x"]), `in(${NO_MEIO})`],
+    ["->> no meio, no not", naConsulta("not", NO_MEIO, "is", null), `not(${NO_MEIO})`],
+    ["->> no meio, no or", naConsulta("or", `${NO_MEIO}.eq.x`), `or(${NO_MEIO}.eq.x)`],
+    ["->> no meio, no order", naConsulta("order", NO_MEIO), `order(${NO_MEIO})`],
   ])("%s", (_caso, chamar, forma) => {
     expect(chamar).toThrow(`filtro não suportado: ${forma}`);
   });
@@ -97,6 +149,15 @@ describe("em memória, responde como o banco", () => {
   it("caminho JSON sem apelido volta com o nome da última chave", async () => {
     const cliente = emMemoria([{ metadata: { group_sender: { phone: "+5511" } } }]);
     const resposta = await cliente.from("t").select("metadata->group_sender->>phone");
+    expect(resposta.data).toEqual([{ phone: "+5511" }]);
+  });
+
+  it("-> antes do ->> segue aceito na projeção e no filtro", async () => {
+    const cliente = emMemoria([{ metadata: { group_sender: { phone: "+5511" } } }]);
+    const resposta = await cliente
+      .from("t")
+      .select("metadata->group_sender->>phone")
+      .eq("metadata->group_sender->>phone", "+5511");
     expect(resposta.data).toEqual([{ phone: "+5511" }]);
   });
 
@@ -142,6 +203,22 @@ describe("na família SQL, o comando montado (sem banco)", () => {
         valores: ["o1", ["a", "b"], "c1", "c1"],
       },
     ]);
+  });
+
+  it("order lê cada opção uma vez: vai para o comando o valor que foi validado", async () => {
+    let leituras = 0;
+    const opcoes = {
+      ascending: false,
+      get nullsFirst(): boolean {
+        leituras += 1;
+        // Uma segunda leitura traria o texto "false", que é verdadeiro em JavaScript.
+        return (leituras === 1 ? false : "false") as unknown as boolean;
+      },
+    };
+    const { pool, enviados } = poolFalso();
+    await clienteSqlDoColetor(pool).from("t").select("id").order("a", opcoes);
+    expect(leituras).toBe(1);
+    expect(enviados[0]?.sql).toContain(`order by "a" desc nulls last`);
   });
 
   it("head com count conta sobre a consulta, com a projeção dentro", async () => {

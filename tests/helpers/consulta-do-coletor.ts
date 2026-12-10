@@ -74,8 +74,11 @@ export interface Resultado {
   count: number | null;
 }
 
-/** Coluna simples ou caminho JSON (`payload->>appointment_id`, `metadata->a->>b`). */
-const CAMINHO = /^[a-z_][a-z0-9_]*(?:->>?[a-z_][a-z0-9_]*)*$/;
+/**
+ * Coluna simples ou caminho JSON (`payload->>appointment_id`, `metadata->a->>b`).
+ * `->>` devolve texto, então só pode ser o último passo: não há o que navegar depois.
+ */
+const CAMINHO = /^[a-z_][a-z0-9_]*(?:->[a-z_][a-z0-9_]*)*(?:->>[a-z_][a-z0-9_]*)?$/;
 const NOME = /^[a-z_][a-z0-9_]*$/;
 
 /**
@@ -97,8 +100,18 @@ function descrever(arg: unknown): string {
   try {
     return JSON.stringify(arg) ?? String(arg);
   } catch {
-    return String(arg); // `bigint` e referência circular não viram JSON
+    // `bigint` e referência circular não viram JSON; sem protótipo, nem `String` serve.
+    try {
+      return String(arg);
+    } catch {
+      return Object.prototype.toString.call(arg);
+    }
   }
+}
+
+/** Valor de uma opção na mensagem: texto vai entre aspas, para `"false"` não parecer `false`. */
+function descreverOpcao(valor: unknown): string {
+  return typeof valor === "string" ? `"${valor}"` : descrever(valor);
 }
 
 /**
@@ -128,12 +141,20 @@ function exigirCaminho(coluna: unknown, metodo: string): string {
   return naoSuportado(`${metodo}(${descrever(coluna)})`);
 }
 
-/** As opções de um modificador: um objeto. `null` ou texto não viram `TypeError` solto. */
-function exigirOpcoes(opcoes: unknown, forma: (descricao: string) => string) {
+/**
+ * As chaves das opções de um modificador: próprias e herdadas, enumeráveis ou não.
+ * Não chama getter — quem usa a opção a lê, uma vez só. `null` ou texto no lugar do
+ * objeto não viram `TypeError` solto.
+ */
+function chavesDasOpcoes(opcoes: unknown, forma: (descricao: string) => string): string[] {
   if (typeof opcoes !== "object" || opcoes === null || Array.isArray(opcoes)) {
     return naoSuportado(forma(descrever(opcoes)));
   }
-  return Object.entries(opcoes);
+  const chaves: string[] = [];
+  for (let o: object | null = opcoes; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+    chaves.push(...Reflect.ownKeys(o).map(String));
+  }
+  return chaves;
 }
 
 /**
@@ -186,16 +207,20 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
       naoSuportado(`select(${descrever(colunas)}) chamado duas vezes`);
     }
     const forma = (opcao: string) => `select(${descrever(colunas)}, ${opcao})`;
-    for (const [chave, valor] of exigirOpcoes(opcoes, forma)) {
-      const conhecida =
-        (chave === "count" && valor === "exact") ||
-        (chave === "head" && typeof valor === "boolean");
-      if (!conhecida) naoSuportado(`select(opção ${chave}=${descrever(valor)})`);
+    for (const chave of chavesDasOpcoes(opcoes, forma)) {
+      if (chave !== "count" && chave !== "head") naoSuportado(`select(opção ${chave})`);
+    }
+    const { count, head } = opcoes; // lidas uma vez, como no `order`
+    if (count !== undefined && count !== "exact") {
+      naoSuportado(`select(opção count=${descreverOpcao(count)})`);
+    }
+    if (head !== undefined && typeof head !== "boolean") {
+      naoSuportado(`select(opção head=${descreverOpcao(head)})`);
     }
     this.colunas = lerSelecao(colunas);
     this.selecao = colunas;
-    this.contar = opcoes.count === "exact";
-    this.cabeca = opcoes.head === true;
+    this.contar = count === "exact";
+    this.cabeca = head === true;
     return this;
   }
 
@@ -247,19 +272,23 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   order(coluna: string, opcoes: { ascending?: boolean; nullsFirst?: boolean } = {}): this {
     const caminho = exigirCaminho(coluna, "order");
     const forma = (opcao: string) => `order(${caminho}, ${opcao})`;
-    for (const [chave, valor] of exigirOpcoes(opcoes, forma)) {
+    for (const chave of chavesDasOpcoes(opcoes, forma)) {
       if (chave !== "ascending" && chave !== "nullsFirst") naoSuportado(forma(chave));
+    }
+    // Cada opção é lida UMA vez: o que se valida é o que vai para o comando. Um getter que
+    // muda de resposta, ou uma propriedade herdada ou oculta, não escapa da validação.
+    const { ascending, nullsFirst } = opcoes;
+    for (const [nome, valor] of [
+      ["ascending", ascending],
+      ["nullsFirst", nullsFirst],
+    ] as const) {
       // `"false"` é verdadeiro em JavaScript: um texto aqui mudaria a ordem calado.
       if (valor !== undefined && typeof valor !== "boolean") {
-        naoSuportado(forma(`${chave}=${JSON.stringify(valor)}`));
+        naoSuportado(forma(`${nome}=${descreverOpcao(valor)}`));
       }
     }
-    const crescente = opcoes.ascending !== false;
-    this.ordens.push({
-      coluna: caminho,
-      crescente,
-      nulosPrimeiro: opcoes.nullsFirst ?? !crescente,
-    });
+    const crescente = ascending !== false;
+    this.ordens.push({ coluna: caminho, crescente, nulosPrimeiro: nullsFirst ?? !crescente });
     return this;
   }
 
