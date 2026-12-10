@@ -14,7 +14,12 @@ describe("fotos do catálogo", () => {
     // acima do teto de legenda, sai à parte e também gasta o teto. O
     // comportamento é provado em lib/agent-engine/agent/fotos-do-produto.test.ts.
     const envio = turno.slice(turno.indexOf("return enviarComFotos("));
-    expect(envio.slice(0, envio.indexOf("});"))).toMatch(/restantes:\s*\(\)\s*=>\s*maxSendsPerTurn\s*-\s*seq/);
+    // #5924: o teto do turno continua medido antes de cada foto, e o saldo do teto
+    // da conversa (lido sob o lock) também; vale o menor dos dois.
+    expect(envio.slice(0, envio.indexOf("});"))).toMatch(/restantes:\s*restantesNoEnvio,/);
+    expect(recorte).toMatch(
+      /const restantesNoEnvio = \(\) => Math\.min\(maxSendsPerTurn - seq, ultimaSeqNoTeto - seq\)/,
+    );
     expect(recorte).not.toMatch(/fotosDoProduto\.slice\(0,/);
   });
 

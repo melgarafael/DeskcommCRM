@@ -183,10 +183,25 @@ If the new version comes up broken, the agent **rolls back to the previous image
 and records that rollback in `.env` — without it, the next restart would silently bring the
 broken app back.
 
-> Under the hood: the app only records the request; the executor is the agent `install.sh` left
-> on your VPS, on a cron that checks **every 5 minutes** — so the update starts within 5 minutes
-> of the click. If that agent is down, the screen says **"Atualização automática indisponível"**
-> and shows the command below — it never pretends it worked.
+> The app records the request. The agent installed on your VPS checks **every 5 minutes** by
+> default. Without a maintenance window, it starts the update at the next check. If the agent
+> is offline, the screen shows **"Automatic update unavailable"** and the terminal command below.
+
+**Schedule an overnight update.** To limit when the agent starts an update requested from the
+screen, set a maintenance window in the installation's `.env` file in the project root.
+
+```dotenv
+SYSTEM_UPDATE_WINDOW=*/5 2-5 * * *
+SYSTEM_UPDATE_WINDOW_TZ=America/Sao_Paulo
+```
+
+In this example, the agent can start an update every five minutes from 2:00 a.m. through 5:55 a.m.
+A request made at 10:00 a.m. stays pending. The screen shows the scheduled time and the agent
+starts the update when the window opens at 2:00 a.m. the next day. You only need to request it
+once. Use an IANA time zone name for `SYSTEM_UPDATE_WINDOW_TZ`. The default is `America/Sao_Paulo`.
+
+Put comments on separate lines in `.env`. An inline comment becomes part of the value. If the
+window is invalid, the agent logs a warning in `.update-agent.log` and proceeds with the request.
 
 ### From the terminal
 

@@ -47,6 +47,7 @@ import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
 import { TEXTOS_TABELA_DE_VALORES } from "./tabela-de-valores";
 import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
+import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
@@ -155,6 +156,9 @@ export const DICIONARIO: Traducoes = {
   "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}) nem foi informada sob o MCC {mcc} dela. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}) ni se indicó bajo su MCC {mcc}. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
   "A conta {conta} foi salva, mas a conexão de envio ainda não tem conta padrão. Confira se a autorização de envio tem acesso a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero la conexión de envío todavía no tiene cuenta predeterminada. Comprueba que la autorización de envío tenga acceso a ella: conectar una cuenta para informes no autoriza el envío." },
   "A conta {conta} foi salva, mas não é a conta da conexão de envio ({envio}). Confira se a autorização de envio tem acesso direto a ela: conectar uma conta para relatórios não autoriza o envio.": { es: "La cuenta {conta} se guardó, pero no es la cuenta de la conexión de envío ({envio}). Comprueba que la autorización de envío tenga acceso directo a ella: conectar una cuenta para informes no autoriza el envío." },
+  "Sem acesso confirmado": { es: "Sin acceso confirmado" },
+  "A autorização de envio não confirma esta conta. Use a conta da conexão, informe o MCC que a administra ou conecte o Google com um usuário que tenha acesso a ela.": { es: "La autorización de envío no confirma esta cuenta. Usa la cuenta de la conexión, indica el MCC que la administra o conecta Google con un usuario que tenga acceso a ella." },
+  "Não consegui ler as contas da autorização de envio agora. Atualize a página; se persistir, reconecte o Google acima.": { es: "No pude leer las cuentas de la autorización de envío ahora. Actualiza la página; si persiste, vuelve a conectar Google arriba." },
   "Se uma conversão não sair, confira a pendência no Histórico de envios. Pausar uma regra preserva seus campos e o histórico.": { es: "Si una conversión no se envía, revisa el pendiente en el Historial de envíos. Pausar una regla conserva sus campos y el historial." },
   "Toda etapa ligada precisa de nome e ID da ação. Use cada conta de destino uma única vez por etapa.": { es: "Toda etapa activada necesita nombre e ID de la acción. Usa cada cuenta de destino una sola vez por etapa." },
   // Repetição das mensagens agendadas (segunda parte da #3118).
@@ -198,6 +202,8 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_TABELA_DE_VALORES,
   ...TEXTOS_DO_MOTOR_GRAVADO,
   ...TEXTOS_AVISOS_DA_CENTRAL,
+  // #484, caminho 3: o "procurou e não achou" do agente — aviso da Central e bloco do painel.
+  ...TEXTOS_BUSCA_DE_FERRAMENTAS,
   ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
@@ -291,6 +297,27 @@ export const DICIONARIO: Traducoes = {
   "Conta do Google Ads": { es: "Cuenta de Google Ads" },
   "Para distinguir contas, acrescente google_customer_id ao sufixo de cada conta e use o ID de cliente de dez dígitos. Exemplo: &google_customer_id=1234567890.": { es: "Para distinguir cuentas, añade google_customer_id al sufijo de cada cuenta y usa el ID de cliente de diez dígitos. Ejemplo: &google_customer_id=1234567890." },
   "Dados do negócio para conferência": { es: "Datos del negocio para revisar" },
+  // #4075 — o gatilho do comentário no Instagram com palavra-chave.
+  "A automação roda quando alguém comentar um destes posts com uma destas palavras. Acentos e maiúsculas não importam.": {
+    es: "La automatización se ejecuta cuando alguien comente una de estas publicaciones con una de estas palabras. Los acentos y las mayúsculas no importan.",
+  },
+  "Quando alguém comentar uma palavra-chave num post do Instagram": {
+    es: "Cuando alguien comente una palabra clave en una publicación de Instagram",
+  },
+  "Posts (opcional)": { es: "Publicaciones (opcional)" },
+  "Qualquer post do perfil": { es: "Cualquier publicación del perfil" },
+  "Cole o link do post (abra o post e copie o endereço). Separe por vírgula. Deixe vazio para valer em qualquer post do perfil.": {
+    es: "Pega el enlace de la publicación (abre la publicación y copia la dirección). Separa con comas. Déjalo vacío para que valga en cualquier publicación del perfil.",
+  },
+  "Palavras-chave": { es: "Palabras clave" },
+  "Rede social conectada": { es: "Red social conectada" },
+  "Com uma conta do Instagram conectada, o editor de automações oferece o gatilho de comentário com palavra-chave num post.": {
+    es: "Con una cuenta de Instagram conectada, el editor de automatizaciones ofrece el disparador de comentario con palabra clave en una publicación.",
+  },
+  "ex.: QUERO": { es: "ej.: QUIERO" },
+  "Separe por vírgula. O comentário dispara quando o texto contiver uma destas palavras.": {
+    es: "Separa con comas. El comentario dispara cuando el texto contenga una de estas palabras.",
+  },
   // #4592 — o veto da trava no "Testar agente" aparece no card do turno, com o código.
   "Vetado pela trava antes de enviar": { es: "Vetado por la regla antes de enviar" },
   "O agente escreveu esta resposta, mas a verificação de envio a barrou: o texto não chegaria ao cliente. O código abaixo identifica a trava que cortou.": {
@@ -449,6 +476,7 @@ export const DICIONARIO: Traducoes = {
   "Cold Call": { es: "Cold Call" },
   "Cold Calls": { es: "Cold Calls" },
   "Como configurar": { es: "Cómo configurar" },
+  "Como consertar (passo a passo)": { es: "Cómo repararlo (paso a paso)" },
   "Como deixar o Cold Call funcionando": { es: "Cómo dejar el Cold Call funcionando" },
   "Conecte o canal de voz": { es: "Conecta el canal de voz" },
   "Contato Informações": { es: "Información del contacto" },
@@ -1687,6 +1715,17 @@ export const DICIONARIO: Traducoes = {
   "A pesquisa usa seu saldo da Apify. A quantidade encontrada pode ser menor que o limite. Nenhuma abordagem começa nesta etapa.": { es: "La búsqueda usa tu saldo de Apify. Es posible que se encuentren menos empresas que el límite. En esta etapa no se contacta a nadie." },
   "Aguarde…": { es: "Espera…" },
   "Buscar empresas": { es: "Buscar empresas" },
+  "Buscar num raio em volta de um ponto do mapa": { es: "Buscar en un radio alrededor de un punto del mapa" },
+  "Raio": { es: "Radio" },
+  "Achar a cidade no mapa": { es: "Encontrar la ciudad en el mapa" },
+  "A busca fica no círculo marcado. O nome do lugar vira o nome da campanha.": { es: "La búsqueda queda dentro del círculo marcado. El nombre del lugar se convierte en el nombre de la campaña." },
+  "Clique no mapa para marcar o centro da busca.": { es: "Haz clic en el mapa para marcar el centro de la búsqueda." },
+  "Não achei esse local no mapa. Clique no mapa para marcar o ponto.": { es: "No encontré ese lugar en el mapa. Haz clic en el mapa para marcar el punto." },
+  "Não foi possível carregar o mapa. A busca pela cidade continua funcionando.": { es: "No fue posible cargar el mapa. La búsqueda por ciudad sigue funcionando." },
+  "Com e-mail": { es: "Con correo" },
+  "Filtrar a lista": { es: "Filtrar la lista" },
+  "Filtrar:": { es: "Filtrar:" },
+  "Nenhum telefone desta lista foi conferido no WhatsApp ainda. A conferência roda com o módulo de conferir WhatsApp ligado.": { es: "Ningún teléfono de esta lista fue verificado en WhatsApp todavía. La verificación funciona con el módulo de verificar WhatsApp activado." },
   "Como trazer as empresas": { es: "Cómo traer las empresas" },
   "Buscar no Google Maps": { es: "Buscar en Google Maps" },
   "Usar minha planilha": { es: "Usar mi planilla" },
@@ -9002,6 +9041,19 @@ export const DICIONARIO: Traducoes = {
   },
   "Buscar grupo": { es: "Buscar grupo" },
   "Nenhum grupo encontrado": { es: "No se encontró ningún grupo" },
+  // #5365 — a ação da aba que abre o filtro de grupos da conexão e registra a
+  // decisão no CRM (o mesmo aviso de volume de ligar o primeiro grupo).
+  "Liberar a leitura de grupos": { es: "Liberar la lectura de grupos" },
+  "Liberar mesmo assim": { es: "Liberar de todos modos" },
+  "Não foi possível liberar a leitura de grupos.": {
+    es: "No se pudo liberar la lectura de grupos.",
+  },
+  "A leitura foi liberada agora, mas não consegui registrar isso no CRM: a próxima conexão pode voltar a bloquear os grupos.": {
+    es: "La lectura quedó liberada ahora, pero no pude registrar eso en el CRM: la próxima conexión puede volver a bloquear los grupos.",
+  },
+  "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.": {
+    es: "La liberación queda registrada en esta conexión: reconectar el número no vuelve a cerrar el filtro. Desactivar el último grupo activado deshace la liberación.",
+  },
   ligados: { es: "activados" },
   "Desligar todos": { es: "Desactivar todos" },
   Desligando: { es: "Desactivando" },
