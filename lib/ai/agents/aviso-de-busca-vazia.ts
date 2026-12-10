@@ -28,6 +28,29 @@
  * diferentes são decisões diferentes — cadastrar UM produto, não "revisar a
  * busca".
  *
+ * ─── O PISO (revisão do mantenedor, 08/12) ──────────────────────────────────
+ *
+ * A primeira versão abria o aviso na PRIMEIRA busca vazia de cada termo, e o
+ * resultado no dia a dia é ruído: numa loja movimentada a Central enche de
+ * avisos que não pedem ação — o próprio corpo do aviso admite que, se a loja
+ * não vende o item, "não há o que corrigir". A #484 pede o aviso quando a taxa
+ * de "não achei" passa de um PISO. O piso aqui é por termo, na janela:
+ *
+ *   - o termo é NORMALIZADO antes de virar chave (`normalizarTermoDaBusca`:
+ *     minúsculas e espaços colapsados). "Pizza", "pizza" e "  PIZZA " são a
+ *     MESMA pergunta do cliente, e o antigo `trim()` fazia três avisos;
+ *   - o aviso só abre quando o mesmo termo voltou vazio `LIMIAR_DE_BUSCAS_VAZIAS`
+ *     vezes em `JANELA_DO_LIMIAR_EM_DIAS` dias. A contagem é UMA consulta em
+ *     `api_audit_log` pelo `metadata.termo` que o caminho 2 já grava, e só roda
+ *     no caminho vazio — busca que achou não paga nada;
+ *   - a chamada ATUAL entra na conta à parte: `auditMcpToolCall` é `void` e
+ *     roda logo antes, então a linha dela pode ainda não existir no banco.
+ *     Contar só o que está gravado perderia a busca que dispara o aviso;
+ *     somar sem olhar o `requestId` contaria duas vezes quando a linha já
+ *     chegou (e o aviso abriria uma busca cedo);
+ *   - aviso RESOLVIDO do mesmo termo não reabre dentro da janela: o assunto já
+ *     foi atendido (o produto foi cadastrado, ou o dono decidiu que não vende).
+ *
  * O agente sai do `requestId` do turno: é o MESMO elo que a leitura de uso usa
  * (`api_audit_log.request_id = ai_agent_runs.id`). Quando o ingresso não é de um
  * run (MCP externo, rota HTTP), não há agente — e o aviso vai sem referência,
@@ -57,6 +80,37 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Teto do termo no título/corpo do aviso — busca colada não vira parágrafo. */
 const TETO_DO_TERMO = 120;
 
+/**
+ * O PISO: quantas buscas vazias do MESMO termo, dentro da janela, pedem aviso.
+ *
+ * Três porque uma é o cliente perguntando e não achando (acontece toda hora,
+ * não pede ação) e duas ainda pode ser o mesmo cliente insistindo. O número é
+ * constante nomeada de propósito: quem quiser ajustar a régua mexe aqui e no
+ * teste, não no meio da função.
+ */
+export const LIMIAR_DE_BUSCAS_VAZIAS = 3;
+
+/**
+ * A JANELA do piso, em dias: "não achei" de semana passada não fala do cadastro
+ * de hoje, e um aviso antigo não deve contaminar a decisão de agora.
+ */
+export const JANELA_DO_LIMIAR_EM_DIAS = 7;
+
+const DIA_EM_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A CHAVE ÚNICA do termo: título do aviso, contagem e dedup comparam SEMPRE por
+ * aqui. Minúsculas porque "Pizza" e "pizza" são a mesma pergunta do cliente;
+ * espaços colapsados porque "pizza  grande" e "pizza grande" também.
+ *
+ * Não dobra acento de propósito: a régua do repo para busca sem acento é a
+ * coluna do banco (`contacts.busca_sem_acento`), e trazer meia-régua para cá
+ * faria duas verdades sobre o mesmo termo.
+ */
+export function normalizarTermoDaBusca(termo: string): string {
+  return termo.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export interface BuscaVaziaAVisar {
   termo: string;
 }
@@ -74,7 +128,7 @@ export function buscaVaziaAVisar(entrada: {
   termo: string | null | undefined;
 }): BuscaVaziaAVisar | null {
   if (entrada.motivoDoVazio === null) return null;
-  const termo = entrada.termo?.trim() ?? "";
+  const termo = normalizarTermoDaBusca(entrada.termo ?? "");
   return termo.length > 0 ? { termo } : null;
 }
 
@@ -109,8 +163,12 @@ export interface EntradaDoAvisoDeBuscaVazia {
 }
 
 /**
- * Abre o aviso (se ainda não houver um aberto para o MESMO termo) e diz se
- * gravou. Falha de banco volta `false` e vira `logger.warn` — nunca exceção.
+ * Abre o aviso quando o termo já repetiu o vazio até o piso, e diz se gravou.
+ *
+ * Custo: UMA consulta em `api_audit_log` no caminho vazio — e é a única quando a
+ * busca ainda não repetiu o bastante. Idioma, dedup e agente só são lidos quando
+ * o aviso vai mesmo ser decidido. Falha de banco volta `false` e vira
+ * `logger.warn` — nunca exceção.
  */
 export async function abreAvisoDeBuscaVazia(
   admin: SupabaseClient,
@@ -120,23 +178,49 @@ export async function abreAvisoDeBuscaVazia(
     // O termo é texto do cliente: o título tem teto para não virar um parágrafo
     // colado na busca (e para a dedup comparar sempre a mesma chave). Ele já é
     // gravado por inteiro em `api_audit_log.metadata.termo` (caminho 2).
-    const termo = entrada.termo.trim().slice(0, TETO_DO_TERMO);
+    const termo = normalizarTermoDaBusca(entrada.termo).slice(0, TETO_DO_TERMO);
     if (termo.length === 0) return false;
+
+    const desde = new Date(Date.now() - JANELA_DO_LIMIAR_EM_DIAS * DIA_EM_MS);
+
+    // O PISO, antes de qualquer outra leitura: abaixo dele não há aviso a abrir,
+    // e o caminho comum (a primeira busca de um termo) custa uma consulta só.
+    const buscasVazias = await buscasVaziasNaJanela(admin, {
+      organizationId: entrada.organizationId,
+      requestId: entrada.requestId,
+      termo,
+      desde,
+    });
+    if (buscasVazias < LIMIAR_DE_BUSCAS_VAZIAS) return false;
 
     const idioma = await idiomaDoAviso(admin, entrada.organizationId);
     const titulo = tituloDoAvisoDeBuscaVazia(termo, idioma);
 
-    const { data: jaAberto, error: erroDaBusca } = await admin
+    // Uma consulta responde as duas perguntas da dedup: já está aberto? já foi
+    // resolvido dentro da janela? `ack` (alguém viu e não resolveu) não bloqueia.
+    const { data: existentes, error: erroDaBusca } = await admin
       .from("agent_inbox_items")
-      .select("id")
+      .select("id, status, created_at")
       .eq("organization_id", entrada.organizationId)
       .eq("kind", "other")
-      .eq("status", "open")
       .eq("title", titulo)
-      .limit(1)
-      .maybeSingle();
-    if (erroDaBusca) throw new Error(`busca de aviso aberto: ${erroDaBusca.message}`);
-    if (jaAberto) return false;
+      .in("status", ["open", "resolved"]);
+    if (erroDaBusca) throw new Error(`busca de aviso existente: ${erroDaBusca.message}`);
+
+    const avisos = (existentes ?? []) as Array<{
+      status?: string | null;
+      created_at?: string | null;
+    }>;
+    // Aberto para o mesmo termo: o aviso já está lá, quem opera decide.
+    if (avisos.some((aviso) => aviso.status === "open")) return false;
+    // Resolvido dentro da janela: o assunto já foi atendido (o produto entrou no
+    // cadastro, ou o dono decidiu que não vende). Reabrir seria devolver ao
+    // operador o que ele já fechou.
+    if (
+      avisos.some((aviso) => aviso.status === "resolved" && dentroDaJanela(aviso.created_at, desde))
+    ) {
+      return false;
+    }
 
     const agenteId = await agenteDoRun(admin, entrada);
 
@@ -163,6 +247,58 @@ export async function abreAvisoDeBuscaVazia(
     });
     return false;
   }
+}
+
+/** `created_at` do aviso está dentro da janela do piso? Data ilegível conta como fora. */
+function dentroDaJanela(criadoEm: string | null | undefined, desde: Date): boolean {
+  if (!criadoEm) return false;
+  const instante = Date.parse(criadoEm);
+  return Number.isFinite(instante) && instante >= desde.getTime();
+}
+
+/** No `like`/`ilike` do PostgREST, `%` e `_` são curinga — o termo é texto do cliente. */
+function escaparNoIlike(palavra: string): string {
+  return palavra.replace(/[%_\\]/g, "\\$&");
+}
+
+/**
+ * Quantas vezes ESTE termo voltou vazio na janela — contando a chamada atual.
+ *
+ * Uma consulta só, e o mais estreita possível: o banco filtra por organização,
+ * desfecho declarado e pelo termo (em pedaços entre `%`, para o `ilike` pegar
+ * variação de caixa e de espaço), e a IGUALDADE é decidida aqui, sobre o termo
+ * normalizado. O `ilike` sozinho é peneira larga — "pizza" casaria "pizza
+ * grande" —, e contar por ele somaria termos diferentes no mesmo piso.
+ *
+ * A chamada ATUAL entra à parte por dois motivos opostos: `auditMcpToolCall` é
+ * `void` e roda logo antes, então a linha dela pode ainda não existir (contar só
+ * o gravado perderia a busca que dispara o aviso); e, quando ela já chegou, o
+ * `requestId` a descarta da contagem do banco para não somar duas vezes.
+ */
+async function buscasVaziasNaJanela(
+  admin: SupabaseClient,
+  entrada: { organizationId: string; requestId: string; termo: string; desde: Date },
+): Promise<number> {
+  const padrao = `%${entrada.termo.split(" ").map(escaparNoIlike).join("%")}%`;
+
+  const { data, error } = await admin
+    .from("api_audit_log")
+    .select("request_id, termo:metadata->>termo")
+    .eq("organization_id", entrada.organizationId)
+    .eq("action", "mcp.tool_called")
+    .eq("metadata->>desfecho", "sem_resultado")
+    .gte("created_at", entrada.desde.toISOString())
+    .ilike("metadata->>termo", padrao);
+  if (error) throw new Error(`contagem de buscas vazias: ${error.message}`);
+
+  const linhas = (data ?? []) as Array<{ request_id?: string | null; termo?: string | null }>;
+  const anteriores = linhas.filter(
+    (linha) =>
+      linha.request_id !== entrada.requestId &&
+      normalizarTermoDaBusca(linha.termo ?? "") === entrada.termo,
+  ).length;
+
+  return anteriores + 1;
 }
 
 /**

@@ -31,7 +31,7 @@ export const AVISO_DE_BUSCA_VAZIA = {
 export const TEXTOS_BUSCA_DE_FERRAMENTAS = {
   [AVISO_DE_BUSCA_VAZIA.titulo]: { es: "La búsqueda del agente no encontró «{termo}»" },
   [AVISO_DE_BUSCA_VAZIA.corpo]: {
-    es: "El agente buscó «{termo}» en {capacidad} y no encontró nada. Si el artículo existe, regístralo; si el cliente pidió algo que no vendes, no hay nada que corregir.",
+    es: "El agente buscó «{termo}» en {capacidade} y no encontró nada. Si el artículo existe, regístralo; si el cliente pidió algo que no vendes, no hay nada que corregir.",
   },
   [AVISO_DE_BUSCA_VAZIA.painelTitulo]: { es: "Búsquedas que no encontraron nada" },
   [AVISO_DE_BUSCA_VAZIA.painelCorpo]: {
