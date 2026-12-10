@@ -452,6 +452,20 @@ describe("o RESOLVIDO não volta: aviso atendido não reabre para o mesmo termo"
     expect(inseridos).toEqual([]);
   });
 
+  it("aviso VISTO (ack) do mesmo termo também bloqueia, mesmo antigo: segue na Central", async () => {
+    // `ack` é o operador dizendo "vi" (PATCH em /api/v1/ai/inbox/[id]) — o aviso
+    // continua lá, e o precedente do repo trata como aberto
+    // (`caso-na-central.handler.ts`). Criado há 30 dias para provar que não é a
+    // regra do resolvido-na-janela que segura.
+    const { cliente, inseridos } = banco({
+      ...duasVezes(),
+      avisos: [{ status: "ack", title: tituloDoIphone, created_at: emDias(30) }],
+    });
+
+    await expect(abreAvisoDeBuscaVazia(cliente as never, ENTRADA)).resolves.toBe(false);
+    expect(inseridos).toEqual([]);
+  });
+
   it("aviso de OUTRO termo não bloqueia", async () => {
     const { cliente, inseridos } = banco({
       ...duasVezes(),

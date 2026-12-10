@@ -67,8 +67,9 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
+import { normalizarTermoDaBusca } from "@/lib/ai/agents/uso-de-capacidades";
 
-export { AVISO_DE_BUSCA_VAZIA, TEXTOS_BUSCA_DE_FERRAMENTAS };
+export { AVISO_DE_BUSCA_VAZIA, TEXTOS_BUSCA_DE_FERRAMENTAS, normalizarTermoDaBusca };
 
 /**
  * O `requestId` só vira consulta quando tem cara de uuid: `ai_agent_runs.id` é
@@ -97,19 +98,6 @@ export const LIMIAR_DE_BUSCAS_VAZIAS = 3;
 export const JANELA_DO_LIMIAR_EM_DIAS = 7;
 
 const DIA_EM_MS = 24 * 60 * 60 * 1000;
-
-/**
- * A CHAVE ÚNICA do termo: título do aviso, contagem e dedup comparam SEMPRE por
- * aqui. Minúsculas porque "Pizza" e "pizza" são a mesma pergunta do cliente;
- * espaços colapsados porque "pizza  grande" e "pizza grande" também.
- *
- * Não dobra acento de propósito: a régua do repo para busca sem acento é a
- * coluna do banco (`contacts.busca_sem_acento`), e trazer meia-régua para cá
- * faria duas verdades sobre o mesmo termo.
- */
-export function normalizarTermoDaBusca(termo: string): string {
-  return termo.trim().toLowerCase().replace(/\s+/g, " ");
-}
 
 export interface BuscaVaziaAVisar {
   termo: string;
@@ -197,22 +185,23 @@ export async function abreAvisoDeBuscaVazia(
     const titulo = tituloDoAvisoDeBuscaVazia(termo, idioma);
 
     // Uma consulta responde as duas perguntas da dedup: já está aberto? já foi
-    // resolvido dentro da janela? `ack` (alguém viu e não resolveu) não bloqueia.
+    // resolvido dentro da janela? `ack` conta como aberto — alguém já viu e o
+    // aviso segue na Central —, como em `caso-na-central.handler.ts`.
     const { data: existentes, error: erroDaBusca } = await admin
       .from("agent_inbox_items")
       .select("id, status, created_at")
       .eq("organization_id", entrada.organizationId)
       .eq("kind", "other")
       .eq("title", titulo)
-      .in("status", ["open", "resolved"]);
+      .in("status", ["open", "ack", "resolved"]);
     if (erroDaBusca) throw new Error(`busca de aviso existente: ${erroDaBusca.message}`);
 
     const avisos = (existentes ?? []) as Array<{
       status?: string | null;
       created_at?: string | null;
     }>;
-    // Aberto para o mesmo termo: o aviso já está lá, quem opera decide.
-    if (avisos.some((aviso) => aviso.status === "open")) return false;
+    // Aberto (ou visto) para o mesmo termo: o aviso já está lá, quem opera decide.
+    if (avisos.some((aviso) => aviso.status === "open" || aviso.status === "ack")) return false;
     // Resolvido dentro da janela: o assunto já foi atendido (o produto entrou no
     // cadastro, ou o dono decidiu que não vende). Reabrir seria devolver ao
     // operador o que ele já fechou.
