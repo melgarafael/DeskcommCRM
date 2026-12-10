@@ -448,9 +448,9 @@ export async function reagirAConclusaoDeDerivacao(
       try {
         // #5925 (b) — a decisão de devolver foi tomada sobre a conversa SEM dono
         // (`humano_assumiu` acima). Se alguém clicou "Assumir" entre a leitura e
-        // aqui, a devolução tem de recusar, não soltar essa pessoa: `null` liga a
-        // recusa antes da 1ª escrita, o release com `p_enforce_expected` e o
-        // filtro de dono nulo da devolução (`retomada.ts`). A recusa cai no ramo
+        // aqui, a devolução tem de recusar, não soltar essa pessoa: com `null`, a
+        // pré-checagem de `retomada.ts` recusa antes da 1ª escrita, e o filtro de
+        // dono nulo da devolução cobre quem assumir depois dela. A recusa cai no ramo
         // `devolucao_falhou`, que só corrige o motivo — o mesmo desfecho de
         // `humano_assumiu`.
         const r = await devolverAtendimentoAoAgente(
