@@ -88944,6 +88944,164 @@ begin
 end;$$;
 revoke all on function public.fn_reply_redact() from public,anon,authenticated;
 
+-- ---- identidade do clique: IP e navegador com prazo de 90 dias e fora na anonimização e na exclusão (migration 9681) ----
+-- Espelho de supabase/migrations/20261210112154_9681_identidade_do_clique.sql.
+-- O clique da Meta passa a guardar o IP e o navegador de quem clicou (a Meta os pede no evento de
+-- conversão e só o clique os conhece). Por serem dado pessoal, saem por três portas: aos 90 dias
+-- (fn_expurgar_identidade_do_clique_vencida, chamada em lotes pelo cron `data-retention`, redige a
+-- linha e não a apaga; a mesma rodada redige, sem olhar a idade, o clique de contato já
+-- anonimizado), na virada de `contacts.is_anonymized` e na exclusão do contato
+-- (fn_lgpd_limpar_identidade_do_clique, o desenho da 0391). Token, UTM e fbclid ficam.
+-- A narrativa inteira está na migration.
+-- [1/5] as colunas
+alter table public.meta_ads_click_refs
+  add column if not exists client_ip_address inet,
+  add column if not exists client_user_agent text
+    constraint meta_ads_click_refs_client_user_agent_check
+    check (client_user_agent is null or char_length(client_user_agent) between 1 and 512);
+
+comment on column public.meta_ads_click_refs.client_ip_address is
+  'IP de quem clicou, como chegou à rota do clique (IPv4 ou IPv6, sem zona nem máscara). Dado pessoal: vira nulo aos 90 dias (fn_expurgar_identidade_do_clique_vencida), quando o contato é anonimizado e quando é excluído (fn_lgpd_limpar_identidade_do_clique).';
+comment on column public.meta_ads_click_refs.client_user_agent is
+  'Cabeçalho user-agent da requisição do clique: ASCII imprimível, de 1 a 512 caracteres, ou nulo (descartado, nunca cortado). Dado pessoal: mesmo ciclo de vida do IP.';
+
+-- [2/5] os índices
+create index if not exists meta_ads_click_refs_identidade_idx
+  on public.meta_ads_click_refs (created_at)
+  where client_ip_address is not null
+     or client_user_agent is not null
+     or (jsonb_typeof(query_raw) = 'object' and query_raw ?| array['fbc','fbp']);
+
+create index if not exists meta_ads_click_refs_contact_idx
+  on public.meta_ads_click_refs (contact_id)
+  where contact_id is not null;
+
+-- [3/5] o prazo e o contato anonimizado: o expurgo
+-- Redige o clique que passou do prazo OU que pertence a contato já anonimizado, de qualquer
+-- idade. O UPDATE repete as duas condições, porque a linha pode mudar enquanto ele espera o
+-- lock: a de identidade (rodadas concorrentes não contam a mesma linha duas vezes) e a do
+-- motivo (a reserva promovida a um contato ativo não perde um clique recente).
+create or replace function public.fn_expurgar_identidade_do_clique_vencida(
+  p_retencao_dias int default null,
+  p_limite int default null
+) returns int
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_dias int := greatest(coalesce(p_retencao_dias, 90), 90);
+  v_limite int := least(greatest(coalesce(p_limite, 1000), 1), 10000);
+  v_redigidas int;
+begin
+  with vencidos as (
+    select id
+      from public.meta_ads_click_refs r
+     where (client_ip_address is not null
+            or client_user_agent is not null
+            or (jsonb_typeof(query_raw) = 'object' and query_raw ?| array['fbc','fbp']))
+       and (created_at < now() - make_interval(days => v_dias)
+            or exists (select 1
+                         from public.contacts c
+                        where c.id = r.contact_id
+                          and c.organization_id = r.organization_id
+                          and c.is_anonymized is true))
+     order by created_at
+     limit v_limite
+  )
+  update public.meta_ads_click_refs r
+     set client_ip_address = null,
+         client_user_agent = null,
+         query_raw = case when jsonb_typeof(query_raw) = 'object' then query_raw - 'fbc' - 'fbp' else query_raw end
+    from vencidos v
+   where r.id = v.id
+     and (r.client_ip_address is not null
+          or r.client_user_agent is not null
+          or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']))
+     and (r.created_at < now() - make_interval(days => v_dias)
+          or exists (select 1
+                       from public.contacts c
+                      where c.id = r.contact_id
+                        and c.organization_id = r.organization_id
+                        and c.is_anonymized is true));
+  get diagnostics v_redigidas = row_count;
+  return v_redigidas;
+end;
+$$;
+revoke all    on function public.fn_expurgar_identidade_do_clique_vencida(int,int) from public;
+revoke execute on function public.fn_expurgar_identidade_do_clique_vencida(int,int) from anon;
+revoke execute on function public.fn_expurgar_identidade_do_clique_vencida(int,int) from authenticated;
+grant  execute on function public.fn_expurgar_identidade_do_clique_vencida(int,int) to service_role;
+
+-- [4/5] a anonimização e a exclusão do contato: a limpeza
+create or replace function public.fn_lgpd_limpar_identidade_do_clique()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+  v_contato uuid;
+begin
+  if tg_op = 'DELETE' then
+    v_org := old.organization_id;
+    v_contato := old.id;
+  else
+    v_org := new.organization_id;
+    v_contato := new.id;
+  end if;
+
+  update public.meta_ads_click_refs
+     set client_ip_address = null,
+         client_user_agent = null,
+         query_raw = case when jsonb_typeof(query_raw) = 'object' then query_raw - 'fbc' - 'fbp' else query_raw end
+   where organization_id = v_org
+     and contact_id = v_contato
+     and (client_ip_address is not null
+          or client_user_agent is not null
+          or (jsonb_typeof(query_raw) = 'object' and query_raw ?| array['fbc','fbp']));
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+revoke all    on function public.fn_lgpd_limpar_identidade_do_clique() from public;
+revoke execute on function public.fn_lgpd_limpar_identidade_do_clique() from anon;
+revoke execute on function public.fn_lgpd_limpar_identidade_do_clique() from authenticated;
+
+drop trigger if exists trg_contacts_anonimizado_limpa_identidade_do_clique on public.contacts;
+create trigger trg_contacts_anonimizado_limpa_identidade_do_clique
+  after update of is_anonymized on public.contacts
+  for each row
+  when (new.is_anonymized is true and old.is_anonymized is distinct from true)
+  execute function public.fn_lgpd_limpar_identidade_do_clique();
+
+drop trigger if exists trg_contacts_excluido_limpa_identidade_do_clique on public.contacts;
+create trigger trg_contacts_excluido_limpa_identidade_do_clique
+  before delete on public.contacts
+  for each row
+  execute function public.fn_lgpd_limpar_identidade_do_clique();
+
+-- [5/5] o resíduo: cliques que já pertencem a contato anonimizado
+-- Auto-curativo e idempotente: limpa a identidade dos cliques cujo contato já
+-- está anonimizado e que o gatilho não alcançou (anonimizado antes desta
+-- migration, ou clique gravado para a ficha depois da virada). Com o índice
+-- parcial, a varredura só lê quem ainda tem identidade.
+update public.meta_ads_click_refs r
+   set client_ip_address = null,
+       client_user_agent = null,
+       query_raw = case when jsonb_typeof(r.query_raw) = 'object' then r.query_raw - 'fbc' - 'fbp' else r.query_raw end
+  from public.contacts c
+ where c.id = r.contact_id
+   and c.organization_id = r.organization_id
+   and c.is_anonymized is true
+   and (r.client_ip_address is not null
+        or r.client_user_agent is not null
+        or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']));
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.

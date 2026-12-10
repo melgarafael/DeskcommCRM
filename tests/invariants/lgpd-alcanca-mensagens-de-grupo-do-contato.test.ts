@@ -73,6 +73,12 @@ class ReadQuery {
     this.filters.push(`${field(key)}=any(${this.p(values)})`);
     return this;
   }
+  // `.not(coluna, "is", null)`: a única forma que o coletor usa (cliques da Meta: só os casados).
+  not(key: string, op: string, value: unknown) {
+    if (op !== "is" || value !== null) throw Error("filtro não suportado");
+    this.filters.push(`${field(key)} is not null`);
+    return this;
+  }
   or(expression: string) {
     this.filters.push(
       `(${expression
