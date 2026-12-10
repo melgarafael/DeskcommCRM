@@ -10,10 +10,17 @@ vi.mock("@/lib/grupos/servico", async (orig) => ({
   listarGruposComCausa: vi.fn(),
   alternarGrupo: vi.fn(),
   definirIaDoGrupo: vi.fn(),
+  liberarLeituraDeGrupos: vi.fn(),
 }));
 
 import { requireRole } from "@/lib/auth/require-role";
-import { alternarGrupo, definirIaDoGrupo, GrupoError, listarGruposComCausa } from "@/lib/grupos/servico";
+import {
+  alternarGrupo,
+  definirIaDoGrupo,
+  GrupoError,
+  liberarLeituraDeGrupos,
+  listarGruposComCausa,
+} from "@/lib/grupos/servico";
 import { GET, PUT } from "./route";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -123,5 +130,38 @@ describe("grupos do número", () => {
     expect(res.status).toBe(400);
     expect(alternarGrupo).not.toHaveBeenCalled();
     expect(definirIaDoGrupo).not.toHaveBeenCalled();
+  });
+
+  // ── #5365 — "Liberar a leitura de grupos" pela própria aba ────────────────
+  it("#5365: liberar a leitura de grupos usa a organização da sessão e não liga grupo nenhum", async () => {
+    autorizado();
+    vi.mocked(liberarLeituraDeGrupos).mockResolvedValue({ leitura_liberada: true, registrada_no_crm: true });
+    const res = await PUT(
+      new NextRequest("http://x", {
+        method: "PUT",
+        body: JSON.stringify({ liberar_leitura: true, organization_id: "outra" }),
+      }),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { leitura_liberada: true, registrada_no_crm: true } });
+    expect(liberarLeituraDeGrupos).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: ORG,
+      channelSessionId: SESS,
+      actorUserId: "u1",
+      requestId: expect.any(String),
+    });
+    expect(alternarGrupo).not.toHaveBeenCalled();
+    expect(definirIaDoGrupo).not.toHaveBeenCalled();
+  });
+
+  it("#5365: o canal não confirmou a liberação → 502, sem 500 cru", async () => {
+    autorizado();
+    vi.mocked(liberarLeituraDeGrupos).mockRejectedValue(new GrupoError("filtro_nao_confirmado"));
+    const res = await PUT(
+      new NextRequest("http://x", { method: "PUT", body: JSON.stringify({ liberar_leitura: true }) }),
+      ctx,
+    );
+    expect(res.status).toBe(502);
   });
 });

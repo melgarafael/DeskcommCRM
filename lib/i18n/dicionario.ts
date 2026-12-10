@@ -9003,6 +9003,19 @@ export const DICIONARIO: Traducoes = {
   },
   "Buscar grupo": { es: "Buscar grupo" },
   "Nenhum grupo encontrado": { es: "No se encontró ningún grupo" },
+  // #5365 — a ação da aba que abre o filtro de grupos da conexão e registra a
+  // decisão no CRM (o mesmo aviso de volume de ligar o primeiro grupo).
+  "Liberar a leitura de grupos": { es: "Liberar la lectura de grupos" },
+  "Liberar mesmo assim": { es: "Liberar de todos modos" },
+  "Não foi possível liberar a leitura de grupos.": {
+    es: "No se pudo liberar la lectura de grupos.",
+  },
+  "A leitura foi liberada agora, mas não consegui registrar isso no CRM: a próxima conexão pode voltar a bloquear os grupos.": {
+    es: "La lectura quedó liberada ahora, pero no pude registrar eso en el CRM: la próxima conexión puede volver a bloquear los grupos.",
+  },
+  "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.": {
+    es: "La liberación queda registrada en esta conexión: reconectar el número no vuelve a cerrar el filtro. Desactivar el último grupo activado deshace la liberación.",
+  },
   ligados: { es: "activados" },
   "Desligar todos": { es: "Desactivar todos" },
   Desligando: { es: "Desactivando" },

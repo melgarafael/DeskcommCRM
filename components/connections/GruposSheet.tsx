@@ -127,6 +127,9 @@ export function GruposSheet({
     total: number;
     acao: "ligar" | "desligar";
   } | null>(null);
+  // #5365 — a ação "Liberar a leitura de grupos" e a confirmação de volume dela.
+  const [confirmarLiberar, setConfirmarLiberar] = useState(false);
+  const [liberando, setLiberando] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -177,6 +180,53 @@ export function GruposSheet({
       return;
     }
     void gravar(g, enabled);
+  }
+
+  /**
+   * #5365 — "Liberar a leitura de grupos": a ação da própria aba.
+   *
+   * Antes o passo a passo mandava editar o filtro no painel do canal e
+   * reiniciar a sessão POR FORA — e pelo CRM isso desfazia o conserto, porque a
+   * (re)conexão ressincroniza o filtro a partir dos grupos ligados. Aqui o
+   * servidor abre o filtro, registra a decisão no CRM e a (re)conexão passa a
+   * respeitá-la; a tela só recarrega a lista depois.
+   *
+   * A mensagem de falha é ARMADA e aplicada DEPOIS do `carregar()` do `finally`
+   * (que limpa `erro` no início), como em `desligarTodos`.
+   */
+  async function liberarLeitura() {
+    setConfirmarLiberar(false);
+    setLiberando(true);
+    setErro(null);
+    let mensagemDeFalha: string | null = null;
+    try {
+      const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ liberar_leitura: true }),
+      });
+      if (!res.ok) {
+        mensagemDeFalha =
+          res.status === 502
+            ? t("O WhatsApp não confirmou a mudança. Nada foi alterado; tente de novo.")
+            : t("Não foi possível liberar a leitura de grupos.");
+      } else {
+        const j = (await res.json().catch(() => null)) as
+          | { data?: { registrada_no_crm?: boolean } }
+          | null;
+        // Liberou agora, mas não ficou gravado no CRM: a próxima conexão pode
+        // fechar o filtro de novo, e quem precisa saber disso é o operador.
+        if (j?.data?.registrada_no_crm === false) {
+          mensagemDeFalha = t(
+            "A leitura foi liberada agora, mas não consegui registrar isso no CRM: a próxima conexão pode voltar a bloquear os grupos.",
+          );
+        }
+      }
+    } finally {
+      setLiberando(false);
+      await carregar();
+      if (mensagemDeFalha) setErro(mensagemDeFalha);
+    }
   }
 
   /**
@@ -486,6 +536,38 @@ export function GruposSheet({
                     {t("Como consertar (passo a passo)")}: <code>{causa.doc}</code>
                   </p>
                 ))}
+              {/* #5365 — o conserto agora é da própria aba: abre o filtro desta
+                  conexão e REGISTRA a decisão no CRM, para a (re)conexão não a
+                  desfazer. O aviso de volume é o mesmo de ligar o primeiro
+                  grupo, porque o efeito no número é o mesmo. */}
+              <div className="mt-3 border-t pt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={liberando}
+                  onClick={() => setConfirmarLiberar(true)}
+                >
+                  {t("Liberar a leitura de grupos")}
+                </Button>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(
+                    "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.",
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+          {confirmarLiberar && (
+            <div role="alertdialog" className="rounded-md border p-3 text-sm">
+              <p>{t(AVISO_DE_VOLUME)}</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" disabled={liberando} onClick={() => void liberarLeitura()}>
+                  {t("Liberar mesmo assim")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirmarLiberar(false)}>
+                  {t("Cancelar")}
+                </Button>
+              </div>
             </div>
           )}
         </div>
