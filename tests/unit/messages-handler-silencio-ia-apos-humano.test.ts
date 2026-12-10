@@ -171,6 +171,33 @@ describe('sendMessageHandler — silêncio da IA de 5min após resposta manual h
     const silencedUntil = new Date(convPatch.bot_silenced_until as string).getTime();
     expect(silencedUntil).toBeGreaterThanOrEqual(before + 5 * 60 * 1000 - 1000);
   });
+
+  // #5925 (a): a decisão da janela usa o valor LIDO no começo do handler. Se um
+  // 'infinity' (pausa por integração, "Assumir") for gravado no meio do envio, o
+  // UPDATE principal, que vai só por `id`, o encurtava para 5 min. A janela sai
+  // numa escrita própria, que só pega a linha com silêncio nulo ou MENOR.
+  it("a janela vai numa escrita própria e condicional — nunca no UPDATE principal", async () => {
+    wahaConfigured();
+    const ctx: HandlerCtx = { organization_id: ORG, actor: { type: 'user', id: USER }, requestId: 'req-6' };
+    const { supabase, capturas } = criarDubleDoHandler({
+      conversation: conversationRow(null),
+      rpcData: RPC_PADRAO,
+    });
+
+    await sendMessageHandler(supabase, ctx, input);
+
+    const patches = capturas.patches.conversations!;
+    const principal = patches.find((p) => 'last_outbound_at' in p);
+    expect(principal, 'o UPDATE da resposta sumiu').toBeDefined();
+    expect(principal!.bot_silenced_until, 'a janela voltou para o UPDATE só por id').toBeUndefined();
+
+    const janela = patches[patches.length - 1]!;
+    expect(Object.keys(janela)).toEqual(['bot_silenced_until']);
+    const filtroOr = capturas.filtros.conversations!.filter((f) => f.coluna === 'or').at(-1);
+    expect(filtroOr?.valor).toBe(
+      `bot_silenced_until.is.null,bot_silenced_until.lt."${janela.bot_silenced_until as string}"`,
+    );
+  });
 });
 
 // A guarda do sink é exercitada além da guarda inicial; fetch/WAHA são reais.

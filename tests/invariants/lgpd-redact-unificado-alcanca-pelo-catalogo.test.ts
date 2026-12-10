@@ -389,8 +389,10 @@ const DECISOES: Record<string, Decisao> = {
     razao: "Extrato de pontos (quantidade, reason em vocabulário, idempotency_key): dado do PROGRAMA de fidelidade, e o histórico de saldo precisa fechar. A pessoa por trás já está anônima na cascata.",
   },
   meta_ads_click_refs: {
-    decidida: "manter",
-    razao: "token/utm/query de aterrissagem da Meta, mesmo motivo do gclid: identificador de campanha que só serve enquanto existir — apagar desfaz a atribuição sem proteger texto de ninguém.",
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9681 (#5391, fatia 4b): o clique da Meta guarda o IP e o navegador de quem clicou, e o `query_raw` guarda os cookies `fbc` e `fbp` DO CLIQUE — os quatro identificam a pessoa e seguem ligados ao `contact_id`. A virada de is_anonymized limpa os quatro de TODOS os cliques do contato, os casados e os que a inferência por horário só reservou, pelo gatilho `fn_lgpd_limpar_identidade_do_clique` (a mesma porta da 0391, por onde passam o pedido formal e o botão da ficha); a exclusão do contato passa pela mesma função, num gatilho BEFORE DELETE, porque a FK solta o vínculo e o clique ficaria órfão com a identidade legível. A cópia de `fbc` e `fbp` que mora na ficha (`source_metadata`) sai pela anonimização, como já saía, e é outro dado. Ficam o token, a UTM e o `fbclid`: rótulo de campanha e identificador do anúncio, sem dado digitado pelo contato, e é o que mantém a atribuição histórica. Para quem não foi anonimizado, o prazo de 90 dias é de `fn_expurgar_identidade_do_clique_vencida`.",
   },
   ouvidoria_manifestacoes: {
     decidida: "manter",

@@ -446,9 +446,16 @@ export async function reagirAConclusaoDeDerivacao(
     if (decisao.acao === "devolver") {
       let devolvido = false;
       try {
+        // #5925 (b) — a decisão de devolver foi tomada sobre a conversa SEM dono
+        // (`humano_assumiu` acima). Se alguém clicou "Assumir" entre a leitura e
+        // aqui, a devolução tem de recusar, não soltar essa pessoa: com `null`, a
+        // pré-checagem de `retomada.ts` recusa antes da 1ª escrita, e o filtro de
+        // dono nulo da devolução cobre quem assumir depois dela. A recusa cai no ramo
+        // `devolucao_falhou`, que só corrige o motivo — o mesmo desfecho de
+        // `humano_assumiu`.
         const r = await devolverAtendimentoAoAgente(
           { supabase: admin, organizationId, actor: ATOR, requestId },
-          { conversationId },
+          { conversationId, expectedAssignee: null },
         );
         devolvido = r.ok;
       } catch (erro) {
