@@ -350,6 +350,12 @@ export const wahaAdapter: ChannelAdapter = {
     return client.definirRecebimentoDeGrupos(input.sessionRef, input.receive);
   },
 
+  async lerFiltroDeGrupos(input: { sessionRef: string }) {
+    const client = getWahaClient();
+    if (!client) return null;
+    return client.lerFiltroDeGrupos(input.sessionRef);
+  },
+
   /**
    * Baixa o anexo que o cliente mandou.
    *
