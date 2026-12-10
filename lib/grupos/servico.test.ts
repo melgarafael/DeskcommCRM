@@ -511,29 +511,41 @@ describe("liberarLeituraDeGrupos (#5365)", () => {
  */
 describe("criarDepsDeGrupos — tenancy da liberação (#5365)", () => {
   it("grava filtrando organization_id e id da conexão", async () => {
-    const eqs: Array<[string, unknown]> = [];
+    // Os filtros são separados por consulta: o da leitura não pode satisfazer
+    // a conferência da escrita (um arrayContaining único deixava o UPDATE sem
+    // organization_id passar verde).
+    let consulta: "leitura" | "escrita" = "leitura";
+    const eqs: Record<"leitura" | "escrita", Array<[string, unknown]>> = { leitura: [], escrita: [] };
     const updates: unknown[] = [];
     const builder = {
       select: () => builder,
       update(v: unknown) {
+        consulta = "escrita";
         updates.push(v);
         return builder;
       },
       eq(c: string, v: unknown) {
-        eqs.push([c, v]);
+        eqs[consulta].push([c, v]);
         return builder;
       },
       maybeSingle: async () => ({ data: { id: SESS, metadata: {} }, error: null }),
     };
-    const admin = { from: () => builder } as unknown as Parameters<typeof criarDepsDeGrupos>[0];
+    const admin = {
+      from: () => {
+        consulta = "leitura";
+        return builder;
+      },
+    } as unknown as Parameters<typeof criarDepsDeGrupos>[0];
 
     await expect(criarDepsDeGrupos(admin).db.registrarLeituraLiberada(ORG, SESS)).resolves.toBe(true);
-    expect(eqs).toEqual(
-      expect.arrayContaining([
-        ["organization_id", ORG],
-        ["id", SESS],
-      ]),
-    );
+    for (const filtros of [eqs.leitura, eqs.escrita]) {
+      expect(filtros).toEqual(
+        expect.arrayContaining([
+          ["organization_id", ORG],
+          ["id", SESS],
+        ]),
+      );
+    }
     // A chave mora no metadata e as outras chaves são preservadas.
     expect(updates.at(-1)).toEqual({ metadata: { leitura_de_grupos_liberada: true } });
   });
