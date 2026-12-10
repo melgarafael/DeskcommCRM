@@ -2,14 +2,48 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { InboxKind } from "@/lib/agent-engine/db/repository";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { preencher } from "@/lib/i18n/idioma-do-aviso";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 
 /** DTO projetado no servidor. O browser nunca deriva URLs de referências livres. */
 export type DestinoDoAviso =
-  | { estado: "disponivel"; rotulo: string; href: string; orientacao?: string }
+  | {
+      estado: "disponivel";
+      rotulo: string;
+      href: string;
+      orientacao?: string;
+      /** Negócios citados por um aviso agrupado, cada um com o SEU link. */
+      negocios?: NegocioComDestino[];
+    }
   | { estado: "sem_permissao" | "indisponivel" | "sem_destino"; orientacao: string };
 
-interface ReferenciaDoAviso { kind: string; ref_kind: string | null; ref_id: string | null }
+/**
+ * Um negócio citado por um aviso da Central (issue #5238).
+ *
+ * ⚠️ O QUE O AVISO GUARDA É SÓ O `id`. `nome` e `etapa` são DTO de leitura,
+ * resolvidos AO VIVO pela leitura autenticada logo abaixo — nunca vieram do
+ * jsonb. É regra de LGPD, não de estilo: a cascata de anonimização
+ * (`fn_lgpd_cascade_redact_contact`, passo 5) troca `crm_leads.title` pelo
+ * rótulo anônimo, mas não alcança um jsonb já gravado em
+ * `agent_inbox_items.negocios` — exatamente o que o bloco de
+ * `relatorios_operacao_diarios` do baseline registra ("a cascata não alcança um
+ * jsonb guardado, então ele não pode ter o que ela precisaria apagar"). Nome
+ * gravado aqui sobreviveria à anonimização do titular.
+ */
+export interface NegocioCitado { id: string; nome: string; etapa: string | null }
+export interface NegocioComDestino extends NegocioCitado { href: string }
+
+interface ReferenciaDoAviso {
+  kind: string;
+  ref_kind: string | null;
+  ref_id: string | null;
+  /** Lista gravada pelo produtor do aviso agrupado — jsonb, então `unknown`. */
+  negocios?: unknown;
+  /** Título gravado pelo produtor. Só o aviso de negócio parado é remontado aqui. */
+  title?: string | null;
+}
 interface Alvo { tabela: string; papel: Role; rotulo: string; href: (id: string, pipelineId?: string) => string; ativo?: boolean }
 
 /** Apenas entidades que têm produtor e superfície atual; agenda nasce com a Task 6. */
@@ -257,6 +291,24 @@ const ROTULO_POR_KIND: Record<string, string> = {
 const SEM_DESTINO: DestinoDoAviso = { estado: "sem_destino", orientacao: "Este aviso não tem um contexto que possa ser aberto nesta versão." };
 const INDISPONIVEL: DestinoDoAviso = { estado: "indisponivel", orientacao: "Este contexto não está disponível para você. Ele pode ter sido removido ou seu acesso pode ter mudado." };
 const uuid = z.uuid();
+/**
+ * A lista que o produtor gravou em `agent_inbox_items.negocios`.
+ *
+ * SÓ `id`: nome e etapa são lidos ao vivo (ver `NegocioCitado`). As linhas
+ * escritas antes desta troca — e as de um banco de desenvolvimento da branch —
+ * trazem `nome`/`etapa` no jsonb; o `z.object` os DESCARTA na leitura, então o
+ * nome guardado nunca chega à tela nem vira link.
+ *
+ * Falha fechada: item sem id válido é descartado, e a lista inteira inválida
+ * vira lista vazia (o aviso continua abrindo pelo destino que ele já tinha).
+ * O teto de 200 é o mesmo teto prático da Central, não um número mágico novo:
+ * acima disso o aviso já não cabe em uma linha de tela.
+ */
+const NEGOCIOS_DO_AVISO = z.array(z.object({ id: z.uuid() })).max(200);
+function idsDosNegociosCitados(item: ReferenciaDoAviso): string[] {
+  const lido = NEGOCIOS_DO_AVISO.safeParse(item.negocios);
+  return lido.success ? lido.data.map((negocio) => negocio.id) : [];
+}
 function politica(item: ReferenciaDoAviso): Politica | undefined {
   return Object.hasOwn(POLITICAS_DE_AVISO, item.kind) ? POLITICAS_DE_AVISO[item.kind as InboxKind] : undefined;
 }
@@ -269,33 +321,109 @@ function semPermissao(minimo: Role): DestinoDoAviso {
 }
 
 /**
+ * O título do aviso de negócio parado é MONTADO NA LEITURA, com nome e etapa
+ * lidos ao vivo — o aviso não guarda nome nenhum (`NegocioCitado`).
+ *
+ * Três consequências são o desenho, não efeito colateral:
+ *  - renomear o negócio (ou mudar a etapa) muda o que a Central mostra sem
+ *    reescrever a linha do aviso;
+ *  - depois da anonimização do titular o nome lido é o rótulo
+ *    (`Cliente Anonimizado #N`) — o original não tem por onde voltar;
+ *  - aviso antigo, gravado com o nome no título, também é remontado: o texto
+ *    guardado não é exibido para este kind.
+ *
+ * Sem nenhum negócio provado visível o título cai no genérico SEM nome — é o
+ * caso de quem não enxerga o negócio (RLS), e nomear ali vazaria o que a
+ * pessoa não pode ver.
+ */
+function tituloDoAvisoDeNegocio(
+  item: ReferenciaDoAviso,
+  negocios: NegocioComDestino[],
+  idioma: Idioma,
+): string | undefined {
+  if (item.kind !== "reactivation_expired") return undefined;
+  if (negocios.length === 1) {
+    const unico = negocios[0];
+    if (!unico) return undefined;
+    return preencher(
+      traduzir(
+        unico.etapa
+          ? "Decida sobre «{negocio}» na etapa «{etapa}» — a sugestão de retomar venceu"
+          : "Decida sobre «{negocio}» — a sugestão de retomar venceu",
+        idioma,
+      ),
+      { negocio: unico.nome, etapa: unico.etapa ?? "" },
+    );
+  }
+  if (negocios.length > 1) {
+    return preencher(
+      traduzir("Decida sobre {n} negócios parados — a sugestão de retomar venceu", idioma),
+      { n: negocios.length },
+    );
+  }
+  return traduzir("Decida sobre um negócio parado — a sugestão de retomar venceu", idioma);
+}
+
+/**
  * Recebe EXCLUSIVAMENTE o client autenticado da request. A RLS é dona da regra
  * own/own_and_unassigned, inclusive em suporte; existência via admin não basta.
  * Uma consulta por tipo, não por aviso. Erro, ausência e referência externa não
  * revelam existência nem liberam URL. Não há escrita ou resolução automática.
+ *
+ * `idioma` é o de QUEM LÊ: o título do aviso de negócio parado nasce aqui (o
+ * texto gravado é o genérico), então é nesta hora que ele ganha língua.
  */
 export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
-  leitor: SupabaseClient, organizationId: string, papel: Role, itens: T[],
+  leitor: SupabaseClient, organizationId: string, papel: Role, itens: T[], idioma: Idioma = IDIOMA_PADRAO,
 ): Promise<Array<T & { destination: DestinoDoAviso }>> {
   const grupos = new Map<string, Set<string>>();
   for (const item of itens) {
-    const p = politica(item), a = alvo(item.ref_kind);
-    if (!p || !a || !p.refs.includes(item.ref_kind as InboxRefKind) || !permite(papel, a.papel) || !uuid.safeParse(item.ref_id).success) continue;
+    const p = politica(item);
+    if (!p) continue;
+    // Aviso agrupado cita N negócios, mas a conferência é a MESMA do
+    // `ref_kind='lead'`: RLS do leitor autenticado + funil da organização.
+    // Sem isto, a lista seria um atalho para id de negócio alheio.
+    const citados = p.refs.includes("lead") ? idsDosNegociosCitados(item) : [];
+    if (citados.length > 0 && permite(papel, REFERENCIAS_DE_AVISO.lead.papel)) {
+      const ids = grupos.get("lead") ?? new Set<string>();
+      for (const id of citados) ids.add(id);
+      grupos.set("lead", ids);
+    }
+    const a = alvo(item.ref_kind);
+    if (!a || !p.refs.includes(item.ref_kind as InboxRefKind) || !permite(papel, a.papel) || !uuid.safeParse(item.ref_id).success) continue;
     const ids = grupos.get(item.ref_kind!) ?? new Set<string>();
     ids.add(item.ref_id!);
     grupos.set(item.ref_kind!, ids);
   }
   const visiveis = new Map<string, Set<string>>();
   const funilPorLead = new Map<string, string>();
+  /**
+   * Nome e etapa dos negócios citados — lidos AO VIVO, nesta mesma consulta.
+   *
+   * É o coração da regra de LGPD do aviso (#5238): o `negocios` gravado guarda
+   * só ids, e o que a pessoa lê sai daqui, com a RLS da sessão. Depois da
+   * anonimização do titular, o `crm_leads.title` já é o rótulo anônimo — e é
+   * ele que aparece, porque não existe cópia guardada para sobreviver.
+   */
+  const nomePorLead = new Map<string, { nome: string | null; etapa: string | null }>();
   await Promise.all([...grupos].map(async ([ref, ids]) => {
     const a = alvo(ref)!;
     try {
-      let query = leitor.from(a.tabela).select(ref === "lead" ? "id, pipeline_id" : "id").eq("organization_id", organizationId).in("id", [...ids]);
+      let query = leitor
+        .from(a.tabela)
+        .select(ref === "lead" ? "id, pipeline_id, title, crm_stages!crm_leads_stage_id_fkey(name)" : "id")
+        .eq("organization_id", organizationId)
+        .in("id", [...ids]);
       if (a.ativo) query = query.is("archived_at", null);
       const { data, error } = await query;
       if (error) throw new Error("consulta_indisponivel");
       if (ref === "lead") {
-        const leads = (data ?? []) as unknown as Array<{ id: string; pipeline_id: string }>;
+        const leads = (data ?? []) as unknown as Array<{
+          id: string;
+          pipeline_id: string;
+          title: string | null;
+          crm_stages: { name: string | null } | null;
+        }>;
         const idsDeFunis = [...new Set(leads.map(l => l.pipeline_id).filter(id => uuid.safeParse(id).success))];
         if (idsDeFunis.length > 0) {
           // A FK simples não prova organização: legado inconsistente também
@@ -303,7 +431,13 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
           const { data: funis, error: erroFunis } = await leitor.from("crm_pipelines").select("id").eq("organization_id", organizationId).in("id", idsDeFunis);
           if (erroFunis) throw new Error("consulta_indisponivel");
           const permitidos = new Set((funis ?? []).map((f: { id: string }) => f.id));
-          for (const lead of leads) if (permitidos.has(lead.pipeline_id)) funilPorLead.set(lead.id, lead.pipeline_id);
+          for (const lead of leads) if (permitidos.has(lead.pipeline_id)) {
+            funilPorLead.set(lead.id, lead.pipeline_id);
+            nomePorLead.set(lead.id, {
+              nome: lead.title?.trim() || null,
+              etapa: lead.crm_stages?.name?.trim() || null,
+            });
+          }
         }
         visiveis.set(ref, new Set(funilPorLead.keys()));
       } else visiveis.set(ref, new Set(((data ?? []) as unknown as Array<{ id: string }>).map(linha => linha.id)));
@@ -314,6 +448,26 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
   }));
   return itens.map((item) => {
     const p = politica(item);
+    const podeVerNegocio = Boolean(p?.refs.includes("lead")) && permite(papel, REFERENCIAS_DE_AVISO.lead.papel);
+    /**
+     * O negócio citado, com nome e etapa DA LEITURA — nunca do jsonb do aviso.
+     * `null` = a leitura autenticada não provou que quem lê pode vê-lo.
+     */
+    const comDestino = (id: string): NegocioComDestino | null => {
+      if (!visiveis.get("lead")?.has(id)) return null;
+      const vivo = nomePorLead.get(id);
+      return {
+        id,
+        nome: vivo?.nome || traduzir("sem título", idioma),
+        etapa: vivo?.etapa ?? null,
+        href: REFERENCIAS_DE_AVISO.lead.href(id, funilPorLead.get(id)),
+      };
+    };
+    // Só os negócios que a leitura autenticada provou visíveis (RLS + funil)
+    // ganham link; os demais somem da lista como somem de qualquer destino.
+    const negocios: NegocioComDestino[] = podeVerNegocio
+      ? [...new Set(idsDosNegociosCitados(item))].flatMap((id) => comDestino(id) ?? [])
+      : [];
     let destination: DestinoDoAviso = SEM_DESTINO;
     if (p) {
       if (item.ref_kind === null && item.ref_id === null) {
@@ -327,13 +481,25 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
         if (a) {
           destination = !permite(papel, a.papel) ? semPermissao(a.papel)
             : visiveis.get(item.ref_kind!)?.has(item.ref_id!)
-              ? { estado: "disponivel", rotulo: ROTULO_POR_KIND[item.kind] ?? a.rotulo, href: a.href(item.ref_id!, funilPorLead.get(item.ref_id!)) }
+              ? {
+                  estado: "disponivel",
+                  rotulo: ROTULO_POR_KIND[item.kind] ?? a.rotulo,
+                  href: a.href(item.ref_id!, funilPorLead.get(item.ref_id!)),
+                  ...(negocios.length > 0 ? { negocios } : {}),
+                }
               : INDISPONIVEL;
         } else if (item.ref_kind === "ai_budget" || item.ref_kind === "organization") {
           destination = item.ref_id !== organizationId ? INDISPONIVEL
             : item.kind === "contact_proposal_expired" ? { estado: "sem_destino", orientacao: p.orientacao }
             : !permite(papel, item.ref_kind === "ai_budget" ? "manager" : "agent") ? semPermissao("manager")
-            : { estado: "disponivel", href: item.ref_kind === "ai_budget" ? "/app/ai/usage" : "/app/radar", rotulo: item.ref_kind === "ai_budget" ? "Abrir uso de IA" : "Abrir Radar" };
+            : {
+                estado: "disponivel",
+                href: item.ref_kind === "ai_budget" ? "/app/ai/usage" : "/app/radar",
+                rotulo: item.ref_kind === "ai_budget" ? "Abrir uso de IA" : "Abrir Radar",
+                // O aviso agrupado continua levando ao Radar, mas cada negócio
+                // citado carrega o próprio link — a lista deixa de ser um beco.
+                ...(negocios.length > 0 ? { negocios } : {}),
+              };
         } else if (item.ref_kind === "plano") {
           // Plano é assunto do ADMIN (a entrada de Configurações é `minRole: "admin"`).
           destination = item.ref_id !== organizationId ? INDISPONIVEL
@@ -342,7 +508,23 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
         } else destination = { estado: "sem_destino", orientacao: p.orientacao };
       }
     }
-    return { ...item, destination };
+    // Aviso de um negócio só gravado antes de `negocios` existir: a identidade
+    // está em `ref_kind`/`ref_id`, e é dela que o título ao vivo sai.
+    const idsDoTitulo =
+      negocios.length > 0
+        ? negocios.map((negocio) => negocio.id)
+        : item.ref_kind === "lead" && podeVerNegocio && uuid.safeParse(item.ref_id).success
+          ? [item.ref_id!]
+          : [];
+    // A resposta devolve a lista LIDA, só de ids: a linha antiga que trazia
+    // `nome` no jsonb é sanitizada aqui, para o nome guardado não voltar ao
+    // browser por nenhum caminho — nem no payload, nem na tela (#5238).
+    const idsLidos = podeVerNegocio ? [...new Set(idsDosNegociosCitados(item))] : [];
+    const semNomeGuardado = item.negocios === undefined ? {} : { negocios: idsLidos.map((id) => ({ id })) };
+    const titulo = tituloDoAvisoDeNegocio(item, idsDoTitulo.flatMap((id) => comDestino(id) ?? []), idioma);
+    return titulo === undefined
+      ? { ...item, ...semNomeGuardado, destination }
+      : { ...item, ...semNomeGuardado, title: titulo, destination };
   });
 }
 

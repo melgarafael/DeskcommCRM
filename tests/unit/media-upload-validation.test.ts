@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_MEDIA_BYTES, MAX_MEDIA_MB } from "@/lib/messaging/media/types";
 import { mimeParaUpload, validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
 
 describe("validateOutboundMedia", () => {
@@ -32,8 +33,11 @@ describe("validateOutboundMedia", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("unsupported_media_type");
   });
-  it("rejeita acima de 50MB", () => {
-    const r = validateOutboundMedia("image/jpeg", 51 * 1024 * 1024);
+  // O teto vem da CONSTANTE, não de um literal: `51 * 1024 * 1024` escrito à mão
+  // deixa de medir a recusa no dia em que o número mudar (o caso passa a ser
+  // ACEITO e o teste inverte o contrato em silêncio).
+  it(`rejeita acima do teto (${MAX_MEDIA_MB} MB)`, () => {
+    const r = validateOutboundMedia("image/jpeg", MAX_MEDIA_BYTES + 1);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("payload_too_large");
   });

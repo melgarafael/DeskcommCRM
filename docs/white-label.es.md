@@ -1,4 +1,4 @@
-<!-- traduzido-de: docs/white-label.md@5592c8edde86 -->
+<!-- traduzido-de: docs/white-label.md@bd1a0ad881fd -->
 
 [🇧🇷 Português](white-label.md) · [🇺🇸 English](white-label.en.md) · 🇪🇸 Español
 
@@ -119,8 +119,11 @@ La frontera, que es deliberada:
 | Dentro del sistema (`/app/...`), después de entrar | La de la **organización**, si la tiene; si no, la de la instalación |
 | Correos de acceso (confirmación de cuenta, recuperación de contraseña) | La de la **instalación** |
 | Invitación de equipo, correos de LGPD | La de la **organización** que los envió |
+| Pantalla de consentimiento de OpenAI (IA › Credenciales › Conectar la suscripción de ChatGPT) | La de la **organización**, si la tiene; si no, la de la instalación |
 
 El motivo de que el login quede fuera no es una limitación: **antes de que la persona entre, el sistema no sabe de qué organización es.** Pintar el login con el color de alguna de ellas sería elegir una a ciegas.
+
+**El nombre sugerido en el inicio de sesión de la suscripción de ChatGPT también sigue la marca** — y sigue siendo solo una sugerencia. El campo “Nombre” de la pantalla de consentimiento de OpenAI se abre con el nombre de tu marca (el de la organización, si tiene uno; si no, el de la instalación), y quien conecta puede cambiarlo ahí mismo antes de continuar. El panel de conexión muestra el nombre que va a aparecer y avisa que se puede editar.
 
 Esto no vuelve obsoleta la instalación dedicada — ver la comparación de abajo, que sigue valiendo por infraestructura, aislamiento y discurso de venta.
 
@@ -134,7 +137,6 @@ Directo, para que no lo descubras delante del cliente. Cada línea trae la razó
 - **El informe de LGPD del titular no lleva tu marca — y es a propósito.** Ver la sección propia más abajo.
 - **La alarma de presupuesto de IA** todavía sale con nuestra marca. Es la única fuga conocida, y se queda: hoy esa alarma no tiene ninguna programación conectada, así que arreglar su marca no cambiaría nada que alguien vea. Sale cuando la alarma tenga un cron de verdad.
 - **Dos nombres técnicos no cambian**: la cabecera `X-Deskcomm-Signature` de los webhooks de salida y la cookie de sesión. El primero es un contrato con sistemas de terceros que ya verifican ese nombre; renombrarlo tumbaría la integración de un cliente **en silencio** — el receptor no da error, simplemente deja de reconocer.
-- **El nombre sugerido en el inicio de sesión de la suscripción de ChatGPT.** En IA › Credenciales › Conectar la suscripción de ChatGPT, la pantalla de consentimiento de OpenAI viene con el campo “Nombre” rellenado con “DeskcommCRM”. Es solo una sugerencia: quien conecta puede cambiarlo por el nombre de tu marca en el propio campo, antes de continuar. El panel de conexión lo avisa justo debajo del enlace.
 
 ---
 

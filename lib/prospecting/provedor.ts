@@ -98,6 +98,12 @@ interface RegistroDoProvedor {
    * por organização para exigir.
    */
   exigeCredencialDaOrganizacao: boolean;
+  /**
+   * Esta escolha sabe buscar num círculo (ponto + raio, `area-da-busca.ts`)? Quem
+   * não sabe recebe a busca com área recusada antes de criar a campanha: ignorar
+   * o raio em silêncio traria empresas de fora da área que a pessoa marcou.
+   */
+  aceitaArea: boolean;
 }
 
 /** O default da issue: organização sem escolha nenhuma continua na Apify. */
@@ -114,6 +120,7 @@ const REGISTRO: Record<string, RegistroDoProvedor> = {
       await providerRequest(chave, "users/me");
     },
     exigeCredencialDaOrganizacao: true,
+    aceitaArea: true,
   },
   teste: {
     provedor: provedorDeTeste,
@@ -123,6 +130,7 @@ const REGISTRO: Record<string, RegistroDoProvedor> = {
         throw new ProspectingError("Informe a chave de busca do provedor de teste.");
     },
     exigeCredencialDaOrganizacao: true,
+    aceitaArea: true,
   },
   /**
    * #2942: o engine de scraping self-hosted, apontado pela INSTALAÇÃO
@@ -135,6 +143,7 @@ const REGISTRO: Record<string, RegistroDoProvedor> = {
     provedor: provedorLocalHttp,
     validarCredencial: validarCredencialLocalHttp,
     exigeCredencialDaOrganizacao: false,
+    aceitaArea: false,
   },
   /**
    * #1758, classe 1: a API da Scavio (Google Maps), com a chave DA ORGANIZAÇÃO
@@ -146,6 +155,7 @@ const REGISTRO: Record<string, RegistroDoProvedor> = {
     provedor: provedorScavio,
     validarCredencial: validarCredencialScavio,
     exigeCredencialDaOrganizacao: true,
+    aceitaArea: false,
   },
   /**
    * A API da Serper (Google Maps), com a chave DA ORGANIZAÇÃO na mesma coluna
@@ -157,6 +167,7 @@ const REGISTRO: Record<string, RegistroDoProvedor> = {
     provedor: provedorSerper,
     validarCredencial: validarCredencialSerper,
     exigeCredencialDaOrganizacao: true,
+    aceitaArea: true,
   },
 };
 
@@ -236,4 +247,12 @@ export async function validarCredencialDaOrganizacao(
   chave: string,
 ): Promise<void> {
   await registroDaEscolha(await escolha(banco, organizacao)).validarCredencial(chave);
+}
+
+/** A escolha desta organização busca por ponto e raio (`area-da-busca.ts`)? */
+export async function provedorAceitaArea(
+  banco: FonteDeSettings,
+  organizacao: string,
+): Promise<boolean> {
+  return registroDaEscolha(await escolha(banco, organizacao)).aceitaArea;
 }

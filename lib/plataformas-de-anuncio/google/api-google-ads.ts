@@ -14,6 +14,7 @@ import { logger } from "@/lib/logger";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import type { DestinoGoogle } from "../credenciais";
 
+import { normalizarIdLegado } from "./alcance-da-autorizacao";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
 import { VERSAO_DA_API_DO_GOOGLE_ADS } from "./versao-da-api";
@@ -41,7 +42,7 @@ export interface ConexaoGoogleParaApi {
   loginCustomerId: string | null;
 }
 
-export const normalizarIdLegado = (v: string) => v.replace(/\D/g, "");
+export { normalizarIdLegado };
 
 /** Lê a autorização e a conta da organização. Nunca devolve o token para o browser. */
 export async function lerConexaoGoogleParaApi(
