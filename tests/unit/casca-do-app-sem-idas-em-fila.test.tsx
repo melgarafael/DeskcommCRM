@@ -35,7 +35,11 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/channels/health", () => ({ listarConexoesCaidas: vi.fn(async () => []) }));
-vi.mock("@/lib/instalacao/modulos", () => ({ modulosLigados: async () => [] }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  modulosLigados: async () => [],
+  moduloLigadoComMemo: async () => false,
+  moduloLigadoComMemoPositivo: async () => false,
+}));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => ({}) }));
 vi.mock("@/lib/branding/organizacao", () => ({
