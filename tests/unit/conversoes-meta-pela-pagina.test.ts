@@ -1259,7 +1259,12 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
         error: null,
       }),
     };
-    const casado = await casarClickRef({ from: () => clickBuilder } as never, ORG, "K7M2P9", CONTATO);
+    const casado = await casarClickRef(
+      { from: () => clickBuilder } as never,
+      ORG,
+      "K7M2P9",
+      CONTATO,
+    );
     expect(casado).not.toBeNull();
 
     let sourceMetadataEstampado: Record<string, unknown> | null = null;
@@ -1663,7 +1668,9 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     const semClique = adminComCliques({ contato: contatoComFallback, cliques: [] });
     const r1 = await lerAtribuicao(semClique.admin as never, ORG, CONTATO);
     expect(r1.temAtribuicao && r1.atribuicao.dadosDoContato?.ip).toBe("192.0.2.80");
-    expect(r1.temAtribuicao && r1.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDoMetadata/1.0");
+    expect(r1.temAtribuicao && r1.atribuicao.dadosDoContato?.userAgent).toBe(
+      "NavegadorDoMetadata/1.0",
+    );
 
     const todosRedigidos = adminComCliques({
       contato: contatoComFallback,
@@ -1679,7 +1686,9 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     });
     const r2 = await lerAtribuicao(todosRedigidos.admin as never, ORG, CONTATO);
     expect(r2.temAtribuicao && r2.atribuicao.dadosDoContato?.ip).toBe("192.0.2.80");
-    expect(r2.temAtribuicao && r2.atribuicao.dadosDoContato?.userAgent).toBe("NavegadorDoMetadata/1.0");
+    expect(r2.temAtribuicao && r2.atribuicao.dadosDoContato?.userAgent).toBe(
+      "NavegadorDoMetadata/1.0",
+    );
   });
 
   it.each([
@@ -1687,26 +1696,29 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     ["bloqueado", { is_blocked: true }],
     ["contato pessoal", { is_personal: true }],
     ["recusou marketing", { consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } } }],
-  ])("contato restringido (%s) nunca leva IP nem navegador do clique (K7)", async (_motivo, restricao) => {
-    const mock = adminComCliques({
-      contato: { ...contatoDaPagina("meta"), ...restricao },
-      cliques: [
-        {
-          organization_id: ORG,
-          contact_id: CONTATO,
-          matched_at: "2026-11-20T12:00:00.000Z",
-          client_ip_address: "192.0.2.66",
-          client_user_agent: "NavegadorRestrito/1.0",
-        },
-      ],
-    });
+  ])(
+    "contato restringido (%s) nunca leva IP nem navegador do clique (K7)",
+    async (_motivo, restricao) => {
+      const mock = adminComCliques({
+        contato: { ...contatoDaPagina("meta"), ...restricao },
+        cliques: [
+          {
+            organization_id: ORG,
+            contact_id: CONTATO,
+            matched_at: "2026-11-20T12:00:00.000Z",
+            client_ip_address: "192.0.2.66",
+            client_user_agent: "NavegadorRestrito/1.0",
+          },
+        ],
+      });
 
-    const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
-    expect(r.temAtribuicao).toBe(true);
-    if (!r.temAtribuicao) return;
-    expect(r.atribuicao.dadosDoContato).toEqual({ telefone: "5511988887777" });
-    expect(mock.consultouCliques).toBe(0);
-  });
+      const r = await lerAtribuicao(mock.admin as never, ORG, CONTATO);
+      expect(r.temAtribuicao).toBe(true);
+      if (!r.temAtribuicao) return;
+      expect(r.atribuicao.dadosDoContato).toEqual({ telefone: "5511988887777" });
+      expect(mock.consultouCliques).toBe(0);
+    },
+  );
 
   it("erro de leitura na tabela de cliques não derruba o envio e nunca loga IP nem navegador (K7/K9)", async () => {
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
@@ -1955,10 +1967,9 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
 
     // 5) Armadilha (c): valores ausentes ou vazios não corrompem a mensagem (não espalham [redigido]).
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ error: { code: 100, message: "Invalid parameter" } }),
-        { status: 400 },
-      ),
+      new Response(JSON.stringify({ error: { code: 100, message: "Invalid parameter" } }), {
+        status: 400,
+      }),
     );
     const rVazio = await transporteMeta.enviar(credencial, {
       ...conversaoBase,
@@ -2133,10 +2144,9 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
 
       // 2) Recusa texto cru 500
       vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-        new Response(
-          `${marcadorRemoto} ${ipEnviado} ${uaEnviado} ${fbcEnviado} ${fbpEnviado}`,
-          { status: 500 },
-        ),
+        new Response(`${marcadorRemoto} ${ipEnviado} ${uaEnviado} ${fbcEnviado} ${fbpEnviado}`, {
+          status: 500,
+        }),
       );
       await transporteMeta.enviar(credencial, conversao);
 
@@ -2240,7 +2250,11 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
       '{"error":{"code":2,"message":{"ip":"192\\u002e0\\u002e2\\u002e45","ua":"NavegadorK9Quater\\/1.0 (Linux; Test)","fbc":"fb\\u002e1\\u002e1700000000123\\u002eIwK9Quater"}}}';
     const corpoJsonEscapes429 =
       '{"error":{"code":613,"message":{"ip":"192\\u002e0\\u002e2\\u002e45","ua":"NavegadorK9Quater\\/1.0 (Linux; Test)"}}}';
-    const casosJsonSemTexto: Array<{ status: number; corpoBruto: string; codigoEsperado: number | null }> = [
+    const casosJsonSemTexto: Array<{
+      status: number;
+      corpoBruto: string;
+      codigoEsperado: number | null;
+    }> = [
       {
         status: 429,
         corpoBruto: JSON.stringify({ error: { code: 613, message: 12345, detail: ipEnviado } }),
@@ -2339,10 +2353,9 @@ describe("IP e navegador do clique no envio (#5391, fatia 4b — K6/K7/K9)", () 
     const fbcEnc = encodeURIComponent(fbcEnviado);
     const fbpEnc = encodeURIComponent(fbpEnviado);
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        `<html>WAF blocked ip=${ipEnc}&ua=${uaEnc}&fbc=${fbcEnc}&fbp=${fbpEnc}</html>`,
-        { status: 502 },
-      ),
+      new Response(`<html>WAF blocked ip=${ipEnc}&ua=${uaEnc}&fbc=${fbcEnc}&fbp=${fbpEnc}</html>`, {
+        status: 502,
+      }),
     );
     const rWafEnc = await transporteMeta.enviar(credencial, conversaoV6);
     expect(rWafEnc.tipo).toBe("transitorio");
@@ -2480,13 +2493,9 @@ describe("detalhe remoto da Meta (#5391, K9-quinquies)", () => {
     ["message", mensagemJson],
     [
       "message com título",
-      (texto: string) =>
-        JSON.stringify({ error: { message: texto, error_user_title: "Título" } }),
+      (texto: string) => JSON.stringify({ error: { message: texto, error_user_title: "Título" } }),
     ],
-    [
-      "error_user_msg",
-      (texto: string) => JSON.stringify({ error: { error_user_msg: texto } }),
-    ],
+    ["error_user_msg", (texto: string) => JSON.stringify({ error: { error_user_msg: texto } })],
     ["não-JSON", corpoBruto],
   ] as const;
   const cortes = [
@@ -2538,18 +2547,24 @@ describe("detalhe remoto da Meta (#5391, K9-quinquies)", () => {
     "chega ao fetch com surrogate isolado em %s",
     async (campo) => {
       const valor = identidade[campo] + "\ud83d";
-      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-        new Response(mensagemJson(valor), { status: 400 }),
-      );
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response(mensagemJson(valor), { status: 400 }));
 
       await expect(
-        transporteMeta.enviar(credencial, conversaoComIdentidade({ ...identidade, [campo]: valor })),
+        transporteMeta.enviar(
+          credencial,
+          conversaoComIdentidade({ ...identidade, [campo]: valor }),
+        ),
       ).resolves.toEqual({ tipo: "permanente", detalhe: "[redigido]" });
       expect(fetchMock).toHaveBeenCalledOnce();
     },
   );
 
-  const formatosDeRedacao = [["JSON", mensagemJson], ["não-JSON", corpoBruto]] as const;
+  const formatosDeRedacao = [
+    ["JSON", mensagemJson],
+    ["não-JSON", corpoBruto],
+  ] as const;
   const casosDeRedacao = formatosDeRedacao.flatMap(([formato, montarCorpo]) =>
     Object.entries(identidade).map(([campo, valor]) => ({ formato, montarCorpo, campo, valor })),
   );

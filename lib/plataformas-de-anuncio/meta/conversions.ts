@@ -135,9 +135,7 @@ function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): string[] {
     if (typeof bruto !== "string") continue;
     const limpo = bruto.trim();
     if (!limpo) continue;
-    const base = incluirCaixaDoIp
-      ? [limpo, limpo.toLowerCase(), limpo.toUpperCase()]
-      : [limpo];
+    const base = incluirCaixaDoIp ? [limpo, limpo.toLowerCase(), limpo.toUpperCase()] : [limpo];
     for (const item of base) {
       if (!item) continue;
       vistos.add(item);
@@ -166,7 +164,6 @@ function redigirDiagnostico(texto: string, alvos: readonly string[]): string {
   }
   return saida;
 }
-
 
 /** Redige e limita o trecho remoto, preservando pares UTF-16 válidos. */
 function prepararDetalheRemoto(texto: string, alvos: readonly string[]): string {

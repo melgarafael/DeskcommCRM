@@ -73,7 +73,9 @@ describe("navegadorDoCliente", () => {
     ).toBe("NavegadorSintetico/2.0 (Teste)");
     expect(navegadorDoCliente(new Headers())).toBeNull();
     expect(
-      navegadorDoCliente(new Headers({ "user-agent": "x".repeat(TAMANHO_MAXIMO_DO_NAVEGADOR + 1) })),
+      navegadorDoCliente(
+        new Headers({ "user-agent": "x".repeat(TAMANHO_MAXIMO_DO_NAVEGADOR + 1) }),
+      ),
     ).toBeNull();
   });
 });

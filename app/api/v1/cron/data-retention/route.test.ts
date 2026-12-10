@@ -275,7 +275,9 @@ describe("data-retention × expurgo da identidade do clique Meta (#5391, K8)", (
   });
 
   it("para no teto MAX_LOTES e declara identidade_do_clique_tem_resto = true", async () => {
-    const { db, chamadas } = dbDoClique(Array.from({ length: MAX_LOTES + 2 }, () => TAMANHO_DO_LOTE));
+    const { db, chamadas } = dbDoClique(
+      Array.from({ length: MAX_LOTES + 2 }, () => TAMANHO_DO_LOTE),
+    );
     const r = await podarHistorico(db, {});
 
     expect(chamadas.filter((c) => c.nome === FN)).toHaveLength(MAX_LOTES);

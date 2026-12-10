@@ -132,5 +132,5 @@ As duas rotas públicas de captura da Meta (`/api/v1/anuncios/meta/[org]` e `/ap
 | Consumo na ingestão | `lib/channels/pos-entrada.ts` (`guardarOrigemDaPagina`) |
 | Dedução pelo horário do clique | `lib/leads/origem-por-horario.ts` |
 | Regra do `fbclid` e montagem do `fbc` | `lib/plataformas-de-anuncio/meta/fbc.ts` |
-| Validação do navegador do clique | `lib/http/navegador-do-cliente.ts` |
+| Validação do navegador do clique            | `lib/http/navegador-do-cliente.ts`                       |
 | Tela | `app/app/settings/conversoes/` |

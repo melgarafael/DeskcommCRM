@@ -53,7 +53,10 @@ import { logger } from "@/lib/logger";
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
 import { textoSemRef } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
 
-const chamar = (query: string, headers: Record<string, string> = { "x-forwarded-for": "192.0.2.7" }) =>
+const chamar = (
+  query: string,
+  headers: Record<string, string> = { "x-forwarded-for": "192.0.2.7" },
+) =>
   GET(
     new NextRequest(`https://crm.example/api/v1/anuncios/meta/acme${query}`, {
       headers,
