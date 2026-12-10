@@ -7,6 +7,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
 import { copiaDoTitular } from "@/lib/lgpd/copia-do-titular";
 import { collectExportData } from "@/lib/lgpd/export-collector";
 import { CHAVES_DE_COOKIES_DA_META } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import { clienteEmMemoria, type ConsultaExecutada } from "@/tests/helpers/coletor-em-memoria";
 
 /**
  * O CLIQUE NO LINK DE UM ANÚNCIO DA META CHEGA AO TITULAR — #5391, fatia 4b.
@@ -48,102 +49,7 @@ const pedido = {
 
 let rows: Record<string, Row[]>;
 let falha: { message: string } | null;
-const leituras: Array<{
-  tabela: string;
-  colunas: string;
-  ordens: string[];
-  faixa: [number, number];
-  filtros: Array<[string, unknown]>;
-  negacoes: Array<[string, string, unknown]>;
-}> = [];
-
-/** O transporte aplica filtros, ordem, página e colunas pedidos pelo coletor real. */
-class Consulta {
-  colunas = "";
-  ordens: string[] = [];
-  filtros: Array<[string, unknown]> = [];
-  negacoes: Array<[string, string, unknown]> = [];
-  faixa: [number, number] = [0, 999];
-  constructor(readonly tabela: string) {}
-  select(colunas: string) {
-    this.colunas = colunas;
-    return this;
-  }
-  eq(campo: string, valor: unknown) {
-    this.filtros.push([campo, valor]);
-    return this;
-  }
-  /**
-   * `.not(campo, "is", null)`, o `campo=not.is.null` do PostgREST. O dublê APLICA o
-   * filtro (um que só o registrasse deixaria o teste vazio: a reserva atravessaria e
-   * nada reprovaria) e recusa qualquer outro uso, para uma negação nova não passar
-   * sem que alguém ensine ao dublê o que ela significa.
-   */
-  not(campo: string, operador: string, valor: unknown) {
-    if (operador !== "is" || valor !== null) {
-      throw new Error(`o transporte só conhece not(campo, "is", null), recebeu "${operador}"`);
-    }
-    this.negacoes.push([campo, operador, valor]);
-    return this;
-  }
-  in() {
-    return this;
-  }
-  order(campo: string) {
-    this.ordens.push(campo);
-    return this;
-  }
-  limit(total: number) {
-    this.faixa = [0, total - 1];
-    return this;
-  }
-  range(inicio: number, fim: number) {
-    this.faixa = [inicio, fim];
-    return this;
-  }
-  or() {
-    return this;
-  }
-  async maybeSingle() {
-    const r = await this.executar();
-    return { ...r, data: r.data?.[0] ?? null };
-  }
-  then(resolve: (r: unknown) => unknown, reject?: (e: unknown) => unknown) {
-    return this.executar().then(resolve, reject);
-  }
-  async executar() {
-    leituras.push({
-      tabela: this.tabela,
-      colunas: this.colunas,
-      ordens: this.ordens,
-      faixa: this.faixa,
-      filtros: this.filtros,
-      negacoes: this.negacoes,
-    });
-    if (this.tabela === TABELA && falha) return { data: null, error: falha };
-    const dados = (rows[this.tabela] ?? [])
-      .filter((r) => this.filtros.every(([campo, valor]) => r[campo] === valor))
-      // `not.is.null`: só fica a linha em que a coluna TEM valor
-      .filter((r) => this.negacoes.every(([campo]) => r[campo] !== null && r[campo] !== undefined))
-      .sort((a, b) => {
-        for (const campo of this.ordens) {
-          const c = String(a[campo]).localeCompare(String(b[campo]));
-          if (c !== 0) return c;
-        }
-        return 0;
-      })
-      .slice(this.faixa[0], this.faixa[1] + 1)
-      .map((r) =>
-        Object.fromEntries(
-          this.colunas
-            .split(",")
-            .map((c) => c.trim())
-            .map((c) => [c, r[c]]),
-        ),
-      );
-    return { data: dados, error: null };
-  }
-}
+const leituras: Array<ConsultaExecutada & { negacoes: Array<[string, string, unknown]> }> = [];
 
 /** O que o banco guarda, com tudo o que é interno marcado PRIVADO para o teste achar se vazar. */
 function clique(
@@ -215,7 +121,19 @@ beforeEach(() => {
       },
     ],
   };
-  mock.admin.mockReturnValue({ from: (tabela: string) => new Consulta(tabela) });
+  // O cliente falso APLICA o `not(is, null)`: um que só o registrasse deixaria a reserva
+  // atravessar e nada reprovaria.
+  mock.admin.mockReturnValue(
+    clienteEmMemoria({
+      linhas: () => rows,
+      erro: (tabela) => (tabela === TABELA ? falha : null),
+      aoLer: (c) =>
+        leituras.push({
+          ...c,
+          negacoes: c.naoNulos.map((coluna): [string, string, unknown] => [coluna, "is", null]),
+        }),
+    }),
+  );
 });
 
 describe("acesso LGPD aos cliques de anúncio da Meta", () => {
