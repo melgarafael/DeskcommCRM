@@ -3802,7 +3802,7 @@ async function executarTurnoDoAgente(
   // abertura anuncia ao modelo que o cliente mandou `[audio]`.
   await esperarMidiaDoTurno();
 
-  const [playbook, [skills, inboundDoJob, inboundsVistasDepois], orgMemory, [previous, leadState]] =
+  const [playbook, [skills, inboundDoJob], orgMemory, [previous, leadState]] =
     await Promise.all([
       (async () => {
         const prospectingContext =
@@ -3827,20 +3827,6 @@ async function executarTurnoDoAgente(
             : await loadInboundForJob(
                 pool,
                 { tenantId, conversationId: input.conversationId, inboundMessageId: input.inboundMessageId },
-                agentConfig?.imageVisionEnabled ?? true,
-              ),
-          // #5876 — o que este turno viu depois da mensagem do job, pelo mesmo
-          // recorte da guarda. Prévia não tem job nem anotação: lista vazia.
-          input.inboundMessageId === undefined || preview || job === null
-            ? []
-            : await loadInboundsVistasDepoisDoJob(
-                pool,
-                {
-                  tenantId,
-                  conversationId: input.conversationId,
-                  inboundMessageId: input.inboundMessageId,
-                  jobId: job.id,
-                },
                 agentConfig?.imageVisionEnabled ?? true,
               ),
         ] as const)(),
@@ -7882,6 +7868,25 @@ async function executarTurnoDoAgente(
             // apresentar nem anunciar a troca.
             clienteAvisadoDaTroca,
             passagemSilenciosaDaTroca,
+          );
+    // #5876 — o que este turno viu depois da mensagem do job, pelo mesmo
+    // recorte da guarda, lido AGORA, com a abertura já para ser montada: a
+    // espera da mídia que roda dentro de `lerContextoDaConversa` pode reanotar
+    // `ultima_inbound_vista_em`, e uma lista lida antes dela deixaria de fora
+    // uma mensagem que a guarda daria como respondida. Prévia não tem job nem
+    // anotação: lista vazia.
+    const inboundsVistasDepois =
+      input.inboundMessageId === undefined || preview || job === null
+        ? []
+        : await loadInboundsVistasDepoisDoJob(
+            pool,
+            {
+              tenantId,
+              conversationId: input.conversationId,
+              inboundMessageId: input.inboundMessageId,
+              jobId: job.id,
+            },
+            agentConfig?.imageVisionEnabled ?? true,
           );
     const openingBase = input.buildOpening({
       previous: effectivePrevious,
