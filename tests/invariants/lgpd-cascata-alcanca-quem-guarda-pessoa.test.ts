@@ -85,7 +85,7 @@ const DIVIDA_LGPD_CONHECIDA: Record<string, string> = {
     "a mesma razão de crm_tasks. Sai no mesmo dia que crm_tasks: quando `tabelasNaCascata()` derivar " +
     "também os gatilhos de `contacts`.",
   meta_ads_click_refs:
-    "Migration 9676 (#5391, fatia 4b). Guarda `client_ip_address` (o nome casa `address`) e `client_user_agent` " +
+    "Migration 9681 (#5391, fatia 4b). Guarda `client_ip_address` (o nome casa `address`) e `client_user_agent` " +
     "de quem clicou, e o `query_raw` guarda `fbc` e `fbp`: identidade de uma pessoa, ligada ao `contact_id`. " +
     "⚠️ ELA JÁ ESTÁ PROTEGIDA: o gatilho `trg_contacts_anonimizado_limpa_identidade_do_clique` " +
     "(`fn_lgpd_limpar_identidade_do_clique`, desenho da 0391) anula IP e navegador e tira `fbc` e `fbp` do " +

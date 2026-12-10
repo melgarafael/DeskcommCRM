@@ -1,8 +1,8 @@
 /**
- * O APÊNDICE DA 9676 NO BASELINE É ESPELHO EXATO DA MIGRATION — e isto é cerca, não prosa.
+ * O APÊNDICE DA 9681 NO BASELINE É ESPELHO EXATO DA MIGRATION — e isto é cerca, não prosa.
  *
  * O molde é `apendice-do-baseline-espelha-a-migration.test.ts`, que é fixo na 0611. Este é o
- * da 9676 (a identidade do clique: IP e navegador com prazo de 90 dias e saída na LGPD, #5391
+ * da 9681 (a identidade do clique: IP e navegador com prazo de 90 dias e saída na LGPD, #5391
  * fatia 4b).
  *
  * ─── O defeito que ela fecha ────────────────────────────────────────────────
@@ -15,7 +15,7 @@
  * Ficam de fora o backfill ([5/5], que cura o resíduo de quem já está anonimizado), os índices,
  * os gatilhos, os revokes e as colunas. Sabotar SÓ o apêndice, tirando do backfill o
  * `c.is_anonymized is true`, a igualdade de organização ou o `case` do `query_raw`, deixava
- * tudo verde: o invariante da 9676 executa o backfill lendo o texto da MIGRATION, não o do
+ * tudo verde: o invariante da 9681 executa o backfill lendo o texto da MIGRATION, não o do
  * baseline. Quem recebe o baseline recebe o backfill sabotado, e todo teste passa.
  *
  * As duas peças se editam juntas e é nessa hora que divergem: o apêndice é derivado, e quem
@@ -42,7 +42,7 @@ const MIGRATION = join(
   RAIZ,
   "supabase",
   "migrations",
-  "20261209231500_9676_identidade_do_clique.sql",
+  "20261210112154_9681_identidade_do_clique.sql",
 );
 const BASELINE = join(RAIZ, "supabase", "baseline.sql");
 /** Onde o corpo executável da migration começa; antes dele só há o cabeçalho narrativo. */
@@ -57,7 +57,7 @@ const ler = (caminho: string): string => readFileSync(caminho, "utf8").replace(/
 function apendiceDe(baseline: string): string {
   const inicio = baseline.indexOf(MARCA_DO_APENDICE);
   if (inicio === -1)
-    throw new Error(`O baseline não tem o apêndice da 9676 ("${MARCA_DO_APENDICE}").`);
+    throw new Error(`O baseline não tem o apêndice da 9681 ("${MARCA_DO_APENDICE}").`);
   const fim = baseline.indexOf("\n-- ---- ", inicio + MARCA_DO_APENDICE.length);
   return baseline.slice(inicio, fim === -1 ? undefined : fim + 1);
 }
@@ -98,11 +98,11 @@ function primeiraDivergencia(corpo: string, apendice: string): string {
   return "o corpo cabe inteiro, mas o apêndice acaba antes do fim dele";
 }
 
-describe("o apêndice do baseline espelha a migration da identidade do clique (9676)", () => {
+describe("o apêndice do baseline espelha a migration da identidade do clique (9681)", () => {
   it("controle: os dois arquivos existem, o corpo parte de '-- [1/5]' e o apêndice está uma vez no baseline", () => {
     // Sem isto, um caminho errado deixaria a cerca verde sobre dois arquivos que ela não leu, e um
     // `indexOf` que volta -1 faria o corte comparar o último caractere da migration.
-    expect(existsSync(MIGRATION), "a migration 9676 não está onde a cerca a procura").toBe(true);
+    expect(existsSync(MIGRATION), "a migration 9681 não está onde a cerca a procura").toBe(true);
     expect(existsSync(BASELINE), "o baseline não está onde a cerca o procura").toBe(true);
     const migration = ler(MIGRATION);
     const baseline = ler(BASELINE);
@@ -114,7 +114,7 @@ describe("o apêndice do baseline espelha a migration da identidade do clique (9
     ).toBe(1);
     expect(
       baseline.split(MARCA_DO_APENDICE).length - 1,
-      "o apêndice da 9676 tem de estar UMA vez no baseline",
+      "o apêndice da 9681 tem de estar UMA vez no baseline",
     ).toBe(1);
     // o corpo vai até o backfill, o último comando: a fatia cobre a migration inteira
     expect(migration.slice(migration.indexOf(INICIO_DO_CORPO))).toContain("-- [5/5]");
@@ -128,7 +128,7 @@ describe("o apêndice do baseline espelha a migration da identidade do clique (9
     if (ocorrencias === 1) return;
     throw new Error(
       ocorrencias === 0
-        ? "O apêndice da 9676 no baseline divergiu da migration a partir da " +
+        ? "O apêndice da 9681 no baseline divergiu da migration a partir da " +
             `${primeiraDivergencia(corpo, apendiceDe(baseline))}\n` +
             "O apêndice é derivado: refaça-o a partir da migration (ou o contrário, se foi a migration que " +
             "ficou para trás) e confira os dois. Não edite só um deles."

@@ -12,7 +12,7 @@ import { CHAVES_DE_COOKIES_DA_META } from "@/lib/plataformas-de-anuncio/meta/fbc
  * O CLIQUE NO LINK DE UM ANÚNCIO DA META CHEGA AO TITULAR — #5391, fatia 4b.
  *
  * `meta_ads_click_refs` guarda, ligados ao contato, o IP e o navegador de quem
- * clicou e os cookies `fbc` e `fbp` do clique (migration 9676). O prazo de 90
+ * clicou e os cookies `fbc` e `fbp` do clique (migration 9681). O prazo de 90
  * dias, a anonimização e a exclusão tiram os quatro; enquanto existem, são dado
  * dele, e o acesso precisa entregá-los — o que se apaga a pedido do titular é o
  * que se entrega a pedido dele.

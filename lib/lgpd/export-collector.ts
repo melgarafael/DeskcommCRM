@@ -690,7 +690,7 @@ export interface MetaCtwaClickRow {
 
 /**
  * O clique do titular no link de um anúncio da Meta, com o que o navegador dele
- * deixou nele (migration 9676): o IP, o navegador e os cookies `fbc` e `fbp` do
+ * deixou nele (migration 9681): o IP, o navegador e os cookies `fbc` e `fbp` do
  * clique. O prazo de 90 dias, a anonimização e a exclusão os tiram do banco, então,
  * enquanto existem, são dado dele — e o acesso os entrega.
  *
@@ -934,7 +934,7 @@ export interface ExportPayload {
   meta_ctwa_click_dispatches?: MetaCtwaClickRow[];
   /**
    * O clique no link de um anúncio da Meta guarda o IP, o navegador e os cookies
-   * do clique (migration 9676). O prazo de 90 dias, a anonimização e a exclusão os
+   * do clique (migration 9681). O prazo de 90 dias, a anonimização e a exclusão os
    * tiram, e o que se tira a pedido do titular se entrega a pedido dele. Ausente
    * quando vazio, como os cliques acima, para preservar a cópia de quem não tem
    * clique; o token do clique e os ids internos não são coletados.
@@ -1295,7 +1295,7 @@ const textoOuNulo = (v: unknown): string | null => (typeof v === "string" && v !
 
 /**
  * O clique como o titular o recebe. Do `query_raw` saem só `fbclid`, `fbc` e `fbp`.
- * `query_raw` que não é objeto (a 9676 também o trata assim ao limpar) entrega os
+ * `query_raw` que não é objeto (a 9681 também o trata assim ao limpar) entrega os
  * dois cookies como `null`, e o `fbclid` cai para a UTM, onde ele também mora.
  */
 function cliqueDeAnuncioDoTitular(r: MetaAdsClickDbRow): MetaAdsClickRow {
@@ -2433,12 +2433,12 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   }
 
   // O clique no link do anúncio guarda IP, navegador e os cookies do clique
-  // (migration 9676). O prazo e a anonimização os tiram, então o acesso os entrega,
+  // (migration 9681). O prazo e a anonimização os tiram, então o acesso os entrega,
   // inclusive além da primeira página. A leitura é pelo contato E pela organização
   // (a chave de serviço não filtra sozinha), e `created_at` seguido de `id` ordena:
   // dois cliques no mesmo instante não podem trocar de página entre uma leitura e
   // outra. A conversão de tipo é deliberada: o tipo gerado do banco só ganha as
-  // colunas da 9676 quando for regenerado, e a leitura tem de compilar antes e depois.
+  // colunas da 9681 quando for regenerado, e a leitura tem de compilar antes e depois.
   //
   // SÓ os cliques CASADOS (`matched_at` não nulo). A reserva da inferência por horário
   // é palpite: se A clica e B abre uma conversa na janela, o clique de A pode ficar

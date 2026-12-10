@@ -14,7 +14,7 @@ import { motivoDoErro } from "./psql-transporte";
  *
  * ─── O que este arquivo guarda ─────────────────────────────────────────────
  *
- * O clique da Meta (`meta_ads_click_refs`, migration 9676) passou a guardar o IP
+ * O clique da Meta (`meta_ads_click_refs`, migration 9681) passou a guardar o IP
  * e o navegador de quem clicou, e já guardava `fbc` e `fbp` no `query_raw`. Os
  * quatro identificam a pessoa e ficam ligados ao `contact_id`. Guardá-los sem
  * prazo e sem a saída da LGPD criaria o único lugar do banco em que anonimizar
@@ -87,20 +87,20 @@ const MIGRATION = join(
   RAIZ,
   "supabase",
   "migrations",
-  "20261209231500_9676_identidade_do_clique.sql",
+  "20261210112154_9681_identidade_do_clique.sql",
 );
 const BASELINE = join(RAIZ, "supabase", "baseline.sql");
-/** O cabeçalho do apêndice da 9676 no baseline: onde começa o texto que o self-host aplica. */
+/** O cabeçalho do apêndice da 9681 no baseline: onde começa o texto que o self-host aplica. */
 const MARCA_DO_APENDICE = "-- ---- identidade do clique:";
 
-/** O texto do apêndice da 9676 no baseline, do cabeçalho dele até o cabeçalho do apêndice seguinte. */
+/** O texto do apêndice da 9681 no baseline, do cabeçalho dele até o cabeçalho do apêndice seguinte. */
 function apendiceDoBaseline(): string {
   const baseline = readFileSync(BASELINE, "utf8").replace(/\r\n/g, "\n");
   const inicio = baseline.indexOf(MARCA_DO_APENDICE);
-  expect(inicio, "o apêndice da 9676 não está no baseline").toBeGreaterThan(-1);
+  expect(inicio, "o apêndice da 9681 não está no baseline").toBeGreaterThan(-1);
   expect(
     baseline.indexOf(MARCA_DO_APENDICE, inicio + 1),
-    "o apêndice da 9676 está duas vezes no baseline",
+    "o apêndice da 9681 está duas vezes no baseline",
   ).toBe(-1);
   const fim = baseline.indexOf("\n-- ---- ", inicio + MARCA_DO_APENDICE.length);
   return baseline.slice(inicio, fim === -1 ? undefined : fim);

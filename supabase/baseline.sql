@@ -88944,8 +88944,8 @@ begin
 end;$$;
 revoke all on function public.fn_reply_redact() from public,anon,authenticated;
 
--- ---- identidade do clique: IP e navegador com prazo de 90 dias e fora na anonimização e na exclusão (migration 9676) ----
--- Espelho de supabase/migrations/20261209231500_9676_identidade_do_clique.sql.
+-- ---- identidade do clique: IP e navegador com prazo de 90 dias e fora na anonimização e na exclusão (migration 9681) ----
+-- Espelho de supabase/migrations/20261210112154_9681_identidade_do_clique.sql.
 -- O clique da Meta passa a guardar o IP e o navegador de quem clicou (a Meta os pede no evento de
 -- conversão e só o clique os conhece). Por serem dado pessoal, saem por três portas: aos 90 dias
 -- (fn_expurgar_identidade_do_clique_vencida, chamada em lotes pelo cron `data-retention`, redige a
