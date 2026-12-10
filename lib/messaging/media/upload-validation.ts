@@ -71,6 +71,30 @@ export const DOCUMENT_MIMES = new Set([
 ]);
 
 /**
+ * Alguns navegadores entregam um `File` de imagem com `type` vazio ou genérico,
+ * apesar de o nome preservar uma extensão conhecida. Não é seguro aceitar uma
+ * extensão qualquer: só recuperamos os formatos de imagem que o envio já
+ * conhece, e mantemos o MIME declarado quando ele é específico.
+ */
+const MIME_DE_IMAGEM_PELA_EXTENSAO: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+
+export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): string {
+  const base = mimeDeclarado.split(";")[0]!.trim().toLowerCase();
+  // MIME específico volta como veio, com os parâmetros: a nota de voz do
+  // Firefox depende do `codecs=opus` (ver voice-transcode.ts).
+  if (base && base !== "application/octet-stream") return mimeDeclarado;
+
+  const extensao = nomeDoArquivo.trim().split(".").at(-1)?.toLowerCase() ?? "";
+  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? (base || "application/octet-stream");
+}
+
+/**
  * Classe de mídia a partir do MIME — o MESMO corte que a validação do upload
  * faz, exposto para o render.
  *

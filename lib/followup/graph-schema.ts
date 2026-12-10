@@ -342,6 +342,21 @@ export const actionConfigSchema = z.discriminatedUnion('mode', [
      * conhece; um campo novo e opcional é aceito pelos antigos).
      */
     media_url: z.string().url().max(2000).optional(),
+    /**
+     * #5277 (item 1) — A MÍDIA DO PASSO ENVIADA PELA TELA, guardada como CAMINHO
+     * do bucket privado (`{org}/followups/<uuid>.<ext>`), não como URL: uma URL
+     * assinada morreria durante a espera de dias do follow-up. Quem assina é o
+     * envio (`resolverMidiaDoPasso`), com a service role. Opcional e ADITIVO: os
+     * grafos publicados só têm `media_url` e continuam válidos byte a byte — e,
+     * quando as duas chaves existem, o caminho vence (quem subiu um arquivo está
+     * trocando o anexo).
+     */
+    media_storage_path: z.string().min(1).max(500).optional(),
+    /**
+     * #5277 (item 1) — o nome ORIGINAL do arquivo subido, só para a tela mostrar
+     * "tabela-de-precos.pdf" em vez do uuid do bucket. Não vai para o envio.
+     */
+    media_name: z.string().trim().min(1).max(200).optional(),
   }),
   z.strictObject({
     mode: z.literal('ai_message'),
@@ -449,15 +464,25 @@ export const conditionCheckSchema = z
       // procurou locação ou nunca foi cliente. A comparação é pela chave do
       // motivo (`lib/leads/motivo-da-perda.ts`), nunca pelo texto digitado.
       'lost_reason',
+      /**
+       * A tarefa que ESTE fluxo criou (#5345): `key` é o id do nó
+       * `internal_task` e o valor é `sim` | `nao` — "a tarefa foi concluída?".
+       * `sim` = status `done`; `nao` = a tarefa existe e não foi concluída. Sem
+       * tarefa a resposta é FALSO nos dois casos (ausência não autoriza envio),
+       * e é o que deixa o fluxo perguntar "a ligação do dia 3 aconteceu?" em vez
+       * de mandar a mensagem do dia 6 de qualquer jeito.
+       */
+      'task_status',
     ]),
     op: z.enum(['eq', 'neq', 'gte', 'lte', 'contains', ...OPS_DE_DATA]),
     value: z.union([z.string(), z.number()]),
     /**
      * A chave em `crm_leads.custom_fields` que a regra lê (ex.: `fim_teste`).
-     * Só `lead_date` usa, e para ele é OBRIGATÓRIA no PUBLISH: regra de data
-     * sem campo não tem o que comparar, e deixá-la passar daria uma condição
-     * que responde sempre `false` sem dizer por quê. Aqui, no rascunho, a
-     * chave VAZIA passa — ver o aviso logo abaixo.
+     * `lead_date` e `task_status` usam, e para os dois é OBRIGATÓRIA no
+     * PUBLISH: regra de data sem campo não tem o que comparar, e regra de
+     * tarefa sem nó não tem QUAL tarefa perguntar — as duas responderiam sempre
+     * `false` sem dizer por quê. Aqui, no rascunho, a chave VAZIA passa — ver o
+     * aviso logo abaixo.
      */
     key: z.string().max(60, 'Nome do campo muito longo: máximo de 60 caracteres.').optional(),
   })
@@ -480,6 +505,13 @@ export const conditionCheckSchema = z
   })
   .refine((c) => c.field === 'lead_date' || !ehOpDeData(c.op), {
     message: 'passou_ha e falta_para existem só para regra de data',
+    path: ['op'],
+  })
+  // Tarefa tem TRÊS status e a pergunta é de igualdade: `contains`/`gte`/`lte`
+  // sobre `done` nunca casariam, e uma regra que nunca casa é o defeito que a
+  // tela não mostra.
+  .refine((c) => c.field !== 'task_status' || c.op === 'eq', {
+    message: 'a tarefa do fluxo se responde com sim ou não — use “é igual a”',
     path: ['op'],
   })
   // A nota aceita só os operadores que dizem algo: número compara ordem,

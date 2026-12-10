@@ -47,11 +47,15 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (tabela: string) => {
       const cadeia: Record<string, unknown> = {};
       for (const m of ["select", "is", "eq"]) cadeia[m] = () => cadeia;
+      // A varredura ordena (fila da vez) e pagina: o dublê devolve o lote
+      // inteiro em qualquer recorte, e a rota para de paginar quando a página
+      // não traz linha nova.
+      cadeia.order = () => cadeia;
       cadeia.update = (patch: Record<string, unknown>) => {
         updates.push({ tabela, patch });
         return cadeia;
       };
-      cadeia.limit = async () => ({ data: linhas, error: null });
+      cadeia.range = async () => ({ data: linhas, error: null });
       cadeia.maybeSingle = async () => ({ data: tabela === "organizations" ? { locale: "es" } : null, error: null });
       return cadeia;
     },

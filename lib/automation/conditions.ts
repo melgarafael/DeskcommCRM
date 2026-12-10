@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { FatosDoChecklist } from "@/lib/automation/fatos-do-checklist";
 import type { FatosDoContato } from "@/lib/automation/fatos-do-contato";
 import type { UpdateLeadInput } from "@/lib/schemas/leads";
 
@@ -546,6 +547,13 @@ export function valorPadraoDoCampo(campo: string, valorAtual: string): string | 
   // "Foi alterado" nasce sem campo escolhido: o valor de outra condição (ex.:
   // "aprovado") não é nome de campo e seria recusado na hora de salvar.
   if (campo === CAMPO_DOS_CAMPOS_ALTERADOS) return ehCampoAlteravelDoNegocio(valorAtual) ? valorAtual : "";
+  // A condição do checklist (#4717 item 5) nasce em "sim" — trocá-la de campo
+  // não pode herdar "aprovado" de uma condição de texto.
+  if (ehCampoDoChecklist(campo)) {
+    return validarCondicaoDoChecklist({ field: campo, op: "eq", value: valorAtual }) === null
+      ? valorAtual
+      : "sim";
+  }
   if (!ehCampoDoContato(campo)) return null;
   return validarCondicaoDoContato({ field: campo, op: "eq", value: valorAtual }) === null
     ? valorAtual
@@ -584,6 +592,88 @@ export const CONDICOES_DO_CONTATO = [
   op: ConditionOp;
   kind: "sim_nao";
 }>;
+
+/* ──────────── a condição do CHECKLIST do card (#4717, item 5) ────────────── */
+
+/**
+ * "O checklist deste negócio está concluído?" — a condição que faz o card andar
+ * sozinho quando a cadência fecha (issue #4717, item 5).
+ *
+ * ─── O que "sim" exige ─────────────────────────────────────────────────────
+ *
+ * `sim` é verdadeiro quando o card TEM checklist e todos os itens estão
+ * concluídos. Card sem plano aplicado NÃO é "checklist concluído": a resposta
+ * vazia (`∅` tratado como 0 de 0) faria toda regra "quando concluído, mova a
+ * etapa" disparar no primeiro `lead.updated` de um negócio que nunca recebeu
+ * cadência — o pior desfecho possível, porque move o card por nada.
+ *
+ * `nao` também exige que o checklist EXISTA: "não está concluído" é uma
+ * afirmação sobre uma lista que existe. Sem lista, as duas respostas são
+ * FALSAS — é a mesma doutrina de "não medido não decide" das condições do
+ * contato (#3814), e evita que a regra de cobrança dispare para todo card.
+ *
+ * ─── Por que o valor é `sim`/`nao`, e não um número ────────────────────────
+ *
+ * O jsonb guarda `{ field, op, value }` com `value` texto, e o editor já tem
+ * controle `sim_nao` (o mesmo das condições do contato). Pedir "3 de 7" numa
+ * condição obrigaria a tela a criar um segundo controle e a regra a comparar
+ * texto com número — o que a #4717 não pede.
+ */
+export const CAMPO_DO_CHECKLIST_CONCLUIDO = "lead.checklist_concluido";
+
+/** Este campo é a condição do checklist (e não um caminho do contexto)? */
+export function ehCampoDoChecklist(field: string): boolean {
+  return field === CAMPO_DO_CHECKLIST_CONCLUIDO;
+}
+
+/** As recusas da condição do checklist — as mesmas frases na tela e na porta. */
+export const RECUSAS_DA_CONDICAO_DO_CHECKLIST = {
+  operador: "Esta condição só aceita “igual a” — sim ou não.",
+  semResposta: "Escolha “sim” ou “não” nesta condição.",
+} as const;
+
+/**
+ * A condição do checklist está preenchida de um jeito que o motor entende?
+ * `null` = sim; string = o que dizer a quem montou a regra.
+ *
+ * Uma condição de outro campo devolve `null`: esta função só opina sobre
+ * `CAMPO_DO_CHECKLIST_CONCLUIDO`.
+ */
+export function validarCondicaoDoChecklist(cond: {
+  field: string;
+  op: string;
+  value: string;
+}): string | null {
+  if (!ehCampoDoChecklist(cond.field)) return null;
+  if (cond.op !== "eq") return RECUSAS_DA_CONDICAO_DO_CHECKLIST.operador;
+  return RESPOSTAS_DE_SIM_NAO.includes(cond.value.trim() as RespostaDeSimNao)
+    ? null
+    : RECUSAS_DA_CONDICAO_DO_CHECKLIST.semResposta;
+}
+
+/** A condição como o editor a desenha (a mesma tabela nos três editores). */
+export const CONDICOES_DO_CHECKLIST = [
+  {
+    value: CAMPO_DO_CHECKLIST_CONCLUIDO,
+    label: "Checklist do card concluído",
+    op: "eq",
+    kind: "sim_nao",
+  },
+] as const satisfies ReadonlyArray<{
+  value: string;
+  label: string;
+  op: ConditionOp;
+  kind: "sim_nao";
+}>;
+
+/** Alguma condição da regra (inclusive dentro de grupo) pergunta pelo checklist? */
+export function usaFatosDoChecklist(conditions: Conditions): boolean {
+  const olha = (nos: readonly ConditionNode[]): boolean =>
+    nos.some((no) => (ehGrupo(no) ? olha(no.all ?? no.any ?? []) : ehCampoDoChecklist(no.field)));
+  if (Array.isArray(conditions)) return olha(conditions);
+  const grupo = conditions as ConditionGroup | null | undefined;
+  return olha(grupo?.all ?? grupo?.any ?? []);
+}
 
 /** Instante em ms — `NaN` para data inválida, que nunca casa janela nenhuma. */
 function instante(iso: string): number {
@@ -628,14 +718,35 @@ function avaliaCondicaoDoContato(
   return casa === (regra.resposta === "sim");
 }
 
+/**
+ * A avaliação da condição do checklist. Sem fatos (ou com o fato "não medido"),
+ * FALSO nos dois sentidos — e sem checklist também: ver o cabeçalho de
+ * `CAMPO_DO_CHECKLIST_CONCLUIDO`.
+ */
+function avaliaCondicaoDoChecklist(
+  cond: RuleCondition,
+  fatos: FatosDoChecklist | null | undefined,
+): boolean {
+  if (!fatos || cond.op !== "eq") return false;
+  const resumo = fatos.checklist;
+  if (!resumo || resumo.total === 0) return false;
+  const concluido = resumo.concluidos >= resumo.total;
+  return concluido === (cond.value.trim() === "sim");
+}
+
 function matches(
   cond: RuleCondition,
   context: Record<string, unknown>,
   fatos?: FatosDoContato | null,
+  fatosDoChecklist?: FatosDoChecklist | null,
 ): boolean {
   // As condições do CONTATO não moram no contexto: quem responde é o fato lido
   // no banco, uma vez por avaliação.
   if (ehCampoDoContato(cond.field)) return avaliaCondicaoDoContato(cond, fatos);
+
+  // A condição do CHECKLIST (#4717 item 5) também é estado de outras tabelas:
+  // a resposta é o resumo que `carregarFatosDoChecklist` leu no banco.
+  if (ehCampoDoChecklist(cond.field)) return avaliaCondicaoDoChecklist(cond, fatosDoChecklist);
 
   // "Foi alterado" pergunta ao EVENTO, não à linha: o valor de hoje não diz se o
   // campo mudou — e um campo apagado não tem valor nenhum para comparar. Quem
@@ -682,14 +793,15 @@ function avaliaNo(
   no: ConditionNode,
   context: Record<string, unknown>,
   fatos?: FatosDoContato | null,
+  fatosDoChecklist?: FatosDoChecklist | null,
 ): boolean {
   if (ehGrupo(no)) {
-    if (Array.isArray(no.all)) return no.all.every((filho) => avaliaNo(filho, context, fatos));
-    if (Array.isArray(no.any)) return no.any.some((filho) => avaliaNo(filho, context, fatos));
+    if (Array.isArray(no.all)) return no.all.every((filho) => avaliaNo(filho, context, fatos, fatosDoChecklist));
+    if (Array.isArray(no.any)) return no.any.some((filho) => avaliaNo(filho, context, fatos, fatosDoChecklist));
     // Grupo sem chave: nada a exigir.
     return true;
   }
-  return matches(no, context, fatos);
+  return matches(no, context, fatos, fatosDoChecklist);
 }
 
 /**
@@ -706,9 +818,12 @@ export function evaluateConditions(
   conditions: Conditions,
   context: Record<string, unknown>,
   fatos?: FatosDoContato | null,
+  fatosDoChecklist?: FatosDoChecklist | null,
 ): boolean {
-  if (Array.isArray(conditions)) return conditions.every((no) => avaliaNo(no, context, fatos));
-  return avaliaNo(conditions, context, fatos);
+  if (Array.isArray(conditions)) {
+    return conditions.every((no) => avaliaNo(no, context, fatos, fatosDoChecklist));
+  }
+  return avaliaNo(conditions, context, fatos, fatosDoChecklist);
 }
 
 // ─── Schema (uma fonte para o avaliador e para a porta da API) ──────────────
@@ -732,6 +847,12 @@ export const conditionSchema = z
   .superRefine((cond, ctx) => {
     const recusa = validarCondicaoDoContato(cond);
     if (recusa) ctx.addIssue({ code: z.ZodIssueCode.custom, message: recusa, path: [] });
+    // A condição do CHECKLIST (#4717 item 5): sim/não, e só "igual a" — o
+    // valor errado faria a regra viver salva e decorativa.
+    const recusaDoChecklist = validarCondicaoDoChecklist(cond);
+    if (recusaDoChecklist) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: recusaDoChecklist, path: [] });
+    }
     // A condição "foi alterado" (#1749): lê `event.fields`, então o campo e o
     // valor têm forma própria — a mesma conferência vale para a API e para a
     // tela, que salvam pelo mesmo schema.

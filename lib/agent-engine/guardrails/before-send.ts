@@ -122,6 +122,20 @@ export interface GateContext {
   /** corpo candidato (para o gate de spinning). */
   body: string;
   /**
+   * A CHAVE da trava de repetição quando ela NÃO é o `body` (#5475).
+   *
+   * Presente = o passo sai como ÁUDIO: mensagem de VOZ, sem legenda, então o
+   * `body` do passo não chega ao cliente e julgar por ele vetava o áudio por um
+   * texto que ninguém recebeu. A chave passa a ser o ARQUIVO que sai
+   * (`chaveDaCopia`, em `spinning/chave-da-copia.ts`): áudios diferentes com o
+   * mesmo texto não colidem, e o MESMO áudio reenviado continua vetado. O
+   * `body` segue sendo o corpo enviado e o insumo de TODOS os outros gates.
+   *
+   * Ausente = `body` — todos os caminhos de texto e os de mídia COM legenda
+   * (imagem, vídeo, documento) ficam byte a byte como antes.
+   */
+  chaveDeRepeticao?: string;
+  /**
    * STOP irrevogável: `contacts.is_blocked` OR `contacts.force_human`, lidos DIRETO da
    * fonte (mesmo banco pós-fusão — não existe mais cache) SOB o lock desta tentativa,
    * OR o sinal lido no `get_lead_context` deste turno.
@@ -1070,10 +1084,10 @@ export function anunciaVerificacaoDeAgenda(body: string): boolean {
  * "`a`, `b` ou `c`". Usado pelo veto de agenda e pelo bloco residente de agenda
  * (`inbound-turn.ts`), que precisam nomear as MESMAS ferramentas do mesmo jeito.
  */
-export function nomesDasFerramentas(nomes: readonly string[]): string {
+export function nomesDasFerramentas(nomes: readonly string[], conjuncao = ' ou '): string {
   const marcados = nomes.map((n) => `\`${n}\``);
   if (marcados.length <= 1) return marcados.join('');
-  return `${marcados.slice(0, -1).join(', ')} ou ${marcados[marcados.length - 1]}`;
+  return `${marcados.slice(0, -1).join(', ')}${conjuncao}${marcados[marcados.length - 1]}`;
 }
 
 /**
@@ -1362,7 +1376,9 @@ const spinningGate: Gate = {
     // disciplina do `messagingWindowGate` com canal sem janela).
     if (ctx.spinningEnforced === false) return { pass: true, skipped: 'not_applicable' };
     const decision = decideSpinning({
-      candidate: ctx.body,
+      // #5475 — no passo de áudio o texto do passo não é enviado; quem colide
+      // com a janela é o ARQUIVO (ver `GateContext.chaveDeRepeticao`).
+      candidate: ctx.chaveDeRepeticao ?? ctx.body,
       window: ctx.spinning.window,
       knobs: ctx.spinning.knobs,
     });
@@ -1570,6 +1586,13 @@ export interface RunBeforeSendArgs {
   /** número (channel_sessions.id do CRM) — chave da serialização e do estado anti-ban. */
   channelSessionId: string;
   body: string;
+  /**
+   * #5475 — a chave da trava de repetição quando NÃO é o `body`: no passo de
+   * ÁUDIO o que sai é o arquivo (mensagem de voz, sem legenda) e o texto do
+   * passo não chega ao cliente. Quem calcula é `chaveDaCopia`; AUSENTE = `body`
+   * (texto e mídia com legenda seguem como antes).
+   */
+  chaveDeRepeticao?: string;
   /** `contacts.is_blocked` lido no get_lead_context deste turno; OR com a leitura direta da fonte no gate stop. */
   optedOutThisTurn: boolean;
   /**
@@ -2067,6 +2090,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
         ...(abordagem !== undefined ? { abordagem } : {}),
       },
       spinning: { knobs: spinningKnobs, window },
+      ...(args.chaveDeRepeticao !== undefined ? { chaveDeRepeticao: args.chaveDeRepeticao } : {}),
       ...(respostasDaConversa !== undefined ? { tetoDeRespostas: respostasDaConversa } : {}),
       ...(quadroDoInterlocutor !== undefined ? { interlocutorAutomatico: quadroDoInterlocutor } : {}),
       ...(limiteDaRede !== undefined ? { limiteDaRede } : {}),
@@ -2197,7 +2221,15 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       // Simetria com o gate desarmado: quem não é julgado pela janela não entra
       // nela. Ver `GateContext.spinningEnforced`.
       if (args.enforceSpinning !== false) {
-        await recordCopy(client, args.tenantId, args.channelSessionId, ctx.body, args.now);
+        // #5475 — grava a MESMA chave que o gate comparou (o arquivo, no áudio);
+        // gravar o texto faria a janela mentir sobre o que o cliente recebeu.
+        await recordCopy(
+          client,
+          args.tenantId,
+          args.channelSessionId,
+          ctx.chaveDeRepeticao ?? ctx.body,
+          args.now,
+        );
       }
     }
     await client.query('commit');

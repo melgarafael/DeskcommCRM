@@ -190,6 +190,28 @@ describe("grupo LIGADO — a mensagem entra com o remetente e sem os efeitos da 
     for (const efeito of efeitosDaConversaIndividual) expect(efeito).not.toHaveBeenCalled();
   });
 
+  it("documento recebido no grupo guarda o nome original do arquivo, como na conversa individual", async () => {
+    const b = banco({ ligado: { contact_id: "c-g", conversation_id: "v-g" } });
+    const documento: WahaPayload = {
+      ...RECEBIDA,
+      id: `false_${GRUPO}_3EB0DOC_100000000000001@lid`,
+      body: "",
+      type: "document",
+      hasMedia: true,
+      media: { url: "https://waha.local/files/x.pdf", mimetype: "application/pdf", filename: "Tabela de exemplo.pdf" },
+    } as WahaPayload;
+    await dispatchWahaEvent(b.admin as never, SESSION as never, envelope(documento), "req-1");
+    const msg = b.inserts.find((i) => i.tabela === "messages")!.linha;
+    expect((msg.metadata as Record<string, unknown>).media_filename).toBe("Tabela de exemplo.pdf");
+  });
+
+  it("CONTROLE: texto no grupo não ganha media_filename", async () => {
+    const b = banco({ ligado: { contact_id: "c-g", conversation_id: "v-g" } });
+    await dispatchWahaEvent(b.admin as never, SESSION as never, envelope(RECEBIDA), "req-1");
+    const msg = b.inserts.find((i) => i.tabela === "messages")!.linha;
+    expect(msg.metadata as Record<string, unknown>).not.toHaveProperty("media_filename");
+  });
+
   it("eco de uma resposta mandada pela inbox (id já gravado) não entra de novo", async () => {
     const b = banco({ ligado: { contact_id: "c-g", conversation_id: "v-g" }, externosJaGravados: ["3EB0BBB"] });
     await dispatchWahaEvent(b.admin as never, SESSION as never, envelope(DO_CELULAR), "req-1");

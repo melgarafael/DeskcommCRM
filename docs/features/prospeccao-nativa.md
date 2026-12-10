@@ -26,6 +26,14 @@ A busca usa o mesmo segmento e local do formulário e devolve até 20 empresas p
 
 Ao trocar de provedor, salve de novo a chave do provedor novo. A Scavio recusa, sem chamar a rede, uma chave que não é dela (as chaves da Scavio começam com `sk_`), e uma busca iniciada pela Apify antes da troca para com um aviso em vez de ser lida pela Scavio.
 
+### Buscar pela Serper
+
+A Serper é outra fonte por API, no mesmo desenho da Scavio: escolha `serper` em `settings.prospecting.provider` (o mesmo `update` acima, com `"serper"`) e salve a chave da Serper no mesmo campo.
+
+- Cada página traz até 20 empresas, então uma busca de 100 empresas usa no máximo 5 páginas. A Serper cobra 3 créditos por página de Mapas (medido em 27/11/2026).
+- A chave é conferida por uma busca web mínima, que gasta 1 crédito, só quando você a salva. A Serper não tem uma rota gratuita para conferir a chave.
+- A chave de outro provedor (`apify_api_…`, `sk_…`) é recusada sem chamar a rede, e uma busca iniciada por outro provedor para com um aviso.
+
 ### Lista própria (planilha)
 
 Se você já tem a lista de empresas (de uma feira, de uma associação, de uma planilha antiga), não precisa pagar uma busca: em **CRM → Prospecção**, no cartão "1. Encontrar empresas", abra a aba **Usar minha planilha**. Essa aba não depende da chave Apify nem de qualquer provedor de busca.
@@ -117,7 +125,7 @@ A ativação separa as empresas (as desmarcadas, as sem telefone e as que já s�
 
 **A contagem do cartão vem da lista, não de um número guardado (#4947).** O "N empresas" de cada campanha é contado das linhas que estão nela: quando empresas saem — ao **Usar lista em outra campanha**, ao **Excluir desmarcadas** ou no expurgo por retenção —, o cartão cai junto, e a campanha que fica sem nenhuma aparece com 0 em vez de sumir da tela. `prospecting_campaigns.result_count` continua gravado como o resultado da busca/importação (é o que a resposta de uma importação repetida devolve), mas a tela não o lê: um número que só uma operação de escrita atualiza não pode ser a verdade de um cartão.
 
-Há uma campanha ativa por **número** (conexão de WhatsApp), até 50 tentativas em 24 horas **por número**, e intervalo mínimo de cinco minutos por número. Duas campanhas em conexões diferentes rodam ao mesmo tempo; a segunda no mesmo número é recusada com `prospecting_channel_busy` e o nome de quem ocupa a conexão (pausar a que está rodando libera o número). O teto de aquecimento (`tetoDiarioDaEsteiraFria`) e o intervalo também contam por número: a tentativa de um número não segura nem consome a cota de outro. Falhas e envios incertos consomem o limite. A janela do número, modo de teste, versão do agente, fechamento do atendimento, recusa, pausa e intervenção humana continuam ativos. Pausar interrompe novas abordagens; uma transmissão já iniciada pode concluir.
+Há uma campanha ativa por **número** (conexão de WhatsApp) — e, desde a saída 2 da #4830, um número aceita **mais de uma campanha**, desde que as janelas de horário delas **não se cruzem**: até 50 tentativas em 24 horas **por número**, e intervalo mínimo de cinco minutos por número. Duas campanhas em conexões diferentes rodam ao mesmo tempo; a segunda no mesmo número **sem janela** (roda o dia inteiro) ou com janela que se cruza com a da que já está lá é recusada com `prospecting_channel_busy` e o nome de quem ocupa a conexão (pausar a que está rodando libera o número). A que entra por janelas que não se cruzam começa **pausada** quando ainda não é a vez dela (fora do horário dela, ou com a outra ainda enviando), com o motivo no cartão e no aviso de início, e volta sozinha na abertura da janela dela; se o horário dela já está aberto e ninguém está enviando no número, ela começa andando — o número passa de uma para a outra na virada, e a comparação é feita no início (`POST /api/v1/prospecting`, `start`), contra as campanhas que estão rodando ou esperando a vez nesse número. O teto de aquecimento (`tetoDiarioDaEsteiraFria`) e o intervalo também contam por número: a tentativa de um número não segura nem consome a cota de outro, e as campanhas que dividem o número **somam** no mesmo teto. Falhas e envios incertos consomem o limite. A janela do número, modo de teste, versão do agente, fechamento do atendimento, recusa, pausa e intervenção humana continuam ativos. Pausar interrompe novas abordagens; uma transmissão já iniciada pode concluir.
 
 ### Quando a saída é oferecida
 

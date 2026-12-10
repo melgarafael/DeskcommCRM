@@ -174,7 +174,7 @@ function normalizar(campo: CampoProponivel, valor: string): string {
  * Registra a proposta. **Não grava em `contacts`** — esse é o ponto.
  */
 export async function proporDadoDoContato(
-  db: SupabaseClient,
+  db: ReturnType<typeof createAdminClient>,
   dados: DadosDaProposta,
 ): Promise<ResultadoDaProposta> {
   const { organizationId, contactId, campo } = dados;
@@ -435,7 +435,7 @@ export interface ResultadoDoVencimento {
  * num log que só registra sucesso.
  */
 export async function vencePropostasDeDado(
-  db: SupabaseClient,
+  db: ReturnType<typeof createAdminClient>,
   organizationId: string,
   agora: Date,
 ): Promise<ResultadoDoVencimento> {
@@ -457,6 +457,7 @@ export async function vencePropostasDeDado(
       .from("contact_field_proposals")
       .update({ status: "expired", decided_at: agora.toISOString() })
       .eq("id", p.id)
+      .eq("organization_id", organizationId)
       // Não atropela quem decidiu no MESMO instante: o `pending` no WHERE é a
       // mesma trava que a rota de decisão usa, do outro lado da corrida.
       .eq("status", "pending");

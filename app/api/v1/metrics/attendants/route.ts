@@ -25,7 +25,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { normalizarEtiqueta } from "@/lib/metrics/mediana-e-recorte-por-etiqueta";
 import { janelaDoRelatorio, lerRelatorioDeVendas } from "@/lib/relatorios/vendas";
-import { membrosDaOrganizacao } from "@/lib/users/nome-do-atendente";
+import { dadosDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
 export const dynamic = "force-dynamic";
 
@@ -103,28 +103,37 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // Enriquece cada atendente com nome/email (mesmo padrão de /api/v1/team).
   // Degrada com name=null quando o service role não está configurado (dev).
-  // Só quem tem ou teve vínculo com a org ativa é enriquecido: o admin client
-  // lê qualquer usuário da instalação (regra de `nome-do-atendente.ts`).
-  const names = new Map<string, { name: string | null; email: string | null }>();
+  // Só quem tem ou teve vínculo com a org ativa é enriquecido: a função
+  // `fn_nomes_dos_membros` aplica a mesma regra de `nome-do-atendente.ts` e
+  // devolve nome E e-mail numa consulta só — nenhuma ida ao GoTrue por pessoa.
+  const dados = new Map<string, { nome: string | null; email: string | null }>();
   if (isServiceRoleConfigured() && metrics.attendants.length > 0) {
     const admin = createAdminClient();
-    const membros = await membrosDaOrganizacao(
+    const lidos = await dadosDosAtendentesCom(
       admin,
       authz.organizationId,
       metrics.attendants.map((a) => a.user_id),
     );
-    await Promise.all(
-      metrics.attendants
-        .filter((a) => membros.has(a.user_id))
-        .map(async (a) => {
-          const { data: userRes } = await admin.auth.admin.getUserById(a.user_id);
-          const u = userRes?.user;
-          names.set(a.user_id, {
-            name: (u?.user_metadata?.full_name as string | undefined) ?? null,
-            email: u?.email ?? null,
-          });
-        }),
-    );
+    for (const [id, dado] of lidos) dados.set(id, dado);
+  }
+  // #4918: o nome do agente de IA sai do MESMO client da leitura. Na sessão a
+  // RLS de `ai_agents` recorta pela organização; pelo token o client é o de
+  // serviço, que não passa pela RLS — por isso o filtro de `organization_id` é
+  // explícito, nos dois caminhos. Falha de leitura degrada para `name: null`: o
+  // id é a verdade, o nome é cortesia.
+  const nomesDosAgentes = new Map<string, string>();
+  if (metrics.ai_agents.length > 0) {
+    const { data: agentes } = await supabase
+      .from("ai_agents")
+      .select("id, name")
+      .eq("organization_id", authz.organizationId)
+      .in(
+        "id",
+        metrics.ai_agents.map((a) => a.agent_id),
+      );
+    for (const agente of (agentes ?? []) as Array<{ id: string; name: string | null }>) {
+      if (agente.name) nomesDosAgentes.set(agente.id, agente.name);
+    }
   }
 
   const attendants = metrics.attendants.map((a) => ({
@@ -132,8 +141,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     // #3212: `?? null` é deliberado — linha sem o campo (banco anterior à 0754)
     // vira "não medida", nunca `undefined` que some do JSON nem `0` que mente.
     median_first_response_seconds: a.median_first_response_seconds ?? null,
-    name: names.get(a.user_id)?.name ?? null,
-    email: names.get(a.user_id)?.email ?? null,
+    name: dados.get(a.user_id)?.nome ?? null,
+    email: dados.get(a.user_id)?.email ?? null,
   }));
 
   return ok(
@@ -146,6 +155,14 @@ export async function GET(req: NextRequest): Promise<Response> {
       excluded_conversations: metrics.excluded_conversations ?? 0,
       funnel: metrics.funnel,
       attendants,
+      // #4918: o ganho do agente de IA sai SEPARADO, por agente, com o nome
+      // quando ele pode ser resolvido — e o balde sem dono sai declarado, para a
+      // soma das partes fechar com o total de ganhos da organização.
+      ai_agents: metrics.ai_agents.map((agente) => ({
+        ...agente,
+        name: nomesDosAgentes.get(agente.agent_id) ?? null,
+      })),
+      no_owner: metrics.no_owner,
     },
     { requestId },
   );

@@ -57,6 +57,7 @@ export const LOCAIS_DE_AGENDAMENTO = [
   "whatsapp",
   "video_link",
   "google_meet",
+  "microsoft_teams",
 ] as const;
 export type LocalDeAgendamento = (typeof LOCAIS_DE_AGENDAMENTO)[number];
 
@@ -66,6 +67,7 @@ export const ROTULO_DO_LOCAL: Record<LocalDeAgendamento, string> = {
   whatsapp: "WhatsApp",
   video_link: "Link de vídeo",
   google_meet: "Google Meet",
+  microsoft_teams: "Microsoft Teams",
 };
 
 /** O que cada local exige que a pessoa preencha ao marcar. */
@@ -75,6 +77,7 @@ export const CAMPO_EXIGIDO_PELO_LOCAL: Record<LocalDeAgendamento, "endereco" | "
   whatsapp: null,
   video_link: "url",
   google_meet: null,
+  microsoft_teams: null,
 };
 
 /**

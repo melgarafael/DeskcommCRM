@@ -200,7 +200,10 @@ describe("ConversationListItem — etiquetas que não couberam (#3649, teto de 4
     for (const tag of ["vip", "quente", "retorno", "boleto"]) {
       expect(screen.getByText(tag)).toBeInTheDocument();
     }
-    expect(screen.queryByText(/^\+\d+$/)).toBeNull();
+    // O "+N" do COMPUTADOR. O do celular (#5589) conta a partir de 2 e mora em
+    // `tags-a-mais-no-celular`; o jsdom não aplica `md:hidden`, então os dois
+    // estão no DOM e a busca por texto pegaria o do celular.
+    expect(screen.queryByTestId("tags-a-mais")).toBeNull();
   });
 
   it("junta contato e conversa sem repetir: a etiqueta que está nos dois aparece UMA vez", () => {
@@ -215,7 +218,7 @@ describe("ConversationListItem — etiquetas que não couberam (#3649, teto de 4
     expect(screen.getByText("quente")).toBeInTheDocument();
     expect(screen.getByText("retorno")).toBeInTheDocument();
     expect(screen.getByText("boleto")).toBeInTheDocument();
-    expect(screen.queryByText(/^\+\d+$/)).toBeNull();
+    expect(screen.queryByTestId("tags-a-mais")).toBeNull();
   });
 
   it("contato sem etiqueta: a da conversa aparece sozinha", () => {

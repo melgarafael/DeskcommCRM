@@ -12,6 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { ApiError } from "@/lib/api/types";
 import { useWinLead } from "@/hooks/kanban/useUpdateLead";
 
 /**
@@ -52,10 +54,32 @@ interface WinLeadDialogProps {
   exigido: boolean;
   /** Depois de gravar — para quem mora fora do quadro recarregar o que mostra. */
   onGanho?: () => void;
+  /**
+   * Modo FORA DO QUADRO (#5181, item 2): quem chamou executa a escrita.
+   *
+   * O Inbox move o negócio para a etapa de ganho pelo `POST /leads/[id]/move`
+   * — a MESMA escrita do quadro, que grava o motivo na linha e emite
+   * `lead.stage_changed`. Fechar pelo `/win` perderia esse evento. Ausente =
+   * o `/win` de sempre, que é o caminho do menu do card.
+   */
+  onConfirm?: (wonReason: string) => void | Promise<void>;
 }
 
 /** O mesmo teto do schema do motivo (`won_reason: z.string().max(500)`). */
 const MAX_LEN = 500;
+
+/**
+ * A frase da recusa que a caixa mostra.
+ *
+ * O texto vem DA ROTA (#5181, item 3): ela conhece a lista aceita agora, e é
+ * ela que acabou de recusar o valor. `ApiError` sem `message` usa o próprio
+ * código (`super(message ?? code)`) e resposta sem envelope pode ser HTML —
+ * nenhum dos dois serve para quem está na tela; aí volta a frase localizada.
+ */
+function mensagemDaRecusa(erro: ApiError, fallback: string): string {
+  const texto = erro.message.trim();
+  return texto.length > 0 && texto !== erro.code && !erro.semEnvelope ? texto : fallback;
+}
 
 export function WinLeadDialog({
   open,
@@ -66,11 +90,13 @@ export function WinLeadDialog({
   motivos,
   exigido,
   onGanho,
+  onConfirm,
 }: WinLeadDialogProps) {
   const t = useT();
   const [motivoDaLista, setMotivoDaLista] = useState("");
   const [textoLivre, setTextoLivre] = useState("");
   const [recusa, setRecusa] = useState<string | null>(null);
+  const [enviandoPeloChamador, setEnviandoPeloChamador] = useState(false);
 
   const temLista = motivos.length > 0;
   /**
@@ -90,27 +116,62 @@ export function WinLeadDialog({
   // o mesmo do servidor (`recusaDeMotivoDoGanho` apara antes de comparar).
   const motivo = temLista ? escolhaDaLista : textoLivre.trim();
 
+  const recusaLocalizada = t(
+    "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.",
+  );
+
   const mutation = useWinLead(pipelineId, {
     // A recusa é da CAIXA, não do toast: o texto é o mesmo da rota, para a
     // pessoa não achar que são dois problemas (`lib/leads/campos-exigidos.ts`).
-    onMotivoRecusado: () =>
-      setRecusa(
-        t("Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados."),
-      ),
+    onMotivoRecusado: (erro) => setRecusa(mensagemDaRecusa(erro, recusaLocalizada)),
   });
 
-  const emVoo = mutation.isPending;
+  const emVoo = mutation.isPending || enviandoPeloChamador;
   const podeConfirmar = motivo.length > 0 && motivo.length <= MAX_LEN && !emVoo;
 
-  const fecharCom = (wonReason?: string) => {
+  /**
+   * Fechar — por sucesso, "Cancelar" ou Escape — encerra ESTA tentativa.
+   *
+   * O painel do Inbox mantém o componente montado, então sem isto a recusa (e
+   * a escolha) de uma tentativa antiga reaparecia na próxima abertura, antes
+   * de a pessoa escolher qualquer coisa (#5181, revisão).
+   */
+  const limpar = () => {
+    setRecusa(null);
+    setMotivoDaLista("");
+    setTextoLivre("");
+  };
+  const aoMudarAberto = (aberto: boolean) => {
+    if (!aberto) limpar();
+    onOpenChange(aberto);
+  };
+
+  const fecharCom = async (wonReason?: string) => {
+    const motivoFinal = wonReason ?? "";
+
+    if (onConfirm) {
+      setEnviandoPeloChamador(true);
+      try {
+        await onConfirm(motivoFinal);
+        aoMudarAberto(false);
+        onGanho?.();
+      } catch (erro) {
+        if (erro instanceof ApiError && erro.code === "won_reason_invalid") {
+          setRecusa(mensagemDaRecusa(erro, recusaLocalizada));
+        } else {
+          showApiError(erro);
+        }
+      } finally {
+        setEnviandoPeloChamador(false);
+      }
+      return;
+    }
+
     mutation.mutate(
-      { leadId, ...(wonReason ? { wonReason } : {}) },
+      { leadId, ...(motivoFinal ? { wonReason: motivoFinal } : {}) },
       {
         onSuccess: () => {
-          setRecusa(null);
-          setMotivoDaLista("");
-          setTextoLivre("");
-          onOpenChange(false);
+          aoMudarAberto(false);
           onGanho?.();
         },
       },
@@ -118,7 +179,7 @@ export function WinLeadDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={aoMudarAberto}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Marcar como ganho")}</DialogTitle>
@@ -180,7 +241,7 @@ export function WinLeadDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={emVoo}>
+          <Button variant="outline" onClick={() => aoMudarAberto(false)} disabled={emVoo}>
             {t("Cancelar")}
           </Button>
           {/*

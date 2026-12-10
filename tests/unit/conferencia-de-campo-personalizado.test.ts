@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import {
   degrauUmCobre,
   extrairNumeros,
@@ -131,6 +132,10 @@ interface RespostasDoJev {
   respostas: Record<string, number>;
   chamadas: Array<{ state: unknown; questions: string[] }>;
   falha?: Response;
+  /** O decisor desta chamada — o custo sai do modelo que respondeu. */
+  modelo?: string;
+  entrada?: number;
+  saida?: number;
 }
 
 function jev(r: RespostasDoJev): typeof fetch {
@@ -143,7 +148,11 @@ function jev(r: RespostasDoJev): typeof fetch {
       answers[id] = { type: "noul", noul: r.respostas[id] ?? 0.99 };
     }
     return new Response(
-      JSON.stringify({ model: "jev-1.13.0", answers, usage: { input_tokens: 12, output_tokens: 0 } }),
+      JSON.stringify({
+        model: r.modelo ?? "jev-1.13.0",
+        answers,
+        usage: { input_tokens: r.entrada ?? 12, output_tokens: r.saida ?? 0 },
+      }),
       { status: 200 },
     );
   }) as typeof fetch;
@@ -490,5 +499,38 @@ describe("custo — a chamada que deu certo aparece em Uso de IA", () => {
     const r: RespostasDoJev = { respostas: {}, chamadas: [] };
     const { f } = await turno(["até uns 2 mil por mês"], { orcamento_max: 2000 }, r);
     expect(f.inseridas.llm_calls).toBeUndefined();
+  });
+});
+
+/**
+ * #5239 (letra b): a conferência de campo precifica UMA requisição (sem laço de
+ * ferramentas) e o decisor pode ser o Haiku 5.5 — acima de 100 mil tokens de
+ * entrada a chamada inteira custa 5×. Antes, a linha de `llm_calls` saía 5×
+ * abaixo da fatura.
+ */
+describe("o custo da conferência carrega o degrau do Haiku 5.5 (#5239)", () => {
+  it("no limite, o valor de antes; um token acima, 5×", async () => {
+    for (const [tokens, fator] of [
+      [100_000, 1],
+      [100_001, 5],
+    ] as const) {
+      const r: RespostasDoJev = {
+        respostas: { dito_quartos: 0.2, contrario_quartos: 0.1 },
+        chamadas: [],
+        modelo: "claude-haiku-5-5",
+        entrada: tokens,
+        saida: 1_000,
+      };
+      const { f, resultado } = await turno(["procuro algo pequeno"], { quartos: 1 }, r);
+      expect(resultado.estado).toBe("decidindo");
+      const linha = (f.inseridas.llm_calls ?? [])[0] as { cost_cents: number };
+      const base = costCents("claude-haiku-5-5", {
+        inputTokens: tokens,
+        outputTokens: 1_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!;
+      expect(linha.cost_cents).toBeCloseTo(base * fator, 10);
+    }
   });
 });
