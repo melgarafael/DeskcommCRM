@@ -8,6 +8,7 @@ import {
   alternarGrupo,
   definirIaDoGrupo,
   GrupoError,
+  listarGruposComCausa,
   listarGruposDoNumero,
   type DepsDeGrupos,
 } from "./servico";
@@ -25,6 +26,10 @@ function deps(
     confirma?: boolean;
     /** Grupos com a chave da IA ligada (`ia_responde = true`). */
     iaLiberado?: string[];
+    /** O que o transporte devolve em `listGroups` (default: G1 e G2). */
+    lista?: Array<{ chatId: string; subject: string | null }>;
+    /** O filtro lido da sessão; `undefined` = canal sem leitura de filtro. */
+    filtro?: { ignoreGroups: boolean; storeEnabled: boolean } | null;
   } = {},
 ) {
   const linhas = new Map<
@@ -71,10 +76,15 @@ function deps(
         return { id: "row-" + chatId };
       }),
     },
-    listGroups: vi.fn(async () => [
-      { chatId: G1, subject: "Cliente A" },
-      { chatId: G2, subject: "Família" },
-    ]),
+    listGroups: vi.fn(async () =>
+      opts.lista ?? [
+        { chatId: G1, subject: "Cliente A" },
+        { chatId: G2, subject: "Família" },
+      ],
+    ),
+    ...(opts.filtro !== undefined
+      ? { lerFiltroDeGrupos: vi.fn(async () => opts.filtro ?? null) }
+      : {}),
     setGroupIntake: vi.fn(async () => opts.confirma ?? true),
     audit: vi.fn(async () => {}),
     agora: () => new Date("2026-09-23T12:00:00.000Z"),
@@ -125,6 +135,52 @@ describe("listarGruposDoNumero", () => {
     // caso é o default: nada extra na lista além de G1/G2.
     const r = await listarGruposDoNumero(deps(), { organizationId: ORG, channelSessionId: SESS });
     expect(r).toHaveLength(2);
+  });
+});
+
+describe("listarGruposComCausa (#5365)", () => {
+  it("lista vazia + ignore.groups ligado declara a causa e o caminho do conserto", async () => {
+    const d = deps({ lista: [], filtro: { ignoreGroups: true, storeEnabled: true } });
+    const r = await listarGruposComCausa(d, { organizationId: ORG, channelSessionId: SESS });
+    expect(r.grupos).toEqual([]);
+    expect(r.causa).toMatchObject({
+      codigo: "ignore_groups_ligado",
+      doc: expect.stringContaining("docs/grupos-vazio-ignore-groups.md"),
+    });
+    // A conclusão NÃO pode ser "o número não está em grupo nenhum".
+    expect(r.causa?.mensagem).toMatch(/ignore\.groups/);
+    expect(r.causa?.mensagem).not.toMatch(/não está em nenhum grupo/i);
+    expect(r.causa?.passos.length).toBeGreaterThan(0);
+    expect(vi.mocked(d.lerFiltroDeGrupos!)).toHaveBeenCalledWith(expect.anything(), "s1");
+  });
+
+  it("lista vazia com o filtro DESLIGADO não declara causa — o vazio é do número", async () => {
+    const r = await listarGruposComCausa(deps({ lista: [], filtro: { ignoreGroups: false, storeEnabled: true } }), {
+      organizationId: ORG,
+      channelSessionId: SESS,
+    });
+    expect(r).toEqual({ grupos: [], causa: null });
+  });
+
+  it("lista vazia sem conseguir LER o filtro não declara causa — 'não sei' não é 'desligado'", async () => {
+    const r = await listarGruposComCausa(deps({ lista: [], filtro: null }), {
+      organizationId: ORG,
+      channelSessionId: SESS,
+    });
+    expect(r).toEqual({ grupos: [], causa: null });
+  });
+
+  it("canal sem leitura de filtro também não declara causa", async () => {
+    const r = await listarGruposComCausa(deps({ lista: [] }), { organizationId: ORG, channelSessionId: SESS });
+    expect(r).toEqual({ grupos: [], causa: null });
+  });
+
+  it("lista com grupos não consulta o filtro nem declara causa", async () => {
+    const d = deps({ filtro: { ignoreGroups: true, storeEnabled: true } });
+    const r = await listarGruposComCausa(d, { organizationId: ORG, channelSessionId: SESS });
+    expect(r.grupos).toHaveLength(2);
+    expect(r.causa).toBeNull();
+    expect(vi.mocked(d.lerFiltroDeGrupos!)).not.toHaveBeenCalled();
   });
 });
 
