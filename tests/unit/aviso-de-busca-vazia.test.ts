@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * BUSCA VAZIA AVISA NA CENTRAL (#484, caminho 3) — o laço que não fechava.
@@ -49,6 +49,17 @@ const AGENTE = "33333333-3333-4333-8333-333333333333";
 const AGORA = Date.parse("2026-12-09T12:00:00.000Z");
 const DIA = 24 * 60 * 60 * 1000;
 const emDias = (dias: number) => new Date(AGORA - dias * DIA).toISOString();
+
+// O código mede a janela com `Date.now()`; as datas daqui são relativas a AGORA.
+// Sem congelar o relógio, "6 dias atrás" sai da janela de 7 assim que o dia real
+// passa de AGORA + 1 dia — e o teste vira vermelho sozinho.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(AGORA);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 interface Filtro {
   tabela: string;
