@@ -282,6 +282,15 @@ export type ActivityType =
    * própria fila é a memória dela, com trecho e decisão por proposta.
    */
   | "document_attached"
+  /**
+   * HOTELARIA (módulo opcional, migration 9636): a reserva que o sistema do
+   * hotel mandou, na vida do card dela (`lib/hotelaria/ingestao.ts`). Só nasce
+   * onde o módulo está instalado e ligado; o `reason` não leva nome, telefone
+   * nem e-mail do hóspede.
+   */
+  | "hotelaria_reserva_recebida"
+  | "hotelaria_status_mudou"
+  | "hotelaria_datas_mudaram"
   | "cold_call_result";
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
@@ -414,6 +423,9 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // quem lê a timeline do negócio precisa saber é que um documento entrou; qual
   // campo e qual arquivo saem do payload (`field_key`/`file_name`).
   document_attached: "Documento anexado ao negócio",
+  hotelaria_reserva_recebida: "Reserva recebida do hotel",
+  hotelaria_status_mudou: "Status da reserva mudou",
+  hotelaria_datas_mudaram: "Datas da reserva mudaram",
 };
 
 /** Quando o tipo é legado/desconhecido, a linha ainda é honesta — sem jargão. */

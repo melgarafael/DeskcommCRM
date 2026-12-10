@@ -11,4 +11,8 @@ export const TEXTOS_HOTELARIA = {
   "Esta empresa recebe reservas de hotéis, resorts ou pousadas. Desligada, nenhuma tela, gatilho ou ferramenta da IA de hotelaria aparece para ela.": {
     es: "Esta empresa recibe reservas de hoteles, resorts o posadas. Desactivada, no le aparece ninguna pantalla, disparador ni herramienta de la IA de hotelería.",
   },
+  // Linha do tempo do card da reserva (lib/leads/activity-vocabulary.ts).
+  "Reserva recebida do hotel": { es: "Reserva recibida del hotel" },
+  "Status da reserva mudou": { es: "Cambió el estado de la reserva" },
+  "Datas da reserva mudaram": { es: "Cambiaron las fechas de la reserva" },
 } as const;
