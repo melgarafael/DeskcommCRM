@@ -202,6 +202,12 @@ CRONS="
 # catalogo_do_feed (lib/cron/piso-ocioso.ts) faz a batida sair antes de
 # qualquer leitura no banco.
 25 */2 * * *|120|api/v1/cron/catalog-feed-sync
+# A DATA DA ESTADIA (hotelaria, módulo opcional). Transforma a véspera da
+# chegada, o dia seguinte à saída e afins em evento para a automação. De hora
+# em hora, mas só age no hotel cujo relógio marca 9h, uma vez por reserva e
+# regra. Não instalado, a rota sai na primeira linha; sem regra ativa do
+# gatilho, não lê reserva nenhuma. Minuto 41, fora das outras varreduras.
+41 * * * *|120|api/v1/cron/hotelaria-data-da-estadia
 "
 
 # CRONTAB_PATH é ponto de injeção do teste (tests/shell/scheduler-entrypoint.test.sh).

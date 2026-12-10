@@ -6,6 +6,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useCapacidadesLigadas } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import {
@@ -59,21 +60,26 @@ export function SeletorDeVariavel({
   const [aberto, setAberto] = React.useState(false);
   const [busca, setBusca] = React.useState("");
   const idDoSeletor = React.useId();
+  // Variável de módulo opcional (a `{{reserva.*}}` da hotelaria) só aparece com
+  // a capacidade ligada; fora do provider a lista vem vazia e ela fica escondida.
+  const capacidades = useCapacidadesLigadas();
 
   const grupos = React.useMemo(() => {
     // O curinga (`lead.*`) NÃO é item de inserir: `{{lead.*}}` não casa com a
     // marcação e iria literal para o cliente. Ele aparece como dica de como
     // escrever o caminho; o caminho concreto que a tela quer oferecer (o
     // `{{lead.title}}` da automação) vem em `extras`.
-    const doCatalogo = entradasDe(fonte).map((v) => {
-      const raiz = raizDoCuringa(v.nome);
-      return {
-        chave: v.nome,
-        rotulo: t(v.descricao),
-        grupo: v.grupo,
-        dica: raiz === null ? null : t(DICA_DO_CURINGA[raiz]),
-      };
-    });
+    const doCatalogo = entradasDe(fonte)
+      .filter((v) => !v.capacidade || capacidades.includes(v.capacidade))
+      .map((v) => {
+        const raiz = raizDoCuringa(v.nome);
+        return {
+          chave: v.nome,
+          rotulo: t(v.descricao),
+          grupo: v.grupo,
+          dica: raiz === null ? null : t(DICA_DO_CURINGA[raiz]),
+        };
+      });
     // O extra sem grupo é campo do negócio (o padrão declarado em
     // `AtalhoDeVariavel`): sem ele, nenhum grupo o casava e os campos do funil
     // sumiam da lista. Extra com a MESMA chave de uma variável do catálogo fica
@@ -107,7 +113,7 @@ export function SeletorDeVariavel({
       grupo,
       itens: filtrados.filter((item) => item.grupo === grupo),
     })).filter((g) => g.itens.length > 0);
-  }, [fonte, extras, busca, t]);
+  }, [fonte, extras, busca, t, capacidades]);
 
   const inserir = (chave: string) => {
     onInserir(`{{${chave}}}`);

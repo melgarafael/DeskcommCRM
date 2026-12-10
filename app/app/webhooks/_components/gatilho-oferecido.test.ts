@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
-import { gatilhoOferecido } from "./labels";
+import { CAPACIDADE_DO_GATILHO, gatilhoOferecido } from "./labels";
 
 describe("gatilhoOferecido", () => {
   it("sem telefonia, a ligação perdida não aparece", () => {
@@ -36,9 +36,19 @@ describe("gatilhoOferecido", () => {
     expect(gatilhoOferecido("instagram.comment", [], "instagram.comment")).toBe(true);
   });
 
+  it("hotelaria (T5) — sem a capacidade, os sete gatilhos da estadia não aparecem", () => {
+    expect(gatilhoOferecido("hotelaria.checkin", [])).toBe(false);
+    expect(gatilhoOferecido("hotelaria.data_da_estadia", ["telefonia"])).toBe(false);
+    expect(gatilhoOferecido("hotelaria.data_da_estadia", ["hotelaria"])).toBe(true);
+    expect(gatilhoOferecido("hotelaria.checkin", [], "hotelaria.checkin")).toBe(true);
+  });
+
   it("os gatilhos sem capacidade aparecem para todo mundo", () => {
-    const outros = TRIGGER_EVENTS.filter((ev) => ev !== "voice_call.missed" && ev !== "instagram.comment");
-    expect(outros.length).toBeGreaterThan(0);
+    // A lista dos que TÊM capacidade é a própria tabela — os de cima e os da
+    // hotelaria. Gatilho novo sem capacidade continua sendo de todo mundo.
+    const outros = TRIGGER_EVENTS.filter((ev) => !CAPACIDADE_DO_GATILHO[ev]);
+    expect(outros).toContain("lead.created");
+    expect(outros).not.toContain("voice_call.missed");
     for (const ev of outros) expect(gatilhoOferecido(ev, [])).toBe(true);
   });
 });

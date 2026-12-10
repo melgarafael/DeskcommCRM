@@ -35,6 +35,7 @@ import { horasDoIntervaloNaConfig } from "@/lib/automation/limite-por-contato";
 import type { ActionResultDetail } from "@/lib/automation/types";
 import { audit } from "@/lib/audit";
 import { regraDoEvento } from "@/lib/automation/gatilho-de-data-do-funil";
+import { reservaDoContexto } from "@/lib/hotelaria/contexto-do-motor";
 import { recorteDoGatilhoCasa } from "@/lib/automation/recorte-do-gatilho";
 import {
   acoesQueFechamLaco,
@@ -204,6 +205,21 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
         .maybeSingle();
       if (lead) context.lead = ocultarProvaMetaNaResposta(lead as Record<string, unknown>);
     }
+  }
+  // ── A RESERVA DO HÓSPEDE (`{{reserva.*}}`, módulo Hotelaria, T5) ────────────
+  //
+  // Nos gatilhos `hotelaria.*` o payload traz o `reserva_id` da linha gravada; na
+  // nota da pesquisa (`satisfaction.rated`) só há o contato, e vale a reserva de
+  // referência dele (`lib/hotelaria/contexto-do-motor.ts`). Com a hotelaria
+  // desligada a leitura devolve `null` sem tocar nas tabelas do módulo, e a
+  // chave `reserva` simplesmente não existe no contexto.
+  if (row.event_type.startsWith("hotelaria.") || row.event_type === "satisfaction.rated") {
+    const reservaId = typeof row.payload?.reserva_id === "string" ? row.payload.reserva_id : null;
+    const contato = context.contact as { id?: unknown } | undefined;
+    const contactId =
+      typeof contato?.id === "string" ? contato.id : row.entity_kind === "contact" ? row.entity_id : null;
+    const reserva = await reservaDoContexto(admin, org, { reservaId, contactId }, new Date());
+    if (reserva) context.reserva = reserva;
   }
   return context;
 }

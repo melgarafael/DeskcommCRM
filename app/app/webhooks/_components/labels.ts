@@ -89,6 +89,15 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // A nota da pesquisa de satisfação — a do encerramento ou a pedida por
   // automação (`request_satisfaction`). O valor fica em `event.nota`.
   "satisfaction.rated": "Quando o cliente responder a nota de 1 a 5",
+  // Hotelaria (T5): a frase diz o que aconteceu NA ESTADIA, do jeito que a
+  // recepção fala — o status canônico do PMS fica por trás.
+  "hotelaria.reserva_confirmada": "Quando uma reserva for confirmada",
+  "hotelaria.checkin": "Quando o hóspede fizer check-in",
+  "hotelaria.checkout": "Quando o hóspede fizer check-out",
+  "hotelaria.reserva_cancelada": "Quando uma reserva for cancelada",
+  "hotelaria.nao_compareceu": "Quando o hóspede não comparecer",
+  "hotelaria.datas_alteradas": "Quando as datas da reserva mudarem",
+  "hotelaria.data_da_estadia": "Alguns dias antes ou depois da chegada ou da saída",
 
   // #4075 — o fato novo vem de FORA do CRM (comentário num post do Instagram):
   // a frase diz o canal e o ato, e o post/palavra ficam na configuração logo
@@ -150,10 +159,19 @@ export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[
  * JÁ gravado na regra (`atual`) continua na lista, porque o que está salvo não
  * some da tela.
  */
-const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
+export const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
   "voice_call.missed": "telefonia",
   // #4075 — o comentário só chega por uma conta social conectada.
   "instagram.comment": "rede_social",
+  // Hotelaria (T5): só quem é hotel (módulo instalado + a empresa ligou) vê os
+  // sete. A regra já salva continua aparecendo, como nos irmãos acima.
+  "hotelaria.reserva_confirmada": "hotelaria",
+  "hotelaria.checkin": "hotelaria",
+  "hotelaria.checkout": "hotelaria",
+  "hotelaria.reserva_cancelada": "hotelaria",
+  "hotelaria.nao_compareceu": "hotelaria",
+  "hotelaria.datas_alteradas": "hotelaria",
+  "hotelaria.data_da_estadia": "hotelaria",
 };
 
 export function gatilhoOferecido(

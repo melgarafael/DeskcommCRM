@@ -27,4 +27,35 @@ export const TEXTOS_HOTELARIA = {
   },
   "Filtro de reservas inválido.": { es: "Filtro de reservas inválido." },
   "Falha ao listar as reservas.": { es: "Error al listar las reservas." },
+  // Gatilhos de automação (T5): labels.ts, RuleEditor, CamposDaEstadia.
+  "Quando uma reserva for confirmada": { es: "Cuando se confirme una reserva" },
+  "Quando o hóspede fizer check-in": { es: "Cuando el huésped haga el check-in" },
+  "Quando o hóspede fizer check-out": { es: "Cuando el huésped haga el check-out" },
+  "Quando uma reserva for cancelada": { es: "Cuando se cancele una reserva" },
+  "Quando o hóspede não comparecer": { es: "Cuando el huésped no se presente" },
+  "Quando as datas da reserva mudarem": { es: "Cuando cambien las fechas de la reserva" },
+  "Alguns dias antes ou depois da chegada ou da saída": {
+    es: "Algunos días antes o después de la llegada o de la salida",
+  },
+  "Escolha se conta da chegada ou da saída e quantos dias (de -30 a 30).": {
+    es: "Elija si cuenta desde la llegada o desde la salida y cuántos días (de -30 a 30).",
+  },
+  "O aviso sai no dia da chegada ou da saída mais N dias, uma vez por reserva, às 9h no fuso do hotel. Use N negativo para antes: -1 é a véspera da chegada. Reserva cancelada não recebe aviso.": {
+    es: "El aviso sale el día de la llegada o de la salida más N días, una vez por reserva, a las 9 h en el huso horario del hotel. Use N negativo para antes: -1 es la víspera de la llegada. Una reserva cancelada no recibe aviso.",
+  },
+  "Contar a partir da": { es: "Contar desde la" },
+  Chegada: { es: "Llegada" },
+  "Dias (de -30 a 30)": { es: "Días (de -30 a 30)" },
+  Hotel: { es: "Hotel" },
+  // Catálogo de variáveis (lib/variaveis/catalogo.ts): grupo e descrições.
+  Hospedagem: { es: "Hospedaje" },
+  "Quarto da reserva do hóspede": { es: "Habitación de la reserva del huésped" },
+  "Data de chegada da reserva (use {{reserva.chegada|data}} para o formato do idioma)": {
+    es: "Fecha de llegada de la reserva (use {{reserva.chegada|data}} para el formato del idioma)",
+  },
+  "Data de saída da reserva (use {{reserva.saida|data}} para o formato do idioma)": {
+    es: "Fecha de salida de la reserva (use {{reserva.saida|data}} para el formato del idioma)",
+  },
+  "Nome do hotel da reserva": { es: "Nombre del hotel de la reserva" },
+  "Link de avaliação pública do hotel da reserva": { es: "Enlace de reseña pública del hotel de la reserva" },
 } as const;

@@ -22,6 +22,8 @@ import {
   valorPadraoDoCampo,
 } from "@/lib/automation/conditions";
 import { DIAS_MAX, DIAS_MIN, GATILHO_DE_DATA_DO_FUNIL } from "@/lib/automation/gatilho-de-data-do-funil";
+import { GATILHO_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
+import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
 import {
   DIRECOES_DO_SILENCIO,
   GATILHO_ETAPA_PARADA,
@@ -162,6 +164,14 @@ export function PainelDoGatilho({
             {t("Escolha uma fonte para limitar esta automação a um formulário. Qualquer fonte mantém o comportamento geral.")}
           </p>
         </div>
+      ) : null}
+
+      {evento === GATILHO_DA_ESTADIA ? (
+        <CamposDaEstadia
+          valor={tela.estadia}
+          onChange={(estadia) => onTela({ ...tela, estadia })}
+          idDoCampo="designer-dias-da-estadia"
+        />
       ) : null}
 
       {evento === GATILHO_DE_DATA_DO_FUNIL ? (

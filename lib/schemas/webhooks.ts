@@ -29,6 +29,7 @@ import {
   lerAgendaDoGatilho,
 } from "@/lib/automation/gatilho-de-agenda";
 import { GATILHO_COMENTARIO, configDoComentario } from "@/lib/automation/gatilho-do-comentario";
+import { exigirConfigDaEstadia } from "@/lib/hotelaria/gatilhos";
 
 /**
  * Os gatilhos que o motor reconhece, e a entidade que cada um tem que trazer.
@@ -141,6 +142,20 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // (`event.nota`, `event.conversa_id`, `event.pedido_id`). Fecha o laço da
   // pesquisa: nota alta → pedir avaliação pública; nota baixa → tarefa humana.
   "satisfaction.rated": "contact",
+  // A HOTELARIA (módulo opcional, T5 do plano da hotelaria). Os seis por STATUS
+  // nascem da ingestão da reserva (`fn_hotelaria_gravar_reserva` grava no
+  // `event_log` com entidade `contact` e o `reserva_id` no payload); o da DATA
+  // DA ESTADIA nasce do relógio (`cron/hotelaria-data-da-estadia`, com
+  // `rule_id`). A lista mora em `lib/hotelaria/gatilhos.ts` e o teste de lá
+  // confere que os sete estão aqui. Na tela, somem do seletor sem a capacidade
+  // `hotelaria` (`CAPACIDADE_DO_GATILHO`).
+  "hotelaria.reserva_confirmada": "contact",
+  "hotelaria.checkin": "contact",
+  "hotelaria.checkout": "contact",
+  "hotelaria.reserva_cancelada": "contact",
+  "hotelaria.nao_compareceu": "contact",
+  "hotelaria.datas_alteradas": "contact",
+  "hotelaria.data_da_estadia": "contact",
 
   // O COMENTÁRIO de um post do Instagram (#4075): "comente QUERO que eu te
   // mando o link". Diferente de todos os outros, ele nasce FORA do CRM (no
@@ -965,6 +980,8 @@ export const createAutomationRuleSchema = z
   .superRefine(exigirConfigDoGatilhoDeData)
   .superRefine(exigirConfigDosGatilhosDeTempo)
   .superRefine(exigirConfigDoComentario)
+  // A data da estadia (Hotelaria): âncora e N dias, a mesma leitura da varredura.
+  .superRefine(exigirConfigDaEstadia)
   .superRefine(exigirIdDaFonteWebhook)
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
@@ -1157,6 +1174,8 @@ export const updateAutomationRuleSchema = z
   // O PATCH que troca o gatilho PARA o do comentário sem a configuração: mesma
   // recusa da criação (#4075).
   .superRefine(exigirConfigDoComentario)
+  // O PATCH que troca o gatilho PARA o da data da estadia sem a configuração.
+  .superRefine(exigirConfigDaEstadia)
   // Só vê o laço quando o PATCH traz gatilho E ações; o PATCH parcial é
   // conferido contra a regra gravada na rota.
   .superRefine(recusarLacoDeLead);

@@ -45,6 +45,14 @@ import {
   configDoAniversario,
 } from "@/lib/automation/aniversario-do-contato";
 import { GATILHO_COMENTARIO, configDoComentario } from "@/lib/automation/gatilho-do-comentario";
+import {
+  ESTADIA_PADRAO_NA_TELA,
+  GATILHO_DA_ESTADIA,
+  estadiaDaTela,
+  estadiaNaTela,
+  type EstadiaNaTela,
+} from "@/lib/hotelaria/gatilhos";
+import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
 import { configAoSalvarDaTela } from "@/lib/automation/config-ao-salvar";
 import { DIAS_DA_SEMANA, type AgendaDoGatilho } from "@/lib/automation/gatilho-de-agenda";
 import {
@@ -160,6 +168,16 @@ const CONTACT_FIELDS: CuratedField[] = [
   { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
   { value: "contact.name", label: "Nome do contato", op: "contains" },
 ];
+/**
+ * Hotelaria (T5): quem monta a regra da estadia filtra por QUEM é o hóspede
+ * (os campos do contato) e por QUAL hotel da rede — `event.propriedade_id`, que
+ * viaja no payload de todo evento `hotelaria.*`. Hoje o valor é o id do hotel;
+ * o seletor com o nome vem com a tela de hotéis (T6).
+ */
+const HOSPEDAGEM_FIELDS: CuratedField[] = [
+  ...CONTACT_FIELDS,
+  { value: "event.propriedade_id", label: "Hotel", op: "eq" },
+];
 const TAG_ADDED_FIELD: CuratedField = {
   value: "event.added_tags",
   label: "Tag adicionada",
@@ -245,6 +263,14 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // A nota é a condição própria do gatilho ("só nota 4 ou 5", "só nota até 2"):
   // é ela que separa o pedido de avaliação pública da tarefa para o gestor.
   "satisfaction.rated": [...CONTACT_FIELDS, { value: "event.nota", label: "Nota (1 a 5)", op: "gte" }],
+  // Hotelaria (T5): os sete com os mesmos campos — contato e hotel.
+  "hotelaria.reserva_confirmada": HOSPEDAGEM_FIELDS,
+  "hotelaria.checkin": HOSPEDAGEM_FIELDS,
+  "hotelaria.checkout": HOSPEDAGEM_FIELDS,
+  "hotelaria.reserva_cancelada": HOSPEDAGEM_FIELDS,
+  "hotelaria.nao_compareceu": HOSPEDAGEM_FIELDS,
+  "hotelaria.datas_alteradas": HOSPEDAGEM_FIELDS,
+  "hotelaria.data_da_estadia": HOSPEDAGEM_FIELDS,
 
   // #4075 — o comentário é de um CONTATO que pode nem ter ficha ainda: as
   // condições perguntam por QUEM comentou (tags) e pelo TEXTO do comentário. O
@@ -411,6 +437,8 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     campo: "",
     dias: DIAS_PADRAO,
   });
+  const [configDaEstadiaNaTela, setConfigDaEstadiaNaTela] =
+    React.useState<EstadiaNaTela>(ESTADIA_PADRAO_NA_TELA);
   const [configDoTempo, setConfigDoTempo] = React.useState<ConfigDoTempo>({
     dias: DIAS_PADRAO,
     direcao: "da_equipe",
@@ -521,6 +549,8 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
           }
         : { pipeline_id: "", campo: "", dias: DIAS_PADRAO },
     );
+    // Hotelaria (T5): o MESMO leitor da varredura; torta abre na véspera da chegada.
+    setConfigDaEstadiaNaTela(estadiaNaTela(rule?.trigger_config));
     const silencioGuardado = configDoSilencio(rule?.trigger_config);
     const etapaGuardada = configDaEtapaParada(rule?.trigger_config);
     const tempoGuardado = silencioGuardado ?? etapaGuardada;
@@ -563,6 +593,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
       ]
     : [];
   const ehGatilhoDeData = triggerEvent === GATILHO_DE_DATA_DO_FUNIL;
+  const ehGatilhoDaEstadia = triggerEvent === GATILHO_DA_ESTADIA;
   const ehGatilhoDeTempo =
     triggerEvent === GATILHO_SILENCIO || triggerEvent === GATILHO_ETAPA_PARADA;
   const ehGatilhoDeNovoContato = triggerEvent === "lead.created";
@@ -644,6 +675,13 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
               dias: configDaData.dias.trim() === "" ? Number.NaN : Number(configDaData.dias),
             },
           })
+        : ehGatilhoDaEstadia
+          ? configAoSalvarDaTela({
+              gatilhoDaRegra: rule?.trigger_event,
+              configDaRegra: rule?.trigger_config,
+              gatilhoDaTela: triggerEvent,
+              configDaTela: estadiaDaTela(configDaEstadiaNaTela),
+            })
         : ehGatilhoDeTempo
           ? (() => {
               // #4595 — a janela de relógio. Sem hora não há janela, e a chave
@@ -943,6 +981,18 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     )}
                   </p>
                 </div>
+              </div>
+            ) : null}
+
+            {/* Hotelaria (T5): âncora e N dias. Sem eles a varredura não sabe
+                que dia procurar — o schema da API também recusa. */}
+            {ehGatilhoDaEstadia ? (
+              <div className="rounded-sm border border-border p-3">
+                <CamposDaEstadia
+                  valor={configDaEstadiaNaTela}
+                  onChange={setConfigDaEstadiaNaTela}
+                  idDoCampo="dias-da-estadia"
+                />
               </div>
             ) : null}
 
