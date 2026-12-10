@@ -300,10 +300,14 @@ export const DICIONARIO: Traducoes = {
   },
   "Posts (opcional)": { es: "Publicaciones (opcional)" },
   "Qualquer post do perfil": { es: "Cualquier publicación del perfil" },
-  "Cole o id do post (o número que aparece no endereço dele). Separe por vírgula. Deixe vazio para valer em qualquer post do perfil.": {
-    es: "Pega el id de la publicación (el número que aparece en su dirección). Separa con comas. Déjalo vacío para que valga en cualquier publicación del perfil.",
+  "Cole o link do post (abra o post e copie o endereço). Separe por vírgula. Deixe vazio para valer em qualquer post do perfil.": {
+    es: "Pega el enlace de la publicación (abre la publicación y copia la dirección). Separa con comas. Déjalo vacío para que valga en cualquier publicación del perfil.",
   },
   "Palavras-chave": { es: "Palabras clave" },
+  "Rede social conectada": { es: "Red social conectada" },
+  "Com uma conta do Instagram conectada, o editor de automações oferece o gatilho de comentário com palavra-chave num post.": {
+    es: "Con una cuenta de Instagram conectada, el editor de automatizaciones ofrece el disparador de comentario con palabra clave en una publicación.",
+  },
   "ex.: QUERO": { es: "ej.: QUIERO" },
   "Separe por vírgula. O comentário dispara quando o texto contiver uma destas palavras.": {
     es: "Separa con comas. El comentario dispara cuando el texto contenga una de estas palabras.",

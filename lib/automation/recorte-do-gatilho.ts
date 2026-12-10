@@ -55,6 +55,7 @@ const RECORTES: Record<string, Recorte> = {
   [GATILHO_COMENTARIO]: (config, payload) =>
     comentarioCasa(configDoComentario(config), {
       post_id: payload.post_id,
+      post_url: payload.post_url,
       text: payload.text,
     }),
 };

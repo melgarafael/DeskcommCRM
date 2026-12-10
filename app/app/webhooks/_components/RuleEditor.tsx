@@ -920,7 +920,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                   />
                   <p className="text-xs text-muted-foreground">
                     {t(
-                      "Cole o id do post (o número que aparece no endereço dele). Separe por vírgula. Deixe vazio para valer em qualquer post do perfil.",
+                      "Cole o link do post (abra o post e copie o endereço). Separe por vírgula. Deixe vazio para valer em qualquer post do perfil.",
                     )}
                   </p>
                 </div>

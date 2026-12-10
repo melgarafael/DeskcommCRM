@@ -38,9 +38,19 @@ export const MAXIMO_DE_POSTS = 20;
 /** Teto de palavras por regra — o mesmo espírito do teto de condições. */
 export const MAXIMO_DE_PALAVRAS = 20;
 
-/** Tamanho máximo de uma palavra-chave, e de um id de post. */
+/** Tamanho máximo de uma palavra-chave, e de um post (o LINK dele cabe). */
 export const TAMANHO_MAXIMO_DA_PALAVRA = 80;
-export const TAMANHO_MAXIMO_DO_POST = 120;
+export const TAMANHO_MAXIMO_DO_POST = 300;
+
+/**
+ * O código do post no link do Instagram: `/p/<código>/`, `/reel/<código>/` ou
+ * `/tv/<código>/`. É ele que o operador consegue copiar (doc 496, 1-A): abre o
+ * post, copia o endereço. O id numérico da rede não aparece em lugar nenhum
+ * da tela do Instagram.
+ */
+export function codigoDoPost(texto: string): string | null {
+  return /\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/.exec(texto)?.[1] ?? null;
+}
 
 /**
  * O que a regra guarda em `automation_rules.trigger_config`.
@@ -98,7 +108,22 @@ export function configDoComentario(bruto: unknown): ConfigDoComentario | null {
 /** O comentário, na forma mínima que a régua precisa (payload do evento). */
 export interface ComentarioDoEvento {
   post_id?: unknown;
+  /** Endereço público do post, quando o provedor o manda. */
+  post_url?: unknown;
   text?: unknown;
+}
+
+/**
+ * Um item da lista de posts da regra casa com o post comentado?
+ *
+ * Item com cara de link compara o CÓDIGO do link com o código do endereço que
+ * o provedor mandou. Item que não é link compara cru com o id da rede — a
+ * reserva para quem copiou o id de outro lugar.
+ */
+function postCasa(item: string, postId: string, postUrl: string | null): boolean {
+  const codigo = codigoDoPost(item);
+  if (codigo === null) return item === postId;
+  return postUrl !== null && codigoDoPost(postUrl) === codigo;
 }
 
 /**
@@ -112,7 +137,8 @@ export function comentarioCasa(config: ConfigDoComentario | null, comentario: Co
 
   const post = typeof comentario.post_id === "string" ? comentario.post_id : null;
   if (!post) return false;
-  if (config.posts.length > 0 && !config.posts.includes(post)) return false;
+  const url = typeof comentario.post_url === "string" ? comentario.post_url : null;
+  if (config.posts.length > 0 && !config.posts.some((item) => postCasa(item, post, url))) return false;
 
   const texto = typeof comentario.text === "string" ? comentario.text : "";
   const forma = normalizarParaContains(texto);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAXIMO_DE_PALAVRAS,
   MAXIMO_DE_POSTS,
+  codigoDoPost,
   comentarioCasa,
   configDoComentario,
 } from "./gatilho-do-comentario";
@@ -45,6 +46,12 @@ describe("configDoComentario", () => {
     expect(configDoComentario({ posts: muitosPosts, palavras: ["QUERO"] })).toBeNull();
 
     expect(configDoComentario({ palavras: ["a".repeat(81)] })).toBeNull();
+    expect(configDoComentario({ posts: ["a".repeat(301)], palavras: ["QUERO"] })).toBeNull();
+  });
+
+  it("um link de post inteiro cabe na lista", () => {
+    const link = "https://www.instagram.com/reel/C9abcDEF_12-/?utm_source=ig_web_copy_link&igsh=MzRlODBiNWFlZA==";
+    expect(configDoComentario({ posts: [link], palavras: ["QUERO"] })?.posts).toEqual([link]);
   });
 
   it("recusa payload que não é objeto", () => {
@@ -117,5 +124,30 @@ describe("comentarioCasa", () => {
     expect(comentarioCasa(null, { post_id: "post-1", text: "QUERO" })).toBe(false);
     expect(comentarioCasa(config([], []), { post_id: "post-1", text: "QUERO" })).toBe(false);
     expect(comentarioCasa(config([], ["QUERO"]), null)).toBe(false);
+  });
+});
+
+describe("o post pelo LINK (doc 496, 1-A)", () => {
+  const LINK = "https://www.instagram.com/p/ABC123/";
+
+  it("tira o código do link de post, reel e tv — e não inventa código em texto que não é link", () => {
+    expect(codigoDoPost(LINK)).toBe("ABC123");
+    expect(codigoDoPost("https://www.instagram.com/reel/C9a_b-c/?igsh=x")).toBe("C9a_b-c");
+    expect(codigoDoPost("instagram.com/tv/XyZ9/")).toBe("XyZ9");
+    expect(codigoDoPost("17890000000000001")).toBeNull();
+    expect(codigoDoPost("https://www.instagram.com/loja/")).toBeNull();
+  });
+
+  it("o link casa pelo código do endereço que o provedor mandou, com ou sem parâmetros", () => {
+    const regra = config([`${LINK}?igsh=abc`], ["QUERO"]);
+    expect(comentarioCasa(regra, { post_id: "1789", post_url: LINK, text: "QUERO" })).toBe(true);
+    expect(
+      comentarioCasa(regra, { post_id: "1789", post_url: "https://www.instagram.com/p/OUTRO/", text: "QUERO" }),
+    ).toBe(false);
+  });
+
+  it("sem endereço no payload, o link não casa — e o id da rede segue valendo cru", () => {
+    expect(comentarioCasa(config([LINK], ["QUERO"]), { post_id: "1789", post_url: null, text: "QUERO" })).toBe(false);
+    expect(comentarioCasa(config(["1789"], ["QUERO"]), { post_id: "1789", post_url: null, text: "QUERO" })).toBe(true);
   });
 });
