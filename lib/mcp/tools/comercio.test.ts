@@ -227,9 +227,13 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
           "id, codigo, nome, descricao, marca, categoria, capacidade, preco_cents, moeda, controla_estoque, quantidade, ativo, fotos",
       },
       // A main pergunta a capacidade da empresa (#3472) antes de pontuar. Com o
-      // módulo de serviço DESLIGADO, esta é a única outra leitura — e nada do
-      // módulo (`catalog_service_details`) é consultado.
+      // módulo de serviço DESLIGADO, estas são as únicas outras leituras — e nada
+      // do módulo (`catalog_service_details`) é consultado.
       { tabela: "organizations", select: "settings" },
+      // A main também sonda a rede social conectada (#4075) dentro das
+      // capacidades da organização: `channel_sessions` é o sinal, e a empresa
+      // sem conexão devolve lista vazia.
+      { tabela: "channel_sessions", select: "id" },
     ]);
     // A variação é só mais um produto, como hoje; nenhum bloco de serviço.
     expect(r.produtos.map((p) => p.codigo).sort()).toEqual(["SOCIAL", "SOCIAL-20"]);
