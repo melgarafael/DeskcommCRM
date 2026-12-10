@@ -118,6 +118,8 @@ function regraGravadaDe(regra: AutomationRuleRow | null): RegraGravada | null {
   };
 }
 
+const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1 };
+
 interface Props {
   regra: AutomationRuleRow | null;
 }
@@ -141,7 +143,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const [ativo, setAtivo] = useState(regra?.is_active ?? false);
   const [noSelecionado, setNoSelecionado] = useState<string | null>(null);
   const [ligacaoSelecionada, setLigacaoSelecionada] = useState<string | null>(null);
-  const areaDoDesenho = useAreaDoDesenho(noSelecionado);
+  const { editor, area: areaDoDesenho } = useAreaDoDesenho(noSelecionado, ENQUADRAMENTO);
   const [problemasGerais, setProblemasGerais] = useState<ProblemaDoDesenho[]>([]);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [paletaAberta, setPaletaAberta] = useState(false);
@@ -217,7 +219,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
     (base: Desenho) => {
       const alturas = new Map(nos.map((n) => [n.id, n.measured?.height ?? 0] as const).filter(([, h]) => h > 0));
       aplicar(organizar(base, alturas));
-      window.setTimeout(() => void fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 0);
+      window.setTimeout(() => void fitView({ ...ENQUADRAMENTO, duration: 200 }), 0);
     },
     [nos, aplicar, fitView],
   );
@@ -427,6 +429,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
 
   return (
     <div
+      ref={editor}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       onKeyDown={(e) => {
         const alvo = e.target as HTMLElement;
@@ -437,8 +440,8 @@ export function CanvasDaAutomacao({ regra }: Props) {
         }
       }}
     >
-      <div className={`pointer-events-none z-30 flex flex-col items-start gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between ${barraCanvasPosicao}`}>
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1">
+      <div className={`pointer-events-none z-30 flex flex-col items-start gap-2 [@media(max-height:480px)]:gap-0 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between ${barraCanvasPosicao}`}>
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1 [@media(max-height:480px)]:py-0">
           <div className="flex max-w-full items-center gap-2 lg:contents">
             <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Digite o nome da automação")}
               descricao={t("Nome da automação")} voltarPara={VOLTAR} />
@@ -452,7 +455,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
             </Badge>
           ) : null}
         </div>
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1 [@media(max-height:480px)]:py-0">
           <div className="flex items-center gap-2 lg:contents">
             <Controls position="top-right" orientation="horizontal" showInteractive
               className="!static !m-0 !shadow-xs pointer-coarse:[&_button]:size-11!" aria-label={t("Controles do canvas")} />
@@ -537,7 +540,9 @@ export function CanvasDaAutomacao({ regra }: Props) {
         </Sheet>
 
         <div
-          className={`absolute inset-0 lg:left-64 ${painel || resumoAberto ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}
+          // O primeiro enquadramento já precisa reservar o resumo no desktop.
+          // Antes da hidratação, quem conhece a largura é o CSS (lg), não o hook.
+          className={`absolute inset-0 lg:left-60 xl:left-64 ${painel || abrirResumo !== false ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}
           ref={areaDoDesenho}
           data-testid="designer-canvas"
           onDragOver={(e) => {
@@ -563,7 +568,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
             connectionLineType={ConnectionLineType.SmoothStep}
             connectionLineComponent={(props) => <LinhaConexaoCanvas {...props} estilo={estiloConexao} />}
             fitView
-            fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+            fitViewOptions={ENQUADRAMENTO}
           >
             <Background />
           </ReactFlow>

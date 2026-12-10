@@ -135,7 +135,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const canvasRef = useAreaDoDesenho(selectedNodeId);
+  const { editor, area: canvasRef } = useAreaDoDesenho(selectedNodeId, ENQUADRAMENTO);
 
   const liveGraph = useMemo(() => {
     const base = fromReactFlow(nodes, edges);
@@ -358,7 +358,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div ref={editor} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {flow && (
         <div className={`pointer-events-none z-30 ${barraCanvasPosicao}`}>
           <div className="pointer-events-auto">
@@ -402,7 +402,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
             <NodePalette onAdd={onPaletteAdd} surface={surface} />
           </div>
         </div>
-        <div ref={canvasRef} className={`absolute inset-0 lg:left-64 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`} data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
+        <div ref={canvasRef} className={`absolute inset-0 lg:left-60 xl:left-64 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`} data-testid="flow-canvas" onDragOver={onDragOver} onDrop={onDrop}>
           <ReactFlow
             className="canvas-conexoes-compartilhadas"
             nodes={nodes}
@@ -427,7 +427,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
             fitViewOptions={ENQUADRAMENTO}
           >
             <Background />
-            <Controls fitViewOptions={ENQUADRAMENTO} position="bottom-left" showInteractive />
+            <Controls fitViewOptions={ENQUADRAMENTO} position="bottom-left" showInteractive className="[@media(max-height:480px)]:flex-row!" />
           </ReactFlow>
         </div>
         <Button
