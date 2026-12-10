@@ -91,9 +91,14 @@ function naoSuportado(forma: string): never {
   );
 }
 
+/** O argumento como aparece na mensagem de recusa. Não lança, seja o que for. */
 function descrever(arg: unknown): string {
   if (typeof arg === "string") return arg;
-  return JSON.stringify(arg) ?? String(arg);
+  try {
+    return JSON.stringify(arg) ?? String(arg);
+  } catch {
+    return String(arg); // `bigint` e referência circular não viram JSON
+  }
 }
 
 /**
@@ -123,17 +128,30 @@ function exigirCaminho(coluna: unknown, metodo: string): string {
   return naoSuportado(`${metodo}(${descrever(coluna)})`);
 }
 
+/** As opções de um modificador: um objeto. `null` ou texto não viram `TypeError` solto. */
+function exigirOpcoes(opcoes: unknown, forma: (descricao: string) => string) {
+  if (typeof opcoes !== "object" || opcoes === null || Array.isArray(opcoes)) {
+    return naoSuportado(forma(descrever(opcoes)));
+  }
+  return Object.entries(opcoes);
+}
+
+/**
+ * `apelido:fonte` ou só `fonte`. Sem apelido, um caminho JSON volta com o nome da
+ * última chave (`a->b->>c` → `c`), como no PostgREST.
+ */
 function lerSelecao(selecao: unknown): Coluna[] {
   if (typeof selecao !== "string" || selecao.trim() === "") {
     return naoSuportado(`select(${descrever(selecao)})`);
   }
   return selecao.split(",").map((parte) => {
     const pedacos = parte.trim().split(":");
-    const [nome, fonte = nome] = pedacos;
-    if (pedacos.length > 2 || !nome || !NOME.test(nome) || !CAMINHO.test(fonte!)) {
+    const fonte = pedacos.at(-1)!;
+    const nome = pedacos.length > 1 ? pedacos[0]! : fonte.split(/->>?/).at(-1)!;
+    if (pedacos.length > 2 || !NOME.test(nome) || !CAMINHO.test(fonte)) {
       return naoSuportado(`select(${parte.trim()})`);
     }
-    return { nome, fonte: fonte! };
+    return { nome, fonte };
   });
 }
 
@@ -156,11 +174,19 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   constructor(
     private readonly tabela: string,
     private readonly executor: Executor,
-  ) {}
+  ) {
+    // `typeof` antes da regex: um objeto com `toString` passaria por ela e seria interpolado.
+    if (typeof tabela !== "string" || !NOME.test(tabela)) {
+      naoSuportado(`from(${descrever(tabela)})`);
+    }
+  }
 
   select(colunas: string, opcoes: { count?: "exact"; head?: boolean } = {}): this {
-    if (this.selecao !== undefined) naoSuportado(`select(${colunas}) chamado duas vezes`);
-    for (const [chave, valor] of Object.entries(opcoes)) {
+    if (this.selecao !== undefined) {
+      naoSuportado(`select(${descrever(colunas)}) chamado duas vezes`);
+    }
+    const forma = (opcao: string) => `select(${descrever(colunas)}, ${opcao})`;
+    for (const [chave, valor] of exigirOpcoes(opcoes, forma)) {
       const conhecida =
         (chave === "count" && valor === "exact") ||
         (chave === "head" && typeof valor === "boolean");
@@ -197,13 +223,16 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   /** Só `.not(coluna, "is", null)`, o "não é nulo" do PostgREST. */
   not(coluna: string, operador: string, valor: unknown): this {
     const caminho = exigirCaminho(coluna, "not");
-    if (operador !== "is" || valor !== null) naoSuportado(`not(${caminho}, ${operador})`);
+    if (operador !== "is" || valor !== null) {
+      naoSuportado(`not(${caminho}, ${descrever(operador)})`);
+    }
     this.filtros.push({ tipo: "nao_nulo", coluna: caminho });
     return this;
   }
 
   /** Só termos `coluna.eq.valor` separados por vírgula. */
   or(expressao: string, ...resto: unknown[]): this {
+    if (typeof expressao !== "string") naoSuportado(`or(${descrever(expressao)})`);
     if (resto.length > 0) naoSuportado(`or(${expressao}, ${descrever(resto[0])})`);
     const termos = expressao.split(",").map((termo) => {
       const casado = /^([a-z_][a-z0-9_>-]*)\.eq\.([^()"]+)$/.exec(termo);
@@ -217,9 +246,12 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   /** Sem `nullsFirst`, vale o padrão do Postgres: nulos no fim em `asc`, no começo em `desc`. */
   order(coluna: string, opcoes: { ascending?: boolean; nullsFirst?: boolean } = {}): this {
     const caminho = exigirCaminho(coluna, "order");
-    for (const chave of Object.keys(opcoes)) {
-      if (chave !== "ascending" && chave !== "nullsFirst") {
-        naoSuportado(`order(${caminho}, ${chave})`);
+    const forma = (opcao: string) => `order(${caminho}, ${opcao})`;
+    for (const [chave, valor] of exigirOpcoes(opcoes, forma)) {
+      if (chave !== "ascending" && chave !== "nullsFirst") naoSuportado(forma(chave));
+      // `"false"` é verdadeiro em JavaScript: um texto aqui mudaria a ordem calado.
+      if (valor !== undefined && typeof valor !== "boolean") {
+        naoSuportado(forma(`${chave}=${JSON.stringify(valor)}`));
       }
     }
     const crescente = opcoes.ascending !== false;
@@ -232,7 +264,7 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   }
 
   limit(quantos: number, ...resto: unknown[]): this {
-    if (!Number.isInteger(quantos) || quantos < 0 || resto.length > 0) {
+    if (!Number.isSafeInteger(quantos) || quantos < 0 || resto.length > 0) {
       naoSuportado(`limit(${descrever(quantos)})`);
     }
     this.tamanho = quantos;
@@ -240,9 +272,15 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   }
 
   range(de: number, ate: number, ...resto: unknown[]): this {
-    if (!Number.isInteger(de) || !Number.isInteger(ate) || de < 0 || ate < de || resto.length > 0) {
-      naoSuportado(`range(${descrever(de)}, ${descrever(ate)})`);
-    }
+    // Os dois extremos E o tamanho calculado têm de caber num inteiro seguro.
+    const valido =
+      Number.isSafeInteger(de) &&
+      Number.isSafeInteger(ate) &&
+      de >= 0 &&
+      ate >= de &&
+      Number.isSafeInteger(ate - de + 1) &&
+      resto.length === 0;
+    if (!valido) naoSuportado(`range(${descrever(de)}, ${descrever(ate)})`);
     this.deslocamento = de;
     this.tamanho = ate - de + 1;
     return this;

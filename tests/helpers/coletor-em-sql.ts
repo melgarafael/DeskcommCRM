@@ -27,7 +27,10 @@ export interface OpcoesDoColetorEmSql {
 
 function identificador(nome: string): string {
   // O núcleo já recusa nome fora do formato; aqui é a última barreira antes do SQL.
-  if (!/^[a-z_][a-z0-9_]*$/.test(nome)) throw new Error(`identificador inválido: ${nome}`);
+  // `typeof` antes da regex: um objeto com `toString` passaria por ela e seria interpolado.
+  if (typeof nome !== "string" || !/^[a-z_][a-z0-9_]*$/.test(nome)) {
+    throw new Error(`identificador inválido: ${String(nome)}`);
+  }
   return `"${nome}"`;
 }
 
@@ -65,15 +68,6 @@ function montarOnde(filtros: Filtro[], valores: unknown[]): string {
 async function responder(pool: pg.Pool, plano: PlanoDaConsulta) {
   const valores: unknown[] = [];
   const onde = montarOnde(plano.filtros, valores);
-  const tabela = identificador(plano.tabela);
-
-  // `count` pede o total antes da paginação; `head` dispensa as linhas. Um não implica o outro.
-  const total = plano.contar
-    ? ((await pool.query(`select count(*)::int n from ${tabela}${onde}`, valores)).rows[0]
-        .n as number)
-    : undefined;
-  if (plano.cabeca) return { total, linhas: [] };
-
   const projecao = plano.colunas
     .map(({ nome, fonte }) =>
       nome === fonte ? campo(fonte) : `${campo(fonte)} as ${identificador(nome)}`,
@@ -85,14 +79,27 @@ async function responder(pool: pg.Pool, plano: PlanoDaConsulta) {
         `${campo(o.coluna)} ${o.crescente ? "asc" : "desc"} nulls ${o.nulosPrimeiro ? "first" : "last"}`,
     )
     .join(",");
-  const sql =
-    `select ${projecao} from ${tabela}${onde}` +
-    (ordem ? ` order by ${ordem}` : "") +
+  // A consulta sem paginação, com a projeção e a ordem: `count` e `head` também a executam,
+  // para tabela ou coluna que não existe errar mesmo quando nenhuma linha é pedida.
+  const consulta =
+    `select ${projecao} from ${identificador(plano.tabela)}${onde}` +
+    (ordem ? ` order by ${ordem}` : "");
+
+  // `count` é o total antes da paginação; `head` dispensa as linhas, não a consulta.
+  const total = plano.contar
+    ? ((await pool.query(`select count(*)::int n from (${consulta}) s`, valores)).rows[0]
+        .n as number)
+    : undefined;
+  if (plano.cabeca) {
+    if (!plano.contar) await pool.query(`${consulta} limit 0`, valores);
+    return { total, linhas: [] };
+  }
+
+  const pagina =
     (plano.tamanho === undefined ? "" : ` limit ${plano.tamanho}`) +
     (plano.deslocamento === 0 ? "" : ` offset ${plano.deslocamento}`);
-
   const resultado = await pool.query(
-    `with linha_do_coletor as (${sql}) select to_jsonb(linha_do_coletor) j from linha_do_coletor`,
+    `with linha_do_coletor as (${consulta}${pagina}) select to_jsonb(linha_do_coletor) j from linha_do_coletor`,
     valores,
   );
   return { total, linhas: resultado.rows.map((r) => r.j as Record<string, unknown>) };
