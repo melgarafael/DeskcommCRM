@@ -11681,6 +11681,8 @@ export type Database = {
       };
       meta_ads_click_refs: {
         Row: {
+          client_ip_address: unknown;
+          client_user_agent: string | null;
           contact_id: string | null;
           created_at: string;
           id: string;
@@ -11693,6 +11695,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          client_ip_address?: unknown;
+          client_user_agent?: string | null;
           contact_id?: string | null;
           created_at?: string;
           id?: string;
@@ -11704,6 +11708,8 @@ export type Database = {
           utm: NonNullable<Json>;
         };
         Update: {
+          client_ip_address?: unknown;
+          client_user_agent?: string | null;
           contact_id?: string | null;
           created_at?: string;
           id?: string;
@@ -16719,6 +16725,10 @@ export type Database = {
         Returns: number;
       };
       fn_expurgar_espelho_da_agenda: {
+        Args: { p_limite?: number; p_retencao_dias?: number };
+        Returns: number;
+      };
+      fn_expurgar_identidade_do_clique_vencida: {
         Args: { p_limite?: number; p_retencao_dias?: number };
         Returns: number;
       };

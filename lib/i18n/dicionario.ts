@@ -18459,6 +18459,11 @@ export const DICIONARIO: Traducoes = {
   "motivo desconhecido": { es: "motivo desconocido" },
   "O cliente não escreve há mais de um dia":
     { es: "El cliente no escribe desde hace más de un día" },
+  // #5938 — o teto anti-banimento de respostas por conversa calou o aviso de
+  // passagem. Código técnico (`teto_de_respostas`) com frase de gente, pela
+  // mesma via do corte de 24 h do #5793 (`FRASE_DO_PORQUE_DO_AVISO`).
+  "A conversa já recebeu o máximo de respostas automáticas da janela":
+    { es: "La conversación ya recibió el máximo de respuestas automáticas de la ventana" },
   // O TÍTULO do mesmo aviso, gravado pelos dois motores de passagem
   // (`lib/ai/handoff/orchestrator.ts` e `lib/agent-engine/agent/human-handoff.ts`)
   // pelo mesmo caminho do corpo: traduzido no servidor, no idioma da organização.

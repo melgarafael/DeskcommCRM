@@ -53,10 +53,11 @@
  *    decisão humana; e `silenciarConversaPeloTeto` não encurta silêncio maior.
  *    A equipe também é AVISADA na Central (`avisarEquipeDoTetoDeRespostas`) —
  *    a pausa não substitui o aviso.
- *  - **Não conta disparo nem follow-up.** Chega armado só no caminho de
- *    RESPOSTA (`RunBeforeSendArgs.tetoDeRespostas` só é passado pelo
- *    `send_message` do turno de entrada); follow-up e prospecção ficam de fora
- *    por construção, não por um `if` que alguém pode inverter.
+ *  - **Não conta disparo nem follow-up.** Chega armado nos caminhos de RESPOSTA
+ *    (`RunBeforeSendArgs.tetoDeRespostas`): o `send_message` do turno de entrada,
+ *    a fala retida do modelo (#5530) e o aviso de escalação (#5938), todos pela
+ *    borda de `avisarLeadDaEscalacao`/turno; follow-up e prospecção ficam de
+ *    fora por construção, não por um `if` que alguém pode inverter.
  *  - **Não consulta o teto diário nem o warm-up.** Esses medem o número e
  *    continuam valendo como estão — este mede UMA conversa.
  */
