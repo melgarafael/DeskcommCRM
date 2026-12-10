@@ -32,14 +32,29 @@ import { prospectEnrichmentSchema } from "@/lib/prospecting/schema";
 import { lerPersonalizacao } from "@/lib/prospecting/personalizar";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { ALVO_DE_CONTATO, VINCULO_DE_CONTATO } from "@/app/api/v1/leads/[id]/contatos-relacionados/route";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import { camposDoFunil, camposPorEscopo, settingsDoEmbed } from "@/lib/leads/campos-do-funil";
+import { motivoDeGanhoExigido, motivosDeGanhoDoFunil } from "@/lib/leads/motivo-do-ganho-do-funil";
 import { motivosDoFunil } from "@/lib/leads/motivos-de-perda-do-funil";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { extractBearer } from "@/lib/mcp/auth";
+import { loadAuthUser } from "@/lib/auth/server";
+import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { isServiceRoleConfigured } from "@/lib/audit";
+import { logger } from "@/lib/logger";
+import {
+  SELECT_DO_TOKEN_DA_ATIVIDADE,
+  tokenDaAtividade,
+  type IntegracaoDaAtividade,
+} from "@/lib/leads/integracao-da-atividade";
+import { situacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
 
 export const dynamic = "force-dynamic";
 
@@ -52,8 +67,11 @@ export const dynamic = "force-dynamic";
 // `stage_id` e as `etapas` do funil alimentam o seletor de etapa do painel: mover
 // o negócio (ex.: "Pedido confirmado") direto da conversa, sem ir ao quadro.
 // `tags` = as do NEGÓCIO, só para ler no painel (as do contato e da conversa já vinham).
+// `stage_changed_at` (reserva: `created_at`) = os dias na etapa da barra de etapas do painel.
+// `valor_pelas_vendas`: com venda registrada o valor é derivado e o PATCH de `value_cents`
+// é ignorado — o "Produto do catálogo" do composer (#5812) não oferece atualizar esse negócio.
 const LEAD_COLS =
-  "id, title, status, value_cents, recurring_value_cents, recurring_period, recurring_months, currency, updated_at, pipeline_id, stage_id, custom_fields, tags, crm_pipelines!inner(name, settings, is_archived, etapas:crm_stages!crm_stages_pipeline_id_fkey(id, name, position, is_won, is_lost, is_archived)), crm_stages!crm_leads_stage_id_fkey(name)";
+  "id, title, status, value_cents, valor_pelas_vendas, recurring_value_cents, recurring_period, recurring_months, currency, updated_at, stage_changed_at, created_at, pipeline_id, stage_id, custom_fields, tags, crm_pipelines!inner(name, settings, is_archived, etapas:crm_stages!crm_stages_pipeline_id_fkey(id, name, position, is_won, is_lost, is_archived)), crm_stages!crm_leads_stage_id_fkey(name)";
 const ORDER_COLS = "id, external_id, status, total_cents, currency, created_at";
 /** Acompanha o que a timeline mostra — `reason` e `actor_kind` inclusive. */
 /**
@@ -62,8 +80,11 @@ const ORDER_COLS = "id, external_id, status, total_cents, currency, created_at";
  * comando virando linha da timeline, "Transferiu a conversa · Você/time" seria a
  * resposta errada para a pergunta que a entrega existe para responder.
  */
-const ACTIVITY_COLS =
-  "id, type, source_module, performed_at, payload, reason, actor_kind, performed_by_user_id";
+/**
+ * O id do token que agiu (#5160) vem como coluna própria, pelo caminho do
+ * jsonb: o `metadata` inteiro não vai ao navegador.
+ */
+const ACTIVITY_COLS = `id, type, source_module, performed_at, payload, reason, actor_kind, performed_by_user_id, ${SELECT_DO_TOKEN_DA_ATIVIDADE}`;
 /**
  * Passo 4 do cap. 5 — a DEMANDA chega ao lugar onde o humano atende.
  *
@@ -81,11 +102,24 @@ const DEMANDA_COLS =
   "id, revision, aberta_em, origem, estado, proximo_passo, proximo_passo_em, prazo_em";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const requestId = randomUUID();
   const { id: contactId } = await ctx.params;
+
+  if (extractBearer(req.headers.get("authorization"))) {
+    const authz = await resolveAuthDual(req, {
+      requestId,
+      resource: "contacts",
+      role: "viewer",
+      scope: "mcp:read",
+    });
+    if (!authz.ok) return authz.response;
+    const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
+    if (teto) return teto;
+    return responderCrmSummary(authz.supabase, authz.organizationId, contactId, requestId);
+  }
 
   const supabase = await createClient();
   const {
@@ -96,8 +130,35 @@ export async function GET(
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
 
+  const authUser = await loadAuthUser();
+  const t = (texto: string) => traduzir(texto, authUser?.idioma ?? "pt-BR");
+  const ativa = await orgAtivaDaApi(authUser, requestId);
+  if (!ativa.ok) return ativa.response;
+  const activeOrg = ativa.org;
+  if (!activeOrg) {
+    return fail("no_active_org", t("No active organization."), 403, { requestId });
+  }
+
+  return responderCrmSummary(
+    supabase,
+    activeOrg.orgId,
+    contactId,
+    requestId,
+  );
+}
+
+/**
+ * O corpo do GET, igual nos dois ramos (sessão e token): quem decide o cliente
+ * do banco e a organização é o portão, aqui só se lê o resumo.
+ */
+async function responderCrmSummary(
+  supabase: SupabaseClient,
+  organizationId: string,
+  contactId: string,
+  requestId: string,
+): Promise<Response> {
   const { data: contactScope, error: scopeError } = await supabase.from("contacts")
-    .select("organization_id, is_anonymized, source_metadata").eq("id", contactId).maybeSingle();
+    .select("organization_id, is_anonymized, source_metadata, consent").eq("id", contactId).eq("organization_id", organizationId).maybeSingle();
   if (scopeError) return fail("internal_error", scopeError.message, 500, { requestId });
   if (!contactScope) return fail("not_found", "Contato não encontrado.", 404, { requestId });
   // Candidates are worker-only. Authorize the contact through RLS first, then
@@ -108,7 +169,7 @@ export async function GET(
       const admin = createAdminClient();
       const candidato = await admin.from("prospecting_candidates")
         .select("data, created_at")
-        .eq("organization_id", contactScope.organization_id).eq("contact_id", contactId)
+        .eq("organization_id", organizationId).eq("contact_id", contactId)
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (candidato.error) return { enrichment: null, enrichment_error: true };
       if (!candidato.data) return { enrichment: null, enrichment_error: false };
@@ -121,7 +182,7 @@ export async function GET(
       if (parsed.data.site) {
         const organizacao = await admin.from("organizations")
           .select("settings")
-          .eq("id", contactScope.organization_id)
+          .eq("id", organizationId)
           .maybeSingle();
         if (!organizacao.error) {
           personalizacao = lerPersonalizacao(
@@ -140,16 +201,10 @@ export async function GET(
   })();
   const anuncios = await anunciosDoContato(supabase, contactId, contactScope);
   // ─── Fatia 2a da #3669: número adicional também mostra o negócio ──────────
-  // O contato desta conversa pode ser um número ADICIONAL do cliente (um
-  // `crm_lead_links` com `target_kind='contact'`, `link_kind='related'`). Nesse
-  // caso o negócio tem `contact_id` do contato PRINCIPAL, e a leitura por
-  // `contact_id` devolveria vazio. Consultamos os vínculos antes e, se o
-  // contato não tiver negócio próprio ABERTO (a precedência da 1a: próprio
-  // aberto vence), trazemos os negócios em que ele aparece como relacionado.
   const { data: vinculosRelacionados, error: vinculosErr } = await supabase
     .from("crm_lead_links")
     .select("lead_id")
-    .eq("organization_id", contactScope.organization_id)
+    .eq("organization_id", organizationId)
     .eq("target_kind", ALVO_DE_CONTATO)
     .eq("link_kind", VINCULO_DE_CONTATO)
     .eq("target_id", contactId);
@@ -162,12 +217,10 @@ export async function GET(
   const { data: leadsProprios, error: leadsPropriosErr } = await supabase
     .from("crm_leads")
     .select(LEAD_COLS)
-    .eq("contact_id", contactId).eq("organization_id", contactScope.organization_id)
+    .eq("contact_id", contactId).eq("organization_id", organizationId)
     .eq("crm_pipelines.is_archived", false)
     .order("updated_at", { ascending: false })
     .limit(3);
-  // Sem `if` vazio: a falha desta leitura entra na varredura de `falha` abaixo,
-  // junto das outras, para o painel ver um veredito só.
 
   // Próprio só FECHADO não vence: o cartão "(2º número)" duplicado que alguém
   // fechou depois de juntar esconderia o negócio vivo do cliente.
@@ -178,7 +231,7 @@ export async function GET(
     const { data: leadsRel, error } = await supabase
       .from("crm_leads")
       .select(LEAD_COLS)
-      .eq("organization_id", contactScope.organization_id)
+      .eq("organization_id", organizationId)
       .eq("crm_pipelines.is_archived", false)
       .in("id", idsRelacionados)
       .order("updated_at", { ascending: false })
@@ -196,33 +249,24 @@ export async function GET(
     supabase
       .from("orders")
       .select(ORDER_COLS)
-      .eq("contact_id", contactId).eq("organization_id", contactScope.organization_id)
+      .eq("contact_id", contactId).eq("organization_id", organizationId)
       .order("created_at", { ascending: false })
       .limit(3),
-    // 12 e não 5. A janela de 5 foi dimensionada quando a timeline não recebia
-    // troca de comando: agora um atendimento normal (assumiu → transferiu →
-    // liberou → voltou ao automático) gasta QUATRO linhas sozinho, e com 5 o
-    // painel mostraria só a movimentação de dono, empurrando para fora o que o
-    // negócio fez. 12 cabe sem rolagem própria na coluna de 296px.
     supabase
       .from("crm_lead_activities")
       .select(ACTIVITY_COLS)
-      .eq("contact_id", contactId).eq("organization_id", contactScope.organization_id)
+      .eq("contact_id", contactId).eq("organization_id", organizationId)
       .order("performed_at", { ascending: false })
       .limit(12),
-    // Só as ABERTAS: demanda encerrada é histórico e já vive na timeline. Da
-    // mais antiga para a mais nova — quem espera há mais tempo aparece primeiro,
-    // mesma régua do Radar, para as duas telas não contarem histórias
-    // diferentes sobre o mesmo contato.
     supabase
       .from("demandas")
       .select(DEMANDA_COLS)
-      .eq("contact_id", contactId).eq("organization_id", contactScope.organization_id)
+      .eq("contact_id", contactId).eq("organization_id", organizationId)
       .is("fechada_em", null)
       .order("aberta_em", { ascending: true })
       .limit(5),
-    supabase.from("lead_notes").select("id, headline, body").eq("contact_id", contactId).eq("organization_id", contactScope.organization_id).order("created_at", { ascending: false }).limit(20),
-    supabase.from("demandas").select("id, desfecho, fechada_em").eq("contact_id", contactId).eq("organization_id", contactScope.organization_id).not("fechada_em", "is", null).order("fechada_em", { ascending: false }).limit(5),
+    supabase.from("lead_notes").select("id, headline, body").eq("contact_id", contactId).eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(20),
+    supabase.from("demandas").select("id, desfecho, fechada_em").eq("contact_id", contactId).eq("organization_id", organizationId).not("fechada_em", "is", null).order("fechada_em", { ascending: false }).limit(5),
   ]);
 
   // A falha SOBE. Engolir aqui devolveria lista vazia ao cliente e recriaria,
@@ -257,24 +301,88 @@ export async function GET(
     contactScope.organization_id,
     linhas.map((a) => a.performed_by_user_id ?? null),
   );
+  // E QUAL integração, quando foi um token (#5160): "Integração · Zapier" no
+  // lugar de "Sistema". Mesma janela, mesma degradação declarada.
+  const integracoes = await nomesDosTokens(
+    contactScope.organization_id,
+    linhas.map((a) => tokenDaAtividade(a)),
+  );
 
   return ok(
     {
       ...enrichment,
       leads: leadsResolvidos.map((row) => comCamposDoFunil(row as Record<string, unknown>)),
       orders: orders.data ?? [],
-      activities: linhas.map((a) => ({
-        ...a,
-        performed_by_name: a.performed_by_user_id
-          ? (nomes.get(a.performed_by_user_id) ?? null)
-          : null,
-      })),
+      activities: linhas.map(({ actor_api_token_id: _token, ...a }) => {
+        const token = tokenDaAtividade({ actor_api_token_id: _token });
+        // Leitura feita: só o token que EXISTE nesta organização vira
+        // "Integração" (o app só revoga token, nunca apaga a linha; id que não
+        // casa é de outra empresa ou não é de token nenhum, e segue o rótulo do
+        // ator). Leitura caída: a linha diz que foi um token, só falta o nome,
+        // então "Integração" sem nome.
+        const integracao: IntegracaoDaAtividade = !token
+          ? null
+          : !integracoes.lido
+            ? { nome: null }
+            : integracoes.nomes.has(token)
+              ? { nome: integracoes.nomes.get(token) ?? null }
+              : null;
+        return {
+          ...a,
+          performed_by_name: a.performed_by_user_id
+            ? (nomes.get(a.performed_by_user_id) ?? null)
+            : null,
+          integracao,
+        };
+      }),
       demandas: demandas.data ?? [],
       fatos: fatos.data ?? [], historico: historico.data ?? [],
       ...anuncios,
+      recusa_de_ofertas: situacaoDaRecusaDeOfertas(contactScope.consent),
     },
     { requestId },
   );
+}
+
+/**
+ * O NOME de cada token que agiu na janela (#5160), lido de `api_tokens.name`.
+ *
+ * Service role porque `api_tokens` não é legível por quem atende; o tenant vai
+ * no filtro (R3 de `admin-client-exige-filtro-de-tenant`), então token de outra
+ * organização não ganha nome. Sem service role, ou com a leitura caída, volta
+ * `lido: false` e a linha diz só "Integração" — nunca derruba o painel.
+ */
+async function nomesDosTokens(
+  orgId: string,
+  tokenIds: Array<string | null>,
+): Promise<{ lido: boolean; nomes: Map<string, string | null> }> {
+  const unicos = [...new Set(tokenIds.filter((id): id is string => Boolean(id)))];
+  if (unicos.length === 0) return { lido: true, nomes: new Map() };
+  if (!isServiceRoleConfigured()) return { lido: false, nomes: new Map() };
+  try {
+    const { data, error } = await createAdminClient()
+      .from("api_tokens")
+      .select("id, name")
+      .eq("organization_id", orgId)
+      .in("id", unicos);
+    if (error) {
+      logger.warn("[crm-summary] nomes dos tokens não lidos", { organizationId: orgId, erro: error.message });
+      return { lido: false, nomes: new Map() };
+    }
+    const nomes = new Map<string, string | null>();
+    for (const linha of (data ?? []) as Array<{ id?: unknown; name?: unknown }>) {
+      if (typeof linha.id !== "string") continue;
+      const nome = typeof linha.name === "string" ? linha.name.trim() : "";
+      nomes.set(linha.id, nome || null);
+    }
+    return { lido: true, nomes };
+  } catch (err) {
+    logger.warn("[crm-summary] leitura dos nomes dos tokens lançou", {
+      organizationId: orgId,
+      erro: err instanceof Error ? err.message : String(err),
+    });
+    return { lido: false, nomes: new Map() };
+  }
 }
 
 /**
@@ -317,21 +425,28 @@ async function anunciosDoContato(
 
 function comCamposDoFunil(row: Record<string, unknown>) {
   const { crm_pipelines, crm_stages, ...lead } = row;
+  const settings = settingsDoEmbed(crm_pipelines);
   return {
     ...lead,
-    field_defs: camposPorEscopo(camposDoFunil(settingsDoEmbed(crm_pipelines)), "negocio"),
+    field_defs: camposPorEscopo(camposDoFunil(settings), "negocio"),
     funil_nome: nomeDoEmbed(crm_pipelines),
     etapa_nome: nomeDoEmbed(crm_stages),
     etapas_do_funil: etapasDoEmbed(crm_pipelines),
     // O painel da conversa não tem o quadro em cache; sem isto a janela de perda cairia no padrão do produto.
-    motivos_de_perda: motivosDoFunil(settingsDoEmbed(crm_pipelines)),
+    motivos_de_perda: motivosDoFunil(settings),
+    // A REGRA DO GANHO (#5181, item 2): o painel do Inbox escolhe a etapa de
+    // ganho sem o quadro carregado, então a rota manda a lista e a
+    // obrigatoriedade do MESMO `settings` que o quadro lê — sem inventar uma
+    // segunda leitura no navegador.
+    won_reasons: motivosDeGanhoDoFunil(settings),
+    won_reason_required: motivoDeGanhoExigido(settings),
     // OS ATALHOS DO CARD (#3487). Vai o MODELO de link como está no `settings`,
     // não o link montado: quem monta é o navegador de quem clica, com os dados
     // que essa pessoa já vê (`encodeURIComponent` por valor, allowlist de
     // esquema na renderização). Montar aqui exigiria trazer telefone e campos
     // para o servidor só para devolver string — e o link pronto no JSON é dado
     // do cliente viajando a mais, sem uso.
-    atalhos: atalhosDoFunil(settingsDoEmbed(crm_pipelines)),
+    atalhos: atalhosDoFunil(settings),
   };
 }
 

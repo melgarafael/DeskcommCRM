@@ -40,6 +40,18 @@ vi.mock("./zernio/credentials", () => ({ chaveDaInstalacao: h.chave }));
 vi.mock("./connect", () => ({
   PARTNER_CHANNEL_LABEL: "Parceiro",
   findPartnerSession: h.find,
+  // O fluxo lê a LISTA de conexões (dois números na mesma organização): cada
+  // caso prepara a sua em `h.find`, e aqui ela vira a lista de uma sessão.
+  listPartnerSessions: async (...args: unknown[]) => {
+    const sessao = await (h.find as unknown as (...a: unknown[]) => Promise<unknown>)(...args);
+    return sessao ? [sessao] : [];
+  },
+  findPartnerSessionByAccount: async (...args: unknown[]) => {
+    const sessao = (await (
+      h.find as unknown as (...a: unknown[]) => Promise<{ accountId?: string } | null>
+    )(args[0], args[1])) as { accountId?: string } | null;
+    return sessao && sessao.accountId === args[2] ? sessao : null;
+  },
   savePartnerSession: h.save,
   segredoAtualDoWebhook: h.segredoAtual,
   registrarNoWebhookDaInstalacao: h.registrar,

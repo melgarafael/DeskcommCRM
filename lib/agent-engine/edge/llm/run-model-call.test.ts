@@ -216,7 +216,7 @@ describe("o ramo da assinatura (#2657): o modelo responde E o turno fecha", () =
  * (`cache_creation.ephemeral_{5m,1h}_input_tokens`), e não do knob `cacheTtl`.
  */
 function poolDaAnthropic(provider = "anthropic", model = "claude-sonnet-5", baseUrlDoPonto?: string) {
-  const inserts: Array<{ params: unknown[] }> = [];
+  const inserts: Array<{ sql: string; params: unknown[] }> = [];
   const query = vi.fn(async (sql: string, params: unknown[] = []) => {
     // O endereço próprio do ponto, como o painel de provedores grava.
     if (baseUrlDoPonto !== undefined && sql.includes("from ai_purpose_bindings")) {
@@ -240,7 +240,7 @@ function poolDaAnthropic(provider = "anthropic", model = "claude-sonnet-5", base
       };
     }
     if (sql.includes("insert into llm_calls")) {
-      inserts.push({ params });
+      inserts.push({ sql, params });
       return { rows: [{ id: "call-2" }] };
     }
     return { rows: [] };
@@ -296,7 +296,7 @@ async function rodarPelaAnthropic(passos: Array<{ cincoMin: number; umaHora: num
     { registry: registryDaAnthropic },
   );
   // `cost_cents` é o 12º valor do insert (ver a lista de colunas no seam).
-  return { resultado, custoGravado: inserts[0]?.params[11] };
+  return { resultado, custoGravado: inserts[0]?.params[11], inserts };
 }
 
 describe("o custo gravado lê a divisão da gravação de cache que a Anthropic informa", () => {
@@ -317,6 +317,101 @@ describe("o custo gravado lê a divisão da gravação de cache que a Anthropic 
     const { resultado } = await rodarPelaAnthropic([null]);
     expect(resultado.costCents).toBeCloseTo(400, 6);
   });
+
+  /**
+   * O defeito da #5020: o seam JÁ separa 1 h de 5 min para cobrar, mas só gravava o
+   * total — a auditoria do `cost_cents` pelo banco não conseguia provar a parcela de
+   * 1 h. O teste é o da issue: 3.000 a 1 h + 500 a 5 min.
+   */
+  it("⭐ 3000 a 1 h e 500 a 5 min: grava 3500 no total E 3000 na coluna nova, e a recontagem bate", async () => {
+    vi.mocked(generateText).mockResolvedValue({
+      text: "ok",
+      usage: {
+        inputTokens: 3_500,
+        outputTokens: 0,
+        inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 3_500 },
+      },
+      response: { id: "cache-1h-test", modelId: "claude-sonnet-5-5" },
+      steps: [
+        {
+          usage: {
+            raw: {
+              cache_creation: { ephemeral_5m_input_tokens: 500, ephemeral_1h_input_tokens: 3_000 },
+            },
+          },
+        },
+      ],
+      responseMessages: [],
+      toolCalls: [],
+      finishReason: "stop",
+    } as never);
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5-5");
+    const resultado = await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+      { registry: registryDaAnthropic },
+    );
+
+    expect(inserts).toHaveLength(1);
+    const { sql, params } = inserts[0]!;
+    // A coluna entra no MESMO insert do total; sem ela o banco não guarda a
+    // parcela de 1 h e a auditoria continua sem prova (issue #5020).
+    expect(sql).toContain("cache_write_1h_tokens");
+    // params: input_tokens=7, output=8, cache_read=9, cache_write=10, cost=11;
+    // a coluna nova entra antes de `preview_run_id`, que segue a última.
+    expect(params[10]).toBe(3_500);
+    expect(params[11]).toBeCloseTo(1.325, 9); // 3000×4,00 + 500×2,50, por milhão, em centavos.
+    expect(params[22]).toBe(3_000);
+
+    // A mesma fórmula de duas tarifas, com os dois números que o banco agora guarda.
+    const recontagem = costCents("claude-sonnet-5-5", {
+      inputTokens: 3_500,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 3_500,
+      cacheWrite1hTokens: 3_000,
+    });
+    expect(recontagem).toBeCloseTo(1.325, 9);
+    expect(resultado.costCents).toBeCloseTo(recontagem!, 9);
+  });
+
+  it("sem a divisão, a coluna nova fica NULA — não medido não é 0", async () => {
+    const { inserts } = await rodarPelaAnthropic([null], 1_000);
+    expect(inserts[0]!.params[22]).toBeNull();
+  });
+
+  it("com a divisão explícita em zero, a coluna nova é 0 — aí foi medido", async () => {
+    const { inserts } = await rodarPelaAnthropic([{ cincoMin: 0, umaHora: 0 }], 0);
+    expect(inserts[0]!.params[22]).toBe(0);
+  });
+
+  it("só o campo de 5 min: a parcela de 1 h é 0, e é 0 que vai para a coluna", async () => {
+    // `gravacaoDeUmaHora` trata campo ausente como 0 quando ALGUM passo trouxe
+    // `cache_creation`; o custo usa esse mesmo 0, então a coluna grava 0 (não
+    // nulo). Nulo fica só para quando nenhum passo trouxe a divisão.
+    vi.mocked(generateText).mockResolvedValue({
+      text: "ok",
+      usage: {
+        inputTokens: 500,
+        outputTokens: 0,
+        inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 500 },
+      },
+      response: { id: "cache-so-5m", modelId: "claude-sonnet-5-5" },
+      steps: [{ usage: { raw: { cache_creation: { ephemeral_5m_input_tokens: 500 } } } }],
+      responseMessages: [],
+      toolCalls: [],
+      finishReason: "stop",
+    } as never);
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5-5");
+    await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+      { registry: registryDaAnthropic },
+    );
+    expect(inserts[0]!.params[22]).toBe(0);
+  });
 });
 
 describe("Terra grava custo real por passo do seam", () => {
@@ -328,6 +423,105 @@ describe("Terra grava custo real por passo do seam", () => {
     expect(resultado.costCents).toBeCloseTo(26);
     expect(inserts[0]?.params[11]).toBeCloseTo(26);
   });
+});
+
+/**
+ * O degrau do Haiku 5.5 (#5017): acima de 100 mil tokens de entrada NUMA
+ * requisição (contando leitura e escrita de cache), a Anthropic cobra 5× aquela
+ * requisição. Cada passo do laço de ferramentas é uma requisição: o fator vale
+ * por passo, nunca pela soma do turno.
+ */
+describe("o degrau do Haiku 5.5 é cobrado por passo do seam", () => {
+  type Passo = { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number };
+  async function custoDoTurno(model: string, passos: Passo[]) {
+    const soma = (k: keyof Passo) => passos.reduce((t, p) => t + (p[k] ?? 0), 0);
+    vi.mocked(generateText).mockResolvedValue({
+      text: "ok",
+      usage: {
+        inputTokens: soma("inputTokens"),
+        outputTokens: soma("outputTokens"),
+        inputTokenDetails: { cacheReadTokens: soma("cacheReadTokens"), cacheWriteTokens: soma("cacheWriteTokens") },
+      },
+      steps: passos.map((p) => ({
+        usage: {
+          inputTokens: p.inputTokens,
+          outputTokens: p.outputTokens,
+          inputTokenDetails: { cacheReadTokens: p.cacheReadTokens ?? 0, cacheWriteTokens: p.cacheWriteTokens ?? 0 },
+        },
+      })),
+      response: { id: "degrau-test", modelId: model },
+      responseMessages: [],
+      toolCalls: [],
+      finishReason: "stop",
+    } as never);
+    const { pool, inserts } = poolDaAnthropic("anthropic", model);
+    const resultado = await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+      { registry: registryDaAnthropic },
+    );
+    expect(inserts[0]?.params[11]).toBeCloseTo(resultado.costCents ?? NaN, 9);
+    return resultado.costCents;
+  }
+
+  // 120 mil de entrada, dos quais só 20 mil sem cache: o degrau conta leitura e escrita.
+  const passoLongo: Passo = { inputTokens: 120_000, outputTokens: 1_000, cacheReadTokens: 60_000, cacheWriteTokens: 40_000 };
+  const passoCurto: Passo = { inputTokens: 30_000, outputTokens: 1_000 };
+
+  it("⭐ passos de 120 mil e 30 mil: 5× só no primeiro", async () => {
+    const longo = costCents("claude-haiku-5-5", { ...passoLongo, cacheReadTokens: 60_000, cacheWriteTokens: 40_000 })!;
+    const curto = costCents("claude-haiku-5-5", { ...passoCurto, cacheReadTokens: 0, cacheWriteTokens: 0 })!;
+    // 1× do passo longo: 20k×0,1 + 60k×0,01 + 40k×0,2 + 1k×0,5 = US$ 0,0111.
+    expect(longo).toBeCloseTo(1.11, 9);
+    expect(curto).toBeCloseTo(0.35, 9);
+    expect(await custoDoTurno("claude-haiku-5-5", [passoLongo, passoCurto])).toBeCloseTo(5 * 1.11 + 0.35, 9);
+  });
+
+  it("três passos de 40 mil (120 mil no turno): 1× nos três", async () => {
+    const passo: Passo = { inputTokens: 40_000, outputTokens: 0 };
+    expect(await custoDoTurno("claude-haiku-5-5", [passo, passo, passo])).toBeCloseTo(3 * 0.4, 9);
+  });
+
+  it("o mesmo turno no Sonnet 5.5 não muda", async () => {
+    // 20k×2 + 60k×0,1 + 40k×4 + 1k×10 = US$ 0,216; 30k×2 + 1k×10 = US$ 0,07.
+    expect(await custoDoTurno("claude-sonnet-5-5", [passoLongo, passoCurto])).toBeCloseTo(21.6 + 7, 9);
+  });
+});
+
+
+it("grava o custo do Luna com um passo longo e um passo curto", async () => {
+  const modelo = "gpt-6-luna";
+  vi.mocked(generateText).mockResolvedValue({
+    text: "ok",
+    usage: {
+      inputTokens: 450_000,
+      outputTokens: 200_000,
+      inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+    },
+    steps: [
+      { usage: { inputTokens: 300_000, outputTokens: 100_000 } },
+      { usage: { inputTokens: 150_000, outputTokens: 100_000 } },
+    ],
+    response: { id: "luna-test", modelId: modelo },
+    responseMessages: [],
+    toolCalls: [],
+    finishReason: "stop",
+  } as never);
+  const { pool, inserts } = poolDaAnthropic("openai", modelo);
+  const resultado = await runModelCall(
+    pool,
+    { openaiApiKey: "sk-de-teste" },
+    { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+    {
+      registry: {
+        openai: () => ({ modelId: modelo, provider: "openai.responses", specificationVersion: "v3" }),
+      } as never,
+    },
+  );
+  // 13,5 centavos no passo longo e 6,5 no curto.
+  expect(resultado.costCents).toBeCloseTo(20);
+  expect(inserts[0]?.params[11]).toBeCloseTo(20);
 });
 
 /**
@@ -487,9 +681,13 @@ describe("o custo gravado na OpenRouter é o que ela cobrou (T8)", () => {
   it("o custo informado lê o endereço da chamada que RODOU (o código-fonte)", () => {
     const fonte = readFileSync("lib/agent-engine/edge/llm/run-model-call.ts", "utf8");
     expect(fonte).toContain("baseUrlDaChamadaEfetiva = baseUrlDaChamada;");
+    // A decisão mora em `usoECustoDaResposta` desde a #5019 — o MESMO caminho
+    // resolve o custo do sucesso e o acumulado da linha de erro.
     expect(fonte).toMatch(
-      /config\.provider === 'openrouter' && ehOpenRouterOficial\(baseUrlDaChamadaEfetiva\)\s*\?\s*custoInformadoPeloOpenRouter\(result\)/,
+      /cfgUsada\.provider === 'openrouter' && ehOpenRouterOficial\(baseUrl\)\s*\?\s*custoInformadoPeloOpenRouter\(resultado\)/,
     );
+    // E o sucesso entrega a ela o endereço da chamada que de fato rodou.
+    expect(fonte).toContain("usoECustoDaResposta(result, config, model, baseUrlDaChamadaEfetiva)");
   });
 
   it("um passo sem usage.cost: vale a tabela, como antes, sem custo_origem", async () => {
@@ -505,3 +703,248 @@ describe("o custo gravado na OpenRouter é o que ela cobrou (T8)", () => {
     expect(concluida).not.toHaveProperty("custo_origem");
   });
 });
+
+/**
+ * O ELO QUE DEIXA A PRÉVIA FECHAR COM O CUSTO DELA (#4664).
+ *
+ * `llm_calls.preview_run_id` é o que liga a chamada ao run de `ai_agent_runs` —
+ * é por ele que a rota de teste soma tokens e custo do PRÓPRIO teste, e é por
+ * ele que a aba "Execuções" acha a pergunta e a resposta (#4426). O turno real
+ * usa `job_id` e nasce sem este elo.
+ *
+ * Sem este caso, apagar o `preview_run_id` do INSERT não derrubava teste
+ * nenhum: a coluna ficaria nula, a prévia fecharia em zero e o defeito voltaria
+ * com outra roupa.
+ */
+describe("a chamada de prévia aponta para o run que a causou (#4664)", () => {
+  const RUN_DA_PREVIA = "55555555-5555-4555-8555-555555555555";
+
+  function respostaDoModelo() {
+    vi.mocked(generateText).mockResolvedValue({
+      text: "ok",
+      usage: {
+        inputTokens: 10,
+        outputTokens: 2,
+        inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+      steps: [],
+      response: { id: "resp-elo", modelId: "gpt-6.1-terra" },
+      responseMessages: [],
+      toolCalls: [],
+      finishReason: "stop",
+    } as never);
+  }
+
+  const registryTerra = {
+    openai: () => ({
+      modelId: "gpt-6.1-terra",
+      provider: "openai.responses",
+      specificationVersion: "v3",
+    }),
+  } as never;
+
+  it("⭐ o INSERT de llm_calls leva `preview_run_id` igual ao run do teste", async () => {
+    respostaDoModelo();
+    const { pool, inserts } = poolDaAnthropic("openai", "gpt-6.1-terra");
+
+    await runModelCall(
+      pool,
+      { openaiApiKey: "sk-de-teste", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_preview",
+        previewRunId: RUN_DA_PREVIA,
+        messages: [{ role: "user", content: "que horas abrem?" }],
+      },
+      { registry: registryTerra },
+    );
+
+    expect(inserts).toHaveLength(1);
+    // `preview_run_id` é a ÚLTIMA coluna da instrução — o valor tem de ser o id
+    // do run, e não nulo: é a chave que a soma do fechamento usa.
+    expect(inserts[0]?.params.at(-1)).toBe(RUN_DA_PREVIA);
+  });
+
+  it("o turno real continua sem o elo — `job_id` é a chave dele, não esta", async () => {
+    respostaDoModelo();
+    const { pool, inserts } = poolDaAnthropic("openai", "gpt-6.1-terra");
+
+    await runModelCall(
+      pool,
+      { openaiApiKey: "sk-de-teste", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_turn",
+        messages: [{ role: "user", content: "que horas abrem?" }],
+      },
+      { registry: registryTerra },
+    );
+
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]?.params.at(-1)).toBeNull();
+  });
+});
+
+/**
+ * O USO DOS PASSOS QUE TERMINARAM NÃO SOME NA FALHA (#5019).
+ *
+ * O turno é um laço de ferramentas: cada passo é uma requisição paga. Quando o
+ * passo 2 ou 3 falha (timeout, 5xx, recusa, abort), o SDK lança sem o `usage` do
+ * turno e `registrarFalha` gravava tudo em zero — o gasto já cobrado pelo
+ * provedor desaparecia de `llm_calls`. O dublê abaixo imita o SDK: entrega o
+ * passo 1 pelo `onStepEnd` e só então lança.
+ *
+ * `params[14..18]` são input/output/cache_read/cache_write/cost da linha de
+ * erro (ver `registrarFalha`); os campos do erro continuam em 8..13.
+ */
+describe("o uso dos passos concluídos sobrevive à falha do laço (#5019)", () => {
+  const PASSO_DE_10_MIL = {
+    usage: {
+      inputTokens: 10_000,
+      outputTokens: 0,
+      inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+    },
+    response: { body: {} },
+  };
+
+  function registroDaAnthropic() {
+    return {
+      anthropic: () => ({
+        specificationVersion: "v3",
+        provider: "anthropic.messages",
+        modelId: "claude-sonnet-5",
+        doGenerate: async () => {
+          throw new Error("SENTINELA: o dublê do generateText não foi usado");
+        },
+        doStream: async () => {
+          throw new Error("SENTINELA: stream fora do dublê");
+        },
+      }),
+    } as never;
+  }
+
+  function erro502() {
+    return Object.assign(new Error("502 Bad Gateway"), { statusCode: 502 });
+  }
+
+  function linhaDeErro(inserts: Array<{ sql: string; params: unknown[] }>) {
+    return inserts.find((i) => i.sql.includes("'erro'"));
+  }
+
+  it("⭐ passo 1 com 10 mil tokens e queda no passo 2: a linha `erro` cobra o passo 1", async () => {
+    // O dublê do SDK: responde o passo 1 (onStepEnd) e lança no passo 2, sem
+    // devolver `usage` do turno — exatamente o que `generateText` faz.
+    vi.mocked(generateText).mockImplementation((async (opcoes: Record<string, unknown>) => {
+      const aoTerminarPasso = opcoes.onStepEnd as ((passo: unknown) => void) | undefined;
+      aoTerminarPasso?.(PASSO_DE_10_MIL);
+      throw erro502();
+    }) as never);
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    await expect(
+      runModelCall(
+        pool,
+        { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+        { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+        { registry: registroDaAnthropic() },
+      ),
+    ).rejects.toThrow("502");
+
+    const erro = linhaDeErro(inserts);
+    expect(erro, "a falha tinha de continuar virando linha").toBeDefined();
+    // 10 mil de entrada do passo concluído, provados PELO VALOR da linha.
+    expect(erro!.params[14]).toBe(10_000);
+    // claude-sonnet-5: US$ 2,00/milhão de entrada ⇒ 10 mil = 2 centavos.
+    expect(erro!.params[18]).toBeCloseTo(2, 6);
+    // E cada parâmetro cai na SUA coluna: input/output/cache_read/cache_write/
+    // cost_cents na ordem da lista de colunas. Trocar $15 por $16 passaria nos
+    // índices acima e gravaria a entrada como saída.
+    expect(erro!.sql).toContain("$7, $15, $16, $17, $18, $19, $8");
+  });
+
+  it("⭐ queda já no passo 1: zero token e custo NULL — não houve uso, não é 'de graça'", async () => {
+    vi.mocked(generateText).mockImplementation((async () => {
+      // Nenhum passo termina: o SDK lança antes de qualquer `onStepEnd`.
+      throw erro502();
+    }) as never);
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    await expect(
+      runModelCall(
+        pool,
+        { anthropicApiKey: "chave-ant-de-teste", cacheTtl: "1h" },
+        { tenantId: ORG, purpose: "agent_preview", messages: [{ role: "user", content: "oi" }] },
+        { registry: registroDaAnthropic() },
+      ),
+    ).rejects.toThrow("502");
+
+    const erro = linhaDeErro(inserts);
+    expect(erro).toBeDefined();
+    expect(erro!.params.slice(14, 19)).toEqual([0, 0, 0, 0, null]);
+  });
+
+  it("⭐ queda para a reserva (#4600): a linha do principal leva o acumulado, e a reserva grava a dela", async () => {
+    let chamadas = 0;
+    vi.mocked(generateText).mockImplementation((async (opcoes: Record<string, unknown>) => {
+      chamadas += 1;
+      if (chamadas === 1) {
+        // Principal: terminou o passo 1 (10 mil) e estourou a cota no passo 2.
+        const aoTerminarPasso = opcoes.onStepEnd as ((passo: unknown) => void) | undefined;
+        aoTerminarPasso?.(PASSO_DE_10_MIL);
+        throw Object.assign(new Error("429 Too Many Requests"), { statusCode: 429 });
+      }
+      // Reserva: responde normalmente.
+      return {
+        text: "ok pela reserva",
+        usage: {
+          inputTokens: 5,
+          outputTokens: 1,
+          inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+        },
+        steps: [{ usage: { inputTokens: 5, outputTokens: 1 } }],
+        response: { id: "resp-reserva", modelId: "gpt-6.1-terra" },
+        responseMessages: [],
+        toolCalls: [],
+        finishReason: "stop",
+      };
+    }) as never);
+
+    const registry = {
+      anthropic: () => ({
+        specificationVersion: "v3",
+        provider: "anthropic.messages",
+        modelId: "claude-sonnet-5",
+      }),
+      openai: () => ({ specificationVersion: "v3", provider: "openai.responses", modelId: "gpt-6.1-terra" }),
+    } as never;
+
+    const { pool, inserts } = poolDaAnthropic("anthropic", "claude-sonnet-5");
+    const resultado = await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", openaiApiKey: "sk-de-teste", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_preview",
+        messages: [{ role: "user", content: "oi" }],
+        llmOverride: {
+          provider: "anthropic",
+          reservaDeModelo: { provider: "openai", model: "gpt-6.1-terra" },
+        },
+      },
+      { registry },
+    );
+
+    // A reserva atendeu…
+    expect(resultado.provider).toBe("openai");
+    // …e o principal não sumiu: uma linha de erro com o passo concluído, mais a
+    // linha `ok` da reserva — nunca duas linhas da reserva.
+    const erros = inserts.filter((i) => i.sql.includes("'erro'"));
+    const oks = inserts.filter((i) => i.sql.includes("'ok'"));
+    expect(oks).toHaveLength(1);
+    expect(erros).toHaveLength(1);
+    expect(erros[0]!.params[5]).toBe("anthropic");
+    expect(erros[0]!.params[14]).toBe(10_000);
+    expect(erros[0]!.params[18]).toBeCloseTo(2, 6);
+  });
+});
+

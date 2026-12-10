@@ -8,6 +8,7 @@ import type { Queryable, JobRow } from "@/lib/agent-engine/queue/queue";
 import type { ToolSet } from "@/lib/agent-engine/edge/llm/run-model-call";
 import {
   assertCurrentServiceBoundary,
+  motivoDoCasoForaDaFronteira,
   parseServiceBoundary,
   type CurrentServiceBoundary,
   type ServiceBoundary,
@@ -36,16 +37,38 @@ export async function readCurrentServiceBoundary(
   ]);
   return rows[0] ?? null;
 }
+/**
+ * Regra de comparação da fronteira.
+ *
+ * `caso` (#5336) é a referência ESTÁVEL do retorno humano — caso + conversa +
+ * demanda por ID, sem `demandas.revision`: editar próximo passo/prazo da MESMA
+ * demanda não pode matar o envio já enfileirado. `snapshot` é a regra dos demais
+ * turnos/entregas, onde a revisão faz parte da identidade do trabalho.
+ */
+export type RegraDaFronteira = "snapshot" | "caso";
+export function regraDaFronteiraDoJob(kind: string): RegraDaFronteira {
+  return kind === "case_reply_turn" ? "caso" : "snapshot";
+}
 export async function requireCurrentServiceBoundary(
   db: Queryable,
   boundary: ServiceBoundary | null,
+  regra: RegraDaFronteira = "snapshot",
 ): Promise<void> {
-  assertCurrentServiceBoundary(
-    boundary,
-    boundary
-      ? await readCurrentServiceBoundary(db, boundary.organization_id, boundary.conversation_id)
-      : null,
-  );
+  const current = boundary
+    ? await readCurrentServiceBoundary(db, boundary.organization_id, boundary.conversation_id)
+    : null;
+  if (regra === "caso") {
+    if (motivoDoCasoForaDaFronteira(boundary, current) !== null) throw new StaleServiceBoundaryError();
+    return;
+  }
+  assertCurrentServiceBoundary(boundary, current);
+}
+/**
+ * Roda `acao` fora do turno em curso, para um efeito que pertence a OUTRO contato:
+ * o agente cancela o compromisso de um cliente e a vaga é oferecida a outro.
+ */
+export function foraDaFronteira<T>(acao: () => Promise<T>): Promise<T> {
+  return execution.exit(acao);
 }
 export function currentExecutionBoundary(): ServiceBoundary | null {
   return execution.getStore()?.boundary ?? null;
@@ -87,7 +110,12 @@ export async function guardServiceEffect(): Promise<void> {
   const scope = execution.getStore();
   if (scope?.job) await requireCurrentAutonomousTurn(scope.db, scope.job);
   if (scope?.agentOperation) await assertAgentOperationPg(scope.db, scope.agentOperation);
-  if (scope) await requireCurrentServiceBoundary(scope.db, scope.boundary);
+  if (scope)
+    await requireCurrentServiceBoundary(
+      scope.db,
+      scope.boundary,
+      regraDaFronteiraDoJob(scope.job?.kind ?? ""),
+    );
   if (scope?.job?.kind === "transactional_delivery") {
     const claim = claimOfJob(scope.job);
     if (!claim) assertCurrentServiceBoundary(null, null);
@@ -141,7 +169,7 @@ export async function withServiceJob<T>(
   ) {
     assertCurrentServiceBoundary(null, null);
   }
-  await requireCurrentServiceBoundary(db, boundary);
+  await requireCurrentServiceBoundary(db, boundary, regraDaFronteiraDoJob(job.kind));
   await requireCurrentAutonomousTurn(db, job);
   return execution.run({ db, boundary, job }, () =>
     job.kind === "followup_turn" && job.contact_id
@@ -177,6 +205,12 @@ export function guardServiceTools(tools: ToolSet | undefined): ToolSet | undefin
     "crm_describe_external_data",
     "crm_query_external_data",
   ]);
+  // As guardas das chamadas paralelas de um passo correm em fila: cada `execute`
+  // começa na ordem em que o modelo escreveu as chamadas, não na ordem em que a
+  // consulta da guarda voltou. É dessa ordem que depende a fila de envio do turno
+  // (`lib/agent-engine/agent/fila-de-envio.ts`). Uma guarda que falha não trava as
+  // seguintes: cada uma confere o próprio efeito.
+  let guardaAnterior: Promise<unknown> = Promise.resolve();
   return Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => {
       if (reads.has(name) || !definition.execute) return [name, definition];
@@ -185,9 +219,10 @@ export function guardServiceTools(tools: ToolSet | undefined): ToolSet | undefin
         name,
         {
           ...definition,
-          execute: async (...args: Parameters<typeof execute>) => {
-            await guardServiceEffect();
-            return execute(...args);
+          execute: (...args: Parameters<typeof execute>) => {
+            const guarda = guardaAnterior.then(() => guardServiceEffect());
+            guardaAnterior = guarda.catch(() => undefined);
+            return guarda.then(() => execute(...args));
           },
         },
       ];

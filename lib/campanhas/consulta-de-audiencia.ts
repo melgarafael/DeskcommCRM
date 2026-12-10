@@ -17,6 +17,7 @@ import { CAMPANHAS_VIVAS, limiteDeSilencio, usaNegocio, type FiltroDeAudiencia }
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { recusouMarketing, type CandidatoDaAudiencia } from "./elegibilidade";
 import { camposUsadosNoTexto, type CamposPersonalizados } from "./renderizador";
+import type { CampanhaQuePrende, StatusDaCampanha } from "./tipos";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 /**
@@ -63,6 +64,8 @@ interface LinhaDeContato {
   name: string | null;
   display_name: string | null;
   phone_number: string | null;
+  /** `contacts.email`, único por organização — o endereço do canal de e-mail (#3441). */
+  email: string | null;
   is_blocked: boolean;
   is_personal: boolean;
   is_anonymized: boolean;
@@ -72,10 +75,15 @@ interface LinhaDeContato {
 }
 
 /** As colunas de sempre, mais os campos personalizados quando o TEXTO os usa. */
-const COLUNAS_DO_CONTATO = "id, name, display_name, phone_number, is_blocked, is_personal, is_anonymized, consent";
+const COLUNAS_DO_CONTATO =
+  "id, name, display_name, phone_number, email, is_blocked, is_personal, is_anonymized, consent";
 
 /**
  * Os candidatos do recorte, e o recibo de truncamento.
+ *
+ * A linha lida carrega TELEFONE e E-MAIL: quem escolhe o endereço do canal é a
+ * classificação (`classificarAudiencia`), e ela precisa dos dois porque os dois
+ * canais de campanha existem agora (#3441).
  *
  * `truncado` só é verdadeiro quando o recorte bate o teto de
  * `TETO_DE_IDS_DE_NEGOCIO` E há pelo menos uma linha além dele — a prévia
@@ -300,6 +308,10 @@ export async function buscarCandidatos(
       contactId: l.id,
       nome: nomeDoContato(l),
       telefone: l.phone_number,
+      // O e-mail entra SEMPRE na linha lida: custa uma coluna escalar, e a
+      // prévia de uma campanha de e-mail precisa dele para contar quem fica de
+      // fora. O recorte de WhatsApp simplesmente não olha para ele.
+      email: l.email,
       bloqueado: l.is_blocked,
       pessoal: l.is_personal === true,
       anonimizado: l.is_anonymized,
@@ -430,24 +442,66 @@ export async function contatosJaEmCampanha(
   organizationId: string,
   exceto?: string,
 ): Promise<Set<string>> {
+  const presos = await campanhasQuePrendem(admin, organizationId, { exceto });
+  return new Set(presos.keys());
+}
+
+/**
+ * Quem prende cada contato — a MESMA conta de `contatosJaEmCampanha`, com o
+ * nome da campanha.
+ *
+ * A legenda da tela dizia "já está em outra campanha ainda não concluída" e
+ * mandava o operador procurar à mão qual era (e descobrir sozinho que pausada
+ * conta). O dado já estava na consulta: `campaigns.name` e `campaigns.status`
+ * vêm na mesma leitura que decide o veto, então nomear não custa consulta nova —
+ * só as duas colunas.
+ *
+ * `contactIds` limita a leitura à página que a tela está mostrando (a lista de
+ * destinatários); sem ele, a conta é da organização inteira, como antes.
+ */
+export async function campanhasQuePrendem(
+  admin: SupabaseClient,
+  organizationId: string,
+  opts: { exceto?: string; contactIds?: readonly string[] } = {},
+): Promise<Map<string, CampanhaQuePrende>> {
+  const presos = new Map<string, CampanhaQuePrende>();
+  if (opts.contactIds && opts.contactIds.length === 0) return presos;
+
   let vivas = admin
     .from("campaigns")
-    .select("id")
+    .select("id, name, status")
     .eq("organization_id", organizationId)
     .in("status", CAMPANHAS_VIVAS);
-  if (exceto) vivas = vivas.neq("id", exceto);
+  if (opts.exceto) vivas = vivas.neq("id", opts.exceto);
   const { data: campanhas, error } = await vivas;
   if (error) throw new Error(`audiência: campanhas vivas — ${error.message}`);
-  const ids = (campanhas ?? []).map((c) => (c as { id: string }).id);
-  if (ids.length === 0) return new Set();
+  const porId = new Map(
+    ((campanhas ?? []) as Array<{ id: string; name: string; status: StatusDaCampanha }>).map((c) => [
+      c.id,
+      c,
+    ]),
+  );
+  if (porId.size === 0) return presos;
 
-  const { data, error: erroDest } = await admin
+  let destinos = admin
     .from("campaign_recipients")
-    .select("contact_id")
+    .select("contact_id, campaign_id, created_at")
     .eq("organization_id", organizationId)
-    .in("campaign_id", ids);
+    .in("campaign_id", [...porId.keys()])
+    // Ordem crescente: quem entrou primeiro é quem prende (o veto é o mesmo da
+    // classificação, que olha o recorte); a legenda tem de nomear a MESMA.
+    .order("created_at", { ascending: true });
+  if (opts.contactIds) destinos = destinos.in("contact_id", [...opts.contactIds]);
+  const { data, error: erroDest } = await destinos;
   if (erroDest) throw new Error(`audiência: comprometidos — ${erroDest.message}`);
-  return new Set((data ?? []).map((r) => (r as { contact_id: string }).contact_id));
+
+  for (const linha of (data ?? []) as Array<{ contact_id: string; campaign_id: string }>) {
+    if (presos.has(linha.contact_id)) continue;
+    const campanha = porId.get(linha.campaign_id);
+    if (!campanha) continue;
+    presos.set(linha.contact_id, { id: campanha.id, nome: campanha.name, status: campanha.status });
+  }
+  return presos;
 }
 
 function ordinal(a: string, b: string): number {

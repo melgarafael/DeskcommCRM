@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EntradaDeMensagem } from "@/lib/channels/pos-entrada";
 import { acelerarFollowupDoInbound, drenarEventosDoInbound } from "@/lib/dev/kick-local-pipeline";
+import * as desvios from "@/lib/modulos/desvios-da-entrada";
 import { palavraDeSaida } from "@/lib/prospecting/rodape-de-saida";
 
 /**
@@ -84,7 +85,10 @@ let filtrosDeMessages: Array<[string, unknown]> = [];
  * O que a tabela do ref devolve quando o UPDATE de consumo roda. `null` é o
  * ref que NÃO casa: já consumido, de outra organização, ou nunca gravado.
  */
-let refCasado: { utm: Record<string, string> } | null = null;
+let refCasado: { utm: Record<string, string>; created_at?: string } | null = null;
+let refGoogleCasado: { gclid: string; query_raw: Record<string, unknown> } | null = null;
+let filtrosDoRefGoogle: Record<string, unknown> = {};
+let caminhoWaha: "sem conversa" | "pessoal" | "módulo" | "reentrega" | "comercial" = "comercial";
 /** Os `.eq()`/`.is()` do consumo do ref — provam a organização e a trava de uso único. */
 let filtrosDoRef: Record<string, unknown> = {};
 /** Os negócios ABERTOS do contato, como a leitura de `crm_leads` os devolve. */
@@ -119,7 +123,37 @@ function cadeia(rotulo: string): Record<string, unknown> {
 const admin = {
   from(tabela: string) {
     return {
+      insert() {
+        return {
+          select: () => ({
+            async maybeSingle() {
+              if (caminhoWaha === "reentrega") return { data: null, error: { code: "23505" } };
+              return { data: { id: "msg-1" }, error: null };
+            },
+          }),
+        };
+      },
       update(payload: Record<string, unknown>) {
+        if (tabela === "google_ads_click_refs") {
+          const consumo = {
+            eq(coluna: string, valor: unknown) {
+              filtrosDoRefGoogle[coluna] = valor;
+              return consumo;
+            },
+            is(coluna: string, valor: unknown) {
+              filtrosDoRefGoogle[coluna] = valor;
+              return consumo;
+            },
+            select() { return consumo; },
+            async maybeSingle() {
+              sequencia.push("update:google_ads_click_refs");
+              const data = refGoogleCasado;
+              refGoogleCasado = null;
+              return { data, error: null };
+            },
+          };
+          return consumo;
+        }
         if (tabela === "meta_ads_click_refs") {
           const consumo = {
             eq(coluna: string, valor: unknown) {
@@ -149,8 +183,11 @@ const admin = {
        * resposta inventada para as vizinhas mudaria o que os outros casos veem.
        */
       select(_colunas: string, _opcoes?: unknown) {
+        /** Os filtros DESTA consulta, para o dublê responder o que foi perguntado. */
+        const filtros: Array<[string, unknown]> = [];
         const consulta = {
           eq(coluna: string, valor: unknown) {
+            filtros.push([coluna, valor]);
             if (tabela === "messages") filtrosDeMessages.push([coluna, valor]);
             if (tabela === "crm_leads") filtrosDeLeads.push([coluna, valor]);
             if (tabela === "demandas") filtrosDeDemandas.push([coluna, valor]);
@@ -163,7 +200,17 @@ const admin = {
             return consulta;
           },
           async maybeSingle() {
+            if (tabela === "contacts" && _colunas === "is_personal") {
+              return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
+            }
             if (tabela !== "messages") return { data: null, count: null, error: null };
+            // A pergunta por UMA mensagem (`external_id`) não é a pergunta pelo
+            // histórico do contato: o `historicoDoContato` responde a segunda.
+            // Quem pergunta pelo `external_id` é o dedup da reentrega (#5219),
+            // e aqui a resposta honesta é "esta mensagem ainda não existe".
+            if (filtros.some(([coluna]) => coluna === "external_id")) {
+              return { data: null, count: null, error: null };
+            }
             sequencia.push("select:messages");
             return {
               data: historicoDoContato.id ? { id: historicoDoContato.id } : null,
@@ -205,6 +252,10 @@ const admin = {
     rpcChamadas.push({ nome, args });
     ultimaRpc = args;
     sequencia.push(`rpc:${args.p_event_type ?? nome}`);
+    if (nome === "fn_upsert_wa_contact") return { data: "contato-1", error: null };
+    if (nome === "fn_upsert_wa_conversation") {
+      return { data: caminhoWaha === "sem conversa" ? null : "conversa-1", error: null };
+    }
     return { error: rpcErro };
   },
 } as never;
@@ -237,6 +288,9 @@ beforeEach(() => {
   rpcChamadas = [];
   filtrosDeMessages = [];
   refCasado = { utm: { utm_campaign: "black-friday", utm_ad: "video-depoimento-v3" } };
+  refGoogleCasado = null;
+  caminhoWaha = "comercial";
+  filtrosDoRefGoogle = {};
   filtrosDoRef = {};
   leadsAbertos = [];
   leadsErro = null;
@@ -330,6 +384,14 @@ describe("opt-out", () => {
     "preciso sair mais cedo da consulta",
     "quero parar o tratamento por enquanto",
     "dá pra parar o sangramento em casa?",
+    // #4579 — no atendimento, "cancelar" sozinho é a resposta a um menu
+    // ("confirmar, remarcar ou cancelar?") e "cancelar a inscrição" é a
+    // matrícula do curso. Nenhuma das duas pode gravar `is_blocked` na
+    // ingestão nem marcar negócio como perdido.
+    "cancelar",
+    "Cancelar.",
+    "quero cancelar a inscrição",
+    "posso cancelar a inscrição e voltar depois?",
   ])("NÃO bloqueia quem usa a palavra falando de outra coisa: %s", async (texto) => {
     // A palavra ISOLADA não é o sinal — a INTENÇÃO de parar de receber mensagem é.
     // Medido numa clínica: "tem como parar a dor?" bloqueava o paciente na ingestão,
@@ -338,6 +400,9 @@ describe("opt-out", () => {
     expect(sequencia, `bloqueou "${texto}", que não é pedido de descadastro`).not.toContain(
       "update:contacts",
     );
+    expect(sequencia, `encerrou demandas de "${texto}", que não é pedido de descadastro`).not.toContain(
+      "encerra:lead-a",
+    );
   });
 
   it.each([
@@ -345,7 +410,7 @@ describe("opt-out", () => {
     "para de me mandar isso",
     "não quero mais receber nada de vocês",
     "me tira dessa lista",
-    "quero cancelar a inscrição",
+    "quero cancelar a inscrição das mensagens",
   ])("bloqueia o pedido de descadastro escrito por extenso: %s", async (texto) => {
     // O outro lado do mesmo defeito: a regex antiga só via a palavra solta, então
     // "não quero mais receber" — opt-out inequívoco — passava batido.
@@ -975,6 +1040,132 @@ describe("o ref curto da página que veio no texto", () => {
 
     expect(sequencia).not.toContain("update:meta_ads_click_refs");
     expect(nomesDeRpc()).toContain("fn_estampar_atribuicao_de_anuncio");
+  });
+
+  it("clique com `fbclid`: o `fbc` é gravado com a hora do CLIQUE, não a desta mensagem (#5190)", async () => {
+    // A mensagem chega minutos depois do clique. A Meta pede no `fbc` o
+    // instante em que o `fbclid` foi visto pela primeira vez — o `created_at`
+    // da linha do clique, que o consumo do ref devolve junto das UTMs.
+    const fbclid = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+    const cliqueEm = "2026-11-20T12:00:00.000Z";
+    refCasado = { utm: { utm_source: "an", fbclid }, created_at: cliqueEm };
+
+    await rodar({ texto: `Olá! Vim pelo site. ${REF}` });
+
+    const estampa = rpcChamadas.find((c) => c.nome === "fn_estampar_atribuicao_de_anuncio");
+    const metadata = estampa?.args.p_metadata as Record<string, unknown>;
+    expect(metadata.fbclid).toBe(fbclid);
+    expect(metadata.fbc).toBe(`fb.1.${Date.parse(cliqueEm)}.${fbclid}`);
+    // A hora da mensagem continua sendo a da captura da origem, à parte.
+    expect(Date.parse(String(metadata.origem_capturada_em))).toBeGreaterThan(Date.parse(cliqueEm));
+  });
+});
+
+describe("referência Google recebida pelo webhook WAHA (#4631)", () => {
+  const textoComRef = "Olá [ref:K7M2P9]";
+  const clique = { gclid: "clique", query_raw: { utm_campaign: "Campanha atual" } };
+
+  async function receber(texto = textoComRef) {
+    const { dispatchWahaEvent } = await import("@/lib/waha/ingest");
+    await dispatchWahaEvent(admin, { id: "sessao-1", organization_id: "org-1" } as never, {
+      event: "message.any",
+      session: "default",
+      payload: { id: "id-sintetico", from: "5511999999999@c.us", fromMe: false, body: texto },
+    }, "req-1");
+  }
+
+  it.each(["sem conversa", "pessoal", "módulo"] as const)(
+    "%s: registra a origem do contato sem abrir negócio nem acionar o agente",
+    async (caminho) => {
+      caminhoWaha = caminho;
+      refGoogleCasado = clique;
+      if (caminho === "módulo") {
+        vi.spyOn(desvios, "moduloQueAssumeAEntrada").mockResolvedValueOnce({ modulo: "ouvidoria", motivo: "tratado" });
+      }
+      await receber();
+      expect(rpcChamadas.filter(({ nome }) => nome === "fn_estampar_atribuicao_de_anuncio")).toEqual([
+        { nome: "fn_estampar_atribuicao_de_anuncio", args: expect.objectContaining({
+          p_org: "org-1", p_contact: "contato-1", p_platform: "google_ads",
+          p_metadata: expect.objectContaining({ utm_campaign: "Campanha atual" }),
+        }) },
+      ]);
+      expect(garantirLeadDaConversa).not.toHaveBeenCalled();
+      expect(sequencia).not.toContain("rpc:ai_agent.dispatch_requested");
+    },
+  );
+
+  it("usa o clique uma única vez e leva a campanha da mensagem ao negócio", async () => {
+    refGoogleCasado = clique;
+    await receber();
+    expect(sequencia.filter((passo) => passo === "update:google_ads_click_refs")).toHaveLength(1);
+    expect(garantirLeadDaConversa).toHaveBeenCalledExactlyOnceWith(admin, expect.objectContaining({
+      atribuicaoDaMensagem: expect.objectContaining({
+        plataforma: "google_ads", metadadosDaCampanha: { utm_campaign: "Campanha atual" },
+      }),
+    }));
+  });
+
+  it("a entrega duplicada não consome um clique ainda livre", async () => {
+    caminhoWaha = "reentrega";
+    refGoogleCasado = clique;
+    await receber();
+    expect(sequencia).toContain("rpc:fn_upsert_wa_conversation");
+    expect(sequencia).not.toContain("update:google_ads_click_refs");
+    expect(garantirLeadDaConversa).not.toHaveBeenCalled();
+    expect(refGoogleCasado).toEqual(clique);
+  });
+
+  it("quando o recibo é de site, consulta o Google uma vez e conserva a origem do site", async () => {
+    await receber();
+    expect(sequencia.filter((passo) => passo === "update:google_ads_click_refs")).toHaveLength(1);
+    expect(sequencia).toContain("update:meta_ads_click_refs");
+    expect(rpcChamadas).toContainEqual({
+      nome: "fn_estampar_atribuicao_de_anuncio",
+      args: expect.objectContaining({ p_platform: "site" }),
+    });
+  });
+
+  it("sem referência, segue o atendimento sem consultar os recibos do Google", async () => {
+    await receber("Bom dia");
+    expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+    expect(sequencia).not.toContain("update:google_ads_click_refs");
+  });
+});
+
+describe("o clique Google é tratado pelo caminho comum dos canais", () => {
+  it.each(["waha_webhook", "meta_cloud_webhook", "zernio_webhook"])(
+    "%s leva a campanha ao nascimento, inclusive contato antigo ainda sem origem",
+    async (origem) => {
+      historicoDoContato = { id: "mensagem-antiga", count: 10 };
+      refGoogleCasado = { gclid: "clique", query_raw: {
+        utm_campaign: "Campanha atual", utm_adset: "Grupo", campaignid: "123", adgroupid: "456",
+      } };
+      garantirLeadDaConversa.mockImplementationOnce(async (...args: unknown[]) => {
+        expect(sequencia).toContain("rpc:fn_estampar_atribuicao_de_anuncio");
+        expect(args[1]).toMatchObject({ atribuicaoDaMensagem: {
+          plataforma: "google_ads", metadadosDaCampanha: {
+            utm_campaign: "Campanha atual", utm_adset: "Grupo", google_campaign_id: "123", google_adgroup_id: "456",
+          },
+        } });
+        return { criado: true, leadId: "lead-1" } as never;
+      });
+      await rodar({ origem, texto: "Olá [ref:K7M2P9]" });
+      expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+      expect(filtrosDoRefGoogle).toMatchObject({ organization_id: "org-1", token: "K7M2P9", matched_at: null });
+      expect(sequencia).not.toContain("update:meta_ads_click_refs");
+      expect(filtrosDeMessages).toEqual([]);
+    },
+  );
+
+  it("sem ref não consulta a tabela de cliques Google", async () => {
+    await rodar();
+    expect(sequencia).not.toContain("update:google_ads_click_refs");
+  });
+  it("ref recebido em rede social não consome clique reservado ao WhatsApp", async () => {
+    refGoogleCasado = { gclid: "clique", query_raw: { utm_campaign: "Real" } };
+    await rodar({ canal: "instagram", texto: "Olá [ref:K7M2P9]" });
+    expect(sequencia).not.toContain("update:google_ads_click_refs");
+    expect(refGoogleCasado).not.toBeNull();
   });
 });
 

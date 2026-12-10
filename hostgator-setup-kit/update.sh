@@ -20,6 +20,91 @@ source "$KIT_DIR/_common.sh"
 # shellcheck source=manutencao.sh
 source "$KIT_DIR/manutencao.sh"
 enter_project
+
+# ── Cadeado: uma atualização por vez, inclusive contra o painel (#5052) ─────
+# O `.update.lock` existia, mas só o `agent.sh` (o botão "Atualizar agora") o
+# tomava: o `update.sh` rodado pelo terminal entrava sem cadeado nenhum, e duas
+# atualizações podiam aplicar o `supabase/baseline.sql` no MESMO banco ao mesmo
+# tempo — o par de erros do incidente 1.118 → 1.119 (`cannot change name of
+# input parameter`), em duas aplicações defasadas em 2,75–3,5 s (medido no
+# #5030). O baseline é DDL: uma aplicação pode dropar o que a outra recém-criou,
+# e o banco fica sem a regra, sem erro visível na tela.
+#
+# O cadeado é tomado AQUI, antes de tudo, para a ordem valer de ponta a ponta:
+# cadeado → backup → código → banco. Tomá-lo depois do backup (:303) não
+# serviria — dois backups concorrentes disputariam a mesma pasta (#4222), e a
+# corrida que interessa é a do banco.
+#
+# 🔴 O caminho do BOTÃO passa por aqui também, e chega com o cadeado na mão: o
+# `agent.sh` abre o fd 9, trava e chama este script como FILHO. Tentar `flock -n`
+# num descritor NOVO ali faria o botão travar contra o próprio pai (o cadeado é
+# da descrição de arquivo aberta, e o pai é o dono) — o update nunca rodaria.
+# Por isso a trava HERDADA é detectada e reaproveitada: o filho não re-toma nem
+# sai. Só o caminho do terminal toma um cadeado próprio.
+#
+# O cadeado NÃO é solto em gatilho nenhum: quem o solta é o kernel, quando o
+# processo termina. Soltá-lo no `trap ... INT TERM HUP` seria pior que inútil —
+# o `restaurar_servicos` não chama `exit`, então depois de um Ctrl-C o script
+# SEGUE rodando, já sem o cadeado.
+TRAVA_PROPRIA=""
+# O descritor já aberto aponta para o NOSSO `.update.lock`? `exec 8>&N` falha
+# quando o fd está fechado, e é assim que "herdado" se distingue de "não
+# existe". O `readlink` cobre o caso de quem chama o update.sh de dentro de um
+# processo que já segura o cadeado sem declarar o fd (o `agent.sh` declara).
+trava_herdada() {  # imprime o número do fd herdado; 1 quando não há
+  local fd="${DESKCOMM_UPDATE_LOCK_FD:-9}" alvo aponta
+  ( exec 8>&"$fd" ) 2>/dev/null || return 1
+  if [ -n "${DESKCOMM_UPDATE_LOCK_FD:-}" ]; then printf '%s' "$fd"; return 0; fi
+  alvo="$(readlink -f "$PROJECT_DIR/.update.lock" 2>/dev/null || printf '%s' "$PROJECT_DIR/.update.lock")"
+  aponta="$(readlink -f "/proc/self/fd/$fd" 2>/dev/null || true)"
+  [ -n "$aponta" ] && [ "$aponta" = "$alvo" ] || return 1
+  printf '%s' "$fd"
+}
+# A recusa é DIDÁTICA de propósito: quem roda o update.sh no terminal precisa
+# saber que quem está trabalhando é o painel, e que a saída foi limpa. Sai com 0
+# porque nada falhou — a atualização vai acontecer, só não é esta execução (o
+# `agent.sh` sai do mesmo jeito quando não pega o cadeado).
+recusar_por_trava_ocupada() {
+  c_ylw "⚠ Já há uma atualização em andamento pelo painel (ou por outro terminal) — esta execução saiu sem fazer nada."
+  c_ylw "  O cadeado é o '$PROJECT_DIR/.update.lock'. Duas atualizações ao mesmo tempo aplicariam o"
+  c_ylw "  mesmo supabase/baseline.sql no MESMO banco em paralelo — foi o que produziu o par de erros"
+  c_ylw "  'cannot change name of input parameter' do incidente 1.118 → 1.119."
+  c_ylw "  Não parei serviço, não baixei código, não toquei no backup nem no banco."
+  c_ylw "  Espere a atualização em andamento terminar e rode este comando de novo."
+  c_ylw "  Para acompanhar a que está rodando:  tail -f $PROJECT_DIR/.update.log"
+  exit 0
+}
+tomar_trava_de_atualizacao() {
+  local fd="" alvo="$PROJECT_DIR/.update.lock"
+  if ! command -v flock >/dev/null 2>&1; then
+    # Host sem util-linux (o kit não instala pacote nenhum): seguir como antes é
+    # melhor que inventar uma recusa que o operador não consegue resolver — e o
+    # `agent.sh` já sai sem o flock, então a corrida do painel não existe por
+    # esse caminho.
+    c_ylw "⚠ O comando 'flock' não existe neste servidor: sigo SEM o cadeado que impede duas atualizações ao mesmo tempo. Não clique em \"Atualizar agora\" no painel enquanto esta estiver rodando."
+    return 0
+  fi
+  if fd="$(trava_herdada)"; then
+    # Trava herdada do agent.sh: o cadeado já é desta execução. `flock -n` aqui
+    # só CONFIRMA — falhar significa que o fd herdado não é dono de nada e
+    # outro processo é, o que é a mesma corrida que a trava própria barra.
+    if ! flock -n "$fd"; then recusar_por_trava_ocupada; fi
+    DESKCOMM_UPDATE_LOCK_FD="$fd"; export DESKCOMM_UPDATE_LOCK_FD
+    return 0
+  fi
+  exec 9>"$alvo"
+  # `-n` e não bloqueante: quem não pegou SAI. Ficar na fila faria a segunda
+  # atualização rodar logo depois da primeira, aplicando um baseline que já não
+  # precisa e reiniciando o app de novo, sem ninguém ter pedido.
+  if ! flock -n 9; then
+    exec 9>&-
+    recusar_por_trava_ocupada
+  fi
+  TRAVA_PROPRIA=1
+  DESKCOMM_UPDATE_LOCK_FD=9; export DESKCOMM_UPDATE_LOCK_FD
+}
+tomar_trava_de_atualizacao
+
 aviso_rede_do_supabase
 
 # ── 0-. O laço do diagnóstico (#1955) ───────────────────────────────────────
@@ -102,6 +187,16 @@ setup_update_agent_cron
 PAR_VAPID_CRIADO=""
 PAR_LIGADO_AGORA=""
 completar_par_vapid .env
+
+# ── 0++. O consentimento de telemetria de quem já disse "sim" (#4936) ───────
+# Antes desta versão, o "sim" do install.sh virava `SENTRY_DSN=""` no .env. A
+# partir dela, vazio significa DESLIGADO e o aceite é `SENTRY_DSN=comunidade`.
+# Converter aqui é o que impede a atualização de apagar, em silêncio, o
+# consentimento de quem já havia aceitado — e sem pedir edição manual do .env,
+# que a doutrina de empacotamento proíbe (docs/doctrine/packaging.md).
+# Fica junto do par VAPID, ANTES das saídas de "nada a atualizar": aquelas saem
+# do script sem passar pelo `up -d`, e a conversão precisa ter acontecido.
+migrar_consentimento_de_telemetria .env
 subir_para_ler_o_par() {
   [ -n "$PAR_VAPID_CRIADO" ] || return 0
   PAR_VAPID_CRIADO=""
@@ -221,8 +316,18 @@ fi
 # construção local não depende do registro, e recusá-la aqui a anularia
 # justamente com o registro fora.
 PLATAFORMA_HOST="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
-if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido && ! preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST"; then
-  refuse "A versão $TARGET_TAG não está completa para $PLATAFORMA_HOST ou a WAHA configurada é incompatível. Não alterei banco, imagens nem código. Confira o registry e repita."
+if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido; then
+  # O motivo vem da própria sonda, e não de uma frase fixa: falta do plugin
+  # buildx, imagem publicada pela metade e registro fora têm causas (e
+  # consertos) diferentes. Carimbar "não está completa... confira o registry"
+  # nas três mandava caçar rede numa VPS cuja rede está boa (#5821) — e a
+  # sonda já sabe dizer qual das três é.
+  if ! MOTIVO_PLATAFORMA="$(preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST" 2>&1)"; then
+    refuse "Atualização NÃO começou — nada foi parado, nada foi baixado, e a versão atual segue no ar.
+  Motivo: $MOTIVO_PLATAFORMA
+  Não alterei banco, imagens nem código. Resolva o motivo acima e rode de novo:
+    bash hostgator-setup-kit/update.sh"
+  fi
 fi
 if [ -n "$MESMA_TAG" ] && [ -n "$FORCE" ]; then
   # Com --force na mesma tag ninguém conferiu a imagem: quem chega aqui pediu
@@ -238,6 +343,22 @@ elif [ -n "$MESMA_TAG" ]; then
 else
   c_ylw "Vou atualizar para a versão $TARGET_TAG com segurança."
 fi
+
+# ── 1.4 Espaço em disco: a atualização cabe? (#4837) ────────────────────────
+# Antes do preflight porque é local e instantâneo, e antes de QUALQUER escrita
+# porque é o último ponto em que recusar ainda é barato. No incidente que
+# originou esta guarda, o pull morreu no meio com o disco cheio: o app ficou em
+# `Created` e a volta automática falhou seis vezes seguidas — e cada tentativa
+# gravava mais um backup de 1,6 GB, apertando ainda mais o mesmo disco.
+#
+# A conta é conservadora de propósito (imagens em uso + último backup + 20%):
+# quem tem espaço de sobra nem percebe; quem está no limite recebe o número, o
+# motivo e o que fazer, em vez de um `no space left on device` no meio do pull.
+step "Conferindo o espaço em disco"
+if ! checar_espaco_para_atualizacao; then
+  refuse "$(mensagem_de_espaco_curto)"
+fi
+c_grn "✓ espaço em disco: $(kb_em_gb "$ESPACO_LIVRE_KB") livres; esta atualização pede $(kb_em_gb "$ESPACO_NECESSARIO_KB")"
 
 # ── 1.5 Preflight: dá para atualizar sem derrubar o que está no ar? (#1955) ──
 # MEDIDO numa instalação real, reproduzido 2x: sem esta pergunta o update parava
@@ -261,31 +382,11 @@ else
   c_grn "✓ preflight — as quatro imagens da $TARGET_TAG estão prontas no registro."
 fi
 
-# ── 1.6 A volta fica de prontidão (#2757) ──────────────────────────────────
-# Daqui para baixo a atualização VAI mexer no que está no ar. Esta marca é o
-# que autoriza o agente do host a voltar sozinho, sem ninguém do outro lado,
-# se o app não responder mais depois disto — é o caso em que o painel de
-# atualização está justamente dentro do app que parou, e nenhum botão salva.
-#
-# Nasce SÓ aqui: antes do preflight nada foi tocado (o `refuse` devolve RC 3 e
-# a versão atual segue no ar), e uma marca sem atualização de verdade seria
-# rollback disparado sobre uma queda qualquer. E só com a versão que ESTAVA no
-# ar — instalação fora de release não tem tag para onde voltar, e aí
-# `vigia_armar` fica calada em vez de prometer uma volta impossível.
-#
-# Quem DESARMA é o agente, quando vê o app respondendo (ou quando a janela de
-# validade fecha) — não este script: ele termina com o app saudável, mas é a
-# vigência de alguns minutos depois que prova que a versão nova continuou de
-# pé sob os primeiros requests e sob o primeiro cron novo.
-#
-# EXCETO quando esta execução É a volta: andar pra trás não arma. Sem isto a
-# própria volta gravaria uma marca nova (o `vigia_encerrar` do agente corre
-# ANTES de chamar este script), e o agente — vendo o app ainda fora do ar,
-# porque a queda não era da versão — voltaria de novo daqui a dois ciclos,
-# para a release que acabou de ser largada. As duas trocas se alternariam a
-# cada ~10 min, com backup e migration de cada vez, até a janela de duas
-# horas fechar: o laço que a issue apontou como risco principal. Uma ida,
-# uma vigília — quem está saindo não vigia.
+# ── 1.6 Ida ou volta? (#2757) ────────────────────────────────────────────────
+# A direção é decidida AQUI, contra o checkout que ainda está no ar — depois
+# do `git checkout` o HEAD já é o alvo e a pergunta não teria mais resposta.
+# A marca da vigília em si só nasce mais abaixo, depois do backup e da troca
+# do código (ver o bloco antes de `vigia_armar`).
 VOLTA_NO_TEMPO=""
 if [ -z "$MESMA_TAG" ]; then
   # O MESMO critério da recusa lá em cima (e do agente): alvo contido no que
@@ -295,18 +396,21 @@ if [ -z "$MESMA_TAG" ]; then
 fi
 if [ -n "$VOLTA_NO_TEMPO" ]; then
   c_ylw "Volta para a $TARGET_TAG — a vigência pós-atualização não re-arma: quem está voltando não vigia."
-else
-  vigia_armar "$CURRENT_TAG"
 fi
 
 # ── 2. Backup de segurança ANTES de tocar no banco ───────────────────────────
 if [ -z "$SKIP_BACKUP" ]; then
   step "Backup de segurança (antes de mexer no banco)"
-  if bash "$KIT_DIR/backup.sh"; then
+  # BACKUP_ESPERA_LOCK: dois caminhos chamam o backup.sh (este e o cron diário),
+  # e no mesmo segundo eles disputam a mesma pasta (#4222). Aqui não vale "o
+  # outro está fazendo": este backup é a rede de segurança DESTA atualização, e
+  # seguir sem ele seria pior que esperar o outro terminar. A trava é do
+  # backup.sh; aqui só se diz que ela pode ser esperada.
+  if BACKUP_ESPERA_LOCK=300 bash "$KIT_DIR/backup.sh"; then
     c_grn "✓ backup feito. Ele só volta num banco VAZIO, não por cima deste (restore.sh; ver hostgator-setup-kit/README.md)."
   else
     if [ -n "${DESKCOMM_AGENT_REPORT:-}" ] || [ ! -t 0 ]; then
-      die "O backup preventivo falhou. Atualização automática interrompida para proteger os dados."
+      refuse "O backup preventivo falhou. Atualização automática interrompida para proteger os dados."
     fi
     c_ylw "⚠ o backup falhou. A atualização NÃO apaga dados (só reorganiza os contatos),"
     c_ylw "  mas o ideal é ter backup."
@@ -320,9 +424,22 @@ fi
 
 # ── 3. Código novo ───────────────────────────────────────────────────────────
 step "Baixando o código novo"
+# De onde o código sai: o branch, quando há um (instalação que segue a `main`),
+# senão o commit. É para cá que o passo 3.5 devolve o disco quando recusa antes
+# de parar o CRM (#5580).
+CODIGO_ANTES="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-parse --verify --quiet HEAD 2>/dev/null || true)"
+# Recusa (3), não falha (1): nada foi parado nem trocado, a vigília ainda não
+# foi armada, e o agente lê 3 como "nada a desfazer" — com 1 ele reiniciaria os
+# serviços e o painel diria "voltei" sem ter havido troca (doc de decisão 449).
 if ! git checkout --quiet "$TARGET_TAG" 2>&1; then
-  die "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
-     Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco — está tudo como estava."
+  refuse "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
+     Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco nem nos serviços — a versão atual segue no ar."
+fi
+# Ida para frente: guarda de onde saiu. É para lá, e só para lá, que o agente
+# do host aceita voltar quando o pedido vem do app (ver agent.sh). Volta e
+# reinstalação da mesma versão não regravam: a origem continua a da última ida.
+if [ -z "$VOLTA_NO_TEMPO" ] && [ -z "$MESMA_TAG" ] && [ -n "$CURRENT_TAG" ]; then
+  printf '%s\n' "$CURRENT_TAG" > "$PROJECT_DIR/${ORIGEM_DA_ATUALIZACAO_ARQUIVO:-.update-de-onde-vim}" 2>/dev/null || true
 fi
 
 # As funções do kit são carregadas na linha 16, ANTES deste checkout — então,
@@ -347,6 +464,36 @@ source "$KIT_DIR/_common.sh"
 # releitura existe para fechar.
 source "$KIT_DIR/manutencao.sh"
 
+# ── A volta fica de prontidão (#2757) ──────────────────────────────────────
+# Daqui para baixo a atualização VAI mexer no que está no ar. Esta marca é o
+# que autoriza o agente do host a voltar sozinho, sem ninguém do outro lado,
+# se o app não responder mais depois disto — é o caso em que o painel de
+# atualização está justamente dentro do app que parou, e nenhum botão salva.
+#
+# Nasce SÓ aqui, depois do backup e do checkout, e com a `vigia_armar` do kit
+# NOVO (relido logo acima). Uma atualização que para antes deste ponto não
+# trocou nada no ar e deixa intacta a marca de uma atualização anterior — e o
+# backup que falha sem ninguém no teclado sai com o código de recusa (3), que o
+# agente lê como "nada a desfazer". E só com a versão que ESTAVA no ar —
+# instalação fora de release não tem tag para onde voltar, e aí `vigia_armar`
+# fica calada em vez de prometer uma volta impossível.
+#
+# Quem ENCERRA a vigília é o agente — quando a janela de validade fecha, ou
+# logo antes de disparar a volta —, não este script. Uma sonda boa não
+# encerra, só zera a contagem de falhas: quem prova que a versão nova ficou de
+# pé é a vigência que segue, sob os primeiros requests e o primeiro cron.
+#
+# EXCETO quando esta execução É a volta: andar pra trás não arma. Sem isto a
+# própria volta gravaria uma marca nova (o `vigia_encerrar` do agente corre
+# ANTES de chamar este script), e o agente — vendo o app ainda fora do ar,
+# porque a queda não era da versão — voltaria de novo daqui a dois ciclos,
+# para a release que acabou de ser largada. As duas trocas se alternariam a
+# cada ~10 min, com backup e migration de cada vez, até a janela de duas
+# horas fechar. Uma ida, uma vigília — quem está saindo não vigia.
+if [ -z "$VOLTA_NO_TEMPO" ]; then
+  vigia_armar "$CURRENT_TAG"
+fi
+
 # Single-server: o Supabase vai para a versão pinada no código novo ANTES do
 # banco (o passo 4 pausa peças dele, e um `up` depois as religaria).
 if [ "${SINGLE_SERVER:-0}" = "1" ]; then
@@ -357,6 +504,60 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
 fi
 
 [ -n "${DESKCOMM_AGENT_REPORT:-}" ] && eval "${DESKCOMM_AGENT_REPORT_CMD}" codigo
+
+# ── 3.5 As imagens novas descem COM O CRM NO AR (#5580) ─────────────────────
+# MEDIDO em duas VPS indo para a v1.132.0: ~3 min de CRM fora do ar, quase todo
+# de download. O `dc pull` morava no passo 5, DEPOIS da pausa do passo 4 — e
+# nada no download precisa de app, worker e scheduler parados. Aqui ele roda com
+# o CRM atendendo, e o `up -d` do passo 5 sobe imagens que já estão no disco.
+#
+# Depois do checkout de propósito: o compose que decide QUAIS imagens descem é
+# o da versão alvo (um pin novo do WAHA, por exemplo, só existe nele). E antes
+# de `manutencao_sobe`, que tira o CRM de quem abre o navegador.
+#
+# O `.env` NÃO muda aqui: `baixar_imagens_da_versao` (_common.sh) põe as tags
+# novas só no ambiente de um subshell. O snapshot da volta
+# (`armar_rollback_de_versao`, no passo 5) continua lendo a versão anterior, e
+# o gatilho de saída continua subindo a anterior se o banco falhar.
+#
+# A DECISÃO de quando a imagem do app não vem também mora aqui, antes de parar
+# qualquer coisa: com o registro respondendo, segue (o `up -d` falha e o portão
+# constrói aqui, como sempre); sem resposta, recusa com o CRM no ar.
+step "Baixando as imagens da versão nova (o CRM segue no ar)"
+VERSAO_ALVO="${TARGET_TAG#v}"
+DOWNLOAD_ANTECIPADO=0
+baixar_imagens_da_versao .env "$VERSAO_ALVO" || DOWNLOAD_ANTECIPADO=$?
+case "$DOWNLOAD_ANTECIPADO" in
+0) c_grn "✓ imagens da versão ${VERSAO_ALVO} no disco — a parada do CRM fica só para o banco e o reinício" ;;
+2)
+  if ! build_local_permitido "$VERSAO_ALVO"; then
+    # O código volta para onde estava: com o disco na versão nova e a imagem na
+    # velha, a próxima execução cairia em "já está na versão mais recente" e não
+    # sairia de lá (é a armadilha descrita em `image_desatualizada`). O backup e,
+    # no single-server, o Supabase já andaram; o CRM, o banco dele e os pins de
+    # versão do `.env`, não.
+    if [ -n "$CODIGO_ANTES" ] && git checkout --quiet "$CODIGO_ANTES" 2>/dev/null; then
+      CODIGO_VOLTOU="o código voltou para a versão anterior"; DE_NOVO=""
+      # Quem já estava na tag (imagem velha, ou --force) só passa da saída de
+      # "nada a atualizar" pedindo de novo do mesmo jeito.
+      { [ -n "$MESMA_TAG" ] || [ -n "$FORCE" ]; } && DE_NOVO=" --force"
+    else
+      CODIGO_VOLTOU="o código da $TARGET_TAG ficou no disco"; DE_NOVO=" --force"
+    fi
+    # A vigília do passo 1.6 sai junto: o que roda é a versão de antes, intacta,
+    # e uma marca de pé transformaria a próxima queda qualquer, nas duas horas
+    # seguintes, numa "volta" para a mesma versão que está no ar.
+    vigia_encerrar
+    refuse "Atualização interrompida ANTES de parar o CRM: a imagem do app da $TARGET_TAG não desceu e o registro de imagens não responde.
+  O CRM segue no ar na versão anterior; o banco dele e as versões gravadas no .env não foram tocados, e ${CODIGO_VOLTOU}.
+  Sem resposta do registro, construir aqui gastaria a memória desta VPS (#1955).
+  Rode de novo em alguns minutos:
+    bash hostgator-setup-kit/update.sh --to ${TARGET_TAG}${DE_NOVO}
+  Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória):
+    DESKCOMM_BUILD_LOCAL=1 bash hostgator-setup-kit/update.sh --to $TARGET_TAG --force"
+  fi
+  c_ylw "  O registro responde: sigo, e se o reinício não achar a imagem do app, ela é construída aqui (15 a 25 min, com o CRM parado)." ;;
+esac
 
 # ── 4. Banco: schema + correções de dados (schema ANTES do app) ──────────────
 # O baseline é idempotente e auto-curativo. Re-aplicar numa base que JÁ existe
@@ -714,7 +915,7 @@ elif [ ! -e "$MARCA_AVISO_SITE_URL" ]; then
 fi
 
 # ── 5. App novo ──────────────────────────────────────────────────────────────
-step "Baixando a versão nova do app e reiniciando"
+step "Reiniciando o app na versão nova"
 # Imagem da TAG publicada (não "latest" solto): garante que o código (checkout
 # acima) e a imagem do container sejam sempre da mesma versão. Gravada no .env,
 # não só exportada: o compose lê a imagem de lá, e um `up -d` rodado à mão
@@ -745,16 +946,39 @@ PIN_FALTANDO_ANTES="$(pin_incompleto .env)"
 # com os serviços em `Created`: a "volta" usava imagens que não existiam.
 armar_rollback_de_versao .env
 
-VERSAO_ALVO="${TARGET_TAG#v}"
+# `VERSAO_ALVO` vem do passo 3.5, que baixou exatamente estas imagens.
 export APP_IMAGE="${IMG_APP}:${VERSAO_ALVO}"
 export WORKER_IMAGE="${IMG_WORKER}:${VERSAO_ALVO}"
 export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${VERSAO_ALVO}"
 export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${VERSAO_ALVO}"
+# ── A IDENTIDADE DO BUILD QUE O `up -d` FAZ SOZINHO (#5196) ─────────────────
+#
+# Worker, scheduler e voice-agent têm `build:` ao lado do `image:` e o Compose
+# os constrói sozinhos quando a imagem não desceu no passo 3.5 — gravando SOB A
+# TAG OFICIAL desta versão (`${WORKER_IMAGE}` etc.). Até aqui esse caminho
+# passava ZERO de identidade: a imagem saía com `APP_VERSION=dev` (o default
+# dos Dockerfiles) e sem `org.opencontainers.image.revision`, e o
+# `_runtime.sh` — que lê exatamente esse label — gravava `source_verified:
+# false`. Com `*_PULL_POLICY=missing` no `.env`, a tag já existia no disco e o
+# Docker nunca mais puxava a oficial: a confirmação de versão do parque ficava
+# travada sem ninguém ter pedido build nenhum.
+#
+# `APP_VERSION` é a versão ALVO: o código no disco É ela (o `git checkout` da
+# tag aconteceu lá em cima). `APP_REVISION` é o commit que o `checkout` deixou
+# — a revisão de onde a imagem é construída de verdade —, mas SÓ com a árvore
+# limpa: o `git checkout` mantém mudança local que não diverge da versão nova,
+# e o `COPY . .` a levaria para dentro de uma imagem carimbada como oficial.
+# Árvore suja, ou git que não responde, vai vazia: label vazio é aceito pelo
+# Compose e o `_runtime.sh` já o trata como não-medido (igual a hoje). A regra
+# mora em `revisao_da_arvore_limpa` (_common.sh). Nada de herdar `APP_REVISION`
+# do ambiente: o valor é medido aqui, nunca aceito de fora.
+export APP_VERSION="$VERSAO_ALVO"
+export APP_REVISION="$(revisao_da_arvore_limpa "$PROJECT_DIR")"
 # `gravar_imagens` também cria, só na lacuna, o par VAPID dos avisos com o app
 # fechado (`completar_par_vapid`), e nunca troca um par que já existe. Mora lá
 # dentro, e não numa linha daqui, porque é ela que o update.sh ANTIGO chama
 # depois de reler o kit: assim o par chega já na primeira atualização, antes do
-# pull e do `up -d` abaixo.
+# `up -d` abaixo.
 gravar_imagens .env "$VERSAO_ALVO"
 
 # Os segredos da chamada de voz (spec 18), para quem instalou antes dela existir.
@@ -766,41 +990,17 @@ gravar_imagens .env "$VERSAO_ALVO"
 VOZ_CRIADA="$(completar_segredos_da_voz .env)" || VOZ_CRIADA=""
 [ -n "$VOZ_CRIADA" ] && c_ylw "  (preparei as credenciais da chamada de voz no .env — ela segue DESLIGADA)"
 
-# `dc pull` falha se alguma das três imagens ainda não existir no registro
-# (quatro com o profile `telefonia`, que liga o voice-agent) — o
-# que acontece numa instalação atualizando para a primeira versão publicada
-# depois desta mudança, ou se um run de publicação quebrou. Worker, scheduler e
-# voz têm `build:` ao lado do `image:`, e o Compose os constrói sozinho em
-# QUALQUER falha de pull (medido — não só na de arquitetura): pior que puxar,
-# melhor que não atualizar. O `app` fica SEM `build:` de propósito (#1060): se a
-# imagem dele não veio, o `up -d` logo abaixo FALHA e quem decide é o portão
-# `build_local_permitido` — construir aqui ou recusar, conforme o registro
-# responde ou não.
-if ! dc pull; then
-  # A mensagem distingue os dois casos porque a CAUSA é diferente, e uma frase
-  # tranquilizadora sobre o caso errado é o pior desfecho possível. Se a do app
-  # veio, o que faltar em worker, scheduler ou voz o Compose constrói sozinho no
-  # `up -d` (medido: qualquer falha de pull, não só a de arquitetura). Se a do
-  # app NÃO veio, ele não tem `build:` no compose de produção de propósito: o
-  # `up -d` falha e quem decide é o portão `build_local_permitido` — com o
-  # registro respondendo ele constrói a versão aqui; sem resposta do registro ele
-  # RECUSA, de propósito (guarda da #1955). "Construído aqui" sem essa ressalva
-  # prometeria justamente o que o portão nega no pior caso. Os dois diagnósticos
-  # também contam coisas distintas: "o app veio e falta outra peça" × "o app não
-  # veio", que aponta para a versão ainda não publicada (ou o pacote privado).
-  if dc pull app >/dev/null 2>&1; then
-    c_ylw "⚠ Não consegui puxar todas as imagens da versão ${VERSAO_ALVO}."
-    c_ylw "  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado)."
-  else
-    c_ylw "⚠ Não consegui puxar a imagem do APP na versão ${VERSAO_ALVO}."
-    c_ylw "  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR."
-    c_ylw "  Vou tentar subir mesmo assim — se o up -d falhar, quem decide o passo"
-    c_ylw "  seguinte é a recuperação: com o registro respondendo ela constrói as"
-    c_ylw "  imagens desta versão aqui (15 a 25 min); sem resposta do registro ela"
-    c_ylw "  recusa, de propósito, para não gastar a memória desta VPS."
-    c_ylw "  Se não subir, rode de novo em alguns minutos."
-  fi
-fi
+# Sem `dc pull` aqui (#5580): as imagens desceram no passo 3.5, com o CRM no ar.
+# Este ponto rodava com app, worker e scheduler PARADOS, e o download inteiro
+# era tempo de CRM fora do ar. O `up -d` logo abaixo sobe o que já está no
+# disco (`missing`, gravado por `gravar_imagens`) e só busca no registro a peça
+# que o passo 3.5 não trouxe. Worker, scheduler e voz têm `build:` ao lado do
+# `image:`, e o Compose os constrói sozinho em QUALQUER falha de pull (medido —
+# não só na de arquitetura). O `app` fica SEM `build:` de propósito (#1060): se
+# a imagem dele não está no disco, o `up -d` FALHA e quem decide é o portão
+# `build_local_permitido` mais abaixo — que o passo 3.5 já consultou, e com o
+# registro fora ele recusou antes de parar qualquer coisa.
+
 # A rede do proxy externo é declarada como EXTERNA no compose: se ela sumiu
 # (um `docker network prune`, ou o `down -v` que o próprio kit ensina como
 # caminho de recomeço), o `up -d` abaixo morre em "network X declared as
@@ -966,6 +1166,15 @@ fi
 step "Conferindo as automações"
 ensure_encryption_key .env
 setup_event_log_drain_cron
+
+# ── 8. Devolver o espaço das imagens antigas (#4837) ────────────────────────
+# Só chega aqui quem PROVOU que a versão nova está de pé: o caminho de volta sai
+# antes, com `exit 1` no passo 6, e a imagem da versão anterior é justamente
+# para onde ele vai. Podar antes da prova trocaria "atualização falhou" por
+# "atualização falhou e não há como voltar". Falha da poda é aviso, nunca
+# aborto: a atualização já está concluída, e espaço é o que menos importa agora.
+step "Liberando espaço das imagens antigas"
+podar_imagens_nao_usadas || true
 
 # ── Fim: o banco que não terminou limpo é a ÚLTIMA coisa na tela ─────────────
 # Na v1.27.3 de uma VPS real o aviso do passo 4 ficou soterrado por centenas de

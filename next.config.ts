@@ -1,5 +1,39 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
+import { MAX_MEDIA_BYTES } from "./lib/messaging/media/types";
+
+/**
+ * CSP de OBSERVAÇÃO (#5210): viaja em `Content-Security-Policy-Report-Only`, que
+ * o navegador registra e NÃO aplica — nenhuma tela quebra por causa dela.
+ *
+ * O conteúdo é a política ALVO, sem escapes (`unsafe-inline`/`unsafe-eval` fora):
+ * é assim que ela mede o que falta para virar ENFORCE. Cada violação que aparece
+ * no console é uma resposta concreta a uma das perguntas abertas:
+ *  - `script-src 'self'`: quanto script inline o Next injeta (bootstrap/hidratação)
+ *    e quais hosts externos são chamados — é o que decide se dá para ir a nonce.
+ *  - `style-src 'self'`: quantos `style=` inline o app usa (o editor de fluxo e o
+ *    composer são os suspeitos).
+ *  - `connect-src 'self'`: quais origens o app abre de fato (Supabase REST/Realtime
+ *    por wss, túnel do Sentry) — a lista sai daqui, não de chute.
+ *  - `img-src 'self' data: blob:`: quais hosts de imagem existem além do Storage.
+ *
+ * `frame-ancestors` NÃO entra aqui de propósito: quem manda no enquadramento é o
+ * ENFORCE (abaixo), e o /chat libera origens por conexão na própria rota.
+ *
+ * Hoje as violações só aparecem no console do navegador (não há coletor). O passo
+ * seguinte — endpoint de relatório + `report-to` — está proposto no PR do #5210.
+ */
+const CSP_EM_OBSERVACAO = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+].join("; ");
 
 /** Performance budget (EPIC-12 §S-12.05):
  *  - LCP < 2.5s p75
@@ -70,6 +104,15 @@ const nextConfig: NextConfig = {
       "./node_modules/.pnpm/@napi-rs+canvas-*/node_modules/@napi-rs/*/*.node",
       // pdfjs-dist em si (ver comentário acima).
       "./node_modules/.pnpm/pdfjs-dist@*/node_modules/pdfjs-dist/**",
+      // pdfkit (dependência do @react-pdf/renderer): o build ESM registra as
+      // fontes padrão com `createRequire(import.meta.url)("#standard-fonts/…")`.
+      // O Turbopack (o build padrão daqui) rastreia esses `.cjs`: medido na
+      // imagem oficial 1.109.0, os 14 estão lá e o PDF com Helvetica sai. O
+      // tracer do webpack (`next build --webpack`) segue só o `import`
+      // estático (os `.mjs`), e aí todo PDF com Helvetica/Times/Courier morre
+      // em `MODULE_NOT_FOUND …/pdfkit/js/standard-fonts/Helvetica.cjs`. A
+      // linha deixa os dois builds iguais (192 KB, já presentes no Turbopack).
+      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
     ],
   },
   reactStrictMode: true,
@@ -78,6 +121,10 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   experimental: {
     optimizePackageImports: ["@phosphor-icons/react", "lucide-react", "date-fns"],
+    // O proxy.ts casa /api e o Next só repassa à rota os primeiros N bytes do
+    // corpo; abaixo do teto da rota o upload chega cortado (padrão: 10 MB).
+    // A mesma folga de 1 MiB que o `lerCorpoComTeto` das rotas de mídia.
+    proxyClientMaxBodySize: MAX_MEDIA_BYTES + 1_048_576,
   },
   images: {
     // O app não usa next/image de fato (só <img> raw); desligar o otimizador
@@ -99,16 +146,55 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/(.*)",
+        // Tudo menos `/chat/`: a janela do chat é embutida em site de cliente (iframe), então
+        // não pode levar `X-Frame-Options: DENY` nem `frame-ancestors 'none'`. Ver o bloco abaixo.
+        source: "/((?!chat/).*)",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // O proxy na frente não manda HSTS — o Caddy do kit não manda, e o Traefik
+          // da hospedagem e o Cloudflare só mandam se alguém configurar: quem responde
+          // pelo transporte é a origem. Sem isto, quem já abriu o painel em https e
+          // depois chega por http volta a trafegar em claro.
+          // Sem includeSubDomains: o domínio é do cliente e pode ser o apex; o app
+          // não sabe se os subdomínios dele têm HTTPS.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          // CSP de ENFORCE com só o que não depende de nonce:
+          //  - `frame-ancestors` repete o DENY para navegador que só entende CSP;
+          //  - `object-src 'none'` fecha <object>/<embed> — nenhuma tela do app usa;
+          //  - `base-uri` impede tag injetada de mudar a base dos links relativos;
+          //  - `form-action` impede formulário forjado para fora.
+          // `script-src`/`style-src`/`connect-src`/`img-src` NÃO entram aqui: o Next
+          // injeta bootstrap inline e o app abre WebSocket — sem nonce e sem medição,
+          // política disso quebra a tela. Elas viajam na CSP de observação abaixo.
+          {
+            key: "Content-Security-Policy",
+            value:
+              "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+          },
+          // Report-Only: registra o que a política alvo barraria, sem barrar nada.
+          { key: "Content-Security-Policy-Report-Only", value: CSP_EM_OBSERVACAO },
           // microphone=(self): o gravador de voz do composer (PTT estilo WhatsApp)
           // usa getUserMedia({audio}); microphone=() bloquearia em TODA origem,
           // inclusive a própria — daria "microphone is not allowed in this document".
           // Câmera e geolocalização seguem bloqueadas (não usadas).
           // notifications=(self): bandeja do SO quando a janela está minimizada.
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(self), geolocation=(), notifications=(self)",
+          },
+        ],
+      },
+      {
+        // A janela do chat (`/chat/<chave>`): só o que vale para qualquer resposta. Sem
+        // `X-Frame-Options` e sem CSP de enquadramento: quem decide quem embute é a própria
+        // rota, por conexão (`frame-ancestors` com as origens permitidas).
+        source: "/chat/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(self), geolocation=(), notifications=(self)",

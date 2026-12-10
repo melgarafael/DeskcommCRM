@@ -55,6 +55,12 @@ const PARES: Array<{
     simbolo: "ApiDeConversaoGoogle",
   },
   {
+    tabela: "ad_conversion_dispatches",
+    coluna: "google_api",
+    arquivo: "lib/plataformas-de-anuncio/types.ts",
+    simbolo: "ApiDeConversaoGoogle",
+  },
+  {
     tabela: "extension_operations",
     coluna: "kind",
     // O recibo das extensões (0271). Quatro cópias no TypeScript viraram uma; um kind
@@ -493,6 +499,13 @@ const PARES: Array<{
     coluna: "estado",
     arquivo: "lib/cobranca/vocabulario.ts",
     simbolo: "ESTADOS_DA_ASSINATURA",
+  },
+  {
+    // Migration 9312 (#3509): o estado do recebimento do cliente final.
+    tabela: "pagamento_recebimentos",
+    coluna: "status",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "SITUACOES_DO_RECEBIMENTO",
   },
   {
     tabela: "cobranca_assinaturas",

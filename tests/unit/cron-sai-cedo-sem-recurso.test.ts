@@ -30,12 +30,14 @@ const estado = vi.hoisted(() => ({
   rodada: 0,
 }));
 
-function cadeia(tabela: string): Record<string, unknown> {
+function cadeia(tabela: string, dados: unknown[] = []): Record<string, unknown> {
   estado.consultas[tabela] = (estado.consultas[tabela] ?? 0) + 1;
-  const resposta = { data: [], error: null };
+  const resposta = { data: dados, error: null };
   const passo: Record<string, unknown> = {};
   for (const verbo of ["select", "eq", "neq", "in", "is", "lt", "lte", "gt", "gte", "order", "limit", "update", "delete"]) {
-    passo[verbo] = () => cadeia(tabela);
+    // A cadeia carrega o DADO consigo: o `.in("chave", …)` do `platform_config`
+    // precisa ver a linha que o `from()` entregou, senão o módulo leria vazio.
+    passo[verbo] = () => cadeia(tabela, dados);
   }
   passo.maybeSingle = async () => ({ data: null, error: null });
   passo.single = async () => ({ data: null, error: null });
@@ -47,7 +49,14 @@ function cadeia(tabela: string): Record<string, unknown> {
 }
 
 const clienteFalso = {
-  from: (tabela: string) => cadeia(tabela),
+  from: (tabela: string) =>
+    // #4871: a batida da `proposta-travada` pergunta o módulo `propostas` antes de
+    // varrer. Este arquivo mede o PISO ocioso, não o módulo: a instalação aqui está
+    // com o módulo LIGADO, senão a rodada sairia antes da varredura e o caso
+    // "ligado: varre as propostas" mediria a saída do módulo, não a do portão.
+    tabela === "platform_config"
+      ? cadeia(tabela, [{ chave: "MODULO_PROPOSTAS", valor: "ligado" }])
+      : cadeia(tabela),
   rpc: (fn: string) => {
     estado.rpcs.push(fn);
     return Promise.resolve({ data: 0, error: null });
@@ -145,10 +154,17 @@ describe("followup-flow-worker", () => {
       recursos: { followup: false, followup_silencio: false, fila_followup: false },
     });
     expect(estado.rodada).toBe(0);
-    // A varredura de confirmação de presença continua rodando: é mutação de
-    // agenda e ficou DE FORA do gate de propósito (ver o comentário da rota).
+    // Há compromisso elegível mesmo com as três filas de follow-up paradas.
     expect(estado.consultas).toEqual({});
     expect(estado.rpcs).toEqual(["fn_appointment_confirmation_sweep"]);
+  });
+
+  it("agenda vazia evita a RPC de confirmação sem interromper o follow-up", async () => {
+    retrato({ confirmacao_de_presenca: false, followup_silencio: false, fila_followup: false });
+    const dados = await dadosDe(await chamar(followupFlowWorker, "followup-flow-worker"));
+    expect(estado.rpcs).not.toContain("fn_appointment_confirmation_sweep");
+    expect(estado.rodada).toBe(1);
+    expect(dados).toMatchObject({ confirmation_sweep: { ok: true, avisos: 0 }, recursos: { confirmacao_de_presenca: false } });
   });
 
   it("só o follow-up ligado: o tick roda e o silêncio/dreno não", async () => {

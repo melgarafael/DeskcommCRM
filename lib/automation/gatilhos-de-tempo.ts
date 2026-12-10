@@ -33,7 +33,18 @@
  * Este módulo é PURO de propósito — não importa cliente de banco, env nem fuso.
  * O schema da API, o editor de regras (que roda no NAVEGADOR) e a varredura
  * leem a mesma configuração daqui.
+ *
+ * ═══ E QUANDO? (#4595, saída 2) ═══
+ *
+ * A espera diz HÁ QUANTO TEMPO; ela não diz em que dia da semana nem a que hora
+ * o aviso pode sair — até aqui a primeira rodada da varredura depois do prazo
+ * disparava, fosse 3h de domingo ou meio-dia de terça. `agenda` (opcional) é a
+ * janela de relógio da regra, no fuso da organização: "só na sexta às 18h". A
+ * leitura mora em `lib/automation/gatilho-de-agenda.ts` (puro, o mesmo do
+ * editor) e a decisão "é hora agora?" em `eHoraDoDisparoDaAgenda`
+ * (`lib/automation/cron-de-data.ts`). Ausente é o comportamento de sempre.
  */
+import { lerAgendaDoGatilho, type AgendaDoGatilho } from "./gatilho-de-agenda";
 
 /** O nome do gatilho de silêncio no `event_log`, na regra e no rótulo da tela. */
 export const GATILHO_SILENCIO = "lead.silent_for";
@@ -52,14 +63,57 @@ export const GATILHO_ETAPA_PARADA = "lead.stage_stale";
 export const DIRECOES_DO_SILENCIO = ["da_equipe", "do_cliente", "qualquer"] as const;
 export type DirecaoDoSilencio = (typeof DIRECOES_DO_SILENCIO)[number];
 
-/** Dez anos de silêncio é dedo no teclado, não regra. Abaixo de 1 dia é flood. */
+/**
+ * Dez anos de silêncio é dedo no teclado, não regra. Abaixo de 1 dia é flood.
+ *
+ * Este piso continua sendo o piso de `dias` — a janela em HORAS (#5356) não o
+ * afrouxa: ela é outra unidade, com piso próprio, e quem está em `dias` segue
+ * esperando pelo menos 1 dia.
+ */
 export const DIAS_MIN = 1;
 export const DIAS_MAX = 3650;
 
-/** O que a regra guarda em `automation_rules.trigger_config` — silêncio. */
+/**
+ * A faixa da janela em HORAS (#5356, parte 2): de 12 a 72.
+ *
+ * Por que existe: lead novo que chega ao topo da faixa de nota não pode esperar
+ * um dia inteiro para o card andar — 24h já é tarde. `dias` só aceita inteiro e
+ * `DIAS_MIN` é 1, então 12 horas não eram representáveis.
+ *
+ * Por que 12 é o piso: abaixo disso a varredura (de hora em hora) dispararia
+ * para uma espera que ainda nem é espera — é o mesmo anti-flood de `DIAS_MIN`,
+ * na escala da hora. Por que 72 é o teto: três dias em horas já são dias; acima
+ * disso a regra em dias diz a mesma coisa sem ambiguidade.
+ */
+export const HORAS_MIN = 12;
+export const HORAS_MAX = 72;
+
+/**
+ * As direções que aceitam a janela em HORAS — as que medem a espera do CLIENTE.
+ *
+ * `da_equipe` (a equipe não falou) é cobrança interna e segue em dias: um
+ * lembrete de 12h para a equipe é ruído, não urgência de cliente. `qualquer`
+ * também segue em dias: ela mede `last_message_at`, que o PRÓPRIO envio da
+ * automação reabre — em horas, uma regra que manda mensagem voltaria a disparar
+ * a cada 12h no mesmo contato, inclusive em quem nunca respondeu, e o piso
+ * anti-flood de 1 dia cairia pela metade (doc 439, opção A). A direção
+ * `nunca_respondeu` entra aqui quando ela existir (parte 1 desta família): ela
+ * também olha a entrada.
+ */
+export const DIRECOES_COM_HORAS = ["do_cliente"] as const;
+
+/**
+ * A janela do silêncio: dias OU horas, nunca os dois.
+ *
+ * `dias: null` só acontece com `horas` preenchido — é o que permite a mesma
+ * regra, a mesma varredura e a mesma trava de episódio servirem às duas
+ * unidades sem inventar um segundo gatilho.
+ */
 export interface ConfigDoSilencio {
-  /** Dias sem mensagem na direção escolhida. */
-  dias: number;
+  /** Dias sem mensagem na direção escolhida; `null` quando a janela é em horas. */
+  dias: number | null;
+  /** Horas sem mensagem (12..72, só nas `DIRECOES_COM_HORAS`); `null` em dias. */
+  horas: number | null;
   direcao: DirecaoDoSilencio;
   /** Recorte de funil. `null` = todos os funis da organização. */
   pipeline_id: string | null;
@@ -68,6 +122,16 @@ export interface ConfigDoSilencio {
    * de mensagem já aplicam — `lib/agenda/protecao-followup.ts`).
    */
   proteger_pela_agenda: boolean;
+  /**
+   * QUANDO a varredura pode disparar (#4595, saída 2): dia da semana + hora no
+   * fuso da organização.
+   *
+   * AUSENTE é o modo de sempre — a primeira rodada depois de cumprido o prazo
+   * dispara, em qualquer dia e hora. A chave só aparece quando a regra escolhe
+   * um relógio, e é por isso que ela é opcional: regra gravada antes desta
+   * feature não ganha um campo novo, e o comportamento dela não muda.
+   */
+  agenda?: AgendaDoGatilho;
 }
 
 /** O que a regra guarda em `automation_rules.trigger_config` — etapa parada. */
@@ -78,6 +142,8 @@ export interface ConfigDaEtapaParada {
   /** Recorte de etapa. `null` = qualquer etapa. */
   stage_id: string | null;
   proteger_pela_agenda: boolean;
+  /** Mesma janela de relógio do silêncio (#4595) — ver `ConfigDoSilencio.agenda`. */
+  agenda?: AgendaDoGatilho;
 }
 
 function textoOuNulo(v: unknown): string | null {
@@ -98,34 +164,73 @@ function booleano(v: unknown, padrao = false): boolean {
  */
 export function configDoSilencio(bruto: unknown): ConfigDoSilencio | null {
   if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
-  const { dias, direcao, pipeline_id: pipelineId, proteger_pela_agenda: proteger } =
-    bruto as Record<string, unknown>;
-  if (!Number.isInteger(dias)) return null;
-  const n = dias as number;
-  if (n < DIAS_MIN || n > DIAS_MAX) return null;
+  const {
+    dias,
+    horas,
+    direcao,
+    pipeline_id: pipelineId,
+    proteger_pela_agenda: proteger,
+    agenda: agendaBruta,
+  } = bruto as Record<string, unknown>;
   if (typeof direcao !== "string" || !(DIRECOES_DO_SILENCIO as readonly string[]).includes(direcao)) {
     return null;
   }
+  // Agenda torta derruba SÓ esta regra (a varredura roda para todas as
+  // organizações): `null` aqui é a mesma resposta de qualquer outra linha torta.
+  const leituraDaAgenda = lerAgendaDoGatilho(agendaBruta);
+  if (leituraDaAgenda.estado === "invalida") return null;
+  const agenda = leituraDaAgenda.estado === "ok" ? leituraDaAgenda.agenda : null;
+  // Dias e horas juntos seriam duas janelas para o mesmo disparo e não há como
+  // dizer qual vale; nenhum dos dois é regra sem janela. Os dois casos recusam.
+  const temDias = dias !== undefined && dias !== null;
+  const temHoras = horas !== undefined && horas !== null;
+  if (temDias === temHoras) return null;
+
+  let janelaEmDias: number | null = null;
+  let janelaEmHoras: number | null = null;
+  if (temDias) {
+    if (!Number.isInteger(dias)) return null;
+    const n = dias as number;
+    if (n < DIAS_MIN || n > DIAS_MAX) return null;
+    janelaEmDias = n;
+  } else {
+    if (!Number.isInteger(horas)) return null;
+    const n = horas as number;
+    if (n < HORAS_MIN || n > HORAS_MAX) return null;
+    if (!(DIRECOES_COM_HORAS as readonly string[]).includes(direcao)) return null;
+    janelaEmHoras = n;
+  }
+
   return {
-    dias: n,
+    dias: janelaEmDias,
+    horas: janelaEmHoras,
     direcao: direcao as DirecaoDoSilencio,
     pipeline_id: textoOuNulo(pipelineId),
     proteger_pela_agenda: booleano(proteger),
+    ...(agenda ? { agenda } : {}),
   };
 }
 
 export function configDaEtapaParada(bruto: unknown): ConfigDaEtapaParada | null {
   if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
-  const { dias, pipeline_id: pipelineId, stage_id: stageId, proteger_pela_agenda: proteger } =
-    bruto as Record<string, unknown>;
+  const {
+    dias,
+    pipeline_id: pipelineId,
+    stage_id: stageId,
+    proteger_pela_agenda: proteger,
+    agenda: agendaBruta,
+  } = bruto as Record<string, unknown>;
   if (!Number.isInteger(dias)) return null;
   const n = dias as number;
   if (n < DIAS_MIN || n > DIAS_MAX) return null;
+  const leituraDaAgenda = lerAgendaDoGatilho(agendaBruta);
+  if (leituraDaAgenda.estado === "invalida") return null;
   return {
     dias: n,
     pipeline_id: textoOuNulo(pipelineId),
     stage_id: textoOuNulo(stageId),
     proteger_pela_agenda: booleano(proteger),
+    ...(leituraDaAgenda.estado === "ok" ? { agenda: leituraDaAgenda.agenda } : {}),
   };
 }
 
@@ -141,6 +246,47 @@ export function colunaDaDirecao(direcao: DirecaoDoSilencio): string {
     : direcao === "do_cliente"
       ? "last_inbound_at"
       : "last_message_at";
+}
+
+/** A janela em uma unidade só — o que a varredura precisa para medir a espera. */
+export type JanelaDoSilencio = { unidade: "dias" | "horas"; valor: number };
+
+/**
+ * A janela da regra, já na unidade dela.
+ *
+ * `configDoSilencio` garante exatamente uma das duas preenchida, então o
+ * `as number` abaixo não esconde linha torta: ela nem chega aqui.
+ */
+export function janelaDoSilencio(config: ConfigDoSilencio): JanelaDoSilencio {
+  return config.horas !== null
+    ? { unidade: "horas", valor: config.horas }
+    : { unidade: "dias", valor: config.dias as number };
+}
+
+/**
+ * A âncora da ESPERA DO CLIENTE em horas (#5356, parte 2), ou `null` quando a
+ * espera ainda não chegou ao teto da janela.
+ *
+ * A referência é SÓ a última mensagem de ENTRADA: horas é a unidade de quem já
+ * falou e está esperando resposta. Sem entrada nenhuma não existe espera de
+ * cliente para medir — esse é o caso "nunca respondeu", que é outro episódio e
+ * tem âncora própria (a primeira saída), e por isso aqui NÃO se cai no
+ * nascimento do negócio como em `ancoraDoSilencio`. Cair nele trataria contato
+ * nunca abordado como cliente esperando, que é exatamente o defeito da #5347.
+ *
+ * Devolve o ISO da referência — a âncora da trava: mensagem nova do cliente
+ * muda a âncora, e a regra volta a valer para o episódio seguinte.
+ */
+export function ancoraDaEsperaDoCliente(
+  ultimaMensagemDoCliente: string | null,
+  agora: Date,
+  horas: number,
+): string | null {
+  if (!ultimaMensagemDoCliente) return null;
+  const referencia = Date.parse(ultimaMensagemDoCliente);
+  if (Number.isNaN(referencia)) return null;
+  if (agora.getTime() - referencia < horas * 3_600_000) return null;
+  return new Date(referencia).toISOString();
 }
 
 /**

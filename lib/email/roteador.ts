@@ -54,6 +54,7 @@ export type EmailDeliveryError =
   | "send_failed"
   | "rate_limited"
   | "sender_rejected"
+  | "recipient_rejected"
   | "dominio_nao_verificado";
 
 export interface EmailSendResult {
@@ -73,6 +74,7 @@ interface SendArgs {
   replyTo?: string;
   fromName?: string;
   tags?: { name: string; value: string }[];
+  headers?: Record<string, string>;
 }
 
 /**

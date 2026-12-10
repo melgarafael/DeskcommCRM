@@ -14,15 +14,21 @@ describe("fotos do catálogo", () => {
     // acima do teto de legenda, sai à parte e também gasta o teto. O
     // comportamento é provado em lib/agent-engine/agent/fotos-do-produto.test.ts.
     const envio = turno.slice(turno.indexOf("return enviarComFotos("));
-    expect(envio.slice(0, envio.indexOf("});"))).toMatch(/restantes:\s*\(\)\s*=>\s*maxSendsPerTurn\s*-\s*seq/);
+    // #5924: o teto do turno continua medido antes de cada foto, e o saldo do teto
+    // da conversa (lido sob o lock) também; vale o menor dos dois.
+    expect(envio.slice(0, envio.indexOf("});"))).toMatch(/restantes:\s*restantesNoEnvio,/);
+    expect(recorte).toMatch(
+      /const restantesNoEnvio = \(\) => Math\.min\(maxSendsPerTurn - seq, ultimaSeqNoTeto - seq\)/,
+    );
     expect(recorte).not.toMatch(/fotosDoProduto\.slice\(0,/);
   });
 
-  it("a rota de upload recusa pelo Content-Length antes de ler o corpo", () => {
+  it("a rota de upload só lê o corpo pelo teto (tests/unit/uploads-passam-pelo-teto)", () => {
     const rota = ler("app/api/v1/products/[id]/fotos/route.ts");
-    const precheck = rota.indexOf('req.headers.get("content-length")');
-    const leitura = rota.indexOf("req.formData()");
-    expect(precheck).toBeGreaterThan(-1);
-    expect(precheck).toBeLessThan(leitura);
+    const teto = rota.indexOf("lerCorpoComTeto(req");
+    const leitura = rota.indexOf(".formData()");
+    expect(teto).toBeGreaterThan(-1);
+    expect(teto).toBeLessThan(leitura);
+    expect(rota).not.toContain("req.formData()");
   });
 });

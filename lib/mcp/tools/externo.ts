@@ -43,12 +43,14 @@ import {
   type OpcoesDeChamada,
 } from "@/lib/mcp/servidor-externo/chamada";
 import type { EscolhaRemota } from "@/lib/mcp/servidor-externo/ids";
+import { CONEXAO_COMPARTILHADA, escritaLiberada } from "@/lib/mcp/servidor-externo/escrita-liberada";
 import { hostDoEndpoint, type ServidorMcpExterno } from "@/lib/mcp/servidor-externo/registro";
 import type {
   ServidorDoAgenteNoTurno,
   ServidorDoAgenteProntoNoTurno,
 } from "@/lib/mcp/servidor-externo/do-agente/carregar";
 import { parametroDoDesafio } from "@/lib/mcp/servidor-externo/do-agente/oauth";
+import { prazoDoLinkEmMinutos } from "@/lib/mcp/servidor-externo/do-agente/prazo-do-link";
 import { TIMEOUT_DA_CHAMADA_NO_TURNO_MS } from "@/lib/mcp/servidor-externo/tempos-do-turno";
 import {
   nomeDaFerramentaDeAcesso,
@@ -104,6 +106,19 @@ function shapeDaFerramenta(ferramenta: FerramentaRemota): Record<string, z.ZodTy
 }
 
 /**
+ * LEITURA só com as duas metades do item 8 — ver o cabeçalho deste arquivo.
+ * Uma regra só para o servidor da instalação e para os servidores do agente:
+ * quem precisa saber se uma remota é leitura lê a `category` da definição que
+ * sai daqui, nunca recalcula.
+ */
+function remotaMontaComoLeitura(
+  escolha: EscolhaRemota,
+  ferramenta: Pick<FerramentaRemota, "somenteLeitura">,
+): boolean {
+  return escolha.leitura && ferramenta.somenteLeitura === true;
+}
+
+/**
  * As ferramentas remotas ESCOLHIDAS pelo agente, já convertidas.
  *
  * `nomesOcupados` é o catálogo COMPILADO inteiro (`allTools`), não só o que
@@ -124,6 +139,13 @@ export function definirFerramentasRemotas(
   // do ERP mora em `127.0.0.1`, faixa que o guard anti-SSRF recusa. Quem chama
   // em produção NÃO passa isto, e a saída é `fetchDeSaida` (item 4).
   opcoes?: OpcoesDeChamada,
+  /**
+   * Os nomes liberados para ESCRITA nesta conexão (#4445), já resolvidos pela
+   * carga (`escritasLiberadas`) — a definição só carrega o veredito. Sem a
+   * lista, toda escrita remota sai `escritaLiberada: false` e a ponte a recusa
+   * com `escrita_nao_liberada`.
+   */
+  escritasLiberadas: readonly string[] = [],
 ): McpToolDefinition[] {
   const definicoes: McpToolDefinition[] = [];
   const anunciadas = new Map(ferramentas.map((f) => [f.name, f]));
@@ -145,8 +167,7 @@ export function definirFerramentasRemotas(
       continue;
     }
 
-    // LEITURA só com as duas metades do item 8 — ver o cabeçalho deste arquivo.
-    const ehLeitura = escolha.leitura && ferramenta.somenteLeitura === true;
+    const ehLeitura = remotaMontaComoLeitura(escolha, ferramenta);
 
     definicoes.push({
       name: ferramenta.name,
@@ -158,6 +179,14 @@ export function definirFerramentasRemotas(
       category: ehLeitura ? "read" : "write",
       requiresRole: "agent",
       requiresScope: ehLeitura ? "mcp:read" : "mcp:write",
+      // #4445: a escrita desta conexão só roda no atendimento se a organização
+      // liberou ESTE nome (`escrita-liberada.ts`). A marca vai na definição
+      // porque é a ponte que decide — e ela precisa do nome da conexão para a
+      // recusa nomeada e para `metadata.conexao` na auditoria.
+      remotoExterno: {
+        conexao: CONEXAO_COMPARTILHADA,
+        escritaLiberada: !ehLeitura && escritaLiberada(escritasLiberadas, ferramenta.name),
+      },
       handler: async (input) => {
         // O ORÇAMENTO DO TURNO, aqui e não no cliente: a mesma chamada feita
         // pelo cadastro ("Testar conexão") pode esperar 15 s, quem está na
@@ -226,7 +255,7 @@ export function definirFerramentasDoServidorDoAgente(
     }
     if (nomesOcupados.has(nome)) continue;
 
-    const ehLeitura = escolha.leitura && ferramenta.somenteLeitura === true;
+    const ehLeitura = remotaMontaComoLeitura(escolha, ferramenta);
     const delegada = !ehLeitura && !escolha.leitura && servidor.escritaDelegada && credencialDoContato;
 
     definicoes.push({
@@ -237,6 +266,13 @@ export function definirFerramentasDoServidorDoAgente(
       requiresRole: "agent",
       requiresScope: ehLeitura ? "mcp:read" : "mcp:write",
       ...(delegada ? { escritaDelegadaAoContato: true as const } : {}),
+      // #4445 — a mesma marca do servidor compartilhado, com o id DESTE
+      // servidor como conexão: nome igual em dois servidores do agente é
+      // liberação diferente (a régua de `ids.ts`).
+      remotoExterno: {
+        conexao: servidor.id,
+        escritaLiberada: !ehLeitura && escritaLiberada(montado.escritasLiberadas ?? [], escolha.nome),
+      },
       handler: async (input) => {
         const argumentos = (input ?? {}) as Record<string, unknown>;
         let desafio: { status: number; texto: string | null } | null = null;
@@ -306,11 +342,14 @@ export function ferramentaDeSolicitarAcesso(
   if (!pedirAcesso) return null;
   const { servidor } = montado;
   const jaAutorizado = montado.estado === "pronto";
+  // #5126: o prazo do link é do SERVIDOR — o texto que o modelo repassa ao
+  // cliente não pode dizer "10 minutos" quando o cadastro permite 24 horas.
+  const prazoDoLink = prazoDoLinkEmMinutos(servidor.oauth?.prazo_do_link_minutos);
   return {
     name: nomeDaFerramentaDeAcesso(servidor.slug),
     description: jaAutorizado
       ? `Gera um link para o cliente AMPLIAR o acesso que deu a "${servidor.nome}" (use só quando uma ferramenta desse servidor disser que o acesso não cobre a ação). Envie o link ao cliente e explique que ele vai entrar na conta dele em "${servidor.nome}".`
-      : `O cliente ainda não autorizou o acesso à conta dele em "${servidor.nome}", e por isso as ferramentas desse servidor não estão disponíveis. Esta ferramenta gera um link de autorização (vale 10 minutos, uso único). Envie o link ao cliente, explique que ele vai entrar na conta dele em "${servidor.nome}" para autorizar, e que depois ele pode voltar a esta conversa.`,
+      : `O cliente ainda não autorizou o acesso à conta dele em "${servidor.nome}", e por isso as ferramentas desse servidor não estão disponíveis. Esta ferramenta gera um link de autorização (vale ${prazoDoLink} minutos, uso único). Envie o link ao cliente, explique que ele vai entrar na conta dele em "${servidor.nome}" para autorizar, e que depois ele pode voltar a esta conversa.`,
     inputSchema: {
       escopos: z.array(z.string().max(128)).max(20).optional(),
     },
@@ -324,7 +363,7 @@ export function ferramentaDeSolicitarAcesso(
         return { texto: `Não foi possível gerar o link de autorização de "${servidor.nome}" agora. Siga a conversa sem esse acesso.` };
       }
       return {
-        texto: `Link de autorização (vale 10 minutos, uso único): ${pedido.link}`,
+        texto: `Link de autorização (vale ${Math.max(1, Math.round((pedido.expiraEm.getTime() - Date.now()) / 60_000))} minutos, uso único): ${pedido.link}`,
         dados: { link: pedido.link, expira_em: pedido.expiraEm.toISOString() },
       };
     },

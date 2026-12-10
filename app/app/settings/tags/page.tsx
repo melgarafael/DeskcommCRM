@@ -26,6 +26,7 @@
  * atendimento.
  */
 import Link from "next/link";
+import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { tagsPageQuerySchema, tagsPageResultSchema } from "@/lib/schemas/tags";
@@ -34,11 +35,12 @@ import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
+import { tagDeContatoNovoDaOrg, tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
 import type { LinhaDeVocabulario } from "@/lib/schemas/tags";
 import { createClient } from "@/lib/supabase/server";
 
 import { PainelDeTags } from "./_painel";
+import { TagDeContatoNovoForm } from "./_tag-de-contato-novo-form";
 import { TagsInternasForm } from "./_tags-internas-form";
 
 export const metadata = { title: "Tags" };
@@ -95,20 +97,23 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
   const tagsDaEquipe = tagsDaEquipeDaOrg(
     (linhaDaOrganizacao as { settings?: unknown } | null)?.settings,
   );
+  // Doc 436: a tag da ficha nova sai da MESMA leitura de `settings`.
+  const tagDeContatoNovo = tagDeContatoNovoDaOrg(
+    (linhaDaOrganizacao as { settings?: unknown } | null)?.settings,
+  );
 
   const idioma = user.idioma;
   const t = (texto: string) => traduzir(texto, idioma);
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto md:p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Tags")}</h1>
+      <CabecalhoDaSubTela titulo={t("Tags")} idioma={idioma}>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t(
             "As etiquetas que os agentes, o Inbox e o funil usam nesta organização. Renomear ou juntar corrige também as regras de agente que escrevem a etiqueta, na mesma operação.",
           )}
         </p>
-      </header>
+      </CabecalhoDaSubTela>
 
       <form method="get" className="flex max-w-xl items-center gap-2">
         <Input name="busca" aria-label={t("Buscar etiquetas")} placeholder={t("Buscar etiquetas")}
@@ -139,6 +144,8 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
       {/* #3534: a lista da EQUIPE, ao lado e não no lugar da interna. Contato
           aqui continua sendo atendido; o que ele não tem é repasse por clima. */}
       <TagsInternasForm tags={tagsDaEquipe} idioma={idioma} variante="equipe" />
+      {/* Doc 436: a tag que a ficha NOVA recebe ao nascer. Desligada de fábrica. */}
+      <TagDeContatoNovoForm tag={tagDeContatoNovo} idioma={idioma} />
     </div>
   );
 }

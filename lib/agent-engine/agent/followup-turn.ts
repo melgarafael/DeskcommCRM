@@ -2,6 +2,7 @@ import {claimOfJob,type JobClaim} from "../queue/claim";
 import {resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
+import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 /**
  * Handler do job `followup_turn` (F3-03; blueprint 1.3) — a peça BUILD da
@@ -31,7 +32,9 @@ import type pg from 'pg';
 
 import { withFields } from '../obs/logger';
 import type { JobRow } from '../queue/queue';
+import { rescheduleJob } from '../queue/queue';
 import {
+  corpoDaMensagem,
   getLeadContext,
   textoDoClienteNaUltimaMensagem,
   type LeadContext,
@@ -41,10 +44,18 @@ import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
 import { applySendOutcome } from '../edge/crm/send-message';
 import { runBeforeSend } from '../guardrails/before-send';
 import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
-import { estadoDaJanela } from '@/lib/channels/janela';
+import { aJanelaRegulatoriaSeAplica, estadoDaJanela } from '@/lib/channels/janela';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
-import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
+import {
+  assinadorDoStorage,
+  bolhasDoPasso,
+  midiasDaRespostaRapida,
+  prepararMidiasDaRespostaRapida,
+  type AssinadorDeMidiaDaResposta,
+} from '@/lib/followup/midia-da-resposta-rapida';
+import { resolverMidiaDoPasso } from '@/lib/followup/midia-do-passo';
 import { isStatusSendable } from '@/lib/channels/meta/template-binding';
 import { deriveTemplateContract } from '@/lib/channels/meta/template-contract';
 import {
@@ -73,6 +84,14 @@ import { aplicarPessoaNoComandoAoTurno } from '@/lib/followup/pessoa-no-comando-
 import { liberaEnvioComODono } from '@/lib/followup/envio-com-o-dono';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import {
+  MOTIVO_DO_MODELO_DISPENSADO,
+  carenciaDoAmbiente,
+  decidirAntesDoModeloPago,
+  jaEsperouPelaCarencia,
+  lerJanelaDaConversa,
+  rastroDaCarencia,
+} from './carencia-antes-do-modelo';
+import {
   followupPublicadoDoEnrollment,
   proximaAberturaDoFollowup,
 } from './janela-de-followup';
@@ -86,10 +105,32 @@ import {
 } from './followup-flow-classify';
 import { consultarJevNoFollowup } from '@/lib/ai/decisao/followup';
 import { enviarComSaidaConfiguravel } from "@/lib/prospecting/saida-configuravel";
+import { redacaoQuePassaNaJanela } from "@/lib/followup/variacoes-do-passo";
+import { loadRecentCopies, loadSpinningKnobs } from "../spinning/store";
+import { chaveDaCopia } from "../spinning/chave-da-copia";
+import { carregarBlocoDoNegocio } from './negocio-do-followup';
+import { semACitacao } from './citacao-da-bolha';
 
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+
+/**
+ * #4429 — QUANTO ESPERAR quando a janela de repetição recusa todas as redações
+ * do passo, e QUANTAS VEZES insistir.
+ *
+ * Uma hora porque a janela é das últimas cópias do NÚMERO e só anda com envios:
+ * em uma hora o número já mandou outras mensagens (outra inscrição, outro passo)
+ * e a candidata que colidia pode passar. Não é o relógio que resolve — é o
+ * tráfego do número. O passo continua DEVENDO o envio nesse meio-tempo.
+ *
+ * O TETO existe para não trocar um defeito por outro: sem ele, um passo de texto
+ * único repetido para sempre ficaria re-agendando de hora em hora e a inscrição
+ * nunca fecharia. Depois de três tentativas o passo encerra com o motivo — o
+ * comportamento de antes, agora só depois de a janela ter tido chance de andar.
+ */
+const ESPERA_POR_REPETICAO_MS = HOUR_MS;
+const MAX_ADIAMENTOS_POR_REPETICAO = 3;
 
 /**
  * Payload que o cron enfileira no disparo (F3-02 grava reason/promise/promised_at/
@@ -106,7 +147,10 @@ export const followupTurnPayloadSchema = z
     // F3-04: 'template' = re-entrada DETERMINÍSTICA — envia a variante versionada
     // direto pela cadeia de guardrails, sem LLM (custo $0, blueprint). Ausente/'agent'
     // = run normal do agente (comportamento F3-03 intocado).
-    mode: z.enum(['agent', 'template']).optional(),
+    // 'retomada' = a equipe devolveu o atendimento ao agente e a última fala é
+    // dela (lib/escalacao/retomada-ao-devolver.ts enfileira). O agente continua
+    // de onde a pessoa parou — ver `runRetomadaAoDevolver`.
+    mode: z.enum(['agent', 'template', 'retomada']).optional(),
     // Onda 5 (Task 5.1): turno DIRIGIDO POR FLUXO (lib/followup/engine.ts enfileira
     // este payload, campo a campo IDÊNTICO ao FollowupJobRequest.payload de lá).
     // Presente ⇒ ramo guardado em runFlowDrivenTurn; ausente ⇒ comportamento LEGADO
@@ -118,11 +162,25 @@ export const followupTurnPayloadSchema = z
     /** action mode `text` — enviado pela cadeia de guardrails, sem LLM. */
     fixed_body: z.string().min(1).max(4000).optional(),
     /**
+     * #4429 — AS OUTRAS REDAÇÕES DO MESMO PASSO, na ORDEM DA VEZ (a preferida
+     * primeiro, que é o `fixed_body`). O turno escolhe entre elas com a janela de
+     * repetição na mão, na hora do envio. Ausente = uma redação só: o job antigo,
+     * já enfileirado, e o passo sem variação seguem byte a byte como antes.
+     */
+    fixed_variacoes: z.array(z.string().min(1).max(4000)).max(10).optional(),
+    /**
      * #2734 — mídia OPCIONAL (imagem, vídeo, áudio ou documento, #2972) por URL
      * do passo `action`/`text`; o `fixed_body` vira a LEGENDA. Opcional: payloads
      * antigos seguem válidos.
      */
     fixed_media_url: z.string().url().max(2000).optional(),
+    /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado. Assinado no ENVIO (`resolverMidiaDoPasso`), nunca no
+     * enfileiramento: a espera de um follow-up é de dias e a URL morreria antes.
+     * Ausente nos jobs já enfileirados — eles seguem byte a byte como antes.
+     */
+    fixed_media_storage_path: z.string().min(1).max(500).optional(),
     /** action mode `template` — `message_templates` (texto) ou `meta_templates` (modelo aprovado do canal). */
     template_id: z.string().uuid().optional(),
     /** action mode `template` — de onde sai cada variável do modelo aprovado (nome do contato, campo do negócio). */
@@ -156,8 +214,12 @@ export type FollowupFlowTurnResult =
   | { kind: 'classified'; class: string }
   /** Classificar sem resposta ao envio do fluxo: nada a concluir, só o rastro da espera. */
   | { kind: 'awaiting_reply' }
-  /** O envio ficou estacionado até `until` (janela fechada) — nem saiu, nem foi recusado. */
-  | { kind: 'deferred'; until: Date; reason: string }
+  /**
+   * O envio ficou estacionado até `until` (janela fechada) — nem saiu, nem foi
+   * recusado. `janelaRegulatoria` é o ESCOPO do canal deste turno: só ele
+   * autoriza o dossiê a falar em janela de 24 h (ver `aJanelaRegulatoriaSeAplica`).
+   */
+  | { kind: 'deferred'; until: Date; reason: string; janelaRegulatoria?: boolean }
   | { kind: 'planned'; propostas: PropostaDeEsperaBruta[]; modelo: string };
 
 /**
@@ -253,6 +315,46 @@ function buildFollowupOpeningMessage(
     'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
     'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
   ].join('\n');
+}
+
+/**
+ * Abertura do passo de IA de um FLUXO de follow-up. PURA, exportada para teste.
+ *
+ * Não reusa o cabeçalho de `buildFollowupOpeningMessage` ("você havia combinado
+ * retornar a este lead") porque, num fluxo, ele é FALSO na maioria dos casos: o
+ * passo sai porque a EQUIPE armou o fluxo (card entrou numa etapa, silêncio,
+ * acionamento manual), não por uma promessa do agente. Medido: num fluxo de
+ * boas-vindas por etapa, com o contato sem conversa nenhuma, o modelo leu a
+ * promessa inventada e escreveu "aquela obra que conversamos".
+ *
+ * A ordem: o ritual (histórico, estado), o NEGÓCIO e só então a orientação do
+ * passo — a instrução do dono do fluxo é a última palavra.
+ */
+export function buildFlowStepOpeningMessage(
+  temporalBlock: string,
+  ritual: string[],
+  negocioBlock: string,
+  promptHint: string | undefined,
+): string {
+  const partes = [
+    'Passo de um fluxo de follow-up: a equipe configurou esta mensagem para sair agora. Não presuma',
+    'conversa nem combinado que não estejam no histórico abaixo — se o histórico está vazio, este é o primeiro contato.',
+    '',
+    '## Contexto temporal do follow-up',
+    temporalBlock,
+    '',
+    ...ritual,
+    '',
+  ];
+  if (negocioBlock !== '') partes.push(negocioBlock, '');
+  partes.push(
+    'Escreva a mensagem usando a tool send_message — NUNCA escreva a resposta como texto direto',
+    '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
+    'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
+    'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
+  );
+  if (promptHint) partes.push('', '## Orientação do passo do fluxo', promptHint);
+  return partes.join('\n');
 }
 
 /** Última mensagem inbound do contexto (a "última coisa que o lead disse" — Z). */
@@ -353,7 +455,7 @@ async function idDaResposta(
         and sent_at >= $4::timestamptz and sent_at < $4::timestamptz + interval '1 second'
       order by sent_at desc, id desc
       limit 1`,
-    [orgId, conversationId, resposta.body, resposta.sent_at],
+    [orgId, conversationId, semACitacao(resposta.body), resposta.sent_at],
   );
   return rows[0]?.id ?? null;
 }
@@ -462,7 +564,12 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
             organizationId: tenantId,
             enrollmentId: payload.followup_enrollment_id,
             nodeId: payload.node_id,
-            result: { kind: 'deferred', until: pessoa.ate, reason: 'pessoa_no_comando' },
+            result: {
+              kind: 'deferred',
+              until: pessoa.ate,
+              reason: 'pessoa_no_comando',
+              janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, tenantId, target.channelSessionId),
+            },
           });
           return;
         }
@@ -590,7 +697,12 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
             organizationId: tenantId,
             enrollmentId: payload.followup_enrollment_id,
             nodeId: payload.node_id,
-            result: { kind: 'deferred', until: proximaAbertura, reason: 'followup_send_window' },
+            result: {
+              kind: 'deferred',
+              until: proximaAbertura,
+              reason: 'followup_send_window',
+              janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, tenantId, target.channelSessionId),
+            },
           });
           return;
         }
@@ -607,7 +719,9 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
           purpose: payload.purpose,
           promptHint: payload.prompt_hint,
           fixedBody: payload.fixed_body,
+          fixedVariacoes: payload.fixed_variacoes,
           fixedMediaUrl: payload.fixed_media_url,
+          fixedMediaStoragePath: payload.fixed_media_storage_path,
           templateId: payload.template_id,
           templateValues: payload.template_values,
           fallbackTemplateId: payload.fallback_template_id,
@@ -628,6 +742,14 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
         }
         throw err;
       }
+      return;
+    }
+
+    // Retomar ao devolver: continua o que a equipe começou. Caminho próprio
+    // porque a abertura de follow-up ("NÃO houve nova mensagem dele desde
+    // então", o bloco temporal) contaria ao modelo uma história errada.
+    if (payload.mode === 'retomada') {
+      await runRetomadaAoDevolver(deps, job, pool, ctx, target);
       return;
     }
 
@@ -668,8 +790,118 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
  */
 type EnvioFixoDesfecho =
   | { kind: "sent" }
-  | { kind: "deferred"; until: Date; reason: string }
+  | { kind: "deferred"; until: Date; reason: string; janelaRegulatoria: boolean }
   | { kind: "skipped" };
+
+/** Quantas mensagens do fim da conversa o turno de retomada lê para achar as falas da equipe. */
+const FALAS_DA_EQUIPE_LIDAS = 8;
+
+/**
+ * Abertura do turno de RETOMADA (retomar ao devolver): a equipe atendeu, a
+ * última fala é dela, e o atendimento voltou ao agente. As falas vão na
+ * íntegra porque é delas que o agente continua (o orçamento que a pessoa
+ * mandou, a condição que ela ofereceu) — o resumo do checkpoint conta o que foi
+ * decidido, não o que foi dito. Exportada PURA para teste, como as irmãs.
+ */
+export function buildRetomadaOpeningMessage(
+  falasDaEquipe: readonly string[],
+  previous: LeadCheckpointRow | null,
+  leadState: LeadStateRow | null,
+  context: LeadContext,
+  notesIndexBlock: string,
+  projeta = false,
+): string {
+  const falas = falasDaEquipe
+    .map((t) => t.trim())
+    .filter((t) => t !== '')
+    .map((t) => `- "${t}"`);
+  return [
+    'Retomada após atendimento da equipe: uma pessoa da equipe atendeu este cliente e acabou de devolver o atendimento a você.',
+    'A última mensagem da conversa é da equipe — o cliente ainda NÃO respondeu a ela.',
+    '',
+    '## O que a equipe acabou de enviar ao cliente',
+    ...(falas.length > 0 ? falas : ['(a equipe enviou um arquivo ou mídia sem texto — veja no histórico)']),
+    '',
+    ...ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
+    '',
+    'Continue o atendimento a partir do que a equipe enviou, seguindo as suas instruções (por exemplo: confirmar',
+    'se o cliente recebeu e conduzir ao próximo passo). NÃO repita o que a equipe já disse e não se apresente de novo.',
+    'Responda usando a tool send_message — NUNCA escreva a resposta como texto direto',
+    '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
+    'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
+    'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
+  ].join('\n');
+}
+
+/**
+ * Turno de RETOMADA. O consumidor do evento já decidiu enfileirar, mas entre a
+ * decisão e este instante o mundo pode ter andado — e falar por cima seria o
+ * defeito que a opção existe para evitar. Então confere DE NOVO, com a mesma
+ * régua (`lib/escalacao/fala-da-equipe.ts`):
+ *
+ *   - a última fala ainda é da equipe? Se o cliente escreveu, o turno de
+ *     resposta normal responde; se a IA ou um fluxo já falou, não há o que
+ *     retomar. Nos dois casos, no-op sem gastar modelo;
+ *   - nasceu um follow-up vivo para o contato? Uma voz só: ele fala.
+ *
+ * O resto dos portões é do núcleo (`runAgentTurn`) e da cadeia de envio:
+ * passagem para humano/`force_human`, elegibilidade, janela anti-ban e o veto
+ * do before-send (bloqueio, opt-out). A fronteira de atendimento já foi
+ * conferida no topo do handler.
+ */
+async function runRetomadaAoDevolver(
+  deps: FollowupTurnDeps,
+  job: JobRow,
+  pool: pg.Pool,
+  ctx: { workerId: string },
+  target: ReentrySendTarget,
+): Promise<void> {
+  const runLog = withFields(deps.log, { job_id: job.id, tenant_id: target.tenantId, lead_id: target.leadId });
+  const { rows } = await pool.query<{
+    direction: string;
+    sent_via: string | null;
+    type: string;
+    body: string | null;
+    media_url: string | null;
+    media_storage_path: string | null;
+    media_derived_text: string | null;
+  }>(
+    `select direction, sent_via, type, body, media_url, media_storage_path, media_derived_text
+       from messages
+      where organization_id = $1 and conversation_id = $2
+        and coalesce(metadata->>'dispatch_mode', '') <> 'institutional'
+      order by coalesce(sent_at, created_at) desc, created_at desc, id desc
+      limit $3`,
+    [target.tenantId, target.conversationId, FALAS_DA_EQUIPE_LIDAS],
+  );
+  if (!ultimaFalaEDaEquipe(rows[0])) {
+    runLog.info('retomada no-op — a última fala já não é da equipe', {
+      ultima_direcao: rows[0]?.direction ?? null,
+      ultimo_envio: rows[0]?.sent_via ?? null,
+    });
+    return;
+  }
+  const { rows: vivos } = await pool.query<{ id: string }>(
+    `select id from followup_enrollments
+      where organization_id = $1 and contact_id = $2
+        and status in ('active','waiting_reply','paused_handoff','paused_manual')
+      limit 1`,
+    [target.tenantId, target.leadId],
+  );
+  if (vivos.length > 0) {
+    runLog.info('retomada no-op — há follow-up vivo para o contato (uma voz só)', {
+      enrollment_id: vivos[0]!.id,
+    });
+    return;
+  }
+  const falas = falasDaEquipeNoFim(rows).map((m) => corpoDaMensagem(m));
+  await runAgentTurn(deps, job, pool, ctx, {
+    channelSessionId: target.channelSessionId,
+    conversationId: target.conversationId,
+    buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
+      buildRetomadaOpeningMessage(falas, previous, leadState, context, notesIndexBlock, projeta),
+  });
+}
 
 interface ReentrySendTarget {
   tenantId: string;
@@ -698,8 +930,12 @@ async function runFlowDrivenTurn(
     purpose: 'send_message' | 'classify' | 'plan_timing' | undefined;
     promptHint: string | undefined;
     fixedBody: string | undefined;
+    /** #4429 — as redações do MESMO passo, na ordem da vez (a preferida primeiro). */
+    fixedVariacoes: string[] | undefined;
     /** #2734 — mídia opcional (imagem, vídeo, áudio ou documento) do passo `action`/`text`. */
     fixedMediaUrl: string | undefined;
+    /** #5277 (item 1) — o arquivo do passo subido pela tela, assinado na hora do envio. */
+    fixedMediaStoragePath: string | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     fallbackTemplateId: string | undefined;
@@ -761,7 +997,14 @@ async function runFlowDrivenTurn(
         return;
       }
     }
-    let passo = await resolveFlowSendBody(pool, target.tenantId, target.channelSessionId, target.leadId, input);
+    let passo = await resolveFlowSendBody(
+      pool,
+      target.tenantId,
+      target.channelSessionId,
+      target.leadId,
+      input,
+      deps.assinadorDeMidiaDaResposta ?? assinadorDoStorage,
+    );
     // O PLANO B DA MENSAGEM POR IA. Com a janela de 24 h fechada, o canal recusa
     // qualquer texto livre — o da IA inclusive —, e o passo terminava sem mandar
     // nada. A tela prometia "se a IA não conseguir escrever, mandar este modelo"
@@ -779,6 +1022,136 @@ async function runFlowDrivenTurn(
         variaveis: undefined,
       });
     }
+    // #4835 — O GANHO, MEDIDO: cada linha destas é um modelo pago que não saiu.
+    const registrarModeloDispensado = (motivo: 'texto_livre' | 'dispensar' | 'janela_aberta'): Promise<void> =>
+      pool
+        .query(
+          `insert into followup_enrollment_events
+             (organization_id, enrollment_id, node_id, event_type, payload, idempotency_key)
+           values ($1, $2, $3, 'modelo_pago_dispensado', $4, $5)
+           on conflict (enrollment_id, idempotency_key) where idempotency_key is not null do nothing`,
+          [
+            target.tenantId,
+            enrollmentId,
+            nodeId,
+            { job_id: job.id, motivo, no_do_payload: nodeId, tem_texto_livre: motivo !== 'dispensar' },
+            `${job.id}:modelo_pago_dispensado`,
+          ],
+        )
+        .then(
+          () => undefined,
+          (err: unknown) => {
+            // Instrumentação nunca derruba o envio (nem o pulo).
+            runLog.warn('registro do modelo dispensado não entrou', {
+              error: err instanceof Error ? err.message.slice(0, 160) : 'erro desconhecido',
+            });
+          },
+        );
+    // A VOLTA DA CARÊNCIA NO PLANO B DA IA: o cliente escreveu, a janela abriu,
+    // e o bloco acima já não troca a IA pelo modelo — o gancho abaixo nem é
+    // alcançado. A economia aconteceu aqui, e sem este registro ela não entra
+    // na contagem de `modelo_pago_dispensado`.
+    if (
+      passo === null &&
+      input.fallbackTemplateId !== undefined &&
+      input.templateId === undefined &&
+      jaEsperouPelaCarencia(job.payload)
+    ) {
+      await registrarModeloDispensado('texto_livre');
+    }
+    // #4835 — A CARÊNCIA ANTES DO MODELO PAGO, e a reconferência da janela no
+    // instante de gastar. Aqui é o ÚLTIMO ponto antes de reservar o modelo: o
+    // passo já foi resolvido (é modelo aprovado de verdade, não texto de
+    // `message_templates`), e nada foi enviado nem cobrado ainda.
+    //
+    // O lead que chega por integração com a janela fechada só pode receber
+    // modelo — e o cliente costuma escrever nos primeiros segundos, quando a
+    // janela abriria de graça. No webhook de captação o primeiro tick roda
+    // dentro do POST e o claim vem ~2–4 s depois; sem esta carência, a
+    // conferência que já existia (`janelaFechada`, acima) chega tarde.
+    if (passo !== null && passo.tipo === 'modelo_aprovado') {
+      // O corpo renderizado e o nome do modelo ficam à mão: a decisão de hoje
+      // pode transformar este passo em texto livre, e o texto é exatamente o que
+      // o modelo diria (o mesmo que os gates de conteúdo avaliam).
+      const corpoDoModelo = passo.body;
+      const nomeDoModelo = passo.modelo.name;
+      const podeDegradarParaTextoLivre = corpoDoModelo.trim().length > 0 && passo.modelo.podeVirarTexto;
+      const decisaoDoModelo = decidirAntesDoModeloPago({
+        passoEhModeloPago: true,
+        // A reserva da IA tem texto livre no lugar; o passo de modelo puro, não.
+        temTextoLivreNoLugar: input.fallbackTemplateId !== undefined && input.templateId === undefined,
+        podeDegradarParaTextoLivre,
+        carenciaMs: carenciaDoAmbiente(deps.knobs.carenciaDoModeloMs),
+        janela: await lerJanelaDaConversa(pool, {
+          organizationId: target.tenantId,
+          conversationId: target.conversationId,
+          agora: clock(),
+        }),
+        jaEsperou: jaEsperouPelaCarencia(job.payload),
+        agora: clock(),
+      });
+      if (decisaoDoModelo.acao === 'esperar') {
+        const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
+          delayMs: decisaoDoModelo.esperaMs,
+          reason: 'carência antes do modelo pago: esperando o cliente escrever',
+          acquiredAt: claimOfJob(job)?.acquired_at,
+          payloadPatch: rastroDaCarencia({
+            esperaMs: decisaoDoModelo.esperaMs,
+            agora: clock(),
+          }),
+        });
+        // Lease perdido (reaper/re-claim) → o job já tem dono: não loga espera
+        // que não houve, e não deixa o turno seguir para o envio.
+        runLog.info('modelo pago adiado pela carência — o cliente pode escrever antes', {
+          espera_ms: decisaoDoModelo.esperaMs,
+          volta_em: decisaoDoModelo.ate.toISOString(),
+          reenfileirado: reenfileirado !== null,
+          node_id: nodeId,
+        });
+        throw new JobSettledError('carência antes do modelo pago — job devolvido à fila');
+      }
+      if (decisaoDoModelo.acao === 'texto_do_modelo') {
+        // #4835, item 4 — A JANELA JÁ ESTAVA ABERTA: o modelo aprovado seria
+        // cobrado para dizer exatamente o que o texto livre do próprio passo diz.
+        // O passo NÃO é pulado (o cliente não pode ficar sem a mensagem): ele
+        // deixa de ser modelo e vira o texto do corpo renderizado, que segue
+        // pelo envio fixo logo abaixo, com os mesmos gates de conteúdo. É UM
+        // envio — nunca o texto e o modelo.
+        await registrarModeloDispensado('janela_aberta');
+        runLog.info('modelo pago dispensado — a janela já estava aberta; o corpo do modelo sai como texto livre', {
+          node_id: nodeId,
+          modelo: nomeDoModelo,
+        });
+        passo = { tipo: 'texto', body: corpoDoModelo };
+      }
+      if (decisaoDoModelo.acao === 'texto_livre' || decisaoDoModelo.acao === 'dispensar') {
+        // O GANHO, MEDIDO: cada linha destas é um modelo pago que não saiu. É o
+        // número que responde "quanto a reconferência economizou" depois.
+        await registrarModeloDispensado(decisaoDoModelo.acao);
+        if (decisaoDoModelo.acao === 'texto_livre') {
+          // A janela abriu: o texto livre é o do turno de IA, que roda logo
+          // abaixo. Nada de modelo pago — e nada de pular o passo.
+          runLog.info('modelo pago dispensado — a janela abriu na carência; o turno responde em texto livre', {
+            node_id: nodeId,
+          });
+          passo = null;
+        } else {
+          runLog.info('passo do fluxo pulado — o cliente escreveu na carência', {
+            motivo: MOTIVO_DO_MODELO_DISPENSADO,
+            node_id: nodeId,
+          });
+          await complete(pool, {
+            jobId: job.id,
+            jobClaim: claimOfJob(job),
+            organizationId: target.tenantId,
+            enrollmentId,
+            nodeId,
+            result: { kind: 'skipped', reason: MOTIVO_DO_MODELO_DISPENSADO },
+          });
+          return;
+        }
+      }
+    }
     if (passo !== null && passo.tipo === 'recusado') {
       runLog.info('passo do fluxo pulado — o modelo não pode sair', { motivo: passo.motivo });
       await complete(pool, { jobId: job.id, jobClaim: claimOfJob(job), organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'skipped', reason: passo.motivo } });
@@ -790,8 +1163,11 @@ async function runFlowDrivenTurn(
       // cliente receberia a legenda de uma imagem que não veio. `janelaFechada` é a
       // MESMA régua que o plano B por modelo aprovado consulta logo acima. Só o passo
       // COM mídia passa por aqui: o texto puro segue com o contrato de antes.
-      if (passo.tipo === 'texto' && passo.midia !== undefined && (await janelaFechada(pool, target, clock()))) {
-        runLog.info('passo do fluxo pulado — mídia fora da janela de 24 h', { media_url: passo.midia.url });
+      if (passo.tipo === 'texto' && passo.midias !== undefined && (await janelaFechada(pool, target, clock()))) {
+        runLog.info('passo do fluxo pulado — mídia fora da janela de 24 h', {
+          media_url: passo.midias[0]?.url,
+          midias: passo.midias.length,
+        });
         await complete(pool, {
           jobId: job.id,
           jobClaim: claimOfJob(job),
@@ -810,8 +1186,14 @@ async function runFlowDrivenTurn(
       try {
         desfecho = await sendFixedOutbound(
           deps, job, pool, ctx, clock, target, passo.body, false,
-          passo.tipo === 'modelo_aprovado' ? passo.modelo : undefined,
-          passo.tipo === 'texto' ? passo.midia : undefined,
+          // #4835 — o modelo sai SEM `podeVirarTexto`: esse campo é régua interna da
+          // decisão de degradar, e não pode vazar para o que o canal recebe.
+          passo.tipo === 'modelo_aprovado' ? { name: passo.modelo.name, language: passo.modelo.language, values: passo.modelo.values } : undefined,
+          passo.tipo === 'texto' ? passo.midias : undefined,
+          // #4429, segunda metade — as OUTRAS redações do passo. `undefined` no
+          // passo de uma redação só: o envio segue sem escolha, como antes.
+          passo.tipo === 'texto' ? passo.variacoes : undefined,
+          passo.tipo === 'texto' && passo.textoAntesDoAudio === true,
         );
       } catch (err) {
         // #3813 — CORRIDA: o compromisso nasceu entre a leitura acima e o
@@ -846,7 +1228,7 @@ async function runFlowDrivenTurn(
       } else if (desfecho.kind === 'skipped') {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'skipped',reason:'O envio foi recusado pelas regras do atendimento.'}});
       } else {
-        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:desfecho.reason}});
+        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:desfecho.reason,janelaRegulatoria:desfecho.janelaRegulatoria}});
       }
       return;
     }
@@ -875,18 +1257,45 @@ async function runFlowDrivenTurn(
         organizationId: target.tenantId,
         enrollmentId,
         nodeId,
-        result: { kind: 'deferred', until: aberturaAntiBan, reason: 'outside_window' },
+        result: {
+          kind: 'deferred',
+          until: aberturaAntiBan,
+          reason: 'outside_window',
+          janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, target.tenantId, target.channelSessionId),
+        },
       });
       return;
     }
+    // O card do negócio entra no turno (ver `negocio-do-followup.ts`). Lido
+    // ANTES do turno porque `buildOpening` é síncrono; falha vira bloco vazio.
+    const negocioBlock = await carregarBlocoDoNegocio(pool, target.tenantId, target.leadId, runLog);
     await runAgentTurn(deps, job, pool, ctx, {
       channelSessionId: target.channelSessionId,
       conversationId: target.conversationId,
+      historicoDoFollowup: {
+        jobId: job.id,
+        async registrar(fase, candidata) {
+          try {
+            await pool.query("select public.fn_followup_registrar_envio($1,$2,$3,$4,$5)", [
+              job.organization_id,
+              job.id,
+              fase === "gerada" ? "followup_message_generated" : "followup_send_partial",
+              `${job.id}:${job.attempts}:${candidata}`,
+              { candidata },
+            ]);
+          } catch {
+            runLog.warn("falha ao registrar a etapa de envio no dossiê", { fase });
+          }
+        },
+      },
       buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) => {
         const temporalBlock = buildTemporalBlock({ now: clock(), lastInbound: lastInboundOf(context) });
-        const opening = buildFollowupOpeningMessage(temporalBlock, previous, leadState, context, notesIndexBlock, projeta);
-        if (!input.promptHint) return opening;
-        return `${opening}\n\n## Orientação do passo do fluxo\n${input.promptHint}`;
+        return buildFlowStepOpeningMessage(
+          temporalBlock,
+          ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
+          negocioBlock,
+          input.promptHint,
+        );
       },
     });
     const result = await resultadoDoEnvioDoFollowup(pool,job.organization_id,job.id);
@@ -1072,11 +1481,39 @@ function interpolarVoltaDoPayload(
  * vez de a fila re-tentar até matar a inscrição por algo que tempo não conserta.
  */
 type PassoSemIa =
-  | { tipo: 'texto'; body: string; midia?: MidiaComLegenda }
+  | {
+      tipo: 'texto';
+      body: string;
+      /**
+       * #2734/#5277 — os arquivos do passo, na ordem em que devem sair. Um
+       * (mídia por URL do nó, ou Resposta rápida com uma imagem) ou mais
+       * (Resposta rápida com imagem + áudio, até o teto de 5). O `body` é a
+       * LEGENDA do primeiro que a aceita — áudio não aceita (#3151).
+       */
+      midias?: readonly MidiaComLegenda[];
+      /**
+       * #5277 — SÓ a Resposta rápida: o texto dela é conteúdo para o cliente e,
+       * com áudio (que não leva legenda), sai numa bolha própria antes da voz.
+       * Ausente no passo de áudio do NÓ, cujo texto não sai (#5475).
+       */
+      textoAntesDoAudio?: true;
+      /**
+       * #4429 — as redações do MESMO passo na ordem da vez (a primeira é o
+       * `body`). Presente só quando o passo tem mais de uma; ausente no passo de
+       * uma redação e no job antigo, e aí a escolha do envio não tem por onde
+       * desviar.
+       */
+      variacoes?: string[];
+    }
   | {
       tipo: 'modelo_aprovado';
       body: string;
-      modelo: { name: string; language: string; values: Record<string, string> };
+      /**
+       * #4835 — o corpo pode sair como TEXTO LIVRE com a janela aberta: só
+       * modelo de MARKETING (o único em que a troca economiza com certeza) e sem
+       * nada que o texto não carrega (`modeloPerdeAlgoComoTexto`).
+       */
+      modelo: { name: string; language: string; values: Record<string, string>; podeVirarTexto: boolean };
     }
   | { tipo: 'recusado'; motivo: string };
 
@@ -1091,39 +1528,102 @@ async function resolveFlowSendBody(
   contactId: string,
   input: {
     fixedBody: string | undefined;
+    /** #4429 — as redações do MESMO passo, na ordem da vez (a preferida primeiro). */
+    fixedVariacoes: string[] | undefined;
     /** #2734 — mídia opcional do passo (`media_url` do nó de ação). */
     fixedMediaUrl: string | undefined;
+    /** #5277 (item 1) — arquivo subido pela tela (`media_storage_path` do nó). */
+    fixedMediaStoragePath: string | undefined;
     templateId: string | undefined;
     templateValues: VariaveisDoModelo | undefined;
     voltaIndex: number | undefined;
     voltaTotal: number | undefined;
   },
+  /**
+   * #5277 — assina o arquivo da Resposta rápida no instante do envio. O
+   * default assina pelo Storage (service role); o turno recebe o seam para o
+   * teste poder provar o payload sem tocar em ambiente.
+   */
+  assinarMidiaDaResposta: AssinadorDeMidiaDaResposta = assinadorDoStorage,
 ): Promise<PassoSemIa | null> {
   // O `fixed_body` já chega renderizado do enfileiramento (`lib/followup/engine.ts`),
   // ou é a confirmação, que é dado do contato. Renderizar de novo leria o que veio
   // do cadastro como modelo — por isso aqui ele só ganha a volta, nunca o contexto.
   if (input.fixedBody !== undefined) {
     const body = interpolarVoltaDoPayload(input.fixedBody, input.voltaIndex, input.voltaTotal);
+    /**
+     * #4429 — AS OUTRAS REDAÇÕES, JÁ RENDERIZADAS no enfileiramento
+     * (`lib/followup/engine.ts`), aqui só com a volta — a mesma passada do
+     * `fixed_body`, e nada de contexto: o que veio do cadastro não é modelo.
+     * Duplicata some para a janela não contar duas vezes a mesma candidata.
+     */
+    const redacoesDoPayload = input.fixedVariacoes === undefined
+      ? undefined
+      : input.fixedVariacoes
+          .map((redacao) => interpolarVoltaDoPayload(redacao, input.voltaIndex, input.voltaTotal))
+          .filter((redacao, indice, todas) => todas.indexOf(redacao) === indice);
+    // Uma redação só não é escolha: ausente mantém o passo de hoje e o job antigo
+    // no caminho sem desvio (e a janela nem é lida).
+    const variacoes = redacoesDoPayload !== undefined && redacoesDoPayload.length > 1 ? redacoesDoPayload : undefined;
     // #2734 — MÍDIA DO PASSO. O que não é um arquivo identificável é recusa de
     // CONFIGURAÇÃO: o passo é pulado com o motivo (mesmo desfecho do modelo que
     // não pode sair) em vez de a fila re-tentar algo que tempo não conserta — e
     // em vez de mandar o texto solto, que era o comportamento equivalente a
     // prometer uma imagem que não vem.
-    if (input.fixedMediaUrl !== undefined) {
-      const url = input.fixedMediaUrl.trim();
-      if (url.length === 0) return { tipo: 'texto', body };
-      const classificada = classificarMidiaComLegenda(url);
-      if (!classificada.ok) return { tipo: 'recusado', motivo: classificada.motivo };
-      return { tipo: 'texto', body, midia: { url, type: classificada.type, mime: classificada.mime } };
+    if (input.fixedMediaUrl !== undefined || input.fixedMediaStoragePath !== undefined) {
+      // #5277 (item 1) — a régua é UMA: `resolverMidiaDoPasso` classifica a URL
+      // colada (como antes) E assina o caminho do arquivo subido pela tela, na
+      // hora do envio. Sem arquivo e sem URL vazia, o passo é de texto puro.
+      const resolvida = await resolverMidiaDoPasso(
+        tenantId,
+        { media_url: input.fixedMediaUrl, media_storage_path: input.fixedMediaStoragePath },
+        assinarMidiaDaResposta,
+      );
+      if (!resolvida.ok) return { tipo: 'recusado', motivo: resolvida.motivo };
+      if (resolvida.midia === null) return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
+      return {
+        tipo: 'texto',
+        body,
+        midias: [resolvida.midia],
+        ...(variacoes ? { variacoes } : {}),
+      };
     }
-    return { tipo: 'texto', body };
+    return { tipo: 'texto', body, ...(variacoes ? { variacoes } : {}) };
   }
   if (input.templateId === undefined) return null;
-  const { rows } = await pool.query<{ body: string }>(
-    `select body from message_templates where organization_id = $1 and id = $2 limit 1`,
+  const { rows } = await pool.query<{ body: string; midias?: unknown }>(
+    // #5277 — a Resposta rápida é `body` + `midias` na MESMA linha. Ler só o
+    // corpo era o defeito: a imagem e o áudio dela ficavam de fora sem aviso.
+    `select body, midias from message_templates where organization_id = $1 and id = $2 limit 1`,
     [tenantId, input.templateId],
   );
   const body = rows[0]?.body;
+  const midiasGravadas = rows[0]?.midias;
+  // A resposta rápida pode ser SÓ mídia (corpo vazio): a mídia sozinha já é
+  // conteúdo, e o passo tem de sair por ela — nunca cair no modelo aprovado.
+  const midias =
+    body === undefined && midiasGravadas === undefined
+      ? { ok: true as const, midias: [] }
+      : midiasDaRespostaRapida(midiasGravadas, tenantId, input.templateId);
+  if (!midias.ok) return { tipo: 'recusado', motivo: midias.motivo };
+  if (midias.midias.length > 0) {
+    const preparadas = await prepararMidiasDaRespostaRapida(assinarMidiaDaResposta, {
+      body: typeof body === 'string' ? body : '',
+      midias: midias.midias,
+    });
+    if (!preparadas.ok) return { tipo: 'recusado', motivo: preparadas.motivo };
+    // #2528 — o corpo de `message_templates` só existe aqui: esta é a passada única dele.
+    const contexto = await contextoDoContato(pool, tenantId, contactId);
+    return {
+      tipo: 'texto',
+      body:
+        typeof body === 'string' && body.length > 0
+          ? interpolarVoltaDoPayload(body, input.voltaIndex, input.voltaTotal, contexto)
+          : '',
+      midias: preparadas.midias,
+      textoAntesDoAudio: true,
+    };
+  }
   if (body !== undefined && body.length > 0) {
     // #2528 — o corpo de `message_templates` só existe aqui: esta é a passada única dele.
     const contexto = await contextoDoContato(pool, tenantId, contactId);
@@ -1171,9 +1671,14 @@ async function resolveModeloAprovado(
   );
   const alvo = rows[0];
   if (alvo === undefined) return null;
-  const linha = await definicaoNaConexao<{ components: unknown; parameter_format: string; status: string }>(
+  const linha = await definicaoNaConexao<{
+    components: unknown;
+    parameter_format: string;
+    status: string;
+    category: string | null;
+  }>(
     pool,
-    ['components', 'parameter_format', 'status'],
+    ['components', 'parameter_format', 'status', 'category'],
     { organizationId: tenantId, name: alvo.name, language: alvo.language, channelSessionId },
   );
   if (linha === null) {
@@ -1207,8 +1712,73 @@ async function resolveModeloAprovado(
   return {
     tipo: 'modelo_aprovado',
     body: renderTemplateBody(linha.components, values, meta),
-    modelo: { name: alvo.name, language: alvo.language, values },
+    modelo: {
+      name: alvo.name,
+      language: alvo.language,
+      values,
+      // #4835/#5835 — MARKETING e UTILIDADE trocam de via; categoria ausente ou
+      // fora dessas duas fica como modelo. A conta de dinheiro está em
+      // `modeloPodeVirarTexto`, logo abaixo — é UMA regra, e é aqui que ela mora.
+      podeVirarTexto: modeloPodeVirarTexto(linha.category, linha.components),
+    },
   };
+}
+
+/**
+ * #4835/#5835 — o modelo pago pode sair como mensagem de SERVIÇO (texto livre)?
+ *
+ * ─── Por que a utilidade entrou (e por que ela tinha ficado de fora) ────────
+ *
+ * O #4935 trocou só MARKETING, porque a conta parecia incerta: desde 01/10/2026
+ * a utilidade enviada DENTRO da janela de 24 h é tarifada, e a mensagem de
+ * serviço (o texto livre) só é grátis até 1.000 por número/mês. A frase que ficou
+ * no código foi "a troca pode custar o mesmo ou mais".
+ *
+ * Medido no rate card de 01/10/2026: a tarifa da mensagem de serviço é a MESMA
+ * da utilidade. Então a troca nunca custa mais —
+ *
+ *   - dentro das 1.000 mensagens de serviço do mês: grátis × tarifa = ganho certo;
+ *   - depois da franquia: serviço = utilidade = empate exato.
+ *
+ * Ou seja, o "mais" não existe; o pior caso é o mesmo dinheiro, gasto por outra
+ * via. E a via nova é a que carrega o MESMO conteúdo: `renderTemplateBody`
+ * (cabeçalho de texto + corpo) já está renderizado, e a guarda estrutural abaixo
+ * recusa a troca quando o texto perderia botão, carrossel, mídia ou rodapé.
+ *
+ * `AUTHENTICATION` continua de fora de propósito: OTP fora de modelo aprovado
+ * não é o mesmo produto (o cliente perde o "copiar código" e o formato que a
+ * plataforma entrega), e a economia é a mesma da utilidade — sem ganho que pague
+ * a diferença de entrega.
+ */
+function modeloPodeVirarTexto(categoria: string | null, components: unknown): boolean {
+  const c = categoria?.toUpperCase();
+  if (c !== 'MARKETING' && c !== 'UTILITY') return false;
+  return !modeloPerdeAlgoComoTexto(components);
+}
+
+/**
+ * #4835 — o modelo tem algo que o texto livre não carrega.
+ *
+ * Conta: `BUTTONS` com pelo menos um botão; carrossel; `HEADER` de mídia
+ * (imagem, vídeo, documento, localização); qualquer `FOOTER`. O texto enviado é
+ * `renderTemplateBody` — cabeçalho de TEXTO e corpo —, então essas partes
+ * sumiriam e o cliente receberia menos do que o operador configurou. Com
+ * qualquer uma delas, o modelo pago é o único envio honesto.
+ */
+function modeloPerdeAlgoComoTexto(components: unknown): boolean {
+  if (!Array.isArray(components)) return false;
+  return components.some((componente) => {
+    if (componente === null || typeof componente !== 'object') return false;
+    const c = componente as { type?: unknown; format?: unknown; buttons?: unknown; cards?: unknown };
+    const tipo = typeof c.type === 'string' ? c.type.toUpperCase() : '';
+    if (tipo === 'BUTTONS' && Array.isArray(c.buttons) && c.buttons.length > 0) return true;
+    if (tipo === 'FOOTER') return true;
+    if (tipo === 'HEADER') {
+      const formato = typeof c.format === 'string' ? c.format.toUpperCase() : 'TEXT';
+      return formato !== 'TEXT';
+    }
+    return tipo === 'CAROUSEL' || (Array.isArray(c.cards) && c.cards.length > 0);
+  });
 }
 
 /**
@@ -1306,13 +1876,25 @@ async function sendFixedOutbound(
    */
   modelo?: { name: string; language: string; values: Record<string, string> },
   /**
-   * #2734 — presente = o envio sai como MÍDIA (imagem, vídeo, áudio ou documento,
-   * #2972) e o `body` é a LEGENDA.
+   * #2734/#5277 — presentes = o envio sai como MÍDIA (imagem, vídeo, áudio ou
+   * documento, #2972) e o `body` é a LEGENDA da primeira que a aceita.
    * O caminho é o de sempre: `channel.send` → `sendTurnMessage` → `sendMessageHandler`,
    * o MESMO que o Inbox e as campanhas usam. `storagePath` (foto de produto) e `url`
-   * (mídia do passo) convivem no mesmo campo — ver `ChannelSendInput`.
+   * (mídia do passo e da Resposta rápida) convivem no mesmo campo — ver `ChannelSendInput`.
+   *
+   * Mais de uma mídia = mais de uma bolha, cada uma com o `seq` dela (a
+   * identidade de idempotência é `unique (job_id, seq)`, então o reprocesso do
+   * job não repete bolha já entregue).
    */
-  midia?: MidiaComLegenda,
+  midias?: readonly MidiaComLegenda[],
+  /**
+   * #4429 — as redações do MESMO passo, na ORDEM DA VEZ (a primeira é o
+   * `body`). Presente = há escolha a fazer com a janela de repetição na mão;
+   * ausente = passo de uma redação só e job antigo, byte a byte como antes.
+   */
+  variacoes?: readonly string[],
+  /** #5277 — ver `PassoSemIa.textoAntesDoAudio`. */
+  textoAntesDoAudio = false,
 ): Promise<EnvioFixoDesfecho> {
   const { tenantId, leadId, channelSessionId, conversationId } = target;
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: leadId });
@@ -1383,6 +1965,61 @@ async function sendFixedOutbound(
     camadasDaOrg !== null &&
     camadaLigada(camadasDaOrg.promessa_semantica, deps.knobs.promiseSemantic?.enabled === true);
 
+  /**
+   * ═══ A ESCOLHA DA REDAÇÃO OLHA A JANELA DE REPETIÇÃO (#4429, 2ª metade) ═══
+   *
+   * A rotação que escolheu o `body` no enfileiramento é CEGA à janela de
+   * `outbound_copies` — e a janela é do NÚMERO, não da inscrição: cruza leads. Ela
+   * só está fresca AQUI, imediatamente antes do gate que a mede. Então a escolha
+   * acontece aqui: entre as redações do passo (ordem da vez, a preferida
+   * primeiro), vence a de MENOR colisão, e o empate fica com a preferida — com a
+   * janela limpa sai exatamente o `body` de sempre.
+   *
+   * NENHUMA passa ⇒ o passo é ADIADO, e não pulado. É o mesmo desfecho do caso
+   * vizinho (`outside_window` logo abaixo): `skipped` na ponte CANCELA a inscrição,
+   * e o lead ficaria sem a mensagem e sem o fluxo. O adiamento é limitado
+   * (`MAX_ADIAMENTOS_POR_REPETICAO`), para nenhuma inscrição perseguir para sempre
+   * uma janela que só anda com outros envios.
+   */
+  /**
+   * #5475 — NO PASSO DE ÁUDIO O TEXTO NÃO SAI. A mensagem é de VOZ, sem legenda
+   * (`lib/waha/media-send.ts` → `sendVoice`), então este `body` — que o editor
+   * exige — não chega ao cliente. Duas consequências aqui:
+   *
+   *  - a escolha da redação pela janela (abaixo) não tem o que escolher: as
+   *    redações do passo não são enviadas, e a escolha só podia ADIAR o passo
+   *    por um texto que ninguém leria;
+   *  - a chave da trava de repetição é o ARQUIVO, não o texto
+   *    (`chaveDaCopia`): áudios diferentes com o mesmo texto deixam de colidir,
+   *    e o MESMO áudio reenviado continua vetado.
+   *
+   * Imagem, vídeo e documento saem COM legenda — nesses o `body` chega ao
+   * cliente e o caminho segue exatamente o de antes.
+   */
+  // As bolhas que o passo vai emitir (a mesma régua do envio, abaixo): o texto
+  // chega ao cliente se alguma bolha o leva fora de um áudio. Modelo aprovado
+  // nunca leva mídia.
+  const midiasDoEnvio = modelo === undefined ? (midias ?? []) : [];
+  const textoVaiAoCliente = bolhasDoPasso(body, midiasDoEnvio, textoAntesDoAudio).some(
+    (bolha) => bolha.body.trim() !== '' && bolha.media?.type !== 'audio',
+  );
+  let corpo = body;
+  if (variacoes !== undefined && textoVaiAoCliente) {
+    const knobsDoNumero = await loadSpinningKnobs(pool, tenantId, channelSessionId, runLog);
+    const janela = await loadRecentCopies(pool, tenantId, channelSessionId, knobsDoNumero.windowSize);
+    const escolhida = redacaoQuePassaNaJanela(variacoes, janela, knobsDoNumero);
+    if (escolhida === null) {
+      return adiarPorRepeticao(pool, job, target, runLog, clock, 'mass_identical');
+    }
+    if (escolhida !== body) {
+      runLog.info('redação do passo trocada pela janela de repetição', {
+        redacoes: variacoes.length,
+        janela: janela.length,
+      });
+      corpo = escolhida;
+    }
+  }
+
   const chain = await runBeforeSend({
     pool,
     log: runLog,
@@ -1390,7 +2027,9 @@ async function sendFixedOutbound(
     leadId,
     jobId: job.id,
     channelSessionId,
-    body,
+    body: corpo,
+    // #5475 — só o áudio troca a chave; nos demais a cadeia usa o `body` final.
+    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasDoEnvio[0] }) }),
     optedOutThisTurn,
     crmDailyLimit: null,
     now: clock(),
@@ -1425,13 +2064,48 @@ async function sendFixedOutbound(
           avisar: (m, c) => runLog.warn(m, c),
         },
         finalBody,
-        (finalBody) =>
-          channel.send({
-            tenantId, leadId, jobId: job.id, jobClaim: claimOfJob(job), seq: 1, conversationId, body: finalBody,
-            ...(modelo !== undefined ? { template: modelo } : {}),
-            // #2734 — mídia do passo: o `body` acima é a LEGENDA dela.
-            ...(midia !== undefined ? { media: { url: midia.url, mime: midia.mime, type: midia.type } } : {}),
-          }),
+        async (corpoFinal) => {
+          // #5277 — AS BOLHAS DO PASSO. Texto puro é UMA bolha, byte a byte como
+          // antes; com mídia, cada arquivo é uma bolha com `seq` próprio (a
+          // identidade idempotente é `unique (job_id, seq)`) e o texto é a
+          // legenda da primeira que a aceita — áudio não aceita (#3151), então
+          // uma resposta só de áudio leva o texto antes, em bolha própria.
+          // Modelo aprovado nunca leva mídia: o corpo aprovado pelo canal manda.
+          const bolhas = bolhasDoPasso(corpoFinal, midiasDoEnvio, textoAntesDoAudio);
+          // Bolhas são mensagens físicas: entre elas, o throttle + jitter anti-ban
+          // da CONEXÃO (0499), a mesma régua do turno de entrada. Lido só quando há
+          // mais de uma — o texto puro não paga a ida ao banco.
+          const pausaEntreBolhas =
+            bolhas.length > 1
+              ? (await loadChannelKnobs(pool, tenantId, channelSessionId, runLog)).knobs
+              : null;
+          const dormir = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+          let ultimo: Awaited<ReturnType<typeof channel.send>> | undefined;
+          for (let indice = 0; indice < bolhas.length; indice += 1) {
+            const bolha = bolhas[indice]!;
+            if (indice > 0 && pausaEntreBolhas !== null) {
+              await dormir(
+                pausaEntreBolhas.throttleMs + Math.floor(Math.random() * pausaEntreBolhas.jitterMaxMs),
+              );
+            }
+            ultimo = await channel.send({
+              tenantId, leadId, jobId: job.id, jobClaim: claimOfJob(job), seq: indice + 1,
+              // #4370 — a fronteira do envio: a âncora `mensagem.seq` da saída configurável.
+              envioSeq: 1,
+              conversationId, body: bolha.body,
+              ...(modelo !== undefined ? { template: modelo } : {}),
+              // #2734/#5277 — a mídia da bolha: o `body` dela é a LEGENDA.
+              ...(bolha.media !== undefined
+                ? { media: { url: bolha.media.url, mime: bolha.media.mime, type: bolha.media.type } }
+                : {}),
+            });
+            // Bolha que não saiu interrompe a sequência: a próxima tentativa do
+            // job reconcilia as já entregues pelo `seq` e continua daqui.
+            if (ultimo.kind !== 'sent' && ultimo.kind !== 'already_sent') return ultimo;
+          }
+          if (ultimo === undefined) throw new Error('envio fixo sem bolha nenhuma — o passo não tem o que enviar');
+          return ultimo;
+        },
       ),
   });
 
@@ -1448,7 +2122,22 @@ async function sendFixedOutbound(
         code: chain.code,
         next_run_at: chain.nextAllowedAt.toISOString(),
       });
-      return { kind: "deferred", until: chain.nextAllowedAt, reason: chain.code };
+      return {
+        kind: "deferred",
+        until: chain.nextAllowedAt,
+        reason: chain.code,
+        janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, tenantId, target.channelSessionId),
+      };
+    }
+    /**
+     * #4429 — A COLISÃO DE REPETIÇÃO ADIA, COMO A JANELA. O veto pode chegar por
+     * aqui mesmo com a escolha acima: a janela lida há um instante pode ter
+     * mudado (outro worker do mesmo número mandou), e o passo de UMA redação só
+     * não tem escolha nenhuma a fazer — é este caminho que ele pega. Antes,
+     * `skipped` cancelava a inscrição inteira.
+     */
+    if (chain.code === 'mass_identical') {
+      return adiarPorRepeticao(pool, job, target, runLog, clock, chain.code);
     }
     runLog.info('envio fixo vetado pela cadeia — não re-agendado', { code: chain.code });
     return { kind: "skipped" };
@@ -1472,6 +2161,107 @@ async function sendFixedOutbound(
     case 'unavailable':
       throw new Error(`envio fixo: canal indisponível (${outcome.reason}) — run re-tentado pela fila`);
   }
+}
+
+/**
+ * O canal desta conversa impõe a janela de 24 h? Lido do PROVEDOR (capability),
+ * nunca do nome do canal, e só quando um adiamento está sendo registrado.
+ *
+ * O dado serve ao dossiê: `action_deferred` daqui carrega `janela_regulatoria`
+ * junto com o motivo, para a linha do tempo não anunciar a janela da Meta numa
+ * conexão por QR — que é o defeito medido na #4913. Falha de leitura responde
+ * `false`: o adiamento já está decidido, e o erro não pode derrubá-lo.
+ */
+async function janelaRegulatoriaDoCanal(
+  pool: pg.Pool,
+  tenantId: string,
+  channelSessionId: string | null | undefined,
+): Promise<boolean> {
+  if (!channelSessionId) return false;
+  try {
+    const { rows } = await pool.query<{ provider: string | null }>(
+      `select provider from channel_sessions where organization_id = $1 and id = $2 limit 1`,
+      [tenantId, channelSessionId],
+    );
+    return aJanelaRegulatoriaSeAplica(rows[0]?.provider);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * ADIA o passo em que a janela de repetição recusou TODAS as redações — e devolve
+ * `skipped` quando o teto já foi usado.
+ *
+ * `skipped` na ponte CANCELA a inscrição (é o desfecho de hoje), então chegar
+ * nele só depois de a janela ter tido chance de andar. O que se conta é quantos
+ * adiamentos POR REPETIÇÃO este passo já teve (`action_deferred` com
+ * `reason: mass_identical` nos eventos da inscrição): os adiamentos por janela
+ * (`outside_window`) e por ritmo são outra coisa e não gastam este teto.
+ */
+async function adiarPorRepeticao(
+  pool: pg.Pool,
+  job: JobRow,
+  target: ReentrySendTarget,
+  runLog: ReturnType<typeof withFields>,
+  clock: () => Date,
+  motivo: string,
+): Promise<EnvioFixoDesfecho> {
+  const enrollmentId = typeof job.payload.followup_enrollment_id === 'string' ? job.payload.followup_enrollment_id : null;
+  const nodeId = typeof job.payload.node_id === 'string' ? job.payload.node_id : null;
+  const adiamentos =
+    enrollmentId !== null && nodeId !== null
+      ? await contarAdiamentosPorRepeticao(pool, target.tenantId, enrollmentId, nodeId)
+      : 0;
+
+  if (adiamentos >= MAX_ADIAMENTOS_POR_REPETICAO) {
+    runLog.info('envio fixo vetado pela janela de repetição — o teto de adiamentos acabou, o passo encerra', {
+      motivo,
+      adiamentos,
+    });
+    return { kind: 'skipped' };
+  }
+
+  const until = new Date(clock().getTime() + ESPERA_POR_REPETICAO_MS);
+  await rescheduleReentry(pool, {
+    tenantId: target.tenantId,
+    leadId: target.leadId,
+    jobId: job.id,
+    at: until,
+    payload: job.payload,
+  });
+  runLog.info('envio fixo adiado pela janela de repetição — o passo continua devendo o envio', {
+    motivo,
+    next_run_at: until.toISOString(),
+    adiamento: adiamentos + 1,
+    teto: MAX_ADIAMENTOS_POR_REPETICAO,
+  });
+  return {
+    kind: 'deferred',
+    until,
+    reason: motivo,
+    janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, target.tenantId, target.channelSessionId),
+  };
+}
+
+/** Quantos adiamentos POR REPETIÇÃO este passo já teve — o teto de `adiarPorRepeticao`. */
+async function contarAdiamentosPorRepeticao(
+  pool: pg.Pool,
+  tenantId: string,
+  enrollmentId: string,
+  nodeId: string,
+): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>(
+    `select count(*)::int as n
+       from followup_enrollment_events
+      where organization_id = $1
+        and enrollment_id = $2
+        and node_id = $3
+        and event_type = 'action_deferred'
+        and payload->>'reason' = 'mass_identical'`,
+    [tenantId, enrollmentId, nodeId],
+  );
+  return Number(rows[0]?.n ?? 0);
 }
 
 /**

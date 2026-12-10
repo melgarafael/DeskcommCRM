@@ -16,7 +16,26 @@ import type { DefeitoDoNumero } from "./defeito-do-numero";
 // e o lint de canal reprovaria o caminho.
 export type { OutboundMedia, ContatoDoAparelho };
 
-export type ChannelProvider = "waha" | "meta_cloud" | "zernio" | "zernio_social" | "wacalls" | "datafy";
+export type ChannelProvider =
+  | "waha"
+  | "meta_cloud"
+  | "zernio"
+  | "zernio_social"
+  | "wacalls"
+  | "datafy"
+  /**
+   * Bot do Telegram, o do @BotFather (#3440). Entra com o TIPO, e não como uma
+   * variação de um dos canais de WhatsApp, porque o endereço dele não é
+   * telefone: é o `chat_id` que o próprio bot recebe no update. Ver
+   * `./adapters/telegram.ts` e a ausência dele em `PROVIDERS_DE_TELEFONE`.
+   */
+  | "telegram"
+  /**
+   * Chat no site (Spec 36): o widget que o visitante abre no próprio site da
+   * empresa. Sem telefone e sem rede por trás — o endereço é o `visitante_id` da
+   * conversa. Ver `./adapters/webchat.ts` e a ausência dele em `PROVIDERS_DE_TELEFONE`.
+   */
+  | "webchat";
 
 /**
  * Os providers que transportam MENSAGEM — o subconjunto sobre o qual a matriz
@@ -34,6 +53,9 @@ export type ChannelProvider = "waha" | "meta_cloud" | "zernio" | "zernio_social"
  * pareasse voz derrubava `getAdapter` com `unknown_channel_provider`.
  */
 export type ProviderDeMensagem = Exclude<ChannelProvider, "wacalls">;
+
+/** O que o canal faz com a nota de voz da IA — ver `ChannelCapabilities.voiceNote`. */
+export type NotaDeVoz = "server-convert" | "opus-only" | "wav-only" | "none";
 
 export interface ChannelCapabilities {
   /** Pode enviar texto livre a qualquer momento? false = exige template fora da janela. */
@@ -56,13 +78,27 @@ export interface ChannelCapabilities {
   banRisk: boolean;
   /** Intervalo mínimo imposto PELA PLATAFORMA entre msgs ao mesmo destinatário (ms). */
   minIntervalMs: number | null;
-  /** 'server-convert' = o canal converte áudio; 'opus-only' = precisamos entregar ogg/opus. */
-  voiceNote: "server-convert" | "opus-only";
+  /**
+   * O que o canal faz com a NOTA DE VOZ que sai daqui:
+   *   - 'server-convert' = o canal converte áudio (recebe mp3);
+   *   - 'opus-only' = precisamos entregar ogg/opus mono;
+   *   - 'wav-only' = precisamos entregar WAV (PCM) — o que a DM do Instagram
+   *     aceita dos formatos que sabemos produzir sem ffmpeg;
+   *   - 'none' = este canal não entrega nota de voz nossa — o agente responde
+   *     em texto, e a tela do agente diz isso. Existe para não mentir com um
+   *     dos de cima num canal onde todo envio de áudio é recusado.
+   *
+   * Num provedor que serve várias redes, o valor daqui é o da rede NÃO medida;
+   * a rede medida sobrepõe por `notaDeVozDoCanal` (`./capabilities.ts`).
+   */
+  voiceNote: NotaDeVoz;
   groups: "full" | "limited" | "none";
   /** Mensagem entregue gera custo → decisões de envio precisam considerar orçamento. */
   costPerMessage: boolean;
   /** O atendente pode editar e apagar para todos uma mensagem já enviada. */
   alteraMensagemEnviada: boolean;
+  /** O adapter deste canal aceita reagir a mensagens. */
+  podeReagir: boolean;
   /**
    * O PROVEDOR faz a transmissão: recebe a lista inteira e um modelo, e manda a
    * todos de uma vez, com o relatório por destinatário (migration 0712). É o que
@@ -85,6 +121,58 @@ export interface ChannelCapabilities {
    * presença do método `listPhonebook` no adapter.
    */
   phonebook: boolean;
+  /**
+   * O canal expõe as ETIQUETAS do WhatsApp Business (as do aplicativo) e as
+   * conversas de cada uma?
+   *
+   * Nasce da mesma diferença física de `phonebook`: as etiquetas são do
+   * aplicativo com aparelho pareado, e o transporte que conversa com ele as
+   * devolve por REST (`GET /api/{sessão}/labels` e
+   * `GET /api/{sessão}/labels/{id}/chats`). A API oficial não tem o conceito —
+   * lá o marcador é `conversation` da WABA, que este produto não espelha.
+   *
+   * É a pergunta que a tela faz para decidir se OFERECE "Importar etiquetas do
+   * WhatsApp" (#5296, saída 3); quem executa confirma de novo pela presença de
+   * `listLabels`/`listLabelChats` no adapter.
+   */
+  whatsappLabels: boolean;
+  /**
+   * O canal publica STATUS (o recado de imagem que some em 24 horas)?
+   *
+   * Nasce de uma diferença de plataforma, não de gosto: o Status é do app do
+   * WhatsApp, e só quem fala com um APARELHO pareado tem o endpoint que publica
+   * nele. A API oficial (a Meta e os intermediários que a espelham) não tem o
+   * gesto — não é restrição de janela nem de template, é ausência de rota.
+   *
+   * É a resposta declarativa que a tela e a ferramenta consultam ANTES de
+   * oferecer a publicação; quem executa confirma de novo pela presença de
+   * `publishStatus` no adapter. Canal que responde `false` não é erro: é o
+   * canal dizendo que a operação não existe ali.
+   */
+  statusUpdates: boolean;
+  /**
+   * O canal devolve a VENDA à plataforma de anúncios (Meta) pela conversa?
+   *
+   * É a pergunta que a tela de Conversões faz antes de oferecer "Enviar vendas
+   * pelo canal da conversa": a chave só tem efeito quando alguma conexão da
+   * organização responde `true`. Quem conversa por QR Code ou pela API oficial
+   * direta não tem a ponte — a venda sai pela conexão direta (conjunto de dados
+   * e token), e ligar a chave ali seria uma promessa que nada cumpre.
+   *
+   * A resposta declarativa é a da tela; quem executa confirma de novo pela
+   * presença de `reportConversion` no adapter, e o teste de matriz reprova
+   * qualquer divergência entre as duas, nos dois sentidos.
+   */
+  reportaConversao: boolean;
+  /**
+   * O canal marca como lidas mensagens ESPECÍFICAS, pelos ids que o envelope
+   * traz em `readExternalIds` (o visto azul, #2981/#5015)?
+   *
+   * É a pergunta que o envio faz antes de ler o histórico da conversa atrás
+   * desses ids: canal que responde `false` ignora o campo, e a leitura seria
+   * trabalho jogado fora no caminho da resposta.
+   */
+  marcaLidasPorMensagem: boolean;
 }
 
 /**
@@ -131,6 +219,21 @@ export interface OutboundContact {
 export interface ChannelGroup {
   chatId: string;
   subject: string | null;
+}
+
+/**
+ * Uma etiqueta do WhatsApp Business, como o transporte a devolve (#5296).
+ *
+ * `tipo` é o `type` do WhatsApp — `5` personalizada, `4` modelo, ausente/`0`
+ * antiga, `1` Não lidas, `2` Grupos, `3` Favoritos, `16` Leads —, e é o campo
+ * que separa etiqueta de NEGÓCIO de lista embutida do aplicativo. `ativa`
+ * `false` é lista que o usuário desligou; `null` = o provedor não informou.
+ */
+export interface ChannelLabel {
+  id: string;
+  nome: string;
+  tipo: number | null;
+  ativa: boolean | null;
 }
 
 /**
@@ -201,6 +304,62 @@ export interface OutboundEnvelope extends ChannelTenantScope {
    * `undefined` = envio solto, que é o caso comum.
    */
   replyToExternalId?: string | null;
+  /**
+   * Quem esta mensagem MENCIONA num grupo (#5879), como JID do participante
+   * (`<dígitos>@lid` ou `<dígitos>@c.us`). O corpo já leva `@<dígitos>` de cada
+   * um — ou `@todos`, quando a lista é o grupo inteiro.
+   *
+   * Mesma régua do `replyToExternalId`: OPCIONAL, e canal que não sabe
+   * mencionar ignora. A menção é enfeite da conversa; recusar a mensagem por
+   * não saber mencionar seria trocar a mensagem pelo enfeite. Só o caminho de
+   * TEXTO a leva — quem monta o envelope não a põe em mídia nem em cartão.
+   *
+   * `undefined` (ou lista vazia) = ninguém mencionado, o caso comum.
+   */
+  mentions?: string[];
+  /**
+   * As mensagens do cliente que ESTA resposta lê, pelo id que o PROVIDER conhece
+   * (`messages.external_id` das linhas de entrada) — para o canal marcá-las como
+   * lidas depois do envio (o visto azul, #2981).
+   *
+   * Existe porque há transporte que só sabe marcar por mensagem: o NOWEB sem
+   * "Guardar histórico" recusa o "li a conversa inteira" (#5015). Quem monta o
+   * envelope lê o banco e resolve a lista; o adapter só repassa — mesma divisão
+   * do `replyToExternalId`, e pelo mesmo motivo (adapter não lê banco,
+   * `docs/doctrine/restricao-de-canal.md`).
+   *
+   * OPCIONAL: `undefined` (ou lista vazia) = não há ids conhecidos, e o canal
+   * faz o que fazia antes — "li a conversa inteira", que vale para quem tem o
+   * store ligado. Canal que não marca leitura ignora o campo.
+   */
+  readExternalIds?: string[];
+}
+
+/**
+ * Quem vê a publicação de Status — e a omissão é o desenho.
+ *
+ * `todos` precisa ser dito (`{ tipo: "todos" }`), nunca deduzido de uma lista
+ * vazia: no transporte, lista vazia e "sem lista" são a MESMA coisa, e o
+ * acidente que isso cria é a peça de marketing aparecendo para o número
+ * inteiro sem ninguém ter pedido. Forçar a escolha explícita deixa o default
+ * do produto fora do alcance de um array que veio vazio por engano.
+ */
+export type PublicoDoStatus =
+  | { tipo: "contatos"; /** Só dígitos, E.164 sem `+` (oito a quinze). */ numeros: string[] }
+  | { tipo: "todos" };
+
+/** O que a publicação de Status leva — ver `ChannelAdapter.publishStatus`. */
+export interface PublishStatusInput extends ChannelTenantScope {
+  /** Identificador da sessão/número no provider (WAHA: nome da sessão). */
+  sessionRef: string;
+  imagem: {
+    mime: "image/jpeg" | "image/png";
+    /** Base64 sem o prefixo `data:`. */
+    base64: string;
+  };
+  /** Legenda curta que acompanha a imagem. */
+  legenda?: string;
+  publico: PublicoDoStatus;
 }
 
 /**
@@ -396,6 +555,23 @@ export interface ChannelAdapter {
   ): Promise<boolean | null>;
 
   /**
+   * Quem está num GRUPO — a lista de quem a equipe pode mencionar (#5879).
+   *
+   * `jid` é o endereço que o envio passa em `OutboundEnvelope.mentions`; `lid`
+   * e `phone` (E.164) são o que o CRM usa para achar o contato e o nome.
+   * LANÇA quando a plataforma não respondeu — quem chama decide falhar macio.
+   *
+   * OPCIONAL: só implementa quem sabe mencionar. A resposta declarativa da
+   * mesma pergunta, para quem decide sem um adapter em mãos (a tela), é
+   * `canalMencionaEmGrupo` (`lib/channels/mencao-em-grupo.ts`), e um teste
+   * confere que as duas não divergem.
+   */
+  participantesDoGrupo?(input: {
+    sessionRef: string;
+    groupChatId: string;
+  }): Promise<Array<{ jid: string; lid: string | null; phone: string | null }>>;
+
+  /**
    * Gestão das definições aprovadas — criar, editar, apagar.
    *
    * OPCIONAL pelo mesmo motivo dos dois métodos acima: nem todo canal expõe
@@ -474,12 +650,48 @@ export interface ChannelAdapter {
     text: string;
   }): Promise<void>;
 
+  /** Reage à mensagem existente; sem id retornado o transporte depende do eco. */
+  sendReaction?(input: ChannelTenantScope & {
+    sessionRef: string;
+    recipient: string | null;
+    externalId: string;
+    emoji: string;
+  }): Promise<{ externalId: string | null }>;
+
   /** Apaga para todos uma mensagem enviada. Mesmo contrato de `editMessage`. */
   revokeMessage?(input: ChannelTenantScope & {
     sessionRef: string;
     recipient: string | null;
     externalId: string;
   }): Promise<void>;
+
+  /**
+   * Publica uma IMAGEM no Status do número (#3397) — o recado que some em 24h,
+   * visível só para o público escolhido.
+   *
+   * Existe porque Status NÃO é mensagem: não tem destinatário, não abre
+   * conversa, não entra no histórico de ninguém e não aceita texto solto. Quem
+   * publica escolhe um PÚBLICO — a lista de telefones ou o número inteiro —, e
+   * quem sabe montar esse endereço é o canal, não a feature. Antes disto a
+   * publicação existia como chamada direta ao provedor, fora do seam, e por
+   * isso (a) só funcionava no transporte que ela nomeava e (b) não passava
+   * pelas mesmas travas dos outros envios.
+   *
+   * OPCIONAL como os demais: o Status é do WhatsApp, não do produto. Quem não
+   * publica Status não implementa e a capability `statusUpdates` responde
+   * `false` — quem chama pergunta a ela (ou testa a presença deste método) em
+   * vez de perguntar QUAL provider é, que é o que o lint de canal proíbe.
+   *
+   * LANÇA quando o transporte recusa: aqui não há mensagem de cliente para
+   * salvar, então falha silenciosa seria pior — o operador acharia que a peça
+   * foi ao ar.
+   *
+   * `incerto: true` é o terceiro desfecho, e não cabe em "saiu" nem em "recusou":
+   * o transporte não deu resposta legível, e a publicação pode estar em curso do
+   * outro lado. Lançar aqui liberaria a chave de idempotência, e o retry
+   * publicaria em dobro.
+   */
+  publishStatus?(input: PublishStatusInput): Promise<{ externalId: string | null; incerto?: true }>;
 
   /**
    * A conexão está de pé AGORA? Pergunta feita ao transporte, não ao banco.
@@ -520,11 +732,39 @@ export interface ChannelAdapter {
     offset: number;
   }): Promise<ContatoDoAparelho[]>;
 
+  /**
+   * As etiquetas do aplicativo WhatsApp Business que a sessão pareada tem
+   * (#5296, saída 3). Ausente = o canal não expõe etiquetas.
+   *
+   * OPCIONAL como os demais: a tela pergunta a capability `whatsappLabels`
+   * antes de oferecer o gesto, e quem executa testa a presença do método em
+   * vez de perguntar QUAL provider é.
+   */
+  listLabels?(input: ChannelTenantScope & { sessionRef: string }): Promise<ChannelLabel[]>;
+
+  /**
+   * Os JIDs das conversas marcadas com uma etiqueta (`@c.us`, `@g.us`, `@lid`).
+   * O filtro do que casa com contato é de `lib/contacts/etiquetas-do-whatsapp`,
+   * não do adapter: grupo e `@lid` CHEGAM aqui e são contados lá.
+   */
+  listLabelChats?(input: ChannelTenantScope & { sessionRef: string; labelId: string }): Promise<string[]>;
+
   /** Grupos do número. Ausente = o canal não lista grupos. */
   listGroups?(input: { sessionRef: string }): Promise<ChannelGroup[]>;
 
   /** Liga/desliga o recebimento de grupos na sessão; `true` só com a troca confirmada. */
   setGroupIntake?(input: { sessionRef: string; receive: boolean }): Promise<boolean>;
+
+  /**
+   * O filtro de grupos da sessão, só para LEITURA. `ignoreGroups: true`
+   * explica uma lista vazia sem que o número esteja fora de grupo nenhum
+   * (#5365). `null` = não deu para ler — e aí não se declara causa.
+   *
+   * Opcional como os demais: canal que não expõe config não implementa.
+   */
+  lerFiltroDeGrupos?(input: {
+    sessionRef: string;
+  }): Promise<{ ignoreGroups: boolean; storeEnabled: boolean } | null>;
 
   /**
    * Envia uma DEFINIÇÃO APROVADA — o único caminho de volta quando a janela de

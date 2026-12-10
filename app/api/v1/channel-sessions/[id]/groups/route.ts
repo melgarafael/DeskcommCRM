@@ -2,16 +2,19 @@
  * GET/PUT /api/v1/channel-sessions/[id]/groups — os grupos do número e a chave de cada um.
  * Só gerente ou administrador. A organização vem da sessão autenticada, nunca do body.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireRole } from "@/lib/auth/require-role";
-import { alternarGrupo, criarDepsDeGrupos, definirIaDoGrupo, GrupoError, listarGruposDoNumero } from "@/lib/grupos/servico";
+import { alternarGrupo, criarDepsDeGrupos, definirIaDoGrupo, GrupoError, liberarLeituraDeGrupos, listarGruposComCausa } from "@/lib/grupos/servico";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { extractBearer } from "@/lib/mcp/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +39,14 @@ const corpoSchema = z
   .refine((c) => !(c.enabled !== undefined && c.ia_responde !== undefined), {
     message: "troque uma chave por vez",
   });
+
+/**
+ * #5365 — "Liberar a leitura de grupos" não é a chave de UM grupo: é a decisão
+ * da CONEXÃO (abrir `ignore.groups` e registrar no CRM que ela deve continuar
+ * aberta nas próximas conexões). Corpo próprio, e sem `group_chat_id` — dois
+ * gestos no mesmo corpo deixariam o resultado dependente da ordem aqui dentro.
+ */
+const corpoLiberarLeituraSchema = z.object({ liberar_leitura: z.literal(true) });
 
 const STATUS: Record<GrupoError["code"], number> = {
   sessao_nao_encontrada: 404,
@@ -65,18 +76,48 @@ function falhaDeGrupo(err: unknown, requestId: string): Response {
   );
 }
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const requestId = randomUUID();
+
+  // DOIS PORTÕES, UM CORPO (Spec 33, R3). O token `dsk_…` (escopo `mcp:read`,
+  // papel manager) entra por `resolveAuthDual`; a sessão segue pelo `requireRole`
+  // de sempre. A organização vem da linha do token ou da sessão, nunca do path.
+  if (extractBearer(req.headers.get("authorization"))) {
+    const authz = await resolveAuthDual(req, {
+      requestId,
+      resource: "channel_session_groups",
+      role: "manager",
+      scope: "mcp:read",
+    });
+    if (!authz.ok) return authz.response;
+    const teto = await tetoDeEscritaDoToken(authz, "channel_session_groups", requestId);
+    if (teto) return teto;
+    return listarGrupos(authz.supabase, authz.organizationId, (await ctx.params).id, requestId);
+  }
+
   const authz = await requireRole("manager", { requestId, resource: "channel_session_groups" });
   if (!authz.ok) return authz.response;
-  const id = idSchema.safeParse((await ctx.params).id);
+  return listarGrupos(createAdminClient(), authz.org.orgId, (await ctx.params).id, requestId);
+}
+
+async function listarGrupos(
+  db: SupabaseClient,
+  organizationId: string,
+  channelSessionId: string,
+  requestId: string,
+): Promise<Response> {
+  const id = idSchema.safeParse(channelSessionId);
   if (!id.success) return fail("validation_error", "id inválido", 400, { requestId });
   try {
-    const grupos = await listarGruposDoNumero(criarDepsDeGrupos(createAdminClient()), {
-      organizationId: authz.org.orgId,
+    const { grupos, causa } = await listarGruposComCausa(criarDepsDeGrupos(db), {
+      organizationId,
       channelSessionId: id.data,
     });
-    return ok(grupos, { requestId });
+    // #5365 — lista vazia não é conclusão: quando a sessão declara o motivo
+    // (`ignore.groups` ligado), ele vai junto em `meta.causa` para a tela
+    // parar de culpar o número. Ausente = causa não medida, e aí nada se
+    // afirma além do que o canal devolveu.
+    return ok(grupos, { requestId, ...(causa ? { meta: { causa } } : {}) });
   } catch (err) {
     return falhaDeGrupo(err, requestId);
   }
@@ -89,20 +130,38 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
   const authz = await requireRole("manager", { requestId, resource: "channel_session_groups" });
   if (!authz.ok) return authz.response;
   const id = idSchema.safeParse((await ctx.params).id);
-  const corpo = corpoSchema.safeParse(await req.json().catch(() => null));
-  if (!id.success || !corpo.success) return fail("validation_error", "dados inválidos", 400, { requestId });
+  const corpo = await req.json().catch(() => null);
+  if (!id.success) return fail("validation_error", "dados inválidos", 400, { requestId });
+  // #5365 — a liberação da leitura vem ANTES e é de outro escopo: ela não toca
+  // em grupo nenhum, é a decisão da conexão. A organização vem SEMPRE da sessão
+  // autenticada, nunca do body.
+  if (corpoLiberarLeituraSchema.safeParse(corpo).success) {
+    try {
+      const r = await liberarLeituraDeGrupos(criarDepsDeGrupos(createAdminClient()), {
+        organizationId: authz.org.orgId,
+        channelSessionId: id.data,
+        actorUserId: authz.user.id,
+        requestId,
+      });
+      return ok(r, { requestId });
+    } catch (err) {
+      return falhaDeGrupo(err, requestId);
+    }
+  }
+  const chave = corpoSchema.safeParse(corpo);
+  if (!chave.success) return fail("validation_error", "dados inválidos", 400, { requestId });
   try {
     const deps = criarDepsDeGrupos(createAdminClient());
     // #2729 — a chave da IA vem PRIMEIRA porque é a exceção: o body traz UMA
     // das duas (o schema recusa as duas juntas), e a organização vem SEMPRE da
     // sessão autenticada — um `organization_id` forjado no body é ignorado,
     // como na chave de cima.
-    if (corpo.data.ia_responde !== undefined) {
+    if (chave.data.ia_responde !== undefined) {
       const r = await definirIaDoGrupo(deps, {
         organizationId: authz.org.orgId,
         channelSessionId: id.data,
-        groupChatId: corpo.data.group_chat_id,
-        iaResponde: corpo.data.ia_responde,
+        groupChatId: chave.data.group_chat_id,
+        iaResponde: chave.data.ia_responde,
         actorUserId: authz.user.id,
         requestId,
       });
@@ -111,9 +170,9 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     const r = await alternarGrupo(deps, {
       organizationId: authz.org.orgId,
       channelSessionId: id.data,
-      groupChatId: corpo.data.group_chat_id,
-      subject: corpo.data.subject ?? null,
-      ligar: corpo.data.enabled as boolean,
+      groupChatId: chave.data.group_chat_id,
+      subject: chave.data.subject ?? null,
+      ligar: chave.data.enabled as boolean,
       actorUserId: authz.user.id,
       requestId,
     });

@@ -23,4 +23,11 @@ export const TEXTOS_AGENDA_CONFIGURACAO = {
   "A configuração mudou. Recarregue a página e tente novamente.": { es: "La configuración cambió. Recargue la página e inténtelo de nuevo." },
   "Identidade indisponível": { es: "Identidad no disponible" },
   "Sem nome ou e-mail": { es: "Sin nombre ni correo electrónico" },
+  "Mensagem do link do Google Meet": { es: "Mensaje del enlace de Google Meet" },
+  "Quando o compromisso é marcado": { es: "Cuando se agenda la cita" },
+  "Quando o horário muda": { es: "Cuando cambia el horario" },
+  "Vazio = a mensagem padrão": { es: "Vacío = el mensaje predeterminado" },
+  "Vazio usa a mensagem padrão. Variáveis: {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.": {
+    es: "Vacío usa el mensaje predeterminado. Variables: {{data}}, {{hora}}, {{dia_da_semana}}, {{quando}}, {{link}}, {{fuso}}.",
+  },
 } as const;

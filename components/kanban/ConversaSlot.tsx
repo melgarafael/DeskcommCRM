@@ -2,9 +2,14 @@
 import Link from "next/link";
 import type { MouseEvent } from "react";
 
+import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { dataEHoraCompletas, horaCurta } from "@/lib/i18n/hora-curta";
 import { ChatCircle } from "@/lib/ui/icons";
 import type { Lead } from "@/lib/types/leads";
+import { RotuloDoCanal } from "@/components/channels/RotuloDoCanal";
+import { useCoresDosCanais } from "@/hooks/channels/useCoresDosCanais";
+import { channelLabel } from "@/hooks/channels/useChannelSessions";
 import { cn } from "@/lib/utils";
 import { AbrirConversaDoLead, temAlvoParaAbrir } from "./AbrirConversaDoLead";
 
@@ -48,6 +53,9 @@ export function ConversaSlot({
   phone?: string | null;
 }) {
   const t = useT();
+  const locale = useLocaleDeData();
+  // Antes dos `return` abaixo: hook não pode depender de a conversa existir.
+  const cores = useCoresDosCanais();
   if (conversa === undefined) return null;
   if (conversa === null) {
     // A guarda de alvo fica AQUI, antes de montar: montar o botão sem contato
@@ -60,8 +68,45 @@ export function ConversaSlot({
 
   const preview = conversa.preview?.trim();
   const temNaoLidas = conversa.unread > 0;
+  // ─── POR ONDE A CONVERSA ENTROU, NO CARD DO FUNIL (issue #5469) ───────────
+  //
+  // O card não tinha rótulo de canal nenhum (medido na issue: só Inbox e
+  // cabeçalho). Com dois números e o cliente falando com os dois, o vendedor
+  // olhava a prévia sem saber de qual WhatsApp ela veio. A regra é a MESMA da
+  // Inbox: só aparece com mais de um número — com um só, seria a mesma palavra
+  // em todo card. Sem provider, ou com a lista de números ainda carregando, o
+  // card não sabe quantos números há nem o nome deste: o rótulo não aparece,
+  // e o card fica como era antes. A cor é reforço; o nome é a informação.
+  const canalId = conversa.channel_session_id ?? null;
+  const canalDoCard =
+    canalId && cores ? (cores.canais.find((c) => c.id === canalId) ?? null) : null;
+
+  // ─── A HORA DA ÚLTIMA MENSAGEM (fatia 1 do #3945) ─────────────────────────
+  //
+  // O `last_message_at` já vinha no payload do quadro desde a #1993 e o card o
+  // ignorava: a prévia dizia O QUE a pessoa falou e não QUANDO. "Quero saber o
+  // preço" é a mesma frase hoje e há três semanas, e a diferença entre as duas
+  // é a decisão inteira de quem olha o funil.
+  //
+  // A régua é `horaCurta` — a MESMA da linha da Inbox, extraída para
+  // `lib/i18n/hora-curta.ts`. Duas contas do mesmo "quando" divergiriam no
+  // primeiro ajuste. `title` guarda a data completa: o curto omite de propósito,
+  // esconder não é o mesmo que ser compacto.
+  const hora = horaCurta(conversa.last_message_at, locale);
+  const horaCompleta = dataEHoraCompletas(conversa.last_message_at, locale);
 
   return (
+    <>
+      {canalDoCard && (cores?.canais.length ?? 0) > 1 && (
+        <div className="mt-1">
+          <RotuloDoCanal
+            canalId={canalId}
+            nome={channelLabel(canalDoCard)}
+            testid="canal-do-card"
+            title={`${t("Entrou por")} ${channelLabel(canalDoCard)}`}
+          />
+        </div>
+      )}
     <Link
       href={`/app/inbox?id=${conversa.id}`}
       // O card inteiro é arrastável e clicável (abre o dossiê). Sem parar a
@@ -76,19 +121,38 @@ export function ConversaSlot({
       title={t("Abrir esta conversa no Inbox")}
     >
       <ChatCircle size={12} weight="regular" className="shrink-0" aria-hidden />
-      <span className="truncate">
+      <span className="min-w-0 flex-1 truncate">
         {preview || <span className="italic">{t("conversa sem mensagens")}</span>}
       </span>
-      {temNaoLidas && (
-        // O número, não um ponto: "3 sem ler" e "12 sem ler" pedem urgências
-        // diferentes, e um ponto colapsa as duas.
-        <span
-          className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground tabular-nums"
-          aria-label={`${conversa.unread} ${t("sem ler")}`}
-        >
-          {conversa.unread}
+      {(hora || temNaoLidas) && (
+        // Hora e não-lidas no mesmo grupo à direita: um bloco só, alinhado, em
+        // vez de dois `ml-auto` brigando por quem empurra quem.
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          {hora && (
+            <time
+              dateTime={conversa.last_message_at ?? undefined}
+              title={horaCompleta || undefined}
+              // `data-hora-da-mensagem` é o observável do teste: o card precisa
+              // mostrar QUANDO, e um texto qualquer na linha não prova isso.
+              data-hora-da-mensagem={hora}
+              className="whitespace-nowrap tabular-nums text-[10px]"
+            >
+              {hora}
+            </time>
+          )}
+          {temNaoLidas && (
+            // O número, não um ponto: "3 sem ler" e "12 sem ler" pedem urgências
+            // diferentes, e um ponto colapsa as duas.
+            <span
+              className="rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground tabular-nums"
+              aria-label={`${conversa.unread} ${t("sem ler")}`}
+            >
+              {conversa.unread}
+            </span>
+          )}
         </span>
       )}
     </Link>
+    </>
   );
 }

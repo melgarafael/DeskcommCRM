@@ -72,7 +72,26 @@ export type ActivityType =
   | "followup_resumed"
   | "followup_snoozed"
   | "followup_step_skipped"
+  /**
+   * O RETORNO COMBINADO QUE NÃO VAI SAIR (#4696).
+   *
+   * O job `followup_turn` foi descartado porque o atendimento mudou antes do
+   * disparo (`service_boundary_stale` em `assertCurrentServiceBoundary`). Não é
+   * `followup_cancelled`: ninguém desistiu do fluxo, e o cancelamento é decisão
+   * de um fluxo que continua vivo. Aqui o combinado morre por mudança de
+   * atendimento, e quem abre a ficha precisa ler isso — senão a conversa
+   * simplesmente para, e "por que ninguém falou com este cliente?" volta a ser a
+   * pergunta sem resposta visível que `consent_declined` já documenta aqui.
+   */
+  | "followup_discarded"
   | "demand_closed"
+  /**
+   * O NEGÓCIO FOI (OU DEIXOU DE SER) CLASSIFICADO COMO NÃO COMERCIAL (#4191).
+   * A classificação não é desfecho — não muda status, etapa nem `closed_at` —,
+   * então ela não cabe em `demand_closed`: quem lê a timeline precisa ver a
+   * classificação E a reversão sem confundir nenhuma das duas com uma perda.
+   */
+  | "demand_classified"
   | "promise_unowned"
   /**
    * O respondente disse NÃO no formulário de captação (ex.: Respondi). A
@@ -143,6 +162,16 @@ export type ActivityType =
    */
   | "voice_call_unanswered"
   /**
+   * O AVISO DE PAGAMENTO do cliente final (#3509). O provedor confirmou o
+   * pagamento do link que foi colado nesta conversa.
+   *
+   * Tipo próprio, e não `note`: quem lê a timeline precisa distinguir "alguém
+   * escreveu que pagou" de "o provedor confirmou que pagou" — a diferença é
+   * exatamente a que faz o negócio andar sozinho. Nasce UMA vez por pagamento
+   * (o compare-and-set de `lib/pagamentos/confirmar.ts` é quem garante).
+   */
+  | "payment_confirmed"
+  /**
    * A TAREFA COMBINADA, na linha do tempo do negócio (migration 0210).
    *
    * "Ligar de volta na terça" só existe por causa de um negócio. Sem estas duas
@@ -166,6 +195,15 @@ export type ActivityType =
    * exata de "este plano já rodou aqui" que o banco guarda.
    */
   | "task_plan_applied"
+  /**
+   * UM ITEM AVULSO entrou no checklist do card (#4717, item 6).
+   *
+   * Tipo próprio, e não `task_created`: quem lê a timeline precisa distinguir
+   * "alguém combinou uma tarefa" de "alguém acrescentou uma etapa à cadência
+   * deste card". A linha carrega `source_id` = id da tarefa, e é ela que
+   * `lib/tarefas/checklist.ts` lê para incluir o item na lista.
+   */
+  | "task_checklist_item_added"
   /**
    * DOIS CADASTROS DA MESMA PESSOA VIRARAM UM. Emitido por
    * `fn_mesclar_contatos` (migration 0215) em cada negócio que o contato
@@ -311,6 +349,10 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   followup_resumed: "Follow-up retomado",
   followup_snoozed: "Follow-up adiado",
   followup_step_skipped: "Passo do follow-up pulado",
+  // Rótulo com OBJETO e o desfecho do lado do cliente: "Descartado" sozinho é
+  // palavra de fila, e quem lê a linha do tempo precisa saber que uma mensagem
+  // combinada não sai.
+  followup_discarded: "Retorno combinado não será enviado",
   // PROMESSA SEM RESPONSÁVEL. Entra na timeline pelo mesmo critério do
   // `diffCheckpoint`: só o que muda o que alguém faria a seguir. Turno em que o
   // Operador AGIU não gera linha própria — as ferramentas dele já geram as delas
@@ -325,6 +367,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // invisível na timeline — só existia em audit e event_log, que ninguém lê na
   // tela — e o dossiê de um negócio fechado terminava sem dizer que fechou.
   demand_closed: "Demanda encerrada",
+  demand_classified: "Negócio classificado (não comercial / comercial)",
   consent_declined: "Consentimento de contato recusado no formulário",
   lead_disqualified: "Desqualificado na triagem inicial",
   lead_needs_review: "Aguardando revisão humana",
@@ -341,9 +384,11 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   voice_call: "Chamada de voz",
   voice_call_missed: "Chamada de voz perdida",
   voice_call_unanswered: "Chamada de voz sem resposta",
+  payment_confirmed: "Pagamento confirmado pelo aviso do provedor",
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
   task_plan_applied: "Plano de tarefas aplicado",
+  task_checklist_item_added: "Item acrescentado ao checklist do card",
   // Rótulo com OBJETO e sem jargão de banco: "Mesclado" sozinho é palavra de
   // engenheiro. O que aconteceu, para quem lê a timeline do negócio, é que dois
   // cadastros da mesma pessoa viraram um — e é por isso que este negócio pode
@@ -463,6 +508,7 @@ const NOME_DO_CAMPO: Record<string, string> = {
   tags: "as tags",
   custom_fields: "os campos personalizados",
   lost_reason: "o motivo da perda",
+  contact_id: "o contato",
 };
 
 /**

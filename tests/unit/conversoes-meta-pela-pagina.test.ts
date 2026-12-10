@@ -111,7 +111,9 @@ beforeEach(() => {
 });
 
 describe("quem veio da página com UTM da Meta conta como anúncio", () => {
-  it.each(["meta", "facebook", "fb", "instagram", "ig", " Meta "])(
+  // `an`, `th` e `msg` são os valores de `{{site_source_name}}` para Audience
+  // Network, Threads e Messenger (#5190).
+  it.each(["meta", "facebook", "fb", "instagram", "ig", " Meta ", "an", "th", "msg", " AN "])(
     "utm_source=%s vira atribuição da Meta, identificada pelo telefone",
     async (utm) => {
       const r = await lerAtribuicao(
@@ -121,12 +123,32 @@ describe("quem veio da página com UTM da Meta conta como anúncio", () => {
       );
       expect(r).toEqual({
         temAtribuicao: true,
-        atribuicao: { plataforma: "meta_ads", cliqueDeOrigem: "", telefone: "5511988887777" },
+        atribuicao: {
+          plataforma: "meta_ads",
+          cliqueDeOrigem: "",
+          telefone: "5511988887777",
+          // Retrato do contato (#5391): o fixture da página só traz telefone e
+          // source_metadata, então todo dado pessoal sai null.
+          dadosDoContato: {
+            telefone: "5511988887777",
+            email: null,
+            nome: null,
+            nascimento: null,
+            cep: null,
+            cidade: null,
+            estado: null,
+            idContato: CONTATO,
+            ip: null,
+            userAgent: null,
+            fbc: null,
+            fbp: null,
+          },
+        },
       });
     },
   );
 
-  it.each(["google", "facebook_organico", "newsletter", ""])(
+  it.each(["google", "facebook_organico", "newsletter", "", "anuncio", "threads", "msg_organico"])(
     "utm_source=%s NÃO vai para a Meta — venda orgânica fica fora",
     async (utm) => {
       const r = await lerAtribuicao(
@@ -137,6 +159,50 @@ describe("quem veio da página com UTM da Meta conta como anúncio", () => {
       expect(r).toEqual({ temAtribuicao: false, motivo: "sem_atribuicao" });
     },
   );
+});
+
+describe("origem deduzida pelo horário do clique não vira conversão (#5190)", () => {
+  const contatoDeduzido = (utm_source: string) => {
+    const base = contatoDaPagina(utm_source);
+    return {
+      ...base,
+      source_metadata: {
+        ...base.source_metadata,
+        origem_inferida_por: "horario",
+        origem_inferida_source_anterior: "importacao",
+      },
+    };
+  };
+
+  it.each(["meta", "ig", "fb"])(
+    "utm_source=%s deduzido pelo horário fica sem atribuição",
+    async (utm) => {
+      const r = await lerAtribuicao(
+        fakeAdmin({ contacts: contatoDeduzido(utm) }) as never,
+        ORG,
+        CONTATO,
+      );
+      expect(r).toEqual({ temAtribuicao: false, motivo: "sem_atribuicao" });
+    },
+  );
+
+  it("venda de contato com origem deduzida não chama a Meta nem lê a conversa", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        crm_leads: leadGanhoSemValor,
+        contacts: contatoDeduzido("meta"),
+        ad_platform_connections: conexaoAtiva,
+      }) as never,
+    );
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const r = await conversaoDeVendaHandler.handle(evento("lead.won"));
+
+    expect(r.detail).toBe("sem_atribuicao");
+    expect(lerValorDaConversa).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+    expect(upserts).toHaveLength(0);
+  });
 });
 
 describe("o envio sem clique", () => {
@@ -387,5 +453,153 @@ describe("a conversa só é lida quando a venda tem para onde ir", () => {
       expect.objectContaining({ valueCents: 497_00, currency: "BRL" }),
     );
     expect(upserts.at(-1)?.valores.status).toBe("sent");
+  });
+});
+
+/**
+ * #5190 — quem veio pelo link da página traz o `fbclid`, e a Meta casa o `fbc`.
+ * Até aqui a leitura só entregava `fbc` de formulário: o lead do link saía só
+ * com o telefone em hash.
+ */
+describe("o `fbc` de quem veio pelo link da página", () => {
+  const FBCLID = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+  const CLIQUE_EM = "2026-11-20T12:00:00.000Z";
+  const MENSAGEM_EM = "2026-11-20T12:07:30.000Z";
+
+  const contatoDoLink = (extra: Record<string, unknown>) => {
+    const base = contatoDaPagina("an");
+    return { ...base, source_metadata: { ...base.source_metadata, utm_source: "ig", ...extra } };
+  };
+
+  it("`fbc` gravado pela estampa segue como está, com a hora do clique", async () => {
+    const fbc = `fb.1.${Date.parse(CLIQUE_EM)}.${FBCLID}`;
+    const r = await lerAtribuicao(
+      fakeAdmin({
+        contacts: contatoDoLink({ fbclid: FBCLID, fbc, origem_capturada_em: MENSAGEM_EM }),
+      }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(r).toEqual({
+      temAtribuicao: true,
+      atribuicao: {
+        plataforma: "meta_ads",
+        cliqueDeOrigem: "",
+        telefone: "5511988887777",
+        identidadeDoNavegador: { fbc, fbp: null },
+        // Retrato do contato (#5391): o `fbc` gravado pela estampa sai também
+        // dentro de `dadosDoContato`; o fixture não traz os demais campos.
+        dadosDoContato: {
+          telefone: "5511988887777",
+          email: null,
+          nome: null,
+          nascimento: null,
+          cep: null,
+          cidade: null,
+          estado: null,
+          idContato: CONTATO,
+          ip: null,
+          userAgent: null,
+          fbc,
+          fbp: null,
+        },
+      },
+    });
+  });
+
+  it("contato estampado antes (só `fbclid`): monta o `fbc` com a hora em que a origem foi lida", async () => {
+    const r = await lerAtribuicao(
+      fakeAdmin({
+        contacts: contatoDoLink({ fbclid: FBCLID, origem_capturada_em: MENSAGEM_EM }),
+      }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(r.temAtribuicao && r.atribuicao.identidadeDoNavegador).toEqual({
+      fbc: `fb.1.${Date.parse(MENSAGEM_EM)}.${FBCLID}`,
+      fbp: null,
+    });
+  });
+
+  it("`fbclid` antigo de exatamente 200 caracteres pode estar cortado: segue só o telefone", async () => {
+    const r = await lerAtribuicao(
+      fakeAdmin({
+        contacts: contatoDoLink({ fbclid: "a".repeat(200), origem_capturada_em: MENSAGEM_EM }),
+      }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(r).toEqual({
+      temAtribuicao: true,
+      atribuicao: {
+        plataforma: "meta_ads",
+        cliqueDeOrigem: "",
+        telefone: "5511988887777",
+        // `fbclid` cortado em 200 não monta `fbc`: o retrato sai todo nulo
+        // menos o telefone, exatamente como o `dadosDoContato` da estampa.
+        dadosDoContato: {
+          telefone: "5511988887777",
+          email: null,
+          nome: null,
+          nascimento: null,
+          cep: null,
+          cidade: null,
+          estado: null,
+          idContato: CONTATO,
+          ip: null,
+          userAgent: null,
+          fbc: null,
+          fbp: null,
+        },
+      },
+    });
+  });
+
+  it("sem a hora da origem não inventa `fbc`", async () => {
+    const r = await lerAtribuicao(
+      fakeAdmin({ contacts: contatoDoLink({ fbclid: FBCLID }) }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(r.temAtribuicao && r.atribuicao.identidadeDoNavegador).toBeUndefined();
+  });
+
+  it("origem deduzida pelo horário nunca ganha `fbc` a partir do `fbclid`", async () => {
+    const r = await lerAtribuicao(
+      fakeAdmin({
+        contacts: contatoDoLink({
+          fbclid: FBCLID,
+          origem_capturada_em: MENSAGEM_EM,
+          origem_inferida_por: "horario",
+        }),
+      }) as never,
+      ORG,
+      CONTATO,
+    );
+    expect(r.temAtribuicao ? r.atribuicao.identidadeDoNavegador : undefined).toBeUndefined();
+  });
+
+  it("a venda sai com `user_data.fbc` intacto (caixa preservada), o telefone em hash e `system_generated`", async () => {
+    const fbc = `fb.1.${Date.parse(CLIQUE_EM)}.${FBCLID}`;
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        crm_leads: { ...leadGanhoSemValor, value_cents: 350_00 },
+        contacts: contatoDoLink({ fbclid: FBCLID, fbc, origem_capturada_em: MENSAGEM_EM }),
+        ad_platform_connections: conexaoAtiva,
+      }) as never,
+    );
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"events_received":1}', { status: 200 }));
+
+    const r = await conversaoDeVendaHandler.handle(evento("lead.won"));
+
+    expect(r.status).toBe("ok");
+    const ev = corpoEnviado(spy);
+    expect(ev.action_source).toBe("system_generated");
+    expect(ev.user_data.ctwa_clid).toBeUndefined();
+    expect(ev.user_data.fbc).toBe(fbc);
+    expect(ev.user_data.fbc).toContain("IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg");
+    expect(ev.user_data.ph).toEqual([INTERNOS.hash("5511988887777")]);
   });
 });

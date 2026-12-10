@@ -1,6 +1,8 @@
 import { googleRpc } from "./google/sync-store";
 import { consultarServico, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
-import { lerCorposDoLembrete } from "./lembretes";
+import { lerCorposDoLembrete, lerDegrausSemLink } from "./lembretes";
+import { RECUSA_DE_TIPO_EXTERNO } from "./autoridade";
+import { agendaAuthority, AMIGO_CONTEXT_REQUIRED, providerContext } from "@/lib/amigo/agenda";
 /**
  * OS HORÁRIOS LIVRES DE UMA ORGANIZAÇÃO — a coleta, num lugar só.
  *
@@ -74,6 +76,7 @@ import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-co
 
 import { diaLocalISO, instanteDe } from "./fuso";
 import { horariosLivres, type ExcecaoDeData, type Slot } from "./horarios-livres";
+import { duracaoEscolhidaValida } from "./duracao-escolhida";
 import { lerJornadaDoBanco } from "./jornada";
 import {
   agendaExternaNuncaLida,
@@ -90,8 +93,10 @@ export const MAXIMO_DE_DIAS = 62;
 export type CodigoDeRecusaDaConsulta =
   | "tipo_desconhecido"
   | "tipo_desativado"
+  | "tipo_de_sistema_externo"
   | "sem_responsavel"
   | "jornada_mal_configurada"
+  | "amigo_context_required"
   | "erro_interno";
 
 export interface ParametrosDaConsulta {
@@ -174,6 +179,9 @@ export type ResultadoDaConsulta =
       motivoParaOperador: string;
       /** Sem nome de campo, e diz o que fazer. Plateia: o modelo, e por tabela o cliente. */
       motivoParaCliente: string;
+      /** Módulo `amigo`: a agenda da organização é o Amigo, e a vaga vem de lá. */
+      provider?: "amigo";
+      provider_context?: ReturnType<typeof providerContext>["provider_context"];
     };
 
 /**
@@ -202,10 +210,47 @@ export async function horariosLivresDaOrg(
   organizationId: string,
   params: ParametrosDaConsulta,
 ): Promise<ResultadoDaConsulta> {
+  // Módulo `amigo` com a conexão ativa: a agenda da organização é o Amigo, e a
+  // grade local não é oferecida — a vaga real vem das ferramentas do Amigo. A
+  // exceção é remarcar um compromisso LOCAL do histórico, que segue a régua daqui.
+  try {
+    const autoridade = await agendaAuthority(supabase, organizationId);
+    if (autoridade.provider === "amigo") {
+      let compromissoLocal = false;
+      if (params.ignorarAgendamentoId) {
+        const { data, error } = await supabase
+          .from("calendar_appointments")
+          .select("authority")
+          .eq("organization_id", organizationId)
+          .eq("id", params.ignorarAgendamentoId)
+          .maybeSingle();
+        if (error) throw error;
+        compromissoLocal = data?.authority === "local";
+      }
+      if (!compromissoLocal) {
+        return {
+          ok: false,
+          codigo: "amigo_context_required",
+          motivoParaOperador: AMIGO_CONTEXT_REQUIRED,
+          motivoParaCliente:
+            "Esta agenda é a do sistema da clínica. Consulte as vagas pelas ferramentas do Amigo, com o paciente escolhido; não ofereça horários da agenda local.",
+          provider: "amigo",
+          provider_context: providerContext(autoridade).provider_context,
+        };
+      }
+    }
+  } catch {
+    return {
+      ok: false,
+      codigo: "erro_interno",
+      motivoParaOperador: "Não foi possível verificar quem manda na agenda. Tente de novo.",
+      motivoParaCliente: NAO_OFERECA,
+    };
+  }
   const { data: tipo, error: erroTipo } = await supabase
     .from("calendar_event_types")
     .select(
-      "id, name, is_active, duration_minutes, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, slot_interval_minutes, booking_window_days, default_owner_user_id, service_enabled",
+      "id, name, is_active, duration_minutes, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, slot_interval_minutes, booking_window_days, default_owner_user_id, service_enabled, external_provider",
     )
     .eq("organization_id", organizationId)
     .eq(params.eventTypeSlug ? "slug" : "id", params.eventTypeSlug ?? params.eventTypeId ?? "")
@@ -229,6 +274,16 @@ export async function horariosLivresDaOrg(
       motivoParaCliente:
         `Não existe atendimento chamado "${params.eventTypeSlug ?? params.eventTypeId ?? ""}". ` +
         "Pergunte à pessoa que tipo de atendimento ela quer e use um dos tipos que a organização oferece.",
+    };
+  }
+  // Tipo que veio de um sistema externo (migration 9392) não tem horário local:
+  // a vaga é do sistema que manda, e oferecer a grade daqui seria inventar.
+  if (tipo.external_provider) {
+    return {
+      ok: false,
+      codigo: "tipo_de_sistema_externo",
+      motivoParaOperador: RECUSA_DE_TIPO_EXTERNO,
+      motivoParaCliente: `"${tipo.name}" é marcado pela equipe em outro sistema. ${NAO_OFERECA}`,
     };
   }
   if (!tipo.is_active) {
@@ -329,6 +384,31 @@ export async function horariosLivresDaOrg(
   const primeiroDiaDaRegra = diaLocalISO(new Date(params.de.getTime() - DIA), fusoDaRegra);
   const ultimoDiaDaRegra = diaLocalISO(new Date(params.ate.getTime() + DIA), fusoDaRegra);
 
+  // ⚠️ A LEITURA DA OCUPAÇÃO VAI ATÉ O FIM DO ÚLTIMO SLOT POSSÍVEL (#5667).
+  //
+  // `ate` corta os INÍCIOS dos candidatos — em `horariosLivres`, slot que começa
+  // depois de `ate` não entra. Mas o último slot possível começa em `ate` e
+  // TERMINA em `ate + duracao`; um compromisso que começa nesse meio não aparece
+  // numa leitura que para em `ate + buffer_after`. Era o defeito: a busca
+  // terminava no meio do compromisso, o Google não era lido até ali, e a grade
+  // oferecia um horário que a reserva recusa. Por isso a leitura vai até
+  // `ate + duracao + buffer_after`, com o mesmo teto da grade
+  // (`booking_window_days`) para ela não crescer sem limite.
+  //
+  // A duração é a do SLOT (a escolhida na marcação quando válida, senão a do
+  // molde) — a mesma conta de `horariosLivres`, senão a leitura voltaria a ser
+  // mais estreita que o slot oferecido.
+  const duracaoDoSlot = duracaoEscolhidaValida(params.duracaoMin)
+    ? params.duracaoMin
+    : Number(tipo.duration_minutes);
+  const fimDoUltimoSlotPossivel = new Date(
+    Math.min(params.ate.getTime(), params.agora.getTime() + Number(tipo.booking_window_days) * DIA) +
+      duracaoDoSlot * MINUTO,
+  );
+  const fimDaLeitura = new Date(
+    fimDoUltimoSlotPossivel.getTime() + Number(tipo.buffer_after_minutes ?? 0) * MINUTO,
+  );
+
   const [{ data: excecoesRaw, error: erroExc }, oQueOcupa] = await Promise.all([
     supabase
       .from("calendar_availability_exceptions")
@@ -340,7 +420,7 @@ export async function horariosLivresDaOrg(
     coletaOQueOcupa(supabase, organizationId, {
       donoId,
       de: new Date(params.de.getTime() - Number(tipo.buffer_before_minutes ?? 0) * MINUTO),
-      ate: new Date(params.ate.getTime() + Number(tipo.buffer_after_minutes ?? 0) * MINUTO),
+      ate: fimDaLeitura,
       // Remarcar: o compromisso de saída não é ocupação do destino (#1084). A
       // janela alargada acima é justamente o que o fazia parecer um vizinho.
       ignorarAgendamentoId: params.ignorarAgendamentoId,
@@ -410,6 +490,9 @@ export async function horariosLivresDaOrg(
   // A grade semanal inclui dias passados no começo do recorte, mas a cobertura
   // do Google começa em torno de agora. Esses dias já não podem oferecer horário
   // e não devem manter o aviso aceso para os dias futuros que a cobertura atende.
+  // A cobertura declarada termina no MESMO ponto que a leitura (#5667): a
+  // janela que a grade usa vai até `fimDaLeitura`, e anunciar cobertura só até
+  // `ate` faria o aviso mentir sobre o pedaço que já foi lido.
   const inicioDaCobertura = Math.max(params.de.getTime(), params.agora.getTime());
   let googleCoberturaParcial = params.ate.getTime() > inicioDaCobertura;
   if (googleCoberturaParcial) {
@@ -418,7 +501,7 @@ export async function horariosLivresDaOrg(
         p_org: organizationId,
         p_owner: donoId,
         p_start: new Date(inicioDaCobertura).toISOString(),
-        p_end: params.ate.toISOString(),
+        p_end: fimDaLeitura.toISOString(),
       }));
     } catch { /* leitura incerta não afirma cobertura */ }
   }
@@ -459,7 +542,7 @@ export interface ParametrosDaOcupacao {
 /**
  * O QUE OCUPA a agenda de um dono numa janela — a coleta, num lugar só.
  *
- * Agendamentos do CRM e eventos do Google Agenda SELECIONADOS, classificados por
+ * Agendamentos do CRM (como dono OU como responsável adicional, #3067) e eventos do Google Agenda SELECIONADOS, classificados por
  * `ocupadosDoDono` (que decide status que libera, evento transparente, conexão
  * caída). Nada de jornada, exceção de data, buffer ou aviso mínimo: isso é regra
  * da GRADE, e mora em `horariosLivres`.
@@ -488,8 +571,25 @@ export async function coletaOQueOcupa(
     .gt("ends_at", params.de.toISOString());
   if (params.ignorarAgendamentoId) agendamentos = agendamentos.neq("id", params.ignorarAgendamentoId);
 
-  const [{ data: agendaRaw, error: erroAg }, { data: externosRaw, error: erroExt }] = await Promise.all([
+  // #3067: quem é responsável ADICIONAL também está ocupado. Consulta à parte, pela
+  // tabela de ligação com o compromisso embutido — a mesma janela e o mesmo
+  // compromisso ignorado da consulta do dono.
+  let comoAdicional = supabase
+    .from("calendar_appointment_responsibles")
+    .select("calendar_appointments!inner(starts_at, ends_at, status)")
+    .eq("organization_id", organizationId)
+    .eq("user_id", params.donoId)
+    .lt("calendar_appointments.starts_at", params.ate.toISOString())
+    .gt("calendar_appointments.ends_at", params.de.toISOString());
+  if (params.ignorarAgendamentoId) comoAdicional = comoAdicional.neq("appointment_id", params.ignorarAgendamentoId);
+
+  const [
+    { data: agendaRaw, error: erroAg },
+    { data: adicionalRaw, error: erroAdicional },
+    { data: externosRaw, error: erroExt },
+  ] = await Promise.all([
     agendamentos,
+    comoAdicional,
     // `calendar_external_events` NÃO tem `user_id`: o dono vem por
     // `connection_id → calendar_connections.user_id`, e a situação da conexão
     // decide se o horário sai com aviso de defasagem.
@@ -506,13 +606,21 @@ export async function coletaOQueOcupa(
     }),
   ]);
 
-  const erro = erroAg ?? erroExt;
+  // Falha em qualquer uma das três leituras recusa: sem saber o que ocupa, nada é livre.
+  const erro = erroAg ?? erroAdicional ?? erroExt;
   if (erro) return { ok: false, erro: erro.message };
+
+  // O embed de uma FK chega como objeto; `flatMap` aceita também a forma de lista.
+  const deAdicional = (
+    (adicionalRaw ?? []) as unknown as {
+      calendar_appointments: LinhaDeAgendamento | LinhaDeAgendamento[] | null;
+    }[]
+  ).flatMap((linha) => linha.calendar_appointments ?? []);
 
   return {
     ok: true,
     ...ocupadosDoDono(
-      (agendaRaw ?? []) as LinhaDeAgendamento[],
+      [...((agendaRaw ?? []) as LinhaDeAgendamento[]), ...deAdicional],
       ((externosRaw ?? []) as LinhaDaOcupacaoDoGoogle[]).map(
         (linha) =>
           ({
@@ -543,6 +651,10 @@ export async function coletaOQueOcupa(
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface AgendamentoListado {
+  /** `local` ou o provedor externo (9392); o estado lá vem em `external_status`. */
+  authority?: string;
+  external_status?: string | null;
+  external_connection_id?: string | null;
   meetingState?: string;
   meetingUrl?: string | null;
   revision?:number;
@@ -562,7 +674,7 @@ export interface AgendamentoListado {
    * marcado antes do cadastro do tipo. Inventar um aqui faria um calendário
    * externo mostrar "Consulta" para um bloco que ninguém marcou. (issue #1744)
    */
-  tipo?: { slug: string; nome: string } | null;
+  tipo?: { id: string; slug: string; nome: string } | null;
   /**
    * COMO e ONDE se atende — o mesmo par `location_kind`/`location_details` que
    * `lib/agenda/locais.ts` rotula na tela. Entrego os VALORES, não o rótulo:
@@ -578,7 +690,16 @@ export interface AgendamentoListado {
    * vínculo e não paga o preço de quem publica. (issue #1744)
    */
   leadIds?: string[];
-  servico?: { occurrence_id: string; participant_name: string | null; booking_mode: string; capacity_limit: number | null; google_publication: string };
+  /**
+   * Pessoas da equipe convidadas além do responsável (#4006).
+   *
+   * É o que deixa a tela mostrar quem mais está no compromisso — e o que
+   * explica por que ele aparece na agenda de quem não é o dono.
+   */
+  convidadosDaEquipe?: string[];
+  /** Responsáveis ADICIONAIS (#3067): conduzem junto com o dono e ocupam a agenda. */
+  responsaveis?: string[];
+  servico?: { occurrence_id: string; participant_name: string | null; booking_mode: string; capacity_limit: number | null; google_publication: string; pessoas: number; lugar: string | null };
 }
 
 export interface ParametrosDaLista {
@@ -738,7 +859,7 @@ async function fusoDaOrganizacao(
  * `null` quando o fuso é inexistente (`instanteDe` lança `RangeError`) — quem
  * chama cai no corte em UTC.
  */
-function janelaDoDiaNoFuso(dia: string, fuso: string): { de: string; ate: string } | null {
+export function janelaDoDiaNoFuso(dia: string, fuso: string): { de: string; ate: string } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dia);
   if (!m) return null;
   const [ano, mes, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -894,10 +1015,18 @@ export async function listaAgendamentos(
   // O `+ 1` é o truque do `has_more` de sempre: vendo uma linha a mais do que
   // o `limite` eu sei que sobrou página, sem contar tudo. A folga é cortada na
   // montagem da resposta, então quem chama continua recebendo no máximo `limite`.
+  // #3067: a mesma consulta roda duas vezes quando há recorte por pessoa — uma para
+  // o que ela atende como dona ou convidada, outra para o que ela conduz como
+  // adicional (embed com apelido `meu`, `!inner`). Sem lista de ids na URL.
+  const COLUNAS =
+    "id, authority, external_status, external_connection_id, title, starts_at, ends_at, time_zone, status, revision, meeting_state, meeting_url, owner_user_id, contact_id, location_kind, location_details, calendar_event_types(id, name, slug), contacts(name, display_name), service_occurrence_id, participant_name, service_booking_mode, service_capacity_limit, service_party_size, service_publication_mode, google_event_id, google_local_revision, google_synced_local_revision, google_conflict, google_sync_error, team_guest_user_ids, service_space_id, calendar_resources!calendar_appointments_service_space_fk(name), calendar_appointment_responsibles(user_id)";
+  const montar = async (comoAdicional: boolean) => {
   let q = supabase
     .from("calendar_appointments")
+    // O tipo das linhas sai de COLUNAS: a união dos dois textos quebra o analisador
+    // de `select` do supabase-js (51 erros), e `meu` só serve para filtrar.
     .select(
-      "id, title, starts_at, ends_at, time_zone, status, revision, meeting_state, meeting_url, owner_user_id, contact_id, location_kind, location_details, calendar_event_types(id, name, slug), contacts(name, display_name), service_occurrence_id, participant_name, service_booking_mode, service_capacity_limit, service_publication_mode, google_event_id, google_local_revision, google_synced_local_revision, google_conflict, google_sync_error",
+      (comoAdicional ? `${COLUNAS}, meu:calendar_appointment_responsibles!inner(user_id)` : COLUNAS) as typeof COLUNAS,
     )
     .eq("organization_id", organizationId)
     .order("starts_at", { ascending: true })
@@ -912,14 +1041,32 @@ export async function listaAgendamentos(
   if (idsPorLead) q = q.in("id", idsPorLead);
   if (params.contactId) q = q.eq("contact_id", params.contactId);
   if (params.somenteColetivas) q = q.in("service_booking_mode", ["collective_limited", "collective_unlimited"]);
-  if (params.ownerUserId) q = q.eq("owner_user_id", params.ownerUserId);
+  if (params.ownerUserId) {
+    /**
+     * A AGENDA DE QUEM FOI CONVIDADO TAMBÉM É DELE (#4006).
+     *
+     * O recorte por dono existia porque o compromisso tinha um responsável e só
+     * ele participava. Com convidados da equipe, "minha agenda" precisa mostrar
+     * o que eu vou ATENDER (sou o dono) e o que eu fui CHAMADO a participar —
+     * sem isso, a SDR marca com o closer, o closer abre a própria agenda e não
+     * vê nada, que é metade do relato da issue.
+     *
+     * `cs` é "contém" de array no PostgREST, e o id é uuid validado a montante:
+     * não há vírgula nem chave para escapar na expressão `or`.
+     */
+    q = comoAdicional
+      ? q.eq("meu.user_id", params.ownerUserId)
+      : q.or(
+          `owner_user_id.eq.${params.ownerUserId},team_guest_user_ids.cs.{${params.ownerUserId}}`,
+        );
+  }
   if (params.situacao) q = q.eq("status", params.situacao);
   if (params.depoisDe) {
     const cursor = decodificarCursorDaLista(params.depoisDe);
     if (!cursor) {
       return {
-        ok: false,
-        codigo: "cursor_invalido",
+        ok: false as const,
+        codigo: "cursor_invalido" as const,
         motivoParaOperador:
           "`depois_de` não é um cursor que esta listagem emitiu. Passe `proximo` exatamente como veio, " +
           "ou comece a leitura sem cursor.",
@@ -976,7 +1123,26 @@ export async function listaAgendamentos(
     q = q.gte("starts_at", new Date().toISOString());
   }
 
-  const { data, error } = await q;
+  return await q;
+  };
+
+  const respostas = await Promise.all(params.ownerUserId ? [montar(false), montar(true)] : [montar(false)]);
+  const lidas = [];
+  let error: { message: string } | null = null;
+  for (const resposta of respostas) {
+    if ("ok" in resposta) return resposta;
+    if (resposta.error) error = resposta.error;
+    lidas.push(...(resposta.data ?? []));
+  }
+  // Cada consulta já vem ordenada e cortada em `limite + 1`; juntas, sem repetir,
+  // os primeiros `limite` são os mesmos de uma consulta única.
+  const data = [...new Map(lidas.map((l) => [String(l.id), l])).values()];
+  if (respostas.length > 1) {
+    data.sort(
+      (a, b) =>
+        Date.parse(String(a.starts_at)) - Date.parse(String(b.starts_at)) || String(a.id).localeCompare(String(b.id)),
+    );
+  }
   if (error) {
     return {
       ok: false,
@@ -1025,10 +1191,13 @@ export async function listaAgendamentos(
       // aviso de `contatoDoEmbed`, aqui de novo porque é o MESMO embed.
       const tipo = (Array.isArray(l.calendar_event_types)
         ? (l.calendar_event_types[0] ?? null)
-        : (l.calendar_event_types ?? null)) as { name?: unknown; slug?: unknown } | null;
+        : (l.calendar_event_types ?? null)) as { id?: unknown; name?: unknown; slug?: unknown } | null;
       const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
       return {
         id: String(l.id),
+        authority: l.authority ?? "local",
+        external_status: l.external_status ?? null,
+        external_connection_id: l.external_connection_id ?? null,
         titulo: String(l.title),
         meetingState: l.meeting_state,
         meetingUrl: l.meeting_state === "ready" ? l.meeting_url : null,
@@ -1045,11 +1214,24 @@ export async function listaAgendamentos(
         // produto lê, e a MESMA decisão de nome — `lib/contacts/rotulo-do-contato.ts`,
         // não um precedente copiado de outro arquivo.
         contatoNome: contatoDoEmbed(l.contacts),
-        tipo: tipo ? { slug: texto(tipo.slug) ?? "", nome: texto(tipo.name) ?? "" } : null,
+        tipo: tipo ? { id: String(tipo.id), slug: texto(tipo.slug) ?? "", nome: texto(tipo.name) ?? "" } : null,
         local: { tipo: texto(l.location_kind), descricao: texto(l.location_details) },
         leadIds: vinculosPorAlvo?.get(String(l.id)) ?? [],
+        convidadosDaEquipe: Array.isArray(l.team_guest_user_ids)
+          ? (l.team_guest_user_ids as unknown[]).map(String)
+          : [],
+        responsaveis: Array.isArray(l.calendar_appointment_responsibles)
+          ? (l.calendar_appointment_responsibles as { user_id: unknown }[]).map((r) => String(r.user_id))
+          : [],
         ...(l.service_occurrence_id ? { servico: { occurrence_id: String(l.service_occurrence_id), participant_name: texto(l.participant_name),
           booking_mode: String(l.service_booking_mode), capacity_limit: l.service_capacity_limit == null ? null : Number(l.service_capacity_limit),
+          pessoas: Number(l.service_party_size ?? 1),
+          lugar: (() => {
+            const cr = l.calendar_resources;
+            if (!cr) return null;
+            const arr = Array.isArray(cr) ? cr : [cr];
+            return arr[0]?.name ?? null;
+          })(),
           google_publication: l.service_publication_mode === "none" ? "not_configured" : l.google_conflict ? "conflict" : l.google_sync_error ? "failed"
             : l.google_event_id && l.google_synced_local_revision === l.google_local_revision ? l.status === "cancelled" ? "removed" : "synced" : "pending" } } : {}),
       } satisfies AgendamentoListado;
@@ -1074,14 +1256,14 @@ export async function idDoTipoPorSlug(
   supabase: SupabaseClient,
   organizationId: string,
   slug: string,
-): Promise<{ id: string; nome: string } | null> {
+): Promise<{ id: string; nome: string; servicoLigado?: boolean } | null> {
   const { data } = await supabase
     .from("calendar_event_types")
-    .select("id, name")
+    .select("id, name, service_enabled")
     .eq("organization_id", organizationId)
     .eq("slug", slug)
     .maybeSingle();
-  return data ? { id: String(data.id), nome: String(data.name) } : null;
+  return data ? { id: String(data.id), nome: String(data.name), servicoLigado: data.service_enabled === true } : null;
 }
 
 
@@ -1104,6 +1286,10 @@ export async function idDoTipoPorSlug(
  * `tipo_desativado`. Por isso o default é SÓ ATIVOS — quem quer o outro pede.
  */
 export interface TipoDeAtendimento {
+  /** Tipo que veio de um sistema externo (9392): marca-se lá, não aqui. */
+  external_provider?: string | null;
+  external_id?: string | null;
+  external_connection_id?: string | null;
   /** Chave de lista e alvo de PATCH/DELETE na TELA. Nunca vai ao modelo (ver a tool). */
   id: string;
   nome: string;
@@ -1141,6 +1327,8 @@ export interface TipoDeAtendimento {
    * controle decorativo, invertido.
    */
   lembreteLigado: boolean;
+  /** true = a descrição do evento no Google leva o bloco do negócio (migration 9209). Desligado de fábrica. */
+  levarDadosDoNegocio: boolean;
   lembreteCanalId?: string | null;
   /** Modelo aprovado para quando a janela de 24 h do cliente fechou (`lib/agenda/lembrete-por-modelo.ts`). */
   lembreteModeloId?: string | null;
@@ -1151,19 +1339,46 @@ export interface TipoDeAtendimento {
   lembreteMensagem: string | null;
   /** Texto de cada extra, chave = minutos antes. Vazio = nenhum extra tem texto próprio. */
   lembreteMensagens: Record<string, string>;
+  /** Texto próprio da entrega do link (primeiro envio). null = a frase de fábrica. */
+  entregaDoMeetMensagem?: string | null;
+  /** Texto próprio da remarcação. null = a frase de fábrica da remarcação. */
+  remarcacaoDoMeetMensagem?: string | null;
+  /** #5154: degraus (minutos) cujo lembrete sai SEM a linha do link. Vazio = todos levam. */
+  lembreteDegrausSemLink: number[];
   /** Preço padrão em centavos, ou null quando o negócio digita na hora. */
   precoPadraoCents: number | null;
+  /**
+   * QUEM ATENDE ESTE TIPO (#5291) — `user_id`s de
+   * `calendar_service_professionals`, e vazio quando o tipo não é serviço ou
+   * ninguém foi habilitado.
+   *
+   * Nasceu porque a visão Quadro da agenda desenhava uma linha por membro da
+   * ORGANIZAÇÃO (`/api/v1/agenda/pessoas`) — vendedor, gerente e administrador
+   * incluídos — e não tinha como saber quem de fato atende o tipo escolhido em
+   * "Horários livres de". Lista vazia é AUSÊNCIA DE RESTRIÇÃO, não "ninguém
+   * atende": organização anterior ao serviço não tem linha nenhuma nesta tabela
+   * e continua vendo o quadro inteiro.
+   */
+  professionals: string[];
   servico?: { booking_mode: string; capacity: number | null; revision: number; publication_mode: string };
 }
 
 export type ResultadoDosTipos =
-  | { ok: true; tipos: TipoDeAtendimento[] }
+  | ({ ok: true; tipos: TipoDeAtendimento[] } & Partial<ReturnType<typeof providerContext>>)
   | {
       ok: false;
       codigo: "erro_interno";
       motivoParaOperador: string;
       motivoParaCliente: string;
     };
+
+/**
+ * As colunas do tipo de agendamento, numa lista só: a da tela de configuração e a
+ * da rota. Eram duas, e a coluna que entrou em uma e não na outra fazia o
+ * formulário reabrir sem o valor gravado e, ao salvar, apagá-lo.
+ */
+export const COLUNAS_DO_TIPO_DE_AGENDAMENTO =
+  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
 
 /**
  * Os tipos de atendimento da organização.
@@ -1179,12 +1394,21 @@ export async function listaTiposDeAtendimento(
   opcoes?: { incluirInativos?: boolean },
 ): Promise<ResultadoDosTipos> {
   const incluirInativos = opcoes?.incluirInativos ?? false;
+  let autoridade: Awaited<ReturnType<typeof agendaAuthority>>;
+  try {
+    autoridade = await agendaAuthority(supabase, organizationId);
+  } catch {
+    return {
+      ok: false,
+      codigo: "erro_interno",
+      motivoParaOperador: "Não foi possível verificar quem manda na agenda.",
+      motivoParaCliente: `Não consegui ver o que a agenda oferece agora. ${NAO_OFERECA}`,
+    };
+  }
 
   let q = supabase
     .from("calendar_event_types")
-    .select(
-        "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode",
-    )
+    .select(COLUNAS_DO_TIPO_DE_AGENDAMENTO)
     // Service role bypassa a RLS: este filtro é a única proteção no caminho da
     // ferramenta MCP (ver o cabeçalho do arquivo).
     .eq("organization_id", organizationId);
@@ -1201,9 +1425,46 @@ export async function listaTiposDeAtendimento(
     };
   }
 
+  /**
+   * QUEM ATENDE CADA TIPO (#5291), numa leitura só para a organização.
+   *
+   * Tabela à parte porque a lista é 0..N por tipo e mora em
+   * `calendar_service_professionals` (migration 0716): um embed no select acima
+   * dependeria da FK composta resolver no PostgREST, e uma leitura lateral que
+   * falhasse derrubaria a lista INTEIRA de tipos — que é o que a IA usa para
+   * dizer o que a clínica atende. Aqui, erro é recusa nomeada, como nas outras
+   * duas leituras deste coletor.
+   */
+  const { data: habilitados, error: erroDosHabilitados } = await supabase
+    .from("calendar_service_professionals")
+    .select("event_type_id, user_id")
+    .eq("organization_id", organizationId);
+  if (erroDosHabilitados) {
+    return {
+      ok: false,
+      codigo: "erro_interno",
+      motivoParaOperador: erroDosHabilitados.message,
+      motivoParaCliente: `Não consegui ver o que a agenda oferece agora. ${NAO_OFERECA}`,
+    };
+  }
+  const profissionaisPorTipo = new Map<string, string[]>();
+  for (const linha of habilitados ?? []) {
+    const tipoId = String(linha.event_type_id);
+    const lista = profissionaisPorTipo.get(tipoId);
+    if (lista) lista.push(String(linha.user_id));
+    else profissionaisPorTipo.set(tipoId, [String(linha.user_id)]);
+  }
+  // Ordem estável (a mesma do RPC `fn_calendar_service_read`): sem o sort, o
+  // conteúdo seria igual e a string do wire mudaria a cada leitura.
+  for (const lista of profissionaisPorTipo.values()) lista.sort();
+
   return {
     ok: true,
+    ...providerContext(autoridade),
     tipos: (data ?? []).map((t) => ({
+      external_provider: t.external_provider ?? null,
+      external_id: t.external_id ?? null,
+      external_connection_id: t.external_connection_id ?? null,
       id: String(t.id),
       nome: String(t.name),
       slug: String(t.slug),
@@ -1220,6 +1481,7 @@ export async function listaTiposDeAtendimento(
       antecedenciaMinimaMin: Number(t.minimum_notice_minutes),
       janelaDeAgendamentoDias: Number(t.booking_window_days),
       lembreteLigado: Boolean(t.reminder_enabled),
+      levarDadosDoNegocio: t.levar_dados_do_negocio === true,
       lembreteCanalId: t.reminder_channel_session_id ?? null,
       lembreteModeloId: t.reminder_meta_template_id ?? null,
       lembreteAntecedenciaMin: Number(t.reminder_minutes_before),
@@ -1230,10 +1492,22 @@ export async function listaTiposDeAtendimento(
         ? null
         : String(t.reminder_body),
       lembreteMensagens: lerCorposDoLembrete(t.reminder_bodies),
+      entregaDoMeetMensagem:
+        t.meeting_delivery_body === null || t.meeting_delivery_body === undefined
+          ? null
+          : String(t.meeting_delivery_body),
+      remarcacaoDoMeetMensagem:
+        t.meeting_rescheduled_body === null || t.meeting_rescheduled_body === undefined
+          ? null
+          : String(t.meeting_rescheduled_body),
+      lembreteDegrausSemLink: lerDegrausSemLink(t.reminder_sem_link_offsets_minutes),
       precoPadraoCents:
         t.default_price_cents === null || t.default_price_cents === undefined
           ? null
           : Number(t.default_price_cents),
+      // #5291: quem atende este tipo, para a rota e o MCP. A visão Quadro NÃO lê
+      // daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
+      professionals: profissionaisPorTipo.get(String(t.id)) ?? [],
       ...(t.service_enabled ? { servico: { booking_mode: String(t.booking_mode), capacity: t.service_capacity == null ? null : Number(t.service_capacity),
         revision: Number(t.service_revision), publication_mode: String(t.service_publication_mode) } } : {}),
     })),

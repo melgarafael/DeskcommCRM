@@ -98,38 +98,62 @@ export async function findLgpdRequest(
 // ---------------------------------------------------------------------------
 
 /**
+ * Telefone em E.164 (`+5511999998888`) a partir do que a loja manda.
+ *
+ * O `contacts.phone_number` canônico é E.164; a Nuvemshop manda o telefone do
+ * cliente ora com espaços e parênteses ("+55 (11) 99999-8888"), ora só dígitos.
+ * Comparar a string crua erraria os três formatos.
+ */
+export function telefoneE164(bruto: string | null | undefined): string | null {
+  if (!bruto) return null;
+  const digitos = bruto.replace(/\D/g, "");
+  if (digitos.length < 10 || digitos.length > 15) return null;
+  return `+${digitos}`;
+}
+
+/**
  * Find an internal contact by Nuvemshop customer ID stored in source_metadata.
  *
  * Nuvemshop contacts are synced with source='nuvemshop' and their customer ID
  * is stored in `source_metadata->>'nuvemshop_customer_id'`. If that lookup
- * yields nothing (contact never imported), we fall back to email match via
- * the payload (caller provides email if available).
+ * yields nothing (contact never imported), we fall back to email and then to
+ * phone, both from the order's customer block.
+ *
+ * `externalCustomerId` pode ser nulo (pedido sem cliente na loja): nesse caso
+ * as buscas por e-mail/telefone continuam valendo.
+ *
+ * O filtro de `organization_id` é programático em TODAS as consultas: a
+ * service role ignora a RLS, e casar identidade entre organizações vazaria
+ * dado de um cliente para outro. Nunca cria contato — só devolve o que existe.
  *
  * L-03: returning null is valid — request is still logged.
  */
 export async function findContactByExternalId(
   organizationId: string,
-  externalCustomerId: string,
+  externalCustomerId: string | null,
   fallbackEmail?: string | null,
+  fallbackPhone?: string | null,
 ): Promise<{ id: string } | null> {
   const admin = createAdminClient();
 
   // Primary: match by Nuvemshop customer ID stored in source_metadata
-  const { data: bySourceMeta, error: err1 } = await admin
-    .from("contacts")
-    .select("id")
-    .eq("organization_id", organizationId) // programmatic tenant filter
-    .eq("source", "nuvemshop")
-    .eq("source_metadata->>nuvemshop_customer_id", externalCustomerId)
-    .maybeSingle();
+  if (externalCustomerId) {
+    const { data: bySourceMeta, error: err1 } = await admin
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", organizationId) // programmatic tenant filter
+      .eq("source", "nuvemshop")
+      .eq("source_metadata->>nuvemshop_customer_id", externalCustomerId)
+      .maybeSingle();
 
-  if (err1) {
-    console.warn(
-      `[lgpd-customer-redact] findContactByExternalId (source_metadata) error: ${err1.message}`,
-    );
+    if (err1) {
+      console.warn(
+        `[lgpd-customer-redact] findContactByExternalId (source_metadata) error: ${err1.message}`,
+      );
+    }
+
+    if (bySourceMeta) return { id: bySourceMeta.id };
   }
-
-  if (bySourceMeta) return { id: bySourceMeta.id };
 
   // Fallback: match by normalized email if provided
   if (fallbackEmail) {
@@ -148,6 +172,27 @@ export async function findContactByExternalId(
     }
 
     if (byEmail) return { id: byEmail.id };
+  }
+
+  // Fallback: phone in E.164, nas duas colunas de telefone do contato.
+  const telefone = telefoneE164(fallbackPhone);
+  if (telefone) {
+    for (const coluna of ["phone_number", "phone_whatsapp"] as const) {
+      const { data: byPhone, error: err3 } = await admin
+        .from("contacts")
+        .select("id")
+        .eq("organization_id", organizationId) // programmatic tenant filter
+        .eq(coluna, telefone)
+        .maybeSingle();
+
+      if (err3) {
+        console.warn(
+          `[lgpd-customer-redact] findContactByExternalId (${coluna} fallback) error: ${err3.message}`,
+        );
+      }
+
+      if (byPhone) return { id: byPhone.id };
+    }
   }
 
   return null;

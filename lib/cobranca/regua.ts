@@ -47,6 +47,12 @@ export interface AssinaturaNaRegua {
   readonly relidaEm: Date | null;
   /** Plano com entrada paga (D-16): nunca houve teste grátis, mesmo com `trial_ate` gravado na criação. */
   readonly entradaPendente: boolean;
+  /**
+   * Início do último período PAGO (#5430). Sem provedor, é o que distingue a
+   * dívida de quem pagou à mão (atraso, tolerância de D-5) da de quem nunca
+   * pagou nada (teste, sem tolerância).
+   */
+  readonly periodoPagoDesde: Date | null;
 }
 
 export interface OrgNaRegua {
@@ -97,11 +103,26 @@ export function decidirRegua(
     return decisao(cobraAinda ? { tipo: "cancelar_no_provedor" } : NADA);
   }
 
+  // A suspensão inicial restringe acesso enquanto o primeiro pagamento não chega.
+  // Não é uma dívida vencida nem deve gerar lembretes de inadimplência. Só vale
+  // para quem ESTÁ suspensa por cobrança: depois do "Dar prazo" a empresa volta
+  // a operar sem ter pago, e a régua precisa avisar e suspender de novo.
+  if (a.entradaPendente && a.estado !== "ativa" && suspensao === "cobranca") return decisao(NADA);
+
   // Teste grátis sem provedor que acabou: vira dívida desde o fim do teste. Com
   // provedor, quem traduz é `sincronizar` (a Stripe pode estar no teste dela).
   if (estado === "trial" && !a.temProvedor && (a.trialAte === null || a.trialAte.getTime() <= t)) {
     estado = "em_atraso";
     vencida = a.trialAte ?? agora;
+    gravar = vencida;
+  }
+
+  // Sem provedor não há releitura que vire o estado: o fim do período pago é o
+  // vencimento (pagamento manual confirmado pelo dono, #5430). Passou dele, a
+  // dívida começa ali — senão o acesso pago à mão seria eterno.
+  if (estado === "ativa" && !a.temProvedor && a.proximoVencimento !== null && a.proximoVencimento.getTime() <= t) {
+    estado = "em_atraso";
+    vencida = a.proximoVencimento;
     gravar = vencida;
   }
 
@@ -132,6 +153,7 @@ export function decidirRegua(
     // (D-16) grava `trial_ate` = criação sem ter havido teste.
     const dividaDoTeste =
       !a.entradaPendente &&
+      a.periodoPagoDesde === null &&
       (!a.temProvedor ||
         (a.assinaturasVivas === 0 && a.trialAte !== null && vencida !== null && vencida.getTime() === a.trialAte.getTime()));
     const origem: OrigemDaDivida = estado === "cancelada" ? "cancelamento" : dividaDoTeste ? "teste" : "atraso";

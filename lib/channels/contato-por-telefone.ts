@@ -4,6 +4,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { BYTES_DE_VALORES_POR_LOTE, buscaEmLotes } from "@/lib/supabase/em-lotes";
+
 import { canonicalPhoneBR, phoneLookupVariants } from "./phone-variants";
 
 /** O que toda busca por telefone precisa saber para escolher, e mais nada. */
@@ -120,23 +122,31 @@ export async function contatosDonosDosExtras(
   const canonicos = [...new Set(numeros.map((n) => canonicalPhoneBR(n)).filter((n) => n !== ""))];
   const achados = new Map<string, string>();
   if (canonicos.length === 0) return achados;
-  const { data: extras, error } = await admin
-    .from("contact_phones")
-    .select("phone_number, contact_id")
-    .eq("organization_id", orgId)
-    .in("phone_number", canonicos);
+  // Em lotes: a importação de 500 linhas manda ~500 números de uma vez, e um
+  // `.in()` único passa do teto de URL do gateway ("URI too long").
+  const { data: linhas, error } = await buscaEmLotes(
+    canonicos,
+    (lote) =>
+      admin
+        .from("contact_phones")
+        .select("phone_number, contact_id")
+        .eq("organization_id", orgId)
+        .in("phone_number", lote),
+    { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
+  );
   if (error) throw new Error(error.message);
-  const linhas = extras ?? [];
   if (linhas.length === 0) return achados;
   const donas = [...new Set(linhas.map((r) => r.contact_id))];
-  const { data: vivas, error: erroVivas } = await admin
-    .from("contacts")
-    .select("id")
-    .eq("organization_id", orgId)
-    .in("id", donas)
-    .is("is_merged_into", null);
+  const { data: vivas, error: erroVivas } = await buscaEmLotes(donas, (lote) =>
+    admin
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", orgId)
+      .in("id", lote)
+      .is("is_merged_into", null),
+  );
   if (erroVivas) throw new Error(erroVivas.message);
-  const idsVivos = new Set((vivas ?? []).map((r) => r.id));
+  const idsVivos = new Set(vivas.map((r) => r.id));
   for (const r of linhas) {
     if (idsVivos.has(r.contact_id)) achados.set(r.phone_number, r.contact_id);
   }
@@ -236,6 +246,44 @@ export async function encontrarContatoPorTelefoneComBloqueio(
       phone_number: string | null;
       is_blocked: boolean | null;
       is_personal: boolean | null;
+    } | null) ?? null
+  );
+}
+
+/**
+ * Como `encontrarContatoPorTelefone`, mas dizendo se a ficha achada está
+ * ANONIMIZADA.
+ *
+ * A sincronização de contatos da coexistência precisa disso porque a marca da
+ * 0750 (`fn_titular_apagado_a_pedido`) não existe para quem foi anonimizado
+ * ANTES dela — o telefone já tinha sido zerado e não há de onde tirar a marca.
+ * Essa ficha antiga continua sendo gente que pediu para ser apagada: se o
+ * número dela ainda é encontrado por variante ou por extra, o nome e o telefone
+ * da agenda NÃO voltam para ela. Uma coluna a mais no mesmo select, sem consulta
+ * nova.
+ */
+export async function encontrarContatoPorTelefoneComAnonimizacao(
+  admin: SupabaseClient,
+  orgId: string,
+  rawPhone: string,
+): Promise<{
+  id: string;
+  phone_number: string | null;
+  is_anonymized: boolean | null;
+  achado_pelo_extra?: boolean;
+} | null> {
+  const linha = await buscarPorVariantes(
+    admin,
+    orgId,
+    rawPhone,
+    "id, phone_number, is_anonymized",
+  );
+  return (
+    (linha as {
+      id: string;
+      phone_number: string | null;
+      is_anonymized: boolean | null;
+      achado_pelo_extra?: boolean;
     } | null) ?? null
   );
 }

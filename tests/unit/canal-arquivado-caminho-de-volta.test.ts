@@ -31,11 +31,13 @@ import { loadAuthUser, requireAuth, orgAtivaSemPortao } from "@/lib/auth/server"
 import type { AuthUser } from "@/lib/auth/types";
 import { CHANNEL_PROVIDER_META, CHANNEL_PROVIDER_WAHA } from "@/lib/channels/capabilities";
 import { reactivateChannelSession } from "@/lib/channels/reactivate";
+import { ORIGEM_DO_EMBEDDED_SIGNUP } from "@/lib/channels/meta/origem-da-conexao";
 import { validateMetaCredentials } from "@/lib/channels/meta/validate-credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sincronizarRecebimentoDeGrupos } from "@/lib/grupos/sincronizar-filtro";
 import { createClient } from "@/lib/supabase/server";
 import { getWahaClient } from "@/lib/waha/client";
+import { logger } from "@/lib/logger";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 // `orgAtivaDaApi` REAL (sobre o `orgAtivaSemPortao` mockado): é ela que decide o 403 da org suspensa.
@@ -55,9 +57,12 @@ vi.mock("@/lib/grupos/sincronizar-filtro", () => ({ sincronizarRecebimentoDeGrup
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/webhooks/secrets", () => ({ encryptWebhookSecret: vi.fn() }));
 vi.mock("@/lib/channels/meta/validate-credentials", () => ({ validateMetaCredentials: vi.fn() }));
-vi.mock("@/lib/waha/client", () => ({
+vi.mock("@/lib/waha/client", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
   getWahaClient: vi.fn(),
-  wahaFriendlyError: (m: string) => m,
+}));
+vi.mock("@/lib/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -91,7 +96,7 @@ interface DbOpts {
    */
   semColunaArquivada?: boolean;
   /** Erro do banco na n-ésima escrita (1-based), como o PostgREST devolveria. */
-  writeError?: (n: number) => { code?: string; message: string } | null;
+  writeError?: (n: number) => { code?: string; message?: string; status?: number } | null;
 }
 
 function canalOficial(over: Linha = {}): Linha {
@@ -203,13 +208,13 @@ function makeDb(opts: DbOpts = {}): Registro {
         && this.negados.every(([c, v]) => (l[c] ?? null) !== v));
     }
 
-    private executar(): { data: unknown; error: unknown } {
+    private executar(): { data: unknown; error: unknown; status?: number } {
       const ausente = this.semColuna();
 
       if (this.op === "select") {
-        if (ausente) return { data: null, error: ausente };
+        if (ausente) return { data: null, error: ausente, status: 400 };
         const achadas = this.casam();
-        return { data: this.unica ? (achadas[0] ?? null) : achadas, error: null };
+        return { data: this.unica ? (achadas[0] ?? null) : achadas, error: null, status: 200 };
       }
 
       nEscritas += 1;
@@ -220,24 +225,24 @@ function makeDb(opts: DbOpts = {}): Registro {
         patch: this.patch ?? {},
         recusada: erro !== null,
       });
-      if (erro) return { data: null, error: erro };
+      if (erro) return { data: null, error: erro, status: (erro as { status?: number }).status };
 
       if (this.op === "insert") {
         const nova = { id: "canal-novo", ...(this.patch ?? {}) };
         linhas.push(nova);
-        return { data: nova, error: null };
+        return { data: nova, error: null, status: 201 };
       }
       // As linhas casam ANTES do patch: aplicar primeiro mudaria o que casa.
       const casadas = this.casam();
       for (const l of casadas) Object.assign(l, this.patch);
       // `update().select()` devolve as linhas afetadas, como o PostgREST. Sem
       // `select()`, nada — é o que os chamadores antigos esperam.
-      if (!this.colunas) return { data: null, error: null };
-      return { data: this.unica ? (casadas[0] ?? null) : casadas, error: null };
+      if (!this.colunas) return { data: null, error: null, status: 204 };
+      return { data: this.unica ? (casadas[0] ?? null) : casadas, error: null, status: 200 };
     }
 
     then<R1 = unknown, R2 = never>(
-      onOk?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
+      onOk?: ((v: { data: unknown; error: unknown; status?: number }) => R1 | PromiseLike<R1>) | null,
       onErr?: ((r: unknown) => R2 | PromiseLike<R2>) | null,
     ): PromiseLike<R1 | R2> {
       return Promise.resolve(this.executar()).then(onOk, onErr);
@@ -351,7 +356,10 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     const { POST } = await import("@/app/api/v1/channels/official/route");
     await POST(reqOficial());
 
-    expect(db.escritas.map((e) => e.tipo)).toEqual(["update"]);
+    // DUAS escritas na MESMA linha: a conexão e, depois, a PROCEDÊNCIA (#4074).
+    // A segunda não cria linha nem mexe em credencial — é só `meta_connection_origin`.
+    expect(db.escritas.map((e) => e.tipo)).toEqual(["update", "update"]);
+    expect(patchDe(db, 1)).toEqual({ meta_connection_origin: "token_manual" });
     expect(db.linhas).toHaveLength(1);
   });
 
@@ -375,7 +383,9 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     const res = await POST(reqOficial());
 
     expect(res.status).toBe(200);
-    expect(db.escritas.map((e) => e.tipo)).toEqual(["insert"]);
+    // insert da conexão + update da procedência na linha que o insert criou (#4074).
+    expect(db.escritas.map((e) => e.tipo)).toEqual(["insert", "update"]);
+    expect(patchDe(db, 1)).toEqual({ meta_connection_origin: "token_manual" });
   });
 
   /**
@@ -393,7 +403,10 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     const res = await POST(reqOficial());
 
     expect(res.status).toBe(200);
-    expect(db.escritas.map((e) => e.recusada)).toEqual([true, false]);
+    // [sem a coluna, com a coluna, procedência] — a 3ª é a origem (#4074), que
+    // também não existe neste clone e por isso é tentada e não derruba nada.
+    expect(db.escritas.map((e) => e.recusada)).toEqual([true, false, false]);
+    expect(patchDe(db, 2)).toEqual({ meta_connection_origin: "token_manual" });
     expect(patchDe(db, 0)).toHaveProperty("archived_at", null);
     expect(patchDe(db, 1)).not.toHaveProperty("archived_at");
     expect(db.linhas[0]?.status).toBe("WORKING");
@@ -407,6 +420,43 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     });
     const { POST } = await import("@/app/api/v1/channels/official/route");
     expect((await POST(reqOficial())).status).toBe(500);
+  });
+});
+
+describe("gravarCanalOficial — o metadataExtra também vale na reconexão (#4074)", () => {
+  const gravar = async (metadataExtra?: Record<string, unknown>) => {
+    const { gravarCanalOficial } = await import("@/lib/channels/meta/gravar-canal-oficial");
+    return gravarCanalOficial({
+      req: reqOficial(),
+      requestId: "req-1",
+      orgId: ORG,
+      userId: USER,
+      idioma: "pt-BR",
+      phoneNumberId: corpoOficial.phone_number_id,
+      wabaId: corpoOficial.waba_id,
+      token: corpoOficial.token,
+      origem: ORIGEM_DO_EMBEDDED_SIGNUP,
+      metadataExtra,
+    });
+  };
+
+  it("⭐ reconexão mescla as chaves novas sobre as que o canal já tinha", async () => {
+    const db = makeDb({
+      sessions: [canalOficial({ metadata: { ai_gate: "pre_go_live", meta_registro_pin_cifrado: "pin-velho" } })],
+    });
+    expect((await gravar({ meta_coexistencia: true })).status).toBe(200);
+    expect(db.linhas[0]?.metadata).toEqual({
+      ai_gate: "pre_go_live",
+      meta_registro_pin_cifrado: "pin-velho",
+      meta_coexistencia: true,
+    });
+  });
+
+  it("reconexão sem metadataExtra não toca no metadata", async () => {
+    const db = makeDb({ sessions: [canalOficial({ metadata: { ai_gate: "pre_go_live" } })] });
+    await gravar();
+    expect(patchDe(db, 0)).not.toHaveProperty("metadata");
+    expect(db.linhas[0]?.metadata).toEqual({ ai_gate: "pre_go_live" });
   });
 });
 
@@ -617,6 +667,111 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — canal excluído não 
     expect((await POST(req(), ctx())).status).toBe(401);
     expect(db.escritas).toEqual([]);
     expect(waha.startSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/v1/channel-sessions/[id]/reconnect — falha ao gravar o estado no CRM", () => {
+  const ctx = () => ({ params: Promise.resolve({ id: CANAL }) });
+  const req = () =>
+    new NextRequest(`http://localhost/api/v1/channel-sessions/${CANAL}/reconnect`, {
+      method: "POST",
+    });
+  const CODIGO_DO_BANCO = "XX000";
+  const MENSAGEM_DO_BANCO =
+    'new row violates check constraint "channel_sessions_status_check" (telefone +55 11 98765-4321, email a@b.com)';
+
+  it("⭐ 502 connection_sync_failed, sem prefixo WAHA, com requestId e log do banco", async () => {
+    authOk();
+    const db = makeDb({
+      sessions: [canalQr({ status: "STOPPED" })],
+      writeError: (n) => (n === 1 ? { code: CODIGO_DO_BANCO, message: MENSAGEM_DO_BANCO, status: 500 } : null),
+    });
+    const waha = transporteOk();
+    const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
+    const res = await POST(req(), ctx());
+    const corpo = await res.json();
+    const requestId = res.headers.get("X-Request-Id");
+
+    expect(waha.stopSession).toHaveBeenCalledWith(NOME_SESSAO);
+    expect(waha.startSession).toHaveBeenCalledWith(NOME_SESSAO);
+    expect(res.status).toBe(502);
+    expect(corpo.error.code).toBe("connection_sync_failed");
+    expect(corpo.error.message).not.toMatch(/WAHA|Falha na comunicação/);
+    expect(corpo.error.message).toContain("salvar o estado da conexão");
+    expect(requestId).toBeTruthy();
+
+    // A primeira escrita (status remoto) é a que falha; a segunda é o FAILED
+    // que o catch já gravava. O item 3 da issue fica de fora: a transição é a
+    // mesma de antes, e continua acontecendo.
+    expect(db.escritas).toHaveLength(2);
+    expect(db.escritas[0]?.recusada).toBe(true);
+    expect(patchDe(db, 0).status).toBe("STARTING");
+    expect(db.escritas[1]?.recusada).toBe(false);
+    expect(patchDe(db, 1)).toMatchObject({
+      status: "FAILED",
+      status_reason: "connection_repair_required",
+    });
+
+    const registro = vi.mocked(logger.error).mock.calls.find(([, contexto]) => contexto?.code === CODIGO_DO_BANCO);
+    expect(registro).toBeTruthy();
+    expect(registro?.[1]).toEqual(
+      expect.objectContaining({ requestId, status: 500, code: CODIGO_DO_BANCO }),
+    );
+    const texto = String(registro?.[1]?.message ?? "");
+    expect(texto).toContain("violates check constraint");
+    expect(texto).not.toContain("98765-4321");
+    expect(texto).not.toContain("a@b.com");
+  });
+
+  const casosSemDiagnostico = [
+    ["corpo vazio do gateway (522)", { message: "", status: 522 }],
+    ["JSON sem message (503)", { message: undefined, status: 503 }],
+  ] as const;
+
+  for (const [nome, erro] of casosSemDiagnostico) {
+    it(`${nome} ainda cai no 502 próprio, com log de fallback e FAILED`, async () => {
+      authOk();
+      const db = makeDb({
+        sessions: [canalQr({ status: "STOPPED" })],
+        writeError: (n) => (n === 1 ? erro : null),
+      });
+      transporteOk();
+      const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
+      const res = await POST(req(), ctx());
+      const corpo = await res.json();
+      const requestId = res.headers.get("X-Request-Id");
+
+      expect(res.status).toBe(502);
+      expect(corpo.error.code).toBe("connection_sync_failed");
+      expect(corpo.error.message).toContain("salvar o estado da conexão");
+      const registro = vi.mocked(logger.error).mock.calls.find(([, contexto]) => contexto?.code === "sem_codigo");
+      expect(registro?.[1]).toEqual(
+        expect.objectContaining({
+          requestId,
+          status: erro.status,
+          code: "sem_codigo",
+          message: "sem mensagem do banco",
+        }),
+      );
+      expect(patchDe(db, 1)).toMatchObject({
+        status: "FAILED",
+        status_reason: "connection_repair_required",
+      });
+    });
+  }
+
+  it("erro de verdade do WAHA continua waha_error, com o prefixo de comunicação", async () => {
+    authOk();
+    makeDb({ sessions: [canalQr({ status: "STOPPED" })] });
+    const waha = transporteOk();
+    waha.startSession.mockRejectedValueOnce(new Error("waha_down"));
+    const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
+    const res = await POST(req(), ctx());
+    const corpo = await res.json();
+
+    expect(res.status).toBe(502);
+    expect(corpo.error.code).toBe("waha_error");
+    expect(corpo.error.message).toContain("Falha na comunicação com o WhatsApp (WAHA): waha_down");
   });
 });
 

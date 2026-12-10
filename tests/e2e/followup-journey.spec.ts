@@ -38,6 +38,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { test, expect, type Page } from "./helpers/test";
+import { abrirConfiguracoesAvancadas } from "./helpers/editor-do-agente";
 
 import { zoomAte } from "./utils/canvas-do-fluxo";
 
@@ -383,6 +384,8 @@ test.describe("followup — jornada completa (Task 8.3)", () => {
 
       await page.goto(`/app/ai/agents/${agentId}`);
       await expect(page.getByRole("heading", { name: agentName })).toBeVisible();
+      // Agente sem ajuste avançado abre no modo simples (doc 434); o campo medido é do avançado.
+      await abrirConfiguracoesAvancadas(page);
       const followupHeading = page.getByRole("heading", { name: "Follow-up", exact: true });
       await followupHeading.scrollIntoViewIfNeeded();
       const followupToggle = page.getByLabel("Habilitar gatilhos automáticos de follow-up");
@@ -648,6 +651,9 @@ test.describe("followup — jornada completa (Task 8.3)", () => {
       // `goto`, não `reload`: a página aberta agora é o dossiê (passo 6).
       await page.goto("/app/ai/followups");
       await page.getByRole("tab", { name: "Fila" }).click();
+      // A fila abre em "Em andamento"; o concluído só aparece com todos os status.
+      await page.getByLabel("Filtrar por status").click();
+      await page.getByRole("option", { name: "Todos os status", exact: true }).click();
       await page.getByLabel("Buscar contato").fill(seed.contactName);
       const finalRow = page
         .locator('[data-testid="queue-row"]', { hasText: seed.contactName })

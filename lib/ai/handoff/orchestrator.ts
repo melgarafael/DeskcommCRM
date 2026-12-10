@@ -33,7 +33,9 @@ import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
 import { moverLeadParaEtapaDeHandoff } from "@/lib/leads/handoff-stage-move";
+import { camposDoCardDoLead } from "@/lib/leads/campos-do-resumo-da-passagem";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
+import { lerModoIaComDono } from "@/lib/ai/elegibilidade/ia-com-dono";
 import { ttlDaAutorizacaoMs } from "@/lib/ai/elegibilidade/gate";
 
 import { avisarLeadDoCrm, type DesfechoDoAvisoDoCrm } from "./aviso-ao-lead";
@@ -50,6 +52,8 @@ import {
   type OrigemDaPassagem,
 } from "@/lib/escalacao/passagem";
 import { CHAVES_DO_CLIMA, type MotorDoClima } from "@/lib/ai/decisao/metadados-do-clima";
+import { entregarAoDonoDoHandoff, type DesfechoDaEntrega } from "@/lib/escalacao/destino-do-handoff";
+import { portaDaEntregaSupabase } from "@/lib/escalacao/destino-do-handoff-supabase";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
@@ -60,6 +64,8 @@ export type HandoffReason =
   | "critical_stage"
   | "legal_mention"
   | "refund_mention"
+  /** A trava de valores e negociação barrou a resposta da IA (Spec 34). */
+  | "restricao_comercial"
   /**
    * O teto de gasto com IA parou o atendimento automático. NÃO é pedido do lead —
    * quem lê `last_handoff_reason` precisa distinguir, porque a primeira frase que
@@ -69,7 +75,13 @@ export type HandoffReason =
    * a MESMA constante que o engine grava: dois caminhos param a IA pelo mesmo
    * motivo, e duas grafias fariam quem filtra por uma achar metade das conversas.
    */
-  | "orcamento_de_ia";
+  | "orcamento_de_ia"
+  /** O teto de respostas da IA para visitante anônimo parou o atendimento automático.
+   * NÃO é pedido do lead — o visitante simplesmente esgotou as respostas sem
+   * contato. A primeira frase que o humano digita depende de saber que o cliente
+   * NÃO pediu uma pessoa.
+   */
+  | "teto_do_visitante_anonimo";
 
 export interface TriggerHandoffInput {
   serviceBoundary?: ServiceBoundary;
@@ -99,6 +111,14 @@ export interface TriggerHandoffInput {
   motivoTexto?: string | null;
   leadId?: string | null;
   metadata?: Record<string, unknown>;
+  /**
+   * Quem acionou JÁ escolheu, com regra própria, quem recebe — e o passo (f), a
+   * entrega ao dono configurado, não roda. Hoje só a ferramenta MCP manda isto:
+   * com um `target_user_id` elegível o pedido explícito do agente vence a
+   * configuração (#3804, item 3 de 04/11). Sem isto o motor entregava ao dono
+   * primeiro, e o alvo era ignorado em silêncio.
+   */
+  pularEntregaAoDono?: boolean;
 }
 
 export interface TriggerHandoffResult {
@@ -112,6 +132,17 @@ export interface TriggerHandoffResult {
    * já ter avisado, e o cliente recebia a mesma coisa duas vezes.
    */
   aviso?: DesfechoDoAvisoDoCrm | null;
+  /**
+   * O desfecho da entrega ao dono (#3804, item 3). Presente só quando houve
+   * passagem; `entregue: false` é o caminho de sempre (sem configuração, origem
+   * humana…).
+   *
+   * Sai daqui para a ferramenta MCP não repetir a escolha: ela fazia o rodízio
+   * do canal DEPOIS deste motor, e com a conversa já entregue ao dono o claim
+   * responderia `already_assigned` — um aviso de falha para uma entrega que deu
+   * certo. Quem sabe o dono é quem o resolveu.
+   */
+  entrega?: DesfechoDaEntrega | null;
 }
 
 /**
@@ -130,6 +161,8 @@ const MOTIVO_DA_PASSAGEM = {
   legal_mention: "legal_mention",
   refund_mention: "refund_mention",
   orcamento_de_ia: "orcamento_de_ia",
+  teto_do_visitante_anonimo: "teto_do_visitante_anonimo",
+  restricao_comercial: "restricao_comercial",
 } satisfies Record<HandoffReason, MotivoDaPassagem>;
 
 function motivoDaPassagem(reason: HandoffReason): MotivoDaPassagem {
@@ -191,7 +224,7 @@ export async function triggerHandoff(
     const { data: convNow } = await admin
       .from("conversations")
       .select(
-        "id, organization_id, contact_id, last_handoff_at, last_handoff_reason, last_outbound_at",
+        "id, organization_id, contact_id, last_handoff_at, last_handoff_reason, last_outbound_at, assigned_to_user_id, metadata",
       )
       .eq("id", input.conversationId)
       .eq("organization_id", input.organizationId)
@@ -206,6 +239,8 @@ export async function triggerHandoff(
       organization_id: string;
       last_handoff_at: string | null;
       last_handoff_reason: string | null;
+      assigned_to_user_id: string | null;
+      metadata: unknown;
     };
     const c = convNow as unknown as ConvNowRow;
 
@@ -287,20 +322,31 @@ export async function triggerHandoff(
     // We use 'infinity' (Postgres timestamp special) so any later comparison
     // `bot_silenced_until > now()` is always true. supabase-js sends as text
     // and Postgres parses correctly for timestamptz columns.
+    //
+    // ─── A EXCEÇÃO DO MODO "IA COM O DONO" (#3967) ────────────────────────────
+    //
+    // `pending` significa "na fila, esperando um atendente". Numa conversa que
+    // já TEM dono e está no modo ligado, mandá-la para `pending` é tirá-la da
+    // visão do atendente que a acompanha para colocá-la numa fila que não é
+    // dela — aqui a passagem é "a IA para e o dono assume", não "a conversa
+    // procura alguém". O dono fica, o status fica, o silêncio entra: a IA cala
+    // e a conversa continua exatamente de quem já era.
+    const donoNoModo = lerModoIaComDono(c.metadata) && (c.assigned_to_user_id ?? null) !== null;
     await guard();
     const { error: updErr } = await admin
       .from("conversations")
       .update({
-        status: "pending",
+        ...(donoNoModo ? {} : { status: "pending", status_changed_at: nowIso }),
         bot_silenced_until: SILENCE_INFINITY,
         last_handoff_at: nowIso,
         last_handoff_reason: input.reason,
-        status_changed_at: nowIso,
         // Fase 3 (review T5, finding 4): zera a aderência ao agente do router — se o
         // bot for reativado, o router decide de novo (não reassume por inércia).
         active_ai_agent_id: null,
         active_intent: null,
         active_agent_set_at: null,
+        // #4318: a passagem explícita pendente cai junto, pelo mesmo motivo.
+        active_agent_transfer_at: null,
       })
       .eq("id", input.conversationId)
       .eq("organization_id", input.organizationId);
@@ -440,6 +486,14 @@ export async function triggerHandoff(
       //
       // Dentro do `guard()` que já existe, como os efeitos acima.
       await guard();
+      // #4303 — OS CAMPOS DO CARD NO RESUMO. Quem assume a conversa precisa do
+      // dado que decide a próxima frase (consumo, valor da conta) sem abrir o
+      // negócio. O card é o que a passagem DECLAROU (`leadId`); sem ele este
+      // motor não inventa um "mais recente" do contato — não há turno aqui
+      // para dizer qual card a conversa está tocando, e ler o errado mostraria
+      // dado de outra venda. `camposDoCardDoLead` nunca lança: leitura que
+      // falha devolve `{}` e o resumo sai como o de hoje.
+      const camposDoCard = await camposDoCardDoLead(admin, input.organizationId, input.leadId);
       const briefing = montarBriefingDaPassagem({
         checkpoint: await checkpointDuravel(admin, input.organizationId, contactId),
         pendentesDoCliente: await falasPendentes(
@@ -449,11 +503,15 @@ export async function triggerHandoff(
           (convNow as unknown as { last_outbound_at?: string | null }).last_outbound_at ?? null,
         ),
         ...(input.declarado !== undefined ? { declaradoPeloModelo: input.declarado } : {}),
+        ...(Object.keys(camposDoCard).length > 0 ? { camposColetados: camposDoCard } : {}),
         motivo: {
           codigo: motivoDaPassagem(input.reason),
-          texto: input.motivoTexto ?? null,
+          // Texto fixo do produto (ex.: a restrição comercial da automação) tem
+          // chave no dicionário; texto livre não tem e volta como veio.
+          texto: input.motivoTexto != null ? traduzir(input.motivoTexto, idiomaDaOrg) : null,
           percebidoPeloJev,
         },
+        idioma: idiomaDaOrg,
       });
       const gravou = await registrarPassagem(admin, {
         organizationId: input.organizationId,
@@ -489,6 +547,10 @@ export async function triggerHandoff(
           {
             motivoCodigo: motivoDaPassagem(input.reason),
             aviso: desfechoDaPassagem(aviso),
+            // O `porque` técnico não entra na coluna (ela é traduzida pela
+            // tela), mas é o que a Central usa AGORA para explicar o corte de
+            // 24 h sem gravar um motivo que não existe no CHECK do banco.
+            porque: aviso.avisado ? null : aviso.porque,
             percebidoPeloJev,
           },
           (texto) => traduzir(texto, idiomaDaOrg),
@@ -537,7 +599,54 @@ export async function triggerHandoff(
       }
     }
 
-    return { triggered: true, reason: input.reason, aviso };
+    // (f) A ENTREGA AO DONO — item 3 da #3804.
+    //
+    // Este motor devolvia a conversa à fila (`status='pending'`) e parava aí: a
+    // conversa ficava sem dono, e quem a pegava era o rodízio do canal ou a
+    // primeira pessoa — nunca necessariamente quem vendeu. Com a configuração
+    // `settings.atendimento.destino_do_handoff` ligada, ela vai para o
+    // responsável do negócio / dono da carteira do contato, pela MESMA decisão
+    // (`entregarAoDonoDoHandoff`) e pela mesma porta de atribuição que o botão
+    // Transferir usa (`fn_conversation_assign`, `reason = 'handoff'`).
+    //
+    // Sem a chave, o desfecho é `sem_configuracao` e nada muda; passagem feita
+    // por uma PESSOA (o "Assumir eu" dos casos, origem `caso_escalado`) é
+    // `origem_humana` e também não muda nada. Fire-and-forget: a passagem já
+    // aconteceu, e o erro vira log.
+    let entrega: DesfechoDaEntrega | null = null;
+    if (!input.pularEntregaAoDono) {
+      try {
+        await guard();
+        const desfecho = await entregarAoDonoDoHandoff(portaDaEntregaSupabase(admin), {
+          organizationId: input.organizationId,
+          conversationId: input.conversationId,
+          origem: input.origem,
+        });
+        entrega = desfecho;
+        if (desfecho.entregue) {
+          logger.info("[handoff-orchestrator] conversa entregue ao dono configurado", {
+            conversation_id: input.conversationId,
+            destino: desfecho.motivo,
+            para_user_id: desfecho.user_id,
+            descartes: desfecho.descartes.length,
+          });
+        } else if (desfecho.motivo !== "sem_configuracao" && desfecho.motivo !== "origem_humana") {
+          logger.warn("[handoff-orchestrator] conversa não entregue ao dono configurado", {
+            conversation_id: input.conversationId,
+            motivo: desfecho.motivo,
+            ...(desfecho.erro !== undefined ? { error: desfecho.erro.slice(0, 200) } : {}),
+            descartes: desfecho.descartes.length,
+          });
+        }
+      } catch (err) {
+        logger.warn("[handoff-orchestrator] entrega ao dono não concluída", {
+          conversation_id: input.conversationId,
+          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+        });
+      }
+    }
+
+    return { triggered: true, reason: input.reason, aviso, entrega };
   } catch (err) {
     logger.warn("[handoff-orchestrator] unexpected error", {
       conversation_id: input.conversationId,

@@ -81,7 +81,12 @@ async function idDoFunil(page: Page, nome: string): Promise<string> {
 test.describe("gestão de funis", () => {
   test.beforeEach(async ({ page }) => {
     await login(page, creds.users.manager!.email);
-    await page.goto("/app/kanban");
+    // ⚠️ `?lista=1` NÃO É RUÍDO (#5769): com um único funil vivo, `/app/kanban`
+    // abre o quadro desse funil. A lista — que é o assunto desta spec inteira —
+    // é o endereço com o parâmetro, e é ele que o link "Todos os funis" do
+    // cabeçalho do quadro oferece. Sem o parâmetro, este `beforeEach` cairia no
+    // quadro e o título "Funis" nunca apareceria.
+    await page.goto("/app/kanban?lista=1");
     await expect(page.getByRole("heading", { name: "Funis" })).toBeVisible();
   });
 
@@ -114,7 +119,7 @@ test.describe("gestão de funis", () => {
     }
     await page.screenshot({ path: path.join(EVIDENCIA, "funis-02-quadro-novo.png"), fullPage: true });
 
-    await page.goto("/app/kanban");
+    await page.goto("/app/kanban?lista=1");
 
     // ---- renomear ----
     const id = await idDoFunil(page, NOME);
@@ -171,7 +176,7 @@ test("quem não pode gerenciar vê a lista sem os controles de escrita", async (
   // Botão que o servidor recusaria é promessa que não se cumpre: `requireRole`
   // cobra manager nas rotas, então agent não vê "Novo funil" nem "Arquivar".
   await login(page, creds.users.agent!.email);
-  await page.goto("/app/kanban");
+  await page.goto("/app/kanban?lista=1");
   await expect(page.getByRole("heading", { name: "Funis" })).toBeVisible();
   await expect(page.getByText("Pedidos", { exact: true })).toHaveCount(1);
   await expect(page.getByTestId("novo-funil")).toHaveCount(0);

@@ -1,12 +1,14 @@
 "use client";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
+import { DragDropContext, Draggable, Droppable, type DropResult } from "@hello-pangea/dnd";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -25,13 +27,16 @@ import {
   useEditarEtapa,
   type PatchDeEtapa,
 } from "@/hooks/pipelines/useStages";
+import { useAgentsList } from "@/hooks/ai/useAgents";
 import { useTaxasDasEtapas } from "@/hooks/pipelines/useWinRates";
 import { LEAD_STAGES, type LeadStage } from "@/lib/agent-engine/agent/lead-state";
 import { ApiError } from "@/lib/api/types";
 import { ROTULO_DO_PASSO } from "@/lib/leads/agent-mapping";
+import { TETO_DA_DESCRICAO_DA_ETAPA } from "@/lib/leads/stage-editing";
 import type { TaxaDaEtapa } from "@/lib/metrics/taxa-da-etapa";
-import { Archive, CaretDown, CaretUp, Plus, Warning } from "@/lib/ui/icons";
+import { Archive, CaretDown, CaretUp, DragHandle, Plus, Warning } from "@/lib/ui/icons";
 import { SeloDeAutoria } from "@/components/operacao/SeloDeAutoria";
+import { CorDaEtapa } from "./_cor-da-etapa";
 import { useT } from "@/hooks/i18n/useT";
 
 import { mensagemDeErro } from "./_mapping";
@@ -77,6 +82,9 @@ const ROTULO_DO_PAPEL: Readonly<Record<Papel, string>> = {
   lost: "Aqui o cliente desiste",
 };
 
+/** O valor do seletor de agente da etapa que quer dizer "nenhum" (o Select não aceita vazio). */
+const SEM_AGENTE = "__roteador__";
+
 export function papelDaEtapa(etapa: EtapaDoFunil): Papel {
   if (etapa.is_won) return "won";
   if (etapa.is_lost) return "lost";
@@ -115,19 +123,27 @@ export function destinosPossiveis(etapas: EtapaDoFunil[], etapaId: string): Etap
 }
 
 /**
- * O vizinho da ESQUERDA depois de mover a etapa uma casa (`null` = primeira coluna).
+ * O vizinho da ESQUERDA depois de levar a etapa da casa `de` para a casa `para`
+ * (`null` = primeira coluna) — a única conta que o arrasto e as setas fazem (#4802).
  *
- * É o que o PATCH espera: quem clica na seta sabe onde a coluna vai parar, não
- * qual fração de `position` isso vira. Subir uma casa é "passar a ficar depois
- * de quem estava DUAS casas atrás" — daí o `i - 2`.
+ * É o que o PATCH espera: quem solta a coluna sabe onde ela vai parar, não qual
+ * fração de `position` isso vira. A conta é feita na lista SEM a etapa movida,
+ * porque é assim que a API mede (`ativas` sem o alvo em `stage-operations.ts`):
+ * na lista que ainda a contém, descer "depois da vizinha de baixo" e subir
+ * "depois de quem estava duas casas atrás" seriam dois casos; aqui é um só.
  */
+export function vizinhoAoSoltar(etapas: EtapaDoFunil[], de: number, para: number): string | null {
+  const semAMovida = etapas.filter((_, j) => j !== de);
+  return semAMovida[para - 1]?.id ?? null;
+}
+
+/** O vizinho da ESQUERDA depois de mover a etapa uma casa, pelas setas. */
 export function vizinhoAoMover(
   etapas: EtapaDoFunil[],
   i: number,
   direcao: "subir" | "descer",
 ): string | null {
-  if (direcao === "subir") return etapas[i - 2]?.id ?? null;
-  return etapas[i + 1]?.id ?? null;
+  return vizinhoAoSoltar(etapas, i, direcao === "subir" ? i - 1 : i + 1);
 }
 
 /** Passo do assistente que cada etapa representa — `mapeamento` do avesso. */
@@ -186,6 +202,9 @@ type Arquivamento = {
 // E o prefixo é o certo de qualquer jeito — no celular a linha empilha e largura
 // fixa espremeria os controles.
 const LARGURA = {
+  // A alça do arrasto e o número da coluna. Sem `sm:` de propósito: no celular
+  // a linha empilha e os dois continuam juntos, em cima de tudo.
+  posicao: "w-12",
   chance: "sm:w-[124px]",
   ordem: "sm:w-[76px]",
   papel: "sm:w-56",
@@ -204,7 +223,17 @@ export const ROTULO = {
   chance: "Chance de fechamento (0 a 100)",
   ordem: "Ordem",
   papel: "O que acontece nesta coluna",
+  /**
+   * #4836 — o campo que faltava: o agente já LIA `crm_stages.description`
+   * (`crm_list_stages`), mas nenhuma tela escrevia nele. A frase diz QUEM lê o
+   * texto, porque "critério" sozinho parece nota interna.
+   */
+  criterio: "Critério da etapa (quando um negócio entra aqui)",
 } as const;
+
+/** A ajuda curta abaixo do campo — o que o assistente faz com o texto. */
+export const AJUDA_DO_CRITERIO =
+  "O assistente lê este texto para decidir quando mover o negócio para esta etapa.";
 
 /**
  * A frase da taxa histórica (issue #1753) — a CONTAGEM com a amostra à vista.
@@ -361,14 +390,33 @@ function SugestaoDeTaxa({
 export function StagesSection({
   pipelineId,
   ancoraMapeamento,
+  aoLerEtapas,
 }: {
   pipelineId: string;
   /** Para onde mandar quem precisa desfazer o vínculo de uma etapa com o assistente. */
   ancoraMapeamento: string;
+  /**
+   * Os nomes das etapas a cada leitura deste editor — a primeira e a releitura
+   * depois de criar, renomear ou arquivar. A busca da lista de funis (#4593) lê
+   * daqui, para não ficar com os nomes de quando a página abriu. `lidasEm` é
+   * o instante da leitura (`dataUpdatedAt`): quem recebe decide se ela é mais
+   * nova que o que já tem.
+   */
+  aoLerEtapas?: (nomes: readonly string[], lidasEm: number) => void;
 }) {
   const t = useT();
   const consulta = useAgentMapping(pipelineId);
+  const etapasLidas = consulta.data?.etapas;
+  const lidasEm = consulta.dataUpdatedAt;
+  useEffect(() => {
+    if (etapasLidas) aoLerEtapas?.(etapasLidas.map((e) => e.name), lidasEm);
+  }, [etapasLidas, lidasEm, aoLerEtapas]);
   const taxas = useTaxasDasEtapas(pipelineId);
+  // A15: os agentes que a etapa pode escolher. A lista da tela de Agentes já
+  // esconde os arquivados; quem passa a conversa conferirá o roteador na hora.
+  // Confere o FORMATO, como as taxas abaixo: um corpo de outra leitura parado no cache não derruba a tela.
+  const agentesLidos = useAgentsList().data;
+  const agentes = Array.isArray(agentesLidos) ? agentesLidos : [];
   // Confere o FORMATO antes de confiar: esta chave pode receber o corpo de
   // outra leitura parada no cache, e corpo errado não pode virar «sem dados» na
   // tela do gestor.
@@ -417,7 +465,13 @@ export function StagesSection({
       { stageId: etapaId, patch },
       {
         onSuccess: () => toast.success(t("Etapa atualizada.")),
-        onError: (e) => setErro({ etapaId, texto: mensagemDeErro(e, t), sobrePapel }),
+        onError: (e) => {
+          const texto = mensagemDeErro(e, t);
+          setErro({ etapaId, texto, sobrePapel });
+          // O blur que grava pode vir do clique que recolhe o funil (#4083): aí o
+          // aviso da linha nasce num corpo `hidden`, e o toast é o que fica à vista.
+          toast.error(texto);
+        },
       },
     );
   }
@@ -470,6 +524,16 @@ export function StagesSection({
     );
   }
 
+  // O arrasto (#4802) só diz de qual casa para qual: a conta do vizinho é a
+  // mesma das setas (`vizinhoAoSoltar`), e o pedido é o mesmo PATCH.
+  function aoSoltarEtapa(resultado: DropResult) {
+    const { source, destination } = resultado;
+    if (!destination || destination.index === source.index) return;
+    const etapa = etapas[source.index];
+    if (!etapa) return;
+    aplicar(etapa.id, { depois_de: vizinhoAoSoltar(etapas, source.index, destination.index) });
+  }
+
   function criarEtapa() {
     const nome = (nova ?? "").trim();
     if (!nome) return;
@@ -484,13 +548,14 @@ export function StagesSection({
   }
 
   return (
-    <div className="space-y-4" id={ancoraDasEtapas(pipelineId)} data-testid={`etapas-${pipelineId}`}>
+    <div className="scroll-mt-20 space-y-4" id={ancoraDasEtapas(pipelineId)} data-testid={`etapas-${pipelineId}`}>
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">{t("Etapas deste funil")}</h3>
         <p className="max-w-3xl text-sm leading-relaxed text-text-muted">
           {t(
             "Estas são as colunas do seu quadro, na ordem em que o cliente avança. Você pode renomear, criar, reordenar e arquivar.",
-          )}
+          )}{" "}
+          {t("Para mudar a ordem, arraste a coluna pela alça ou use as setas.")}
         </p>
         <p className="max-w-3xl text-sm leading-relaxed text-text-muted">
           {t("Duas colunas têm papel especial: a")} <strong>{t("de fechamento")}</strong>{" "}
@@ -515,7 +580,7 @@ export function StagesSection({
         className="hidden gap-3 border border-transparent px-4 text-xs font-medium text-text-muted sm:flex"
         data-testid="etapas-cabecalho"
       >
-        <span className="w-6 shrink-0" />
+        <span className={`${LARGURA.posicao} shrink-0`} />
         <span className="min-w-0 flex-1">{t(ROTULO.nome)}</span>
         <span className={`${LARGURA.chance} shrink-0`}>{t(ROTULO.chance)}</span>
         <span className={`${LARGURA.ordem} shrink-0 text-center`}>{t(ROTULO.ordem)}</span>
@@ -523,7 +588,17 @@ export function StagesSection({
         <span className={`${LARGURA.arquivar} shrink-0`} />
       </div>
 
-      <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+      {/* O arrasto é o mesmo desenho dos campos do card (#4043, `@hello-pangea/dnd`),
+          e as setas continuam porque arrastar sozinho exclui quem usa teclado.
+          Os invólucros ficam alinhados com a LISTA, sem reindentar a linha. */}
+      <DragDropContext onDragEnd={aoSoltarEtapa}>
+        <Droppable droppableId={`etapas-do-funil-${pipelineId}`}>
+          {(lista) => (
+      <ul
+        ref={lista.innerRef}
+        {...lista.droppableProps}
+        className="flex flex-col divide-y divide-border rounded-md border border-border"
+      >
         {etapas.map((etapa, i) => {
           const passo = passos.get(etapa.id) ?? null;
           const taxa = corpoDasTaxas?.taxas.find((linha) => linha.etapa_id === etapa.id) ?? null;
@@ -538,13 +613,33 @@ export function StagesSection({
           const destinos = destinosPossiveis(etapas, etapa.id);
 
           return (
-            <li
+            <Draggable
               key={`${etapa.id}:${etapa.name}`}
-              className="flex flex-col gap-3 p-4"
+              draggableId={etapa.id}
+              index={i}
+              isDragDisabled={ocupado}
+            >
+            {(arrastavel, instantaneo) => (
+            <li
+              ref={arrastavel.innerRef}
+              {...arrastavel.draggableProps}
+              className={`flex flex-col gap-3 p-4${
+                instantaneo.isDragging ? " bg-surface shadow-md ring-1 ring-accent/40" : ""
+              }`}
               data-testid={`etapa-${etapa.id}`}
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <span className="w-6 shrink-0 text-xs tabular-nums text-text-muted">
+                <span
+                  className={`flex ${LARGURA.posicao} shrink-0 items-center gap-1 text-xs tabular-nums text-text-muted`}
+                >
+                  <span
+                    {...arrastavel.dragHandleProps}
+                    aria-label={`${t("Arrastar para reordenar")} «${etapa.name}»`}
+                    data-testid={`arrastar-${etapa.id}`}
+                    className={ocupado ? "cursor-not-allowed opacity-50" : "cursor-grab"}
+                  >
+                    <DragHandle size={16} aria-hidden />
+                  </span>
                   {i + 1}.
                 </span>
 
@@ -686,6 +781,22 @@ export function StagesSection({
                 </Button>
               </div>
 
+              {/* #4802 (item 2): a cor que o QUADRO já pintava e nenhuma tela
+                  escrevia. Mora aqui, na segunda linha, pelo mesmo motivo da
+                  janela abaixo: o cabeçalho já carrega nome, chance, ordem,
+                  papel e arquivar. Gravar aqui é gravar em `crm_stages.color`,
+                  a MESMA coluna que o `StageColumn` lê — pelo `PATCH` de etapa
+                  que já existia (auditado como os demais campos), não por um
+                  segundo caminho. */}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                <span className="font-medium">{t("Cor da etapa")}</span>
+                <CorDaEtapa
+                  etapa={etapa}
+                  desabilitado={ocupado}
+                  aoEscolher={(cor) => aplicar(etapa.id, { color: cor })}
+                />
+              </div>
+
               {/* #1532: a janela de "esfriando" é configuração da etapa, não
                   coluna do quadro — ela mora aqui, na segunda linha, com
                   rótulo próprio. Ganhar uma coluna no cabeçalho exigiria
@@ -702,6 +813,19 @@ export function StagesSection({
                   aoConfirmar={(valor) => aplicar(etapa.id, { expected_duration_hours: valor })}
                 />
               </div>
+
+              {/* #4836 — O CRITÉRIO DA ETAPA. O agente já lia este texto
+                  (`crm_list_stages` devolve `description`), mas não havia onde
+                  escrevê-lo: `crm_stages.description` ficava `null` em todo funil
+                  criado pela tela e o assistente recebia "sem critério" em TODAS
+                  as etapas. Mora na segunda linha, como a janela de esfriando, e
+                  não no cabeçalho: a linha de cima já carrega cinco controles. */}
+              <DescricaoDaEtapa
+                key={`criterio-${etapa.id}-${etapa.description ?? "sem"}`}
+                etapa={etapa}
+                desabilitado={ocupado}
+                aoConfirmar={(valor) => aplicar(etapa.id, { description: valor })}
+              />
 
               {/* Uma coluna que apareceu no quadro sem o dono ter criado precisa
                   dizer de onde veio — senão o assistente muda o funil e a única
@@ -739,6 +863,39 @@ export function StagesSection({
                 />
                 {t("Avisar a equipe na Central quando um negócio entrar aqui")}
               </label>
+
+              {/* A15: quando um negócio entra aqui, a conversa do contato passa para
+                  este agente, a partir da próxima mensagem do cliente. Sem escolha,
+                  a etapa não troca nada e o roteador decide, como sempre. */}
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-text-muted">{t("Agente que atende nesta etapa")}</span>
+                <Select
+                  value={etapa.agent_id ?? SEM_AGENTE}
+                  onValueChange={(v) => aplicar(etapa.id, { agent_id: v === SEM_AGENTE ? null : v })}
+                  disabled={ocupado}
+                >
+                  <SelectTrigger
+                    className="max-w-xs"
+                    aria-label={`${t("Agente que atende em")} «${etapa.name}»`}
+                    data-testid={`agente-${etapa.id}`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SEM_AGENTE}>{t("O roteador decide")}</SelectItem>
+                    {agentes.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-text-muted">
+                  {t(
+                    "Vale nos números com roteador de agentes que mantém o agente da conversa, para agentes que fazem parte dele.",
+                  )}
+                </p>
+              </div>
 
               {passo && (
                 <p className="text-xs text-text-muted" data-testid={`passo-de-${etapa.id}`}>
@@ -904,9 +1061,15 @@ export function StagesSection({
                 </Card>
               )}
             </li>
+            )}
+            </Draggable>
           );
         })}
+        {lista.placeholder}
       </ul>
+          )}
+        </Droppable>
+      </DragDropContext>
 
       {nova === null ? (
         <Button variant="ghost" size="sm" data-testid="nova-etapa" onClick={() => setNova("")}>
@@ -1080,6 +1243,108 @@ function JanelaDaEtapa({
       />
       <span aria-hidden>{t("horas")}</span>
     </span>
+  );
+}
+
+/**
+ * O CRITÉRIO da etapa — quando um negócio entra aqui (#4836).
+ *
+ * ⚠️ ESTE CAMPO É A PONTE ENTRE A TELA E O ASSISTENTE. O agente já lia
+ * `crm_stages.description` por `crm_list_stages` e usava o texto para decidir
+ * quando mover o card; o que não existia era onde ESCREVER. Sem ele, todo funil
+ * criado pela tela ficava com `null` em todas as etapas e o modelo recebia
+ * "sem critério" sempre — a configuração existia só no banco de quem a editou
+ * por SQL.
+ *
+ * Mesmo contrato do nome e da janela: salva ao CONFIRMAR (sair do campo), nunca
+ * a cada tecla; rascunho local e Escape descarta. Vazio grava `null` — a coluna
+ * é nullable e `""` chegaria ao modelo como um critério que existe e não diz
+ * nada.
+ *
+ * ⚠️ O TETO É O MESMO DA API (`TETO_DA_DESCRICAO_DA_ETAPA`, medido depois do
+ * `trim`). Sem `maxLength` no `<textarea>` de propósito: o navegador truncaria a
+ * colagem em silêncio e o dono da clínica perderia o fim do texto sem saber. Aqui
+ * a recusa é visível — o contador fica vermelho e o blur devolve o valor gravado
+ * com um aviso.
+ */
+function DescricaoDaEtapa({
+  etapa,
+  desabilitado,
+  aoConfirmar,
+}: {
+  etapa: EtapaDoFunil;
+  desabilitado: boolean;
+  aoConfirmar: (valor: string | null) => void;
+}) {
+  const t = useT();
+  const gravada = etapa.description ?? "";
+  const [rascunho, setRascunho] = useState(gravada);
+  // Escape chama `blur()`, e o blur confirma — com o rascunho DESTA renderização,
+  // não com o restaurado. Mesmo conserto do JanelaDaEtapa (#2161).
+  const descartando = useRef(false);
+  const usados = rascunho.trim().length;
+  const excedeu = usados > TETO_DA_DESCRICAO_DA_ETAPA;
+
+  function confirmar() {
+    if (descartando.current) {
+      descartando.current = false;
+      return;
+    }
+    const texto = rascunho.trim();
+    if (texto.length > TETO_DA_DESCRICAO_DA_ETAPA) {
+      setRascunho(gravada);
+      toast.error(
+        t("O critério da etapa vai até {teto} caracteres.").replace(
+          "{teto}",
+          String(TETO_DA_DESCRICAO_DA_ETAPA),
+        ),
+      );
+      return;
+    }
+    if (texto === gravada) return;
+    aoConfirmar(texto === "" ? null : texto);
+  }
+
+  return (
+    <div className="space-y-1">
+      <label
+        className="block text-xs font-medium text-text-muted"
+        htmlFor={`criterio-${etapa.id}`}
+      >
+        {t(ROTULO.criterio)}
+      </label>
+      <Textarea
+        id={`criterio-${etapa.id}`}
+        value={rascunho}
+        rows={2}
+        disabled={desabilitado}
+        aria-describedby={`criterio-ajuda-${etapa.id}`}
+        data-testid={`criterio-${etapa.id}`}
+        onChange={(e) => setRascunho(e.target.value)}
+        onBlur={confirmar}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            descartando.current = true;
+            setRascunho(gravada);
+            e.currentTarget.blur();
+          }
+        }}
+        className="min-h-0 w-full resize-y text-sm"
+        placeholder={t("Ex.: entra aqui quando o cliente aprova o orçamento e pede o link de pagamento.")}
+      />
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p id={`criterio-ajuda-${etapa.id}`} className="text-xs leading-snug text-text-muted">
+          {t(AJUDA_DO_CRITERIO)}
+        </p>
+        <span
+          className={`text-xs tabular-nums ${excedeu ? "font-medium text-warning-fg" : "text-text-muted"}`}
+          data-testid={`criterio-contagem-${etapa.id}`}
+          aria-live="polite"
+        >
+          {usados}/{TETO_DA_DESCRICAO_DA_ETAPA}
+        </span>
+      </div>
+    </div>
   );
 }
 

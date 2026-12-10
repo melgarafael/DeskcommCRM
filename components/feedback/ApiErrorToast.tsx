@@ -5,6 +5,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaAtual } from "@/lib/i18n/IdiomaProvider";
 import { ApiError } from "@/lib/api/types";
+import { tipoDeFalha } from "@/lib/api/retentativa";
 
 type Variant = "error" | "warning" | "info";
 
@@ -23,8 +24,12 @@ type Variant = "error" | "warning" | "info";
  * nome enganou, e a mensagem da rota dizia certo. Escrever tradução contra o
  * código em vez de contra o comportamento é a mesma classe de defeito do
  * vocabulário duplicado, do lado da tradução.
+ *
+ * `reserva` é a frase de quando a rota NÃO mandou texto para a tela (sem
+ * mensagem, ou resposta sem o envelope da casa — corpo cru de proxy). Ela só
+ * entra nesse caso; havendo frase da rota, a frase da rota vence.
  */
-const COPY: Record<string, { variant: Variant; msg?: string }> = {
+const COPY: Record<string, { variant: Variant; msg?: string; reserva?: string }> = {
   body_malformed: {
     variant: "error",
     msg: "Requisição inválida. Recarregue e tente de novo.",
@@ -65,9 +70,12 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
     variant: "warning",
     msg: "Este caso já foi respondido ou fechado.",
   },
+  // Sem `msg` (#5772): a rota sabe a janela — "três convites nesta hora",
+  // "aguarde um minuto" —, e a genérica dizia "alguns segundos" por cima de
+  // um `Retry-After: 3600`. A genérica fica de `reserva` para o 429 sem frase.
   rate_limited: {
     variant: "warning",
-    msg: "Calma — muitas tentativas. Espere alguns segundos.",
+    reserva: "Calma — muitas tentativas. Espere alguns segundos.",
   },
   // Sem `msg`: a rota diz o que fazer (esperar, ou reparear), e o tom é de
   // espera, não de quebra — o número continua pareado.
@@ -105,6 +113,10 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // pergunta não tinha alvo. Para quem usa, isto é "escolha uma semana", não
   // "algo quebrou" — daí `info` e não `error`.
   agenda_listagem_sem_recorte: { variant: "info" },
+  // Recusa rotineira (#3067): a frase já chega com o nome de quem está ocupado.
+  responsavel_indisponivel: { variant: "warning" },
+  // Recusa rotineira (#3067): sessão coletiva já tem equipe definida.
+  service_team_conflict: { variant: "warning" },
 
   // ---- Motivo da perda (issue #917) ----
   //
@@ -118,6 +130,14 @@ const COPY: Record<string, { variant: Variant; msg?: string }> = {
   // qualquer genérico daqui alcança.
   lost_reason_required: { variant: "warning" },
   lost_reason_invalid: { variant: "warning" },
+
+  // ---- Resposta a mensagem apagada (#4787) ----
+  //
+  // Recusa ROTINEIRA e com caminho de saída: a citada foi apagada entre a
+  // escolha e o envio, e a resposta pode sair sem a citação. Sem `msg` de
+  // propósito — a rota diz o que fazer ("Envie a resposta sem citá-la"), e
+  // nenhuma frase genérica daqui alcança esse detalhe.
+  citacao_apagada: { variant: "warning" },
 
   // ---- Chaves de IA em uso ----
   //
@@ -169,18 +189,38 @@ function toastFor(err: unknown, t: (texto: string) => string): void {
           : entry.variant === "info"
             ? toast.info
             : toast.error;
-      // `entry.msg ?? err.message`: entrada sem `msg` declara só o tom e deixa
-      // passar o texto da rota, que costuma ser mais específico. Passa por
+      // Entrada sem `msg` declara só o tom e deixa passar o texto da rota, que
+      // costuma ser mais específico — salvo quando não há texto da rota (a
+      // mensagem é o próprio código, ou o corpo cru de uma resposta sem
+      // envelope): aí vale a `reserva`, e por último o código. Passa por
       // `t()` do mesmo jeito: o texto da rota é pt-BR literal (ver a seção
       // "Mensagens literais de `fail()`" em lib/i18n/dicionario.ts), e sem
       // tradução aqui chegaria em português na tela de quem escolheu espanhol.
-      fn(entry.msg ? t(entry.msg) : t(err.message ?? err.code), { description });
+      const daRota = !err.semEnvelope && err.message && err.message !== err.code ? err.message : undefined;
+      fn(t(entry.msg ?? daRota ?? entry.reserva ?? err.code), { description });
       return;
     }
     toast.error(t(err.message) || err.code, { description });
     return;
   }
   const requestId = requestIdDoErro(err);
+  // ─── A FALHA DE TRANSPORTE NÃO É "INESPERADA" (#4508) ────────────────────
+  //
+  // Tempo esgotado e conexão caída chegam aqui como `DOMException`
+  // (`TimeoutError`) e `TypeError`, e caíam no genérico abaixo: a tela dizia
+  // "Erro inesperado. Tente novamente." para um timeout — o texto literal do
+  // relato da issue. Não é inesperado, é transitório, e a espera é parte do
+  // que a frase precisa dizer. `warning`, e não `error`: nada quebrou e tentar
+  // de novo é o caminho.
+  const tipo = tipoDeFalha(err);
+  if (tipo === "tempo_esgotado" || tipo === "sem_conexao") {
+    const texto =
+      tipo === "tempo_esgotado"
+        ? t("A consulta excedeu o tempo limite. Tente de novo.")
+        : t("Sem conexão com o servidor. Verifique a rede e tente de novo.");
+    toast.warning(texto, { description: requestId ? `ID: ${requestId}` : undefined });
+    return;
+  }
   const generico = t("Erro inesperado. Tente novamente.");
   if (requestId) {
     toast.error(generico, { description: `ID: ${requestId}` });

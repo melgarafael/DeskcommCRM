@@ -11,9 +11,11 @@
  * tick — gatilho TIME-DRIVEN (varredura periódica, não event-driven): acha
  * pointers `trigger_config.kind='silence'` ativos, decide o agente pelo grafo
  * (`decidirAgenteDoEnrollmentAutomatico`: texto fixo segue sem agente; nó de
- * IA exige agente publicado armando o pointer), acha contatos silenciosos e
- * cria enrollment. Falha do sweep NUNCA aborta a resposta do tick (try/catch
- * isolado, só loga) — o cron sempre devolve o resultado de `runFollowupTick`.
+ * IA exige agente publicado armando o pointer — e, desde o #3852, publicado no
+ * NÚMERO da conversa do silencioso; sem agente naquele número o contato de
+ * fluxo de IA não é inscrito), acha contatos silenciosos e cria enrollment.
+ * Falha do sweep NUNCA aborta a resposta do tick (try/catch isolado, só loga)
+ * — o cron sempre devolve o resultado de `runFollowupTick`.
  *
  * No fim, drena texto fixo pendente (`enviarTextoFixoPendente`) — o mesmo
  * atalho do relógio HTTP. Onde não há `agent-worker` (instalação sem o
@@ -80,15 +82,14 @@ async function handle(req: NextRequest): Promise<Response> {
   // Não é o `if (await recursoOcioso(...)) return` das outras rotas: cada sinal
   // desliga só a SUA etapa, e o resto da batida segue.
   //
-  // O que NÃO é gated aqui, de propósito: a varredura de confirmação de
-  // presença (RPC, mutação de agenda) e `encerrarRoteirosVencidos` (RPC, muda
-  // estado de roteiro). As duas MUTAM mesmo sem nada vencido no follow-up, não
-  // estavam na medição da issue e ficam fora — rodada que fecha roteiro vencido
-  // é efeito, não consulta vazia.
-  const [followupLigado, silencioLigado, filaLigada] = await Promise.all([
+  // O sinal da agenda inclui todo compromisso pendente ou confirmado. A RPC
+  // continua decidindo se venceu segundo o prazo próprio da organização.
+  // O encerramento de roteiros roda independentemente dos quatro sinais.
+  const [followupLigado, silencioLigado, filaLigada, verificarPresenca] = await Promise.all([
     recursoTemTrabalho("followup"),
     recursoTemTrabalho("followup_silencio"),
     recursoTemTrabalho("fila_followup"),
+    recursoTemTrabalho("confirmacao_de_presenca"),
   ]);
 
   // A varredura de confirmação de presença pega carona neste cron, mas é OUTRO
@@ -96,7 +97,9 @@ async function handle(req: NextRequest): Promise<Response> {
   // follow-up de todas as orgs parava junto com a agenda. Agora a falha fica
   // isolada aqui (log + Sentry + trilha) e volta na resposta em
   // `confirmation_sweep`, sem esconder — mas sem derrubar o tick.
-  const confirmationSweep = await varrerConfirmacoesDePresenca(admin, requestId);
+  const confirmationSweep: ResultadoDaVarreduraDeConfirmacao = verificarPresenca
+    ? await varrerConfirmacoesDePresenca(admin, requestId)
+    : { ok: true, avisos: 0 };
 
   // Tick que não chegou a rodar é indistinguível, na resposta, de um tick sem
   // nada vencido — a não ser pelo `recursos` no fim do corpo, que diz por quê.
@@ -233,9 +236,9 @@ async function handle(req: NextRequest): Promise<Response> {
     {
       ...summary,
       confirmation_sweep: confirmationSweep,
-      // Diz, sem ambiguidade, se a rodada rodou: tick de minuto com três `false`
+      // Diz, sem ambiguidade, se a rodada rodou: tick de minuto com quatro `false`
       // aqui é "nada ligado nesta instalação", não "o motor falhou calado".
-      recursos: { followup: followupLigado, followup_silencio: silencioLigado, fila_followup: filaLigada },
+      recursos: { followup: followupLigado, followup_silencio: silencioLigado, fila_followup: filaLigada, confirmacao_de_presenca: verificarPresenca },
     },
     { requestId },
   );

@@ -16,6 +16,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { filtrarCandidatosExcluidos } from "@/lib/escalacao/devolucao-ao-rodizio";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import {
@@ -24,6 +26,8 @@ import {
   type RegraDoNumero,
 } from "@/lib/routing/decide";
 import { motivoParaNaoRotear, type MotivoDoCaso } from "@/lib/routing/caso-da-conversa";
+import { lerEsperaPelaIA, lerQualificacaoDaIA, prazoDaEspera } from "@/lib/routing/qualificacao-da-ia";
+import { esperaPelaRetomada, lerMarcaDeRetomada } from "@/lib/routing/retomada-da-ia";
 import { loadEligibleAttendants, InvalidRoutingChannel, InvalidRoutingSector } from "@/lib/routing/eligibles";
 import { routingConfigSchema } from "@/lib/schemas/routing";
 
@@ -38,6 +42,11 @@ export type RoutingOutcome =
   | "skipped_already_assigned"
   | "skipped_unsupported_mode"
   | "requeued_no_eligible"
+  /**
+   * #3916: as tentativas autorizadas acabaram e o pedido TERMINOU. A conversa
+   * continua sem dono na fila — o aviso `routing_unassigned` sai uma vez, aqui.
+   */
+  | "exhausted_no_eligible"
   | "skipped_invalid_channel"
   | "skipped_invalid_sector"
   | "skipped_conv_missing"
@@ -47,6 +56,11 @@ export type RoutingOutcome =
   | "skipped_contato_fornecedor"
   /** #3717: o caso mais recente da conversa não pede uma pessoa agora. */
   | "skipped_caso_sem_humano"
+  /**
+   * #3966: o número pediu para esperar a IA qualificar. O pedido NÃO foi
+   * consumido — ficou guardado até o prazo máximo, ou até a passagem para humano.
+   */
+  | "waiting_ia_qualificando"
   | "assign_lost_race"
   | "error";
 
@@ -82,6 +96,7 @@ const EMPTY_OUTCOMES = (): Record<RoutingOutcome, number> => ({
   skipped_already_assigned: 0,
   skipped_unsupported_mode: 0,
   requeued_no_eligible: 0,
+  exhausted_no_eligible: 0,
   skipped_invalid_channel: 0,
   skipped_invalid_sector: 0,
   skipped_conv_missing: 0,
@@ -89,6 +104,7 @@ const EMPTY_OUTCOMES = (): Record<RoutingOutcome, number> => ({
   skipped_contato_pessoal: 0,
   skipped_contato_fornecedor: 0,
   skipped_caso_sem_humano: 0,
+  waiting_ia_qualificando: 0,
   assign_lost_race: 0,
   error: 0,
 });
@@ -196,7 +212,7 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
   const { data: conv, error: convError } = await admin
     .from("conversations")
     .select(
-      "id, organization_id, contact_id, channel_session_id, assigned_to_user_id, status, metadata, last_inbound_at, sector_id",
+      "id, organization_id, contact_id, channel_session_id, assigned_to_user_id, status, metadata, last_inbound_at, sector_id, bot_silenced_until, last_handoff_at, active_ai_agent_id",
     )
     .eq("id", conversationId)
     .eq("organization_id", orgId)
@@ -289,9 +305,97 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
    */
   const viaDestinoPadrao = !alreadyAssigned && Boolean(efetivo.defaultAssigneeUserId)
     && (!sectorId || await ehMembroDaFila(admin, orgId, sectorId, efetivo.defaultAssigneeUserId as string));
+
+  // A IA AINDA ESTÁ QUALIFICANDO? (#3966) — só é perguntado quando o NÚMERO
+  // ligou a opção (`ai_wait_minutes`, desligada de fábrica; doc 311). Com ela
+  // desligada nenhuma leitura a mais acontece e o caminho é o de sempre.
+  //
+  // Fica DEPOIS do destino padrão do número ("direto para uma pessoa" não
+  // espera, #2331) e só vale onde há distribuição automática. A leitura é
+  // fail-open (ver `qualificacao-da-ia.ts`).
+  //
+  // O PRAZO: a espera começa na primeira vez que este pedido é adiado e a marca
+  // vai no `metadata` do evento. Venceu sem a IA passar a conversa ⇒ ela segue
+  // para a distribuição logo abaixo e a Central avisa UMA vez.
+  let esperaPelaIAAte: string | null = null;
+  const minutosDeEspera = regraDoNumero?.ai_wait_minutes ?? null;
+  if (
+    minutosDeEspera !== null &&
+    !alreadyAssigned &&
+    !motivoDoCaso &&
+    !viaDestinoPadrao &&
+    (efetivo.mode === "round_robin" || efetivo.mode === "load")
+  ) {
+    const qualificando = await lerQualificacaoDaIA(admin, orgId, {
+      channel_session_id: conv.channel_session_id,
+      active_ai_agent_id:
+        (conv as { active_ai_agent_id?: string | null }).active_ai_agent_id ?? null,
+      bot_silenced_until:
+        (conv as { bot_silenced_until?: string | null }).bot_silenced_until ?? null,
+      last_handoff_at: (conv as { last_handoff_at?: string | null }).last_handoff_at ?? null,
+      assigned_to_user_id: conv.assigned_to_user_id ?? null,
+    }, now);
+    const marca = lerEsperaPelaIA(event.metadata);
+    if (qualificando) {
+      const prazo = prazoDaEspera(marca, now, minutosDeEspera);
+      if (!prazo.vencida) {
+        esperaPelaIAAte = prazo.ate;
+        event.metadata = { ...(event.metadata ?? {}), espera_pela_ia: { desde: prazo.desde } };
+      } else if (!prazo.avisada && (await avisarEsperaVencida(orgId, conversationId, minutosDeEspera))) {
+        event.metadata = {
+          ...(event.metadata ?? {}),
+          espera_pela_ia: { desde: prazo.desde, avisada: true },
+        };
+      }
+    } else if (marca) {
+      // A IA saiu do caminho (passou para humano, foi pausada): a espera
+      // acabou. Sem limpar, um episódio novo de qualificação neste MESMO pedido
+      // herdaria o relógio antigo e nasceria vencido.
+      event.metadata = { ...(event.metadata ?? {}), espera_pela_ia: null };
+    }
+  }
+
+  // A CONVERSA QUE ALGUÉM JÁ DEVOLVEU AO AUTOMÁTICO (`lib/routing/retomada-da-ia.ts`).
+  // Sem prazo e sem opção do número: a marca `ia_retomada` que a devolução grava
+  // guarda o pedido enquanto a IA atende e a conversa não passou para humano de
+  // novo. Vem DEPOIS da espera da #3966 e só age quando ela não segurou o pedido
+  // (desligada ou vencida) — a devolução explícita vale mais que o prazo do número.
+  // Mesmas portas: só rodízio/carga, nunca o destino padrão do número nem caso
+  // que barra a fila; conversa com dono já saiu acima.
+  let motivoDaEspera: "ia_qualificando" | "ia_retomada" = "ia_qualificando";
+  if (
+    esperaPelaIAAte === null &&
+    !alreadyAssigned &&
+    !motivoDoCaso &&
+    !viaDestinoPadrao &&
+    (efetivo.mode === "round_robin" || efetivo.mode === "load") &&
+    lerMarcaDeRetomada((conv as { metadata?: unknown }).metadata) !== null
+  ) {
+    const iaAtendendo = await lerQualificacaoDaIA(admin, orgId, {
+      channel_session_id: conv.channel_session_id,
+      active_ai_agent_id:
+        (conv as { active_ai_agent_id?: string | null }).active_ai_agent_id ?? null,
+      bot_silenced_until:
+        (conv as { bot_silenced_until?: string | null }).bot_silenced_until ?? null,
+      last_handoff_at: (conv as { last_handoff_at?: string | null }).last_handoff_at ?? null,
+      assigned_to_user_id: conv.assigned_to_user_id ?? null,
+    }, now);
+    const ate = esperaPelaRetomada({
+      metadata: (conv as { metadata?: unknown }).metadata,
+      lastHandoffAt: (conv as { last_handoff_at?: string | null }).last_handoff_at ?? null,
+      iaAtendendo,
+      agora: now,
+    });
+    if (ate !== null) {
+      esperaPelaIAAte = ate;
+      motivoDaEspera = "ia_retomada";
+    }
+  }
+
   let eligibles: Awaited<ReturnType<typeof loadEligibleAttendants>> = [];
   if (
     !alreadyAssigned &&
+    esperaPelaIAAte === null &&
     !viaDestinoPadrao &&
     (efetivo.mode === "round_robin" || efetivo.mode === "load")
   ) {
@@ -338,6 +442,7 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
     attempts: event.attempts,
     now,
     motivoDoCaso,
+    esperaPelaIAAte,
   });
 
   switch (action.kind) {
@@ -374,9 +479,17 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
         ) {
           throw new Error("routing_claim_invalid_result");
         }
-        await requeueEvent(event, now, Math.min(event.attempts + 1, config.max_retries), {
-          reason: result,
-        });
+        // O MESMO TETO DE PARADA vale para o claim recusado (#3916). Antes, o
+        // `Math.min` daqui prendia `attempts` no teto e o evento voltava para a
+        // fila para sempre — a conversa girava a cada minuto sem que ninguém
+        // pudesse recebê-la. Agora `attempts` só cresce enquanto há tentativa
+        // autorizada; na última, o pedido termina como o de "sem elegível".
+        if (event.attempts >= config.max_retries) {
+          return await esgotarTentativas(event, orgId, conversationId, String(result), now);
+        }
+        const tentativa = event.attempts + 1;
+        const proxima = new Date(now.getTime() + config.backoff_seconds * 1000).toISOString();
+        await requeueEvent(event, now, tentativa, { reason: result }, proxima);
         return "requeued_no_eligible";
       }
       const leads = await adotarLeadsDoContato(
@@ -418,7 +531,6 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
       return outcome;
     }
     case "requeue": {
-      if (action.attempts >= config.max_retries) await notice(orgId, conversationId, "no_eligible");
       await requeueEvent(
         event,
         now,
@@ -428,7 +540,74 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
       );
       return "requeued_no_eligible";
     }
+    case "exhausted": {
+      // O TETO DE VERDADE (#3916). O pedido TERMINA aqui: `markDone` fecha o
+      // evento (a linha deixa de ser `pending`) e a conversa NÃO é tocada —
+      // continua `open`, sem dono, no Inbox e na fila. O aviso sai UMA vez, na
+      // transição; antes ele saía a cada rodada porque o evento voltava sempre.
+      // Quem trouxer a conversa de volta é um dos gatilhos de distribuição
+      // (mensagem nova do cliente — migration 9347 —, disponibilidade,
+      // reabertura, regra do número, abertura da jornada): todos reemitem um
+      // pedido NOVO, que nasce com `attempts = 0`.
+      return await esgotarTentativas(event, orgId, conversationId, action.reason, now);
+    }
+    case "wait_ai": {
+      // Um reagendamento só, para o PRAZO — não a cada minuto. O pedido some da
+      // varredura até lá, então não ocupa o lote nem gera rodada de trabalho.
+      // Não conta tentativa e não avisa: nada falhou. A passagem para humano
+      // traz `next_attempt_at` para agora (`fn_request_channel_routing`).
+      await requeueEvent(
+        event,
+        now,
+        event.attempts,
+        { reason: motivoDaEspera },
+        action.nextAttemptAt,
+      );
+      return "waiting_ia_qualificando";
+    }
   }
+}
+
+/**
+ * O aviso do prazo vencido (#3966). Insere direto, sem `on conflict`: quem
+ * impede a repetição é a marca `avisada` no `metadata` do pedido. Devolve
+ * `false` quando não gravou — o worker então tenta de novo na próxima rodada —,
+ * e NUNCA lança: o aviso não pode segurar a conversa fora da distribuição.
+ */
+async function avisarEsperaVencida(
+  orgId: string,
+  conversationId: string,
+  minutos: number,
+): Promise<boolean> {
+  const admin = createAdminClient();
+  // A Central mostra o texto como foi gravado: o aviso nasce no idioma da
+  // organização. O título é fixo (por organização): é por ele que quem lê a
+  // Central reconhece o aviso.
+  const idioma = await idiomaDoAviso(admin, orgId);
+  const { error } = await admin.from("agent_inbox_items").insert({
+    organization_id: orgId,
+    kind: "routing_ia_wait_expired",
+    severity: "warn",
+    title: traduzir("A IA não passou a conversa no prazo", idioma),
+    body: preencher(
+      traduzir(
+        "A IA atendeu esta conversa por {minutos} minutos, o prazo definido para este número, e não a passou para a equipe. A conversa entrou na distribuição. Se isso se repetir, confira o agente de IA deste número e o prazo em Configurações → Atendimento.",
+        idioma,
+      ),
+      { minutos },
+    ),
+    ref_kind: "conversation",
+    ref_id: conversationId,
+  });
+  if (error) {
+    logger.warn("[routing-worker] aviso de espera vencida não foi gravado", {
+      organization_id: orgId,
+      conversation_id: conversationId,
+      error: error.message,
+    });
+    return false;
+  }
+  return true;
 }
 
 // --- event lifecycle (mesma mecânica do agent-dispatcher; status ∈ pending|processing|done|dead) ---
@@ -521,6 +700,45 @@ async function notice(orgId: string, conversationId: string, reason: string): Pr
   if (error) throw new Error(error.message);
 }
 
+/**
+ * O aviso "uma conversa aguarda um responsável" da TRANSIÇÃO para o teto
+ * (#3916). Não lança de propósito: se o aviso falhar, o pedido ainda tem de
+ * terminar. Deixar a exceção subir devolveria o evento para a fila genérica
+ * (`attempts + 1`, no catch da rodada) e o laço eterno voltaria pela porta dos
+ * fundos — o defeito que este PR fecha. A função do banco já deduplica por
+ * conversa (`agent_inbox_routing_unique`), então chamá-la uma vez basta.
+ */
+async function avisarSemElegivel(orgId: string, conversationId: string): Promise<void> {
+  try {
+    await notice(orgId, conversationId, "no_eligible");
+  } catch (error) {
+    logger.warn("[routing-worker] não consegui avisar o teto de tentativas", {
+      organization_id: orgId,
+      conversation_id: conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Fecha o pedido por teto de tentativas (#3916): avisa uma vez, grava o
+ * desfecho auditável em `metadata.outcome` e deixa o evento `done`. A conversa
+ * não muda de estado — continua sem dono, esperando alguém ou um gatilho novo.
+ */
+async function esgotarTentativas(
+  event: EventRow,
+  orgId: string,
+  conversationId: string,
+  motivo: string,
+  now: Date,
+): Promise<RoutingOutcome> {
+  await avisarSemElegivel(orgId, conversationId);
+  await markDone(event, "exhausted_no_eligible", {
+    exhausted: { reason: motivo, attempts: event.attempts, at: now.toISOString() },
+  });
+  return "exhausted_no_eligible";
+}
+
 function strOrNull(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const t = v.trim();
@@ -567,16 +785,21 @@ export async function carregarRegraDoNumero(
   if (!channelSessionId) return null;
   const { data, error } = await admin
     .from("channel_routing_policies")
-    .select("distribution_mode, default_assignee_user_id")
+    .select("distribution_mode, default_assignee_user_id, ai_wait_minutes")
     .eq("organization_id", orgId)
     .eq("channel_session_id", channelSessionId)
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
-  const row = data as { distribution_mode: string | null; default_assignee_user_id: string | null };
+  const row = data as {
+    distribution_mode: string | null;
+    default_assignee_user_id: string | null;
+    ai_wait_minutes?: number | null;
+  };
   return {
     distribution_mode: (row.distribution_mode ?? null) as RegraDoNumero["distribution_mode"],
     default_assignee_user_id: row.default_assignee_user_id ?? null,
+    ai_wait_minutes: row.ai_wait_minutes ?? null,
   };
 }
 

@@ -9,12 +9,13 @@
  * Quem chega é o navegador do CONTATO (cliente final), que nunca teve sessão
  * nossa. A autoridade inteira vem do `state`: 256 bits gerados no servidor,
  * gravados em `mcp_oauth_pedidos` amarrados a organização, servidor, contato e
- * conversa, de USO ÚNICO e com validade de 10 minutos. Nada do que chega na
+ * conversa, de USO ÚNICO e com validade definida no cadastro do servidor (10
+ * minutos por padrão; 10..1440 desde a #5126). Nada do que chega na
  * URL escolhe organização, servidor ou contato — tudo é lido da linha do
  * pedido. O `code` só vira token com o `code_verifier` cifrado daquela linha.
  * O servidor da URL do callback só serve para CONFERIR: tem de ser o do pedido.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -33,7 +34,7 @@ import { lerServidor } from "./registro";
 export type DesfechoDoInicio = { ok: true; destino: string } | { ok: false; motivo: "pedido_invalido" | "servidor_indisponivel" };
 
 /** O link curto: confere validade e uso (sem consumir) e devolve o destino do 302. */
-export async function iniciarAutorizacao(supabase: SupabaseClient, state: string): Promise<DesfechoDoInicio> {
+export async function iniciarAutorizacao(supabase: ReturnType<typeof createAdminClient>, state: string): Promise<DesfechoDoInicio> {
   const pedido = await pedidoValido(supabase, state);
   if (!pedido) return { ok: false, motivo: "pedido_invalido" };
   const servidor = await lerServidor(supabase, pedido.organizationId, pedido.servidorId);
@@ -65,7 +66,7 @@ function emissorNormalizado(u: string): string {
  * só alcança credencial que já existia na hora em que a conversa fechou.
  */
 async function revogacaoDaConversaEncerrada(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   conversationId: string | null,
   retencaoHoras: number,
@@ -95,7 +96,7 @@ async function revogacaoDaConversaEncerrada(
  * 5. grava a credencial cifrada — substituindo e revogando a anterior.
  */
 export async function processarRetorno(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   parametros: {
     servidor: string | null;
     state: string | null;

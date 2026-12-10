@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import {
+  Archive,
   Bell,
   Brain,
   CalendarCheck,
@@ -53,6 +54,8 @@ export const VISUAL_DA_ACAO: Record<ActionType, VisualDaCaixa> = {
   send_email: { icon: EnvelopeSimple, paleta: "Enviar e-mail", ...SUCESSO },
   send_ai_message: { icon: Sparkle, paleta: "Mensagem pela IA", ...ACCENT_SOLIDO },
   add_tag: { icon: Tag, paleta: "Adicionar tag", ...ACCENT },
+  // A mesma etiqueta, na cor de AVISO: a caixa apaga em vez de acrescentar.
+  remove_tag: { icon: Tag, paleta: "Tirar tag", ...AVISO },
   assign_owner: { icon: UserCircle, paleta: "Atribuir atendente", ...INFO },
   call_webhook: { icon: WebhooksLogo, paleta: "Avisar outro sistema", ...ACCENT },
   start_message_flow: { icon: FlowArrow, paleta: "Iniciar follow-up", ...SUCESSO },
@@ -72,6 +75,10 @@ export const VISUAL_DA_ACAO: Record<ActionType, VisualDaCaixa> = {
   // aponta para onde a conversa vai, e INFO porque é escrita no card (como
   // atribuir e mover de etapa), não mensagem.
   define_sector: { icon: Signpost, paleta: "Setor da conversa", ...INFO },
+  // #5619 — a caixa que GUARDA em vez de falar: Archive, e AVISO porque o
+  // gesto tira a conversa da frente (a família do "Tarefa interna", não a das
+  // mensagens).
+  archive_conversation: { icon: Archive, paleta: "Arquivar conversa", ...AVISO },
 };
 
 /** A ordem da paleta: a mesma do seletor "Adicionar ação" do editor de hoje. */

@@ -14,6 +14,7 @@ export type OrigemDoTelefone = "manual" | "fusao" | "importacao" | "prospeccao" 
  * O `wa_lid` NÃO vai na API: é identificador interno do WhatsApp daquele número.
  */
 export interface TelefoneExtra {
+  id: string;
   phone_number: string;
   type: TipoDeTelefone;
   whatsapp: WhatsappDoTelefone;
@@ -27,6 +28,15 @@ export interface Contact {
   organization_id: string;
   name: string | null;
   display_name: string | null;
+  /**
+   * Origem da foto de perfil (migration 9663): 'whatsapp' = baixada pelo cron
+   * de refresh (padrão de todo contato), 'manual' = enviada pela equipe.
+   * A ficha mostra o selo "Enviada pela equipe" só neste segundo caso: a foto
+   * do WhatsApp é a que o cliente escolheu, a manual é decisão da operação.
+   */
+  avatar_source?: "whatsapp" | "manual" | null;
+  /** Versão da foto: muda a cada envio, refresh, remoção e anonimização. A ficha versiona a URL por ela. */
+  avatar_updated_at?: string | null;
   /** Nome salvo na agenda do celular. SÓ A EQUIPE vê (`rotuloParaAEquipe`); nunca vai em mensagem. */
   address_book_name?: string | null;
   // Endereço da pessoa física (issue 3494), espelhando `companies`.
@@ -46,6 +56,11 @@ export interface Contact {
    */
   phone_type?: TipoDeTelefone | null;
   phone_whatsapp?: WhatsappDoTelefone | null;
+  /**
+   * #4242, item 2: o rótulo do número PRINCIPAL (o mesmo campo dos extras).
+   * "Tornar principal" o traz do extra promovido; sem ele o rótulo sumia.
+   */
+  phone_label?: string | null;
   /** Spec 31 (B1): os telefones extras da ficha, `[]` quando não há nenhum. */
   additional_phones?: TelefoneExtra[];
   /** Se a ficha tem CPF. O valor não sai pela API: é pedido à parte, por quem pode. */

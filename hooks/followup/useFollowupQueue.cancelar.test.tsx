@@ -17,6 +17,10 @@ vi.mock("sonner", () => ({ toast: { success: sucesso } }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: mostrarErro }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 
+vi.mock("@/hooks/realtime/useRealtimeChannel", () => ({
+  useRealtimeChannel: () => ({ ultimaEntrega: { current: null } }),
+}));
+
 const ID = "66666666-6666-4666-8666-666666666666";
 let status: string;
 
@@ -50,12 +54,12 @@ describe("cancelamento atualiza as duas leituras do follow-up", () => {
   it("dossiê aberto e fila deixam de mostrar a espera longa após a confirmação", async () => {
     const { result } = montar();
     await waitFor(() => expect(result.current.dossie.data?.status).toBe("dormente"));
-    await waitFor(() => expect(result.current.fila.data?.pages[0]?.data[0]?.status).toBe("dormente"));
+    await waitFor(() => expect(result.current.fila.data?.data[0]?.status).toBe("dormente"));
 
     await act(async () => { await result.current.cancelar.mutateAsync(ID); });
 
     await waitFor(() => expect(result.current.dossie.data?.status).toBe("cancelled"));
-    await waitFor(() => expect(result.current.fila.data?.pages[0]?.data[0]?.status).toBe("cancelled"));
+    await waitFor(() => expect(result.current.fila.data?.data[0]?.status).toBe("cancelled"));
     expect(post).toHaveBeenCalledWith(`/api/v1/ai/followups/enrollments/${ID}/cancel`, {});
     expect(sucesso).toHaveBeenCalledWith("Follow-up cancelado.");
   });

@@ -31,6 +31,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { payloadDoAviso } from "@/lib/agenda/aviso-do-compromisso";
+import { aposVagaLiberada } from "@/lib/agenda/encaixe-supabase";
 import { gatilhoDaTransicao, type SituacaoAnterior } from "@/lib/agenda/laco";
 import { ENTIDADE_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { logger } from "@/lib/logger";
@@ -69,9 +70,14 @@ export async function emitirMudancaVindaDoGoogle(
   organizationId: string,
   antes: EstadoDoCompromisso,
   depois: EstadoDoCompromisso,
+  /** Quem mexeu lá fora. O Outlook (#1754) usa o mesmo caminho de aviso. */
+  origem: "google" | "outlook" = "google",
 ): Promise<void> {
   const transicao = transicaoVindaDoGoogle(antes, depois);
   if (!transicao) return;
+  if (transicao === "cancelled") {
+    await aposVagaLiberada({ organizationId, appointmentId: depois.id, agora: new Date() });
+  }
   const gatilho = gatilhoDaTransicao(antes.status as SituacaoAnterior, transicao);
   if (!gatilho) return;
 
@@ -122,13 +128,13 @@ export async function emitirMudancaVindaDoGoogle(
         },
         tipo: (tipo as { slug?: string; name?: string } | null) ?? null,
         leadIds: ((links ?? []) as Array<{ lead_id: string }>).map((l) => l.lead_id),
-        autor: "google",
+        autor: origem,
       }),
-      p_metadata: { origem: "google_sync" },
+      p_metadata: { origem: `${origem}_sync` },
     } as never);
     if (error) throw new Error(error.message);
   } catch (err) {
-    logger.error("[agenda-google] mudança vinda do Google não virou evento", {
+    logger.error(`[agenda-${origem}] mudança vinda de fora não virou evento`, {
       organization_id: organizationId,
       appointment_id: depois.id,
       gatilho,

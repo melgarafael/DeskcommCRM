@@ -140,6 +140,11 @@ inclui formas em espanhol):
 | `address` | endereço, cidade, local, dirección | não |
 | `emails` | email, e-mail, correo | não (até 5, separados por `,`/`;`) |
 | `socials` | instagram, facebook, linkedin, redes | não (só `http(s)` via `safePublicLink`) |
+| `contexto_da_equipe.diagnostico` | diagnóstico, diagnóstico da equipe | não (#4459 parte 2) |
+| `contexto_da_equipe.oferta` | oferta, oferta sugerida, oferta sugerida pela equipe | não (#4459 parte 2) |
+| `contexto_da_equipe.contexto` | contexto, contexto da equipe, o que sabemos ("observação" fica de fora: é o nome comum de nota interna) | não (#4459 parte 2) |
+
+As três colunas da equipe (`lib/prospecting/contexto-da-equipe.ts`) viram texto de uma linha só (toda quebra de linha vira espaço) e são cortadas no teto da aba Diagnóstico, em fim de frase ou de palavra. Na importação, `importarPlanilha` carimba `por` (`usuario:<id>` da sessão) e `em`. Elas vão à primeira mensagem como dado, dentro da cerca de nonce, e à aba Diagnóstico do contato novo.
 
 Regras por linha (recusar é a função — nunca chute):
 - sem nome (< 2 caracteres, mesma régua do `createLeadSchema`) → recusada "Sem nome da empresa.";
@@ -207,7 +212,7 @@ Arquivo novo `app/api/v1/prospecting/importar/route.ts` (multipart não cabe na 
   `{ previa: true, entram, recusadas, total_recusadas, total_linhas, resumo, colunas_ignoradas }`,
   não cria campanha, não audita e não escreve nada.
 - Sucesso `ok()` com `{ campaign_id, inseridos, ja_na_base, recusadas: [{linha, telefone, codigo, motivo, detalhe?}] (até 100), total_recusadas, total_linhas, resumo, colunas_ignoradas, repetida }`.
-- `resumo` = contagem por motivo (`sem_nome`, `sem_telefone`, `telefone_invalido`, `repetido_na_planilha`, `contato_do_crm`, `suprimido_lgpd`), com os zerados presentes — a tela não esconde coluna.
+- `resumo` = contagem por motivo (`sem_nome`, `sem_telefone`, `telefone_invalido`, `repetido_na_planilha`, `contato_do_crm`, `ja_em_campanha`, `suprimido_lgpd`), com os zerados presentes — a tela não esconde coluna. `ja_em_campanha` não sai da prévia: é a linha que o `unique` de telefone por organização barrou na escrita (já é candidata desta ou de outra campanha).
 - `audit({ action: "prospecting.changed", metadata: { operation: "importar_planilha", arquivo_bytes, linhas, inseridos, ja_na_base, recusadas, motivos, classes_puras } })` — **sem** nome de arquivo nem dado de linha (nome de arquivo pode conter nome de pessoa); `motivos` é contagem por motivo, o suficiente para provar que a supressão rodou.
 - Emite `prospecting.changed` como as outras ações (a tela já reage a ele).
 

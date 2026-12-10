@@ -2,9 +2,12 @@
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useRef } from "react";
 import { apiClient } from "@/lib/api/client";
+import { participanteDoJid } from "@/lib/grupos/mencao-no-envio";
+import { CHAVE_DAS_MENCOES } from "@/lib/messaging/mencoes-de-grupo";
 import { randomId } from "@/lib/random-id";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { Message } from "@/lib/types/messaging";
+import { TETO_DE_MIDIA_MS } from "@/lib/waha/teto-de-midia";
 
 interface SendArgs {
   conversation_id: string;
@@ -12,6 +15,11 @@ interface SendArgs {
   media_url?: string;
   media_mime?: string;
   media_storage_path?: string;
+  /**
+   * O nome ORIGINAL do anexo (#4457). Sem ele o servidor só conhece o basename
+   * aleatório do bucket, e é esse nome que o cliente veria no WhatsApp.
+   */
+  media_filename?: string;
   media_size_bytes?: number;
   type?: string;
   /**
@@ -24,6 +32,8 @@ interface SendArgs {
   template_values?: Record<string, string>;
   /** A mensagem citada — id da NOSSA linha; o handler traduz para o do canal. */
   reply_to_message_id?: string;
+  /** Quem a mensagem menciona num grupo (#5879): o JID de cada participante. */
+  mentions?: string[];
   metadata?: Record<string, unknown>;
 }
 
@@ -41,6 +51,22 @@ const identidadeDoEnvio = (input: SendArgs) => JSON.stringify(input);
  * servidor vale 24h, então reaproveitar a chave calaria a mensagem nova.
  */
 const REAPROVEITA_CHAVE_MS = 2 * 60 * 1000;
+
+/**
+ * Quanto o navegador espera um envio COM MÍDIA — acima do teto do servidor.
+ *
+ * O servidor espera o WAHA até `TETO_DE_MIDIA_MS` (vídeo de dezenas de MB, com
+ * `convert`). Com o prazo padrão de escrita do `apiClient` (30s), a tela
+ * desistia antes: um vídeo de ~40 MB saía, a bolha mostrava ✓, e o diálogo
+ * "Enviar anexo" voltava com "Enviar" ativo. Clicar de novo subia o arquivo
+ * outra vez (caminho novo no Storage, logo chave de idempotência nova) e o
+ * cliente recebia o vídeo DUAS vezes — medido na prova de tela do #4422.
+ *
+ * Esperando mais que o servidor, a resposta (enviada ou falhou) sempre chega,
+ * e o diálogo fica em "enviando" até lá. Os 30s de folga cobrem o que a rota faz
+ * antes do envio ao WAHA (resolver o chat, até `TETO_PADRAO_MS`, e o banco).
+ */
+export const PRAZO_DO_ENVIO_DE_MIDIA_MS = TETO_DE_MIDIA_MS + 30_000;
 
 export function useSendMessage() {
   const qc = useQueryClient();
@@ -67,7 +93,11 @@ export function useSendMessage() {
         : randomId();
       chaves.current.delete(identidade);
       try {
-        return await apiClient.post<{ data: Message }>("/api/v1/messages", input, { idempotencyKey });
+        const comMidia = Boolean(input.media_storage_path || input.media_url);
+        return await apiClient.post<{ data: Message }>("/api/v1/messages", input, {
+          idempotencyKey,
+          ...(comMidia ? { timeoutMs: PRAZO_DO_ENVIO_DE_MIDIA_MS } : {}),
+        });
       } catch (err) {
         chaves.current.set(identidade, { chave: idempotencyKey, falhouEm: Date.now() });
         throw err;
@@ -104,7 +134,15 @@ export function useSendMessage() {
         sent_at: new Date().toISOString(),
         delivered_at: null,
         read_at: null,
-        metadata: { _optimistic: true },
+        metadata: {
+          _optimistic: true,
+          // #5879: a bolha provisória já troca `@<dígitos>` pela palavra do
+          // dicionário, em vez de piscar o número cru até o servidor responder
+          // com os nomes.
+          ...(args.mentions?.length
+            ? { [CHAVE_DAS_MENCOES]: args.mentions.map(participanteDoJid).filter((m) => m !== null) }
+            : {}),
+        },
         // Mensagem que acaba de sair não foi editada nem apagada — mas os
         // campos precisam existir: sem eles o otimista não é do mesmo tipo do
         // que volta do servidor, e a bolha passaria a renderizar dois formatos.

@@ -11,6 +11,7 @@ import { projetarDerivadoNoHistorico } from "@/lib/mcp/media-derived-read";
 import {
   listConversationsHandler,
   getConversationHandler,
+  countConversationsHandler,
 } from "@/app/api/v1/conversations/_handler";
 import { listMessagesHandler } from "@/app/api/v1/messages/_handler";
 import { ApiError } from "@/lib/api/types";
@@ -20,6 +21,7 @@ import { VALIDADE_DO_LINK_DE_MIDIA_S } from "@/lib/messaging/media/link-temporar
 import { getQueuePositions } from "@/lib/routing/queue";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
+import { nomesDeQuemEnviouCom } from "@/lib/users/nome-de-quem-enviou";
 import type { McpToolDefinition } from "../types";
 
 /**
@@ -33,12 +35,14 @@ import type { McpToolDefinition } from "../types";
 function isInQueue(c: { comando_da_conversa?: string | null }): boolean {
   // Ele decide UMA coisa: vale a pena buscar as posições de fila para esta
   // página? Por isso é liberal de propósito — pergunta "não tem dono e não
-  // acabou", que cobre tanto a org COM automático (só `aguardando` está na fila)
-  // quanto a SEM (`automatico` também está, ver `comandosDaFila`). Errar para o
-  // lado do sim custa uma consulta; errar para o não some com a posição que a IA
-  // devolve ao cliente.
+  // acabou", que cobre as três respostas que a Fila aceita em `comandosDaFila`:
+  // `aguardando`, `ninguem` (desde a #4012 o banco diz isso quando a organização
+  // não tem agente no ar) e `automatico` (a janela
+  // entre o deploy e a migration, em que o banco ainda devolve `automatico`).
+  // Errar para o lado do sim custa uma consulta; errar para o não some com a
+  // posição que a IA devolve ao cliente.
   const q = c.comando_da_conversa;
-  return q === "aguardando" || q === "automatico";
+  return q === "aguardando" || q === "ninguem" || q === "automatico";
 }
 
 const listInputShape = {
@@ -158,6 +162,38 @@ export const crmListConversations: McpToolDefinition<typeof listInputShape> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// count (#4996, item 2)
+// ---------------------------------------------------------------------------
+const countInputShape = {
+  status: z.enum(["open", "pending", "claimed", "ai_handling", "closed", "archived"]).optional(),
+};
+
+export const crmCountConversations: McpToolDefinition<typeof countInputShape> = {
+  name: "crm_count_conversations",
+  description:
+    "Conta conversas por status e devolve só números (total e, sem filtro de status, o total por status), sem prévia nem mensagens. " +
+    "Para 'quantas conversas abertas/pendentes/com a IA?', use esta em vez de paginar crm_list_conversations. Em atendimento, conta só as conversas do contato desta conversa.",
+  inputSchema: countInputShape,
+  category: "read",
+  requiresRole: "agent",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) =>
+    countConversationsHandler(
+      ctx.supabase,
+      {
+        organization_id: ctx.organizationId,
+        actor: ctx.actor,
+        requestId: ctx.requestId,
+      },
+      {
+        status: input.status,
+        // Escopo do turno NO WHERE, como na listagem (#2184).
+        contact_id: ctx.contatoDoTurno,
+      },
+    ),
+};
+
 const getInputShape = {
   conversation_id: z.string().uuid(),
 };
@@ -226,12 +262,33 @@ export const crmGetConversation: McpToolDefinition<typeof getInputShape> = {
     const queue_position = isInQueue(conv)
       ? ((await getQueuePositions(ctx.supabase, ctx.organizationId)).get(conv.id) ?? null)
       : null;
+    let last_inbound_message_id: string | null = null;
+    try {
+      const { data: ultimaInbound } = await ctx.supabase
+        .from("messages")
+        .select("id")
+        .eq("organization_id", ctx.organizationId)
+        .eq("conversation_id", conv.id)
+        .eq("direction", "inbound")
+        .neq("type", "reaction")
+        .order("sent_at", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      last_inbound_message_id = (ultimaInbound as { id?: string } | null)?.id ?? null;
+    } catch {
+      last_inbound_message_id = null;
+    }
     return {
       id: conv.id,
       contact_id: conv.contact_id,
       channel_session_id: conv.channel_session_id,
       channel: conv.channel,
       status: conv.status,
+      service_revision: conv.service_revision,
+      sector_id: conv.sector_id ?? null,
+      last_inbound_message_id,
       assigned_to_user_id: conv.assigned_to_user_id,
       assignee_kind: conv.assignee_kind,
       assigned_to_user_name: conv.assigned_to_user_id
@@ -264,9 +321,10 @@ export type MediaDoHistorico = {
    * `ready`: arquivo guardado; `pending`: a mensagem tem mídia mas o worker
    * ainda não a guardou (ou o link falhou) — quem consome tenta de novo depois;
    * `expired`: apagada pela retenção (o mesmo marcador que faz a rota de mídia
-   * responder 410); ausente no mapa = mensagem sem mídia.
+   * responder 410); `failed`: download falhou definitivamente no worker;
+   * ausente no mapa = mensagem sem mídia.
    */
-  status: "ready" | "pending" | "expired";
+  status: "ready" | "pending" | "expired" | "failed";
   signedUrl: string | null;
 };
 
@@ -281,6 +339,10 @@ type MensagemComMidia = {
 const expirou = (m: MensagemComMidia) =>
   !m.media_storage_path && !m.media_url && m.metadata?.media_status === "expired";
 
+/** Mídia cujo download no worker falhou definitivamente (última tentativa): sem arquivo guardado e com marcador de falha. */
+const falhou = (m: MensagemComMidia) =>
+  !m.media_storage_path && m.metadata?.media_status === "failed";
+
 /**
  * Para cada mensagem do histórico que carrega mídia, diz o estado e, com
  * `comLink`, gera o link temporário do arquivo guardado. Nunca lança: falha ao
@@ -292,12 +354,15 @@ export async function resolverMidiasDoHistorico(
   { comLink = true }: { comLink?: boolean } = {},
 ): Promise<Map<string, MediaDoHistorico>> {
   const out = new Map<string, MediaDoHistorico>();
-  const comMidia = messages.filter((m) => m.media_storage_path || m.media_url || expirou(m));
+  const comMidia = messages.filter(
+    (m) => m.media_storage_path || m.media_url || expirou(m) || falhou(m),
+  );
   if (comMidia.length === 0) return out;
 
   const aAssinar: Array<{ id: string; caminho: string }> = [];
   for (const m of comMidia) {
     if (expirou(m)) out.set(m.id, { status: "expired", signedUrl: null });
+    else if (falhou(m)) out.set(m.id, { status: "failed", signedUrl: null });
     else if (!m.media_storage_path) out.set(m.id, { status: "pending", signedUrl: null });
     else if (!comLink) out.set(m.id, { status: "ready", signedUrl: null });
     else aAssinar.push({ id: m.id, caminho: m.media_storage_path });
@@ -330,6 +395,7 @@ export const crmGetConversationHistory: McpToolDefinition<typeof historyInputSha
   name: "crm_get_conversation_history",
   description:
     "Carrega historico de mensagens de uma conversa. Use para dar contexto ao agente sem inflar o system prompt." +
+    " Cada mensagem traz sent_by_user_id e sent_by_user_name (nome de quem da equipe enviou, quando resolvivel; vazio para cliente, IA, automacao e sistema)." +
     " Em conversa de atendimento, devolve apenas o histórico da conversa do contato desta conversa.",
   inputSchema: historyInputShape,
   category: "read",
@@ -413,6 +479,25 @@ export const crmGetConversationHistory: McpToolDefinition<typeof historyInputSha
     const media = await resolverMidiasDoHistorico(result.messages, {
       comLink: !ctx.contatoDoTurno,
     });
+    // ── QUEM DA EQUIPE FALOU, E POR QUE ISSO CUSTA UMA LEITURA POR PÁGINA (#4077) ──
+    //
+    // `sent_by_user_id` já vinha na linha (`MSG_COLS`), mas a projeção abaixo o
+    // jogava fora: quem lê por token sabia que a mensagem foi de PESSOA
+    // (`sent_via`) e não sabia de qual. O nome não é coluna — mora em
+    // `auth.users`, que o PostgREST não expõe —, então sai da MESMA resolução
+    // que o balão do inbox usa (#4031), com os ids DISTINTOS da página: UMA
+    // consulta (`fn_nomes_dos_membros`, que responde vínculo e nome juntos),
+    // nunca uma por autor nem por mensagem.
+    //
+    // DUAS COISAS QUE O MAPA VAZIO DIZ. Mensagem de cliente (`inbound`), de IA,
+    // de automação, de sistema ou de celular NÃO pede nome (`mereceNomeDeQuemEnviou`):
+    // sai com `sent_by_user_id` nulo e nome nulo — vazio, não um "sistema" de
+    // mentira. E o nome só se resolve para quem tem vínculo com a organização do
+    // chamador: id de fora, usuário removido ou falha da leitura devolvem nulo, e
+    // o `sent_by_user_id` continua sendo a verdade. Nada aqui amplia o conjunto
+    // de conversas que o chamador já podia ler — é projeção sobre a página que
+    // veio do handler, depois da RLS/escopo dele.
+    const autores = await nomesDeQuemEnviouCom(ctx.supabase, ctx.organizationId, result.messages);
     return {
       messages: result.messages.map((m) => ({
         id: m.id,
@@ -429,6 +514,8 @@ export const crmGetConversationHistory: McpToolDefinition<typeof historyInputSha
         media_status: media.get(m.id)?.status ?? "none",
         media_signed_url: media.get(m.id)?.signedUrl ?? null,
         sent_via: m.sent_via,
+        sent_by_user_id: m.sent_by_user_id ?? null,
+        sent_by_user_name: autores.get(m.id) ?? null,
         sent_at: m.sent_at,
         status: m.status,
       })),

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import type { ChannelDeletionImpact } from "@/app/api/v1/channel-sessions/[id]/route";
 import type { ResultadoDoLoteDePausa } from "@/app/api/v1/channel-sessions/disabled/route";
 import { copyToClipboard } from "@/lib/clipboard";
+import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { randomId } from "@/lib/random-id";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -29,8 +30,13 @@ import { AntiBanSheet } from "./AntiBanSheet";
 import { GruposSheet } from "./GruposSheet";
 import { PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
+import { ProxyDoNumero } from "./ProxyDoNumero";
+import { ProxyPadraoDaEmpresa } from "./ProxyPadraoDaEmpresa";
 import { ChannelHistorico } from "./ChannelHistorico";
 import { ChannelAiAccess } from "./ChannelAiAccess";
+import { ChannelAparelhoIgnorado } from "./ChannelAparelhoIgnorado";
+import { NegocioDaConversa } from "./NegocioDaConversa";
+import { FunilDeEntradaDoCartao } from "./FunilDeEntradaDoNumero";
 import { ParaIntegrar } from "./ParaIntegrar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +56,7 @@ import {
   Phone,
   Play,
   Plus,
+  QrCode,
   ShieldCheck,
   Trash,
   UsersThree,
@@ -82,6 +89,24 @@ function statusInfo(
 
 function errMsg(err: unknown, fallback: string, t: (texto: string) => string): string {
   return err instanceof ApiError && err.message ? t(err.message) : t(fallback);
+}
+
+/**
+ * O WAHA respondeu, mas o CRM não gravou o estado da conexão: a rota devolve
+ * `connection_sync_failed` com o texto próprio pedindo o ID. O apresentador
+ * padrão põe esse ID na segunda linha do toast; os demais erros mantêm a
+ * mensagem/fallback que cada entrada já usava.
+ */
+function mostrarErroDeConexao(
+  err: unknown,
+  fallback: string,
+  t: (texto: string) => string,
+): void {
+  if (err instanceof ApiError && err.code === "connection_sync_failed") {
+    showApiError(err);
+    return;
+  }
+  toast.error(errMsg(err, fallback, t));
 }
 
 /**
@@ -205,7 +230,25 @@ export function frasesDoLoteDePausa(
   return { sucesso: `${cabeca} ${mudou}.`, erro: null };
 }
 
-export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean }) {
+export function ConnectionsClient({
+  wahaConfigured,
+  qrInicial,
+  aoFecharQrInicial,
+}: {
+  wahaConfigured: boolean;
+  /**
+   * Sessão que chega pedindo QR pela URL (`/app/connections?qr=<id>`), vinda da
+   * faixa de conexão caída. Abre o diálogo de pareamento direto, sem passar
+   * pela lista: a faixa diz "Escanear o QR" e o clique tem que escanear —
+   * navegar para a tela em que o selo não é clicável era um beco sem saída.
+   * O título serve para qualquer estado: o diálogo em si lê o status do
+   * transporte a cada 3s e mostra QR, pareado ou "Gerar novo QR" conforme o
+   * que a sessão está vivendo.
+   */
+  qrInicial?: string;
+  /** Tira o `?qr=` da URL quando o diálogo fecha, para o próximo clique na faixa abrir de novo. */
+  aoFecharQrInicial?: () => void;
+}) {
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const qc = useQueryClient();
@@ -221,7 +264,21 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
   const routing = useQuery({ queryKey: ["channel-routing-settings"], queryFn: () => apiClient.get<{ data: ChannelRoutingSettings }>("/api/v1/settings/routing/channels") });
   const [creating, setCreating] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [qr, setQr] = useState<{ sessionId: string; title: string } | null>(null);
+  const [qr, setQr] = useState<{ sessionId: string; title: string } | null>(
+    qrInicial ? { sessionId: qrInicial, title: t("Escaneie o QR") } : null,
+  );
+  // Com a Central já aberta, o clique na faixa é navegação suave: o componente
+  // continua montado e o inicializador acima não roda de novo. O `?qr=` novo
+  // tem de abrir o diálogo do mesmo jeito (ajuste de estado no render, sem efeito).
+  const [qrInicialVisto, setQrInicialVisto] = useState(qrInicial);
+  if (qrInicial !== qrInicialVisto) {
+    setQrInicialVisto(qrInicial);
+    if (qrInicial) setQr({ sessionId: qrInicial, title: t("Escaneie o QR") });
+  }
+  const fecharQr = useCallback(() => {
+    setQr(null);
+    if (qrInicial) aoFecharQrInicial?.();
+  }, [qrInicial, aoFecharQrInicial]);
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
   const [gruposId, setGruposId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
@@ -304,7 +361,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
         invalidate();
         setQr({ sessionId: c.id, title: `${t("Reconectar")} ${channelLabel(c, t)}` });
       } catch (err) {
-        toast.error(errMsg(err, "Não foi possível reconectar.", t));
+        mostrarErroDeConexao(err, "Não foi possível reconectar.", t);
       } finally {
         setBusyId(null);
       }
@@ -318,6 +375,38 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
       invalidate();
     },
     [invalidate],
+  );
+
+  // Gera um QR NOVO para um número que NUNCA foi pareado. O caminho suave
+  // (stop + start) é o padrão de propósito — preserva a credencial —, mas para
+  // quem nunca pareou não há credencial a preservar, e o start comum pode
+  // voltar direto para FAILED sem nunca passar por SCAN_QR_CODE. Aí o `force`
+  // (stop + LOGOUT + start) é o único que devolve um QR.
+  //
+  // ⚠️ O `force` DESCARTA a credencial de forma irreversível. A guarda de
+  // `phone_number` é o que impede isto de alcançar um número já pareado: um
+  // canal com telefone tem credencial, e descartá-la obrigaria o operador a
+  // reescanear um número que estava funcionando. Perguntar nos DOIS lugares —
+  // no render do botão e aqui — é de propósito: a UI pode mudar, a guarda não.
+  const handleGerarQrNovo = useCallback(
+    async (c: ChannelSession) => {
+      if (c.phone_number != null) {
+        toast.error(
+          t("Este número já foi pareado — gerar um novo QR descartaria a credencial guardada."),
+        );
+        return;
+      }
+      setBusyId(c.id);
+      try {
+        await forcePair(c.id);
+        setQr({ sessionId: c.id, title: t("Gerar novo QR") });
+      } catch (err) {
+        mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [forcePair, t],
   );
 
   // Pausar = canal desativado pelo operador: a entrega é gravada mas não entra
@@ -382,9 +471,9 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
 
   const handleConnected = useCallback(() => {
     toast.success(t("WhatsApp conectado!"));
-    setQr(null);
+    fecharQr();
     invalidate();
-  }, [invalidate, t]);
+  }, [fecharQr, invalidate, t]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -531,6 +620,11 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
         </div>
       )}
 
+      {/* #4916: o padrão da EMPRESA fica no topo da aba por QR, e cada cartão
+          abaixo tem o proxy próprio. A régua é a mesma (`resolverProxyDeSaida`):
+          número, senão empresa, senão nada. */}
+      <ProxyPadraoDaEmpresa />
+
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{t("Carregando conexões…")}</p>
       ) : isError ? (
@@ -580,6 +674,17 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <Phone size={16} className="text-muted-foreground" aria-hidden />
+                      {c.label_color && (
+                        // A cor ESCOLHIDA (#5469) à vista também na lista de
+                        // Conexões: o mesmo tom que o rótulo da Inbox usa. O
+                        // nome ao lado continua sendo a informação.
+                        <span
+                          aria-hidden
+                          data-cor-do-canal={c.label_color}
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: c.label_color }}
+                        />
+                      )}
                       <span className="truncate text-sm font-medium">{channelLabel(c, t)}</span>
                       {ehCanalOficial(c) && (
                         <Badge variant="default" className="shrink-0">
@@ -593,7 +698,24 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                       </p>
                     )}
                   </div>
-                  <Badge variant={info.variant}>{info.label}</Badge>
+                  {/* "Escaneie o QR" é o estado que a sessão está vivendo, e um
+                      selo não faz nada quando é clicado — quem está pareando não
+                      tem para onde ir a partir dele. Neste estado o selo vira o
+                      botão que abre o diálogo do QR; nos outros, continua sendo
+                      só leitura. */}
+                  {c.status === "SCAN_QR_CODE" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === c.id}
+                      onClick={() => setQr({ sessionId: c.id, title: t("Escaneie o QR") })}
+                    >
+                      <QrCode size={14} aria-hidden />
+                      {t("Mostrar o QR")}
+                    </Button>
+                  ) : (
+                    <Badge variant={info.variant}>{info.label}</Badge>
+                  )}
                   {pausado && <Badge variant="neutral">{t("Pausado")}</Badge>}
                 </div>
                 <DefeitoDoNumero status={c.status} motivo={c.status_reason} />
@@ -603,13 +725,30 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                     : t("Ainda não verificado")}
                 </p>
                 <ChannelAiAccess channelId={c.id} />
+                {/* O celular conectado pode estar ligado a OUTRO sistema que manda um aviso
+                    automático — que não deve calar a IA. A lista é POR NÚMERO e só vale para o
+                    aparelho (o ingest do WAHA); ver `mensagens-do-aparelho-ignoradas.ts`. */}
+                <ChannelAparelhoIgnorado channelId={c.id} />
+                {/* #4670: a chave é POR CONEXÃO — o cartão de cada número tem o
+                    interruptor, e não há nada disso em Configurações da
+                    organização, onde só caberia desligar para todo mundo. */}
+                <NegocioDaConversa channelId={c.id} />
+                {/* Os dois são do cartão da conexão e não se substituem: o
+                    interruptor acima decide SE a conversa nova vira negócio; o
+                    seletor abaixo decide EM QUAL funil/etapa ela nasce quando
+                    nasce. Desligar o de cima torna o de baixo inerte — ele
+                    continua guardando a escolha para quando religarem, mas para
+                    de prometer que o contato entra no funil (#5142). */}
+                <FunilDeEntradaDoCartao channelId={c.id} />
                 {dependeDoTransporte(c) && <ChannelAcervo channelId={c.id} />}
+                {dependeDoTransporte(c) && <ProxyDoNumero channelId={c.id} status={c.status} />}
                 {dependeDoTransporte(c) && <ChannelHistorico channelId={c.id} />}
                 <p className="text-xs text-muted-foreground">{t(!policy ? "Consulte os responsáveis em Atendimento." : policy.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : policy.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>
                 <div className="mt-auto flex flex-wrap gap-2">
                   <RenomearConexao
                     channelId={c.id}
                     currentName={c.display_name}
+                    currentColor={c.label_color ?? null}
                     onSaved={() => qc.invalidateQueries({ queryKey: ["channel-sessions"] })}
                   />
                   {/* Some no canal oficial em vez de aparecer desabilitado: não é
@@ -629,6 +768,33 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                         <ArrowsClockwise size={14} aria-hidden />
                       )}
                       {t("Reconectar")}
+                    </Button>
+                  )}
+                  {/* Nunca pareou (sem phone_number) e está em FAILED/STOPPED:
+                      o start suave costuma voltar direto para FAILED sem nunca
+                      passar por SCAN_QR_CODE — a credencial não existe para ser
+                      reaproveitada, e o buraco é o descrito na rota de
+                      reconectar. O `force` (stop + LOGOUT + start) é o único que
+                      devolve um QR, e SÓ aqui na ficha ele fica à mão sem
+                      precisar de uma tentativa suave fracassada antes.
+                      ⚠️ O `force` DESCARTA a credencial de forma irreversível; a
+                      guarda de `phone_number` é o que impede isto de alcançar um
+                      número já pareado. Perguntar nos DOIS lugares — no render
+                      e no clique — é de propósito: a UI pode mudar, a guarda não. */}
+                  {vivaNoTransporte && c.phone_number == null
+                    && (c.status === "FAILED" || c.status === "STOPPED") && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === c.id || !wahaConfigured}
+                      onClick={() => void handleGerarQrNovo(c)}
+                    >
+                      {busyId === c.id ? (
+                        <CircleNotch size={14} className="animate-spin" aria-hidden />
+                      ) : (
+                        <QrCode size={14} aria-hidden />
+                      )}
+                      {t("Gerar novo QR")}
                     </Button>
                   )}
                   <Button variant="outline" size="sm" onClick={() => setAntiBanId(c.id)}>
@@ -712,7 +878,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
           sessionId={qr.sessionId}
           title={qr.title}
           wahaConfigured={wahaConfigured}
-          onClose={() => setQr(null)}
+          onClose={fecharQr}
           onConnected={handleConnected}
           onForcePair={forcePair}
         />
@@ -1010,7 +1176,7 @@ function QrDialog({
                     await onForcePair(sessionId);
                     setStatus("STARTING");
                   } catch (err) {
-                    toast.error(errMsg(err, "Não foi possível gerar um novo QR.", t));
+                    mostrarErroDeConexao(err, "Não foi possível gerar um novo QR.", t);
                   } finally {
                     setPairing(false);
                   }

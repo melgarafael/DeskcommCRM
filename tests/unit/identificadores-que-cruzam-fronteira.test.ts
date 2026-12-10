@@ -83,7 +83,7 @@ const FRONTEIRAS: Fronteira[] = [
       "https://supabase.com/docs/guides/storage/uploads/file-limits — seção «File name restrictions»",
     lacuna:
       "a mesma página documenta o alfabeto do nome de arquivo e não documenta teto de comprimento da chave. Forma entra no teste; número, não.",
-    medir: () => [ORG, VERSAO, "minha skill", "SKILL.md", "assets", "referencia.md"],
+    medir: () => [ORG, VERSAO, "minha skill", "SKILL.md", "assets", "referencia.md", "externa-0123456789abcdef.jpg"],
   },
   {
     id: "api.idempotency-key",
@@ -168,6 +168,11 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // digitado por ninguém entra na chave.
   { arquivo: "lib/lgpd/emitir-atestado.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "workers/media-persist-worker.ts", fronteira: "storage.chave-de-objeto" },
+  // Spec 25 R4: a imagem que o agente manda por `imagem_url` é baixada pelo CRM e gravada em
+  // `${tenant}/${conversa}/externa-<16 hex do conteúdo>.jpg|png|webp`. Os dois ids vêm do turno
+  // e são conferidos como segmento simples (sem `/`, `\`, `.` nem `..`) antes de montar a chave;
+  // o nome sai do hash dos bytes e a extensão de uma lista de três.
+  { arquivo: "lib/agent-engine/agent/baixar-imagem-segura.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "lib/ai/skills/install.ts", fronteira: "storage.chave-de-objeto" },
   // Herança de arquivos do pacote no save textual (#2047): a chave é montada
   // com os MESMOS pedaços do install — org (uuid do JWT), name (vem da
@@ -181,7 +186,12 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // registro acima: UUID v4 de alfabeto ASCII + `.jpg`/`.png` conhecido pela
   // ASSINATURA dos bytes, nunca pelo content-type que o cliente diz.
   { arquivo: "app/api/v1/message-templates/[id]/midias/route.ts", fronteira: "storage.chave-de-objeto" },
+  { arquivo: "app/api/v1/products/[id]/ai-presentation/audio/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/cron/contact-avatars/route.ts", fronteira: "storage.chave-de-objeto" },
+  // A foto que a EQUIPE põe no contato: `{org}/avatars/manual/{uuid}.{jpg|png}`.
+  // Org e uuid nossos — o nome do arquivo que o operador escolheu nunca entra na
+  // chave, e a extensão vem da assinatura dos bytes, não do nome.
+  { arquivo: "app/api/v1/contacts/[id]/avatar/route.ts", fronteira: "storage.chave-de-objeto" },
   // #3635: o upload do cabeçalho saiu da rota do parceiro para `lib/` quando o
   // canal oficial direto passou a gerenciar modelo pela tela — a lógica é a
   // mesma, e as duas rotas (`partner/templates/media` e `templates/media`) são só
@@ -194,14 +204,31 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "lib/agent-engine/agent/inbound-turn.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/settings/sons/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/marca/logo/route.ts", fronteira: "storage.chave-de-objeto" },
-  { arquivo: "app/api/v1/conversations/[id]/media/route.ts", fronteira: "storage.chave-de-objeto" },
+  // #5836: a chave do upload outbound saiu da rota para `lib/` quando o MCP
+  // ganhou a ferramenta de upload — as duas portas gravam a MESMA chave
+  // (`{org}/{conversa}/out-<uuid>.<ext>`), com a org da autorização, a conversa
+  // já conferida como da organização e a extensão vinda da allowlist de mime.
+  { arquivo: "lib/messaging/media/upload-da-conversa.ts", fronteira: "storage.chave-de-objeto" },
   // O anexo da nota interna (#1863, F3): MESMO molde de chave da rota irmã
   // (`{org}/{conversa}/note-{uuid}.{ext}`), bucket próprio `internal-media`.
   { arquivo: "app/api/v1/conversations/[id]/notes/media/route.ts", fronteira: "storage.chave-de-objeto" },
   // O anexo de lead (#2829): anexo em campo customizado do lead, bucket `internal-media`.
   { arquivo: "app/api/v1/leads/[id]/attachments/route.ts", fronteira: "storage.chave-de-objeto" },
+  // O material da empresa (#5326): bucket próprio `crm-materiais` e o MESMO molde
+  // de chave das rotas acima — `{org}/{uuid}.{ext}`. O org vem da AUTORIZAÇÃO
+  // (nunca do corpo), o uuid nasce na rota (`randomUUID`) e o nome digitado pelo
+  // operador NÃO entra na chave. A única ponta do nome do arquivo é a extensão:
+  // `EXTENSAO_VALIDA` (`[a-z0-9]{1,8}`) a limita e `tipoDeMaterial` já a aceitou
+  // (415 ANTES do upload). Quem lê reconfere a mesma forma em
+  // `materialPertenceAOrganizacao` (`FORMA_DO_ARQUIVO`, `lib/materiais`).
+  { arquivo: "app/api/v1/materiais/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/upload/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/route.ts", fronteira: "storage.chave-de-objeto" },
+  { arquivo: "app/api/v1/ai/knowledge/sources/[id]/texto/route.ts", fronteira: "storage.chave-de-objeto" },
+  // O anexo do passo de follow-up (#5277): `{org}/followups/<uuid>.<ext>`, org do
+  // requireRole, uuid nascido na rota e extensão da lista fechada. O nome do
+  // arquivo do usuário não entra na chave.
+  { arquivo: "app/api/v1/ai/followup-flows/midia/route.ts", fronteira: "storage.chave-de-objeto" },
   // O PDF da proposta comercial (#1832): `<org>/<proposta>.pdf`, dois uuids.
   { arquivo: "lib/propostas/storage.ts", fronteira: "storage.chave-de-objeto" },
   // A foto do produto por URL na planilha (#3587, fatia 1): a chave é
@@ -210,20 +237,38 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // do nome nem da URL) e o `org`/`produto` são uuids já resolvidos. Nenhum
   // texto da planilha entra na chave — a URL do cliente só escolhe o conteúdo.
   { arquivo: "lib/catalogo/fotos-por-url.ts", fronteira: "storage.chave-de-objeto" },
+  // O arquivo da primeira abordagem enviado pela tela (#4751): a chave é
+  // `{org}/prospecting/<uuid>.<ext>`. O org vem da AUTORIZAÇÃO (nunca do corpo),
+  // o uuid nasce na rota (`randomUUID`) e a extensão sai do tipo farejado nos
+  // BYTES — nada digitado pelo operador entra na chave. A pasta `prospecting/`
+  // não pertence a conversa nenhuma: o worker assina o caminho como está.
+  { arquivo: "app/api/v1/prospecting/arquivo/route.ts", fronteira: "storage.chave-de-objeto" },
+  // A mídia da campanha por QR (#5310): a chave é `{org}/campaigns/{uuid}.{ext}` e
+  // usa o MESMO descritor da abordagem fria (`descreverArquivoDaAbordagem`), só com
+  // outra pasta — que é escolhida pela ROTA (`PASTA_DA_MIDIA_DA_CAMPANHA`), nunca
+  // pelo cliente. O org vem da AUTORIZAÇÃO, o uuid nasce na rota (`randomUUID`) e a
+  // extensão sai do tipo farejado nos BYTES; o nome digitado pelo operador não entra
+  // na chave, só volta como rótulo de exibição.
+  { arquivo: "app/api/v1/campaigns/midia/route.ts", fronteira: "storage.chave-de-objeto" },
   // Chave de idempotência: os geradores (manda UUID) e os validadores (exige UUID).
   { arquivo: "app/onboarding/connect-whatsapp/_client.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/extensions/ExtensionsManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/modulos/ModulosManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "hooks/ai/useSkills.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "hooks/contacts/useImportContacts.ts", fronteira: "api.idempotency-key", papel: "gerador" },
+  { arquivo: "hooks/contacts/useImportWhatsAppLabels.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "hooks/contacts/useSyncPhoneContacts.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "lib/api/client.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "lib/api/idempotency.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "lib/extensions/http.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  { arquivo: "app/api/v1/agencia/clientes/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "app/api/v1/admin/tenants/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "app/api/v1/channel-sessions/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "app/api/v1/lgpd/requests/[id]/approve/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "app/api/v1/onboarding/whatsapp/session/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  // Módulo `amigo` (#4227): a tela gera a chave e a rota de operações a valida.
+  { arquivo: "app/app/integrations/amigo/_api.ts", fronteira: "api.idempotency-key", papel: "gerador" },
+  { arquivo: "app/api/v1/integrations/amigo/execute/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
 ];
 
 describe("todo identificador que cruza fronteira cabe no que o terceiro aceita", () => {

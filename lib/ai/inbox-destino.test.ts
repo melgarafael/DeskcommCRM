@@ -10,7 +10,9 @@ const ID = "00000000-0000-4000-8000-000000000002";
 const missing = "00000000-0000-4000-8000-000000000003";
 const PIPELINE = "00000000-0000-4000-8000-000000000004";
 const aviso = (kind = "handoff", ref_kind: string | null = "conversation", ref_id: string | null = ID) => ({ kind, ref_kind, ref_id });
-function leitor(rows = [ID], falha = false, pipelineVisible = true) {
+/** O que a leitura autenticada devolve por negócio: nome (título) e etapa. */
+type NegocioVivo = { nome: string | null; etapa: string | null };
+function leitor(rows = [ID], falha = false, pipelineVisible = true, lojas: Record<string, NegocioVivo> = {}) {
   const queries: { table: string; org?: string; ids?: string[]; archived?: boolean }[] = [];
   const client = { from(table: string) {
     const q = { table } as typeof queries[number]; queries.push(q);
@@ -19,13 +21,29 @@ function leitor(rows = [ID], falha = false, pipelineVisible = true) {
       eq: (key: string, value: string) => { expect(key).toBe("organization_id"); q.org = value; return chain; },
       in: (key: string, ids: string[]) => { expect(key).toBe("id"); q.ids = ids; return chain; },
       is: (key: string, value: null) => { expect([key, value]).toEqual(["archived_at", null]); q.archived = true; return chain; },
-      then: (resolve: (data: unknown) => unknown) => Promise.resolve({ data: table === "crm_pipelines" ? pipelineVisible ? [{ id: PIPELINE }] : [] : rows.map(id => ({ id, pipeline_id: PIPELINE })), error: falha ? { message: "SECRET payload" } : null }).then(resolve),
+      then: (resolve: (data: unknown) => unknown) => Promise.resolve({ data: table === "crm_pipelines" ? pipelineVisible ? [{ id: PIPELINE }] : [] : rows.map(id => {
+        const vivo = lojas[id];
+        return { id, pipeline_id: PIPELINE, title: vivo?.nome ?? null, crm_stages: vivo?.etapa ? { name: vivo.etapa } : null };
+      }), error: falha ? { message: "SECRET payload" } : null }).then(resolve),
     };
     return chain;
   } } as unknown as SupabaseClient;
   return { client, queries };
 }
 describe("destinos da Central", () => {
+  it("o aviso de saúde/go-live do número (ref_kind number_health) leva a Conexões, para o admin", async () => {
+    // O produtor (`lib/agent-engine/health/circuit.ts`) grava kind 'other' +
+    // ref_kind 'number_health' + ref_id = id da conexão. Sem destino registrado
+    // o botão caía em "Este contexto não está disponível para você".
+    const l = leitor();
+    const [admin] = await resolverDestinosDosAvisos(l.client, ORG, "admin", [aviso("other", "number_health")]);
+    expect(admin?.destination).toMatchObject({ estado: "disponivel", href: "/app/connections", rotulo: "Revisar conexão" });
+    expect(l.queries[0]).toMatchObject({ table: "channel_sessions", archived: true });
+    const [agente] = await resolverDestinosDosAvisos(leitor().client, ORG, "agent", [aviso("other", "number_health")]);
+    expect(agente?.destination.estado).toBe("sem_permissao");
+    const [sumida] = await resolverDestinosDosAvisos(leitor([]).client, ORG, "admin", [aviso("other", "number_health")]);
+    expect(sumida?.destination.estado).toBe("indisponivel");
+  });
   it("aviso Meet abre só compromisso visível ao agente e mantém os vetos do resolvedor", async () => {
     for (const [role, rows, failure, state] of [
       ["agent", [ID], false, "disponivel"],
@@ -55,6 +73,8 @@ describe("destinos da Central", () => {
     ["other", "ai_provider_credential", "/app/ai/credentials"],
     // O caso aberto na Central, na hora (`lib/escalacao/caso-na-central.handler.ts`).
     ["other", "agent_case", `/app/ai/cases?caso=${ID}`],
+    // Doc 301 = B: o run em que a automação segurou o que fala com o cliente.
+    ["other", "automation_rule_run", "/app/webhooks?aba=atividade"],
   ])("%s/%s abre somente contexto real", async (kind, ref, href) => {
     const l = leitor(); const [item] = await resolverDestinosDosAvisos(l.client, ORG, "admin", [aviso(kind, ref)]);
     expect(item?.destination).toMatchObject({ estado: "disponivel", href });
@@ -97,6 +117,14 @@ describe("destinos da Central", () => {
     const items = await resolverDestinosDosAvisos(leitor().client, ORG, "admin", [aviso(kind, ref, ORG), aviso(kind, ref, ID)]);
     expect(items[0]?.destination.estado).toBe("disponivel"); expect(items[1]?.destination.estado).toBe("indisponivel");
   });
+  it("reactivation_expired com ref_kind lead abre o negócio diretamente para quem enxerga", async () => {
+    const [agente] = await resolverDestinosDosAvisos(leitor().client, ORG, "agent", [aviso("reactivation_expired", "lead", ID)]);
+    expect(agente?.destination).toEqual({ estado: "disponivel", rotulo: "Abrir negócio", href: `/app/pipelines/${PIPELINE}?lead=${ID}` });
+    const [viewer] = await resolverDestinosDosAvisos(leitor().client, ORG, "viewer", [aviso("reactivation_expired", "lead", ID)]);
+    expect(viewer?.destination.estado).toBe("sem_permissao");
+    const [oculta] = await resolverDestinosDosAvisos(leitor([]).client, ORG, "agent", [aviso("reactivation_expired", "lead", ID)]);
+    expect(oculta?.destination.estado).toBe("indisponivel");
+  });
   it("kind/ref desconhecidos, pares inválidos e URLs arbitrárias falham fechados", async () => {
     const l = leitor(); const items = await resolverDestinosDosAvisos(l.client, ORG, "admin", [aviso("novo"), aviso("handoff", "https://evil.test"), aviso("handoff", "channel_session"), aviso("__proto__"), aviso("other", "__proto__")]);
     expect(items.every(i => !("href" in i.destination))).toBe(true); expect(l.queries).toHaveLength(0);
@@ -131,6 +159,16 @@ describe("destinos da Central", () => {
       expect(oculta?.destination.estado, kind).toBe("indisponivel");
     }
   });
+  it("apresentação do catálogo interrompida (other → conversa) abre a conversa só para quem a enxerga", async () => {
+    const [admin] = await resolverDestinosDosAvisos(leitor().client, ORG, "admin", [aviso("other", "conversation")]);
+    expect(admin?.destination).toEqual({ estado: "disponivel", rotulo: "Abrir conversa", href: `/app/inbox/${ID}` });
+    // Fora do alcance da RLS de quem lê: nem o link, nem a existência.
+    const [oculta] = await resolverDestinosDosAvisos(leitor([]).client, ORG, "agent", [aviso("other", "conversation")]);
+    expect(oculta?.destination.estado).toBe("indisponivel");
+    const [viewer] = await resolverDestinosDosAvisos(leitor().client, ORG, "viewer", [aviso("other", "conversation")]);
+    expect(viewer?.destination.estado).toBe("sem_permissao");
+  });
+
   it("teto de IA do PLANO leva o admin à tela do plano, e só com a org ativa", async () => {
     // Sem "plano" na lista de refs, o item virava "Este contexto não está
     // disponível para você" — a frase falsa na parada mais cara do produto.
@@ -195,6 +233,136 @@ describe("destinos da Central", () => {
     const [unknown] = await resolverDestinosDosAvisos(leitor().client, ORG, "agent", [aviso("new-kind")]);
     if (unknown?.destination.orientacao) textos.add(unknown.destination.orientacao);
     for (const texto of textos) expect(DICIONARIO[texto]?.es, texto).toBeTruthy();
+  });
+});
+
+describe("aviso de negócio parado resolve nome e etapa AO VIVO (#5238, LGPD)", () => {
+  const LEAD_A = ID;
+  const LEAD_B = "00000000-0000-4000-8000-000000000005";
+  const LEAD_C = "00000000-0000-4000-8000-000000000006";
+  /** O que o produtor grava: SÓ ids. Nome e etapa não existem no aviso. */
+  const citados = [{ id: LEAD_A }, { id: LEAD_B }, { id: LEAD_C }];
+  const lojas: Record<string, NegocioVivo> = {
+    [LEAD_A]: { nome: "Empresa Alpha", etapa: "Em negociação" },
+    [LEAD_B]: { nome: "Empresa Beta", etapa: "Proposta enviada" },
+    [LEAD_C]: { nome: "Empresa Gama", etapa: null },
+  };
+
+  it("um negócio só leva direto a ele e o título nasce com nome e etapa da leitura", async () => {
+    const l = leitor([LEAD_A], false, true, lojas);
+    const [item] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "lead", ref_id: LEAD_A, negocios: [citados[0]], title: "Decida sobre um negócio parado — a sugestão de retomar venceu" },
+    ]);
+    expect(item?.destination).toMatchObject({
+      estado: "disponivel",
+      rotulo: "Abrir negócio",
+      href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}`,
+    });
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+    ]);
+    // Mesmo texto de antes da troca, montado com o dado lido agora.
+    expect(item?.title).toBe("Decida sobre «Empresa Alpha» na etapa «Em negociação» — a sugestão de retomar venceu");
+  });
+
+  it("agrupado lista cada negócio com nome, etapa e o PRÓPRIO link", async () => {
+    const l = leitor([LEAD_A, LEAD_B, LEAD_C], false, true, lojas);
+    const [item] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios: citados, title: "Decida sobre 3 negócios parados — a sugestão de retomar venceu" },
+    ]);
+    expect(item?.destination).toMatchObject({ estado: "disponivel", rotulo: "Abrir Radar", href: "/app/radar" });
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+      { id: LEAD_B, nome: "Empresa Beta", etapa: "Proposta enviada", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_B}` },
+      { id: LEAD_C, nome: "Empresa Gama", etapa: null, href: `/app/pipelines/${PIPELINE}?lead=${LEAD_C}` },
+    ]);
+    expect(item?.title).toBe("Decida sobre 3 negócios parados — a sugestão de retomar venceu");
+    // A conferência é a MESMA do `ref_kind='lead'`: os ids citados passam pela
+    // leitura autenticada, não entram por confiança no texto do aviso.
+    expect(l.queries.some((q) => q.table === "crm_leads" && q.ids?.includes(LEAD_B))).toBe(true);
+  });
+
+  it("depois da anonimização do titular o aviso mostra o rótulo, nunca o nome original", async () => {
+    // É o efeito da cascata (`fn_lgpd_cascade_redact_contact`, passo 5): o
+    // `crm_leads.title` já é o rótulo. O aviso não guarda cópia — então não há
+    // de onde o nome original voltar.
+    const anonimizado = { [LEAD_A]: { nome: "Cliente Anonimizado #a1b2c3d4", etapa: "Em negociação" } };
+    const [item] = await resolverDestinosDosAvisos(leitor([LEAD_A], false, true, anonimizado).client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "lead", ref_id: LEAD_A, negocios: [citados[0]], title: "Decida sobre um negócio parado — a sugestão de retomar venceu" },
+    ]);
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Cliente Anonimizado #a1b2c3d4", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+    ]);
+    expect(item?.title).toContain("Cliente Anonimizado #a1b2c3d4");
+    expect(JSON.stringify(item)).not.toContain("Empresa Alpha");
+  });
+
+  it("renomear o negócio muda o que a Central mostra sem reescrever o aviso", async () => {
+    const avisoGravado = { kind: "reactivation_expired", ref_kind: "lead", ref_id: LEAD_A, negocios: [citados[0]], title: "Decida sobre um negócio parado — a sugestão de retomar venceu" };
+    const [antes] = await resolverDestinosDosAvisos(leitor([LEAD_A], false, true, lojas).client, ORG, "agent", [avisoGravado]);
+    const [depois] = await resolverDestinosDosAvisos(
+      leitor([LEAD_A], false, true, { [LEAD_A]: { nome: "Alpha Empreendimentos", etapa: "Negociação" } }).client,
+      ORG, "agent", [avisoGravado],
+    );
+    expect(antes?.title).toContain("Empresa Alpha");
+    expect(depois?.title).toContain("Alpha Empreendimentos");
+    expect(depois?.title).toContain("Negociação");
+    // O aviso lido é o MESMO objeto: nada gravado mudou.
+    expect(avisoGravado).toEqual({ kind: "reactivation_expired", ref_kind: "lead", ref_id: LEAD_A, negocios: [citados[0]], title: "Decida sobre um negócio parado — a sugestão de retomar venceu" });
+  });
+
+  it("linha antiga com nome gravado no jsonb e no título não exibe o nome guardado", async () => {
+    // Aviso gravado pela versão anterior deste PR, antes da troca.
+    const legado = {
+      kind: "reactivation_expired",
+      ref_kind: "lead",
+      ref_id: LEAD_A,
+      negocios: [{ id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação" }],
+      title: "Decida sobre «Empresa Alpha» na etapa «Em negociação» — a sugestão de retomar venceu",
+    };
+    const anonimizado = { [LEAD_A]: { nome: "Cliente Anonimizado #a1b2c3d4", etapa: "Em negociação" } };
+    const [item] = await resolverDestinosDosAvisos(leitor([LEAD_A], false, true, anonimizado).client, ORG, "agent", [legado]);
+    expect(item?.title).toContain("Cliente Anonimizado #a1b2c3d4");
+    expect(JSON.stringify(item)).not.toContain("Empresa Alpha");
+  });
+
+  it("aviso de um negócio só, gravado antes de `negocios` existir, é nomeado pelo ref_id", async () => {
+    const [item] = await resolverDestinosDosAvisos(leitor([LEAD_A], false, true, lojas).client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "lead", ref_id: LEAD_A, negocios: [], title: "Decida sobre «Empresa Alpha» — a sugestão de retomar venceu" },
+    ]);
+    expect(item?.title).toBe("Decida sobre «Empresa Alpha» na etapa «Em negociação» — a sugestão de retomar venceu");
+  });
+
+  it("negócio fora do alcance da sessão não vira link nem vaza no título", async () => {
+    const l = leitor([LEAD_A], false, true, lojas); // B e C não voltam da leitura autenticada
+    const [item] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios: citados, title: "Decida sobre 3 negócios parados — a sugestão de retomar venceu" },
+    ]);
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : []).toEqual([
+      { id: LEAD_A, nome: "Empresa Alpha", etapa: "Em negociação", href: `/app/pipelines/${PIPELINE}?lead=${LEAD_A}` },
+    ]);
+    expect(item?.title).toBe("Decida sobre «Empresa Alpha» na etapa «Em negociação» — a sugestão de retomar venceu");
+  });
+
+  it("sem nenhum negócio visível o título cai no genérico SEM nome", async () => {
+    const [item] = await resolverDestinosDosAvisos(leitor([], false, true, lojas).client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios: citados, title: "Decida sobre 3 negócios parados — a sugestão de retomar venceu" },
+    ]);
+    expect(item?.title).toBe("Decida sobre um negócio parado — a sugestão de retomar venceu");
+    expect(JSON.stringify(item)).not.toContain("Empresa");
+  });
+
+  it("lista corrompida no banco não derruba o destino do aviso", async () => {
+    const [item] = await resolverDestinosDosAvisos(leitor().client, ORG, "agent", [
+      { kind: "reactivation_expired", ref_kind: "organization", ref_id: ORG, negocios: [{ id: "não-é-uuid" }] },
+    ]);
+    expect(item?.destination).toMatchObject({ estado: "disponivel", rotulo: "Abrir Radar" });
+    const destino = item?.destination;
+    expect(destino?.estado === "disponivel" ? destino.negocios : undefined).toBeUndefined();
   });
 });
 

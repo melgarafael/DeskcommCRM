@@ -5,6 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/hooks/i18n/useT";
 import { useBoard } from "@/hooks/kanban/useBoard";
 import { useDensidadeDoQuadro } from "@/hooks/kanban/useDensidadeDoQuadro";
+import { useCorDaEtapaNoQuadro } from "@/hooks/kanban/useCorDaEtapaNoQuadro";
+import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 
 function formatError(err: unknown, t: (texto: string) => string): string {
   if (err instanceof Error) return err.message;
@@ -41,6 +43,7 @@ import type { LeadFilters } from "@/lib/kanban/filters";
 import { applyFilters, filtersFromParams, filtersToParams } from "@/lib/kanban/filters";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 import { categoriaDoMotivo } from "@/lib/leads/motivos-de-perda-do-funil";
+import { hrefDaPaginaDoNegocio } from "@/lib/leads/pagina-do-negocio";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
 import { cn } from "@/lib/utils";
 
@@ -147,6 +150,18 @@ export function PipelinePageClient({
   const router = useRouter();
   const pathname = usePathname();
   /**
+   * O ENDEREÇO DA PÁGINA INTEIRA DO NEGÓCIO (#4151).
+   *
+   * Nasce AQUI porque é aqui que a URL do quadro existe: o `pathname` e a query
+   * string com o filtro (`lib/kanban/filters.ts`) — e é ela que o "Voltar" da
+   * página devolve. O quadro só recebe a função pronta: ele conhece o lead, não
+   * o endereço (ver `hrefDaPaginaDoNegocio`).
+   */
+  const hrefDoNegocio = useCallback(
+    (leadId: string) => hrefDaPaginaDoNegocio(leadId, pathname, searchParams),
+    [pathname, searchParams],
+  );
+  /**
    * ⚠️ O FILTRO PEDIDO VALE ANTES DE A URL CHEGAR NELE.
    *
    * `router.replace` só muda o `useSearchParams` depois da ida ao servidor
@@ -217,6 +232,8 @@ export function PipelinePageClient({
    * coluna do funil nem parâmetro de URL.
    */
   const { compacta: cardsCompactos, alternar: alternarDensidade } = useDensidadeDoQuadro();
+  // Cor da etapa só na bolinha (padrão) ou na coluna inteira: preferência de quem olha.
+  const { naColuna: corNaColuna, alternar: alternarCorNaColuna } = useCorDaEtapaNoQuadro();
 
   /**
    * Motivo e categoria da perda (#1537): a categoria NÃO vem no lead — ela é
@@ -228,7 +245,12 @@ export function PipelinePageClient({
     const settings = data?.pipeline.settings;
     return (motivo: string) => categoriaDoMotivo(motivo, settings);
   }, [data?.pipeline.settings]);
-  const filteredLeads = data ? applyFilters(data.leads, filters, { categoriaDo }) : [];
+  // `useMemo` (#4788): um array novo a cada render (tecla da busca, clique de
+  // seleção) chegava ao quadro como `leads` novo e redesenhava todos os cards.
+  const filteredLeads = useMemo(
+    () => (data ? applyFilters(data.leads, filters, { categoriaDo }) : []),
+    [data, filters, categoriaDo],
+  );
   // NÃO é a conta do FilterBar: o seletor de filtro lista as três caixas
   // (`marcadoresDoCard`: negócio, contato e conversa), e esta lista, a da tag em
   // lote, só `lead.tags` — é lá que a ação em lote grava (#852). O `useMemo` é o
@@ -264,8 +286,25 @@ export function PipelinePageClient({
   const nomeAtual = data?.pipeline.name ?? initialName;
   // Um funil só = nada para trocar: o seletor seria ruído permanente.
   const podeTrocar = funis.length > 1;
+  /**
+   * A PORTA DE VOLTA QUANDO HÁ UM FUNIL SÓ (#5769).
+   *
+   * `/app/kanban` passou a abrir ESTE quadro quando a organização tem um único
+   * funil vivo — e a lista é onde se cria o segundo funil, se importa planilha
+   * e se tira funil da gaveta (o "Cuidado" do corpo da issue). Sem esta saída,
+   * quem administra ficaria preso no quadro. `?lista=1` é o endereço que a
+   * página respeita; o link aparece para agent+, o mesmo critério do
+   * `podeImportar` de `app/app/kanban/page.tsx`: quem atende também tem o que
+   * fazer na lista (importar planilha só existe lá), e a instalação fresca
+   * nasce com UM funil — sem o link, o atendente perdia o caminho até a
+   * importação. Para viewer, que não importa nem gerencia, é ruído.
+   */
+  const verTodosOsFunis = !podeTrocar && !arquivado && ROLE_RANK[role] >= ROLE_RANK.agent;
 
   return (
+    // #5469: a cor de cada número nasce UMA vez por tela e desce por contexto
+    // até o rótulo do canal no card — a mesma cor da Inbox para o mesmo número.
+    <CoresDosCanaisProvider>
     <div
       // O QUADRO CABE NA TELA. A página rolava com a janela: o quadro media o
       // que media a coluna mais comprida, e a barra de rolagem horizontal ficava
@@ -363,6 +402,15 @@ export function PipelinePageClient({
           passar pelo quadro.
         */}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {verTodosOsFunis && (
+            <Link
+              href="/app/kanban?lista=1"
+              data-testid="ir-para-todos-os-funis"
+              className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              {t("Todos os funis")}
+            </Link>
+          )}
           {/* A DENSIDADE DOS CARDS (issue #3461, item 2) mora AO LADO das abas
               da visão, e só no Quadro: é a mesma família de escolha ("como eu
               olho este funil"), mas ela não muda o que se vê — muda quanto cabe.
@@ -379,6 +427,21 @@ export function PipelinePageClient({
               onClick={alternarDensidade}
             >
               {t("Compacta")}
+            </Button>
+          )}
+          {/* A COR DA ETAPA NA COLUNA: mesma família da densidade ("como eu olho
+              este funil"), mesmo molde — interruptor, só no Quadro, preferência
+              gravada no navegador. Desligado é a bolinha de sempre. */}
+          {visao === "quadro" && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={corNaColuna}
+              title={t("Pintar a coluna com a cor da etapa")}
+              data-testid="cor-da-etapa-no-quadro"
+              onClick={alternarCorNaColuna}
+            >
+              {t("Cor na coluna")}
             </Button>
           )}
           {/* Funil arquivado abre só no quadro, e o quadro é leitura (#1298):
@@ -454,7 +517,7 @@ export function PipelinePageClient({
           {t(
             "Este funil está arquivado: o quadro abre em leitura, e nada aqui grava até você tirá-lo do arquivo em Funis.",
           )}{" "}
-          <Link href="/app/kanban" className="underline" data-testid="funil-arquivado-ir-para-funis">
+          <Link href="/app/kanban?lista=1" className="underline" data-testid="funil-arquivado-ir-para-funis">
             {t("Funis")}
           </Link>
         </p>
@@ -537,8 +600,10 @@ export function PipelinePageClient({
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           leadInicial={searchParams.get("lead")}
+          hrefDoNegocio={hrefDoNegocio}
           podeRenomearEtapa={!arquivado && ROLE_RANK[role] >= ROLE_RANK.manager}
           denso={cardsCompactos}
+          corNaColuna={corNaColuna}
           somenteLeitura={arquivado}
         />
       )}
@@ -550,8 +615,10 @@ export function PipelinePageClient({
           vocabulary={data?.pipeline.vocabulary ?? null}
           tagsExistentes={tagsDoQuadro}
           onClear={() => setSelectedIds([])}
+          tituloDe={(id) => data?.leads.find((l) => l.id === id)?.title}
         />
       )}
     </div>
+    </CoresDosCanaisProvider>
   );
 }

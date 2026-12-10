@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { format, formatDistanceToNowStrict } from "date-fns";
 
@@ -33,7 +33,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Clock, MagnifyingGlass, Trash } from "@/lib/ui/icons";
+import { CaretDown, CaretUp, Clock, MagnifyingGlass, Trash } from "@/lib/ui/icons";
+import { Paginacao } from "@/components/ui/paginacao";
 import { useT } from "@/hooks/i18n/useT";
 import { rotuloDoStatus, tomDoStatus } from "@/lib/followup/eventos-legiveis";
 import { statusCancelavel } from "@/lib/followup/vocabulario";
@@ -43,7 +44,9 @@ import {
   useCancelFollowupEnrollment,
   useCancelFollowupPromise,
   useFollowupQueue,
+  FOLLOWUP_QUEUE_PAGE_SIZE,
   type FollowupEnrollmentStatus,
+  type FollowupQueueOrderBy,
   type FollowupQueueRow,
 } from "@/hooks/followup/useFollowupQueue";
 
@@ -100,6 +103,53 @@ function QueueStatusBadge({ status }: { status: string }) {
   );
 }
 
+type FiltroDeStatus = FollowupEnrollmentStatus | "live" | "all";
+
+/**
+ * Cabeçalho que ordena: clicar na coluna ativa inverte a direção; clicar em
+ * outra começa ascendente. A ordem é a do servidor — a fila inteira, não só a
+ * página que está na tela.
+ */
+function CabecalhoOrdenavel({
+  rotulo,
+  coluna,
+  ordem,
+  direcao,
+  onOrdenar,
+}: {
+  rotulo: string;
+  coluna: FollowupQueueOrderBy;
+  ordem: FollowupQueueOrderBy;
+  direcao: "asc" | "desc";
+  onOrdenar: (coluna: FollowupQueueOrderBy) => void;
+}) {
+  const ativa = ordem === coluna;
+  return (
+    <TableHead aria-sort={ativa ? (direcao === "asc" ? "ascending" : "descending") : "none"}>
+      <button
+        type="button"
+        onClick={() => onOrdenar(coluna)}
+        className="inline-flex items-center gap-1 font-medium hover:text-foreground"
+        data-testid={`ordenar-${coluna}`}
+      >
+        {rotulo}
+        <span className="inline-flex flex-col -space-y-1" aria-hidden>
+          <CaretUp
+            size={12}
+            weight="bold"
+            className={ativa && direcao === "asc" ? "text-foreground" : "text-muted-foreground"}
+          />
+          <CaretDown
+            size={12}
+            weight="bold"
+            className={ativa && direcao === "desc" ? "text-foreground" : "text-muted-foreground"}
+          />
+        </span>
+      </button>
+    </TableHead>
+  );
+}
+
 function NextFireCell({ iso }: { iso: string | null }) {
   const localeDaData = useLocaleDeData();
   if (!iso) return <span className="text-text-muted">—</span>;
@@ -116,16 +166,42 @@ function NextFireCell({ iso }: { iso: string | null }) {
 
 export function QueueTab({ canWrite }: Props) {
   const t = useT();
-  const [status, setStatus] = useState<FollowupEnrollmentStatus | "all">("all");
+  // Abre em "Em andamento": a fila abria cheia de Cancelado e Concluído, e o
+  // que ainda vai disparar ficava no meio deles.
+  const [status, setStatus] = useState<FiltroDeStatus>("live");
   const [pointerId, setPointerId] = useState<string>("all");
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(FOLLOWUP_QUEUE_PAGE_SIZE);
+  const [ordem, setOrdem] = useState<FollowupQueueOrderBy>("next_fire_at");
+  const [direcao, setDirecao] = useState<"asc" | "desc">("asc");
   const [pendingCancel, setPendingCancel] = useState<FollowupQueueRow | null>(null);
+  const topoDaLista = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setQ(searchInput.trim()), 250);
+    const t = setTimeout(() => {
+      setQ(searchInput.trim());
+      setPagina(1);
+    }, 250);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  function ordenarPor(coluna: FollowupQueueOrderBy) {
+    if (coluna === ordem) setDirecao((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setOrdem(coluna);
+      setDirecao("asc");
+    }
+    setPagina(1);
+  }
+
+  function irPara(n: number) {
+    setPagina(n);
+    // O rodapé fica embaixo da lista: trocar de página sem subir deixaria a
+    // pessoa olhando o fim da página nova.
+    topoDaLista.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
 
   const { data: flows } = useFollowupFlows();
   const { activeOrg } = useAuth();
@@ -135,17 +211,27 @@ export function QueueTab({ canWrite }: Props) {
       status: status === "all" ? undefined : status,
       pointer_id: pointerId === "all" ? undefined : pointerId,
       q: q || undefined,
+      page: pagina,
+      page_size: tamanho,
+      order_by: ordem,
+      order_dir: direcao,
     }),
-    [status, pointerId, q],
+    [status, pointerId, q, pagina, tamanho, ordem, direcao],
   );
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useFollowupQueue(filters);
+  const { data, isLoading, isFetching, isPlaceholderData } = useFollowupQueue(filters);
   const cancelEnrollment = useCancelFollowupEnrollment();
   const cancelPromise = useCancelFollowupPromise();
 
-  const rows: FollowupQueueRow[] = data?.pages.flatMap((p) => p.data) ?? [];
+  const rows: FollowupQueueRow[] = data?.data ?? [];
+  const meta = data?.meta;
+  const total = meta?.total ?? rows.length;
+  const totalDePaginas = meta?.total_pages ?? 1;
+  // A rota devolve a última página quando a pedida passou do fim (cancelamentos
+  // encolheram a fila): o rodapé mostra a que veio, não a que foi pedida.
+  const paginaExibida = isPlaceholderData ? pagina : (meta?.page ?? pagina);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={topoDaLista} className="flex scroll-mt-4 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-56">
           <MagnifyingGlass
@@ -162,11 +248,18 @@ export function QueueTab({ canWrite }: Props) {
           />
         </div>
 
-        <Select value={status} onValueChange={(v) => setStatus(v as FollowupEnrollmentStatus | "all")}>
+        <Select
+          value={status}
+          onValueChange={(v) => {
+            setStatus(v as FiltroDeStatus);
+            setPagina(1);
+          }}
+        >
           <SelectTrigger className="h-9 w-48 text-sm" aria-label={t("Filtrar por status")}>
             <SelectValue placeholder={t("Todos os status")} />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="live">{t("Em andamento")}</SelectItem>
             <SelectItem value="all">{t("Todos os status")}</SelectItem>
             {STATUS_OPTIONS.filter((s) => s !== "coletando" || roteirosLigados).map((s) => (
               <SelectItem key={s} value={s}>
@@ -176,7 +269,13 @@ export function QueueTab({ canWrite }: Props) {
           </SelectContent>
         </Select>
 
-        <Select value={pointerId} onValueChange={setPointerId}>
+        <Select
+          value={pointerId}
+          onValueChange={(v) => {
+            setPointerId(v);
+            setPagina(1);
+          }}
+        >
           <SelectTrigger className="h-9 w-48 text-sm" aria-label={t("Filtrar por fluxo")}>
             <SelectValue placeholder={t("Todos os fluxos")} />
           </SelectTrigger>
@@ -189,6 +288,29 @@ export function QueueTab({ canWrite }: Props) {
             ))}
           </SelectContent>
         </Select>
+
+        {/* No celular o cabeçalho da tabela some (vira cartão): a ordem vem daqui. */}
+        <Select
+          value={`${ordem}:${direcao}`}
+          onValueChange={(v) => {
+            const [o, d] = v.split(":") as [FollowupQueueOrderBy, "asc" | "desc"];
+            setOrdem(o);
+            setDirecao(d);
+            setPagina(1);
+          }}
+        >
+          <SelectTrigger className="h-9 w-full text-sm md:hidden" aria-label={t("Ordenar por")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="next_fire_at:asc">{t("Próximo disparo — mais cedo")}</SelectItem>
+            <SelectItem value="next_fire_at:desc">{t("Próximo disparo — mais tarde")}</SelectItem>
+            <SelectItem value="status:asc">{t("Status — em andamento primeiro")}</SelectItem>
+            <SelectItem value="status:desc">{t("Status — encerrados primeiro")}</SelectItem>
+            <SelectItem value="flow:asc">{t("Fluxo — A a Z")}</SelectItem>
+            <SelectItem value="flow:desc">{t("Fluxo — Z a A")}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {!isLoading && rows.length === 0 ? (
@@ -198,17 +320,50 @@ export function QueueTab({ canWrite }: Props) {
           <p className="max-w-sm text-sm text-text-muted">
             {t("Enrollments ativos e promessas de retorno agendadas pela IA aparecem aqui.")}
           </p>
+          {status === "live" && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setStatus("all");
+                setPagina(1);
+              }}
+            >
+              {t("Ver todos os status")}
+            </Button>
+          )}
         </div>
       ) : (
-        <div className="rounded-md border border-border">
+        <div
+          className={`rounded-md border border-border transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}
+          aria-busy={isFetching}
+        >
           <Table className="max-md:block">
             <TableHeader className="max-md:hidden">
               <TableRow>
                 <TableHead>{t("Contato")}</TableHead>
-                <TableHead>{t("Fluxo / Promessa")}</TableHead>
+                <CabecalhoOrdenavel
+                  rotulo={t("Fluxo / Promessa")}
+                  coluna="flow"
+                  ordem={ordem}
+                  direcao={direcao}
+                  onOrdenar={ordenarPor}
+                />
                 <TableHead>{t("Nó atual / Motivo")}</TableHead>
-                <TableHead>{t("Próximo disparo")}</TableHead>
-                <TableHead>{t("Status")}</TableHead>
+                <CabecalhoOrdenavel
+                  rotulo={t("Próximo disparo")}
+                  coluna="next_fire_at"
+                  ordem={ordem}
+                  direcao={direcao}
+                  onOrdenar={ordenarPor}
+                />
+                <CabecalhoOrdenavel
+                  rotulo={t("Status")}
+                  coluna="status"
+                  ordem={ordem}
+                  direcao={direcao}
+                  onOrdenar={ordenarPor}
+                />
                 {canWrite && <TableHead className="w-[100px]" />}
               </TableRow>
             </TableHeader>
@@ -285,12 +440,24 @@ export function QueueTab({ canWrite }: Props) {
         </div>
       )}
 
-      {hasNextPage && (
-        <div className="flex justify-center">
-          <Button variant="outline" size="sm" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
-            {isFetchingNextPage ? t("Carregando...") : t("Carregar mais")}
-          </Button>
-        </div>
+      {rows.length > 0 && (
+        <Paginacao
+          pagina={paginaExibida}
+          totalDePaginas={totalDePaginas}
+          total={total}
+          tamanho={tamanho}
+          onPagina={irPara}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+          carregando={isPlaceholderData}
+        />
+      )}
+      {meta?.ordem_parcial && (
+        <p className="text-xs text-text-muted">
+          {t("A fila é grande: esta ordem considera os itens com disparo mais próximo. Use os filtros para estreitar.")}
+        </p>
       )}
 
       <AlertDialog open={pendingCancel !== null} onOpenChange={(open) => !open && setPendingCancel(null)}>

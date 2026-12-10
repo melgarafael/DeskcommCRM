@@ -143,8 +143,8 @@ describe("fiação — o \"digitando…\" cobre o turno inteiro até a 1ª bolha
 
   it("para de renovar antes de toda bolha sair e no `finally` do turno", () => {
     // Renovar depois da mensagem leria como uma segunda resposta a caminho.
-    const envios = FONTE_INBOUND.match(/send: \(finalBody: string\) => \{\n\s*pararDigitando\(\);/g) ?? [];
-    const todos = FONTE_INBOUND.match(/send: \(finalBody: string\) => \{/g) ?? [];
+    const envios = FONTE_INBOUND.match(/send: \(finalBody: string(?:, saldo\?: SaldoDoEnvio)?\) => \{\n\s*pararDigitando\(\);/g) ?? [];
+    const todos = FONTE_INBOUND.match(/send: \(finalBody: string(?:, saldo\?: SaldoDoEnvio)?\) => \{/g) ?? [];
     expect(todos.length).toBeGreaterThan(0);
     expect(envios.length).toBe(todos.length);
     expect(FONTE_INBOUND).toMatch(/\} finally \{\n\s*\/\/[^\n]*\n\s*pararDigitando\(\);\n\s*await mcpCleanup\?\.\(\);/);
@@ -184,9 +184,15 @@ describe("fiação — a espera humana é paga UMA vez por turno", () => {
     // O do `send_message` — o `send_template`, antes dele, tem um callback homônimo.
     const doSendMessage = FONTE_INBOUND.indexOf("send_message: tool({");
     expect(doSendMessage).toBeGreaterThan(-1);
-    const i = FONTE_INBOUND.indexOf("send: (finalBody: string) =>", doSendMessage);
+    // #5924: o `send` do turno recebe o saldo do teto da conversa como 2º argumento.
+    const i = FONTE_INBOUND.indexOf("send: (finalBody: string, saldo?: SaldoDoEnvio) =>", doSendMessage);
     expect(i).toBeGreaterThan(-1);
-    const janela = FONTE_INBOUND.slice(i, i + 2400);
+    // A cadeia é executada depois do callback de envio. Delimitar pelo
+    // call site mantém a bolha dentro da prova quando o callback cresce.
+    const fim = FONTE_INBOUND.indexOf("let chain = await runBeforeSend(beforeSendArgs);", i);
+    expect(fim).toBeGreaterThan(i);
+    const janela = FONTE_INBOUND.slice(i, fim);
+    expect(janela).not.toContain(": tool({");
     // Os dois convivem: o jitter é throttle anti-ban entre mensagens físicas, o
     // atraso humano é a pausa do turno. Perder o primeiro é afrouxar o anti-ban.
     // Desde a 0499 o jitter LÊ os knobs da conexão (throttleMs + jitterMaxMs,

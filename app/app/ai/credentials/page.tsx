@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { contarUsoQueBloqueia, type VersaoVinculada } from "@/lib/ai/credenciais/uso";
@@ -23,6 +24,7 @@ import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { logger } from "@/lib/logger";
 import { criarSessaoPkce, gerarNonceSiwc, CLIENTE_DINAMICO_SIWC } from "@/lib/ai/pontos/pkce-da-assinatura";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { lerLoginCodex } from "@/lib/ai/credenciais/login-codex";
 import { lerOuCriarHostIdSiwc } from "@/lib/ai/credenciais/host-siwc";
 import { emitirEstado } from "@/lib/agenda/google/estado";
@@ -99,6 +101,15 @@ export default async function CredentialsPage() {
       if (!hostId) throw new Error("host_siwc_nao_persistido");
       const clientId = tokens?.client_id;
       const nonce = gerarNonceSiwc();
+      // O nome que o consentimento da OpenAI vai SUGERIR no campo "Nome"
+      // (#5343): a marca desta empresa/instalação, resolvida pelo mesmo caminho
+      // que o resto do produto usa (banco → `.env` → padrão). Quem conecta é a
+      // empresa, com a própria conta, e quem lê a tela da OpenAI é o cliente
+      // dela — com o nome fixo do produto, uma instalação renomeada em
+      // `/admin/marca` entregava a marca de outra empresa ali. `marcaDaSaida`
+      // nunca lança: banco fora do ar cai no padrão, e o campo continua
+      // editável na tela da OpenAI.
+      const marca = await marcaDaSaida(activeOrg.orgId);
       sessaoPkce = criarSessaoPkce(
         emitirEstado(
           {
@@ -108,7 +119,12 @@ export default async function CredentialsPage() {
           },
           { segredo: env.INTERNAL_SECRET, agora: new Date(), nonce },
         ),
-        { nonce, ...(clientId ? { clientId } : {}), extAgentHostId: hostId },
+        {
+          nonce,
+          ...(clientId ? { clientId } : {}),
+          extAgentHostId: hostId,
+          nomeDoAgente: marca.nome,
+        },
       );
     } catch (err) {
       logger.warn("[ai/credentials] login SIWC indisponível (state/host do servidor)", {
@@ -234,6 +250,39 @@ export default async function CredentialsPage() {
           )}
         </p>
       </header>
+      {/* O AVISO DE QUEM NÃO VÊ O PAINEL (#4438). O #1672 decidiu que,
+          desligado, o login por assinatura não aparece — e a tela ficava muda:
+          quem procurava a assinatura do ChatGPT concluía que o produto não tem
+          o recurso. Aqui a tela DIZ que ele existe, para que serve e onde se
+          liga, sem oferecer conexão nenhuma: nada de painel, nada de token.
+          Este bloco só existe com o módulo FORA; ligado, a tela é a de sempre. */}
+      {!moduloLoginCodex && (
+        <Card data-testid="aviso-login-codex-desligado">
+          <CardHeader>
+            <CardTitle>{traduzir("Assinatura do ChatGPT", idioma)}</CardTitle>
+            <CardDescription>
+              {traduzir(
+                "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.",
+                idioma,
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>
+              {traduzir(
+                "Este recurso vem desligado de fábrica: quem administra a instalação liga em Administração › Recursos opcionais (/admin/sistema).",
+                idioma,
+              )}
+            </p>
+            <p>
+              {traduzir(
+                "Se você não administra esta instalação, peça a essa pessoa que ligue o recurso. Depois disso, o painel para conectar a conta aparece nesta tela.",
+                idioma,
+              )}
+            </p>
+          </CardContent>
+        </Card>
+      )}
       {moduloLoginCodex && sessaoPkce && (
         <PainelDeLoginCodex
           url={sessaoPkce.url}

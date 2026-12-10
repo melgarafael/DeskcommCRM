@@ -8,6 +8,7 @@
  * a recusa de arquivo inválido COM a lista de problemas.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -150,7 +151,7 @@ function session(role: Role, db: ReturnType<typeof makeDb>) {
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const getReq = () => new NextRequest("http://localhost/api/v1/ai/followup-flows/x/export");
 const postReq = (body: unknown) =>
-  new NextRequest("http://localhost/api/v1/ai/followup-flows/import", {
+  pedidoComTamanho("http://localhost/api/v1/ai/followup-flows/import", {
     method: "POST",
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
@@ -257,7 +258,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     const db = makeDb({});
     session("agent", db);
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    expect((await POST(postReq({ file: arquivo(ETAPA_OUTRA) }))).status).toBe(403);
+    expect((await POST(await postReq({ file: arquivo(ETAPA_OUTRA) }))).status).toBe(403);
     expect(db.tables.followup_flow_pointers!).toHaveLength(0);
   });
 
@@ -288,7 +289,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     session("manager", db);
     const deFora = randomUUID();
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    const res = await POST(postReq({ file: arquivo(deFora) }));
+    const res = await POST(await postReq({ file: arquivo(deFora) }));
     expect(res.status).toBe(201);
     const body = (await res.json()) as { data: { flow: Row; pendencias: Row[] } };
 
@@ -321,11 +322,11 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     });
     session("manager", db);
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    const r1 = await POST(postReq({ file: arquivo(randomUUID()) }));
+    const r1 = await POST(await postReq({ file: arquivo(randomUUID()) }));
     expect(((await r1.json()) as { data: { flow: Row } }).data.flow.name).toBe(
       "Mover para proposta (importado)",
     );
-    const r2 = await POST(postReq({ file: arquivo(randomUUID()), name: "Clínica B" }));
+    const r2 = await POST(await postReq({ file: arquivo(randomUUID()), name: "Clínica B" }));
     expect(((await r2.json()) as { data: { flow: Row } }).data.flow.name).toBe("Clínica B");
   });
 
@@ -341,7 +342,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
       condition: { type: "always" },
     });
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    const res = await POST(postReq({ file: ruim }));
+    const res = await POST(await postReq({ file: ruim }));
     expect(res.status).toBe(422);
     const body = (await res.json()) as {
       error: { code: string; details: { problemas: string[] } };
@@ -354,7 +355,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
   it("JSON quebrado → 400", async () => {
     session("manager", makeDb({}));
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    expect((await POST(postReq("{ não é json"))).status).toBe(400);
+    expect((await POST(await postReq("{ não é json"))).status).toBe(400);
   });
 
   it("roteiro de atendimento com o módulo desligado → 422 module_disabled", async () => {
@@ -364,7 +365,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     const roteiro = arquivo(randomUUID());
     (roteiro.flow as Row).surface = "atendimento";
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    const res = await POST(postReq({ file: roteiro }));
+    const res = await POST(await postReq({ file: roteiro }));
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("module_disabled");
     expect(db.tables.followup_flow_pointers!).toHaveLength(0);
@@ -411,7 +412,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
       condition: { type: "always" },
     });
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    const res = await POST(postReq({ file: comTarefa }));
+    const res = await POST(await postReq({ file: comTarefa }));
     expect(res.status).toBe(201);
     const body = (await res.json()) as { data: { pendencias: Row[] } };
     expect(body.data.pendencias.map((p) => p.codigo)).not.toContain("responsavel_trocado");
@@ -421,6 +422,58 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     expect(tarefa?.type === "internal_task" && tarefa.config.atribuir_a).toEqual({
       usuario_id: COLEGA,
     });
+  });
+
+  it("round-trips the reply destination only inside the mapped trigger pipeline", async () => {
+    const id = randomUUID();
+    const reply = randomUUID();
+    const mappedReply = randomUUID();
+    const base = { organization_id: ORG_ID, is_archived: false };
+    const source = makeDb({
+      followup_flow_pointers: [{
+        id, organization_id: ORG_ID, name: "Reply", surface: "followup",
+        draft_graph: grafoQueMove(ETAPA_OUTRA),
+        trigger_config: {
+          kind: "stage_change", params: { stage_id: ETAPA_OUTRA },
+          move_to_stage_on_reply: reply, cancel_on_reply: true,
+        },
+        handoff_policy: "pause",
+      }],
+      crm_stages: [
+        { ...base, id: ETAPA_OUTRA, name: "New", pipeline_id: PIPE_OUTRA },
+        { ...base, id: reply, name: "Replied", pipeline_id: PIPE_OUTRA },
+      ],
+      crm_pipelines: [{ id: PIPE_OUTRA, organization_id: ORG_ID, name: "Sales" }],
+    });
+    session("manager", source);
+    const { GET } = await import("@/app/api/v1/ai/followup-flows/[id]/export/route");
+    const { data: { file } } = await (await GET(getReq(), ctx(id))).json();
+    const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
+    for (const pipeline of [PIPE, PIPE_OUTRA]) {
+      const target = makeDb({
+        crm_stages: [
+          { ...base, id: ETAPA_AQUI, name: "New", pipeline_id: PIPE },
+          { ...base, id: mappedReply, name: "Replied", pipeline_id: pipeline },
+        ],
+        crm_pipelines: [
+          { id: PIPE, organization_id: ORG_ID, name: "Sales" },
+          { id: PIPE_OUTRA, organization_id: ORG_ID, name: "Support" },
+        ],
+      });
+      session("manager", target);
+      const res = await POST(await postReq({ file }));
+      expect(res.status).toBe(201);
+      const { data } = await res.json();
+      expect(data.flow.trigger_config).toEqual({
+        kind: "stage_change", params: { stage_id: ETAPA_AQUI }, cancel_on_reply: true,
+        ...(pipeline === PIPE ? { move_to_stage_on_reply: mappedReply } : {}),
+      });
+      expect(data.pendencias).toContainEqual({
+        codigo: pipeline === PIPE ? "etapa_remapeada" : "etapa_nao_encontrada",
+        bloqueia: pipeline !== PIPE,
+        referencia: "Replied · Sales",
+      });
+    }
   });
 
   it("exportar e importar na MESMA conta mantém tudo, sem pendência", async () => {
@@ -454,7 +507,7 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
     const exportado = ((await (await GET(getReq(), ctx(id))).json()) as { data: { file: unknown } })
       .data.file;
     const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
-    const res = await POST(postReq({ file: JSON.parse(JSON.stringify(exportado)) }));
+    const res = await POST(await postReq({ file: JSON.parse(JSON.stringify(exportado)) }));
     expect(res.status).toBe(201);
     const body = (await res.json()) as { data: { flow: Row; pendencias: Row[] } };
     expect(body.data.pendencias).toEqual([]);
@@ -465,5 +518,67 @@ describe("POST /api/v1/ai/followup-flows/import", () => {
       trigger_config: { kind: "lead_created" },
       draft_graph: grafoQueMove(ETAPA_AQUI),
     });
+  });
+
+  // #5790 — o rascunho gravado é o que o motor lê depois: o funil de outra conta
+  // não pode sobrar no `trigger_config` (o fluxo nasceria morto e calado).
+  it("importar «Lead criado» com funil de outra conta grava manual, nunca o id de fora", async () => {
+    const id = randomUUID();
+    // Grafo sem id de etapa: o que está sob prova aqui é SÓ o funil do gatilho.
+    const simples: FlowGraph = {
+      nodes: [
+        { id: "t1", type: "trigger", label: "Início", position: pos, config: {} },
+        { id: "e1", type: "end", label: "Fim", position: pos, config: { outcome: "exhausted" } },
+      ],
+      edges: [{ id: "x1", source: "t1", target: "e1", priority: 0, condition: { type: "always" } }],
+    };
+    const source = makeDb({
+      followup_flow_pointers: [
+        {
+          id,
+          organization_id: ORG_ID,
+          name: "VIP",
+          surface: "followup",
+          draft_graph: simples,
+          trigger_config: {
+            kind: "lead_created",
+            params: { pipeline_id: PIPE_OUTRA, tag: "vip" },
+            cancel_on_reply: true,
+          },
+          handoff_policy: "pause",
+        },
+      ],
+      crm_pipelines: [{ id: PIPE_OUTRA, organization_id: ORG_ID, name: "Sales" }],
+    });
+    session("manager", source);
+    const { GET } = await import("@/app/api/v1/ai/followup-flows/[id]/export/route");
+    const { data: { file } } = await (await GET(getReq(), ctx(id))).json();
+    const { POST } = await import("@/app/api/v1/ai/followup-flows/import/route");
+    for (const destino of ["outra conta", "mesma conta"]) {
+      const target = makeDb({
+        crm_stages: [{ id: ETAPA_AQUI, organization_id: ORG_ID, name: "Novo", pipeline_id: PIPE, is_archived: false }],
+        // «outra conta»: o funil de origem não existe aqui. «mesma conta»: existe.
+        crm_pipelines:
+          destino === "mesma conta" ? [{ id: PIPE_OUTRA, organization_id: ORG_ID, name: "Sales" }] : [],
+      });
+      session("manager", target);
+      const res = await POST(await postReq({ file }));
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as { data: { flow: Row; pendencias: Row[] } };
+      if (destino === "outra conta") {
+        expect(JSON.stringify(body.data.flow.trigger_config)).not.toContain(PIPE_OUTRA);
+        expect(body.data.flow.trigger_config).toEqual({ kind: "manual", cancel_on_reply: true });
+        expect(body.data.pendencias).toEqual([
+          { codigo: "gatilho_trocado_para_manual", bloqueia: true },
+        ]);
+      } else {
+        expect(body.data.flow.trigger_config).toEqual({
+          kind: "lead_created",
+          params: { pipeline_id: PIPE_OUTRA, tag: "vip" },
+          cancel_on_reply: true,
+        });
+        expect(body.data.pendencias).toEqual([]);
+      }
+    }
   });
 });

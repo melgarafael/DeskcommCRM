@@ -21,10 +21,34 @@ describe("capacidadesLigadas — só o booleano true liga", () => {
       expect(capacidadesLigadas(s, ["propostas"]), JSON.stringify(s)).toEqual([]);
     }
   });
+  it("a capacidade do produto liga só com settings.catalogo.capacidade === true, sem módulo", () => {
+    expect(capacidadesLigadas({ catalogo: { capacidade: true } }, [])).toEqual(["capacidade_do_produto"]);
+    for (const s of [{ catalogo: { capacidade: false } }, { catalogo: { capacidade: "true" } }, { catalogo: true }, {}, null]) {
+      expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
+    }
+  });
   // Doc 79: com a chave da INSTALAÇÃO desligada, a da empresa não liga nada.
   it("módulo da instalação desligado: a empresa ligada não conta", () => {
     expect(capacidadesLigadas({ proposals: { enabled: true } }, [])).toEqual([]);
     expect(capacidadesLigadas({ proposals: { enabled: true } }, ["banco_externo"])).toEqual([]);
+  });
+});
+
+describe("capacidadesLigadas — apresentação do catálogo", () => {
+  it("settings.catalogo.apresentacao === true liga, sem depender de módulo da instalação", () => {
+    expect(capacidadesLigadas({ catalogo: { apresentacao: true } }, [])).toEqual(["apresentacao_do_catalogo"]);
+  });
+  it("nasce desligada: ausente, false, string e lixo não ligam", () => {
+    for (const s of [
+      {},
+      null,
+      { catalogo: {} },
+      { catalogo: { apresentacao: false } },
+      { catalogo: { apresentacao: "true" } },
+      { catalogo: "ligado" },
+    ]) {
+      expect(capacidadesLigadas(s, []), JSON.stringify(s)).toEqual([]);
+    }
   });
 });
 
@@ -132,5 +156,14 @@ describe("capacidadesDaOrganizacao — o tronco entra pela mesma leitura (#1290)
   it("erro do banco na linha da organização: nenhuma, e a leitura do tronco não relança", async () => {
     const { db } = dbQueDevolve({ data: null, error: { message: "boom" } }, [], true);
     await expect(capacidadesDaOrganizacao(db, "org-1")).resolves.toEqual([]);
+  });
+});
+
+/** #4075 — a conta social conectada é o sinal; não há chave a ligar. */
+describe("capacidadesLigadas — rede social pelo sinal da conexão (#4075)", () => {
+  it("sem conta social conectada, a capacidade não existe; com ela, entra na lista", () => {
+    expect(capacidadesLigadas({}, [])).toEqual([]);
+    expect(capacidadesLigadas({}, [], false, true)).toEqual(["rede_social"]);
+    expect(capacidadesLigadas({}, [], true, true)).toEqual(["telefonia", "rede_social"]);
   });
 });

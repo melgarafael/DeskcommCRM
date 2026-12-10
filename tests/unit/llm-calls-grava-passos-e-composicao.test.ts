@@ -8,7 +8,7 @@
  *
  * Pelo SEAM inteiro, com o pool fingido e o `generateText` dublê (o mesmo molde
  * de `custo-do-provedor-personalizado-vem-do-catalogo.test.ts`). O ponto de
- * verdade são os parâmetros `$16..$22` do INSERT. As posições `$1..$15` não
+ * verdade são os parâmetros `$16..$23` do INSERT. As posições `$1..$15` não
  * mudam — o custo continua em `params[11]`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +51,7 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 const MODELO = "claude-haiku-5-5";
 const SISTEMA = "sou o sistema do teste";
 const ANTES_DO_PRAZO = new Date("2026-09-20T00:00:00.000Z");
+const RUN_DE_PREVIA = "22222222-2222-4222-8222-222222222222";
 
 function poolFalso() {
   const inserts: unknown[][] = [];
@@ -98,7 +99,7 @@ function logEspiao() {
   };
 }
 
-async function rodar(tools: ToolSet, esquemaSemPadrao?: boolean) {
+async function rodar(tools: ToolSet, esquemaSemPadrao?: boolean, previewRunId?: string) {
   const { pool, inserts } = poolFalso();
   const log = logEspiao();
   const resultado = await runModelCall(
@@ -110,6 +111,7 @@ async function rodar(tools: ToolSet, esquemaSemPadrao?: boolean) {
       system: SISTEMA,
       messages: [{ role: "user", content: "oi" }],
       tools,
+      ...(previewRunId === undefined ? {} : { previewRunId }),
     },
     { registry: registry(), log, agora: ANTES_DO_PRAZO },
   );
@@ -125,7 +127,12 @@ describe("llm_calls grava passos e composição do pedido", () => {
     });
 
     expect(inserts).toHaveLength(1);
-    expect(params).toHaveLength(22);
+    // 24 — e não 23 — desde a 9481 (#5020): `cache_write_1h_tokens` entrou
+    // antes de `preview_run_id`, que segue a ÚLTIMA coluna. As posições
+    // `$1..$21` NÃO se moveram (é por isso que o custo continua em params[11] e
+    // os passos em params[15]); o que mudou foi só o tamanho da lista. Aqui o
+    // provedor não manda a divisão de TTL: a coluna nova vai NULA.
+    expect(params).toHaveLength(24);
     expect(params[15]).toBe(2); // passos
     expect(params[16]).toBe(1000); // entrada do 1º passo, como o provedor informou
     expect(params[17]).toBe(SISTEMA.length); // chars_sistema
@@ -133,12 +140,24 @@ describe("llm_calls grava passos e composição do pedido", () => {
     expect(params[19]).toBe("oi".length); // chars_mensagens
     expect(params[20]).toBe(0); // partes_de_midia
     expect(params[21]).toMatch(/^[0-9a-f]{64}$/); // prefixo_hash
+    expect(params[22]).toBeNull(); // cache_write_1h_tokens — sem cache_creation, não medido
+    expect(params[23]).toBeNull(); // preview_run_id — execução real não tem prévia
 
     // A soma dos passos segue sendo o total gravado, e o custo não mudou de posição.
     expect(params[7]).toBe(2100);
     const esperado = costCents(MODELO, { inputTokens: 2100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 });
     expect(params[11]).toBeCloseTo(esperado!, 9);
     expect(resultado.costCents).toBeCloseTo(esperado!, 9);
+  });
+
+  it("o run de prévia viaja em $24 — é o elo até a pergunta e a resposta do teste", async () => {
+    const { params } = await rodar({}, undefined, RUN_DE_PREVIA);
+    expect(params).toHaveLength(24);
+    expect(params[23]).toBe(RUN_DE_PREVIA);
+    // A coluna nova entrou ANTES de preview_run_id: nada do que já era gravado saiu do lugar.
+    expect(params[7]).toBe(2100);
+    expect(params[15]).toBe(2);
+    expect(params[21]).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("o prefixo_hash é o do esquema que foi ao fio: com o knob ligado, o do esquema enxuto", async () => {
