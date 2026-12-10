@@ -23538,6 +23538,35 @@ export const DICIONARIO: Traducoes = {
   "A Meta bloqueou temporariamente o envio deste número por violação de política (código 368). Veja o motivo no Gerenciador do WhatsApp, na Meta.": { es: "Meta bloqueó temporalmente el envío de este número por infringir sus políticas (código 368). Mira el motivo en el Administrador de WhatsApp, en Meta." },
   "A Meta está recusando mensagens deste número (código {codigo}).": { es: "Meta está rechazando mensajes de este número (código {codigo})." },
   "Este aviso fecha sozinho quando uma mensagem voltar a ser entregue.": { es: "Este aviso se cierra solo cuando un mensaje vuelva a entregarse." },
+  // ─── o número restrito a CONTATOS NOVOS pelo WhatsApp pareado (#5891) ─────
+  // 463 = Reachout Timelock, 475 = Message Capping. A sessão segue conectada, e
+  // o texto NÃO manda reconectar: reiniciar não desfaz a restrição e é o gesto
+  // que piora o quadro.
+  "O WhatsApp bloqueou temporariamente o envio deste número para contatos novos (código 463 — Reachout Timelock). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte nem pareie o número de novo: reiniciar não desfaz a restrição, que se desfaz sozinha.": {
+    es: "WhatsApp bloqueó temporalmente el envío de este número a contactos nuevos (código 463 — Reachout Timelock). La sesión sigue conectada y las conversaciones que ya existen siguen funcionando. No vuelvas a conectar ni emparejes el número de nuevo: reiniciar no deshace la restricción, que se deshace sola.",
+  },
+  "A cota de contatos novos deste número acabou (código 475 — Message Capping). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte: reiniciar não devolve a cota, que volta sozinha no próximo ciclo.": {
+    es: "La cuota de contactos nuevos de este número se agotó (código 475 — Message Capping). La sesión sigue conectada y las conversaciones que ya existen siguen funcionando. No vuelvas a conectar: reiniciar no devuelve la cuota, que vuelve sola en el próximo ciclo.",
+  },
+  "O WhatsApp restringiu o envio do número \"{apelido}\" para contatos novos": {
+    es: "WhatsApp restringió el envío del número \"{apelido}\" a contactos nuevos",
+  },
+  "Este aviso fecha sozinho quando o WhatsApp liberar o número.": {
+    es: "Este aviso se cierra solo cuando WhatsApp libere el número.",
+  },
+  "O WhatsApp restringiu este número para contatos novos (código 463). A sessão segue conectada. Não reconecte: a restrição se desfaz sozinha.": {
+    es: "WhatsApp restringió este número a contactos nuevos (código 463). La sesión sigue conectada. No vuelvas a conectar: la restricción se deshace sola.",
+  },
+  "A cota de contatos novos deste número acabou (código 475). A sessão segue conectada. Não reconecte: a cota volta no próximo ciclo.": {
+    es: "La cuota de contactos nuevos de este número se agotó (código 475). La sesión sigue conectada. No vuelvas a conectar: la cuota vuelve en el próximo ciclo.",
+  },
+  // As frases da bolha (`lib/channels/frases-de-falha.ts`, lidas por `t()`).
+  "O WhatsApp bloqueou o envio deste número para contatos novos (código 463 — Reachout Timelock). A sessão segue conectada e as conversas em andamento continuam funcionando. Não reconecte: reiniciar não desfaz a restrição, que se desfaz sozinha.": {
+    es: "WhatsApp bloqueó el envío de este número a contactos nuevos (código 463 — Reachout Timelock). La sesión sigue conectada y las conversaciones en curso siguen funcionando. No vuelvas a conectar: reiniciar no deshace la restricción, que se deshace sola.",
+  },
+  "A cota de contatos novos deste número acabou (código 475 — Message Capping). A sessão segue conectada e as conversas em andamento continuam funcionando. Não reconecte: reiniciar não devolve a cota, que volta sozinha no próximo ciclo.": {
+    es: "La cuota de contactos nuevos de este número se agotó (código 475 — Message Capping). La sesión sigue conectada y las conversaciones en curso siguen funcionando. No vuelvas a conectar: reiniciar no devuelve la cuota, que vuelve sola en el próximo ciclo.",
+  },
   // ─── Ouvidoria: a tela de gestão (#3611, fatia 3) ──────────────────────────
   // O nome do módulo ("Ouvidoria") já está no bloco do catálogo de módulos. O
   // resto é o vocabulário da tela: lista, detalhe e transição de status. Cada

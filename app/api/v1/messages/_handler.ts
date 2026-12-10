@@ -109,6 +109,7 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
+import { anotarDefeitoDoEnvio, defeitoDoNumero } from "@/lib/channels/health";
 import type { Message } from "@/lib/types/messaging";
 import { jidsDeMencao, participanteDoJid } from "@/lib/grupos/mencao-no-envio";
 import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
@@ -2038,6 +2039,34 @@ export async function sendMessageHandler(
         err,
         msg.startsWith("storage_sign_failed") ? "storage_sign_failed" : adapter.codes.sendFailed,
       );
+
+      // ─── O envio recusado por RESTRIÇÃO DO NÚMERO (#5891) ────────────────
+      //
+      // 463 (contatos novos bloqueados) e 475 (cota de contatos novos
+      // esgotada) chegam aqui já nomeados pelo adapter (`envio_restrito_463` /
+      // `_475`). O que a equipe precisa saber não cabe na bolha da mensagem: é
+      // o ESTADO da conexão, que segue `WORKING` — e é isso que a varredura
+      // gravaria no próximo ciclo. Gravar agora evita que a tela siga dizendo
+      // "conectado, tudo certo" enquanto todo contato novo falha.
+      //
+      // Nada de bloquear o canal aqui: quem já está na conversa continua sendo
+      // respondido (é o que o WhatsApp permite durante a restrição), e o
+      // desfecho da mensagem segue o de sempre — `failed`, permanente.
+      if (c.channel_session_id && defeitoDoNumero(code)) {
+        await anotarDefeitoDoEnvio(createAdminClient(), {
+          organizationId: ctx.organization_id,
+          channelSessionId: c.channel_session_id,
+          detalhe: code,
+          ...(ctx.idioma ? { idioma: ctx.idioma } : {}),
+        }).catch((erro: unknown) => {
+          // Anotar o motivo é diagnóstico: não pode trocar o desfecho do envio.
+          logger.warn("messages.send.defeito_do_numero_nao_anotado", {
+            organization_id: ctx.organization_id,
+            channel_session_id: c.channel_session_id,
+            motivo: erro instanceof Error ? erro.message : "erro_desconhecido",
+          });
+        });
+      }
 
       // Falta de CREDENCIAL não é falha desta mensagem: é canal ainda não
       // conectado, e o desfecho certo é `queued` — a mesma coisa que o ramo de

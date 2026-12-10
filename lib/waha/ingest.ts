@@ -32,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { getWahaClient } from "@/lib/waha/client";
+import { lerRestricaoDoNumero } from "@/lib/waha/restricao-do-numero";
 import { chaveDaConversa, naFilaDaConversa } from "@/lib/waha/fila-da-conversa";
 import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
@@ -2379,11 +2380,31 @@ async function handleSessionStatus(
   // O `numero` vai junto: é o que separa conexão de QR nunca pareado dentro do
   // próprio seam de aviso (#3416) — e ele é lido ANTES do UPDATE, de propósito,
   // porque é a leitura que decide o ramo do descarte logo acima.
+
+  // ─── A restrição a contatos novos, quando o evento a traz (#5891) ────────
+  //
+  // O `WORKING` pode carregar `reachoutTimelock` (463) e `messageCapping` (475)
+  // no `data` — a MESMA leitura da sonda (`lerRestricaoDoNumero`), para a Central
+  // não depender de qual dos dois caminhos falou primeiro.
+  //
+  // E quando o evento NÃO traz nenhum dos dois, `defeitosSemMedida`: este
+  // caminho não mediu a restrição e por isso não pode FECHAR o aviso que a
+  // sonda (ou o próprio envio) abriu. Sem isso, cada `session.status` — e o
+  // WAHA manda um a cada reconexão — resolvia o crítico com `detail: null` e a
+  // varredura o reabria cinco minutos depois: o aviso piscando na Central, que
+  // é o pior desfecho dos dois.
+  const restricao = status === "WORKING" ? lerRestricaoDoNumero(p.data) : null;
+
   await sincronizarSaudeDaConexao(
     admin,
     { id: session.id, organization_id: session.organization_id, status, phone_number: numero },
     // Veio do próprio transporte: se ele conseguiu nos contar, está alcançável.
-    { reachable: true, status, detail: null },
+    {
+      reachable: true,
+      status,
+      detail: restricao?.detalhe ?? null,
+      ...(restricao?.semMedida ? { defeitosSemMedida: ["envio_restrito" as const] } : {}),
+    },
     apelido,
   );
 }
