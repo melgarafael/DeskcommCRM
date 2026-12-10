@@ -15,8 +15,8 @@ export const TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM = {
   "Imagem": { es: "Imagen" },
   "Vídeo": { es: "Video" },
   "PDF": { es: "PDF" },
-  "Opcional. O arquivo vai junto da primeira mensagem, igual para todas as empresas da campanha. Aceita imagem (JPG, PNG ou WEBP, até 5 MB), vídeo (MP4, 3GP ou MOV, até 16 MB) ou PDF (até 100 MB).": {
-    es: "Opcional. El archivo va junto con el primer mensaje, igual para todas las empresas de la campaña. Acepta imagen (JPG, PNG o WEBP, hasta 5 MB), video (MP4, 3GP o MOV, hasta 16 MB) o PDF (hasta 100 MB).",
+  "Opcional. O arquivo vai junto da primeira mensagem, igual para todas as empresas da campanha. Aceita imagem (JPG, PNG ou WEBP, até 5 MB), vídeo (MP4, 3GP ou MOV, até 16 MB) ou PDF (até 50 MB).": {
+    es: "Opcional. El archivo va junto con el primer mensaje, igual para todas las empresas de la campaña. Acepta imagen (JPG, PNG o WEBP, hasta 5 MB), video (MP4, 3GP o MOV, hasta 16 MB) o PDF (hasta 50 MB).",
   },
   "A lista mostra os arquivos que você já tem no CRM; para usar um arquivo novo, envie por aqui mesmo — o tipo é conferido pelos bytes antes de guardar.": {
     es: "La lista muestra los archivos que ya tienes en el CRM; para usar uno nuevo, súbelo aquí mismo — el tipo se comprueba por los bytes antes de guardar.",
@@ -27,8 +27,8 @@ export const TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM = {
   "O arquivo precisa ser uma imagem (JPG, PNG ou WEBP), um vídeo (MP4, 3GP ou MOV) ou um PDF.": {
     es: "El archivo debe ser una imagen (JPG, PNG o WEBP), un video (MP4, 3GP o MOV) o un PDF.",
   },
-  "O arquivo passa do tamanho máximo aceito para este tipo: imagem até 5 MB, vídeo até 16 MB ou PDF até 100 MB.": {
-    es: "El archivo supera el tamaño máximo aceptado para este tipo: imagen hasta 5 MB, video hasta 16 MB o PDF hasta 100 MB.",
+  "O arquivo passa do tamanho máximo aceito para este tipo: imagem até 5 MB, vídeo até 16 MB ou PDF até 50 MB.": {
+    es: "El archivo supera el tamaño máximo aceptado para este tipo: imagen hasta 5 MB, video hasta 16 MB o PDF hasta 50 MB.",
   },
   "O arquivo passa do tamanho máximo aceito.": {
     es: "El archivo supera el tamaño máximo aceptado.",

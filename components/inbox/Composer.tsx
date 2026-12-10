@@ -39,7 +39,7 @@ import { useSendMessage } from "@/hooks/inbox/useSendMessage";
 import { useUploadMedia, type DestinoDoUpload } from "@/hooks/inbox/useUploadMedia";
 import { useRascunhoAssistido } from "@/hooks/inbox/useRascunhoAssistido";
 import { imagemDoClipboard } from "@/lib/inbox/clipboard-image";
-import { MAX_MEDIA_MB, recusaDeAnexoGrande } from "@/lib/messaging/media/types";
+import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 import {
   interpolateTemplate,
   motivoDoCuringaLiteral,
@@ -514,10 +514,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     if (!files.length) return;
     // O teto é conferido AQUI, antes de a fila existir: recusar depois do
     // upload é a mentira que a #5305 pede para não existir (a barra anda, o
-    // arquivo sobe e só o envio falha). Mesma função do servidor, mesmo número.
-    const grande = files.find((file) => recusaDeAnexoGrande(file.size) !== null);
-    if (grande) {
-      toast.error(t(recusaDeAnexoGrande(grande.size) ?? `O arquivo excede o limite de ${MAX_MEDIA_MB} MB.`));
+    // arquivo sobe e só o envio falha). A régua é a MESMA do servidor,
+    // `recusaDeAnexoGrande`; a frase é a chave LITERAL do dicionário — `t()`
+    // sobre o retorno da função seria chave de runtime, e o guarda de i18n
+    // reprova (quem escolheu espanhol veria português).
+    if (files.some((file) => recusaDeAnexoGrande(file.size) !== null)) {
+      toast.error(t("O arquivo excede o limite de 50 MB."));
       return;
     }
     setPendingFiles(files);

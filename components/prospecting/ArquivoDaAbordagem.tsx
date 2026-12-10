@@ -207,7 +207,7 @@ export function ArquivoDaAbordagem({
       </select>
       <p className="mt-1 text-xs text-muted-foreground">
         {t(
-          "Opcional. O arquivo vai junto da primeira mensagem, igual para todas as empresas da campanha. Aceita imagem (JPG, PNG ou WEBP, até 5 MB), vídeo (MP4, 3GP ou MOV, até 16 MB) ou PDF (até 100 MB).",
+          "Opcional. O arquivo vai junto da primeira mensagem, igual para todas as empresas da campanha. Aceita imagem (JPG, PNG ou WEBP, até 5 MB), vídeo (MP4, 3GP ou MOV, até 16 MB) ou PDF (até 50 MB).",
         )}
       </p>
       {!travado && (

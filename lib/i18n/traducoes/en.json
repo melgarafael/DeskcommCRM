@@ -6379,7 +6379,7 @@
   "As imagens mudaram. Recarregue a página.": "The images changed. Reload the page.",
   "Só manager+ altera template compartilhado.": "Only manager+ can change the shared template.",
   "Apenas versões 'draft' podem ser editadas.": "Only 'draft' versions can be edited.",
-  "Arquivo acima de 100MB.": "File over 100MB.",
+  "Arquivo acima de 50MB.": "File over 50MB.",
   "Arquivo excede o limite de 20MB.": "File exceeds the 20MB limit.",
   "Atendente não encontrado na organização.": "Agent not found in the organization.",
   "Atualização não encontrada.": "Update not found.",

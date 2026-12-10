@@ -41,7 +41,7 @@ import {
 export const MOTIVO_DO_TIPO_DO_ARQUIVO =
   "O arquivo precisa ser uma imagem (JPG, PNG ou WEBP), um vídeo (MP4, 3GP ou MOV) ou um PDF.";
 export const MOTIVO_DO_TAMANHO_DO_ARQUIVO =
-  "O arquivo passa do tamanho máximo aceito para este tipo: imagem até 5 MB, vídeo até 16 MB ou PDF até 100 MB.";
+  "O arquivo passa do tamanho máximo aceito para este tipo: imagem até 5 MB, vídeo até 16 MB ou PDF até 50 MB.";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const JPEG = [0xff, 0xd8, 0xff] as const;

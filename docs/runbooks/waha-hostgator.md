@@ -203,7 +203,7 @@ server {
     proxy_buffering off;        # SSE / streaming WAHA
     proxy_read_timeout 300s;
     proxy_send_timeout 300s;
-    client_max_body_size 105M;  # uploads de mídia: 100 MB + overhead do multipart (#5305)
+    client_max_body_size 50M;   # uploads de mídia
 
     location / {
         proxy_pass http://127.0.0.1:3000;

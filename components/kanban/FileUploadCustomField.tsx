@@ -324,7 +324,7 @@ export function FileUploadCustomField({
                   <span>{t("Arraste arquivos aqui ou clique para selecionar")}</span>
                 </div>
                 <span className="text-[10px] text-text-muted">
-                  {t("PDF, PNG, JPG ou WebP (até 100 MB)")}
+                  {t("PDF, PNG, JPG ou WebP (até 50 MB)")}
                 </span>
               </div>
             )}

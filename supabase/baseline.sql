@@ -7465,7 +7465,7 @@ create index if not exists idx_followup_enrollments_agent
   on followup_enrollments (agent_id);
 -- ---- bucket whatsapp-media (migration 0055) ----
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('whatsapp-media', 'whatsapp-media', false, 104857600)
+values ('whatsapp-media', 'whatsapp-media', false, 52428800)
 on conflict (id) do update set file_size_limit = excluded.file_size_limit;
 
 -- ---- media multimodal: derivado + flags (migration 0058) ----
@@ -40564,7 +40564,7 @@ grant execute on function public.fn_proposta_aloca_numero(uuid, int) to service_
 -- Bucket privado, URL sempre assinada — mesmo padrão de `lgpd-exports`
 -- (file_size_limit/allowed_mime_types inclusive; só PDF faz sentido aqui).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('propostas', 'propostas', false, 104857600, array['application/pdf'])
+values ('propostas', 'propostas', false, 52428800, array['application/pdf'])
 on conflict (id) do nothing;
 
 drop policy if exists "propostas: leitura por organizacao" on storage.objects;
@@ -42798,7 +42798,7 @@ comment on column public.conversation_notes.media_size_bytes is
   'Tamanho do arquivo gravado, em bytes — é o que o card mostra (formatBytes).';
 
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('internal-media', 'internal-media', false, 104857600)
+values ('internal-media', 'internal-media', false, 52428800)
 on conflict (id) do update set file_size_limit = excluded.file_size_limit;
 
 -- ---- bucket internal-media: sem policy, como o whatsapp-media da 0055 ----
@@ -71612,7 +71612,7 @@ create table if not exists public.crm_materiais (
   nome text not null check (length(btrim(nome)) between 1 and 200),
   storage_path text not null,
   mime text not null check (length(btrim(mime)) between 1 and 160),
-  tamanho bigint not null check (tamanho > 0 and tamanho <= 104857600),
+  tamanho bigint not null check (tamanho > 0 and tamanho <= 52428800),
   quando_enviar text not null default '',
   legenda text not null default '',
   ativo boolean not null default true,
@@ -71710,7 +71710,7 @@ values (
   'crm-materiais',
   'crm-materiais',
   false,
-  104857600,
+  52428800,
   array[
     'image/jpeg',
     'image/png',
@@ -97633,21 +97633,6 @@ create trigger trg_conversation_apply_channel_sector
 before insert or update of status on public.conversations
 for each row
 execute function public.fn_conversation_apply_channel_sector();
-
--- ---- anexo de 100 MB: o CHECK de `crm_materiais` (migration 9598, #5305) ----
--- Espelho da 9598. O dump acima criou a constraint com o número antigo (50 MiB,
--- migration 9222) e a cadeia a recria com o teto novo. Sem este bloco, quem
--- instala pelo kit self-host — que aplica SÓ o baseline — recusaria o material
--- de 100 MB no INSERT, depois de o arquivo já estar no bucket: a rejeição
--- inesperada entre camadas que a #5305 pede para não repetir. Idempotente
--- (derruba antes de recriar) e nomeado, então a varredura de CHECK o compara
--- com a cadeia.
-alter table public.crm_materiais
-  drop constraint if exists crm_materiais_tamanho_check;
-
-alter table public.crm_materiais
-  add constraint crm_materiais_tamanho_check
-  check (tamanho > 0 and tamanho <= 104857600);
 
 notify pgrst, 'reload schema';
 
