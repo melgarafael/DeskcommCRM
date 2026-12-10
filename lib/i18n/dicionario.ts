@@ -21250,6 +21250,9 @@ export const DICIONARIO: Traducoes = {
   "Seu teste grátis acabou sem pagamento, então a conta foi suspensa. Assine em Plano e cobrança para reativar na hora.": { es: "Tu prueba gratis terminó sin pago, así que la cuenta fue suspendida. Suscríbete en Plan y facturación para reactivarla al instante." },
   "Sua conta foi liberada": { es: "Tu cuenta fue liberada" },
   "Recebemos o pagamento e tudo voltou a funcionar. As conversas que chegaram durante a suspensão estão na Central, para revisão.": { es: "Recibimos el pago y todo volvió a funcionar. Las conversaciones que llegaron durante la suspensión están en la Central, para revisión." },
+  "Pagamento confirmado: seu CRM está liberado": { es: "Pago confirmado: tu CRM está liberado" },
+  "Recebemos o seu pagamento. Entre no CRM para conectar o WhatsApp e configurar o seu assistente.": { es: "Recibimos tu pago. Entra al CRM para conectar el WhatsApp y configurar tu asistente." },
+  "Entrar no CRM": { es: "Entrar al CRM" },
   // ─── Cobrança do revendedor — e-mails (PR 3a) ───
   "Pagar agora": { es: "Pagar ahora" },
   "Você recebe este aviso porque administra esta empresa.": { es: "Recibes este aviso porque administras esta empresa." },
