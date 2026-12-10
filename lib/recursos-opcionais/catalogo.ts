@@ -778,6 +778,20 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: (f) => (f.telefonia === null ? "nao_lido" : f.telefonia ? "ligado" : "desligado"),
   },
   {
+    // #4075 — não é chave que se liga: é a conta social conectada em Conexões.
+    // Esta lista não lê a conexão; o estado mora na tela de Conexões.
+    id: "rede_social_da_empresa",
+    nome: "Rede social conectada",
+    oQueFaz:
+      "Com uma conta do Instagram conectada, o editor de automações oferece o gatilho de comentário com palavra-chave num post.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/connections",
+    capacidade: "rede_social",
+    ler: () => "nao_verificado",
+  },
+  {
     id: "apresentacao_do_catalogo",
     nome: "Apresentação do catálogo pela IA",
     oQueFaz:
