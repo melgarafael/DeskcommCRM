@@ -680,6 +680,9 @@ export function evaluateCondition(
  * disambiguates the two (own marker event, distinct from the
  * `classify_enqueued` event `waitElapsed` checks): `true` re-enqueues a fresh
  * classify turn with the real reply instead of auto-advancing via `no_reply`.
+ *
+ * Para o `wait`, `waitElapsed` significa que a espera JÁ estacionou (`wait_started`
+ * gravado) — e é o ÚNICO estado em que um wake pode cortá-la (#5752).
  */
 export function processNode(input: {
   node: FlowNode;
@@ -769,7 +772,17 @@ export function processNode(input: {
       // não um atraso obrigatório depois de cada envio. Vale também com horário
       // (`ate_o_horario`): ele segura o toque PROATIVO, não a resposta a quem
       // acabou de escrever.
-      if (wokeEarly) {
+      //
+      // #5752 — mas só DEPOIS de a espera estacionar (`waitElapsed`, provado
+      // pelo `wait_started` em `${nó}:${passos-1}`). O wake que chega antes
+      // disso não é resposta a ESTA espera: é a mensagem que a classificação
+      // ainda estava aplicando. Ela entra na janela entre o avanço para o nó de
+      // espera e o 1º tick dele, a reatividade grava `inbound_woke` com a chave
+      // `${nó}:${passos}:wake` (o nó novo já está na linha), e a espera de dias
+      // passava em 0 s — o lead recebia a 2ª mensagem 45 s depois da 1ª.
+      // Aceitar o wake sem o estacionamento é o mesmo que dizer que houve
+      // espera para cortar quando não houve.
+      if (wokeEarly && waitElapsed) {
         const edge = selectEdge(edges, node.id, { type: "always" });
         if (!edge) return { kind: "fail", error: `wait node "${node.id}" has no outbound edge after elapsing` };
         return { kind: "advance", next_node_id: edge.target, next_eval_at: clock() };

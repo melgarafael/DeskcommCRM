@@ -200,7 +200,10 @@ describe("processNode — wait until_lead_date", () => {
       enrollment: enrollment(),
       lead: lead({ retomar_em: "2026-12-02" }),
       clock: clockEm(AGORA),
-      waitElapsed: false,
+      // #5752: a espera precisa ter ESTACIONADO (`waitElapsed`) para a resposta
+      // cortá-la — wake gravado antes do estacionamento é a mensagem que a
+      // classificação ainda estava aplicando.
+      waitElapsed: true,
       wokeEarly: true,
     } as never);
     expect(r).toEqual({ kind: "advance", next_node_id: "a1", next_eval_at: new Date(AGORA) });
