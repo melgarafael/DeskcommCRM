@@ -1589,6 +1589,14 @@ jobs:
       # conversa `projeto` pelo service role, gera o relatório pela tela e
       # apaga tudo no fim. Não fala com WAHA nem com o Graph. PREVISÃO, não
       # medida no CI: ~60 s de caso (quatro logins).
+      #
+      # `hotelaria-reserva-chega-na-conversa` entrou em 2026-12-11 (T9 do módulo
+      # Hotelaria, PR #5644). Na 7 porque é a parte comum com menos specs e com
+      # folga no relógio (14m54s na rodada de 1a6262ac43). Como a de honorários,
+      # INSTALA um módulo (da instalação, não se desfaz); a hotelaria só aparece
+      # para a empresa que liga, e o `afterAll` desliga. Semeia a própria
+      # conversa pelo service role e a apaga no fim. Não posta no webhook do
+      # WAHA nem usa o Graph. PREVISÃO, não medida no CI: ~1,5 min de caso.
       SPECS_PARTE_7: >-
         celular-toque-nos-controles.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
@@ -1604,6 +1612,7 @@ jobs:
         molde-de-ia-empresas-novas.spec.ts
         blueprint-de-funis.spec.ts
         operacao-do-dia.spec.ts
+        hotelaria-reserva-chega-na-conversa.spec.ts
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #

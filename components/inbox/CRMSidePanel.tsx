@@ -7,6 +7,7 @@ import { AcervoSearch } from "./AcervoSearch";
 import { LeadEnrichment } from "./LeadEnrichment";
 import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from "./AnuncioDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { HospedagemDoContato } from "./HospedagemDoContato";
 import type { ProspectEnrichment } from "@/lib/prospecting/schema";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
 import type { SituacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
@@ -1223,6 +1224,9 @@ export function CRMSidePanel({
   modulosIniciais,
 }: Props) {
   const { user, activeOrg } = useAuth();
+  // As capacidades da organização decidem os blocos de módulo opcional
+  // (`CAPACIDADE_DO_MODULO`): sem `hotelaria`, nem o bloco nem o diálogo o mostram.
+  const capacidades = useMemo(() => activeOrg?.capacidades_ligadas ?? [], [activeOrg?.capacidades_ligadas]);
   const readonly = user.support?.access_mode === "support_readonly";
   // Criar tarefa é `agent`+ (a rota cobra `requireRole("agent")`): a MESMA régua
   // da tela de Tarefas (`app/app/tasks/page.tsx`). `readonly` sozinho deixava o
@@ -1938,6 +1942,13 @@ export function CRMSidePanel({
       </>
     ) : null,
 
+    /* HOSPEDAGEM (módulo opcional Hotelaria, T7): a estadia do contato. O bloco
+       some sozinho sem a capacidade `hotelaria` — o Separator vai junto. */
+    hospedagem:
+      contactId && !contact?.is_anonymized && capacidades.includes("hotelaria") ? (
+        <HospedagemDoContato contactId={contactId} comSeparador />
+      ) : null,
+
     pedidos: (
       <>
         <section data-testid="inbox-pedidos">
@@ -2061,7 +2072,7 @@ export function CRMSidePanel({
             className="flex items-center justify-between gap-2 border-b border-border py-1"
             data-testid="inbox-cabecalho-do-painel"
           >
-            <DialogoDosModulos modulos={modulos} onSalvos={setModulos} />
+            <DialogoDosModulos modulos={modulos} capacidades={capacidades} onSalvos={setModulos} />
             {onAlternarRecolhido ? (
               <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
             ) : (

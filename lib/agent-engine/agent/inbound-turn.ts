@@ -187,6 +187,7 @@ import {
 } from './modo-de-conhecimento';
 import { consultarAntesDeResponder } from './consulta-obrigatoria';
 import { buildOrigemBlock } from './abertura/origem-do-contato';
+import { buildEstadiaBlock } from './estadia-do-contato';
 import { agendaNoFechamento } from './abertura/agenda-no-fechamento';
 import { applyScheduleFollowup, type FollowupWindowKnobs } from './schedule-followup';
 import { podeExporScheduleFollowup } from '@/lib/followup/callback-policy';
@@ -2364,6 +2365,12 @@ export interface AgentTurnInput {
     compromissosBlock?: string;
     /** O anúncio que o contato clicou (vazio = não veio de anúncio). */
     origemBlock?: string;
+    /**
+     * A estadia do hóspede (módulo opcional `hotelaria`, `estadia-do-contato.ts`);
+     * vazio = sem o módulo, sem a empresa ter ligado ou sem reserva. Opcional pela
+     * razão de `projeta`.
+     */
+    estadiaBlock?: string;
     /**
      * O aviso da PASSAGEM AUTOMÁTICA do roteador (#4363), já montado — '' quando
      * a conversa não trocou de agente. Opcional pela razão de `projeta`: quem
@@ -4611,13 +4618,18 @@ async function executarTurnoDoAgente(
     knowledgeSourceIds: agentConfig?.knowledgeSourceIds ?? [],
     activeKbVersionId: agentConfig?.activeKbVersionId ?? null,
   });
-  const [notesIndexBlock, compromissosBlock, origemBlock, noteIdRows, indiceDeConhecimentoBlock] =
+  // A origem e a estadia do hóspede (hotelaria, T8) dividem UMA trilha: a
+  // estadia só sai depois da origem. Como quinta trilha ela levaria o turno a 5
+  // consultas em voo, acima do teto de 4 que `tests/unit/turno-le-em-paralelo`
+  // guarda junto com DB_POOL_MAX. As duas nunca rejeitam (falha vira '').
+  const origemDoContato = preview ? Promise.resolve('') : buildOrigemBlock(pool, tenantId, leadId, new Date());
+  const [notesIndexBlock, compromissosBlock, origemBlock, noteIdRows, indiceDeConhecimentoBlock, estadiaBlock] =
     await Promise.all([
       notasDaPrevia
         ? notasDaPrevia.bloco
         : buildNotesIndexBlock(pool, tenantId, leadId, deps.knobs.notesIndexMaxTokens),
       preview?.kind === 'sandbox' ? '' : buildCompromissosBlock(pool, tenantId, leadId, new Date()),
-      preview ? '' : buildOrigemBlock(pool, tenantId, leadId, new Date()),
+      origemDoContato,
       preview
         ? null
         : pool
@@ -4636,6 +4648,12 @@ async function executarTurnoDoAgente(
             deps.knobs.knowledgeIndexMaxTokens ?? ORCAMENTO_PADRAO_DO_INDICE,
           )
         : Promise.resolve(''),
+      // A estadia do hóspede (hotelaria, T8), na trilha da origem (ver acima). Sem
+      // o módulo ou sem a empresa ter ligado, UMA consulta e ''; a prévia de
+      // sandbox não tem hóspede de verdade. `leadId` É o contato (ver o aviso acima).
+      origemDoContato.then(() =>
+        preview?.kind === 'sandbox' ? '' : buildEstadiaBlock(pool, tenantId, leadId, new Date()),
+      ),
     ]);
   // Observabilidade da memória (Fase 2A): SÓ ids/contagens no log — headline/corpo
   // são PII e nunca saem do prompt. Prova auditável de que a memória durável do
@@ -7974,6 +7992,7 @@ async function executarTurnoDoAgente(
       origemBlock,
       passagemBlock,
       formatoDoHistorico: deps.knobs.historyFormat ?? 'json',
+      estadiaBlock,
       ...(currentInboundText !== null ? { currentInboundText } : {}),
       // #2729 — o autor da mensagem canônica, quando ela é de grupo. Vai junto
       // do texto: sem ele o modelo ouve a voz e não sabe de quem é.
@@ -9489,6 +9508,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         formatoDoHistorico,
         passagemBlock,
         inboundsVistasDepois,
+        estadiaBlock,
       }) =>
         buildOpeningMessage(
           previous,
@@ -9504,6 +9524,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
           formatoDoHistorico,
           passagemBlock,
           inboundsVistasDepois,
+          estadiaBlock,
         ),
     });
   };

@@ -26,6 +26,9 @@ export type ActionType =
   | "notify_team"
   // #3881 — a automação escolhe a FILA da conversa (módulo `setores`).
   | "define_sector"
+  // A pesquisa de satisfação aberta por uma regra (o check-out do hotel, o
+  // fim da consulta): a resposta volta como o gatilho `satisfaction.rated`.
+  | "request_satisfaction"
   // #5619 — arquiva a conversa do contato (o funil não é tocado).
   | "archive_conversation";
 
@@ -83,6 +86,18 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // o fato que a regra escuta. "Recebida" separa da ligação FEITA que ninguém
   // atendeu — essa não é perdida, e não dispara este gatilho.
   "voice_call.missed": "Quando uma ligação recebida não for atendida",
+  // A nota da pesquisa de satisfação — a do encerramento ou a pedida por
+  // automação (`request_satisfaction`). O valor fica em `event.nota`.
+  "satisfaction.rated": "Quando o cliente responder a nota de 1 a 5",
+  // Hotelaria (T5): a frase diz o que aconteceu NA ESTADIA, do jeito que a
+  // recepção fala — o status canônico do PMS fica por trás.
+  "hotelaria.reserva_confirmada": "Quando uma reserva for confirmada",
+  "hotelaria.checkin": "Quando o hóspede fizer check-in",
+  "hotelaria.checkout": "Quando o hóspede fizer check-out",
+  "hotelaria.reserva_cancelada": "Quando uma reserva for cancelada",
+  "hotelaria.nao_compareceu": "Quando o hóspede não comparecer",
+  "hotelaria.datas_alteradas": "Quando as datas da reserva mudarem",
+  "hotelaria.data_da_estadia": "Alguns dias antes ou depois da chegada ou da saída",
   // #4900 — o CASO da Central. A frase diz o FATO que o operador conhece ("um
   // caso"), e não "escalação" nem "agent_case": quem monta a regra vê o caso na
   // tela de atendimento. O desfecho (resolvido, cancelado, passado adiante) não
@@ -125,6 +140,8 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   // #3881 — a frase diz o que muda na operação (a conversa passa a ser
   // distribuída para quem atende aquele setor) e não fala em "sector_id".
   define_sector: "Definir o setor da conversa",
+  // A frase diz o que o CLIENTE recebe — uma pergunta de nota —, não "pesquisa".
+  request_satisfaction: "Pedir nota de 1 a 5 ao cliente",
   // #5619 — a frase diz o GESTO e o alcance: arquiva a conversa, não o card.
   archive_conversation: "Arquivar a conversa do cliente (o negócio não muda de etapa)",
 };
@@ -149,10 +166,19 @@ export function acaoOferecida(tipo: ActionType, modulosLigados: readonly string[
  * JÁ gravado na regra (`atual`) continua na lista, porque o que está salvo não
  * some da tela.
  */
-const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
+export const CAPACIDADE_DO_GATILHO: Partial<Record<TriggerEvent, CapacidadeDaOrganizacao>> = {
   "voice_call.missed": "telefonia",
   // #4075 — o comentário só chega por uma conta social conectada.
   "instagram.comment": "rede_social",
+  // Hotelaria (T5): só quem é hotel (módulo instalado + a empresa ligou) vê os
+  // sete. A regra já salva continua aparecendo, como nos irmãos acima.
+  "hotelaria.reserva_confirmada": "hotelaria",
+  "hotelaria.checkin": "hotelaria",
+  "hotelaria.checkout": "hotelaria",
+  "hotelaria.reserva_cancelada": "hotelaria",
+  "hotelaria.nao_compareceu": "hotelaria",
+  "hotelaria.datas_alteradas": "hotelaria",
+  "hotelaria.data_da_estadia": "hotelaria",
 };
 
 export function gatilhoOferecido(

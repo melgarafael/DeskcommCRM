@@ -11,6 +11,7 @@
  */
 import type { McpToolDefinition } from "../types";
 import { amigoTools } from "./amigo";
+import { hotelariaTools } from "./hotelaria";
 import { TOOL_CATALOG, VALID_TOOL_IDS } from "./catalog";
 import { crmSearchContacts, crmGetContact, crmProposeContactField, crmUpdateContact } from "./contacts";
 import {
@@ -140,6 +141,8 @@ import { crmDeleteTask } from "./tarefas-escrita";
 export const allTools: ReadonlyArray<McpToolDefinition> = [
   // módulo opcional `amigo` — fora do catálogo quando desligado (`deModuloDesligado`)
   ...amigoTools,
+  // módulo opcional `hotelaria` — fora do catálogo sem o módulo ou sem a capacidade da empresa
+  ...hotelariaTools,
   // read
   crmListEventTypes,
   crmFindFreeSlots,

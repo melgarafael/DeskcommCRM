@@ -10,9 +10,10 @@ import {
   empresaDesligouModulo,
   type CapacidadeDeModuloDeTabela,
 } from "@/lib/organizacao/capacidades";
+import { hotelariaAtivaNaEmpresa } from "@/lib/schemas/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-import { Modulos, type ModuloDestaEmpresa } from "./Modulos";
+import { Modulos, type ModuloComTelaPropria, type ModuloDestaEmpresa } from "./Modulos";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,12 @@ export default async function Page() {
     ativa: !empresaDesligouModulo(settings, capacidade),
   }));
 
+  // A hotelaria liga na tela dela (nasce desligada; ligar pede hotel e
+  // tradutor): aqui só o estado e o caminho, e só se a instalação a tem.
+  const comTelaPropria: ModuloComTelaPropria[] = modulos.includes("hotelaria")
+    ? [{ modulo: "hotelaria", ativa: hotelariaAtivaNaEmpresa(settings) }]
+    : [];
+
   return (
     <>
       {/* Caminho de volta ao índice, como nas irmãs. Sem `titulo`: o `<h1>` é
@@ -60,7 +67,7 @@ export default async function Page() {
       <div className="mx-auto w-full max-w-3xl px-6 pt-6">
         <CabecalhoDaSubTela idioma={user.idioma} />
       </div>
-      <Modulos instalados={instalados} />
+      <Modulos instalados={instalados} comTelaPropria={comTelaPropria} />
     </>
   );
 }

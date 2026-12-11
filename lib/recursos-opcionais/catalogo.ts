@@ -148,6 +148,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Amigo (sistema de clínicas)",
     oQueFaz: "A agenda passa a usar o sistema de clínicas Amigo: pacientes, vagas e consultas vêm de lá, e a IA marca pelo Amigo.",
   },
+  hotelaria: {
+    nome: "Hotelaria (hotéis, resorts e pousadas)",
+    oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
+  },
   ouvidoria: {
     nome: "Ouvidoria",
     oQueFaz: "Reclamações, denúncias, elogios e sugestões com protocolo próprio, lidas só por administradores e fora do funil.",
@@ -461,6 +465,10 @@ const DO_SERVIDOR: RecursoOpcional[] = [
 ];
 
 const DA_EMPRESA: RecursoOpcional[] = [
+  // `href: null` até a tela de configuração da hotelaria existir (T6 do plano
+  // docs/superpowers/plans/2026-12-03-hotelaria.md, `/app/settings/hotelaria`):
+  // link para tela que não existe é o defeito que o catálogo proíbe.
+  { id: "hotelaria_da_empresa", nome: "Hotelaria da empresa", oQueFaz: "Esta empresa recebe reservas de hotéis, resorts ou pousadas. Desligada, nenhuma tela, gatilho ou ferramenta da IA de hotelaria aparece para ela.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/hotelaria", modulo: "hotelaria", capacidade: "hotelaria", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("hotelaria") ? "ligado" : "desligado" },
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
   {
     // #5178 — o interruptor da EMPRESA nos três módulos de TABELA. Vem logo

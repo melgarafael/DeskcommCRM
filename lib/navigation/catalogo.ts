@@ -957,6 +957,44 @@ export const NAV_CATALOG = [
     modulo: "cadencias",
   },
   {
+    // Módulo opcional de TABELA (ADR-0002) + chave da empresa: a porta só existe
+    // com `hotelaria` instalado E ligado nesta empresa (capacidade `hotelaria`).
+    // O painel do dia (T7): quem atende vê quem chega, quem está e quem sai.
+    href: "/app/hotelaria",
+    label: "Hotelaria",
+    description: "O painel do dia: quem chega, quem está hospedado e quem sai em cada hotel.",
+    icon: "Buildings",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "agent",
+    modulo: "hotelaria",
+    capacidade: "hotelaria",
+  },
+  {
+    // A configuração dos hotéis (T6): gerente, com a mesma porta do painel.
+    href: "/app/hotelaria/hoteis",
+    label: "Hotéis",
+    description: "Os hotéis da rede, a conexão com o sistema de cada um e o tradutor de reservas.",
+    icon: "Buildings",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "manager",
+    modulo: "hotelaria",
+    capacidade: "hotelaria",
+  },
+  {
+    // SEM `capacidade`: é por aqui que a empresa liga a hotelaria (molde das
+    // duas entradas de cadências).
+    href: "/app/settings/hotelaria",
+    label: "Configurar hotelaria",
+    description: "Ativar a hotelaria nesta empresa.",
+    icon: "Buildings",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "hotelaria",
+  },
+  {
     // A MESA DE INTERRUPTORES DA EMPRESA (#5178). Sem `modulo` e sem
     // `capacidade` de propósito: a tela que desliga um módulo não pode
     // desaparecer quando ele está desligado — seria o cadeado dentro do cofre.

@@ -1846,6 +1846,20 @@ export const AUDIT_ACTIONS = [
   // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
   // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
   "channel.proxy_tested",
+  // Módulo Hotelaria (migration 9636). Metadata leva ids e NOMES de campos —
+  // nunca segredo, credencial, amostra do webhook nem dado do hóspede.
+  "hotelaria.settings_updated",
+  "hotelaria.property_created",
+  "hotelaria.property_updated",
+  "hotelaria.secret_rotated",
+  "hotelaria.mapping_saved",
+  "hotelaria.sample_capture_changed",
+  "hotelaria.funnel_created",
+  "hotelaria.journey_created",
+  "hotelaria.reservation_received",
+  // Rodadas dos robôs da hotelaria: só auditam quando houve efeito.
+  "cron.hotelaria_sync",
+  "cron.hotelaria_stay_date",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
