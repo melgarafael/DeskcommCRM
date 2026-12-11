@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { bancoDeDuasEmpresas } from "@/tests/helpers/postgrest-de-duas-empresas";
-import { capacidadesDaOrganizacao, capacidadesLigadas } from "./capacidades";
+import { capacidadesLigadas } from "./capacidades";
+
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 describe("ativação da IA dos editores", () => {
   it("só o booleano true e o módulo instalado habilitam a capacidade", () => {
@@ -23,9 +27,9 @@ describe("ativação da IA dos editores", () => {
         { id: "empresa-b", settings: {} },
       ],
     });
-    const ler = (org: string) => capacidadesDaOrganizacao(banco.cliente as never, org);
-    expect(await ler("empresa-a")).toContain("assistente_do_crm");
-    expect(await ler("empresa-b")).not.toContain("assistente_do_crm");
-    expect(await ler("empresa-ausente")).not.toContain("assistente_do_crm");
+    vi.mocked(createAdminClient).mockReturnValue(banco.cliente as never);
+    expect(await assistenteHabilitado("empresa-a")).toBe(true);
+    expect(await assistenteHabilitado("empresa-b")).toBe(false);
+    expect(await assistenteHabilitado("empresa-ausente")).toBe(false);
   });
 });
