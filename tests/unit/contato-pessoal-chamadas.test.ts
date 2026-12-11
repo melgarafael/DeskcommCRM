@@ -118,18 +118,10 @@ function bancoFalso(opcoes: { chamadas: Linha[]; leads: Linha[]; pessoais: strin
           };
         }
         return {
-          select: (_cols?: string, opts?: { count?: string; head?: boolean }) => {
-            const q = cadeia(tabela, tabela === "voice_calls" ? opcoes.chamadas : opcoes.leads);
-            if (opts?.head) {
-              // A contagem do PostgREST: `data: null` e `count` exato.
-              const base = q.then as (ok: (v: unknown) => unknown) => unknown;
-              q.then = (ok) =>
-                base((r: { data: Linha[] | null; count: number }) =>
-                  ok({ data: null, count: r.count, error: null }),
-                );
-            }
-            return q;
-          },
+          // Devolve `data` e `count` juntos: a lista lê `data`, a contagem
+          // (`head: true`) lê `count` — e a linha nula do PostgREST não existe
+          // aqui porque o que se mede é QUAIS linhas passam pelos filtros.
+          select: () => cadeia(tabela, tabela === "voice_calls" ? opcoes.chamadas : opcoes.leads),
         };
       },
     } as never,
