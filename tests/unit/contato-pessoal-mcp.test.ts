@@ -424,8 +424,9 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
         or: (expr) => {
           chamadasOr.push(expr);
           const m = expr.match(/^contact_id\.is\.null,contact_id\.not\.in\.\(([^)]+)\)$/);
-          if (m) {
-            const ids = new Set(m[1].split(",").filter(Boolean));
+          const lista = m?.[1];
+          if (lista) {
+            const ids = new Set(lista.split(",").filter(Boolean));
             filtrosLocais.push((r) => r.contact_id == null || !ids.has(String(r.contact_id)));
           }
           return q;
@@ -495,9 +496,7 @@ describe("listLeadsHandler e countLeadsHandler excluem pessoal mantendo negócio
     const banco = bancoLista();
     const r = await countLeadsHandler(banco.client, ctxHandler(), {});
     expect(r.total).toBe(2);
-    expect(r.by_status.open).toBe(2);
-    expect(r.by_status.won).toBe(0);
-    expect(r.by_status.lost).toBe(0);
+    expect(r.by_status).toEqual({ open: 2, won: 0, lost: 0 });
   });
 });
 
