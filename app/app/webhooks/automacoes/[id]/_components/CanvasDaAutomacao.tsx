@@ -1,5 +1,7 @@
 "use client";
 
+import { ChatDoEditor, type SessaoDoEditor } from "@/components/assistente-gerencial/ChatDoEditor";
+
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -121,10 +123,11 @@ function regraGravadaDe(regra: AutomationRuleRow | null): RegraGravada | null {
 const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1 };
 
 interface Props {
+  sessaoIA?: SessaoDoEditor;
   regra: AutomationRuleRow | null;
 }
 
-export function CanvasDaAutomacao({ regra }: Props) {
+export function CanvasDaAutomacao({ regra, sessaoIA }: Props) {
   const t = useT();
   const router = useRouter();
   const qc = useQueryClient();
@@ -572,6 +575,14 @@ export function CanvasDaAutomacao({ regra }: Props) {
           >
             <Background />
           </ReactFlow>
+          {sessaoIA && <ChatDoEditor
+            key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${regra?.id ?? "nova"}`} sessao={sessaoIA}
+            superficie="automation" id={regra?.id ?? null} rascunho={{ nome, desenho }}
+            aplicar={(novo) => {
+              setNome(novo.nome); aplicar(novo.desenho);
+              setNoSelecionado(null); setLigacaoSelecionada(null); setProblemasGerais([]);
+            }}
+          />}
           <Button
             type="button"
             variant="secondary"

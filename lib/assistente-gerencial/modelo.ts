@@ -1,7 +1,6 @@
 /** Uma porta para o motor de IA existente; nenhuma credencial ou dado do CRM
  * entra no client. cfg vazio proíbe queda para API key da instalação. */
-import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { assistenteHabilitado } from "./habilitado";
 import { chamadasDoAssistente } from "./pontos";
 import type { ModelMessage } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
@@ -16,7 +15,7 @@ export async function responderComIaDaEmpresa(params: {
   tools?: Parameters<typeof runModelCall>[2]["tools"];
   maxOutputTokens?: number;
 }) {
-  if (!(await capacidadesDaOrganizacao(createAdminClient(), params.organizationId)).includes("assistente_do_crm")) {
+  if (!(await assistenteHabilitado(params.organizationId))) {
     throw new Error("O assistente está desligado nesta empresa.");
   }
   return runModelCall(getSkillsPool(), llmEdgeConfigFromEnv({}), {

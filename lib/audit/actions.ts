@@ -1861,6 +1861,7 @@ export const AUDIT_ACTIONS = [
   "cron.hotelaria_sync",
   "cron.hotelaria_stay_date",
   "assistant.enabled_changed",
+  "assistant.history_saved",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

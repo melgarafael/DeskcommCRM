@@ -125,6 +125,7 @@ export const TAMANHO_DO_LOTE = 1000;
 export const MAX_LOTES = 20;
 
 export interface ResultadoDaRetencao {
+  historicos_canvas_apagados?: number;
   jobs_apagados: number;
   auditoria_apagada: number;
   lotes_fila: number;
@@ -961,6 +962,7 @@ export async function podarHistorico(
  */
 export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
   return (
+    (resultado.historicos_canvas_apagados ?? 0) > 0 ||
     resultado.jobs_apagados > 0 ||
     resultado.auditoria_apagada > 0 ||
     // A terceira conta: sem ela, uma rodada que só podou o espelho apagaria
@@ -1302,6 +1304,20 @@ async function handle(req: NextRequest): Promise<Response> {
   const podaOAuth = await admin.rpc("fn_mcp_oauth_podar" as never);
   const oauthMcpPodados = !podaOAuth.error && typeof podaOAuth.data === "number" ? podaOAuth.data : 0;
   if (podaOAuth.error) resultado.falhas.push(`fn_mcp_oauth_podar: ${podaOAuth.error.message}`.slice(0, 300));
+
+  try {
+    const podaCanvas = await admin
+      .from("canvas_ai_histories")
+      .delete({ count: "exact" })
+      .lte("expires_at", new Date().toISOString());
+    // O histórico só existe após a primeira instalação do módulo.
+    if (podaCanvas.error && !["PGRST205", "42P01"].includes(podaCanvas.error.code)) {
+      resultado.falhas.push("Não foi possível remover o histórico vencido dos editores.");
+    }
+    resultado.historicos_canvas_apagados = podaCanvas.count ?? 0;
+  } catch {
+    resultado.falhas.push("Não foi possível remover o histórico vencido dos editores.");
+  }
 
   // ── A cascata de anonimização que ficou pela metade ──────────────────
   //

@@ -18,12 +18,18 @@
     { "id": "escolha", "lane": "dados", "col": 2, "type": "database", "label": "ai_purpose_bindings por organização e finalidade" },
     { "id": "motor", "lane": "servidor", "col": 3, "type": "service", "label": "runModelCall resolve a escolha e a credencial da empresa" },
     { "id": "consumo", "lane": "dados", "col": 4, "type": "database", "label": "llm_calls registra modelo, uso e custo disponível" },
+    { "id": "editor", "lane": "tela", "col": 1, "type": "frontend", "label": "Gestor abre o chat no follow-up ou na automação" },
+    { "id": "proposta", "lane": "tela", "col": 4, "type": "frontend", "label": "Gestor revisa a proposta, aplica ao rascunho e salva no editor" },
+    { "id": "historico", "lane": "dados", "col": 5, "type": "database", "label": "Conversa por empresa, operador e editor, com vencimento em 24 horas" },
     { "id": "resumo", "lane": "tela", "col": 5, "type": "frontend", "label": "Gestor consulta chamadas, custo e chamadas sem preço dos últimos 30 dias" }
   ],
   "edges": [
     { "id": "e1", "from": "painel", "to": "escolha", "label": "PUT autorizado com módulo instalado e ativação da empresa" },
     { "id": "e2", "from": "escolha", "to": "motor", "label": "decidirParaOSeam aplica o vínculo ou o padrão da organização" },
     { "id": "e3", "from": "motor", "to": "consumo", "label": "A falta da credencial interrompe a chamada antes do provedor" },
+    { "id": "e5", "from": "editor", "to": "motor", "label": "Servidor confere o módulo, a permissão e o recurso" },
+    { "id": "e6", "from": "motor", "to": "proposta", "label": "Rotas fluxo e automacao validam a edição proposta" },
+    { "id": "e7", "from": "motor", "to": "historico", "label": "Grava apenas as últimas 12 mensagens no histórico temporário" },
     { "id": "e4", "from": "consumo", "to": "resumo", "label": "GET filtra empresa, período e os três pontos do assistente" }
   ]
 }
