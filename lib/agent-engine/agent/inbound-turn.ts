@@ -79,7 +79,13 @@ import {
   resolverCitacaoDoEnvio,
 } from './citacao-do-envio';
 import { esperarMidiaDerivavel } from './espera-da-midia';
-import { derivacaoPendenteDoGatilho, marcarRespostaSemTexto } from '@/lib/escalacao/handoff-tecnico';
+import type { DesfechoDaEsperaDaMidia } from './espera-da-midia';
+import {
+  derivacaoPendenteDoGatilho,
+  ehSoMarcadorDeMidia,
+  marcarRespostaSemTexto,
+  marcarTextoUsadoNaRespostaSemTexto,
+} from '@/lib/escalacao/handoff-tecnico';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
@@ -3720,6 +3726,21 @@ async function executarTurnoDoAgente(
   //
   const prazoDaMidia = Date.now() + TETO_DA_ESPERA_DA_DERIVACAO_MS;
   /**
+   * O desfecho da PRIMEIRA espera do turno — é a que vale para o gatilho.
+   *
+   * #5928: a marca `resposta_sem_texto` não nasce mais aqui. Ela nasce do que o
+   * turno LEU (mais abaixo, depois de `loadInboundForJob`): entre este instante e
+   * a leitura, a derivação pode ficar `ready`, o turno responde COM o texto e a
+   * marca aberta fazia a reação reemitir a mesma resposta.
+   */
+  let desfechoDaEsperaDaAbertura: DesfechoDaEsperaDaMidia | null = null;
+  /**
+   * #5928 — o turno viu o texto derivado do gatilho em ALGUMA leitura? Vale a
+   * abertura e a releitura de `get_lead_context` no meio do turno: a segunda é a
+   * janela que dura o tempo do modelo (issue #5928).
+   */
+  let viuTextoDerivadoDoGatilho = false;
+  /**
    * Espera (com teto) a mídia derivável da conversa antes de ler QUALQUER coisa
    * que vá para o prompt. O prazo é do turno inteiro: esta função pode ser
    * chamada mais de uma vez, e nenhuma chamada ganha orçamento novo.
@@ -3736,6 +3757,7 @@ async function executarTurnoDoAgente(
       log: runLog,
       ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
     });
+    desfechoDaEsperaDaAbertura ??= espera.desfecho;
     // A anotação de `ultima_inbound_vista_em` foi feita ANTES do turno, e a
     // espera pode ter durado até o teto: o que chegou nesse intervalo será lido
     // e respondido por ESTE turno. Sem reanotar, o job da mensagem nova não sabe
@@ -3755,30 +3777,13 @@ async function executarTurnoDoAgente(
     // Estourar o teto deixava a resposta sair sem o texto ("recebi um áudio e
     // por aqui eu não consigo ouvi-lo") e NADA acontecia quando a transcrição
     // ficava pronta 14 minutos depois: a reação do worker só olhava a marca de
-    // handoff, e não houve handoff. A marca abaixo é o rastro que faltava —
-    // `message_id` do áudio e o job DESTE turno, que é o que a régua
-    // `ultimaInboundJaRespondida` precisa ignorar no turno tardio. Só quando a
-    // derivação do gatilho ainda está ABERTA: áudio já transcrito não deixa
-    // marca, e `failed`/`skipped` terminal também não (não há o que esperar).
-    if (
-      espera.desfecho === 'teto_da_espera' &&
-      liveJob().kind === 'inbound_turn' &&
-      input.inboundMessageId !== undefined
-    ) {
-      const pendenteDoGatilho = await derivacaoPendenteDoGatilho(
-        pool,
-        tenantId,
-        input.inboundMessageId,
-      );
-      if (pendenteDoGatilho) {
-        await marcarRespostaSemTexto(pool, {
-          organizationId: tenantId,
-          conversationId: input.conversationId,
-          messageId: pendenteDoGatilho.messageId,
-          jobId: liveJob().id,
-        });
-      }
-    }
+    // handoff, e não houve handoff. A marca abaixo é o rastro que faltava.
+    //
+    // #5928 — ela NÃO é mais escrita aqui. Aqui o turno ainda não leu nada: entre
+    // este ponto e a leitura, a derivação pode ficar `ready`, e o turno responde
+    // COM o texto — marca aberta nesse caso = resposta dupla. Quem grava é
+    // `marcarRespostaSemTextoDoGatilho`, algumas linhas abaixo, a partir do corpo
+    // que o turno LEU (`[audio]` sem derivado).
     if (espera.desfecho === 'derivacao_concluida' && liveJob().kind === 'inbound_turn') {
       await anotarUltimaInboundVista(
         pool,
@@ -3797,15 +3802,28 @@ async function executarTurnoDoAgente(
    * possa ser esquecida em um dos pontos de leitura: a abertura, a releitura da
    * ferramenta de contexto no meio do turno e qualquer leitura futura passam por
    * aqui.
+   *
+   * #5928 — a leitura também é a MEDIÇÃO do que o turno viu: se o corpo composto
+   * do gatilho traz texto (transcrição/legenda) e não só o marcador `[audio]`, o
+   * turno tem a transcrição e a reação não pode reemitir. A releitura do meio do
+   * turno é o caso em que a janela dura o tempo do modelo.
    */
   const lerContextoDaConversa = async (): Promise<LeadContextResult> => {
     await esperarMidiaDoTurno();
-    return getLeadContext(
+    const contexto = await getLeadContext(
       pool,
       deps.crmCfg,
       { tenantId, leadId, conversationId: input.conversationId, fuso: fusoDaOrg },
       turnContextKnobs,
     );
+    if (!preview && contexto.ok) {
+      const ultimaDoCliente = contexto.context.messages.findLast((m) => m.direction === 'inbound');
+      const corpo = ultimaDoCliente?.body ?? null;
+      if (corpo !== null && corpo.trim() !== '' && !ehSoMarcadorDeMidia(corpo)) {
+        viuTextoDerivadoDoGatilho = true;
+      }
+    }
+    return contexto;
   };
 
   // E ela roda TAMBÉM antes das trilhas, porque a linha canônica do job
@@ -3856,6 +3874,15 @@ async function executarTurnoDoAgente(
   // QUEM a escreveu (#2729). As duas saem da mesma linha, numa leitura só.
   const currentInboundText = inboundDoJob === null ? null : inboundDoJob.body;
   const currentInboundSender = inboundDoJob === null ? null : inboundDoJob.sender;
+  // #5928 — o corpo canônico vem de `corpoDaMensagem`: `[audio]` aqui significa
+  // que a transcrição NÃO existia nesta leitura; qualquer outro corpo é texto que
+  // o prompt recebeu. É esta régua (e não o desfecho da espera) que decide a
+  // marca de "respondi sem o texto", porque é ela que diz o que o modelo viu.
+  const gatilhoChegouSoComoMarcador =
+    currentInboundText !== null && ehSoMarcadorDeMidia(currentInboundText);
+  if (currentInboundText !== null && !gatilhoChegouSoComoMarcador) {
+    viuTextoDerivadoDoGatilho = true;
+  }
   // Skills por agente (migration 9107): o índice e o matcher só veem as skills que
   // a versão publicada escolheu. `null` = todas — o comportamento de antes. O nó de
   // roteiro (mais abaixo) continua resolvendo sobre `skills` completas: nomear uma
@@ -3878,6 +3905,39 @@ async function executarTurnoDoAgente(
     // Sem contexto não há turno: transiente (CRM fora) OU permanente (lead
     // sumiu) — ambos re-tentam pela fila e morrem em 'dead' se persistirem.
     throw new Error(`abertura do turno falhou em get_lead_context (${openingContext.error.code})`);
+  }
+
+  // ─── A MARCA DO ÁUDIO QUE ESTE TURNO NÃO CONSEGUIU OUVIR (#5309/#5928) ─────
+  //
+  // A marca nasce AQUI, depois da leitura, e não no instante em que a espera
+  // bateu no teto. Era essa a corrida do #5928: a derivação ficava `ready` entre
+  // a gravação da marca e a leitura, o turno respondia COM o texto e a marca
+  // aberta fazia a reação reemitir a mesma resposta.
+  //
+  // As três condições são medidas, não presumidas: o corpo lido é só o marcador
+  // (`[audio]`), NENHUMA leitura do turno trouxe texto derivado, e a derivação do
+  // gatilho ainda está ABERTA (terminal `failed`/`skipped` não tem o que esperar).
+  if (
+    !preview &&
+    gatilhoChegouSoComoMarcador &&
+    !viuTextoDerivadoDoGatilho &&
+    desfechoDaEsperaDaAbertura === 'teto_da_espera' &&
+    liveJob().kind === 'inbound_turn' &&
+    input.inboundMessageId !== undefined
+  ) {
+    const pendenteDoGatilho = await derivacaoPendenteDoGatilho(
+      pool,
+      tenantId,
+      input.inboundMessageId,
+    );
+    if (pendenteDoGatilho) {
+      await marcarRespostaSemTexto(pool, {
+        organizationId: tenantId,
+        conversationId: input.conversationId,
+        messageId: pendenteDoGatilho.messageId,
+        jobId: liveJob().id,
+      });
+    }
   }
 
   // Voz (Fase 6b do plano de voz): resolvida UMA vez por turno, antes de
@@ -9104,6 +9164,36 @@ async function executarTurnoDoAgente(
     // Turno que terminou sem enviar (veto, handoff, erro) também para de renovar.
     pararDigitando();
     await mcpCleanup?.();
+    // A anotação do #5928 vem DEPOIS do "digitando…": parar de renovar é o
+    // primeiro trabalho do fechamento, e nenhuma escrita de marca pode adiar o
+    // fim do indicador.
+    // #5928 — o turno que LEU a transcrição e teve a resposta aceita fecha a
+    // marca dizendo isso. Roda no `finally` de propósito: um turno que enviou e
+    // morreu depois no fechamento também respondeu com o texto, e é o envio
+    // aceito (`outcomes`), não a intenção, que decide.
+    //
+    // Só anota quando há linha de envio aceita/enfileirada: "usei o texto" nunca
+    // pode significar "respondi". Se o envio falhou, a marca continua aberta e o
+    // turno tardio ainda leva a transcrição ao cliente.
+    if (
+      !preview &&
+      viuTextoDerivadoDoGatilho &&
+      input.inboundMessageId !== undefined &&
+      outcomes.some((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued')
+    ) {
+      try {
+        await marcarTextoUsadoNaRespostaSemTexto(pool, {
+          organizationId: tenantId,
+          conversationId: input.conversationId,
+          messageId: input.inboundMessageId,
+          jobId: liveJob().id,
+        });
+      } catch (erro) {
+        runLog.warn('marca de resposta sem texto nao anotada como usada (segue)', {
+          error: erro instanceof Error ? erro.message : String(erro),
+        });
+      }
+    }
   }
 }
 
