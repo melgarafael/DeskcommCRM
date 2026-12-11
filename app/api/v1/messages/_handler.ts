@@ -1849,9 +1849,9 @@ export async function sendMessageHandler(
           url: input.media_url,
           mime: input.media_mime,
         });
-        // ÁUDIO EM CANAL `opus-only` (#3266): `meta_cloud`, `zernio` e `datafy`
-        // aceitam a flag de nota de voz e NÃO convertem — um `.mp3` entregue
-        // com ela vira anexo de música. A preparação acontece ANTES do
+        // ÁUDIO EM CANAL `opus-only` (#3266): os canais que declaram essa
+        // capability aceitam a flag de nota de voz e NÃO convertem — um `.mp3`
+        // entregue com ela vira anexo de música. A preparação acontece ANTES do
         // envelope, pelo MESMO conversor e o MESMO gravador do upload do Inbox
         // (`lib/messaging/media/nota-de-voz-por-url.ts`). URL que falha ou
         // expira derruba o envio com motivo, em vez de mandar o formato errado.

@@ -3,13 +3,13 @@
  *
  * ─── O defeito ──────────────────────────────────────────────────────────────
  *
- * `lib/channels/capabilities.ts` declara `voiceNote: "opus-only"` para
- * `meta_cloud`, `zernio` e `datafy`: a API aceita a flag de nota de voz
- * (`voiceNote: true` / `audio { voice: true }`) mas **não converte** — exige
- * ogg/opus mono, e um `.mp3` entregue com a flag chega ao destinatário como
- * anexo de música, não como bolha de voz. Até aqui ninguém lia essa capability
- * no caminho de envio: o `.mp3` colado na URL de uma ação de automação, de um
- * passo de follow-up ou da API saía intacto.
+ * `lib/channels/capabilities.ts` declara `voiceNote: "opus-only"` para os canais
+ * cuja API aceita a flag de nota de voz (`voiceNote: true` / `audio { voice:
+ * true }`) mas **não converte**: eles exigem ogg/opus mono, e um `.mp3`
+ * entregue com a flag chega ao destinatário como anexo de música, não como
+ * bolha de voz. Até aqui ninguém lia essa capability no caminho de envio: o
+ * `.mp3` colado na URL de uma ação de automação, de um passo de follow-up ou da
+ * API saía intacto.
  *
  * ─── Por que a conversão mora AQUI, e não no adapter ────────────────────────
  *
