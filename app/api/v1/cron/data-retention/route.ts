@@ -86,8 +86,11 @@ import {
   RETENCAO_PROSPECCAO_DIAS_PISO,
   RETENCAO_RASCUNHO_DIAS_PADRAO,
   RETENCAO_RASCUNHO_DIAS_PISO,
+  RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PADRAO,
+  RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO,
   interpretarRetencao,
 } from "@/lib/retencao/politica";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import {
   varrerRedacoesIncompletas,
   type ClienteDaCascata,
@@ -231,6 +234,15 @@ export interface ResultadoDaRetencao {
   lotes_identidade_do_clique: number;
   identidade_do_clique_tem_resto: boolean;
   retencao_identidade_do_clique_dias: number;
+  /**
+   * O recibo de entrega da hotelaria (módulo opcional, decisão L8). Opcional no
+   * relatório: sem o módulo instalado a poda nem é chamada, e o relatório
+   * continua sem a chave — a instalação que não é hotel não ganha linha nova.
+   */
+  recebimentos_da_hotelaria_apagados?: number;
+  lotes_recebimentos_da_hotelaria?: number;
+  recebimentos_da_hotelaria_tem_resto?: boolean;
+  retencao_recebimentos_da_hotelaria_dias?: number;
   retencao_fila_dias: number;
   retencao_auditoria_dias: number;
   retencao_espelho_dias: number;
@@ -327,6 +339,16 @@ export interface PodaDb {
     vencidosAntesDe: string,
     lote: number,
   ): Promise<{ data: number | null; error: { message: string } | null }>;
+  /**
+   * O recibo de entrega da hotelaria (módulo opcional, decisão L8): DELETE do
+   * admin client com o corte já calculado, mesmo contrato do rascunho. OPCIONAL
+   * de propósito: `handle` só o injeta onde o módulo está INSTALADO — nas outras
+   * instalações a tabela não existe e a poda é pulada sem ir ao banco.
+   */
+  apagarRecebimentosDaHotelaria?(
+    recebidosAntesDe: string,
+    lote: number,
+  ): Promise<{ data: number | null; error: { message: string } | null }>;
 }
 
 /**
@@ -420,6 +442,31 @@ async function drenarRascunhos(
         lotes,
         temResto: false,
       });
+    }
+    const n = data ?? 0;
+    lotes += 1;
+    apagadas += n;
+    if (n < TAMANHO_DO_LOTE) return { apagadas, lotes, temResto: false };
+  }
+  return { apagadas, lotes, temResto: true };
+}
+
+/**
+ * O recibo de entrega da hotelaria (decisão L8): o mesmo laço do rascunho, com
+ * o corte pelo `recebido_em`. O recibo não tem o conteúdo da reserva; o piso de
+ * 7 dias mora no interpretador (`lib/retencao/politica.ts`).
+ */
+async function drenarRecebimentosDaHotelaria(
+  apagar: NonNullable<PodaDb["apagarRecebimentosDaHotelaria"]>,
+  dias: number,
+): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
+  const corte = new Date(Date.now() - dias * 86_400_000).toISOString();
+  let apagadas = 0;
+  let lotes = 0;
+  for (let i = 0; i < MAX_LOTES; i += 1) {
+    const { data, error } = await apagar(corte, TAMANHO_DO_LOTE);
+    if (error) {
+      throw new DrenoInterrompido(`hotelaria_recebimentos: ${error.message}`, { apagadas, lotes, temResto: false });
     }
     const n = data ?? 0;
     lotes += 1;
@@ -549,6 +596,7 @@ export async function podarHistorico(
     PACING_LEDGER_RETENTION_DAYS?: string;
     OUTBOUND_COPIES_RETENTION_DAYS?: string;
     LEAD_CHECKPOINT_RETENTION_DAYS?: string;
+    HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS?: string;
   },
   /**
    * A limpeza de arquivos órfãos da abordagem (#5139), injetada pelo `handle`
@@ -639,6 +687,12 @@ export async function podarHistorico(
     chave: "LEAD_CHECKPOINT_RETENTION_DAYS",
     padrao: RETENCAO_CHECKPOINTS_DIAS_PADRAO,
     piso: RETENCAO_CHECKPOINTS_DIAS_PISO,
+  });
+
+  const recebimentosDaHotelaria = interpretarRetencao(ambiente.HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS, {
+    chave: "HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS",
+    padrao: RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PADRAO,
+    piso: RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO,
   });
 
   // As falhas desta rodada, uma por dreno (ver `executarDreno`): a rodada
@@ -745,6 +799,18 @@ export async function podarHistorico(
     zerado,
   );
 
+  // O recibo de entrega da hotelaria (módulo opcional, decisão L8). Só onde o
+  // módulo está instalado: sem o método injetado, nada é lido nem apagado.
+  const apagarRecebimentos = db.apagarRecebimentosDaHotelaria?.bind(db);
+  const recebimentosDrenados = apagarRecebimentos
+    ? await executarDreno(
+        falhas,
+        "hotelaria_recebimentos",
+        () => drenarRecebimentosDaHotelaria(apagarRecebimentos, recebimentosDaHotelaria.dias),
+        zerado,
+      )
+    : null;
+
   // A DÉCIMA SÉTIMA etapa não é poda de banco: é a limpeza do Storage que a
   // #5139 pediu. O arquivo da primeira abordagem sobe para `{org}/prospecting/`
   // assim que é escolhido, e trocar de arquivo/desistir ANTES de salvar a
@@ -841,6 +907,14 @@ export async function podarHistorico(
     lotes_identidade_do_clique: identidadeDoClique.lotes,
     identidade_do_clique_tem_resto: identidadeDoClique.temResto,
     retencao_identidade_do_clique_dias: RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+    ...(recebimentosDrenados
+      ? {
+          recebimentos_da_hotelaria_apagados: recebimentosDrenados.apagadas,
+          lotes_recebimentos_da_hotelaria: recebimentosDrenados.lotes,
+          recebimentos_da_hotelaria_tem_resto: recebimentosDrenados.temResto,
+          retencao_recebimentos_da_hotelaria_dias: recebimentosDaHotelaria.dias,
+        }
+      : {}),
     // #5139 — os órfãos da abordagem removidos do Storage, com a trilha
     // caminho+bytes. Contagem separada do resto: é a única etapa que apaga
     // OBJETO, não linha de banco.
@@ -874,6 +948,7 @@ export async function podarHistorico(
       ritmoDeEnvio.aviso,
       copiasEnviadas.aviso,
       checkpoints.aviso,
+      recebimentosDrenados ? recebimentosDaHotelaria.aviso : null,
     ].filter((a): a is string => a !== null),
     falhas,
   };
@@ -955,7 +1030,10 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     resultado.arquivos_orfaos_da_abordagem_removidos > 0 ||
     // #5391: redigir IP, navegador e fbc/fbp de cliques vencidos altera dado
     // pessoal e precisa deixar rastro na trilha de retenção.
-    resultado.identidade_do_clique_redigida > 0
+    resultado.identidade_do_clique_redigida > 0 ||
+    // O recibo de entrega da hotelaria (L8), pela mesma razão: poda sem trilha
+    // é encolhimento silencioso.
+    (resultado.recebimentos_da_hotelaria_apagados ?? 0) > 0
   );
 }
 
@@ -1156,6 +1234,23 @@ async function handle(req: NextRequest): Promise<Response> {
       // retorno é JSONB (`{vencidas, orfas, expurgadas}`), por isso um método
       // próprio em vez de mais uma entrada na união do `rpc` — ver a JSDoc de
       // `PodaDb.enfileirarMidia`.
+      // O recibo de entrega da hotelaria (L8): só onde o módulo está INSTALADO
+      // (módulo de tabela: sem instalar, `hotelaria_recebimentos` não existe).
+      // Mesmo DELETE em lote do rascunho, com `order` pela razão do PGRST109.
+      ...((await moduloLigado(admin, "hotelaria"))
+        ? {
+            async apagarRecebimentosDaHotelaria(recebidosAntesDe: string, lote: number) {
+              const { data, error } = await admin
+                .from("hotelaria_recebimentos")
+                .delete()
+                .lt("recebido_em", recebidosAntesDe)
+                .select("id")
+                .order("id")
+                .limit(lote);
+              return { data: Array.isArray(data) ? data.length : null, error };
+            },
+          }
+        : {}),
       async enfileirarMidia(lote) {
         const { data, error } = await admin.rpc("fn_enfileirar_midia_vencida" as never, {
           p_limite: lote,
@@ -1177,6 +1272,7 @@ async function handle(req: NextRequest): Promise<Response> {
       PACING_LEDGER_RETENTION_DAYS: env.PACING_LEDGER_RETENTION_DAYS,
       OUTBOUND_COPIES_RETENTION_DAYS: env.OUTBOUND_COPIES_RETENTION_DAYS,
       LEAD_CHECKPOINT_RETENTION_DAYS: env.LEAD_CHECKPOINT_RETENTION_DAYS,
+      HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: env.HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS,
     }, () => drenarArquivosOrfaosDaAbordagem(fonteDaProspeccaoDoAdmin(admin)));
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);

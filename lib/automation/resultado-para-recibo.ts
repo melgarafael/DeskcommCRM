@@ -112,6 +112,12 @@ const CODIGOS_DAS_ACOES = new Set([
      recibo trocaria a razão por uma frase genérica, e a aba Atividade não
      conseguiria dizer qual das duas réguas decidiu. */
   "intervalo_por_contato",
+  /* A ação `request_satisfaction` (pedir nota de 1 a 5): os desfechos do pedido. */
+  "contato_pessoal",
+  "contato_sem_conversa",
+  "ja_pedida",
+  "org_parada",
+  "pergunta_nao_enviada",
   "unknown_action",
   "user_not_in_org",
   "whatsapp_enviado",

@@ -123,6 +123,14 @@ const CONTEXTO = {
     custom_fields: { gancho: "cf-contato" },
   },
   lead: { title: "Negocio X", custom_fields: { gancho: "cf-negocio" } },
+  // Hotelaria (T5): a reserva que o `buildContext` põe nos gatilhos `hotelaria.*`.
+  reserva: {
+    quarto: "214",
+    chegada: "2026-12-20",
+    saida: "2026-12-23",
+    hotel: "Hotel Mar",
+    link_de_avaliacao: "https://g.page/r/xyz",
+  },
 };
 
 /**
@@ -139,6 +147,11 @@ const TOKEN_DE_EXEMPLO: Record<string, string> = {
   "lead.*": "{{lead.gancho}}",
   "contato.*": "{{contato.gancho}}",
   "contact.*": "{{contact.phone_number}}",
+  "reserva.quarto": "{{reserva.quarto}}",
+  "reserva.chegada": "{{reserva.chegada}}",
+  "reserva.saida": "{{reserva.saida}}",
+  "reserva.hotel": "{{reserva.hotel}}",
+  "reserva.link_de_avaliacao": "{{reserva.link_de_avaliacao}}",
 };
 
 describe("o catálogo descreve o que o Inbox e a campanha fazem, variável por variável", () => {
@@ -195,6 +208,12 @@ describe("o catálogo descreve o que a automação faz, variável por variável"
     { token: "{{lead.custom_fields.gancho}}", esperado: "cf-negocio" },
     { token: "{{gancho}}", esperado: "cf-negocio" },
     { token: "{{contact.custom_fields.gancho}}", esperado: "cf-contato" },
+    // Hotelaria (T5): a reserva do contexto.
+    { token: "{{reserva.quarto}}", esperado: "214" },
+    { token: "{{reserva.hotel}}", esperado: "Hotel Mar" },
+    { token: "{{reserva.link_de_avaliacao}}", esperado: "https://g.page/r/xyz" },
+    { token: "{{reserva.chegada}}", esperado: "2026-12-20" },
+    { token: "{{reserva.saida}}", esperado: "2026-12-23" },
   ];
 
   for (const caso of casos) {
@@ -396,7 +415,18 @@ describe("a divergência entre as fontes não fica escondida", () => {
   it("no Inbox, TODA lacuna de lá sai literal — o token chega ao cliente", () => {
     const doInbox = LACUNAS_CONHECIDAS.filter((l) => l.fonte === "inbox");
     expect(doInbox.map((l) => l.variavel).sort()).toEqual(
-      ["contact.*", "contato.*", "email", "lead.*", "telefone"].sort(),
+      [
+        "contact.*",
+        "contato.*",
+        "email",
+        "lead.*",
+        "telefone",
+        "reserva.quarto",
+        "reserva.chegada",
+        "reserva.saida",
+        "reserva.hotel",
+        "reserva.link_de_avaliacao",
+      ].sort(),
     );
     for (const lacuna of doInbox) {
       const token = TOKEN_DE_EXEMPLO[lacuna.variavel]!;
@@ -530,6 +560,15 @@ describe("a forma do catálogo", () => {
         expect(RAIZES_DE_CAMPO as readonly string[]).toContain(
           v.nome.slice(0, -SUFIXO_DE_CURINGA.length),
         );
+      } else if (v.nome.includes(".")) {
+        // Chave fechada COM ponto só existe para módulo opcional (a reserva da
+        // hotelaria): um nível, raiz que NÃO é de campo aberto (senão o
+        // curinga a engoliria na normalização) e capacidade declarada — é ela
+        // que esconde a variável do seletor de quem não tem o módulo.
+        expect(v.nome).toMatch(/^[a-z][a-z_]*\.[a-z][a-z_]*$/);
+        expect(RAIZES_DE_CAMPO as readonly string[]).not.toContain(v.nome.split(".")[0]);
+        expect(v.capacidade, `${v.nome} tem ponto e não declara capacidade`).toBeDefined();
+        expect(normalizarToken(`{{${v.nome}}}`)).toBe(v.nome);
       } else {
         expect(v.nome).toMatch(/^[a-z][a-z_]*$/);
       }
@@ -586,7 +625,18 @@ describe("as variáveis exclusivas de cada fonte", () => {
       ["contato.*", "lead.*", "saudacao"].sort(),
     );
     expect([...exclusivasDe("automacao")].sort()).toEqual(
-      ["contact.*", "email", "lead.*", "saudacao", "telefone"].sort(),
+      [
+        "contact.*",
+        "email",
+        "lead.*",
+        "saudacao",
+        "telefone",
+        "reserva.quarto",
+        "reserva.chegada",
+        "reserva.saida",
+        "reserva.hotel",
+        "reserva.link_de_avaliacao",
+      ].sort(),
     );
     expect([...exclusivasDe("fluxo")].sort()).toEqual(["lead.*"].sort());
   });

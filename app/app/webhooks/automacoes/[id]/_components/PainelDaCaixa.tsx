@@ -22,6 +22,9 @@ import {
   valorPadraoDoCampo,
 } from "@/lib/automation/conditions";
 import { DIAS_MAX, DIAS_MIN, GATILHO_DE_DATA_DO_FUNIL } from "@/lib/automation/gatilho-de-data-do-funil";
+import { GATILHO_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
+import { CamposDaEstadia } from "@/app/app/webhooks/_components/CamposDaEstadia";
+import { CapacidadesDoSeletor } from "@/components/variaveis/SeletorDeVariavel";
 import {
   DIRECOES_DO_SILENCIO,
   GATILHO_ETAPA_PARADA,
@@ -45,6 +48,7 @@ import {
   valorDaCondicaoNaTela,
 } from "@/app/app/webhooks/_components/CondicaoDoContato";
 import { CURATED_FIELDS, OP_LABELS, type CuratedField, type Op } from "@/app/app/webhooks/_components/RuleEditor";
+import { FunilDaCondicao, HotelDaCondicao } from "@/app/app/webhooks/_components/ValoresDeCondicao";
 import {
   ACTION_LABELS,
   TRIGGER_LABELS,
@@ -162,6 +166,14 @@ export function PainelDoGatilho({
             {t("Escolha uma fonte para limitar esta automação a um formulário. Qualquer fonte mantém o comportamento geral.")}
           </p>
         </div>
+      ) : null}
+
+      {evento === GATILHO_DA_ESTADIA ? (
+        <CamposDaEstadia
+          valor={tela.estadia}
+          onChange={(estadia) => onTela({ ...tela, estadia })}
+          idDoCampo="designer-dias-da-estadia"
+        />
       ) : null}
 
       {evento === GATILHO_DE_DATA_DO_FUNIL ? (
@@ -471,6 +483,10 @@ export function PainelDasCondicoes({
                     ))}
                   </SelectContent>
                 </Select>
+              ) : curado?.kind === "pipeline" && !avancado ? (
+                <FunilDaCondicao value={linha.value} onChange={(v) => mudar(i, { value: v })} />
+              ) : curado?.kind === "hotel" && !avancado ? (
+                <HotelDaCondicao value={linha.value} onChange={(v) => mudar(i, { value: v })} />
               ) : curado?.kind === "sim_nao" && !avancado ? (
                 <ValorDaCondicaoDoContato
                   campo={linha.field}
@@ -542,6 +558,8 @@ export function PainelDaAcao({
   onAcao: (acao: AcaoDaRegra) => void;
 }) {
   const t = useT();
+  // As variáveis de módulo opcional (`{{reserva.*}}`) só aparecem com a capacidade ligada.
+  const capacidadesLigadas = useCapacidadesLigadas();
   const visual = visualDaAcao(acao.type);
   if (acao.type === "ai_decide") {
     const opcoes = Array.isArray(acao.config.opcoes)
@@ -593,10 +611,12 @@ export function PainelDaAcao({
         </p>
       ) : null}
       {conhecida ? (
-        <ActionConfigForm
-          action={acao as unknown as ActionItem}
-          onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
-        />
+        <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
+          <ActionConfigForm
+            action={acao as unknown as ActionItem}
+            onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
+          />
+        </CapacidadesDoSeletor.Provider>
       ) : (
         <p className="text-sm text-text-muted">
           {t("Esta ação não existe nesta instalação. Exclua a caixa ou escolha outra ação.")}

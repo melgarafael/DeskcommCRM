@@ -33,6 +33,7 @@
  */
 import { TEXTOS_CADENCIAS } from "./cadencias";
 import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
+import { TEXTOS_HOTELARIA } from "./hotelaria";
 import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
@@ -212,6 +213,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_PAREAMENTO_DE_VOZ,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
+  ...TEXTOS_HOTELARIA,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
   "não registrado": { es: "no registrado" },
   "outros": { es: "otros" },
@@ -20650,6 +20652,21 @@ export const DICIONARIO: Traducoes = {
   "Quando ficar N dias sem mensagem": { es: "Cuando pasen N días sin mensaje" },
   "Quando um lead ficar N dias na mesma etapa": { es: "Cuando un lead lleve N días en la misma etapa" },
   "Quando uma ligação recebida não for atendida": { es: "Cuando una llamada recibida no sea atendida" },
+  "Quando o cliente responder a nota de 1 a 5": { es: "Cuando el cliente responda la nota de 1 a 5" },
+  "Nota (1 a 5)": { es: "Nota (1 a 5)" },
+  "Pedir nota de 1 a 5 ao cliente": { es: "Pedir nota de 1 a 5 al cliente" },
+  "Pedir nota": { es: "Pedir nota" },
+  "Pergunta da empresa": { es: "Pregunta de la empresa" },
+  "Pergunta (deixe vazio para usar a da empresa)": { es: "Pregunta (déjela vacía para usar la de la empresa)" },
+  "De 1 a 5, como foi o seu atendimento? Responda só com o número.": { es: "Del 1 al 5, ¿cómo fue su atención? Responda solo con el número." },
+  "Número de WhatsApp da conversa": { es: "Número de WhatsApp de la conversación" },
+  "A conversa mais recente, de qualquer número": { es: "La conversación más reciente, de cualquier número" },
+  "A pergunta vai para a conversa mais recente do cliente (no número escolhido, quando houver um). A resposta de 1 a 5 vira a nota e dispara as automações do gatilho de nota. Fora da janela de envio do número, a pergunta espera a próxima abertura.": { es: "La pregunta va a la conversación más reciente del cliente (en el número elegido, cuando hay uno). La respuesta del 1 al 5 se convierte en la nota y dispara las automatizaciones del disparador de nota. Fuera de la ventana de envío del número, la pregunta espera la próxima apertura." },
+  "O cliente não tem conversa com a empresa (no número escolhido, quando houver um), então a nota não foi pedida. A ação não abre conversa nova.": { es: "El cliente no tiene conversación con la empresa (en el número elegido, cuando hay uno), así que no se pidió la nota. La acción no abre una conversación nueva." },
+  "Já havia um pedido de nota esperando resposta nesta conversa, então a pergunta não foi repetida.": { es: "Ya había un pedido de nota esperando respuesta en esta conversación, así que la pregunta no se repitió." },
+  "O contato está marcado como pessoal: ele não recebe mensagens da empresa.": { es: "El contacto está marcado como personal: no recibe mensajes de la empresa." },
+  "A organização está suspensa ou arquivada, então nenhuma mensagem sai.": { es: "La organización está suspendida o archivada, así que no sale ningún mensaje." },
+  "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.": { es: "La pregunta de la nota no pudo enviarse (canal caído o envío rechazado). El pedido se cerró sin nota." },
   "Quando a Central abrir um caso": { es: "Cuando la Central abra un caso" },
   "Quando a Central encerrar um caso": { es: "Cuando la Central cierre un caso" },
   "Criar tarefa interna (sem mensagem ao cliente)": { es: "Crear tarea interna (sin mensaje al cliente)" },
