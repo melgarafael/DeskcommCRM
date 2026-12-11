@@ -489,6 +489,18 @@ describe("sincronizar — entrada paga (plano sem dias de teste)", () => {
     expect(m.linha).toMatchObject({ pagamento_inicial_pendente: false });
   });
 
+  it("#5800: a reativação perdeu a corrida (a empresa ainda parecia suspensa) — nenhum e-mail e a entrada é reconhecida", async () => {
+    // Esta passada leu a empresa suspensa e decidiu reativar, mas outra rodada
+    // reativou entre a leitura e a chamada: `fn_reativar_organizacao` devolve
+    // changed=false. Quem mandou o aviso foi a outra.
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    m.reativacaoAceita = false;
+    await rodar();
+    expect(rpcs("fn_reativar_organizacao")).toHaveLength(1);
+    expect(enviarAviso).not.toHaveBeenCalled();
+    expect(m.linha).toMatchObject({ pagamento_inicial_pendente: false });
+  });
+
   it("sem provedor (ninguém pagou nada): a régua não reativa", async () => {
     m.linha = { ...m.linha, provedor: null, provedor_cliente_id: null, provedor_assinatura_id: null, relida_em: null };
     const r = await rodar();
