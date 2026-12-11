@@ -14,6 +14,7 @@ import { COLUNAS_DO_PLANO } from "@/lib/schemas/cobranca-plano";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { AbasDaCobranca } from "./_abas";
+import { PaginacaoDosClientes } from "./_paginacao-clientes";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
@@ -48,13 +49,25 @@ interface ClienteDaTela {
  * (o "Abrir" leva lá, Divergência 45); a lista tem o que recupera receita já:
  * "Em atraso desde" e "Copiar link de pagamento". Leitura que falha LANÇA.
  */
-export default async function CobrancaPage({ searchParams }: { searchParams: Promise<{ aba?: string }> }) {
+/** Tamanhos do rodapé padronizado; fora deles, o padrão. */
+const TAMANHOS_DA_LISTA = [20, 50, 100] as const;
+
+export default async function CobrancaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ aba?: string; pagina?: string; tamanho?: string }>;
+}) {
   const { user } = await requirePlatformAdmin();
   const idioma = normalizarIdioma((user.user_metadata?.locale as string | undefined) ?? null);
   const t = (texto: string) => traduzir(texto, idioma);
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) notFound();
-  const { aba } = await searchParams;
+  const { aba, pagina: paginaDaUrl, tamanho: tamanhoDaUrl } = await searchParams;
+  // A lista de clientes pagina NO BANCO: sem `range`, o PostgREST corta a
+  // resposta em `max_rows` (1000) e a tela perderia empresas sem avisar.
+  const tamanho =
+    TAMANHOS_DA_LISTA.find((n) => String(n) === tamanhoDaUrl) ?? TAMANHOS_DA_LISTA[0];
+  const paginaPedida = Math.max(1, Math.trunc(Number(paginaDaUrl)) || 1);
   const inicial: AbaDaCobranca = ABAS_DA_COBRANCA.find((a) => a === aba) ?? "visao-geral";
 
   const [planos, clientes, visao, tolerancia] = await Promise.all([
@@ -63,8 +76,12 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
       .from("organizations")
       .select(
         "id, display_name, cobranca_assinaturas!inner(plano_id, plano_agendado_id, estado, trial_ate, prazo_extra_ate, proximo_vencimento, relida_em, ultimo_erro, provedor, vencida_desde, link_de_pagamento)",
+        { count: "exact" },
       )
-      .order("display_name"),
+      .order("display_name")
+      // `id` desempata: duas empresas com o mesmo nome não trocam de página.
+      .order("id")
+      .range((paginaPedida - 1) * tamanho, paginaPedida * tamanho - 1),
     lerVisaoGeral(admin),
     toleranciaDias(),
   ]);
@@ -74,12 +91,13 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
   const lista = (planos.data ?? []) as PlanoDaTela[];
   const nomeDoPlano = new Map(lista.map((p) => [p.id, p.nome]));
   const pagantes = (clientes.data ?? []) as unknown as ClienteDaTela[];
+  const totalDeClientes = clientes.count ?? pagantes.length;
   const data = new Intl.DateTimeFormat(idioma, { dateStyle: "short" });
   const quando = (v: string | null) => (v ? data.format(new Date(v)) : "—");
   const agora = new Date();
 
   const clientesDaTela =
-    pagantes.length === 0 ? (
+    totalDeClientes === 0 ? (
       <p className="text-sm text-muted-foreground">{t("Nenhuma empresa paga ainda. Atribua um plano no painel da empresa, em Tenants.")}</p>
     ) : (
       <div className="overflow-x-auto">
@@ -123,6 +141,12 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
             })}
           </tbody>
         </table>
+        <PaginacaoDosClientes
+          className="mt-3"
+          pagina={paginaPedida}
+          total={totalDeClientes}
+          tamanho={tamanho}
+        />
       </div>
     );
 

@@ -50,7 +50,10 @@ async function titulos(locale: "pt-BR" | "es") {
     </IdiomaProvider>,
   );
   await screen.findByText("clientes.csv");
-  return screen.getAllByRole("columnheader").map((th) => th.textContent);
+  // As colunas ordenáveis trazem a seta da ordem (↑ ↓ ↕); o que se mede aqui é o título.
+  return screen
+    .getAllByRole("columnheader")
+    .map((th) => (th.textContent ?? "").replace(/[↑↓↕]/g, "").trim());
 }
 
 describe("detalhe da importação", () => {
