@@ -1747,7 +1747,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       // da fila: hoje ela olha o erro da principal e reconhece o sem-saldo; depois
       // da troca passaria a olhar só o da reserva (`provedorSemSaldo` percorre a
       // `cause`, e é por isso que ela precisa existir).
-      throw comCausaDaPrincipal(falhaDaReserva, falha);
+      // Só quando a principal caiu por SALDO: em 429/5xx a causa faria o erro sem
+      // status da reserva (tempo esgotado) herdar o status da principal em Execuções.
+      throw provedorSemSaldo(falha) === null ? falhaDaReserva : comCausaDaPrincipal(falhaDaReserva, falha);
     }
   };
 

@@ -244,6 +244,17 @@ describe("#5873 — 400 da Anthropic no seam", () => {
     expect(chamadas.map((c) => c.provider)).toEqual(["openrouter", "anthropic"]);
   });
 
+  it("429 na principal e reserva sem status: o erro da reserva não herda o status da principal", async () => {
+    const { execucao } = chamar([], { erroDaReserva: new Error("The operation was aborted due to timeout") });
+    const erroQueSubiu = await execucao.then(
+      () => {
+        throw new Error("o turno devia ter falhado");
+      },
+      (e: unknown) => e,
+    );
+    expect(normalizarErro(erroQueSubiu)).toMatchObject({ error_code: "provedor_indisponivel", http_status: null });
+  });
+
   it("429 continua caindo como cota (comportamento de hoje intacto)", async () => {
     const { execucao, chamadas } = chamar([]);
     const r = await execucao;
