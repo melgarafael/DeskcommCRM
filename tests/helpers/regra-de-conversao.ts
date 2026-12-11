@@ -66,6 +66,7 @@ export function regraDeConversaoMeta(
   const identificadores = identificadoresDaColuna("meta", parcial.identificadores ?? null);
   return {
     eventName: eventoDaEtapaMeta(parcial.stageId),
+    metaEventDaPagina: null,
     enabled: true,
     configuredAt: "2026-01-01T00:00:00Z",
     ...parcial,

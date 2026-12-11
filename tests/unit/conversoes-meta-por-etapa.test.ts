@@ -12,10 +12,19 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
+import { conversaoDeVendaHandler, processarConversao } from "@/lib/conversoes/envio.handler";
 import { conversaoDeEtapaMetaHandler } from "@/lib/conversoes/etapa-meta.handler";
 import { conversaoDeQualificacaoHandler } from "@/lib/conversoes/qualificacao.handler";
-import { eventoRecomendadoParaMeta } from "@/lib/conversoes/regras-meta";
+import {
+  EVENTOS_DA_PAGINA,
+  VALORES_DE_EVENTO_DA_PAGINA,
+  ehEventoDaPagina,
+  eventoMetaParaOrigem,
+  eventoRecomendadoParaMeta,
+  lerRegraMetaDaEtapa,
+  listarRegrasMeta,
+  rotuloDoEventoDaMeta,
+} from "@/lib/conversoes/regras-meta";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { transporteMeta } from "@/lib/plataformas-de-anuncio/meta/conversions";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -401,5 +410,254 @@ describe("o recomendado da tela", () => {
     ["Novo contato", null],
   ])("%s → %s", (nome, esperado) => {
     expect(eventoRecomendadoParaMeta(nome, true)).toBe(esperado);
+  });
+});
+
+describe("evento da etapa para quem veio pela página (#5190)", () => {
+  it("vocabulário, predicado, rótulo e função pura seguem o contrato (P2)", () => {
+    expect(EVENTOS_DA_PAGINA).toEqual([{ valor: "Lead", rotulo: "Lead (cadastro)" }]);
+    expect(VALORES_DE_EVENTO_DA_PAGINA).toEqual(["Lead"]);
+    expect(ehEventoDaPagina("Lead")).toBe(true);
+    expect(ehEventoDaPagina("Purchase")).toBe(false);
+    expect(ehEventoDaPagina("LeadSubmitted")).toBe(false);
+    expect(ehEventoDaPagina(null)).toBe(false);
+    expect(rotuloDoEventoDaMeta("Lead")).toBe("Lead (cadastro)");
+
+    expect(
+      eventoMetaParaOrigem({ metaEvent: "QualifiedLead", metaEventDaPagina: "Lead" }, true),
+    ).toBe("Lead");
+    expect(
+      eventoMetaParaOrigem({ metaEvent: "QualifiedLead", metaEventDaPagina: "Lead" }, false),
+    ).toBe("QualifiedLead");
+    expect(
+      eventoMetaParaOrigem({ metaEvent: "QualifiedLead", metaEventDaPagina: null }, true),
+    ).toBe("QualifiedLead");
+    expect(
+      eventoMetaParaOrigem({ metaEvent: "QualifiedLead", metaEventDaPagina: null }, false),
+    ).toBe("QualifiedLead");
+  });
+
+  it("leitura com meta_event_da_pagina desconhecido cai para null sem descartar a regra (P2)", async () => {
+    const adminLista = {
+      from: () => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({
+            data: regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "EventoFuturo" }),
+            error: null,
+          }),
+          then: (resolve: (v: unknown) => unknown) =>
+            Promise.resolve({
+              data: [
+                regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "EventoFuturo" }),
+                regra({ id: "r2", meta_event: "InitiateCheckout", meta_event_da_pagina: "Lead" }),
+              ],
+              error: null,
+            }).then(resolve),
+        };
+        return q;
+      },
+    };
+
+    const unica = await lerRegraMetaDaEtapa(adminLista as never, ORG, ORCAMENTO);
+    expect(unica).not.toBeNull();
+    expect(unica?.metaEvent).toBe("QualifiedLead");
+    expect(unica?.metaEventDaPagina).toBeNull();
+
+    const lista = await listarRegrasMeta(adminLista as never, ORG);
+    expect(lista).toHaveLength(2);
+    expect(lista[0]?.metaEventDaPagina).toBeNull();
+    expect(lista[1]?.metaEventDaPagina).toBe("Lead");
+  });
+
+  it("página com Lead configurado: sai Lead em system_generated e grava Lead no retrato (P3)", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "QualifiedLead",
+      meta_event_da_pagina: "Lead",
+    });
+    const spy = aceito();
+
+    const r = await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    expect(r).toMatchObject({ consumer_key: "conversoes.etapa_meta", status: "ok" });
+    const [evento] = enviados(spy);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(evento?.event_name).toBe("Lead");
+    expect(evento?.action_source).toBe("system_generated");
+    expect(evento?.user_data.ctwa_clid).toBeUndefined();
+    expect(evento?.custom_data).toBeUndefined();
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({
+      event_name: CHAVE,
+      platform: "meta_ads",
+      status: "sent",
+      meta_event_name: "Lead",
+      value_cents: null,
+    });
+  });
+
+  it("página com Lead sem conexão direta vira pendência evento_fora_do_canal com retrato Lead (P3)", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "QualifiedLead",
+      meta_event_da_pagina: "Lead",
+    });
+    tabelas.ad_platform_connections = null;
+    const spy = vi.spyOn(globalThis, "fetch");
+
+    const r = await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    expect(r).toMatchObject({ status: "skipped", detail: "evento_fora_do_canal" });
+    expect(spy).not.toHaveBeenCalled();
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({
+      status: "skipped",
+      reason: "evento_fora_do_canal",
+      meta_event_name: "Lead",
+      detail: "Evento escolhido: Lead (cadastro) (Lead).",
+    });
+  });
+
+  it("clique-para-WhatsApp na mesma etapa com Lead: sai meta_event em business_messaging, nunca Lead (P4)", async () => {
+    base(doCliqueParaWhatsApp);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "QualifiedLead",
+      meta_event_da_pagina: "Lead",
+    });
+    const spy = aceito();
+
+    const r = await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+    expect(r.status).toBe("ok");
+    const [evento] = enviados(spy);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(evento?.event_name).toBe("QualifiedLead");
+    expect(evento?.action_source).toBe("business_messaging");
+    expect(evento?.user_data.ctwa_clid).toBe("ctwa-abc");
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({
+      status: "sent",
+      meta_event_name: "QualifiedLead",
+    });
+  });
+
+  it("campo vazio (null) mantém payload e retrato idênticos nas duas origens (P5)", async () => {
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "InitiateCheckout",
+      meta_event_da_pagina: null,
+    });
+    const spyPagina = aceito();
+    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+    expect(enviados(spyPagina)[0]).toMatchObject({
+      event_name: "InitiateCheckout",
+      action_source: "system_generated",
+    });
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({
+      status: "sent",
+      meta_event_name: "InitiateCheckout",
+    });
+
+    vi.restoreAllMocks();
+    base(doCliqueParaWhatsApp);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "InitiateCheckout",
+      meta_event_da_pagina: null,
+    });
+    const spyCtwa = aceito();
+    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+    expect(enviados(spyCtwa)[0]).toMatchObject({
+      event_name: "InitiateCheckout",
+      action_source: "business_messaging",
+    });
+    expect(tabelas.ad_conversion_dispatches).toMatchObject({
+      status: "sent",
+      meta_event_name: "InitiateCheckout",
+    });
+  });
+
+  it("reenvio usa o retrato gravado mesmo se a regra mudou depois (P6)", async () => {
+    // Caso 1: retrato era Lead e a regra depois limpou meta_event_da_pagina.
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "QualifiedLead",
+      meta_event_da_pagina: null,
+    });
+    tabelas.ad_conversion_dispatches = {
+      status: "error",
+      platform: "meta_ads",
+      event_name: CHAVE,
+      event_occurred_at: new Date().toISOString(),
+      meta_event_name: "Lead",
+    };
+    const spy1 = aceito();
+    const r1 = await conversaoDeEtapaMetaHandler.handle(reenvio());
+    expect(r1.status).toBe("ok");
+    expect(enviados(spy1)[0]?.event_name).toBe("Lead");
+    expect(enviados(spy1)[0]?.action_source).toBe("system_generated");
+
+    // Caso 2: retrato era InitiateCheckout e a regra depois ganhou meta_event_da_pagina = Lead.
+    vi.restoreAllMocks();
+    base(daPaginaComUtmMeta);
+    tabelas.meta_ads_conversion_rules = regra({
+      meta_event: "QualifiedLead",
+      meta_event_da_pagina: "Lead",
+    });
+    tabelas.ad_conversion_dispatches = {
+      status: "error",
+      platform: "meta_ads",
+      event_name: CHAVE,
+      event_occurred_at: new Date().toISOString(),
+      meta_event_name: "InitiateCheckout",
+    };
+    const spy2 = aceito();
+    const r2 = await conversaoDeEtapaMetaHandler.handle(reenvio());
+    expect(r2.status).toBe("ok");
+    expect(enviados(spy2)[0]?.event_name).toBe("InitiateCheckout");
+
+    // Caso 3: mesmo que `processarConversao` receba `eventoMetaDaPagina: "Lead"`,
+    // um retrato já gravado continua vencendo a regra atual.
+    vi.restoreAllMocks();
+    base(daPaginaComUtmMeta);
+    tabelas.ad_conversion_dispatches = {
+      status: "error",
+      platform: "meta_ads",
+      event_name: CHAVE,
+      event_occurred_at: new Date().toISOString(),
+      meta_event_name: "InitiateCheckout",
+    };
+    const spy3 = aceito();
+    const r3 = await processarConversao(reenvio(), {
+      ocorridoEm: new Date().toISOString(),
+      evento: CHAVE,
+      eventoMeta: "QualifiedLead",
+      eventoMetaDaPagina: "Lead",
+    });
+    expect(r3.status).toBe("ok");
+    expect(enviados(spy3)[0]?.event_name).toBe("InitiateCheckout");
+  });
+
+  it("trava do fio recusa Lead com clique de conversa sem chamar a rede e com motivo legível (P7)", async () => {
+    const spy = aceito();
+    const r = await transporteMeta.enviar(
+      { datasetId: "1", accessToken: "t", testEventCode: null },
+      {
+        organizationId: ORG,
+        leadId: LEAD,
+        evento: CHAVE,
+        eventoId: `${LEAD}:${CHAVE}`,
+        ocorridoEm: new Date(),
+        cliqueDeOrigem: "ctwa-abc",
+        telefone: "5511988887777",
+        moeda: "BRL",
+        valorCentavos: null,
+        eventoNaPlataforma: "Lead",
+      },
+    );
+    expect(r.tipo).toBe("permanente");
+    if (r.tipo === "permanente") {
+      expect(r.detalhe).toContain("Lead");
+      expect(r.detalhe).toMatch(/página/i);
+    }
+    expect(spy).not.toHaveBeenCalled();
   });
 });

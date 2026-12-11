@@ -24,11 +24,14 @@ import {
 } from "@/lib/conversoes/escolha-dos-identificadores";
 import {
   EVENTOS_DA_META,
+  EVENTOS_DA_PAGINA,
   EVENTOS_DE_ETAPA_NO_CANAL,
+  ehEventoDaPagina,
   eventoDaEtapaTemSaida,
   eventoRecomendadoParaMeta,
   rotuloDoEventoDaMeta,
   type EventoDaMeta,
+  type EventoDaPagina,
   type RegraDeConversaoMeta,
 } from "@/lib/conversoes/regras-meta";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -40,6 +43,8 @@ import type { EtapaAberta } from "./_regrasGoogle";
 interface Rascunho {
   enabled: boolean;
   metaEvent: EventoDaMeta;
+  /** Evento opcional desta etapa apenas para quem veio pela página do anúncio (#5190). */
+  metaEventDaPagina: EventoDaPagina | null;
   /**
    * Quais dados do contato esta etapa manda (#5391) e qual é o mínimo para o
    * evento sair. Nasce do que está gravado — sem regra, do padrão da
@@ -87,17 +92,19 @@ export function RegrasDeConversaoMeta({
           ? {
               enabled: r.enabled,
               metaEvent: r.metaEvent,
+              metaEventDaPagina: r.metaEventDaPagina,
               escolha: escolhaInicial("meta", r),
             }
           : {
               enabled: false,
               metaEvent: eventoRecomendadoParaMeta(e.nome, conexaoDireta) ?? "LeadSubmitted",
+              metaEventDaPagina: null,
               escolha: escolhaInicial("meta", null),
             };
         return [e.id, rascunho];
       }),
     ) as Record<string, Rascunho>;
-  }, [etapas, regras]);
+  }, [etapas, regras, conexaoDireta]);
 
   const [rascunhos, setRascunhos] = useState(inicial);
   const ligadas = etapas.filter((e) => rascunhos[e.id]?.enabled).length;
@@ -138,6 +145,7 @@ export function RegrasDeConversaoMeta({
             stage_id: e.id,
             enabled: r.enabled,
             meta_event: r.metaEvent,
+            meta_event_da_pagina: r.metaEventDaPagina,
             ...paraPayload("meta", r.escolha),
           };
         }),
@@ -225,6 +233,41 @@ export function RegrasDeConversaoMeta({
                       )}
                     </p>
                   )}
+
+                  <div className="mt-2 flex flex-col gap-2">
+                    <Label htmlFor={`evento-meta-pagina-${e.id}`}>
+                      {t("Para quem veio pela página do anúncio")}
+                    </Label>
+                    <select
+                      id={`evento-meta-pagina-${e.id}`}
+                      className="rounded-md border bg-background p-2 text-sm"
+                      value={r.metaEventDaPagina ?? ""}
+                      onChange={(ev) =>
+                        mudar(e.id, {
+                          metaEventDaPagina: ehEventoDaPagina(ev.target.value)
+                            ? ev.target.value
+                            : null,
+                        })
+                      }
+                    >
+                      <option value="">{t("O mesmo evento")}</option>
+                      {EVENTOS_DA_PAGINA.map((ev) => (
+                        <option key={ev.valor} value={ev.valor}>
+                          {ev.valor}
+                        </option>
+                      ))}
+                    </select>
+                    {r.metaEventDaPagina !== null && (
+                      <p
+                        data-testid={`aviso-evento-pagina-${e.id}`}
+                        className="text-xs text-amber-700 dark:text-amber-300"
+                      >
+                        {t(
+                          "Em etapas mais adiante do funil, este evento acontece menos vezes e mais longe do clique no anúncio, e a campanha aprende mais devagar. Quem veio pelo clique-para-WhatsApp continua recebendo o evento escolhido acima.",
+                        )}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -273,6 +316,28 @@ export function RegrasDeConversaoMeta({
                   {t("ou configure a conexão direta da Meta no formulário acima.")}
                 </p>
               )}
+
+              {/*
+                #5190: o evento da página é uma segunda escolha, e o aviso de
+                "sem saída" dela faz a MESMA pergunta (`eventoDaEtapaTemSaida`).
+                `Lead` não está na lista do canal; sem conexão direta, quem o
+                escolhe só descobriria no Histórico, dias depois. O texto é
+                próprio porque o conserto é outro: aqui não há "escolha um
+                destes", há voltar ao mesmo evento ou ligar a conexão direta.
+              */}
+              {r.enabled &&
+                r.metaEventDaPagina !== null &&
+                !eventoDaEtapaTemSaida(r.metaEventDaPagina, conexaoDireta) && (
+                  <p
+                    role="alert"
+                    data-testid={`aviso-evento-pagina-fora-do-canal-${e.id}`}
+                    className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+                  >
+                    {t(
+                      "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. Volte esta escolha para “O mesmo evento” ou configure a conexão direta da Meta no formulário acima.",
+                    )}
+                  </p>
+                )}
             </li>
           );
         })}

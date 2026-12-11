@@ -63,6 +63,7 @@ import {
   montarUserDataDaMeta,
   normalizarEscolhidos,
 } from "@/lib/conversoes/identificadores-do-envio";
+import { ehEventoDaPagina } from "@/lib/conversoes/regras-meta";
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
@@ -300,6 +301,14 @@ async function enviar(
   // venda registrada em sistema, casada pelo `fbc`/`fbp` e/ou pelo telefone em
   // hash.
   const comClique = conversao.cliqueDeOrigem.trim() !== "";
+  // Trava de defesa (#5190): eventos exclusivos da página (`Lead`) nunca saem
+  // para quem veio pelo clique-para-WhatsApp (`business_messaging`).
+  if (comClique && ehEventoDaPagina(nomeNoFio)) {
+    return {
+      tipo: "permanente",
+      detalhe: `O evento "${nomeNoFio}" só vale para quem veio pela página do anúncio; no clique-para-WhatsApp, escolha um evento da lista principal.`,
+    };
+  }
   // ─── A RÉGUA DA IDENTIDADE MUDOU (issue #3149) ────────────────────────────
   //
   // Até aqui valia o que o cabeçalho deste arquivo ainda registrava: no ramo SEM

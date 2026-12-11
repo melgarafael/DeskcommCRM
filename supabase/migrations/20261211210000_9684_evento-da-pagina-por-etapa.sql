@@ -1,0 +1,58 @@
+-- manifest: evento da etapa da Meta para quem veio pela página do anúncio (`meta_ads_conversion_rules.meta_event_da_pagina`, CHECK próprio aceitando `null` ou `Lead`, mantendo `meta_event` intocado, e atualização de `fn_marcar_configuracao_regra_meta` para renovar `configured_at` na troca do campo novo, #5190).
+--
+-- ─── O que muda ──────────────────────────────────────────────────────────────
+-- Cada regra de etapa da Meta (`meta_ads_conversion_rules`) ganha a coluna
+-- opcional `meta_event_da_pagina`, sem default. Quando preenchida (hoje só
+-- `'Lead'`), define o evento enviado à Meta para quem veio pela página do
+-- anúncio (`system_generated`), mantendo `meta_event` para quem veio pelo
+-- clique-para-WhatsApp (`business_messaging`).
+--
+-- ─── Por que um CHECK separado de `meta_event` ───────────────────────────────
+-- `meta_ads_conversion_rules_evento_conhecido` (de `meta_event`) fica intocado:
+-- acrescentar `'Lead'` lá permitiria gravar uma regra que mandaria `'Lead'` para
+-- quem veio pelo clique-para-WhatsApp. Com o CHECK separado na coluna nova, o
+-- próprio banco garante que CTWA nunca recebe `'Lead'`.
+--
+-- ─── Por que um único bloco `do $...$` ───────────────────────────────────────
+-- O `update.sh` do kit self-host aplica o baseline sem `ON_ERROR_STOP`. Um
+-- `drop constraint` seguido de `add constraint` soltos poderia deixar a tabela
+-- sem a guarda em caso de falha intermediária. Num único bloco `do`, ou tudo
+-- aplica ou nada muda.
+
+do $eventoPagina9684$ begin
+  alter table public.meta_ads_conversion_rules
+    add column if not exists meta_event_da_pagina text;
+
+  update public.meta_ads_conversion_rules
+     set meta_event_da_pagina = null
+   where meta_event_da_pagina is not null
+     and meta_event_da_pagina not in ('Lead');
+
+  alter table public.meta_ads_conversion_rules
+    drop constraint if exists meta_ads_conversion_rules_evento_da_pagina_conhecido;
+  alter table public.meta_ads_conversion_rules
+    add constraint meta_ads_conversion_rules_evento_da_pagina_conhecido
+    check (meta_event_da_pagina is null or meta_event_da_pagina in ('Lead'));
+
+  comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
+    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. CHECK próprio separado de meta_event para garantir no banco que clique-para-WhatsApp nunca receba Lead.';
+end $eventoPagina9684$;
+
+create or replace function public.fn_marcar_configuracao_regra_meta()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.configured_at := coalesce(new.configured_at, now());
+  elsif new.stage_id is distinct from old.stage_id
+     or new.meta_event is distinct from old.meta_event
+     or new.meta_event_da_pagina is distinct from old.meta_event_da_pagina
+     or (new.enabled and not old.enabled) then
+    new.configured_at := now();
+  else
+    new.configured_at := old.configured_at;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.fn_marcar_configuracao_regra_meta() from public, anon, authenticated;
+grant execute on function public.fn_marcar_configuracao_regra_meta() to service_role;

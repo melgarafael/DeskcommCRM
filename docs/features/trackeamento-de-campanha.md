@@ -98,6 +98,7 @@ Quando o anúncio da Meta leva à página, a URL chega com o `fbclid`. Ele é o 
 - **Contato estampado antes da #5190** tem só o `fbclid` no metadado; na hora do envio o `fbc` é montado com `origem_capturada_em`. Um `fbclid` antigo com exatamente 200 caracteres pode ter sido cortado e fica sem `fbc`: segue só com o telefone.
 - **Origem deduzida pelo horário não ganha `fbc` nem `fbp`.** O clique ali pode ser de outra pessoa, e identidade não se manda por palpite.
 - O envio continua `system_generated` (decisão da #2317, em `lib/plataformas-de-anuncio/meta/conversions.ts`). O script lê apenas `_fbc` e `_fbp` válidos de `document.cookie` na hora de montar destinos da Meta e links rastreáveis (nunca no Google); não grava cookies nem dispara evento de Pixel.
+- **Evento da etapa para quem veio pela página (#5190):** nas regras por etapa da Meta (**Configurações → Conversões**), cada etapa ligada oferece a escolha opcional **Para quem veio pela página do anúncio** (`meta_event_da_pagina`, migration 9684), que começa aceitando `Lead` e vem vazia por padrão (**O mesmo evento**). Com `Lead` selecionado, contatos vindos da página enviam `event_name = "Lead"` mantendo `action_source = "system_generated"` (requer conexão direta da Meta; sem ela vira pendência `evento_fora_do_canal`), enquanto contatos do clique-para-WhatsApp continuam recebendo o evento principal em `business_messaging` e nunca `Lead`. O nome efetivo enviado fica salvo no retrato (`ad_conversion_dispatches.meta_event_name`) para reprocessamento.
 
 ## IP e navegador do clique da Meta
 

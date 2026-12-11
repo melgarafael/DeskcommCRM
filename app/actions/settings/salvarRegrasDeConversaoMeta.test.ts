@@ -151,3 +151,80 @@ describe("identificadores da conversão da Meta na gravação da regra", () => {
     );
   });
 });
+
+describe("evento da página na gravação da regra da Meta (#5190, P8)", () => {
+  it("grava meta_event_da_pagina='Lead' e registra o campo na auditoria", async () => {
+    const resultado = await salvarRegrasDeConversaoMeta([
+      { ...regra, meta_event_da_pagina: "Lead" },
+    ]);
+    expect(resultado).toEqual({ ok: true });
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      [expect.objectContaining({ stage_id: stage, meta_event_da_pagina: "Lead" })],
+      { onConflict: "organization_id,stage_id" },
+    );
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "meta_ads_conversion_rules.updated",
+        metadata: expect.objectContaining({
+          meta_event_da_pagina: { [stage]: "Lead" },
+        }),
+      }),
+    );
+  });
+
+  it("campo ausente preserva o valor gravado; null limpa explicitamente", async () => {
+    existentes = [
+      {
+        stage_id: stage,
+        event_name: `MetaEtapa:${stage}`,
+        meta_event_da_pagina: "Lead",
+        identificadores: ["ph", "em"],
+      },
+      {
+        stage_id: outra,
+        event_name: `MetaEtapa:${outra}`,
+        meta_event_da_pagina: "Lead",
+        identificadores: ["ph"],
+      },
+    ];
+
+    const resultado = await salvarRegrasDeConversaoMeta([
+      // Ausente em `stage` → preserva "Lead".
+      regra,
+      // `null` explícito em `outra` → limpa para null.
+      { ...regra, stage_id: outra, meta_event_da_pagina: null },
+    ]);
+
+    expect(resultado).toEqual({ ok: true });
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({ stage_id: stage, meta_event_da_pagina: "Lead" }),
+        expect.objectContaining({ stage_id: outra, meta_event_da_pagina: null }),
+      ],
+      { onConflict: "organization_id,stage_id" },
+    );
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          meta_event_da_pagina: { [stage]: "Lead", [outra]: null },
+        }),
+      }),
+    );
+  });
+
+  it.each(["Purchase", "LeadSubmitted", "Comprou", ""])(
+    "recusa meta_event_da_pagina=%s com validation_failed antes de qualquer escrita",
+    async (invalido) => {
+      const resultado = await salvarRegrasDeConversaoMeta([
+        {
+          ...regra,
+          meta_event_da_pagina: invalido as unknown as "Lead",
+        },
+      ]);
+      expect(resultado).toMatchObject({ ok: false, error: "validation_failed" });
+      expect(mocks.admin).not.toHaveBeenCalled();
+      expect(mocks.upsert).not.toHaveBeenCalled();
+      expect(mocks.audit).not.toHaveBeenCalled();
+    },
+  );
+});

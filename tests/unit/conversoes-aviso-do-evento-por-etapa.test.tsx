@@ -30,8 +30,8 @@
  *
  * Roda com: pnpm test:unit tests/unit/conversoes-aviso-do-evento-por-etapa.test.tsx
  */
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
@@ -39,8 +39,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), message: vi.fn() }),
 }));
+const mockSalvar = vi.hoisted(() => vi.fn());
 vi.mock("@/app/actions/settings/salvarRegrasDeConversaoMeta", () => ({
-  salvarRegrasDeConversaoMeta: vi.fn(),
+  salvarRegrasDeConversaoMeta: mockSalvar,
 }));
 
 import { RegrasDeConversaoMeta } from "@/app/app/settings/conversoes/_regrasMeta";
@@ -51,6 +52,7 @@ import {
   eventoDaEtapaTemSaida,
   rotuloDoEventoDaMeta,
   type EventoDaMeta,
+  type EventoDaPagina,
   type RegraDeConversaoMeta,
 } from "@/lib/conversoes/regras-meta";
 import { regraDeConversaoMeta } from "@/tests/helpers/regra-de-conversao";
@@ -72,15 +74,26 @@ const FORA_DO_CANAL = "OrderCreated" as EventoDaMeta;
 const NO_CANAL: EventoDaMeta = "InitiateCheckout";
 
 const ID_DO_AVISO = `aviso-evento-fora-do-canal-${ETAPA.id}`;
+/** O aviso de "sem saída" do evento da PÁGINA (#5190): caixa e texto próprios. */
+const ID_DO_AVISO_DA_PAGINA = `aviso-evento-pagina-fora-do-canal-${ETAPA.id}`;
 
-const regra = (metaEvent: EventoDaMeta, enabled = true): RegraDeConversaoMeta =>
-  regraDeConversaoMeta({ id: "r1", stageId: ETAPA.id, metaEvent, enabled });
+const regra = (
+  metaEvent: EventoDaMeta,
+  enabled = true,
+  metaEventDaPagina: EventoDaPagina | null = null,
+): RegraDeConversaoMeta =>
+  regraDeConversaoMeta({ id: "r1", stageId: ETAPA.id, metaEvent, enabled, metaEventDaPagina });
 
-function abrir(metaEvent: EventoDaMeta, conexaoDireta: boolean, enabled = true) {
+function abrir(
+  metaEvent: EventoDaMeta,
+  conexaoDireta: boolean,
+  enabled = true,
+  metaEventDaPagina: EventoDaPagina | null = null,
+) {
   return render(
     <RegrasDeConversaoMeta
       etapas={[ETAPA]}
-      regras={[regra(metaEvent, enabled)]}
+      regras={[regra(metaEvent, enabled, metaEventDaPagina)]}
       idioma="pt-BR"
       conexaoDireta={conexaoDireta}
     />,
@@ -88,6 +101,7 @@ function abrir(metaEvent: EventoDaMeta, conexaoDireta: boolean, enabled = true) 
 }
 
 const aviso = () => screen.queryByTestId(ID_DO_AVISO);
+const avisoDaPagina = () => screen.queryByTestId(ID_DO_AVISO_DA_PAGINA);
 
 describe("Lead qualificado e Viu o conteúdo saem pelo canal (27/10/2026)", () => {
   it.each(["QualifiedLead", "ViewContent"] as const)(
@@ -155,5 +169,128 @@ describe("a decisão é a mesma lista que o envio usa", () => {
   it("o nome que o canal não conhece não tem saída sem conexão direta, e tem com ela", () => {
     expect(eventoDaEtapaTemSaida(FORA_DO_CANAL, false)).toBe(false);
     expect(eventoDaEtapaTemSaida(FORA_DO_CANAL, true)).toBe(true);
+    expect(eventoDaEtapaTemSaida("Lead", false)).toBe(false);
+    expect(eventoDaEtapaTemSaida("Lead", true)).toBe(true);
+  });
+});
+
+describe("segunda escolha para quem veio pela página do anúncio (#5190, P9)", () => {
+  afterEach(cleanup);
+  beforeEach(() => {
+    mockSalvar.mockReset();
+    mockSalvar.mockResolvedValue({ ok: true });
+  });
+
+  it("mostra a escolha com 'O mesmo evento' e 'Lead', o aviso de volume/prazo e envia meta_event_da_pagina ao salvar", async () => {
+    abrir("QualifiedLead", true);
+
+    const selectPagina = screen.getByLabelText("Para quem veio pela página do anúncio");
+    expect(selectPagina).toHaveValue("");
+    const opcoes = [...selectPagina.querySelectorAll("option")].map((o) => ({
+      value: o.getAttribute("value"),
+      texto: o.textContent,
+    }));
+    expect(opcoes).toEqual([
+      { value: "", texto: "O mesmo evento" },
+      { value: "Lead", texto: "Lead" },
+    ]);
+    expect(screen.queryByTestId(`aviso-evento-pagina-${ETAPA.id}`)).toBeNull();
+
+    fireEvent.change(selectPagina, { target: { value: "Lead" } });
+    expect(selectPagina).toHaveValue("Lead");
+
+    const avisoPagina = screen.getByTestId(`aviso-evento-pagina-${ETAPA.id}`);
+    expect(avisoPagina.textContent ?? "").toMatch(/etapas mais adiante/i);
+    expect(avisoPagina.textContent ?? "").toMatch(/aprende mais devagar/i);
+    expect(avisoPagina.textContent ?? "").toMatch(/clique-para-WhatsApp/i);
+    // Com conexão direta, Lead tem saída: nenhum aviso de "sem saída" aparece —
+    // nem o do evento principal, nem o da página (que é o que `Lead` poderia acender).
+    expect(aviso()).toBeNull();
+    expect(avisoDaPagina()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar regras" }));
+    await waitFor(() => expect(mockSalvar).toHaveBeenCalledTimes(1));
+    expect(mockSalvar.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({
+        stage_id: ETAPA.id,
+        meta_event: "QualifiedLead",
+        meta_event_da_pagina: "Lead",
+      }),
+    ]);
+
+    // Voltar para "O mesmo evento" limpa o aviso e manda null.
+    fireEvent.change(selectPagina, { target: { value: "" } });
+    expect(screen.queryByTestId(`aviso-evento-pagina-${ETAPA.id}`)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar regras" }));
+    await waitFor(() => expect(mockSalvar).toHaveBeenCalledTimes(2));
+    expect(mockSalvar.mock.calls[1]?.[0]).toEqual([
+      expect.objectContaining({
+        stage_id: ETAPA.id,
+        meta_event_da_pagina: null,
+      }),
+    ]);
+  });
+
+  it("sem conexão direta e com Lead escolhido, avisa NO ATO que a página não tem saída — pela mesma eventoDaEtapaTemSaida", () => {
+    abrir("QualifiedLead", false);
+    expect(aviso()).toBeNull();
+    expect(avisoDaPagina()).toBeNull();
+
+    const selectPagina = screen.getByLabelText("Para quem veio pela página do anúncio");
+    fireEvent.change(selectPagina, { target: { value: "Lead" } });
+
+    // O evento principal sai pelo canal: o aviso DELE não aparece. O da página sim,
+    // com o próprio texto e o conserto certo (voltar ao mesmo evento ou ligar a conexão).
+    expect(aviso()).toBeNull();
+    const caixa = avisoDaPagina();
+    expect(caixa, "o aviso de sem saída do evento da página não foi desenhado").not.toBeNull();
+    expect(caixa).toHaveAttribute("role", "alert");
+    const texto = caixa?.textContent ?? "";
+    expect(texto).toContain("não sai pelo canal da conversa");
+    expect(texto).toContain("O mesmo evento");
+    expect(texto).toContain("conexão direta da Meta");
+
+    // Voltar para "O mesmo evento" tira o aviso.
+    fireEvent.change(selectPagina, { target: { value: "" } });
+    expect(avisoDaPagina()).toBeNull();
+  });
+
+  it("com a conexão direta configurada, Lead tem saída e o aviso de sem saída não aparece", () => {
+    abrir("QualifiedLead", true);
+    fireEvent.change(screen.getByLabelText("Para quem veio pela página do anúncio"), {
+      target: { value: "Lead" },
+    });
+    // Não vacuidade: o aviso de volume e prazo, que Lead sempre acende, está na tela.
+    expect(screen.getByTestId(`aviso-evento-pagina-${ETAPA.id}`)).toBeInTheDocument();
+    expect(avisoDaPagina()).toBeNull();
+    expect(aviso()).toBeNull();
+  });
+
+  it("os dois avisos são independentes: principal fora do canal e Lead na página aparecem juntos", () => {
+    abrir(FORA_DO_CANAL, false);
+    expect(aviso()).not.toBeNull();
+    expect(avisoDaPagina()).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Para quem veio pela página do anúncio"), {
+      target: { value: "Lead" },
+    });
+    expect(aviso()).not.toBeNull();
+    expect(avisoDaPagina()).not.toBeNull();
+  });
+
+  it("a regra que chega gravada com Lead volta com a escolha e os avisos (recarregar não perde)", () => {
+    abrir("QualifiedLead", false, true, "Lead");
+
+    expect(screen.getByLabelText("Para quem veio pela página do anúncio")).toHaveValue("Lead");
+    expect(screen.getByTestId(`aviso-evento-pagina-${ETAPA.id}`)).toBeInTheDocument();
+    expect(avisoDaPagina()).not.toBeNull();
+  });
+
+  it("regra desligada não avisa: a etapa não envia nada e a escolha da página nem aparece", () => {
+    abrir("QualifiedLead", false, false, "Lead");
+
+    expect(screen.queryByLabelText("Para quem veio pela página do anúncio")).toBeNull();
+    expect(screen.queryByTestId(`aviso-evento-pagina-${ETAPA.id}`)).toBeNull();
+    expect(avisoDaPagina()).toBeNull();
   });
 });
