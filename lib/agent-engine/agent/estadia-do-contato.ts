@@ -4,7 +4,7 @@
  * Quem escreve para um hotel durante a estadia pergunta "a que horas é o
  * check-out?", "dá para trocar de quarto?" — e o agente, sem saber que a pessoa
  * está hospedada, responde como a um interessado qualquer. Uma frase basta:
- * "Hóspede do Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado)." O detalhe
+ * "Estadia em Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado)." O detalhe
  * (valor em aberto, outras reservas) fica na ferramenta
  * `crm_hotelaria_reservas_do_hospede`, que o agente chama quando precisa.
  *
@@ -48,6 +48,38 @@ const COMO_ESTA: Partial<Record<StatusCanonico, string>> = {
   pendente: "reserva pendente de confirmação",
 };
 
+/**
+ * As duas consultas do bloco, exportadas para o invariante
+ * `tests/invariants/hotelaria-estadia-no-turno.test.ts` rodá-las contra o
+ * Postgres com o baseline (um erro de SQL aqui não quebra o turno: vira '' e
+ * um aviso no log — só o invariante enxerga).
+ *
+ * `$1` = organização. Uma linha: `instalada` e `ativa`.
+ */
+export const SQL_DA_PORTA_DA_ESTADIA = `select to_regclass('public.hotelaria_reservas') is not null
+          and exists (select 1 from modulos_instalados where modulo = 'hotelaria' and estado = 'ativo')
+            as instalada,
+          coalesce(settings->'hotelaria'->'ativa' = 'true'::jsonb, false) as ativa
+     from organizations
+    where id = $1`;
+
+/** `$1` = organização, `$2` = contato. */
+export const SQL_DAS_RESERVAS_DO_CONTATO = `select r.id, r.propriedade_id, r.contact_id, r.status,
+          to_char(r.chegada, 'YYYY-MM-DD') as chegada,
+          to_char(r.saida, 'YYYY-MM-DD') as saida,
+          r.quarto,
+          to_char(r.checkout_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as checkout_em,
+          p.nome as hotel, p.fuso
+     from hotelaria_reservas r
+     join hotelaria_propriedades p
+       on p.organization_id = r.organization_id
+      and p.id = r.propriedade_id
+    where r.organization_id = $1
+      and r.contact_id = $2
+      and r.status in ('hospedada', 'finalizada', 'confirmada', 'pendente')
+    order by r.chegada desc
+    limit ${TETO_DE_RESERVAS_DO_CONTATO}`;
+
 type LinhaDaEstadia = {
   id: string;
   propriedade_id: string;
@@ -81,7 +113,7 @@ export function fraseDaEstadia(reserva: LinhaDaEstadia | null): string {
   const hotel = aparar(reserva.hotel, TETO_DO_NOME) || "hotel";
   const quarto = aparar(reserva.quarto, TETO_DO_QUARTO);
   return [
-    `Hóspede do ${hotel}`,
+    `Estadia em ${hotel}`,
     ...(quarto ? [`, quarto ${quarto}`] : []),
     `, de ${diaMes(reserva.chegada)} a ${diaMes(reserva.saida)} (${situacao}).`,
   ].join("");
@@ -99,32 +131,13 @@ export async function buildEstadiaBlock(
 ): Promise<string> {
   try {
     const { rows: gate } = await db.query<{ instalada: boolean; ativa: boolean }>(
-      `select to_regclass('public.hotelaria_reservas') is not null
-              and exists (select 1 from modulos_instalados where modulo = 'hotelaria' and estado = 'ativo')
-                as instalada,
-              coalesce(settings->'hotelaria'->'ativa' = 'true'::jsonb, false) as ativa
-         from organizations
-        where id = $1`,
+      SQL_DA_PORTA_DA_ESTADIA,
       [orgId],
     );
     if (gate[0]?.instalada !== true || gate[0]?.ativa !== true) return "";
 
     const { rows } = await db.query<LinhaDaEstadia>(
-      `select r.id, r.propriedade_id, r.contact_id, r.status,
-              to_char(r.chegada, 'YYYY-MM-DD') as chegada,
-              to_char(r.saida, 'YYYY-MM-DD') as saida,
-              r.quarto,
-              to_char(r.checkout_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as checkout_em,
-              p.nome as hotel, p.fuso
-         from hotelaria_reservas r
-         join hotelaria_propriedades p
-           on p.organization_id = r.organization_id
-          and p.id = r.propriedade_id
-        where r.organization_id = $1
-          and r.contact_id = $2
-          and r.status in ('hospedada', 'finalizada', 'confirmada', 'pendente')
-        order by r.chegada desc
-        limit ${TETO_DE_RESERVAS_DO_CONTATO}`,
+      SQL_DAS_RESERVAS_DO_CONTATO,
       [orgId, contactId],
     );
     const fusos = new Map(rows.map((r) => [r.propriedade_id, r.fuso]));

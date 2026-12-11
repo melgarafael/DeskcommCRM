@@ -64,7 +64,7 @@ describe("HospedagemDoContato", () => {
     montar();
 
     expect(
-      await screen.findByText("Hospedado no Hotel Mar · quarto 214 · 20/12 a 23/12"),
+      await screen.findByText("Hospedado em Hotel Mar · quarto 214 · 20/12 a 23/12"),
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: "Ver no painel" });
     expect(link.getAttribute("href")).toBe("/app/hotelaria");
@@ -94,8 +94,8 @@ describe("HospedagemDoContato", () => {
     });
     montar();
 
-    expect(await screen.findByText("Reserva confirmada no Hotel Mar · 05/01 a 07/01")).toBeTruthy();
-    expect(screen.getByText("Reserva cancelada no Hotel Mar · 01/11 a 03/11")).toBeTruthy();
+    expect(await screen.findByText("Reserva confirmada em Hotel Mar · 05/01 a 07/01")).toBeTruthy();
+    expect(screen.getByText("Reserva cancelada em Hotel Mar · 01/11 a 03/11")).toBeTruthy();
   });
 
   it("sem reservas: diz que não há reserva", async () => {

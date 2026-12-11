@@ -40,12 +40,12 @@ type ReservaDoContato = {
 };
 
 const FRASE_DO_STATUS: Record<StatusCanonico, string> = {
-  pendente: "Reserva pendente no {hotel}",
-  confirmada: "Reserva confirmada no {hotel}",
-  hospedada: "Hospedado no {hotel}",
-  finalizada: "Esteve no {hotel}",
-  cancelada: "Reserva cancelada no {hotel}",
-  nao_compareceu: "Não compareceu ao {hotel}",
+  pendente: "Reserva pendente em {hotel}",
+  confirmada: "Reserva confirmada em {hotel}",
+  hospedada: "Hospedado em {hotel}",
+  finalizada: "Esteve em {hotel}",
+  cancelada: "Reserva cancelada em {hotel}",
+  nao_compareceu: "Não compareceu à reserva em {hotel}",
 };
 
 export function HospedagemDoContato({

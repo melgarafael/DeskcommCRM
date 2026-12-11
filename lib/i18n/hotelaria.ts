@@ -227,10 +227,17 @@ export const TEXTOS_HOTELARIA = {
   "Não consegui ler as reservas.": { es: "No pude leer las reservas." },
   "Ver no painel": { es: "Ver en el panel" },
   hotel: { es: "hotel" },
-  "Reserva pendente no {hotel}": { es: "Reserva pendiente en {hotel}" },
-  "Reserva confirmada no {hotel}": { es: "Reserva confirmada en {hotel}" },
-  "Hospedado no {hotel}": { es: "Hospedado en {hotel}" },
-  "Esteve no {hotel}": { es: "Estuvo en {hotel}" },
-  "Reserva cancelada no {hotel}": { es: "Reserva cancelada en {hotel}" },
-  "Não compareceu ao {hotel}": { es: "No se presentó en {hotel}" },
+  "Reserva pendente em {hotel}": { es: "Reserva pendiente en {hotel}" },
+  "Reserva confirmada em {hotel}": { es: "Reserva confirmada en {hotel}" },
+  "Hospedado em {hotel}": { es: "Hospedado en {hotel}" },
+  "Esteve em {hotel}": { es: "Estuvo en {hotel}" },
+  "Reserva cancelada em {hotel}": { es: "Reserva cancelada en {hotel}" },
+  "Não compareceu à reserva em {hotel}": { es: "No se presentó a la reserva en {hotel}" },
+  // Mesa "Módulos desta empresa" (app/app/settings/modulos): a hotelaria liga na tela dela.
+  "Ligada nesta empresa.": { es: "Activada en esta empresa." },
+  "Desligada nesta empresa.": { es: "Desactivada en esta empresa." },
+  "Liga e desliga na tela da hotelaria, onde também se cadastra o hotel.": {
+    es: "Se activa y desactiva en la pantalla de hotelería, donde también se registra el hotel.",
+  },
+  "Abrir a configuração da hotelaria": { es: "Abrir la configuración de hotelería" },
 } as const;

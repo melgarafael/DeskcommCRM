@@ -88,7 +88,7 @@ describe("buildEstadiaBlock", () => {
   it("hospedada → a frase exata", async () => {
     const b = bancoFalso({ instalada: true, ativa: true }, [reserva()]);
     expect(await buildEstadiaBlock(b.db, ORG, CONTATO, AGORA)).toBe(
-      "Hóspede do Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado).",
+      "Estadia em Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado).",
     );
     // A segunda consulta é da organização E do contato.
     expect(b.consultas[1]?.valores).toEqual([ORG, CONTATO]);
@@ -102,7 +102,7 @@ describe("buildEstadiaBlock", () => {
       reserva(),
     ]);
     expect(await buildEstadiaBlock(b.db, ORG, CONTATO, AGORA)).toBe(
-      "Hóspede do Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado).",
+      "Estadia em Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado).",
     );
   });
 
@@ -111,7 +111,7 @@ describe("buildEstadiaBlock", () => {
       reserva({ status: "confirmada", chegada: "2027-01-10", saida: "2027-01-12", quarto: null }),
     ]);
     expect(await buildEstadiaBlock(b.db, ORG, CONTATO, AGORA)).toBe(
-      "Hóspede do Hotel Mar, de 10/01 a 12/01 (reserva confirmada).",
+      "Estadia em Hotel Mar, de 10/01 a 12/01 (reserva confirmada).",
     );
   });
 
@@ -120,8 +120,15 @@ describe("buildEstadiaBlock", () => {
       reserva({ status: "finalizada", chegada: "2026-12-15", saida: "2026-12-18" }),
     ]);
     expect(await buildEstadiaBlock(b.db, ORG, CONTATO, AGORA)).toBe(
-      "Hóspede do Hotel Mar, quarto 214, de 15/12 a 18/12 (estadia encerrada).",
+      "Estadia em Hotel Mar, quarto 214, de 15/12 a 18/12 (estadia encerrada).",
     );
+  });
+
+  it("nome feminino do hotel não ganha artigo errado (\"do Pousada\")", async () => {
+    const b = bancoFalso({ instalada: true, ativa: true }, [reserva({ hotel: "Pousada Serra" })]);
+    const frase = await buildEstadiaBlock(b.db, ORG, CONTATO, AGORA);
+    expect(frase).toBe("Estadia em Pousada Serra, quarto 214, de 20/12 a 23/12 (hospedado).");
+    expect(frase).not.toMatch(/\bdo Pousada\b/);
   });
 
   it("nenhuma reserva de referência → ''", async () => {
@@ -168,7 +175,7 @@ describe("ritual com a estadia", () => {
   });
 
   it("com estadia, a seção entra depois da origem e antes do contexto do lead", () => {
-    const frase = "Hóspede do Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado).";
+    const frase = "Estadia em Hotel Mar, quarto 214, de 20/12 a 23/12 (hospedado).";
     const texto = buildOpeningMessage(
       null, null, contexto, "sem notas", false, [], "", undefined, undefined, "anúncio X", "json", "", [], frase,
     );
