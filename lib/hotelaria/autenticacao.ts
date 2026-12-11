@@ -16,10 +16,11 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import { HEADER_SEGREDO_DA_HOTELARIA } from "@/lib/hotelaria/cabecalho";
 import { HEADER_ASSINATURA_DE_ENTRADA } from "@/lib/webhooks/assinatura";
 import { verifyInboundSignature } from "@/lib/webhooks/inbound";
 
-export const HEADER_SEGREDO_DA_HOTELARIA = "x-deskcomm-segredo";
+export { HEADER_SEGREDO_DA_HOTELARIA };
 
 function resumo(texto: string): Buffer {
   return createHash("sha256").update(texto, "utf8").digest();

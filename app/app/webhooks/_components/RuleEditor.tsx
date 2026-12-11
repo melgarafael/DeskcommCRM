@@ -92,6 +92,7 @@ import {
 import { useCapacidadesLigadas, useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { ActionConfigForm, defaultActionConfig, type ActionItem } from "./ActionConfigForm";
 import { EtapaDeQualquerFunil } from "./EtapaDeQualquerFunil";
+import { FunilDaCondicao, HotelDaCondicao } from "./ValoresDeCondicao";
 import { ValorDaCondicaoDoContato } from "./CondicaoDoContato";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -123,11 +124,12 @@ export interface CuratedField {
   label: string;
   op: Op;
   /**
-   * Como o campo pede o valor: `stage` desenha o seletor de etapas; `sim_nao`
+   * Como o campo pede o valor: `stage` desenha o seletor de etapas; `pipeline`
+   * o de funis e `hotel` o de hotéis (`ValoresDeCondicao`); `sim_nao`
    * é a condição do contato (#3814) — sim/não, com prazo e tipo na de agenda
    * (`ValorDaCondicaoDoContato`). Ausente = texto livre.
    */
-  kind?: "stage" | "sim_nao";
+  kind?: "stage" | "sim_nao" | "pipeline" | "hotel";
   /**
    * O campo guarda uma LISTA (tags). Em lista, `contains` é pertinência — a tag
    * inteira, sem diferenciar caixa (decisão do dono, #956) —, e chamar isso de
@@ -139,6 +141,9 @@ export interface CuratedField {
 
 const LEAD_FIELDS: CuratedField[] = [
   { value: "lead.title", label: "Nome do lead", op: "eq" },
+  // Hotelaria T6 (decisão 5): a regra de ganho/perda que não deve rodar para as
+  // reservas filtra pelo funil. Serve a qualquer regra de negócio.
+  { value: "lead.pipeline_id", label: "Funil do negócio", op: "eq", kind: "pipeline" },
   { value: "lead.tags", label: "Tags do lead", op: "contains", lista: true },
   // utm_* entram pelo webhook em source_metadata (decisão da rota inbound),
   // não em custom_fields — o path aqui tem que apontar pra onde o dado mora.
@@ -172,12 +177,12 @@ const CONTACT_FIELDS: CuratedField[] = [
 /**
  * Hotelaria (T5): quem monta a regra da estadia filtra por QUEM é o hóspede
  * (os campos do contato) e por QUAL hotel da rede — `event.propriedade_id`, que
- * viaja no payload de todo evento `hotelaria.*`. Hoje o valor é o id do hotel;
- * o seletor com o nome vem com a tela de hotéis (T6).
+ * viaja no payload de todo evento `hotelaria.*`. O valor é o id do hotel,
+ * escolhido pelo nome (`HotelDaCondicao`, T6).
  */
 const HOSPEDAGEM_FIELDS: CuratedField[] = [
   ...CONTACT_FIELDS,
-  { value: "event.propriedade_id", label: "Hotel", op: "eq" },
+  { value: "event.propriedade_id", label: "Hotel", op: "eq", kind: "hotel" },
 ];
 const TAG_ADDED_FIELD: CuratedField = {
   value: "event.added_tags",
@@ -1375,6 +1380,16 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     </Select>
                     {OPS_SEM_VALOR.has(cond.op) ? null : curated?.kind === "stage" ? (
                       <EtapaDeQualquerFunil
+                        value={cond.value}
+                        onChange={(v) => updateCondition(idx, { value: v })}
+                      />
+                    ) : curated?.kind === "pipeline" ? (
+                      <FunilDaCondicao
+                        value={cond.value}
+                        onChange={(v) => updateCondition(idx, { value: v })}
+                      />
+                    ) : curated?.kind === "hotel" ? (
+                      <HotelDaCondicao
                         value={cond.value}
                         onChange={(v) => updateCondition(idx, { value: v })}
                       />

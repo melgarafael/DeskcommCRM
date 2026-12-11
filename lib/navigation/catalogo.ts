@@ -948,6 +948,32 @@ export const NAV_CATALOG = [
     modulo: "cadencias",
   },
   {
+    // Módulo opcional de TABELA (ADR-0002) + chave da empresa: a porta só existe
+    // com `hotelaria` instalado E ligado nesta empresa (capacidade `hotelaria`).
+    // O painel do dia (`/app/hotelaria`) entra na T7, junto da tela dele.
+    href: "/app/hotelaria/hoteis",
+    label: "Hotéis",
+    description: "Os hotéis da rede, a conexão com o sistema de cada um e o tradutor de reservas.",
+    icon: "Buildings",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "manager",
+    modulo: "hotelaria",
+    capacidade: "hotelaria",
+  },
+  {
+    // SEM `capacidade`: é por aqui que a empresa liga a hotelaria (molde das
+    // duas entradas de cadências).
+    href: "/app/settings/hotelaria",
+    label: "Configurar hotelaria",
+    description: "Ativar a hotelaria nesta empresa.",
+    icon: "Buildings",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "hotelaria",
+  },
+  {
     href: "/app/honorarios",
     label: "Honorários",
     description: "O modelo de cobrança de cada caso e o calendário de parcelas.",

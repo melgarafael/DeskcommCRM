@@ -163,7 +163,7 @@ export function paraATela<T extends Record<string, unknown>>(linha: T): Omit<T, 
 export type EstadoDaConexao = "recebendo" | "falhando" | "nunca_recebeu";
 
 /** O que a lista mostra: "Recebendo", "Com falha há N tentativas" ou "Nunca recebeu". */
-export function estadoDaConexao(linha: { ultimo_recebimento_em?: unknown; falhas_seguidas?: unknown }): EstadoDaConexao {
+export function estadoDaConexao(linha: Record<string, unknown>): EstadoDaConexao {
   if (Number(linha.falhas_seguidas ?? 0) > 0) return "falhando";
   return linha.ultimo_recebimento_em ? "recebendo" : "nunca_recebeu";
 }

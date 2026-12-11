@@ -48,6 +48,7 @@ import {
   valorDaCondicaoNaTela,
 } from "@/app/app/webhooks/_components/CondicaoDoContato";
 import { CURATED_FIELDS, OP_LABELS, type CuratedField, type Op } from "@/app/app/webhooks/_components/RuleEditor";
+import { FunilDaCondicao, HotelDaCondicao } from "@/app/app/webhooks/_components/ValoresDeCondicao";
 import {
   ACTION_LABELS,
   TRIGGER_LABELS,
@@ -482,6 +483,10 @@ export function PainelDasCondicoes({
                     ))}
                   </SelectContent>
                 </Select>
+              ) : curado?.kind === "pipeline" && !avancado ? (
+                <FunilDaCondicao value={linha.value} onChange={(v) => mudar(i, { value: v })} />
+              ) : curado?.kind === "hotel" && !avancado ? (
+                <HotelDaCondicao value={linha.value} onChange={(v) => mudar(i, { value: v })} />
               ) : curado?.kind === "sim_nao" && !avancado ? (
                 <ValorDaCondicaoDoContato
                   campo={linha.field}
