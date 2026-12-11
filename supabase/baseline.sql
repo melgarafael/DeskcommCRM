@@ -91178,6 +91178,37 @@ revoke execute on function public.fn_conversation_release_if_unanswered(uuid, uu
 grant execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
   to service_role;
 
+-- ---- a suspensão da régua da cobrança respeita o prazo do dono (migration 9686) ----
+-- `aplicarRegua` decide sobre uma leitura e chama esta função depois; o "Dar prazo"
+-- gravado no meio era ignorado e a empresa ficava suspensa com prazo no futuro.
+-- A função passa a reconferir `prazo_extra_ate` sob o mesmo `for update`.
+-- Recria função: entra ANTES da VARREDURA anon (0116).
+create or replace function public.fn_cobranca_suspender_se_devendo(p_org uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_prazo timestamptz;
+begin
+  select a.prazo_extra_ate into v_prazo
+    from public.cobranca_assinaturas a
+   where a.organization_id = p_org and a.estado in ('em_atraso', 'cancelada')
+   for update;
+  if not found then
+    return jsonb_build_object('changed', false, 'motivo', 'nao_deve');
+  end if;
+  if v_prazo is not null and v_prazo > now() then
+    return jsonb_build_object('changed', false, 'motivo', 'prazo_extra');
+  end if;
+  return public.fn_suspender_organizacao(p_org, 'cobranca', p_motivo, null);
+end;
+$$;
+
+revoke execute on function public.fn_cobranca_suspender_se_devendo(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_cobranca_suspender_se_devendo(uuid, text) to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
