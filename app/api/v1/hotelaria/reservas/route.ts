@@ -12,7 +12,8 @@
  *   mutação.
  *
  * GET: lista as reservas da organização, com filtros e cursor opaco
- *   (`chegada`, `id`) — `limit` até 100.
+ *   (`chegada`, `id`) — `limit` até 100; `ordem=-chegada` inverte (T7). Cada
+ *   linha traz `propriedade_nome`, o nome do hotel.
  *
  * Hotelaria desligada na instalação ou na empresa: 404 nos dois.
  */
@@ -214,12 +215,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (f.cursor && !cursor) return fail("invalid_cursor", t("Cursor inválido."), 400, { requestId });
 
   // Service role: a organização é a PRIMEIRA cláusula, sempre.
+  const crescente = f.ordem === "chegada";
   let consulta = admin
     .from("hotelaria_reservas")
     .select(COLUNAS_DA_RESERVA)
     .eq("organization_id", organizationId)
-    .order("chegada", { ascending: true })
-    .order("id", { ascending: true })
+    .order("chegada", { ascending: crescente })
+    .order("id", { ascending: crescente })
     .limit(f.limit + 1);
   if (f.propriedade_id) consulta = consulta.eq("propriedade_id", f.propriedade_id);
   if (f.status) consulta = consulta.eq("status", f.status);
@@ -228,18 +230,44 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (f.chegada_ate) consulta = consulta.lte("chegada", f.chegada_ate);
   // Os dois valores do cursor já passaram por regex de data e por uuid: nada
   // de texto livre chega ao filtro do PostgREST.
-  if (cursor) consulta = consulta.or(`chegada.gt.${cursor.c},and(chegada.eq.${cursor.c},id.gt.${cursor.i})`);
+  const depois = crescente ? "gt" : "lt";
+  if (cursor) {
+    consulta = consulta.or(`chegada.${depois}.${cursor.c},and(chegada.eq.${cursor.c},id.${depois}.${cursor.i})`);
+  }
 
   const { data, error } = await consulta;
   if (error) {
     logger.error("[hotelaria.reservas] listagem falhou", { requestId, organization_id: organizationId, erro: error.message });
     return fail("internal_error", t("Falha ao listar as reservas."), 500, { requestId });
   }
-  const linhas = (data ?? []) as unknown as Array<{ id: string; chegada: string }>;
+  const linhas = (data ?? []) as unknown as Array<{ id: string; chegada: string; propriedade_id: string }>;
   const temMais = linhas.length > f.limit;
   const pagina = temMais ? linhas.slice(0, f.limit) : linhas;
   const ultima = pagina[pagina.length - 1];
-  return ok(pagina, {
+
+  // O nome do hotel de cada reserva (T7: o bloco "Hospedagem" da conversa é lido
+  // por quem atende, que não tem acesso à lista de hotéis). Só id e nome, e só
+  // da própria organização: nada de segredo ou credencial passa por aqui.
+  const nomes = new Map<string, string>();
+  const propriedades = [...new Set(pagina.map((r) => r.propriedade_id))];
+  if (propriedades.length > 0) {
+    const { data: dadosDasPropriedades, error: erroDasPropriedades } = await admin
+      .from("hotelaria_propriedades")
+      .select("id, nome")
+      .eq("organization_id", organizationId)
+      .in("id", propriedades);
+    if (erroDasPropriedades) {
+      logger.error("[hotelaria.reservas] leitura dos nomes dos hotéis falhou", {
+        requestId,
+        organization_id: organizationId,
+        erro: erroDasPropriedades.message,
+      });
+      return fail("internal_error", t("Falha ao listar as reservas."), 500, { requestId });
+    }
+    for (const p of (dadosDasPropriedades ?? []) as Array<{ id: string; nome: string }>) nomes.set(p.id, p.nome);
+  }
+  const comNome = pagina.map((r) => ({ ...r, propriedade_nome: nomes.get(r.propriedade_id) ?? null }));
+  return ok(comNome, {
     requestId,
     meta: { cursor: temMais && ultima ? codificarCursor({ c: ultima.chegada, i: ultima.id }) : null, has_more: temMais },
   });

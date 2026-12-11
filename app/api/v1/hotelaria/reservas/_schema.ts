@@ -17,6 +17,8 @@ export const consultaDeReservasSchema = z.object({
   chegada_de: z.string().regex(DATA).optional(),
   chegada_ate: z.string().regex(DATA).optional(),
   contato_id: z.uuid().optional(),
+  /** `chegada` (padrão, da mais antiga) ou `-chegada` (da mais recente: o bloco da conversa, T7). */
+  ordem: z.enum(["chegada", "-chegada"]).default("chegada"),
   cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

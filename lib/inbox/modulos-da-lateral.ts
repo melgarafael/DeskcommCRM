@@ -51,6 +51,8 @@
 
 import { z } from "zod";
 
+import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
+
 /**
  * O catálogo, NA ORDEM EM QUE A LATERAL DESENHA HOJE — de cima para baixo.
  *
@@ -77,6 +79,10 @@ export const MODULOS_DA_LATERAL = [
   "roteiros",
   "leads",
   "compras",
+  // A estadia do contato (módulo opcional Hotelaria, T7). O bloco só desenha
+  // com a capacidade `hotelaria` ligada, e o diálogo só o oferece nesse caso
+  // (`CAPACIDADE_DO_MODULO`): para quem não é hotel, a lateral é a de sempre.
+  "hospedagem",
   "pedidos",
   "atividade",
   "acervo",
@@ -107,10 +113,37 @@ export const ROTULO_DO_MODULO: Record<IdModuloDaLateral, string> = {
   roteiros: "Respostas dos roteiros de atendimento",
   leads: "Negócios recentes",
   compras: "Últimas compras",
+  hospedagem: "Hospedagem",
   pedidos: "Pedidos recentes",
   atividade: "Atividade",
   acervo: "Acervo",
 };
+
+/**
+ * Os blocos que só existem com uma CAPACIDADE da organização ligada (o mesmo
+ * `capacidades_ligadas` que esconde o menu). Sem ela, o bloco não desenha nada
+ * e o diálogo "Personalizar lateral" não o oferece — ninguém escolhe a posição
+ * de um bloco que não vê.
+ */
+export const CAPACIDADE_DO_MODULO: Partial<Record<IdModuloDaLateral, CapacidadeDaOrganizacao>> = {
+  hospedagem: "hotelaria",
+};
+
+/**
+ * Os módulos que esta organização pode ver, na ordem recebida — o que o
+ * diálogo DESENHA. O rascunho continua com a lista inteira: o bloco sem
+ * capacidade não aparece, mas mantém a posição e a escolha da pessoa para o dia
+ * em que a empresa ligar o módulo (ver `moverModuloOferecido`).
+ */
+export function modulosDisponiveis(
+  modulos: readonly ModuloDaLateral[],
+  capacidades: readonly string[],
+): ModuloDaLateral[] {
+  return modulos.filter((m) => {
+    const exige = CAPACIDADE_DO_MODULO[m.id];
+    return exige === undefined || (capacidades as readonly string[]).includes(exige);
+  });
+}
 
 export interface ModuloDaLateral {
   id: IdModuloDaLateral;
@@ -262,4 +295,24 @@ export function moverModulo(
   const [movido] = copia.splice(de, 1) as [ModuloDaLateral];
   copia.splice(para, 0, movido);
   return copia;
+}
+
+/**
+ * Move entre os módulos OFERECIDOS (`de`/`para` são índices da lista que o
+ * diálogo desenha) sem tirar do lugar os que não são oferecidos. Traduz os dois
+ * índices para a lista inteira e usa o mesmo `moverModulo`: quem é solto
+ * depois de um vizinho fica depois dele, e o bloco escondido entre os dois não
+ * se mexe na ordem relativa aos outros.
+ */
+export function moverModuloOferecido(
+  modulos: readonly ModuloDaLateral[],
+  capacidades: readonly string[],
+  de: number,
+  para: number,
+): ModuloDaLateral[] {
+  const oferecidos = modulosDisponiveis(modulos, capacidades);
+  const origem = oferecidos[de];
+  const destino = oferecidos[para];
+  if (!origem || !destino) return modulos as ModuloDaLateral[];
+  return moverModulo(modulos, modulos.indexOf(origem), modulos.indexOf(destino));
 }

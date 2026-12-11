@@ -260,6 +260,32 @@ describe("GET /api/v1/hotelaria/reservas", () => {
     expect(deB.data.map((x: { organization_id: string }) => x.organization_id)).toEqual([ORG_B]);
   });
 
+  it("ordem=-chegada devolve da mais recente para a mais antiga, e o cursor continua na mesma direção (T7)", async () => {
+    const p1 = await get(`contato_id=${CONTATO}&ordem=-chegada&limit=2`);
+    expect(p1.status).toBe(200);
+    const j1 = await p1.json();
+    expect(j1.data.map((r: { id: string }) => r.id)).toEqual([
+      "a1000000-0000-4000-8000-000000000003",
+      "a1000000-0000-4000-8000-000000000002",
+    ]);
+    const p2 = await get(`contato_id=${CONTATO}&ordem=-chegada&limit=2&cursor=${encodeURIComponent(j1.meta.cursor)}`);
+    const j2 = await p2.json();
+    expect(j2.data.map((r: { id: string }) => r.id)).toEqual(["a1000000-0000-4000-8000-000000000001"]);
+    expect(j2.meta.has_more).toBe(false);
+
+    expect((await get("ordem=qualquer")).status).toBe(422);
+  });
+
+  it("cada reserva traz o nome do hotel (`propriedade_nome`), lido só da própria organização (T7)", async () => {
+    const j = await (await get(`contato_id=${CONTATO}&limit=1`)).json();
+    expect(j.data[0].propriedade_nome).toBe(`Hotel ${PROP_A.slice(0, 2)}`);
+    const leituras = estado.banco.chamadas.filter(
+      (c) => c.tabela === "hotelaria_propriedades" && c.operacao === "select",
+    );
+    expect(leituras.length).toBeGreaterThan(0);
+    for (const l of leituras) expect(l.filtros).toContainEqual(["organization_id", ORG_A]);
+  });
+
   it("limit acima de 100 é 422", async () => {
     const r = await get("limit=101");
     expect(r.status).toBe(422);
