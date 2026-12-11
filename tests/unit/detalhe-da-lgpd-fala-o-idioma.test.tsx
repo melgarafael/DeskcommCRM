@@ -59,6 +59,18 @@ describe("detalhe da requisição LGPD", () => {
     expect(screen.queryByText("External customer ID")).toBeNull();
   });
 
+  it("exibe os IDs completos sem truncamento", () => {
+    renderDetail("pt-BR");
+
+    const requestId = screen.getByText("11111111-1111-4111-8111-111111111111");
+    const contactId = screen.getByText("33333333-3333-4333-8333-333333333333");
+
+    expect(requestId).toHaveClass("min-w-0", "break-all");
+    expect(requestId).not.toHaveClass("truncate");
+    expect(contactId).toHaveClass("min-w-0", "break-all");
+    expect(contactId).not.toHaveClass("truncate");
+  });
+
   it("em espanhol, os IDs do contato e do cliente externo aparecem traduzidos", () => {
     renderDetail("es");
     expect(screen.getByText("ID del contacto")).toBeInTheDocument();
