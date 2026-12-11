@@ -337,10 +337,10 @@ export function LgpdRequestAdminDetail({ id }: Props) {
               </>
             )}
             {request.contact_id && (
-              <Row label="Contact ID" value={request.contact_id} mono />
+              <Row label={t("ID do contato")} value={request.contact_id} mono />
             )}
             {request.external_customer_id && (
-              <Row label="External customer ID" value={request.external_customer_id} />
+              <Row label={t("ID do cliente externo")} value={request.external_customer_id} />
             )}
             {request.completed_at && (
               <Row

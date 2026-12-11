@@ -5403,6 +5403,8 @@
   "Linha do tempo SLA": "SLA timeline",
   "SLA não definido.": "SLA not set.",
   "ID completo": "Full ID",
+  "ID do contato": "Contact ID",
+  "ID do cliente externo": "External customer ID",
   "Concluído em": "Completed on",
   "Aprovar export": "Approve export",
   "Aprovar exportação de dados": "Approve data export",
