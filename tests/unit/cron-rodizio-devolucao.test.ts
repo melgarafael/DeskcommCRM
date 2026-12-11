@@ -300,7 +300,7 @@ beforeEach(() => {
   rpcs = [];
   erroDeUpdate = {};
   respostas = {
-    fn_conversation_assign: () => ({ data: [{ id: CONVERSA, assigned_to_user_id: null }], error: null }),
+    fn_conversation_release_if_unanswered: () => ({ data: true, error: null }),
     fn_request_channel_routing: () => ({ data: null, error: null }),
     fn_channel_routing_claim: () => ({ data: "assigned", error: null }),
   };
@@ -335,7 +335,7 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
 
     expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
       "update:conversations",
-      "rpc:fn_conversation_assign",
+      "rpc:fn_conversation_release_if_unanswered",
       "rpc:fn_request_channel_routing",
     ]);
 
@@ -345,16 +345,14 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     const exclusoes = (marca?.[CHAVE_DA_DEVOLUCAO_AO_RODIZIO] as { exclusoes: unknown[] }).exclusoes;
     expect(exclusoes).toEqual([{ user_id: PESSOA_A, ate: expect.any(String) }]);
 
-    // O release é a régua de sempre: a mesma função do botão "Liberar", com o
-    // dono LIDO como esperado (a corrida fica do lado de quem assumiu).
-    const release = rpcs.find((r) => r.fn === "fn_conversation_assign");
-    expect(release?.args).toMatchObject({
+    // O release reconfere sob o lock o que a varredura leu (migration 9683): o
+    // dono LIDO e o instante da ENTREGA, que é o corte da resposta humana.
+    const release = rpcs.find((r) => r.fn === "fn_conversation_release_if_unanswered");
+    expect(release?.args).toEqual({
       p_organization_id: ORG,
       p_conversation_id: CONVERSA,
-      p_to_user_id: null,
-      p_reason: "release",
       p_expected_assignee: PESSOA_A,
-      p_enforce_expected: true,
+      p_entregue_em: banco.conversation_assignment_events?.[0]?.created_at,
     });
 
     // Uma linha por conversa, com o que aconteceu e com quem.
@@ -396,7 +394,7 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     expect(await corpoDe(await chamar())).toMatchObject({ devolvidas: 1, falhas: 0 });
     expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
       "update:conversations",
-      "rpc:fn_conversation_assign",
+      "rpc:fn_conversation_release_if_unanswered",
       "rpc:fn_request_channel_routing",
     ]);
   });
@@ -407,14 +405,14 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
    * exclusão para uma devolução que não aconteceu, nada de pedido de rodízio.
    */
   it("release em corrida (0 linhas) não deixa marca nem pede rodízio", async () => {
-    respostas.fn_conversation_assign = () => ({ data: [], error: null });
+    respostas.fn_conversation_release_if_unanswered = () => ({ data: false, error: null });
     const res = await chamar();
     expect(await corpoDe(res)).toEqual({ organizacoes: 1, examinadas: 1, devolvidas: 0, falhas: 0 });
 
     // Marca, release que perde, marca desfeita: a trilha diz o que a rota faz.
     expect(trilha.map((e) => `${e.tipo}:${e.nome}`)).toEqual([
       "update:conversations",
-      "rpc:fn_conversation_assign",
+      "rpc:fn_conversation_release_if_unanswered",
       "update:conversations",
     ]);
     expect(trilha[0]?.valores?.metadata).toMatchObject({
@@ -429,7 +427,7 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
   });
 
   it("release com erro de banco conta falha, audita a rodada e desfaz a marca", async () => {
-    respostas.fn_conversation_assign = () => ({ data: null, error: { message: "deadlock detected" } });
+    respostas.fn_conversation_release_if_unanswered = () => ({ data: null, error: { message: "deadlock detected" } });
     const res = await chamar();
     expect(await corpoDe(res)).toMatchObject({ devolvidas: 0, falhas: 1 });
     expect(banco.conversations?.[0]?.metadata).toEqual({});
@@ -478,7 +476,7 @@ describe("GET /api/v1/cron/rodizio-devolucao", () => {
     erroDeUpdate.conversations = "permission denied for table conversations";
     const res = await chamar();
     expect(await corpoDe(res)).toMatchObject({ devolvidas: 0, falhas: 1 });
-    expect(rpcs.some((r) => r.fn === "fn_conversation_assign")).toBe(false);
+    expect(rpcs.some((r) => r.fn === "fn_conversation_release_if_unanswered")).toBe(false);
     expect(erroDeLog.mock.calls[0]?.[1]).toMatchObject({ erro: "marca_nao_gravada" });
   });
 });
