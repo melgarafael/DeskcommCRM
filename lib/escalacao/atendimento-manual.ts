@@ -289,7 +289,21 @@ type EscritaDaPausa =
   | { estado: "ok"; linhas: number }
   | { estado: "erro"; detalhe: string };
 
-/** UMA escrita da pausa. `linhas` é o que torna a pausa observável. */
+/**
+ * UMA escrita da pausa. `linhas` é o que torna a pausa observável.
+ *
+ * #5925 — a escrita é CONDICIONAL ao estado lido: só grava se o silêncio ATUAL
+ * ainda for nulo ou menor que o que estamos propondo. Sem o filtro, uma pausa
+ * sem prazo (`'infinity'`, de uma integração por token ou de um "Assumir")
+ * gravada entre a leitura e esta escrita era encurtada para o prazo da empresa —
+ * exatamente o que a guarda de `instanteDoSilencio` acima promete nunca fazer.
+ *
+ * `'infinity'` do nosso lado não leva filtro de propósito: nada é maior que ele,
+ * então a escrita durável nunca encurta silêncio nenhum. E `last_handoff_at` /
+ * `last_handoff_reason` andam JUNTO com o silêncio: quando outro caminho é o dono
+ * da pausa em vigor, o motivo dela também não é nosso (`lib/ai/handoff` lê esse
+ * campo para decidir o que o cliente ouve).
+ */
 async function escreverPausa(
   admin: SupabaseClient,
   input: PausaPorAtendimentoManualInput,
@@ -298,7 +312,7 @@ async function escreverPausa(
   agora: Date,
 ): Promise<EscritaDaPausa> {
   try {
-    const { data, error } = await admin
+    let escrita = admin
       .from("conversations")
       .update({
         bot_silenced_until: gravado,
@@ -306,8 +320,13 @@ async function escreverPausa(
         last_handoff_reason: motivo,
       })
       .eq("organization_id", input.organizationId)
-      .eq("id", input.conversationId)
-      .select("id");
+      .eq("id", input.conversationId);
+    if (gravado !== "infinity") {
+      // `'infinity'` nunca é menor que um instante finito, então a comparação
+      // sozinha já o exclui — não é preciso nomeá-lo no filtro.
+      escrita = escrita.or(`bot_silenced_until.is.null,bot_silenced_until.lt."${gravado}"`);
+    }
+    const { data, error } = await escrita.select("id");
     if (error) return { estado: "erro", detalhe: error.message.slice(0, 160) };
     return { estado: "ok", linhas: data?.length ?? 0 };
   } catch (err) {
@@ -381,6 +400,13 @@ export async function pausarIaPorAtendimentoManualDetalhado(
     // NUNCA encurta um silêncio maior já em vigor. `Infinity` (handoff formal)
     // vence qualquer prazo finito; uma janela mais longa que a nossa também.
     if (instanteDoSilencio(leitura.botSilencedUntil) >= propostoMs) {
+      logger.info("[atendimento-manual] pausa não gravada — silêncio maior já em vigor", {
+        organization_id: input.organizationId,
+        conversation_id: input.conversationId,
+        silenciada_ate: leitura.botSilencedUntil,
+        proposta: gravado,
+        motivo: "silencio_maior_em_vigor",
+      });
       return { pausada: true, gravada: false };
     }
 
@@ -437,6 +463,26 @@ export async function pausarIaPorAtendimentoManualDetalhado(
     }
 
     // Corrida confirmada: a linha ESTÁ lá. UMA repetição — nunca um laço.
+    //
+    // #5925 — antes de repetir, a releitura passa pela MESMA guarda da primeira
+    // ida. Zero linhas pode significar que alguém gravou um silêncio MAIOR no
+    // meio (o `'infinity'` de uma pausa por token, de um "Assumir" ou de uma
+    // passagem formal): repetir às cegas encurtava esse silêncio para o prazo da
+    // empresa. Quando é isso, o desfecho diz que não gravamos e por quê.
+    if (instanteDoSilencio(relida.botSilencedUntil) >= propostoMs) {
+      logger.info(
+        "[atendimento-manual] pausa não repetida — o silêncio da conversa mudou entre a leitura e a escrita",
+        {
+          organization_id: input.organizationId,
+          conversation_id: input.conversationId,
+          silenciada_ate: relida.botSilencedUntil,
+          proposta: gravado,
+          motivo: "silencio_mudou_no_meio",
+        },
+      );
+      return { pausada: true, gravada: false };
+    }
+
     const segunda = await escreverPausa(admin, input, gravado, motivo, agora);
     if (segunda.estado === "erro") {
       logger.error("[atendimento-manual] repetição da pausa falhou — IA não pausada", {

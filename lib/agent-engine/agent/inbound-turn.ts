@@ -1019,6 +1019,54 @@ export async function loadInboundForJob(
 }
 
 /**
+ * #5876 — as mensagens do cliente que ESTE turno viu depois da do job.
+ *
+ * O turno da 1ª mensagem pode já ver a 2ª: a anotação `ultima_inbound_vista_em`
+ * (feita antes de ler a conversa, e refeita depois da espera da mídia) cobre as
+ * duas, e a guarda `ultimaInboundJaRespondida` cala o job da 2ª quando este
+ * turno envia. Se a abertura mandar responder só à mensagem do job, a 2ª fica
+ * sem resposta: medido em 08/12, "Bom dia" respondido e "Teria esses horários
+ * ainda??" calada.
+ *
+ * O recorte é o MESMO da guarda: depois da mensagem do job e até a anotação
+ * lida do banco agora. Assim, no momento em que a abertura é montada, o que ela
+ * manda responder e o que a guarda considera respondido coincidem. (Uma releitura
+ * no meio do turno, com mídia que terminou de derivar, ainda pode avançar a
+ * anotação: aí a mensagem nova chega ao modelo pela própria releitura.) A mensagem do job continua presa ao id (ler
+ * "a última inbound" abriria de novo a corrida descrita em `loadInboundBodyForJob`).
+ *
+ * Reação (👍) fica fora: não tem turno próprio no drain nem pede resposta.
+ * Sem anotação (follow-up) a comparação dá `null` e a lista vem vazia.
+ */
+export async function loadInboundsVistasDepoisDoJob(
+  db: Queryable,
+  input: { tenantId: string; conversationId: string; inboundMessageId: string; jobId: string },
+  verImagens = true,
+): Promise<{ body: string; sender: RemetenteDeGrupo | null }[]> {
+  const result = await db.query<CorpoDaMensagemRow & { metadata: unknown }>(
+    `select m.type, m.body, m.media_url, m.media_storage_path, m.media_derived_text, m.metadata
+       from messages m
+       join messages g
+         on g.organization_id = $1 and g.conversation_id = $2 and g.id = $3
+       join job_queue j
+         on j.organization_id = $1 and j.id = $4
+      where m.organization_id = $1
+        and m.conversation_id = $2
+        and m.direction = 'inbound'
+        and m.type <> 'reaction'
+        and m.id <> g.id
+        and m.created_at >= g.created_at
+        and m.created_at <= (j.payload->>'ultima_inbound_vista_em')::timestamptz
+      order by m.created_at, m.id`,
+    [input.tenantId, input.conversationId, input.inboundMessageId, input.jobId],
+  );
+  return result.rows.map((row) => ({
+    body: corpoDaMensagem(row, verImagens),
+    sender: lerRemetenteDeGrupo(row.metadata),
+  }));
+}
+
+/**
  * O `type` (não o corpo) da mesma mensagem que `loadInboundBodyForJob` lê —
  * função IRMÃ, não extensão daquela: mudar o retorno de uma função já usada
  * em produção (`string | null`) para acrescentar um campo arriscaria todo
@@ -2330,6 +2378,12 @@ export interface AgentTurnInput {
      * à mão (testes) não precisa dele, e a produção sempre o passa.
      */
     currentInboundSender?: RemetenteDeGrupo;
+    /**
+     * #5876 — as mensagens do cliente que o turno viu DEPOIS da do job, pelo
+     * recorte da guarda (`loadInboundsVistasDepoisDoJob`). Opcional pela razão
+     * de `projeta`; ausente ou vazia, a abertura é a de sempre.
+     */
+    inboundsVistasDepois?: { body: string; sender: RemetenteDeGrupo | null }[];
     /**
      * Projetar o contexto (spec 16 §4)? Decidido pelo turno, ver `turnoProjeta`.
      *
@@ -7890,6 +7944,25 @@ async function executarTurnoDoAgente(
             clienteAvisadoDaTroca,
             passagemSilenciosaDaTroca,
           );
+    // #5876 — o que este turno viu depois da mensagem do job, pelo mesmo
+    // recorte da guarda, lido AGORA, com a abertura já para ser montada: a
+    // espera da mídia que roda dentro de `lerContextoDaConversa` pode reanotar
+    // `ultima_inbound_vista_em`, e uma lista lida antes dela deixaria de fora
+    // uma mensagem que a guarda daria como respondida. Prévia não tem job nem
+    // anotação: lista vazia.
+    const inboundsVistasDepois =
+      input.inboundMessageId === undefined || preview || job === null
+        ? []
+        : await loadInboundsVistasDepoisDoJob(
+            pool,
+            {
+              tenantId,
+              conversationId: input.conversationId,
+              inboundMessageId: input.inboundMessageId,
+              jobId: job.id,
+            },
+            agentConfig?.imageVisionEnabled ?? true,
+          );
     const openingBase = input.buildOpening({
       previous: effectivePrevious,
       leadState,
@@ -7905,6 +7978,8 @@ async function executarTurnoDoAgente(
       // #2729 — o autor da mensagem canônica, quando ela é de grupo. Vai junto
       // do texto: sem ele o modelo ouve a voz e não sabe de quem é.
       ...(currentInboundSender !== null ? { currentInboundSender } : {}),
+      // #5876 — o que o turno viu depois da mensagem do job (vazio = abertura de sempre).
+      ...(inboundsVistasDepois.length > 0 ? { inboundsVistasDepois } : {}),
     });
     // Sufixos por-lead (situacionais, voláteis — depois do prefixo cacheável F2-17): corpos de
     // skill casadas (F3-09) + hint do classificador (F3-11) + instrução de split (F4-xx, quando
@@ -9413,6 +9488,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         currentInboundSender,
         formatoDoHistorico,
         passagemBlock,
+        inboundsVistasDepois,
       }) =>
         buildOpeningMessage(
           previous,
@@ -9427,6 +9503,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
           origemBlock,
           formatoDoHistorico,
           passagemBlock,
+          inboundsVistasDepois,
         ),
     });
   };
