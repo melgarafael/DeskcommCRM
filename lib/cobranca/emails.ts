@@ -108,9 +108,15 @@ export async function enviarAvisoAosAdmins(
       corpo: texto.corpo,
       marca,
       idioma: org.idioma,
-      botao: linkDePagamento
-        ? { rotulo: t("Pagar agora"), href: linkDePagamento }
-        : { rotulo: t("Abrir plano e cobrança"), href: `${base()}/app/settings/billing` },
+      // O aviso com botão próprio (#5800: "Entrar no CRM") vence os dois de
+      // cobrança: quem acabou de pagar a entrada quer começar a usar, não rever
+      // a fatura. Os demais avisos seguem com o link de pagamento ou a tela de
+      // cobrança, como antes.
+      botao: texto.caminhoDoBotao
+        ? { rotulo: texto.caminhoDoBotao.rotulo, href: `${base()}${texto.caminhoDoBotao.caminho}` }
+        : linkDePagamento
+          ? { rotulo: t("Pagar agora"), href: linkDePagamento }
+          : { rotulo: t("Abrir plano e cobrança"), href: `${base()}/app/settings/billing` },
       rodape: t("Você recebe este aviso porque administra esta empresa."),
     });
     await enviarParaCada(para, email, marca.nome, { organization_id: org.id });
