@@ -303,10 +303,15 @@ async function enviar(
   const comClique = conversao.cliqueDeOrigem.trim() !== "";
   // Trava de defesa (#5190): eventos exclusivos da página (`Lead`) nunca saem
   // para quem veio pelo clique-para-WhatsApp (`business_messaging`).
+  //
+  // O detalhe NÃO manda "escolher outro evento" como se isso destravasse o
+  // registro: ele guarda o evento com que nasceu (o retrato) e o reprocessamento
+  // o respeita, então este registro não sai; trocar a escolha da etapa só vale
+  // para os PRÓXIMOS movimentos. O texto diz as duas coisas.
   if (comClique && ehEventoDaPagina(nomeNoFio)) {
     return {
       tipo: "permanente",
-      detalhe: `O evento "${nomeNoFio}" só vale para quem veio pela página do anúncio; no clique-para-WhatsApp, escolha um evento da lista principal.`,
+      detalhe: `O evento "${nomeNoFio}" só vale para quem veio pela página do anúncio, e este contato veio pelo clique-para-WhatsApp. Este registro não será enviado. A escolha de evento da etapa vale para os próximos movimentos.`,
     };
   }
   // ─── A RÉGUA DA IDENTIDADE MUDOU (issue #3149) ────────────────────────────

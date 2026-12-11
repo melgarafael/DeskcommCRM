@@ -568,7 +568,7 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
   //
   // Dois tipos de prova, e os dois são necessários:
   //   1. `campo nulo` ≡ `campo ausente` (a linha como era ANTES da migration
-  //      9684, sem a chave) — um campo vazio não pode ser um terceiro estado;
+  //      9686, sem a chave) — um campo vazio não pode ser um terceiro estado;
   //   2. esse envio é o CONGELADO abaixo — igualdade entre dois caminhos que
   //      mudaram juntos não prova nada. Os congelados foram conferidos contra a
   //      `main` anterior à feature (A/B), e é isso que os ancora ao "de antes".
@@ -900,6 +900,12 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
     if (r.tipo === "permanente") {
       expect(r.detalhe).toContain("Lead");
       expect(r.detalhe).toMatch(/página/i);
+      // Ajuste 2 da auditoria: o detalhe diz que ESTE registro não sai e que a
+      // escolha da etapa vale para os próximos movimentos — não promete que trocar
+      // a escolha o destrava (o registro guarda o evento com que nasceu).
+      expect(r.detalhe).toContain("Este registro não será enviado");
+      expect(r.detalhe).toContain("vale para os próximos movimentos");
+      expect(r.detalhe).not.toContain("escolha um evento da lista principal");
     }
     expect(spy).not.toHaveBeenCalled();
   });
@@ -1031,6 +1037,14 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
         meta_event_name: "Lead",
         detail: expect.stringContaining('O evento "Lead" só vale para quem veio pela página'),
       });
+      // O texto que a pessoa lê no Histórico não promete que trocar a escolha da
+      // etapa destrava este registro (ajuste 2 da auditoria).
+      const detalheNoHistorico = String(
+        (tabelas.ad_conversion_dispatches as Record<string, unknown>).detail,
+      );
+      expect(detalheNoHistorico).toContain("Este registro não será enviado");
+      expect(detalheNoHistorico).toContain("vale para os próximos movimentos");
+      expect(detalheNoHistorico).not.toContain("lista principal");
       // Nenhuma gravação carrega outro nome de evento.
       expect(upserts.length).toBeGreaterThan(0);
       for (const gravacao of upserts)

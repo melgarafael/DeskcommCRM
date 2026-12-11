@@ -641,7 +641,7 @@ describe("o evento de ETAPA da Meta também sai pelo canal", () => {
   });
 
   // P5, pelo canal: sem conexão direta, o campo da página vazio (`null`) e a linha
-  // de antes da migration 9684 (sem a chave) produzem o MESMO envio — a chamada
+  // de antes da migration 9686 (sem a chave) produzem o MESMO envio — a chamada
   // inteira ao provedor e TODAS as gravações do livro-razão —, e esse envio é o
   // congelado abaixo (conferido contra a `main` anterior à feature, A/B).
   it("campo da página vazio ou ausente: o envio pelo canal e o livro-razão são idênticos e são o congelado (P5)", async () => {

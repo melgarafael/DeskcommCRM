@@ -91178,15 +91178,15 @@ revoke execute on function public.fn_conversation_release_if_unanswered(uuid, uu
 grant execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
   to service_role;
 
--- ---- evento da etapa da Meta para quem veio pela página (migration 9684, #5190) ----
--- Espelho de supabase/migrations/20261211210000_9684_evento-da-pagina-por-etapa.sql.
+-- ---- evento da etapa da Meta para quem veio pela página (migration 9686, #5190) ----
+-- Espelho de supabase/migrations/20261211210000_9686_evento-da-pagina-por-etapa.sql.
 -- Coluna opcional `meta_event_da_pagina` com CHECK próprio separado de `meta_event`
 -- (o banco recusa `Lead` no evento principal; que o clique-para-WhatsApp não receba
 -- `Lead` depende também da seleção pela origem e da trava do transporte), num único
 -- bloco `do $...$` para o `update.sh` sem `ON_ERROR_STOP` nunca deixar a tabela sem
 -- a guarda, e atualização do gatilho `fn_marcar_configuracao_regra_meta` para
 -- renovar `configured_at` na troca.
-do $eventoPagina9684$ begin
+do $eventoPagina9686$ begin
   alter table public.meta_ads_conversion_rules
     add column if not exists meta_event_da_pagina text;
 
@@ -91203,7 +91203,7 @@ do $eventoPagina9684$ begin
 
   comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
     'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK próprio, separado de meta_event, só garante que Lead nunca seja gravado no evento principal; que o clique-para-WhatsApp não receba Lead depende também da seleção pela origem do contato e da trava do transporte.';
-end $eventoPagina9684$;
+end $eventoPagina9686$;
 
 create or replace function public.fn_marcar_configuracao_regra_meta()
 returns trigger language plpgsql set search_path = public as $$

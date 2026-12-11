@@ -7,7 +7,7 @@ const migration = readFileSync(
   "utf8",
 );
 const migrationEventoDaPagina = readFileSync(
-  "supabase/migrations/20261211210000_9684_evento-da-pagina-por-etapa.sql",
+  "supabase/migrations/20261211210000_9686_evento-da-pagina-por-etapa.sql",
   "utf8",
 );
 describe("regras da Meta por etapa (0524)", () => {
@@ -60,7 +60,7 @@ describe("regras da Meta por etapa (0524)", () => {
   });
 });
 
-describe("evento da etapa para quem veio pela página (9684, #5190)", () => {
+describe("evento da etapa para quem veio pela página (9686, #5190)", () => {
   it("aceita Lead e null em meta_event_da_pagina e recusa qualquer outro valor", () => {
     const output = sql(`begin;
   delete from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
