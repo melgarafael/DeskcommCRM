@@ -36,9 +36,11 @@
  * caminho curto é provado por teste).
  */
 import { classificarMidiaComLegenda } from "./midia-com-legenda";
+import { assertUrlDeMidiaSegura, ehUrlAssinadaDoProprioStorage } from "./url-de-midia-externa";
 import { MAX_VOICE_BYTES } from "./voice-constants";
 import { precisaTranscodificar, transcodificarNotaDeVoz } from "./voice-transcode";
 import type { NotaDeVoz } from "@/lib/channels/types";
+import { fetchDeSiteComDnsFixado } from "@/lib/prospecting/site-fetch";
 
 /** Prazo do download: URL pendurada não pode prender o envio. */
 export const PRAZO_DO_DOWNLOAD_MS = 15_000;
@@ -115,45 +117,106 @@ export function mimeDeAudioDaUrl(url: string, mime: string): string {
   return base || "application/octet-stream";
 }
 
+/** Quantos desvios (3xx) ainda são "o mesmo link" (http→https, CDN). */
+const MAXIMO_DE_SALTOS = 3;
+
+function indisponivel(detalhe: string): FalhaAoPrepararAudioPorUrl {
+  return new FalhaAoPrepararAudioPorUrl("audio_url_indisponivel", detalhe);
+}
+
+function grandeDemais(bytes: number): FalhaAoPrepararAudioPorUrl {
+  return new FalhaAoPrepararAudioPorUrl(
+    "audio_url_grande",
+    `o áudio da URL passa do teto de nota de voz (${bytes} bytes)`,
+  );
+}
+
 /**
- * Baixa a mídia externa com prazo e teto. Recusa ANTES de materializar bytes
- * acima do teto quando o `Content-Length` já denuncia — e de novo depois, porque
- * nem toda resposta o manda.
+ * Um salto, sem seguir desvio. A URL assinada do próprio Storage é a exceção
+ * da guarda e pode morar em rede local: fetch comum. Qualquer outra conecta nos
+ * endereços que a guarda acabou de validar, sem segunda resolução de DNS.
+ */
+function buscarUmSalto(alvo: string, signal: AbortSignal): Promise<Response> {
+  if (ehUrlAssinadaDoProprioStorage(new URL(alvo))) {
+    return fetch(alvo, { redirect: "manual", signal });
+  }
+  return fetchDeSiteComDnsFixado(alvo, { signal });
+}
+
+/** Lê o corpo aos poucos e PARA ao passar do teto — `Content-Length` é opcional. */
+async function lerAteOTeto(resposta: Response): Promise<Buffer> {
+  const leitor = resposta.body?.getReader();
+  if (!leitor) return Buffer.alloc(0);
+  const pedacos: Uint8Array[] = [];
+  let recebido = 0;
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    recebido += value.byteLength;
+    if (recebido > MAX_VOICE_BYTES) {
+      await leitor.cancel().catch(() => undefined);
+      throw grandeDemais(recebido);
+    }
+    pedacos.push(value);
+  }
+  return Buffer.concat(pedacos);
+}
+
+/**
+ * Baixa a mídia externa com prazo e teto, DENTRO do processo do app/worker.
+ *
+ * Quem baixa agora é o servidor, não o canal: a guarda de destino
+ * (`assertUrlDeMidiaSegura`) roda em CADA salto, o desvio é seguido à mão, e a
+ * conexão usa os endereços já validados. O teto vale pelo `Content-Length` e,
+ * de novo, durante a leitura.
  */
 export async function baixarMidiaExterna(url: string): Promise<Buffer> {
-  let resposta: Response;
-  try {
-    resposta = await fetch(url, { signal: AbortSignal.timeout(PRAZO_DO_DOWNLOAD_MS) });
-  } catch (erro) {
-    throw new FalhaAoPrepararAudioPorUrl(
-      "audio_url_indisponivel",
-      `não foi possível baixar a URL do áudio (${erro instanceof Error ? erro.message : String(erro)})`,
-    );
+  const signal = AbortSignal.timeout(PRAZO_DO_DOWNLOAD_MS);
+  let alvo = url;
+  for (let salto = 0; salto <= MAXIMO_DE_SALTOS; salto += 1) {
+    try {
+      await assertUrlDeMidiaSegura(alvo);
+    } catch (erro) {
+      throw indisponivel(`destino recusado (${erro instanceof Error ? erro.message : String(erro)})`);
+    }
+    let resposta: Response;
+    try {
+      resposta = await buscarUmSalto(alvo, signal);
+    } catch (erro) {
+      throw indisponivel(
+        `não foi possível baixar a URL do áudio (${erro instanceof Error ? erro.message : String(erro)})`,
+      );
+    }
+    const desvio = resposta.headers.get("location");
+    if (resposta.status >= 300 && resposta.status < 400 && desvio) {
+      await resposta.body?.cancel().catch(() => undefined);
+      try {
+        alvo = new URL(desvio, alvo).toString();
+      } catch {
+        throw indisponivel("a URL do áudio redirecionou para um endereço inválido");
+      }
+      continue;
+    }
+    if (!resposta.ok) {
+      await resposta.body?.cancel().catch(() => undefined);
+      throw indisponivel(`a URL do áudio respondeu ${resposta.status}`);
+    }
+    const declarado = Number(resposta.headers.get("content-length") ?? "");
+    if (Number.isFinite(declarado) && declarado > MAX_VOICE_BYTES) {
+      await resposta.body?.cancel().catch(() => undefined);
+      throw grandeDemais(declarado);
+    }
+    let bytes: Buffer;
+    try {
+      bytes = await lerAteOTeto(resposta);
+    } catch (erro) {
+      if (erro instanceof FalhaAoPrepararAudioPorUrl) throw erro;
+      throw indisponivel(`a leitura do áudio falhou (${erro instanceof Error ? erro.message : String(erro)})`);
+    }
+    if (bytes.length === 0) throw indisponivel("a URL do áudio devolveu arquivo vazio");
+    return bytes;
   }
-  if (!resposta.ok) {
-    throw new FalhaAoPrepararAudioPorUrl(
-      "audio_url_indisponivel",
-      `a URL do áudio respondeu ${resposta.status}`,
-    );
-  }
-  const declarado = Number(resposta.headers.get("content-length") ?? "");
-  if (Number.isFinite(declarado) && declarado > MAX_VOICE_BYTES) {
-    throw new FalhaAoPrepararAudioPorUrl(
-      "audio_url_grande",
-      `o áudio da URL passa do teto de nota de voz (${declarado} bytes)`,
-    );
-  }
-  const bytes = Buffer.from(await resposta.arrayBuffer());
-  if (bytes.length === 0) {
-    throw new FalhaAoPrepararAudioPorUrl("audio_url_indisponivel", "a URL do áudio devolveu arquivo vazio");
-  }
-  if (bytes.length > MAX_VOICE_BYTES) {
-    throw new FalhaAoPrepararAudioPorUrl(
-      "audio_url_grande",
-      `o áudio da URL passa do teto de nota de voz (${bytes.length} bytes)`,
-    );
-  }
-  return bytes;
+  throw indisponivel("a URL do áudio redireciona vezes demais");
 }
 
 /**

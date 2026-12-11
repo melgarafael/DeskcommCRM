@@ -22,6 +22,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * ffmpeg não roda no job de unidade (o CI de unidade não o instala): o
  * conversor entra por injeção, como em `transcodificarNotaDeVoz`.
  */
+/**
+ * O download de URL externa conecta por `fetchDeSiteComDnsFixado` (DNS preso
+ * aos endereços validados). Dublado aqui; a guarda de destino é a REAL — as
+ * URLs dos casos são IP literal, que ela confere sem tocar DNS.
+ */
+const buscar = vi.hoisted(() => vi.fn<(url: string, init?: RequestInit) => Promise<Response>>());
+vi.mock("@/lib/prospecting/site-fetch", () => ({ fetchDeSiteComDnsFixado: buscar }));
+
 import {
   FalhaAoPrepararAudioPorUrl,
   baixarMidiaExterna,
@@ -214,47 +222,90 @@ describe("falha fecha o envio, com código legível", () => {
 });
 
 describe("baixarMidiaExterna — o download antes do envelope", () => {
-  it("lê os bytes com prazo e teto", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(MP3, { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
+  const URL_EXTERNA = "https://93.184.216.34/nota.mp3";
 
-    await expect(baixarMidiaExterna(URL_MP3)).resolves.toEqual(MP3);
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(URL_MP3);
+  it("lê os bytes com prazo e teto", async () => {
+    buscar.mockImplementation(async () => new Response(MP3, { status: 200 }));
+
+    await expect(baixarMidiaExterna(URL_EXTERNA)).resolves.toEqual(MP3);
+    expect(buscar.mock.calls[0]?.[0]).toBe(URL_EXTERNA);
+    expect(buscar.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("404: `audio_url_indisponivel` com o status", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
-    await expect(baixarMidiaExterna(URL_MP3)).rejects.toMatchObject({
+    buscar.mockImplementation(async () => new Response("", { status: 404 }));
+    await expect(baixarMidiaExterna(URL_EXTERNA)).rejects.toMatchObject({
       codigo: "audio_url_indisponivel",
       message: expect.stringContaining("404"),
     });
   });
 
   it("resposta vazia: `audio_url_indisponivel`", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(Buffer.alloc(0), { status: 200 })));
-    await expect(baixarMidiaExterna(URL_MP3)).rejects.toMatchObject({
+    buscar.mockImplementation(async () => new Response(Buffer.alloc(0), { status: 200 }));
+    await expect(baixarMidiaExterna(URL_EXTERNA)).rejects.toMatchObject({
       codigo: "audio_url_indisponivel",
     });
   });
 
   it("Content-Length acima do teto recusa SEM materializar os bytes", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(MP3, { status: 200, headers: { "content-length": String(MAX_VOICE_BYTES + 1) } })),
+    buscar.mockImplementation(
+      async () =>
+        new Response(MP3, { status: 200, headers: { "content-length": String(MAX_VOICE_BYTES + 1) } }),
     );
-    await expect(baixarMidiaExterna(URL_MP3)).rejects.toMatchObject({ codigo: "audio_url_grande" });
+    await expect(baixarMidiaExterna(URL_EXTERNA)).rejects.toMatchObject({ codigo: "audio_url_grande" });
+  });
+
+  it("sem Content-Length, a leitura PARA no teto — não lê o corpo inteiro", async () => {
+    const PEDACO = 1024 * 1024;
+    const TOTAL = 40;
+    let lidos = 0;
+    const corpo = new ReadableStream<Uint8Array>({
+      pull(controle) {
+        if (lidos >= TOTAL) return controle.close();
+        lidos += 1;
+        controle.enqueue(new Uint8Array(PEDACO));
+      },
+    });
+    buscar.mockImplementation(async () => new Response(corpo, { status: 200 }));
+
+    // Sem `rejects`: se o teto falhar, o vitest tentaria imprimir 40 MB no diff.
+    const desfecho = await baixarMidiaExterna(URL_EXTERNA).then(
+      () => "leu tudo",
+      (erro: FalhaAoPrepararAudioPorUrl) => erro.codigo,
+    );
+    expect(desfecho).toBe("audio_url_grande");
+    expect(lidos).toBeLessThanOrEqual(Math.ceil(MAX_VOICE_BYTES / PEDACO) + 2);
+  });
+
+  it("desvio para um destino que a guarda recusa: para ANTES de conectar nele", async () => {
+    buscar.mockImplementation(
+      async () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/x.mp3" } }),
+    );
+
+    await expect(baixarMidiaExterna(URL_EXTERNA)).rejects.toMatchObject({
+      codigo: "audio_url_indisponivel",
+      message: expect.stringContaining("destino recusado"),
+    });
+    expect(buscar).toHaveBeenCalledTimes(1);
+  });
+
+  it("desvio para destino aceito é seguido, um salto por vez", async () => {
+    const DESTINO = "https://93.184.216.35/final.mp3";
+    buscar.mockImplementation(async (url) =>
+      url === URL_EXTERNA
+        ? new Response(null, { status: 301, headers: { location: DESTINO } })
+        : new Response(MP3, { status: 200 }),
+    );
+
+    await expect(baixarMidiaExterna(URL_EXTERNA)).resolves.toEqual(MP3);
+    expect(buscar.mock.calls.map((c) => c[0])).toEqual([URL_EXTERNA, DESTINO]);
   });
 
   it("rede caiu: `audio_url_indisponivel`, nunca um envio pela metade", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new TypeError("fetch failed");
-      }),
-    );
-    await expect(baixarMidiaExterna(URL_MP3)).rejects.toMatchObject({
+    buscar.mockImplementation(async () => {
+      throw new TypeError("fetch failed");
+    });
+    await expect(baixarMidiaExterna(URL_EXTERNA)).rejects.toMatchObject({
       codigo: "audio_url_indisponivel",
     });
   });
