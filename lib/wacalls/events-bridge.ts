@@ -196,6 +196,7 @@ async function handleAuthState(
   // a repassar o erro do whatsmeow no evento.
   ev: { paired: boolean; state: string; qr?: string; error?: unknown },
   log: Logger,
+  wacallsSessionId: string,
 ): Promise<void> {
   if (!ev.paired) {
     // Durante o pareamento o upstream emite `paired:false` com `state:"qr"` a
@@ -230,7 +231,9 @@ async function handleAuthState(
     // 1º — PAREAMENTO QUE NUNCA VIROU APARELHO: estado explícito, com o motivo.
     // A comparação por PAR evita reescrever a linha a cada repetição do
     // desfecho (o upstream repete `auth-state`) — `status_reason` é vocabulário
-    // fechado, então dá para comparar direto.
+    // fechado, então dá para comparar direto. `wacalls_session_id = $3`: o
+    // cache do worker guarda a sessão DESCARTADA ao parear de novo, e o
+    // `logged_out` dela não pode derrubar o pareamento novo da mesma linha.
     const { rowCount: falhou } = await pool.query(
       `update channel_sessions
           set status = 'FAILED',
@@ -238,8 +241,9 @@ async function handleAuthState(
               last_status_change_at = now(),
               updated_at = now()
         where id = $1 and wacalls_paired_at is null
+          and wacalls_session_id = $3
           and (status, status_reason) is distinct from ('FAILED', $2::text)`,
-      [sess.channelSessionId, motivo],
+      [sess.channelSessionId, motivo, wacallsSessionId],
     );
     if (falhou) {
       log.warn('wacalls: pareamento não subiu', {
@@ -725,6 +729,7 @@ export async function despacharEventoWacalls(
         sess,
         ev as { paired: boolean; state: string; qr?: string; error?: unknown },
         log,
+        sessionId,
       );
       return;
     case 'call-status':

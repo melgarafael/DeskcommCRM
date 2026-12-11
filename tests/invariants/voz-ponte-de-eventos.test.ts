@@ -547,6 +547,33 @@ describe("#4937 — pareamento que não sobe deixa de ficar em STARTING para sem
   });
 });
 
+describe("o logged_out da sessão descartada não derruba o pareamento novo", () => {
+  it("cache do worker com a sessão velha; linha já reapontada para a nova em STARTING", async () => {
+    const cache = new Map<string, WacallsSessionMap>();
+    await pool.query(
+      `update public.channel_sessions set status='STARTING', status_reason=null, wacalls_paired_at=null,
+              wacalls_session_id=$2 where id=$1`,
+      [VOZ_SESSAO, SESSAO_UPSTREAM],
+    );
+    // 1ª tentativa: o worker vê a sessão velha (QR) e a guarda no cache.
+    await despacharEventoWacalls(pool, cache,
+      JSON.stringify({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: false, state: "qr", qr: "2@a" }), logMudo);
+    // "Parear" de novo: a rota descarta a velha, cria a nova e reaponta a linha (STARTING, motivo nulo).
+    await pool.query(
+      `update public.channel_sessions set wacalls_session_id='sessao-nova', status='STARTING', status_reason=null where id=$1`,
+      [VOZ_SESSAO],
+    );
+    // O serviço emite logged_out da velha (apagada). O pareamento novo segue em andamento.
+    await despacharEventoWacalls(pool, cache,
+      JSON.stringify({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: false, state: "logged_out" }), logMudo);
+    const linha = await um<{ status: string; motivo: string | null }>(
+      `select status, status_reason as motivo from public.channel_sessions where id=$1`, [VOZ_SESSAO]);
+    await pool.query(`update public.channel_sessions set wacalls_session_id=$2, status='STARTING', status_reason=null where id=$1`,
+      [VOZ_SESSAO, SESSAO_UPSTREAM]);
+    expect(linha).toEqual({ status: "STARTING", motivo: null });
+  });
+});
+
 describe("apagar o canal não apaga o histórico de ligações", () => {
   it("a FK recusa a exclusão em vez de cascatear o histórico embora", async () => {
     await expect(
