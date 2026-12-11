@@ -49,6 +49,7 @@ import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
+import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -204,6 +205,8 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_AVISOS_DA_CENTRAL,
   // #484, caminho 3: o "procurou e não achou" do agente — aviso da Central e bloco do painel.
   ...TEXTOS_BUSCA_DE_FERRAMENTAS,
+  // #2975: os vetos da prévia do modo assistido — família, frase e causa curta.
+  ...TEXTOS_VETOS_DA_PREVIA,
   ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
