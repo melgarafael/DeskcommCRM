@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { criarIntencaoDeContratacao } from "./intencao-assinada";
 import { bancoFalso, filtros } from "@/tests/helpers/banco-falso-da-cobranca";
-import { lerIntencaoDeContratacao, primeiroPagamentoPendente, VALIDADE_DA_INTENCAO_MS } from "./contratacao";
+import { lerIntencaoDeContratacao, primeiroPagamentoConfirmado, primeiroPagamentoPendente, VALIDADE_DA_INTENCAO_MS } from "./contratacao";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 let ORG: string;
@@ -99,4 +99,26 @@ describe("intenção auditada de continuar o cadastro", () => {
     await expect(lerIntencaoDeContratacao(banco().cliente as unknown as SupabaseClient, USER, ORG, AGORA)).rejects.toThrow("indisponível");
   });
   it("ausência de assinatura não é pagamento inicial pendente", () => expect(primeiroPagamentoPendente(null)).toBe(false));
+});
+
+/**
+ * #5800: são DUAS perguntas diferentes na mesma coluna, e o aviso de liberação
+ * faz a segunda. "Ainda esperando o primeiro pagamento" (pendente, sem período
+ * pago) não é "o primeiro pagamento chegou" (pendente, com período pago) — a
+ * segunda é o instante entre a releitura que confirma e a liberação da empresa.
+ */
+describe("primeiroPagamentoConfirmado", () => {
+  it("⭐ entrada pendente e período pago: é o primeiro pagamento que chegou", () => {
+    expect(primeiroPagamentoConfirmado({ pagamento_inicial_pendente: true, periodo_pago_desde: "2026-10-10T12:00:00Z" })).toBe(true);
+  });
+
+  it.each([
+    ["ainda esperando pagar", { pagamento_inicial_pendente: true, periodo_pago_desde: null }],
+    ["entrada já reconhecida", { pagamento_inicial_pendente: false, periodo_pago_desde: "2026-10-10T12:00:00Z" }],
+    ["cliente antigo sem entrada paga", { pagamento_inicial_pendente: false, periodo_pago_desde: "2025-01-01T00:00:00Z" }],
+  ])("%s não é primeiro pagamento confirmado", (_nome, linha) => {
+    expect(primeiroPagamentoConfirmado(linha)).toBe(false);
+  });
+
+  it("ausência de assinatura não é primeiro pagamento confirmado", () => expect(primeiroPagamentoConfirmado(null)).toBe(false));
 });
