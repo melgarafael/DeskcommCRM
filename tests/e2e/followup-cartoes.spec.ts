@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { expect, test, type Page } from "./helpers/test";
+import { conferirAlvoDoCanvas } from "./utils/alvo-do-canvas";
 
 import { zoomAte } from "./utils/canvas-do-fluxo";
 
@@ -524,3 +525,56 @@ for (const largura of [1280, 375]) {
     });
   });
 }
+
+test.describe("barra e zoom do follow-up no celular", () => {
+  test.setTimeout(120_000);
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test("exibe Salvar e Publicar inteiros nas três larguras e mantém o zoom acessível ao girar", async ({ page }) => {
+    await login(page, creds.users.manager!.email);
+    const id = await novoFluxo(page, `E2E barra do follow-up ${Date.now()}`);
+    try {
+      const adicionar = page.getByRole("button", { name: "Adicionar nó", exact: true });
+      const salvar = page.getByRole("button", { name: "Salvar", exact: true });
+      const publicar = page.getByRole("button", { name: "Publicar", exact: true });
+      for (const tipo of ["trigger", "wait"]) {
+        await adicionar.click();
+        await page.getByTestId(`palette-add-${tipo}`).filter({ visible: true }).click();
+      }
+      await expect(salvar).toBeEnabled();
+
+      for (const [width, height] of [[320, 568], [360, 640], [375, 667]] as const) {
+        await test.step(`Barra em ${width} px`, async () => {
+          await page.setViewportSize({ width, height });
+          await conferirAlvoDoCanvas(salvar);
+          await conferirAlvoDoCanvas(publicar);
+          await expect.poll(() => publicar.evaluate((botao) => {
+            const barra = botao.parentElement!;
+            return barra.scrollWidth - barra.clientWidth;
+          }), { message: "A linha de publicação precisa caber na tela" }).toBeLessThanOrEqual(1);
+          await conferirAlvoDoCanvas(adicionar);
+          await expect.poll(() => page.evaluate(() =>
+            document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          )).toBeLessThanOrEqual(1);
+        });
+      }
+
+      await page.setViewportSize({ width: 568, height: 320 });
+      const ampliar = page.locator(".react-flow__controls-zoomin");
+      await conferirAlvoDoCanvas(ampliar);
+      await conferirAlvoDoCanvas(page.locator(".react-flow__controls-fitview"));
+      await ampliar.click();
+
+      await page.setViewportSize({ width: 1280, height: 720 });
+      const espera = page.locator('.react-flow__node[data-id^="wait-"]');
+      await conferirAlvoDoCanvas(espera);
+      await espera.click();
+      const painel = page.getByTestId("node-config-sheet");
+      await expect(painel).toBeInViewport({ ratio: 1 });
+      await conferirAlvoDoCanvas(painel.getByRole("button", { name: "Fechar", exact: true }));
+    } finally {
+      const remocao = await page.request.delete(`/api/v1/ai/followup-flows/${id}`);
+      expect(remocao.ok()).toBe(true);
+    }
+  });
+});
