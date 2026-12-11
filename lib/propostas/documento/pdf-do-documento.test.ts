@@ -100,4 +100,13 @@ describe("renderDocumentoPdf", () => {
     expect(texto).toContain("____/____/______");
     expect(texto).not.toContain("*");
   });
+
+  // O texto extraído não diz a fonte; o PDF, sim. Negrito+itálico é a única
+  // combinação que nenhum estilo fixo do documento usa.
+  it("negrito e itálico chegam à fonte do PDF", async () => {
+    const fontes = async (condicoes: string) =>
+      Buffer.from(await renderDocumentoPdf({ ...BASE, condicoes })).toString("latin1");
+    expect(await fontes("Pague ***hoje***")).toContain("Helvetica-BoldOblique");
+    expect(await fontes("Pague hoje")).not.toContain("Helvetica-BoldOblique");
+  });
 });
