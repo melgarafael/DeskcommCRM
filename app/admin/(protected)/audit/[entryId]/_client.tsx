@@ -147,7 +147,6 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
             <Row
               label={t("Navegador")}
               value={entry.actor_user_agent ?? "—"}
-              truncate
             />
           </div>
         </div>
