@@ -4130,6 +4130,15 @@ export const DICIONARIO: Traducoes = {
   },
   Fluxos: { es: "Flujos" },
   "Novo fluxo": { es: "Nuevo flujo" },
+  "Linhas do canvas: {atual}. Clique para usar {proximo} em todas as conexões.": { es: "Líneas del lienzo: {atual}. Haz clic para usar {proximo} en todas las conexiones." },
+  "Angular (atual)": { es: "Angular (actual)" },
+  "Curva suave": { es: "Curva suave" },
+  "Curva fluida": { es: "Curva fluida" },
+  "Controles do canvas": { es: "Controles del lienzo" },
+  "Voltar de {descricao}": { es: "Volver de {descricao}" },
+  "Editar {descricao}": { es: "Editar {descricao}" },
+  "Digite o nome da automação": { es: "Escribe el nombre de la automatización" },
+  "Nome do fluxo": { es: "Nombre del flujo" },
   "Nenhum fluxo de follow-up ainda": { es: "Todavía no hay ningún flujo de seguimiento" },
   "Follow-ups reengajam contatos automaticamente após silêncio, mudança de etapa ou fim de conversa — sem depender de alguém lembrar de mandar mensagem.": {
     es: "Los seguimientos retoman el contacto de forma automática tras un silencio, un cambio de etapa o el fin de la conversación, sin depender de que alguien se acuerde de escribir.",
@@ -17120,8 +17129,8 @@ export const DICIONARIO: Traducoes = {
   },
   "Novo número": { es: "Nuevo número" },
   "Nenhum número cadastrado ainda.": { es: "Aún no hay números registrados." },
-  "Cadastre o número (DID) que vai receber ligações. O troncal de voz já está configurado pela plataforma.": {
-    es: "Registra el número (DID) que recibirá las llamadas. La plataforma ya configuró el troncal de voz.",
+  "Cadastre o número (DID) que vai receber ligações. Ele usa o trunk SIP cadastrado em Configurações › Trunk SIP.": {
+    es: "Registra el número (DID) que recibirá las llamadas. Usa el trunk SIP registrado en Configuración › Trunk SIP.",
   },
   "Número (E.164)": { es: "Número (E.164)" },
   "Rótulo (opcional)": { es: "Etiqueta (opcional)" },
@@ -21272,6 +21281,9 @@ export const DICIONARIO: Traducoes = {
   "Seu teste grátis acabou sem pagamento, então a conta foi suspensa. Assine em Plano e cobrança para reativar na hora.": { es: "Tu prueba gratis terminó sin pago, así que la cuenta fue suspendida. Suscríbete en Plan y facturación para reactivarla al instante." },
   "Sua conta foi liberada": { es: "Tu cuenta fue liberada" },
   "Recebemos o pagamento e tudo voltou a funcionar. As conversas que chegaram durante a suspensão estão na Central, para revisão.": { es: "Recibimos el pago y todo volvió a funcionar. Las conversaciones que llegaron durante la suspensión están en la Central, para revisión." },
+  "Pagamento confirmado: seu CRM está liberado": { es: "Pago confirmado: tu CRM está liberado" },
+  "Recebemos o seu pagamento. Entre no CRM para conectar o WhatsApp e configurar o seu assistente.": { es: "Recibimos tu pago. Entra al CRM para conectar el WhatsApp y configurar tu asistente." },
+  "Entrar no CRM": { es: "Entrar al CRM" },
   // ─── Cobrança do revendedor — e-mails (PR 3a) ───
   "Pagar agora": { es: "Pagar ahora" },
   "Você recebe este aviso porque administra esta empresa.": { es: "Recibes este aviso porque administras esta empresa." },
@@ -23560,6 +23572,35 @@ export const DICIONARIO: Traducoes = {
   "A Meta bloqueou temporariamente o envio deste número por violação de política (código 368). Veja o motivo no Gerenciador do WhatsApp, na Meta.": { es: "Meta bloqueó temporalmente el envío de este número por infringir sus políticas (código 368). Mira el motivo en el Administrador de WhatsApp, en Meta." },
   "A Meta está recusando mensagens deste número (código {codigo}).": { es: "Meta está rechazando mensajes de este número (código {codigo})." },
   "Este aviso fecha sozinho quando uma mensagem voltar a ser entregue.": { es: "Este aviso se cierra solo cuando un mensaje vuelva a entregarse." },
+  // ─── o número restrito a CONTATOS NOVOS pelo WhatsApp pareado (#5891) ─────
+  // 463 = Reachout Timelock, 475 = Message Capping. A sessão segue conectada, e
+  // o texto NÃO manda reconectar: reiniciar não desfaz a restrição e é o gesto
+  // que piora o quadro.
+  "O WhatsApp bloqueou temporariamente o envio deste número para contatos novos (código 463 — Reachout Timelock). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte nem pareie o número de novo: reiniciar não desfaz a restrição, que se desfaz sozinha.": {
+    es: "WhatsApp bloqueó temporalmente el envío de este número a contactos nuevos (código 463 — Reachout Timelock). La sesión sigue conectada y las conversaciones que ya existen siguen funcionando. No vuelvas a conectar ni emparejes el número de nuevo: reiniciar no deshace la restricción, que se deshace sola.",
+  },
+  "A cota de contatos novos deste número acabou (código 475 — Message Capping). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte: reiniciar não devolve a cota, que volta sozinha no próximo ciclo.": {
+    es: "La cuota de contactos nuevos de este número se agotó (código 475 — Message Capping). La sesión sigue conectada y las conversaciones que ya existen siguen funcionando. No vuelvas a conectar: reiniciar no devuelve la cuota, que vuelve sola en el próximo ciclo.",
+  },
+  "O WhatsApp restringiu o envio do número \"{apelido}\" para contatos novos": {
+    es: "WhatsApp restringió el envío del número \"{apelido}\" a contactos nuevos",
+  },
+  "Este aviso fecha sozinho quando o WhatsApp liberar o número.": {
+    es: "Este aviso se cierra solo cuando WhatsApp libere el número.",
+  },
+  "O WhatsApp restringiu este número para contatos novos (código 463). A sessão segue conectada. Não reconecte: a restrição se desfaz sozinha.": {
+    es: "WhatsApp restringió este número a contactos nuevos (código 463). La sesión sigue conectada. No vuelvas a conectar: la restricción se deshace sola.",
+  },
+  "A cota de contatos novos deste número acabou (código 475). A sessão segue conectada. Não reconecte: a cota volta no próximo ciclo.": {
+    es: "La cuota de contactos nuevos de este número se agotó (código 475). La sesión sigue conectada. No vuelvas a conectar: la cuota vuelve en el próximo ciclo.",
+  },
+  // As frases da bolha (`lib/channels/frases-de-falha.ts`, lidas por `t()`).
+  "O WhatsApp bloqueou o envio deste número para contatos novos (código 463 — Reachout Timelock). A sessão segue conectada e as conversas em andamento continuam funcionando. Não reconecte: reiniciar não desfaz a restrição, que se desfaz sozinha.": {
+    es: "WhatsApp bloqueó el envío de este número a contactos nuevos (código 463 — Reachout Timelock). La sesión sigue conectada y las conversaciones en curso siguen funcionando. No vuelvas a conectar: reiniciar no deshace la restricción, que se deshace sola.",
+  },
+  "A cota de contatos novos deste número acabou (código 475 — Message Capping). A sessão segue conectada e as conversas em andamento continuam funcionando. Não reconecte: reiniciar não devolve a cota, que volta sozinha no próximo ciclo.": {
+    es: "La cuota de contactos nuevos de este número se agotó (código 475 — Message Capping). La sesión sigue conectada y las conversaciones en curso siguen funcionando. No vuelvas a conectar: reiniciar no devuelve la cuota, que vuelve sola en el próximo ciclo.",
+  },
   // ─── Ouvidoria: a tela de gestão (#3611, fatia 3) ──────────────────────────
   // O nome do módulo ("Ouvidoria") já está no bloco do catálogo de módulos. O
   // resto é o vocabulário da tela: lista, detalhe e transição de status. Cada

@@ -617,6 +617,13 @@ orientar_banco_incompleto() {
       c_ylw "  Num Supabase próprio, declare SUPABASE_DB_ADMIN_URL no .env — é ela que roda o schema — e"
       c_ylw "  repita a atualização:"
       c_ylw "    bash hostgator-setup-kit/update.sh --to $TARGET_TAG --force" ;;
+    *"modulo suspenso na atualizacao"*)
+      # A linha da conferência NOMEIA o módulo e manda olhar a coluna do motivo; o motivo
+      # e o dono da tabela saem de `relatar_modulos_suspensos`, logo acima (#5537). Sem esta
+      # ramificação o desfecho era "guarde a mensagem e peça ajuda" — opaco para uma causa
+      # que o banco já sabe responder.
+      c_ylw "  Há módulo opcional SUSPENSO: o motivo de cada um está listado acima, com o que fazer"
+      c_ylw "  quando é caso de dono de tabela." ;;
     *)
       c_ylw "  O resto dos erros acima repetir não cura: guarde a mensagem e peça ajuda." ;;
   esac
@@ -661,6 +668,10 @@ if [ -f supabase/baseline.sql ]; then
     # PERMISSÃO, que foi escrito justamente para ela.
     listar_erros_do_banco "$BANCO_INCOMPLETO" 20
     c_ylw "  O app pode ainda funcionar."
+    # O motivo do módulo suspenso vem do banco, num SELECT separado — a mensagem do
+    # baseline não o carrega de propósito, para não casar com a lista de benignos
+    # (ver `relatar_modulos_suspensos`, _common.sh). A falha desta leitura é muda.
+    relatar_modulos_suspensos "$TARGET_TAG" || true
     orientar_banco_incompleto
   fi
   # ── E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS ──────────────────────────────
