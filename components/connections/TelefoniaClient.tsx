@@ -67,9 +67,10 @@ const ROUTING_LABELS: Record<RoutingMode, string> = {
  * Cadastro de números de voz (DID) da organização — a contraparte de
  * ConnectionsClient (QR) e CanalOficialClient (Meta), mesmo padrão: uma lista
  * do que já existe + um diálogo pra adicionar. O troncal SIP (host/usuário/
- * senha do provedor) NÃO aparece aqui — é infraestrutura compartilhada da
- * plataforma, configurada uma vez só; a organização escolhe apenas o número,
- * o modo de atendimento e qual agente de voz atende.
+ * senha do provedor) NÃO aparece aqui — mora em Configurações › Trunk SIP
+ * (`/app/settings/voip-trunk`), e a instalação pode fornecer um de reserva em
+ * `VOIP_TRUNK_ENDPOINT`; aqui a organização escolhe o número, o modo de
+ * atendimento e qual agente de voz atende.
  */
 export function TelefoniaClient({ podeCriarAgente }: { podeCriarAgente: boolean }) {
   const t = useT();
@@ -181,7 +182,7 @@ export function TelefoniaClient({ podeCriarAgente }: { podeCriarAgente: boolean 
             <DialogTitle>{t("Novo número")}</DialogTitle>
             <DialogDescription>
               {t(
-                "Cadastre o número (DID) que vai receber ligações. O troncal de voz já está configurado pela plataforma.",
+                "Cadastre o número (DID) que vai receber ligações. Ele usa o trunk SIP cadastrado em Configurações › Trunk SIP.",
               )}
             </DialogDescription>
           </DialogHeader>

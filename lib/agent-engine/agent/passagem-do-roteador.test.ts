@@ -105,6 +105,6 @@ describe('o turno inbound repassa o bloco ao buildOpening', () => {
 
   it('entrega o bloco ao buildOpening pelo ritual da abertura', () => {
     expect(fonte).toMatch(/origemBlock,\n\s+passagemBlock,\n\s+formatoDoHistorico/);
-    expect(fonte).toMatch(/origemBlock,\n\s+formatoDoHistorico,\n\s+passagemBlock,\n\s+\)/);
+    expect(fonte).toMatch(/origemBlock,\n\s+formatoDoHistorico,\n\s+passagemBlock,\n\s+inboundsVistasDepois,\n\s+\)/);
   });
 });

@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { modeloAposentadoNoProvedor } from "@/lib/agent-engine/edge/llm/modelos-aposentados";
+import { opcoesDeProvedor } from "@/lib/ai/opcoes-de-provedor";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -433,6 +434,10 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           <Select
             value={provider}
             onValueChange={(v) => {
+              // Recolher o provedor que já está escolhido não pode limpar o
+              // modelo: a opção do valor gravado fora da lista é só exibição, e
+              // clicá-la dispara este mesmo evento com o valor de antes.
+              if (v === provider) return;
               setProvider(v);
               // Modelo de outro provedor não vale nada aqui: com catálogo
               // sincronizado a rota confere o par (provider, model_id) e
@@ -444,7 +449,11 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {dados.provedores.map((p) => (
+              {/* A lista é a do servidor MAIS o valor gravado (#5910): com a
+                  assinatura fora da lista — módulo `login_codex` desligado — a
+                  caixa abria em branco e ninguém via de qual provedor vinha o
+                  modelo salvo. Ver `lib/ai/opcoes-de-provedor.ts`. */}
+              {opcoesDeProvedor(dados.provedores, provider).map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {t(p.rotulo)}
                 </SelectItem>
@@ -1061,6 +1070,7 @@ function CartaoDoPonto({
             <Select
               value={provider}
               onValueChange={(v) => {
+                if (v === provider) return;
                 setProvider(v);
                 setModelId("");
                 setCredentialId("");
@@ -1070,9 +1080,11 @@ function CartaoDoPonto({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {dados.provedores.map((p) => (
+                {/* Mesma régua do padrão (#5910): ponto vinculado à assinatura
+                    com o módulo fora abria a caixa vazia. */}
+                {opcoesDeProvedor(dados.provedores, provider).map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.rotulo}
+                    {t(p.rotulo)}
                   </SelectItem>
                 ))}
               </SelectContent>
