@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fail } from "@/lib/api/wrappers";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { audit } from "@/lib/audit";
@@ -43,7 +44,7 @@ beforeEach(() => {
 describe("chave do assistente por empresa", () => {
   const corpo = { enabled: true, organizacao_da_aba: ORG_ID };
   it("o suporte em modo de leitura não altera a empresa nem emite auditoria", async () => {
-    vi.mocked(requireSupportWrite).mockResolvedValueOnce(new Response(null, { status: 403 }));
+    vi.mocked(requireSupportWrite).mockResolvedValueOnce(fail("forbidden", "Suporte somente leitura.", 403));
     expect((await patch(corpo)).status).toBe(403);
     expect(rpc).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
