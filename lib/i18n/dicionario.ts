@@ -57,6 +57,21 @@ import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Consultar indicadores com assistente": { es: "Consultar indicadores con el asistente", en: "Consult indicators with the assistant" },
+  "Explica oportunidades e números consultados na organização, sem alterar registros.": { es: "Explica oportunidades y cifras de la organización sin modificar registros.", en: "Explains opportunities and figures from the company’s records." },
+  "O assistente avisa que não conseguiu consultar os indicadores da empresa.": { es: "El asistente avisa que no pudo consultar los indicadores de la empresa.", en: "The assistant reports that it could not consult company indicators." },
+  "Sugerir fluxo de follow-up com IA": { es: "Sugerir un flujo de seguimiento con IA", en: "Suggest a follow-up flow with AI" },
+  "Transforma uma descrição em rascunho de follow-up para revisão humana.": { es: "Convierte una descripción en un borrador de seguimiento para su revisión.", en: "Turns a description into a follow-up draft for review." },
+  "O editor não recebe a sugestão; o rascunho existente permanece intacto.": { es: "El editor conserva el borrador si no recibe la sugerencia.", en: "The editor keeps the draft if suggestions are unavailable." },
+  "Sugerir automação com IA": { es: "Sugerir una automatización con IA", en: "Suggest an automation with AI" },
+  "Transforma uma instrução em alterações no rascunho de uma automação, sempre sujeitas à revisão humana.": { es: "Convierte una instrucción en cambios del borrador de automatización para su revisión.", en: "Turns an instruction into draft automation changes for review." },
+  "O editor preserva o rascunho atual e informa que a sugestão não pôde ser preparada.": { es: "El editor conserva el borrador actual y avisa que no pudo preparar la sugerencia.", en: "The editor keeps the draft and reports that the suggestion could not be prepared." },
+  "O assistente usa a credencial da empresa. Em planos por assinatura, o custo exibido é o valor equivalente de API.": { es: "El asistente usa la credencial de la empresa. En los planes de suscripción, el coste mostrado es el equivalente de API.", en: "The assistant uses the company’s credential. For subscription plans, the displayed cost is the API equivalent." },
+  "Custo do assistente nos últimos 30 dias": { es: "Coste del asistente en los últimos 30 días", en: "Assistant cost over the last 30 days" },
+  "Não foi possível consultar o custo.": { es: "No se pudo consultar el coste.", en: "Cost is unavailable." },
+  "Nenhuma chamada no período.": { es: "Ninguna llamada en el período.", en: "No calls in this period." },
+  "Chamadas sem preço": { es: "Llamadas sin precio", en: "Unpriced calls" },
+  "O assistente está desligado nesta empresa.": { es: "El asistente está desactivado en esta empresa.", en: "The assistant is disabled for this company." },
   "Assistente do CRM": { es: "Asistente del CRM", en: "CRM assistant" },
   "Assistente do CRM nesta empresa": { es: "Asistente del CRM en esta empresa", en: "CRM assistant for this company" },
   "Oferece a IA nos editores de follow-up e automação.": { es: "Ofrece IA en los editores de seguimiento y automatización.", en: "Makes AI available in the follow-up and automation editors." },

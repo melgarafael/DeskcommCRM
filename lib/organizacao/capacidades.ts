@@ -162,6 +162,10 @@ function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+export function empresaHabilitouAssistente(settings: unknown): boolean {
+  return objeto(objeto(settings)?.assistente_do_crm)?.enabled === true;
+}
+
 /**
  * `organizations.settings` + os módulos ligados na instalação + o sinal de
  * telefonia da organização → as capacidades ligadas. Pura; nunca lança.
@@ -180,7 +184,7 @@ export function capacidadesLigadas(
   redeSocialConectada = false,
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
-  if (objeto(objeto(settings)?.assistente_do_crm)?.enabled === true && modulos.includes("studio")) {
+  if (empresaHabilitouAssistente(settings) && modulos.includes("studio")) {
     daEmpresa.push("assistente_do_crm");
   }
   const propostas = objeto(objeto(settings)?.proposals);

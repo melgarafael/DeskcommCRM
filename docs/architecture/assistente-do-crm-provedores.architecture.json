@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Modelo e consumo do assistente do CRM",
+    "subtitle": "Uma escolha por empresa para conversa geral, follow-up e automação",
+    "output": "assistente-do-crm-provedores.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "tela", "label": "IA › Provedores" },
+    { "id": "servidor", "label": "Servidor" },
+    { "id": "dados", "label": "Dados da empresa" }
+  ],
+  "mainPath": ["painel", "escolha", "motor", "consumo", "resumo"],
+  "nodes": [
+    { "id": "painel", "lane": "tela", "col": 1, "type": "frontend", "label": "Administrador escolhe o modelo do ponto" },
+    { "id": "escolha", "lane": "dados", "col": 2, "type": "database", "label": "ai_purpose_bindings por organização e finalidade" },
+    { "id": "motor", "lane": "servidor", "col": 3, "type": "service", "label": "runModelCall resolve a escolha e a credencial da empresa" },
+    { "id": "consumo", "lane": "dados", "col": 4, "type": "database", "label": "llm_calls registra modelo, uso e custo disponível" },
+    { "id": "resumo", "lane": "tela", "col": 5, "type": "frontend", "label": "Gestor consulta chamadas, custo e chamadas sem preço dos últimos 30 dias" }
+  ],
+  "edges": [
+    { "id": "e1", "from": "painel", "to": "escolha", "label": "PUT autorizado com módulo instalado e ativação da empresa" },
+    { "id": "e2", "from": "escolha", "to": "motor", "label": "decidirParaOSeam aplica o vínculo ou o padrão da organização" },
+    { "id": "e3", "from": "motor", "to": "consumo", "label": "A falta da credencial interrompe a chamada antes do provedor" },
+    { "id": "e4", "from": "consumo", "to": "resumo", "label": "GET filtra empresa, período e os três pontos do assistente" }
+  ]
+}
