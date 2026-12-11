@@ -25016,6 +25016,15 @@ export const DICIONARIO: Traducoes = {
   "order_by e order_dir exigem page.": { es: "order_by y order_dir requieren page." },
   "Status — em andamento primeiro": { es: "Estado — en curso primero" },
   "Status — encerrados primeiro": { es: "Estado — finalizados primero" },
+  // Paginação das listas (components/ui/paginacao.tsx e paginacao-por-cursor.tsx).
+  "A paginação considera as campanhas carregadas.": { es: "La paginación considera las campañas cargadas." },
+  "A paginação considera os contatos carregados.": { es: "La paginación considera los contactos cargados." },
+  "Erro ao carregar chamadas.": { es: "Error al cargar llamadas." },
+  "Erro ao carregar importação.": { es: "Error al cargar la importación." },
+  "Não foi possível carregar as empresas.": { es: "No se pudieron cargar las empresas." },
+  "Não foi possível carregar as importações.": { es: "No se pudieron cargar las importaciones." },
+  "Não foi possível carregar as pessoas.": { es: "No se pudieron cargar las personas." },
+  "Primeiro aguardando revisão": { es: "Primero las que esperan revisión" },
 };
 
 /**

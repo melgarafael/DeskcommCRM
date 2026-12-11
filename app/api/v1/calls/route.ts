@@ -104,18 +104,35 @@ export async function GET(req: NextRequest): Promise<Response> {
   const params = Object.fromEntries(new URL(req.url).searchParams.entries());
   const parsed = listCallsQuerySchema.safeParse(params);
   if (!parsed.success) {
-    return fail("validation_failed", "Query inválida.", 422, { requestId, details: parsed.error.flatten() });
+    return fail("validation_failed", "Query inválida.", 422, {
+      requestId,
+      details: parsed.error.flatten(),
+    });
   }
   const q = parsed.data;
+  // O status apresentado é derivado de status + end_reason, após a consulta.
+  // Não ofereça um total paginado incorreto para esse filtro.
+  if (q.page !== undefined && q.status) {
+    return fail("validation_failed", "O filtro de status não está disponível na paginação.", 422, {
+      requestId,
+    });
+  }
 
   const supabase = authz.supabase;
   let query = supabase
     .from("voice_calls")
-    .select(LIST_COLS)
+    .select(LIST_COLS, q.page !== undefined ? { count: "exact" } : undefined)
     .eq("organization_id", organizationId)
-    .eq("provider", "sip")
-    .order("started_at", { ascending: false })
-    .limit(q.limit);
+    .eq("provider", "sip");
+  if (q.page !== undefined) {
+    const inicio = (q.page - 1) * q.limit;
+    query = query
+      .order("started_at", { ascending: q.order_dir === "asc", nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + q.limit - 1);
+  } else {
+    query = query.order("started_at", { ascending: false }).limit(q.limit);
+  }
 
   // Chamada de pessoal fica ESCONDIDA (spec 21, etapa 14): some do histórico e
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
@@ -128,7 +145,22 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   if (q.direction) query = query.eq("direction", q.direction);
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
+  if (q.page !== undefined && error?.code === "PGRST103") {
+    let contagem = supabase
+      .from("voice_calls")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("provider", "sip");
+    if (pessoais.length > 0) contagem = contagem.not("contact_id", "in", `(${pessoais.join(",")})`);
+    if (q.direction) contagem = contagem.eq("direction", q.direction);
+    const { count: total, error: falha } = await contagem;
+    if (falha || total === null)
+      return fail("internal_error", falha?.message ?? "Falha ao contar chamadas.", 500, {
+        requestId,
+      });
+    return ok([], { requestId, meta: { total, page: q.page, page_size: q.limit } });
+  }
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const rows = (data ?? []).map((row) => {
@@ -155,7 +187,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // banco) — aplicado aqui em vez de no query builder acima.
   const filtered = q.status ? rows.filter((r) => r.status === q.status) : rows;
 
-  return ok(filtered, { requestId });
+  return ok(filtered, {
+    requestId,
+    ...(q.page !== undefined
+      ? { meta: { total: count ?? 0, page: q.page, page_size: q.limit } }
+      : {}),
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -201,8 +238,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         .eq("id", input.leadId)
         .maybeSingle();
       contatoId = ((negocio as { contact_id?: string | null } | null)?.contact_id ?? null) as
-        | string
-        | null;
+        string | null;
     }
     if (contatoId) {
       const { data: alvo } = await supabase
@@ -221,9 +257,14 @@ export async function POST(req: NextRequest): Promise<Response> {
   // quem ainda não cadastrou nada na tela.
   const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
   if (!trunkEndpoint) {
-    return fail(TRONCO_NAO_CONFIGURADO.code, TRONCO_NAO_CONFIGURADO.message, TRONCO_NAO_CONFIGURADO.status, {
-      requestId,
-    });
+    return fail(
+      TRONCO_NAO_CONFIGURADO.code,
+      TRONCO_NAO_CONFIGURADO.message,
+      TRONCO_NAO_CONFIGURADO.status,
+      {
+        requestId,
+      },
+    );
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):
@@ -252,7 +293,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     .single();
 
   if (insertError || !callRow) {
-    return fail("internal_error", insertError?.message ?? "failed_to_create_call", 500, { requestId });
+    return fail("internal_error", insertError?.message ?? "failed_to_create_call", 500, {
+      requestId,
+    });
   }
 
   try {
@@ -276,7 +319,12 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });
   } catch (err) {
-    await supabase.from("voice_calls").update({ status: "ended", end_reason: "failed" }).eq("id", callRow.id);
-    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, { requestId });
+    await supabase
+      .from("voice_calls")
+      .update({ status: "ended", end_reason: "failed" })
+      .eq("id", callRow.id);
+    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, {
+      requestId,
+    });
   }
 }

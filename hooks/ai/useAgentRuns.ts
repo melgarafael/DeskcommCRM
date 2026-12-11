@@ -66,23 +66,34 @@ export const agentRunsKey = (agentId: string) =>
 
 export function useAgentRuns(
   agentId: string,
-  opts?: { enabled?: boolean; realtime?: boolean; limit?: number },
+  opts?: {
+    enabled?: boolean;
+    realtime?: boolean;
+    limit?: number;
+    /** Cursor opaco da rota; sem ele, a página mais recente. */
+    cursor?: string | null;
+  },
 ) {
   const enabled = opts?.enabled ?? true;
   const realtime = opts?.realtime ?? enabled;
   const limit = opts?.limit ?? 25;
+  const cursor = opts?.cursor ?? null;
   const qc = useQueryClient();
   const t = useT();
 
   const query = useQuery({
-    queryKey: [...agentRunsKey(agentId), limit] as const,
+    queryKey: [...agentRunsKey(agentId), limit, cursor] as const,
     queryFn: async () => {
+      const qs = new URLSearchParams({ limit: String(limit) });
+      if (cursor) qs.set("cursor", cursor);
       const res = await apiClient.get<ListResponse>(
-        `/api/v1/ai/agents/${agentId}/runs?limit=${limit}`,
+        `/api/v1/ai/agents/${agentId}/runs?${qs.toString()}`,
       );
       return res;
     },
     enabled: !!agentId && enabled,
+    // Trocar de página não pisca a tabela vazia enquanto a próxima chega.
+    placeholderData: (anterior) => anterior,
   });
 
   const onChange = useCallback(

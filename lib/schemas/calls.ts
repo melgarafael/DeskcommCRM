@@ -13,4 +13,6 @@ export const listCallsQuerySchema = z.object({
     .enum(["ringing", "in_progress", "completed", "no_answer", "busy", "failed", "canceled"])
     .optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  order_dir: z.enum(["asc", "desc"]).default("desc"),
 });

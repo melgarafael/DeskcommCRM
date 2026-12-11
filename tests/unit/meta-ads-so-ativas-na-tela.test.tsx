@@ -146,3 +146,15 @@ describe('a caixa "Só ativas" da tabela de campanhas', () => {
     expect(screen.queryByText(FRASE_DO_FILTRO)).toBeNull();
   });
 });
+
+it("pagina as campanhas carregadas depois da ordenação e reinicia ao filtrar", () => {
+  const campanhas = Array.from({ length: 25 }, (_, i) => linha(`Campanha ${String(i).padStart(2, "0")}`, new Date(Date.UTC(2026, 0, i + 1)).toISOString(), { status: i < 5 ? "PAUSED" : "ACTIVE" }));
+  render(<TabelaDeCampanhas linhas={campanhas} moeda="BRL" />);
+  expect(nomesNaTela()).toHaveLength(20);
+  expect(screen.getByText("A paginação considera as campanhas carregadas.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(nomesNaTela()).toEqual(["Campanha 04", "Campanha 03", "Campanha 02", "Campanha 01", "Campanha 00"]);
+  fireEvent.click(caixa());
+  expect(nomesNaTela()).toHaveLength(20);
+  expect(screen.getByRole("button", { name: "Página 1" })).toHaveAttribute("aria-current", "page");
+});
