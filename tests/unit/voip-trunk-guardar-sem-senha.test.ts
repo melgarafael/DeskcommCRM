@@ -121,7 +121,7 @@ describe("guardarTrunk (#5992)", () => {
       },
     });
     for (const col of COLUNAS_DE_SENHA_NOT_NULL) {
-      expect(calls.update[0].payload).not.toHaveProperty(col);
+      expect(calls.update[0]?.payload).not.toHaveProperty(col);
     }
     expect(encryptKeyMock).not.toHaveBeenCalled();
     expect(auditMock).toHaveBeenCalledWith(
@@ -171,9 +171,9 @@ describe("guardarTrunk (#5992)", () => {
     expect(res).toEqual({ ok: true });
     expect(calls.upsert).toHaveLength(0);
     expect(calls.update).toHaveLength(1);
-    expect(calls.update[0].payload.password_last4).toBe("gura");
+    expect(calls.update[0]?.payload.password_last4).toBe("gura");
     for (const col of COLUNAS_DE_SENHA_NOT_NULL) {
-      expect(calls.update[0].payload[col]).toBeTruthy();
+      expect(calls.update[0]?.payload[col]).toBeTruthy();
     }
     expect(auditMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -215,8 +215,8 @@ describe("guardarTrunk (#5992)", () => {
     expect(criado).toEqual({ ok: true });
     expect(callsNovo.update).toHaveLength(0);
     expect(callsNovo.upsert).toHaveLength(1);
-    expect(callsNovo.upsert[0].payload.organization_id).toBe(ORG_ID);
-    expect(callsNovo.upsert[0].payload.password_last4).toBe("cial");
+    expect(callsNovo.upsert[0]?.payload.organization_id).toBe(ORG_ID);
+    expect(callsNovo.upsert[0]?.payload.password_last4).toBe("cial");
     expect(auditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "voip_trunk.created",
