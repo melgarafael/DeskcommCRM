@@ -8,6 +8,163 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.144.0] — 2026-12-11
+
+### Adicionado
+
+- **A Central avisa quando a busca do agente procura e não acha nada** Antes, uma busca que não encontrava nada era registrada só na trilha de auditoria: o painel de capacidades mostrava "N falhas", mas ninguém era avisado e "procurou e não achou" continuava indistinguível de "não usou" para quem não abre o painel.
+
+  Agora a Central abre um aviso — "A busca do agente não achou «termo»" — com a capacidade que buscou e o que fazer (cadastrar o item, quando ele existe). O aviso aponta para o agente, e o termo vai normalizado (minúsculas, espaços colapsados), então "Pizza" e "pizza" são o mesmo aviso. Ele não se repete enquanto o do mesmo termo estiver aberto ou marcado como visto, só abre quando aquele termo voltou vazio 3 vezes nos últimos 7 dias e não reabre um aviso já resolvido dentro dessa janela — o piso evita a Central cheia de avisos sobre item que a loja simplesmente não vende. Somente buscas que DECLARAM o vazio e o termo avisam: lista de pedidos vazia e agenda vazia seguem sendo resposta, não alarme.
+
+  No painel de uso das capacidades, os termos que não acharam aparecem com o número de buscas sem resultado — agrupados pela mesma regra do aviso, então «Pizza» e «pizza» são uma linha só —, ao lado dos mesmos totais de antes — o aviso não muda nenhuma contagem.
+
+  Crédito: @webtecnica (#5842).
+
+- **Conexões › Grupos: a lista vazia explica a hipótese e oferece "Liberar a leitura de grupos"** A aba **Conexões › Grupos** não conclui mais que "o número não está em grupo nenhum" só porque a lista veio vazia, e agora o conserto pode ser feito de dentro do CRM.
+
+  - **O aviso só aparece quando pode ser verdade.** Quando a conexão está configurada para ignorar grupos e, ao mesmo tempo, guarda o acervo do histórico, a aba explica que essa combinação pode estar escondendo os grupos e mostra o passo a passo. Ignorar grupos sozinho é o padrão de toda conexão e não esconde nada, então nesse caso não há aviso. O texto fala em hipótese, porque a causa dentro do canal ainda não foi medida.
+  - **Nova ação na aba: "Liberar a leitura de grupos".** Ela mostra o mesmo aviso de volume de ligar o primeiro grupo, libera a leitura de grupos naquela conexão e guarda essa escolha no CRM. Conectar, reativar ou reconectar o número mantém a liberação; antes, a reconexão voltava a ignorar grupos e desfazia o conserto.
+  - Desligar o último grupo ligado desfaz a liberação, e o número volta a ignorar grupos.
+  - Se a lista vier vazia fora daquela combinação, ou se o canal não responder, a aba mostra só "Nenhum grupo encontrado", sem causa inventada.
+  - A liberação vale só para a conexão da sua organização e fica registrada na auditoria.
+
+  O que segue aberto: ainda não foi medido, nesta versão do canal de WhatsApp, que liberar a leitura faz os grupos voltarem a aparecer quando o acervo guardado já está vazio.
+
+  Crédito: @webtecnica (#5442), sobre o relato de @LukasWyver no #5365.
+
+- **Cliques pelo script do site passam a levar os cookies _fbc e _fbp do Pixel da Meta** Quando a página de destino já tem o Pixel da Meta instalado, o script público do site (`public/rastreio/v1.js`) agora lê os cookies `_fbc` e `_fbp` na hora de montar o destino do botão de WhatsApp (nos caminhos da Meta e de links rastreáveis, nunca nos cliques do Google e nunca quando `data-storage="none"` está ativo), valida o formato sem truncar valores — aceitando também o sufixo opcional da biblioteca de parâmetros da Meta (2 a 8 caracteres de `[A-Za-z0-9_-]`), mantido sem alteração — e os envia até o clique registrado pelo CRM. No casamento do código `[ref:]`, o `_fbc` do Pixel prevalece sobre o `fbc` remontado quando não há `fbclid` no clique ou quando corresponde ao mesmo `fbclid` (com ou sem o sufixo da biblioteca oficial; cookie antigo não sobrescreve um clique novo), e o `_fbp` segue junto no contato para enriquecer os eventos enviados à Conversions API da Meta. Para contato restringido fora do formulário (recusa de marketing, bloqueio, anonimização ou contato pessoal), nenhum dos dois cookies sai; o `fbc` montado a partir do `fbclid` continua saindo. Origens deduzidas pelo horário do clique continuam sem gravar nenhum dos dois cookies.
+
+  Contribuição de @felipebarbosavasconcelos13-coder (#5391). Crédito: @felipebarbosavasconcelos13-coder (#5953), sobre o próprio relato no #5391.
+
+- **Conversões da Meta passam a levar o IP e o navegador do clique no anúncio** O CRM passa a guardar o IP e o navegador do clique no anúncio da Meta e a enviá-los à Meta somente quando a etapa escolhe esses identificadores, para melhorar o pareamento das conversões. Contatos restringidos continuam sem levar esses dados, e os cliques do Google não mudam.
+
+  Passados 90 dias, esses dados deixam de ir à Meta e são limpos pela rotina diária de retenção; também saem quando o contato é anonimizado ou excluído. Os cliques confirmados como do contato entram na cópia de dados que o titular pede — com o IP e o navegador enquanto estiverem guardados; o clique só atribuído pelo horário da conversa fica de fora, porque pode ser de outra pessoa.
+
+  Nenhuma ação é necessária: quem usa o túnel da Cloudflare já recebe o endereço real do cliente sem configurar nada.
+
+  Contribuição de @felipebarbosavasconcelos13-coder (#5391). Crédito: @felipebarbosavasconcelos13-coder (#5953), sobre o próprio relato no #5391.
+
+- **Automação por comentário no Instagram com palavra-chave** Antes, o comentário de um post não entrava no CRM: o webhook do canal social só lia evento de mensagem, e o comentário era descartado com resposta 200 — nenhuma automação podia disparar por ele.
+
+  Agora nasce o gatilho **Quando alguém comentar uma palavra-chave num post do Instagram**, oferecido para quem tem uma conta do Instagram conectada. A regra recebe os links dos posts (vazio = qualquer post do perfil) e as palavras-chave; acento e maiúscula não importam. As ações são as que já existiam: adicionar tag, criar ou mover o negócio no funil, criar tarefa e avisar a equipe. A resposta em privado ao comentário ainda não existe e vem depois.
+
+  A ficha do contato só nasce quando o comentário casa uma regra ligada; o comentário de quem já é contato fica no histórico dele, e o de quem não é contato e não casa regra nenhuma não é guardado. O mesmo comentário entregue duas vezes pelo provedor não dispara duas vezes, e comentário do próprio perfil é ignorado.
+
+  Crédito: @webtecnica (#4082).
+
+### Alterado
+
+- **Organize o desenho nos editores de follow-up e automação** Escolha o traçado das conexões e abra as configurações de uma etapa sobre o desenho. A escolha das linhas fica no navegador e vale nos dois editores. No celular, a paleta abre em uma gaveta.
+
+### Corrigido Crédito: @micaelecamily8-cyber (#5424).
+
+- **O lembrete de tarefa sai pelo canal que alcança o número, e o motivo do pulo tem nome** O lembrete de tarefa do WhatsApp escolhia o canal da organização sozinho. Numa organização que conectou o Instagram/Facebook **antes** do WhatsApp, o aviso era gravado numa conversa do Instagram — o destino é um telefone, a rede social não disca número, e o envio era recusado pela janela de 24 h fechada. A preferência por canal de telefone já existe desde a #3364; o que faltava era a porta **dizer o que escolheu** e a rodada **agir sobre isso**.
+
+  Agora a escolha do canal é explícita: a porta devolve o provider escolhido e se ele é do tipo pedido, e o cron distingue três desfechos que antes eram o mesmo `whatsapp_falhou`.
+
+  - **Dois números de WhatsApp:** vem primeiro o que aceita **texto livre a qualquer hora**; entre iguais continua valendo a conexão mais antiga, o mesmo critério de todos os chamadores. Um aviso de sistema abre a conversa, e nela a janela de 24 h nunca esteve aberta — no número de API oficial o texto sai e a plataforma recusa a entrega com 131047.
+  - **Só canal social conectado:** o lembrete não é mais tentado num canal que não alcança o número. O pulo é registrado como `canal_social` no contador da rodada, e não sobra conversa vazia no inbox.
+  - **Fora da janela de 24 h:** com canal de API oficial e o contato sem mensagem nas últimas 24 h, o pulo é `fora_da_janela` — a mesma régua da tela do Inbox e do lembrete de agenda.
+
+  Os outros chamadores da porta (cadastro de contato e conversa compartilhada) não pedem a preferência de texto livre e continuam escolhendo exatamente como antes.
+
+  Quem tem só Instagram/Facebook conectado e liga o lembrete no WhatsApp passa a ver o pulo contado como `canal_social`; o caminho que entrega é conectar um número de WhatsApp (QR ou API oficial) em Configurações › Conexões.
+
+  Crédito: @webtecnica (#5956), sobre o relato de @aerosuiteapp no #3358.
+
+- **O Parar do painel da conversa pergunta à lista do cancel** Na seção **Follow-up** do painel da conversa, o botão Parar decidia sozinho para quais estados aparecer — e ficou para trás quando a rota do cancel passou a aceitar o `dormente` (#3263): a espera longa aparecia com o status e sem Parar, e quem operava precisava sair da conversa para desistir dela.
+
+  Agora o botão pergunta por `statusCancelavel`, a mesma `STATUS_CANCELAVEIS` (`lib/followup/vocabulario.ts`) que a rota do cancel, a fila e o dossiê já leem (#3434). Nenhuma tela muda hoje: o `dormente` continua com Parar e com Iniciar, e estado que a rota recusa (`completed`, `cancelled`, `dead` — 409 `already_terminal`) não ganha botão. O que muda é que a tela não diverge mais da rota em silêncio — a lista é uma só.
+
+  Crédito: @webtecnica (#5963).
+
+- **A atualização diz por que um módulo opcional ficou suspenso, e de quem é a tabela** Quando a conferência do banco barrava a atualização por causa de um módulo opcional `suspenso`, a tela mostrava só o nome do módulo e mandava olhar a coluna `modulos_instalados.motivo_suspensao` — e, logo abaixo, "guarde a mensagem e peça ajuda". A causa existia e não chegava a quem opera: no caso do #5537 era `must be owner of table contact_identities`, porque o schema passou a rodar pela conexão de `SUPABASE_DB_ADMIN_URL` e as funções antigas continuaram com o dono anterior.
+
+  Agora o passo do banco lê a coluna e imprime, para cada módulo suspenso, o motivo e — quando o motivo é de posse — de quem é a tabela e qual conta está aplicando o schema. É a leitura que decide o que fazer, e ela continua vindo de um SELECT separado: a mensagem do `baseline.sql` segue sem o motivo, porque um `already exists` repetido ali seria engolido pela lista de erros benignos do kit.
+
+  **Não é mudança de instalação:** nada é aplicado no banco por este PR e nenhum dono de objeto é alterado — alinhar a posse é da `fn_normalizar_posse_do_public()`, que já roda no schema. Quem atualiza não precisa fazer nada além do que já fazia; a diferença é que a tela passa a dizer a causa quando houver módulo suspenso.
+
+  Crédito: @webtecnica (#5967), sobre o relato de @kristhianlumai-lgtm no #5537.
+
+- **O primeiro pagamento recebe boas-vindas, não o e-mail de reativação** Empresa que nasce sem período de teste (`trial_dias = 0`) e pagava a primeira mensalidade recebia o e-mail **"Sua conta foi liberada"**, escrito para quem estava suspenso por atraso: dizia que "tudo voltou a funcionar" e que "as conversas que chegaram durante a suspensão estão na Central" para um cliente que ainda nem havia conectado o WhatsApp. O botão levava a Plano e cobrança.
+
+  Agora quem paga a **entrada** recebe **"Pagamento confirmado: seu CRM está liberado"**, com o corpo "Recebemos o seu pagamento. Entre no CRM para conectar o WhatsApp e configurar o seu assistente." e o botão **Entrar no CRM**, que abre o app. Quem voltou de **atraso** continua recebendo "Sua conta foi liberada" com o texto de sempre (conversas na Central, botão de cobrança) — nada mudou para esse público.
+
+  A escolha do texto sai do estado que a cobrança já guardava (`pagamento_inicial_pendente` + período pago), não de uma heurística nova: a marca da entrada paga só é zerada **depois** do aviso, então a rodada que reativar primeiro (sinal do provedor ou cron) escolhe o mesmo texto, e o cliente não recebe os dois e-mails. As frases novas entram em espanhol, inglês e no catálogo turco.
+
+  **Ação para quem opera:** nenhuma. O texto do e-mail de reativação por atraso não mudou. Crédito: @webtecnica (#5957), sobre o relato de @JamaicaStoAndre no #5800.
+
+- **A reserva de modelo assume quando a conta principal está sem saldo (400 da Anthropic)** A Anthropic sinaliza falta de crédito com **400** — o mesmo status de uma requisição malformada —, e a reserva de modelo configurada na versão do agente só caía em 429, 5xx e tempo esgotado. Com a conta principal vazia, a reserva ficava parada mesmo configurada e com saldo, o turno morria e a fila esperava a recarga até 6 h.
+
+  Agora a régua da reserva lê o **motivo no corpo** (`FRASES_DE_SEM_SALDO`, as mesmas frases que a fila e a faixa de saldo já usam) antes de olhar o status: um 400 com "credit balance is too low" vira o motivo `sem_saldo` e a chamada é refeita com a credencial de reserva, com o motivo registrado no log e na linha de `llm_calls` (origem `reserva_do_modelo`). Um 400 de corpo inválido continua **sem** cair: o mesmo payload seria recusado de novo pela outra credencial, e a troca de conta não conserta o pedido.
+
+  Nada muda para 429, 5xx, 401/402/403 e 422, nem para quem não configura reserva. Quando a reserva também falha, o erro dela continua sendo o que aparece em Execuções, mas o erro da principal segue junto na causa — é por ele que a fila reconhece o sem-saldo e mantém a espera de 6 h pela recarga.
+
+  Crédito: @webtecnica (#5954), sobre o relato de @gabrielkashimarki no #5873.
+
+- **Duas mensagens seguidas do cliente recebem resposta às duas** Quando o cliente mandava duas mensagens em sequência ("Bom dia" e, logo depois, a pergunta), o turno da primeira já lia a segunda, mas a instrução mandava responder só à primeira: o agente cumprimentava, e o turno da segunda era pulado porque um turno que a tinha visto já havia respondido. A pergunta ficava sem resposta. Agora o turno manda responder a todas as mensagens que viu depois da sua, pelo mesmo recorte que decide quem é pulado; com uma mensagem só, nada muda. Crédito: @angelusbr (#5959), sobre o relato de @marcelovolei15 no #5876.
+
+- **O número restrito pelo WhatsApp (463/475) passa a aparecer em Conexões e na Central** Quando o WhatsApp restringe o número a **contatos novos**, a sessão continua `WORKING` — as conversas em andamento seguem funcionando —, e o CRM não dizia nada: nem a Conexões, nem a Central. Numa instalação real a equipe só descobriu no celular, e o que fez em seguida (abrir conversas novas e reconectar a sessão) é justamente o que piora o quadro, porque reiniciar não desfaz a restrição.
+
+  Agora os dois sinais que o WAHA entrega são lidos e mostrados, com o motivo certo:
+
+  - **Reachout Timelock (código 463)** — o envio a contatos novos é recusado e a conexão passa a dizer "restrito para contatos novos", com a sessão conectada em letras claras;
+  - **Message Capping (código 475)** — a cota de contatos novos do ciclo acabou, e o aviso diz que ela volta no próximo ciclo.
+
+  A sonda de saúde lê `reachoutTimelock` e `messageCapping` da sessão, e o envio recusado carrega o código do WhatsApp que vem no corpo da resposta (antes ele morria como erro genérico do serviço, com o conselho errado de conferir se o WAHA estava no ar). A mensagem não é reenviada — repetir o envio não resolve e ainda conta contra o número. Os textos **não** mandam reconectar, e o aviso fecha sozinho quando o WhatsApp liberar o número.
+
+  Nenhuma regra de envio, de status ou de aviso do canal oficial mudou: o número pareado pelo WAHA entra no mesmo molde do "número de pé com defeito" que já existia (motivo em `status_reason`, aviso crítico na Central, uma vez por episódio).
+
+  Crédito: @webtecnica (#5958), sobre o relato de @RenanzitoIA no #5891.
+
+- **A espera imune à resposta não é mais pulada quando o contato escreve logo depois do envio** Uma espera de follow-up marcada para não ser interrompida pela resposta do contato (a "imune", fixa ou até uma data do negócio) podia ser pulada quando o contato escrevia nos segundos entre o passo anterior e o início da espera. O fluxo avançava na hora e mandava a próxima mensagem no meio da conversa. Agora essa mensagem não corta a espera: ela começa normalmente e dorme até o prazo. Esperas sem a opção seguem iguais, e a resposta continua cortando a espera como antes.
+
+  Crédito: @jay23606 (#5948), sobre o relato de @Todoroski22 no #5896.
+
+- **A devolução automática do handoff não fica presa na mesma fila** A varredura que devolve ao agente a conversa parada com uma pessoa passou a percorrer a fila de cada organização em vez de reler sempre as mesmas 500 conversas. Antes, um lote grande de conversas que não podiam ser devolvidas (sessão sem agente ou roteador ativo) ocupava a janela para sempre e a conversa vencida de outra organização nunca era examinada — a rodada respondia que nada falhou, mas não devolvia nada. Nenhuma regra de devolução mudou: continuam valendo o prazo por organização, a exigência de quem atenda na sessão e a proteção do modo "IA com o dono".
+
+  Crédito: @webtecnica (#5931), sobre o relato de @samirhvbr no #5905.
+
+- **Provedores mostra de qual provedor vem o modelo padrão gravado** Em Provedores de IA › Modelo padrão, a caixa **Provedor** abria EM BRANCO quando o padrão gravado da organização era um provedor que esta instalação não oferece mais — o caso comum é a assinatura do ChatGPT com o módulo `login_codex` desligado (por exemplo, desligado depois de salvar). O campo **Modelo** mostrava o modelo salvo, com o aviso de que o catálogo do provedor ainda não foi baixado, e nada dizia de qual provedor ele vinha: quem administra não percebia que o padrão era a assinatura, e é isso que explica os pontos de segundo plano (ouvir áudio, ver imagem) ficarem sem credencial utilizável.
+
+  Agora a caixa mostra o provedor gravado pelo próprio nome, mesmo quando ele não está entre as opções da instalação — e um id que o sistema não conhece aparece como está, nunca em branco. O cartão de cada ponto usa a mesma regra.
+
+  A lista de opções passou a ser montada por uma função só, compartilhada com o passo "O cérebro dele" do onboarding, que já tratava o caso. Nada muda no que está gravado, e o valor que a instalação não oferece continua não sendo gravável: o aviso e a recusa da rota são os mesmos de antes.
+
+  Crédito: @webtecnica (#5968), sobre o relato de @angelusbr no #5910.
+
+- **"Assumir" uma conversa não é mais desfeito quando a transcrição de um áudio fica pronta logo depois** Quando a IA passava a conversa para a equipe porque a transcrição de um áudio ainda não tinha chegado, e a transcrição ficava pronta enquanto alguém clicava em "Assumir", o sistema podia devolver a conversa à IA por cima de quem acabou de assumir: a pessoa perdia a conversa e a pausa da IA era apagada. Agora essa devolução automática só acontece se a conversa continuar sem dono; se alguém assumiu no meio, ela fica com essa pessoa e só o motivo da passagem é corrigido. Crédito: @angelusbr (#5949), sobre o próprio relato no #5925.
+
+- **A pausa do atendimento manual não encurta mais uma pausa sem prazo gravada no meio da resposta** Quando uma pessoa respondia pelo canal (fora do CRM), a pausa da IA era decidida sobre o silêncio lido no começo da operação e gravada depois sem conferir se alguém tinha mudado a conversa no meio. Se, nesse intervalo, outra decisão gravava uma pausa sem prazo — a pausa por integração, um "Assumir" ou uma passagem formal —, a gravação atrasada trocava o `'infinity'` pelo prazo da empresa (padrão de 60 minutos) e a IA voltava a falar sozinha. Agora a gravação é condicional: só acontece se o silêncio que está valendo ainda for menor que o proposto, e a releitura que separa corrida de conversa inexistente também confere isso antes de repetir. Quando não grava porque a conversa mudou, o desfecho diz que não gravamos e por quê. Crédito: @webtecnica (#5964), sobre a medição de @angelusbr nas corridas do #5925.
+
+- **Devolver a conversa ao automático não é desfeito por uma pausa atrasada** Quando uma pessoa respondia pelo celular e, no mesmo instante, alguém clicava em "Devolver" no CRM, a pausa da IA podia ser gravada depois da devolução e calar a IA de novo pelo prazo da empresa, desfazendo o que a pessoa tinha acabado de pedir. Agora a pausa só é gravada se ninguém devolveu a conversa ao automático desde que ela foi decidida; quando houve devolução no meio, a IA continua ligada e nada é registrado como falha. Crédito: @angelusbr (#5981), sobre o próprio relato no #5925.
+
+- **A pausa sem prazo da IA não vira mais uma pausa de 5 minutos quando um colega responde ao mesmo tempo** Quando alguém que não é o responsável pela conversa respondia pela tela, e no mesmo instante a IA era pausada sem prazo (por integração ou por um "Assumir"), a resposta do colega gravava a janela de 5 minutos por cima da pausa: passados os 5 minutos, a IA voltava a responder sem ninguém ter devolvido a conversa. Agora a janela de 5 minutos só é gravada se a pausa que está valendo for menor que ela. Crédito: @angelusbr (#5950), sobre o próprio relato no #5925.
+
+- **Evento da fila interna não roda em dobro nem tem o desfecho sobrescrito quando o tratamento demora** Quando o tratamento de um evento da fila interna passava de 10 minutos, ou quando dois drenos da fila rodavam ao mesmo tempo, um dreno podia tomar o evento de outro que ainda o tratava: o tratamento rodava duas vezes, e quem terminava por último gravava o seu desfecho por cima — um evento concluído voltava para a fila, perdia o registro de quem já o tinha tratado, a contagem de tentativas voltava para trás, e um evento já dado como morto (com aviso na Central) era marcado como concluído. Agora o dreno só devolve à fila o evento que continua parado há mais de 10 minutos, e só grava o desfecho quem ainda é dono do evento; quem perdeu a posse registra um aviso no log e não grava nada. Crédito: @angelusbr (#5961), sobre o próprio relato no #5927.
+
+- **O áudio cuja transcrição fica pronta entre a marca e a leitura não é mais respondido duas vezes — nem perde a resposta** Quando o áudio não tinha transcrição a tempo da espera, o turno respondia sem o texto e deixava uma marca para o worker reenfileirar um turno tardio assim que a derivação ficasse `ready` (#5309). A marca nascia no instante do teto, ANTES de o turno ler a mensagem: se a transcrição ficasse pronta nessa janela, o turno respondia COM o texto e a marca continuava aberta — a reação do worker reemitia o mesmo turno e a mesma pergunta era respondida duas vezes, as duas com a transcrição.
+
+  Agora a marca nasce do que o turno LEU. Se o corpo composto traz texto (transcrição ou legenda) em vez de só o marcador `[audio]`, o turno anota `texto_usado_em` após o envio ser aceito e a reação não reemite: ela vê a marca usada e para. A régua que cala turno repetido (`ultimaInboundJaRespondida`) também passa a contar a linha do turno original depois dessa anotação, o que silencia um turno tardio que já tenha sido enfileirado.
+
+  A ordem do fechamento também mudou: o evento do turno tardio sai ANTES de a marca ser fechada. Na ordem anterior, um `emit_event` que falhasse deixava a marca fechada e nenhum turno enfileirado — o texto chegava e ninguém respondia. O fechamento relê o `metadata` antes de gravar, para não apagar a anotação que o turno tiver escrito no meio-tempo.
+
+  A marca passa a valer 24 h: passado o prazo ela não reemite e é fechada registrando o motivo, em vez de ficar aberta para sempre. É decisão declarada deste conserto (a cauda de retry da derivação é de minutos), não um teto novo de espera — o teto de 120 s da espera da derivação continua igual.
+
+  Crédito: @webtecnica (#5966), sobre o relato de @angelusbr no #5928.
+
+- **O aviso de passagem para a equipe respeita o teto de respostas da conversa** O teto anti-banimento (#4590) limita as respostas automáticas de uma conversa por janela, e só vale onde é armado. O `send_message` do turno armava; o aviso genérico de passagem — a frase do produto que sai quando o modelo pede a passagem sem ter falado nada — não armava, e o gate desarmado é no-op. Resultado medido: com o teto em N, o cliente recebia o aviso como N+1, inclusive depois de o próprio teto já ter vetado o primeiro envio do turno (4 mensagens com teto 3).
+
+  Agora o aviso de passagem consulta o mesmo teto, pela mesma função que o turno usa, resolvido na borda única por onde passam todos os avisos de escalação — não em cada chamador. Com o teto cheio o aviso não sai: a passagem para a equipe acontece igual, a conversa é pausada pelo caminho de sempre e a Central registra, na linha da passagem, que o cliente NÃO foi avisado e por quê ("A conversa já recebeu o máximo de respostas automáticas da janela"). Com folga, o aviso sai como antes, e a fala do modelo retida na passagem (#5530) segue inalterada. A escalação dentro de um follow-up não entra nessa conta: o teto mede resposta a quem escreveu, e retomada não é resposta.
+
+  Crédito: @webtecnica (#5955).
+
+- **A fila de eventos não recolhe mais o despacho da IA que ainda está sendo tratado** A rotina que devolve à fila os eventos parados há mais de 10 minutos alcançava também os eventos que ela não trata, como o despacho da IA (que tem rotina própria). Quando o turno da IA demorava mais que isso para gravar o desfecho, a rotina gastava uma tentativa de um evento ainda em atendimento e, na última tentativa, o marcava como morto e abria na Central o aviso crítico "Uma tarefa automática parou de tentar", com a resposta ao cliente já na fila. Agora ela só devolve à fila os eventos dos tipos que ela mesma trata. Crédito: @angelusbr (#5974), sobre o próprio relato no #5972.
+
+- **O número de voz se cadastra com o trunk SIP salvo pela organização** Em Conexões › Telefonia, cadastrar um número (DID) respondia "Troncal de voz não configurado no servidor." em toda instalação que não tinha a variável `VOIP_TRUNK_ENDPOINT` no `.env` — que é o estado de fábrica —, mesmo com o trunk já salvo em Configurações › Trunk SIP. A ligação de saída já usava o trunk da tela; o cadastro do número, não.
+
+  Agora o cadastro do número usa a mesma regra da ligação: o trunk ativo salvo pela organização e, só sem ele, o `VOIP_TRUNK_ENDPOINT` da instalação. Sem nenhum dos dois, a mensagem diz o que fazer: "Nenhum trunk SIP ativo nesta organização. Cadastre-o em Configurações › Trunk SIP." O diálogo de novo número deixou de afirmar que o trunk "já está configurado pela plataforma". Crédito: @alexmoncks (#5979).
+
 ## [1.143.0] — 2026-12-10
 
 ### Adicionado
@@ -22021,7 +22178,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.143.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.144.0...HEAD
+[1.144.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.143.0...v1.144.0
 [1.143.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.142.0...v1.143.0
 [1.142.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.141.0...v1.142.0
 [1.141.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.140.0...v1.141.0

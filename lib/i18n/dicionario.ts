@@ -50,6 +50,8 @@ import { TEXTOS_DO_MOTOR_GRAVADO } from "./motor-gravado";
 import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
+import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -205,7 +207,10 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_AVISOS_DA_CENTRAL,
   // #484, caminho 3: o "procurou e não achou" do agente — aviso da Central e bloco do painel.
   ...TEXTOS_BUSCA_DE_FERRAMENTAS,
+  // #2975: os vetos da prévia do modo assistido — família, frase e causa curta.
+  ...TEXTOS_VETOS_DA_PREVIA,
   ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
+  ...TEXTOS_PAREAMENTO_DE_VOZ,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
@@ -8455,6 +8460,12 @@ export const DICIONARIO: Traducoes = {
   "Não conseguimos preparar o arquivo para envio.": {
     es: "No pudimos preparar el archivo para el envío.",
   },
+  "Não conseguimos baixar o áudio deste link. Ele pode ter expirado ou estar fora do ar — o áudio não foi enviado.": {
+    es: "No pudimos descargar el audio de este enlace. Puede haber caducado o estar fuera de línea — el audio no se envió.",
+  },
+  "O áudio deste link passa do limite de uma nota de voz — o áudio não foi enviado.": {
+    es: "El audio de este enlace supera el límite de una nota de voz — el audio no se envió.",
+  },
   "Não foi possível enviar esta mensagem.": {
     es: "No se pudo enviar este mensaje.",
   },
@@ -12498,6 +12509,8 @@ export const DICIONARIO: Traducoes = {
   "Linha do tempo SLA": { es: "Línea de tiempo SLA" },
   "SLA não definido.": { es: "SLA no definido." },
   "ID completo": { es: "ID completo" },
+  "ID do contato": { es: "ID del contacto" },
+  "ID do cliente externo": { es: "ID del cliente externo" },
   "Concluído em": { es: "Concluido el" },
   "Aprovar export": { es: "Aprobar exportación" },
   "Aprovar exportação de dados": { es: "Aprobar exportación de datos" },
@@ -13553,6 +13566,11 @@ export const DICIONARIO: Traducoes = {
   "ID da requisição": { es: "ID de la solicitud" },
   "Nenhum log no período.": { es: "Ningún registro en el período." },
   "Histórico append-only de mutações na organização. Manager+.": { es: "Historial append-only de cambios en la organización. Manager+." },
+  // #5941/#5942/#5943 — rótulos do detalhe da auditoria que ficavam em inglês.
+  "ID do recurso": { es: "ID del recurso" },
+  "Ignorou o RLS": { es: "Ignoró el RLS" },
+  "IP de quem fez": { es: "IP de quien lo hizo" },
+  "ID do usuário": { es: "ID del usuario" },
   "O que isso custou": { es: "Lo que esto costó" },
   "Uma conversa conta como perdida no silêncio após": { es: "Una conversación cuenta como perdida por silencio tras" },
   "sem resposta": { es: "sin respuesta" },
@@ -20643,6 +20661,8 @@ export const DICIONARIO: Traducoes = {
   "O contato está marcado como pessoal: ele não recebe mensagens da empresa.": { es: "El contacto está marcado como personal: no recibe mensajes de la empresa." },
   "A organização está suspensa ou arquivada, então nenhuma mensagem sai.": { es: "La organización está suspendida o archivada, así que no sale ningún mensaje." },
   "A pergunta da nota não pôde ser enviada (canal fora do ar ou envio recusado). O pedido foi fechado sem nota.": { es: "La pregunta de la nota no pudo enviarse (canal caído o envío rechazado). El pedido se cerró sin nota." },
+  "Quando a Central abrir um caso": { es: "Cuando la Central abra un caso" },
+  "Quando a Central encerrar um caso": { es: "Cuando la Central cierre un caso" },
   "Criar tarefa interna (sem mensagem ao cliente)": { es: "Crear tarea interna (sin mensaje al cliente)" },
   "A tarefa não foi criada: o evento que disparou a regra não trouxe um lead nem um contato para pendurar nela.": {
     es: "La tarea no se creó: el evento que disparó la regla no trajo un lead ni un contacto donde colgarla.",
@@ -20856,6 +20876,39 @@ export const DICIONARIO: Traducoes = {
   // Recursos opcionais › Módulos por empresa (issue #3868): a exceção de UMA empresa
   // sobre o interruptor da instalação. Três estados, e "herda" é o de hoje.
   "Módulos por empresa": { es: "Módulos por empresa" },
+
+  // ─── Módulos DESTA empresa (#5178) ────────────────────────────────────────
+  // O segundo nível: a instalação tem o módulo, e a empresa decide se usa. Os
+  // rótulos das três telas moram também aqui porque a mesa de interruptores e a
+  // lista de recursos opcionais citam os três pelo nome.
+  "Módulos desta empresa": { es: "Módulos de esta empresa" },
+  "Ligar ou desligar Honorários, Comandas e Serviços para esta empresa.": {
+    es: "Activar o desactivar Honorarios, Comandas y Servicios para esta empresa.",
+  },
+  "O que a instalação tem, esta empresa pode desligar. Módulo que a instalação não tem não aparece aqui.": {
+    es: "Lo que la instalación tiene, esta empresa puede desactivarlo. Un módulo que la instalación no tiene no aparece aquí.",
+  },
+  "Nenhum módulo desta lista está instalado nesta instalação.": {
+    es: "Ningún módulo de esta lista está instalado en esta instalación.",
+  },
+  "Desligar esconde a tela e as rotas desta empresa sem apagar nada; religar devolve tudo.": {
+    es: "Desactivar oculta la pantalla y las rutas de esta empresa sin borrar nada; volver a activar lo devuelve todo.",
+  },
+  "Este módulo não está instalado nesta instalação.": {
+    es: "Este módulo no está instalado en esta instalación.",
+  },
+  "Honorários desta empresa": { es: "Honorarios de esta empresa" },
+  "Comandas desta empresa": { es: "Comandas de esta empresa" },
+  "Serviços desta empresa": { es: "Servicios de esta empresa" },
+  "O modelo de cobrança de cada caso e o calendário de parcelas para esta empresa.": {
+    es: "El modelo de cobro de cada caso y el calendario de cuotas para esta empresa.",
+  },
+  "O balcão de vendas, com o que foi feito, por quem, e quanto o cliente paga.": {
+    es: "El mostrador de ventas, con lo que se hizo, por quién, y cuánto paga el cliente.",
+  },
+  "O catálogo de serviços com hora marcada, projeto ou plano recorrente.": {
+    es: "El catálogo de servicios con hora concertada, proyecto o plan recurrente.",
+  },
   "Aqui você abre a exceção de UMA empresa sobre o que está ligado acima. Quem ficar em “Herdar” segue a instalação — e desligar não apaga nada: o que a empresa já tem volta ao religar.": {
     es: "Aquí abres la excepción de UNA empresa sobre lo que está activado arriba. Quien quede en «Heredar» sigue la instalación — y desactivar no borra nada: lo que la empresa ya tiene vuelve al reactivar.",
   },
@@ -22428,9 +22481,18 @@ export const DICIONARIO: Traducoes = {
   "O servidor recusou a inscrição deste aparelho, então os avisos não vão chegar: o interruptor de Push voltou a ficar desligado.": {
     es: "El servidor rechazó la inscripción de este dispositivo, así que los avisos no van a llegar: el interruptor de Push volvió a quedar desactivado.",
   },
-  "Não consegui falar com o servidor, então este aparelho não foi inscrito: confira a internet e ligue o Push de novo.": {
-    es: "No pude comunicarme con el servidor, así que este dispositivo no quedó inscrito: revisa la conexión a internet y vuelve a activar el Push.",
+  "Não consegui falar com o servidor, então não sei se este aparelho ficou inscrito: confira a internet e ligue o Push de novo.": {
+    es: "No pude comunicarme con el servidor, así que no sé si este dispositivo quedó inscrito: revisa la conexión a internet y vuelve a activar el Push.",
   },
+  // ─── o servidor não conseguiu AGORA (issue #3116): falha passageira, não recusa ───
+  "O servidor não conseguiu gravar a inscrição deste aparelho agora, então os avisos podem não chegar: tente de novo em instantes.": {
+    es: "El servidor no pudo guardar la inscripción de este dispositivo ahora, así que los avisos pueden no llegar: vuelve a intentarlo en unos instantes.",
+  },
+  // ─── serviço de push fora da lista (issue #3116): a recusa com caminho de ação ───
+  "O serviço de push deste navegador não está entre os que esta instalação entrega — atualize o navegador e refaça a inscrição.": {
+    es: "El servicio de push de este navegador no está entre los que esta instalación entrega: actualiza el navegador y vuelve a hacer la inscripción.",
+  },
+  "Refazer a inscrição deste aparelho": { es: "Rehacer la inscripción de este dispositivo" },
   // ─── as causas de aparelho/instalação (issue #3164): cada caminho com a sua frase ───
   "Este navegador não registrou o service worker dos avisos: com o site fechado, este aparelho não recebe aviso.": {
     es: "Este navegador no registró el service worker de los avisos: con el sitio cerrado, este dispositivo no recibe avisos.",

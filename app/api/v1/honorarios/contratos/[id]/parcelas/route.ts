@@ -19,6 +19,8 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +51,12 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
+  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
+  // resposta do módulo não instalado.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.organizationId, "honorarios"))) {
+    return fail("not_found", "Not found.", 404, { requestId });
+  }
   const teto = await tetoDeEscritaDoToken(authz, "honorarios_parcelas_listar", requestId);
   if (teto) return teto;
   const { id: contratoId } = await ctx.params;
@@ -97,6 +105,12 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const authz = await requireRole("manager", { requestId, resource: "honorarios_parcelas" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
+  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
+  // resposta do módulo não instalado.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.org.orgId, "honorarios"))) {
+    return fail("not_found", "Not found.", 404, { requestId });
+  }
   const { id: contratoId } = await ctx.params;
 
   const lido = criarSchema.safeParse(await req.json().catch(() => ({})));

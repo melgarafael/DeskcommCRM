@@ -98,6 +98,13 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "hotelaria.nao_compareceu": "Quando o hóspede não comparecer",
   "hotelaria.datas_alteradas": "Quando as datas da reserva mudarem",
   "hotelaria.data_da_estadia": "Alguns dias antes ou depois da chegada ou da saída",
+  // #4900 — o CASO da Central. A frase diz o FATO que o operador conhece ("um
+  // caso"), e não "escalação" nem "agent_case": quem monta a regra vê o caso na
+  // tela de atendimento. O desfecho (resolvido, cancelado, passado adiante) não
+  // entra na frase porque é CONDIÇÃO (`event.status`), e a mesma regra serve aos
+  // três se o operador não filtrar.
+  "ai.case_opened": "Quando a Central abrir um caso",
+  "ai.case_closed": "Quando a Central encerrar um caso",
 
   // #4075 — o fato novo vem de FORA do CRM (comentário num post do Instagram):
   // a frase diz o canal e o ato, e o post/palavra ficam na configuração logo

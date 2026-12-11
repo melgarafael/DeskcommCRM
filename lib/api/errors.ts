@@ -19,6 +19,12 @@ export const ApiErrorCodes = {
   // oferecer o caminho: publicar agora ou enviar sem data.
   aviso_agendado_nao_suportado: "aviso_agendado_nao_suportado",
 
+  // Push (#3116): o `endpoint` da inscrição é de um serviço que esta instalação
+  // não entrega (`lib/notifications/servicos-de-push.ts`). Código próprio para a
+  // tela distinguir "este navegador não é aceito aqui" — que tem caminho de ação,
+  // refazer a inscrição — de um corpo inválido qualquer, que não tem.
+  push_service_unsupported: "push_service_unsupported",
+
   // Configuração de agentes: validação/estado ou indisponibilidade do provedor.
   prospecting_agent_session_failed: "prospecting_agent_session_failed",
   prospecting_agent_prepare_failed: "prospecting_agent_prepare_failed",

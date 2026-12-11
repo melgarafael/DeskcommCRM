@@ -448,7 +448,11 @@ export const NAV_CATALOG = [
     icon: "Storefront",
     group: "crm",
     section: "Preparar a venda",
+    // Dois níveis (#5178): `modulo` é o teto da INSTALAÇÃO e `capacidade` é a
+    // resposta da EMPRESA, que já carrega o teto dentro dela. Os dois ficam
+    // porque um módulo de tabela desinstalado não tem settings que o desliguem.
     modulo: "catalogo_servicos",
+    capacidade: "servicos",
   },
   {
     href: "/app/imports",
@@ -565,7 +569,12 @@ export const NAV_CATALOG = [
     // Módulo de tabela (ADR-0002, #1907): as cinco tabelas da comanda nascem na
     // instalação do `financeiro` em `/admin/modulos`; sem ele a porta some, como
     // `/app/honorarios`. O caixa (Configurações › Financeiro) é núcleo e fica.
+    //
+    // E, instalado, a EMPRESA ainda decide (#5178): `settings.financeiro.ativa`
+    // desliga as comandas desta empresa sem desinstalar nada. `capacidade`
+    // responde os dois níveis de uma vez — ver `lib/organizacao/capacidades.ts`.
     modulo: "financeiro",
+    capacidade: "comandas",
   },
   {
     // O catálogo financeiro: contas, formas de pagamento e plano de contas.
@@ -986,6 +995,19 @@ export const NAV_CATALOG = [
     modulo: "hotelaria",
   },
   {
+    // A MESA DE INTERRUPTORES DA EMPRESA (#5178). Sem `modulo` e sem
+    // `capacidade` de propósito: a tela que desliga um módulo não pode
+    // desaparecer quando ele está desligado — seria o cadeado dentro do cofre.
+    // Mostra só o que a INSTALAÇÃO tem; o que ela não tem nem aparece.
+    href: "/app/settings/modulos",
+    label: "Módulos desta empresa",
+    description: "Ligar ou desligar Honorários, Comandas e Serviços para esta empresa.",
+    icon: "ToggleLeft",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+  },
+  {
     href: "/app/honorarios",
     label: "Honorários",
     description: "O modelo de cobrança de cada caso e o calendário de parcelas.",
@@ -993,7 +1015,10 @@ export const NAV_CATALOG = [
     group: "analise",
     section: "Dinheiro",
     minRole: "viewer",
+    // Teto da instalação + interruptor da empresa (#5178): desligado aqui, a
+    // porta some para esta empresa e as rotas respondem 404.
     modulo: "honorarios",
+    capacidade: "honorarios",
   },
   {
     // ── O PAINEL DE VENDAS ─────────────────────────────────────

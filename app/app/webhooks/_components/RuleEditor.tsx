@@ -184,6 +184,23 @@ const HOSPEDAGEM_FIELDS: CuratedField[] = [
   ...CONTACT_FIELDS,
   { value: "event.propriedade_id", label: "Hotel", op: "eq", kind: "hotel" },
 ];
+/**
+ * #4900 — as condições do gatilho de CASO.
+ *
+ * O DESFECHO é condição, e não um terceiro gatilho: "caso resolvido leva o card
+ * para Resolvido" e "caso cancelado leva para Cancelado" são a MESMA regra com
+ * um filtro, e separar os dois gatilhos obrigaria o operador a manter duas
+ * regras para o mesmo assunto. `event.status` é o campo que o emissor grava
+ * (`resolved`, `escalated`, `cancelled` no fechamento).
+ *
+ * O resto são os campos do CONTATO: é ele que a ação usa para achar o card, e
+ * "só o cliente VIP" é o filtro que a operação quer — o status do caso já é o
+ * gatilho.
+ */
+const CASO_FIELDS: CuratedField[] = [
+  { value: "event.status", label: "Desfecho do caso", op: "eq" },
+  ...CONTACT_FIELDS,
+];
 const TAG_ADDED_FIELD: CuratedField = {
   value: "event.added_tags",
   label: "Tag adicionada",
@@ -277,6 +294,9 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   "hotelaria.nao_compareceu": HOSPEDAGEM_FIELDS,
   "hotelaria.datas_alteradas": HOSPEDAGEM_FIELDS,
   "hotelaria.data_da_estadia": HOSPEDAGEM_FIELDS,
+  // #4900 — o caso: desfecho (`event.status`) e os campos do contato.
+  "ai.case_opened": CASO_FIELDS,
+  "ai.case_closed": CASO_FIELDS,
 
   // #4075 — o comentário é de um CONTATO que pode nem ter ficha ainda: as
   // condições perguntam por QUEM comentou (tags) e pelo TEXTO do comentário. O
