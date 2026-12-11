@@ -263,9 +263,9 @@ describe("o limiar do watcher conta DIAS ÚTEIS, como o due_at (#2346)", () => {
   });
 
   it("o piso do prefiltro é um SUPERCONJUNTO do limiar em dias úteis", () => {
-    // O prefiltro SQL corta por dias CORRIDOS; se ele cortasse no próprio
-    // limiar, o caso de borda morria antes do laço: 5 dias úteis cabem em 4
-    // dias corridos (segunda → sexta), então piso 5 perderia o alarme de sexta.
+    // O prefiltro SQL corta por dias CORRIDOS; um piso acima do menor intervalo
+    // que N dias úteis ocupam (7 para 5, 14 para 10) cortaria pedido que o laço
+    // deveria alarmar antes de ele chegar ao laço.
     const fonte = codigoSemComentario(ROTA);
     const pisos = numerosDoMapa(fonte, "PISO_EM_DIAS_CORRIDOS");
     expect(Object.keys(pisos).sort()).toEqual(["data_request", "redact", "store_redact"]);

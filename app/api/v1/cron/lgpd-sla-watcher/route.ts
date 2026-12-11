@@ -64,12 +64,14 @@ const LIMIAR_EM_DIAS_UTEIS: Record<LgpdRequestType, number> = {
  *
  * O prefiltro não decide nada; ele só evita trazer a tabela inteira (o teto é
  * `SCAN_LIMIT`). Quem decide é `limiarDeDiasUteisAtingido`, no laço. Se o piso
- * fosse o próprio limiar, o prefiltro cortaria justamente o caso de borda:
+ * fosse maior que o menor intervalo possível, o prefiltro cortaria pedido que
+ * o laço deveria alarmar.
  *
- *  - 5 dias úteis cabem em 4 dias corridos (segunda → sexta), então o piso do
- *    D+5 é 4 — com 5, o alarme de sexta só sairia no sábado, um dia ATRASADO;
- *  - 10 dias úteis precisam de 11 dias corridos, porque só há 5 dias úteis por
- *    semana (o 10.º dia útil é a sexta da segunda semana); piso 11.
+ * O menor intervalo, medido com `computeDueAt` em 2026–2027: 7 dias corridos
+ * para 5 úteis e 14 para 10 (o dia do recebimento não conta, e N dias úteis
+ * depois dele sempre atravessam um fim de semana). O prefiltro compara
+ * INSTANTES e o limiar vence à 0h do dia, então a folga segura é esse mínimo
+ * menos 1 (6 e 13). Os pisos 4 e 11 ficam abaixo disso, com margem.
  *
  * Feriado só EMPURRA o limiar para frente, nunca para trás, então estes pisos
  * continuam sendo superset com qualquer calendário.
