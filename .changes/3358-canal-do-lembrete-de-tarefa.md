@@ -1,5 +1,5 @@
 ---
-impacto: exige_acao
+impacto: nada_mudou
 secao: corrigido
 titulo: O lembrete de tarefa sai pelo canal que alcança o número, e o motivo do pulo tem nome
 ---
@@ -14,8 +14,6 @@ Agora a escolha do canal é explícita: a porta devolve o provider escolhido e s
 
 Os outros chamadores da porta (cadastro de contato e conversa compartilhada) não pedem a preferência de texto livre e continuam escolhendo exatamente como antes.
 
+Quem tem só Instagram/Facebook conectado e liga o lembrete no WhatsApp passa a ver o pulo contado como `canal_social`; o caminho que entrega é conectar um número de WhatsApp (QR ou API oficial) em Configurações › Conexões.
+
 Crédito: @webtecnica.
-
-## Requer atenção
-
-Quem tinha **só Instagram/Facebook** conectado e ligava o lembrete no WhatsApp deixa de ter a tentativa que falhava: o resultado da rodada passa a contar `canal_social`. O caminho que entrega é conectar um número de WhatsApp (QR ou API oficial) em Configurações › Conexões. Quem já tem WhatsApp não precisa fazer nada.
