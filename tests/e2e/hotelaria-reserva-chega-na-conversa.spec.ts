@@ -21,8 +21,9 @@
  *
  * ⚠️ Instalar é da INSTALAÇÃO e não se desfaz (como em `honorarios-instalar-e-pagar`).
  * Ligar é da EMPRESA: o `afterAll` desliga, para as specs seguintes da parte não
- * verem o menu da hotelaria. O hotel e a reserva ficam (não há rota de apagar);
- * os nomes levam um carimbo para a próxima rodada não confundir.
+ * verem o menu da hotelaria, e apaga pelo service role o hotel, as reservas, os
+ * cards, o funil "Hospedagem" e o contato desta rodada (não há rota de apagar).
+ * Os nomes levam um carimbo para a próxima rodada não confundir.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -61,6 +62,57 @@ function diaNoFuso(dias = 0): string {
 let orgId = "";
 let conversaId = "";
 
+/**
+ * Apaga o que esta rodada criou, sempre pela organização e pelo nome `HOTEL`:
+ * o hotel (reservas e recebimentos caem em cascata), os cards das reservas, o
+ * funil "Hospedagem" que o cadastro criou (decisão 5) com as etapas, e o
+ * contato do hóspede. Sem isso a empresa fica com 2 funis e
+ * `navegacao.spec.ts` ("a lista de funis é o item vizinho"), que roda depois
+ * na mesma parte e depende de haver um funil só, quebra.
+ */
+async function apagarOHotelDaRodada(): Promise<void> {
+  const { data: hoteis } = await admin
+    .from("hotelaria_propriedades")
+    .select("id, funil_id")
+    .eq("organization_id", orgId)
+    .eq("nome", HOTEL);
+  const linhas = (hoteis ?? []) as Array<{ id: string; funil_id: string | null }>;
+  const hotelIds = linhas.map((h) => h.id);
+  const funis = [...new Set(linhas.map((h) => h.funil_id).filter((f): f is string => Boolean(f)))];
+  if (hotelIds.length === 0) return;
+
+  const { data: reservas } = await admin
+    .from("hotelaria_reservas")
+    .select("lead_id")
+    .eq("organization_id", orgId)
+    .in("propriedade_id", hotelIds);
+  const leads = ((reservas ?? []) as Array<{ lead_id: string | null }>).map((r) => r.lead_id).filter((l): l is string => Boolean(l));
+
+  await admin.from("hotelaria_propriedades").delete().eq("organization_id", orgId).in("id", hotelIds);
+  if (leads.length > 0) {
+    await admin.from("crm_lead_activities").delete().eq("organization_id", orgId).in("lead_id", leads);
+    await admin.from("crm_leads").delete().eq("organization_id", orgId).in("id", leads);
+  }
+
+  // O funil só sai se nenhum outro hotel da empresa ainda o usa (um "Hospedagem"
+  // de antes desta rodada é reaproveitado pelo cadastro, e esse fica).
+  for (const funilId of funis) {
+    const { count } = await admin
+      .from("hotelaria_propriedades")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("funil_id", funilId);
+    if ((count ?? 0) > 0) continue;
+    await admin.from("crm_lead_activities").delete().eq("organization_id", orgId).eq("pipeline_id", funilId);
+    await admin.from("crm_leads").delete().eq("organization_id", orgId).eq("pipeline_id", funilId);
+    await admin.from("crm_stages").delete().eq("organization_id", orgId).eq("pipeline_id", funilId);
+    const { error } = await admin.from("crm_pipelines").delete().eq("organization_id", orgId).eq("id", funilId);
+    if (error) throw new Error(`o funil da hotelaria não saiu: ${error.message}`);
+  }
+
+  await admin.from("contacts").delete().eq("organization_id", orgId).eq("name", HOSPEDE);
+}
+
 test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva", () => {
   test.beforeAll(async () => {
     await afirmarDonoDoServidor(lerCreds().users.dono!.email);
@@ -70,6 +122,7 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
   test.afterAll(async () => {
     if (conversaId) await admin.from("conversations").delete().eq("organization_id", orgId).eq("id", conversaId);
     if (!orgId) return;
+    await apagarOHotelDaRodada();
     // Desliga a hotelaria da empresa (o mesmo que o interruptor grava).
     const { data } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
     const settings = ((data as { settings?: Record<string, unknown> } | null)?.settings ?? {}) as Record<string, unknown>;
