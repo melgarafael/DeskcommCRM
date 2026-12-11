@@ -3,6 +3,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { collectExportData } from "@/lib/lgpd/export-collector";
+import { clienteSqlDoColetor } from "@/tests/helpers/coletor-em-sql";
 
 /**
  * LGPD ALCANÇA AS MENSAGENS DE GRUPO DE QUEM JÁ É CONTATO (migration 0482).
@@ -31,106 +32,6 @@ const pool = new pg.Pool({
 afterAll(() => pool.end());
 const q = (text: string, args: unknown[] = []) => pool.query(text, args);
 
-// Ponte de leitura para o coletor: filtros viram SQL real. Aceita caminho JSON
-// aninhado (`metadata->group_sender->>phone`), que é o filtro deste recurso.
-const ident = (s: string) => {
-  if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw Error(`identificador inválido: ${s}`);
-  return `"${s}"`;
-};
-const field = (s: string): string => {
-  const partes = s.split(/->>?/);
-  if (partes.length === 1) return ident(s);
-  const ops = s.match(/->>?/g)!;
-  return partes.slice(1).reduce((acc, p, i) => {
-    if (!/^[a-z_]+$/.test(p)) throw Error(`chave inválida: ${p}`);
-    return `${acc}${ops[i]}'${p}'`;
-  }, ident(partes[0]!));
-};
-class ReadQuery {
-  columns = "";
-  filters: string[] = [];
-  values: unknown[] = [];
-  ordering: string[] = [];
-  size?: number;
-  offset = 0;
-  one = false;
-  head = false;
-  constructor(readonly table: string) {}
-  p(value: unknown) {
-    this.values.push(value);
-    return `$${this.values.length}`;
-  }
-  select(columns: string, options?: { head?: boolean }) {
-    this.columns = columns;
-    this.head = !!options?.head;
-    return this;
-  }
-  eq(key: string, value: unknown) {
-    this.filters.push(`${field(key)}=${this.p(value)}`);
-    return this;
-  }
-  in(key: string, values: unknown[]) {
-    this.filters.push(`${field(key)}=any(${this.p(values)})`);
-    return this;
-  }
-  or(expression: string) {
-    this.filters.push(
-      `(${expression
-        .split(",")
-        .map((term) => {
-          const [key, op, value] = term.split(".");
-          if (op !== "eq" || !key || !value) throw Error("filtro não suportado");
-          return `${field(key)}=${this.p(value)}`;
-        })
-        .join(" or ")})`,
-    );
-    return this;
-  }
-  order(key: string, options?: { ascending?: boolean }) {
-    this.ordering.push(`${field(key)} ${options?.ascending === false ? "desc" : "asc"}`);
-    return this;
-  }
-  limit(size: number) {
-    this.size = size;
-    return this;
-  }
-  range(from: number, to: number) {
-    this.offset = from;
-    this.size = to - from + 1;
-    return this;
-  }
-  maybeSingle() {
-    this.one = true;
-    return this.execute();
-  }
-  then(yes: (value: unknown) => unknown, no?: (error: unknown) => unknown) {
-    return this.execute().then(yes, no);
-  }
-  async execute() {
-    const where = this.filters.length ? ` where ${this.filters.join(" and ")}` : "";
-    if (this.head) {
-      const r = await pool.query(`select count(*)::int n from ${ident(this.table)}${where}`, this.values);
-      return { data: null, error: null, count: r.rows[0].n };
-    }
-    const projection = this.columns
-      .split(",")
-      .map((part) => {
-        const [alias, source] = part.trim().split(":");
-        return source ? `${field(source)} as ${ident(alias!)}` : field(alias!);
-      })
-      .join(",");
-    const order = this.ordering.length ? ` order by ${this.ordering.join(",")}` : "";
-    const sql = `select ${projection} from ${ident(this.table)}${where}${order}${this.size === undefined ? "" : ` limit ${this.size}`} offset ${this.offset}`;
-    try {
-      const r = await pool.query(`with r as (${sql}) select to_jsonb(r) j from r`, this.values);
-      const data = r.rows.map((row) => row.j);
-      return { data: this.one ? (data[0] ?? null) : data, error: null };
-    } catch (e) {
-      return { data: null, error: { code: (e as { code?: string }).code, message: (e as Error).message } };
-    }
-  }
-}
-
 const ORG = randomUUID();
 const SESSAO = randomUUID();
 const GRUPO = randomUUID(); // contato placeholder do grupo
@@ -156,7 +57,8 @@ async function mensagemDeGrupo(id: string, body: string, sender: object, mediaPa
 }
 
 beforeAll(async () => {
-  vi.mocked(createAdminClient).mockReturnValue({ from: (t: string) => new ReadQuery(t) } as never);
+  // O coletor lê o Postgres de verdade, inclusive o filtro por caminho JSON deste recurso.
+  vi.mocked(createAdminClient).mockReturnValue(clienteSqlDoColetor(pool) as never);
   await q("insert into organizations(id,slug,legal_name,display_name) values($1::uuid,$1::text,'Grupos LGPD','Grupos LGPD')", [ORG]);
   await q(
     "insert into channel_sessions(id,organization_id,waha_session_name,webhook_secret_encrypted) values($1::uuid,$2,$1::text,'\\x00'::bytea)",

@@ -29,8 +29,8 @@ import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -50,12 +50,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
 
   const lido = corpoSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {

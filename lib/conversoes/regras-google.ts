@@ -170,7 +170,12 @@ export async function lerRegrasDaEtapa(
     .from("google_ads_conversion_rules")
     .select(COLUNAS)
     .eq("organization_id", organizationId)
-    .eq("stage_id", stageId);
+    .eq("stage_id", stageId)
+    // O consumidor lê `regras[0]!.eventName` (#5359). Hoje todas as linhas da
+    // etapa gravam o mesmo nome, mas a leitura não pode depender da ordem que o
+    // banco devolve: a mais antiga decide, sempre a mesma.
+    .order("configured_at", { ascending: true })
+    .order("id", { ascending: true });
   if (error) throw new Error("Não foi possível ler a regra de conversão da etapa.");
   return ((data ?? []) as LinhaDaRegra[]).map(paraRegra);
 }

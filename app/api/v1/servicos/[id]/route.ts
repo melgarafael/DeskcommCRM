@@ -23,14 +23,13 @@ import {
   type UnidadeDeCobranca,
 } from "@/lib/catalogo/servicos";
 import {
-  MODULO_SERVICOS,
   UUID,
   camposDaRecusa,
   detalheDoItem,
   lerFamilias,
   salvarServico,
 } from "@/lib/catalogo/servicos-supabase";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import {
   detalhesDaValidacaoDoServico,
   problemasDoServico,
@@ -47,8 +46,13 @@ interface Contexto {
   params: Promise<{ id: string }>;
 }
 
-async function seModuloDesligado(requestId: string): Promise<Response | null> {
-  if (await moduloLigado(createAdminClient(), MODULO_SERVICOS)) return null;
+/**
+ * O MÓDULO EXISTE PARA ESTA EMPRESA? (#5178) — a instalação é o teto e a empresa
+ * pode ter desligado (`settings.catalogo_servicos.ativa`). `null` = pode usar;
+ * resposta = 404, a mesma do módulo que a instalação não tem.
+ */
+async function seModuloDesligado(requestId: string, organizacaoId: string): Promise<Response | null> {
+  if (await moduloDaEmpresaLigado(createAdminClient(), organizacaoId, "servicos")) return null;
   return fail("not_found", "Not found.", 404, { requestId });
 }
 
@@ -68,7 +72,7 @@ export async function GET(_req: NextRequest, ctx: Contexto): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("viewer", { requestId, resource: "catalog_products" });
   if (!authz.ok) return authz.response;
-  const desligado = await seModuloDesligado(requestId);
+  const desligado = await seModuloDesligado(requestId, authz.org.orgId);
   if (desligado) return desligado;
   const { id } = await ctx.params;
   if (!UUID.test(id)) return fail("not_found", "Serviço não encontrado.", 404, { requestId });
@@ -91,7 +95,7 @@ export async function PATCH(req: NextRequest, ctx: Contexto): Promise<Response> 
   const requestId = randomUUID();
   const authz = await requireRole("manager", { requestId, resource: "catalog_products" });
   if (!authz.ok) return authz.response;
-  const desligado = await seModuloDesligado(requestId);
+  const desligado = await seModuloDesligado(requestId, authz.org.orgId);
   if (desligado) return desligado;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id } = await ctx.params;

@@ -298,6 +298,61 @@ export function prazoEmBr(dueAt: string | Date | null | undefined): string | nul
 }
 
 /**
+ * O limiar de `diasUteis` JÁ CHEGOU? — a pergunta do watcher de SLA, na MESMA
+ * unidade em que `due_at` é contado.
+ *
+ * ═══ O defeito que esta função fecha (#2346) ═══
+ *
+ * O cron `app/api/v1/cron/lgpd-sla-watcher` disparava o alarme por
+ * `received_at <= agora − 5 dias` (data_request) e `− 10 dias` (redact). Aqueles
+ * números eram os MESMOS nomes de limiar que o `due_at` usa — D+5 / D+10 —, mas
+ * medidos em DIAS CORRIDOS, enquanto o prazo é contado em DIAS ÚTEIS. As duas
+ * réguas andam juntas só por acaso, e nunca por coincidência exata: cinco dias
+ * corridos chegam sempre ANTES do quinto dia útil (no melhor caso, segunda →
+ * sexta, quatro dias depois; com um feriado no meio, mais). Medido na `main` de
+ * 11/12/2026, com o calendário brasileiro:
+ *
+ * | pedido | recebido | limiar em dias corridos | limiar em dias úteis | alarme |
+ * |---|---|---|---|---|
+ * | data_request | 2026-11-10 (ter) | 2026-11-15 | 2026-11-17 | 2 dias cedo |
+ * | redact | 2026-09-14 (seg) | 2026-09-24 | 2026-09-28 | 4 dias cedo |
+ *
+ * O alarme é o que manda o DPO olhar o pedido: acendê-lo antes do marco gasta a
+ * atenção de compliance com um prazo que ainda não chegou, e cada disparo custa
+ * um e-mail. A correção NÃO muda o número do limiar (5 e 10 continuam sendo 5 e
+ * 10) — muda a unidade, que é a mesma do prazo.
+ *
+ * ═══ Por que reusar `computeDueAt`, e não contar à mão ═══
+ *
+ * `computeDueAt` é quem ESCREVE `due_at`. Contar o limiar com outra função
+ * criaria uma segunda régua de dias úteis no módulo, e as duas divergiriam no
+ * dia em que uma ganhasse o feriado novo. Aqui o limiar é literalmente o `due_at`
+ * de N dias úteis: mesma origem, mesmo calendário, mesmo pulo de fim de semana e
+ * de feriado.
+ *
+ * A comparação é de DIA CIVIL (o mesmo eixo de `diaDoPrazo`), e não de instante:
+ * o limiar vence no dia que `computeDueAt` devolve, do primeiro ao último minuto.
+ *
+ * `false` para data ausente ou ilegível: um alarme de compliance não pode nascer
+ * de um `received_at` que não se lê — o pedido continua na varredura do dia
+ * seguinte, e o silêncio é o lado seguro.
+ */
+export function limiarDeDiasUteisAtingido(
+  recebidoEm: string | Date | null | undefined,
+  diasUteis: number,
+  agora: Date,
+  feriados: Set<string> = _defaultHolidays,
+): boolean {
+  if (recebidoEm === null || recebidoEm === undefined) return false;
+  const instante = typeof recebidoEm === "string" ? Date.parse(recebidoEm) : recebidoEm.getTime();
+  if (!Number.isFinite(instante)) return false;
+  const limiar = computeDueAt(new Date(instante), diasUteis, feriados);
+  // `YYYY-MM-DD` compara como texto na ordem do calendário — o mesmo truque de
+  // `diasDeAtraso`, e o motivo de comparar dia com dia e não instante com instante.
+  return diaCivilDe(agora) >= diaCivilDe(limiar);
+}
+
+/**
  * Compute the due date for an LGPD SLA.
  *
  * @param receivedAt   Timestamp when the request was received.

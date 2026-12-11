@@ -24,6 +24,7 @@ import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { test, expect, type Page, type Request } from "./helpers/test";
+import { conferirAlvoDoCanvas } from "./utils/alvo-do-canvas";
 
 const APP_URL = `http://localhost:${process.env.E2E_PORT ?? "3001"}`;
 const CREDS_PATH = path.join(process.cwd(), ".e2e-creds.json");
@@ -179,7 +180,12 @@ test.describe("designer de automações", () => {
       await page.waitForURL(/\/app\/webhooks\/automacoes\/nova$/);
       await expect(page.getByTestId("caixa-gatilho")).toBeVisible();
 
-      await page.getByRole("textbox", { name: "Nome da automação" }).fill(RULE_NAME);
+      await page.getByTestId("designer-salvar").click();
+      await expect(page.getByTestId("designer-painel").getByText("Dê um nome à automação.", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Editar nome da automação", exact: true }).click();
+      const nome = page.getByRole("textbox", { name: "Nome da automação" });
+      await nome.fill(RULE_NAME);
+      await nome.press("Enter");
 
       // ── QUANDO: a trava de laço vale aqui como vale no editor em lista ───
       await page.getByTestId("caixa-gatilho").click();
@@ -243,6 +249,10 @@ test.describe("designer de automações", () => {
       await cartao.getByRole("link", { name: "Abrir no designer" }).click();
       await page.waitForURL(new RegExp(`/app/webhooks/automacoes/${ruleId}$`));
       await expect(page.getByTestId("caixa-acao-2")).toBeVisible();
+      await expect(page.getByTestId("designer-alteracoes")).toHaveCount(0);
+      const estilo = page.getByRole("button", { name: /Linhas do canvas/ });
+      await estilo.click();
+      await expect(estilo).toHaveAccessibleName(/Linhas do canvas: Curva suave/);
       await expect(page.getByTestId("designer-alteracoes")).toHaveCount(0);
       const [semMexer] = await Promise.all([
         page.waitForRequest(ehRegra("PATCH")),
@@ -383,5 +393,44 @@ test.describe("designer de automações", () => {
     expect.soft(errosDeClique, `o clique do usuário na caixa do gatilho não chegou à caixa: ${errosDeClique.join(" ;; ")}`).toEqual([]);
     expect.soft(errosDeEspera, `o canvas não ficou pronto para o clique: ${errosDeEspera.join(" ;; ")}`).toEqual([]);
     expect.soft(painelDoGatilhoAberto, "o clique na caixa do gatilho tinha de abrir o formulário do gatilho no painel.").toBe(true);
+  });
+});
+
+test.describe("barra da automação no celular", () => {
+  test.setTimeout(120_000);
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test("Criar automação fica ao alcance e o resumo mostra o motivo da recusa", async ({ page }) => {
+    await login(page, creds.users.manager!.email);
+    await page.goto(`${APP_URL}/app/webhooks/automacoes/nova`);
+    const criar = page.getByRole("button", { name: "Criar automação", exact: true });
+    await conferirAlvoDoCanvas(criar);
+    await conferirAlvoDoCanvas(page.getByRole("button", { name: "Resumo", exact: true }));
+    await criar.click();
+    const painel = page.getByTestId("designer-painel");
+    await expect(painel.getByText("Dê um nome à automação.", { exact: true })).toBeVisible();
+    await painel.getByRole("button", { name: "Fechar", exact: true }).click();
+
+    await page.setViewportSize({ width: 568, height: 320 });
+    await conferirAlvoDoCanvas(page.getByTestId("caixa-gatilho"));
+  });
+});
+
+test.describe("cartão e painel da automação no notebook", () => {
+  test.setTimeout(120_000);
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test("o gatilho recebe o clique com o resumo aberto e o painel cabe na tela", async ({ page }) => {
+    await login(page, creds.users.manager!.email);
+    await page.goto(`${APP_URL}/app/webhooks/automacoes/nova`);
+    const resumo = page.getByRole("button", { name: "Resumo", exact: true });
+    await expect(resumo).toHaveAttribute("aria-expanded", "true");
+    const gatilho = page.getByTestId("caixa-gatilho");
+    await conferirAlvoDoCanvas(gatilho);
+    await gatilho.click();
+    const painel = page.getByTestId("designer-painel");
+    await expect(painel).toBeInViewport({ ratio: 1 });
+    await conferirAlvoDoCanvas(painel.getByRole("combobox", { name: "O que dispara a automação" }));
+    await conferirAlvoDoCanvas(gatilho);
   });
 });

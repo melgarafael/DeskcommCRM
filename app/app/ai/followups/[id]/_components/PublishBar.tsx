@@ -34,6 +34,7 @@ import {
   usePublishFollowupFlow,
   useRollbackFollowupFlow,
   useSaveFollowupFlowDraft,
+  useRenameFollowupFlow,
   useUpdateHandoffPolicy,
   useUpdateSendWhenAssigned,
   type FollowupFlowDetailRow,
@@ -41,8 +42,11 @@ import {
 import { Trash, TreeStructure } from "@/lib/ui/icons";
 import { FlowStatusBadge } from "../../_components/FlowStatusBadge";
 import { DeleteFollowupFlowButton } from "../../_components/DeleteFollowupFlowButton";
-import { RenameFollowupFlowButton } from "../../_components/RenameFollowupFlowButton";
+import { NomeCanvas } from "@/components/visual/NomeCanvas";
 import { TriggerConfigControl } from "./TriggerConfigControl";
+import { MaisAcoesDoCanvas, useDesktopDoCanvas } from "@/components/visual/MaisAcoesDoCanvas";
+import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
+import type { EstiloConexao } from "@/lib/visual/estilo-conexao";
 
 interface Props {
   flowId: string;
@@ -56,6 +60,8 @@ interface Props {
   onPublishSuccess: () => void;
   onAutoFit?: () => void;
   canAutoFit?: boolean;
+  estiloConexao?: EstiloConexao;
+  onAlternarEstiloConexao?: () => void;
 }
 
 const HANDOFF_LABEL: Record<FollowupFlowDetailRow["handoff_policy"], string> = {
@@ -63,6 +69,21 @@ const HANDOFF_LABEL: Record<FollowupFlowDetailRow["handoff_policy"], string> = {
   cancel: "Cancelar durante handoff",
   allow: "Permitir durante handoff",
 };
+
+function NomeDoFollowup({ flowId, nome, voltarPara }: { flowId: string; nome: string; voltarPara: string }) {
+  const t = useT();
+  const [rascunho, setRascunho] = useState(nome);
+  const renomear = useRenameFollowupFlow();
+  function concluir(valor: string) {
+    const proximo = valor.trim();
+    if (!proximo || proximo === nome) { setRascunho(nome); return; }
+    renomear.mutate({ id: flowId, name: proximo }, {
+      onError: (erro) => { setRascunho(nome); showApiError(erro); },
+    });
+  }
+  return <NomeCanvas nome={rascunho} aoMudar={setRascunho} aoConcluir={concluir}
+    descricao={t("Nome do fluxo")} placeholder={t("Novo fluxo")} voltarPara={voltarPara} maxLength={80} />;
+}
 
 export function PublishBar({
   flowId,
@@ -76,6 +97,8 @@ export function PublishBar({
   onPublishSuccess,
   onAutoFit,
   canAutoFit = false,
+  estiloConexao = "angular",
+  onAlternarEstiloConexao,
 }: Props) {
   const t = useT();
   const [openDeleteSelection, setOpenDeleteSelection] = useState(false);
@@ -85,6 +108,7 @@ export function PublishBar({
   const rollback = useRollbackFollowupFlow(flowId);
   const handoffPolicy = useUpdateHandoffPolicy(flowId);
   const sendWhenAssigned = useUpdateSendWhenAssigned(flowId);
+  const desktop = useDesktopDoCanvas();
   const deRoteiro = flow.surface === "atendimento";
 
   const onSave = () => {
@@ -133,16 +157,56 @@ export function PublishBar({
     save.isPending || publish.isPending || disable.isPending || rollback.isPending;
   const busyDaOpcao = busy || sendWhenAssigned.isPending;
 
+  const opcoesDoFluxo = (
+    <>
+      {/* O roteiro de atendimento começa por palavra-gatilho ou roteador (no
+          Início do grafo) e encerra quando um humano assume (0397): o gatilho
+          de relógio e a política de handoff do follow-up não valem para ele —
+          na prova do #1130 esta barra aparecia igual e confundia. */}
+      {!deRoteiro && <TriggerConfigControl flowId={flowId} triggerConfig={flow.trigger_config} />}
+
+      {!deRoteiro && (
+        <Select value={flow.handoff_policy} onValueChange={(v) => handoffPolicy.mutate(v as FollowupFlowDetailRow["handoff_policy"])}>
+          <SelectTrigger className="w-56 bg-surface shadow-xs" aria-label={t("Política de handoff")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(HANDOFF_LABEL) as Array<keyof typeof HANDOFF_LABEL>).map((k) => (
+              <SelectItem key={k} value={k}>
+                {t(HANDOFF_LABEL[k])}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+
+      {/* #3974 — a opção do FLUXO, ao lado da política de handoff: o que muda
+          é o follow-up PROGRAMADO poder sair com uma pessoa dona da conversa.
+          A política de handoff continua valendo para a IA responder. */}
+      {!deRoteiro && (
+        <label
+          className="flex items-center gap-2 text-xs text-text"
+          title={t(
+            "Os passos de texto deste fluxo saem mesmo quando um atendente é o dono da conversa. A IA continua calada nessa conversa, e contatos com opt-out, bloqueados ou fora da janela de envio não recebem.",
+          )}
+        >
+          <Switch
+            checked={flow.send_when_assigned === true}
+            onCheckedChange={(v) => sendWhenAssigned.mutate(v)}
+            disabled={busyDaOpcao}
+            aria-label={t("Enviar mesmo com a conversa atribuída a uma pessoa")}
+            data-testid="send-when-assigned"
+          />
+          <span>{t("Enviar com a conversa atribuída")}</span>
+        </label>
+      )}
+    </>
+  );
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-      <div className="flex items-center gap-1">
-        <h1 className="text-sm font-semibold text-text">{flow.name}</h1>
-        <RenameFollowupFlowButton
-          flowId={flowId}
-          flowName={flow.name}
-          variant="ghost"
-          size="icon"
-        />
+    <div className="flex w-full flex-col items-start gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
+        <NomeDoFollowup key={flow.name} flowId={flowId} nome={flow.name} voltarPara={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"} />
         <FlowStatusBadge status={flow.status} />
         {dirty && (
           <Badge variant="warning" data-testid="dirty-indicator">
@@ -151,135 +215,110 @@ export function PublishBar({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {/* O roteiro de atendimento começa por palavra-gatilho ou roteador (no
-            Início do grafo) e encerra quando um humano assume (0397): o gatilho
-            de relógio e a política de handoff do follow-up não valem para ele —
-            na prova do #1130 esta barra aparecia igual e confundia. */}
-        {!deRoteiro && <TriggerConfigControl flowId={flowId} triggerConfig={flow.trigger_config} />}
-
-        {!deRoteiro && (
-          <Select value={flow.handoff_policy} onValueChange={(v) => handoffPolicy.mutate(v as FollowupFlowDetailRow["handoff_policy"])}>
-            <SelectTrigger className="w-56" aria-label={t("Política de handoff")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(HANDOFF_LABEL) as Array<keyof typeof HANDOFF_LABEL>).map((k) => (
-                <SelectItem key={k} value={k}>
-                  {t(HANDOFF_LABEL[k])}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-
-        {/* #3974 — a opção do FLUXO, ao lado da política de handoff: o que muda
-            é o follow-up PROGRAMADO poder sair com uma pessoa dona da conversa.
-            A política de handoff continua valendo para a IA responder. */}
-        {!deRoteiro && (
-          <label
-            className="flex items-center gap-2 text-xs text-text"
-            title={t(
-              "Os passos de texto deste fluxo saem mesmo quando um atendente é o dono da conversa. A IA continua calada nessa conversa, e contatos com opt-out, bloqueados ou fora da janela de envio não recebem.",
-            )}
-          >
-            <Switch
-              checked={flow.send_when_assigned === true}
-              onCheckedChange={(v) => sendWhenAssigned.mutate(v)}
-              disabled={busyDaOpcao}
-              aria-label={t("Enviar mesmo com a conversa atribuída a uma pessoa")}
-              data-testid="send-when-assigned"
-            />
-            <span>{t("Enviar com a conversa atribuída")}</span>
-          </label>
-        )}
-
-        <Button type="button" variant="secondary" size="sm" disabled={!dirty || busy} onClick={onSave}>
+      <div className="flex max-w-full flex-wrap items-center gap-2 py-1">
+        {desktop && opcoesDoFluxo}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="bg-surface shadow-xs"
+          disabled={!dirty || busy}
+          onClick={onSave}
+        >
           {save.isPending ? t("Salvando…") : t("Salvar")}
         </Button>
         <Button type="button" size="sm" disabled={busy} onClick={onPublish} data-testid="publish-button">
           {publish.isPending ? t("Publicando…") : t("Publicar")}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy || flow.status === "disabled"}
-          onClick={onDisable}
-        >
-          {t("Desativar")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy || !canRollback}
-          onClick={onRollback}
-          data-testid="rollback-button"
-        >
-          {t("Rollback")}
-        </Button>
-        {onAutoFit && (
+        {onAlternarEstiloConexao && <BotaoEstiloConexao estilo={estiloConexao} onClick={onAlternarEstiloConexao} />}
+        <MaisAcoesDoCanvas desktop={desktop}>
+          {!desktop && opcoesDoFluxo}
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={!canAutoFit}
-            onClick={onAutoFit}
-            data-testid="auto-fit-flow"
+            className="bg-surface shadow-xs"
+            disabled={busy || flow.status === "disabled"}
+            onClick={onDisable}
           >
-            <TreeStructure size={14} aria-hidden className="mr-1" />
-            {t("Organizar")}
+            {t("Desativar")}
           </Button>
-        )}
-        {selection ? (
-          <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="bg-surface shadow-xs"
+            disabled={busy || !canRollback}
+            onClick={onRollback}
+            data-testid="rollback-button"
+          >
+            {t("Rollback")}
+          </Button>
+          {onAutoFit && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="text-destructive"
-              data-testid="delete-selection"
-              onClick={() => setOpenDeleteSelection(true)}
+              className="bg-surface shadow-xs"
+              disabled={!canAutoFit}
+              onClick={onAutoFit}
+              data-testid="auto-fit-flow"
             >
-              <Trash size={14} aria-hidden className="mr-1" />
-              {selection === "node" ? t("Excluir nó") : t("Excluir aresta")}
+              <TreeStructure size={14} aria-hidden className="mr-1" />
+              {t("Organizar")}
             </Button>
-            <AlertDialog open={openDeleteSelection} onOpenChange={setOpenDeleteSelection}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    {selection === "node" ? t("Excluir este nó?") : t("Excluir esta aresta?")}
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {selection === "node"
-                      ? t("Este nó e as arestas ligadas a ele são apagados. Não é possível desfazer.")
-                      : t("A aresta entre os dois nós é apagada. Não é possível desfazer.")}
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setOpenDeleteSelection(false);
-                      onDeleteSelection();
-                    }}
-                  >
-                    {t("Excluir")}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </>
-        ) : (
-          <DeleteFollowupFlowButton
-            flowId={flowId}
-            flowName={flow.name}
-            redirectToList
-            listHref={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"}
-          />
-        )}
+          )}
+          {selection ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="bg-surface text-destructive shadow-xs"
+                data-testid="delete-selection"
+                onClick={() => setOpenDeleteSelection(true)}
+              >
+                <Trash size={14} aria-hidden className="mr-1" />
+                {selection === "node" ? t("Excluir nó") : t("Excluir aresta")}
+              </Button>
+              <AlertDialog open={openDeleteSelection} onOpenChange={setOpenDeleteSelection}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      {selection === "node" ? t("Excluir este nó?") : t("Excluir esta aresta?")}
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {selection === "node"
+                        ? t("Este nó e as arestas ligadas a ele são apagados. Não é possível desfazer.")
+                        : t("A aresta entre os dois nós é apagada. Não é possível desfazer.")}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setOpenDeleteSelection(false);
+                        onDeleteSelection();
+                      }}
+                    >
+                      {t("Excluir")}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </>
+          ) : (
+            <span className="inline-flex rounded-sm bg-surface shadow-xs">
+              <DeleteFollowupFlowButton
+                flowId={flowId}
+                flowName={flow.name}
+                redirectToList
+                listHref={deRoteiro ? "/app/ai/atendimento" : "/app/ai/followups"}
+              />
+            </span>
+          )}
+        </MaisAcoesDoCanvas>
       </div>
     </div>
   );

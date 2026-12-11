@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { PipelinesClient, type EtapaDoFunil, type PipelineRow } from "./_client";
@@ -64,7 +64,9 @@ export default async function PipelinesSettingsPage() {
   }
   const idioma = user.idioma;
   // #1907: sem o módulo `financeiro` não há comanda, e o interruptor do ganho some.
-  const comandaDisponivel = podeEditarConfig && (await moduloLigado(createAdminClient(), "financeiro"));
+  // #5178: o mesmo quando a EMPRESA desligou as Comandas.
+  const comandaDisponivel =
+    podeEditarConfig && (await moduloDaEmpresaLigado(createAdminClient(), activeOrg.orgId, "comandas"));
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">

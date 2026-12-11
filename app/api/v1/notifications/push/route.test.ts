@@ -100,8 +100,20 @@ describe("PUT da inscrição de push", () => {
     expect(estado.upsert).toHaveBeenCalledTimes(1);
   });
 
-  it("serviço desconhecido é 422 e não grava", async () => {
+  it("serviço desconhecido é 422 com código próprio e a frase do que fazer", async () => {
     const res = await PUT(inscricao("https://fcm.googleapis.com.evil.tld/fcm/send/abc"));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    // Código próprio (#3116): a tela precisa distinguir "este navegador não é
+    // aceito aqui" — que tem caminho de ação — de um corpo inválido qualquer.
+    expect(body.error.code).toBe("push_service_unsupported");
+    expect(body.error.message).toContain("serviço de push deste navegador");
+    expect(body.error.message).not.toBe("Campos inválidos.");
+    expect(estado.upsert).not.toHaveBeenCalled();
+  });
+
+  it("corpo inválido que NÃO é o serviço de push continua `validation_failed`", async () => {
+    const res = await PUT(inscricao("https://fcm.googleapis.com/fcm/send/abc", { keys: { p256dh: "", auth: "a" } }));
     expect(res.status).toBe(422);
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("validation_failed");
