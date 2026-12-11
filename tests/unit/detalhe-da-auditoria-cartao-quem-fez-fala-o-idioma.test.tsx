@@ -45,7 +45,7 @@ vi.mock("@/hooks/useAdminAuditEntry", () => ({
   }),
 }));
 
-function renderDetail(locale: "pt-BR" | "es") {
+function renderDetail(locale: "pt-BR" | "es" | "en") {
   render(
     <IdiomaProvider locale={locale}>
       <AuditDetailClient entryId="11111111-1111-4111-8111-111111111111" />
@@ -84,6 +84,17 @@ describe("detalhe da auditoria com autor: o cartão «Quem fez» fala o idioma d
     expect(screen.getByText("Correo")).toBeInTheDocument();
     for (const ingles of ROTULOS_EM_INGLES) {
       expect(screen.queryByText(ingles), `"${ingles}" ainda aparece em es`).toBeNull();
+    }
+  });
+
+  it("em inglês, as quatro chaves novas saem do catálogo en e nenhuma cai no português", () => {
+    // O `en` é idioma visível; chave ausente do en.json volta em português.
+    renderDetail("en");
+    for (const rotulo of ["Resource ID", "Bypassed RLS", "Actor IP", "User ID"]) {
+      expect(screen.getByText(rotulo), `"${rotulo}" sumiu da tela em inglês`).toBeInTheDocument();
+    }
+    for (const pt of ["ID do recurso", "Ignorou o RLS", "IP de quem fez", "ID do usuário"]) {
+      expect(screen.queryByText(pt), `"${pt}" aparece em português na tela em inglês`).toBeNull();
     }
   });
 
