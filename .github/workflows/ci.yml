@@ -109,8 +109,9 @@ jobs:
   # arquivo: cada parte roda metade (`--shard`) e paga metade do jsdom.
   #
   # Os passos de arquivo inteiro rodam cada um numa parte só: as três
-  # auditorias na 1; lint na 2; typecheck na 10 (era na 1 até 16/11/2026 e na 9
-  # até 01/12/2026, ver o fim deste bloco); cercas e kit bash na última (na 3 até
+  # auditorias na 1; lint na 10 (desde 11/12/2026; na 2 antes disso); typecheck
+  # na 10 (era na 1 até 16/11/2026 e na 9 até 01/12/2026, ver o fim deste bloco);
+  # cercas e kit bash na última (na 3 até
   # 08/10/2026) — é o que equilibra as partes (a conta está no fim deste bloco). O `--shard` corta por CONTAGEM de
   # arquivos, não por tempo; quem
   # equilibra o relógio é onde moram estes passos. A divisão em partes é o
@@ -255,8 +256,8 @@ jobs:
   # 13. A folga no pior caso é de ~0,4 min, e a suíte cresce; quando a 2 voltar
   # a estourar, o próximo passo é tirar o lint dela para a 10 (kit pesado +
   # typecheck, máx 7,5 hoje): somado job a job dá mediana 8,9, máx 10,1 min na
-  # 10. Não entra agora porque muda onde um vermelho de typecheck esconde o
-  # lint e mistura duas causas numa só medição. Custo: um job a mais por rodada.
+  # 10. O #6018 confirmou o novo estouro (13 min, com 6.016 unit tests verdes);
+  # lint movido em 11/12/2026. Custo: nenhum job novo.
   verify-parte:
     # Guarda de travamento. O DETECTOR de crescimento é o passo `Orçamento de
     # tempo` no fim de cada parte; a medição que justifica o número está em
@@ -388,9 +389,11 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=12288
         run: pnpm typecheck --extendedDiagnostics
 
-      # Na parte 2, não na 1: o porquê e a conta estão no cabeçalho do job.
+      # Na parte 10: a parte 2 voltou a passar do orçamento (13 min no #6018,
+      # sem teste falhando). A previsão do cabeçalho põe a parte 10 em no máximo
+      # 10,1 min com o lint; a parte 2 perde o passo de arquivo inteiro.
       - name: Lint
-        if: matrix.parte == 2
+        if: matrix.parte == 10
         run: pnpm lint
 
       # Invariante 1 de docs/doctrine/restricao-de-canal.md: nenhuma feature
@@ -606,6 +609,10 @@ jobs:
           # falhando. O conserto foi a OITAVA parte de unit (cercas+kit na 9,
           # kit pesado+typecheck na 10), de novo sem subir este número. A
           # medição por parte e a previsão estão no cabeçalho do job.
+          #
+          # 11/12/2026: a parte 2 voltou a exceder o orçamento no PR #6018
+          # (13 min; todos os 6.016 unit tests passaram). O lint saiu da parte 2
+          # e foi para a 10: a previsão por rodada põe a 10 em até 10,1 min.
           #
           # ── OS 100 CANCELADOS, E POR QUE ELES NÃO CENSURAM ESTA CONTA ────
           #
