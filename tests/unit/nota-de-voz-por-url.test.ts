@@ -15,9 +15,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  *   - NÃO baixa nem reescreve o que já é ogg/opus (o caminho curto devolve os
  *     bytes originais — o teste espião do download é o que prova isso);
  *   - `server-convert` (QR), `wav-only` e `none` seguem intocados;
- *   - URL que falha, arquivo acima do teto, conversão e gravação que falham
- *     LANÇAM com código legível, e nada é gravado — o envio morre antes do
- *     `adapter.send`, em vez de sair no formato errado.
+ *   - URL que falha, arquivo acima do teto e gravação que falha LANÇAM com
+ *     código legível, e nada é gravado — o envio morre antes do `adapter.send`;
+ *   - conversão que falha devolve o ORIGINAL (regra de `voice-transcode.ts`).
  *
  * ffmpeg não roda no job de unidade (o CI de unidade não o instala): o
  * conversor entra por injeção, como em `transcodificarNotaDeVoz`.
@@ -191,7 +191,7 @@ describe("falha fecha o envio, com código legível", () => {
     expect(deps.gravar).not.toHaveBeenCalled();
   });
 
-  it("conversão não produziu ogg/opus: `audio_nao_convertido` — não manda o original", async () => {
+  it("conversão não produziu ogg/opus: o ORIGINAL segue, sem gravar nada", async () => {
     const deps = dependencias({
       transcodificar: vi.fn(async (entrada: { buffer: Buffer; mime: string }) => ({
         ...entrada,
@@ -199,12 +199,11 @@ describe("falha fecha o envio, com código legível", () => {
       })),
     });
 
+    // Sem ffmpeg (a imagem do worker) a conversão falha: recusar calaria o
+    // follow-up que antes saía como anexo. A regra é a de `voice-transcode.ts`.
     await expect(
       prepararAudioPorUrl({ url: URL_MP3, mime: "audio/mpeg", notaDeVoz: "opus-only" }, deps),
-    ).rejects.toBeInstanceOf(FalhaAoPrepararAudioPorUrl);
-    await expect(
-      prepararAudioPorUrl({ url: URL_MP3, mime: "audio/mpeg", notaDeVoz: "opus-only" }, deps),
-    ).rejects.toMatchObject({ codigo: "audio_nao_convertido" });
+    ).resolves.toEqual({ convertido: false, url: URL_MP3, mime: "audio/mpeg" });
     expect(deps.gravar).not.toHaveBeenCalled();
   });
 

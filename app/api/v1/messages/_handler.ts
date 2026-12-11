@@ -2107,8 +2107,7 @@ export async function sendMessageHandler(
       // `storage_sign_failed` fica literal: é falha do NOSSO Storage, não do
       // canal — a URL assinada é montada antes de qualquer coisa tocar o adapter.
       // O preparo do áudio por URL (#3266) tem código próprio pelo mesmo motivo:
-      // `audio_url_indisponivel` / `audio_url_grande` / `audio_nao_convertido`
-      // dizem o que aconteceu com o LINK; a falha de gravação é do Storage e cai
+      // `audio_url_indisponivel` / `audio_url_grande` dizem o que aconteceu com o LINK; a falha de gravação é do Storage e cai
       // na frase que já existe.
       const code = codigoDaFalhaDeEnvio(
         err,

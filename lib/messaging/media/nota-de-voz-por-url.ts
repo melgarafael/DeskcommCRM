@@ -31,6 +31,14 @@
  * issue, e o operador veria "enviado" com uma bolha de música no celular do
  * cliente.
  *
+ * ─── E quando a CONVERSÃO falha ─────────────────────────────────────────────
+ *
+ * Aí o original segue, com um aviso no log — a regra de
+ * `transcodificarNotaDeVoz`: um áudio que talvez não saia como bolha é melhor
+ * que um envio que morre. Nem todo processo que envia tem ffmpeg (a imagem do
+ * worker, que roda os follow-ups, não tem), e recusar ali calaria um passo
+ * que antes saía como anexo.
+ *
  * O áudio que JÁ é ogg/opus não é baixado nem reescrito: passa intacto, e a
  * URL original segue no envelope (compare bytes e duração, não só o mime — o
  * caminho curto é provado por teste).
@@ -40,6 +48,7 @@ import { assertUrlDeMidiaSegura, ehUrlAssinadaDoProprioStorage } from "./url-de-
 import { MAX_VOICE_BYTES } from "./voice-constants";
 import { precisaTranscodificar, transcodificarNotaDeVoz } from "./voice-transcode";
 import type { NotaDeVoz } from "@/lib/channels/types";
+import { logger } from "@/lib/logger";
 import { fetchDeSiteComDnsFixado } from "@/lib/prospecting/site-fetch";
 
 /** Prazo do download: URL pendurada não pode prender o envio. */
@@ -52,7 +61,6 @@ export const PRAZO_DO_DOWNLOAD_MS = 15_000;
 export type CodigoDeFalhaDoPreparo =
   | "audio_url_indisponivel"
   | "audio_url_grande"
-  | "audio_nao_convertido"
   | "audio_nao_guardado";
 
 export class FalhaAoPrepararAudioPorUrl extends Error {
@@ -224,9 +232,9 @@ export async function baixarMidiaExterna(url: string): Promise<Buffer> {
  *
  * Só age quando o canal declara `opus-only` E o arquivo não é ogg/opus — os
  * outros canais (`server-convert` do QR, `wav-only` do Instagram, `none`)
- * seguem o caminho de antes, sem download nem CPU. Falha de download,
- * conversão ou gravação LANÇA `FalhaAoPrepararAudioPorUrl`: o envio morre
- * antes do `adapter.send`, com motivo, em vez de sair no formato errado.
+ * seguem o caminho de antes, sem download nem CPU. Falha de download ou de
+ * gravação LANÇA `FalhaAoPrepararAudioPorUrl`: o envio morre antes do
+ * `adapter.send`, com motivo. Falha de CONVERSÃO devolve o original e avisa.
  */
 export async function prepararAudioPorUrl(
   pedido: PedidoDeAudioPorUrl,
@@ -251,12 +259,8 @@ export async function prepararAudioPorUrl(
   const transcodificar = deps.transcodificar ?? transcodificarNotaDeVoz;
   const convertido = await transcodificar({ buffer: originais, mime, notaDeVoz: true });
   if (!convertido.convertido) {
-    // Converter falhou: mandar o original para um canal que exige opus entrega
-    // anexo de música. Recusar com motivo é a única saída honesta.
-    throw new FalhaAoPrepararAudioPorUrl(
-      "audio_nao_convertido",
-      "não foi possível converter o áudio para ogg/opus",
-    );
+    logger.warn("messages.send.audio_por_url_sem_conversao", { mime });
+    return { convertido: false, url: pedido.url, mime };
   }
 
   let gravado: AudioGravado;

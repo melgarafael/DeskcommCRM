@@ -40,14 +40,12 @@ export const FRASES_DE_FALHA: Record<string, string> = {
   // Falha do NOSSO Storage ao preparar a mídia — não é do canal.
   storage_sign_failed: "Não conseguimos preparar o arquivo para envio.",
   // Áudio que chega por URL num canal `opus-only` (#3266): o envio baixa,
-  // converte e grava ANTES do envelope — e quando qualquer passo falha, nada
-  // sai. A frase diz o que aconteceu com o LINK, que é o que o operador pode
+  // converte e grava ANTES do envelope — e quando o link não baixa ou passa do
+  // teto, nada sai (a conversão que falha manda o original, como no Inbox). A frase diz o que aconteceu com o LINK, que é o que o operador pode
   // corrigir (reenviar o arquivo, publicar de novo).
   audio_url_indisponivel:
     "Não conseguimos baixar o áudio deste link. Ele pode ter expirado ou estar fora do ar — o áudio não foi enviado.",
   audio_url_grande: "O áudio deste link passa do limite de uma nota de voz — o áudio não foi enviado.",
-  audio_nao_convertido:
-    "Não conseguimos converter o áudio deste link para o formato que este número aceita — o áudio não foi enviado.",
   // O watchdog desistiu de uma linha parada em `sending`: o canal pode ter
   // aceitado sem confirmar, então a frase não promete que não saiu.
   send_timeout: "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.",
