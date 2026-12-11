@@ -12498,6 +12498,8 @@ export const DICIONARIO: Traducoes = {
   "Linha do tempo SLA": { es: "Línea de tiempo SLA" },
   "SLA não definido.": { es: "SLA no definido." },
   "ID completo": { es: "ID completo" },
+  "ID do contato": { es: "ID del contacto" },
+  "ID do cliente externo": { es: "ID del cliente externo" },
   "Concluído em": { es: "Concluido el" },
   "Aprovar export": { es: "Aprobar exportación" },
   "Aprovar exportação de dados": { es: "Aprobar exportación de datos" },
