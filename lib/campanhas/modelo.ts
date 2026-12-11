@@ -107,6 +107,28 @@ export function rotuloDaVariavel(slot: ParamSlot): string {
 }
 
 /**
+ * A mídia do cabeçalho que o pedido não trouxe sai do link já guardado no
+ * modelo (aba de modelos). É o mesmo pré-preenchimento da tela de campanha,
+ * agora também para quem cria o disparo pela API ou pelo agente — sem isso o
+ * operador teria de hospedar a foto por fora só para repetir o link salvo.
+ * Origem informada no pedido vence sempre.
+ */
+export function completarMidiaSalva(
+  contrato: TemplateContract,
+  variaveis: VariaveisDaCampanha,
+  salvos: Record<string, string>,
+): VariaveisDaCampanha {
+  const saida: VariaveisDaCampanha = { ...variaveis };
+  for (const slot of contrato.slots) {
+    if (tipoDaVariavel(slot) !== "midia") continue;
+    const chave = slotKey(slot.address, slot.key);
+    const salvo = salvos[chave]?.trim();
+    if (!saida[chave] && salvo) saida[chave] = { kind: "fixed", value: salvo };
+  }
+  return saida;
+}
+
+/**
  * O que impede SALVAR o mapa — conferido antes de qualquer contato: variável sem
  * origem, origem que não serve para o tipo, texto fixo de mídia que não é link
  * público. Vazio = o mapa serve.

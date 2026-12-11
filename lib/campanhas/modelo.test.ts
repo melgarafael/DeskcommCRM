@@ -9,6 +9,7 @@ import { deriveTemplateContract } from "@/lib/channels/meta/template-contract";
 
 import {
   camposDoNegocioUsados,
+  completarMidiaSalva,
   problemasDoMapa,
   resolverValoresDaCampanha,
   textoDoModeloParaAConversa,
@@ -49,6 +50,27 @@ describe("problemasDoMapa", () => {
 
   it("mídia do cabeçalho não aceita nome do contato — contato não tem de onde tirar uma imagem", () => {
     expect(problemasDoMapa(CONTRATO, { ...MAPA, "header:1": { kind: "contact_name" } })).toHaveLength(1);
+  });
+});
+
+describe("completarMidiaSalva", () => {
+  const { "header:1": _m, ...semMidia } = MAPA;
+  void _m;
+
+  it("sem mídia no pedido: usa o link salvo no modelo e o mapa passa", () => {
+    const completo = completarMidiaSalva(CONTRATO, semMidia, { "header:1": "https://cdn.x/salva.jpg" });
+    expect(completo["header:1"]).toEqual({ kind: "fixed", value: "https://cdn.x/salva.jpg" });
+    expect(problemasDoMapa(CONTRATO, completo)).toEqual([]);
+  });
+
+  it("mídia informada no pedido vence o link salvo", () => {
+    const completo = completarMidiaSalva(CONTRATO, MAPA, { "header:1": "https://cdn.x/salva.jpg" });
+    expect(completo["header:1"]).toEqual(MAPA["header:1"]);
+  });
+
+  it("sem link salvo: segue faltando, e a conferência continua pedindo a mídia", () => {
+    const completo = completarMidiaSalva(CONTRATO, semMidia, {});
+    expect(problemasDoMapa(CONTRATO, completo).join(" ")).toMatch(/mídia do cabeçalho/);
   });
 });
 

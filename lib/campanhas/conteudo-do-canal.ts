@@ -321,7 +321,7 @@ export async function decidirConteudo(
 
   const name = entrada.pedido.provider_template_name?.trim() || null;
   const language = entrada.pedido.provider_template_language?.trim() || null;
-  const variaveis = entrada.pedido.provider_template_variables ?? {};
+  let variaveis = entrada.pedido.provider_template_variables ?? {};
   if (name !== null || language !== null) {
     if (name === null || language === null) {
       return {
@@ -339,6 +339,8 @@ export async function decidirConteudo(
     if (!conferencia.ok) {
       return { ok: false, codigo: conferencia.codigo, mensagem: conferencia.mensagem, status: 422 };
     }
+    // Grava o mapa já com a mídia salva no modelo: o despacho lê daqui.
+    variaveis = conferencia.variaveis;
   }
 
   return {

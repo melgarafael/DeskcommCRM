@@ -13,7 +13,7 @@ import { linhaDoEspelho, modelosDaConexao } from "@/lib/channels/linha-do-espelh
 import { isStatusSendable } from "@/lib/channels/meta/template-binding";
 import { deriveTemplateContract, type TemplateContract } from "@/lib/channels/meta/template-contract";
 
-import { problemasDoMapa, type VariaveisDaCampanha } from "./modelo";
+import { completarMidiaSalva, problemasDoMapa, type VariaveisDaCampanha } from "./modelo";
 
 export interface DefinicaoDoModelo {
   name: string;
@@ -85,7 +85,7 @@ export async function definicaoDaCampanha(
 }
 
 export type ConferenciaDoModelo =
-  | { ok: true; definicao: DefinicaoDoModelo; contrato: TemplateContract }
+  | { ok: true; definicao: DefinicaoDoModelo; contrato: TemplateContract; variaveis: VariaveisDaCampanha }
   | { ok: false; codigo: "campanha_modelo_inexistente" | "campanha_modelo_nao_aprovado" | "campanha_modelo_variaveis"; mensagem: string };
 
 /**
@@ -114,9 +114,10 @@ export async function conferirModeloDaCampanha(
     };
   }
   const contrato = contratoDe(definicao);
-  const problemas = problemasDoMapa(contrato, variaveis);
+  const completas = completarMidiaSalva(contrato, variaveis, definicao.savedValues);
+  const problemas = problemasDoMapa(contrato, completas);
   if (problemas.length > 0) {
     return { ok: false, codigo: "campanha_modelo_variaveis", mensagem: problemas.join("; ") };
   }
-  return { ok: true, definicao, contrato };
+  return { ok: true, definicao, contrato, variaveis: completas };
 }
