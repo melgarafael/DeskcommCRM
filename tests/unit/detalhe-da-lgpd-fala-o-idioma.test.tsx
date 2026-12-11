@@ -77,4 +77,13 @@ describe("detalhe da requisição LGPD", () => {
     expect(contactIdEl).not.toHaveClass("truncate");
     expect(contactIdEl).toHaveClass("break-all", "min-w-0");
   });
+
+  it("valor de texto comum quebra entre palavras, nunca no meio de uma", () => {
+    renderDetail("pt-BR");
+    const externo = screen.getByText("cliente-externo-de-teste");
+
+    expect(externo).toHaveClass("break-words", "min-w-0");
+    expect(externo).not.toHaveClass("break-all");
+    expect(externo).not.toHaveClass("truncate");
+  });
 });
