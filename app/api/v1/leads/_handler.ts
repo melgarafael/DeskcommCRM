@@ -435,9 +435,11 @@ export async function listLeadsHandler(
   // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui):
   // a MESMA primitiva de ids da lista do inbox (`conversations/_handler.ts`),
   // antes do limite, para cursor e `has_more` descreverem o conjunto visível.
+  // #6008 — Em SQL, `NULL NOT IN (...)` avalia para NULL e descarta negócios
+  // sem contato vinculado (`contact_id IS NULL`); o `.or` mantém os nulos.
   const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
   if (pessoais.length > 0) {
-    query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
+    query = query.or(`contact_id.is.null,contact_id.not.in.(${pessoais.join(",")})`);
   }
   // #1537 — perda por motivo e por categoria. A categoria NÃO é coluna: ela
   // sai do `settings.lost_reasons` do funil, então o caminho é achar os rótulos
@@ -565,7 +567,7 @@ export async function countLeadsHandler(
     if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
     if (pessoais.length > 0) {
-      query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
+      query = query.or(`contact_id.is.null,contact_id.not.in.(${pessoais.join(",")})`);
     }
     const { count, error } = await query;
     if (error) {
