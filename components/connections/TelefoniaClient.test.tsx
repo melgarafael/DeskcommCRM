@@ -40,7 +40,7 @@ describe("TelefoniaClient — cadastro recusado", () => {
       );
 
       fireEvent.click(screen.getByRole("button", { name: /Novo número/ }));
-      const campo = screen.getAllByRole("textbox")[0];
+      const campo = screen.getAllByRole("textbox")[0]!;
       fireEvent.change(campo, { target: { value: "+5511999999999" } });
       fireEvent.click(screen.getByRole("button", { name: "Cadastrar" }));
 
