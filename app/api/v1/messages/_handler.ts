@@ -76,6 +76,13 @@ import {
 import { semChavesDaDerivacao } from "@/lib/messaging/media/leitura-adiada";
 import { pedeTranscricaoDoAudioEnviado } from "@/lib/messaging/media/derivable";
 import {
+  baixarMidiaExterna,
+  FalhaAoPrepararAudioPorUrl,
+  prepararAudioPorUrl,
+  type AudioGravado,
+} from "@/lib/messaging/media/nota-de-voz-por-url";
+import { gravarMidiaDaConversa } from "@/lib/messaging/media/upload-da-conversa";
+import {
   buildVcard,
   normalizePhoneForDisplay,
   parseDialablePhone,
@@ -94,7 +101,7 @@ import {
 import { emitirFalhaDeEntrega } from "@/lib/messaging/falha-de-entrega";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { recebidasQueARespostaLe } from "@/lib/messaging/recebidas-a-ler";
-import { canalMarcaLidasPorMensagem } from "@/lib/channels/capabilities";
+import { canalMarcaLidasPorMensagem, notaDeVozDoCanal } from "@/lib/channels/capabilities";
 import { mascararTextoRetido, perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { pedirReenvioDoDesacelerado, reenvioDesaceleradoAtende } from "@/lib/messaging/reenvio-desacelerado";
 import { esperaPedidaPeloCanal } from "@/lib/channels/erro-da-plataforma";
@@ -592,6 +599,45 @@ export function previewFrom(input: {
 }): string {
   if (!input.body && !input.media_url && !input.media_storage_path) return "";
   return previaDaMensagem(input.body ?? null, input.type ?? "media");
+}
+
+const SEGUNDOS_DA_URL_ASSINADA = 600;
+
+/**
+ * URL curta para o CANAL baixar o objeto do bucket `whatsapp-media`.
+ *
+ * Uma função só porque agora há dois caminhos que assinam: o arquivo que já
+ * mora no Storage (`media_storage_path`) e o áudio por URL que o envio
+ * CONVERTEU para ogg/opus e guardou antes de montar o envelope (#3266). Um
+ * segundo `createSignedUrl` copiado divergiria no primeiro ajuste de validade.
+ */
+async function urlAssinadaDaMidia(storagePath: string): Promise<string> {
+  const admin = createAdminClient();
+  const { data: signed, error: signErr } = await admin.storage
+    .from("whatsapp-media")
+    .createSignedUrl(storagePath, SEGUNDOS_DA_URL_ASSINADA);
+  if (signErr || !signed?.signedUrl) {
+    throw new Error(`storage_sign_failed: ${signErr?.message ?? "no_url"}`);
+  }
+  return signed.signedUrl;
+}
+
+/**
+ * Grava o áudio convertido com o MESMO gravador do upload do Inbox
+ * (`gravarMidiaDaConversa`): allowlist de mime, transcodificação e caminho
+ * `{org}/{conversa}/out-<uuid>.<ext>` numa função só — não existe segundo
+ * caminho de storage. A recusa que ele devolve vira `audio_nao_guardado` em
+ * `prepararAudioPorUrl`.
+ */
+async function gravarAudioDaConversa(pedido: {
+  organizationId: string;
+  conversationId: string;
+  bytes: Buffer;
+  mime: string;
+}): Promise<AudioGravado> {
+  const resultado = await gravarMidiaDaConversa({ ...pedido, notaDeVoz: true });
+  if (!resultado.ok) throw new Error(resultado.message);
+  return { storagePath: resultado.midia.storagePath, mime: resultado.midia.mime };
 }
 
 /**
@@ -1756,13 +1802,7 @@ export async function sendMessageHandler(
             });
       } else if (input.media_storage_path) {
         // Storage-first: signed URL curta só pro canal baixar (nunca base64).
-        const admin = createAdminClient();
-        const { data: signed, error: signErr } = await admin.storage
-          .from("whatsapp-media")
-          .createSignedUrl(input.media_storage_path, 600);
-        if (signErr || !signed?.signedUrl) {
-          throw new Error(`storage_sign_failed: ${signErr?.message ?? "no_url"}`);
-        }
+        const assinada = await urlAssinadaDaMidia(input.media_storage_path);
         // O nome ORIGINAL vence o basename aleatório do bucket (#4457). Sem
         // nome — chamada por token, que só conhece o storage_path —, o
         // basename continua sendo o que sai, como sempre foi.
@@ -1776,7 +1816,7 @@ export async function sendMessageHandler(
           providerConversationId: c.provider_conversation_id,
           kind: input.type,
           media: {
-            url: signed.signedUrl,
+            url: assinada,
             mime: input.media_mime ?? "application/octet-stream",
             filename,
             caption: corpoDoCanal(input.body ?? null),
@@ -1809,6 +1849,37 @@ export async function sendMessageHandler(
           url: input.media_url,
           mime: input.media_mime,
         });
+        // ÁUDIO EM CANAL `opus-only` (#3266): os canais que declaram essa
+        // capability aceitam a flag de nota de voz e NÃO convertem — um `.mp3`
+        // entregue com ela vira anexo de música. A preparação acontece ANTES do
+        // envelope, pelo MESMO conversor e o MESMO gravador do upload do Inbox
+        // (`lib/messaging/media/nota-de-voz-por-url.ts`). URL que falha ou
+        // expira derruba o envio com motivo, em vez de mandar o formato errado.
+        let urlDoEnvio = input.media_url;
+        let mimeDoEnvio = input.media_mime ?? "application/octet-stream";
+        if (input.type === "audio") {
+          const preparo = await prepararAudioPorUrl(
+            {
+              url: input.media_url,
+              mime: mimeDoEnvio,
+              notaDeVoz: notaDeVozDoCanal(c.channel_sessions?.provider ?? null, null),
+            },
+            {
+              baixar: baixarMidiaExterna,
+              gravar: (bytes, mime) =>
+                gravarAudioDaConversa({
+                  organizationId: c.organization_id,
+                  conversationId: c.id,
+                  bytes,
+                  mime,
+                }),
+            },
+          );
+          if (preparo.convertido) {
+            urlDoEnvio = await urlAssinadaDaMidia(preparo.storagePath);
+            mimeDoEnvio = preparo.mime;
+          }
+        }
         await checkBoundary();
         ({ externalId } = await adapter.send({
           beforeSend: checkBoundary,
@@ -1818,8 +1889,8 @@ export async function sendMessageHandler(
           providerConversationId: c.provider_conversation_id,
           kind: input.type,
           media: {
-            url: input.media_url,
-            mime: input.media_mime ?? "application/octet-stream",
+            url: urlDoEnvio,
+            mime: mimeDoEnvio,
             filename: nomeDoDocumento,
             caption: corpoDoCanal(input.body ?? null),
           },
@@ -2035,9 +2106,18 @@ export async function sendMessageHandler(
       const msg = err instanceof Error ? err.message : adapter.codes.unknownError;
       // `storage_sign_failed` fica literal: é falha do NOSSO Storage, não do
       // canal — a URL assinada é montada antes de qualquer coisa tocar o adapter.
+      // O preparo do áudio por URL (#3266) tem código próprio pelo mesmo motivo:
+      // `audio_url_indisponivel` / `audio_url_grande` dizem o que aconteceu com o LINK; a falha de gravação é do Storage e cai
+      // na frase que já existe.
       const code = codigoDaFalhaDeEnvio(
         err,
-        msg.startsWith("storage_sign_failed") ? "storage_sign_failed" : adapter.codes.sendFailed,
+        msg.startsWith("storage_sign_failed")
+          ? "storage_sign_failed"
+          : err instanceof FalhaAoPrepararAudioPorUrl
+            ? err.codigo === "audio_nao_guardado"
+              ? "storage_sign_failed"
+              : err.codigo
+            : adapter.codes.sendFailed,
       );
 
       // ─── O envio recusado por RESTRIÇÃO DO NÚMERO (#5891) ────────────────

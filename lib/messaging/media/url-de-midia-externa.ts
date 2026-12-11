@@ -18,7 +18,12 @@ import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { env } from "@/lib/env";
 
-function ehUrlAssinadaDoProprioStorage(url: URL): boolean {
+/**
+ * A única exceção da guarda. Exportada para quem BAIXA a mídia no próprio
+ * processo (`nota-de-voz-por-url.ts`): essa URL pode morar em rede local num
+ * self-host, então não passa pelo fetch de DNS fixado — segue por fetch comum.
+ */
+export function ehUrlAssinadaDoProprioStorage(url: URL): boolean {
   let base: URL;
   try {
     base = new URL(env.NEXT_PUBLIC_SUPABASE_URL);
