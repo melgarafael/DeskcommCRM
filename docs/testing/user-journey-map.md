@@ -4874,12 +4874,8 @@ Módulo opcional `hotelaria` (ADR-0002, migration 9636; PR #5644). Guia de quem 
 [`docs/integracao/hotelaria-adaptadores.md`](../integracao/hotelaria-adaptadores.md). Mapa vivo:
 [`docs/architecture/hotelaria.architecture.json`](../architecture/hotelaria.architecture.json).
 
-Spec: `hotelaria-reserva-chega-na-conversa.spec.ts`, **escrita e ainda fora do ramo**. Registrar uma spec exige
-mudar `.github/workflows/e2e.yml` (`SPECS_PARTE_7`), e o token do robô que empurra o ramo não tem o escopo
-`workflow`. A spec e a linha do workflow estão juntas num patch anexado ao PR #5644, para quem tem esse escopo
-aplicar. Até lá, **nenhum caso abaixo marcado "spec" rodou num navegador**. As capturas irão para `evidence/hotelaria/`.
-
-Estado: **não executada.**
+Spec: `tests/e2e/hotelaria-reserva-chega-na-conversa.spec.ts` (CI `e2e`, `SPECS_PARTE_7`). Capturas em
+`evidence/hotelaria/`.
 
 | Caso | O quê | Prioridade | Prova | Onde |
 |---|---|---|---|---|
