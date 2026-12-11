@@ -1,6 +1,7 @@
 ---
-impacto: capacidade_nova
+impacto: exige_acao
 secao: corrigido
-titulo: User-Agent longo não mais desborda a card no detalhe da auditoria
+titulo: User-Agent longo não estoura mais o card no detalhe da auditoria
 ---
-No detalhe da auditoria, o campo Navegador removeu `truncate`. Com `break-all` o agente UA longo agora quebra linha dentro do card ao invés de widening the grid column em telas de 375px. O `title` attribute ainda mostra o valor completo ao passar o mouse.
+No detalhe da auditoria, o campo Navegador deixou de usar `truncate`. Com `break-all`, um User-Agent longo agora quebra linha dentro do card em vez de alargar a coluna do grid em telas de 375 px. O atributo `title` continua mostrando o valor completo ao passar o mouse.
+---
