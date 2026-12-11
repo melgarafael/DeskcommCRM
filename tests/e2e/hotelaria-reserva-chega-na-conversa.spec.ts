@@ -147,9 +147,26 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
     await expect(cartao.getByText(/instalado/i), "o módulo não ficou instalado").toBeVisible({ timeout: 30_000 });
 
     // 2. Instalado mas DESLIGADO na empresa: a tela do painel não existe.
-    await page.goto("/app/hotelaria");
-    await expect(page.getByText(/não encontrada/i), "com a empresa desligada, /app/hotelaria abriu").toBeVisible();
-    await expect(page.getByTestId("hotelaria-painel-chegadas-hoje")).toHaveCount(0);
+    //
+    // ⚠️ PELA RESPOSTA, NÃO PELO `page.goto`. `/app/hotelaria` fica sob
+    // `app/app/loading.tsx`, e o `notFound()` da página sai de DUAS formas,
+    // conforme o tempo:
+    //   - a página decide antes de o shell sair → a carga responde 404;
+    //   - o shell (o esqueleto do loading) sai antes → a carga responde 200 e o
+    //     boundary termina no stream com `$RX("B:N","NEXT_HTTP_ERROR_FALLBACK;404")`.
+    // Na segunda forma a caixa `S:` nunca é revelada, e o `goto` da suíte
+    // (#1374) lança "ERRO DE SERVIDOR" — com razão para qualquer outra tela. Foi
+    // o vermelho de `4e347e09b6`; em `dc5ec891b6` saiu a primeira forma e passou.
+    // `request.get` lê o HTML inteiro sem rodar o revelador, e as duas formas
+    // são o servidor dizendo 404: a prova não depende mais de qual delas saiu.
+    // O controle positivo é o passo 7, que abre a mesma rota ligada e vê o painel.
+    const desligada = await page.request.get("/app/hotelaria", { maxRedirects: 0 });
+    const corpo = await desligada.text();
+    expect(
+      desligada.status() === 404 || (desligada.status() === 200 && corpo.includes("NEXT_HTTP_ERROR_FALLBACK;404")),
+      `com a empresa desligada, /app/hotelaria não respondeu 404 (status ${desligada.status()})`,
+    ).toBe(true);
+    expect(corpo).not.toContain("hotelaria-painel-chegadas-hoje");
 
     // 3. Ligar em Configurações › Hotelaria.
     await page.goto("/app/settings/hotelaria");
