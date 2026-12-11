@@ -21,6 +21,11 @@
  * não "quero desligado". Não "conserte" uma régua para ficar igual à outra:
  * cada bloco de `capacidadesLigadas` diz a sua, e os testes cobram as duas.
  *
+ * ERRO DE BANCO, porém, é a MESMA régua para todas: desligado naquela
+ * requisição, com o aviso no log (D3.1 item 4 da ADR-0002: "falha de leitura
+ * não abre o módulo para quem o desligou"). Nada é guardado entre
+ * requisições — a próxima lê de novo.
+ *
  * Nunca lança — roda no layout de `/app` e no turno do agente, e um throw ali
  * derruba a tela ou o atendimento.
  */
@@ -208,15 +213,11 @@ export async function capacidadesDaOrganizacao(
       redeSocialEmUso(db, organizationId),
     ]);
     if (error) {
-      logger.warn("capacidades da organização: leitura recusada — módulos de tabela seguem a instalação", {
+      logger.warn("capacidades da organização: leitura recusada — tratando todas como desligadas", {
         organization_id: organizationId,
         detalhe: (error as { message?: string }).message,
       });
-      // D3.1 item 4 da ADR-0002: módulo de TABELA segue a INSTALAÇÃO quando a
-      // leitura da empresa falha. Apagar Honorários/Comandas/Serviços de todo
-      // mundo por um erro transitório de leitura é o pior dos dois lados; as
-      // capacidades que nasceram desligadas continuam caindo fechadas.
-      return capacidadesDeModuloDeTabelaInstaladas(modulos);
+      return [];
     }
     return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia, redeSocial);
   } catch (erro) {
@@ -226,16 +227,6 @@ export async function capacidadesDaOrganizacao(
     });
     return [];
   }
-}
-
-/** As três de módulo de tabela que a INSTALAÇÃO tem — a lista delas sem a empresa. */
-function capacidadesDeModuloDeTabelaInstaladas(
-  modulos: readonly ModuloOpcional[],
-): CapacidadeDaOrganizacao[] {
-  return CAPACIDADES_DE_MODULO_DE_TABELA.filter((capacidade) => {
-    const modulo = MODULO_DA_CAPACIDADE[capacidade];
-    return modulo !== null && modulos.includes(modulo);
-  });
 }
 
 /**
@@ -252,8 +243,8 @@ function capacidadesDeModuloDeTabelaInstaladas(
  * módulo que não existe — quem desligou não descobre pela resposta o que a
  * instalação tem.
  *
- * Falha de leitura de `settings` = segue a instalação (D3.1 item 4): o módulo
- * continua para quem nunca desligou, e o erro vai para o log.
+ * Falha de leitura de `settings` = desligado nesta requisição (D3.1 item 4):
+ * o módulo não reabre para quem o desligou, e o erro vai para o log.
  */
 export async function moduloDaEmpresaLigado(
   db: SupabaseClient,
@@ -265,11 +256,12 @@ export async function moduloDaEmpresaLigado(
     modulosLigados(db),
   ]);
   if (linha.error) {
-    logger.warn("módulo da empresa: leitura de settings recusada — seguindo a instalação", {
+    logger.warn("módulo da empresa: leitura de settings recusada — tratando como desligado", {
       organization_id: organizacaoId,
       capacidade,
       detalhe: (linha.error as { message?: string }).message,
     });
+    return false;
   }
   return capacidadesLigadas(
     (linha.data as { settings?: unknown } | null)?.settings,

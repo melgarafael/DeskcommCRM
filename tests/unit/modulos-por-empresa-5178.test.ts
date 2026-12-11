@@ -8,7 +8,9 @@
  *   1. a INSTALAÇÃO é o teto — desinstalado, ninguém vê, nem a empresa ligando;
  *   2. a EMPRESA pode descer — instalado, ela desliga com `settings.<m>ativa: false`;
  *   3. AUSENTE = SEGUE A INSTALAÇÃO — quem nunca mexeu não muda de comportamento;
- *   4. leitura da empresa que falha também segue a instalação (D3.1 item 4).
+ *   4. leitura da empresa que falha NÃO reabre o módulo: desligado naquela
+ *      requisição (D3.1 item 4: "falha de leitura não abre o módulo para quem
+ *      o desligou").
  *
  * O teste NÃO dubla o ajudante nem o leitor de módulos: o dublê de banco aplica
  * os filtros de verdade (`tests/helpers/postgrest-de-duas-empresas.ts`), então o
@@ -55,6 +57,7 @@ vi.mock("@/lib/api/auth-dual", () => ({
 
 import {
   CAPACIDADES_DE_MODULO_DE_TABELA,
+  capacidadesDaOrganizacao,
   capacidadesLigadas,
   empresaDesligouModulo,
   moduloDaEmpresaLigado,
@@ -99,6 +102,8 @@ function bancoQueRecusa(instalado: readonly string[]) {
       select: () => b,
       eq: () => b,
       in: () => b,
+      is: () => b,
+      limit: () => b,
       maybeSingle: async () =>
         tabela === "organizations"
           ? { data: null, error: { message: "timeout de leitura" } }
@@ -266,11 +271,17 @@ describe("#5178 — rota de Honorários: 404 e nenhuma leitura da tabela do mód
   });
 });
 
-describe("#5178 — D3.1 item 4: leitura da empresa que falha SEGUE a instalação", () => {
-  it("instalado + erro ao ler `organizations`: o módulo continua", async () => {
+describe("#5178 — D3.1 item 4: leitura da empresa que falha NÃO reabre o módulo", () => {
+  it("instalado + erro ao ler `organizations`: desligado nesta requisição (quem desligou não vê voltar)", async () => {
     await expect(
       moduloDaEmpresaLigado(bancoQueRecusa(["honorarios"]), ORG_A, "honorarios"),
-    ).resolves.toBe(true);
+    ).resolves.toBe(false);
+  });
+
+  it("instalado + erro ao ler `organizations`: o menu e o agente também não recebem a capacidade", async () => {
+    await expect(
+      capacidadesDaOrganizacao(bancoQueRecusa(["honorarios", "financeiro", "catalogo_servicos"]), ORG_A),
+    ).resolves.toEqual([]);
   });
 
   it("não instalado + erro ao ler `organizations`: continua desligado (o teto não veio)", async () => {

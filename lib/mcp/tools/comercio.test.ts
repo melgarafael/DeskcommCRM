@@ -5,12 +5,11 @@ import type { McpContext } from "../types";
 import { moduloLigadoComMemo, modulosLigados } from "@/lib/instalacao/modulos";
 
 /**
- * #5178 — a vitrine de serviços pergunta DUAS coisas, e o duplê tem de saber as
- * duas: a INSTALAÇÃO (o teto, que é o `moduloLigadoComMemo`) e a EMPRESA
- * (`settings.catalogo_servicos.ativa`, somada por `capacidadesLigadas` dentro de
- * `capacidadesDaOrganizacao`). Faltando `modulosLigados`, a leitura das
- * capacidades lançava, caía no `catch` e respondia "nenhuma capacidade" — o
- * teste media uma empresa que desligou tudo, não a que só usa o módulo.
+ * #5178 — a vitrine de serviços segue a INSTALAÇÃO (`moduloLigadoComMemo`), e
+ * a busca também lê as capacidades da EMPRESA (`capacidadesDaOrganizacao`, que
+ * chama `modulosLigados`). O duplê declara os dois: faltando `modulosLigados`,
+ * a leitura das capacidades lançava, caía no `catch` e respondia "nenhuma
+ * capacidade" — o teste media uma empresa que desligou tudo.
  */
 vi.mock("@/lib/instalacao/modulos", () => ({
   moduloLigadoComMemo: vi.fn(async () => false),
@@ -282,13 +281,12 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
   /**
    * A OUTRA PONTA DO #5178: a EMPRESA desligou Serviços com o módulo instalado.
    *
-   * A vitrine é a APRESENTAÇÃO de serviço (a partir de, sinal, variações,
-   * `ia_oferece`), não o produto: desligar esconde a vitrine e devolve o item ao
-   * catálogo comum — a mesma doutrina de "desligar esconde, não apaga" da issue.
-   * Por isso `ia_oferece=false` deixa de filtrar (é um campo do módulo) e a
-   * ferramenta nem lê `catalog_service_details` para uma empresa que desligou.
+   * O interruptor da empresa esconde menu, tela e rotas de Serviços. Ele NÃO
+   * afrouxa o filtro do agente: o item que a equipe marcou "a IA não oferece"
+   * (`ia_oferece = false`) continua fora da conversa, porque a vitrine segue a
+   * INSTALAÇÃO (D3.1 da ADR-0002; decisão registrada no #5811).
    */
-  it("EMPRESA DESLIGOU: a vitrine some, o produto volta a ser item comum do catálogo", async () => {
+  it("EMPRESA DESLIGOU: a vitrine continua tirando da conversa o que a equipe tirou da IA", async () => {
     vi.mocked(moduloLigadoComMemo).mockResolvedValue(true); // instalação: teto ligado
     vi.mocked(modulosLigados).mockResolvedValue(["catalogo_servicos"]); // instalado
     // A empresa disse "aqui não": settings.catalogo_servicos.ativa = false.
@@ -298,14 +296,13 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
     const r = (await crmSearchProducts.handler(
       { termo: "social media 20 posts", limite: 8, somente_disponiveis: false },
       ctx,
-    )) as Record<string, unknown> & { produtos: ProdutoComServico[] };
+    )) as { produtos: unknown[]; motivo?: string };
 
-    // O produto que a equipe tinha tirado da IA (`ia_oferece=false`) volta a ser
-    // encontrado como item comum: sem o módulo, esse campo não decide mais nada.
-    expect(r.produtos.map((p) => p.codigo)).toEqual(["SOCIAL-20"]);
-    expect(r.produtos.every((p) => p.servico === undefined)).toBe(true);
-    expect(r.instrucoes_servico).toBeUndefined();
-    // E nada do módulo é consultado: a tabela de detalhes nem aparece nas leituras.
-    expect(chamadas.some((c) => c.tabela === "catalog_service_details")).toBe(false);
+    // Nem o principal nem a variação voltam: desligar Serviços não devolve à
+    // conversa o que a equipe tirou da IA.
+    expect(r.produtos).toEqual([]);
+    expect(r.motivo).toBe("nao_encontrado");
+    // E o filtro de fato foi consultado: os detalhes do módulo foram lidos.
+    expect(chamadas.some((c) => c.tabela === "catalog_service_details")).toBe(true);
   });
 });

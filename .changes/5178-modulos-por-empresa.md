@@ -10,4 +10,6 @@ Agora existe **Configurações › Sua empresa › Módulos desta empresa**, ond
 
 A empresa que nunca mexeu no interruptor não muda de comportamento: sem a chave, o módulo segue o que a instalação decidiu.
 
+Com as Comandas desligadas, o negócio ganho deixa de abrir comanda. Com Serviços desligado, o agente continua sem oferecer na conversa o que a equipe marcou como fora da IA. E se a configuração da empresa não puder ser lida, o módulo não volta para quem o desligou.
+
 Contribuição de @webtecnica (#5178).
