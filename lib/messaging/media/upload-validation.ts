@@ -1,5 +1,5 @@
-/** Validação do upload outbound (Onda 2). Allowlist por categoria + cap 50MB. */
-import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+/** Validação do upload outbound (Onda 2). Allowlist por categoria + cap MAX_MEDIA_BYTES. */
+import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 
 export type MessageKind = "image" | "video" | "audio" | "document";
 
@@ -71,6 +71,30 @@ export const DOCUMENT_MIMES = new Set([
 ]);
 
 /**
+ * Alguns navegadores entregam um `File` de imagem com `type` vazio ou genérico,
+ * apesar de o nome preservar uma extensão conhecida. Não é seguro aceitar uma
+ * extensão qualquer: só recuperamos os formatos de imagem que o envio já
+ * conhece, e mantemos o MIME declarado quando ele é específico.
+ */
+const MIME_DE_IMAGEM_PELA_EXTENSAO: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+
+export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): string {
+  const base = mimeDeclarado.split(";")[0]!.trim().toLowerCase();
+  // MIME específico volta como veio, com os parâmetros: a nota de voz do
+  // Firefox depende do `codecs=opus` (ver voice-transcode.ts).
+  if (base && base !== "application/octet-stream") return mimeDeclarado;
+
+  const extensao = nomeDoArquivo.trim().split(".").at(-1)?.toLowerCase() ?? "";
+  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? (base || "application/octet-stream");
+}
+
+/**
  * Classe de mídia a partir do MIME — o MESMO corte que a validação do upload
  * faz, exposto para o render.
  *
@@ -98,9 +122,8 @@ export function validateOutboundMedia(mime: string, sizeBytes: number): Ok | Fai
   if (!sizeBytes || sizeBytes <= 0) {
     return { ok: false, code: "validation_failed", message: "Arquivo vazio." };
   }
-  if (sizeBytes > MAX_MEDIA_BYTES) {
-    return { ok: false, code: "payload_too_large", message: "Arquivo acima de 50MB." };
-  }
+  const recusa = recusaDeAnexoGrande(sizeBytes);
+  if (recusa) return { ok: false, code: "payload_too_large", message: recusa };
   const kind = kindFromMime(mime);
   if (kind) return { ok: true, kind };
   return { ok: false, code: "unsupported_media_type", message: "Tipo de arquivo não suportado." };

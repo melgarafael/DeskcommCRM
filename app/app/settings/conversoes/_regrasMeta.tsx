@@ -17,6 +17,12 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  erroDaEscolha,
+  escolhaInicial,
+  paraPayload,
+  type EscolhaDosIdentificadores,
+} from "@/lib/conversoes/escolha-dos-identificadores";
+import {
   EVENTOS_DA_META,
   EVENTOS_DE_ETAPA_NO_CANAL,
   eventoDaEtapaTemSaida,
@@ -28,11 +34,18 @@ import {
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
+import { EscolhaDosDadosDaEtapa, mensagemDaEscolha } from "./_identificadoresDaEtapa";
 import type { EtapaAberta } from "./_regrasGoogle";
 
 interface Rascunho {
   enabled: boolean;
   metaEvent: EventoDaMeta;
+  /**
+   * Quais dados do contato esta etapa manda (#5391) e qual é o mínimo para o
+   * evento sair. Nasce do que está gravado — sem regra, do padrão da
+   * plataforma, que é o payload de hoje.
+   */
+  escolha: EscolhaDosIdentificadores;
 }
 
 const ERRO_EM_PORTUGUES: Record<string, string> = {
@@ -71,10 +84,15 @@ export function RegrasDeConversaoMeta({
       etapas.map((e) => {
         const r = porEtapa.get(e.id);
         const rascunho: Rascunho = r
-          ? { enabled: r.enabled, metaEvent: r.metaEvent }
+          ? {
+              enabled: r.enabled,
+              metaEvent: r.metaEvent,
+              escolha: escolhaInicial("meta", r),
+            }
           : {
               enabled: false,
               metaEvent: eventoRecomendadoParaMeta(e.nome, conexaoDireta) ?? "LeadSubmitted",
+              escolha: escolhaInicial("meta", null),
             };
         return [e.id, rascunho];
       }),
@@ -94,7 +112,7 @@ export function RegrasDeConversaoMeta({
       for (const e of etapas) {
         const sugestao = eventoRecomendadoParaMeta(e.nome, conexaoDireta);
         if (!sugestao) continue;
-        novo[e.id] = { enabled: true, metaEvent: sugestao };
+        novo[e.id] = { ...novo[e.id]!, enabled: true, metaEvent: sugestao };
       }
       return novo;
     });
@@ -102,11 +120,26 @@ export function RegrasDeConversaoMeta({
   }
 
   function salvar() {
+    // A escolha inválida não vira payload: exigir o que a etapa não envia é a
+    // regra impossível, e a action a recusaria com um erro de API na cara de
+    // quem só marcou duas caixas. O aviso fica na etapa, no lugar do erro.
+    for (const e of etapas) {
+      const motivo = erroDaEscolha("meta", rascunhos[e.id]!.escolha);
+      if (motivo) {
+        toast.error(mensagemDaEscolha(motivo, idioma));
+        return;
+      }
+    }
     startTransition(async () => {
       const resultado = await salvarRegrasDeConversaoMeta(
         etapas.map((e) => {
           const r = rascunhos[e.id]!;
-          return { stage_id: e.id, enabled: r.enabled, meta_event: r.metaEvent };
+          return {
+            stage_id: e.id,
+            enabled: r.enabled,
+            meta_event: r.metaEvent,
+            ...paraPayload("meta", r.escolha),
+          };
         }),
       );
       if (resultado.ok) {
@@ -150,6 +183,8 @@ export function RegrasDeConversaoMeta({
       <ul className="flex flex-col gap-3">
         {etapas.map((e) => {
           const r = rascunhos[e.id]!;
+          const motivo = erroDaEscolha("meta", r.escolha);
+          const erroDosDados = motivo ? mensagemDaEscolha(motivo, idioma) : null;
           return (
             <li key={e.id} className="rounded-md border p-4" data-testid={`regra-meta-${e.id}`}>
               <div className="flex items-center justify-between gap-3">
@@ -191,6 +226,27 @@ export function RegrasDeConversaoMeta({
                     </p>
                   )}
                 </div>
+              )}
+
+              {/* #5391: quais dados a etapa manda, e qual é o mínimo para o
+                  evento sair. A escolha mora na regra da etapa, não na regra
+                  da plataforma: cada etapa tem o seu público e o seu clique. */}
+              <EscolhaDosDadosDaEtapa
+                plataforma="meta"
+                escolha={r.escolha}
+                onChange={(escolha) => mudar(e.id, { escolha })}
+                idioma={idioma}
+                idBase={`meta-${e.id}`}
+                pausada={!r.enabled}
+              />
+              {erroDosDados && (
+                <p
+                  role="alert"
+                  data-testid={`aviso-dados-meta-${e.id}`}
+                  className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
+                >
+                  {erroDosDados}
+                </p>
               )}
 
               {/*

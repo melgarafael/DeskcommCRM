@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { modeloAposentadoNoProvedor } from "@/lib/agent-engine/edge/llm/modelos-aposentados";
+import { opcoesDeProvedor } from "@/lib/ai/opcoes-de-provedor";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import { normalizarVoiceId, problemaNoVoiceId } from "@/lib/ai/voz/voice-id";
 
@@ -281,6 +283,82 @@ function semAposentados(modelos: Modelo[], provider: string, salvo: string | nul
   return modelos.filter((m) => !modeloAposentadoNoProvedor(m.model_id) || m.model_id === salvo);
 }
 
+/**
+ * "Este modelo enxerga imagens" — o interruptor do provedor PERSONALIZADO.
+ *
+ * O motor trata `custom` como roteador e não adivinha capacidade pelo nome do
+ * modelo (`capabilities.ts`); quem decide é a marca que o operador dá — e ela
+ * é POR ORGANIZAÇÃO (`settings.llm.vision_models`, #5523): o endpoint de um
+ * gateway próprio é de cada empresa, não do catálogo da instalação. Até aqui
+ * não havia onde gravar essa marca pela tela — só o ajuste à mão no banco.
+ * Sem ela, toda foto do cliente vira "[o cliente enviou uma mídia que não
+ * consegui interpretar]".
+ *
+ * O estado vem do GET (que passa `supports_vision` pela MESMA régua do motor
+ * e lista os modelos do gateway desta empresa): depois do POST a lista é
+ * revalidada, e o interruptor mostra o que ficou gravado — não o clique
+ * otimista.
+ */
+function ControleDeImagemDoModelo({
+  modelId,
+  dados,
+  aoSalvar,
+  testId,
+}: {
+  modelId: string;
+  dados: Dados;
+  aoSalvar: () => Promise<void>;
+  testId: string;
+}) {
+  const t = useT();
+  const [salvando, setSalvando] = useState(false);
+  const modelo = dados.modelos.find((m) => m.provider === "custom" && m.model_id === modelId);
+  const enxerga = modelo?.supports_vision === true;
+
+  async function alternar(valor: boolean) {
+    setSalvando(true);
+    try {
+      const res = await fetch("/api/v1/ai/providers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider: "custom", model_id: modelId, supports_vision: valor }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.error?.message ? t(json.error.message) : t("não consegui salvar"));
+        return;
+      }
+      toast.success(
+        valor ? t("Agora este modelo enxerga imagens.") : t("Este modelo não enxerga imagens."),
+      );
+      await aoSalvar();
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div data-testid={testId}>
+      <div className="flex items-center gap-2">
+        <Switch
+          id={`${testId}-interruptor`}
+          checked={enxerga}
+          disabled={salvando || !dados.podeEditar}
+          onCheckedChange={(valor) => void alternar(valor)}
+        />
+        <Label htmlFor={`${testId}-interruptor`} className="text-xs">
+          {t("Este modelo enxerga imagens")}
+        </Label>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {t(
+          "Marque só se o seu endpoint aceita imagens neste modelo. Desmarcado, fotos e comprovantes que o cliente enviar não são lidos.",
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** O que o grupo usa hoje, sem obrigar a abrir ponto a ponto. */
 function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Promise<void> }) {
   const t = useT();
@@ -356,6 +434,10 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           <Select
             value={provider}
             onValueChange={(v) => {
+              // Recolher o provedor que já está escolhido não pode limpar o
+              // modelo: a opção do valor gravado fora da lista é só exibição, e
+              // clicá-la dispara este mesmo evento com o valor de antes.
+              if (v === provider) return;
               setProvider(v);
               // Modelo de outro provedor não vale nada aqui: com catálogo
               // sincronizado a rota confere o par (provider, model_id) e
@@ -367,7 +449,11 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {dados.provedores.map((p) => (
+              {/* A lista é a do servidor MAIS o valor gravado (#5910): com a
+                  assinatura fora da lista — módulo `login_codex` desligado — a
+                  caixa abria em branco e ninguém via de qual provedor vinha o
+                  modelo salvo. Ver `lib/ai/opcoes-de-provedor.ts`. */}
+              {opcoesDeProvedor(dados.provedores, provider).map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {t(p.rotulo)}
                 </SelectItem>
@@ -434,6 +520,17 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           </Button>
         )}
       </div>
+
+      {provider === "custom" && modelId.trim() !== "" && (
+        <div className="mt-3">
+          <ControleDeImagemDoModelo
+            modelId={modelId}
+            dados={dados}
+            aoSalvar={aoSalvar}
+            testId="visao-padrao"
+          />
+        </div>
+      )}
 
       {provedorEscolhido && <OndeOTextoEProcessado provedor={provedorEscolhido} className="mt-3" />}
 
@@ -973,6 +1070,7 @@ function CartaoDoPonto({
             <Select
               value={provider}
               onValueChange={(v) => {
+                if (v === provider) return;
                 setProvider(v);
                 setModelId("");
                 setCredentialId("");
@@ -982,9 +1080,11 @@ function CartaoDoPonto({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {dados.provedores.map((p) => (
+                {/* Mesma régua do padrão (#5910): ponto vinculado à assinatura
+                    com o módulo fora abria a caixa vazia. */}
+                {opcoesDeProvedor(dados.provedores, provider).map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.rotulo}
+                    {t(p.rotulo)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1069,6 +1169,17 @@ function CartaoDoPonto({
                   "Deixe em branco para usar o endereço oficial do provedor. Use isto para apontar para um gateway compatível com a API da OpenAI. Um endereço na rede do servidor só funciona se quem administra a instalação o tiver liberado em Administração › Destinos internos — e, mesmo liberado, ele não vale para o endereço que esta empresa escolhe aqui.",
                 )}
               </p>
+            </div>
+          )}
+
+          {provider === "custom" && modelId.trim() !== "" && (
+            <div className="sm:col-span-3">
+              <ControleDeImagemDoModelo
+                modelId={modelId}
+                dados={dados}
+                aoSalvar={aoSalvar}
+                testId={`visao-${ponto.id}`}
+              />
             </div>
           )}
 

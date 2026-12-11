@@ -58,6 +58,7 @@ const { getConversationHandler } = await import("@/app/api/v1/conversations/_han
 const { listMessagesHandler } = await import("@/app/api/v1/messages/_handler");
 const { auditMcpToolCall } = await import("@/lib/mcp/audit");
 const { pickToolsFromMcp } = await import("@/lib/ai/runtime/tools");
+const { CAPACIDADES_DA_ORGANIZACAO } = await import("@/lib/organizacao/capacidades");
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 /** Quem está do outro lado DO LADO DE CÁ — o contato que este turno atende. */
@@ -135,6 +136,12 @@ function montar(toolIds: string[], contatoDoTurno?: string) {
     // montar o turno numa instalação que tem o módulo — que é o caso que a
     // issue descreve.
     modulosLigados: ["honorarios"],
+    // #5178 — o módulo tem DOIS níveis, e `pickToolsFromMcp` pergunta os dois: a
+    // instalação tem (`modulosLigados`) e a empresa não desligou
+    // (`capacidadesLigadas`). Faltando o segundo, a ferramenta some do turno e o
+    // caso morre em `undefined.execute` antes de exercitar o escopo — que é o que
+    // este arquivo mede. A empresa aqui é a que tem tudo ligado.
+    capacidadesLigadas: CAPACIDADES_DA_ORGANIZACAO,
     handoffToolEnabled: false,
     handoffSignal: { triggered: false },
     ...(contatoDoTurno ? { contatoDoTurno } : {}),

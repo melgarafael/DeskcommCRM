@@ -20,9 +20,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
-import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
-import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { grupoLiberaIa } from "@/lib/grupos/ia-no-grupo";
+import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
 import { logger } from "@/lib/logger";
 import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import { remetenteDeGrupoSchema, type RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
@@ -54,6 +53,13 @@ export interface EntradaDeGrupo {
    * dela); o grupo segue a mesma régua para não perder a foto que chegou sem link.
    */
   temMidia?: boolean;
+  /**
+   * Nome ORIGINAL do arquivo, lido pelo mesmo leitor da conversa individual
+   * (`mediaFilenameOf`). Sem ele, documento de grupo entrava sem
+   * `metadata.media_filename`: o cartão mostrava só o rótulo da extensão e o
+   * "Baixar" saía com o nome gerado. Ausente ou vazio, a chave não entra.
+   */
+  nomeDoArquivo?: string | null;
 }
 
 export interface IngestDeGrupoDb {
@@ -205,6 +211,7 @@ export async function gravarMensagemDeGrupo(
       // `@<lid>` e quem resolve é a exibição (`textoComMencoesResolvidas`). O
       // metadata só acrescenta a lista que faltava.
       raw_type: e.rawType,
+      ...(e.nomeDoArquivo ? { media_filename: e.nomeDoArquivo } : {}),
       ...(remetente?.success ? { group_sender: remetente.data } : {}),
       ...(mencoes.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoes } : {}),
     },
@@ -411,58 +418,9 @@ export function criarIngestDeGrupoDb(admin: SupabaseClient): IngestDeGrupoDb {
     },
 
     async rotulosDasMencoes(org, mencoes) {
-      const lids = [...new Set(mencoes.map((m) => m.lid).filter((l): l is string => l !== null))];
-      const telefones = [...new Set(mencoes.flatMap((m) => (m.phone ? phoneLookupVariants(m.phone) : [])))];
-      if (lids.length === 0 && telefones.length === 0) return mencoes;
-
-      const nomePorLid = new Map<string, string>();
-      const nomePorTelefone = new Map<string, string>();
-      const lerContatos = async (coluna: "wa_lid" | "phone_number", valores: string[]) => {
-        if (valores.length === 0) return;
-        const { data, error } = await admin
-          .from("contacts")
-          .select("name, display_name, phone_number, wa_lid")
-          .eq("organization_id", org)
-          .in(coluna, valores)
-          // Contato fundido em outro não é a ficha que a tela mostra: o rótulo
-          // tem de ser o do sobrevivente, como no `CONTATO_DO_PEER`.
-          .is("is_merged_into", null)
-          .limit(200);
-        // Leitura que falhou NÃO derruba a mensagem: a menção entra sem rótulo
-        // (a tela mostra o número, como hoje) e fica o rastro de por quê.
-        if (error) {
-          logger.warn("[grupos.ingest] rótulo de menção não lido", {
-            organization_id: org,
-            coluna,
-            causa: error.message,
-          });
-          return;
-        }
-        for (const linha of (data ?? []) as Array<{
-          name: string | null;
-          display_name: string | null;
-          phone_number: string | null;
-          wa_lid: string | null;
-        }>) {
-          const nome = nomeDoContato(linha);
-          if (!nome) continue;
-          if (linha.wa_lid) nomePorLid.set(linha.wa_lid, nome);
-          if (linha.phone_number) {
-            for (const variante of phoneLookupVariants(linha.phone_number)) nomePorTelefone.set(variante, nome);
-          }
-        }
-      };
-      // Duas leituras, uma por chave indexada (`uniq_contacts_org_wa_lid` e o
-      // índice de `phone_number`) — e não um `.or()` com valor de fora montado
-      // em string, que é o tipo de SQL colado que esta base evita.
-      await lerContatos("wa_lid", lids);
-      await lerContatos("phone_number", telefones);
-
-      return mencoes.map((m) => {
-        const porLid = m.lid !== null ? nomePorLid.get(m.lid) : undefined;
-        const porTelefone = m.phone !== null ? nomePorTelefone.get(canonicalPhoneBR(m.phone)) : undefined;
-        return { ...m, name: m.name ?? porLid ?? porTelefone ?? null };
-      });
+      // A régua mora em `rotularParticipantes` desde o envio de menção (#5879):
+      // a lista de quem mencionar e a linha enviada leem o MESMO nome.
+      return rotularParticipantes(admin, org, mencoes);
     },
 
     async reabrirSeFechada(org, conversationId, messageId, quando) {

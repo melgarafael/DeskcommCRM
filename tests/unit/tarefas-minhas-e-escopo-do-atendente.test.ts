@@ -105,19 +105,45 @@ describe("(b) a tela lê as MESMAS opções que a policy `crm_tasks_select`", ()
     ];
     for (const [colegas, modo, papel, esperado] of casos) {
       expect(
-        escopoDaTelaDeTarefas({ papel, platformAdmin: false, settings: settings(colegas, modo) }),
+        escopoDaTelaDeTarefas({
+          papel,
+          platformAdmin: false,
+          // A resposta da função da policy para o modo booleano: só o `false` explícito recusa.
+          colegasLiberados: colegas !== false,
+          settings: settings(colegas, modo),
+        }),
         `${String(colegas)} × ${String(modo)} × ${papel}`,
       ).toBe(esperado);
     }
   });
 
   it("platform admin vê tudo — é o `fn_is_platform_admin()` da policy", () => {
-    expect(escopoDaTelaDeTarefas({ papel: "agent", platformAdmin: true, settings: settings(false, "own") })).toBeNull();
+    expect(
+      escopoDaTelaDeTarefas({ papel: "agent", platformAdmin: true, colegasLiberados: false, settings: settings(false, "own") }),
+    ).toBeNull();
+  });
+
+  it("⭐ modo por setor (#5304): quem decide é a resposta do banco para quem abre, não o objeto em `settings`", () => {
+    const porSetor = { colegas_podem_mexer_na_agenda: { modo: "setores", setores: ["s1"] } };
+    // Fora do setor: a policy recorta, e a tela tem de dizer o mesmo recorte.
+    expect(escopoDaTelaDeTarefas({ papel: "agent", platformAdmin: false, colegasLiberados: false, settings: porSetor })).toBe(
+      "own_and_unassigned",
+    );
+    expect(
+      escopoDaTelaDeTarefas({
+        papel: "agent",
+        platformAdmin: false,
+        colegasLiberados: false,
+        settings: { ...porSetor, visibility_mode: "own" },
+      }),
+    ).toBe("own");
+    // Dentro do setor: a equipe inteira.
+    expect(escopoDaTelaDeTarefas({ papel: "agent", platformAdmin: false, colegasLiberados: true, settings: porSetor })).toBeNull();
   });
 
   it("settings torto não derruba a tela: cai na leitura que o banco faria (opção ligada)", () => {
     for (const torto of [null, undefined, "x", 3, ["a"]]) {
-      expect(escopoDaTelaDeTarefas({ papel: "agent", platformAdmin: false, settings: torto })).toBeNull();
+      expect(escopoDaTelaDeTarefas({ papel: "agent", platformAdmin: false, colegasLiberados: true, settings: torto })).toBeNull();
     }
   });
 });
@@ -182,6 +208,9 @@ describe("(d) o fio da página até o componente", () => {
     expect(pagina).toMatch(/padrao: activeOrg\.role === "agent" \? "eu" : "todos"/);
     expect(pagina).toMatch(/filtroInicialDaTela\(await metadadosDaSessao\(\),/);
     expect(pagina).toMatch(/escopoDaTelaDeTarefas\(\{/);
+    // A opção da agenda vem da função da policy, pela sessão (#5304: resposta por pessoa).
+    expect(pagina).toMatch(/supabase\.rpc\("fn_colegas_podem_mexer_na_agenda", \{ p_org: activeOrg\.orgId \}\)/);
+    expect(pagina).toMatch(/colegasLiberados: colegasLiberados === true/);
     expect(pagina).toMatch(/escopoProprio=\{escopoProprio\}/);
 
     const tela = readFileSync("app/app/tasks/_components/TarefasClient.tsx", "utf8");

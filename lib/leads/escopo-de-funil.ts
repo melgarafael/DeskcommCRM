@@ -167,6 +167,10 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #4129 — envia o DOCUMENTO da empresa na conversa; não lê nem move negócio,
   // e o material é catálogo da organização. Mesmo alvo da irmã acima.
   crm_send_material: "sem_funil",
+  // #5836 — guarda o arquivo na conversa e devolve o caminho para o envio.
+  // Não recebe `lead_id` nem `pipeline_id` e não toca `crm_leads`; a barreira
+  // dela é a posse da conversa (organização) na regra compartilhada do upload.
+  crm_upload_conversation_media: "sem_funil",
   // O Status do WhatsApp não toca negócio nenhum: é publicação de mídia no
   // canal. Declarado (e não ausente) porque a régua de vacuidade recusa a
   // ferramenta nova que ninguém classificou.
@@ -217,6 +221,8 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_create_webhook_source: "sem_funil",
   crm_set_webhook_source_active: "sem_funil",
   crm_set_automation_rule_active: "sem_funil",
+  // Configuração do canal (lista de textos do celular que a IA ignora): não toca funil nenhum.
+  crm_set_ignored_device_messages: "sem_funil",
   // Editar os assistentes de IA (só admin, por um aplicativo conectado como o
   // ChatGPT): mexem em `ai_agent_versions`, nunca em negócio. A barreira delas
   // é o papel `admin` + `apenasHumano` — o turno do agente não as monta.

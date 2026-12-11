@@ -57,12 +57,21 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const { data: funis, error } = await supabase
     .from("crm_pipelines")
-    .select("id, name, description, position")
+    // Embedding applies the PostgREST row limit to each pipeline's stages.
+    .select(`
+      id, name, description, position,
+      etapas:crm_stages!crm_stages_pipeline_id_fkey(pipeline_id, name, color, is_won, is_lost)
+    `)
     .eq("organization_id", authz.org.orgId)
     // Arquivado é histórico do destino, não configuração.
     .eq("is_archived", false)
+    .eq("etapas.organization_id", authz.org.orgId)
+    .eq("etapas.is_archived", false)
     .order("position", { ascending: true })
     .order("id", { ascending: true })
+    .order("position", { ascending: true, referencedTable: "etapas" })
+    .order("id", { ascending: true, referencedTable: "etapas" })
+    .limit(TETO_DE_ITENS_DO_BLUEPRINT + 1, { referencedTable: "etapas" })
     // Um a mais que o teto: basta para saber que passou, sem ler a tabela toda.
     .limit(TETO_DE_ITENS_DO_BLUEPRINT + 1);
 
@@ -70,7 +79,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
     return fail("internal_error", t("Erro ao exportar funis."), 500, { requestId });
   }
 
-  const linhas = (funis ?? []) as unknown as FunilExportavel[];
+  const linhas = (funis ?? []) as unknown as (FunilExportavel & { etapas: EtapaExportavel[] })[];
 
   // Arquivo vazio não é blueprint: quem importa não teria o que aplicar, e a
   // tela mostraria "importei zero" como se tivesse dado certo. 409 porque o
@@ -91,33 +100,10 @@ export async function GET(_req: NextRequest): Promise<Response> {
     );
   }
 
-  const { data: etapas, error: erroDasEtapas } = await supabase
-    .from("crm_stages")
-    .select("pipeline_id, name, color, is_won, is_lost, position")
-    .eq("organization_id", authz.org.orgId)
-    .eq("is_archived", false)
-    .in(
-      "pipeline_id",
-      linhas.map((funil) => funil.id),
-    )
-    // A ordem do quadro é a informação que mais se perde numa migração.
-    .order("position", { ascending: true })
-    .order("id", { ascending: true });
-
-  if (erroDasEtapas) {
-    return fail("internal_error", t("Erro ao exportar funis."), 500, { requestId });
-  }
-
-  const linhasDeEtapa = (etapas ?? []) as unknown as EtapaExportavel[];
-  const totalPorFunil = new Map<string, number>();
-  for (const etapa of linhasDeEtapa) {
-    totalPorFunil.set(etapa.pipeline_id, (totalPorFunil.get(etapa.pipeline_id) ?? 0) + 1);
-  }
-
   // Funil sem etapa ATIVA é quadro morto no destino, e o import recusa um
   // funil sem etapa pelo motivo `itens` — exportar assim seria entregar um
   // arquivo que nenhuma instalação aceita. A recusa é aqui, e é do ESTADO.
-  if (linhas.some((funil) => (totalPorFunil.get(funil.id) ?? 0) === 0)) {
+  if (linhas.some((funil) => funil.etapas.length === 0)) {
     return fail(
       "state_conflict",
       t(
@@ -128,7 +114,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
     );
   }
 
-  if ([...totalPorFunil.values()].some((total) => total > TETO_DE_ITENS_DO_BLUEPRINT)) {
+  if (linhas.some((funil) => funil.etapas.length > TETO_DE_ITENS_DO_BLUEPRINT)) {
     return fail(
       "state_conflict",
       t(
@@ -139,6 +125,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
     );
   }
 
+  const linhasDeEtapa = linhas.flatMap((funil) => funil.etapas);
   const blueprint = blueprintDeFunis(linhas, linhasDeEtapa);
 
   await audit({

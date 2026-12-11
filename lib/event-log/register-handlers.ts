@@ -33,6 +33,7 @@ import { conversaoDeNascimentoMetaHandler } from "@/lib/conversoes/nascimento-me
 import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { avisoDeEtapaHandler } from "@/lib/leads/aviso-de-etapa.handler";
+import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
 import { avisoAoDonoDaCarteira } from "@/lib/carteira/aviso-ao-dono";
 import { comandaDoGanhoHandler } from "@/lib/financeiro/comanda-do-ganho.handler";
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
@@ -77,6 +78,9 @@ export function ensureHandlersRegistered(): void {
   // Escrita curta no banco (um item na Central), vizinha do gatilho de etapa
   // que consome o mesmo evento.
   registerHandler(avisoDeEtapaHandler);
+  // A15: a etapa escolhe QUEM fala — passa a conversa para o agente da etapa quando o
+  // turno que moveu o card já terminou (ver o cabeçalho do handler).
+  registerHandler(agenteDaEtapaHandler);
   // Aviso ao vendedor dono (#2591): escrita curta no banco (uma tarefa com
   // push ao responsável), ao lado do outro consumidor que só escreve, e antes
   // de tudo que sai por rede de terceiro.

@@ -175,17 +175,17 @@ fi
 # ════════════════════════════════════════════════════════════════════════════
 echo "etiquetas do override vs Caddyfile.single-server"
 check "a rota nasce desligada (chave interpolável, não um true fixo)" \
-  grep -qF 'traefik.enable: "${TRAEFIK_ENABLE:-false}"' "$OVERRIDE"
+  grep -qF -e '- "traefik.enable=${TRAEFIK_ENABLE:-false}"' "$OVERRIDE"
 check "a rede usada é a ponte privada desta instalação (o Envoy já está nela)" \
-  grep -qF 'traefik.docker.network: "${SINGLE_SERVER_NETWORK:-deskcomm_single_server}"' "$OVERRIDE"
+  grep -qF -e '- "traefik.docker.network=${SINGLE_SERVER_NETWORK:-deskcomm_single_server}"' "$OVERRIDE"
 check "entrypoint/certresolver usam os mesmos defaults do docker-compose.traefik.yml" \
-  bash -c 'grep -qF "traefik.http.routers.deskcomm-supabase.entrypoints: \"\${TRAEFIK_ENTRYPOINT:-websecure}\"" "$1" && grep -qF "traefik.http.routers.deskcomm-supabase.tls.certresolver: \"\${TRAEFIK_CERTRESOLVER:-letsencrypt}\"" "$1"' _ "$OVERRIDE"
+  bash -c 'grep -qF "traefik.http.routers.\${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.entrypoints=\${TRAEFIK_ENTRYPOINT:-websecure}\"" "$1" && grep -qF "traefik.http.routers.\${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.tls.certresolver=\${TRAEFIK_CERTRESOLVER:-letsencrypt}\"" "$1"' _ "$OVERRIDE"
 check "o serviço aponta para a porta do Envoy (8000)" \
-  grep -qF 'traefik.http.services.deskcomm-supabase.loadbalancer.server.port: "8000"' "$OVERRIDE"
+  grep -qF 'traefik.http.services.${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.loadbalancer.server.port=8000"' "$OVERRIDE"
 check "prioridade 500: acima da rota geral do app e abaixo do bloqueio 1000 do WAHA" \
-  bash -c 'grep -qF "deskcomm-supabase.priority: \"500\"" "$1" && grep -qF "deskcomm-waha-block.priority: \"1000\"" "$2"' _ "$OVERRIDE" "$TRAEFIK_YML"
+  bash -c 'grep -qF "\${COMPOSE_PROJECT_NAME:-deskcomm-supabase}.priority=500\"" "$1" && grep -qF -e "-waha-block.priority=1000\"" "$2"' _ "$OVERRIDE" "$TRAEFIK_YML"
 check "gzip do Caddyfile acompanha a rota do Supabase" \
-  grep -qF 'deskcomm-supabase-compress.compress: "true"' "$OVERRIDE"
+  grep -qF '${COMPOSE_PROJECT_NAME:-deskcomm-supabase}-compress.compress=true"' "$OVERRIDE"
 
 # As seis prefixos do Caddyfile — a REFERÊNCIA do modo Caddy —, uma a uma.
 prefixos="$(grep -E '^[[:space:]]*@supabase path ' "$CADDYFILE" | head -1 | sed 's/^[[:space:]]*@supabase path //' | tr ' ' '\n' | sed 's/\*$//' | tr '\n' ' ')"
@@ -230,9 +230,9 @@ if [ -n "$DOCKER_REAL" ] && "$DOCKER_REAL" compose version >/dev/null 2>&1; then
   check "com TRAEFIK_ENABLE=true o Traefik enxerga o Envoy" \
     igual "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["traefik.enable"])' "$ligadas")" true
   check "a regra interpolada casa com o domínio da instalação" \
-    bash -c 'python3 -c "import json,sys; print(json.loads(sys.argv[1])[\"traefik.http.routers.deskcomm-supabase.rule\"])" "$1" | grep -qF "Host(\`crm.exemplo.com.br\`)"' _ "$ligadas"
+    bash -c 'python3 -c "import json,sys; print(json.loads(sys.argv[1])[\"traefik.http.routers.deskcommcrm-supabase.rule\"])" "$1" | grep -qF "Host(\`crm.exemplo.com.br\`)"' _ "$ligadas"
   check "as seis prefixos sobrevivem à interpolação" \
-    bash -c 'python3 -c "import json,sys; print(json.loads(sys.argv[1])[\"traefik.http.routers.deskcomm-supabase.rule\"])" "$1" | grep -qF "PathPrefix(\`/graphql/v1\`)"' _ "$ligadas"
+    bash -c 'python3 -c "import json,sys; print(json.loads(sys.argv[1])[\"traefik.http.routers.deskcommcrm-supabase.rule\"])" "$1" | grep -qF "PathPrefix(\`/graphql/v1\`)"' _ "$ligadas"
   check "a rede interpolada é a desta instalação" \
     igual "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["traefik.docker.network"])' "$ligadas")" deskcommcrm_supabase
 

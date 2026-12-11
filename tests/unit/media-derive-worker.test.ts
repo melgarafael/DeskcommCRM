@@ -13,6 +13,7 @@ const messageRow = {
   media_mime: "audio/ogg",
   media_storage_path: "org1/conv1/msg1.ogg" as string | null,
   media_derived_status: null as string | null,
+  direction: "inbound" as string,
 };
 
 /**
@@ -114,6 +115,7 @@ vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
     orcamento: { modo: "off", tetoCents: 0, efetivoEm: null, limiarPct: 80 },
     orcamentoIndisponivelPorque: null,
     baseUrl: null,
+    visionModels: [],
   })),
 }));
 
@@ -137,6 +139,7 @@ function configResolvida(over: Partial<OrgLlmConfig> = {}): OrgLlmConfig {
     // Coluna nova da credencial do provedor personalizado (#1642): nula aqui
     // como é em todo provedor nativo.
     baseUrl: null,
+    visionModels: [],
     ...over,
   };
 }
@@ -165,6 +168,7 @@ describe("deriveMessageMedia", () => {
     updateRejection = null;
     inboxInsertMock.mockReset();
     messageRow.media_derived_status = null;
+    messageRow.direction = "inbound";
     messageRow.type = "audio";
     messageRow.media_storage_path = "org1/conv1/msg1.ogg";
     agenteComVideo = { id: "v1" };
@@ -432,6 +436,18 @@ describe("deriveMessageMedia", () => {
       expect(rotulo, "a frase do provedor sem o rótulo de detalhe técnico").toBeGreaterThan(0);
       expect(corpo.slice(0, rotulo)).not.toContain("does not exist");
       expect(corpo.slice(rotulo)).toContain(RECUSA_DO_PROVEDOR);
+    });
+
+    // #5585: o aviso diz "o cliente enviou" e "o agente responde avisando". No
+    // áudio que a equipe gravou nenhuma das duas é verdade; a falha fica na linha.
+    it("áudio que NÓS enviamos falha de vez sem abrir aviso na Central", async () => {
+      messageRow.direction = "outbound";
+      vi.mocked(deriveMediaText).mockRejectedValue(new Error(RECUSA_DO_PROVEDOR));
+
+      await deriveMessageMedia(eventRow(4));
+
+      expect(inboxInsertMock, "áudio da equipe abriu aviso de mídia do cliente").not.toHaveBeenCalled();
+      expect(updateEqMock).toHaveBeenCalledWith(expect.objectContaining({ media_derived_status: "failed" }));
     });
 
     it("tentativa que ainda VAI tentar de novo não avisa (controle)", async () => {

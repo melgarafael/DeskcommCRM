@@ -316,8 +316,18 @@ fi
 # construção local não depende do registro, e recusá-la aqui a anularia
 # justamente com o registro fora.
 PLATAFORMA_HOST="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
-if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido && ! preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST"; then
-  refuse "A versão $TARGET_TAG não está completa para $PLATAFORMA_HOST ou a WAHA configurada é incompatível. Não alterei banco, imagens nem código. Confira o registry e repita."
+if [ "$PLATAFORMA_HOST" = linux/arm64 ] && ! build_local_pedido; then
+  # O motivo vem da própria sonda, e não de uma frase fixa: falta do plugin
+  # buildx, imagem publicada pela metade e registro fora têm causas (e
+  # consertos) diferentes. Carimbar "não está completa... confira o registry"
+  # nas três mandava caçar rede numa VPS cuja rede está boa (#5821) — e a
+  # sonda já sabe dizer qual das três é.
+  if ! MOTIVO_PLATAFORMA="$(preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST" 2>&1)"; then
+    refuse "Atualização NÃO começou — nada foi parado, nada foi baixado, e a versão atual segue no ar.
+  Motivo: $MOTIVO_PLATAFORMA
+  Não alterei banco, imagens nem código. Resolva o motivo acima e rode de novo:
+    bash hostgator-setup-kit/update.sh"
+  fi
 fi
 if [ -n "$MESMA_TAG" ] && [ -n "$FORCE" ]; then
   # Com --force na mesma tag ninguém conferiu a imagem: quem chega aqui pediu
@@ -414,9 +424,16 @@ fi
 
 # ── 3. Código novo ───────────────────────────────────────────────────────────
 step "Baixando o código novo"
+# De onde o código sai: o branch, quando há um (instalação que segue a `main`),
+# senão o commit. É para cá que o passo 3.5 devolve o disco quando recusa antes
+# de parar o CRM (#5580).
+CODIGO_ANTES="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-parse --verify --quiet HEAD 2>/dev/null || true)"
+# Recusa (3), não falha (1): nada foi parado nem trocado, a vigília ainda não
+# foi armada, e o agente lê 3 como "nada a desfazer" — com 1 ele reiniciaria os
+# serviços e o painel diria "voltei" sem ter havido troca (doc de decisão 449).
 if ! git checkout --quiet "$TARGET_TAG" 2>&1; then
-  die "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
-     Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco — está tudo como estava."
+  refuse "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
+     Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco nem nos serviços — a versão atual segue no ar."
 fi
 # Ida para frente: guarda de onde saiu. É para lá, e só para lá, que o agente
 # do host aceita voltar quando o pedido vem do app (ver agent.sh). Volta e
@@ -488,6 +505,60 @@ fi
 
 [ -n "${DESKCOMM_AGENT_REPORT:-}" ] && eval "${DESKCOMM_AGENT_REPORT_CMD}" codigo
 
+# ── 3.5 As imagens novas descem COM O CRM NO AR (#5580) ─────────────────────
+# MEDIDO em duas VPS indo para a v1.132.0: ~3 min de CRM fora do ar, quase todo
+# de download. O `dc pull` morava no passo 5, DEPOIS da pausa do passo 4 — e
+# nada no download precisa de app, worker e scheduler parados. Aqui ele roda com
+# o CRM atendendo, e o `up -d` do passo 5 sobe imagens que já estão no disco.
+#
+# Depois do checkout de propósito: o compose que decide QUAIS imagens descem é
+# o da versão alvo (um pin novo do WAHA, por exemplo, só existe nele). E antes
+# de `manutencao_sobe`, que tira o CRM de quem abre o navegador.
+#
+# O `.env` NÃO muda aqui: `baixar_imagens_da_versao` (_common.sh) põe as tags
+# novas só no ambiente de um subshell. O snapshot da volta
+# (`armar_rollback_de_versao`, no passo 5) continua lendo a versão anterior, e
+# o gatilho de saída continua subindo a anterior se o banco falhar.
+#
+# A DECISÃO de quando a imagem do app não vem também mora aqui, antes de parar
+# qualquer coisa: com o registro respondendo, segue (o `up -d` falha e o portão
+# constrói aqui, como sempre); sem resposta, recusa com o CRM no ar.
+step "Baixando as imagens da versão nova (o CRM segue no ar)"
+VERSAO_ALVO="${TARGET_TAG#v}"
+DOWNLOAD_ANTECIPADO=0
+baixar_imagens_da_versao .env "$VERSAO_ALVO" || DOWNLOAD_ANTECIPADO=$?
+case "$DOWNLOAD_ANTECIPADO" in
+0) c_grn "✓ imagens da versão ${VERSAO_ALVO} no disco — a parada do CRM fica só para o banco e o reinício" ;;
+2)
+  if ! build_local_permitido "$VERSAO_ALVO"; then
+    # O código volta para onde estava: com o disco na versão nova e a imagem na
+    # velha, a próxima execução cairia em "já está na versão mais recente" e não
+    # sairia de lá (é a armadilha descrita em `image_desatualizada`). O backup e,
+    # no single-server, o Supabase já andaram; o CRM, o banco dele e os pins de
+    # versão do `.env`, não.
+    if [ -n "$CODIGO_ANTES" ] && git checkout --quiet "$CODIGO_ANTES" 2>/dev/null; then
+      CODIGO_VOLTOU="o código voltou para a versão anterior"; DE_NOVO=""
+      # Quem já estava na tag (imagem velha, ou --force) só passa da saída de
+      # "nada a atualizar" pedindo de novo do mesmo jeito.
+      { [ -n "$MESMA_TAG" ] || [ -n "$FORCE" ]; } && DE_NOVO=" --force"
+    else
+      CODIGO_VOLTOU="o código da $TARGET_TAG ficou no disco"; DE_NOVO=" --force"
+    fi
+    # A vigília do passo 1.6 sai junto: o que roda é a versão de antes, intacta,
+    # e uma marca de pé transformaria a próxima queda qualquer, nas duas horas
+    # seguintes, numa "volta" para a mesma versão que está no ar.
+    vigia_encerrar
+    refuse "Atualização interrompida ANTES de parar o CRM: a imagem do app da $TARGET_TAG não desceu e o registro de imagens não responde.
+  O CRM segue no ar na versão anterior; o banco dele e as versões gravadas no .env não foram tocados, e ${CODIGO_VOLTOU}.
+  Sem resposta do registro, construir aqui gastaria a memória desta VPS (#1955).
+  Rode de novo em alguns minutos:
+    bash hostgator-setup-kit/update.sh --to ${TARGET_TAG}${DE_NOVO}
+  Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória):
+    DESKCOMM_BUILD_LOCAL=1 bash hostgator-setup-kit/update.sh --to $TARGET_TAG --force"
+  fi
+  c_ylw "  O registro responde: sigo, e se o reinício não achar a imagem do app, ela é construída aqui (15 a 25 min, com o CRM parado)." ;;
+esac
+
 # ── 4. Banco: schema + correções de dados (schema ANTES do app) ──────────────
 # O baseline é idempotente e auto-curativo. Re-aplicar numa base que JÁ existe
 # gera erros do tipo "já existe" / "multiple primary keys" — isso é ESPERADO e
@@ -546,6 +617,13 @@ orientar_banco_incompleto() {
       c_ylw "  Num Supabase próprio, declare SUPABASE_DB_ADMIN_URL no .env — é ela que roda o schema — e"
       c_ylw "  repita a atualização:"
       c_ylw "    bash hostgator-setup-kit/update.sh --to $TARGET_TAG --force" ;;
+    *"modulo suspenso na atualizacao"*)
+      # A linha da conferência NOMEIA o módulo e manda olhar a coluna do motivo; o motivo
+      # e o dono da tabela saem de `relatar_modulos_suspensos`, logo acima (#5537). Sem esta
+      # ramificação o desfecho era "guarde a mensagem e peça ajuda" — opaco para uma causa
+      # que o banco já sabe responder.
+      c_ylw "  Há módulo opcional SUSPENSO: o motivo de cada um está listado acima, com o que fazer"
+      c_ylw "  quando é caso de dono de tabela." ;;
     *)
       c_ylw "  O resto dos erros acima repetir não cura: guarde a mensagem e peça ajuda." ;;
   esac
@@ -590,6 +668,10 @@ if [ -f supabase/baseline.sql ]; then
     # PERMISSÃO, que foi escrito justamente para ela.
     listar_erros_do_banco "$BANCO_INCOMPLETO" 20
     c_ylw "  O app pode ainda funcionar."
+    # O motivo do módulo suspenso vem do banco, num SELECT separado — a mensagem do
+    # baseline não o carrega de propósito, para não casar com a lista de benignos
+    # (ver `relatar_modulos_suspensos`, _common.sh). A falha desta leitura é muda.
+    relatar_modulos_suspensos "$TARGET_TAG" || true
     orientar_banco_incompleto
   fi
   # ── E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS ──────────────────────────────
@@ -844,7 +926,7 @@ elif [ ! -e "$MARCA_AVISO_SITE_URL" ]; then
 fi
 
 # ── 5. App novo ──────────────────────────────────────────────────────────────
-step "Baixando a versão nova do app e reiniciando"
+step "Reiniciando o app na versão nova"
 # Imagem da TAG publicada (não "latest" solto): garante que o código (checkout
 # acima) e a imagem do container sejam sempre da mesma versão. Gravada no .env,
 # não só exportada: o compose lê a imagem de lá, e um `up -d` rodado à mão
@@ -875,7 +957,7 @@ PIN_FALTANDO_ANTES="$(pin_incompleto .env)"
 # com os serviços em `Created`: a "volta" usava imagens que não existiam.
 armar_rollback_de_versao .env
 
-VERSAO_ALVO="${TARGET_TAG#v}"
+# `VERSAO_ALVO` vem do passo 3.5, que baixou exatamente estas imagens.
 export APP_IMAGE="${IMG_APP}:${VERSAO_ALVO}"
 export WORKER_IMAGE="${IMG_WORKER}:${VERSAO_ALVO}"
 export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${VERSAO_ALVO}"
@@ -883,7 +965,7 @@ export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${VERSAO_ALVO}"
 # ── A IDENTIDADE DO BUILD QUE O `up -d` FAZ SOZINHO (#5196) ─────────────────
 #
 # Worker, scheduler e voice-agent têm `build:` ao lado do `image:` e o Compose
-# os constrói sozinhos quando o `pull` acima falha — gravando o resultado SOB A
+# os constrói sozinhos quando a imagem não desceu no passo 3.5 — gravando SOB A
 # TAG OFICIAL desta versão (`${WORKER_IMAGE}` etc.). Até aqui esse caminho
 # passava ZERO de identidade: a imagem saía com `APP_VERSION=dev` (o default
 # dos Dockerfiles) e sem `org.opencontainers.image.revision`, e o
@@ -907,7 +989,7 @@ export APP_REVISION="$(revisao_da_arvore_limpa "$PROJECT_DIR")"
 # fechado (`completar_par_vapid`), e nunca troca um par que já existe. Mora lá
 # dentro, e não numa linha daqui, porque é ela que o update.sh ANTIGO chama
 # depois de reler o kit: assim o par chega já na primeira atualização, antes do
-# pull e do `up -d` abaixo.
+# `up -d` abaixo.
 gravar_imagens .env "$VERSAO_ALVO"
 
 # Os segredos da chamada de voz (spec 18), para quem instalou antes dela existir.
@@ -919,61 +1001,17 @@ gravar_imagens .env "$VERSAO_ALVO"
 VOZ_CRIADA="$(completar_segredos_da_voz .env)" || VOZ_CRIADA=""
 [ -n "$VOZ_CRIADA" ] && c_ylw "  (preparei as credenciais da chamada de voz no .env — ela segue DESLIGADA)"
 
-# `dc pull` falha se alguma das três imagens ainda não existir no registro
-# (quatro com o profile `telefonia`, que liga o voice-agent) — o
-# que acontece numa instalação atualizando para a primeira versão publicada
-# depois desta mudança, ou se um run de publicação quebrou. Worker, scheduler e
-# voz têm `build:` ao lado do `image:`, e o Compose os constrói sozinho em
-# QUALQUER falha de pull (medido — não só na de arquitetura): pior que puxar,
-# melhor que não atualizar. O `app` fica SEM `build:` de propósito (#1060): se a
-# imagem dele não veio, o `up -d` logo abaixo FALHA e quem decide é o portão
-# `build_local_permitido` — construir aqui ou recusar, conforme o registro
-# responde ou não.
-if ! dc pull; then
-  # ── A RETENTATIVA QUE FALTAVA (#5196) ─────────────────────────────────────
-  #
-  # MEDIDO na issue: o preflight já confirmou as imagens no GHCR e o pull cai
-  # no meio do download com `read: connection reset by peer` — queda
-  # TRANSITÓRIA da CDN. Sem retentativa, a atualização ia direto para o
-  # build local, que é a mais cara das duas: 15 a 25 min de tela parada
-  # e, antes do #5196, imagem sem versão e sem revisão gravada sob a tag
-  # oficial. Uma segunda tentativa custa os layers que faltam (o Docker
-  # reaproveita o que já baixou) e resolve o caso transitório.
-  #
-  # UMA vez, não um laço: retentativa infinita contra registro fora do ar
-  # trocaria "cai no build local" por "atualização que nunca termina", e o
-  # `up -d` de baixo é justamente quem aciona o portão da #1955.
-  c_ylw "⚠ O pull das imagens da versão ${VERSAO_ALVO} falhou na primeira tentativa."
-  c_ylw "  Queda transitória de rede/CDN é comum: vou tentar o pull UMA vez mais."
-  if dc pull; then
-    c_grn "✓ O pull passou na segunda tentativa — nada será construído aqui por causa dele."
-  else
-  # A mensagem distingue os dois casos porque a CAUSA é diferente, e uma frase
-  # tranquilizadora sobre o caso errado é o pior desfecho possível. Se a do app
-  # veio, o que faltar em worker, scheduler ou voz o Compose constrói sozinho no
-  # `up -d` (medido: qualquer falha de pull, não só a de arquitetura). Se a do
-  # app NÃO veio, ele não tem `build:` no compose de produção de propósito: o
-  # `up -d` falha e quem decide é o portão `build_local_permitido` — com o
-  # registro respondendo ele constrói a versão aqui; sem resposta do registro ele
-  # RECUSA, de propósito (guarda da #1955). "Construído aqui" sem essa ressalva
-  # prometeria justamente o que o portão nega no pior caso. Os dois diagnósticos
-  # também contam coisas distintas: "o app veio e falta outra peça" × "o app não
-  # veio", que aponta para a versão ainda não publicada (ou o pacote privado).
-  if dc pull app >/dev/null 2>&1; then
-    c_ylw "⚠ Não consegui puxar todas as imagens da versão ${VERSAO_ALVO} (nem na retentativa)."
-    c_ylw "  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado)."
-    c_ylw "  A construção leva a versão e a revisão junto (#5196): não é imagem anônima."
-  else
-    c_ylw "⚠ Não consegui puxar a imagem do APP na versão ${VERSAO_ALVO} (nem na retentativa)."
-    c_ylw "  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR."
-    c_ylw "  Vou tentar subir mesmo assim — se o up -d falhar, quem decide o passo"
-    c_ylw "  seguinte é a recuperação: com o registro respondendo ela constrói as"
-    c_ylw "  imagens desta versão aqui (15 a 25 min); sem resposta do registro ela"
-    c_ylw "  recusa, de propósito, para não gastar a memória desta VPS."
-    c_ylw "  Se não subir, rode de novo em alguns minutos."
-  fi
-  fi
-fi
+# Sem `dc pull` aqui (#5580): as imagens desceram no passo 3.5, com o CRM no ar.
+# Este ponto rodava com app, worker e scheduler PARADOS, e o download inteiro
+# era tempo de CRM fora do ar. O `up -d` logo abaixo sobe o que já está no
+# disco (`missing`, gravado por `gravar_imagens`) e só busca no registro a peça
+# que o passo 3.5 não trouxe. Worker, scheduler e voz têm `build:` ao lado do
+# `image:`, e o Compose os constrói sozinho em QUALQUER falha de pull (medido —
+# não só na de arquitetura). O `app` fica SEM `build:` de propósito (#1060): se
+# a imagem dele não está no disco, o `up -d` FALHA e quem decide é o portão
+# `build_local_permitido` mais abaixo — que o passo 3.5 já consultou, e com o
+# registro fora ele recusou antes de parar qualquer coisa.
+
 # A rede do proxy externo é declarada como EXTERNA no compose: se ela sumiu
 # (um `docker network prune`, ou o `down -v` que o próprio kit ensina como
 # caminho de recomeço), o `up -d` abaixo morre em "network X declared as

@@ -33,8 +33,6 @@ import { mostrarQuandoSchema } from "./mostrar-quando";
 /**
  * Os idiomas que a interface REALMENTE serve.
  *
- * `en-US` saiu: esteve na lista desde sempre e nunca teve uma linha de
- * tradução — escolhê-lo não mudava nada. Espanhol entrou quando passou a mudar.
  * A fonte é `lib/i18n/idiomas`, para a validação e o dicionário não divergirem:
  * um idioma aceito aqui e desconhecido lá cairia no padrão em silêncio.
  */
@@ -1317,6 +1315,45 @@ export function ouvidoriaDeclarada(settings: unknown): OuvidoriaDaOrganizacao {
 /** Atalho booleano para quem só precisa saber se o módulo aceita registro. */
 export function ouvidoriaLigada(settings: unknown): boolean {
   return ouvidoriaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO HOTELARIA POR EMPRESA (migration 9636) — `settings.hotelaria.ativa`.
+ *
+ * A instalação instala o módulo (ADR-0002, `modulos_instalados`); a EMPRESA
+ * ainda decide usá-lo. Numa instalação de agência, o cliente que não é hotel
+ * não vê menu, gatilho, ferramenta da IA, bloco da conversa nem rota da
+ * hotelaria. As duas decisões se somam em `capacidadesLigadas`
+ * (`lib/organizacao/capacidades.ts`) e em `hotelariaLigada`
+ * (`lib/hotelaria/modulo.ts`), nunca em cada consumidor.
+ *
+ * Mesma régua de `ouvidoria`: só o `true` EXPLÍCITO liga; ausente, `false`,
+ * `"true"` ou lixo é desligado, e a leitura nunca lança (o jsonb pode ter sido
+ * escrito por fora, sem passar pelo zod de escrita).
+ */
+export const HOTELARIA_CHAVE = "hotelaria";
+
+export const hotelariaSchema = z
+  .object({
+    /** Ausente/`false`/lixo = desligado. */
+    ativa: z.boolean().catch(false),
+  })
+  .catch({ ativa: false });
+
+export type HotelariaDaOrganizacao = z.infer<typeof hotelariaSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
+  const raiz =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : undefined;
+  return hotelariaSchema.parse(raiz?.[HOTELARIA_CHAVE] ?? {});
+}
+
+/** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
+export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
+  return hotelariaDeclarada(settings).ativa === true;
 }
 
 /**

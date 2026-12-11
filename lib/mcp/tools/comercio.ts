@@ -318,6 +318,10 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     // detalhes, a busca FALHA (lança), como já falha sem ler o catálogo: tratar
     // o erro como "não é serviço" devolveria à conversa o item que a equipe
     // tirou dela (`ia_oferece = false`).
+    //
+    // #5178: a vitrine segue a INSTALAÇÃO, nunca o
+    // interruptor da empresa. Desligar Serviços esconde menu, tela e rotas; não
+    // devolve à conversa o que a equipe tirou da IA.
     const vitrine = (await moduloLigadoComMemo(ctx.supabase, MODULO_SERVICOS))
       ? vitrineDeServicos(produtos, await todosOsDetalhes(ctx.supabase, ctx.organizationId), {
           familiaParcial: varreduraParcial,

@@ -58,12 +58,16 @@
  * deste caso por um motivo mais duro: ele exige `ctwa_clid`, e o formulário não
  * tem um — passar o `fbclid` ali seria entregar ao campo a string errada.
  */
-import { createHash } from "node:crypto";
-
+import {
+  IDENTIFICADORES_DA_META,
+  montarUserDataDaMeta,
+  normalizarEscolhidos,
+} from "@/lib/conversoes/identificadores-do-envio";
 import { VERSAO_PADRAO_DA_GRAPH } from "@/lib/graph-version";
 import { logger } from "@/lib/logger";
 
 import { baseDaGraphDeAnuncio } from "./graph-base";
+import { sha256Hex } from "../identificadores";
 import type {
   ConversaoOffline,
   CredencialDeConversao,
@@ -85,11 +89,18 @@ const IDADE_MAXIMA_MS = 7 * 24 * 60 * 60 * 1000;
 
 const TEMPO_LIMITE_MS = 10_000;
 
-/** SHA-256 hex do valor normalizado, como a plataforma exige para dado pessoal. */
+/**
+ * SHA-256 hex do valor aparado e em minúsculas, como a plataforma exige para
+ * dado pessoal.
+ *
+ * O cálculo mora em `../identificadores` (#5391, fatia 1). Este `hash` fica
+ * como o preparo histórico do telefone, exposto em `INTERNOS` para os testes do
+ * fio; o seletor de identificadores da etapa NÃO passa por aqui — ele usa
+ * `identificadorEmHash`, que aplica a régua de cada campo (#5495).
+ */
 function hash(valor: string): string {
-  return createHash("sha256").update(valor.trim().toLowerCase()).digest("hex");
+  return sha256Hex(valor.trim().toLowerCase());
 }
-
 /**
  * Um 4xx pode ser das duas naturezas, e a diferença decide retry vs. avisar o
  * humano. O código 190 (e a família 102/463) é token — humano. O 613 é
@@ -101,6 +112,160 @@ function classifica4xx(codigo: number | null, mensagem: string): ResultadoDeEnvi
     return { tipo: "transitorio", detalhe: `limite de chamadas (${codigo}): ${mensagem}` };
   }
   return { tipo: "permanente", detalhe: mensagem };
+}
+
+/**
+ * Valores sensíveis enviados no `user_data` que não podem vazar para o
+ * diagnóstico persistido em `ad_conversion_dispatches.detail` (#5391, K9-bis):
+ * `detail` fica fora do expurgo de 90 dias do clique.
+ *
+ * A troca é sempre LITERAL (`replaceAll` de string, nunca `RegExp`): o
+ * navegador carrega `( ) + . /` e outros metacaracteres, e valores ausentes ou
+ * vazios são ignorados antes de entrar na lista para nunca casar `""`.
+ */
+function alvosDeRedacaoDoEnvio(userData: Record<string, unknown>): string[] {
+  const entradas: Array<[unknown, boolean]> = [
+    [userData.client_ip_address, true],
+    [userData.client_user_agent, false],
+    [userData.fbc, false],
+    [userData.fbp, false],
+  ];
+  const vistos = new Set<string>();
+  for (const [bruto, incluirCaixaDoIp] of entradas) {
+    if (typeof bruto !== "string") continue;
+    const limpo = bruto.trim();
+    if (!limpo) continue;
+    const base = incluirCaixaDoIp ? [limpo, limpo.toLowerCase(), limpo.toUpperCase()] : [limpo];
+    for (const item of base) {
+      if (!item) continue;
+      vistos.add(item);
+      // Em erro não-JSON de gateway/WAF, o valor pode voltar URL-encoded
+      // (encodeURIComponent) ou com escape JSON (`\"` / `\\`).
+      try {
+        const codificadoUrl = encodeURIComponent(item);
+        if (codificadoUrl && codificadoUrl !== item) vistos.add(codificadoUrl);
+      } catch {
+        // Um surrogate isolado impede só a variante de URL.
+      }
+      const escapadoJson = JSON.stringify(item).slice(1, -1);
+      if (escapadoJson && escapadoJson !== item) vistos.add(escapadoJson);
+    }
+  }
+  // Maiores primeiro para evitar substituição parcial quando um valor contém outro.
+  return [...vistos].sort((a, b) => b.length - a.length);
+}
+
+/** Troca literalmente toda ocorrência dos identificadores enviados por `[redigido]`. */
+function redigirDiagnostico(texto: string, alvos: readonly string[]): string {
+  let saida = texto;
+  for (const valor of alvos) {
+    if (!valor) continue;
+    saida = saida.replaceAll(valor, "[redigido]");
+  }
+  return saida;
+}
+
+/** Redige e limita o trecho remoto, preservando pares UTF-16 válidos. */
+function prepararDetalheRemoto(texto: string, alvos: readonly string[]): string {
+  const limite = 400;
+  const redigido = redigirDiagnostico(texto, alvos);
+  // Com a flag u, pares válidos são lidos como um ponto de código.
+  const bemFormado = redigido.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
+  const ultimaUnidade = bemFormado.charCodeAt(limite - 1);
+  const comecaPar = ultimaUnidade >= 0xd800 && ultimaUnidade <= 0xdbff;
+  return bemFormado.slice(0, comecaPar ? limite - 1 : limite);
+}
+
+/**
+ * O `user_data` do evento — a ÚNICA fonte do que ele leva (#5391).
+ *
+ * Quem confere o MÍNIMO da etapa pergunta a esta mesma função
+ * (`identificadoresNoEvento`, logo abaixo), e não a uma lista paralela: a
+ * lição do CR da #5391 é que a lista paralela envelhece calada. O dia em que o
+ * transporte passar a mandar e-mail e nome é AQUI que os campos entram, e a
+ * conferência passa a vê-los sem ninguém lembrar de outra lista.
+ */
+export function montarUserData(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): Record<string, unknown> {
+  const comClique = conversao.cliqueDeOrigem.trim() !== "";
+  const identidadeDoNavegador = conversao.identidadeDoNavegador ?? null;
+  const userData: Record<string, unknown> = comClique ? { ctwa_clid: conversao.cliqueDeOrigem } : {};
+  // ─── A identidade da PÁGINA (#2317) ───────────────────────────────────────
+  //
+  // O lead que chegou por FORMULÁRIO trouxe o clique da landing page, e a
+  // identidade dele não é `ctwa_clid`: é o `fbc`/`fbp` que o pixel escreveu no
+  // navegador (o telefone em hash, logo abaixo, reforça). Só no ramo SEM
+  // clique — quem tem `ctwa_clid` veio de uma conversa e não tem cookie de
+  // página nosso. Sem estes dois campos o evento sai com o telefone e mais
+  // nada, e o lead sem telefone saía recusado (a régua acima).
+  // `fbc`/`fbp` — a identidade da PÁGINA (#2317) — entram pelo seletor da
+  // etapa, logo abaixo, e só no ramo SEM clique.
+  // ─── Página ou WABA, só no clique-para-WhatsApp (#2098) ────────────────────
+  //
+  // A Meta cobra UM dos dois apenas quando a origem é `business_messaging` +
+  // canal `whatsapp`. No caminho da página (`system_generated`) os ids não são
+  // exigidos, e mandá-los lá acrescentaria dado que ninguém pediu.
+  //
+  // UM por envio, não os dois: a plataforma pede "o que estiver vinculado ao
+  // conjunto de dados", então mandar o par inteiro exibiria um id que talvez
+  // não seja deste dataset — e a página é a identidade do clique. A WABA entra
+  // só quando não há página. Sem nenhum dos dois: nada é acrescentado, o
+  // evento sai como antes e a recusa (com a frase da Meta) fica no livro-razão.
+  if (comClique) {
+    const pageId = credencial.meta?.pageId ?? null;
+    const wabaId = credencial.meta?.whatsappBusinessAccountId ?? null;
+    if (pageId) userData.page_id = pageId;
+    else if (wabaId) userData.whatsapp_business_account_id = wabaId;
+    else
+      logger.warn("[conversoes.meta] sem page_id nem whatsapp_business_account_id", {
+        leadId: conversao.leadId,
+        organizationId: conversao.organizationId,
+        motivo: "identidade_ausente_em_settings_conversions",
+      });
+  }
+
+  // ─── O que o CRM sabe, e só o que a ETAPA pediu (#5391) ───────────────────
+  //
+  // A escolha vem em `conversao.identificadores`. Sem ela, o padrão é o
+  // payload de hoje (`ph` + a identidade de página): ligar a lista não pode
+  // ser pré-requisito para o evento continuar saindo. Com ela, sai exatamente
+  // o que foi escolhido — fora da lista não vira campo, e dado ausente não
+  // vira hash de string vazia (`identificadores-do-envio.ts`).
+  //
+  // `fbc`/`fbp` passam pelo MESMO seletor: só no ramo SEM clique (quem tem
+  // `ctwa_clid` veio de uma conversa e não tem cookie nosso) e só quando a
+  // etapa os pede. O ramo com clique os zera explícito porque `dadosDoContato`
+  // também carrega os cookies do metadado — nenhum pode reaparecer num evento
+  // de WhatsApp por engano.
+  const escolhidos = normalizarEscolhidos(
+    conversao.identificadores,
+    IDENTIFICADORES_DA_META,
+    ["ph", "fbc", "fbp"],
+  );
+  Object.assign(
+    userData,
+    montarUserDataDaMeta(escolhidos, {
+      ...conversao.dadosDoContato,
+      telefone: conversao.telefone,
+      fbc: comClique ? null : (identidadeDoNavegador?.fbc ?? null),
+      fbp: comClique ? null : (identidadeDoNavegador?.fbp ?? null),
+    }),
+  );
+  return userData;
+}
+
+/**
+ * Quais identificadores do vocabulário este evento leva de fato: as CHAVES do
+ * `user_data` que sai no fio. Não há segunda lista para envelhecer — o campo
+ * que o transporte deixar de preencher desaparece daqui no mesmo commit.
+ */
+export function identificadoresNoEventoMeta(
+  credencial: CredencialDeConversao,
+  conversao: ConversaoOffline,
+): string[] {
+  return Object.keys(montarUserData(credencial, conversao));
 }
 
 async function enviar(
@@ -163,47 +328,10 @@ async function enviar(
     };
   }
 
-  const userData: Record<string, unknown> = comClique ? { ctwa_clid: conversao.cliqueDeOrigem } : {};
-  // ─── A identidade da PÁGINA (#2317) ───────────────────────────────────────
-  //
-  // O lead que chegou por FORMULÁRIO trouxe o clique da landing page, e a
-  // identidade dele não é `ctwa_clid`: é o `fbc`/`fbp` que o pixel escreveu no
-  // navegador (o telefone em hash, logo abaixo, reforça). Só no ramo SEM
-  // clique — quem tem `ctwa_clid` veio de uma conversa e não tem cookie de
-  // página nosso. Sem estes dois campos o evento sai com o telefone e mais
-  // nada, e o lead sem telefone saía recusado (a régua acima).
-  if (!comClique && identidadeDoNavegador) {
-    const { fbc, fbp } = identidadeDoNavegador;
-    if (fbc) userData.fbc = fbc;
-    if (fbp) userData.fbp = fbp;
-  }
-  // ─── Página ou WABA, só no clique-para-WhatsApp (#2098) ────────────────────
-  //
-  // A Meta cobra UM dos dois apenas quando a origem é `business_messaging` +
-  // canal `whatsapp`. No caminho da página (`system_generated`) os ids não são
-  // exigidos, e mandá-los lá acrescentaria dado que ninguém pediu.
-  //
-  // UM por envio, não os dois: a plataforma pede "o que estiver vinculado ao
-  // conjunto de dados", então mandar o par inteiro exibiria um id que talvez
-  // não seja deste dataset — e a página é a identidade do clique. A WABA entra
-  // só quando não há página. Sem nenhum dos dois: nada é acrescentado, o
-  // evento sai como antes e a recusa (com a frase da Meta) fica no livro-razão.
-  if (comClique) {
-    const pageId = credencial.meta?.pageId ?? null;
-    const wabaId = credencial.meta?.whatsappBusinessAccountId ?? null;
-    if (pageId) userData.page_id = pageId;
-    else if (wabaId) userData.whatsapp_business_account_id = wabaId;
-    else
-      logger.warn("[conversoes.meta] sem page_id nem whatsapp_business_account_id", {
-        leadId: conversao.leadId,
-        organizationId: conversao.organizationId,
-        motivo: "identidade_ausente_em_settings_conversions",
-      });
-  }
-
-  // Array de propósito: o formato aceita múltiplos valores por campo, e mandar
-  // string crua onde ele espera lista é aceito com aviso e ignorado no match.
-  if (conversao.telefone) userData.ph = [hash(conversao.telefone)];
+  // A montagem do `user_data` mora numa função só (`montarUserData`), porque a
+  // conferência do mínimo da etapa (#5391) pergunta a ELA o que o evento leva.
+  const userData = montarUserData(credencial, conversao);
+  const alvosDeRedacao = alvosDeRedacaoDoEnvio(userData);
 
   const customData: Record<string, unknown> = {};
   if (ehCompra && conversao.valorCentavos !== null) {
@@ -246,9 +374,10 @@ async function enviar(
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
     });
   } catch (erro) {
+    const detalheRede = erro instanceof Error ? erro.message : "falha de rede";
     return {
       tipo: "transitorio",
-      detalhe: erro instanceof Error ? erro.message : "falha de rede",
+      detalhe: redigirDiagnostico(detalheRede, alvosDeRedacao),
     };
   }
 
@@ -267,30 +396,56 @@ async function enviar(
 
   const texto = await resposta.text().catch(() => "");
   let codigo: number | null = null;
-  let mensagem = texto.slice(0, 400);
+  let mensagem: string;
+  let ehJson = false;
+  let json: unknown = null;
   try {
-    const json = JSON.parse(texto) as {
-      error?: {
-        code?: number;
-        message?: string;
-        error_user_title?: string;
-        error_user_msg?: string;
-      };
-    };
-    if (typeof json.error?.code === "number") codigo = json.error.code;
-    if (json.error?.message) mensagem = json.error.message;
+    json = JSON.parse(texto);
+    ehJson = true;
+  } catch {
+    // Corpo não-JSON num erro é o caso de gateway/WAF no meio. Fica o texto cru.
+  }
+
+  if (ehJson) {
+    // K9-quater (#5391): corpo que é JSON NUNCA vira detalhe bruto — escapes
+    // equivalentes como `\u002e` e `\/` escapariam da troca literal e seriam
+    // reversíveis. Só entram `message`, `error_user_title` e `error_user_msg`
+    // quando forem string (já decodificados pelo JSON.parse), redigidos e
+    // cortados em 400. Sem nenhum campo em texto, sai um diagnóstico local.
+    const erroRemoto =
+      json &&
+      typeof json === "object" &&
+      !Array.isArray(json) &&
+      "error" in json &&
+      json.error &&
+      typeof json.error === "object" &&
+      !Array.isArray(json.error)
+        ? (json.error as Record<string, unknown>)
+        : null;
+    if (typeof erroRemoto?.code === "number" && Number.isFinite(erroRemoto.code)) {
+      codigo = erroRemoto.code;
+    }
+    const msg = typeof erroRemoto?.message === "string" ? erroRemoto.message.trim() : "";
     // A frase QUE A META MOSTRA AO USUÁRIO (#2098). O `message` dela é o
     // "Invalid parameter" que não diz nada — foi exatamente isso que escondeu
     // o page_id faltando por quanto tempo. Com `error_user_title` +
     // `error_user_msg` o `detail` do livro-razão passa a nomear a causa, que é
-    // o que quem opera consegue corrigir. Cortado em 400, como o texto cru.
-    if (json.error?.error_user_msg || json.error?.error_user_title) {
-      const titulo = json.error.error_user_title?.trim();
-      const frase = json.error.error_user_msg?.trim();
-      mensagem = [mensagem, titulo, frase].filter(Boolean).join(" — ").slice(0, 400);
+    // o que quem opera consegue corrigir.
+    const titulo =
+      typeof erroRemoto?.error_user_title === "string" ? erroRemoto.error_user_title.trim() : "";
+    const frase =
+      typeof erroRemoto?.error_user_msg === "string" ? erroRemoto.error_user_msg.trim() : "";
+    const partes = [msg, titulo, frase].filter(Boolean);
+    if (partes.length > 0) {
+      mensagem = prepararDetalheRemoto(partes.join(" — "), alvosDeRedacao);
+    } else {
+      mensagem =
+        codigo !== null
+          ? `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto (código ${codigo})`
+          : `A Meta respondeu HTTP ${resposta.status} sem mensagem de texto`;
     }
-  } catch {
-    // Corpo não-JSON num erro é o caso de gateway/WAF no meio. Fica o texto cru.
+  } else {
+    mensagem = prepararDetalheRemoto(texto, alvosDeRedacao);
   }
 
   logger.warn("[conversoes.meta] envio recusado", {
@@ -308,7 +463,13 @@ async function enviar(
 export const transporteMeta: TransporteDeConversao = {
   plataforma: "meta_ads",
   enviar,
+  identificadoresNoEvento: identificadoresNoEventoMeta,
 };
 
 /** Exportados para o teste poder vigiar as regras sem falar com a rede. */
-export const INTERNOS = { hash, classifica4xx, IDADE_MAXIMA_MS, VERSAO_DA_API } as const;
+export const INTERNOS = {
+  hash,
+  classifica4xx,
+  IDADE_MAXIMA_MS,
+  VERSAO_DA_API,
+} as const;

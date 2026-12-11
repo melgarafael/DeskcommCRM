@@ -8,6 +8,8 @@ import { z } from "zod";
 import { filtroDeAudienciaSchema } from "./audiencia";
 import { LIMITE_DO_ASSUNTO_DO_EMAIL, LIMITE_DO_CORPO_DO_EMAIL } from "./conteudo-de-email";
 import { variaveisDaCampanhaSchema } from "./modelo";
+import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+
 import { MODOS_DA_MENSAGEM, VELOCIDADES_DA_CAMPANHA } from "./tipos";
 
 /** O teto do corpo de TEXTO no WhatsApp — o que já era, e o que o envio comporta. */
@@ -47,6 +49,18 @@ export const ritmoSchema = z.object({
   split_messages: z.boolean().optional(),
 });
 
+/**
+ * A mídia da campanha por QR (#5310). O cliente manda a REFERÊNCIA que a rota
+ * de upload devolveu (`{org}/campaigns/<uuid>.<ext>`); a posse e o tipo são
+ * conferidos no servidor por `conferirMidiaDaCampanha` — o schema só recusa o
+ * formato grosseiro antes do banco.
+ */
+export const midiaDaCampanhaSchema = z.object({
+  storage_path: z.string().trim().min(1).max(512),
+  media_mime: z.string().trim().min(1).max(100),
+  media_size_bytes: z.number().int().positive().max(MAX_MEDIA_BYTES),
+});
+
 const baseDaCampanha = {
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(4000).nullable().optional(),
@@ -75,6 +89,8 @@ const baseDaCampanha = {
    * (`modoDeCampanhaDoCanal`), nunca uma escolha solta do corpo.
    */
   message_mode: z.enum(MODOS_DA_MENSAGEM).optional(),
+  /** #5310: mídia do número por QR; `null` limpa a que existia. */
+  midia: midiaDaCampanhaSchema.nullable().optional(),
   provider_template_name: z.string().trim().min(1).max(512).nullable().optional(),
   provider_template_language: z.string().trim().min(2).max(15).nullable().optional(),
   provider_template_variables: variaveisDaCampanhaSchema.optional(),
@@ -163,6 +179,8 @@ export const editarCampanhaSchema = z
     message_body: baseDaCampanha.message_body,
     email_subject: baseDaCampanha.email_subject,
     message_mode: baseDaCampanha.message_mode,
+    /** #5310: `null` limpa a mídia; ausente mantém a que a campanha tem. */
+    midia: baseDaCampanha.midia,
     provider_template_name: baseDaCampanha.provider_template_name,
     provider_template_language: baseDaCampanha.provider_template_language,
     provider_template_variables: baseDaCampanha.provider_template_variables,

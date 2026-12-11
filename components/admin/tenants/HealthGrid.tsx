@@ -104,7 +104,7 @@ export function HealthGrid({ health }: HealthGridProps) {
   const auditDetails = [
     { label: t("Último evento"), value: formatDate(audit.last_at, tagDoIdioma) },
     {
-      label: "Lag",
+      label: t("Atraso"),
       value: audit.lag_seconds !== null ? formatLag(audit.lag_seconds) : "—",
     },
   ];
@@ -136,7 +136,7 @@ export function HealthGrid({ health }: HealthGridProps) {
       />
 
       <HealthCard
-        title="Audit Lag"
+        title={t("Atraso da auditoria")}
         status={audit.status}
         icon={<ClipboardText size={18} aria-hidden />}
         primaryValue={auditPrimary}

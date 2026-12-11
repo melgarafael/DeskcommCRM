@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import type * as NextServer from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
@@ -102,6 +103,19 @@ vi.mock("@/lib/catalogo/fotos-por-url", () => ({
 }));
 vi.mock("@/lib/catalogo/fotos-no-bucket", () => ({ apagarDoBucket: vi.fn(async () => undefined) }));
 
+// ─── O `after()` do Next: guardado, para o caso decidir QUANDO ele roda ──────
+// O mesmo instrumento de `tests/unit/webhook-responde-antes-de-processar.test.ts`.
+const depois = vi.hoisted(() => ({ tarefas: [] as Array<() => Promise<unknown>> }));
+vi.mock("next/server", async (orig) => ({
+  ...(await orig<typeof NextServer>()),
+  after: (tarefa: () => Promise<unknown>) => {
+    depois.tarefas.push(tarefa);
+  },
+}));
+async function rodarODepois(): Promise<void> {
+  for (const tarefa of depois.tarefas.splice(0)) await tarefa();
+}
+
 function pedido(corpo: unknown): NextRequest {
   return new NextRequest("http://localhost/api/v1/products/feed", {
     method: "POST",
@@ -118,6 +132,7 @@ const existente = {
   preco_cents: 100_000,
   fotos: null,
   quantidade: 0,
+  controla_estoque: true,
   ativo: true,
 };
 
@@ -144,6 +159,7 @@ beforeEach(() => {
   estado.limiteDaResposta = 1000;
   estado.falhaNaProximaPagina = false;
   estado.moduloLigado = true;
+  depois.tarefas = [];
   vi.mocked(createClient).mockResolvedValue(clienteFalso as never);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
@@ -361,5 +377,66 @@ describe("POST /api/v1/products/feed — o teto proporcional", () => {
 
     expect(res.status).toBe(422);
     expect(estado.escritas).toEqual([]);
+  });
+});
+
+describe("POST /api/v1/products/feed — lote grande em segundo plano", () => {
+  const loteGrande = (limite: number) =>
+    Array.from({ length: limite + 1 }, (_, i) => ({ id: `BIG-${i}`, nome: `Produto ${i}`, preco: "100,00" }));
+  const inserts = () => estado.escritas.filter((e) => e.tabela === "catalog_products" && e.tipo === "insert");
+
+  it("pela URL salva: responde em_andamento, e os produtos entram no after()", async () => {
+    const { LIMITE_SINCRONO, POST } = await import("./route");
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: JSON.stringify(loteGrande(LIMITE_SINCRONO)) });
+
+    const res = await POST(pedido({ url: "https://revenda.example/grande.json", dry_run: false }));
+    const corpo = (await res.json()) as {
+      data: { aplicado: boolean; em_andamento?: boolean; fonte_salva: boolean | null };
+    };
+
+    expect(res.status).toBe(200);
+    expect(corpo.data).toMatchObject({ aplicado: false, em_andamento: true, fonte_salva: true });
+    expect(depois.tarefas).toHaveLength(1);
+    expect(inserts()).toHaveLength(0);
+    // A fonte gravada ANTES do trabalho não diz que deu certo: a conta de falhas
+    // e o último erro ficam como estavam, e o aviso da Central segue aberto.
+    const antes = estado.escritas.filter((e) => e.tabela === "catalog_feed_sources" && e.tipo === "upsert");
+    expect(antes).toHaveLength(1);
+    expect(antes[0]!.valor).not.toHaveProperty("falhas_seguidas");
+    expect(antes[0]!.valor).not.toHaveProperty("ultimo_erro");
+    expect(estado.escritas.some((e) => e.tabela === "agent_inbox_items")).toBe(false);
+
+    await rodarODepois();
+
+    expect(inserts()).toHaveLength(LIMITE_SINCRONO + 1);
+    const depoisDoTrabalho = estado.escritas.filter((e) => e.tabela === "catalog_feed_sources" && e.tipo === "upsert");
+    expect(depoisDoTrabalho).toHaveLength(2);
+    expect(depoisDoTrabalho[1]!.valor).toMatchObject({
+      falhas_seguidas: 0,
+      ultimo_erro: null,
+      ultimo_resumo: { criados: LIMITE_SINCRONO + 1 },
+    });
+    const resolvido = estado.escritas.find((e) => e.tabela === "agent_inbox_items" && e.tipo === "update");
+    expect(resolvido?.valor).toMatchObject({ status: "resolved" });
+  });
+
+  it.each([
+    ["itens", (lote: unknown[]) => ({ itens: lote })],
+    ["conteudo", (lote: unknown[]) => ({ conteudo: JSON.stringify(lote) })],
+    // O lote desta vem pela `buscarFeedDaUrl` dublada abaixo.
+    ["salvar_fonte: false", () => ({ url: "https://revenda.example/avulso.json", salvar_fonte: false })],
+  ])("sem fonte salva (%s) segue síncrono e devolve o desfecho por item", async (_nome, montar) => {
+    const { LIMITE_SINCRONO, POST } = await import("./route");
+    const lote = loteGrande(LIMITE_SINCRONO);
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: JSON.stringify(lote) });
+
+    const res = await POST(pedido({ ...montar(lote), dry_run: false }));
+    const corpo = (await res.json()) as { data: { aplicado: boolean; itens?: { criados: string[] } } };
+
+    expect(res.status).toBe(200);
+    expect(corpo.data.aplicado).toBe(true);
+    expect(corpo.data.itens?.criados).toHaveLength(LIMITE_SINCRONO + 1);
+    expect(depois.tarefas).toHaveLength(0);
+    expect(inserts()).toHaveLength(LIMITE_SINCRONO + 1);
   });
 });

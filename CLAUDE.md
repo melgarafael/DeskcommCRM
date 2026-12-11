@@ -5,7 +5,7 @@
 **Este arquivo é a doutrina — a autoridade final sobre convenção e anti-pattern.** Complementos, na ordem em que ajudam:
 
 - [`AGENTS.md`](AGENTS.md) — mesmo contrato em forma portável (para Codex/Cursor/Copilot e afins). É derivado deste arquivo, não o substitui. **Ao mudar doutrina aqui, verifique se `AGENTS.md` desatualizou.**
-- [`docs/index.md`](docs/index.md) — índice dos 149 docs, com regra de precedência quando dois docs discordam. Use antes de sair varrendo `docs/`.
+- [`docs/index.md`](docs/index.md) — índice da documentação (o total, sem copiar número: `git ls-files docs | grep -c '\.md$'`), com regra de precedência quando dois docs discordam. Use antes de sair varrendo `docs/`.
 - [`docs/current-state.md`](docs/current-state.md) — o que está pronto, incompleto e quebrado. **Leia antes de estimar ou prometer qualquer coisa.**
 - [`docs/harness-audit.md`](docs/harness-audit.md) — onde a verificação tem buraco. Importante: `pnpm gov:verify` **não** cobre `test:db` nem `test:e2e` — verde ali não é prova para mudança de schema ou de UI.
 - [`docs/threat-model.md`](docs/threat-model.md) — superfície de ataque real do self-host.
@@ -45,7 +45,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Teste de isolamento (cria 2 tenants, verifica não-vazamento) é obrigatório no CI antes de merge
 
 ### Idempotência & event sourcing leve
-- Mensagens WhatsApp e eventos externos: `unique (organization_id, external_id)` + captura `code === '23505'` no INSERT
+- Mensagens WhatsApp e eventos externos: `unique (organization_id, channel_session_id, external_id)` (por sessão de canal: dois números da mesma org no mesmo grupo recebem a mesma mensagem — doc de decisão 454, #5612) + captura `code === '23505'` no INSERT
 - POSTs de criação na API aceitam header `Idempotency-Key: <uuid>` (TTL 24h). O recibo mora no **Postgres** (`public.idempotency_keys`, único por organização + chave + endpoint), não no Upstash — ver `lib/api/idempotency.ts`. Quais rotas leem o header: `grep -rln 'Idempotency-Key' app/api/v1 --include='route.ts'`
 - **Trigger Postgres NUNCA faz HTTP.** Trigger emite linha em `event_log`; worker (cron / Realtime listener) consome e dispara side effect
 
@@ -102,7 +102,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Action audit obrigatória: `lgpd.data_request_received`, `lgpd.export_generated`, `lgpd.redact_executed`, `lgpd.consent_changed`
 
 ### WAHA
-- Imagem NOWEB pinada por arquitetura (`latest-2026.10.1` x86, `noweb-arm-2026.10.1` ARM64); engine NOWEB default; `WAHA_NOWEB_WA_VERSION=auto-web` no compose de produção: o WAHA busca a versão atual do WhatsApp Web ao ligar (a embutida na tag é recusada pelo WhatsApp quando envelhece; a do 2026.7.2 foi recusada em 30/11/2026)
+- Imagem NOWEB pinada por arquitetura (`latest-2026.11.1` x86, `noweb-arm-2026.11.1` ARM64; a 2026.10.1 parava de receber no NOWEB); engine NOWEB default; `WAHA_NOWEB_WA_VERSION=auto-web` no compose de produção: o WAHA busca a versão atual do WhatsApp Web ao ligar (a embutida na tag é recusada pelo WhatsApp quando envelhece; a do 2026.7.2 foi recusada em 30/11/2026)
 - Auth: env do WAHA recebe **hash SHA512 hex**; cliente envia plaintext em `X-Api-Key`. Webhooks: HMAC SHA512 com `crypto.timingSafeEqual`
 - Anti-banimento: throttle 1 msg/1.2s + jitter ≤800ms; campanha 1 msg/5s; janela de disparo 7h-22h (knob por canal)
 - STOP detection: uma regra só, em `lib/opt-out/deteccao.ts`, usada pela ingestão e pelo runtime. O Jev nunca bloqueia
@@ -166,7 +166,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 11. `getSession()` no backend
 12. API key em query string
 13. Bearer plaintext armazenado no DB (deve ser hash SHA256)
-14. `console.log` deixado em código merged (use logger estruturado ou Sentry breadcrumb)
+14. `console.log` deixado em código merged (use logger estruturado ou Sentry breadcrumb) — o ESLint só **avisa** (`no-console: warn`); quem barra é a revisão
 
 ---
 
@@ -180,7 +180,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 | `docs/specs/` | Specs técnicas detalhadas (schema SQL, payloads exatos) |
 | `docs/business-rules/` | Regras de negócio fora do código |
 | `docs/research/reference-synthesis.md` | Arquitetura herdada do curso WAHA |
-| `tasks/todo.md` | Workflow de construção atual |
+| `tasks/todo.md` | Histórico do workflow de construção inicial (Fases 0 a 6, último commit em 2026-04-28) — não é o plano atual |
 | `app/globals.css` | **Tailwind 4 é CSS-first: não existe `tailwind.config.ts`.** Tokens em `:root` / `[data-theme]`, ponte token → utilitário no `@theme inline`, alcance do scanner nos `@source`. Vigiado por `tests/unit/tailwind-tokens.test.ts` |
 | `lib/api/wrappers.ts` | `ok()`, `fail()`, tipos `ApiSuccess<T>` / `ApiError` |
 | `lib/api/errors.ts` | Códigos de erro canônicos |
@@ -392,6 +392,7 @@ naquele clone — no Claude Code a skill GLOBAL vence a do projeto com o mesmo n
 - `deskcomm-contribuir` — o espelho da triagem, antes do PR; fica quieto para o mantenedor
 - `deskcomm-extensao` — criar extensão em vez de PR no núcleo: régua de destino, contrato do pacote e envio
 - `deskcomm-doutrina` — as três regras que mais custam, antes de escrever código
+- `sistema-vivo` — o gate de arquitetura de toda peça que atende pessoas (item 13 do Definition of Done)
 
 Os guias têm página pública em [deskcomm.com.br/guias](https://www.deskcomm.com.br/guias), escrita
 à mão em `deskcomm-site/conteudo/guias.ts`: guia criado, renomeado ou com comando novo pede a mesma
