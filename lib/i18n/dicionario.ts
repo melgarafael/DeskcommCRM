@@ -20859,6 +20859,39 @@ export const DICIONARIO: Traducoes = {
   // Recursos opcionais › Módulos por empresa (issue #3868): a exceção de UMA empresa
   // sobre o interruptor da instalação. Três estados, e "herda" é o de hoje.
   "Módulos por empresa": { es: "Módulos por empresa" },
+
+  // ─── Módulos DESTA empresa (#5178) ────────────────────────────────────────
+  // O segundo nível: a instalação tem o módulo, e a empresa decide se usa. Os
+  // rótulos das três telas moram também aqui porque a mesa de interruptores e a
+  // lista de recursos opcionais citam os três pelo nome.
+  "Módulos desta empresa": { es: "Módulos de esta empresa" },
+  "Ligar ou desligar Honorários, Comandas e Serviços para esta empresa.": {
+    es: "Activar o desactivar Honorarios, Comandas y Servicios para esta empresa.",
+  },
+  "O que a instalação tem, esta empresa pode desligar. Módulo que a instalação não tem não aparece aqui.": {
+    es: "Lo que la instalación tiene, esta empresa puede desactivarlo. Un módulo que la instalación no tiene no aparece aquí.",
+  },
+  "Nenhum módulo desta lista está instalado nesta instalação.": {
+    es: "Ningún módulo de esta lista está instalado en esta instalación.",
+  },
+  "Desligar esconde a tela e as rotas desta empresa sem apagar nada; religar devolve tudo.": {
+    es: "Desactivar oculta la pantalla y las rutas de esta empresa sin borrar nada; volver a activar lo devuelve todo.",
+  },
+  "Este módulo não está instalado nesta instalação.": {
+    es: "Este módulo no está instalado en esta instalación.",
+  },
+  "Honorários desta empresa": { es: "Honorarios de esta empresa" },
+  "Comandas desta empresa": { es: "Comandas de esta empresa" },
+  "Serviços desta empresa": { es: "Servicios de esta empresa" },
+  "O modelo de cobrança de cada caso e o calendário de parcelas para esta empresa.": {
+    es: "El modelo de cobro de cada caso y el calendario de cuotas para esta empresa.",
+  },
+  "O balcão de vendas, com o que foi feito, por quem, e quanto o cliente paga.": {
+    es: "El mostrador de ventas, con lo que se hizo, por quién, y cuánto paga el cliente.",
+  },
+  "O catálogo de serviços com hora marcada, projeto ou plano recorrente.": {
+    es: "El catálogo de servicios con hora concertada, proyecto o plan recurrente.",
+  },
   "Aqui você abre a exceção de UMA empresa sobre o que está ligado acima. Quem ficar em “Herdar” segue a instalação — e desligar não apaga nada: o que a empresa já tem volta ao religar.": {
     es: "Aquí abres la excepción de UNA empresa sobre lo que está activado arriba. Quien quede en «Heredar» sigue la instalación — y desactivar no borra nada: lo que la empresa ya tiene vuelve al reactivar.",
   },
