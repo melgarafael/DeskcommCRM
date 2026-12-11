@@ -19,6 +19,17 @@
  * (`fronteira-server.ts:103`). `renovarLease` grava a renovação no `payload` e
  * deixa o `locked_at` em paz — ver o contrato em `queue.ts`.
  *
+ * ─── A batida tem TETO ────────────────────────────────────────────────────────
+ *
+ * "Processo vivo" não é "turno andando": um handler travado (promessa que nunca
+ * resolve) com o processo de pé renovaria para sempre — e o claim pula contato
+ * que tem job `running` (`queue.ts`, `CLAIM_SQL`), então esse contato ficaria
+ * calado até o worker reiniciar. Por isso a batida para depois de `tetoMs`
+ * contados do início do handler; daí o lease vence no ritmo normal e o reaper
+ * devolve o job. No padrão (lease 600 s, intervalo 200 s, teto 1800 s) a última
+ * batida é aos 1600 s, o lease vence aos 2200 s e o reaper (1×/min) devolve o
+ * job em cerca de 37 min.
+ *
  * Falha da batida não derruba o turno: o pior caso é o de antes desta mudança
  * (lease vence e o reaper devolve), e uma exceção aqui não pode custar a resposta
  * que o cliente está esperando.
@@ -30,6 +41,13 @@ export interface DepsDoLeaseVivo {
   renovar: () => Promise<boolean>;
   /** Intervalo entre batidas — uma fração do lease (o worker usa `timeout / 3`). */
   intervaloMs: number;
+  /**
+   * Depois de quanto tempo do início do handler a batida para de renovar
+   * (o worker usa `3 × timeout`). Ausente/0 = sem teto.
+   */
+  tetoMs?: number;
+  /** Relógio em ms — injetável para teste. Padrão `Date.now`. */
+  agora?: () => number;
   log: Logger;
   jobId?: string;
 }
@@ -47,10 +65,21 @@ export async function comLeaseVivo<T>(
 ): Promise<T> {
   if (!(deps.intervaloMs > 0)) return executar();
 
+  const agora = deps.agora ?? Date.now;
+  const inicio = agora();
   let vivo = true;
   let emVoo = false;
   const timer = setInterval(() => {
     if (!vivo || emVoo) return;
+    if (deps.tetoMs !== undefined && deps.tetoMs > 0 && agora() - inicio >= deps.tetoMs) {
+      vivo = false;
+      clearInterval(timer);
+      deps.log.warn('turno passou do teto da batida — lease deixa de ser renovado', {
+        ...(deps.jobId === undefined ? {} : { job_id: deps.jobId }),
+        teto_ms: deps.tetoMs,
+      });
+      return;
+    }
     emVoo = true;
     void deps
       .renovar()

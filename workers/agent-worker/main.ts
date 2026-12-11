@@ -466,6 +466,9 @@ export async function startWorker(
               {
                 renovar: () => renovarLease(pool, { jobId: job.id, workerId }),
                 intervaloMs: Math.max(1, Math.floor(env.QUEUE_VISIBILITY_TIMEOUT_MS / 3)),
+                // Teto: handler travado com o processo vivo não segura o contato
+                // para sempre (o claim pula contato com job `running`).
+                tetoMs: 3 * env.QUEUE_VISIBILITY_TIMEOUT_MS,
                 log,
                 jobId: job.id,
               },

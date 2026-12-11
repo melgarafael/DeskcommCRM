@@ -80,6 +80,50 @@ describe('comLeaseVivo', () => {
     expect(log.warn).toHaveBeenCalled();
   });
 
+  it('para de renovar no teto: handler travado não segura o lease para sempre', async () => {
+    vi.useFakeTimers();
+    try {
+      // Relógio injetado, andando junto com os timers falsos (padrão do worker:
+      // lease 600 s → intervalo 200 s, teto 1800 s).
+      let t = 0;
+      const agora = () => t;
+      const anda = async (ms: number) => {
+        t += ms;
+        await vi.advanceTimersByTimeAsync(ms);
+      };
+      const renovar = vi.fn(async () => true);
+      const log = logFalso();
+      let solta!: () => void;
+      const travado = new Promise<void>((resolve) => {
+        solta = resolve;
+      });
+
+      const turno = comLeaseVivo(
+        { renovar, intervaloMs: 200_000, tetoMs: 1_800_000, agora, log, jobId: 'j3' },
+        () => travado,
+      );
+
+      for (let i = 0; i < 8; i++) await anda(200_000);
+      // Batidas aos 200…1600 s; a dos 1800 s já esbarra no teto.
+      expect(renovar).toHaveBeenCalledTimes(8);
+      await anda(200_000);
+      expect(renovar).toHaveBeenCalledTimes(8);
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('teto'),
+        expect.objectContaining({ job_id: 'j3', teto_ms: 1_800_000 }),
+      );
+
+      // Uma hora depois, com o handler ainda preso: nenhuma batida nova.
+      for (let i = 0; i < 18; i++) await anda(200_000);
+      expect(renovar).toHaveBeenCalledTimes(8);
+
+      solta();
+      await turno;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('intervalo 0/ausente não liga timer nenhum', async () => {
     const renovar = vi.fn(async () => true);
     await comLeaseVivo({ renovar, intervaloMs: 0, log: logFalso() }, async () => 'ok');

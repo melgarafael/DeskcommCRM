@@ -542,12 +542,28 @@ export async function rescheduleJob(
  * ─── O turno que JÁ falou não volta para a fila ──────────────────────────────
  *
  * Devolver o lease de um `inbound_turn` que já entregou bolha (`send_ledger`
- * `accepted`/`queued`) entrega o MESMO job a uma segunda execução, que recomeça o
- * `seq` do zero: a bolha 1 vira `already_sent` e a 2 sai — o cliente recebe a
- * resposta de duas execuções. A régua de "já respondido" não cobre isto de
- * propósito (ignora as linhas do próprio job, `turno-ja-respondido.ts:145`), então
- * quem fecha a porta é o reaper: esse job vira `done` em vez de `pending`.
- * `accepted`/`queued` são os mesmos estados que a régua conta como resposta.
+ * `accepted`) entrega o MESMO job a uma segunda execução, que recomeça o `seq` do
+ * zero: a bolha 1 vira `already_sent` e a 2 sai — o cliente recebe a resposta de
+ * duas execuções. A régua de "já respondido" não cobre isto de propósito (ignora
+ * as linhas do próprio job, `turno-ja-respondido.ts:145`), então quem fecha a
+ * porta é o reaper: esse job vira `done` em vez de `pending`.
+ *
+ * Só `accepted` conta — `queued` NÃO. `queued` é "aceito e RETIDO" (sessão fora
+ * de WORKING): nada saiu. No `inbound_turn`, o envio `queued` volta ao modelo
+ * como `aceita_aguardando_canal` (`inbound-turn.ts`, ferramenta `send_message`)
+ * e o turno termina `done` sem reagendar — `applySendOutcome` só é chamado ali
+ * para `blocked`. A linha retida fica com o `redriveQueued` do
+ * `session-reconciler` (que não alcança todo transporte) ou com o aviso de
+ * `recover-stuck-messages`. Por isso um turno que CAIU tendo só `queued` volta a
+ * `pending`, como antes desta mudança: a reexecução é a segunda chance de quem o
+ * `redriveQueued` não alcança. Medição do @angelusbr no #5973 (10/12).
+ *
+ * Lacuna lida no código (não reproduzida), aberta pelo ramo 'done' e fora deste
+ * conserto (#5982): a retomada da apresentação do catálogo
+ * (`lib/catalogo/retomada-de-apresentacao.ts`, que roda dentro do
+ * `inbound_turn`) chama `applySendOutcome` para `queued` e REAGENDA o job. Se
+ * essa execução cai depois de um item `accepted`, este ramo fecha o job `done` e
+ * os itens que faltavam do catálogo não saem.
  */
 export async function reapExpiredJobs(
   db: Queryable,
@@ -564,9 +580,10 @@ export async function reapExpiredJobs(
            and l.job_id=job_queue.id and l.seq=1 and l.status='accepted'
          ) then 'pending'
          -- #5926: o turno que já falou não é reexecutado — vira 'done'.
+         -- Só 'accepted': 'queued' é retido, nada saiu (ver o JSDoc).
          when kind='inbound_turn' and exists(
            select 1 from send_ledger l where l.organization_id=job_queue.organization_id
-           and l.job_id=job_queue.id and l.status in ('accepted','queued')
+           and l.job_id=job_queue.id and l.status = 'accepted'
          ) then 'done'
          when attempts >= max_attempts then 'dead' else 'pending' end,
            locked_by = null, locked_at = null,

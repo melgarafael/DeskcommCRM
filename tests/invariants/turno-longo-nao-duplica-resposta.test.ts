@@ -153,8 +153,8 @@ describe("§1 o reaper e a execução que já falou", () => {
     const reaped = await fila.reapExpiredJobs(pool, { visibilityTimeoutMs: LEASE });
 
     // ANTES do conserto: `revived: 1` e o status volta a `pending`.
-    expect(reaped.revived).toBe(0);
-    expect((await estadoDoJob(jobId)).status).not.toBe("pending");
+    expect(reaped).toMatchObject({ revived: 0, concluidos: 1 });
+    expect((await estadoDoJob(jobId)).status).toBe("done");
 
     // Nenhuma segunda execução é claimada: o cliente não recebe a bolha 2 de outra.
     const [b] = await fila.claimJobs(pool, { workerId: "worker-B", maxConcurrency: 1 });
@@ -177,14 +177,21 @@ describe("§1 o reaper e a execução que já falou", () => {
     expect(await estadoDoJob(jobId)).toMatchObject({ attempts: 2, locked_by: "worker-B" });
   });
 
-  it("controle: bolha que só foi ENFILEIRADA (queued) também conta como resposta", async () => {
+  it("controle: bolha só RETIDA (queued) não é resposta — o turno que caiu volta para a fila", async () => {
+    // `queued` = aceito e retido com a sessão fora de WORKING: nada chegou ao
+    // cliente. Medição do @angelusbr no #5973: fechar como `done` aqui deixava o
+    // contato sem resposta (0 bolhas entregues). Igual à main: volta a `pending`.
     const jobId = await enfileiraTurno();
     await fila.claimJobs(pool, { workerId: "worker-A", maxConcurrency: 1 });
     await bolhaEnviada(jobId, 1);
     await pool.query(`update send_ledger set status = 'queued' where job_id = $1`, [jobId]);
     await passaDoLease(jobId);
 
-    expect((await fila.reapExpiredJobs(pool, { visibilityTimeoutMs: LEASE })).revived).toBe(0);
+    expect(await fila.reapExpiredJobs(pool, { visibilityTimeoutMs: LEASE })).toMatchObject({
+      revived: 1,
+      concluidos: 0,
+    });
+    expect((await estadoDoJob(jobId)).status).toBe("pending");
   });
 
   it("controle: bolha VETADA não é resposta — o job volta e o turno roda", async () => {
@@ -249,6 +256,42 @@ describe("§2 o lease é renovado durante o turno", () => {
     // E a conclusão de A continua valendo (a CAS usa a marca que está no banco).
     await fila.completeJob(pool, jobId, "worker-A", undefined, antesDaBatida);
     expect(await estadoDoJob(jobId)).toMatchObject({ status: "done" });
+  });
+
+  it("batida parada no teto: o lease vence e o reaper devolve o job", async () => {
+    // O worker para de renovar no teto (`comLeaseVivo`, 3 × o lease). No padrão,
+    // a última batida é aos 1600 s do turno; o reaper conta a idade a partir dela.
+    const jobId = await enfileiraTurno();
+    await fila.claimJobs(pool, { workerId: "worker-A", maxConcurrency: 1 });
+    await pool.query(
+      `update job_queue
+          set locked_at = now() - interval '2201 seconds',
+              payload = payload || jsonb_build_object('lease_renovado_em', now() - interval '601 seconds')
+        where id = $1`,
+      [jobId],
+    );
+
+    expect((await fila.reapExpiredJobs(pool, { visibilityTimeoutMs: LEASE })).revived).toBe(1);
+    expect(await estadoDoJob(jobId)).toMatchObject({ status: "pending", locked_by: null });
+
+    // O claim seguinte apaga a batida herdada do lease que morreu.
+    await fila.claimJobs(pool, { workerId: "worker-B", maxConcurrency: 1 });
+    expect(await estadoDoJob(jobId)).toMatchObject({ locked_by: "worker-B", lease: null });
+  });
+
+  it("controle: batida recente segura o lease mesmo com locked_at antigo", async () => {
+    const jobId = await enfileiraTurno();
+    await fila.claimJobs(pool, { workerId: "worker-A", maxConcurrency: 1 });
+    await pool.query(
+      `update job_queue
+          set locked_at = now() - interval '2201 seconds',
+              payload = payload || jsonb_build_object('lease_renovado_em', now() - interval '599 seconds')
+        where id = $1`,
+      [jobId],
+    );
+
+    expect((await fila.reapExpiredJobs(pool, { visibilityTimeoutMs: LEASE })).revived).toBe(0);
+    expect(await estadoDoJob(jobId)).toMatchObject({ status: "running", locked_by: "worker-A" });
   });
 
   it("quem perdeu o lease não renova nada (o UPDATE não acha a linha)", async () => {
