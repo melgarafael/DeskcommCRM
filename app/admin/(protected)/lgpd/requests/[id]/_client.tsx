@@ -211,7 +211,7 @@ function Row({ label, value, mono = false }: { label: string; value: string; mon
   return (
     <div className="flex justify-between gap-4">
       <span className="text-muted-foreground shrink-0">{label}</span>
-      <span className={`text-right truncate ${mono ? "font-mono text-xs" : ""}`}>{value}</span>
+      <span className={`text-right ${mono ? "min-w-0 break-all font-mono text-xs" : "truncate"}`}>{value}</span>
     </div>
   );
 }
