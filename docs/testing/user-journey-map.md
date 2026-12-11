@@ -4867,3 +4867,13 @@ Em Análise, a gestão lê o funil por período e investiga a atribuição regis
 contato, inclusive os que chegaram sem rastreio. A jornada automatizada
 (`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
 o filtro de origem e a continuidade até a ficha do contato.
+
+### Nova proposta: negócio antigo, rascunho existente e descarte
+
+Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local (cenário de 486 negócios).
+
+- Aberta por `?lead_id=` de um negócio de dois anos, a tela já o traz escolhido e sugere a validade configurada, de 10 dias (`evidence/propostas-nova-proposta/1-preselecao.png`).
+- Buscar `joao` encontra o negócio de João Conceição (`evidence/propostas-nova-proposta/2-busca.png`).
+- O rascunho sem itens não mostra total zerado (`evidence/propostas-nova-proposta/3-editor.png`).
+- Negócio que já tem rascunho oferece abrir, descartar e criar outro, ou cancelar (`evidence/propostas-nova-proposta/4-rascunho-existente.png`).
+- Descartar pede confirmação na janela do sistema (`evidence/propostas-nova-proposta/5-descartar.png`).
