@@ -21,7 +21,8 @@ vi.mock("@/hooks/useAdminAuditEntry", () => ({
           acting_as_platform_admin: false,
           bypassed_rls: true,
           actor_ip: "203.0.113.7",
-          actor_user_agent: "Mozilla/5.0",
+          actor_user_agent:
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
         },
         tenant: null,
         actor: null,
