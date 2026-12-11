@@ -6,7 +6,7 @@ vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: mocks.auth,
   tetoDeEscritaDoToken: mocks.teto,
 }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: mocks.modulo }));
+vi.mock("@/lib/organizacao/capacidades", () => ({ moduloDaEmpresaLigado: mocks.modulo }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
