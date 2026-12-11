@@ -1860,6 +1860,7 @@ export const AUDIT_ACTIONS = [
   // Rodadas dos robôs da hotelaria: só auditam quando houve efeito.
   "cron.hotelaria_sync",
   "cron.hotelaria_stay_date",
+  "assistant.enabled_changed",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -68,6 +68,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
   "telefonia",
   "cadencias",
+  "assistente_do_crm",
   "apresentacao_do_catalogo",
   "capacidade_do_produto",
   "hotelaria",
@@ -110,6 +111,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   propostas: "propostas",
   telefonia: null,
   cadencias: "cadencias",
+  assistente_do_crm: "studio",
   apresentacao_do_catalogo: null,
   capacidade_do_produto: null,
   hotelaria: "hotelaria",
@@ -178,6 +180,9 @@ export function capacidadesLigadas(
   redeSocialConectada = false,
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
+  if (objeto(objeto(settings)?.assistente_do_crm)?.enabled === true && modulos.includes("studio")) {
+    daEmpresa.push("assistente_do_crm");
+  }
   const propostas = objeto(objeto(settings)?.proposals);
   const moduloDePropostas = MODULO_DA_CAPACIDADE.propostas;
   if (propostas?.enabled === true && moduloDePropostas && modulos.includes(moduloDePropostas)) {
