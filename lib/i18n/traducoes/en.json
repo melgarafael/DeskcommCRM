@@ -6284,6 +6284,7 @@
   "falas do cliente. Quem sabe que vai esperar, espera; quem não sabe, desiste.": "client messages. Those who know they'll wait, wait; those who don't, give up.",
   "Tipo de recurso": "Resource type",
   "ID do recurso": "Resource ID",
+  "ID da requisição": "Request ID",
   "Ignorou o RLS": "Bypassed RLS",
   "IP de quem fez": "Actor IP",
   "ID do usuário": "User ID",
