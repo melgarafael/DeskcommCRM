@@ -32,7 +32,7 @@ vi.mock("@/hooks/useAdminAuditEntry", () => ({
   }),
 }));
 
-function renderDetail(locale: "pt-BR" | "es") {
+function renderDetail(locale: "pt-BR" | "es" | "en") {
   render(
     <IdiomaProvider locale={locale}>
       <AuditDetailClient entryId="11111111-1111-4111-8111-111111111111" />
@@ -57,6 +57,12 @@ describe("detalhe da auditoria", () => {
     expect(screen.getByText("ID de la solicitud")).toBeInTheDocument();
     expect(screen.queryByText("Metadata")).toBeNull();
     expect(screen.queryByText("Request ID")).toBeNull();
+  });
+
+  it("em inglês, ID da requisição aparece traduzido", () => {
+    renderDetail("en");
+    expect(screen.getByText("Request ID")).toBeInTheDocument();
+    expect(screen.queryByText("ID da requisição")).toBeNull();
   });
 
   it("em português e espanhol, o bloco Actor aparece traduzido", () => {
