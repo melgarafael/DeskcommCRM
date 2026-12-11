@@ -225,6 +225,14 @@ export async function drainEventLog(
   //
   // O dreno escopado não reclama: a varredura é de TODAS as organizações, e é
   // do laço do worker e do cron.
+  //
+  // Só os tipos que ESTE dreno reivindica (`handledTypes`, o mesmo filtro do
+  // claim). Tipo de consumidor dedicado — `ai_agent.dispatch_requested` (dreno
+  // do agent-engine), os eventos do worker de roteamento — tem reaper próprio,
+  // com a janela e a ficha do claim dele, e o `processing` dele pode ser um
+  // tick ainda vivo. Recolhê-lo daqui gastava a tentativa de um evento que
+  // estava sendo atendido e, na última, marcava `dead` e abria aviso crítico
+  // com o turno do cliente já na fila.
   const limiteDePresos = new Date(Date.now() - PROCESSING_STALE_MS).toISOString();
   const { data: presos } =
     escopo || !varrerPresos
@@ -233,6 +241,7 @@ export async function drainEventLog(
           .from("event_log")
           .select("id, organization_id, event_type, attempts")
           .eq("status", "processing")
+          .in("event_type", handledTypes)
           .lt("updated_at", limiteDePresos);
 
   // ─── E A VOLTA CONTA COMO TENTATIVA ────────────────────────────────────────
