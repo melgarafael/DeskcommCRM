@@ -85,7 +85,11 @@ let filtrosDeMessages: Array<[string, unknown]> = [];
  * O que a tabela do ref devolve quando o UPDATE de consumo roda. `null` é o
  * ref que NÃO casa: já consumido, de outra organização, ou nunca gravado.
  */
-let refCasado: { utm: Record<string, string>; created_at?: string } | null = null;
+let refCasado: {
+  utm: Record<string, string>;
+  created_at?: string;
+  query_raw?: Record<string, unknown>;
+} | null = null;
 let refGoogleCasado: { gclid: string; query_raw: Record<string, unknown> } | null = null;
 let filtrosDoRefGoogle: Record<string, unknown> = {};
 let caminhoWaha: "sem conversa" | "pessoal" | "módulo" | "reentrega" | "comercial" = "comercial";
@@ -1058,6 +1062,44 @@ describe("o ref curto da página que veio no texto", () => {
     expect(metadata.fbc).toBe(`fb.1.${Date.parse(cliqueEm)}.${fbclid}`);
     // A hora da mensagem continua sendo a da captura da origem, à parte.
     expect(Date.parse(String(metadata.origem_capturada_em))).toBeGreaterThan(Date.parse(cliqueEm));
+  });
+
+  it("clique com cookies `_fbc` e `_fbp` no `query_raw`: cookie vence o remontado e `fbp` é estampado (#5391)", async () => {
+    const fbclid = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+    const cliqueEm = "2026-11-20T12:00:00.000Z";
+    const cookieFbc = `fb.2.1700000000123.${fbclid}`;
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    refCasado = {
+      utm: { utm_source: "ig", fbclid },
+      created_at: cliqueEm,
+      query_raw: { utm_source: "ig", fbclid, fbc: cookieFbc, fbp: cookieFbp, lixo: "ignorar" },
+    };
+
+    await rodar({ texto: `Olá! Vim pelo site. ${REF}` });
+
+    const estampa = rpcChamadas.find((c) => c.nome === "fn_estampar_atribuicao_de_anuncio");
+    const metadata = estampa?.args.p_metadata as Record<string, unknown>;
+    expect(metadata.fbc).toBe(cookieFbc);
+    expect(metadata.fbp).toBe(cookieFbp);
+    expect(metadata).not.toHaveProperty("lixo");
+  });
+
+  it("clique só com `_fbp` no `query_raw` (sem `_fbc`): grava o `fbp` e mantém o `fbc` remontado do `fbclid` (C7)", async () => {
+    const fbclid = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
+    const cliqueEm = "2026-11-20T12:00:00.000Z";
+    const cookieFbp = "fb.1.1700000000123.1098115397";
+    refCasado = {
+      utm: { utm_source: "ig", fbclid },
+      created_at: cliqueEm,
+      query_raw: { utm_source: "ig", fbclid, fbp: cookieFbp },
+    };
+
+    await rodar({ texto: `Olá! Vim pelo site. ${REF}` });
+
+    const estampa = rpcChamadas.find((c) => c.nome === "fn_estampar_atribuicao_de_anuncio");
+    const metadata = estampa?.args.p_metadata as Record<string, unknown>;
+    expect(metadata.fbp).toBe(cookieFbp);
+    expect(metadata.fbc).toBe(`fb.1.${Date.parse(cliqueEm)}.${fbclid}`);
   });
 });
 

@@ -158,3 +158,12 @@ describe("capacidadesDaOrganizacao — o tronco entra pela mesma leitura (#1290)
     await expect(capacidadesDaOrganizacao(db, "org-1")).resolves.toEqual([]);
   });
 });
+
+/** #4075 — a conta social conectada é o sinal; não há chave a ligar. */
+describe("capacidadesLigadas — rede social pelo sinal da conexão (#4075)", () => {
+  it("sem conta social conectada, a capacidade não existe; com ela, entra na lista", () => {
+    expect(capacidadesLigadas({}, [])).toEqual([]);
+    expect(capacidadesLigadas({}, [], false, true)).toEqual(["rede_social"]);
+    expect(capacidadesLigadas({}, [], true, true)).toEqual(["telefonia", "rede_social"]);
+  });
+});

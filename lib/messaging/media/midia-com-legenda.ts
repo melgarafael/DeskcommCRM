@@ -57,7 +57,11 @@ const MIME_POR_EXTENSAO: Record<string, string> = {
   "3gp": "video/3gpp",
   mov: "video/quicktime",
   // áudio — `ogg`/`opus` é o que o WhatsApp usa como NOTA DE VOZ; os outros
-  // saem pela MESMA rota de nota de voz com conversão (o transporte converte).
+  // saem pela MESMA rota de nota de voz, e quem converte depende do canal: o
+  // transporte de QR converte no envio (`server-convert`), e nos canais que
+  // declaram `opus-only` o envio converte ANTES do envelope
+  // (`lib/messaging/media/nota-de-voz-por-url.ts`). O `wav-only` das redes
+  // sociais só aceita wav e NÃO passa por essa conversão.
   ogg: "audio/ogg",
   opus: "audio/ogg",
   mp3: "audio/mpeg",

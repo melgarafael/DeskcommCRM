@@ -31,6 +31,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 import { DERIVACAO_TERMINADA } from "@/lib/messaging/media/derivable";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 
 /** Chave do objeto dentro de `conversations.metadata`. */
 export const CHAVE_DO_HANDOFF_TECNICO = "handoff_tecnico";
@@ -50,17 +51,60 @@ export const CHAVE_DO_HANDOFF_TECNICO = "handoff_tecnico";
  * áudio que estourou o teto, o `job_id` do turno que respondeu sem ele (é o
  * job que a régua `ultimaInboundJaRespondida` precisa ignorar) e o carimbo.
  * `resolvido_em` fecha a marca: uma segunda conclusão de derivação não repete.
+ *
+ * #5928 — a marca diz se o texto JÁ FOI USADO, e só fecha quando a resposta saiu.
+ *
+ * A marca nasce do que o turno LEU (o gatilho chegou ao prompt como `[audio]`),
+ * não do instante em que a espera estourou: a derivar entre esses dois pontos, o
+ * turno lê a transcrição, responde com ela e a marca ficava aberta — a reação
+ * reemitia um turno tardio e a MESMA pergunta era respondida duas vezes, as
+ * duas com o texto.
+ *
+ * `texto_usado_em` é escrito pelo turno que leu a transcrição E teve a resposta
+ * aceita pelo canal (`send_ledger`): é o fato que a reação consulta para não
+ * reemitir. Sem envio aceito, o campo continua ausente e o turno tardio pode
+ * responder — "usei o texto" nunca é sinônimo de "respondi".
+ *
+ * `motivo_do_fechamento` declara POR QUE a marca deixou de valer (`texto_usado`,
+ * `turno_tardio_enfileirado`, `marca_expirada`): marca fechada sem motivo era
+ * indistinguível de marca perdida.
  */
 export const CHAVE_DA_RESPOSTA_SEM_TEXTO = "resposta_sem_texto";
 
 /** O motivo do turno tardio, gravado no evento e usado no log. */
 export const MOTIVO_DO_TURNO_TARDIO = "derivacao_concluiu_apos_resposta_sem_texto";
 
+/** #5928 — o turno original leu a transcrição e a resposta saiu: nada a reemitir. */
+export const MOTIVO_DO_TEXTO_USADO = "texto_usado_no_turno_original";
+
+/** #5928 — a derivação nunca concluiu (ou concluiu tarde demais): a marca expira. */
+export const MOTIVO_DA_EXPIRACAO = "marca_expirada_sem_derivacao";
+
+/** #5928 — por que a marca foi fechada (gravado por quem a fecha). */
+export type MotivoDoFechamento =
+  | typeof MOTIVO_DO_TEXTO_USADO
+  | typeof MOTIVO_DA_EXPIRACAO
+  | typeof MOTIVO_DO_TURNO_TARDIO;
+
+/**
+ * #5928 — por quanto tempo a marca ainda vale.
+ *
+ * A cauda de retry da derivação é de minutos (p99 de 7 dias medido em 2538 s no
+ * docstring do teto da espera); 24 h cobre com folga a instabilidade real e para
+ * bem antes de um áudio de ontem virar resposta hoje. Passado o prazo, a reação
+ * não reemite: fecha a marca com `MOTIVO_DA_EXPIRACAO`.
+ */
+export const TETO_DA_MARCA_DE_RESPOSTA_SEM_TEXTO_MS = 24 * 60 * 60 * 1000;
+
 export interface MarcaDeRespostaSemTexto {
   message_id: string;
   job_id: string;
   marcado_em: string;
   resolvido_em?: string;
+  /** #5928 — carimbo do turno que leu a transcrição e teve a resposta aceita. */
+  texto_usado_em?: string;
+  /** #5928 — por que a marca foi fechada (ver `MotivoDoFechamento`). */
+  motivo_do_fechamento?: string;
 }
 
 /** `undefined`/`null`/objeto malformado → nenhuma marca. */
@@ -72,12 +116,47 @@ export function lerMarcaDeRespostaSemTexto(metadata: unknown): MarcaDeRespostaSe
   if (typeof campos.message_id !== "string") return null;
   if (typeof campos.job_id !== "string") return null;
   if (typeof campos.marcado_em !== "string") return null;
+  // #5928 — o carimbo do turno passa pela borda canônica: a decisão é sobre
+  // INSTANTE, não sobre a forma com que o transporte o entregou. O `typeof`
+  // anterior lia `Date` como ausente (o molde do #3846) e uma anotação
+  // ilegível silenciava o turno tardio; normalizada, ela só conta quando é
+  // datável — valor corrompido deixa a marca aberta, que é o lado seguro.
+  const textoUsadoEm = instanteDoBanco(campos.texto_usado_em);
   return {
     message_id: campos.message_id,
     job_id: campos.job_id,
     marcado_em: campos.marcado_em,
     ...(typeof campos.resolvido_em === "string" ? { resolvido_em: campos.resolvido_em } : {}),
+    ...(textoUsadoEm !== null ? { texto_usado_em: textoUsadoEm } : {}),
+    ...(typeof campos.motivo_do_fechamento === "string"
+      ? { motivo_do_fechamento: campos.motivo_do_fechamento }
+      : {}),
   };
+}
+
+/**
+ * #5928 — a marca já passou do prazo? `marcado_em` ilegível conta como expirada:
+ * marca que não se consegue datar não pode autorizar resposta a um áudio antigo.
+ */
+export function marcaDeRespostaSemTextoExpirada(
+  marca: MarcaDeRespostaSemTexto,
+  agora: Date,
+): boolean {
+  const marcadaEm = new Date(marca.marcado_em).getTime();
+  if (!Number.isFinite(marcadaEm)) return true;
+  return agora.getTime() - marcadaEm > TETO_DA_MARCA_DE_RESPOSTA_SEM_TEXTO_MS;
+}
+
+/**
+ * O corpo que `corpoDaMensagem` (get-lead-context.ts) dá a uma mídia sem
+ * legenda e sem derivado: só o marcador `[tipo]`. Qualquer outra coisa é palavra
+ * do cliente — texto digitado, legenda ou transcrição pronta.
+ *
+ * Exportado porque o TURNO usa a mesma régua para saber se leu a transcrição
+ * (#5928): duas cópias do regex divergiriam no primeiro marcador novo.
+ */
+export function ehSoMarcadorDeMidia(texto: string): boolean {
+  return SO_MARCADOR_DE_MIDIA.test(texto.trim());
 }
 
 /**
@@ -120,6 +199,64 @@ export async function marcarRespostaSemTexto(
     return rows.length > 0;
   } catch (erro) {
     logger.warn("handoff-tecnico: marca de resposta sem texto nao gravada", {
+      conversationId: entrada.conversationId,
+      messageId: entrada.messageId,
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
+    return false;
+  }
+}
+
+/**
+ * #5928 — o turno leu a transcrição e a resposta SAIU: fecha a marca dizendo por
+ * quê, no mesmo movimento em que a resposta foi aceita.
+ *
+ * Chamado pelo turno, depois do envio (nunca antes: `outcomes` da cadeia de
+ * envio é o fato). Grava `texto_usado_em` E `resolvido_em`, então a reação do
+ * worker acha a marca fechada e não reemite; a régua
+ * `ultimaInboundJaRespondida` também passa a contar a linha do job original, o
+ * que cala um turno tardio que já tenha sido enfileirado pela reação.
+ *
+ * A escrita é CONDICIONAL no `jsonb`: só toca a marca que aponta para ESTE job e
+ * ESTA mensagem. Marca de outro áudio, gravada depois, não é tocada por um turno
+ * antigo terminando. `resolvido_em` já gravado NÃO impede a anotação: a reação
+ * do worker pode ter fechado a marca e enfileirado o tardio enquanto este turno
+ * ainda respondia — é justamente essa anotação que cala o tardio na régua.
+ *
+ * Devolve `false` quando não havia o que anotar (marca de outro job, já fechada,
+ * conversa inexistente) — nunca lança: anotar é higiene, não pode derrubar turno.
+ */
+export async function marcarTextoUsadoNaRespostaSemTexto(
+  db: { query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> },
+  entrada: {
+    organizationId: string;
+    conversationId: string;
+    messageId: string;
+    jobId: string;
+    agora?: Date;
+  },
+): Promise<boolean> {
+  const agora = (entrada.agora ?? new Date()).toISOString();
+  try {
+    const { rows } = await db.query(
+      `update conversations
+          set metadata = jsonb_set(
+                metadata,
+                '{${CHAVE_DA_RESPOSTA_SEM_TEXTO}}',
+                (metadata -> '${CHAVE_DA_RESPOSTA_SEM_TEXTO}') || jsonb_build_object(
+                  'texto_usado_em', $5::text,
+                  'resolvido_em', $5::text,
+                  'motivo_do_fechamento', '${MOTIVO_DO_TEXTO_USADO}'::text),
+                true)
+        where id = $1 and organization_id = $2
+          and metadata -> '${CHAVE_DA_RESPOSTA_SEM_TEXTO}' ->> 'message_id' = $3::text
+          and metadata -> '${CHAVE_DA_RESPOSTA_SEM_TEXTO}' ->> 'job_id' = $4::text
+        returning id`,
+      [entrada.conversationId, entrada.organizationId, entrada.messageId, entrada.jobId, agora],
+    );
+    return rows.length > 0;
+  } catch (erro) {
+    logger.warn("handoff-tecnico: marca de resposta sem texto nao anotada como usada", {
       conversationId: entrada.conversationId,
       messageId: entrada.messageId,
       erro: erro instanceof Error ? erro.message : String(erro),
@@ -347,10 +484,15 @@ function decidirSobreRespostaSemTexto(entrada: {
   humanoRespondeuDepoisDaMarca?: boolean;
   conversaAndouDepois?: boolean;
 }): ReacaoAposDerivacao {
-  const { conversa, messageId } = entrada;
+  const { conversa, messageId, agora } = entrada;
   const marca = lerMarcaDeRespostaSemTexto(conversa.metadata);
   if (!marca) return { acao: "nada", porque: "sem_marca" };
   if (marca.message_id !== messageId) return { acao: "nada", porque: "outra_mensagem" };
+  // #5928 — o turno original LEU a transcrição e a resposta saiu: reemitir seria
+  // responder a mesma pergunta de novo, com o mesmo texto. Vem antes de
+  // `resolvido_em` para o motivo do log ser o fato (o texto foi usado), não a
+  // higiene (a marca está fechada).
+  if (marca.texto_usado_em) return { acao: "nada", porque: "texto_ja_usado_no_turno" };
   if (marca.resolvido_em) return { acao: "nada", porque: "ja_resolvido" };
   if (conversa.status && !STATUS_QUE_VOLTA_AO_AUTOMATICO.has(conversa.status))
     return { acao: "nada", porque: "conversa_encerrada" };
@@ -359,6 +501,12 @@ function decidirSobreRespostaSemTexto(entrada: {
   if (entrada.humanoRespondeuDepoisDaMarca)
     return { acao: "nada", porque: "humano_respondeu" };
   if (entrada.conversaAndouDepois) return { acao: "nada", porque: "conversa_andou" };
+  // #5928 — marca que nunca foi fechada e cuja derivação nunca concluiu não pode
+  // responder a um áudio velho: expira, e a reação declara o motivo ao fechá-la.
+  // Vem POR ÚLTIMO de propósito — só se aplica quando a marca seria acionável,
+  // e os motivos anteriores (humano, conversa) continuam tendo precedência.
+  if (marcaDeRespostaSemTextoExpirada(marca, agora))
+    return { acao: "nada", porque: "marca_expirada" };
   return { acao: "responder", motivo: MOTIVO_DO_TURNO_TARDIO };
 }
 
@@ -425,20 +573,39 @@ export async function reagirAConclusaoDeDerivacao(
       humanoRespondeuDepoisDaMarca,
       conversaAndouDepois,
     });
-    if (decisao.acao === "nada") return decisao;
+    if (decisao.acao === "nada") {
+      // #5928 — marca que expirou é FECHADA com o motivo declarado: deixá-la
+      // aberta faria toda conclusão futura da mesma derivação cair no mesmo
+      // `nada`, e a marca "eterna" não diz a ninguém por que não houve turno.
+      if (decisao.porque === "marca_expirada" && marcaSemTexto) {
+        await fecharMarcaDeRespostaSemTexto(admin, conversa, marcaSemTexto, agora, {
+          motivo: MOTIVO_DA_EXPIRACAO,
+        });
+      }
+      return decisao;
+    }
 
     if (decisao.acao === "responder") {
-      // A marca fecha ANTES de o evento sair: uma segunda conclusão da mesma
-      // derivação lê `resolvido_em` e não reenfileira de novo.
       if (!marcaSemTexto) return { acao: "nada", porque: "sem_marca" };
-      const fechada = await resolverRespostaSemTexto(admin, conversa, marcaSemTexto, agora);
-      if (!fechada) return { acao: "nada", porque: "ja_resolvido" };
-      await reenfileirarTurno(admin, {
+      // #5928 — o EVENTO sai ANTES do fechamento. Na ordem inversa (como era),
+      // `emit_event` que falhasse deixava a marca fechada e nenhum turno
+      // enfileirado: o texto chegava e ninguém respondia — a marca "perdida" que
+      // trocava a resposta dupla por silêncio. Se o evento falhar, a marca fica
+      // ABERTA e a próxima conclusão (ou o retry do worker) tenta de novo.
+      const enfileirado = await reenfileirarTurno(admin, {
         organizationId,
         conversation: conversa,
         messageId,
         requestId,
         motivo: decisao.motivo,
+      });
+      if (!enfileirado) return { acao: "nada", porque: "reenfileirar_falhou" };
+      // Fechada DEPOIS do evento: uma segunda conclusão da mesma derivação lê
+      // `resolvido_em` e não reenfileira. Se só o fechamento falhar, o turno
+      // tardio já existe; um eventual segundo tardio é calado pela régua
+      // `ultimaInboundJaRespondida` pela linha de envio do primeiro.
+      await fecharMarcaDeRespostaSemTexto(admin, conversa, marcaSemTexto, agora, {
+        motivo: MOTIVO_DO_TURNO_TARDIO,
       });
       return decisao;
     }
@@ -446,9 +613,16 @@ export async function reagirAConclusaoDeDerivacao(
     if (decisao.acao === "devolver") {
       let devolvido = false;
       try {
+        // #5925 (b) — a decisão de devolver foi tomada sobre a conversa SEM dono
+        // (`humano_assumiu` acima). Se alguém clicou "Assumir" entre a leitura e
+        // aqui, a devolução tem de recusar, não soltar essa pessoa: com `null`, a
+        // pré-checagem de `retomada.ts` recusa antes da 1ª escrita, e o filtro de
+        // dono nulo da devolução cobre quem assumir depois dela. A recusa cai no ramo
+        // `devolucao_falhou`, que só corrige o motivo — o mesmo desfecho de
+        // `humano_assumiu`.
         const r = await devolverAtendimentoAoAgente(
           { supabase: admin, organizationId, actor: ATOR, requestId },
-          { conversationId },
+          { conversationId, expectedAssignee: null },
         );
         devolvido = r.ok;
       } catch (erro) {
@@ -562,27 +736,59 @@ async function existeInboundMaisNovaQue(
 }
 
 /**
- * #5309 — fecha a marca (`resolvido_em`) antes de o turno tardio nascer.
- * `false` quando a escrita falhou: sem a marca fechada, o próximo ciclo
- * reenfileiraria outra vez.
+ * #5309/#5928 — fecha a marca (`resolvido_em`) declarando POR QUÊ.
+ *
+ * Relê o `metadata` antes de gravar: entre a leitura da conversa no começo da
+ * reação e este UPDATE, o TURNO pode ter gravado `texto_usado_em` (ele terminou
+ * de responder com a transcrição justamente agora). Escrever o objeto lido lá
+ * atrás apagaria essa anotação — e, sem ela, o turno tardio já enfileirado
+ * falaria de novo.
+ *
+ * `false` quando a escrita falhou.
  */
-async function resolverRespostaSemTexto(
+async function fecharMarcaDeRespostaSemTexto(
   admin: SupabaseClient,
   conversa: ConversaLida,
   marca: MarcaDeRespostaSemTexto,
   quando: Date,
+  opcoes: { motivo: MotivoDoFechamento },
 ): Promise<boolean> {
+  const organizationId = conversa.organization_id ?? "";
+  let metadataDaConversa: unknown = conversa.metadata;
+  try {
+    const { data, error } = await admin
+      .from("conversations")
+      .select("metadata")
+      .eq("id", conversa.id)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    if (!error && data) metadataDaConversa = (data as { metadata: unknown }).metadata;
+  } catch (erro) {
+    logger.warn("handoff-tecnico: metadata nao relido antes de fechar a marca", {
+      conversationId: conversa.id,
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
+  }
+  const atual = lerMarcaDeRespostaSemTexto(metadataDaConversa);
+  const base =
+    atual !== null && atual.message_id === marca.message_id && atual.job_id === marca.job_id
+      ? atual
+      : marca;
   const metadata = {
-    ...((conversa.metadata && typeof conversa.metadata === "object"
-      ? conversa.metadata
+    ...((metadataDaConversa && typeof metadataDaConversa === "object"
+      ? metadataDaConversa
       : {}) as Record<string, unknown>),
-    [CHAVE_DA_RESPOSTA_SEM_TEXTO]: { ...marca, resolvido_em: quando.toISOString() },
+    [CHAVE_DA_RESPOSTA_SEM_TEXTO]: {
+      ...base,
+      resolvido_em: base.resolvido_em ?? quando.toISOString(),
+      motivo_do_fechamento: base.motivo_do_fechamento ?? opcoes.motivo,
+    },
   };
   const { error } = await admin
     .from("conversations")
     .update({ metadata })
     .eq("id", conversa.id)
-    .eq("organization_id", conversa.organization_id ?? "");
+    .eq("organization_id", organizationId);
   if (error) {
     logger.warn("handoff-tecnico: marca de resposta sem texto nao fechada", { error: error.message });
     return false;
@@ -653,7 +859,7 @@ async function reenfileirarTurno(
      */
     motivo?: string;
   },
-): Promise<void> {
+): Promise<boolean> {
   const { organizationId, conversation, messageId, requestId } = entrada;
   const { error } = await admin.rpc("emit_event", {
     p_event_type: "ai_agent.dispatch_requested",
@@ -673,5 +879,9 @@ async function reenfileirarTurno(
     },
     p_organization_id: organizationId,
   });
-  if (error) logger.warn("handoff-tecnico: turno nao reenfileirado", { error: error.message });
+  if (error) {
+    logger.warn("handoff-tecnico: turno nao reenfileirado", { error: error.message });
+    return false;
+  }
+  return true;
 }
