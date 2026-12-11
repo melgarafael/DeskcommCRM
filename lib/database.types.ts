@@ -16524,6 +16524,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      fn_conversation_release_if_unanswered: {
+        Args: {
+          p_conversation_id: string;
+          p_entregue_em: string;
+          p_expected_assignee: string;
+          p_organization_id: string;
+        };
+        Returns: boolean;
+      };
       fn_conversation_scope: {
         Args: Record<PropertyKey, never>;
         Returns: {
