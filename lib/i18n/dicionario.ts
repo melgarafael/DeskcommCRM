@@ -22411,9 +22411,18 @@ export const DICIONARIO: Traducoes = {
   "O servidor recusou a inscrição deste aparelho, então os avisos não vão chegar: o interruptor de Push voltou a ficar desligado.": {
     es: "El servidor rechazó la inscripción de este dispositivo, así que los avisos no van a llegar: el interruptor de Push volvió a quedar desactivado.",
   },
-  "Não consegui falar com o servidor, então este aparelho não foi inscrito: confira a internet e ligue o Push de novo.": {
-    es: "No pude comunicarme con el servidor, así que este dispositivo no quedó inscrito: revisa la conexión a internet y vuelve a activar el Push.",
+  "Não consegui falar com o servidor, então não sei se este aparelho ficou inscrito: confira a internet e ligue o Push de novo.": {
+    es: "No pude comunicarme con el servidor, así que no sé si este dispositivo quedó inscrito: revisa la conexión a internet y vuelve a activar el Push.",
   },
+  // ─── o servidor não conseguiu AGORA (issue #3116): falha passageira, não recusa ───
+  "O servidor não conseguiu gravar a inscrição deste aparelho agora, então os avisos podem não chegar: tente de novo em instantes.": {
+    es: "El servidor no pudo guardar la inscripción de este dispositivo ahora, así que los avisos pueden no llegar: vuelve a intentarlo en unos instantes.",
+  },
+  // ─── serviço de push fora da lista (issue #3116): a recusa com caminho de ação ───
+  "O serviço de push deste navegador não está entre os que esta instalação entrega — atualize o navegador e refaça a inscrição.": {
+    es: "El servicio de push de este navegador no está entre los que esta instalación entrega: actualiza el navegador y vuelve a hacer la inscripción.",
+  },
+  "Refazer a inscrição deste aparelho": { es: "Rehacer la inscripción de este dispositivo" },
   // ─── as causas de aparelho/instalação (issue #3164): cada caminho com a sua frase ───
   "Este navegador não registrou o service worker dos avisos: com o site fechado, este aparelho não recebe aviso.": {
     es: "Este navegador no registró el service worker de los avisos: con el sitio cerrado, este dispositivo no recibe avisos.",
