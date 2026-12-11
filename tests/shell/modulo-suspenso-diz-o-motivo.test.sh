@@ -115,8 +115,19 @@ rodar
 check "devolve 1" e_igual "$(rc)" 1
 check "a tela mostra o motivo original" contem "$(tela)" 'relation "sonda" already exists'
 check "  e NÃO afirma dono de tabela nenhuma" nao_contem "$(tela)" "é de"
-check "  sem versão na chamada, o comando de repetir não inventa --to" contem "$(tela)" "update.sh --force"
-check "  e não carrega um --to vazio" nao_contem "$(tela)" "to[[:space:]]+--force"
+check "  e NÃO manda declarar ADMIN_URL" nao_contem "$(tela)" "SUPABASE_DB_ADMIN_URL"
+check "  nem afirma que é dono de objeto" nao_contem "$(tela)" "dono de OBJETO"
+check "  e orienta a pedir ajuda" contem "$(tela)" "peça ajuda"
+
+echo "── 3b. 'must be owner' com o dono IGUAL a quem aplica o schema: a ADMIN_URL não cura"
+# O cenário do próprio relato do #5537: quem falhou foi a função provisionadora, de
+# outro dono, e a tabela já é da conta que aplica o schema.
+novo_caso dono-igual-ao-papel
+printf '%s\n' 'financeiro|must be owner of table contact_identities|contact_identities|supabase_admin|supabase_admin' > "$ROTEIRO/modulos"
+rodar 1.129.0
+check "devolve 1" e_igual "$(rc)" 1
+check "a tela diz de quem é a tabela" contem "$(tela)" "a tabela contact_identities é de supabase_admin"
+check "  e NÃO manda declarar ADMIN_URL" nao_contem "$(tela)" "SUPABASE_DB_ADMIN_URL"
 
 echo "── 4. Motivo VAZIO não vira linha muda"
 novo_caso motivo-vazio
@@ -135,6 +146,8 @@ check "devolve 1" e_igual "$(rc)" 1
 check "lista o primeiro" contem "$(tela)" "SUSPENSO: estoque"
 check "lista o segundo" contem "$(tela)" "SUSPENSO: financeiro"
 check "  cada um com o seu próprio dono" e_igual "$(grep -c 'é de supabase_admin' "$WORK/tela")" 2
+check "  sem versão na chamada, o comando de repetir não inventa --to" contem "$(tela)" "update.sh --force"
+check "  e não carrega um --to vazio" nao_contem "$(tela)" "to[[:space:]]+--force"
 
 echo "── 6. Leitura que falha NÃO derruba nem inventa causa"
 # Instalação anterior à migration 0340 (a tabela não existe), banco fora do ar ou
@@ -176,6 +189,7 @@ if [ -s "$ORIENTAR" ]; then
   ' _ "$RAIZ" "$ORIENTAR" 2>&1)"
   check "a linha 'modulo suspenso na atualizacao' tem desfecho próprio" contem "$saida" "módulo opcional SUSPENSO"
   check "  e não cai mais em 'guarde a mensagem e peça ajuda'" nao_contem "$saida" "guarde a mensagem e peça ajuda"
+  check "  e não afirma a causa ('não é erro de código')" nao_contem "$saida" "não é erro de código"
 else
   check "a função orientar_banco_incompleto foi extraída do update.sh" false
 fi

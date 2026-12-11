@@ -622,9 +622,8 @@ orientar_banco_incompleto() {
       # e o dono da tabela saem de `relatar_modulos_suspensos`, logo acima (#5537). Sem esta
       # ramificação o desfecho era "guarde a mensagem e peça ajuda" — opaco para uma causa
       # que o banco já sabe responder.
-      c_ylw "  Há módulo opcional SUSPENSO: o motivo e o dono da tabela estão listados acima."
-      c_ylw "  Isso não é erro de código — é a conta que roda o schema não ser dona dos objetos que a"
-      c_ylw "  provisionadora precisa alterar. Alinhado o dono, a mesma atualização reativa o módulo." ;;
+      c_ylw "  Há módulo opcional SUSPENSO: o motivo de cada um está listado acima, com o que fazer"
+      c_ylw "  quando é caso de dono de tabela." ;;
     *)
       c_ylw "  O resto dos erros acima repetir não cura: guarde a mensagem e peça ajuda." ;;
   esac

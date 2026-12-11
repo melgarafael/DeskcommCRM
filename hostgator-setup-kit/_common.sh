@@ -2959,7 +2959,7 @@ select s.modulo || '|' || s.motivo || '|' || coalesce(s.tabela, '') || '|' ||
 #   relatar_modulos_suspensos [versão]  →  0: nenhum suspenso (ou não deu para ler)
 #                                          1: há suspenso, e a causa está na tela
 relatar_modulos_suspensos() {
-  local versao="${1:-}" linhas rc=0 modulo motivo tabela dono papel achou=0
+  local versao="${1:-}" linhas rc=0 modulo motivo tabela dono papel achou=0 posse=0
   # Leitura que não deu para fazer (banco fora do ar, instalação anterior à 0340,
   # sem privilégio) NÃO vira aviso e NÃO derruba o passo: o erro que interessa já
   # está na tela, vindo do baseline, e um diagnóstico que falha não pode inventar
@@ -2971,8 +2971,18 @@ relatar_modulos_suspensos() {
     achou=1
     c_ylw "⚠ módulo opcional SUSPENSO: $modulo — ${motivo:-a provisionadora falhou sem mensagem registrada}"
     [ -z "$dono" ] || c_ylw "    a tabela $tabela é de $dono; a conexão que aplica o schema é $papel"
+    # O motivo é o sqlerrm de QUALQUER exceção da provisionadora (`when others`). O
+    # conselho de posse só vale quando ela falhou por posse E outra conta é a dona —
+    # com o mesmo papel dos dois lados, trocar a ADMIN_URL não muda nada.
+    case "$motivo" in
+      *"must be owner"*) [ -z "$dono" ] || [ "$dono" = "$papel" ] || posse=1 ;;
+    esac
   done <<<"$linhas"
   [ "$achou" -eq 1 ] || return 0
+  if [ "$posse" -eq 0 ]; then
+    c_ylw "  O CRM segue no ar; o que está desligado é o módulo. O motivo acima veio da provisionadora: guarde a mensagem e peça ajuda."
+    return 1
+  fi
   c_ylw "  O CRM segue no ar; o que está desligado é o módulo. Isto é dono de OBJETO, não erro de código:"
   c_ylw "  a provisionadora faz drop/create policy, e policy pertence ao dono da tabela."
   c_ylw "  Num Supabase próprio, declare SUPABASE_DB_ADMIN_URL no .env com a conta dona do banco e repita:"
