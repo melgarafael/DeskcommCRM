@@ -1,7 +1,9 @@
 ---
-impacto: exige_acao
+impacto: nada_mudou
 secao: corrigido
-titulo: User-Agent longo não estoura mais o card no detalhe da auditoria
+titulo: O detalhe da auditoria cabe na tela do celular quando o navegador tem nome longo
 ---
-No detalhe da auditoria, o campo Navegador deixou de usar `truncate`. Com `break-all`, um User-Agent longo agora quebra linha dentro do card em vez de alargar a coluna do grid em telas de 375 px. O atributo `title` continua mostrando o valor completo ao passar o mouse.
----
+
+No painel da plataforma, em Auditoria, o detalhe de um registro alargava a coluna no celular quando o nome do navegador de quem fez a ação era longo, e os valores à direita ficavam cortados. Agora esse nome quebra linha dentro do cartão, e o texto completo continua aparecendo ao passar o mouse. Relatado em #5995.
+
+Crédito: @flaviomartil.
