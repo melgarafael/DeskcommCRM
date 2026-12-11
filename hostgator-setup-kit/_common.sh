@@ -81,6 +81,31 @@ waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 
   return 1
 }
 
+# O padrão do WAHA que o `enter_project` exportou veio do kit que estava no
+# disco quando ele rodou. No `update.sh` esse é o kit da versão de ORIGEM: ele
+# roda antes do checkout, e a releitura do kit depois do checkout não reavalia
+# variável já exportada. Com `WAHA_IMAGE` fora do `.env`, o Compose preferia
+# esse ambiente ao padrão do compose novo, e o WAHA era recriado na imagem
+# velha (#5975, v1.124.0 → v1.143.0 em x86_64).
+#
+# Troca SÓ no ambiente, nunca no `.env`, e só quando o valor exportado é um
+# padrão do kit: a marca `WAHA_IMAGE_PADRAO_DO_KIT` (de um `enter_project` a
+# partir deste conserto) ou, para kits de antes dela, um pin de
+# `waha_pin_antigo_do_kit`. A escolha do operador — no `.env` ou exportada à
+# mão — fica como está.
+reavaliar_waha_padrao_no_ambiente() {  # reavaliar_waha_padrao_no_ambiente <envfile>
+  local no_env
+  no_env="$(sed -n 's/^WAHA_IMAGE=//p' "${1:-.env}" 2>/dev/null | tail -1 | tr -d "\"'")"
+  [ -z "$no_env" ] || return 0
+  if [ -z "${WAHA_IMAGE:-}" ] \
+     || [ "${WAHA_IMAGE}" = "${WAHA_IMAGE_PADRAO_DO_KIT:-}" ] \
+     || waha_pin_antigo_do_kit "$WAHA_IMAGE"; then
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
+    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
+  fi
+}
+
 # ── JÁ EXISTE UMA INSTALAÇÃO REAL AQUI? (#1266, corrigido pelo #1778) ───────
 #
 # A guarda do #1042 vivia no TOPO dos dois scripts, e por isso matava antes de
@@ -1682,6 +1707,7 @@ baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo
        || waha_pin_antigo_do_kit "$waha_atual"; then
       WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
     fi
+    reavaliar_waha_padrao_no_ambiente "$envfile"
     if [ -z "${WAHA_PULL_POLICY:-}" ]; then
       WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
       export WAHA_PULL_POLICY
@@ -2650,7 +2676,10 @@ enter_project() {
   load_env .env
   if [ -z "${WAHA_IMAGE:-}" ]; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
-    export WAHA_IMAGE
+    # A marca de que este valor é o padrão DESTE kit, e não uma escolha: é por
+    # ela que `reavaliar_waha_padrao_no_ambiente` o troca depois do checkout.
+    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
+    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
   fi
   PROJECT_DIR="$(pwd)"
 }
@@ -3327,6 +3356,9 @@ gravar_imagens() {
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
     c_ylw "$(t "  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)" "$WAHA_IMAGE")"
   fi
+  # Sem `WAHA_IMAGE` no `.env`, o padrão exportado pelo kit da origem dá lugar
+  # ao desta versão, no ambiente do `up -d` (#5975).
+  reavaliar_waha_padrao_no_ambiente "$envfile"
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
   # o par chega já na primeira atualização. E chega antes do `up -d`.
