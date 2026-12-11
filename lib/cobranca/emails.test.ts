@@ -59,6 +59,23 @@ describe("enviarAvisoAosAdmins", () => {
     expect(h.enviar.mock.calls[0]?.[0].html).toContain('href="https://crm.exemplo.com/app/settings/billing"');
   });
 
+  it("⭐ #5800: o aviso com botão próprio leva ao app, e vence o link de pagamento", async () => {
+    const { admin } = montar(() => ({ data: [{ user_id: "ana" }] }));
+    const boasVindas = {
+      ...TEXTO,
+      titulo: "Pagamento confirmado: seu CRM está liberado",
+      caminhoDoBotao: { rotulo: "Entrar no CRM", caminho: "/app" },
+    };
+    // Com link de pagamento junto: o botão do app ganha — quem já pagou não
+    // precisa de um segundo caminho para pagar.
+    await enviarAvisoAosAdmins(admin, { id: ORG, idioma: "pt-BR" }, boasVindas, "https://invoice.stripe.com/i/x");
+    const email = h.enviar.mock.calls[0]?.[0];
+    expect(email.html).toContain('href="https://crm.exemplo.com/app"');
+    expect(email.html).toContain("Entrar no CRM");
+    expect(email.html).not.toContain("invoice.stripe.com");
+    expect(email.text).toContain("Entrar no CRM: https://crm.exemplo.com/app");
+  });
+
   it("⭐ SMTP recusou: não lança, registra sem o endereço", async () => {
     h.enviar.mockResolvedValue({ ok: false, error: "sender_rejected", via: "smtp" });
     const { admin } = montar(() => ({ data: [{ user_id: "ana" }] }));
