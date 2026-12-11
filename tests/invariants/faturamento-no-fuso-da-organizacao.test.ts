@@ -35,6 +35,12 @@ import { lastLine, sql } from "./gov-helpers";
  *   horas e 01:30 acontece DUAS vezes. As duas continuam sendo 01/11, e a das
  *   23:30 (já em EST) também — nenhuma venda some nem muda de dia.
  *
+ * - Volume: 1.000 vendas numa organização e o relatório do ano inteiro com
+ *   `statement_timeout` de 2 s. A primeira versão da correção resolvia o fuso
+ *   POR VENDA (uma consulta a `pg_timezone_names`, ~25 ms cada) e levava
+ *   dezenas de segundos; o `authenticated` corta em 8 s, e a tela de
+ *   Faturamento deixaria de abrir. O fuso tem de ser resolvido uma vez.
+ *
  * Valores distintos de propósito (12500, 7777, 2000, 3000, 1000..5000): soma
  * errada não coincide com soma certa, e a mensagem do vermelho diz qual venda
  * foi para o dia errado.
@@ -43,14 +49,18 @@ import { lastLine, sql } from "./gov-helpers";
 const ORG_SP = "5904a000-0000-4000-8000-000000000001";
 const ORG_TOKYO = "5904a000-0000-4000-8000-000000000002";
 const ORG_NY = "5904a000-0000-4000-8000-000000000003";
+const ORG_VOLUME = "5904a000-0000-4000-8000-000000000004";
 const USER = "5904a111-0000-4000-8000-000000000001";
 
 const CONTA_SP = "5904a222-0000-4000-8000-000000000001";
 const CONTA_TOKYO = "5904a222-0000-4000-8000-000000000002";
 const CONTA_NY = "5904a222-0000-4000-8000-000000000003";
+const CONTA_VOLUME = "5904a222-0000-4000-8000-000000000004";
 const PIX_SP = "5904a333-0000-4000-8000-000000000001";
 const PIX_TOKYO = "5904a333-0000-4000-8000-000000000002";
 const PIX_NY = "5904a333-0000-4000-8000-000000000003";
+const PIX_VOLUME = "5904a333-0000-4000-8000-000000000004";
+const VENDAS_EM_VOLUME = 1000;
 
 type Totais = {
   comandas_finalizadas: number;
@@ -62,9 +72,16 @@ type Relatorio = Totais & { de: string; ate: string };
  * Chama a função como `authenticated` com as claims da pessoa, na sessão
  * aberta com o `TimeZone` pedido. O `set time zone` vem ANTES do `set role`
  * porque é ele que simula o servidor — em UTC, em Tóquio ou em qualquer outro.
+ * `limite`, quando vem, é o `statement_timeout` da sessão.
  */
-function relatorio(org: string, [de, ate]: readonly [string, string], fusoDaSessao: string): Relatorio {
+function relatorio(
+  org: string,
+  [de, ate]: readonly [string, string],
+  fusoDaSessao: string,
+  limite?: string,
+): Relatorio {
   const out = sql(`
+    ${limite ? `set statement_timeout = '${limite}';` : ""}
     set time zone '${fusoDaSessao}';
     set role authenticated;
     select set_config('request.jwt.claims', '{"sub":"${USER}"}', false);
@@ -85,25 +102,29 @@ beforeAll(() => {
     insert into public.organizations (id, slug, legal_name, display_name, timezone) values
       ('${ORG_SP}',    'fuso-sp',    'Fuso Sao Paulo', 'Fuso SP',    'America/Sao_Paulo'),
       ('${ORG_TOKYO}', 'fuso-tokyo', 'Fuso Toquio',    'Fuso Toquio', 'Asia/Tokyo'),
-      ('${ORG_NY}',    'fuso-ny',    'Fuso Nova York', 'Fuso NY',    'America/New_York')
+      ('${ORG_NY}',    'fuso-ny',    'Fuso Nova York', 'Fuso NY',    'America/New_York'),
+      ('${ORG_VOLUME}', 'fuso-volume', 'Fuso Volume',  'Fuso Volume', 'America/Sao_Paulo')
       on conflict (id) do nothing;
 
     insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
       ('${USER}', '${ORG_SP}',    'manager', now()),
       ('${USER}', '${ORG_TOKYO}', 'manager', now()),
-      ('${USER}', '${ORG_NY}',    'manager', now())
+      ('${USER}', '${ORG_NY}',    'manager', now()),
+      ('${USER}', '${ORG_VOLUME}', 'manager', now())
       on conflict do nothing;
 
     insert into public.financial_accounts (id, organization_id, name) values
       ('${CONTA_SP}',    '${ORG_SP}',    'Caixa SP'),
       ('${CONTA_TOKYO}', '${ORG_TOKYO}', 'Caixa Toquio'),
-      ('${CONTA_NY}',    '${ORG_NY}',    'Caixa NY')
+      ('${CONTA_NY}',    '${ORG_NY}',    'Caixa NY'),
+      ('${CONTA_VOLUME}', '${ORG_VOLUME}', 'Caixa Volume')
       on conflict (id) do nothing;
 
     insert into public.payment_methods (id, organization_id, name, account_id) values
       ('${PIX_SP}',    '${ORG_SP}',    'Pix', '${CONTA_SP}'),
       ('${PIX_TOKYO}', '${ORG_TOKYO}', 'Pix', '${CONTA_TOKYO}'),
-      ('${PIX_NY}',    '${ORG_NY}',    'Pix', '${CONTA_NY}')
+      ('${PIX_NY}',    '${ORG_NY}',    'Pix', '${CONTA_NY}'),
+      ('${PIX_VOLUME}', '${ORG_VOLUME}', 'Pix', '${CONTA_VOLUME}')
       on conflict (id) do nothing;
 
     -- Inseridas DIRETO: o que se mede é a conta do relatório, e passar por
@@ -136,6 +157,15 @@ beforeAll(() => {
       ('5904a444-0000-4000-8000-000000000009', '${ORG_NY}', 5, '${PIX_NY}', 'finalized', 5000, 'BRL',
        '2026-11-02T23:30:00-05:00')
       on conflict (id) do nothing;
+
+    -- Volume: uma venda a cada 5 horas a partir de 01/06, todas dentro de 2026
+    -- no fuso de São Paulo (a última cai em 26/12).
+    insert into public.sales
+      (id, organization_id, number, payment_method_id, status, total_cents, currency, finalized_at)
+    select gen_random_uuid(), '${ORG_VOLUME}', g, '${PIX_VOLUME}', 'finalized', 100, 'BRL',
+           '2026-06-01T12:00:00-03:00'::timestamptz + g * interval '5 hours'
+      from generate_series(1, ${VENDAS_EM_VOLUME}) g
+     where not exists (select 1 from public.sales where organization_id = '${ORG_VOLUME}');
   `);
 });
 
@@ -188,5 +218,13 @@ describe("#5904 — a virada do mês no fuso da organização", () => {
     const segundo = relatorio(ORG_NY, ["2026-11-02", "2026-11-02"], "UTC");
     expect(segundo.comandas_finalizadas).toBe(1);
     expect(segundo.faturado_cents).toBe(5000);
+  });
+});
+
+describe("#5904 — o relatório abre com volume", () => {
+  it(`${VENDAS_EM_VOLUME} vendas cabem num statement_timeout de 2 s: o fuso é resolvido uma vez, não por venda`, () => {
+    const ano = relatorio(ORG_VOLUME, ["2026-01-01", "2026-12-31"], "UTC", "2s");
+    expect(ano.comandas_finalizadas).toBe(VENDAS_EM_VOLUME);
+    expect(ano.faturado_cents).toBe(VENDAS_EM_VOLUME * 100);
   });
 });
