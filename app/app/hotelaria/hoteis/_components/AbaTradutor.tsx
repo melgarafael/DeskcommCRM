@@ -284,7 +284,7 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
           {previa?.ok === true && (
             <div className="space-y-2">
               <p className="text-sm text-success-fg">{t("A reserva foi entendida assim:")}</p>
-              <pre className="overflow-x-auto rounded bg-surface p-3 text-xs">{JSON.stringify(previa.reservas, null, 2)}</pre>
+              <pre className="overflow-x-auto rounded-md bg-surface p-3 text-xs">{JSON.stringify(previa.reservas, null, 2)}</pre>
               {previa.avisos.length > 0 && (
                 <ul className="text-sm text-warning-fg">
                   {previa.avisos.map((a, i) => (

@@ -110,7 +110,8 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     // Todo hotel tem funil (decisão 5). Falhar aqui não desfaz o hotel: ele
     // existe, a tela mostra "sem funil" e o botão da aba Funil tenta de novo.
-    let funilCriado: boolean | null = null;
+    // O id do funil criado agora (para auditar `funnel_created`); `null` = reaproveitado ou falhou.
+    let funilNovoId: string | null = null;
     try {
       const funil = await criarFunilDeHospedagem(admin, orgId, idioma);
       const { error: erroDoFunil } = await admin
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (erroDoFunil) throw new Error(erroDoFunil.message);
       propriedade.funil_id = funil.funilId;
       propriedade.etapa_por_status = funil.etapaPorStatus;
-      funilCriado = funil.criado;
+      if (funil.criado) funilNovoId = funil.funilId;
     } catch (erro) {
       logger.error("[hotelaria.propriedades] o funil do hotel não foi criado", {
         requestId,
@@ -140,13 +141,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       requestId,
       metadata: { adaptador: dados.adaptador ?? "universal", funil_id: propriedade.funil_id ?? null },
     });
-    if (funilCriado) {
+    if (funilNovoId) {
       void audit({
         action: "hotelaria.funnel_created",
         actorUserId: userId,
         organizationId: orgId,
         resourceType: "crm_pipeline",
-        resourceId: String(propriedade.funil_id),
+        resourceId: funilNovoId,
         requestId,
         metadata: { propriedade_id: propriedade.id },
       });
