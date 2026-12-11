@@ -142,7 +142,7 @@ describe("o pareamento cria a sessão uma vez e nunca re-pareia", () => {
     expect(ordemApagar).toBeLessThan(ordemCriar);
     // A linha existente é reapontada para a sessão nova, não duplicada.
     expect(mocks.inseridas).toEqual([]);
-    expect(mocks.atualizadas).toEqual([{ wacalls_session_id: "sessao-voz", status: "STARTING" }]);
+    expect(mocks.atualizadas).toEqual([{ wacalls_session_id: "sessao-voz", status: "STARTING", status_reason: null }]);
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: { wacalls_session_id: "sessao-voz", descartadas: ["velha"] } }),
     );
@@ -158,7 +158,7 @@ describe("o pareamento cria a sessão uma vez e nunca re-pareia", () => {
     const res = await parear({});
     expect(res.status).toBe(200);
     expect(mocks.createSession).toHaveBeenCalledTimes(1);
-    expect(mocks.atualizadas).toEqual([{ wacalls_session_id: "sessao-voz", status: "STARTING" }]);
+    expect(mocks.atualizadas).toEqual([{ wacalls_session_id: "sessao-voz", status: "STARTING", status_reason: null }]);
   });
 
   it("outro erro ao apagar a anterior interrompe — não cria uma segunda por cima", async () => {
@@ -207,7 +207,7 @@ describe("o pareamento cria a sessão uma vez e nunca re-pareia", () => {
     expect((await parear({})).status).toBe(200);
     expect(mocks.deleteSession).not.toHaveBeenCalled();
     expect(mocks.inseridas).toEqual([]);
-    expect(mocks.atualizadas).toEqual([{ wacalls_session_id: "sessao-voz", status: "STARTING" }]);
+    expect(mocks.atualizadas).toEqual([{ wacalls_session_id: "sessao-voz", status: "STARTING", status_reason: null }]);
   });
 });
 

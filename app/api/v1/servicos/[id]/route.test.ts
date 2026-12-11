@@ -3,15 +3,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { detalheDoItem, lerFamilias, salvarServico } from "@/lib/catalogo/servicos-supabase";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createClient } from "@/lib/supabase/server";
+
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => true) }));
 vi.mock("@/lib/catalogo/servicos-supabase", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   detalheDoItem: vi.fn(),
@@ -58,7 +67,7 @@ const patch = (id: string, corpo: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(moduloLigado).mockResolvedValue(true);
+  vi.mocked(moduloDaEmpresaLigado).mockResolvedValue(true);
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user: { id: "u", idioma: "pt-BR" },
@@ -71,7 +80,7 @@ beforeEach(() => {
 
 describe("módulo desligado", () => {
   it("GET e PATCH respondem 404 e não alcançam o banco do módulo", async () => {
-    vi.mocked(moduloLigado).mockResolvedValue(false);
+    vi.mocked(moduloDaEmpresaLigado).mockResolvedValue(false);
     expect((await GET(new NextRequest("http://localhost"), ctx(PRINCIPAL_ID))).status).toBe(404);
     expect((await patch(PRINCIPAL_ID, { nome: "x", expected_revision: 3 })).status).toBe(404);
     expect(createClient).not.toHaveBeenCalled();

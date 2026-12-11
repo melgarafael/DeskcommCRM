@@ -1,6 +1,6 @@
 #!/bin/bash
-# test-update-pull-policy.sh — a regra de download da atualização (issue
-# #5116), medida num sandbox descartável: docker/dc de mentira no PATH
+# test-update-pull-policy.sh — a regra de download da atualização (issues
+# #5116 e #5975), medida num sandbox descartável: docker/dc de mentira no PATH
 # registrando a decisão de cada pull, e um git de fixture com duas tags.
 #
 # O cadeado da mesma issue NÃO é medido aqui: ele entrou pelo #5156, com as
@@ -27,6 +27,16 @@
 #     (`reexportar_pull_policies`) — que segue valendo para o `up -d`.
 #     O `diff` do fim prova que a cópia sabotada difere da original em UM
 #     arquivo, e que o resto continua byte a byte igual.
+# A5. O WAHA da versão ALVO (#5975): `.env` sem `WAHA_IMAGE` e o kit da ORIGEM
+#     (o que roda o `enter_project` antes do checkout) com o pin velho
+#     2026.7.2 exportado. O download antecipado e o `up -d` têm de usar o
+#     padrão do kit alvo, sem gravar nada no `.env`.
+# A5b. O mesmo com o próximo bump: a origem já traz este conserto e o padrão
+#     dela não está em `waha_pin_antigo_do_kit` — quem decide é a marca
+#     `WAHA_IMAGE_PADRAO_DO_KIT`.
+# A6/A7. A escolha do operador fica: no `.env` (WAHA Plus) e exportada à mão.
+# A8. Sabotagem: sem as chamadas de `reavaliar_waha_padrao_no_ambiente`, A5 e
+#     A5b caem; A6 e A7 continuam verdes.
 #
 # ── Como o dublê mede (e por que ele mede o defeito de verdade) ──────────────
 #
@@ -124,14 +134,15 @@ if [ "${1:-}" = compose ]; then
     case "$a" in pull|up|ps|images|build|logs|exec) sub="$a"; achou=1 ;; esac
   done
   if [ "$sub" = pull ]; then
-    [ "${#alvos[@]}" -gt 0 ] || alvos=(app worker scheduler voice-agent)
-    for svc in app worker scheduler voice-agent; do
+    [ "${#alvos[@]}" -gt 0 ] || alvos=(app worker scheduler voice-agent waha)
+    for svc in app worker scheduler voice-agent waha; do
       case " ${alvos[*]:-} " in *" $svc "*) ;; *) continue ;; esac
       case "$svc" in
         app)            img="$(do_env APP_IMAGE)";            pol="$(do_env APP_PULL_POLICY)" ;;
         worker)         img="$(do_env WORKER_IMAGE)";         pol="$(do_env WORKER_PULL_POLICY)" ;;
         scheduler)      img="$(do_env SCHEDULER_IMAGE)";      pol="$(do_env SCHEDULER_PULL_POLICY)" ;;
         voice-agent)    img="$(do_env VOICE_AGENT_IMAGE)";    pol="$(do_env VOICE_AGENT_PULL_POLICY)" ;;
+        waha)           img="$(do_env WAHA_IMAGE)";           pol="$(do_env WAHA_PULL_POLICY)" ;;
       esac
       [ -n "$img" ] || continue
       case "$pol" in
@@ -150,8 +161,24 @@ if [ "${1:-}" = compose ]; then
       esac
     done
   fi
+  # O `up` registra a imagem com que o WAHA seria RECRIADO, pela mesma
+  # precedência (ambiente antes do `.env`). É a linha que a #5975 mediu na VPS:
+  # `Container deskcomm-waha-1 Recreated` na imagem antiga.
+  if [ "$sub" = up ]; then
+    servicos=""
+    for a in "${alvos[@]}"; do case "$a" in -*) ;; *) servicos="$servicos $a" ;; esac; done
+    case " $servicos " in
+      "  "|*" waha "*) printf 'up    waha         %s\n' "$(do_env WAHA_IMAGE)" >> "$DOCKER_LOG" ;;
+    esac
+  fi
 fi
 exit 0
+STUB
+# `uname -m` fixo: o padrão do WAHA depende da arquitetura, e o caso da #5975
+# é o x86_64 (no ARM o vazio já era coberto por `waha_amd64_conhecido_em_arm`).
+cat > "$TMP/bin/uname" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in -m) printf 'x86_64\n' ;; *) printf 'Linux\n' ;; esac
 STUB
 # `crontab` guarda a tabela num arquivo: o kit instala a linha do agente, e o
 # crontab de quem roda a suíte não é lugar para isso.
@@ -171,9 +198,9 @@ case "$*" in
   *)               printf '{"data":{}}\n200' ;;
 esac
 STUB
-chmod +x "$TMP/bin/docker" "$TMP/bin/crontab" "$TMP/bin/curl"
+chmod +x "$TMP/bin/docker" "$TMP/bin/crontab" "$TMP/bin/curl" "$TMP/bin/uname"
 export PATH="$TMP/bin:$PATH"
-unset DOCKER_LOG FAKE_STORE FAKE_CRONTAB 2>/dev/null || true
+unset DOCKER_LOG FAKE_STORE FAKE_CRONTAB WAHA_IMAGE WAHA_PULL_POLICY WAHA_IMAGE_PADRAO_DO_KIT 2>/dev/null || true
 
 # ── Fixture ──────────────────────────────────────────────────────────────────
 # montar_fixture <raiz> <kit> <versão instalada> <versão alvo> <pull_policy>
@@ -181,13 +208,18 @@ unset DOCKER_LOG FAKE_STORE FAKE_CRONTAB 2>/dev/null || true
 # com a versão instalada (HEAD) e a alvo (tag à frente). O `.env` fica FORA do
 # git (`.gitignore`) para o `checkout` do passo 3 não desfazer o que o passo 5
 # acabou de gravar — o defeito medido é justamente entre esses dois.
+#   [kit de origem] — o kit commitado na versão INSTALADA (o alvo recebe <kit>).
+#   É o que reproduz a #5975: o update.sh roda o `enter_project` do kit de
+#   ORIGEM antes do checkout. Sem ele, origem e alvo têm o mesmo kit.
+#   [linha extra do .env] — ex.: `WAHA_IMAGE=…` de um operador.
 montar_fixture() {
   local raiz="$1" kit="$2" atual="$3" alvo="$4" policy="$5"
+  local kit_origem="${6:-$2}" linha_env="${7:-}"
   local proj="$raiz/inst" ns
   ns="$(sed -n 's/^IMG_NS="\(.*\)"$/\1/p' "$kit/_common.sh" | head -1)"
   [ -n "$ns" ] || { echo "FATAL: não li IMG_NS de $kit/_common.sh" >&2; exit 1; }
   mkdir -p "$proj/supabase"
-  cp -RL "$kit" "$proj/hostgator-setup-kit"
+  cp -RL "$kit_origem" "$proj/hostgator-setup-kit"
   printf 'services:\n  app:\n    image: ${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
   # Baseline de mentira: existe para o passo 4 do update.sh RODAR (o `docker
   # run ... psql -f /b.sql` do dublê aparece no log) — sem ele "não tocou no
@@ -209,6 +241,7 @@ NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave
 VAPID_PUBLIC_KEY=pub
 VAPID_PRIVATE_KEY=priv
 ENV
+  [ -z "$linha_env" ] || printf '%s\n' "$linha_env" >> "$proj/.env"
   chmod 600 "$proj/.env"
   printf '.env\n' > "$proj/.gitignore"
   (
@@ -218,6 +251,8 @@ ENV
     git commit --quiet -m "$atual"
     git tag "v$atual"
     printf 'topo\n' > topo.txt
+    rm -rf hostgator-setup-kit
+    cp -RL "$kit" hostgator-setup-kit
     git add -A
     git commit --quiet -m "topo"
     git tag "v$alvo"
@@ -302,6 +337,100 @@ caso_a2() {
   [ "$PROVAS" -gt "$inicio" ] && [ "$FALHAS" -eq "$inicio_falhas" ]
 }
 
+# ── A5–A7 · o WAHA da versão ALVO (#5975) ────────────────────────────────────
+# O `update.sh` roda o `enter_project` do kit de ORIGEM antes do checkout; com
+# `WAHA_IMAGE` ausente do `.env`, ele exporta o padrão DAQUELE kit, e o Compose
+# prefere o ambiente ao `.env`. Medido na VPS (v1.124.0 → v1.143.0, x86_64):
+# `devlikeapro/waha:latest-2026.7.2 Skipped Image is already present locally`
+# e o WAHA recriado na imagem velha.
+#
+# kit_de_origem <destino> <kit> <imagem padrão da origem> [sem-marca]
+# Uma cópia do kit sob prova cujo padrão do WAHA é outro. `sem-marca` tira a
+# marca que o `enter_project` deste conserto deixa — é o kit de uma versão
+# anterior a ele, como a v1.124.0 da issue.
+kit_de_origem() {
+  local destino="$1" kit="$2" imagem="$3" marca="${4:-}" tag
+  tag="${imagem##*:}"
+  cp -RL "$kit" "$destino"
+  sed -i "s#printf '%s' 'devlikeapro/waha:latest-[^']*'#printf '%s' '$imagem'#; s#printf '%s' 'devlikeapro/waha:noweb-arm-[^']*'#printf '%s' 'devlikeapro/waha:noweb-arm-${tag#latest-}'#" "$destino/_common.sh"
+  if [ "$marca" = sem-marca ]; then
+    # Só a ATRIBUIÇÃO e a exportação da marca saem; o `export WAHA_IMAGE` fica,
+    # como no `enter_project` da v1.124.0.
+    sed -i -e '/^ *WAHA_IMAGE_PADRAO_DO_KIT=/d' -e 's/^\( *export WAHA_IMAGE\) WAHA_IMAGE_PADRAO_DO_KIT$/\1/' "$destino/_common.sh"
+    if grep -qE '^ *(export .*)?WAHA_IMAGE_PADRAO_DO_KIT(=|$)' "$destino/_common.sh"; then
+      echo "FATAL: a marca continua sendo gravada na cópia de origem" >&2; exit 1
+    fi
+    grep -qE '^ *export WAHA_IMAGE$' "$destino/_common.sh" \
+      || { echo "FATAL: a cópia de origem deixou de exportar WAHA_IMAGE" >&2; exit 1; }
+  fi
+  grep -qF "printf '%s' '$imagem'" "$destino/_common.sh" \
+    || { echo "FATAL: o padrão do WAHA não mudou na cópia de origem" >&2; exit 1; }
+}
+
+waha_padrao_do_kit() {  # waha_padrao_do_kit <kit> → o padrão x86_64 do kit
+  sed -n "s#.*printf '%s' '\(devlikeapro/waha:latest-[^']*\)'.*#\1#p" "$1/_common.sh" | head -1
+}
+
+ultimo_up_do_waha() { grep -E '^up    waha ' "$1" 2>/dev/null | tail -1 | awk '{print $3}'; }
+
+# caso_waha <rótulo> <kit> <raiz> <padrão da origem> <marca|sem-marca> <linha .env> <export> <esperada>
+caso_waha() {
+  local rot="$1" kit="$2" raiz="$3" origem="$4" marca="$5" linha="$6" exportada="$7" esperada="$8"
+  local proj="$raiz/inst" log="$raiz/docker.log"
+  local inicio="$PROVAS" inicio_falhas="$FALHAS"
+  mkdir -p "$raiz"
+  kit_de_origem "$raiz/kit-origem" "$kit" "$origem" "$marca"
+  montar_fixture "$raiz" "$kit" 1.124.0 1.143.0 missing "$raiz/kit-origem" "$linha"
+  local env_antes; env_antes="$(grep -c '^WAHA_IMAGE=' "$proj/.env" || true)"
+  if [ -n "$exportada" ]; then
+    WAHA_IMAGE="$exportada" rodar_kit "$proj" "$raiz/update.log" "$log" hostgator-setup-kit/update.sh --to v1.143.0 --force
+  else
+    rodar_kit "$proj" "$raiz/update.log" "$log" hostgator-setup-kit/update.sh --to v1.143.0 --force
+  fi
+  printf '      decisões do WAHA registradas:\n'
+  grep -E '^(pull  waha|up    waha) ' "$log" 2>/dev/null | sed 's/^/        /' || printf '        (nenhuma)\n'
+  printf '      rc do update.sh: %s\n' "$RC"
+
+  igual "$rot · update.sh terminou com rc=0" 0 "$RC"
+  afirmar "$rot · o download antecipado pediu o WAHA $esperada" \
+    grep -qE "^pull  waha +${esperada//./\\.} " "$log"
+  igual "$rot · o WAHA foi recriado em $esperada" "$esperada" "$(ultimo_up_do_waha "$log")"
+  if [ "$origem" != "$esperada" ]; then
+    negar "$rot · nada pediu o padrão da ORIGEM ($origem)" grep -qE " ${origem//./\\.}( |\$)" "$log"
+  fi
+  igual "$rot · a linha WAHA_IMAGE do .env não mudou de quantidade" "$env_antes" \
+    "$(grep -c '^WAHA_IMAGE=' "$proj/.env" || true)"
+  if [ -n "$linha" ]; then
+    afirmar "$rot · a escolha do operador continua no .env" grep -qxF "$linha" "$proj/.env"
+  fi
+
+  [ "$PROVAS" -gt "$inicio" ] && [ "$FALHAS" -eq "$inicio_falhas" ]
+}
+
+WAHA_NOVO="$(waha_padrao_do_kit "$KIT")"
+[ -n "$WAHA_NOVO" ] || { echo "FATAL: não li o padrão do WAHA em $KIT/_common.sh" >&2; exit 1; }
+WAHA_PIN_VELHO=devlikeapro/waha:latest-2026.7.2
+# Uma tag que NÃO está em `waha_pin_antigo_do_kit`: é o próximo bump, em que a
+# origem já tem este conserto e quem decide é a marca, não a lista.
+WAHA_PROXIMO_BUMP=devlikeapro/waha:latest-2026.9.9
+WAHA_DO_OPERADOR=devlikeapro/waha-plus:latest
+
+caso_a5()  { caso_waha A5  "$1" "$2" "$WAHA_PIN_VELHO"    sem-marca "" "" "$WAHA_NOVO"; }
+caso_a5b() { caso_waha A5b "$1" "$2" "$WAHA_PROXIMO_BUMP" marca     "" "" "$WAHA_NOVO"; }
+caso_a6()  { caso_waha A6  "$1" "$2" "$WAHA_PIN_VELHO"    sem-marca "WAHA_IMAGE=$WAHA_DO_OPERADOR" "" "$WAHA_DO_OPERADOR"; }
+caso_a7()  { caso_waha A7  "$1" "$2" "$WAHA_PIN_VELHO"    sem-marca "" "meu-registro/waha:proprio" "meu-registro/waha:proprio"; }
+
+sabotar_waha() {  # sabotar_waha <kit novo> <original>: tira só as chamadas da reavaliação
+  local novo="$1" original="$2"
+  cp -RL "$original" "$novo"
+  sed -i '/^ *reavaliar_waha_padrao_no_ambiente /d' "$novo/_common.sh"
+  [ "$(diff -rq "$original" "$novo" | wc -l)" = 1 ] \
+    || { echo "FATAL: a sabotagem do WAHA mexeu em mais de um arquivo" >&2; exit 1; }
+  if grep -qE '^ *reavaliar_waha_padrao_no_ambiente ' "$novo/_common.sh"; then
+    echo "FATAL: a sabotagem do WAHA não pegou" >&2; exit 1
+  fi
+}
+
 # ── A4 · sabotagem ──────────────────────────────────────────────────────────
 # A sabotagem é UMA linha, e a prova de que ela é a única diferença está no
 # `diff -rq` logo depois. Sabotar a cópia (nunca a árvore de quem roda) é o que
@@ -332,7 +461,37 @@ echo "── A2 · o mesmo never, sem atualização pedida"
 if caso_a2 "$KIT" "$TMP/a2"; then echo "   A2: OK"; else echo "   A2: FALHOU"; fi
 echo
 
+echo "── A5 · #5975: .env sem WAHA_IMAGE, origem com o pin velho ($WAHA_PIN_VELHO)"
+if caso_a5 "$KIT" "$TMP/a5"; then echo "   A5: OK"; else echo "   A5: FALHOU"; fi
+echo
+echo "── A5b · o próximo bump: origem já com este conserto e padrão fora da lista"
+if caso_a5b "$KIT" "$TMP/a5b"; then echo "   A5b: OK"; else echo "   A5b: FALHOU"; fi
+echo
+echo "── A6 · a escolha do operador no .env continua valendo"
+if caso_a6 "$KIT" "$TMP/a6"; then echo "   A6: OK"; else echo "   A6: FALHOU"; fi
+echo
+echo "── A7 · uma WAHA_IMAGE exportada pelo operador (fora da lista) continua valendo"
+if caso_a7 "$KIT" "$TMP/a7"; then echo "   A7: OK"; else echo "   A7: FALHOU"; fi
+echo
+
 if [ "$SABOTAGEM" != "0" ]; then
+  echo "── A8 · sabotagem do WAHA: sem a reavaliação, A5 e A5b caem; A6 e A7 não"
+  sabotar_waha "$TMP/kit-sem-reavaliacao" "$KIT"
+  for c in a5 a5b; do
+    if ( "caso_$c" "$TMP/kit-sem-reavaliacao" "$TMP/s2$c" ); then
+      nao "A8 · ${c^^} caiu sem a reavaliação" "${c^^} passou — a cerca não mede o conserto"
+    else
+      ok "A8 · ${c^^} caiu sem a reavaliação (o teste mede o conserto)"
+    fi
+  done
+  for c in a6 a7; do
+    if ( "caso_$c" "$TMP/kit-sem-reavaliacao" "$TMP/s2$c" ); then
+      ok "A8 · ${c^^} continua passando sem a reavaliação"
+    else
+      nao "A8 · ${c^^} continua passando sem a reavaliação" "${c^^} caiu — a sabotagem derrubou mais que o conserto"
+    fi
+  done
+  echo
   echo "── A4 · sabotagem numa cópia do kit"
   sabotar "$TMP/kit-sem-always" "$KIT"
   # Cada rodada de sabotagem vai num SUBSHELL: as provas dela aparecem na tela

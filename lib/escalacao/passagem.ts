@@ -191,6 +191,11 @@ export const FRASE_DO_MOTIVO_DO_AVISO = {
  */
 export const FRASE_DO_PORQUE_DO_AVISO: Readonly<Record<string, string>> = {
   cliente_sem_mensagem_recente: "O cliente não escreve há mais de um dia",
+  // #5938 — o teto anti-banimento de respostas calou o aviso de passagem: a
+  // conversa já recebeu N respostas automáticas na janela, então o aviso não
+  // sairia sem furar o teto. Código do gate (`teto_de_respostas`), sem valor
+  // novo em `MOTIVOS_DO_AVISO` — o CHECK do banco não muda nesta fatia.
+  teto_de_respostas: "A conversa já recebeu o máximo de respostas automáticas da janela",
 };
 
 /**

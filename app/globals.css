@@ -246,6 +246,25 @@
   --agenda-pessoa-8: #cc77b1; /* framboesa */
 }
 
+.fundo-do-editor-canvas {
+  --altura-do-editor: calc(100dvh - 3.5rem - var(--faixas-de-cima, 0px) - var(--rodape-ocupado, 0px));
+  height: var(--altura-do-editor);
+  min-height: var(--altura-do-editor);
+  background-image: radial-gradient(circle, var(--color-border) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.react-flow.canvas-conexoes-compartilhadas {
+  background-color: var(--color-bg);
+  --xy-edge-stroke-width: 1.5px;
+  --xy-connectionline-stroke-width: 1.5px;
+}
+
+.react-flow.canvas-conexoes-compartilhadas .react-flow__handle {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Espelho do tema claro para SUBÁRVORE.
 
