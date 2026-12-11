@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuditDetailClient } from "@/app/admin/(protected)/audit/[entryId]/_client";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
+const LONG_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1";
+
 vi.mock("@/hooks/useAdminAuditEntry", () => ({
   useAdminAuditEntry: () => ({
     data: {
@@ -21,8 +24,7 @@ vi.mock("@/hooks/useAdminAuditEntry", () => ({
           acting_as_platform_admin: false,
           bypassed_rls: true,
           actor_ip: "203.0.113.7",
-          actor_user_agent:
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
+          actor_user_agent: LONG_UA,
         },
         tenant: null,
         actor: null,
@@ -76,8 +78,8 @@ describe("detalhe da auditoria", () => {
 /**
  * #5941 e #5942 — o quadro de dados extras do detalhe da auditoria.
  *
- * Os rótulos nasceram literais em inglês (`label="Resource Type"` e três irmãos),
- * então aparecem em inglês nas DUAS telas. A asserção positiva sozinha não
+ * Os rótulos nasciam literais em inglês (`label="Resource Type"` e três irmãos),
+ * então apareciam em inglês nas DUAS telas. A asserção positiva sozinha não
  * prova o conserto: o valor ao lado pode continuar em inglês. Por isso cada
  * caso cobra o texto traduzido E a ausência do texto antigo.
  */
@@ -125,7 +127,11 @@ describe("detalhe da auditoria: o quadro de dados extras fala o idioma da tela",
       screen.getAllByText("44444444-4444-4444-8444-444444444444").length,
     ).toBeGreaterThan(0);
     expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
-    expect(screen.getByText("Mozilla/5.0")).toBeInTheDocument();
+    expect(screen.getByText(LONG_UA)).toBeInTheDocument();
+    const ua = screen.getByText(LONG_UA);
+    expect(ua.className).not.toMatch(/\btruncate\b/);
+    expect(ua.className).not.toMatch(/whitespace-nowrap/);
+    expect(ua.className).toMatch(/break-all/);
     // `bypassed_rls: true` continua virando o "Sim" traduzido, nunca "true".
     expect(screen.getByText("Sim")).toBeInTheDocument();
   });
