@@ -40,12 +40,13 @@
  *    marca → release → pedido e o motivo do passo 1 não mudou: o pedido nunca
  *    pode existir sem a exclusão de 24 h, senão o `routing-worker` (1×/min)
  *    reentrega a conversa à MESMA pessoa.
- * 2. `fn_conversation_assign(..., 'release')` com `p_enforce_expected: true` e o
- *    dono LIDO como esperado: quem assumiu a conversa entre a leitura e a
- *    escrita ganha a corrida (0 linhas) — e a marca é DESFEITA, porque marcar
- *    uma devolução que não aconteceu tiraria a pessoa da conversa sem devolvê-la.
- *    É a MESMA função do botão "Liberar" da tela — não há régua paralela de
- *    atribuição aqui.
+ * 2. `fn_conversation_release_if_unanswered` (9683): sob o lock da linha,
+ *    reconfere o dono LIDO, a mesma entrega (`assigned_at`) e que nenhuma
+ *    resposta humana entrou em `messages` depois dela; só então chama
+ *    `fn_conversation_assign(..., 'release')` — a MESMA função do botão
+ *    "Liberar" da tela. Quem assumiu ou respondeu entre a leitura e a escrita
+ *    ganha a corrida (`false`) — e a marca é DESFEITA, porque marcar uma
+ *    devolução que não aconteceu tiraria a pessoa da conversa sem devolvê-la.
  * 3. `fn_request_channel_routing` — DEPOIS da 9346 é ele quem pede o rodízio (o
  *    gatilho do passo 2 deixou de emitir no release). Continua idempotente: o
  *    `on conflict` do índice único de evento ativo só reancora `next_attempt_at`.
@@ -190,7 +191,7 @@ async function ultimaRespostaHumana(
 async function devolverAoRodizio(
   admin: SupabaseClient,
   conversa: ConversaEntregueAoRodizio,
-  minutos: number,
+  entregueEm: string,
   agora: Date,
 ): Promise<{ ok: true; devolucoes: number } | { ok: false; erro: string; detalhe?: string }> {
   const dono = conversa.assigned_to_user_id;
@@ -224,20 +225,20 @@ async function devolverAoRodizio(
     return { ok: false as const, erro, ...(detalhe ? { detalhe } : {}) };
   };
 
-  // (2) Solta o dono pela regra de sempre. `p_enforce_expected: true` com o dono
-  // LIDO: se alguém assumiu entre a leitura e a escrita, 0 linhas e a pessoa que
-  // assumiu ganha — o desfecho certo.
-  const { data: liberadas, error: releaseErr } = await admin.rpc("fn_conversation_assign", {
+  // (2) Solta o dono pela regra de sempre (`fn_conversation_assign`, release), mas
+  // só depois de reconferir SOB O LOCK da linha o que a varredura leu: o mesmo
+  // dono, a mesma entrega (`assigned_at`) e nenhuma resposta humana em `messages`
+  // depois dela (migration 9683). A resposta que chega entre a leitura acima e
+  // aqui — pela tela, que grava a mensagem antes do provedor, ou pelo celular —
+  // ganha: `false`, e a marca é desfeita.
+  const { data: soltou, error: releaseErr } = await admin.rpc("fn_conversation_release_if_unanswered", {
     p_organization_id: conversa.organization_id,
     p_conversation_id: conversa.id,
-    p_to_user_id: null as unknown as string,
-    p_reason: "release",
     p_expected_assignee: dono,
-    p_enforce_expected: true,
+    p_entregue_em: entregueEm,
   });
   if (releaseErr) return desfazerMarca("release_failed", releaseErr.message);
-  const liberada = Array.isArray(liberadas) ? liberadas[0] : liberadas;
-  if (!liberada) return desfazerMarca("assignment_conflict");
+  if (soltou !== true) return desfazerMarca("assignment_conflict");
 
   // (3) Devolve a conversa AO RODÍZIO. Desde a 9346 (#3937) é ESTE passo quem
   // pede — o gatilho do release deixou de emitir no unassign. O `on conflict` do
@@ -305,7 +306,7 @@ export async function devolverConversasAoRodizio(
     if (!resposta.lido) continue;
     if (houveRespostaHumanaDepoisDaEntrega(portao.entregueEm, resposta.em)) continue;
 
-    const r = await devolverAoRodizio(admin, conversa, portao.minutos, agora);
+    const r = await devolverAoRodizio(admin, conversa, portao.entregueEm, agora);
     if (r.ok) {
       devolvidas++;
       // Uma linha por conversa: a linha da RODADA diz que o cron rodou; esta diz
