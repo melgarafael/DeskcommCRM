@@ -729,16 +729,37 @@ if [ -f supabase/baseline.sql ]; then
   # MEDIDO, com as 114 regras reais: `LC_ALL=C` devolve 0 em qualquer condição;
   # `LC_COLLATE=C` devolve 0 com `LC_ALL` vazio e 2 com `LC_ALL` preenchido.
   # `LC_ALL=C` vale só para os comandos abaixo — não alcança as mensagens.
+  # ── E A REGRA É UM COMANDO, NÃO UMA LINHA ─────────────────────────────────
+  #
+  # ⛔ O awk lia LINHA A LINHA e só enxergava `create policy X on public.Y`
+  # quando nome e tabela estavam na MESMA linha. Isso deixou de valer para
+  # metade do arquivo: desde o #1906 boa parte das regras é escrita em DUAS
+  # linhas (`create policy X` / `on public.Y`), justamente para o `update.sh`
+  # ANTIGO — o que está no disco de quem atualiza e lê este texto — não cobrar
+  # regra de módulo não instalado. O efeito colateral medido: das 386 regras do
+  # baseline, 49 (12,7%) ficaram INVISÍVEIS à conferência, entre elas
+  # `conversations`/`messages`/`conversation_participants` e as 8 do módulo de
+  # honorários. Numa instalação COM o módulo e uma dessas regras apagada, a
+  # atualização dizia "✓ 337 declaradas, todas no lugar" e seguia — o buraco
+  # silencioso que esta conferência existe para fechar.
+  #
+  # A leitura passa a ser por COMANDO (`RS = ";"`), então a forma do texto não
+  # muda o resultado: uma linha ou dez, o comando é o mesmo. Comentário é
+  # removido antes de casar (há comentário que cita `create policy`), e vale a
+  # ÚLTIMA operação de cada regra, como antes.
   esperadas="$(awk '
-    match($0, /drop policy if exists "?[a-zA-Z0-9_]+"? on public\.[a-zA-Z0-9_]+/) {
-      linha = substr($0, RSTART, RLENGTH); acao = "drop"
-    }
-    match($0, /create policy "?[a-zA-Z0-9_]+"? on public\.[a-zA-Z0-9_]+/) {
-      linha = substr($0, RSTART, RLENGTH); acao = "create"
-    }
-    acao != "" {
-      gsub(/.*policy (if exists )?"?/, "", linha); gsub(/"? on public\./, "|", linha)
-      estado[linha] = acao; acao = ""
+    BEGIN { RS = ";" }
+    {
+      rec = $0
+      gsub(/--[^\n]*/, "", rec)
+      if (match(rec, /create policy[[:space:]]+"?[a-zA-Z0-9_]+"?[[:space:]]+on[[:space:]]+public\.[a-zA-Z0-9_]+/)) {
+        linha = substr(rec, RSTART, RLENGTH); acao = "create"
+      } else if (match(rec, /drop policy if exists[[:space:]]+"?[a-zA-Z0-9_]+"?[[:space:]]+on[[:space:]]+public\.[a-zA-Z0-9_]+/)) {
+        linha = substr(rec, RSTART, RLENGTH); acao = "drop"
+      } else next
+      gsub(/.*policy (if exists )?"?/, "", linha)
+      gsub(/"?[[:space:]]+on[[:space:]]+public\./, "|", linha)
+      estado[linha] = acao
     }
     END { for (k in estado) if (estado[k] == "create") print k }
   ' supabase/baseline.sql | LC_ALL=C sort -u)"
@@ -823,10 +844,14 @@ if [ -f supabase/baseline.sql ]; then
       coletando { buf = buf $0 "\n" }
       coletando && /;[ \t]*$/ {
         coletando = 0
-        if (match(buf, /drop policy if exists "?[a-zA-Z0-9_]+"? on public\.[a-zA-Z0-9_]+/)) { k = substr(buf, RSTART, RLENGTH); acao = "drop" }
-        else if (match(buf, /create policy "?[a-zA-Z0-9_]+"? on public\.[a-zA-Z0-9_]+/)) { k = substr(buf, RSTART, RLENGTH); acao = "create" }
+        # [[:space:]] e nao um espaco: a regra pode estar partida em duas linhas
+        # (`create policy X` / `on public.Y`), como o baseline escreve desde o
+        # #1906 — com o espaco literal o `k` nao casava, a regra ficava sem
+        # `texto` e a recriacao das que faltam imprimia NADA em silencio.
+        if (match(buf, /drop policy if exists[[:space:]]+"?[a-zA-Z0-9_]+"?[[:space:]]+on[[:space:]]+public\.[a-zA-Z0-9_]+/)) { k = substr(buf, RSTART, RLENGTH); acao = "drop" }
+        else if (match(buf, /create policy[[:space:]]+"?[a-zA-Z0-9_]+"?[[:space:]]+on[[:space:]]+public\.[a-zA-Z0-9_]+/)) { k = substr(buf, RSTART, RLENGTH); acao = "create" }
         else next
-        gsub(/.*policy (if exists )?"?/, "", k); gsub(/"? on public\./, "|", k)
+        gsub(/.*policy (if exists )?"?/, "", k); gsub(/"?[[:space:]]+on[[:space:]]+public\./, "|", k)
         estado[k] = acao; if (acao == "create") texto[k] = buf
       }
       END { for (k in quero) if (estado[k] == "create") printf "%s", texto[k] }

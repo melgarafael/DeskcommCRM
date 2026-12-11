@@ -151,6 +151,15 @@ create policy leads_select on public.leads
 create policy leads_insert on public.leads
   for insert with check (true);
 
+-- Regra em DUAS linhas (`create policy X` / `on public.Y`): a forma que o
+-- baseline usa desde o #1906, justamente para o `update.sh` ANTIGO não a ver.
+-- A conferência daqui do repo tem de enxergar as DUAS formas — foi a de duas
+-- linhas que escapou em produção (49 das 386 regras, #1897).
+drop policy if exists leads_update on public.leads;
+create policy leads_update
+  on public.leads
+  for update using (true);
+
 -- Módulo de honorários NÃO instalado: criar a função não cria tabela nenhuma.
 create or replace function public.fn_honorarios_provisionar()
 returns void
@@ -159,26 +168,52 @@ security definer
 set search_path = public, pg_temp
 as $f$
 begin
-  create policy honorarios_contratos_select on public.honorarios_contratos for select using (true);
-  create policy honorarios_contratos_insert on public.honorarios_contratos for insert with check (true);
-  create policy honorarios_contratos_update on public.honorarios_contratos for update using (true);
-  create policy honorarios_contratos_delete on public.honorarios_contratos for delete using (true);
-  create policy honorarios_parcelas_select on public.honorarios_parcelas for select using (true);
-  create policy honorarios_parcelas_insert on public.honorarios_parcelas for insert with check (true);
-  create policy honorarios_parcelas_update on public.honorarios_parcelas for update using (true);
-  create policy honorarios_parcelas_delete on public.honorarios_parcelas for delete using (true);
+  create policy honorarios_contratos_select
+    on public.honorarios_contratos
+    for select using (true);
+  create policy honorarios_contratos_insert
+    on public.honorarios_contratos
+    for insert with check (true);
+  create policy honorarios_contratos_update
+    on public.honorarios_contratos
+    for update using (true);
+  create policy honorarios_contratos_delete
+    on public.honorarios_contratos
+    for delete using (true);
+  create policy honorarios_parcelas_select
+    on public.honorarios_parcelas
+    for select using (true);
+  create policy honorarios_parcelas_insert
+    on public.honorarios_parcelas
+    for insert with check (true);
+  create policy honorarios_parcelas_update
+    on public.honorarios_parcelas
+    for update using (true);
+  create policy honorarios_parcelas_delete
+    on public.honorarios_parcelas
+    for delete using (true);
 end;
 $f$;
 SQL
 
-# As 10 regras do baseline: 2 de `leads` (tabela existente) e as 8 de honorários.
+# As 11 regras do baseline: 3 de `leads` (tabela existente) e as 8 de honorários.
 REGRAS_LEADS='leads_select|leads
-leads_insert|leads'
+leads_insert|leads
+leads_update|leads'
 REGRAS_LEADS_SELECT='leads_select|leads'
 REGRAS_HONORARIOS='honorarios_contratos_select|honorarios_contratos
 honorarios_contratos_insert|honorarios_contratos
 honorarios_contratos_update|honorarios_contratos
 honorarios_contratos_delete|honorarios_contratos
+honorarios_parcelas_select|honorarios_parcelas
+honorarios_parcelas_insert|honorarios_parcelas
+honorarios_parcelas_update|honorarios_parcelas
+honorarios_parcelas_delete|honorarios_parcelas'
+# As 8 menos `honorarios_contratos_delete`: o banco de uma instalação COM o
+# módulo em que alguém apagou uma regra de verdade (caso 5).
+REGRAS_HONORARIOS_SEM_DELETE='honorarios_contratos_select|honorarios_contratos
+honorarios_contratos_insert|honorarios_contratos
+honorarios_contratos_update|honorarios_contratos
 honorarios_parcelas_select|honorarios_parcelas
 honorarios_parcelas_insert|honorarios_parcelas
 honorarios_parcelas_update|honorarios_parcelas
@@ -251,7 +286,7 @@ OUTFILE="$WORK/saida1.txt"; RC=0
 rodar caso1 "$REGRAS_LEADS" "leads"
 check "a atualização termina com sucesso (status 0)" test "$RC" -eq 0
 check "a conferência rodou e passou" \
-  grep -q "✓ regras de isolamento conferidas (2 declaradas, todas no lugar)" "$OUTFILE"
+  grep -q "✓ regras de isolamento conferidas (3 declaradas, todas no lugar)" "$OUTFILE"
 check "sem o aviso vermelho que parava o CRM" \
   nao_contem "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
 check "nenhuma regra de honorários foi cobrada" nao_contem "honorarios" "$OUTFILE"
@@ -261,21 +296,24 @@ check "e a atualização chegou ao fim" grep -q "Atualização concluída" "$OUT
 echo "── 2. Tabela que EXISTE sem a regra continua sendo cobrada"
 montar_instalacao "$WORK/caso2"
 OUTFILE="$WORK/saida2.txt"; RC=0
-# Só `leads_select` no banco: `leads_insert` falta, e a tabela existe.
+# Só `leads_select` no banco: `leads_insert` (uma linha) e `leads_update`
+# (duas linhas) faltam, e a tabela existe.
 rodar caso2 "$REGRAS_LEADS_SELECT" "leads"
 rc2="$RC"
-# O mesmo banco, agora com as duas regras de leads — controle do caso acima:
+# O mesmo banco, agora com as três regras de leads — controle do caso acima:
 # o vermelho de baixo é da regra faltante, não do resto do harness.
 montar_instalacao "$WORK/caso2b"
 OUTFILE="$WORK/saida2b.txt"; RC=0
-rodar caso2b "$REGRAS_LEADS
-leads_insert|leads" "leads"
+rodar caso2b "$REGRAS_LEADS" "leads"
 check "sem a regra faltante a mesma instalação passa (controle)" test "$RC" -eq 0
 OUTFILE="$WORK/saida2.txt"; RC="$rc2"
 check "sai em 1" test "$RC" -eq 1
 check "o aviso vermelho aparece" grep -q "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
 check "e nomeia a regra que falta, na tabela que existe" \
   grep -q "leads_insert na tabela leads" "$OUTFILE"
+check "e nomeia também a que está escrita em DUAS linhas" \
+  grep -q "leads_update na tabela leads" "$OUTFILE"
+check "a lista tem as 2, e só as 2" test "$(grep -c '^   • ' "$OUTFILE")" -eq 2
 check "nenhuma regra de honorários entra na lista" nao_contem "honorarios" "$OUTFILE"
 
 # ── 3. Módulo INSTALADO: tabelas e regras no banco, segue em verde ───────────
@@ -286,8 +324,8 @@ rodar caso3 "$REGRAS_LEADS
 $REGRAS_HONORARIOS" "leads
 $TABELAS_HONORARIOS"
 check "a atualização termina com sucesso (status 0)" test "$RC" -eq 0
-check "todas as 10 regras entram na conferência" \
-  grep -q "✓ regras de isolamento conferidas (10 declaradas, todas no lugar)" "$OUTFILE"
+check "todas as 11 regras entram na conferência" \
+  grep -q "✓ regras de isolamento conferidas (11 declaradas, todas no lugar)" "$OUTFILE"
 check "sem o aviso vermelho" nao_contem "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
 
 # ── 4. Consulta de tabelas vazia: a conferência não pode virar muda ──────────
@@ -299,6 +337,43 @@ check "sai em 1, como saía antes do conserto" test "$RC" -eq 1
 check "o aviso vermelho aparece" grep -q "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
 check "e NÃO é um ✓ com zero regras conferidas" \
   nao_contem "✓ regras de isolamento conferidas (0 declaradas" "$OUTFILE"
+
+# ── 5. O buraco que o #1906 deixou: módulo instalado, regra de DUAS linhas
+#       apagada de verdade. Antes, a conferência não a via e dizia "todas no
+#       lugar" — o ✓ mentia justamente para quem tem o módulo.
+echo "── 5. Módulo instalado e uma regra de duas linhas faltando: ainda reprova"
+montar_instalacao "$WORK/caso5"
+OUTFILE="$WORK/saida5.txt"; RC=0
+rodar caso5 "$REGRAS_LEADS
+$REGRAS_HONORARIOS_SEM_DELETE" "leads
+$TABELAS_HONORARIOS"
+check "sai em 1" test "$RC" -eq 1
+check "o aviso vermelho aparece" grep -q "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
+check "aponta exatamente a regra apagada" \
+  grep -q "honorarios_contratos_delete na tabela honorarios_contratos" "$OUTFILE"
+check "e só ela (as outras continuam no lugar)" test "$(grep -c '^   • ' "$OUTFILE")" -eq 1
+check "não diz que está tudo no lugar" nao_contem "todas no lugar" "$OUTFILE"
+
+# ── 6. Idempotência: a mesma instalação, duas execuções seguidas ─────────────
+echo "── 6. Rodar duas vezes seguidas: mesma saída, sem recriar nada"
+montar_instalacao "$WORK/caso6"
+OUTFILE="$WORK/saida6a.txt"; RC=0
+rodar caso6 "$REGRAS_LEADS
+$REGRAS_HONORARIOS" "leads
+$TABELAS_HONORARIOS"
+rc6a="$RC"
+OUTFILE="$WORK/saida6b.txt"; RC=0
+rodar caso6 "$REGRAS_LEADS
+$REGRAS_HONORARIOS" "leads
+$TABELAS_HONORARIOS"
+rc6b="$RC"
+check "a primeira execução termina em 0" test "$rc6a" -eq 0
+check "a segunda execução termina em 0" test "$rc6b" -eq 0
+check "as duas dizem a mesma contagem" \
+  test "$(grep -o 'conferidas ([0-9]* declaradas' "$WORK/saida6a.txt")" \
+       = "$(grep -o 'conferidas ([0-9]* declaradas' "$WORK/saida6b.txt")"
+check "nenhuma das duas recriou regra" \
+  nao_contem "Faltaram regras de isolamento" "$WORK/saida6b.txt"
 
 printf '\n'
 if [ "$FAILS" -eq 0 ]; then echo "OK — todas as provas passaram."; else echo "FALHOU — $FAILS prova(s)."; fi
