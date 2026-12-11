@@ -9546,6 +9546,12 @@ alter table public.channel_sessions
   add column if not exists telegram_bot_id text,
   add column if not exists telegram_token_encrypted bytea;
 
+-- twilio (migration 9673, canal de SMS — issue #4415) — colunas do fornecedor de
+-- SMS, nullable e antes das constraints que as referenciam.
+alter table public.channel_sessions
+  add column if not exists twilio_phone_number_sid text,
+  add column if not exists twilio_account_sid text;
+
 -- webchat (migration 9471, chat no site — Spec 36 F1): a chave pública e as origens
 -- nascem ANTES das constraints abaixo. A função das origens também, porque o CHECK
 -- de `webchat_allowed_origins` a referencia.
@@ -9581,11 +9587,9 @@ alter table public.channel_sessions
 
 alter table public.channel_sessions
   add constraint channel_sessions_provider_check
-  -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387) e 'telegram'
-  -- (9342) somados AQUI — UM bloco só por constraint (não duplicar drop+add
-  -- por migration).
-  -- 'webchat' (9471, chat no site) somado aqui também.
-  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'webchat'::text]));
+  -- 'wacalls' (0233), 'zernio_social' (0368), 'datafy' (0387), 'telegram'
+  -- (9342), 'webchat' (9471) e 'twilio' (9673) somados AQUI — UM bloco só.
+  check (provider = any (array['waha'::text, 'meta_cloud'::text, 'zernio'::text, 'wacalls'::text, 'zernio_social'::text, 'datafy'::text, 'telegram'::text, 'twilio'::text, 'webchat'::text]));
 end
 $x$;
 
@@ -9605,6 +9609,8 @@ alter table public.channel_sessions
     (provider = 'datafy'     and datafy_phone_number_id is not null) or
     -- Bot do Telegram (migration 9342): endereça pelo id do robô.
     (provider = 'telegram'   and telegram_bot_id      is not null) or
+    -- SMS (migration 9673): endereça pelo id do número no fornecedor.
+    (provider = 'twilio'     and twilio_phone_number_sid is not null) or
     -- Chat no site (9471): endereça pela chave pública do widget.
     (provider = 'webchat'    and webchat_public_key   is not null)
   );
@@ -14716,6 +14722,9 @@ alter table public.webhook_events_log
 alter table public.webhook_events_log
   add constraint webhook_events_log_provider_check check (provider in (
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio', 'datafy',
+    -- (migration 9673) o SMS: a rota genérica de canal arquiva o corpo cru
+    -- com o provider da sessão antes de conferir a assinatura.
+    'twilio',
     -- (migration 0601) os provedores de cobrança do revendedor. A linha deles
     -- nasce com organization_id nulo e corpo {id,type}: é ponteiro, nunca o
     -- corpo do provedor, e fica invisível ao tenant pela própria policy.
@@ -35535,7 +35544,7 @@ do $x$
 begin
 alter table public.conversations drop constraint if exists conversations_channel_check;
 alter table public.conversations add constraint conversations_channel_check
-  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'webchat', 'tiktok'));
+  check (channel in ('whatsapp', 'instagram', 'facebook', 'telegram', 'sms', 'webchat', 'tiktok'));
 end
 $x$;
 
@@ -88342,6 +88351,54 @@ grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, te
 
 notify pgrst, 'reload schema';
 
+-- ---- canal de SMS: o canal da conversa vem da conexão (migration 9673, #4415) ----
+-- A PRIMEIRA metade do espelho da 9673. Fica DEPOIS do apêndice da 9664 (que
+-- reescreveu esta função com a leitura antes do INSERT e gravava 'whatsapp'
+-- fixo) e ANTES da VARREDURA anon, que proíbe create function depois dela. É a
+-- ÚLTIMA definição de `fn_upsert_wa_conversation` no arquivo: o corpo da 9664
+-- inteiro, mais o canal tirado da conexão. `create or replace` preserva dono e
+-- grants. A outra metade (índice e comentários) fica no fim do arquivo, no
+-- bloco do canal de SMS.
+create or replace function public.fn_upsert_wa_conversation(
+  p_org uuid, p_contact uuid, p_session uuid
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_canal text;
+begin
+  -- Leitura primeiro, e sem trava (migration 9664, #5219): a conversa do par
+  -- já existe em quase toda mensagem, e reescrevê-la custava uma posição de
+  -- fila por entrega sem gravar informação nenhuma.
+  select id into v_id from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false;
+  if v_id is not null then return v_id; end if;
+
+  -- O canal da conversa vem da CONEXÃO (#4415): numa conexão de SMS a conversa
+  -- nasce 'sms', em qualquer caminho que a abra (SMS recebido, automação,
+  -- lembrete da agenda, envio por telefone, campanha). Antes era 'whatsapp' fixo.
+  -- Conexão de outra organização ou inexistente cai no padrão de sempre.
+  select case when s.provider = 'twilio' then 'sms' else 'whatsapp' end
+    into v_canal
+    from public.channel_sessions s
+   where s.id = p_session and s.organization_id = p_org;
+
+  -- Corrida de criação: `do nothing` mantém o MESMO alvo de conflito do
+  -- `on conflict` antigo (o unique parcial 1:1), e a releitura devolve a linha
+  -- que a outra transação gravou. Não captura `unique_violation` alheia.
+  insert into public.conversations (organization_id, contact_id, channel_session_id, channel, status, is_group, unread_count_for_assignee, metadata)
+  values (p_org, p_contact, p_session, coalesce(v_canal, 'whatsapp'), 'open', false, 0, '{}'::jsonb)
+  on conflict (organization_id, contact_id, channel_session_id) where is_group = false
+  do nothing
+  returning id into v_id;
+  if v_id is null then
+    select id into v_id from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false;
+  end if;
+  return v_id;
+end; $$;
+
 -- ---- cor escolhida do rótulo do número (migration 9665, #5469) ----
 -- Espelho de supabase/migrations/20261206120003_9665_cor_escolhida_do_numero.sql.
 -- O tom que a tela de Conexões gravou para aquele número. Nula = comportamento de
@@ -98448,3 +98505,40 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 
 notify pgrst, 'reload schema';
+
+-- ---- canal de SMS (migration 9673, issue #4415) ----
+-- O vocabulário (`channel_sessions.provider`, `channel_sessions_provider_ref_check`,
+-- `webhook_events_log_provider_check` e `conversations_channel_check`) e as
+-- colunas foram somados nos blocos ÚNICOS de cada constraint, lá em cima, e a
+-- `fn_upsert_wa_conversation` nova está antes da VARREDURA anon; este bloco só
+-- acrescenta os índices e os comentários. Não cria função, então pode ficar
+-- depois da VARREDURA anon. Os `comment on` vão guiados por `to_regclass`:
+-- um clone cujo `channel_sessions` não exista não pode derrubar a atualização
+-- inteira por causa de um comentário.
+create unique index if not exists channel_sessions_twilio_phone_number_sid_ativo_unique
+  on public.channel_sessions (twilio_phone_number_sid)
+  where archived_at is null and twilio_phone_number_sid is not null;
+
+-- Uma conexão de SMS ATIVA por organização, como o chat do site. Sem isto, dois
+-- POST simultâneos passam pela leitura da rota e gravam duas linhas ativas.
+create unique index if not exists channel_sessions_twilio_org_ativa_unique
+  on public.channel_sessions (organization_id)
+  where provider = 'twilio' and archived_at is null;
+
+do $canal_de_sms$
+begin
+  if to_regclass('public.channel_sessions') is not null then
+    comment on column public.channel_sessions.twilio_phone_number_sid is
+      'Id do número de SMS no fornecedor (PN…). É o sessionRef deste canal. Espelhado em lib/channels/session-ref.ts.';
+    comment on column public.channel_sessions.twilio_account_sid is
+      'Id da conta de SMS no fornecedor (AC…). Não é segredo; confere que o webhook é desta conta.';
+    comment on index public.channel_sessions_twilio_phone_number_sid_ativo_unique is
+      'Um número de SMS é UMA conexão ativa (#4415): duas disputariam o webhook do número e misturariam as caixas de entrada.';
+    comment on index public.channel_sessions_twilio_org_ativa_unique is
+      'Uma conexão de SMS ativa por organização (#4415): a tela e a rota tratam a conexão como única.';
+  end if;
+end
+$canal_de_sms$;
+
+notify pgrst, 'reload schema';
+
