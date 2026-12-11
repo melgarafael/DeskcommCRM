@@ -1346,6 +1346,12 @@ export const AUDIT_ACTIONS = [
   // decisões opostas e o painel filtra por `action`, não por metadata.
   "channel.group_enabled",
   "channel.group_disabled",
+  // #5365 — "Liberar a leitura de grupos" pela aba: abre `ignore.groups` desta
+  // conexão e REGISTRA a decisão no CRM (para a (re)conexão não desfazê-la).
+  // Ação própria porque a pergunta que ela responde não é "quem ligou um grupo",
+  // e sim "quem abriu o número para receber TODOS os grupos, e quando" — é a
+  // mesma trilha que explica um volume de mensagem de grupo fora da fila.
+  "channel.groups_intake_released",
   // "Enviar vendas pelo canal da conversa" (doc 76, PR #1819): ligar faz o
   // valor da venda e o telefone do cliente saírem para o provedor do canal.
   "conversions.report_via_channel_updated",
@@ -1734,6 +1740,14 @@ export const AUDIT_ACTIONS = [
   // booleano: o CONTEÚDO das manifestações nunca entra na trilha, que é
   // append-only e a cascata de LGPD não alcança.
   "settings.ouvidoria_updated",
+  // O interruptor da EMPRESA nos três módulos de tabela (#5178, emenda D3.1 da
+  // ADR-0002): Honorários, Comandas e Serviços ligados/desligados para um
+  // cliente, sem desinstalar nada. Fica ao lado da Ouvidoria porque a pergunta
+  // que responde é a mesma — "desde quando esta empresa podia isto?" — e porque
+  // a chave mora no mesmo lugar (`organizations.settings`), que guarda estado e
+  // não histórico. Não confundir com `organization.modulo_updated`, que é o
+  // módulo de FLAG dado ou negado pelo administrador da instalação.
+  "settings.modulo_da_empresa_updated",
   // O link de pagamento do cliente final (#3509): registrar o link na conversa
   // (`POST /conversations/[id]/pagamentos`) e o aviso do provedor que marca
   // "pago" (`/webhooks/pagamento/[provedor]`). O metadata leva ids, provedor e

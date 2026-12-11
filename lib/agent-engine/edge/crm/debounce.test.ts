@@ -5,7 +5,7 @@ import { loadEnv } from '../../env';
 
 import { decidirRajada, janelaDeRajada, debounceEfetivo, tetoDaRajada, TETO_DEBOUNCE_MS } from './debounce';
 
-const alvo = { organizationId: 'org1', contactId: 'contato1' };
+const alvo = { organizationId: 'org1', contactId: 'contato1', conversationId: 'conv1' };
 /** Instante fixo: a janela é aritmética e o teste não depende do relógio. */
 const AGORA = 1_700_000_000_000;
 
@@ -13,9 +13,11 @@ const AGORA = 1_700_000_000_000;
 function poolFalso(
   resposta: (sql: string) => { id: string; payload?: unknown }[],
   chamadas: string[] = [],
+  valores: unknown[][] = [],
 ): pg.Pool {
-  const query = vi.fn().mockImplementation((sql: string) => {
+  const query = vi.fn().mockImplementation((sql: string, params?: unknown[]) => {
     chamadas.push(sql);
+    valores.push(params ?? []);
     return { rows: resposta(sql) };
   });
   return { query } as unknown as pg.Pool;
@@ -30,6 +32,26 @@ it('mensagem dentro da janela viaja de carona no job pendente — sem abrir turn
   expect(decisao).toEqual({ tipo: 'coalescido', jobId: 'job-pendente', janelaEstendidaAte: null });
   expect(chamadas).toHaveLength(1);
   expect(chamadas[0]).toContain("kind = 'inbound_turn'");
+});
+
+/**
+ * #5926(a) — a chave da carona é a CONVERSA, não o contato.
+ *
+ * O contato pode ter uma conversa por número
+ * (`uniq_conversations_1to1_per_contact_session`) e o turno responde em UMA
+ * conversa: o job de outro número não pode receber esta mensagem. O filtro mora
+ * no SQL — este caso prende a linha e o parâmetro, porque um dublê de pool
+ * responde por leitura do texto e não filtra nada por conta própria.
+ */
+it('a consulta da carona filtra pela conversa e passa o id como parâmetro', async () => {
+  const chamadas: string[] = [];
+  const valores: unknown[][] = [];
+  const pool = poolFalso(() => [{ id: 'job-da-conversa' }], chamadas, valores);
+
+  await decidirRajada(pool, alvo, 500, AGORA);
+
+  expect(chamadas[0]).toContain("payload->>'conversation_id' = $4");
+  expect(valores[0]).toEqual(['org1', 'contato1', 500, 'conv1']);
 });
 
 it('sem job futuro: a janela abre em agora + debounceMs', async () => {

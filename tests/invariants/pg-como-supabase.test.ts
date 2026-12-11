@@ -360,6 +360,54 @@ describe("o adaptador FILTRA POR CONJUNTO — `in`", () => {
   });
 });
 
+describe("caminho JSON — `metadata->a->>b`, como o PostgREST", () => {
+  // Nasceu pelo #5925: a pausa lê e trava por `metadata->ia_retomada->>em`. O
+  // adaptador punha o caminho inteiro entre aspas, e o invariante do eco
+  // vermelhava com `column ... does not exist` — coisa que o PostgREST aceita.
+  it("lê com alias, filtra com `is`/`eq` e trava o UPDATE pelo caminho", async () => {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into crm_pipelines (organization_id, name, slug, position, settings)
+       values ($1, 'Json A', 'json-a', 40, '{"ia":{"em":"t1"}}'),
+              ($1, 'Json B', 'json-b', 41, '{}')
+       returning id`,
+      [ORG],
+    );
+    const [a, b] = [rows[0]!.id, rows[1]!.id];
+
+    const { data, error } = await db
+      .from("crm_pipelines")
+      .select("id, em:settings->ia->>em")
+      .eq("id", a)
+      .maybeSingle();
+    expect(error).toBeNull();
+    expect(data).toEqual({ id: a, em: "t1" });
+
+    const { data: semMarca } = await db
+      .from("crm_pipelines")
+      .select("id")
+      .eq("organization_id", ORG)
+      .is("settings->ia->>em", null)
+      .in("id", [a, b]);
+    expect((semMarca as Array<{ id: string }>).map((x) => x.id)).toEqual([b]);
+
+    // A trava: só escreve se a marca ainda é a lida. Marca velha → zero linhas.
+    const { data: velha } = await db
+      .from("crm_pipelines")
+      .update({ name: "Json A2" })
+      .eq("id", a)
+      .eq("settings->ia->>em", "t0")
+      .select("id");
+    expect((velha as unknown[]).length).toBe(0);
+    const { data: certa } = await db
+      .from("crm_pipelines")
+      .update({ name: "Json A2" })
+      .eq("id", a)
+      .eq("settings->ia->>em", "t1")
+      .select("id");
+    expect((certa as unknown[]).length).toBe(1);
+  });
+});
+
 describe("o que NÃO está implementado estoura", () => {
   it("método ausente lança em vez de devolver vazio — vazio silencioso é teste verde medindo nada", () => {
     expect(() => db.from("crm_pipelines").delete()).toThrow(/não está implementado/);

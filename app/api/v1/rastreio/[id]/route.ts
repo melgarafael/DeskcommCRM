@@ -25,7 +25,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     .eq("enabled", true)
     .maybeSingle();
   if (error || !data) return comIdDaRequisicao(paginaDeSaida(null), req);
-  const destino = await destinoDoLink(admin, data as LinkRastreavel, new URL(req.url).searchParams);
+  const destino = await destinoDoLink(
+    admin,
+    data as LinkRastreavel,
+    new URL(req.url).searchParams,
+    req.headers,
+  );
   const response = comIdDaRequisicao(paginaDeSaida(destino), req);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");

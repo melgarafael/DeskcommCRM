@@ -32,7 +32,7 @@ import type pg from 'pg';
 
 import { decidirRajada, janelaEstendidaAte, tetoDaRajada } from './debounce';
 
-const alvo = { organizationId: 'org1', contactId: 'contato1' };
+const alvo = { organizationId: 'org1', contactId: 'contato1', conversationId: 'conv1' };
 /** T0 do cenário: 1_700_000_000_000 ms — relógio de parede não entra em lugar nenhum. */
 const T0 = 1_700_000_000_000;
 

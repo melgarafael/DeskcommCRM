@@ -34,6 +34,7 @@ import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
+import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 
 export const dynamic = "force-dynamic";
@@ -254,21 +255,15 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // Trunk da organização (Configurações > Trunk SIP) — fallback pro env pra
   // quem ainda não cadastrou nada na tela.
-  const { data: trunkConfig } = await supabase
-    .from("voip_trunk_settings")
-    .select("endpoint_name, is_active")
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-  const trunkEndpoint =
-    trunkConfig && trunkConfig.is_active
-      ? trunkConfig.endpoint_name
-      : process.env.VOIP_TRUNK_ENDPOINT;
+  const trunkEndpoint = await troncoDaOrganizacao(supabase, activeOrg.orgId);
   if (!trunkEndpoint) {
     return fail(
-      "trunk_not_configured",
-      "Nenhum trunk SIP configurado para esta organização (Configurações > Trunk SIP).",
-      422,
-      { requestId },
+      TRONCO_NAO_CONFIGURADO.code,
+      TRONCO_NAO_CONFIGURADO.message,
+      TRONCO_NAO_CONFIGURADO.status,
+      {
+        requestId,
+      },
     );
   }
 

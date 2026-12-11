@@ -22,6 +22,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { countAs, seedGov, sql, writeCountAs } from "./gov-helpers";
+import { deleteDe, escritaDe, insertDe, REGRAS_DA_5422 } from "./regras-da-5422";
 
 const ORG = "cccccccc-2000-4000-8000-000000000001";
 /** Platform admin `full` — o controle positivo que CONTINUA escrevendo. */
@@ -444,5 +445,126 @@ describe("0533 — support_readonly não escreve na fatia 2 do #2115 (prioridade
   it("recurring_entries: DELETE 0 como support_readonly; a sonda some como full", () => {
     expect(writeCountAs(READONLY_0533, `delete from public.recurring_entries where id = '${RECORRENTE_PROBE_0533}'`)).toBe(0);
     expect(writeCountAs(FULL_0533, `delete from public.recurring_entries where id = '${RECORRENTE_PROBE_0533}'`)).toBe(1);
+  });
+});
+
+/* ======================================================================== *
+ * #5422 — a divisão `for all` → `_write`/`_insert`/`_delete` (issue #5570,
+ * item 4).
+ *
+ * As fatias da #5422 (#5450, #5452, #5453, #5454, #5455, #5457) trocaram cada
+ * policy `for all` por três — e as três carregam a MESMA expressão da antiga,
+ * inclusive o ramo `fn_is_platform_admin_full()`. As duas cercas por NOME desta
+ * família foram escritas quando a escrita era uma policy só e conferiam a
+ * `_write` (UPDATE): as `_insert` e `_delete` novas ficavam cobertas apenas
+ * pelo invariante de alcance de cada fatia, nunca pela cerca de plataforma.
+ *
+ * O que este bloco mede, em Postgres REAL:
+ *   · COMANDO: as 26 tabelas têm uma policy por comando — `_write` em UPDATE,
+ *     `_insert` em INSERT, `_delete` em DELETE, e nenhuma `for all` de volta.
+ *     É exatamente o que desfazer a #5422 quebra;
+ *   · NOME: das 22 com ramo de plataforma, o INSERT e o DELETE citam
+ *     `fn_is_platform_admin_full` e não a função pura; nas 4 que são só do
+ *     tenant, nenhuma delas ganhou o ramo por engano;
+ *   · COMPORTAMENTO: `support_readonly` escreve 0 no INSERT e no DELETE de
+ *     `organizations` e `contacts`, e o `full` escreve (controle positivo) — a
+ *     expressão viva é exercitada, não só lida no catálogo.
+ *
+ * Previsão escrita antes de rodar (sabotagem): de volta a `for all` numa das
+ * tabelas, o caso de COMANDO acusa a tabela (`esperado INSERT, veio ALL`);
+ * tirando o ramo `_full` do INSERT/DELETE, o caso de NOME acusa e o controle
+ * positivo do `full` devolve 0.
+ * ======================================================================== */
+
+const ORG_5422 = "cccccccc-5422-4000-8000-000000000001";
+const ORG_PROBE_5422 = "cccccccc-5422-4000-8000-000000000002";
+const CONTACT_PROBE_5422 = "cccccccc-5422-4000-8000-000000000003";
+const FULL_5422 = "cccccccc-5422-4000-8000-000000000100";
+const READONLY_5422 = "cccccccc-5422-4000-8000-000000000101";
+
+describe("#5422 — a escrita por COMANDO das fatias da divisão", () => {
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name) values
+        ('${ORG_5422}', 'org-5422', 'Org 5422', 'Org 5422'),
+        ('${ORG_PROBE_5422}', 'org-5422-sonda', 'Org sonda 5422', 'Org sonda 5422')
+      on conflict (id) do nothing;
+      insert into auth.users (id, email) values
+        ('${FULL_5422}', 'full-5422@invariant.test'),
+        ('${READONLY_5422}', 'readonly-5422@invariant.test')
+      on conflict (id) do nothing;
+      delete from public.platform_admins where user_id in ('${FULL_5422}', '${READONLY_5422}');
+      insert into public.platform_admins (user_id, granted_by, scope, mfa_required, reason) values
+        ('${FULL_5422}', '${FULL_5422}', 'full', false, 'invariante 5422'),
+        ('${READONLY_5422}', '${FULL_5422}', 'support_readonly', false, 'invariante 5422');
+      insert into public.contacts (id, organization_id, display_name)
+        values ('${CONTACT_PROBE_5422}', '${ORG_5422}', 'Contato sonda 5422')
+      on conflict (id) do nothing;
+    `);
+  });
+
+  it("catálogo: as 26 tabelas da #5422 têm uma policy por comando, não `for all`", () => {
+    const faltando: string[] = [];
+    for (const regra of REGRAS_DA_5422) {
+      const esperado: ReadonlyArray<readonly [string, string]> = [
+        [escritaDe(regra), "UPDATE"],
+        [insertDe(regra), "INSERT"],
+        [deleteDe(regra), "DELETE"],
+      ];
+      for (const [policy, cmd] of esperado) {
+        const vivo = sql(`
+          select coalesce(cmd, '') from pg_policies
+           where schemaname = 'public' and tablename = '${regra.tabela}' and policyname = '${policy}';
+        `);
+        if (vivo !== cmd) {
+          faltando.push(`${regra.tabela}.${policy}: esperado ${cmd}, veio ${vivo || "ausente"}`);
+        }
+      }
+    }
+    expect(faltando, "escrita da #5422 que não está por comando (a `for all` voltou)").toEqual([]);
+  });
+
+  it("nome: INSERT e DELETE citam `_full` nas 22 com plataforma e não a pura", () => {
+    const faltando: string[] = [];
+    for (const regra of REGRAS_DA_5422) {
+      for (const policy of [insertDe(regra), deleteDe(regra)]) {
+        const expr = expressaoViva(regra.tabela, policy);
+        const rotulo = `${regra.tabela}.${policy}`;
+        if (regra.plataforma) {
+          if (!expr.includes("fn_is_platform_admin_full")) faltando.push(`${rotulo}: sem _full`);
+          if (/fn_is_platform_admin\s*\(/.test(expr)) faltando.push(`${rotulo}: ainda aceita a pura`);
+        } else if (expr.includes("fn_is_platform_admin")) {
+          faltando.push(`${rotulo}: ramo de plataforma onde a escrita é só do tenant`);
+        }
+      }
+    }
+    expect(faltando, "INSERT/DELETE da #5422 fora do conserto de plataforma da 0508/0529").toEqual([]);
+  });
+
+  // INSERT em `organizations` não se mede por sessão: o gatilho
+  // `fn_organizacao_estado_so_pelo_servidor` recusa a linha antes de a RLS
+  // entrar (`organizacao_nasce_so_pelo_servidor`), para admin de plataforma e
+  // membro igual. O comando INSERT dessa tabela fica no caso de CATÁLOGO acima;
+  // o de COMPORTAMENTO usa `financial_accounts`, cuja `_insert` tem a mesma
+  // forma (ramo `_full` + papel) e não tem gatilho de porta.
+  it("financial_accounts: INSERT com 0 linhas como support_readonly; o full insere", () => {
+    const abrir = (id: string) =>
+      `insert into public.financial_accounts (id, organization_id, name) values ('${id}', '${ORG_5422}', 'Sonda 5422')`;
+    expect(writeCountAs(READONLY_5422, abrir("cccccccc-5422-4000-8000-0000000000c1"))).toBe(0);
+    expect(writeCountAs(FULL_5422, abrir("cccccccc-5422-4000-8000-0000000000c2"))).toBe(1);
+  });
+
+  it("organizations: DELETE com 0 linhas como support_readonly; o full apaga a sonda", () => {
+    expect(writeCountAs(READONLY_5422, `delete from public.organizations where id = '${ORG_PROBE_5422}'`)).toBe(0);
+    expect(writeCountAs(FULL_5422, `delete from public.organizations where id = '${ORG_PROBE_5422}'`)).toBe(1);
+  });
+
+  it("contacts: INSERT e DELETE com 0 linhas como support_readonly; full insere e apaga", () => {
+    const criar = (id: string) =>
+      `insert into public.contacts (id, organization_id, display_name) values ('${id}', '${ORG_5422}', 'Sonda 5422')`;
+    expect(writeCountAs(READONLY_5422, criar("cccccccc-5422-4000-8000-0000000000d1"))).toBe(0);
+    expect(writeCountAs(FULL_5422, criar("cccccccc-5422-4000-8000-0000000000d2"))).toBe(1);
+    expect(writeCountAs(READONLY_5422, `delete from public.contacts where id = '${CONTACT_PROBE_5422}'`)).toBe(0);
+    expect(writeCountAs(FULL_5422, `delete from public.contacts where id = '${CONTACT_PROBE_5422}'`)).toBe(1);
   });
 });

@@ -223,7 +223,10 @@ function corpoDoExecute(ancora: string, fim: string): string {
 
 describe("fiação do gate — armado no agente, desarmado onde o veto seria silêncio", () => {
   it("send_message ARMA o gate", () => {
+    // #5525 — as travas do corpo do modelo moram num ponto só, que o send_message espalha.
     expect(corpoDoExecute("send_message: tool({", "update_lead_state: tool({"))
+      .toMatch(/\.\.\.\(await travasDoCorpoDoModelo\(\)\)/);
+    expect(corpoDoExecute("const travasDoCorpoDoModelo = ", "const outcomes"))
       .toMatch(/enforceInternalVocabulary:\s*true/);
   });
 

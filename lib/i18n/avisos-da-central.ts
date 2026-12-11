@@ -58,6 +58,13 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "a agenda do acompanhamento deixou de valer": { es: "la agenda del seguimiento dejó de ser válida" },
   "Cliente faltou e não respondeu à recuperação": { es: "El cliente faltó y no respondió a la recuperación" },
   "As mensagens de reengajamento pós-falta foram enviadas e o cliente não respondeu. Decida o próximo passo e mova o card no funil.": { es: "Se enviaron los mensajes de reenganche tras la inasistencia y el cliente no respondió. Decide el siguiente paso y mueve la tarjeta en el embudo." },
+  // (#5238) O aviso nomeia o negócio no título — a etapa entra junto quando a
+  // sugestão venceu com o card parado numa etapa conhecida. ESSAS frases nascem
+  // na LEITURA (`lib/ai/inbox-destino.ts`), com nome e etapa ao vivo; o que fica
+  // gravado é o genérico abaixo.
+  "Decida sobre um negócio parado — a sugestão de retomar venceu": { es: "Decide sobre un negocio detenido — la sugerencia de retomarlo venció" },
+  "Decida sobre «{negocio}» — a sugestão de retomar venceu": { es: "Decide sobre «{negocio}» — la sugerencia de retomarlo venció" },
+  "Decida sobre «{negocio}» na etapa «{etapa}» — a sugestão de retomar venceu": { es: "Decide sobre «{negocio}» en la etapa «{etapa}» — la sugerencia de retomarlo venció" },
   "Decida sobre {n} negócio parado — a sugestão de retomar venceu": { es: "Decide sobre {n} negocio detenido — la sugerencia de retomarlo venció" },
   "Decida sobre {n} negócios parados — a sugestão de retomar venceu": { es: "Decide sobre {n} negocios detenidos — la sugerencia de retomarlos venció" },
   "Um negócio esfriou e a sugestão de retomar contato ficou sem resposta até o prazo. Eles saíram do quadro para não parecerem em andamento. Retomar ou encerrar — as duas são decisões; deixar como está é a única que não é.": { es: "Un negocio se enfrió y la sugerencia de retomar el contacto quedó sin respuesta hasta el plazo. Salió del tablero para no parecer en curso. Retomar o cerrar — las dos son decisiones; dejarlo como está es la única que no lo es." },
