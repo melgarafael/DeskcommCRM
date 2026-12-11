@@ -2272,7 +2272,7 @@ async function handleSessionStatus(
   // aviso de sempre (quem não sabe o número não silencia conexão nenhuma).
   const { data: linha, error: erroDaLeitura } = await admin
     .from("channel_sessions")
-    .select("display_name, phone_number")
+    .select("display_name, phone_number, status_reason")
     .eq("organization_id", session.organization_id)
     .eq("id", session.id)
     .maybeSingle();
@@ -2397,7 +2397,13 @@ async function handleSessionStatus(
 
   await sincronizarSaudeDaConexao(
     admin,
-    { id: session.id, organization_id: session.organization_id, status, phone_number: numero },
+    {
+      id: session.id,
+      organization_id: session.organization_id,
+      status,
+      phone_number: numero,
+      status_reason: linha?.status_reason as string | null | undefined,
+    },
     // Veio do próprio transporte: se ele conseguiu nos contar, está alcançável.
     {
       reachable: true,
