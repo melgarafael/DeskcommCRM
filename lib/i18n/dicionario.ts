@@ -8453,6 +8453,15 @@ export const DICIONARIO: Traducoes = {
   "Não conseguimos preparar o arquivo para envio.": {
     es: "No pudimos preparar el archivo para el envío.",
   },
+  "Não conseguimos baixar o áudio deste link. Ele pode ter expirado ou estar fora do ar — o áudio não foi enviado.": {
+    es: "No pudimos descargar el audio de este enlace. Puede haber caducado o estar fuera de línea — el audio no se envió.",
+  },
+  "O áudio deste link passa do limite de uma nota de voz — o áudio não foi enviado.": {
+    es: "El audio de este enlace supera el límite de una nota de voz — el audio no se envió.",
+  },
+  "Não conseguimos converter o áudio deste link para o formato que este número aceita — o áudio não foi enviado.": {
+    es: "No pudimos convertir el audio de este enlace al formato que acepta este número — el audio no se envió.",
+  },
   "Não foi possível enviar esta mensagem.": {
     es: "No se pudo enviar este mensaje.",
   },
