@@ -14,6 +14,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { formatCents, parseReaisToCents } from "@/lib/money";
@@ -47,8 +48,28 @@ export function ListaDeLancamentos({
   onCriar,
   onPagar,
   onRemover,
+  pagina,
+  tamanho,
+  total,
+  carregando,
+  erro,
+  tentarNovamente,
+  ordem,
+  onPagina,
+  onTamanho,
+  onOrdenar,
 }: {
   lancamentos: Lancamento[];
+  pagina?: number;
+  tamanho?: number;
+  total?: number;
+  carregando?: boolean;
+  erro?: boolean;
+  tentarNovamente?: () => void;
+  ordem?: "asc" | "desc";
+  onPagina?: (pagina: number) => void;
+  onTamanho?: (tamanho: number) => void;
+  onOrdenar?: () => void;
   contas: Conta[];
   /**
    * A moeda em que o valor é digitado (#3367): a da organização, que é a régua
@@ -179,10 +200,36 @@ export function ListaDeLancamentos({
         </form>
       ) : null}
 
-      {lancamentos.length === 0 ? (
+      {erro ? (
+        <div role="alert">
+          <p>{t("Erro ao carregar lançamentos.")}</p>
+          <Button variant="outline" onClick={tentarNovamente}>
+            {t("Tentar novamente")}
+          </Button>
+          {pagina !== undefined && pagina > 1 && onPagina && (
+            <Button variant="outline" onClick={() => onPagina(pagina - 1)}>
+              {t("Página anterior")}
+            </Button>
+          )}
+        </div>
+      ) : carregando ? (
+        <p className="text-sm text-text-muted">{t("Carregando…")}</p>
+      ) : lancamentos.length === 0 ? (
         <p className="text-sm text-text-muted">{t("Nenhum lançamento no período.")}</p>
       ) : (
         <table className="w-full text-sm max-md:block">
+          {onOrdenar && (
+            <thead>
+              <tr>
+                <th scope="col" aria-sort={ordem === "asc" ? "ascending" : "descending"}>
+                  <button type="button" onClick={onOrdenar}>
+                    {t("Data")} {ordem === "asc" ? "↑" : "↓"}
+                  </button>
+                </th>
+                <th colSpan={4} />
+              </tr>
+            </thead>
+          )}
           <tbody className="max-md:block">
             {lancamentos.map((l) => (
               <tr
@@ -232,6 +279,21 @@ export function ListaDeLancamentos({
           </tbody>
         </table>
       )}
+      {!erro &&
+        !carregando &&
+        pagina !== undefined &&
+        tamanho !== undefined &&
+        total !== undefined &&
+        onPagina && (
+          <Paginacao
+            pagina={pagina}
+            tamanho={tamanho}
+            total={total}
+            totalDePaginas={Math.max(1, Math.ceil(total / tamanho))}
+            onPagina={onPagina}
+            onTamanho={onTamanho}
+          />
+        )}
     </section>
   );
 }

@@ -194,3 +194,16 @@ describe('Cold call: "sao joao" acha o lead "São João"', () => {
     expect(screen.queryByText("Mercado Central")).toBeNull();
   });
 });
+
+it("pagina os contatos carregados e mantém a seleção ao navegar", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({ data: { funil: FUNIL, roteiro: "", leads: Array.from({ length: 25 }, (_, i) => lead(i)) } });
+  render(comQuery(<ColdCall />));
+  expect(await screen.findAllByTestId("linha-da-fila")).toHaveLength(20);
+  expect(screen.getByText("A paginação considera os contatos carregados.")).toBeInTheDocument();
+  const primeiraSelecao = screen.getAllByRole("checkbox", { name: /Selecionar Lead/ })[0]!;
+  fireEvent.click(primeiraSelecao);
+  fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(screen.getAllByTestId("linha-da-fila")).toHaveLength(5);
+  fireEvent.click(screen.getByRole("button", { name: "Página anterior" }));
+  expect(screen.getAllByRole("checkbox", { name: /Selecionar Lead/ })[0]).toBeChecked();
+});

@@ -1391,3 +1391,21 @@ describe("R4: 'Suas campanhas' agrupa por nicho (#4956/PR9)", () => {
     expect(within(todos[0]!).getByText("Preparar campanha · 12 empresas")).toBeVisible();
   });
 });
+
+describe("A lista de empresas da campanha, paginada", () => {
+  it("mostra 20 por página, com o total da campanha no rodapé", async () => {
+    const muitas = Array.from({ length: 25 }, (_, i) =>
+      candidato(`m${i + 1}`, COMPLETA, empresa(`Empresa número ${i + 1}`, null, null)),
+    );
+    api.get.mockImplementation(async () => ({ data: estado(muitas) }));
+    openPage();
+
+    expect(await screen.findByText("Empresa número 1")).toBeInTheDocument();
+    expect(screen.queryByText("Empresa número 21")).toBeNull();
+    expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 1–20 de 25");
+
+    fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(screen.getByText("Empresa número 25")).toBeInTheDocument();
+    expect(screen.queryByText("Empresa número 1")).toBeNull();
+  });
+});

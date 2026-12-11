@@ -56,6 +56,7 @@ type Resolver = (q: Consulta) => { data?: unknown; count?: number; error?: unkno
 
 function fazerSupabase(resolve: Resolver) {
   const from = (tabela: string) => {
+    let intervalo: [number, number] | null = null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
       select: () => chain,
@@ -63,12 +64,22 @@ function fazerSupabase(resolve: Resolver) {
       is: () => chain,
       in: () => chain,
       order: () => chain,
+      range: (de: number, ate: number) => {
+        intervalo = [de, ate];
+        return chain;
+      },
       limit: () => chain,
       update: () => chain,
       insert: () => Promise.resolve({ data: null, error: null }),
       maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
-      then: (res: (v: unknown) => unknown) =>
-        Promise.resolve(resolve({ tabela, terminal: "then" })).then(res),
+      then: (res: (v: unknown) => unknown) => {
+        const resultado = resolve({ tabela, terminal: "then" });
+        const data =
+          intervalo && Array.isArray(resultado.data)
+            ? resultado.data.slice(intervalo[0], intervalo[1] + 1)
+            : resultado.data;
+        return Promise.resolve({ ...resultado, data }).then(res);
+      },
     };
     return chain;
   };
@@ -151,7 +162,9 @@ describe("as seis capacidades chegam de fato ao agregador", () => {
     const nomesDeCatalogo = new Set(TOOL_CATALOG.map((t) => t.name));
 
     for (const tool of AS_SEIS) {
-      expect(nomesDeHandler.has(tool.name), `${tool.name} fora do agregador de handlers`).toBe(true);
+      expect(nomesDeHandler.has(tool.name), `${tool.name} fora do agregador de handlers`).toBe(
+        true,
+      );
       expect(nomesDeCatalogo.has(tool.name), `${tool.name} fora do catálogo`).toBe(true);
     }
   });
@@ -194,8 +207,22 @@ describe("crm_list_available_attendants", () => {
     if (q.tabela === "attendant_availability") {
       return {
         data: [
-          { user_id: ANA, is_available: true, capacity: 5, schedule: {}, last_heartbeat_at: null, updated_at: null },
-          { user_id: BRUNO, is_available: true, capacity: 5, schedule: {}, last_heartbeat_at: null, updated_at: null },
+          {
+            user_id: ANA,
+            is_available: true,
+            capacity: 5,
+            schedule: {},
+            last_heartbeat_at: null,
+            updated_at: null,
+          },
+          {
+            user_id: BRUNO,
+            is_available: true,
+            capacity: 5,
+            schedule: {},
+            last_heartbeat_at: null,
+            updated_at: null,
+          },
         ],
       };
     }
@@ -261,7 +288,9 @@ describe("crm_list_available_attendants", () => {
     // Escalar para uma fila que ninguém vai puxar é pior que não escalar — o
     // cliente já foi avisado de que uma pessoa assumiria.
     const semNinguem: Resolver = (q) =>
-      q.tabela === "user_organizations" ? { data: [{ user_id: ANA, role: "agent" }] } : { data: [] };
+      q.tabela === "user_organizations"
+        ? { data: [{ user_id: ANA, role: "agent" }] }
+        : { data: [] };
     const res = (await crmListAvailableAttendants.handler(
       { only_available: true },
       fazerCtx(semNinguem),
@@ -292,6 +321,7 @@ function supabaseQueRegistraIn(resolve: Resolver) {
         return chain;
       },
       order: () => chain,
+      range: () => chain,
       limit: () => chain,
       maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
       then: (res: (v: unknown) => unknown) =>
@@ -325,7 +355,9 @@ describe("crm_list_human_cases", () => {
   it("achata o contato e devolve o total de abertos", async () => {
     const res = (await crmListHumanCases.handler(
       { state: "abertos", limit: 20 },
-      fazerCtx((q) => (q.tabela === "agent_cases" ? { data: [CHAMADO_ABERTO], count: 3 } : { data: [] })),
+      fazerCtx((q) =>
+        q.tabela === "agent_cases" ? { data: [CHAMADO_ABERTO], count: 3 } : { data: [] },
+      ),
     )) as { cases: Array<{ contact_name: string | null; status: string }>; open_count: number };
 
     expect(res.cases).toHaveLength(1);
@@ -391,7 +423,10 @@ describe("crm_get_human_case", () => {
 
   it("chamado de outra organização não é encontrado", async () => {
     await expect(
-      crmGetHumanCase.handler({ case_id: CHAMADO }, fazerCtx(() => ({ data: null }))),
+      crmGetHumanCase.handler(
+        { case_id: CHAMADO },
+        fazerCtx(() => ({ data: null })),
+      ),
     ).rejects.toThrow(/case_not_found/);
   });
 });
@@ -520,7 +555,10 @@ describe("crm_resume_ai_attendance", () => {
 
   it("conversa de outra organização não é encontrada", async () => {
     await expect(
-      crmResumeAiAttendance.handler({ conversation_id: CONV }, ctxDePessoa(() => ({ data: null }))),
+      crmResumeAiAttendance.handler(
+        { conversation_id: CONV },
+        ctxDePessoa(() => ({ data: null })),
+      ),
     ).rejects.toThrow(/conversation_not_found/);
   });
 
@@ -528,7 +566,10 @@ describe("crm_resume_ai_attendance", () => {
     // O ctx padrão daqui é `ai_agent` (o mesmo que o runtime monta). A recusa é
     // explícita e ensina o caminho certo, em vez de devolver um erro de papel.
     await expect(
-      crmResumeAiAttendance.handler({ conversation_id: CONV }, fazerCtx(() => ({ data: null }))),
+      crmResumeAiAttendance.handler(
+        { conversation_id: CONV },
+        fazerCtx(() => ({ data: null })),
+      ),
     ).rejects.toThrow(/resume_requires_person/);
   });
 
