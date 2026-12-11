@@ -14,7 +14,12 @@ vi.mock("@/lib/crypto/aes_gcm", () => ({
   decryptKey: () => "chave-da-empresa",
 }));
 
-import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { runModelCall, normalizarErro } from "@/lib/agent-engine/edge/llm/run-model-call";
+import {
+  JANELA_DA_ESPERA_MS,
+  deveEsperarSaldo,
+  provedorSemSaldo,
+} from "@/lib/agent-engine/queue/espera-de-saldo";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ENDERECO_DO_PONTO = "https://gateway.do-principal.exemplo/v1";
@@ -61,26 +66,38 @@ function poolFalso(opts: { enabledModels: string[] }) {
   return { pool: { query } as never, consultas };
 }
 
-/** O principal (openrouter) estoura a cota; a reserva (anthropic) responde. */
-function registry() {
+/** O 429 do principal: não retentável, para o seam receber o erro cru. */
+function erroDeCota(): APICallError {
+  return new APICallError({
+    message: "Rate limit exceeded",
+    url: "https://principal.exemplo/chat/completions",
+    requestBodyValues: {},
+    statusCode: 429,
+    isRetryable: false,
+  });
+}
+
+/**
+ * O principal (openrouter) falha; a reserva (anthropic) responde.
+ *
+ * `erroDaReserva` permite provar o turno em que as DUAS pontas falham — o caso em
+ * que a espera de 6 h da fila depende de a principal continuar visível na causa.
+ */
+function registry(opcoes: { erroDoPrincipal?: unknown; erroDaReserva?: unknown } = {}) {
   const chamadas: Array<{ provider: string; modelId: string; baseUrl: string | undefined }> = [];
-  const fabrica = (provider: string, falha: boolean) => (_apiKey: string, modelId: string, baseUrl?: string) => {
+  const erroDoPrincipal = "erroDoPrincipal" in opcoes ? opcoes.erroDoPrincipal : erroDeCota();
+  const erroDaReserva = "erroDaReserva" in opcoes ? opcoes.erroDaReserva : null;
+  const fabrica = (provider: string, erro: unknown | null | undefined) => (_chaveDaApi: string, modelId: string, baseUrl?: string) => {
     chamadas.push({ provider, modelId, baseUrl });
     return {
       specificationVersion: "v3",
       provider,
       modelId,
       doGenerate: async () => {
-        if (falha) {
+        if (erro !== null && erro !== undefined) {
           // Não retentável: o SDK não repete e o seam recebe o erro cru.
           // O caso embrulhado (RetryError) está em reserva-de-modelo-erro-embrulhado.
-          throw new APICallError({
-            message: "Rate limit exceeded",
-            url: `${baseUrl ?? "https://api.exemplo"}/chat/completions`,
-            requestBodyValues: {},
-            statusCode: 429,
-            isRetryable: false,
-          });
+          throw erro;
         }
         return {
           content: [{ type: "text", text: "resposta da reserva" }],
@@ -96,7 +113,10 @@ function registry() {
   };
   return {
     chamadas,
-    registry: { openrouter: fabrica("openrouter", true), anthropic: fabrica("anthropic", false) },
+    registry: {
+      openrouter: fabrica("openrouter", erroDoPrincipal),
+      anthropic: fabrica("anthropic", erroDaReserva),
+    },
   };
 }
 
@@ -106,9 +126,12 @@ const cfg = {
   cacheTtl: "1h" as const,
 };
 
-function chamar(enabledModels: string[]) {
+function chamar(
+  enabledModels: string[],
+  opcoes: { erroDoPrincipal?: unknown; erroDaReserva?: unknown } = {},
+) {
   const { pool, consultas } = poolFalso({ enabledModels });
-  const { registry: reg, chamadas } = registry();
+  const { registry: reg, chamadas } = registry(opcoes);
   const execucao = runModelCall(
     pool,
     cfg,
@@ -147,5 +170,95 @@ describe("a reserva de modelo no seam", () => {
     const { execucao, chamadas } = chamar(["acme/principal-1"]);
     await expect(execucao).rejects.toThrow(/Rate limit exceeded/);
     expect(chamadas.map((c) => c.provider)).toEqual(["openrouter"]);
+  });
+});
+
+/**
+ * #5873 — O 400 DA CONTA VAZIA NO SEAM.
+ *
+ * A política está provada acima; aqui a prova é de ponta: o 400 com o motivo de
+ * saldo troca de credencial, o 400 de corpo inválido NÃO gasta segunda chamada, e
+ * o turno em que as duas pontas falham continua esperando a recarga (o erro da
+ * principal sobrevive na `cause`).
+ */
+describe("#5873 — 400 da Anthropic no seam", () => {
+  const CORPO_DA_ANTHROPIC =
+    "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+
+  /** O 400 como o @ai-sdk/anthropic monta: a mensagem é `data.error.message`. */
+  function erroDaAnthropic(statusCode: number, message: string): APICallError {
+    return new APICallError({
+      message,
+      url: "https://api.anthropic.com/v1/messages",
+      requestBodyValues: {},
+      statusCode,
+      responseBody: JSON.stringify({
+        type: "error",
+        error: { type: "invalid_request_error", message },
+      }),
+      isRetryable: false,
+    });
+  }
+
+  it("400 de SALDO: a reserva assume e responde (uma tentativa em cada ponta)", async () => {
+    const { execucao, chamadas } = chamar([], {
+      erroDoPrincipal: erroDaAnthropic(400, CORPO_DA_ANTHROPIC),
+    });
+    const r = await execucao;
+    expect(r.result.text).toBe("resposta da reserva");
+    expect(r.provider).toBe("anthropic");
+    expect(r.origem).toBe("reserva_do_modelo");
+    // O corpo recusado viaja UMA vez para cada credencial — nunca duas na mesma.
+    expect(chamadas.map((c) => c.provider)).toEqual(["openrouter", "anthropic"]);
+  });
+
+  it("400 de CORPO INVÁLIDO: sem retry e sem reserva, o erro é o do pedido", async () => {
+    const { execucao, chamadas } = chamar([], {
+      erroDoPrincipal: erroDaAnthropic(400, "messages.0.content: Input should be a valid array"),
+    });
+    await expect(execucao).rejects.toThrow(/Input should be a valid array/);
+    // Nenhuma segunda chamada: o mesmo payload seria recusado de novo.
+    expect(chamadas.map((c) => c.provider)).toEqual(["openrouter"]);
+  });
+
+  it("sem saldo na principal E falha na reserva: o erro da reserva sobe com a causa, e a espera de 6 h continua", async () => {
+    const falhaDaReserva = erroDaAnthropic(503, "Service Unavailable");
+    const { execucao, chamadas } = chamar([], {
+      erroDoPrincipal: erroDaAnthropic(400, CORPO_DA_ANTHROPIC),
+      erroDaReserva: falhaDaReserva,
+    });
+    const erroQueSubiu = await execucao.then(
+      () => {
+        throw new Error("o turno devia ter falhado: a reserva respondeu 503");
+      },
+      (e: unknown) => e,
+    );
+    // Quem caiu por último continua sendo a reserva (é o que a aba Execuções conta)...
+    expect(normalizarErro(erroQueSubiu).http_status).toBe(503);
+    // ...e a falta de saldo da principal não desaparece: a fila a reconhece na causa.
+    expect(provedorSemSaldo(erroQueSubiu)).toBe("anthropic");
+    expect(deveEsperarSaldo({ created_at: new Date(Date.now() - 60_000) }, erroQueSubiu)).toBe(true);
+    // O teto da espera não mudou nesta issue: 6 h.
+    expect(JANELA_DA_ESPERA_MS).toBe(6 * 60 * 60_000);
+    // Uma tentativa em cada ponta; a recusa não vira laço.
+    expect(chamadas.map((c) => c.provider)).toEqual(["openrouter", "anthropic"]);
+  });
+
+  it("429 na principal e reserva sem status: o erro da reserva não herda o status da principal", async () => {
+    const { execucao } = chamar([], { erroDaReserva: new Error("The operation was aborted due to timeout") });
+    const erroQueSubiu = await execucao.then(
+      () => {
+        throw new Error("o turno devia ter falhado");
+      },
+      (e: unknown) => e,
+    );
+    expect(normalizarErro(erroQueSubiu)).toMatchObject({ error_code: "provedor_indisponivel", http_status: null });
+  });
+
+  it("429 continua caindo como cota (comportamento de hoje intacto)", async () => {
+    const { execucao, chamadas } = chamar([]);
+    const r = await execucao;
+    expect(r.origem).toBe("reserva_do_modelo");
+    expect(chamadas.map((c) => c.provider)).toEqual(["openrouter", "anthropic"]);
   });
 });

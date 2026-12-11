@@ -4,10 +4,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  CODIGOS_DE_IMPEDIMENTO_DA_PREVIA,
   CODIGOS_DE_VETO_CONHECIDOS,
   motivoDaFalha,
   motivoDoVeto,
   sugestaoParaMostrar,
+  TIPOS_DE_VETO,
 } from "@/lib/agent-engine/agent/sugestao-de-resposta";
 import { DICIONARIO } from "@/lib/i18n/dicionario";
 
@@ -175,9 +177,17 @@ describe("o código do veto vira a causa em linguagem de quem opera", () => {
    */
   it("só os vetos de envio têm causa, e a causa não manda agir", () => {
     const semCausa = CODIGOS_DE_VETO_CONHECIDOS.filter((c) => !motivoDoVeto(c)!.causa);
-    expect(semCausa.sort()).toEqual(
-      ["generation_failed", "max_steps_exhausted", "no_candidate", "output_truncated", "unknown_preview_tool"],
-    );
+    expect(semCausa.sort()).toEqual([
+      // #2975: as capacidades que não carregaram NÃO barram uma versão — a
+      // resposta nem chegou a sair sem elas; dizer "esta versão foi barrada"
+      // seria mentira, como já é para a parada da geração.
+      "capabilities_unavailable",
+      "generation_failed",
+      "max_steps_exhausted",
+      "no_candidate",
+      "output_truncated",
+      "unknown_preview_tool",
+    ]);
     for (const codigo of CODIGOS_DE_VETO_CONHECIDOS) {
       const causa = motivoDoVeto(codigo)!.causa;
       if (!causa) continue;
@@ -254,6 +264,76 @@ describe("o código do veto vira a causa em linguagem de quem opera", () => {
     // defeito que esta suíte existe para não deixar renascer.
     expect(desfecho).toMatch(/code: 'output_truncated'/);
     expect(desfecho).toMatch(/code: 'max_steps_exhausted'/);
+  });
+
+  /**
+   * #2975 — o buraco que sobrou depois de #2991/#3623: a lista de códigos
+   * conhecidos cresceu com o motor, e os vetos que chegaram DEPOIS (concessão sem
+   * lastro, promessa de passagem sem passagem, etiqueta de contato interno, a
+   * janela de envio do número, o material da empresa e as capacidades que não
+   * carregaram) continuavam caindo na frase genérica "Confira a configuração do
+   * agente".
+   *
+   * Medido no main de 2026-12-11: `motivoDoVeto("material_nao_copiado")`,
+   * `motivoDoVeto("outside_window")` e `motivoDoVeto("commercial_requires_human")`
+   * devolviam `null` — e a tela, com eles, a frase de sempre.
+   *
+   * A lista abaixo é o contrato motor↔painel: se um gate novo passar a gravar
+   * `error_code`, ele entra aqui e o teste cobra família e frase no mesmo commit.
+   */
+  it("todo código que a prévia grava tem motivo, família e espanhol", () => {
+    const familias = new Set<string>(Object.values(TIPOS_DE_VETO));
+    expect(CODIGOS_DE_IMPEDIMENTO_DA_PREVIA.length).toBeGreaterThan(40);
+
+    for (const codigo of CODIGOS_DE_IMPEDIMENTO_DA_PREVIA) {
+      expect(CODIGOS_DE_VETO_CONHECIDOS, `${codigo} fora dos conhecidos`).toContain(codigo);
+      const motivo = motivoDoVeto(codigo);
+      expect(motivo, `sem motivo para ${codigo}`).not.toBeNull();
+      expect(familias.has(motivo!.tipo ?? ""), `sem família válida em ${codigo}`).toBe(true);
+      expect(motivo!.texto.length, codigo).toBeGreaterThan(30);
+      // A tela passa tipo e texto por `t(...)`: a guarda do espanhol não resolve
+      // chave dinâmica, então a cobertura é cobrada aqui — a mesma regra da causa.
+      const faltando: string[] = [];
+      for (const c of CODIGOS_DE_VETO_CONHECIDOS) {
+        const m = motivoDoVeto(c)!;
+        if (!DICIONARIO[m.texto]?.es) faltando.push(c);
+      }
+      expect(faltando, `sem espanhol para o texto de ${codigo}`).toEqual([]);
+      expect(DICIONARIO[motivo!.tipo!]?.es, `sem espanhol para o tipo de ${codigo}`).toBeTruthy();
+    }
+  });
+
+  /**
+   * CONTROLE da lista acima: ela não pode ficar bonita e vazia. O que a prévia
+   * grava LITERALMENTE (os `impediments.push({ code: '...' })` e o desfecho) tem
+   * de estar na lista — senão um literal novo volta a cair no genérico sem que
+   * ninguém veja o teste ficar vermelho.
+   */
+  it("os códigos que a prévia grava literalmente estão na lista", () => {
+    const ler = (rel: string) => fs.readFileSync(path.join(__dirname, "../../", rel), "utf8");
+    const achados = new Set<string>();
+    for (const rel of [
+      "lib/agent-engine/agent/preview.ts",
+      "lib/agent-engine/agent/inbound-turn.ts",
+    ]) {
+      for (const m of ler(rel).matchAll(/impediments\.push\(\{\s*code:\s*'([a-z_]+)'/g)) {
+        const codigo = m[1];
+        if (codigo) achados.add(codigo);
+      }
+    }
+    for (const m of ler("lib/agent-engine/agent/desfecho-da-previa.ts").matchAll(
+      /code:\s*'([a-z_]+)'/g,
+    )) {
+      const codigo = m[1];
+      if (codigo) achados.add(codigo);
+    }
+    // Controle de vacuidade: a varredura precisa achar os literais de hoje.
+    expect(achados.size).toBeGreaterThanOrEqual(5);
+    for (const codigo of achados) {
+      expect(CODIGOS_DE_IMPEDIMENTO_DA_PREVIA, `literal fora da lista: ${codigo}`).toContain(
+        codigo,
+      );
+    }
   });
 
   it("CONTROLE: código desconhecido e ausente devolvem null — o genérico fica", () => {

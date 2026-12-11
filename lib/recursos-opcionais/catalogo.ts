@@ -463,6 +463,61 @@ const DO_SERVIDOR: RecursoOpcional[] = [
 const DA_EMPRESA: RecursoOpcional[] = [
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
   {
+    // #5178 — o interruptor da EMPRESA nos três módulos de TABELA. Vem logo
+    // depois das cadências porque é o mesmo nível (a empresa decide) e a mesma
+    // chave de leitura (`capacidadesLigadas`), mas o padrão é outro: `ligado`,
+    // porque a instalação já os tem e a empresa só desce.
+    id: "honorarios_da_empresa",
+    nome: "Honorários desta empresa",
+    oQueFaz: "O modelo de cobrança de cada caso e o calendário de parcelas para esta empresa.",
+    nivel: "organizacao",
+    padrao: "ligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    modulo: "honorarios",
+    capacidade: "honorarios",
+    ler: (f) =>
+      f.settings === null || f.modulos === null
+        ? "nao_lido"
+        : capacidadesLigadas(f.settings, f.modulos).includes("honorarios")
+          ? "ligado"
+          : "desligado",
+  },
+  {
+    id: "comandas_da_empresa",
+    nome: "Comandas desta empresa",
+    oQueFaz: "O balcão de vendas, com o que foi feito, por quem, e quanto o cliente paga.",
+    nivel: "organizacao",
+    padrao: "ligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    modulo: "financeiro",
+    capacidade: "comandas",
+    ler: (f) =>
+      f.settings === null || f.modulos === null
+        ? "nao_lido"
+        : capacidadesLigadas(f.settings, f.modulos).includes("comandas")
+          ? "ligado"
+          : "desligado",
+  },
+  {
+    id: "servicos_da_empresa",
+    nome: "Serviços desta empresa",
+    oQueFaz: "O catálogo de serviços com hora marcada, projeto ou plano recorrente.",
+    nivel: "organizacao",
+    padrao: "ligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    modulo: "catalogo_servicos",
+    capacidade: "servicos",
+    ler: (f) =>
+      f.settings === null || f.modulos === null
+        ? "nao_lido"
+        : capacidadesLigadas(f.settings, f.modulos).includes("servicos")
+          ? "ligado"
+          : "desligado",
+  },
+  {
     id: "conversa_fica_com_quem_atendeu",
     nome: "A conversa fica com quem atendeu",
     oQueFaz: "Quem responde vira dono da conversa, e a IA se cala até alguém devolver.",
