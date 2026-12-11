@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 
 import type * as HandoffTecnico from "@/lib/escalacao/handoff-tecnico";
@@ -380,6 +380,15 @@ beforeAll(async () => {
     `insert into channel_sessions (id, organization_id, waha_session_name, status, webhook_secret_encrypted)
      values ($1,$2,'audio-5928-session','WORKING','\\x00'::bytea) on conflict (id) do nothing`,
     [SESSION, ORG],
+  );
+  // Janela anti-ban aberta 24 h: sem isto, fora das 7h–22h o turno vira
+  // `job_settled` (adiado para a abertura) e o teste mede o relógio da máquina.
+  await pool.query(
+    `insert into channel_knobs (organization_id, channel_session_id, throttle_ms, jitter_max_ms,
+                                window_start_hour, window_end_hour, resposta_start_hour, resposta_end_hour,
+                                timezone, allow_sunday)
+     values ($1,$2,0,0,0,24,0,24,'UTC',true) on conflict do nothing`,
+    [ORG, SESSION],
   );
   await pool.query(
     `with v as (
