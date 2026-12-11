@@ -16,6 +16,7 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 
 import { DesignerDeAutomacao } from "./_components/DesignerDeAutomacao";
+import { CanvasPageFrame } from "@/components/visual/CanvasPageFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +32,8 @@ export default async function DesignerDeAutomacaoPage({ params }: { params: Prom
   if (id !== "nova" && !UUID.test(id)) notFound();
 
   return (
-    <div className="flex h-full flex-col">
+    <CanvasPageFrame>
       <DesignerDeAutomacao id={id} />
-    </div>
+    </CanvasPageFrame>
   );
 }

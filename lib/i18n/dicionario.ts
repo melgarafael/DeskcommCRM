@@ -50,6 +50,7 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -208,6 +209,7 @@ export const DICIONARIO: Traducoes = {
   // #2975: os vetos da prévia do modo assistido — família, frase e causa curta.
   ...TEXTOS_VETOS_DA_PREVIA,
   ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
+  ...TEXTOS_PAREAMENTO_DE_VOZ,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
@@ -4131,6 +4133,15 @@ export const DICIONARIO: Traducoes = {
   },
   Fluxos: { es: "Flujos" },
   "Novo fluxo": { es: "Nuevo flujo" },
+  "Linhas do canvas: {atual}. Clique para usar {proximo} em todas as conexões.": { es: "Líneas del lienzo: {atual}. Haz clic para usar {proximo} en todas las conexiones." },
+  "Angular (atual)": { es: "Angular (actual)" },
+  "Curva suave": { es: "Curva suave" },
+  "Curva fluida": { es: "Curva fluida" },
+  "Controles do canvas": { es: "Controles del lienzo" },
+  "Voltar de {descricao}": { es: "Volver de {descricao}" },
+  "Editar {descricao}": { es: "Editar {descricao}" },
+  "Digite o nome da automação": { es: "Escribe el nombre de la automatización" },
+  "Nome do fluxo": { es: "Nombre del flujo" },
   "Nenhum fluxo de follow-up ainda": { es: "Todavía no hay ningún flujo de seguimiento" },
   "Follow-ups reengajam contatos automaticamente após silêncio, mudança de etapa ou fim de conversa — sem depender de alguém lembrar de mandar mensagem.": {
     es: "Los seguimientos retoman el contacto de forma automática tras un silencio, un cambio de etapa o el fin de la conversación, sin depender de que alguien se acuerde de escribir.",
@@ -13545,6 +13556,11 @@ export const DICIONARIO: Traducoes = {
   "ID da requisição": { es: "ID de la solicitud" },
   "Nenhum log no período.": { es: "Ningún registro en el período." },
   "Histórico append-only de mutações na organização. Manager+.": { es: "Historial append-only de cambios en la organización. Manager+." },
+  // #5941/#5942/#5943 — rótulos do detalhe da auditoria que ficavam em inglês.
+  "ID do recurso": { es: "ID del recurso" },
+  "Ignorou o RLS": { es: "Ignoró el RLS" },
+  "IP de quem fez": { es: "IP de quien lo hizo" },
+  "ID do usuário": { es: "ID del usuario" },
   "O que isso custou": { es: "Lo que esto costó" },
   "Uma conversa conta como perdida no silêncio após": { es: "Una conversación cuenta como perdida por silencio tras" },
   "sem resposta": { es: "sin respuesta" },
@@ -22405,9 +22421,18 @@ export const DICIONARIO: Traducoes = {
   "O servidor recusou a inscrição deste aparelho, então os avisos não vão chegar: o interruptor de Push voltou a ficar desligado.": {
     es: "El servidor rechazó la inscripción de este dispositivo, así que los avisos no van a llegar: el interruptor de Push volvió a quedar desactivado.",
   },
-  "Não consegui falar com o servidor, então este aparelho não foi inscrito: confira a internet e ligue o Push de novo.": {
-    es: "No pude comunicarme con el servidor, así que este dispositivo no quedó inscrito: revisa la conexión a internet y vuelve a activar el Push.",
+  "Não consegui falar com o servidor, então não sei se este aparelho ficou inscrito: confira a internet e ligue o Push de novo.": {
+    es: "No pude comunicarme con el servidor, así que no sé si este dispositivo quedó inscrito: revisa la conexión a internet y vuelve a activar el Push.",
   },
+  // ─── o servidor não conseguiu AGORA (issue #3116): falha passageira, não recusa ───
+  "O servidor não conseguiu gravar a inscrição deste aparelho agora, então os avisos podem não chegar: tente de novo em instantes.": {
+    es: "El servidor no pudo guardar la inscripción de este dispositivo ahora, así que los avisos pueden no llegar: vuelve a intentarlo en unos instantes.",
+  },
+  // ─── serviço de push fora da lista (issue #3116): a recusa com caminho de ação ───
+  "O serviço de push deste navegador não está entre os que esta instalação entrega — atualize o navegador e refaça a inscrição.": {
+    es: "El servicio de push de este navegador no está entre los que esta instalación entrega: actualiza el navegador y vuelve a hacer la inscripción.",
+  },
+  "Refazer a inscrição deste aparelho": { es: "Rehacer la inscripción de este dispositivo" },
   // ─── as causas de aparelho/instalação (issue #3164): cada caminho com a sua frase ───
   "Este navegador não registrou o service worker dos avisos: com o site fechado, este aparelho não recebe aviso.": {
     es: "Este navegador no registró el service worker de los avisos: con el sitio cerrado, este dispositivo no recibe avisos.",

@@ -7,8 +7,10 @@
  *   - organization_id vem da LINHA do evento (fonte confiável), nunca do payload;
  *   - at-least-once + dedup: claim CAS (pending→processing) + unique
  *     (organization_id, source_event_id) em job_queue com captura de 23505;
- *   - coalescência de rajada: mensagens do MESMO contato dentro da janela de
- *     debounce viram UM job (o turno lê o histórico completo e responde a todas);
+ *   - coalescência de rajada: mensagens do MESMO contato na MESMA CONVERSA
+ *     dentro da janela de debounce viram UM job (o turno lê o histórico completo
+ *     daquela conversa e responde a todas). Números diferentes do mesmo contato
+ *     são conversas diferentes e ganham um turno cada (#5926);
  *   - grupos @g.us: skip (regra dura nº 12), exceto quando a chave POR GRUPO
  *     `ia_responde` liberou a IA (#2729) — evento marcado done sem job;
  *   - eventos 'processing' órfãos (crash do worker) voltam a 'pending' por timeout.
@@ -628,8 +630,10 @@ async function processEvent(
     });
   }
 
-  // Coalescência: já existe job PENDING futuro deste contato → esta mensagem
-  // entra de carona (o turno lê o histórico completo). Evento vira done.
+  // Coalescência: já existe job PENDING futuro deste contato NESTA conversa →
+  // esta mensagem entra de carona (o turno lê o histórico completo da conversa).
+  // Evento vira done. A conversa faz parte da chave: o job de outro número do
+  // mesmo contato não recebe esta mensagem (#5926).
   //
   // A janela e a exclusão do job em HOLD (`held_run_after` no payload — a lição
   // do #830) moram em ./debounce.ts, com teste próprio.
@@ -642,7 +646,11 @@ async function processEvent(
   };
   const rajada = await decidirRajada(
     pool,
-    { organizationId: event.organization_id, contactId: p.contact_id },
+    {
+      organizationId: event.organization_id,
+      contactId: p.contact_id,
+      conversationId: p.conversation_id,
+    },
     ajustes.debounceMs,
     Date.now(),
     // Só é chamada quando o candidato à carona está adiado pela janela (#3383),

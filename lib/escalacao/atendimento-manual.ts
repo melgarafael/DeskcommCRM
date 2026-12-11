@@ -247,14 +247,25 @@ export type MotivoDaPausaNaoGravada =
  *
  * `pausada: true` com `gravada: false` é o caso legítimo de um silêncio MAIOR já
  * em vigor (handoff formal, janela mais longa): a IA está calada, só não fomos
- * nós que a calamos agora. `pausada: false` é FALHA, sempre com motivo nomeado.
+ * nós que a calamos agora. `pausada: false` com `motivo` é FALHA, sempre nomeada.
+ *
+ * `devolvidaNoMeio` NÃO é falha (#5925): alguém devolveu a conversa ao
+ * automático entre a nossa leitura e a nossa escrita. A devolução é a decisão
+ * humana mais nova, então a pausa atrasada não grava e a IA fica ligada, como
+ * quem devolveu pediu. Não avisa ninguém: não há pausa que devia existir.
  */
 export type ResultadoDaPausa =
   | { pausada: true; gravada: boolean }
+  | { pausada: false; devolvidaNoMeio: true }
   | { pausada: false; motivo: MotivoDaPausaNaoGravada; detalhe?: string };
 
 type LeituraDaConversa =
-  | { estado: "ok"; botSilencedUntil: string | null }
+  | {
+      estado: "ok";
+      botSilencedUntil: string | null;
+      /** `metadata.ia_retomada.em`: a última devolução ao automático, ou `null`. */
+      retomadaEm: string | null;
+    }
   | { estado: "ausente" }
   | { estado: "erro"; detalhe: string };
 
@@ -267,15 +278,17 @@ async function lerConversa(
   try {
     const { data, error } = await admin
       .from("conversations")
-      .select("bot_silenced_until")
+      .select("bot_silenced_until, retomada_em:metadata->ia_retomada->>em")
       .eq("organization_id", organizationId)
       .eq("id", conversationId)
       .maybeSingle();
     if (error) return { estado: "erro", detalhe: error.message.slice(0, 160) };
     if (data == null) return { estado: "ausente" };
+    const linha = data as { bot_silenced_until: string | null; retomada_em?: string | null };
     return {
       estado: "ok",
-      botSilencedUntil: (data as { bot_silenced_until: string | null }).bot_silenced_until,
+      botSilencedUntil: linha.bot_silenced_until,
+      retomadaEm: linha.retomada_em ?? null,
     };
   } catch (err) {
     return {
@@ -303,6 +316,12 @@ type EscritaDaPausa =
  * `last_handoff_reason` andam JUNTO com o silêncio: quando outro caminho é o dono
  * da pausa em vigor, o motivo dela também não é nosso (`lib/ai/handoff` lê esse
  * campo para decidir o que o cliente ouve).
+ *
+ * A escrita também só grava se a marca de devolução (`ia_retomada.em`) ainda for
+ * a que lemos. Um "Devolver" no meio grava `bot_silenced_until = null`, e o
+ * filtro de silêncio sozinho deixava a pausa atrasada passar pelo `is.null`
+ * e calar de novo a IA que alguém tinha acabado de religar. Vale também para o
+ * `'infinity'`: a devolução depois da leitura é a decisão mais nova.
  */
 async function escreverPausa(
   admin: SupabaseClient,
@@ -310,6 +329,7 @@ async function escreverPausa(
   gravado: string,
   motivo: string,
   agora: Date,
+  retomadaLida: string | null,
 ): Promise<EscritaDaPausa> {
   try {
     let escrita = admin
@@ -326,6 +346,10 @@ async function escreverPausa(
       // sozinha já o exclui — não é preciso nomeá-lo no filtro.
       escrita = escrita.or(`bot_silenced_until.is.null,bot_silenced_until.lt."${gravado}"`);
     }
+    escrita =
+      retomadaLida === null
+        ? escrita.is("metadata->ia_retomada->>em", null)
+        : escrita.eq("metadata->ia_retomada->>em", retomadaLida);
     const { data, error } = await escrita.select("id");
     if (error) return { estado: "erro", detalhe: error.message.slice(0, 160) };
     return { estado: "ok", linhas: data?.length ?? 0 };
@@ -410,7 +434,7 @@ export async function pausarIaPorAtendimentoManualDetalhado(
       return { pausada: true, gravada: false };
     }
 
-    const primeira = await escreverPausa(admin, input, gravado, motivo, agora);
+    const primeira = await escreverPausa(admin, input, gravado, motivo, agora, leitura.retomadaEm);
     if (primeira.estado === "erro") {
       logger.warn("[atendimento-manual] pausa da IA não gravada", {
         organization_id: input.organizationId,
@@ -462,6 +486,18 @@ export async function pausarIaPorAtendimentoManualDetalhado(
       return { pausada: false, motivo: "conversa_inexistente" };
     }
 
+    // #5925 — alguém devolveu a conversa ao automático no meio. A devolução é
+    // mais nova que a fala que motivou esta pausa: não repetimos a escrita.
+    if (relida.retomadaEm !== leitura.retomadaEm) {
+      logger.info("[atendimento-manual] pausa não gravada — a conversa foi devolvida ao automático no meio", {
+        organization_id: input.organizationId,
+        conversation_id: input.conversationId,
+        retomada_em: relida.retomadaEm,
+        motivo: "devolvida_no_meio",
+      });
+      return { pausada: false, devolvidaNoMeio: true };
+    }
+
     // Corrida confirmada: a linha ESTÁ lá. UMA repetição — nunca um laço.
     //
     // #5925 — antes de repetir, a releitura passa pela MESMA guarda da primeira
@@ -483,7 +519,7 @@ export async function pausarIaPorAtendimentoManualDetalhado(
       return { pausada: true, gravada: false };
     }
 
-    const segunda = await escreverPausa(admin, input, gravado, motivo, agora);
+    const segunda = await escreverPausa(admin, input, gravado, motivo, agora, relida.retomadaEm);
     if (segunda.estado === "erro") {
       logger.error("[atendimento-manual] repetição da pausa falhou — IA não pausada", {
         organization_id: input.organizationId,
@@ -537,6 +573,8 @@ export async function pausarIaPorAtendimentoManual(
 ): Promise<boolean> {
   const resultado = await pausarIaPorAtendimentoManualDetalhado(admin, input);
   if (resultado.pausada) return resultado.gravada;
+  // Devolvida no meio não é falha: a IA está ligada porque alguém pediu.
+  if ("devolvidaNoMeio" in resultado) return false;
 
   logger.error(
     "[atendimento-manual] PAUSA NÃO GARANTIDA — o chamador não pode seguir como se a IA estivesse pausada",
@@ -582,11 +620,11 @@ export interface FalhaDaPausa {
   detalhe?: string;
 }
 
-/** O motivo a carregar no resultado do chamador — `null` quando a IA está pausada. */
+/** O motivo a carregar no resultado do chamador — `null` quando não há falha (pausada, ou devolvida no meio). */
 export function motivoDaPausaNaoGravada(
   resultado: ResultadoDaPausa,
 ): MotivoDaPausaNaoGravada | null {
-  return resultado.pausada ? null : resultado.motivo;
+  return "motivo" in resultado ? resultado.motivo : null;
 }
 
 /**

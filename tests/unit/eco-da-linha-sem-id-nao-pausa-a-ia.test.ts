@@ -249,6 +249,8 @@ function banco(linhas: Linha[]) {
           const enc: Record<string, unknown> = { error: null };
           enc.eq = () => enc;
           enc.in = () => enc;
+          // #5925: a marca de devolução entra no filtro; este dublê não modela devolução.
+          enc.is = () => enc;
           // #5925: a pausa só grava quando ninguém abriu um silêncio maior
           // (`bot_silenced_until.is.null,bot_silenced_until.lt."<instante>"`).
           // Sem modelar isso, o dublê mentia: devolvia linha mesmo quando o

@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
   PRAZO_DO_SILENCIO_MS,
+  motivoDaPausaNaoGravada,
   pausarIaPorAtendimentoManual,
   pausarIaPorAtendimentoManualDetalhado,
   type FalhaDaPausa,
@@ -75,6 +76,8 @@ function adminStub(
     // o silêncio ATUAL ainda não for maior. Aqui o dublê registra o patch; quem
     // mede o EFEITO do filtro é `adminComLinha`, abaixo.
     or: () => chain,
+    // #5925: a marca de devolução (`ia_retomada.em`) entra no filtro como `.is`/`.eq`.
+    is: () => chain,
     // O UPDATE termina com `select("id")`: a resposta traz as LINHAS afetadas.
     // `linhasAfetadas: 0` simula o `error: null` que não tocou em nada — o caso
     // que fazia a função mentir.
@@ -359,6 +362,7 @@ function adminComAjuste(org: { settings?: unknown; erro?: string; lanca?: boolea
     eq: () => conversa,
     // #5925: a escrita condicional usa `.or(...)`.
     or: () => conversa,
+    is: () => conversa,
     maybeSingle: () => Promise.resolve({ data: { bot_silenced_until: null }, error: null }),
     // O UPDATE termina com `select("id")`: uma linha afetada é a pausa gravada.
     then: (r: (v: unknown) => unknown) =>
@@ -458,6 +462,7 @@ function adminComCorrida(opts: { linhasPorEscrita: number[]; existencia?: boolea
     eq: () => chain,
     // #5925: a escrita condicional usa `.or(...)`.
     or: () => chain,
+    is: () => chain,
     maybeSingle: () => {
       leituras.push(1);
       const existe = opts.existencia?.[leituras.length - 1] ?? true;
@@ -656,13 +661,20 @@ describe("pausarIaPorAtendimentoManualDetalhado — 0 linhas: corrida × convers
  * e a escrita — é ali que o outro caminho escreve.
  */
 function adminComLinha(
-  inicial: { bot_silenced_until: string | null; last_handoff_reason?: string | null },
+  inicial: {
+    bot_silenced_until: string | null;
+    last_handoff_reason?: string | null;
+    /** `metadata.ia_retomada.em` — a última devolução ao automático. */
+    retomada_em?: string | null;
+  },
   duranteAPrimeiraEscrita?: (definir: (patch: Record<string, unknown>) => void) => void,
 ) {
-  const linha = { ...inicial };
+  const linha = { retomada_em: null as string | null, ...inicial };
   const patches: Array<Record<string, unknown>> = [];
   let escritas = 0;
   let filtro: string | null = null;
+  // #5925: a escrita também exige que a devolução lida ainda seja a atual.
+  let filtroDaRetomada: { valor: string | null } | null = null;
 
   /** Instante em ms do valor da coluna; `'infinity'` do Postgres não é `Date`. */
   const instante = (v: unknown): number | null => {
@@ -671,6 +683,7 @@ function adminComLinha(
   };
 
   const casa = (): boolean => {
+    if (filtroDaRetomada !== null && (linha.retomada_em ?? null) !== filtroDaRetomada.valor) return false;
     if (filtro === null) return true;
     return filtro.split(",").some((termo) => {
       const [coluna, operador, ...resto] = termo.split(".");
@@ -689,15 +702,23 @@ function adminComLinha(
 
   const chain = {
     select: () => chain,
-    eq: () => chain,
+    eq: (coluna: string, valor: unknown) => {
+      if (coluna === "metadata->ia_retomada->>em") filtroDaRetomada = { valor: String(valor) };
+      return chain;
+    },
     or: (expr: string) => {
       filtro = expr;
+      return chain;
+    },
+    is: (coluna: string, valor: null) => {
+      if (coluna === "metadata->ia_retomada->>em") filtroDaRetomada = { valor };
       return chain;
     },
     update: (patch: Record<string, unknown>) => {
       patches.push(patch);
       escritas += 1;
       filtro = null;
+      filtroDaRetomada = null;
       if (escritas === 1 && duranteAPrimeiraEscrita) {
         duranteAPrimeiraEscrita((outro) => Object.assign(linha, outro));
       }
@@ -803,6 +824,131 @@ describe("pausa do atendimento manual — ESCRITA CONDICIONAL ao estado lido (#5
 
     const motivos = info.mock.calls.map(([, ctx]) => (ctx as { motivo?: string } | undefined)?.motivo);
     expect(motivos).toContain("silencio_mudou_no_meio");
+    info.mockRestore();
+  });
+});
+
+/**
+ * #5925 — o "Devolver" no meio.
+ *
+ * A devolução ao automático grava `bot_silenced_until = null` e a marca
+ * `metadata.ia_retomada.em`. Com o filtro só de silêncio, a pausa atrasada
+ * passava pelo `is.null` e calava de novo a IA que alguém tinha acabado de
+ * religar. A escrita agora exige que a marca lida ainda seja a atual; a
+ * devolução depois da leitura é a decisão humana mais nova e vence.
+ */
+describe("pausa do atendimento manual — o \"Devolver\" no meio vence (#5925)", () => {
+  const DEVOLVIDA_EM = new Date(T0.getTime() + 1_000).toISOString();
+  const devolver = (definir: (patch: Record<string, unknown>) => void) =>
+    definir({ bot_silenced_until: null, retomada_em: DEVOLVIDA_EM });
+
+  it("conversa sem silêncio, devolvida no meio: a pausa atrasada NÃO cala a IA de novo", async () => {
+    const { admin, linha, patches } = adminComLinha({ bot_silenced_until: null }, devolver);
+
+    const resultado = await pausarIaPorAtendimentoManualDetalhado(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+    });
+
+    expect(linha.bot_silenced_until).toBeNull();
+    expect(resultado).toEqual({ pausada: false, devolvidaNoMeio: true });
+    // Nenhuma repetição da escrita: a devolução decide.
+    expect(patches).toHaveLength(1);
+  });
+
+  it("silêncio vencido, devolvida no meio: continua sem silêncio", async () => {
+    const jaPassou = new Date(T0.getTime() - 60_000).toISOString();
+    const { admin, linha } = adminComLinha({ bot_silenced_until: jaPassou }, devolver);
+
+    const resultado = await pausarIaPorAtendimentoManualDetalhado(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+    });
+
+    expect(linha.bot_silenced_until).toBeNull();
+    expect(resultado).toEqual({ pausada: false, devolvidaNoMeio: true });
+  });
+
+  it("pausa durável (#off), devolvida no meio: o 'infinity' atrasado também não grava", async () => {
+    const { admin, linha } = adminComLinha({ bot_silenced_until: null }, devolver);
+
+    const resultado = await pausarIaPorAtendimentoManualDetalhado(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+      duravel: true,
+    });
+
+    expect(linha.bot_silenced_until).toBeNull();
+    expect(resultado).toEqual({ pausada: false, devolvidaNoMeio: true });
+  });
+
+  it("CONTROLE: devolução ANTES da leitura não impede a pausa da fala que veio depois", async () => {
+    const devolvidaAntes = new Date(T0.getTime() - 5 * 60_000).toISOString();
+    const { admin, linha } = adminComLinha({ bot_silenced_until: null, retomada_em: devolvidaAntes });
+
+    const resultado = await pausarIaPorAtendimentoManualDetalhado(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+    });
+
+    expect(resultado).toEqual({ pausada: true, gravada: true });
+    expect(linha.bot_silenced_until).toBe(new Date(T0.getTime() + PRAZO_DO_SILENCIO_MS).toISOString());
+  });
+
+  it("devolvida no meio não é falha: o atalho devolve false sem avisar ninguém (#534)", async () => {
+    const avisar = vi.fn();
+    const { admin } = adminComLinha({ bot_silenced_until: null }, devolver);
+
+    const pausou = await pausarIaPorAtendimentoManual(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+      avisar,
+    });
+
+    expect(pausou).toBe(false);
+    expect(avisar).not.toHaveBeenCalled();
+  });
+
+  it("conversa JÁ devolvida antes e devolvida DE NOVO no meio: a marca nova também vence", async () => {
+    const devolvidaAntes = new Date(T0.getTime() - 5 * 60_000).toISOString();
+    const { admin, linha } = adminComLinha(
+      { bot_silenced_until: null, retomada_em: devolvidaAntes },
+      devolver,
+    );
+
+    const resultado = await pausarIaPorAtendimentoManualDetalhado(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+    });
+
+    expect(linha.bot_silenced_until).toBeNull();
+    expect(resultado).toEqual({ pausada: false, devolvidaNoMeio: true });
+  });
+
+  it("motivoDaPausaNaoGravada: devolvida no meio não tem motivo de falha; falha continua com o dela", () => {
+    expect(motivoDaPausaNaoGravada({ pausada: false, devolvidaNoMeio: true })).toBeNull();
+    expect(motivoDaPausaNaoGravada({ pausada: false, motivo: "escrita_falhou" })).toBe("escrita_falhou");
+    expect(motivoDaPausaNaoGravada({ pausada: true, gravada: true })).toBeNull();
+  });
+
+  it("o rastro nomeia o motivo: devolvida_no_meio", async () => {
+    const info = vi.spyOn(logger, "info");
+    const { admin } = adminComLinha({ bot_silenced_until: null }, devolver);
+
+    await pausarIaPorAtendimentoManualDetalhado(admin, {
+      organizationId: ORG,
+      conversationId: CONV,
+      agora: T0,
+    });
+
+    const motivos = info.mock.calls.map(([, ctx]) => (ctx as { motivo?: string } | undefined)?.motivo);
+    expect(motivos).toContain("devolvida_no_meio");
     info.mockRestore();
   });
 });
