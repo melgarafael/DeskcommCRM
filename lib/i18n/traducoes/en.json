@@ -7710,7 +7710,7 @@
   "Números que recebem ligações. Cada número aponta pra um agente de voz e um modo de atendimento.": "Numbers that receive calls. Each number points to a voice agent and a support mode.",
   "Novo número": "New number",
   "Nenhum número cadastrado ainda.": "No numbers registered yet.",
-  "Cadastre o número (DID) que vai receber ligações. O troncal de voz já está configurado pela plataforma.": "Register the number (DID) that will receive calls. The voice trunk is already configured by the platform.",
+  "Cadastre o número (DID) que vai receber ligações. Ele usa o trunk SIP cadastrado em Configurações › Trunk SIP.": "Register the number (DID) that will receive calls. It uses the SIP trunk registered under Settings › SIP trunk.",
   "Número (E.164)": "Number (E.164)",
   "Rótulo (opcional)": "Label (optional)",
   "Ex.: Linha principal": "E.g.: Main line",

@@ -1612,7 +1612,7 @@
   "Cadastre e valide uma chave do Google em IA › Credenciais antes de trocar.": "Değiştirmeden önce AI › Kimlik bilgileri bölümünde bir Google anahtarı kaydedip doğrulayın.",
   "Cadastre o app da Meta na tela API Oficial (Meta).": "Meta uygulamasını Resmî API (Meta) ekranında kaydedin.",
   "Cadastre o app do Google na tela Google Agenda.": "Google uygulamasını Google Takvim ekranında kaydedin.",
-  "Cadastre o número (DID) que vai receber ligações. O troncal de voz já está configurado pela plataforma.": "Aramaları alacak numarayı (DID) kaydedin. Ses santrali platform tarafından zaten ayarlandı.",
+  "Cadastre o número (DID) que vai receber ligações. Ele usa o trunk SIP cadastrado em Configurações › Trunk SIP.": "Aramaları alacak numarayı (DID) kaydedin. Ayarlar › SIP Trunk altında kayıtlı SIP trunk'ı kullanır.",
   "Cadastre o servidor de e-mail ou o serviço externo na tela de E-mail.": "E-posta sunucusunu veya harici hizmeti E-posta ekranında kaydedin.",
   "Cadastre um tipo de agendamento para começar": "Başlamak için bir randevu türü kaydedin",
   "Cadastro": "Kayıt",
