@@ -317,13 +317,15 @@ describe("o código do veto vira a causa em linguagem de quem opera", () => {
       "lib/agent-engine/agent/inbound-turn.ts",
     ]) {
       for (const m of ler(rel).matchAll(/impediments\.push\(\{\s*code:\s*'([a-z_]+)'/g)) {
-        achados.add(m[1]);
+        const codigo = m[1];
+        if (codigo) achados.add(codigo);
       }
     }
     for (const m of ler("lib/agent-engine/agent/desfecho-da-previa.ts").matchAll(
       /code:\s*'([a-z_]+)'/g,
     )) {
-      achados.add(m[1]);
+      const codigo = m[1];
+      if (codigo) achados.add(codigo);
     }
     // Controle de vacuidade: a varredura precisa achar os literais de hoje.
     expect(achados.size).toBeGreaterThanOrEqual(5);
