@@ -353,6 +353,20 @@ export const RETENCAO_CHECKPOINTS_DIAS_PADRAO = 180;
 export const RETENCAO_CHECKPOINTS_DIAS_PISO = 30;
 
 /**
+ * 90 dias para a IDENTIDADE DO CLIQUE META (`meta_ads_click_refs`:
+ * `client_ip_address`, `client_user_agent` e as chaves `fbc`/`fbp` de
+ * `query_raw`, #5391 fatia 4b).
+ *
+ * Sem variável de ambiente: o prazo é fixo em 90 dias (o padrão É o piso).
+ * Quem aplica é `fn_expurgar_identidade_do_clique_vencida`, em lotes pelo cron
+ * `data-retention`, com o piso no CORPO da função. A função REDIGE apenas os
+ * dados de identidade e mantém a linha, o token, as UTMs e o `fbclid`.
+ */
+export const RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO = 90;
+/** Piso de 90 dias: a identidade do clique vence aos 90 dias e não tem knob abaixo disso. */
+export const RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PISO = 90;
+
+/**
  * Teto de 36500 dias (100 anos) para todo knob que passa por
  * `interpretarRetencao`. Os dois do arquivo de webhooks
  * (`WEBHOOK_LOG_*_RETENTION_DAYS`) NÃO passam por essa função, mas importam

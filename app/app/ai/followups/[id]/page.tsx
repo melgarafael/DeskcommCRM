@@ -5,6 +5,7 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 import { FlowBuilder } from "./_components/FlowBuilder";
+import { CanvasPageFrame } from "@/components/visual/CanvasPageFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -33,8 +34,8 @@ export default async function FollowupFlowBuilderPage({
   if (!flow || flow.surface === "atendimento") notFound();
 
   return (
-    <div className="flex h-full flex-col">
+    <CanvasPageFrame>
       <FlowBuilder flowId={id} initialData={flow} />
-    </div>
+    </CanvasPageFrame>
   );
 }

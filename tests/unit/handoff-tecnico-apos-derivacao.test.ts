@@ -252,6 +252,33 @@ describe("a derivação que conclui depois do handoff (#2210)", () => {
     });
   });
 
+  // #5925 (b): a reação decide devolver lendo a conversa SEM dono. Quem clicar
+  // "Assumir" entre essa leitura e a devolução não pode ser solto por ela.
+  it("devolve exigindo que a conversa continue sem dono (expectedAssignee: null)", async () => {
+    await deriveMessageMedia(eventRow());
+
+    expect(devolverMock).toHaveBeenCalledTimes(1);
+    expect(devolverMock.mock.calls[0]![1]).toEqual({ conversationId: "conv1", expectedAssignee: null });
+  });
+
+  it("alguém assumiu entre a leitura e a devolução: a devolução recusa, o motivo é corrigido e o turno NÃO volta", async () => {
+    devolverMock.mockReset().mockResolvedValue({ ok: false, erro: "assignment_conflict" });
+
+    const r = await deriveMessageMedia(eventRow());
+
+    expect(r.status).toBe("ok");
+    expect(devolverMock).toHaveBeenCalledTimes(1);
+    expect(dispatchesEmitidos(), "reenfileirar poria o agente a falar com a conversa de quem assumiu").toHaveLength(0);
+    const patches = updateConversasMock.mock.calls.map((chamada) => chamada[0] as Record<string, unknown>);
+    const doMotivo = patches.find((patch) => "last_handoff_reason" in patch);
+    expect(doMotivo, "o motivo segue afirmando algo que o banco desmentiu").toBeTruthy();
+    expect(doMotivo!.last_handoff_reason).not.toBe(MOTIVO_FALSO);
+    for (const patch of patches) {
+      expect(patch).not.toHaveProperty("bot_silenced_until");
+      expect(patch).not.toHaveProperty("assigned_to_user_id");
+    }
+  });
+
   it("humano assumiu a conversa: corrige o motivo e NÃO arranca a conversa da pessoa", async () => {
     conversaRow = conversaEmHandoff({
       assigned_to_user_id: "user1",

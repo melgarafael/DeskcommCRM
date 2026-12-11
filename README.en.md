@@ -121,12 +121,16 @@ doesn't recreate the user, and resumes where it stopped.
 
 ### Another host? (Hostinger, Coolify, Dokploy, CapRover…)
 
-It works. If your VPS already ships with its **own reverse proxy** occupying ports 80/443, the
-installer **detects that on its own** and publishes the CRM through it, instead of trying to
-start a Caddy that wouldn't fit. In one specific case — a proxy on `--network host`, as
-Hostinger does — it **asks instead of guessing**, because publishing behind the wrong proxy
-"successfully" installs a mute website. Details in
-[`hostgator-setup-kit/README.md`](hostgator-setup-kit/README.md).
+With **Supabase Cloud**, `install.sh` detects an existing Traefik reverse proxy on ports 80
+and 443 and publishes the CRM through it. If it finds Traefik using host networking
+(`--network host`), the interactive installer asks you to confirm that it serves your domain.
+
+With **Supabase on the same VPS**, `install-single-server.sh` defaults to Caddy, which needs
+those same ports. To use your host's Traefik, prefix the installer command with
+`REVERSE_PROXY=traefik`. If Traefik uses a separate Docker network, also set `TRAEFIK_NETWORK`
+to that network's name in the same command. Leave `TRAEFIK_NETWORK` unset for host networking.
+See the [Coolify installation command](docs/saas/coolify.md#passo-5--instalar-o-crm-e-o-banco)
+and the [kit's reverse proxy guide](hostgator-setup-kit/README.md#vps-que-já-vem-com-proxy-próprio-hostinger-coolify-dokploy).
 
 ### First access
 
@@ -183,10 +187,25 @@ If the new version comes up broken, the agent **rolls back to the previous image
 and records that rollback in `.env` — without it, the next restart would silently bring the
 broken app back.
 
-> Under the hood: the app only records the request; the executor is the agent `install.sh` left
-> on your VPS, on a cron that checks **every 5 minutes** — so the update starts within 5 minutes
-> of the click. If that agent is down, the screen says **"Atualização automática indisponível"**
-> and shows the command below — it never pretends it worked.
+> The app records the request. The agent installed on your VPS checks **every 5 minutes** by
+> default. Without a maintenance window, it starts the update at the next check. If the agent
+> is offline, the screen shows **"Automatic update unavailable"** and the terminal command below.
+
+**Schedule an overnight update.** To limit when the agent starts an update requested from the
+screen, set a maintenance window in the installation's `.env` file in the project root.
+
+```dotenv
+SYSTEM_UPDATE_WINDOW=*/5 2-5 * * *
+SYSTEM_UPDATE_WINDOW_TZ=America/Sao_Paulo
+```
+
+In this example, the agent can start an update every five minutes from 2:00 a.m. through 5:55 a.m.
+A request made at 10:00 a.m. stays pending. The screen shows the scheduled time and the agent
+starts the update when the window opens at 2:00 a.m. the next day. You only need to request it
+once. Use an IANA time zone name for `SYSTEM_UPDATE_WINDOW_TZ`. The default is `America/Sao_Paulo`.
+
+Put comments on separate lines in `.env`. An inline comment becomes part of the value. If the
+window is invalid, the agent logs a warning in `.update-agent.log` and proceeds with the request.
 
 ### From the terminal
 

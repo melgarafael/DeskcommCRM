@@ -35,16 +35,20 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { normalizarIdLegado } from "./api-google-ads";
+import {
+  normalizarIdLegado,
+  type AutorizacaoDeConversao,
+} from "./alcance-da-autorizacao";
 import { idDaContaGoogle } from "./metadados-da-campanha";
 
-/** O que a autorização de envio entrega: a conta da conexão e o MCC que a administra. */
-export interface AutorizacaoDeConversao {
-  /** Conta padrão do envio. `null` quando não há conexão de conversões utilizável. */
-  customerId: string | null;
-  /** MCC pelo qual o envio chega às contas filhas. `null` no acesso direto. */
-  loginCustomerId: string | null;
-}
+// O que a tela "use client" usa mora em ./alcance-da-autorizacao, sem nada de
+// servidor; o reexport mantém quem já importa daqui.
+export {
+  autorizacaoDoEstadoDoEnvio,
+  contaAlcancadaPelaAutorizacao,
+  regraSemAcessoConfirmado,
+  type AutorizacaoDeConversao,
+} from "./alcance-da-autorizacao";
 
 export interface ContaDeConversao {
   customerId: string;
@@ -97,28 +101,6 @@ export async function lerAutorizacaoDeConversao(
     conectada: data !== null,
     autorizacao: { customerId: conta ?? null, loginCustomerId: mcc ?? null },
   };
-}
-
-/**
- * A conta de destino está CONFIRMADA ao alcance da autorização de envio?
- * `false` não prova que o envio falha: quer dizer que a regra estática não
- * confirma, e quem grava é avisado para conferir o acesso.
- */
-export function contaAlcancadaPelaAutorizacao(
-  autorizacao: AutorizacaoDeConversao,
-  destino: { customerId: string | null; loginCustomerId: string | null },
-): boolean {
-  const conta = destino.customerId;
-  if (!conta || !autorizacao.customerId) return false;
-  const login = destino.loginCustomerId;
-  // A própria conta da conexão: acesso direto, ou pelo MCC que a credencial usa.
-  if (conta === autorizacao.customerId) {
-    return login === null || login === autorizacao.loginCustomerId;
-  }
-  // Conta filha: confirmada só pelo MCC da credencial. Sem MCC pode ser
-  // acesso direto do usuário OAuth — ou a conta de relatórios do #5359.
-  if (!login) return false;
-  return login === autorizacao.loginCustomerId || login === autorizacao.customerId;
 }
 
 /**

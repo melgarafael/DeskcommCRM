@@ -455,6 +455,125 @@ describe("LGPD: o telefone de quem ligou não sobrevive à anonimização", () =
   });
 });
 
+describe("#4937 — pareamento que não sobe deixa de ficar em STARTING para sempre", () => {
+  /** Volta a linha para o estado de um pareamento recém-criado. */
+  async function reiniciarPareamento(): Promise<void> {
+    await pool.query(
+      `update public.channel_sessions
+          set status = 'STARTING', status_reason = null, wacalls_paired_at = null
+        where id = $1`,
+      [VOZ_SESSAO],
+    );
+  }
+  async function lerDesfecho(): Promise<{ status: string; motivo: string | null } | undefined> {
+    return um<{ status: string; motivo: string | null }>(
+      `select status, status_reason as motivo from public.channel_sessions where id = $1`,
+      [VOZ_SESSAO],
+    );
+  }
+
+  it("sem código nenhum, o desfecho é FAILED + sem_codigo (o caso do err-client-outdated)", async () => {
+    await reiniciarPareamento();
+    // O serviço de 18/11 manda `state`/`paired` e mais nada: o erro do
+    // whatsmeow não vem no evento. A ponte precisa gravar o desfecho mesmo
+    // assim — antes desta fatia, a linha ficava em STARTING com cara de
+    // pareamento em andamento.
+    await despachar({
+      type: "auth-state",
+      sessionId: SESSAO_UPSTREAM,
+      paired: false,
+      state: "logged_out",
+    });
+
+    const linha = await lerDesfecho();
+    expect(linha?.status).toBe("FAILED");
+    expect(linha?.motivo).toBe("sem_codigo");
+  });
+
+  it("com QR exibido antes, o desfecho é codigo_venceu — não sem_codigo", async () => {
+    await reiniciarPareamento();
+    // Cache PRÓPRIA: é ela que guarda "houve QR" entre os dois eventos.
+    const cache = new Map<string, WacallsSessionMap>();
+    await despacharEventoWacalls(
+      pool,
+      cache,
+      JSON.stringify({
+        type: "auth-state",
+        sessionId: SESSAO_UPSTREAM,
+        paired: false,
+        state: "qr",
+        qr: "2@abc",
+      }),
+      logMudo,
+    );
+    // O QR sozinho não é desfecho: a linha continua em pareamento.
+    expect((await lerDesfecho())?.status).toBe("STARTING");
+
+    await despacharEventoWacalls(
+      pool,
+      cache,
+      JSON.stringify({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: false, state: "logged_out" }),
+      logMudo,
+    );
+
+    const linha = await lerDesfecho();
+    expect(linha?.status).toBe("FAILED");
+    expect(linha?.motivo).toBe("codigo_venceu");
+  });
+
+  it("quando o serviço manda o texto da recusa, o motivo gravado é client_outdated", async () => {
+    await reiniciarPareamento();
+    await despachar({
+      type: "auth-state",
+      sessionId: SESSAO_UPSTREAM,
+      paired: false,
+      state: "logged_out",
+      error: "Client outdated (405)",
+    });
+
+    const linha = await lerDesfecho();
+    expect(linha?.status).toBe("FAILED");
+    expect(linha?.motivo).toBe("client_outdated");
+  });
+
+  it("a sessão que JÁ estava pareada e cai vira STOPPED, com o motivo do desvínculo", async () => {
+    await reiniciarPareamento();
+    await despachar({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: true, state: "open" });
+    await despachar({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: false, state: "logged_out" });
+
+    const linha = await lerDesfecho();
+    expect(linha?.status).toBe("STOPPED");
+    expect(linha?.motivo).toBe("aparelho_desvinculado");
+  });
+});
+
+describe("o logged_out da sessão descartada não derruba o pareamento novo", () => {
+  it("cache do worker com a sessão velha; linha já reapontada para a nova em STARTING", async () => {
+    const cache = new Map<string, WacallsSessionMap>();
+    await pool.query(
+      `update public.channel_sessions set status='STARTING', status_reason=null, wacalls_paired_at=null,
+              wacalls_session_id=$2 where id=$1`,
+      [VOZ_SESSAO, SESSAO_UPSTREAM],
+    );
+    // 1ª tentativa: o worker vê a sessão velha (QR) e a guarda no cache.
+    await despacharEventoWacalls(pool, cache,
+      JSON.stringify({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: false, state: "qr", qr: "2@a" }), logMudo);
+    // "Parear" de novo: a rota descarta a velha, cria a nova e reaponta a linha (STARTING, motivo nulo).
+    await pool.query(
+      `update public.channel_sessions set wacalls_session_id='sessao-nova', status='STARTING', status_reason=null where id=$1`,
+      [VOZ_SESSAO],
+    );
+    // O serviço emite logged_out da velha (apagada). O pareamento novo segue em andamento.
+    await despacharEventoWacalls(pool, cache,
+      JSON.stringify({ type: "auth-state", sessionId: SESSAO_UPSTREAM, paired: false, state: "logged_out" }), logMudo);
+    const linha = await um<{ status: string; motivo: string | null }>(
+      `select status, status_reason as motivo from public.channel_sessions where id=$1`, [VOZ_SESSAO]);
+    await pool.query(`update public.channel_sessions set wacalls_session_id=$2, status='STARTING', status_reason=null where id=$1`,
+      [VOZ_SESSAO, SESSAO_UPSTREAM]);
+    expect(linha).toEqual({ status: "STARTING", motivo: null });
+  });
+});
+
 describe("apagar o canal não apaga o histórico de ligações", () => {
   it("a FK recusa a exclusão em vez de cascatear o histórico embora", async () => {
     await expect(

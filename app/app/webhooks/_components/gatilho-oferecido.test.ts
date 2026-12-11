@@ -29,8 +29,15 @@ describe("gatilhoOferecido", () => {
     expect(gatilhoOferecido("voice_call.missed", [], "voice_call.missed")).toBe(true);
   });
 
+  it("#4075 — sem conta social conectada, o comentário do Instagram não aparece", () => {
+    expect(gatilhoOferecido("instagram.comment", [])).toBe(false);
+    expect(gatilhoOferecido("instagram.comment", ["telefonia"])).toBe(false);
+    expect(gatilhoOferecido("instagram.comment", ["rede_social"])).toBe(true);
+    expect(gatilhoOferecido("instagram.comment", [], "instagram.comment")).toBe(true);
+  });
+
   it("os gatilhos sem capacidade aparecem para todo mundo", () => {
-    const outros = TRIGGER_EVENTS.filter((ev) => ev !== "voice_call.missed");
+    const outros = TRIGGER_EVENTS.filter((ev) => ev !== "voice_call.missed" && ev !== "instagram.comment");
     expect(outros.length).toBeGreaterThan(0);
     for (const ev of outros) expect(gatilhoOferecido(ev, [])).toBe(true);
   });

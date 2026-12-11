@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Background,
   ConnectionLineType,
+  Background,
   Controls,
   ReactFlow,
   useEdgesState,
@@ -19,11 +18,19 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { PainelDoCanvas } from "@/components/visual/PainelDoCanvas";
+import { LinhaConexaoCanvas } from "@/components/visual/LinhaConexaoCanvas";
+import { MaisAcoesDoCanvas, useDesktopDoCanvas } from "@/components/visual/MaisAcoesDoCanvas";
+import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
+import { useAreaDoDesenho } from "@/components/visual/useAreaDoDesenho";
+import { useEstiloConexao } from "@/components/visual/useEstiloConexao";
+import { visualDaConexao } from "@/lib/visual/estilo-conexao";
+import { barraCanvasPosicao, paletaCanvasPosicao } from "@/lib/visual/painel-canvas";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NomeCanvas } from "@/components/visual/NomeCanvas";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -36,7 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CaretLeft, Plus, Trash, TreeStructure, X } from "@/lib/ui/icons";
+import { Plus, Trash, TreeStructure } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import {
   useCreateAutomationRule,
@@ -111,6 +118,8 @@ function regraGravadaDe(regra: AutomationRuleRow | null): RegraGravada | null {
   };
 }
 
+const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1 };
+
 interface Props {
   regra: AutomationRuleRow | null;
 }
@@ -134,9 +143,14 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const [ativo, setAtivo] = useState(regra?.is_active ?? false);
   const [noSelecionado, setNoSelecionado] = useState<string | null>(null);
   const [ligacaoSelecionada, setLigacaoSelecionada] = useState<string | null>(null);
+  const { editor, area: areaDoDesenho } = useAreaDoDesenho(noSelecionado, ENQUADRAMENTO);
   const [problemasGerais, setProblemasGerais] = useState<ProblemaDoDesenho[]>([]);
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [paletaAberta, setPaletaAberta] = useState(false);
+  const desktop = useDesktopDoCanvas();
+  const [abrirResumo, setResumoAberto] = useState<boolean | null>(null);
+  const resumoAberto = abrirResumo ?? desktop;
+  const [estiloConexao, alternarEstiloConexoes] = useEstiloConexao();
   const criar = useCreateAutomationRule();
   const atualizar = useUpdateAutomationRule();
   const salvando = criar.isPending || atualizar.isPending;
@@ -179,12 +193,12 @@ export function CanvasDaAutomacao({ regra }: Props) {
         const origem = nos.find((n) => n.id === l.source);
         return {
           ...l,
-          type: "smoothstep" as const,
+          ...visualDaConexao(estiloConexao),
           label: origem?.data.kind === "condicoes" ? t("se atender") : undefined,
           selected: l.id === ligacaoSelecionada,
         };
       }),
-    [ligacoes, nos, ligacaoSelecionada, t],
+    [ligacoes, nos, ligacaoSelecionada, t, estiloConexao],
   );
 
   /** Troca o desenho inteiro, mantendo o que o React Flow já mediu de cada caixa. */
@@ -205,7 +219,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
     (base: Desenho) => {
       const alturas = new Map(nos.map((n) => [n.id, n.measured?.height ?? 0] as const).filter(([, h]) => h > 0));
       aplicar(organizar(base, alturas));
-      window.setTimeout(() => void fitView({ padding: 0.2, duration: 200 }), 0);
+      window.setTimeout(() => void fitView({ ...ENQUADRAMENTO, duration: 200 }), 0);
     },
     [nos, aplicar, fitView],
   );
@@ -290,7 +304,8 @@ export function CanvasDaAutomacao({ regra }: Props) {
     if (!resultado.ok) {
       setNoSelecionado(null);
       setLigacaoSelecionada(null);
-      toast.error(t("A automação não foi salva. Corrija os pontos marcados nas caixas."));
+      setResumoAberto(resultado.problemas.some((p) => p.caixa === null));
+      toast.error(t(resultado.problemas[0]?.mensagem ?? "A automação não foi salva. Corrija os pontos marcados nas caixas."));
       return;
     }
     try {
@@ -340,6 +355,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
   const onPaneClick = useCallback(() => {
     setNoSelecionado(null);
     setLigacaoSelecionada(null);
+    setResumoAberto(false);
   }, []);
 
   const onDrop = useCallback(
@@ -413,7 +429,8 @@ export function CanvasDaAutomacao({ regra }: Props) {
 
   return (
     <div
-      className="flex h-full min-h-[600px] w-full flex-col"
+      ref={editor}
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       onKeyDown={(e) => {
         const alvo = e.target as HTMLElement;
         const digitando = /INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable;
@@ -423,79 +440,90 @@ export function CanvasDaAutomacao({ regra }: Props) {
         }
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button type="button" variant="ghost" size="icon" asChild>
-            <Link href={VOLTAR} aria-label={t("Voltar para as automações")}>
-              <CaretLeft size={16} aria-hidden />
-            </Link>
-          </Button>
-          <Input
-            value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            placeholder={t("Boas-vindas a contato novo")}
-            maxLength={120}
-            aria-label={t("Nome da automação")}
-            className="h-8 w-64 max-w-full"
-          />
-          <Badge variant={regra && ativo ? "success" : "neutral"}>
-            {!regra ? t("Ainda não criada") : ativo ? t("Ativa") : t("Pausada")}
-          </Badge>
+      <div className={`pointer-events-none z-30 flex flex-col items-start gap-2 [@media(max-height:480px)]:gap-0 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between ${barraCanvasPosicao}`}>
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1 [@media(max-height:480px)]:py-0">
+          <div className="flex max-w-full items-center gap-2 lg:contents">
+            <NomeCanvas nome={nome} aoMudar={setNome} placeholder={t("Digite o nome da automação")}
+              descricao={t("Nome da automação")} voltarPara={VOLTAR} />
+            <Badge className="shrink-0" variant={regra && ativo ? "success" : "neutral"}>
+              {!regra ? t("Ainda não criada") : ativo ? t("Ativa") : t("Pausada")}
+            </Badge>
+          </div>
           {sujo ? (
             <Badge variant="warning" data-testid="designer-alteracoes">
               {t("Alterações não salvas")}
             </Badge>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => reorganizar(desenho)}>
-            <TreeStructure size={14} aria-hidden className="mr-1" />
-            {t("Organizar")}
-          </Button>
-          {podeExcluir ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-destructive"
-              onClick={() => setConfirmarExclusao(true)}
-              data-testid="designer-excluir"
-            >
-              <Trash size={14} aria-hidden className="mr-1" />
-              {selecionado ? t("Excluir caixa") : t("Excluir ligação")}
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 py-1 [@media(max-height:480px)]:py-0">
+          <div className="flex items-center gap-2 lg:contents">
+            <Controls position="top-right" orientation="horizontal" showInteractive
+              className="!static !m-0 !shadow-xs pointer-coarse:[&_button]:size-11!" aria-label={t("Controles do canvas")} />
+            <BotaoEstiloConexao estilo={estiloConexao} onClick={alternarEstiloConexoes} />
+          </div>
+          <div className="flex max-w-full flex-wrap items-center gap-2 lg:contents">
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              setNoSelecionado(null);
+              setLigacaoSelecionada(null);
+              setResumoAberto(!resumoAberto || Boolean(painel));
+            }} aria-expanded={resumoAberto && !painel}>
+              {t("Resumo")}
             </Button>
-          ) : null}
-          <Button type="button" size="sm" onClick={() => void salvar()} disabled={salvando} data-testid="designer-salvar">
-            {salvando ? t("Salvando…") : regra ? t("Salvar alterações") : t("Criar automação")}
-          </Button>
-          {regra ? (
-            <label className="flex items-center gap-2 text-sm text-text">
-              <Switch
-                checked={ativo}
-                disabled={atualizar.isPending}
-                onCheckedChange={alternarAtivo}
-                aria-label={ativo ? t("Pausar automação") : t("Ligar automação")}
-              />
-              {ativo ? t("Ligada") : t("Pausada")}
-            </label>
-          ) : null}
+            <Button type="button" size="sm" onClick={() => void salvar()} disabled={salvando} data-testid="designer-salvar">
+              {salvando ? t("Salvando…") : regra ? t("Salvar alterações") : t("Criar automação")}
+            </Button>
+          </div>
+          <MaisAcoesDoCanvas desktop={desktop}>
+            <Button type="button" variant="outline" size="sm" onClick={() => reorganizar(desenho)}>
+              <TreeStructure size={14} aria-hidden className="mr-1" />
+              {t("Organizar")}
+            </Button>
+            {podeExcluir ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                onClick={() => setConfirmarExclusao(true)}
+                data-testid="designer-excluir"
+              >
+                <Trash size={14} aria-hidden className="mr-1" />
+                {selecionado ? t("Excluir caixa") : t("Excluir ligação")}
+              </Button>
+            ) : null}
+            {regra ? (
+              <label className="flex items-center gap-2 text-sm text-text">
+                <Switch
+                  checked={ativo}
+                  disabled={atualizar.isPending}
+                  onCheckedChange={alternarAtivo}
+                  aria-label={ativo ? t("Pausar automação") : t("Ligar automação")}
+                />
+                {ativo ? t("Ligada") : t("Pausada")}
+              </label>
+            ) : null}
+          </MaisAcoesDoCanvas>
         </div>
       </div>
 
       {preservadas ? (
-        <div role="note" className="border-b border-border bg-muted px-4 py-2 text-xs text-text-muted">
+        <div role="note" className="relative mx-4 mb-2 shrink-0 rounded-md border border-border bg-muted px-4 py-2 text-xs text-text-muted">
           {t(
             "Esta automação combina as condições por um grupo (qualquer uma, ou um grupo dentro de outro). Este desenho não edita esse grupo: ele é gravado como está.",
           )}
         </div>
       ) : null}
 
-      <div className="flex flex-1 overflow-hidden">
-        <PaletaDaAutomacao
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div className={`pointer-events-none z-20 hidden lg:block ${paletaCanvasPosicao}`}>
+          <div className="pointer-events-auto">
+          <PaletaDaAutomacao
           evento={evento}
           temCondicoes={desenho.caixas.some((c) => c.data.kind === "condicoes")}
           onAdd={(tipo) => adicionar(tipo)}
         />
+          </div>
+        </div>
         <Sheet open={paletaAberta} onOpenChange={setPaletaAberta}>
           <SheetContent side="left" className="w-72 max-w-[85vw] gap-0 p-0 lg:hidden">
             <SheetTitle className="sr-only">{t("Adicionar caixa")}</SheetTitle>
@@ -512,7 +540,10 @@ export function CanvasDaAutomacao({ regra }: Props) {
         </Sheet>
 
         <div
-          className="relative min-h-0 flex-1 self-stretch"
+          // O primeiro enquadramento já precisa reservar o resumo no desktop.
+          // Antes da hidratação, quem conhece a largura é o CSS (lg), não o hook.
+          className={`absolute inset-0 lg:left-60 xl:left-64 ${painel || abrirResumo !== false ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}
+          ref={areaDoDesenho}
           data-testid="designer-canvas"
           onDragOver={(e) => {
             e.preventDefault();
@@ -521,6 +552,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
           onDrop={onDrop}
         >
           <ReactFlow
+            className="canvas-conexoes-compartilhadas"
             nodes={nosNaTela}
             edges={ligacoesNaTela}
             nodeTypes={nodeTypes}
@@ -534,53 +566,31 @@ export function CanvasDaAutomacao({ regra }: Props) {
             deleteKeyCode={null}
             defaultEdgeOptions={{ type: "smoothstep" }}
             connectionLineType={ConnectionLineType.SmoothStep}
+            connectionLineComponent={(props) => <LinhaConexaoCanvas {...props} estilo={estiloConexao} />}
             fitView
-            fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+            fitViewOptions={ENQUADRAMENTO}
           >
             <Background />
-            <Controls />
           </ReactFlow>
           <Button
             type="button"
             variant="secondary"
             size="sm"
-            className="absolute bottom-4 left-4 z-10 shadow-md lg:hidden"
+            className="absolute bottom-4 right-4 z-10 bg-surface shadow-xs lg:hidden"
             onClick={() => setPaletaAberta(true)}
           >
             <Plus size={14} aria-hidden /> {t("Adicionar caixa")}
           </Button>
         </div>
 
-        {/* No desktop o painel fica sempre aberto (com o resumo quando nada está
-            selecionado); abaixo de `lg` ele vira folha de baixo e só aparece com seleção,
-            o mesmo arranjo do construtor de follow-up. */}
-        <aside
-          className={
-            painel
-              ? "fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] flex-col overflow-hidden rounded-t-lg border-t border-border bg-surface shadow-lg lg:static lg:z-auto lg:h-full lg:w-96 lg:max-h-none lg:shrink-0 lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none"
-              : "hidden lg:flex lg:h-full lg:w-96 lg:shrink-0 lg:flex-col lg:border-l lg:border-border lg:bg-surface"
-          }
-          data-testid="designer-painel"
-        >
-          {painel ? (
-            <div className="flex shrink-0 justify-end p-2 lg:hidden">
-              <Button type="button" variant="ghost" size="icon" onClick={onPaneClick} aria-label={t("Fechar")}>
-                <X size={16} aria-hidden />
-              </Button>
-            </div>
-          ) : null}
-          <div className="flex-1 overflow-y-auto p-4 pt-0 lg:pt-4">
-            {painel ?? (
-              <ResumoDaAutomacao
-                percurso={percurso}
-                evento={evento}
-                problemasGerais={problemasGerais}
-                nova={!regra}
-                tituloDaAcao={tituloDaAcao}
-              />
-            )}
-          </div>
-        </aside>
+        {/* Painel sobre o canvas, como no editor de follow-up. O resumo continua
+            disponível quando não há seleção, sem reduzir a área do fluxo. */}
+        <PainelDoCanvas data-testid="designer-painel" lado="direita" aberto={Boolean(painel || resumoAberto)}
+          classeConteudo="flex-1 overflow-y-auto p-4 pt-0 lg:pt-4"
+          aoFechar={() => { onPaneClick(); setResumoAberto(false); }}>
+            {painel ?? (resumoAberto ? <ResumoDaAutomacao percurso={percurso} evento={evento}
+              problemasGerais={problemasGerais} nova={!regra} tituloDaAcao={tituloDaAcao} /> : null)}
+        </PainelDoCanvas>
       </div>
 
       <AlertDialog open={confirmarExclusao} onOpenChange={setConfirmarExclusao}>

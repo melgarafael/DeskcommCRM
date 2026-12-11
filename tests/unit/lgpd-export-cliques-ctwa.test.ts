@@ -6,6 +6,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
 
 import { collectExportData } from "@/lib/lgpd/export-collector";
 import { copiaDoTitular } from "@/lib/lgpd/copia-do-titular";
+import { clienteEmMemoria, type ConsultaExecutada } from "@/tests/helpers/coletor-em-memoria";
 
 type Row = Record<string, unknown>;
 const ORG = "org-a", CONTACT = "contato-a";
@@ -14,38 +15,7 @@ const pedido = { organizationId: ORG, requestId: "pedido-sintetico", contactId: 
 let rows: Record<string, Row[]>;
 let falha: { message: string } | null;
 let falhasPorTabela: Record<string, { code: string; message: string }>;
-const leituras: Array<{ tabela: string; colunas: string; ordem: string; faixa: [number, number]; filtros: Array<[string, unknown]>; incluidos: Array<[string, unknown[]]> }> = [];
-
-/** O transporte aplica os filtros/páginas/colunas pedidos pelo coletor real. */
-class Consulta {
-  colunas = "";
-  ordem = "";
-  filtros: Array<[string, unknown]> = [];
-  incluidos: Array<[string, unknown[]]> = [];
-  faixa: [number, number] = [0, 999];
-  constructor(readonly tabela: string) {}
-  select(colunas: string) { this.colunas = colunas; return this; }
-  eq(campo: string, valor: unknown) { this.filtros.push([campo, valor]); return this; }
-  in(campo: string, valores: unknown[]) { this.incluidos.push([campo, valores]); return this; }
-  order(campo: string) { this.ordem = campo; return this; }
-  limit(total: number) { this.faixa = [0, total - 1]; return this; }
-  range(inicio: number, fim: number) { this.faixa = [inicio, fim]; return this; }
-  or() { return this; }
-  async maybeSingle() { const r = await this.executar(); return { ...r, data: r.data?.[0] ?? null }; }
-  then(resolve: (r: unknown) => unknown, reject?: (e: unknown) => unknown) { return this.executar().then(resolve, reject); }
-  async executar() {
-    leituras.push({ tabela: this.tabela, colunas: this.colunas, ordem: this.ordem, faixa: this.faixa, filtros: this.filtros, incluidos: this.incluidos });
-    if (falhasPorTabela[this.tabela]) return { data: null, error: falhasPorTabela[this.tabela] };
-    if (this.tabela === TABELA && falha) return { data: null, error: falha };
-    const dados = (rows[this.tabela] ?? [])
-      .filter((r) => this.filtros.every(([campo, valor]) => r[campo] === valor))
-      .filter((r) => this.incluidos.every(([campo, valores]) => valores.includes(r[campo])))
-      .sort((a, b) => String(a[this.ordem]).localeCompare(String(b[this.ordem])))
-      .slice(this.faixa[0], this.faixa[1] + 1)
-      .map((r) => Object.fromEntries(this.colunas.split(",").map((c) => c.trim()).map((c) => [c, r[c]])));
-    return { data: dados, error: null };
-  }
-}
+const leituras: Array<ConsultaExecutada & { ordem: string }> = [];
 
 function clique(id: string, organization_id = ORG, contact_id = CONTACT): Row {
   return {
@@ -62,7 +32,13 @@ beforeEach(() => {
     organizations: [{ id: ORG, legal_name: "Empresa sintética", display_name: "Sintética", country: "BR", settings: {} }],
     contacts: [{ id: CONTACT, organization_id: ORG, name: "Pessoa sintética", phone_number: null, wa_lid: null, tags: [], custom_fields: {} }],
   };
-  mock.admin.mockReturnValue({ from: (tabela: string) => new Consulta(tabela) });
+  mock.admin.mockReturnValue(
+    clienteEmMemoria({
+      linhas: () => rows,
+      erro: (tabela) => falhasPorTabela[tabela] ?? (tabela === TABELA ? falha : null),
+      aoLer: (consulta) => leituras.push({ ...consulta, ordem: consulta.ordens.at(-1) ?? "" }),
+    }),
+  );
 });
 
 describe("coleta CTWA com honorários opcionais", () => {

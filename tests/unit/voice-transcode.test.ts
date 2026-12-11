@@ -289,6 +289,16 @@ function listaAntesDaEntrada(args: string[]): void {
 }
 
 describe("o ffmpeg só lê os formatos de áudio esperados", () => {
+  it("mp3, aac, amr e wav entram na lista de demuxers — é o áudio que chega por URL (#3266)", () => {
+    // Sem `mp3` na lista, o ffmpeg recusava a entrada e a conversão devolvia o
+    // ORIGINAL em silêncio — num canal `opus-only`, anexo de música.
+    const posicao = ENTRADA_ACEITA.indexOf("-format_whitelist");
+    const lista = String(ENTRADA_ACEITA[posicao + 1] ?? "");
+    for (const demuxer of ["mp3", "aac", "amr", "wav"]) {
+      expect(lista.split(","), demuxer).toContain(demuxer);
+    }
+  });
+
   it("nota de voz e conversão para tocar passam a lista antes do -i", async () => {
     const run = vi.fn(async (args: string[], _cwd: string) => {
       const { writeFile } = await import("node:fs/promises");

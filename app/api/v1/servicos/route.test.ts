@@ -3,7 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { detalheDoItem, listarServicos, salvarServico } from "@/lib/catalogo/servicos-supabase";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
+
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
@@ -11,7 +21,6 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => true) }));
 vi.mock("@/lib/catalogo/servicos-supabase", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   detalheDoItem: vi.fn(async () => null),
@@ -28,13 +37,13 @@ const post = (corpo: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(moduloLigado).mockResolvedValue(true);
+  vi.mocked(moduloDaEmpresaLigado).mockResolvedValue(true);
   vi.mocked(requireRole).mockResolvedValue({ ok: true, user: { id: "u", idioma: "pt-BR" }, org: { orgId: "org" } } as never);
 });
 
 describe("/api/v1/servicos", () => {
   it("módulo desligado: GET e POST são 404 e nada do módulo é lido ou gravado", async () => {
-    vi.mocked(moduloLigado).mockResolvedValue(false);
+    vi.mocked(moduloDaEmpresaLigado).mockResolvedValue(false);
     expect((await GET(new NextRequest("http://localhost/api/v1/servicos"))).status).toBe(404);
     expect((await post({ codigo: "C", nome: "Nome", preco_cents: 1, tipo: "projeto", unidade: "hora" })).status).toBe(404);
     expect(listarServicos).not.toHaveBeenCalled();

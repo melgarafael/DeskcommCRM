@@ -38,14 +38,19 @@ import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { ProspectingAgentBuilder, type CreatedProspectingAgent } from "./_create-agent";
 import { AuditoriaDoCandidato, type PreviaDaAbordagem } from "./_auditoria-site";
 import { BaixarLista } from "./_baixar-lista";
+import { MapaDaBusca, geocodificar, nomeDoPonto, type PontoDoMapa } from "./_mapa-da-busca";
+import { RAIOS_DA_TELA } from "@/lib/prospecting/area-da-busca";
+import {
+  FILTROS_DA_LISTA,
+  contagemPorFiltro,
+  filtrarCandidatos,
+  type FiltroDaLista,
+} from "@/lib/prospecting/filtros-da-lista";
 import { ArquivoDaAbordagem } from "@/components/prospecting/ArquivoDaAbordagem";
 import type { ProspectingAgentSetupInput } from "@/lib/prospecting/agent-setup-schema";
 import { TETO_DIARIO_DE_MIDIA_POR_NUMERO } from "@/lib/prospecting/midia-da-abordagem";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
-import {
-  pontuarCandidato,
-  type OfertaDaCampanha,
-} from "@/lib/prospecting/estrategia-site";
+import { pontuarCandidato, type OfertaDaCampanha } from "@/lib/prospecting/estrategia-site";
 import { precisaDeRede, siteEfetivo } from "@/lib/prospecting/site-efetivo";
 import { arquivadaEm, campanhasVisiveis } from "@/lib/prospecting/arquivamento";
 import { agruparPorNicho } from "@/lib/prospecting/grupos-por-nicho";
@@ -53,10 +58,16 @@ import { opcoesDoPreparo } from "@/lib/prospecting/opcoes-do-preparo";
 import { previaAprovadaDoAgente, previaPorGerar, previaValida } from "@/lib/prospecting/previa";
 
 /** Uma linha que a importação recusou — o número é o da planilha (1 = cabeçalho). */
-type RecusadaDaLinha = { linha: number; motivo: string; telefone?: string | null; detalhe?: string };
+type RecusadaDaLinha = {
+  linha: number;
+  motivo: string;
+  telefone?: string | null;
+  detalhe?: string;
+};
 
 /** `planilha` é o nome que a 1.95.0 gravou nas campanhas importadas antes do #3724. */
-const ehImportada = (origem: string | undefined) => origem === "importacao" || origem === "planilha";
+const ehImportada = (origem: string | undefined) =>
+  origem === "importacao" || origem === "planilha";
 
 type Campaign = {
   id: string;
@@ -108,6 +119,8 @@ type Candidate = {
 };
 type State = {
   configured: boolean;
+  /** O provedor da organização busca por ponto e raio (`area-da-busca.ts`). Ausente = não. */
+  aceita_area?: boolean;
   campaigns: Campaign[];
   candidates: Candidate[];
   agents: { id: string; name: string }[];
@@ -244,7 +257,10 @@ function algoPorPreparar(estado: State, agoraIso: string): boolean {
     if (campanha.avalia && precisaDeRede(c.data, agoraIso)) return true;
     return (
       campanha.gera &&
-      previaPorGerar({ data: c.data, status: c.status ?? c.progress, selected: c.selected }, agoraIso)
+      previaPorGerar(
+        { data: c.data, status: c.status ?? c.progress, selected: c.selected },
+        agoraIso,
+      )
     );
   });
 }
@@ -297,8 +313,12 @@ function PreviaNaLinha({
     return (
       <p className="mt-2 text-xs text-muted-foreground">
         {(candidato.data.previa.fonte ?? "estrategia") !== fonte
-          ? t("Prévia de outra abordagem: a campanha mudou a fonte. Abra Ver detalhes e gere outra.")
-          : t("Prévia desatualizada: o site foi verificado de novo. Abra Ver detalhes e gere outra.")}
+          ? t(
+              "Prévia de outra abordagem: a campanha mudou a fonte. Abra Ver detalhes e gere outra.",
+            )
+          : t(
+              "Prévia desatualizada: o site foi verificado de novo. Abra Ver detalhes e gere outra.",
+            )}
       </p>
     );
   const status = candidato.status ?? candidato.progress;
@@ -358,6 +378,11 @@ export function ProspectingClient() {
   const [selected, setSelected] = useState<string | null>(null);
   const [niche, setNiche] = useState("");
   const [location, setLocation] = useState("");
+  // Busca por ponto e raio no mapa (`area-da-busca.ts`). Desligada: a busca é pelo texto.
+  const [usarMapa, setUsarMapa] = useState(false);
+  const [centro, setCentro] = useState<PontoDoMapa | null>(null);
+  const [raioKm, setRaioKm] = useState<number>(5);
+  const [achandoNoMapa, setAchandoNoMapa] = useState(false);
   const [limit, setLimit] = useState(20);
   const [budget, setBudget] = useState(1);
   const [enrich, setEnrich] = useState(true);
@@ -395,6 +420,8 @@ export function ProspectingClient() {
   // A seleção do cabeçalho continua valendo para TODAS as empresas, não só a página.
   const [paginaDaLista, setPaginaDaLista] = useState(1);
   const [tamanhoDaLista, setTamanhoDaLista] = useState(20);
+  // Filtros da lista (`filtros-da-lista.ts`): só escondem da vista, não mudam a fila.
+  const [filtros, setFiltros] = useState<ReadonlySet<FiltroDaLista>>(new Set());
   // #4359: a lista principal esconde as arquivadas; este interruptor as traz de
   // volta — sem ele, "arquivar" viraria "perder de vista".
   const [verArquivadas, setVerArquivadas] = useState(false);
@@ -936,10 +963,18 @@ export function ProspectingClient() {
       setBusy(false);
     }
   }
-  async function aprovarPrevia(candidateId: string, configAprovada: CampaignConfig): Promise<boolean> {
+  async function aprovarPrevia(
+    candidateId: string,
+    configAprovada: CampaignConfig,
+  ): Promise<boolean> {
     if (!campaign) return false;
     return perform(
-      { action: "aprovar_previa", id: campaign.id, candidate_id: candidateId, config: configAprovada },
+      {
+        action: "aprovar_previa",
+        id: campaign.id,
+        candidate_id: candidateId,
+        config: configAprovada,
+      },
       t("Prévia aprovada. A campanha só fará o primeiro contato após esta aprovação."),
     );
   }
@@ -980,8 +1015,10 @@ export function ProspectingClient() {
   // O andamento do preparo automático, só sobre as marcadas (a desmarcada não será
   // abordada, então não entra em nenhuma das duas contas). Mesmas funções puras
   // que o servidor e o recarregamento usam.
-  const temAgenteNaCampanha = !!campaign && campanhaGeraPrevia(campaign, data?.previa_padrao === true);
-  const podeGerarPreviaAMao = !!campaign && campanhaPodeGerarPrevia(campaign, data?.previa_padrao === true);
+  const temAgenteNaCampanha =
+    !!campaign && campanhaGeraPrevia(campaign, data?.previa_padrao === true);
+  const podeGerarPreviaAMao =
+    !!campaign && campanhaPodeGerarPrevia(campaign, data?.previa_padrao === true);
   const marcadas = candidates.filter((c) => c.selected !== false);
   const fonteDaCampanha: FonteDaAbordagem = config.fonte_da_abordagem ?? "estrategia";
   // A MESMA regra de `exigirAprovacaoAntesDoPrimeiroContato`: só conta com a
@@ -993,7 +1030,12 @@ export function ProspectingClient() {
             !!c.data.phone &&
             (c.status === "new" || c.status === "queued") &&
             (c.automatic_sends ?? 0) === 0 &&
-            !previaAprovadaDoAgente(c.data, config.agent_id, config.briefing_editado_em, fonteDaCampanha),
+            !previaAprovadaDoAgente(
+              c.data,
+              config.agent_id,
+              config.briefing_editado_em,
+              fonteDaCampanha,
+            ),
         ).length
       : 0;
   const opcoes = opcoesDoPreparo(campaign?.search);
@@ -1019,11 +1061,25 @@ export function ProspectingClient() {
       !c.lead_id &&
       (c.status === "new" || (c.status === "skipped" && c.error === RAZAO_NAO_SELECIONADA)),
   );
-  const visiveis =
+  const antesDosFiltros =
     canSelect && !mostrarDesmarcadas ? candidates.filter((c) => c.selected !== false) : candidates;
+  const visiveis = filtrarCandidatos(antesDosFiltros, filtros);
+  const contagemDosFiltros = contagemPorFiltro(antesDosFiltros);
+  // Com filtro ligado, "marcar todas" age sobre o que está NA VISTA: quem filtra
+  // "tem WhatsApp" e marca todas quer abordar essas, não as escondidas.
+  const elegiveisNaVista = canSelect ? visiveis.filter(marcavel) : [];
+  const todasNaVistaMarcadas =
+    elegiveisNaVista.length > 0 && elegiveisNaVista.every((c) => c.selected !== false);
+  const ROTULOS_DOS_FILTROS: Record<FiltroDaLista, string> = {
+    whatsapp: t("Tem WhatsApp"),
+    sem_site: t("Sem site"),
+    so_rede_social: t("Só rede social"),
+    com_email: t("Com e-mail"),
+  };
+
   // Trocar de campanha ou de recorte volta à página 1; a lista que encolhe
   // (uma desmarcada sumiu) cai na última página que ainda existe.
-  const chaveDaLista = `${campaign?.id ?? ""}|${mostrarDesmarcadas}|${tamanhoDaLista}`;
+  const chaveDaLista = `${campaign?.id ?? ""}|${mostrarDesmarcadas}|${tamanhoDaLista}|${[...filtros].sort().join(",")}`;
   const [chaveDaListaVista, setChaveDaListaVista] = useState(chaveDaLista);
   if (chaveDaListaVista !== chaveDaLista) {
     setChaveDaListaVista(chaveDaLista);
@@ -1154,102 +1210,105 @@ export function ProspectingClient() {
       {data && (
         <Card className="p-5">
           <details open={!personalizacaoInicial?.vendedor_nome}>
-          <summary className="cursor-pointer list-none">
-            <h2 className="inline text-lg font-semibold">{t("Voz e vocabulário")}</h2>
-            <span className="ml-2 text-sm text-muted-foreground">
-              {personalizacaoInicial?.vendedor_nome
-                ? `${t("Voz:")} ${personalizacaoInicial.vendedor_nome}`
-                : t("Sem voz definida")}
-            </span>
-          </summary>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("A voz assina as mensagens; o vocabulário traduz o nicho para a dor dele. Vale para todas as campanhas.")}
-          </p>
-          <form
-            key={formRev}
-            className="mt-4 space-y-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError(null);
-              setNotice(null);
-              try {
-                const fd = new FormData(e.currentTarget);
-                const texto = (name: string) =>
-                  String(fd.get(name) ?? "").trim() || undefined;
-                const vocabulario: Record<string, string> = {};
-                for (const linha of String(fd.get("vocabulario") ?? "").split("\n")) {
-                  const corte = linha.indexOf(":");
-                  if (corte <= 0) continue;
-                  const termo = linha.slice(0, corte).trim();
-                  const valor = linha.slice(corte + 1).trim();
-                  if (termo && valor) vocabulario[termo] = valor;
+            <summary className="cursor-pointer list-none">
+              <h2 className="inline text-lg font-semibold">{t("Voz e vocabulário")}</h2>
+              <span className="ml-2 text-sm text-muted-foreground">
+                {personalizacaoInicial?.vendedor_nome
+                  ? `${t("Voz:")} ${personalizacaoInicial.vendedor_nome}`
+                  : t("Sem voz definida")}
+              </span>
+            </summary>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t(
+                "A voz assina as mensagens; o vocabulário traduz o nicho para a dor dele. Vale para todas as campanhas.",
+              )}
+            </p>
+            <form
+              key={formRev}
+              className="mt-4 space-y-4"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                setError(null);
+                setNotice(null);
+                try {
+                  const fd = new FormData(e.currentTarget);
+                  const texto = (name: string) => String(fd.get(name) ?? "").trim() || undefined;
+                  const vocabulario: Record<string, string> = {};
+                  for (const linha of String(fd.get("vocabulario") ?? "").split("\n")) {
+                    const corte = linha.indexOf(":");
+                    if (corte <= 0) continue;
+                    const termo = linha.slice(0, corte).trim();
+                    const valor = linha.slice(corte + 1).trim();
+                    if (termo && valor) vocabulario[termo] = valor;
+                  }
+                  await apiClient.patch("/api/v1/settings/prospeccao", {
+                    vendedor_nome: texto("vendedor_nome"),
+                    vendedor_apresentacao: texto("vendedor_apresentacao"),
+                    vendedor_diferencial: texto("vendedor_diferencial"),
+                    vocabulario,
+                  });
+                  await query.refetch();
+                  setFormRev((r) => r + 1);
+                  setNotice(t("Personalização salva."));
+                } catch (err) {
+                  setError(
+                    err instanceof Error ? err.message : t("Não foi possível concluir a operação."),
+                  );
+                } finally {
+                  setBusy(false);
                 }
-                await apiClient.patch("/api/v1/settings/prospeccao", {
-                  vendedor_nome: texto("vendedor_nome"),
-                  vendedor_apresentacao: texto("vendedor_apresentacao"),
-                  vendedor_diferencial: texto("vendedor_diferencial"),
-                  vocabulario,
-                });
-                await query.refetch();
-                setFormRev((r) => r + 1);
-                setNotice(t("Personalização salva."));
-              } catch (err) {
-                setError(err instanceof Error ? err.message : t("Não foi possível concluir a operação."));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <div className="grid gap-4 md:grid-cols-3">
-              <div>
-                <Label htmlFor="prospecting-vendedor-nome">{t("Seu nome")}</Label>
-                <Input
-                  id="prospecting-vendedor-nome"
-                  name="vendedor_nome"
-                  defaultValue={personalizacaoInicial?.vendedor_nome ?? ""}
-                  maxLength={80}
-                  className="mt-1"
-                />
+              }}
+            >
+              <div className="grid gap-4 md:grid-cols-3">
+                <div>
+                  <Label htmlFor="prospecting-vendedor-nome">{t("Seu nome")}</Label>
+                  <Input
+                    id="prospecting-vendedor-nome"
+                    name="vendedor_nome"
+                    defaultValue={personalizacaoInicial?.vendedor_nome ?? ""}
+                    maxLength={80}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="prospecting-vendedor-apresentacao">{t("O que você faz")}</Label>
+                  <Input
+                    id="prospecting-vendedor-apresentacao"
+                    name="vendedor_apresentacao"
+                    defaultValue={personalizacaoInicial?.vendedor_apresentacao ?? ""}
+                    maxLength={300}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="prospecting-vendedor-diferencial">{t("Diferencial")}</Label>
+                  <Input
+                    id="prospecting-vendedor-diferencial"
+                    name="vendedor_diferencial"
+                    defaultValue={personalizacaoInicial?.vendedor_diferencial ?? ""}
+                    maxLength={300}
+                    className="mt-1"
+                  />
+                </div>
               </div>
               <div>
-                <Label htmlFor="prospecting-vendedor-apresentacao">{t("O que você faz")}</Label>
-                <Input
-                  id="prospecting-vendedor-apresentacao"
-                  name="vendedor_apresentacao"
-                  defaultValue={personalizacaoInicial?.vendedor_apresentacao ?? ""}
-                  maxLength={300}
+                <Label htmlFor="prospecting-vocabulario">{t("Vocabulário por nicho")}</Label>
+                <Textarea
+                  id="prospecting-vocabulario"
+                  name="vocabulario"
+                  defaultValue={Object.entries(personalizacaoInicial?.vocabulario ?? {})
+                    .map(([termo, valor]) => `${termo}: ${valor}`)
+                    .join("\n")}
+                  rows={3}
                   className="mt-1"
+                  placeholder={t("Um por linha — termo: valor")}
                 />
               </div>
-              <div>
-                <Label htmlFor="prospecting-vendedor-diferencial">{t("Diferencial")}</Label>
-                <Input
-                  id="prospecting-vendedor-diferencial"
-                  name="vendedor_diferencial"
-                  defaultValue={personalizacaoInicial?.vendedor_diferencial ?? ""}
-                  maxLength={300}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="prospecting-vocabulario">{t("Vocabulário por nicho")}</Label>
-              <Textarea
-                id="prospecting-vocabulario"
-                name="vocabulario"
-                defaultValue={Object.entries(personalizacaoInicial?.vocabulario ?? {})
-                  .map(([termo, valor]) => `${termo}: ${valor}`)
-                  .join("\n")}
-                rows={3}
-                className="mt-1"
-                placeholder={t("Um por linha — termo: valor")}
-              />
-            </div>
-            <Button disabled={busy} type="submit">
-              {t("Salvar personalização")}
-            </Button>
-          </form>
+              <Button disabled={busy} type="submit">
+                {t("Salvar personalização")}
+              </Button>
+            </form>
           </details>
         </Card>
       )}
@@ -1290,7 +1349,9 @@ export function ProspectingClient() {
                 setNaoPausarAntesDaResposta(null);
                 setNotice(t("Pausa da IA atualizada."));
               } catch (err) {
-                setError(err instanceof Error ? err.message : t("Não foi possível concluir a operação."));
+                setError(
+                  err instanceof Error ? err.message : t("Não foi possível concluir a operação."),
+                );
               } finally {
                 setBusy(false);
               }
@@ -1357,7 +1418,20 @@ export function ProspectingClient() {
               className="mt-4 space-y-4"
               onSubmit={async (e) => {
                 e.preventDefault();
-                const fingerprint = JSON.stringify([niche, location, limit, budget, enrich, avaliarSite, gerarPrevia]);
+                const area =
+                  usarMapa && centro && data?.aceita_area
+                    ? { lat: centro.lat, lon: centro.lon, raio_km: raioKm }
+                    : undefined;
+                const fingerprint = JSON.stringify([
+                  niche,
+                  location,
+                  area,
+                  limit,
+                  budget,
+                  enrich,
+                  avaliarSite,
+                  gerarPrevia,
+                ]);
                 if (searchAttempt.current?.fingerprint !== fingerprint)
                   searchAttempt.current = { fingerprint, id: randomId() };
                 const success = await perform(
@@ -1373,6 +1447,7 @@ export function ProspectingClient() {
                       enrich,
                       avaliar_site: avaliarSite,
                       gerar_previa: avaliarSite && gerarPrevia,
+                      ...(area ? { area } : {}),
                     },
                   },
                   t("Solicitação registrada. Acompanhe o estado da busca nesta tela."),
@@ -1409,6 +1484,82 @@ export function ProspectingClient() {
                   className="mt-1"
                 />
               </div>
+              {data?.aceita_area ? (
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={usarMapa}
+                      onChange={(e) => setUsarMapa(e.target.checked)}
+                      className="mt-1"
+                    />
+                    {t("Buscar num raio em volta de um ponto do mapa")}
+                  </label>
+                  {usarMapa ? (
+                    <>
+                      <MapaDaBusca
+                        centro={centro}
+                        raioKm={raioKm}
+                        aoEscolherPonto={async (ponto) => {
+                          setCentro(ponto);
+                          const nome = await nomeDoPonto(
+                            ponto,
+                            data?.organization_locale ?? "pt-BR",
+                          ).catch(() => null);
+                          if (nome) setLocation(nome.slice(0, 160));
+                        }}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor="prospecting-raio" className="text-sm">
+                          {t("Raio")}
+                        </Label>
+                        <select
+                          id="prospecting-raio"
+                          value={raioKm}
+                          onChange={(e) => setRaioKm(Number(e.target.value))}
+                          className="h-9 rounded-md border bg-background px-2 text-sm"
+                        >
+                          {RAIOS_DA_TELA.map((r) => (
+                            <option key={r} value={r}>
+                              {r} km
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={achandoNoMapa || location.trim().length < 2}
+                          onClick={async () => {
+                            setAchandoNoMapa(true);
+                            const ponto = await geocodificar(
+                              location.trim(),
+                              data?.organization_locale ?? "pt-BR",
+                            ).catch(() => null);
+                            setAchandoNoMapa(false);
+                            if (ponto) setCentro(ponto);
+                            else
+                              setError(
+                                t(
+                                  "Não achei esse local no mapa. Clique no mapa para marcar o ponto.",
+                                ),
+                              );
+                          }}
+                        >
+                          {achandoNoMapa ? t("Aguarde…") : t("Achar a cidade no mapa")}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {centro
+                          ? t(
+                              "A busca fica no círculo marcado. O nome do lugar vira o nome da campanha.",
+                            )
+                          : t("Clique no mapa para marcar o centro da busca.")}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label htmlFor="prospecting-limit">{t("Até quantas empresas")}</Label>
@@ -1471,153 +1622,159 @@ export function ProspectingClient() {
                   "A pesquisa usa seu saldo da Apify. A quantidade encontrada pode ser menor que o limite. Nenhuma abordagem começa nesta etapa.",
                 )}
               </p>
-              <Button className="w-full" type="submit" disabled={busy || !data?.configured}>
+              <Button
+                className="w-full"
+                type="submit"
+                disabled={busy || !data?.configured || (usarMapa && !!data?.aceita_area && !centro)}
+              >
                 {busy ? t("Aguarde…") : t("Buscar empresas")}
               </Button>
             </form>
             {aba === "csv" && (
-            <form
-              id="prospecting-painel-csv"
-              role="tabpanel"
-              aria-labelledby="prospecting-aba-csv"
-              className="mt-4 space-y-4"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await importarPlanilha();
-              }}
-            >
-              <div>
-                <Label htmlFor="prospecting-arquivo">{t("Arquivo da planilha")}</Label>
-                <input
-                  key={arquivoKey}
-                  id="prospecting-arquivo"
-                  type="file"
-                  accept=".csv,.xlsx"
-                  onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
-                  required
-                  className="mt-1 block w-full text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="prospecting-lista-nome">{t("Nome da campanha")}</Label>
-                <Input
-                  id="prospecting-lista-nome"
-                  value={nomeDaLista}
-                  onChange={(e) => setNomeDaLista(e.target.value)}
-                  placeholder={t("Ex.: Lista da feira de março")}
-                  minLength={2}
-                  maxLength={120}
-                  required
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="prospecting-lista-nicho">{t("Público ou segmento")}</Label>
-                <Input
-                  id="prospecting-lista-nicho"
-                  value={nichoDaLista}
-                  onChange={(e) => setNichoDaLista(e.target.value)}
-                  placeholder={t("Ex.: clínicas de estética")}
-                  minLength={2}
-                  maxLength={120}
-                  required
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="prospecting-lista-origem">{t("De onde veio esta lista?")}</Label>
-                <Input
-                  id="prospecting-lista-origem"
-                  value={origemDaLista}
-                  onChange={(e) => setOrigemDaLista(e.target.value)}
-                  placeholder={t("Ex.: clientes da feira X, lista da associação Y")}
-                  minLength={3}
-                  maxLength={500}
-                  required
-                  className="mt-1"
-                />
-              </div>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSiteLista}
-                  onChange={(e) => setAvaliarSiteLista(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Avaliar o site de cada empresa automaticamente")}
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={avaliarSiteLista && gerarPreviaLista}
-                  disabled={!avaliarSiteLista}
-                  onChange={(e) => setGerarPreviaLista(e.target.checked)}
-                  className="mt-1"
-                />
-                {t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
-              </label>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  "Aceita .csv ou .xlsx (primeira aba), até 500 empresas. Colunas obrigatórias: nome da empresa e telefone. Quem já é contato do CRM não é abordado. Nenhuma abordagem começa nesta etapa.",
-                )}{" "}
-                <button type="button" className="underline" onClick={baixarModelo}>
-                  {t("Baixar modelo")}
-                </button>
-              </p>
-              {/* As três colunas opcionais viram dado da 1ª mensagem e a aba Diagnóstico do
+              <form
+                id="prospecting-painel-csv"
+                role="tabpanel"
+                aria-labelledby="prospecting-aba-csv"
+                className="mt-4 space-y-4"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await importarPlanilha();
+                }}
+              >
+                <div>
+                  <Label htmlFor="prospecting-arquivo">{t("Arquivo da planilha")}</Label>
+                  <input
+                    key={arquivoKey}
+                    id="prospecting-arquivo"
+                    type="file"
+                    accept=".csv,.xlsx"
+                    onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
+                    required
+                    className="mt-1 block w-full text-sm"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="prospecting-lista-nome">{t("Nome da campanha")}</Label>
+                  <Input
+                    id="prospecting-lista-nome"
+                    value={nomeDaLista}
+                    onChange={(e) => setNomeDaLista(e.target.value)}
+                    placeholder={t("Ex.: Lista da feira de março")}
+                    minLength={2}
+                    maxLength={120}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="prospecting-lista-nicho">{t("Público ou segmento")}</Label>
+                  <Input
+                    id="prospecting-lista-nicho"
+                    value={nichoDaLista}
+                    onChange={(e) => setNichoDaLista(e.target.value)}
+                    placeholder={t("Ex.: clínicas de estética")}
+                    minLength={2}
+                    maxLength={120}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="prospecting-lista-origem">{t("De onde veio esta lista?")}</Label>
+                  <Input
+                    id="prospecting-lista-origem"
+                    value={origemDaLista}
+                    onChange={(e) => setOrigemDaLista(e.target.value)}
+                    placeholder={t("Ex.: clientes da feira X, lista da associação Y")}
+                    minLength={3}
+                    maxLength={500}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={avaliarSiteLista}
+                    onChange={(e) => setAvaliarSiteLista(e.target.checked)}
+                    className="mt-1"
+                  />
+                  {t("Avaliar o site de cada empresa automaticamente")}
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={avaliarSiteLista && gerarPreviaLista}
+                    disabled={!avaliarSiteLista}
+                    onChange={(e) => setGerarPreviaLista(e.target.checked)}
+                    className="mt-1"
+                  />
+                  {t("Gerar a prévia da mensagem automaticamente (consome crédito de IA)")}
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Aceita .csv ou .xlsx (primeira aba), até 500 empresas. Colunas obrigatórias: nome da empresa e telefone. Quem já é contato do CRM não é abordado. Nenhuma abordagem começa nesta etapa.",
+                  )}{" "}
+                  <button type="button" className="underline" onClick={baixarModelo}>
+                    {t("Baixar modelo")}
+                  </button>
+                </p>
+                {/* As três colunas opcionais viram dado da 1ª mensagem e a aba Diagnóstico do
                   contato (lib/prospecting/contexto-da-equipe.ts): o aviso diz o que pode virar fato. */}
-              <p className="text-xs text-muted-foreground">
-                {t("Colunas opcionais, com o que a sua equipe já sabe de cada empresa: Diagnóstico, Oferta (o que oferecer) e Contexto.")}{" "}
-                {t(
-                  'O que você escrever em Contexto (uma indicação, um encontro, uma conversa) e em Diagnóstico (o que qualquer um vê de fora, como site, Google e redes) pode aparecer na primeira mensagem como fato. Escreva só o que é verdade. Recados para a equipe, como "falar com calma", não aparecem na mensagem. Não escreva CPF nem telefone de pessoas.',
-                )}
-              </p>
-              {/* Não depende da chave do provedor: a planilha não faz busca paga.
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Colunas opcionais, com o que a sua equipe já sabe de cada empresa: Diagnóstico, Oferta (o que oferecer) e Contexto.",
+                  )}{" "}
+                  {t(
+                    'O que você escrever em Contexto (uma indicação, um encontro, uma conversa) e em Diagnóstico (o que qualquer um vê de fora, como site, Google e redes) pode aparecer na primeira mensagem como fato. Escreva só o que é verdade. Recados para a equipe, como "falar com calma", não aparecem na mensagem. Não escreva CPF nem telefone de pessoas.',
+                  )}
+                </p>
+                {/* Não depende da chave do provedor: a planilha não faz busca paga.
                   Lado a lado só entre sm e lg: a partir de lg o formulário mora na
                   coluna de 320px e os dois botões juntos passam da borda do cartão. */}
-              <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={conferirLista}
-                  disabled={busy}
-                >
-                  {t("Conferir a lista antes de importar")}
-                </Button>
-                <Button className="w-full" type="submit" disabled={busy}>
-                  {busy ? t("Aguarde…") : t("Importar planilha")}
-                </Button>
-              </div>
-              {previaDaLista && (
-                <div role="status" className="rounded-md bg-muted/40 p-3 text-sm">
-                  <p className="font-medium">
-                    {`${previaDaLista.entram} ${t("entram")} · ${previaDaLista.fora} ${t("ficam de fora")}`}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {t("Nada foi importado ainda: a conferência não cria campanha.")}
-                  </p>
+                <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={conferirLista}
+                    disabled={busy}
+                  >
+                    {t("Conferir a lista antes de importar")}
+                  </Button>
+                  <Button className="w-full" type="submit" disabled={busy}>
+                    {busy ? t("Aguarde…") : t("Importar planilha")}
+                  </Button>
                 </div>
-              )}
-              {resumoDaImportacao && (
-                <p role="status" className="rounded-md bg-muted/40 p-3 text-sm">
-                  {resumoDaImportacao}
-                </p>
-              )}
-              {recusadasDaImportacao.length > 0 && (
-                <div className="text-sm">
-                  <p className="font-medium">{t("Linhas que ficam de fora")}</p>
-                  <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-xs text-muted-foreground">
-                    {recusadasDaImportacao.map((r) => (
-                      <li key={r.linha}>
-                        {t("Linha")} {r.linha}: {t(r.motivo)}
-                        {r.detalhe ? ` (${r.detalhe})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </form>
+                {previaDaLista && (
+                  <div role="status" className="rounded-md bg-muted/40 p-3 text-sm">
+                    <p className="font-medium">
+                      {`${previaDaLista.entram} ${t("entram")} · ${previaDaLista.fora} ${t("ficam de fora")}`}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t("Nada foi importado ainda: a conferência não cria campanha.")}
+                    </p>
+                  </div>
+                )}
+                {resumoDaImportacao && (
+                  <p role="status" className="rounded-md bg-muted/40 p-3 text-sm">
+                    {resumoDaImportacao}
+                  </p>
+                )}
+                {recusadasDaImportacao.length > 0 && (
+                  <div className="text-sm">
+                    <p className="font-medium">{t("Linhas que ficam de fora")}</p>
+                    <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-xs text-muted-foreground">
+                      {recusadasDaImportacao.map((r) => (
+                        <li key={r.linha}>
+                          {t("Linha")} {r.linha}: {t(r.motivo)}
+                          {r.detalhe ? ` (${r.detalhe})` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </form>
             )}
           </Card>
           <section>
@@ -1675,8 +1832,7 @@ export function ProspectingClient() {
                           <span className="block text-sm font-medium">{c.name}</span>
                           <span className="mt-1 block text-xs text-muted-foreground">
                             {ehImportada(c.search?.origem) && <>{t("Planilha")} · </>}
-                            {t(labels[c.status] ?? c.status)} · {c.result_count}{" "}
-                            {t("empresas")}
+                            {t(labels[c.status] ?? c.status)} · {c.result_count} {t("empresas")}
                           </span>
                         </button>
                         <button
@@ -1878,7 +2034,9 @@ export function ProspectingClient() {
                             variant="outline"
                             disabled={busy}
                             onClick={() =>
-                              setConfirmandoMover((atual) => (atual === campaign.id ? null : campaign.id))
+                              setConfirmandoMover((atual) =>
+                                atual === campaign.id ? null : campaign.id,
+                              )
                             }
                           >
                             {t("Usar lista em outra campanha")}
@@ -1937,7 +2095,9 @@ export function ProspectingClient() {
                           variant="outline"
                           disabled={busy}
                           onClick={() =>
-                            setConfirmandoMover((atual) => (atual === campaign.id ? null : campaign.id))
+                            setConfirmandoMover((atual) =>
+                              atual === campaign.id ? null : campaign.id,
+                            )
                           }
                         >
                           {t("Usar lista em outra campanha")}
@@ -1946,15 +2106,17 @@ export function ProspectingClient() {
                     </div>
                     {campaign.status === "paused" && aprovacoesPendentes > 0 && (
                       <p className="mt-3 text-sm text-amber-700">
-                        {t("Revise e aprove as prévias pendentes antes de retomar a fila.")} ({aprovacoesPendentes})
+                        {t("Revise e aprove as prévias pendentes antes de retomar a fila.")} (
+                        {aprovacoesPendentes})
                       </p>
                     )}
                     {/* Só enquanto pausada: depois do Retomar, "retome" seria mentira. */}
-                    {reciboAdicionar?.campaignId === campaign.id && campaign.status === "paused" && (
-                      <p role="status" className="mt-4 rounded-md border bg-muted/30 p-3 text-sm">
-                        {reciboAdicionar.texto}
-                      </p>
-                    )}
+                    {reciboAdicionar?.campaignId === campaign.id &&
+                      campaign.status === "paused" && (
+                        <p role="status" className="mt-4 rounded-md border bg-muted/30 p-3 text-sm">
+                          {reciboAdicionar.texto}
+                        </p>
+                      )}
                     {adicionando === campaign.id &&
                       campaign.status === "paused" &&
                       arquivadaEm(campaign.config) === null && (
@@ -1982,7 +2144,10 @@ export function ProspectingClient() {
                             />
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            <Button disabled={busy} onClick={() => void adicionarEmpresas(campaign.id)}>
+                            <Button
+                              disabled={busy}
+                              onClick={() => void adicionarEmpresas(campaign.id)}
+                            >
                               {t("Adicionar à campanha")}
                             </Button>
                             <Button
@@ -2204,7 +2369,9 @@ export function ProspectingClient() {
                                 name="prospecting-fonte-edicao"
                                 checked={briefing.fonte_da_abordagem === valor}
                                 disabled={busy}
-                                onChange={() => setBriefing({ ...briefing, fonte_da_abordagem: valor })}
+                                onChange={() =>
+                                  setBriefing({ ...briefing, fonte_da_abordagem: valor })
+                                }
                               />
                               {rotulo}
                             </label>
@@ -2370,8 +2537,13 @@ export function ProspectingClient() {
                             // MOTIVO_DA_PAUSA_PELA_JANELA e MOTIVO_DA_ESPERA_PELO_NUMERO de
                             // lib/prospecting/janela-da-campanha.ts, que não pode vir para o
                             // navegador (puxa o código do canal).
-                            if (motivo === "Fora do horário da campanha. Ela volta sozinha na próxima abertura.") {
-                              return t("Fora do horário da campanha. Ela volta sozinha na próxima abertura.");
+                            if (
+                              motivo ===
+                              "Fora do horário da campanha. Ela volta sozinha na próxima abertura."
+                            ) {
+                              return t(
+                                "Fora do horário da campanha. Ela volta sozinha na próxima abertura.",
+                              );
                             }
                             if (
                               motivo ===
@@ -2593,9 +2765,7 @@ export function ProspectingClient() {
                                     className="mt-1"
                                     checked={config.usar_ficha_digital !== false}
                                     disabled={busy}
-                                    onChange={(e) =>
-                                      update("usar_ficha_digital", e.target.checked)
-                                    }
+                                    onChange={(e) => update("usar_ficha_digital", e.target.checked)}
                                   />
                                   <span>
                                     {t(
@@ -2809,7 +2979,10 @@ export function ProspectingClient() {
                                 <span className="block text-xs text-muted-foreground">
                                   {/* A frase é a ENVIADA: idioma da organização, não da interface. */}
                                   {t("A abertura já diz como parar:")}{" "}
-                                  {textoDaSaidaEfetivo(config.texto_da_saida, data?.organization_locale)}
+                                  {textoDaSaidaEfetivo(
+                                    config.texto_da_saida,
+                                    data?.organization_locale,
+                                  )}
                                 </span>
                               </span>
                             </label>
@@ -2817,7 +2990,9 @@ export function ProspectingClient() {
                               <input
                                 type="radio"
                                 name="prospecting-exit-offer"
-                                checked={(config.exit_offer ?? "first_message") === "second_message"}
+                                checked={
+                                  (config.exit_offer ?? "first_message") === "second_message"
+                                }
                                 onChange={() => update("exit_offer", "second_message")}
                                 className="mt-1"
                               />
@@ -2878,7 +3053,9 @@ export function ProspectingClient() {
                               <input
                                 type="radio"
                                 name="prospecting-fonte-da-abordagem"
-                                checked={(config.fonte_da_abordagem ?? "estrategia") === "estrategia"}
+                                checked={
+                                  (config.fonte_da_abordagem ?? "estrategia") === "estrategia"
+                                }
                                 onChange={() => update("fonte_da_abordagem", "estrategia")}
                                 className="mt-1"
                               />
@@ -2941,8 +3118,12 @@ export function ProspectingClient() {
                             {etiquetasComProblema && (
                               <p className="mt-1 text-xs text-destructive" role="alert">
                                 {etiquetasComProblema === "demais"
-                                  ? t("São no máximo 5 etiquetas. Apague as que sobraram para iniciar.")
-                                  : t("Cada etiqueta tem até 40 caracteres. Encurte a mais longa para iniciar.")}
+                                  ? t(
+                                      "São no máximo 5 etiquetas. Apague as que sobraram para iniciar.",
+                                    )
+                                  : t(
+                                      "Cada etiqueta tem até 40 caracteres. Encurte a mais longa para iniciar.",
+                                    )}
                               </p>
                             )}
                           </div>
@@ -2976,7 +3157,9 @@ export function ProspectingClient() {
                                   update("exigir_aprovacao_da_previa", e.target.checked)
                                 }
                               />
-                              <span>{t("Aprovar a prévia de cada empresa antes do primeiro contato")}</span>
+                              <span>
+                                {t("Aprovar a prévia de cada empresa antes do primeiro contato")}
+                              </span>
                             </label>
                             <p className="mt-1 text-xs text-muted-foreground">
                               {t(
@@ -2995,7 +3178,10 @@ export function ProspectingClient() {
                           </p>
                           {aprovacoesPendentes > 0 && (
                             <p className="text-sm text-amber-700">
-                              {t("Abra os detalhes de cada empresa selecionada, revise a prévia e aprove antes de iniciar.")} ({aprovacoesPendentes})
+                              {t(
+                                "Abra os detalhes de cada empresa selecionada, revise a prévia e aprove antes de iniciar.",
+                              )}{" "}
+                              ({aprovacoesPendentes})
                             </p>
                           )}
                         </fieldset>
@@ -3031,7 +3217,8 @@ export function ProspectingClient() {
                         <p className="mt-1 text-xs text-muted-foreground">
                           {opcoes.avaliarSite ? (
                             <>
-                              {t("Sites verificados:")} {sitesVerificados} {t("de")} {marcadas.length}
+                              {t("Sites verificados:")} {sitesVerificados} {t("de")}{" "}
+                              {marcadas.length}
                             </>
                           ) : (
                             t("Avaliação automática desligada nesta busca")
@@ -3208,6 +3395,57 @@ export function ProspectingClient() {
                       )}
                     </div>
                   </div>
+                  {candidates.length > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 border-b px-4 py-3"
+                      role="group"
+                      aria-label={t("Filtrar a lista")}
+                    >
+                      <span className="text-xs text-muted-foreground">{t("Filtrar:")}</span>
+                      {FILTROS_DA_LISTA.map((f) => {
+                        const ligado = filtros.has(f);
+                        return (
+                          <button
+                            key={f}
+                            type="button"
+                            aria-pressed={ligado}
+                            onClick={() =>
+                              setFiltros((atual) => {
+                                const proximo = new Set(atual);
+                                if (proximo.has(f)) proximo.delete(f);
+                                else proximo.add(f);
+                                return proximo;
+                              })
+                            }
+                            className={`rounded-full border px-3 py-1 text-xs ${ligado ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground"}`}
+                          >
+                            {ROTULOS_DOS_FILTROS[f]} ({contagemDosFiltros[f]})
+                          </button>
+                        );
+                      })}
+                      {filtros.size > 0 && (
+                        <>
+                          <span className="text-xs text-muted-foreground">
+                            {`${visiveis.length}/${antesDosFiltros.length}`}
+                          </span>
+                          <button
+                            type="button"
+                            className="text-xs underline"
+                            onClick={() => setFiltros(new Set())}
+                          >
+                            {t("Limpar filtros")}
+                          </button>
+                        </>
+                      )}
+                      {filtros.has("whatsapp") && whatsappVerificados === 0 && (
+                        <span className="basis-full text-xs text-muted-foreground">
+                          {t(
+                            "Nenhum telefone desta lista foi conferido no WhatsApp ainda. A conferência roda com o módulo de conferir WhatsApp ligado.",
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
@@ -3217,13 +3455,21 @@ export function ProspectingClient() {
                               <label className="flex items-center gap-2">
                                 <input
                                   type="checkbox"
-                                  checked={allSelected}
-                                  disabled={busy || elegiveis.length === 0}
+                                  checked={filtros.size ? todasNaVistaMarcadas : allSelected}
+                                  disabled={
+                                    busy ||
+                                    (filtros.size ? elegiveisNaVista : elegiveis).length === 0
+                                  }
                                   onChange={() =>
-                                    setSelection(
-                                      elegiveis.map((c) => c.id),
-                                      !allSelected,
-                                    )
+                                    filtros.size
+                                      ? setSelection(
+                                          elegiveisNaVista.map((c) => c.id),
+                                          !todasNaVistaMarcadas,
+                                        )
+                                      : setSelection(
+                                          elegiveis.map((c) => c.id),
+                                          !allSelected,
+                                        )
                                   }
                                   aria-label={t("Alternar seleção de todas as empresas")}
                                 />
@@ -3303,12 +3549,12 @@ export function ProspectingClient() {
                               {/* Só quem já recebeu a 1ª mensagem: o worker grava automatic_sends=1 quando ela sai. */}
                               {campaign?.config?.exit_offer === "second_message" &&
                                 (c.automatic_sends ?? 0) > 0 && (
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  {c.exit_offered_at
-                                    ? t("Saída oferecida")
-                                    : t("Saída ainda não oferecida")}
-                                </p>
-                              )}
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    {c.exit_offered_at
+                                      ? t("Saída oferecida")
+                                      : t("Saída ainda não oferecida")}
+                                  </p>
+                                )}
                             </td>
                             <td className="max-w-80 p-4 align-top">
                               <AuditoriaDoCandidato
