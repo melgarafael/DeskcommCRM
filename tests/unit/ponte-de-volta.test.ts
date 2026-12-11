@@ -41,6 +41,25 @@ describe("a ponte de volta", () => {
     expect(html).toContain("Central de Teste");
   });
 
+  it("com JavaScript não mostra nada: texto e link vivem só no `<noscript>`", async () => {
+    // Relato do operador: ao digitar o endereço do CRM na barra, o proxy devolve a
+    // ponte ("abertura de fora") e, por um instante, a tela era um HTML cru sem
+    // estilo — "Abrindo…" e um link sublinhado — antes do login ou do app.
+    const res = respostaDePonte("/app", "Central de Teste", "Abrindo…");
+    const html = await res.text();
+    const corpo = html.match(/<body>(.*)<\/body>/)![1]!;
+    const visivelComJs = corpo
+      .replace(/<noscript>.*?<\/noscript>/g, "")
+      .replace(/<script>.*?<\/script>/g, "")
+      .replace(/<[^>]+>/g, "")
+      .trim();
+
+    expect(visivelComJs).toBe("");
+    expect(corpo).toMatch(/<noscript><p>Abrindo…<\/p><a href="\/app">Continuar no Central de Teste<\/a><\/noscript>/);
+    // O instante em branco segue o tema do sistema (sem flash branco no escuro).
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+  });
+
   it("escapa marca, mensagem e destino — nada de fora entra como HTML", async () => {
     const res = respostaDePonte(
       '/app/a"><img src=x onerror=1>',
