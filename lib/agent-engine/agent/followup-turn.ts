@@ -1,4 +1,4 @@
-import {claimOfJob,type JobClaim} from "../queue/claim";
+import {carimboExigido,claimOfJob,type JobClaim} from "../queue/claim";
 import {resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
@@ -1094,7 +1094,7 @@ async function runFlowDrivenTurn(
         const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
           delayMs: decisaoDoModelo.esperaMs,
           reason: 'carência antes do modelo pago: esperando o cliente escrever',
-          acquiredAt: claimOfJob(job)?.acquired_at,
+          acquiredAt: carimboExigido(claimOfJob(job)),
           payloadPatch: rastroDaCarencia({
             esperaMs: decisaoDoModelo.esperaMs,
             agora: clock(),

@@ -34386,7 +34386,7 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- aqui quebraria a instalação de quem não tem o módulo — que é a razão de o
 -- arquivo existir.
 
--- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9675) ----
+-- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9675 + 9682) ----
 -- Agrega NO BANCO: o PostgREST corta em 1000 linhas sem avisar, e somar na
 -- aplicação devolve um número menor com cara de certo (medido nesta base:
 -- R$ 141.436,00 em vez de R$ 641.103,60). Invoker, para a RLS de cada tabela
@@ -34402,6 +34402,38 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- campos que já existiam. O apêndice guarda o estado final, nunca as versões
 -- empilhadas — senão quem lê o baseline vê a definição antiga primeiro e
 -- conclui que ela é a que vale.
+--
+-- A 9682 (#5904) mede o período da COMANDA no fuso da organização, não no fuso
+-- da sessão. O resto — assinatura, grants, campos, contas e o lado do caixa —
+-- é o da 9675.
+
+-- ─── #5904 — o dia de uma venda é o dia da ORGANIZAÇÃO, não o do servidor ────
+--
+-- O relatório financeiro classificava a comanda com `finalized_at::date`, e o
+-- `::date` de um `timestamptz` acontece no fuso da SESSÃO do Postgres. Numa
+-- instalação cujo servidor roda em UTC — o caso de qualquer VPS — uma venda das
+-- 23:30 em São Paulo (01:30Z do dia seguinte) entrava no dia 1º, e o fechamento
+-- do mês perdia a venda do último dia enquanto o mês seguinte ganhava uma que
+-- não é dele. O total do faturamento dependia de configuração de servidor, não
+-- do fato de negócio.
+--
+-- A régua é a que a tela de Faturamento já usa para escolher o período (#2943):
+-- o dia CIVIL no fuso declarado da organização (`organizations.timezone`). O
+-- período pedido vira um intervalo de INSTANTES nesse fuso —
+-- `[de 00:00, ate+1 00:00)` — e o `at time zone` resolve o deslocamento,
+-- inclusive o horário de verão, onde o dia pode ter 23 ou 25 horas.
+--
+-- ⚠️ DESEMPENHO: o fuso é resolvido UMA vez por chamada, nunca por venda.
+-- `pg_timezone_names` custa ~25 ms por consulta (a 9500 tirou a mesma consulta
+-- da agenda por isso). A primeira versão desta correção chamava uma função por
+-- venda: 2.000 vendas levavam 56 s, e o `authenticated` corta em 8 s. A guarda
+-- de volume está em tests/invariants/faturamento-no-fuso-da-organizacao.test.ts.
+--
+-- Fuso inválido ou vazio cai no padrão do produto (`America/Sao_Paulo`), a
+-- mesma degradação de `fn_fuso_valido` — repetida aqui porque aquela é
+-- `service_role`-only e este relatório é INVOKER. Por ser INVOKER, a leitura de
+-- `organizations` passa pela RLS: quem não enxerga a empresa não lê o fuso dela
+-- (e também não lê as vendas).
 create or replace function public.fn_relatorio_financeiro(
   p_org uuid,
   p_de date,
@@ -34425,6 +34457,7 @@ as $fn$
 declare
   v jsonb;
   no_sales jsonb;
+  v_fuso text;
 begin
   if to_regclass('public.sales') is null then
     -- Cash entries remain available on installations without the sales module.
@@ -34464,10 +34497,17 @@ begin
     );
   end if;
 
+  -- O fuso da organização, resolvido UMA vez (#5904; ver o cabeçalho).
+  select z.name into v_fuso
+    from public.organizations o
+    join pg_timezone_names z on z.name = btrim(o.timezone)
+   where o.id = p_org;
+  v_fuso := coalesce(v_fuso, 'America/Sao_Paulo');
+
   -- Os parâmetros plpgsql NÃO são visíveis dentro de EXECUTE (SQL dinâmico): sem o
   -- USING, a primeira chamada em banco COM o módulo morria com
   -- `column "p_org" does not exist` na linha 43 do corpo (medido no #1907, no teste
-  -- relatorio-financeiro-por-moeda). O USING resolve os três por posição e mantém o
+  -- relatorio-financeiro-por-moeda). O USING resolve os quatro por posição e mantém o
   -- D7: nada é validado na criação, e a query da comanda só existe para quem tem a
   -- comanda — instalação sem módulo nem chega aqui (o `if to_regclass` de cima volta).
   execute $q$
@@ -34483,7 +34523,11 @@ begin
       from public.sales
      where organization_id = $1
        and finalized_at is not null
-       and finalized_at::date between $2 and $3
+       -- O dia da VENDA é o dia civil no fuso da ORGANIZAÇÃO ($4, #5904), em
+       -- intervalo de instantes: comparar `finalized_at` direto, sem função por
+       -- linha. O `finalized_at::date` de antes acontecia no fuso da SESSÃO.
+       and finalized_at >= ($2::timestamp at time zone $4)
+       and finalized_at <  (($3 + 1)::timestamp at time zone $4)
   ),
   por_forma as (
     select coalesce(pm.name, 'Sem forma') as nome,
@@ -34645,7 +34689,7 @@ begin
         from moedas m
     ), '{}'::jsonb)
   );
-  $q$ into v using p_org, p_de, p_ate;
+  $q$ into v using p_org, p_de, p_ate, v_fuso;
   return v;
 end $fn$;
 

@@ -92,6 +92,9 @@ function job(payload: Record<string, unknown>): JobRow {
     last_error: null,
     locked_by: "w1",
     locked_at: new Date(),
+    // O carimbo que o claim devolve (`queue.ts`, `locked_at::text as claim_acquired_at`):
+    // sem ele, a escrita final do turno é recusada, como na produção.
+    claim_acquired_at: "2026-10-20 14:59:40.123456+00",
     created_at: new Date(),
   } as JobRow;
 }
