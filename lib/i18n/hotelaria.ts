@@ -58,4 +58,31 @@ export const TEXTOS_HOTELARIA = {
   },
   "Nome do hotel da reserva": { es: "Nombre del hotel de la reserva" },
   "Link de avaliação pública do hotel da reserva": { es: "Enlace de reseña pública del hotel de la reserva" },
+  // Configuração (T6): app/api/v1/hotelaria/configuracao, propriedades e o funil "Hospedagem".
+  "Capture uma reserva de exemplo antes de pré-visualizar.": { es: "Capture una reserva de ejemplo antes de previsualizar." },
+  "Confira os dados do hotel.": { es: "Revise los datos del hotel." },
+  "Escolha o funil e uma etapa para cada status da reserva.": { es: "Elija el embudo y una etapa para cada estado de la reserva." },
+  "Escolha o número de WhatsApp do hotel em Dados antes de criar as automações.": {
+    es: "Elija el número de WhatsApp del hotel en Datos antes de crear las automatizaciones.",
+  },
+  "Escolha uma etapa deste funil para cada status da reserva.": { es: "Elija una etapa de este embudo para cada estado de la reserva." },
+  "Escolha um funil ativo desta empresa.": { es: "Elija un embudo activo de esta empresa." },
+  "O hotel foi cadastrado, mas o funil não. Abra a aba Funil e jornada para criar.": {
+    es: "El hotel se registró, pero el embudo no. Abra la pestaña Embudo y recorrido para crearlo.",
+  },
+  "O módulo de hotelaria não está instalado neste servidor.": { es: "El módulo de hotelería no está instalado en este servidor." },
+  "O tradutor não está no formato esperado.": { es: "El traductor no está en el formato esperado." },
+  "Escolha um número de WhatsApp desta empresa.": { es: "Elija un número de WhatsApp de esta empresa." },
+  "Hotel não encontrado nesta empresa.": { es: "Hotel no encontrado en esta empresa." },
+  "Não foi possível concluir agora. Tente de novo em instantes.": { es: "No fue posible completarlo ahora. Inténtelo de nuevo en unos instantes." },
+  "Cadastre o link de avaliação em Dados para criar o pedido de avaliação.": {
+    es: "Registre el enlace de reseñas en Datos para crear la solicitud de reseña.",
+  },
+  Hospedagem: { es: "Hospedaje" },
+  Hospedado: { es: "Hospedado" },
+  Reservado: { es: "Reservado" },
+  Finalizado: { es: "Finalizado" },
+  "Reservas dos hotéis: cada reserva é um negócio que anda com o status.": {
+    es: "Reservas de los hoteles: cada reserva es un negocio que avanza con el estado.",
+  },
 } as const;

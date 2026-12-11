@@ -6,12 +6,15 @@ vi.mock("@/app/api/v1/leads/_handler", () => handlers);
 
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import {
+  criarFunilDeHospedagem,
   etapaPorStatusSchema,
   garantirNegocioDaReserva,
   ORIGEM_DO_NEGOCIO,
+  regrasDeGanhoPerdaSemFunil,
   tituloDoNegocio,
 } from "@/lib/hotelaria/funil";
 import type { PropriedadeLida } from "@/lib/hotelaria/ingestao";
+import { bancoFalsoDaHotelaria } from "@/tests/helpers/banco-falso-da-hotelaria";
 
 type Linha = Record<string, unknown>;
 
@@ -165,5 +168,91 @@ describe("etapaPorStatusSchema e título", () => {
 
   it("título com o nome e as datas dd/mm", () => {
     expect(tituloDoNegocio("Maria Souza", "2026-12-20", "2027-01-02")).toBe("Maria Souza · 20/12–02/01");
+  });
+});
+
+describe("criarFunilDeHospedagem", () => {
+  const db = (b: ReturnType<typeof bancoFalsoDaHotelaria>) => b.cliente as unknown as SupabaseClient;
+
+  it("cria 5 etapas, ganho só em Finalizado e perda só em Cancelado; não compareceu cai em Cancelado", async () => {
+    const b = bancoFalsoDaHotelaria();
+    const r = await criarFunilDeHospedagem(db(b), ORG, "pt-BR");
+    expect(r.criado).toBe(true);
+    const etapas = b.linhas("crm_stages");
+    expect(etapas.map((e) => e.name)).toEqual(["Reservado", "Confirmado", "Hospedado", "Finalizado", "Cancelado"]);
+    expect(etapas.filter((e) => e.is_won).map((e) => e.name)).toEqual(["Finalizado"]);
+    expect(etapas.filter((e) => e.is_lost).map((e) => e.name)).toEqual(["Cancelado"]);
+    for (const e of etapas) {
+      expect(e.organization_id).toBe(ORG);
+      expect(e.pipeline_id).toBe(r.funilId);
+    }
+    expect(r.etapaPorStatus.nao_compareceu).toBe(r.etapaPorStatus.cancelada);
+    expect(Object.keys(r.etapaPorStatus).sort()).toEqual(
+      ["cancelada", "confirmada", "finalizada", "hospedada", "nao_compareceu", "pendente"],
+    );
+    const funil = b.linhas("crm_pipelines")[0]!;
+    expect(funil).toMatchObject({ organization_id: ORG, name: "Hospedagem", is_default: true });
+    expect((funil.settings as { lost_reasons: string[] }).lost_reasons).toEqual(
+      expect.arrayContaining(["Reserva cancelada", "Hóspede não compareceu"]),
+    );
+  });
+
+  it("segundo hotel reaproveita o Hospedagem que tem as 5 etapas", async () => {
+    const b = bancoFalsoDaHotelaria();
+    const primeiro = await criarFunilDeHospedagem(db(b), ORG, "pt-BR");
+    const segundo = await criarFunilDeHospedagem(db(b), ORG, "pt-BR");
+    expect(segundo).toEqual({ ...primeiro, criado: false });
+    expect(b.linhas("crm_pipelines")).toHaveLength(1);
+  });
+
+  it("nome ocupado por um funil que não serve → Hospedagem 2", async () => {
+    const b = bancoFalsoDaHotelaria();
+    b.semear("crm_pipelines", [
+      { id: "p-1", organization_id: ORG, name: "Hospedagem", slug: "hospedagem", position: 1000, is_default: true, is_archived: false },
+    ]);
+    b.semear("crm_stages", [{ id: "s-1", organization_id: ORG, pipeline_id: "p-1", name: "Novo" }]);
+    const r = await criarFunilDeHospedagem(db(b), ORG, "pt-BR");
+    expect(r.criado).toBe(true);
+    const novo = b.linhas("crm_pipelines").find((f) => f.id === r.funilId)!;
+    expect(novo.name).toBe("Hospedagem 2");
+    expect(novo.is_default).toBe(false);
+  });
+
+  it("funil de OUTRA organização com o mesmo nome não é reaproveitado", async () => {
+    const b = bancoFalsoDaHotelaria();
+    await criarFunilDeHospedagem(db(b), "99999999-9999-4999-8999-999999999999", "pt-BR");
+    const r = await criarFunilDeHospedagem(db(b), ORG, "pt-BR");
+    expect(r.criado).toBe(true);
+    expect(b.linhas("crm_pipelines").filter((f) => f.organization_id === ORG)).toHaveLength(1);
+  });
+});
+
+describe("regrasDeGanhoPerdaSemFunil", () => {
+  it("lista a de lead.won sem condição de funil e omite a que filtra lead.pipeline_id", async () => {
+    const b = bancoFalsoDaHotelaria();
+    b.semear("automation_rules", [
+      { id: "r1", organization_id: ORG, name: "Avisa o ERP", trigger_event: "lead.won", is_active: true, conditions: [] },
+      {
+        id: "r2",
+        organization_id: ORG,
+        name: "Só no funil de vendas",
+        trigger_event: "lead.lost",
+        is_active: true,
+        conditions: [{ field: "lead.pipeline_id", op: "eq", value: "X" }],
+      },
+      {
+        id: "r3",
+        organization_id: ORG,
+        name: "Grupo com funil",
+        trigger_event: "lead.won",
+        is_active: true,
+        conditions: { any: [{ field: "lead.pipeline_id", op: "eq", value: "X" }] },
+      },
+      { id: "r4", organization_id: ORG, name: "Desligada", trigger_event: "lead.won", is_active: false, conditions: [] },
+      { id: "r5", organization_id: ORG, name: "Outro gatilho", trigger_event: "lead.created", is_active: true, conditions: [] },
+      { id: "r6", organization_id: "99999999-9999-4999-8999-999999999999", name: "De outra empresa", trigger_event: "lead.won", is_active: true, conditions: [] },
+    ]);
+    const r = await regrasDeGanhoPerdaSemFunil(b.cliente as unknown as SupabaseClient, ORG);
+    expect(r).toEqual([{ id: "r1", name: "Avisa o ERP", trigger_event: "lead.won" }]);
   });
 });

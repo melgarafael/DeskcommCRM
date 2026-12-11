@@ -26,10 +26,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { createLeadHandler, moveLeadHandler } from "@/app/api/v1/leads/_handler";
+import { lerFunis } from "@/app/api/v1/pipelines/_funis";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
+import type { Conditions } from "@/lib/automation/conditions";
 import { STATUS_CANONICOS, type StatusCanonico } from "@/lib/hotelaria/contrato";
 import type { PropriedadeLida } from "@/lib/hotelaria/ingestao";
+import { traduzir } from "@/lib/i18n/dicionario";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { chaveDeNome } from "@/lib/leads/stage-editing";
 import { logger } from "@/lib/logger";
+import { posicaoEntre, slugDeFunil, validarNomeDeFunil } from "@/lib/pipelines/pipeline-editing";
 
 /** `crm_leads.source` do card de reserva. */
 export const ORIGEM_DO_NEGOCIO = "hotelaria";
@@ -219,4 +225,192 @@ export async function garantirNegocioDaReserva(
     });
     return reserva.lead_id;
   }
+}
+
+// ─── O funil "Hospedagem" (T6, decisão 5) ────────────────────────────────────
+
+/**
+ * As cinco etapas, na ordem do quadro. `Cancelado` recebe cancelada E
+ * não-compareceu: o banco só admite UMA etapa de perda por funil
+ * (`uniq_crm_stages_pipeline_lost`), e o motivo da perda distingue os dois.
+ */
+export const ETAPAS_DA_HOSPEDAGEM: ReadonlyArray<{
+  nome: string;
+  slug: string;
+  status: readonly StatusCanonico[];
+  is_won: boolean;
+  is_lost: boolean;
+}> = [
+  { nome: "Reservado", slug: "reservado", status: ["pendente"], is_won: false, is_lost: false },
+  { nome: "Confirmado", slug: "confirmado", status: ["confirmada"], is_won: false, is_lost: false },
+  { nome: "Hospedado", slug: "hospedado", status: ["hospedada"], is_won: false, is_lost: false },
+  { nome: "Finalizado", slug: "finalizado", status: ["finalizada"], is_won: true, is_lost: false },
+  { nome: "Cancelado", slug: "cancelado", status: ["cancelada", "nao_compareceu"], is_won: false, is_lost: true },
+];
+
+export const NOME_DO_FUNIL_DA_HOSPEDAGEM = "Hospedagem";
+
+/** Quantos "Hospedagem N" tentar antes de desistir (nome ocupado por funis que não servem). */
+const TENTATIVAS_DE_NOME = 20;
+
+export interface FunilDaHospedagem {
+  funilId: string;
+  etapaPorStatus: Record<StatusCanonico, string>;
+  /** `false` quando um "Hospedagem" com as cinco etapas já existia e foi reaproveitado. */
+  criado: boolean;
+}
+
+function etapaPorStatusDe(idPorSlug: Map<string, string>): Record<StatusCanonico, string> | null {
+  const saida: Partial<Record<StatusCanonico, string>> = {};
+  for (const etapa of ETAPAS_DA_HOSPEDAGEM) {
+    const id = idPorSlug.get(etapa.slug);
+    if (!id) return null;
+    for (const status of etapa.status) saida[status] = id;
+  }
+  return saida as Record<StatusCanonico, string>;
+}
+
+/**
+ * Cria (ou reaproveita) o funil "Hospedagem" da organização e devolve a etapa
+ * de cada status, para gravar em `hotelaria_propriedades.etapa_por_status`.
+ *
+ * Nome já usado: reaproveita o funil se ele tiver as cinco etapas pelos nomes
+ * (é o que um segundo hotel da rede encontra); senão tenta "Hospedagem 2",
+ * "Hospedagem 3"… pela régua de `validarNomeDeFunil`, a mesma da tela.
+ *
+ * Os motivos de perda da hotelaria entram no vocabulário do funil
+ * (`settings.lost_reasons`), senão o banco recusaria "Reserva cancelada".
+ *
+ * Duas escritas sem transação, como em `POST /api/v1/pipelines`: se as etapas
+ * falham, o funil recém-criado (ainda sem negócio) é apagado. Erro LANÇA.
+ */
+export async function criarFunilDeHospedagem(
+  admin: SupabaseClient,
+  orgId: string,
+  idioma: Idioma,
+): Promise<FunilDaHospedagem> {
+  const funis = await lerFunis(admin, orgId);
+  const base = traduzir(NOME_DO_FUNIL_DA_HOSPEDAGEM, idioma);
+  const nomesDasEtapas = new Map(ETAPAS_DA_HOSPEDAGEM.map((e) => [chaveDeNome(traduzir(e.nome, idioma)), e.slug]));
+
+  for (let n = 1; n <= TENTATIVAS_DE_NOME; n += 1) {
+    const nome = n === 1 ? base : `${base} ${n}`;
+    const existente = funis.find((f) => !f.is_archived && chaveDeNome(f.name) === chaveDeNome(nome));
+    if (existente) {
+      const { data, error } = await admin
+        .from("crm_stages")
+        .select("id, name, is_archived")
+        .eq("organization_id", orgId)
+        .eq("pipeline_id", existente.id);
+      if (error) throw new Error(`hotelaria: leitura das etapas falhou: ${error.message}`);
+      const idPorSlug = new Map<string, string>();
+      for (const etapa of (data ?? []) as Array<{ id: string; name: string; is_archived?: boolean | null }>) {
+        if (etapa.is_archived) continue;
+        const slug = nomesDasEtapas.get(chaveDeNome(etapa.name));
+        if (slug) idPorSlug.set(slug, etapa.id);
+      }
+      const etapaPorStatus = etapaPorStatusDe(idPorSlug);
+      if (etapaPorStatus) return { funilId: existente.id, etapaPorStatus, criado: false };
+      continue;
+    }
+    if (!validarNomeDeFunil(nome, funis, null).ok) continue;
+    return await gravarFunil(admin, orgId, nome, funis, idioma);
+  }
+  throw new Error("hotelaria: nenhum nome livre para o funil de hospedagem");
+}
+
+async function gravarFunil(
+  admin: SupabaseClient,
+  orgId: string,
+  nome: string,
+  funis: Awaited<ReturnType<typeof lerFunis>>,
+  idioma: Idioma,
+): Promise<FunilDaHospedagem> {
+  const { data: criado, error } = await admin
+    .from("crm_pipelines")
+    .insert({
+      organization_id: orgId,
+      name: nome,
+      description: traduzir("Reservas dos hotéis: cada reserva é um negócio que anda com o status.", idioma),
+      slug: slugDeFunil(nome, funis.map((f) => f.slug)),
+      position: posicaoEntre(funis[funis.length - 1]?.position ?? null, null),
+      is_default: funis.filter((f) => !f.is_archived).length === 0,
+    })
+    .select("id, settings")
+    .single();
+  if (error || !criado) throw new Error(`hotelaria: criação do funil falhou: ${error?.message ?? "sem linha"}`);
+  const funilId = (criado as { id: string }).id;
+  const desfazer = () => admin.from("crm_pipelines").delete().eq("organization_id", orgId).eq("id", funilId);
+
+  // O `settings` nasce com o padrão do banco (campos, tags, identidade): os
+  // motivos da hotelaria entram MESCLADOS, sem apagar o resto.
+  const padrao = ((criado as { settings?: unknown }).settings ?? {}) as Record<string, unknown>;
+  const jaTem = Array.isArray(padrao.lost_reasons) ? (padrao.lost_reasons as unknown[]) : [];
+  const { error: erroDosMotivos } = await admin
+    .from("crm_pipelines")
+    .update({ settings: { ...padrao, lost_reasons: [...jaTem, ...Object.values(MOTIVO_DA_PERDA_DO_STATUS)] } })
+    .eq("organization_id", orgId)
+    .eq("id", funilId);
+  if (erroDosMotivos) {
+    await desfazer();
+    throw new Error(`hotelaria: motivos de perda do funil falharam: ${erroDosMotivos.message}`);
+  }
+
+  const { data: etapas, error: erroDasEtapas } = await admin
+    .from("crm_stages")
+    .insert(
+      ETAPAS_DA_HOSPEDAGEM.map((etapa, i) => ({
+        organization_id: orgId,
+        pipeline_id: funilId,
+        name: traduzir(etapa.nome, idioma),
+        slug: etapa.slug,
+        position: (i + 1) * 1000,
+        is_won: etapa.is_won,
+        is_lost: etapa.is_lost,
+      })),
+    )
+    .select("id, slug");
+  const idPorSlug = new Map(((etapas ?? []) as Array<{ id: string; slug: string }>).map((e) => [e.slug, e.id]));
+  const etapaPorStatus = erroDasEtapas ? null : etapaPorStatusDe(idPorSlug);
+  if (!etapaPorStatus) {
+    await desfazer();
+    throw new Error(`hotelaria: criação das etapas falhou: ${erroDasEtapas?.message ?? "etapas incompletas"}`);
+  }
+  return { funilId, etapaPorStatus, criado: true };
+}
+
+/** O campo da condição que filtra pelo funil do negócio (`RuleEditor`, "Funil do negócio"). */
+export const CAMPO_DO_FUNIL_DO_NEGOCIO = "lead.pipeline_id";
+
+function citaCampo(no: unknown, campo: string, profundidade = 0): boolean {
+  if (profundidade > 8 || no === null || typeof no !== "object") return false;
+  if (Array.isArray(no)) return no.some((n) => citaCampo(n, campo, profundidade + 1));
+  const o = no as Record<string, unknown>;
+  if (o.field === campo) return true;
+  return citaCampo(o.all, campo, profundidade + 1) || citaCampo(o.any, campo, profundidade + 1);
+}
+
+export interface RegraSemFunil {
+  id: string;
+  name: string;
+  trigger_event: "lead.won" | "lead.lost";
+}
+
+/**
+ * As regras ATIVAS de negócio ganho/perdido que não filtram pelo funil: com o
+ * funil da hospedagem, elas passam a rodar para toda reserva finalizada ou
+ * cancelada. A tela as lista antes de confirmar (decisão 5).
+ */
+export async function regrasDeGanhoPerdaSemFunil(admin: SupabaseClient, orgId: string): Promise<RegraSemFunil[]> {
+  const { data, error } = await admin
+    .from("automation_rules")
+    .select("id, name, trigger_event, conditions")
+    .eq("organization_id", orgId)
+    .eq("is_active", true)
+    .in("trigger_event", ["lead.won", "lead.lost"])
+    .order("name", { ascending: true });
+  if (error) throw new Error(`hotelaria: leitura das regras falhou: ${error.message}`);
+  return ((data ?? []) as Array<RegraSemFunil & { conditions: Conditions | null }>)
+    .filter((r) => !citaCampo(r.conditions, CAMPO_DO_FUNIL_DO_NEGOCIO))
+    .map(({ id, name, trigger_event }) => ({ id, name, trigger_event }));
 }
