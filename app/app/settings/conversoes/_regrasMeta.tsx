@@ -264,6 +264,13 @@ export function RegrasDeConversaoMeta({
                       >
                         {t(
                           "Em etapas mais adiante do funil, este evento acontece menos vezes e mais longe do clique no anúncio, e a campanha aprende mais devagar. Quem veio pelo clique-para-WhatsApp continua recebendo o evento escolhido acima.",
+                        )}{" "}
+                        {/* Auditoria do P3 (achado 1): "veio pela página" é a origem do
+                            PRIMEIRO contato com o anúncio — a mesma que o CRM já usa em
+                            todo evento de etapa e na venda. Quem chegou primeiro pela
+                            página e depois clicou no WhatsApp segue recebendo `Lead`. */}
+                        {t(
+                          "Vale a origem do primeiro contato do cliente com o anúncio, mesmo que ele volte depois por outro caminho.",
                         )}
                       </p>
                     )}
@@ -324,6 +331,11 @@ export function RegrasDeConversaoMeta({
                 escolhe só descobriria no Histórico, dias depois. O texto é
                 próprio porque o conserto é outro: aqui não há "escolha um
                 destes", há voltar ao mesmo evento ou ligar a conexão direta.
+                Auditoria do P3 (achado 2): voltar ao mesmo evento só vale para os
+                PRÓXIMOS movimentos — o registro que já ficou parado guarda o evento
+                com que nasceu, e só sai pela conexão direta + "Verificar ou tentar
+                novamente". O texto diz isso, para a pessoa não achar que trocar a
+                escolha destrava o que já está no Histórico.
               */}
               {r.enabled &&
                 r.metaEventDaPagina !== null &&
@@ -334,7 +346,7 @@ export function RegrasDeConversaoMeta({
                     className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
                   >
                     {t(
-                      "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. Volte esta escolha para “O mesmo evento” ou configure a conexão direta da Meta no formulário acima.",
+                      "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. Voltar esta escolha para “O mesmo evento” vale só para os próximos movimentos. O que já ficou parado com este evento só sai com a conexão direta da Meta, configurada no formulário acima, e depois do botão “Verificar ou tentar novamente” no Histórico de envios.",
                     )}
                   </p>
                 )}

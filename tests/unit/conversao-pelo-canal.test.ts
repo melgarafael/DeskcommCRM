@@ -17,6 +17,9 @@
  * pergunta pela capacidade `reportConversion` do adapter. O provider concreto
  * aparece aqui só porque é ele quem implementa a capacidade hoje.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
@@ -589,6 +592,134 @@ describe("o evento de ETAPA da Meta também sai pelo canal", () => {
     });
     expect(f).not.toHaveBeenCalled();
   });
+
+  // ─── AUDITORIA DO P3 (achado 4) ────────────────────────────────────────────
+  //
+  // Retrato `Lead` com origem de clique-para-WhatsApp na hora da tentativa, só com
+  // o canal (sem conexão direta): o canal não conhece `Lead`, então NADA sai — e
+  // ninguém troca o nome do retrato pelo evento principal da regra (`QualifiedLead`,
+  // aqui), que foi o que a regra de AGORA mandaria. A origem do contato neste fake
+  // já é o clique (`CTWA_X`).
+  it("retrato `Lead` e contato do clique-para-WhatsApp, só com o canal: nada sai e o nome do retrato não é trocado", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      fakeAdmin({
+        sessao: CANAL_COM_PONTE,
+        extras: {
+          ...regraDaEtapa("QualifiedLead"),
+          ad_conversion_dispatches: {
+            status: "skipped",
+            platform: "meta_ads",
+            value_cents: null,
+            currency: "BRL",
+            remote_request_id: null,
+            event_occurred_at: ENTROU_NA_ETAPA,
+            meta_event_name: "Lead",
+          },
+        },
+      }) as never,
+    );
+    const f = vi.spyOn(globalThis, "fetch");
+
+    const r = await conversaoDeEtapaMetaHandler.handle({
+      ...evento,
+      event_type: "ad_conversion.retry_requested",
+      payload: { event_name: CHAVE_DA_ETAPA },
+    });
+
+    expect(r).toMatchObject({ status: "skipped", detail: "evento_fora_do_canal" });
+    expect(f).not.toHaveBeenCalled();
+    expect(gravados.at(-1)).toMatchObject({
+      status: "skipped",
+      reason: "evento_fora_do_canal",
+      meta_event_name: "Lead",
+      detail: expect.stringContaining("Lead"),
+    });
+    // Nenhuma gravação carrega outro nome de evento.
+    expect(gravados.length).toBeGreaterThan(0);
+    for (const gravacao of gravados)
+      expect(gravacao.meta_event_name ?? "Lead", JSON.stringify(gravacao)).toBe("Lead");
+  });
+
+  // P5, pelo canal: sem conexão direta, o campo da página vazio (`null`) e a linha
+  // de antes da migration 9684 (sem a chave) produzem o MESMO envio — a chamada
+  // inteira ao provedor e TODAS as gravações do livro-razão —, e esse envio é o
+  // congelado abaixo (conferido contra a `main` anterior à feature, A/B).
+  it("campo da página vazio ou ausente: o envio pelo canal e o livro-razão são idênticos e são o congelado (P5)", async () => {
+    const relogio = new Date();
+    const rodada = async (campo: "ausente" | "nulo") => {
+      vi.restoreAllMocks();
+      vi.mocked(resolveZernioCreds).mockResolvedValue(CREDS);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(relogio);
+      gravados.length = 0;
+      const extras = regraDaEtapa();
+      vi.mocked(createAdminClient).mockReturnValue(
+        fakeAdmin({
+          sessao: CANAL_COM_PONTE,
+          extras:
+            campo === "nulo"
+              ? {
+                  ...extras,
+                  meta_ads_conversion_rules: {
+                    ...extras.meta_ads_conversion_rules,
+                    meta_event_da_pagina: null,
+                  },
+                }
+              : extras,
+        }) as never,
+      );
+      const f = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(resposta({ eventsReceived: 1, eventsFailed: 0 }));
+      const r = await conversaoDeEtapaMetaHandler.handle(entrouNaEtapa);
+      return {
+        r,
+        chamadas: f.mock.calls.map(([url, init]) => ({
+          url: String(url),
+          corpo: JSON.parse(init?.body as string) as unknown,
+        })),
+        gravacoes: structuredClone(gravados),
+      };
+    };
+    try {
+      const deAntes = await rodada("ausente");
+      const comCampoNulo = await rodada("nulo");
+
+      expect(comCampoNulo).toEqual(deAntes);
+      expect(deAntes.chamadas).toEqual([
+        {
+          url: "https://z.test/api/v1/whatsapp/conversions",
+          corpo: {
+            accountId: "ACC",
+            eventName: "InitiateCheckout",
+            eventId: `${LEAD}:${CHAVE_DA_ETAPA}`,
+            eventTime: Math.floor(Date.parse(ENTROU_NA_ETAPA) / 1000),
+            conversationId: "CONV1",
+            phoneE164: "5511988880000",
+          },
+        },
+      ]);
+      expect(deAntes.gravacoes).toEqual([
+        {
+          organization_id: ORG,
+          lead_id: LEAD,
+          platform: "meta_ads",
+          event_name: CHAVE_DA_ETAPA,
+          status: "sent",
+          reason: null,
+          event_id: `${LEAD}:${CHAVE_DA_ETAPA}`,
+          value_cents: null,
+          currency: "BRL",
+          detail: "via canal",
+          event_occurred_at: ENTROU_NA_ETAPA,
+          meta_event_name: "InitiateCheckout",
+          attempted_at: relogio.toISOString(),
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // #2457: o texto da pendência lista o que o ENVIO aceita, pelo nome da tela.
@@ -599,5 +730,27 @@ describe("o texto de `evento_fora_do_canal` sai da mesma lista que o envio usa",
     const texto = MOTIVO_LEGIVEL.evento_fora_do_canal;
     for (const e of EVENTOS_DE_ETAPA_NO_CANAL) expect(texto).toContain(rotuloDoEventoDaMeta(e));
     expect(texto).not.toContain("Purchase");
+  });
+
+  // Auditoria do P3 (achado 2): o registro parado guarda o evento com que nasceu
+  // e o reprocessamento o respeita. Escolher outro evento na etapa só vale para os
+  // PRÓXIMOS movimentos — o texto não pode mandar fazê-lo como se destravasse ESTE
+  // registro. O que destrava é a conexão direta + o botão, e o texto diz isso.
+  it("não promete que trocar o evento da etapa destrava o registro: diz o que o destrava e o que a troca muda", () => {
+    const texto = MOTIVO_LEGIVEL.evento_fora_do_canal;
+    expect(texto).toContain("este registro mantém o evento com que foi criado");
+    expect(texto).toContain("configure a conexão direta da Meta");
+    expect(texto).toContain("“Verificar ou tentar novamente”");
+    expect(texto).toContain("vale só para os próximos movimentos");
+    // O texto nunca mais usa a formulação que oferecia a troca como saída para o registro.
+    expect(texto).not.toContain("Para esta etapa, escolha");
+  });
+
+  it("o botão que o texto manda apertar existe, com esse nome, no Histórico", () => {
+    const botao = readFileSync(
+      join(process.cwd(), "app/app/settings/conversoes/_reprocessar.tsx"),
+      "utf8",
+    );
+    expect(botao).toContain("Verificar ou tentar novamente");
   });
 });

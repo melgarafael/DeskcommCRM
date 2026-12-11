@@ -170,7 +170,11 @@ export const MOTIVO_LEGIVEL: Record<string, string> = {
     "O destino de venda da conta deste clique está pausado. Confira Vendas por conta do Google Ads; a venda não é encaminhada a outra conta.",
   anterior_a_configuracao:
     "O evento ocorreu antes da configuração ou reativação deste destino. Não foi enviado automaticamente; confira a origem antes de solicitar reprocessamento.",
-  evento_fora_do_canal: `Este evento de etapa não sai pelo canal da conversa. Para esta etapa, escolha ${EVENTOS_QUE_O_CANAL_REPASSA}, ou configure a conexão direta da Meta no formulário acima.`,
+  // O registro guarda o evento com que nasceu (o retrato, `meta_event_name`) e o
+  // reprocessamento o respeita: trocar a escolha da etapa só vale para os PRÓXIMOS
+  // movimentos. Por isso o texto não manda "escolher outro evento" como se isso
+  // destravasse ESTE registro — o que o destrava é a conexão direta + o botão.
+  evento_fora_do_canal: `Este evento de etapa não sai pelo canal da conversa, e este registro mantém o evento com que foi criado. Para enviá-lo, configure a conexão direta da Meta no formulário acima e use o botão “Verificar ou tentar novamente”. Trocar o evento da etapa para ${EVENTOS_QUE_O_CANAL_REPASSA} vale só para os próximos movimentos.`,
   identificadores_exigidos_ausentes:
     "A etapa exige identificadores que este evento não leva. Complete o contato ou reduza o mínimo exigido na regra da etapa; o evento não foi enviado.",
   conexao_desabilitada: "A conexão existe mas está desligada. Ligue o envio no formulário acima.",

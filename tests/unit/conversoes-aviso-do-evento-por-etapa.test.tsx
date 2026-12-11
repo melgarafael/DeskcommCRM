@@ -203,6 +203,10 @@ describe("segunda escolha para quem veio pela página do anúncio (#5190, P9)", 
     expect(avisoPagina.textContent ?? "").toMatch(/etapas mais adiante/i);
     expect(avisoPagina.textContent ?? "").toMatch(/aprende mais devagar/i);
     expect(avisoPagina.textContent ?? "").toMatch(/clique-para-WhatsApp/i);
+    // Auditoria do P3 (achado 1): a tela diz QUAL origem vale — a do primeiro contato.
+    expect(avisoPagina.textContent ?? "").toMatch(
+      /origem do primeiro contato do cliente com o anúncio/i,
+    );
     // Com conexão direta, Lead tem saída: nenhum aviso de "sem saída" aparece —
     // nem o do evento principal, nem o da página (que é o que `Lead` poderia acender).
     expect(aviso()).toBeNull();
@@ -249,6 +253,10 @@ describe("segunda escolha para quem veio pela página do anúncio (#5190, P9)", 
     expect(texto).toContain("não sai pelo canal da conversa");
     expect(texto).toContain("O mesmo evento");
     expect(texto).toContain("conexão direta da Meta");
+    // Auditoria do P3 (achado 2): voltar ao mesmo evento só vale para os PRÓXIMOS
+    // movimentos; o que já ficou parado só sai pela conexão direta + o botão.
+    expect(texto).toContain("vale só para os próximos movimentos");
+    expect(texto).toContain("“Verificar ou tentar novamente”");
 
     // Voltar para "O mesmo evento" tira o aviso.
     fireEvent.change(selectPagina, { target: { value: "" } });

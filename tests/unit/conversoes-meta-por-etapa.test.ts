@@ -10,7 +10,7 @@
  *  - o reenvio usando a regra de agora em vez do evento que foi registrado;
  *  - o consumidor da venda ou o do Google tratando um evento de etapa da Meta.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { conversaoDeVendaHandler, processarConversao } from "@/lib/conversoes/envio.handler";
 import { conversaoDeEtapaMetaHandler } from "@/lib/conversoes/etapa-meta.handler";
@@ -36,6 +36,8 @@ const LEAD = "22222222-2222-2222-2222-222222222222";
 const CONTATO = "33333333-3333-3333-3333-333333333333";
 const ORCAMENTO = "44444444-4444-4444-8444-444444444444";
 const CHAVE = `MetaEtapa:${ORCAMENTO}`;
+/** O `fbclid` de um clique de página (o mesmo formato que a Meta gera). */
+const FBCLID = "IwZXh0bgNhZW0BMABwZG9mA2FkaWQ_aem_sCQGDxQ4J562Tyyhpw7vtg";
 
 let tabelas: Record<string, unknown>;
 const upserts: Record<string, unknown>[] = [];
@@ -49,6 +51,13 @@ function fakeAdmin() {
         eq: () => construtor,
         neq: () => construtor,
         in: () => construtor,
+        // `lerIdentidadeDoClique` (IP e navegador do clique de página) encadeia
+        // `.not().gte().or()`. Sem estes três o fake lançava, a leitura caía no
+        // `catch` e o P5 nunca via a identidade de página — nem a ausência dela
+        // nos contatos que não podem levá-la.
+        not: () => construtor,
+        gte: () => construtor,
+        or: () => construtor,
         order: () => construtor,
         limit: () => construtor,
         maybeSingle: async () => ({ data: tabelas[tabela] ?? null, error: null }),
@@ -149,6 +158,15 @@ function enviados(spy: ReturnType<typeof vi.spyOn>): EventoEnviado[] {
   return (spy.mock.calls as unknown[][]).map(
     (c) => (JSON.parse(String((c[1] as RequestInit).body)) as { data: EventoEnviado[] }).data[0]!,
   );
+}
+
+/** A requisição INTEIRA que foi para a Meta (URL, método e corpo completo), na ordem. */
+function requisicoes(spy: ReturnType<typeof vi.spyOn>) {
+  return (spy.mock.calls as unknown[][]).map((c) => ({
+    url: String(c[0]),
+    method: (c[1] as RequestInit).method,
+    body: JSON.parse(String((c[1] as RequestInit).body)) as unknown,
+  }));
 }
 
 const aceito = () =>
@@ -540,39 +558,264 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
     });
   });
 
-  it("campo vazio (null) mantém payload e retrato idênticos nas duas origens (P5)", async () => {
-    base(daPaginaComUtmMeta);
-    tabelas.meta_ads_conversion_rules = regra({
-      meta_event: "InitiateCheckout",
-      meta_event_da_pagina: null,
-    });
-    const spyPagina = aceito();
-    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
-    expect(enviados(spyPagina)[0]).toMatchObject({
-      event_name: "InitiateCheckout",
-      action_source: "system_generated",
-    });
-    expect(tabelas.ad_conversion_dispatches).toMatchObject({
-      status: "sent",
-      meta_event_name: "InitiateCheckout",
-    });
+  // ─── P5, REFORÇADO NA AUDITORIA (achado 4) ────────────────────────────────
+  //
+  // A versão anterior comparava só nome, `action_source` e `status`: um campo
+  // vazio que mudasse `user_data`, `event_time` ou qualquer coluna do livro-razão
+  // passava. Aqui a rodada é inteira, com o relógio parado (`event_time` e
+  // `attempted_at` saem de `Date`), e o que se compara é a REQUISIÇÃO INTEIRA
+  // (URL, método, corpo) e TODAS as gravações do livro-razão.
+  //
+  // Dois tipos de prova, e os dois são necessários:
+  //   1. `campo nulo` ≡ `campo ausente` (a linha como era ANTES da migration
+  //      9684, sem a chave) — um campo vazio não pode ser um terceiro estado;
+  //   2. esse envio é o CONGELADO abaixo — igualdade entre dois caminhos que
+  //      mudaram juntos não prova nada. Os congelados foram conferidos contra a
+  //      `main` anterior à feature (A/B), e é isso que os ancora ao "de antes".
+  //
+  // A `meta_ads_click_refs` presente é a armadilha: só quem veio pela página e
+  // NÃO é restrito pode levar IP e navegador. Clique-para-WhatsApp e contato
+  // restrito têm a identidade de página disponível no banco e não podem usá-la.
+  describe("campo vazio mantém o envio de antes, inteiro (P5)", () => {
+    const RELOGIO = new Date("2026-12-11T15:00:00.000Z");
+    afterEach(() => vi.useRealTimers());
 
-    vi.restoreAllMocks();
-    base(doCliqueParaWhatsApp);
-    tabelas.meta_ads_conversion_rules = regra({
-      meta_event: "InitiateCheckout",
-      meta_event_da_pagina: null,
+    async function rodada(
+      contato: unknown,
+      campo: "ausente" | "nulo",
+      opcoes: { semConexao?: boolean } = {},
+    ) {
+      vi.restoreAllMocks();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(RELOGIO);
+      upserts.length = 0;
+      base(contato);
+      tabelas.meta_ads_click_refs = {
+        client_ip_address: "203.0.113.7",
+        client_user_agent: "Mozilla/5.0 (Teste)",
+      };
+      tabelas.meta_ads_conversion_rules = regra({
+        meta_event: "InitiateCheckout",
+        // Todo o vocabulário (#5391): o padrão manda só `ph`, `fbc` e `fbp`, e um
+        // golden que só mostra isso não veria e-mail, nome, endereço, IP nem
+        // navegador mudarem de lugar.
+        identificadores: TODOS_OS_IDENTIFICADORES,
+        ...(campo === "nulo" ? { meta_event_da_pagina: null } : {}),
+      });
+      if (opcoes.semConexao) tabelas.ad_platform_connections = null;
+      const spy = aceito();
+      const resultado = await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+      return { resultado, requisicoes: requisicoes(spy), gravacoes: structuredClone(upserts) };
+    }
+
+    const TODOS_OS_IDENTIFICADORES = [
+      "ph",
+      "em",
+      "fn",
+      "ln",
+      "db",
+      "ct",
+      "st",
+      "zp",
+      "country",
+      "external_id",
+      "client_ip_address",
+      "client_user_agent",
+      "fbc",
+      "fbp",
+    ];
+    // Dados pessoais de mentira, só para o golden ter o que levar em hash.
+    const pessoa = {
+      email: "cliente@exemplo.com.br",
+      name: "Maria Souza",
+      birthdate: "1990-05-17",
+      zip_code: "01310-100",
+      city: "São Paulo",
+      state: "SP",
+    };
+    const daPaginaCompleta = { ...daPaginaComUtmMeta, ...pessoa };
+    const doCliqueCompleto = { ...doCliqueParaWhatsApp, ...pessoa };
+    const doFormulario = {
+      phone_number: "5511988887777",
+      ...pessoa,
+      source_metadata: {
+        ad_platform: "meta_ads",
+        ad_source_id: "120330000000000001",
+        ad_click_source: "site",
+        fbc: `fb.1.1700000000123.${FBCLID}`,
+        fbp: "fb.1.1700000000123.1098115397",
+      },
+    };
+    const daPaginaDeContatoRestrito = {
+      phone_number: "5511988887777",
+      ...pessoa,
+      consent: { marketing: { declined_at: "2026-11-20T10:00:00.000Z" } },
+      source_metadata: {
+        ad_platform: "site",
+        ad_source_id: null,
+        utm_source: "instagram",
+        fbclid: FBCLID,
+        origem_capturada_em: "2026-11-20T12:07:30.000Z",
+        fbc: "fb.1.1700000000123.FBC_GRAVADO_QUE_NAO_PODE_SAIR",
+        fbp: "fb.1.1700000000123.1098115397",
+      },
+    };
+
+    // ─── Os valores CONGELADOS ───────────────────────────────────────────────
+    // Os hashes são o SHA-256 dos dados fictícios acima. O que se vigia não é o
+    // valor, e sim que ele não mude de forma nem de lugar. Conferidos contra a
+    // `main` anterior à feature (A/B), com a mesma rodada e o mesmo relógio.
+    const PESSOA_EM_HASH = {
+      ph: ["fde042094c292fe26c1752aa7760e8090d8dbc01a0f464054c0da6b72d18e8ad"],
+      em: ["2c087b60950a6ddd6652eab86036be8c692bf3470157ba559e6fe1d0447a38b8"],
+      fn: ["94aec9fbed989ece189a7e172c9cf41669050495152bc4c1dbf2a38d7fd85627"],
+      ln: ["8c26ceccea7016553a9644db9550ae571edaafebdfce4d5332934d942f4837ab"],
+      db: ["7eaa6e2f3dca12acc11ad21625299f660e38a7510de1e12cf2013dd5274d2926"],
+      ct: ["3eda1428ae1aece064071f8d40f08fe2bc59ffa66c171a163caf15122ec4d7f0"],
+      st: ["be18b85f77fc024db379acf19e8a1ce62307ab7bb1bca395389ecfc2dafaf741"],
+      zp: ["9a4a139dfbfcd2fc89a3cb4302dad65a35abd8d29a56c09a962b69c5cf3bca40"],
+      external_id: ["16fea16d024d1e8be41db5981759f00db228e275cb6164d9ea81bc5ad853d0f7"],
+    };
+    const IDENTIDADE_DA_PAGINA = {
+      client_ip_address: "203.0.113.7",
+      client_user_agent: "Mozilla/5.0 (Teste)",
+    };
+    const requisicaoCongelada = (
+      doEvento: Record<string, unknown>,
+      userData: Record<string, unknown>,
+    ) => ({
+      url: "https://graph.facebook.com/v22.0/123456789012345/events",
+      method: "POST",
+      body: {
+        data: [
+          {
+            event_name: "InitiateCheckout",
+            event_time: 1797001200, // 2026-12-11T15:00:00Z, o relógio parado
+            event_id: `${LEAD}:${CHAVE}`,
+            ...doEvento,
+            user_data: userData,
+          },
+        ],
+      },
     });
-    const spyCtwa = aceito();
-    await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
-    expect(enviados(spyCtwa)[0]).toMatchObject({
-      event_name: "InitiateCheckout",
-      action_source: "business_messaging",
-    });
-    expect(tabelas.ad_conversion_dispatches).toMatchObject({
-      status: "sent",
+    const gravacaoCongelada = (status: string, reason: string | null) => ({
+      organization_id: ORG,
+      lead_id: LEAD,
+      platform: "meta_ads",
+      event_name: CHAVE,
+      status,
+      reason,
+      event_id: `${LEAD}:${CHAVE}`,
+      value_cents: null,
+      currency: "BRL",
+      detail: null,
+      event_occurred_at: "2026-12-11T15:00:00.000Z",
       meta_event_name: "InitiateCheckout",
+      attempted_at: "2026-12-11T15:00:00.000Z",
     });
+    /** O envio feliz grava duas vezes: a reserva (`nova_tentativa_agendada`) e o `sent`. */
+    const GRAVACOES_DO_ENVIO = [
+      gravacaoCongelada("skipped", "nova_tentativa_agendada"),
+      gravacaoCongelada("sent", null),
+    ];
+    const GRAVACOES_SEM_CONEXAO = [gravacaoCongelada("skipped", "sem_conexao")];
+
+    const CASOS: Array<[string, unknown, { semConexao?: boolean }, unknown]> = [
+      [
+        "a página, por UTM da Meta",
+        daPaginaCompleta,
+        {},
+        {
+          requisicoes: [
+            requisicaoCongelada(
+              { action_source: "system_generated" },
+              { ...PESSOA_EM_HASH, ...IDENTIDADE_DA_PAGINA },
+            ),
+          ],
+          gravacoes: GRAVACOES_DO_ENVIO,
+        },
+      ],
+      [
+        "o formulário do site (#2317)",
+        doFormulario,
+        {},
+        {
+          requisicoes: [
+            requisicaoCongelada(
+              { action_source: "system_generated" },
+              {
+                ...PESSOA_EM_HASH,
+                ...IDENTIDADE_DA_PAGINA,
+                fbc: `fb.1.1700000000123.${FBCLID}`,
+                fbp: "fb.1.1700000000123.1098115397",
+              },
+            ),
+          ],
+          gravacoes: GRAVACOES_DO_ENVIO,
+        },
+      ],
+      [
+        // Restrito: só o telefone em hash e o `fbc` REMONTADO (hora da mensagem,
+        // 2026-11-20T12:07:30Z em ms). Nunca o `fbc` gravado, nunca `fbp`, nem a
+        // identidade de página — que está no banco, de armadilha.
+        "a página, com contato restrito",
+        daPaginaDeContatoRestrito,
+        {},
+        {
+          requisicoes: [
+            requisicaoCongelada(
+              { action_source: "system_generated" },
+              { ph: PESSOA_EM_HASH.ph, fbc: `fb.1.1795176450000.${FBCLID}` },
+            ),
+          ],
+          gravacoes: GRAVACOES_DO_ENVIO,
+        },
+      ],
+      [
+        // Clique-para-WhatsApp: o clique é a identidade, e a identidade de PÁGINA
+        // (que está no banco, de armadilha) não vai junto.
+        "o clique-para-WhatsApp",
+        doCliqueCompleto,
+        {},
+        {
+          requisicoes: [
+            requisicaoCongelada(
+              { action_source: "business_messaging", messaging_channel: "whatsapp" },
+              { ctwa_clid: "ctwa-abc", ...PESSOA_EM_HASH },
+            ),
+          ],
+          gravacoes: GRAVACOES_DO_ENVIO,
+        },
+      ],
+      [
+        "a página, sem conexão (sem credencial)",
+        daPaginaCompleta,
+        { semConexao: true },
+        { requisicoes: [], gravacoes: GRAVACOES_SEM_CONEXAO },
+      ],
+      [
+        "o clique-para-WhatsApp, sem conexão",
+        doCliqueCompleto,
+        { semConexao: true },
+        { requisicoes: [], gravacoes: GRAVACOES_SEM_CONEXAO },
+      ],
+    ];
+
+    it.each(CASOS)(
+      "%s: nulo ≡ ausente, e é o envio congelado",
+      async (_nome, contato, opcoes, esperado) => {
+        const deAntes = await rodada(contato, "ausente", opcoes);
+        const comCampoNulo = await rodada(contato, "nulo", opcoes);
+
+        // 1. um campo vazio não é um terceiro estado: a linha de antes da migration
+        //    (sem a chave) e `null` produzem a MESMA rodada, inteira.
+        expect(comCampoNulo).toEqual(deAntes);
+        // 2. e essa rodada é a congelada — o que a `main` mandava antes da feature.
+        expect({ requisicoes: deAntes.requisicoes, gravacoes: deAntes.gravacoes }).toEqual(
+          esperado,
+        );
+      },
+    );
   });
 
   it("reenvio usa o retrato gravado mesmo se a regra mudou depois (P6)", async () => {
@@ -659,5 +902,139 @@ describe("evento da etapa para quem veio pela página (#5190)", () => {
       expect(r.detalhe).toMatch(/página/i);
     }
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  // ─── ACHADO 1 DA AUDITORIA: o que conta como "veio pela página" ─────────────
+  //
+  // A origem que decide é a do PRIMEIRO contato do cliente com o anúncio — o que
+  // está em `contacts.source_metadata` (a estampa só grava quando o contato ainda
+  // não tem origem). É a mesma origem que o CRM já usa em TODO evento de etapa e
+  // na venda: o campo novo não cria uma segunda noção de origem. O clique-para-
+  // WhatsApp de AGORA (a prova do `LeadSubmitted`) mora no negócio, é outra coisa,
+  // e nada aqui o consulta.
+  describe("'veio pela página' é a origem do PRIMEIRO contato com o anúncio (achado 1)", () => {
+    const regraComLead = () => regra({ meta_event: "QualifiedLead", meta_event_da_pagina: "Lead" });
+    /** O que o negócio guarda de origem (a jornada de agora), à parte do contato. */
+    const comOrigemDoNegocio = (origem: Record<string, unknown>) => {
+      tabelas.crm_leads = {
+        ...(tabelas.crm_leads as Record<string, unknown>),
+        source_metadata: origem,
+      };
+    };
+    const FBP = "fb.1.1700000000123.1098115397";
+    const primeiroToqueNaPagina = {
+      phone_number: "5511988887777",
+      source_metadata: {
+        ad_platform: "site",
+        ad_source_id: null,
+        utm_source: "instagram",
+        fbclid: FBCLID,
+        origem_capturada_em: "2026-11-20T12:07:30.000Z",
+        fbp: FBP,
+      },
+    };
+
+    it("primeiro toque na página e clique-para-WhatsApp depois: recebe Lead em system_generated, com a identidade da página e sem o clique de agora", async () => {
+      base(primeiroToqueNaPagina);
+      tabelas.meta_ads_conversion_rules = regraComLead();
+      comOrigemDoNegocio({ ad_platform: "meta_ads", ad_source_id: "ctwa-depois" });
+      const spy = aceito();
+
+      await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [evento] = enviados(spy);
+      expect(evento).toMatchObject({ event_name: "Lead", action_source: "system_generated" });
+      // A identidade é a da página (telefone, `fbc` remontado e `fbp`)...
+      expect(evento?.user_data).toMatchObject({
+        fbc: `fb.1.${Date.parse("2026-11-20T12:07:30.000Z")}.${FBCLID}`,
+        fbp: FBP,
+      });
+      expect(evento?.user_data.ph).toHaveLength(1);
+      // ...e o clique de agora não vai junto, nem como `ctwa_clid` nem em lugar nenhum.
+      expect(evento?.user_data.ctwa_clid).toBeUndefined();
+      expect(JSON.stringify(requisicoes(spy))).not.toContain("ctwa-depois");
+      expect(tabelas.ad_conversion_dispatches).toMatchObject({
+        status: "sent",
+        meta_event_name: "Lead",
+      });
+    });
+
+    it("primeiro toque no clique-para-WhatsApp e visita à página depois: recebe o evento principal em business_messaging, nunca Lead", async () => {
+      base(doCliqueParaWhatsApp);
+      tabelas.meta_ads_conversion_rules = regraComLead();
+      // A visita de depois, onde o sistema a registra: no negócio e como um clique
+      // de página casado com o contato.
+      comOrigemDoNegocio(primeiroToqueNaPagina.source_metadata);
+      tabelas.meta_ads_click_refs = {
+        client_ip_address: "203.0.113.7",
+        client_user_agent: "Mozilla/5.0 (Teste)",
+      };
+      const spy = aceito();
+
+      await conversaoDeEtapaMetaHandler.handle(mudouDeEtapa());
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [evento] = enviados(spy);
+      expect(evento).toMatchObject({
+        event_name: "QualifiedLead",
+        action_source: "business_messaging",
+      });
+      expect(evento?.user_data.ctwa_clid).toBe("ctwa-abc");
+      // Nada da visita de agora vai no envio do clique.
+      const fio = JSON.stringify(requisicoes(spy));
+      expect(fio).not.toContain('"Lead"');
+      expect(fio).not.toContain("203.0.113.7");
+      expect(fio).not.toContain(FBP);
+      expect(tabelas.ad_conversion_dispatches).toMatchObject({
+        status: "sent",
+        meta_event_name: "QualifiedLead",
+      });
+    });
+  });
+
+  // ─── ACHADO 4 DA AUDITORIA: o retrato `Lead` com origem de clique ───────────
+  //
+  // O P7 prova a trava do transporte SOZINHA. Aqui a prova é de ponta a ponta: um
+  // reenvio cujo retrato é `Lead` e cujo contato, na hora da tentativa, é do
+  // clique-para-WhatsApp. Com conexão direta, a trava recusa antes da rede; só
+  // com o canal, nada sai (o canal não conhece `Lead`). Nos dois casos NINGUÉM
+  // troca o nome do evento do retrato pelo evento principal da regra.
+  describe("retrato `Lead` com origem de clique-para-WhatsApp na hora da tentativa (achado 4)", () => {
+    const retratoLead = () => ({
+      status: "skipped",
+      reason: "evento_fora_do_canal",
+      platform: "meta_ads",
+      event_name: CHAVE,
+      event_occurred_at: new Date().toISOString(),
+      meta_event_name: "Lead",
+    });
+
+    it("com conexão direta: a trava recusa sem chamar a rede, o motivo fica no livro-razão e o retrato continua Lead", async () => {
+      base(doCliqueParaWhatsApp);
+      // A regra de AGORA não tem o campo e o evento principal é outro: se alguém
+      // reescrevesse o nome na hora do reenvio, sairia `QualifiedLead`.
+      tabelas.meta_ads_conversion_rules = regra({
+        meta_event: "QualifiedLead",
+        meta_event_da_pagina: null,
+      });
+      tabelas.ad_conversion_dispatches = retratoLead();
+      const spy = vi.spyOn(globalThis, "fetch");
+
+      const r = await conversaoDeEtapaMetaHandler.handle(reenvio());
+
+      expect(spy).not.toHaveBeenCalled();
+      expect(r).toMatchObject({ status: "skipped", detail: "recusado_pela_plataforma" });
+      expect(tabelas.ad_conversion_dispatches).toMatchObject({
+        status: "error",
+        reason: "recusado_pela_plataforma",
+        meta_event_name: "Lead",
+        detail: expect.stringContaining('O evento "Lead" só vale para quem veio pela página'),
+      });
+      // Nenhuma gravação carrega outro nome de evento.
+      expect(upserts.length).toBeGreaterThan(0);
+      for (const gravacao of upserts)
+        expect(gravacao.meta_event_name ?? "Lead", JSON.stringify(gravacao)).toBe("Lead");
+    });
   });
 });

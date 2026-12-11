@@ -91126,9 +91126,11 @@ grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid
 -- ---- evento da etapa da Meta para quem veio pela página (migration 9684, #5190) ----
 -- Espelho de supabase/migrations/20261211210000_9684_evento-da-pagina-por-etapa.sql.
 -- Coluna opcional `meta_event_da_pagina` com CHECK próprio separado de `meta_event`
--- (CTWA nunca recebe `Lead`), num único bloco `do $...$` para o `update.sh` sem
--- `ON_ERROR_STOP` nunca deixar a tabela sem a guarda, e atualização do gatilho
--- `fn_marcar_configuracao_regra_meta` para renovar `configured_at` na troca.
+-- (o banco recusa `Lead` no evento principal; que o clique-para-WhatsApp não receba
+-- `Lead` depende também da seleção pela origem e da trava do transporte), num único
+-- bloco `do $...$` para o `update.sh` sem `ON_ERROR_STOP` nunca deixar a tabela sem
+-- a guarda, e atualização do gatilho `fn_marcar_configuracao_regra_meta` para
+-- renovar `configured_at` na troca.
 do $eventoPagina9684$ begin
   alter table public.meta_ads_conversion_rules
     add column if not exists meta_event_da_pagina text;
@@ -91145,7 +91147,7 @@ do $eventoPagina9684$ begin
     check (meta_event_da_pagina is null or meta_event_da_pagina in ('Lead'));
 
   comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
-    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. CHECK próprio separado de meta_event para garantir no banco que clique-para-WhatsApp nunca receba Lead.';
+    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK próprio, separado de meta_event, só garante que Lead nunca seja gravado no evento principal; que o clique-para-WhatsApp não receba Lead depende também da seleção pela origem do contato e da trava do transporte.';
 end $eventoPagina9684$;
 
 create or replace function public.fn_marcar_configuracao_regra_meta()

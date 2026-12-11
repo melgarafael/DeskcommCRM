@@ -9,9 +9,17 @@
 --
 -- ─── Por que um CHECK separado de `meta_event` ───────────────────────────────
 -- `meta_ads_conversion_rules_evento_conhecido` (de `meta_event`) fica intocado:
--- acrescentar `'Lead'` lá permitiria gravar uma regra que mandaria `'Lead'` para
--- quem veio pelo clique-para-WhatsApp. Com o CHECK separado na coluna nova, o
--- próprio banco garante que CTWA nunca recebe `'Lead'`.
+-- acrescentar `'Lead'` lá permitiria gravar `'Lead'` no evento PRINCIPAL da
+-- regra, o que vale para quem veio pelo clique-para-WhatsApp. Com o CHECK
+-- separado na coluna nova, o banco recusa `'Lead'` em `meta_event`.
+--
+-- ─── O que cada camada garante ───────────────────────────────────────────────
+-- O CHECK garante UMA coisa: `'Lead'` nunca é gravado no evento principal. Ele
+-- NÃO garante, sozinho, que o clique-para-WhatsApp nunca receba `Lead`: isso
+-- depende de mais duas proteções, fora do banco — a seleção pela origem do
+-- contato (`eventoMetaParaOrigem`, usada pelo `envio.handler.ts`) e a trava do
+-- transporte (`lib/plataformas-de-anuncio/meta/conversions.ts`), que recusa
+-- `Lead` quando o envio carrega o clique do anúncio (`business_messaging`).
 --
 -- ─── Por que um único bloco `do $...$` ───────────────────────────────────────
 -- O `update.sh` do kit self-host aplica o baseline sem `ON_ERROR_STOP`. Um
@@ -35,7 +43,7 @@ do $eventoPagina9684$ begin
     check (meta_event_da_pagina is null or meta_event_da_pagina in ('Lead'));
 
   comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
-    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. CHECK próprio separado de meta_event para garantir no banco que clique-para-WhatsApp nunca receba Lead.';
+    'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK próprio, separado de meta_event, só garante que Lead nunca seja gravado no evento principal; que o clique-para-WhatsApp não receba Lead depende também da seleção pela origem do contato e da trava do transporte.';
 end $eventoPagina9684$;
 
 create or replace function public.fn_marcar_configuracao_regra_meta()

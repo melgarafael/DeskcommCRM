@@ -311,8 +311,12 @@ test("regras de etapa da Meta: o evento da página (Lead) se escolhe pela tela, 
     // segue pelo canal, e o aviso dele não acende.
     await escolha.selectOption({ value: "Lead" });
     await expect(avisoDeCusto).toBeVisible();
+    // Auditoria do P3 (achado 1): a tela diz qual origem vale.
+    await expect(avisoDeCusto).toContainText("origem do primeiro contato do cliente com o anúncio");
     await expect(avisoSemSaida).toBeVisible();
     await expect(avisoSemSaida).toContainText("não sai pelo canal da conversa");
+    // Auditoria do P3: voltar ao mesmo evento só vale para os próximos movimentos.
+    await expect(avisoSemSaida).toContainText("vale só para os próximos movimentos");
     await expect(avisoDoEventoPrincipal).toHaveCount(0);
     await regra.screenshot({
       path: "evidence/5190-lead-pela-pagina/01-lead-escolhido-com-os-avisos.png",

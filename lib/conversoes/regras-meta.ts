@@ -42,8 +42,16 @@ export const VALORES_DE_EVENTO_DA_META = EVENTOS_DA_META.map((e) => e.valor) as 
  * Eventos padrão da Meta permitidos na regra de etapa SOMENTE para quem veio
  * pela página do anúncio (`action_source = system_generated`, #5190).
  *
- * Ficam fora de `EVENTOS_DA_META` e do CHECK principal para impedir, já no
- * banco, que `Lead` saia para quem veio pelo clique-para-WhatsApp.
+ * Ficam fora de `EVENTOS_DA_META` e do CHECK principal, e isso garante UMA
+ * coisa: o banco recusa `Lead` no evento PRINCIPAL da regra (`meta_event`).
+ * Que o clique-para-WhatsApp nunca receba `Lead` depende de três camadas, e
+ * cada uma cobre o que as outras não cobrem:
+ *   1. o CHECK separado — `Lead` não entra em `meta_event`;
+ *   2. a seleção pela origem do contato (`eventoMetaParaOrigem`, usada pelo
+ *      `envio.handler.ts`) — o campo da página só vale para quem veio pela página;
+ *   3. a trava do transporte (`lib/plataformas-de-anuncio/meta/conversions.ts`) —
+ *      recusa `Lead` quando o envio carrega o clique do anúncio, mesmo que um
+ *      registro antigo tenha ficado com esse nome.
  */
 export const EVENTOS_DA_PAGINA = [{ valor: "Lead", rotulo: "Lead (cadastro)" }] as const;
 
