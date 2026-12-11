@@ -576,14 +576,19 @@ describe("envio e chamadas: herança e cercas no código", () => {
     expect(src).toMatch(/forbidden/);
   });
 
-  it("GET /api/v1/calls e o histórico de voz escondem pessoal (mesma primitiva do inbox)", () => {
+  it("as TRÊS leituras escondem pessoal pela mesma régua — e sem `not in` puro (#6013)", () => {
     for (const partes of [
       ["app", "api", "v1", "calls", "route.ts"],
       ["app", "api", "v1", "voice", "calls", "history", "route.ts"],
+      ["app", "api", "v1", "leads", "_handler.ts"],
     ] as Array<string[]>) {
       const src = semComentarios(fonte(...partes));
       expect(src).toMatch(/idsDeContatosPessoais/);
-      expect(src).toMatch(/\.not\("contact_id",\s*"in"/);
+      // A exclusão é a régua única (`excluirContatosPessoais` → `contact_id.is.null
+      // OR not in`) — `not("contact_id", "in", …)` sozinho descarta a linha sem
+      // contato (`NULL NOT IN (...)` = NULL) e é o defeito do #6013.
+      expect(src).toMatch(/excluirContatosPessoais\(/);
+      expect(src).not.toMatch(/\.not\(\s*"contact_id"/);
     }
   });
 });
