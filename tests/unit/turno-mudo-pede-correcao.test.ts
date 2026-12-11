@@ -52,7 +52,9 @@ describe("o turno mudo pede correção só quando nada explica o silêncio", () 
     expect(CORRECAO_DO_TURNO_MUDO).toContain("send_message");
     expect(CORRECAO_DO_TURNO_MUDO).toContain("não chega");
     expect(CORRECAO_DO_TURNO_MUDO).toMatch(/idioma da conversa/);
-    expect(CORRECAO_DO_TURNO_MUDO).toMatch(/não responder, encerre/);
+    expect(CORRECAO_DO_TURNO_MUDO).toContain("finish_without_reply");
+    expect(CORRECAO_DO_TURNO_MUDO).toContain("Pergunta ou solicitação pendente");
+    expect(CORRECAO_DO_TURNO_MUDO).not.toContain("encerre sem chamar nada");
   });
 
   it("⭐ quando o veto é de AGENDA, a correção ensina a MOVER o compromisso — nunca criar outro", () => {

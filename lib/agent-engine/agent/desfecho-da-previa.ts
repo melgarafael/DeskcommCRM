@@ -29,8 +29,8 @@
  *
  * O TEXTO SOLTO não ganha código próprio: ele passa pela MESMA correção do turno
  * mudo que a produção já pede (uma segunda chamada com `CORRECAO_DO_TURNO_MUDO`),
- * também na prévia do rascunho. Se depois dela ainda não houver candidato, o que
- * resta é decisão — que é exatamente a doutrina do #2938.
+ * também na prévia do rascunho. Se ela terminar sem candidato e sem declaração
+ * válida de silêncio, `correction_no_decision` mostra a falha da correção.
  *
  * Vive fora do `inbound-turn.ts` porque é decisão PURA: entram sinais, sai um
  * código. O mesmo motivo de `sugestao-de-resposta.ts` — uma regra que só existe
@@ -54,6 +54,8 @@ export interface SinaisDaPrevia {
   readonly saidaTruncada: boolean;
   /** `max_steps` esgotado no laço de ferramentas, sem resposta proposta. */
   readonly tetoDePassosAtingido: boolean;
+  /** A correção não entregou resposta nem declarou um silêncio válido. */
+  readonly correcaoSemDesfecho?: boolean;
 }
 
 /**
@@ -120,6 +122,13 @@ export function desfechoSemCandidato(s: SinaisDaPrevia): ImpedimentoDaPrevia | n
         'O agente gastou o teto de passos da configuração em consultas e terminou sem propor uma ' +
         'resposta. Nada foi enviado. Gere de novo; se repetir, aumente "Ações por atendimento" no ' +
         'agente ou reduza o que ele precisa consultar antes de responder.',
+    };
+  if (s.correcaoSemDesfecho)
+    return {
+      code: 'correction_no_decision',
+      message:
+        'A correção automática terminou sem propor resposta e sem declarar uma decisão válida de não ' +
+        'responder. Nada foi enviado ao cliente. Gere de novo; se repetir, revise a execução do agente.',
     };
   return {
     code: 'no_candidate',
