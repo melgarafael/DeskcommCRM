@@ -418,7 +418,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
         causa: "o número estava fora da janela de envio",
         acionavel: true,
         texto:
-          "O número está fora da janela de envio agora (ou já bateu o limite do dia). Nada foi enviado: gere de novo quando a janela reabrir.",
+          "O número está fora da janela de envio agora. Nada foi enviado: gere de novo quando a janela reabrir.",
       };
     case "warmup_cap":
       return {
@@ -616,7 +616,10 @@ export const CODIGOS_DE_VETO_CONHECIDOS: readonly string[] = [
   // ganhou concessão sem lastro e promessa de passagem sem passagem; a prévia
   // veta conflito de anexos, material da empresa (7 recusas) e as capacidades que
   // não carregaram; e o número tem quatro travas próprias (janela, aquecimento,
-  // teto do dia e teto do follow-up) mais a repetição em massa.
+  // teto do dia e teto do follow-up) mais a repetição em massa. Das quatro
+  // travas, só a janela chega ao rascunho da prévia: ela roda como RESPOSTA, e a
+  // resposta não passa pelos tetos (`pacing/engine.ts`). Os três tetos ficam aqui
+  // para quem mostrar o código fora da prévia, não na lista abaixo.
   "contato_interno",
   "concessao_sem_lastro",
   "handoff_promise_without_handoff",
@@ -653,7 +656,10 @@ export const CODIGOS_DE_VETO_CONHECIDOS: readonly string[] = [
  *
  * Origem de cada família:
  *  - cadeia `before_send` (`guardrails/before-send.ts` + `pacing/` + `spinning/`
- *    + `promise/`): tudo o que a `evaluateBeforeSend` devolve em `veto.code`;
+ *    + `promise/`): o que a `evaluateBeforeSend` devolve em `veto.code` com o
+ *    contexto da prévia. Do `pacing/`, só `outside_window`: a prévia monta o
+ *    contexto com `resposta: true`, e `decidePacing` libera a resposta antes de
+ *    qualquer teto — `warmup_cap`, `daily_cap` e `followup_cap` não chegam aqui;
  *  - prévia (`agent/preview.ts`): conflito de anexos, mídia/material recusados e
  *    ferramenta desconhecida;
  *  - turno (`agent/inbound-turn.ts`): capacidades que não carregaram, restrição
@@ -668,9 +674,6 @@ export const CODIGOS_DE_IMPEDIMENTO_DA_PREVIA: readonly string[] = [
   "lgpd_anonymized",
   "lgpd_missing_legal_basis",
   "outside_window",
-  "warmup_cap",
-  "daily_cap",
-  "followup_cap",
   "mass_identical",
   "messaging_window_closed",
   "promise_out_of_table",

@@ -269,13 +269,13 @@ describe("o código do veto vira a causa em linguagem de quem opera", () => {
   /**
    * #2975 — o buraco que sobrou depois de #2991/#3623: a lista de códigos
    * conhecidos cresceu com o motor, e os vetos que chegaram DEPOIS (concessão sem
-   * lastro, promessa de passagem sem passagem, etiqueta de contato interno, as
-   * quatro travas do número, o material da empresa e as capacidades que não
+   * lastro, promessa de passagem sem passagem, etiqueta de contato interno, a
+   * janela de envio do número, o material da empresa e as capacidades que não
    * carregaram) continuavam caindo na frase genérica "Confira a configuração do
    * agente".
    *
    * Medido no main de 2026-12-11: `motivoDoVeto("material_nao_copiado")`,
-   * `motivoDoVeto("daily_cap")` e `motivoDoVeto("commercial_requires_human")`
+   * `motivoDoVeto("outside_window")` e `motivoDoVeto("commercial_requires_human")`
    * devolviam `null` — e a tela, com eles, a frase de sempre.
    *
    * A lista abaixo é o contrato motor↔painel: se um gate novo passar a gravar

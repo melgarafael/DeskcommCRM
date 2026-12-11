@@ -75,9 +75,9 @@ export const TEXTOS_VETOS_DA_PREVIA = {
   },
 
   // ── Janela e limites do número ──────────────────────────────────────────
-  "O número está fora da janela de envio agora (ou já bateu o limite do dia). Nada foi enviado: gere de novo quando a janela reabrir.":
+  "O número está fora da janela de envio agora. Nada foi enviado: gere de novo quando a janela reabrir.":
     {
-      es: "El número está fuera de la ventana de envío ahora (o ya alcanzó el límite del día). No se envió nada: genera de nuevo cuando la ventana vuelva a abrir.",
+      es: "El número está fuera de la ventana de envío ahora. No se envió nada: genera de nuevo cuando la ventana vuelva a abrir.",
     },
   "o número estava fora da janela de envio": {
     es: "el número estaba fuera de la ventana de envío",
