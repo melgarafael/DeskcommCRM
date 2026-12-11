@@ -405,6 +405,7 @@
       "GET /api/v1/proposals/[id]/assistant/disponibilidade",
       "GET /api/v1/proposals/[id]/documento",
       "GET /api/v1/proposals/[id]/previa",
+      "GET /api/v1/proposals/negocios",
       "PATCH /api/v1/leads/[id]",
       "PATCH /api/v1/proposals/[id]",
       "PATCH /api/v1/proposals/[id]/documento",
