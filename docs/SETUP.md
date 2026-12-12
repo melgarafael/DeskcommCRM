@@ -137,6 +137,17 @@ Se você quer rodar o app o mais rápido possível com o mínimo viável:
 
 > **Bateu no teto?** O que cada cota faz quando estoura (o que aparece na tela e no log), como medir no painel e as saídas em ordem de custo — limpar, subir de plano, autohospedar — estão no runbook [`runbooks/custo-e-cota-do-supabase.md`](runbooks/custo-e-cota-do-supabase.md), seção 0.
 
+> **Vai instalar em produção na sua própria VPS?** Os passos abaixo criam o projeto no Supabase
+> Cloud. O outro caminho é o Supabase self-hosted na **mesma VPS** do CRM, com o
+> `hostgator-setup-kit/install-single-server.sh`: o instalador gera as chaves locais, sobe o
+> Supabase, aplica o `supabase/baseline.sql` e grava no `.env` do CRM `SINGLE_SERVER=1`,
+> `NEXT_PUBLIC_SUPABASE_URL=https://<domínio>` e a `SUPABASE_DB_URL` do container `supabase-db` —
+> não há projeto no dashboard nem Session pooler para copiar. Pede 4 GB de RAM no mínimo (8
+> recomendados) e uns 40 GB de disco, e é só para instalação nova: o guia está em
+> [`../.agents/skills/deskcomm-instalar/references/supabase-local.md`](../.agents/skills/deskcomm-instalar/references/supabase-local.md),
+> e quem já roda no Supabase Cloud migra com
+> [`runbooks/migrar-para-supabase-local.md`](runbooks/migrar-para-supabase-local.md).
+
 ### Passo a passo
 
 1. Acesse <https://supabase.com> → **Start your project** → faça login com GitHub.
