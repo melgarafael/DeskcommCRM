@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fakes = vi.hoisted(() => ({
   ultimoWs: null as (EventEmitter & { send: ReturnType<typeof vi.fn>; readyState: number }) | null,
   direcao: "inbound" as string,
+  locale: null as string | null,
 }));
 
 // WebSocket de brinquedo: nenhum byte sai para a OpenAI.
@@ -55,7 +56,11 @@ vi.mock("@/lib/supabase/admin", () => ({
           },
           error: null,
         }),
-        maybeSingle: async () => ({ data: { status: "active" }, error: null }),
+        // `status` para o veto de org parada, `locale` para o idioma da transcrição (#6030).
+        maybeSingle: async () => ({
+          data: { status: "active", locale: fakes.locale },
+          error: null,
+        }),
         then: (ok: (r: unknown) => unknown) =>
           Promise.resolve({ data: [{ id: "chamada-1" }], error: null }).then(ok),
       };
@@ -187,5 +192,31 @@ describe("o fio: a direção da chamada decide", () => {
   it('saída (outbound): espera o "alô" de quem atende', async () => {
     fakes.direcao = "outbound";
     expect(await conectar()).not.toContain("response.create");
+  });
+});
+
+describe("o fio: o idioma da organização chega à transcrição (#6030)", () => {
+  afterEach(() => {
+    fakes.locale = null;
+  });
+
+  async function idiomaDaSessao() {
+    fakes.direcao = "inbound";
+    const socket = socketDeBrinquedo();
+    await handleAudioSocketConnection(socket as never, "uuid-1", Buffer.alloc(0));
+    await abrirSessao();
+    const sessao = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string) as {
+      session: { audio: { input: { transcription: { language: string } } } };
+    };
+    return sessao.session.audio.input.transcription.language;
+  }
+
+  it("organização em espanhol: o worker lê o locale e a sessão transcreve em es", async () => {
+    fakes.locale = "es";
+    expect(await idiomaDaSessao()).toBe("es");
+  });
+
+  it("organização sem locale: português", async () => {
+    expect(await idiomaDaSessao()).toBe("pt");
   });
 });

@@ -73,6 +73,13 @@ export const JANELA_MAXIMA_HORAS = 168;
 export const TEXTO_DA_PERGUNTA_PADRAO =
   "De 1 a 5, como você avalia este atendimento? Responda só com o número.";
 
+/** The settings card and the sender must show the same question, even if the operator uses a different language. */
+export function perguntaDaPesquisa(pergunta: string, locale: string | null): string {
+  return pergunta === TEXTO_DA_PERGUNTA_PADRAO
+    ? traduzir(TEXTO_DA_PERGUNTA_PADRAO, idiomaDoTexto(locale))
+    : pergunta;
+}
+
 export interface OpcaoDaSatisfacao {
   ligado: boolean;
   janela_horas: number;
@@ -270,11 +277,7 @@ export async function pedirSatisfacao(
     // A pergunta padrão sai no idioma da organização; a escrita pela empresa
     // sai como foi escrita.
     const perguntaDaChamada = typeof entrada.pergunta === "string" ? entrada.pergunta.trim() : "";
-    const pergunta = perguntaDaChamada
-      ? perguntaDaChamada
-      : opcao.pergunta === TEXTO_DA_PERGUNTA_PADRAO
-        ? traduzir(TEXTO_DA_PERGUNTA_PADRAO, idiomaDoTexto(locale))
-        : opcao.pergunta;
+    const pergunta = perguntaDaChamada || perguntaDaPesquisa(opcao.pergunta, locale);
 
     const { sendMessageHandler } = await import("@/app/api/v1/messages/_handler");
     const mensagem = await sendMessageHandler(

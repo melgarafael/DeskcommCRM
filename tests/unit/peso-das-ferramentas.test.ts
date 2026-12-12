@@ -166,6 +166,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
       "#4666: a descrição diz que `tags` SUBSTITUI a lista inteira, e entram `tags_adicionar`/`tags_remover` — sem essas palavras o agente apagava etiqueta acreditando acrescentar",
   },
   "crm_move_lead_stage": { tokens: 380, motivo: BASE },
+  "crm_link_contact_to_lead": { tokens: 508, motivo: "ferramenta nova (#1506 F3): vincula/desvincula pessoa ao negócio com papel; a descrição diz que o contato principal é recusado, que repetir atualiza o papel em vez de duplicar e que o agente nunca inventa o contact_id — medido na criação (2026-12-12)" },
   "crm_retomar_lead": { tokens: 394, motivo: BASE },
   "crm_propose_lead_fields_from_document": { tokens: 583, motivo: BASE },
   "crm_save_lead_diagnosis": { tokens: 353, motivo: "capacidade nova (#4632, decisão D7): o agente qualificador grava o diagnóstico da empresa na ficha; a descrição diz QUANDO usar (o que ele concluiu da empresa, só do contato da conversa), que grava DIRETO com o selo e que não serve para dado pessoal nem para copiar a fala do cliente" },
@@ -350,7 +351,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // `crm_hotelaria_disponibilidade`, T8), que só entram no catálogo com o módulo `hotelaria`
 // instalado e a empresa tendo ligado. MEDIDO pelo próprio teste nesta árvore (o total
 // impresso na falha foi 50474), não somado à mão: 50474 = 49845 + 272 + 357.
-const TETO_TOTAL = 50474;
+// +508 de `crm_link_contact_to_lead` (#1506 F3). MEDIDO pelo próprio teste nesta
+// árvore, não somado à mão: 50982 = 50474 + 508.
+const TETO_TOTAL = 50982;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

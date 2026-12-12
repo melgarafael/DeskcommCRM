@@ -387,6 +387,13 @@ export const DICIONARIO: Traducoes = {
   "Não consegui cancelar o agendamento.": { es: "No pude cancelar la programación." },
   "Não consegui criar o agendamento. Confira os campos.": { es: "No pude crear la programación. Revise los campos." },
   "Não consegui salvar a edição. Confira os campos.": { es: "No pude guardar la edición. Revise los campos." },
+  // Anexo da mensagem agendada (#5980): o mesmo vocabulário da mídia do Inbox.
+  "Anexo (opcional)": { es: "Archivo adjunto (opcional)" },
+  "Remover o anexo": { es: "Quitar el archivo adjunto" },
+  "Arquivo anexado": { es: "Archivo adjunto" },
+  "PDF ou imagem. O texto acima vai como legenda.": { es: "PDF o imagen. El texto de arriba va como pie de foto." },
+  "Escreva a mensagem ou anexe um arquivo.": { es: "Escriba el mensaje o adjunte un archivo." },
+  "com anexo": { es: "con archivo adjunto" },
   // "Exibir todos" (segunda parte, #4431): a lista que cruza as conversas visíveis.
   "Exibir todos": { es: "Ver todos" },
   "Só desta conversa": { es: "Solo de esta conversación" },
@@ -891,6 +898,30 @@ export const DICIONARIO: Traducoes = {
   "Escolha um canal de mensagem não arquivado desta organização.": { es: "Elige un canal de mensajes no archivado de esta organización." },
   // ── IA › Credenciais — o aviso de recurso desligado (#4438) ──────────────
   "Assinatura do ChatGPT": { es: "Suscripción de ChatGPT" },
+  // A assinatura que NÃO é chave (Google AI Pro / planos do Claude). As frases
+  // são as mesmas da tabela `lib/ai/pontos/assinatura-do-consumidor` — a chave
+  // da tradução é o literal que a tela usa, inclusive quando ele vem da tabela.
+  "Assinatura do consumidor não é chave de API": { es: "La suscripción del consumidor no es una clave de API" },
+  "Conectar pelo login só vale com o fabricante que autoriza isso em outro produto. Nos demais, o agente do CRM usa uma chave de API, criada no painel do fabricante.":
+    {
+      es: "Conectarse mediante el inicio de sesión solo vale con el fabricante que lo autoriza en otro producto. En los demás, el agente del CRM usa una clave de API, creada en el panel del fabricante.",
+    },
+  "Planos do ChatGPT": { es: "Planes de ChatGPT" },
+  "A conta do ChatGPT pode ser conectada pelo login, nesta tela, quando o recurso estiver ligado na instalação. Quais planos valem, e com que limites, quem define é a OpenAI.":
+    {
+      es: "La cuenta de ChatGPT se puede conectar mediante el inicio de sesión, en esta pantalla, cuando el recurso esté activado en la instalación. Qué planes valen, y con qué límites, lo define OpenAI.",
+    },
+  "Google AI Pro e Ultra (Gemini)": { es: "Google AI Pro y Ultra (Gemini)" },
+  "A assinatura do app Gemini não se conecta por login: para usar o Gemini aqui, cole uma chave de API do Google AI Studio.":
+    {
+      es: "La suscripción de la app Gemini no se conecta mediante el inicio de sesión: para usar Gemini aquí, pega una clave de API de Google AI Studio.",
+    },
+  "Planos do Claude": { es: "Planes de Claude" },
+  "A Anthropic não permite que outro produto use o login de um plano do Claude: para usar o Claude aqui, cole uma chave de API do Console.":
+    {
+      es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
+    },
+  "Documentação do fabricante": { es: "Documentación del fabricante" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
@@ -1147,6 +1178,8 @@ export const DICIONARIO: Traducoes = {
   // ─── BUSCA DENTRO DA CONVERSA (extraída do PR #1793) ───
   "Resultados nas mensagens carregadas": { es: "Resultados en los mensajes cargados" },
   "Buscar nesta conversa": { es: "Buscar en esta conversación" },
+  // O atalho da busca na conversa (#5978): o `title` da lupa o anuncia.
+  "Buscar nesta conversa (Ctrl+F)": { es: "Buscar en esta conversación (Ctrl+F)" },
   "Buscar nas mensagens carregadas": { es: "Buscar en los mensajes cargados" },
   "Fechar busca": { es: "Cerrar búsqueda" },
   "Estado": { es: "Estado" },
@@ -6255,6 +6288,24 @@ export const DICIONARIO: Traducoes = {
   "Viu o conteúdo": {
     es: "Vio el contenido",
   },
+  "Lead (cadastro)": {
+    es: "Lead (registro)",
+  },
+  "Para quem veio pela página do anúncio": {
+    es: "Para quien vino por la página del anuncio",
+  },
+  "O mesmo evento": {
+    es: "El mismo evento",
+  },
+  "Em etapas mais adiante do funil, este evento acontece menos vezes e mais longe do clique no anúncio, e a campanha aprende mais devagar. Quem veio pelo clique-para-WhatsApp continua recebendo o evento escolhido acima.": {
+    es: "En etapas más avanzadas del embudo, este evento ocurre menos veces y más lejos del clic en el anuncio, y la campaña aprende más despacio. Quien vino por el clic a WhatsApp sigue recibiendo el evento elegido arriba.",
+  },
+  "Vale a origem do primeiro contato do cliente com o anúncio, mesmo que ele volte depois por outro caminho.": {
+    es: "Vale el origen del primer contacto del cliente con el anuncio, aunque luego vuelva por otro camino.",
+  },
+  "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. Voltar esta escolha para “O mesmo evento” vale só para os próximos movimentos. O que já ficou parado com este evento depende da conexão direta da Meta, configurada no formulário acima; com ela ligada, use o botão “Verificar ou tentar novamente”, no Histórico de envios, para pedir uma nova tentativa.": {
+    es: "El evento elegido para quien vino por la página del anuncio no sale por el canal de la conversación. Volver esta elección a “El mismo evento” vale solo para los próximos movimientos. Lo que ya quedó detenido con este evento depende de la conexión directa de Meta, configurada en el formulario de arriba; con ella activada, usa el botón “Verificar o volver a intentar”, en el Historial de envíos, para pedir un nuevo intento.",
+  },
   "Os eventos só saem quando o negócio muda de etapa — pela equipe, pela IA ou por automação — e só para quem veio de anúncio da Meta. Saem sem valor: o valor vai na compra. Movimentos anteriores a ligar a regra não são enviados.": {
     es: "Los eventos solo salen cuando el negocio cambia de etapa — por el equipo, por la IA o por automatización — y solo para quien vino de un anuncio de Meta. Salen sin valor: el valor va en la compra. Los movimientos anteriores a activar la regla no se envían.",
   },
@@ -7322,8 +7373,8 @@ export const DICIONARIO: Traducoes = {
   "LGPD em Risco": { es: "LGPD en riesgo" },
   "requisições próximas do prazo": { es: "solicitudes próximas a vencer" },
   "Budgets IA": { es: "Presupuestos IA" },
-  "tenants com gasto acumulado ≥80% do teto": {
-    es: "tenants con gasto acumulado ≥80% del tope",
+  "tenants com gasto no mês ≥80% do teto": {
+    es: "tenants con gasto del mes ≥80% del tope",
   },
 
   // ─── Admin de plataforma: Tenants (lista + criação) ───
@@ -8098,6 +8149,10 @@ export const DICIONARIO: Traducoes = {
     es: "A dónde enviar a la persona después de que complete tu formulario.",
   },
   "Automação atualizada.": { es: "Automatización actualizada." },
+  "Duplicar automação": { es: "Duplicar automatización" },
+  "Automação duplicada — a cópia nasceu pausada.": {
+    es: "Automatización duplicada: la copia nació en pausa.",
+  },
   "Automação criada — ligue quando estiver pronta.": {
     es: "Automatización creada. Actívala cuando esté lista.",
   },
@@ -9598,8 +9653,15 @@ export const DICIONARIO: Traducoes = {
   "O atendente vê a própria carteira e a fila de quem chegou agora — conversas e negócios sem dono. O que já é de um colega fica fora. Contatos, empresas e pessoas continuam visíveis para a empresa toda, mesmo os de clientes que estão com um colega.": {
     es: "El asesor ve su propia cartera y la fila de quien acaba de llegar — conversaciones y negocios sin dueño. Lo que ya es de otro colega queda fuera. Los contactos, las empresas y las personas siguen visibles para toda la empresa, incluso los de clientes que están con un colega.",
   },
-  "O atendente vê apenas as conversas e os negócios direcionados a ele — nem a fila. Contatos, empresas e pessoas continuam visíveis para a empresa toda: a lista de Contatos não é recortada por este modo. Combine com o rodízio: sem alguém distribuindo, ninguém recebe nada e as telas ficam vazias.": {
-    es: "El asesor ve solo las conversaciones y los negocios dirigidos a él, ni siquiera la fila. Los contactos, las empresas y las personas siguen visibles para toda la empresa: la lista de Contactos no se recorta en este modo. Combínalo con la rotación: si nadie distribuye, nadie recibe nada y las pantallas quedan vacías.",
+  "O atendente vê apenas as conversas e os negócios direcionados a ele — nem a fila. Contatos, empresas e pessoas continuam visíveis para a empresa toda; com a opção abaixo ligada, a lista de Contatos esconde as fichas que já são de outro vendedor. Combine com o rodízio: sem alguém distribuindo, ninguém recebe nada e as telas ficam vazias.": {
+    es: "El asesor ve solo las conversaciones y los negocios dirigidos a él, ni siquiera la fila. Los contactos, las empresas y las personas siguen visibles para toda la empresa; con la opción de abajo activada, la lista de Contactos oculta las fichas que ya son de otro vendedor. Combínalo con la rotación: si nadie distribuye, nadie recibe nada y las pantallas quedan vacías.",
+  },
+  // #4381, saída 2 — a opção que recorta a lista de Contatos no modo "Só os seus".
+  "Esconder também os contatos de outros vendedores": {
+    es: "Ocultar también los contactos de otros vendedores",
+  },
+  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
+    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
   },
   "Os seus e os do seu setor": { es: "Los tuyos y los de tu sector" },
   "O atendente vê a própria carteira e as conversas que estão no setor dele, inclusive as que estão com um colega do mesmo setor — é o modo para cobrir férias e ausências. As conversas dos outros setores continuam fora do alcance dele.": {
@@ -14501,6 +14563,12 @@ export const DICIONARIO: Traducoes = {
   "Pesquisa de satisfação ao encerrar": {
     es: "Encuesta de satisfacción al cerrar",
   },
+  "Use de 10 a 300 caracteres. Peça ao cliente que responda apenas com um número de 1 a 5 para que a nota seja registrada.": {
+    es: "Usa de 10 a 300 caracteres. Pide al cliente que responda solo con un número del 1 al 5 para que se registre la calificación.",
+  },
+  "Prazo para responder (horas)": { es: "Plazo para responder (horas)" },
+  "Informe um número inteiro de 1 a 168.": { es: "Introduce un número entero del 1 al 168." },
+  "Salvar pesquisa": { es: "Guardar encuesta" },
   "Ligada, quem tem o atendimento encerrado recebe uma pergunta: de 1 a 5, como avalia o atendimento. A resposta vira nota só se vier logo em seguida: se a equipe ou a IA voltar a falar com o cliente, um número que ele mande é conversa normal. Não sai para contato bloqueado ou pessoal, nem fora do horário de envio do número.": {
     es: "Activada, quien tiene la atención cerrada recibe una pregunta: del 1 al 5, cómo califica la atención. La respuesta se vuelve nota solo si llega enseguida: si el equipo o la IA vuelve a hablar con el cliente, un número que él envíe es conversación normal. No se envía a contactos bloqueados o personales, ni fuera del horario de envío del número.",
   },
@@ -14534,9 +14602,6 @@ export const DICIONARIO: Traducoes = {
   },
   "Há perguntas ainda esperando resposta.": {
     es: "Hay preguntas que aún esperan respuesta.",
-  },
-  "Prazo para o cliente responder:": {
-    es: "Plazo para que el cliente responda:",
   },
   "Corpo não é JSON válido.": { es: "El cuerpo no es un JSON válido." },
   "Credential desativada.": { es: "Credencial desactivada." },

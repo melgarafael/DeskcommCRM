@@ -13,18 +13,19 @@ import { AtendimentoForm, type AtendimentoConfig } from "./_form";
  * ## O atrito medido
  *
  * Com `visibility_mode = 'own'` ("Só os seus"), o atendente deixa de ver a
- * conversa e o negócio do colega — mas a lista de Contatos continua inteira,
- * porque `tenant_isolation_contacts_read` recorta por ORGANIZAÇÃO e não olha o
- * modo. O texto da tela dizia "vê apenas o que foi direcionado a ele", sem
- * dizer que Contatos, empresas e pessoas seguem visíveis; quem lê conclui que
+ * conversa e o negócio do colega — mas a lista de Contatos continuava inteira,
+ * porque `tenant_isolation_contacts_read` recortava por ORGANIZAÇÃO e não olhava
+ * o modo. O texto da tela dizia "vê apenas o que foi direcionado a ele", sem
+ * dizer que Contatos, empresas e pessoas seguiam visíveis; quem lê conclui que
  * a permissão falhou.
  *
  * ## O que este arquivo prende
  *
  *   1. os três textos, nos dois idiomas que a interface serve (pt-BR e es);
- *   2. a CONTRADIÇÃO: o texto afirma que Contatos continuam visíveis, e a
- *      policy de leitura de `contacts` não pode passar a olhar
- *      `visibility_mode` sem que este teste peça a revisão do texto;
+ *   2. a CONTRADIÇÃO: o texto afirma o padrão (Contatos visíveis) e aponta a
+ *      OPÇÃO que recorta; a policy de leitura de `contacts` delega a
+ *      `fn_contact_scope()`, que lê o MESMO modo e a MESMA chave — texto e
+ *      banco não podem divergir sem este teste pedir revisão;
  *   3. o controle positivo: os TÍTULOS e o valor salvo de cada opção não mudam.
  */
 
@@ -42,6 +43,7 @@ const inicial: AtendimentoConfig = {
   max_retries: 5,
   backoff_seconds: 60,
   visibility_mode: "all",
+  esconder_contatos_de_outros_vendedores: false,
   handoff_return_after_minutes: null,
   conversation_stays_with_attendant: false,
   claim_fills_empty_carteira: false,
@@ -92,9 +94,13 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
     expect(estrito).toContain("conversas e os negócios direcionados a ele");
     expect(estrito).toContain("nem a fila");
     expect(estrito).toContain("rodízio");
+    // #4381 saída 2: Contatos só somem se o admin LIGAR a opção — o texto tem
+    // de dizer isso, e não prometer ocultação incondicional.
+    expect(estrito).toContain("opção abaixo");
+    expect(estrito).toContain("Contatos, empresas e pessoas continuam visíveis");
 
-    // E nenhum modo promete esconder o cadastro: é a mentira que a #4381 mediu.
-    for (const modo of ["all", ...MODOS_RESTRITIVOS] as const) {
+    // Nos modos amplos nenhum texto promete esconder o cadastro.
+    for (const modo of ["all", "own_and_unassigned"] as const) {
       expect(
         textoDaOpcao(modo),
         `${modo}: não pode prometer ocultação de contatos que a policy não faz`,
@@ -114,7 +120,7 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
     }
   });
 
-  it("a promessa do texto casa com a policy: a leitura de contacts é por empresa, não por modo", () => {
+  it("a opção do texto casa com a policy: a leitura de contacts passa por fn_contact_scope", () => {
     const pasta = join(__dirname, "..", "..", "..", "..", "supabase", "migrations");
     const comAPolicy = readdirSync(pasta)
       .filter((arquivo) => arquivo.endsWith(".sql"))
@@ -131,14 +137,20 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
     const trecho = corpo.slice(corpo.indexOf("create policy tenant_isolation_contacts_read"));
     const policy = trecho.slice(0, trecho.indexOf(";", trecho.indexOf("for select")) + 1);
 
-    // Medido: a policy recorta por organização. Se um dia ela passar a olhar o
-    // modo, o texto acima vira mentira — e este teste reprova pedindo revisão
-    // dos DOIS lados (policy e cópia), que é a decisão de produto da saída 2.
-    expect(
-      policy.includes("visibility_mode"),
-      `${ultima}: contacts_select passou a olhar visibility_mode — revise o texto dos modos (#4381)`,
-    ).toBe(false);
-    expect(policy).toContain("fn_user_org_ids");
+    // #4381 saída 2: a policy delega o recorte à função, e é ela que lê o MODO
+    // e a OPÇÃO. Se alguém voltar a leitura para org-wide sem tocar no texto
+    // (ou o contrário), este teste pede a revisão dos DOIS lados.
+    expect(policy, `${ultima}: a leitura de contacts não usa a régua de visibilidade`).toContain(
+      "fn_contact_scope",
+    );
+
+    const funcao = corpo.slice(corpo.indexOf("create or replace function public.fn_contact_scope"));
+    expect(funcao, `${ultima}: a função não olha o visibility_mode`).toContain("visibility_mode");
+    expect(funcao, `${ultima}: a função não olha a opção de esconder contatos`).toContain(
+      "esconder_contatos_de_outros_vendedores",
+    );
+    // A opção é opt-in: só o `true` explícito recorta.
+    expect(funcao).toContain("'false') = 'true'");
   });
 
   it("controle positivo: os títulos das opções não mudaram", () => {

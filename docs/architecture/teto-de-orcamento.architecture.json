@@ -26,8 +26,8 @@
     { "id": "patch", "lane": "borda", "col": 2, "type": "api", "label": "PATCH /api/v1/ai/budget", "sublabel": "escada + carência 72h + piso US$ 1,00 + auditoria · service role" },
     { "id": "get", "lane": "borda", "col": 1, "type": "api", "label": "GET /api/v1/ai/budget", "sublabel": "manager+ · devolve getBudgetStatus cru" },
     { "id": "status", "lane": "borda", "col": 3, "type": "service", "label": "lib/ai/budget/check.ts", "sublabel": "getBudgetStatus — régua única + blocked_now + gasto_incompleto" },
-    { "id": "saude", "lane": "borda", "col": 4, "type": "api", "label": "GET /admin/tenants/[id]/health", "sublabel": "o único painel de admin que lê a régua real" },
-    { "id": "kpis", "lane": "borda", "col": 5, "type": "api", "label": "GET /admin/dashboard/kpis", "sublabel": "ainda na coluna acumulada — divergência declarada, nunca critical" },
+    { "id": "saude", "lane": "borda", "col": 4, "type": "api", "label": "GET /admin/tenants/[id]/health", "sublabel": "lê a régua real, como o dashboard de plataforma" },
+    { "id": "kpis", "lane": "borda", "col": 5, "type": "api", "label": "GET /admin/dashboard/kpis", "sublabel": "lê fn_gasto_de_ia_do_mes em lote, numa consulta; alerta só warning" },
     { "id": "usoapi", "lane": "borda", "col": 6, "type": "api", "label": "GET /api/v1/ai/usage", "sublabel": "manager+ · cliente da sessão · gráficos e cartões de /app/ai/usage" },
 
     { "id": "decidir", "lane": "regra", "col": 2, "type": "service", "label": "decidirOrcamento()", "sublabel": "6 condições conjuntivas · toda ambiguidade resolve para NÃO bloquear" },
@@ -105,7 +105,7 @@
     { "id": "e39", "from": "runs", "to": "llmcalls", "label": "a tela onde a recusa é lida" },
     { "id": "e40", "from": "inbox", "to": "itens", "label": "os três itens, renderizados por AgentInboxList" },
     { "id": "e41", "from": "saude", "to": "regua", "label": "gasto do mês pelo caminho canônico" },
-    { "id": "e42", "from": "kpis", "to": "budgets", "label": "current_month_consumed_cents — ACUMULADO, e o alerta diz isso" },
+    { "id": "e42", "from": "kpis", "to": "regua", "label": "fn_gasto_de_ia_do_mes(b.organization_id) numa consulta só" },
     { "id": "e43", "from": "kpis", "to": "saude", "label": "o alerta leva para a tela que tem o número real" },
     { "id": "e44", "from": "midia", "to": "runmodel", "label": "visão, quadros de vídeo e transcrição pelo modelo da organização, mesmo gate; a transcrição pelo serviço (degraus 1 e 2) fica fora (custo null)" },
     { "id": "e45", "from": "midia", "to": "llmcalls", "label": "o sucesso grava custo em visao_de_imagem e transcricao_de_audio (degrau 3) e soma no gasto do mês" },
@@ -157,7 +157,7 @@
       "title": "Não-ligações deliberadas",
       "items": [
         "o card NÃO recalcula as condições de decidirOrcamento: blocked_now vem de um budget_exceeded aberto (e10). Uma segunda decisão sempre diverge da que age",
-        "o dashboard de plataforma (e42) NÃO usa a régua: seria N round-trips, e a alternativa inline seria uma segunda régua. A divergência está escrita no arquivo, o alerta nunca é critical e ele leva para a tela que tem o número certo (e43)",
+        "o dashboard de plataforma (e42) NÃO reimplementa a régua: chama fn_gasto_de_ia_do_mes por tenant com teto dentro de UMA consulta, pelo mesmo pool do gate. Somar cost_cents inline seria uma segunda régua. Se a leitura falha, o KPI vira null (\"indisponível\"), nunca zero; o alerta nunca é critical e leva para a tela de saúde (e43)",
         "o handoff NÃO gera resumo por LLM: o motivo do desvio é não haver orçamento. É texto fixo + o checkpoint durável, zero token",
         "o kit NÃO tem cron de orçamento: a verificação roda no caminho que gasta. Se a org gastou, o código rodou — é a única forma de anti-morte que não apodrece"
       ]
