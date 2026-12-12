@@ -291,9 +291,9 @@ async function readMonthlyBudgets() {
        where b.monthly_limit_cents > 0
     `);
     return rows;
-  } catch {
+  } catch (e) {
     // A failed read cannot establish that all tenants are below the threshold.
-    logger.warn("admin-dashboard: monthly AI spending unavailable");
+    logger.warn("admin-dashboard: monthly AI spending unavailable", { erro: e instanceof Error ? e.message : "desconhecido" });
     return null;
   }
 }
