@@ -96,7 +96,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: agendamentos, error } = await supabase
     .from("calendar_appointments")
     .select(
-      "id, title, contact_id, event_type_id, owner_user_id, status, calendar_event_types(name, default_price_cents)",
+      "id, title, contact_id, event_type_id, owner_user_id, status, service_block, calendar_event_types(name, default_price_cents)",
     )
     .eq("organization_id", org)
     .in("id", pedidos);
@@ -115,13 +115,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
-  // O STATUS passou a ser filtrado aqui, e não na consulta: a leitura precisa
-  // ver o agendamento da empresa em QUALQUER status para saber que ele existe
-  // (senão um cancelado da própria empresa seria contado como "de fora" e
-  // derrubaria o lote). O que se fatura continua sendo só confirmado/concluído,
-  // como antes.
+  // O STATUS e o BLOQUEIO são filtrados aqui, e não na consulta: a leitura
+  // precisa ver o agendamento da empresa em QUALQUER estado para saber que ele
+  // existe (senão um cancelado ou um bloqueio publicado da própria empresa seria
+  // contado como "de fora" e derrubaria o lote). O que se fatura continua sendo
+  // só confirmado/concluído — e nunca o bloqueio de serviço (#6087), que ocupa a
+  // agenda com o preço do serviço sem ser atendimento.
   const faturáveis = (agendamentos ?? []).filter(
-    (ag) => ag.status === "confirmed" || ag.status === "completed",
+    (ag) => !ag.service_block && (ag.status === "confirmed" || ag.status === "completed"),
   );
 
   // ─── o CONTATO também tem empresa ──────────────────────────────────────────

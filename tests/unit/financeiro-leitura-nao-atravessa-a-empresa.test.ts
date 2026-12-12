@@ -90,6 +90,7 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     mundo.semear("calendar_appointments", [
       {
         id: "agendamento-da-a",
+        service_block: false,
         organization_id: A,
         title: "Corte — A",
         starts_at: haUmaHora(),
@@ -99,6 +100,7 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
       },
       {
         id: "agendamento-da-b",
+        service_block: false,
         organization_id: B,
         title: "Corte — B",
         starts_at: haUmaHora(),
@@ -123,6 +125,27 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
 
     expect(pendentes.map((p) => p.appointment_id)).toEqual(["agendamento-da-a"]);
     expect(JSON.stringify(pendentes)).not.toContain("Corte — B");
+  });
+
+  it("lists the appointment but excludes a published block for the same priced service", async () => {
+    const service = { id: "service", organization_id: A, name: "Haircut", default_price_cents: 5000 };
+    const slot = {
+      organization_id: A,
+      event_type_id: service.id,
+      title: service.name,
+      status: "confirmed",
+      starts_at: haUmaHora(),
+      contact_id: null,
+    };
+    mundo.semear("calendar_event_types", [service]);
+    mundo.semear("calendar_appointments", [
+      { ...slot, id: "block", service_block: true },
+      { ...slot, id: "appointment", service_block: false },
+    ]);
+
+    expect(await listar()).toEqual([
+      expect.objectContaining({ appointment_id: "appointment", suggested_price_cents: 5000 }),
+    ]);
   });
 
   it("a empresa B continua vendo o atendimento dela — o recorte não quebrou ninguém", async () => {

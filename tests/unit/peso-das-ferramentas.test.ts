@@ -49,6 +49,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
+  "crm_create_contact": { tokens: 311, motivo: "#5900: ferramenta nova de cadastro sem mensagem, card ou conversa; medida na criação (2026-12-12)" },
   "crm_propose_contact_field": { tokens: 438, motivo: BASE },
   // #4517 — a ficha editável e os quatro comandos de conversa, medidos na
   // criação (2026-11-12) e remedidos neste head em 2026-11-18. Os quatro comandos
@@ -353,7 +354,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // impresso na falha foi 50474), não somado à mão: 50474 = 49845 + 272 + 357.
 // +508 de `crm_link_contact_to_lead` (#1506 F3). MEDIDO pelo próprio teste nesta
 // árvore, não somado à mão: 50982 = 50474 + 508.
-const TETO_TOTAL = 50982;
+// +311 de `crm_create_contact` (#5900). MEDIDO pelo próprio teste nesta
+// árvore, não somado à mão: 51293.
+const TETO_TOTAL = 51293;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
