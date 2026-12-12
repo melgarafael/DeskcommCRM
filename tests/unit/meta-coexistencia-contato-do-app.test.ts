@@ -300,7 +300,7 @@ describe("ingestão do contato do app", () => {
 
     const r = await ingestMetaAppContactSync(adminFalso(), CONTATO_DO_APP, { organizationId: "org-1" });
 
-    expect(r).toEqual({ status: "failed", reason: "contato: permission denied" });
+    expect(r).toEqual({ status: "failed", reason: "contato: permission denied", transitoria: false });
   });
 });
 
