@@ -153,6 +153,22 @@ describe("crm_create_contact — duplicado é resposta, não exceção", () => {
     expect(h.obter.mock.calls[0]![2]).toEqual({ contactId: CONTATO, decryptPurpose: null });
   });
 
+  it("existente marcado como pessoal: responde ja_existe sem devolver a ficha", async () => {
+    h.criar.mockRejectedValue(
+      new ApiError(409, "contact_exists", { contact_id: CONTATO }, "req-1", "Já existe."),
+    );
+    h.obter.mockResolvedValue({ ...FICHA, is_personal: true });
+
+    const r = (await crmCreateContact.handler(
+      { name: "Ana", phone_number: TELEFONE },
+      ctx(),
+    )) as Record<string, unknown>;
+
+    expect(r).toMatchObject({ criado: false, motivo: "ja_existe" });
+    expect(r).not.toHaveProperty("contato");
+    expect(JSON.stringify(r)).not.toContain(CONTATO);
+  });
+
   it("se a ficha do existente não abrir, ainda devolve o id (perder o id seria pior)", async () => {
     h.criar.mockRejectedValue(
       new ApiError(409, "contact_exists", { contact_id: CONTATO }, "req-1", "Já existe."),

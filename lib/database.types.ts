@@ -5617,6 +5617,9 @@ export type Database = {
       channel_session_health: {
         Row: {
           channel_session_id: string;
+          episode_drops: number;
+          episode_origin: string | null;
+          episode_started_at: string | null;
           escalated_status: string | null;
           health_held_at: string | null;
           health_hold_active: boolean;
@@ -5631,6 +5634,9 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           channel_session_id: string;
+          episode_drops?: number;
+          episode_origin?: string | null;
+          episode_started_at?: string | null;
           escalated_status?: string | null;
           health_held_at?: string | null;
           health_hold_active?: boolean;
@@ -5644,6 +5650,9 @@ export type Database = {
         };
         Update: {
           channel_session_id?: string;
+          episode_drops?: number;
+          episode_origin?: string | null;
+          episode_started_at?: string | null;
           escalated_status?: string | null;
           health_held_at?: string | null;
           health_hold_active?: boolean;

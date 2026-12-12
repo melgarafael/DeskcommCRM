@@ -157,6 +157,33 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     expect(pendentes.map((p) => p.appointment_id)).toEqual(["agendamento-da-b"]);
   });
 
+  it("returns the first 100 unbilled appointments even after 100 earlier sales", async () => {
+    const start = Date.now() - 86_400_000;
+    const appointments = Array.from({ length: 201 }, (_, i) => ({
+      id: `visit-${i}`,
+      organization_id: A,
+      title: `Visit ${i}`,
+      starts_at: new Date(start + i * 60_000).toISOString(),
+      status: "completed",
+      service_block: false,
+      contact_id: CONTATO,
+      event_type_id: null,
+    }));
+    mundo.semear("calendar_appointments", appointments);
+    mundo.semear("sales", [
+      ...appointments.slice(0, 100).map(({ id }, i) => ({
+        appointment_id: id,
+        organization_id: A,
+        status: i % 2 === 0 ? "open" : "finalized",
+      })),
+      { appointment_id: "visit-100", organization_id: A, status: "cancelled" },
+    ]);
+
+    expect((await listar()).map((row) => row.appointment_id)).toEqual(
+      appointments.slice(100, 200).map((row) => row.id),
+    );
+  });
+
   it("a checagem de 'já faturado' é desta empresa: comanda da B não esconde o atendimento da A", async () => {
     semearAgendamentos();
     // O caso medido na issue: a comanda de uma empresa apontando o agendamento de

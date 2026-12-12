@@ -367,6 +367,7 @@ export const DICIONARIO: Traducoes = {
   "o número estava desconectado": { es: "el número estaba desconectado" },
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
+  "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
   "cancela se o número estiver desconectado": { es: "se cancela si el número está desconectado" },
   "Título (opcional)": { es: "Título (opcional)" },
   "Insira aqui o título": { es: "Escriba aquí el título" },
@@ -25050,6 +25051,21 @@ export const DICIONARIO: Traducoes = {
   "Falha ao cadastrar o material.": { es: "No se pudo registrar el material." },
   "Falha ao ligar o material aos agentes.": {
     es: "No se pudo vincular el material a los agentes.",
+  },
+  // #6078 — alterar o material depois de cadastrado.
+  "Material atualizado": { es: "Material actualizado" },
+  "Material desativado": { es: "Material desactivado" },
+  "Material reativado": { es: "Material reactivado" },
+  "Materiais desativados": { es: "Materiales desactivados" },
+  "A IA não envia estes materiais. Eles ficam guardados até você reativar.": {
+    es: "La IA no envía estos materiales. Quedan guardados hasta que los reactives.",
+  },
+  "Nenhum material ativo. A IA não tem o que enviar.": {
+    es: "Ningún material activo. La IA no tiene qué enviar.",
+  },
+  "Não consegui salvar o material.": { es: "No pude guardar el material." },
+  "Não consegui salvar o material. Recarregue a página e confira antes de tentar de novo.": {
+    es: "No pude guardar el material. Recarga la página y compruébalo antes de volver a intentarlo.",
   },
 
   // #4916 — proxy de saída por número e padrão por empresa.

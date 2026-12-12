@@ -1558,6 +1558,10 @@ export const AUDIT_ACTIONS = [
   // — nunca o nome do arquivo, porque a trilha é lida por quem opera a
   // plataforma inteira.
   "crm.material_created",
+  // O material cadastrado foi ALTERADO (#6078): nome, "quando enviar", agentes
+  // ou o estado `ativo`. O metadata diz QUAIS campos e quantos agentes entraram
+  // e saíram — o texto novo não entra, pela mesma razão do cadastro.
+  "crm.material_updated",
   // O admin da plataforma exportou o INVENTÁRIO das instalações em CSV (#2777).
   // É leitura, mas é leitura EM ESCALA DE PLATAFORMA: grava quem, quando, QUANTO
   // saiu, se o teto cortou e QUE filtros valiam — nunca o texto da busca, que é
