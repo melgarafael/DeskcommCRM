@@ -7487,6 +7487,7 @@ export const DICIONARIO: Traducoes = {
   "Crítico (<24h)": { es: "Crítico (<24h)" },
   "Alerta (>50%)": { es: "Alerta (>50%)" },
   "Limpar filtros": { es: "Limpiar filtros" },
+  "Limpar busca": { es: "Limpiar búsqueda" },
   "Restaurar filtros": { es: "Restablecer filtros" },
   "Sem vendedor": { es: "Sin vendedor" },
   "Escolher o período": { es: "Elegir el período" },
