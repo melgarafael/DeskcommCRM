@@ -155,6 +155,12 @@ test("novos modelos nativos sincronizados chegam ao seletor sem mudar o padrão"
       name: `Claude recém-descoberto ${sufixo}`,
       option: /Anthropic/,
     },
+    {
+      provider: "google",
+      id: `gemini-prova-${sufixo}`,
+      name: `Gemini recém-descoberto ${sufixo}`,
+      option: /Google \(Gemini\)/,
+    },
   ];
   const fonte = Object.fromEntries(
     modelos.map((m) => [
@@ -175,7 +181,7 @@ test("novos modelos nativos sincronizados chegam ao seletor sem mudar o padrão"
   );
   try {
     expect(await sincronizarModelosNativos(admin, async () => fonte)).toMatchObject({
-      gravados: 2,
+      gravados: 3,
     });
     await page.goto("/app/ai/providers");
     await page.waitForSelector('[data-testid="painel-de-provedores"]');
