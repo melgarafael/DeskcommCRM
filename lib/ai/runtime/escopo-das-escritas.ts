@@ -144,6 +144,10 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
     owner_agent_id: "configuracao",
   },
   crm_move_lead_stage: { lead_id: "negocio", to_stage_id: "configuracao" },
+  // #1506 F3 — o vínculo de PESSOA ao negócio. O `lead_id` é o negócio do
+  // turno; o `contact_id` é a pessoa (o dono `contato` exige que seja a do
+  // turno, e a checagem de organização do ALVO fica no módulo compartilhado).
+  crm_link_contact_to_lead: { lead_id: "negocio", contact_id: "contato" },
   crm_retomar_lead: { lead_id: "negocio", stage_id: "configuracao" },
   crm_close_demand: { lead_id: "negocio" },
   crm_propose_reactivation: { lead_id: "negocio" },

@@ -85,6 +85,12 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "countLeadsHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },
   { funcao: "createLeadHandler", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },
   { funcao: "criarRascunho", origem: "lib/inbox/rascunho-sugerido.ts", classe: "dual" },
+  // #1506 F3 — o módulo do vínculo de pessoa recebe o `ctx.supabase` (admin no
+  // token) e o client de sessão da rota: parâmetro anotado `SupabaseClient` nos
+  // três, por isso `dual`.
+  { funcao: "desligarContatoDoNegocio", origem: "lib/leads/contatos-relacionados.ts", classe: "dual" },
+  { funcao: "lerContatosRelacionados", origem: "lib/leads/contatos-relacionados.ts", classe: "dual" },
+  { funcao: "ligarContatoAoNegocio", origem: "lib/leads/contatos-relacionados.ts", classe: "dual" },
   { funcao: "emitLeadActivity", origem: "lib/leads/activity-emitter.ts", classe: "dual" },
   { funcao: "encerraDemanda", origem: "lib/leads/encerramento.ts", classe: "dual" },
   { funcao: "encontrarContatoPorTelefone", origem: "lib/channels/contato-por-telefone.ts", classe: "dual" },
