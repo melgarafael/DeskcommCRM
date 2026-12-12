@@ -1,12 +1,12 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: The admin dashboard now checks AI budgets against this month's spending
+titulo: O painel de plataforma compara o teto de IA com o gasto do mês
 ---
 
-The AI budget card and alerts now use the same monthly spending as the tenant
-health page. Charges from previous months no longer trigger a warning. If the
-monthly reading fails, the card shows that the data is unavailable and the other
-dashboard metrics remain visible.
+O cartão Budgets IA e os alertas de orçamento do dashboard de plataforma passam a
+usar o gasto de IA do mês, a mesma conta da página de saúde da empresa e do bloqueio
+da IA. Gasto de meses anteriores não dispara mais aviso. Se a leitura do mês falhar,
+o cartão mostra que o dado está indisponível e as outras métricas continuam na tela.
 
-Credit: @samirhvbr.
+Crédito: @samirhvbr.
