@@ -1,6 +1,6 @@
 -- manifest: fn_cobranca_suspender_se_devendo reconfere prazo_extra_ate sob o mesmo for update: a régua que decidiu suspender antes do "Dar prazo" não suspende depois dele.
 --
--- 9686. O corpo é o da 0601 com uma mudança: além de `estado`, a função lê
+-- 9691. O corpo é o da 0601 com uma mudança: além de `estado`, a função lê
 -- `prazo_extra_ate` na linha travada e recusa (`motivo = 'prazo_extra'`) quando
 -- o prazo dado pelo dono ainda não passou. Assinatura e grants não mudam.
 

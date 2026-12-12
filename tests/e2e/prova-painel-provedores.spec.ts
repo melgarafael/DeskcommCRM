@@ -19,6 +19,7 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "./helpers/test";
 
 import { carregarEnvLocal } from "../../scripts/lib/env-de-teste";
+import { ehPontoDoAssistente, pontosDoAssistente } from "@/lib/assistente-gerencial/pontos";
 import { PONTOS_DE_IA } from "@/lib/ai/pontos/registro";
 import { FONTE_MODELS_DEV, sincronizarModelosNativos } from "@/lib/ai/catalogo/models-dev";
 
@@ -74,8 +75,14 @@ test("F0/F1 — o painel abre agrupado, explica os pontos e diz a origem", async
   // certo. Afirmação de estado envelhece; a mesma lista que a tela conta é a
   // que este teste conta, então elas não podem divergir.
   await expect(page.locator('[data-testid="painel-de-provedores"]')).toContainText(
-    `${PONTOS_DE_IA.length} lugares`,
+    `${PONTOS_DE_IA.filter((p) => !ehPontoDoAssistente(p.id)).length} lugares`,
   );
+
+  // A organização da instalação fresca começa com o módulo opcional desligado.
+  await expect(page.getByRole("heading", { name: "Custo do assistente nos últimos 30 dias" })).toHaveCount(0);
+  await page.getByTestId("avancado-melhorar").click();
+  for (const id of pontosDoAssistente) await expect(page.getByTestId(`ponto-${id}`)).toHaveCount(0);
+  await page.getByTestId("avancado-melhorar").click();
 
   for (const papel of ["atender", "entender", "proteger", "lembrar", "perceber", "melhorar"]) {
     await expect(page.locator(`[data-testid="papel-${papel}"]`)).toBeVisible();
