@@ -35,6 +35,9 @@ import type { ResultadoDeGuardar } from "@/lib/ai/credenciais/guardar";
 
 type Admin = Parameters<typeof guardarCredencialDoLogin>[0]["admin"];
 
+/** O par de tokenos é vocabulário de `gemini-code-assist`; reexportado para quem lê a credencial. */
+export type { TokensDoGemini };
+
 /** A antecedência da renovação: access token dura 1 h; 2 min cobrem o turno. */
 const MARGEM_DE_RENOVACAO_EM_SEGUNDOS = 120;
 
@@ -151,7 +154,8 @@ export async function renovarLoginGemini(p: {
   orgId: string;
   credentialId: string;
   tokens: TokensDoGemini;
-  userId: string;
+  /** `null` na renovação do turno: ninguém pediu, e a auditoria diz isso. */
+  userId: string | null;
   buscar?: typeof fetch;
   agora?: number;
 }): Promise<TokensDoGemini | null> {
@@ -205,7 +209,7 @@ export async function renovarLoginGemini(p: {
 export async function lerLoginGeminiRenovandoSeProxima(p: {
   admin: Admin;
   orgId: string;
-  userId: string;
+  userId: string | null;
   buscar?: typeof fetch;
   agora?: number;
 }): Promise<TokensDoGemini | null> {
