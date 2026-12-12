@@ -87,6 +87,7 @@ IMAGE="${TEST_DB_IMAGE:-pgvector/pgvector:pg15}"
 # arquivos, não por defeito do produto. Gate que sorteia não prova o isolamento
 # multi-tenant que ele carrega.
 TEMPLATE="inv_baseline"
+TEMPLATE_UMA_APLICACAO="inv_baseline_uma_aplicacao"
 
 [ -f "$BASELINE" ] || { echo "FATAL: $BASELINE não encontrado" >&2; exit 1; }
 
@@ -114,6 +115,109 @@ MEDIDOS=("$BASELINE" "$ROOT/tests/invariants" "$ROOT/scripts/test-db.sh" "$ROOT/
 arvore_mexeu() {
   find "${MEDIDOS[@]}" -type f -newer "$CARIMBO" 2>/dev/null | head -20
 }
+
+# A RECUSA. Chamada depois do vitest e ANTES da palavra "verde", porque o que se
+# recusa aqui é o próprio resultado — inclusive um resultado que passou.
+recusar_se_a_arvore_mexeu() {
+  mexidos="$(arvore_mexeu)"
+  if [ -n "$mexidos" ]; then
+    echo "" >&2
+    echo "FATAL: a árvore mudou DURANTE a corrida — este resultado não vale, tenha ele passado ou não." >&2
+    echo "       Arquivos tocados depois do início:" >&2
+    echo "$mexidos" | sed 's/^/         /' >&2
+    echo "       O veredito acima mediu uma mistura: parte do run viu o arquivo antigo," >&2
+    echo "       parte viu o novo, e nenhuma árvore que existe hoje foi medida inteira." >&2
+    echo "       Rode de novo com a árvore parada." >&2
+    exit 1
+  fi
+}
+
+# O PARALELO: `TEST_DB_WORKERS=N` (padrão 1, que é o caminho de sempre).
+#
+# Com N > 1, este processo não sobe container nenhum. Ele chama N vezes este
+# mesmo script como PREPARADOR (cada um sobe o SEU container e faz o preparo
+# inteiro de sempre, com todas as conferências) e roda UM vitest com N workers.
+# O setupFile (tests/db/banco-limpo-por-arquivo.ts) aponta cada worker para um
+# container pelo `VITEST_POOL_ID`: cada arquivo continua com banco próprio, e
+# dois workers nunca dividem um container — o isolamento da issue #207 por
+# construção, sem mudar teste nenhum.
+#
+# A ordem do encerramento é a que não deixa container para trás:
+#   1. escreve "parar" e manda TERM aos preparadores (o trap de cada um remove
+#      o seu container);
+#   2. ESPERA todos saírem;
+#   3. só então remove o que ainda tiver o label desta rodada — o container de
+#      um preparador morto por kill -9, que não rodou trap nenhum.
+# Varrer antes de esperar perderia o container que um preparador ainda lento
+# cria depois da varredura.
+WORKERS="${TEST_DB_WORKERS:-1}"
+case "$WORKERS" in
+  ''|*[!0-9]*|0) echo "FATAL: TEST_DB_WORKERS precisa ser um inteiro maior que zero (veio '$WORKERS')" >&2; exit 1;;
+esac
+if [ -z "${TEST_DB_PREPARO:-}" ] && [ "$WORKERS" -gt 1 ]; then
+  if [ -n "$PORT_PEDIDA" ]; then
+    echo "FATAL: TEST_DB_PORT=$PORT_PEDIDA com TEST_DB_WORKERS=$WORKERS: N containers não publicam a mesma porta." >&2
+    exit 1
+  fi
+  RODADA="test-db-$$-$(date +%s)"
+  DIR_RODADA="$(mktemp -d "${TMPDIR:-/tmp}/deskcomm-test-db-rodada.XXXXXX")"
+  PREPARADORES=()
+  encerrar_rodada() {
+    touch "$DIR_RODADA/parar"
+    for p in ${PREPARADORES[@]+"${PREPARADORES[@]}"}; do kill -TERM "$p" 2>/dev/null || true; done
+    for p in ${PREPARADORES[@]+"${PREPARADORES[@]}"}; do wait "$p" 2>/dev/null || true; done
+    sobras="$(docker ps -aq --filter "label=deskcomm.rodada=$RODADA" 2>/dev/null || true)"
+    if [ -n "$sobras" ]; then
+      echo "==> teardown: removendo container de preparador que não saiu sozinho"
+      # shellcheck disable=SC2086
+      docker rm -fv $sobras >/dev/null 2>&1 || true
+    fi
+    rm -rf "$DIR_RODADA"
+    rm -f "$CARIMBO"
+  }
+  trap encerrar_rodada EXIT
+
+  echo "==> $WORKERS containers, um por worker do vitest (rodada $RODADA)"
+  for i in $(seq 1 "$WORKERS"); do
+    TEST_DB_PREPARO="$DIR_RODADA/$i" TEST_DB_RODADA="$RODADA" TEST_DB_PAI="$$" \
+      bash "$0" > "$DIR_RODADA/$i.log" 2>&1 &
+    PREPARADORES+=("$!")
+  done
+
+  # Espera os N. Um preparador que sai antes de ficar pronto derruba a rodada:
+  # rodar com menos containers do que workers poria dois workers no mesmo banco.
+  while :; do
+    prontos=0
+    for i in $(seq 1 "$WORKERS"); do
+      if [ -f "$DIR_RODADA/$i.pronto" ]; then
+        prontos=$((prontos + 1))
+      elif ! kill -0 "${PREPARADORES[$((i - 1))]}" 2>/dev/null; then
+        echo "FATAL: o preparo do container $i de $WORKERS falhou. O log dele:" >&2
+        cat "$DIR_RODADA/$i.log" >&2
+        exit 1
+      fi
+    done
+    [ "$prontos" -eq "$WORKERS" ] && break
+    sleep 1
+  done
+
+  # O preparo é o mesmo nos N: mostrar um basta, e um vermelho de schema
+  # aparece acima, no log de quem falhou, sem N cópias intercaladas.
+  cat "$DIR_RODADA/1.log"
+  echo "    ✓ os outros $((WORKERS - 1)) containers passaram pelo mesmo preparo"
+  POOL=""
+  for i in $(seq 1 "$WORKERS"); do POOL="$POOL $(cat "$DIR_RODADA/$i.pronto")"; done
+
+  echo "==> invariantes: vitest com $WORKERS workers, um container cada — banco novo por ARQUIVO, ordem sorteada"
+  TEST_DB_POOL="${POOL# }" TEST_DB_TEMPLATE="$TEMPLATE" \
+    TEST_DB_TEMPLATE_UMA_APLICACAO="$TEMPLATE_UMA_APLICACAO" \
+    vitest run --config vitest.db.config.ts --sequence.shuffle.files=true \
+      --fileParallelism --maxWorkers="$WORKERS" "$@"
+
+  recusar_se_a_arvore_mexeu
+  echo "==> test:db verde"
+  exit 0
+fi
 
 cleanup() {
   echo "==> teardown: removendo container $CONTAINER"
@@ -144,6 +248,7 @@ echo "==> subindo $IMAGE como $CONTAINER (worktree $DONO_WORKTREE, branch $DONO_
 docker run -d --rm --name "$CONTAINER" \
   -p "$PUBLICACAO" \
   --label "deskcomm.harness=test-db" \
+  --label "deskcomm.rodada=${TEST_DB_RODADA:-$$}" \
   --label "deskcomm.worktree=$DONO_WORKTREE" \
   --label "deskcomm.branch=$DONO_BRANCH" \
   -e POSTGRES_PASSWORD=postgres \
@@ -568,7 +673,6 @@ echo "    ✓ install ok"
 # passada deixou de fazer por ordem dentro do arquivo, a segunda faz. Invariante
 # que precisa medir a instalação nova lê `$TEST_DB_TEMPLATE_UMA_APLICACAO` e confere
 # em `test_db.aplicacoes_do_baseline` que ela é de fato de UMA aplicação.
-TEMPLATE_UMA_APLICACAO="inv_baseline_uma_aplicacao"
 docker exec "$CONTAINER" psql -U postgres -d template1 -q -v ON_ERROR_STOP=1 \
   -c "create database $TEMPLATE_UMA_APLICACAO template $TEMPLATE" >/dev/null
 echo "    ✓ molde de aplicação única: $TEMPLATE_UMA_APLICACAO"
@@ -610,6 +714,20 @@ drop database if exists postgres with (force);
 create database postgres template $TEMPLATE;
 SQL
 
+# O PREPARADOR (TEST_DB_WORKERS > 1): quem chamou este processo foi o bloco
+# "O PARALELO", lá em cima, e quem roda o vitest é ele. Aqui o container está
+# pronto: avisa, e fica de pé até o pai escrever "parar" ou morrer. O `kill -0`
+# é o que impede um pai morto por kill -9 de deixar este container de pé para
+# sempre; a saída passa pelo trap, que remove o container.
+if [ -n "${TEST_DB_PREPARO:-}" ]; then
+  printf '%s:%s\n' "$CONTAINER" "$PORT" > "$TEST_DB_PREPARO.escrevendo"
+  mv "$TEST_DB_PREPARO.escrevendo" "$TEST_DB_PREPARO.pronto"
+  while [ ! -e "$(dirname "$TEST_DB_PREPARO")/parar" ] && kill -0 "$TEST_DB_PAI" 2>/dev/null; do
+    sleep 1
+  done
+  exit 0
+fi
+
 echo "==> invariantes: vitest (tests/invariants) — banco novo por ARQUIVO, ordem sorteada"
 # `--sequence.shuffle.files`: com o isolamento por arquivo a ordem deixa de ser
 # variável escondida, e sortear é o que impede a próxima colisão de fixture de
@@ -618,18 +736,6 @@ TEST_DB_CONTAINER="$CONTAINER" TEST_DB_TEMPLATE="$TEMPLATE" TEST_DB_PORT="$PORT"
   TEST_DB_TEMPLATE_UMA_APLICACAO="$TEMPLATE_UMA_APLICACAO" \
   vitest run --config vitest.db.config.ts --sequence.shuffle.files=true "$@"
 
-# A RECUSA. Vem depois do vitest e ANTES da palavra "verde", porque o que se
-# recusa aqui é o próprio resultado — inclusive um resultado que passou.
-mexidos="$(arvore_mexeu)"
-if [ -n "$mexidos" ]; then
-  echo "" >&2
-  echo "FATAL: a árvore mudou DURANTE a corrida — este resultado não vale, tenha ele passado ou não." >&2
-  echo "       Arquivos tocados depois do início:" >&2
-  echo "$mexidos" | sed 's/^/         /' >&2
-  echo "       O veredito acima mediu uma mistura: parte do run viu o arquivo antigo," >&2
-  echo "       parte viu o novo, e nenhuma árvore que existe hoje foi medida inteira." >&2
-  echo "       Rode de novo com a árvore parada." >&2
-  exit 1
-fi
+recusar_se_a_arvore_mexeu
 
 echo "==> test:db verde"

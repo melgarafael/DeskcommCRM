@@ -40,10 +40,22 @@
  *
  * DROP/CREATE DATABASE não rodam dentro de bloco de transação — daí o `-f -`
  * (psql manda statement a statement, autocommit) em vez de `-c "a; b"` (que o
- * psql embrulharia numa transação só). É seguro porque a config tem
- * `fileParallelism: false`: um arquivo por vez, dono único do ponteiro.
+ * psql embrulharia numa transação só). É seguro porque cada container tem um
+ * arquivo por vez: com um container, a config roda em série
+ * (`fileParallelism: false`); com `TEST_DB_WORKERS=N`, cada worker tem o SEU
+ * container (abaixo). Dono único do ponteiro continua valendo, por container.
  */
 import { execFileSync } from "node:child_process";
+
+import { containerDoWorker } from "./container-do-worker";
+
+// Com `TEST_DB_WORKERS=N`, o worker aponta para o container dele ANTES de tudo:
+// o reset abaixo e os testes leem TEST_DB_CONTAINER/TEST_DB_PORT.
+const doWorker = containerDoWorker(process.env.TEST_DB_POOL, process.env.VITEST_POOL_ID);
+if (doWorker) {
+  process.env.TEST_DB_CONTAINER = doWorker.container;
+  process.env.TEST_DB_PORT = doWorker.porta;
+}
 
 const container = process.env.TEST_DB_CONTAINER;
 const template = process.env.TEST_DB_TEMPLATE;
