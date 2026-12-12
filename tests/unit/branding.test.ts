@@ -1019,6 +1019,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint da API Gemini (visão e tradução). Domínio do fornecedor, sem alternativa que não seja proxy nosso.",
   },
+  "cloudcode-pa.googleapis.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint do Cloud Code Assist, o caminho por ASSINATURA (Google AI Pro/Ultra) do Gemini: `lib/ai/pontos/gemini-code-assist.ts` monta `POST /v1internal:<método>` aqui. É o destino do request do fornecedor — não existe outro endereço que aceite o token de assinatura —, e a chave/projeto vão no corpo, nunca na URL.",
+  },
   "connect.facebook.net": {
     categoria: "FORNECEDOR",
     motivo:

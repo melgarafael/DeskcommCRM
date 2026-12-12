@@ -273,5 +273,10 @@ export function desembrulharEventoSse(linha: string): string {
 export function modeloDaUrl(url: string): { modelo: string; metodo: string } | null {
   const casamento = /\/models\/([^:/?]+):([A-Za-z]+)/.exec(url);
   if (!casamento) return null;
-  return { modelo: decodeURIComponent(casamento[1]), metodo: casamento[2] };
+  const [, modelo, metodo] = casamento;
+  // Com `noUncheckedIndexedAccess`, um grupo de captura é `string | undefined`.
+  // O regex acima garante os dois, mas o tipo não sabe — e um `!` aqui viraria
+  // o mesmo furo que a checagem existe para evitar.
+  if (!modelo || !metodo) return null;
+  return { modelo: decodeURIComponent(modelo), metodo };
 }
