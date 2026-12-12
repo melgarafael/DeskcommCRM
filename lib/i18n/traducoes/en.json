@@ -3085,7 +3085,7 @@
   "LGPD em Risco": "LGPD at Risk",
   "requisições próximas do prazo": "requests close to the deadline",
   "Budgets IA": "AI Budgets",
-  "tenants com gasto acumulado ≥80% do teto": "tenants with accumulated spend ≥80% of the cap",
+  "tenants com gasto no mês ≥80% do teto": "tenants with monthly spend ≥80% of the cap",
   "Novo tenant": "New tenant",
   "Buscar por nome, slug ou CNPJ...": "Search by name, slug, or CNPJ...",
   "Buscar tenants": "Search tenants",

@@ -7321,8 +7321,8 @@ export const DICIONARIO: Traducoes = {
   "LGPD em Risco": { es: "LGPD en riesgo" },
   "requisições próximas do prazo": { es: "solicitudes próximas a vencer" },
   "Budgets IA": { es: "Presupuestos IA" },
-  "tenants com gasto acumulado ≥80% do teto": {
-    es: "tenants con gasto acumulado ≥80% del tope",
+  "tenants com gasto no mês ≥80% do teto": {
+    es: "tenants con gasto del mes ≥80% del tope",
   },
 
   // ─── Admin de plataforma: Tenants (lista + criação) ───
