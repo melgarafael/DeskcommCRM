@@ -204,6 +204,9 @@ describe("hubSections", () => {
       // #4227: o módulo opcional Amigo (agenda da clínica). Só com o módulo instalado.
       "/app/integrations/amigo",
       "/app/cadencias",
+      // Hotelaria T7: o painel do dia; T6: os hotéis da rede. Só com o módulo instalado e ligado na empresa.
+      "/app/hotelaria",
+      "/app/hotelaria/hoteis",
       "/app/products",
       // #3480 (fatia 2): o catálogo de serviços, ao lado de Produtos. Só com o módulo instalado.
       "/app/servicos",

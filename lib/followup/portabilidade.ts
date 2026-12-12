@@ -259,6 +259,12 @@ export function nomeDoArquivo(nomeDoFluxo: string): string {
 export interface ContextoDaConta {
   stages: Map<string, string>;
   pipelinePorEtapa: Map<string, string>;
+  /**
+   * Funis desta conta (`crm_pipelines`), por id. O gatilho «Lead criado» filtra
+   * por funil (#4587): um id que não está aqui é de outra conta — ou de um funil
+   * apagado — e não pode ser gravado no rascunho.
+   */
+  pipelines: Set<string>;
   templates: Map<string, string>;
   /** Membros ativos (aceitos, não revogados). */
   users: Set<string>;
@@ -584,6 +590,23 @@ export function reconciliarComAConta(
       };
     } else if (pedidos.length > 0) {
       trigger_config = { ...trigger_config, params: { event_type_ids: daqui } };
+    }
+  } else if (trigger_config.kind === "lead_created") {
+    // #5790 — o filtro do gatilho por funil (#4587) guarda um UUID. O arquivo v1
+    // não carrega o NOME do funil, então um id de outra conta não tem como ser
+    // remapeado: o gatilho volta a manual, como o `stage_change` sem par. As duas
+    // alternativas são piores e já foram recusadas pela issue — tirar só o funil
+    // alarga o fluxo para qualquer funil (desfaz o #4609) e deixar o id passar
+    // deixa o fluxo armado, publicado e MORTO, sem casar card nenhum daqui.
+    const funil = trigger_config.params?.pipeline_id;
+    if (funil && !conta.pipelines.has(funil)) {
+      pendencias.push({ codigo: "gatilho_trocado_para_manual", bloqueia: true });
+      trigger_config = {
+        kind: "manual",
+        ...(trigger_config.cancel_on_reply !== undefined
+          ? { cancel_on_reply: trigger_config.cancel_on_reply }
+          : {}),
+      };
     }
   }
 

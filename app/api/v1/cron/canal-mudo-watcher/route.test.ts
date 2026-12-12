@@ -153,7 +153,8 @@ describe("canal-mudo-watcher", () => {
       ref_id: CANAL,
     });
     // O corpo diz a SAÍDA, não só o diagnóstico: quem lê precisa saber o que fazer.
-    expect(String(cap.avisos[0]!.body)).toMatch(/Conexões/);
+    // Sem agente no canal (o mundo vazio abaixo), a saída é ligar um agente.
+    expect(String(cap.avisos[0]!.body)).toMatch(/IA › Agentes/);
   });
 
   it("não abre um segundo aviso enquanto o primeiro está aberto", async () => {
@@ -295,6 +296,14 @@ describe("canal-mudo-watcher", () => {
         ],
         [],
         cap,
+        // Com agente no ar, a saída é a de sempre — é este o caso em que
+        // "autorize os números de teste" resolve, e a frase não pode mudar.
+        {
+          versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+          agentes: [
+            { id: "a1", archived_at: null, paused_at: null, published_version_id: "v1" },
+          ],
+        },
       ) as never,
     );
 
@@ -321,7 +330,9 @@ describe("canal-mudo-watcher", () => {
 
     const corpo = String(cap.avisos[0]!.body);
     expect(corpo).toMatch(/nenhuma conta de teste autorizada/);
-    expect(corpo).toMatch(/autorize as contas de teste/);
+    // Sem agente, a saída é a de ligar agente — mas o vocabulário da lista
+    // continua sendo o de CONTA, que é o campo que esta conexão tem.
+    expect(corpo).toMatch(/autorizar contas de teste/);
     expect(corpo).not.toMatch(/número/);
   });
 
@@ -382,9 +393,34 @@ describe("canal-mudo-watcher", () => {
 
     await GET(req());
 
-    expect(String(cap.avisos[0]!.body)).toContain(
-      "Nenhum agente publicado atende este canal",
+    const corpo = String(cap.avisos[0]!.body);
+    expect(corpo).toContain("Nenhum agente publicado atende este canal");
+    // A saída de "autorizar testador" NÃO pode aparecer: é o clique errado
+    // quando não há quem responda (#4909).
+    expect(corpo).not.toMatch(/Em Conexões, autorize/);
+  });
+
+  // #4909, o defeito inteiro numa asserção: o aviso tem de dizer QUAL canal e
+  // QUAL clique resolve. Um Instagram em modo de teste, sem agente e ao lado de
+  // um WhatsApp que responde: sem o nome e com "autorize os números", o
+  // operador mexe no canal principal e o aviso continua verdadeiro.
+  it("canal sem agente: o título nomeia o canal e o corpo manda ligar um agente", async () => {
+    const cap = vazio();
+    vi.mocked(createAdminClient).mockReturnValue(
+      admin([canalMudo({ display_name: "instagram · loja" })], [], cap) as never,
     );
+
+    await GET(req());
+
+    const aviso = cap.avisos[0]!;
+    expect(aviso.title).toBe(
+      "O canal «instagram · loja» está em modo de teste — a IA não responde ninguém nele",
+    );
+    const corpo = String(aviso.body);
+    expect(corpo).toContain("O canal «instagram · loja» está em modo de teste");
+    expect(corpo).toContain("Nenhum agente publicado atende este canal");
+    expect(corpo).toContain("publique a versão");
+    expect(corpo).not.toMatch(/Em Conexões, autorize/);
   });
 
   it("roteador existente e inativo: o corpo manda ligar o roteador", async () => {

@@ -23,6 +23,8 @@ function deps(opts: { canalFora?: boolean } = {}): DepsDeGrupos {
       contarLigados: vi.fn(async () => 1),
       gravarLinha: vi.fn(async () => ({ id: "x" })),
       definirIa: vi.fn(async () => null),
+      registrarLeituraLiberada: vi.fn(async () => true),
+      limparLeituraLiberada: vi.fn(async () => true),
     },
     listGroups: vi.fn(async () => {
       if (opts.canalFora) throw new Error("timeout");

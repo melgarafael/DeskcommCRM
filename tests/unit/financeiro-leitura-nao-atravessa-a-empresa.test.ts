@@ -21,6 +21,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bancoDeDuasEmpresas } from "@/tests/helpers/postgrest-de-duas-empresas";
 import type { Linha } from "@/tests/helpers/postgrest-de-duas-empresas";
 
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
+
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -80,6 +90,7 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     mundo.semear("calendar_appointments", [
       {
         id: "agendamento-da-a",
+        service_block: false,
         organization_id: A,
         title: "Corte — A",
         starts_at: haUmaHora(),
@@ -89,6 +100,7 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
       },
       {
         id: "agendamento-da-b",
+        service_block: false,
         organization_id: B,
         title: "Corte — B",
         starts_at: haUmaHora(),
@@ -115,6 +127,27 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     expect(JSON.stringify(pendentes)).not.toContain("Corte — B");
   });
 
+  it("lists the appointment but excludes a published block for the same priced service", async () => {
+    const service = { id: "service", organization_id: A, name: "Haircut", default_price_cents: 5000 };
+    const slot = {
+      organization_id: A,
+      event_type_id: service.id,
+      title: service.name,
+      status: "confirmed",
+      starts_at: haUmaHora(),
+      contact_id: null,
+    };
+    mundo.semear("calendar_event_types", [service]);
+    mundo.semear("calendar_appointments", [
+      { ...slot, id: "block", service_block: true },
+      { ...slot, id: "appointment", service_block: false },
+    ]);
+
+    expect(await listar()).toEqual([
+      expect.objectContaining({ appointment_id: "appointment", suggested_price_cents: 5000 }),
+    ]);
+  });
+
   it("a empresa B continua vendo o atendimento dela — o recorte não quebrou ninguém", async () => {
     semearAgendamentos();
     comoEmpresa(B);
@@ -122,6 +155,33 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     const pendentes = await listar();
 
     expect(pendentes.map((p) => p.appointment_id)).toEqual(["agendamento-da-b"]);
+  });
+
+  it("returns the first 100 unbilled appointments even after 100 earlier sales", async () => {
+    const start = Date.now() - 86_400_000;
+    const appointments = Array.from({ length: 201 }, (_, i) => ({
+      id: `visit-${i}`,
+      organization_id: A,
+      title: `Visit ${i}`,
+      starts_at: new Date(start + i * 60_000).toISOString(),
+      status: "completed",
+      service_block: false,
+      contact_id: CONTATO,
+      event_type_id: null,
+    }));
+    mundo.semear("calendar_appointments", appointments);
+    mundo.semear("sales", [
+      ...appointments.slice(0, 100).map(({ id }, i) => ({
+        appointment_id: id,
+        organization_id: A,
+        status: i % 2 === 0 ? "open" : "finalized",
+      })),
+      { appointment_id: "visit-100", organization_id: A, status: "cancelled" },
+    ]);
+
+    expect((await listar()).map((row) => row.appointment_id)).toEqual(
+      appointments.slice(100, 200).map((row) => row.id),
+    );
   });
 
   it("a checagem de 'já faturado' é desta empresa: comanda da B não esconde o atendimento da A", async () => {

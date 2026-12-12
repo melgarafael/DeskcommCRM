@@ -29,8 +29,8 @@ import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -50,12 +50,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
 
   const lido = corpoSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {
@@ -92,7 +96,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: agendamentos, error } = await supabase
     .from("calendar_appointments")
     .select(
-      "id, title, contact_id, event_type_id, owner_user_id, status, calendar_event_types(name, default_price_cents)",
+      "id, title, contact_id, event_type_id, owner_user_id, status, service_block, calendar_event_types(name, default_price_cents)",
     )
     .eq("organization_id", org)
     .in("id", pedidos);
@@ -111,13 +115,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
-  // O STATUS passou a ser filtrado aqui, e não na consulta: a leitura precisa
-  // ver o agendamento da empresa em QUALQUER status para saber que ele existe
-  // (senão um cancelado da própria empresa seria contado como "de fora" e
-  // derrubaria o lote). O que se fatura continua sendo só confirmado/concluído,
-  // como antes.
+  // O STATUS e o BLOQUEIO são filtrados aqui, e não na consulta: a leitura
+  // precisa ver o agendamento da empresa em QUALQUER estado para saber que ele
+  // existe (senão um cancelado ou um bloqueio publicado da própria empresa seria
+  // contado como "de fora" e derrubaria o lote). O que se fatura continua sendo
+  // só confirmado/concluído — e nunca o bloqueio de serviço (#6087), que ocupa a
+  // agenda com o preço do serviço sem ser atendimento.
   const faturáveis = (agendamentos ?? []).filter(
-    (ag) => ag.status === "confirmed" || ag.status === "completed",
+    (ag) => !ag.service_block && (ag.status === "confirmed" || ag.status === "completed"),
   );
 
   // ─── o CONTATO também tem empresa ──────────────────────────────────────────

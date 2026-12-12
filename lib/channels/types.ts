@@ -756,6 +756,17 @@ export interface ChannelAdapter {
   setGroupIntake?(input: { sessionRef: string; receive: boolean }): Promise<boolean>;
 
   /**
+   * O filtro de grupos da sessão, só para LEITURA. `ignoreGroups: true`
+   * explica uma lista vazia sem que o número esteja fora de grupo nenhum
+   * (#5365). `null` = não deu para ler — e aí não se declara causa.
+   *
+   * Opcional como os demais: canal que não expõe config não implementa.
+   */
+  lerFiltroDeGrupos?(input: {
+    sessionRef: string;
+  }): Promise<{ ignoreGroups: boolean; storeEnabled: boolean } | null>;
+
+  /**
    * Envia uma DEFINIÇÃO APROVADA — o único caminho de volta quando a janela de
    * 24h fechou.
    *

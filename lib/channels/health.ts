@@ -32,6 +32,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 import { PROVIDERS_DE_MENSAGEM } from "./capabilities";
 import { startingPresoHa, limitesDoStartingPreso } from "./starting-preso";
@@ -129,6 +130,82 @@ export function motivoParaGravar(
   return defeitoDoNumero(motivoAtual) ? null : undefined;
 }
 
+/**
+ * O DEFEITO QUE O ENVIO OBSERVOU, anotado na conexão na hora (#5891).
+ *
+ * ─── Por que o envio também escreve, se a varredura já pergunta ────────────
+ *
+ * Porque há caso medido em que o envio sabe e o campo da sessão não: no WAHA
+ * (`devlikeapro/waha#2219`, GOWS 2026.7.2) um envio volta `463` com
+ * `reachoutTimelock: null`. Sem esta porta, o número restringido seguiria
+ * "conectado, tudo certo" — que é o defeito desta issue —, e a equipe só
+ * descobriria no celular.
+ *
+ * Além disso, é o instante em que alguém está com a tela na frente: gravar o
+ * MOTIVO aqui faz a Conexões dizer o que aconteceu agora, e não no próximo ciclo
+ * da varredura (até 5 minutos).
+ *
+ * ─── O que NÃO muda ────────────────────────────────────────────────────────
+ *
+ * O `status` fica `WORKING`: derrubar a sessão barraria também quem já está na
+ * conversa, e responder quem já está nela continua funcionando durante a
+ * restrição. O aviso da Central é o MESMO da varredura (uma regra só, e ele
+ * fecha quando a sonda medir o número limpo). E motivo de outro dono não se
+ * toca: `connection_repair_required` e o "não recebe" seguem como estão.
+ */
+export async function anotarDefeitoDoEnvio(
+  admin: SupabaseClient,
+  input: {
+    organizationId: string;
+    channelSessionId: string;
+    /** `envio_restrito_463` / `envio_restrito_475` — o que veio no envio. */
+    detalhe: string;
+    idioma?: Idioma;
+  },
+): Promise<void> {
+  if (!defeitoDoNumero(input.detalhe)) return; // não é defeito de número: não é daqui
+  const { data } = await admin
+    .from("channel_sessions")
+    .select("status, status_reason, display_name, phone_number")
+    .eq("organization_id", input.organizationId)
+    .eq("id", input.channelSessionId)
+    .maybeSingle();
+  if (!data) return;
+  const linha = data as {
+    status: string | null;
+    status_reason: string | null;
+    display_name: string | null;
+    phone_number: string | null;
+  };
+  // Só o número DE PÉ: caída tem caminho próprio, e envio por sessão parada já
+  // foi barrado antes daqui.
+  if ((linha.status ?? "").toUpperCase() !== STATUS_SAUDAVEL) return;
+  // O motivo é de um dono só. `null` (ninguém escreveu) e o MESMO defeito
+  // aceitam a escrita; um defeito diferente — o "não recebe", que é mais grave
+  // e some do envio — fica como está, e aí o aviso também não abre.
+  if (linha.status_reason !== null && linha.status_reason !== input.detalhe) return;
+
+  if (linha.status_reason !== input.detalhe) {
+    await admin
+      .from("channel_sessions")
+      .update({ status_reason: input.detalhe })
+      .eq("organization_id", input.organizationId)
+      .eq("id", input.channelSessionId);
+  }
+
+  await sincronizarSaudeDaConexao(
+    admin,
+    { id: input.channelSessionId, organization_id: input.organizationId, status: STATUS_SAUDAVEL },
+    { reachable: true, status: STATUS_SAUDAVEL, detail: input.detalhe },
+    rotuloDoContato(
+      { display_name: linha.display_name, phone_number: linha.phone_number },
+      (texto) => traduzir(texto, input.idioma ?? "pt-BR"),
+    ),
+    "varredura",
+    input.idioma ?? "pt-BR",
+  );
+}
+
 function avisoDoDefeito(defeito: DefeitoDoNumero, apelido: string, idioma: Idioma): AvisoDeConexao {
   const t = (texto: string) => traduzir(texto, idioma);
   if (defeito.tipo === "nao_recebe") {
@@ -142,6 +219,36 @@ function avisoDoDefeito(defeito: DefeitoDoNumero, apelido: string, idioma: Idiom
       episodio: "NAO_RECEBE",
     };
   }
+  // ─── 463 e 475: restrição a CONTATOS NOVOS, não queda (#5891) ─────────────
+  //
+  // O título e o texto genéricos diriam duas coisas erradas: que foi "a Meta"
+  // (aqui é o WhatsApp do número pareado pelo WAHA) e que o envio inteiro
+  // parou. Na restrição a contato novo as conversas em andamento continuam
+  // funcionando — e é exatamente por isso que o status segue `WORKING`. O
+  // terceiro ponto é o que a instalação real não tinha: NÃO reconectar, porque
+  // reiniciar a sessão não desfaz a restrição e ainda é o gesto que piora o
+  // quadro.
+  if (defeito.codigo === "463" || defeito.codigo === "475") {
+    const motivo =
+      defeito.codigo === "463"
+        ? t(
+            "O WhatsApp bloqueou temporariamente o envio deste número para contatos novos (código 463 — Reachout Timelock). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte nem pareie o número de novo: reiniciar não desfaz a restrição, que se desfaz sozinha.",
+          )
+        : t(
+            "A cota de contatos novos deste número acabou (código 475 — Message Capping). A sessão segue conectada e as conversas que já existem continuam funcionando. Não reconecte: reiniciar não devolve a cota, que volta sozinha no próximo ciclo.",
+          );
+    return {
+      kind: "channel_number_alert",
+      severity: "critical",
+      title: t('O WhatsApp restringiu o envio do número "{apelido}" para contatos novos').replace(
+        "{apelido}",
+        apelido,
+      ),
+      body: `${motivo} ${t("Este aviso fecha sozinho quando o WhatsApp liberar o número.")}`,
+      episodio: `ENVIO_RESTRITO_${defeito.codigo}`,
+    };
+  }
+
   // O porquê, pelo código da plataforma. Um literal por ramo, e não um mapa:
   // a cerca de i18n só cobra o espanhol do que consegue ler escrito.
   const motivo =

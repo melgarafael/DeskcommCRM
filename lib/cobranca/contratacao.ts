@@ -23,6 +23,20 @@ export function primeiroPagamentoPendente(a: {
 }
 
 /**
+ * O primeiro pagamento CHEGOU e ainda não foi reconhecido (#5800): a entrada
+ * segue pendente na linha e já existe período pago. É o instante entre a
+ * releitura que confirma o pagamento e a liberação da empresa — a mesma coluna
+ * que responde "esperando pagar" responde "quem pagou foi a entrada", o que
+ * deixa o aviso certo mesmo quando outra rodada (cron, painel) reativa primeiro.
+ */
+export function primeiroPagamentoConfirmado(a: {
+  pagamento_inicial_pendente: boolean;
+  periodo_pago_desde: string | null;
+} | null): boolean {
+  return a !== null && a.pagamento_inicial_pendente && a.periodo_pago_desde !== null;
+}
+
+/**
  * Prova ASSINADA emitida pela action de signup em auditoria append-only.
  * Query, user_metadata ou INSERT de audit sem HMAC não autorizam criação. O POST ainda exige admin/MFA/org e usa
  * a reserva/idempotência nativa. Nada aqui chama o gateway ou libera acesso.

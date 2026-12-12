@@ -114,18 +114,47 @@ interface PropostaVencida {
   lead_id: string;
   organization_id: string;
   expires_at: string;
-  crm_leads: { title: string; contact_id: string | null } | null;
+  // `title` NÃO entra: o nome do negócio é dado pessoal e este arquivo só
+  // precisa do contato. Quem mostra o nome o resolve na leitura (#5238).
+  crm_leads: { contact_id: string | null } | null;
+}
+
+/**
+ * O negócio como o aviso o cita: SÓ o id.
+ *
+ * `nome` e `etapa` são resolvidos ao vivo, na leitura autenticada da Central
+ * (`lib/ai/inbox-destino.ts`) — nunca gravados aqui. A cascata de anonimização
+ * não alcança `agent_inbox_items.negocios`, então um nome guardado aqui
+ * sobreviveria ao pedido de esquecimento do titular.
+ */
+export type NegocioDoAviso = { id: string };
+
+/** Ids já gravados no aviso — lidos de forma defensiva porque vêm do banco. */
+function idsGuardados(bruto: unknown): string[] {
+  if (!Array.isArray(bruto)) return [];
+  const ids: string[] = [];
+  for (const item of bruto) {
+    if (!item || typeof item !== "object") continue;
+    const { id } = item as Record<string, unknown>;
+    if (typeof id !== "string" || id === "") continue;
+    ids.push(id);
+  }
+  return ids;
 }
 
 function montaTextoDoAviso(
   idioma: Awaited<ReturnType<typeof idiomaDoAviso>>,
-  total: number,
+  negocios: NegocioDoAviso[],
 ): { title: string; body: string } {
+  const total = negocios.length;
   const um = total === 1;
   return {
+    // O título NÃO nomeia o negócio: nome e etapa são lidos ao vivo na Central
+    // (#5238), porque jsonb gravado sobrevive à anonimização do titular. Com um
+    // negócio o texto é o genérico; a leitura o nomeia quando pode vê-lo.
     title: preencher(
       um
-        ? traduzir("Decida sobre {n} negócio parado — a sugestão de retomar venceu", idioma)
+        ? traduzir("Decida sobre um negócio parado — a sugestão de retomar venceu", idioma)
         : traduzir("Decida sobre {n} negócios parados — a sugestão de retomar venceu", idioma),
       { n: total },
     ),
@@ -164,7 +193,10 @@ export async function venceReativacoes(
 ): Promise<ResultadoDoVencimento> {
   const { data, error } = await admin
     .from("crm_lead_reactivations")
-    .select("id, lead_id, organization_id, expires_at, crm_leads(title, contact_id)")
+    // `crm_leads` só pelo `contact_id` (vínculo da atividade). O TÍTULO do
+    // negócio não é lido aqui: ele é dado pessoal e quem o mostra o resolve na
+    // leitura (#5238).
+    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id)")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .lt("expires_at", now.toISOString());
@@ -219,16 +251,19 @@ export async function venceReativacoes(
     // houver — item que se duplica ao reprocessar é a praga que ele evita.
     const { data: jaAberto } = await admin
       .from("agent_inbox_items")
-      .select("id, ref_kind, ref_id")
+      .select("id, ref_kind, ref_id, negocios")
       .eq("organization_id", organizationId)
       .eq("kind", "reactivation_expired")
       .eq("status", "open")
       .maybeSingle();
+    // A Central mostra o texto como foi gravado: o aviso nasce no idioma da organização.
+    const idioma = await idiomaDoAviso(admin, organizationId);
+    // SÓ o id: nome e etapa do negócio são lidos ao vivo na Central (#5238).
+    const novos = expiradas.map<NegocioDoAviso>((p) => ({ id: p.lead_id }));
+
     if (!jaAberto) {
-      // A Central mostra o texto como foi gravado: o aviso nasce no idioma da organização.
-      const idioma = await idiomaDoAviso(admin, organizationId);
-      const { title, body } = montaTextoDoAviso(idioma, r.vencidas);
-      const unico = expiradas.length === 1 ? expiradas[0] : undefined;
+      const { title, body } = montaTextoDoAviso(idioma, novos);
+      const unico = novos.length === 1 ? novos[0] : undefined;
       const { data: item } = await admin
         .from("agent_inbox_items")
         .insert({
@@ -237,27 +272,45 @@ export async function venceReativacoes(
           severity: "warn",
           title,
           body,
-          // Um único negócio leva direto a ele ("Abrir negócio"); vários mantêm
-          // o link para o Radar.
+          // Um único negócio leva direto a ele ("Abrir negócio"); vários listam
+          // cada um e mantêm o link para o Radar. `negocios` guarda os IDS nos
+          // dois casos — o aviso diz QUAL negócio o gerou, e o nome sai da
+          // leitura autenticada, nunca daqui.
           ref_kind: unico ? "lead" : "organization",
-          ref_id: unico ? unico.lead_id : organizationId,
+          ref_id: unico ? unico.id : organizationId,
+          negocios: novos,
         })
         .select("id")
         .maybeSingle();
       if (item) r.itensDeCaixa = 1;
     } else {
-      const aberto = jaAberto as { id: string; ref_kind: string | null; ref_id: string | null };
-      const outroNegocio = expiradas.some((p) => p.lead_id !== aberto.ref_id);
-      if (aberto.ref_kind === "lead" && outroNegocio) {
-        const idioma = await idiomaDoAviso(admin, organizationId);
-        const { title, body } = montaTextoDoAviso(idioma, 1 + r.vencidas);
+      const aberto = jaAberto as {
+        id: string;
+        ref_kind: string | null;
+        ref_id: string | null;
+        negocios?: unknown;
+      };
+      // O aviso aberto nasceu com um negócio só (formato antigo) ou com a lista
+      // gravada. Os dois entram na MESMA lista para o aviso reusado contar todos
+      // — trocar a identidade sem perder o que já estava lá.
+      const idsAnteriores = (() => {
+        const gravados = idsGuardados(aberto.negocios);
+        if (gravados.length > 0) return gravados;
+        return aberto.ref_kind === "lead" && aberto.ref_id ? [aberto.ref_id] : [];
+      })();
+      const ids = [...new Set([...idsAnteriores, ...novos.map((negocio) => negocio.id)])];
+      if (ids.length > idsAnteriores.length) {
+        const lista: NegocioDoAviso[] = ids.map((id) => ({ id }));
+        const { title, body } = montaTextoDoAviso(idioma, lista);
+        const unico = lista.length === 1 ? lista[0] : undefined;
         await admin
           .from("agent_inbox_items")
           .update({
-            ref_kind: "organization",
-            ref_id: organizationId,
+            ref_kind: unico ? "lead" : "organization",
+            ref_id: unico ? unico.id : organizationId,
             title,
             body,
+            negocios: lista,
           })
           .eq("id", aberto.id);
       }

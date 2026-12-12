@@ -9,6 +9,7 @@ import "@/lib/automation/actions/assign-owner";
 import "@/lib/automation/actions/define-sector";
 import "@/lib/automation/actions/create-or-move-lead";
 import "@/lib/automation/actions/create-task";
+import "@/lib/automation/actions/request-satisfaction";
 import "@/lib/automation/actions/call-webhook";
 import "@/lib/automation/actions/send-email";
 import "@/lib/automation/actions/send-whatsapp";

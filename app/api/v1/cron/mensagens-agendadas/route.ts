@@ -52,7 +52,7 @@ export const dynamic = "force-dynamic";
 
 const LOTE = 50;
 const COLUNAS =
-  "id, organization_id, conversation_id, contact_id, channel_session_id, created_by_user_id, body, scheduled_at, se_desconectado, recorrencia, intervalo_dias, inicio_local, termino_local, tz";
+  "id, organization_id, conversation_id, contact_id, channel_session_id, created_by_user_id, body, media_storage_path, media_filename, media_mime, media_size_bytes, scheduled_at, se_desconectado, recorrencia, intervalo_dias, inicio_local, termino_local, tz";
 const TRAVA_S = 300;
 
 interface LinhaDevida extends AgendamentoParaEnvio {

@@ -1,5 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { DICIONARIO } from "@/lib/i18n/dicionario";
+
 import { GruposSheet } from "./GruposSheet";
 
 const fetchMock = vi.fn();
@@ -11,6 +14,8 @@ const resposta = (data: unknown, status = 200) =>
   Promise.resolve(
     new Response(JSON.stringify(status < 400 ? { data } : { error: data }), { status }),
   );
+const respostaComMeta = (data: unknown, meta: unknown) =>
+  Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }));
 
 describe("GruposSheet", () => {
   it("lista os grupos com o estado de cada um", async () => {
@@ -105,10 +110,37 @@ describe("GruposSheet", () => {
     expect(await screen.findByText("Nenhum grupo encontrado")).toBeInTheDocument();
   });
 
-  it("mostra 'Nenhum grupo encontrado' quando a lista do WhatsApp vem vazia", async () => {
+  it("lista vazia sem causa declarada mostra 'Nenhum grupo encontrado'", async () => {
     fetchMock.mockReturnValueOnce(resposta([]));
     render(<GruposSheet channelId="s1" onClose={() => {}} />);
     expect(await screen.findByText("Nenhum grupo encontrado")).toBeInTheDocument();
+  });
+
+  it("#5365: lista vazia com causa declarada diz que ignore.groups está ligado e como consertar", async () => {
+    fetchMock.mockReturnValueOnce(
+      respostaComMeta([], {
+        causa: {
+          codigo: "ignore_groups_ligado",
+          mensagem:
+            "A sessão deste número está com ignore.groups ligado no canal: os grupos não são lidos. Não é que o número não esteja em grupo nenhum.",
+          passos: [
+            'No painel do canal, abra a sessão deste número e desligue "ignorar grupos" (ignore.groups = false).',
+            "Reinicie a sessão para o canal reler a configuração.",
+            'Volte aqui e clique em "Atualizar lista".',
+          ],
+          doc: "docs/grupos-vazio-ignore-groups.md",
+        },
+      }),
+    );
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    expect(await screen.findByText(/ignore\.groups ligado/)).toBeInTheDocument();
+    // Não pode voltar a culpar o número quando a causa é conhecida.
+    expect(screen.queryByText("Nenhum grupo encontrado")).not.toBeInTheDocument();
+    // O caminho do doc aparece como texto: link relativo apontaria para a rota
+    // da própria tela, e o host de quem hospeda o código não embarca (#266).
+    expect(
+      screen.getByText("docs/grupos-vazio-ignore-groups.md"),
+    ).toBeInTheDocument();
   });
 
   it("mostra o contador de grupos ligados", async () => {
@@ -121,6 +153,63 @@ describe("GruposSheet", () => {
     );
     render(<GruposSheet channelId="s1" onClose={() => {}} />);
     expect(await screen.findByText("2 de 3 ligados")).toBeInTheDocument();
+  });
+
+  // ── #5365 — "Liberar a leitura de grupos" na própria aba ───────────────────
+  //
+  // O passo a passo antigo mandava editar o filtro no painel do canal e
+  // reiniciar a sessão por fora. Pelo CRM isso desfazia o conserto: a
+  // (re)conexão ressincroniza o filtro a partir dos grupos ligados e volta a
+  // ignorar grupos quando não há nenhum. A ação da aba abre o filtro, o CRM
+  // registra a decisão e a tela recarrega a lista.
+  const CAUSA_DO_ACERVO = {
+    codigo: "ignore_groups_ligado",
+    mensagem:
+      "A sessão deste número está com ignore.groups ligado e com o acervo do histórico ativo: essa combinação pode estar escondendo os grupos.",
+    passos: ['Clique em "Liberar a leitura de grupos" aqui na aba.'],
+    doc: "docs/grupos-vazio-ignore-groups.md",
+  };
+  const LISTA_DEPOIS_DE_LIBERAR = [
+    { chatId: "1@g.us", subject: "Cliente A", enabled: false, enabledAt: null, presente: true },
+  ];
+
+  it("#5365: a causa oferece 'Liberar a leitura de grupos' e só libera depois do aviso de volume", async () => {
+    let liberado = false;
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        liberado = true;
+        return resposta({ leitura_liberada: true, registrada_no_crm: true });
+      }
+      return liberado ? resposta(LISTA_DEPOIS_DE_LIBERAR) : respostaComMeta([], { causa: CAUSA_DO_ACERVO });
+    });
+
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Liberar a leitura de grupos" }));
+
+    // O MESMO aviso de volume que a tela já usa ao ligar o primeiro grupo.
+    expect(await screen.findByText(/passa a enviar mensagens de todos os grupos/i)).toBeInTheDocument();
+    expect(liberado).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Liberar mesmo assim" }));
+
+    // A lista volta a ser lida: o GET seguinte já traz o grupo.
+    expect(await screen.findByText("Cliente A")).toBeInTheDocument();
+    const puts = fetchMock.mock.calls.filter((c: unknown[]) => (c[1] as RequestInit | undefined)?.method === "PUT");
+    expect(puts).toHaveLength(1);
+    expect(JSON.parse(String((puts[0]![1] as RequestInit).body))).toEqual({ liberar_leitura: true });
+  });
+
+  it("#5365: liberação sem registro no CRM avisa que a próxima conexão pode bloquear de novo", async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return resposta({ leitura_liberada: true, registrada_no_crm: false });
+      return respostaComMeta([], { causa: CAUSA_DO_ACERVO });
+    });
+
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Liberar a leitura de grupos" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Liberar mesmo assim" }));
+
+    expect(await screen.findByText(/não consegui registrar isso no CRM/i)).toBeInTheDocument();
   });
 
   it("'Desligar todos' fica oculto sem nenhum grupo ligado", async () => {
@@ -458,5 +547,28 @@ describe("GruposSheet", () => {
     fireEvent.click(chave);
     expect(await screen.findByText(/Não foi possível salvar/i)).toBeInTheDocument();
     expect(chave).not.toBeChecked();
+  });
+});
+
+/**
+ * #5365 — as frases novas da ação existem em pt e em es.
+ *
+ * O espanhol é `completo` em `lib/i18n/registro.ts`, então chave sem `es` é
+ * texto em português na tela de quem escolheu espanhol. A catraca
+ * `tests/unit/i18n-espanhol-cobre-a-tela.test.ts` varre as chamadas `t()` do
+ * arquivo; este teste fixa as quatro frases da AÇÃO pelo nome, para a
+ * mensagem de falha dizer QUAL delas saiu.
+ */
+describe("GruposSheet — tradução das frases da liberação (#5365)", () => {
+  it("as frases novas têm espanhol no dicionário", () => {
+    const novas = [
+      "Liberar a leitura de grupos",
+      "Liberar mesmo assim",
+      "Não foi possível liberar a leitura de grupos.",
+      "A leitura foi liberada agora, mas não consegui registrar isso no CRM: a próxima conexão pode voltar a bloquear os grupos.",
+    ];
+    for (const chave of novas) {
+      expect(DICIONARIO[chave]?.es, `falta o espanhol de ${JSON.stringify(chave)}`).toBeTruthy();
+    }
   });
 });

@@ -28,13 +28,27 @@ import { apiClient } from "@/lib/api/client";
 import { PencilSimple, Trash } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useUploadMedia } from "@/hooks/inbox/useUploadMedia";
 import { instanteDeLocal, parseLocal } from "@/lib/agendamento-mensagem/recorrencia";
 import { desfechoDoAgendamento, type Desfecho } from "@/lib/agendamento-mensagem/desfecho";
+
+/** O anexo do agendamento (#5980): o descritor que a rota de mídia da conversa devolve. */
+interface AnexoDoAgendamento {
+  storage_path: string;
+  filename: string | null;
+  mime: string | null;
+  size: number | null;
+}
 
 interface Agendamento {
   id: string;
   title: string | null;
   body: string;
+  /** Anexo (#5980): nulo no agendamento de texto, que é o de antes. */
+  media_storage_path?: string | null;
+  media_filename?: string | null;
+  media_mime?: string | null;
+  media_size_bytes?: number | null;
   scheduled_at: string;
   /** Série: recorrência, intervalo (só em "a cada N dias"), início e término locais, e o fuso. */
   recorrencia?: "nenhuma" | "diaria" | "semanal" | "quinzenal" | "mensal" | "trimestral" | "semestral" | "anual" | "a_cada_n_dias";
@@ -256,7 +270,10 @@ function MensagensAgendadasDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      {/* `[&>*]:min-w-0`: o DialogContent é grid, e item de grid não encolhe abaixo
+          do conteúdo. Sem isto, o nome longo do anexo (`truncate`, sem quebra) alargava
+          o diálogo além dos 375 px e empurrava Criar/Cancelar para fora da tela. */}
+      <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{titulo}</DialogTitle>
         </DialogHeader>
@@ -323,12 +340,13 @@ function MensagensAgendadasDialog({
                       return (
                         <li key={a.id} className="flex items-center gap-3 p-3 text-sm">
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium">{a.title || a.body}</p>
+                            <p className="truncate font-medium">{a.title || a.body || a.media_filename || t("Arquivo anexado")}</p>
                             {/* Sem `truncate`, como o subtítulo do histórico logo abaixo: com
                                 ele, a 375px o popup passava a rolar de lado (scrollWidth 381 x
                                 373, medido na prova de tela do #4604). Quebrar a linha cabe. */}
                             <p className="text-xs text-muted-foreground">
                               {rotuloDoContato(a.contato, t)} · {quando(a.scheduled_at)}
+                              {a.media_storage_path ? ` · ${t("com anexo")}` : ""}
                             </p>
                           </div>
                           <Badge variant={a.status === "agendada" ? "info" : d.tom}>
@@ -401,7 +419,7 @@ function MensagensAgendadasDialog({
                         return (
                           <li key={a.id} className="flex items-center gap-3 p-3 text-sm">
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-medium">{a.title || a.body}</p>
+                              <p className="truncate font-medium">{a.title || a.body || a.media_filename || t("Arquivo anexado")}</p>
                               <p className="text-xs text-muted-foreground">
                                 {quando(a.scheduled_at)}
                                 {motivo ? ` · ${motivo}` : ""}
@@ -422,9 +440,10 @@ function MensagensAgendadasDialog({
                 {pendentes.map((a) => (
                   <li key={a.id} className="flex items-center gap-3 p-3 text-sm">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{a.title || a.body}</p>
+                      <p className="truncate font-medium">{a.title || a.body || a.media_filename || t("Arquivo anexado")}</p>
                       <p className="text-xs text-muted-foreground">
                         {quando(a.scheduled_at)}
+                        {a.media_storage_path ? ` · ${t("com anexo")}` : ""}
                         {a.se_desconectado === "cancelar"
                           ? ` · ${
                               a.recorrencia !== "nenhuma"
@@ -514,16 +533,53 @@ function FormularioDeAgendamento({
   const [termino, setTermino] = useState(inicial?.termino_local ? inicial.termino_local.slice(0, 10) : "");
   const [seDesconectado, setSeDesconectado] = useState<"esperar" | "cancelar">(inicial?.se_desconectado ?? "esperar");
   const [salvando, setSalvando] = useState(false);
+  const [anexo, setAnexo] = useState<AnexoDoAgendamento | null>(
+    inicial?.media_storage_path
+      ? {
+          storage_path: inicial.media_storage_path,
+          filename: inicial.media_filename ?? null,
+          mime: inicial.media_mime ?? null,
+          size: inicial.media_size_bytes ?? null,
+        }
+      : null,
+  );
+  const upload = useUploadMedia();
+
+  /**
+   * O arquivo sobe AGORA, pela rota de mídia da conversa — a mesma do Inbox. O
+   * agendamento guarda o caminho; no horário, o envio manda esse caminho ao
+   * `sendMessageHandler`, sem um segundo caminho de envio (#5980).
+   */
+  async function enviarArquivo(file: File | undefined) {
+    if (!file) return;
+    try {
+      const enviado = await upload.mutateAsync({ conversationId, file });
+      setAnexo({
+        storage_path: enviado.storage_path,
+        filename: enviado.media_filename ?? file.name,
+        mime: enviado.media_mime,
+        size: enviado.media_size_bytes,
+      });
+    } catch {
+      // O `showApiError` do hook já mostrou o motivo; a prévia fica como estava.
+    }
+  }
 
   async function salvar() {
-    if (!texto.trim()) return toast.error(t("Escreva a mensagem."));
+    // Com anexo, o texto é LEGENDA e pode ficar vazio: o que não pode é o
+    // agendamento sair sem nada.
+    if (!texto.trim() && !anexo) return toast.error(t("Escreva a mensagem ou anexe um arquivo."));
     if (!data || !hora) return toast.error(t("Escolha a data e a hora."));
     if (recorrencia === "a_cada_n_dias" && !intervaloDias) return toast.error(t("Informe de quantos em quantos dias."));
     setSalvando(true);
     // O servidor calcula a primeira ocorrência a partir da hora de parede e do fuso: o cliente não manda `scheduled_at`.
     const corpo = {
       title: titulo.trim() || null,
-      body: texto,
+      body: texto.trim(),
+      media_storage_path: anexo?.storage_path ?? null,
+      media_filename: anexo?.filename ?? null,
+      media_mime: anexo?.mime ?? null,
+      media_size_bytes: anexo?.size ?? null,
       recorrencia,
       intervalo_dias: recorrencia === "a_cada_n_dias" ? Number(intervaloDias) : null,
       inicio_local: `${data}T${hora}`,
@@ -560,6 +616,39 @@ function FormularioDeAgendamento({
       <div className="space-y-1">
         <Label htmlFor="ag-texto">{t("Mensagem")}</Label>
         <Textarea id="ag-texto" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={t("Insira sua mensagem")} rows={4} />
+      </div>
+      {/* Anexo (#5980): PDF, imagem ou documento, com o texto acima como legenda. */}
+      <div className="space-y-1">
+        <Label htmlFor="ag-anexo">{t("Anexo (opcional)")}</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id="ag-anexo"
+            type="file"
+            aria-label={t("Enviar um arquivo do computador")}
+            accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt"
+            disabled={upload.isPending || salvando}
+            onChange={(e) => {
+              void enviarArquivo(e.target.files?.[0]);
+              // Limpar permite escolher o MESMO arquivo de novo depois de remover.
+              e.target.value = "";
+            }}
+            className="text-sm"
+            data-testid="ag-anexo"
+          />
+          {upload.isPending && <span className="text-xs text-muted-foreground">{t("Enviando o arquivo…")}</span>}
+          {anexo && !upload.isPending && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setAnexo(null)}>
+              {t("Remover o anexo")}
+            </Button>
+          )}
+        </div>
+        {anexo ? (
+          <p className="truncate text-sm text-muted-foreground" data-testid="ag-anexo-nome">
+            {anexo.filename ?? t("Arquivo anexado")}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t("PDF ou imagem. O texto acima vai como legenda.")}</p>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1">
@@ -636,7 +725,7 @@ function FormularioDeAgendamento({
         <Button type="button" variant="outline" onClick={onCancelar}>
           <X className="mr-1 size-4" aria-hidden /> {t("Cancelar")}
         </Button>
-        <Button type="button" onClick={() => void salvar()} disabled={salvando}>
+        <Button type="button" onClick={() => void salvar()} disabled={salvando || upload.isPending}>
           {salvando ? t("Salvando…") : inicial ? t("Salvar") : t("Criar")}
         </Button>
       </div>

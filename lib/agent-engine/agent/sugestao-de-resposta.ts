@@ -8,14 +8,7 @@
 
 /** Os estados que uma sugestão pode ter, iguais aos de `ai_reply_drafts`. */
 export type StatusDaSugestao =
-  | "generating"
-  | "pending"
-  | "approved"
-  | "sending"
-  | "sent"
-  | "dismissed"
-  | "stale"
-  | "failed";
+  "generating" | "pending" | "approved" | "sending" | "sent" | "dismissed" | "stale" | "failed";
 
 /**
  * Uma sugestão nestes estados não tem mais nada a oferecer a quem atende.
@@ -65,6 +58,20 @@ export function sugestaoParaMostrar<T extends { status: string }>(
 /** O que a tela diz quando a geração falha, e com que código. */
 export interface MotivoDaFalha {
   readonly codigo: string;
+  /**
+   * A FAMÍLIA do motivo (issue #2975) — o "tipo" que o painel mostra acima da
+   * frase: destinatário, conteúdo, janela do número, restrição comercial, anexo,
+   * capacidades ou geração.
+   *
+   * Existe porque "qual veto barrou" tem duas metades: a família diz de QUE
+   * assunto é o veto, e o `texto` diz o que aconteceu. Sem a família, uma lista de
+   * frases soltas no mesmo parágrafo faz o operador procurar o assunto no meio do
+   * texto; e a família é o que continua legível quando a frase específica muda.
+   *
+   * Só `motivoDoVeto` preenche: `motivoDaFalha` (exceção da rota) fala de outra
+   * coisa e não tem família a declarar.
+   */
+  readonly tipo?: string;
   /** Em português; quem chama passa pelo `t()` para o idioma de quem lê. */
   readonly texto: string;
   /**
@@ -132,6 +139,23 @@ export function motivoDaFalha(erro: unknown): MotivoDaFalha {
 }
 
 /**
+ * As FAMÍLIAS de motivo que o painel mostra como "tipo" (issue #2975).
+ *
+ * São poucas de propósito: o código é do motor e muda com ele, a família é do
+ * produto e responde à pergunta que quem atende faz primeiro — "isto é sobre o
+ * contato, sobre o texto, sobre o número ou sobre o anexo?".
+ */
+export const TIPOS_DE_VETO = {
+  destinatario: "Destinatário",
+  conteudo: "Conteúdo da resposta",
+  janela: "Janela e limites do número",
+  comercial: "Restrição comercial",
+  anexo: "Anexo da resposta",
+  capacidades: "Capacidades do agente",
+  geracao: "Geração da sugestão",
+} as const;
+
+/**
  * O que a tela diz quando um VETO da prévia barrou a sugestão (issue #2975).
  *
  * O rascunho assistido guarda só o CÓDIGO do primeiro impedimento
@@ -155,6 +179,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "contato_bloqueado":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.destinatario,
         causa: "o contato pediu para não receber mensagens (opt-out)",
         acionavel: false,
         texto:
@@ -167,6 +192,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
       // porque há o que fazer, e o texto diz o quê.
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.destinatario,
         causa: "a conversa estava com a equipe, com o atendimento automático pausado",
         acionavel: true,
         texto:
@@ -175,6 +201,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "lgpd_anonymized":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.destinatario,
         causa: "o contato foi anonimizado (LGPD)",
         acionavel: false,
         texto: "Este contato foi anonimizado (LGPD) — é proibido enviar mensagens a ele.",
@@ -182,6 +209,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "lgpd_missing_legal_basis":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.destinatario,
         causa: "não havia base legal (LGPD) registrada para o primeiro contato com este lead",
         acionavel: true,
         texto:
@@ -190,6 +218,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "promise_out_of_table":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "prometia um preço ou condição fora da tabela aprovada",
         acionavel: true,
         texto:
@@ -198,6 +227,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "promise_semantic":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "continha uma promessa que o sistema não registrou",
         acionavel: true,
         texto:
@@ -208,6 +238,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "followup_promise_without_followup":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "prometia voltar a falar com o cliente sem deixar o retorno marcado no CRM",
         acionavel: true,
         texto:
@@ -216,6 +247,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "internal_vocabulary_leak":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "usava um termo interno que não pode chegar ao cliente",
         acionavel: true,
         texto:
@@ -224,6 +256,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "clinical_claim":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "fazia uma afirmação clínica, e a camada de afirmações clínicas está ligada",
         acionavel: true,
         texto:
@@ -232,6 +265,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "agenda_stall_sem_ferramenta":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "dependia de horário, e o agente não tem ferramenta de agenda ligada",
         acionavel: true,
         texto:
@@ -240,6 +274,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "registro_afirmado_sem_efeito":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "dizia que o interesse do cliente foi registrado, mas nada foi gravado neste turno",
         acionavel: true,
         texto:
@@ -248,6 +283,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "disclosure_required":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "não se apresentava como assistente virtual na primeira mensagem a um contato novo",
         acionavel: true,
         texto:
@@ -256,6 +292,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "messaging_window_closed":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.janela,
         causa: "a janela de 24 horas com este contato estava fechada",
         acionavel: true,
         texto:
@@ -264,6 +301,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "factual_claim_contradicted":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "afirmava um fato que o material de referência CONTRADIZ",
         acionavel: true,
         texto:
@@ -272,6 +310,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "factual_claim_unsupported":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
         causa: "afirmava um fato sem apoio no material de referência",
         acionavel: true,
         texto:
@@ -280,6 +319,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "produto_nao_encontrado":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.anexo,
         causa: "ia mostrar um produto que não foi encontrado no cadastro",
         acionavel: true,
         texto:
@@ -288,6 +328,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "unknown_preview_tool":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.capacidades,
         acionavel: true,
         texto:
           "A sugestão tentou usar uma ação que a prévia não reconhece. Gere de novo; se repetir, revise as ferramentas ligadas no agente.",
@@ -295,6 +336,7 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "generation_failed":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.geracao,
         acionavel: true,
         texto:
           "A geração da sugestão falhou, ou o contexto da conversa não pôde ser montado. Tente de novo; se repetir, o motivo ficou registrado no servidor.",
@@ -302,13 +344,15 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
     case "max_steps_exhausted":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.geracao,
         acionavel: true,
         texto:
-          "O agente gastou o teto de passos da configuração em consultas e terminou sem propor uma resposta. Nada foi enviado. Gere de novo; se repetir, aumente \"Ações por atendimento\" no agente ou reduza o que ele precisa consultar antes de responder.",
+          'O agente gastou o teto de passos da configuração em consultas e terminou sem propor uma resposta. Nada foi enviado. Gere de novo; se repetir, aumente "Ações por atendimento" no agente ou reduza o que ele precisa consultar antes de responder.',
       };
     case "output_truncated":
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.geracao,
         acionavel: true,
         texto:
           "A geração da sugestão foi cortada no limite de tamanho da resposta e parou antes de propor algo. Nada foi enviado ao cliente. Gere de novo; se repetir, reduza o que o agente precisa escrever de uma vez ou aumente o teto de tokens de saída do provedor.",
@@ -323,9 +367,214 @@ export function motivoDoVeto(codigo: string | null | undefined): MotivoDaFalha |
       // oferece gerar de novo caso a pessoa esperasse uma resposta.
       return {
         codigo,
+        tipo: TIPOS_DE_VETO.geracao,
         acionavel: true,
         texto:
           "O agente decidiu não responder: terminou sem propor uma resposta e sem nenhum impedimento no caminho. Se você esperava uma, gere de novo; senão, não há nada a enviar.",
+      };
+    case "contato_interno":
+      // #2975 — o `stopGate` também veta por ETIQUETA de contato interno. O painel
+      // mandava "conferir a configuração do agente" para um caso que não tem o que
+      // configurar: quem está do outro lado é da própria equipe.
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.destinatario,
+        causa: "o contato é interno, marcado por etiqueta da equipe",
+        acionavel: false,
+        texto:
+          "Este contato é interno (tem etiqueta da lista de contatos internos): a IA não responde a ele, como numa conversa assumida pela equipe. Nada a enviar.",
+      };
+    case "concessao_sem_lastro":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
+        causa: "oferecia um desconto ou condição sem lastro na tabela de valores",
+        acionavel: true,
+        texto:
+          "A resposta oferecia um desconto ou uma condição que só aparece do lado do cliente — não há lastro na tabela de valores. Nada foi enviado: registre o combinado ou gere de novo sem a concessão.",
+      };
+    case "handoff_promise_without_handoff":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.conteudo,
+        causa: "prometia passar a conversa para a equipe sem ter acionado a passagem",
+        acionavel: true,
+        texto:
+          "A resposta prometeu passar a conversa para a equipe, mas a passagem não foi acionada neste turno. Gere de novo com a passagem ou sem a promessa.",
+      };
+    case "commercial_requires_human":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.comercial,
+        causa: "falava de valores ou negociação, que nesta empresa só a equipe trata",
+        acionavel: true,
+        texto:
+          "Esta empresa deixa valores e negociação só com a equipe, e a resposta falava disso. Nada foi enviado: quem responde é uma pessoa — a passagem para a equipe já está entre as ações propostas.",
+      };
+    case "outside_window":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.janela,
+        causa: "o número estava fora da janela de envio",
+        acionavel: true,
+        texto:
+          "O número está fora da janela de envio agora. Nada foi enviado: gere de novo quando a janela reabrir.",
+      };
+    case "warmup_cap":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.janela,
+        causa: "o número está em aquecimento e o limite do dia foi atingido",
+        acionavel: true,
+        texto:
+          "Este número ainda está em aquecimento e o limite diário de envios dele foi atingido — é proteção contra bloqueio do WhatsApp. Nada foi enviado: a sugestão volta a sair amanhã.",
+      };
+    case "daily_cap":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.janela,
+        causa: "o limite diário de envios do número foi atingido",
+        acionavel: true,
+        texto:
+          "O limite diário de envios deste número foi atingido — é proteção contra bloqueio do WhatsApp. Nada foi enviado: libera de novo amanhã.",
+      };
+    case "followup_cap":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.janela,
+        causa: "o limite diário de follow-ups do número foi atingido",
+        acionavel: true,
+        texto:
+          "O limite diário de follow-ups deste número foi atingido — proteção contra bloqueio do WhatsApp. Nada foi enviado: a mensagem volta amanhã.",
+      };
+    case "mass_identical":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.janela,
+        causa: "a mesma mensagem estava se repetindo em massa pelo número",
+        acionavel: true,
+        texto:
+          "A mesma mensagem já saía em massa por este número, e o envio foi segurado para ele não parecer robô para o WhatsApp. Nada foi enviado: personalize o texto com o contexto do contato e gere de novo.",
+      };
+    case "imagem_e_produto_juntos":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "pedia foto do catálogo e imagem por link na mesma mensagem",
+        acionavel: true,
+        texto:
+          "A resposta pedia foto do catálogo e imagem por link na mesma mensagem, e só um dos dois pode ir. Gere de novo escolhendo um deles.",
+      };
+    case "material_e_produto_juntos":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "pedia material da empresa e fotos do catálogo na mesma mensagem",
+        acionavel: true,
+        texto:
+          "A resposta pedia um documento da empresa e fotos do catálogo na mesma mensagem, e só um anexo pode ir. Gere de novo escolhendo um deles.",
+      };
+    case "material_nao_encontrado":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "ia anexar um material que não está ativo na lista do agente",
+        acionavel: true,
+        texto:
+          "O material que a resposta ia anexar não está ativo na lista deste agente — material de outro agente, inativo ou inexistente não é enviado. Ligue o material no agente e gere de novo.",
+      };
+    case "material_fora_da_organizacao":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o arquivo do material não está na pasta desta empresa",
+        acionavel: true,
+        texto:
+          "O arquivo deste material não está na pasta desta empresa, então ele não é enviado. Cadastre o material de novo no acervo antes de usá-lo numa resposta.",
+      };
+    case "material_incompativel_com_canal":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o material não é aceito por este canal",
+        acionavel: true,
+        texto:
+          "O material não é aceito por este canal: o tipo ou o formato do arquivo não vai pelo WhatsApp. Troque o arquivo ou gere de novo sem o anexo.",
+      };
+    case "material_tipo_recusado":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o material não tem tipo reconhecido, ou é áudio",
+        acionavel: true,
+        texto:
+          "O tipo deste material não é enviável: material da empresa sai como documento, imagem ou vídeo MP4, e áudio tem o caminho da nota de voz. Converta o arquivo antes de cadastrá-lo.",
+      };
+    case "material_tamanho_invalido":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o arquivo do material está vazio ou sem tamanho registrado",
+        acionavel: true,
+        texto:
+          "O arquivo deste material está vazio ou sem tamanho registrado, então ele não é enviado. Suba o arquivo de novo no acervo.",
+      };
+    case "material_grande_demais":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o arquivo do material passa do limite de tamanho do canal",
+        acionavel: true,
+        texto:
+          "O arquivo deste material passa do limite de tamanho aceito para o tipo dele (o vídeo tem o limite do WhatsApp). Reduza o arquivo ou gere de novo sem o anexo.",
+      };
+    case "material_limite_do_dia":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o material já foi enviado 3 vezes nesta conversa nas últimas 24 horas",
+        acionavel: true,
+        texto:
+          "Este material já foi enviado três vezes nesta conversa nas últimas 24 horas — o limite é 3. Se o cliente pedir de novo, responda em texto dizendo que o arquivo já está acima na conversa.",
+      };
+    case "material_ja_enviado":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "o material já foi enviado nesta conversa nos últimos 7 dias",
+        acionavel: true,
+        texto:
+          "Este material já foi enviado nesta conversa nos últimos 7 dias e o cliente não pediu de novo. Gere de novo sem o anexo, ou reenvie quando o cliente pedir explicitamente.",
+      };
+    case "material_nao_copiado":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "não foi possível preparar o arquivo do material agora",
+        acionavel: true,
+        texto:
+          "Não foi possível preparar o arquivo deste material agora, e ele não foi enviado. Tente de novo em instantes; se repetir, a equipe envia o arquivo pela conversa.",
+      };
+    case "material_nao_preparado":
+    case "midia_nao_preparada":
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.anexo,
+        causa: "a prévia não conseguiu preparar o anexo da resposta",
+        acionavel: true,
+        texto:
+          "A prévia não conseguiu preparar o anexo desta resposta, então não há como afirmar que ele sairia no envio real. Corrija a preparação do arquivo e gere de novo.",
+      };
+    case "capabilities_unavailable":
+      // Não barra uma VERSÃO: as ferramentas ligadas no agente não carregaram
+      // neste turno. Por isso não tem `causa` (o aviso de versão barrada mentiria)
+      // e continua acionável — a correção é nas ferramentas do agente.
+      return {
+        codigo,
+        tipo: TIPOS_DE_VETO.capacidades,
+        acionavel: true,
+        texto:
+          "As capacidades configuradas no agente não puderam ser carregadas neste turno, e a resposta sairia sem elas. Gere de novo; se repetir, revise as ferramentas ligadas no agente.",
       };
     default:
       return null;
@@ -362,6 +611,108 @@ export const CODIGOS_DE_VETO_CONHECIDOS: readonly string[] = [
   "output_truncated",
   "max_steps_exhausted",
   "no_candidate",
+  // #2975 — os vetos que chegavam ao painel SEM tradução e caíam na frase
+  // genérica. O `stopGate` também veta por etiqueta de contato interno; a cadeia
+  // ganhou concessão sem lastro e promessa de passagem sem passagem; a prévia
+  // veta conflito de anexos, material da empresa (7 recusas) e as capacidades que
+  // não carregaram; e o número tem quatro travas próprias (janela, aquecimento,
+  // teto do dia e teto do follow-up) mais a repetição em massa. Das quatro
+  // travas, só a janela chega ao rascunho da prévia: ela roda como RESPOSTA, e a
+  // resposta não passa pelos tetos (`pacing/engine.ts`). Os três tetos ficam aqui
+  // para quem mostrar o código fora da prévia, não na lista abaixo.
+  "contato_interno",
+  "concessao_sem_lastro",
+  "handoff_promise_without_handoff",
+  "commercial_requires_human",
+  "outside_window",
+  "warmup_cap",
+  "daily_cap",
+  "followup_cap",
+  "mass_identical",
+  "imagem_e_produto_juntos",
+  "material_e_produto_juntos",
+  "material_nao_encontrado",
+  "material_fora_da_organizacao",
+  "material_incompativel_com_canal",
+  "material_tipo_recusado",
+  "material_tamanho_invalido",
+  "material_grande_demais",
+  "material_limite_do_dia",
+  "material_ja_enviado",
+  "material_nao_copiado",
+  "material_nao_preparado",
+  "midia_nao_preparada",
+  "capabilities_unavailable",
+];
+
+/**
+ * Os códigos que a PRÉVIA ASSISTIDA pode gravar em `ai_reply_drafts.error_code`.
+ *
+ * Lista fechada de propósito: é o contrato entre o motor e o painel de revisão.
+ * Todo código daqui TEM de ter motivo (`motivoDoVeto`) — o teste desta lista é o
+ * que impede o retorno da frase genérica quando um gate novo aparece. Um código
+ * fora daqui que chegue ao rascunho continua caindo no texto genérico, que segue
+ * verdadeiro; o que não pode é um código CONHECIDO do motor ficar sem tradução.
+ *
+ * Origem de cada família:
+ *  - cadeia `before_send` (`guardrails/before-send.ts` + `pacing/` + `spinning/`
+ *    + `promise/`): o que a `evaluateBeforeSend` devolve em `veto.code` com o
+ *    contexto da prévia. Do `pacing/`, só `outside_window`: a prévia monta o
+ *    contexto com `resposta: true`, e `decidePacing` libera a resposta antes de
+ *    qualquer teto — `warmup_cap`, `daily_cap` e `followup_cap` não chegam aqui;
+ *  - prévia (`agent/preview.ts`): conflito de anexos, mídia/material recusados e
+ *    ferramenta desconhecida;
+ *  - turno (`agent/inbound-turn.ts`): capacidades que não carregaram, restrição
+ *    comercial e o desfecho sem candidato;
+ *  - rascunho (`agent/reply-drafts.ts`): `generation_failed` no `catch`.
+ */
+export const CODIGOS_DE_IMPEDIMENTO_DA_PREVIA: readonly string[] = [
+  // cadeia before_send
+  "contato_bloqueado",
+  "contato_interno",
+  "atendimento_com_humano",
+  "lgpd_anonymized",
+  "lgpd_missing_legal_basis",
+  "outside_window",
+  "mass_identical",
+  "messaging_window_closed",
+  "promise_out_of_table",
+  "concessao_sem_lastro",
+  "promise_semantic",
+  "factual_claim_contradicted",
+  "factual_claim_unsupported",
+  "case_promise_without_case",
+  "followup_promise_without_followup",
+  "handoff_promise_without_handoff",
+  "internal_vocabulary_leak",
+  "clinical_claim",
+  "commercial_requires_human",
+  "agenda_stall_sem_ferramenta",
+  "registro_afirmado_sem_efeito",
+  "disclosure_required",
+  // prévia
+  "produto_nao_encontrado",
+  "midia_nao_preparada",
+  "imagem_e_produto_juntos",
+  "material_e_produto_juntos",
+  "material_nao_encontrado",
+  "material_fora_da_organizacao",
+  "material_tipo_recusado",
+  "material_incompativel_com_canal",
+  "material_tamanho_invalido",
+  "material_grande_demais",
+  "material_limite_do_dia",
+  "material_ja_enviado",
+  "material_nao_copiado",
+  "material_nao_preparado",
+  "unknown_preview_tool",
+  // turno
+  "capabilities_unavailable",
+  "output_truncated",
+  "max_steps_exhausted",
+  "no_candidate",
+  // rascunho
+  "generation_failed",
 ];
 
 /**

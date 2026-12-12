@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerLeituraDeGruposLiberada } from "@/lib/grupos/leitura-de-grupos";
 import { logger } from "@/lib/logger";
 
 /**
@@ -12,9 +13,23 @@ import { logger } from "@/lib/logger";
  * sem reinício de sessão quando já está certo). Quem chama a monta; este módulo não nomeia
  * provedor.
  *
+ * ─── A liberação da aba VENCE o "nenhum grupo ligado" (#5365) ───────────────
+ *
+ * Com ZERO grupos ligados o filtro volta para "ignorar grupos" — o que é certo
+ * para quem nunca pediu nada, e ERRADO para quem liberou a leitura pela aba
+ * (é justamente o estado em que a lista precisa ser lida para o primeiro grupo
+ * aparecer). Sem consultar o registro, seguir o passo "reinicie a sessão" pelo
+ * próprio CRM desfazia o conserto. A decisão mora em
+ * `channel_sessions.metadata` (`lib/grupos/leitura-de-grupos.ts`, sem migration)
+ * e é lida AQUI, que é a porta única de (re)conexão dos dois caminhos.
+ *
+ * O metadata só é consultado quando a contagem é zero: com grupo ligado o
+ * resultado já é "recebe" e o caminho quente fica como era.
+ *
  * NUNCA lança: a conexão do número vale mais que o filtro, e o próximo "ligar" também
- * reconfere. Leitura do banco falhando = não mexe em nada (não dá para decidir às cegas).
- * `admin` é service role: a consulta filtra `organization_id` (vindo da sessão autenticada).
+ * reconfere. Leitura do banco falhando = não mexe em nada (não dá para decidir às cegas) —
+ * inclusive na leitura do metadata, para não fechar por palpite uma liberação que existe.
+ * `admin` é service role: as consultas filtram `organization_id` (vindo da sessão autenticada).
  */
 export async function sincronizarRecebimentoDeGrupos(
   admin: SupabaseClient,
@@ -35,6 +50,12 @@ export async function sincronizarRecebimentoDeGrupos(
   } catch {
     return "sem_leitura";
   }
+  if (!receber) {
+    const liberada = await lerLiberacaoRegistrada(admin, e);
+    // "Não sei" não vira "fechado": fechar por palpite desfaria a liberação.
+    if (liberada === null) return "sem_leitura";
+    receber = liberada;
+  }
   try {
     if (await aplicarFiltro(e.sessionRef, receber)) return "sincronizado";
   } catch (err) {
@@ -51,4 +72,28 @@ export async function sincronizarRecebimentoDeGrupos(
     receber,
   });
   return "nao_confirmado";
+}
+
+/**
+ * A liberação registrada pela aba (`channel_sessions.metadata`).
+ *
+ * `null` = não deu para ler (banco fora do ar, conexão fora da organização).
+ * Quem chama trata como "não sei" e NÃO toca no filtro.
+ */
+async function lerLiberacaoRegistrada(
+  admin: SupabaseClient,
+  e: { organizationId: string; channelSessionId: string },
+): Promise<boolean | null> {
+  try {
+    const { data, error } = await admin
+      .from("channel_sessions")
+      .select("metadata")
+      .eq("organization_id", e.organizationId)
+      .eq("id", e.channelSessionId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return lerLeituraDeGruposLiberada((data as { metadata?: unknown }).metadata);
+  } catch {
+    return null;
+  }
 }

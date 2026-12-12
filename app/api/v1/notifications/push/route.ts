@@ -60,6 +60,24 @@ export async function PUT(req: NextRequest): Promise<Response> {
   }
   const parsed = subSchema.safeParse(raw);
   if (!parsed.success) {
+    // O serviço de push fora da lista tem recusa PRÓPRIA (issue #3116): a frase
+    // do `refine` ("Serviço de push não reconhecido.") morria em
+    // `details.fieldErrors.endpoint`, e a tela só recebia "Campos inválidos." —
+    // verdade que não diz nada a quem precisa saber que ESTE navegador não é
+    // aceito aqui, nem o que fazer a respeito.
+    const endpointForaDaLista = parsed.error.issues.some(
+      (issue) => issue.path[0] === "endpoint" && issue.code === "custom",
+    );
+    if (endpointForaDaLista) {
+      return fail(
+        "push_service_unsupported",
+        t(
+          "O serviço de push deste navegador não está entre os que esta instalação entrega — atualize o navegador e refaça a inscrição.",
+        ),
+        422,
+        { requestId, details: parsed.error.flatten() },
+      );
+    }
     return fail("validation_failed", t("Campos inválidos."), 422, {
       requestId,
       details: parsed.error.flatten(),

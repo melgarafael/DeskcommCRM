@@ -129,3 +129,7 @@ implementação, com a peça já meio pronta.
 ### Módulo opcional Amigo
 
 `amigo-api.architecture.json` liga a configuração e os formulários às ferramentas de IA, aos recibos duráveis, à projeção no CRM, à sincronização e à revalidação de lembretes — tudo atrás do módulo `amigo` (ADR-0002). Operação e limitações em [Amigo](../amigo-api.md).
+
+### Módulo opcional Hotelaria
+
+`hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).

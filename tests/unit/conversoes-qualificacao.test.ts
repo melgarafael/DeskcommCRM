@@ -134,6 +134,8 @@ beforeEach(() => {
           filtros[`neq.${k}`] = v;
           return q;
         },
+        // lerRegrasDaEtapa declara a ordem (#5359); o dublê só encadeia.
+        order: () => q,
         limit: () =>
           tabela === "google_ads_reporting_accounts" ||
           tabela === "google_ads_conversion_rules" ||
