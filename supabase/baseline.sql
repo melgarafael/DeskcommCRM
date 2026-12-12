@@ -91349,12 +91349,12 @@ end;$$;
 revoke all on function public.fn_meet_delivery_settle(uuid,uuid,text,timestamptz,text,timestamptz) from public,anon,authenticated;
 grant execute on function public.fn_meet_delivery_settle(uuid,uuid,text,timestamptz,text,timestamptz) to service_role;
 
--- ---- anonimizar o contato apaga também a transcrição da ligação (migration 9685) ----
--- Espelho de supabase/migrations/20261211120000_9685_anonimizar_apaga_a_transcricao_da_ligacao.sql.
+-- ---- anonimizar o contato apaga também a transcrição da ligação (migration 9690) ----
+-- Espelho de supabase/migrations/20261212014328_9690_anonimizar_apaga_a_transcricao_da_ligacao.sql.
 -- A 0348 acrescentou `transcript = null` à redação de `voice_calls`; uma redefinição
 -- posterior da função (9663) partiu de uma cópia sem a linha e a desfez — e o texto do que
 -- a pessoa falou ao telefone (nome, endereço, valores) sobrevivia à anonimização.
--- Abaixo vai o corpo da 9685 VERBATIM, na forma despejada pela migration: é o último
+-- Abaixo vai o corpo da 9690 VERBATIM, na forma despejada pela migration: é o último
 -- `create or replace` da cadeia, então é ele que fica de pé nos dois caminhos. Precisa ser
 -- também a ÚLTIMA definição do arquivo para esta função (o censo compara com a cadeia).
 -- Entra ANTES da VARREDURA anon (é criação de função).
