@@ -1,8 +1,15 @@
 "use client";
 
 /**
- * Managers can see the survey and its metrics. Only admins can change it.
- * The switch saves immediately, independently of the draft settings (#5945).
+ * A PORTA DA PESQUISA DE SATISFAÇÃO (#4023, #5945): ligar, editar a pergunta e
+ * o prazo, e ver o resultado.
+ *
+ * O switch salva no clique e manda só `ligado`; a pergunta e o prazo saem pelo
+ * botão. Mudar é de quem administra (o PATCH de `/api/v1/settings/atendimento`
+ * cobra `admin`); ver é de quem gerencia, que é o piso da própria tela.
+ *
+ * O resultado chega pronto do servidor (`page.tsx`), lido pela mesma função da
+ * rota de métricas: a tela não pode mostrar uma conta que a API não faz.
  */
 
 import { useState, useTransition } from "react";
