@@ -20,7 +20,7 @@ import {
   type PropostaDeFunil,
 } from "@/lib/onboarding/proposta-de-funil";
 import { carregarQuadroAtual } from "@/lib/onboarding/quadro-do-passo";
-import { requireOnboardingCtx, patchOnboardingState, OnboardingError } from "./_shared";
+import { requireOnboardingCtx, patchOnboardingState, recusaEmTexto, OnboardingError } from "./_shared";
 
 /**
  * ⚠️ O lado da LEITURA deste passo NÃO mora aqui. `dadosDoPasso` recebe o `orgId`
@@ -57,7 +57,7 @@ export async function aplicarQuadro(formData: FormData): Promise<ResultadoDoQuad
   try {
     ctx = await requireOnboardingCtx();
   } catch (err) {
-    if (err instanceof OnboardingError) return { ok: false, erro: "Sua sessão expirou. Entre de novo." };
+    if (err instanceof OnboardingError) return { ok: false, erro: recusaEmTexto(err, "Sua sessão expirou. Entre de novo.") };
     throw err;
   }
 

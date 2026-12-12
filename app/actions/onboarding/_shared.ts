@@ -33,6 +33,27 @@ export class OnboardingError extends Error {
 }
 
 /**
+ * A recusa, dita para a tela — com o motivo, não com "sua sessão expirou".
+ *
+ * Duas actions do wizard (`chaveDaIa` e `aplicarQuadro`) respondem com TEXTO, e
+ * não com código de erro: o `catch` delas trocava qualquer `OnboardingError` por
+ * "Sua sessão expirou. Entre de novo.". Fazia sentido enquanto a única recusa
+ * possível era sessão vencida; agora que o contexto também recusa por papel e
+ * por segundo fator, mandar "entre de novo" manda a pessoa fazer o que não
+ * resolve — ela entra de novo na mesma sessão `aal1` e volta ao mesmo lugar.
+ *
+ * A mensagem do próprio erro já diz o que fazer ("Confirme a verificação em duas
+ * etapas", "Só um administrador da empresa segue neste passo"), então é ela que
+ * vai para a tela quando o motivo é de acesso. Para o resto (sessão vencida,
+ * organização sumida), continua valendo o padrão que cada action escreve.
+ */
+export function recusaEmTexto(err: unknown, padrao: string): string {
+  if (!(err instanceof OnboardingError)) return padrao;
+  if (err.code === "mfa_required" || err.code === "forbidden") return err.message;
+  return padrao;
+}
+
+/**
  * Papel + segundo fator, porque o wizard escreve pelo CLIENT DE SERVIÇO.
  *
  * Tudo o que este contexto habilita — convidar gente com papel, publicar o
