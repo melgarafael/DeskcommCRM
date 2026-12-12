@@ -152,6 +152,8 @@ export interface EntradaDoSeam {
   padraoDaOrganizacao: { provider: string; defaultModel: string | null };
   /** `organizations.settings.llm.enabled_models` — vazio = todos. */
   modelosHabilitados?: readonly string[];
+  /** Quando a credencial depende deste vínculo, decide sobre a mesma leitura. */
+  bindingLido?: LinhaDeBinding | null;
 }
 
 /**
@@ -164,7 +166,9 @@ export async function decidirParaOSeam(
   entrada: EntradaDoSeam,
   deps: { log?: { warn: (msg: string, meta?: Record<string, unknown>) => void } } = {},
 ): Promise<DecisaoDeBinding> {
-  const binding = await bindingOuNulo(db, entrada.organizationId, entrada.purpose, deps.log);
+  const binding = entrada.bindingLido === undefined
+    ? await bindingOuNulo(db, entrada.organizationId, entrada.purpose, deps.log)
+    : entrada.bindingLido;
 
   // Só os classificadores consultam o catálogo; os demais pontos não pagam a leitura.
   let catalogo: ModeloDoCatalogoEconomico[] | null = null;

@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * O que este arquivo prende, na ordem em que custou:
  *
  *   1. A ORDEM das escritas: a marca de exclusão vai JUNTO com o release (uma
- *      RPC, migration 9687) e o pedido de rodízio só DEPOIS. Pedir antes deixava
+ *      RPC, migration 9692) e o pedido de rodízio só DEPOIS. Pedir antes deixava
  *      o `routing-worker` reentregar a conversa à MESMA pessoa. A trilha das
  *      chamadas é asserção literal — e prende também que a rota não regrava
  *      `conversations.metadata` por fora da RPC.

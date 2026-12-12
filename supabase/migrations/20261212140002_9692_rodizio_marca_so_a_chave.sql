@@ -1,5 +1,5 @@
 -- manifest: **A devolução ao rodízio grava só a marca dela, junto com a liberação.** O cron `rodizio-devolucao` marcava a conversa regravando `conversations.metadata` inteiro a partir da cópia lida no começo da varredura, e desfazia a marca do mesmo jeito. O que outro processo gravou na coluna depois daquela leitura era apagado, e o que a anonimização apagou voltava. `fn_conversation_return_to_routing` trava a linha, confere que o modo "IA com dono" não foi ligado, chama `fn_conversation_release_if_unanswered` (9683) e grava só a chave `devolucao_ao_rodizio`, tudo na MESMA transação: sem devolução não há marca, e não há marca a desfazer. Só `service_role`. Baseline INSTALL/UPDATE idempotente.
--- 9687 — a marca da devolução ao rodízio nasce na transação que solta o dono.
+-- 9692 — a marca da devolução ao rodízio nasce na transação que solta o dono.
 --
 -- Por que um invólucro e não um parâmetro novo na 9683: outra lista de argumentos
 -- criaria uma sobrecarga ao lado da função de 4 argumentos.

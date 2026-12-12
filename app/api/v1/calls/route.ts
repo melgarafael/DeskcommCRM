@@ -36,6 +36,7 @@ import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
 import { TRONCO_NAO_CONFIGURADO, troncoDaOrganizacao } from "@/lib/voip/tronco-da-organizacao";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
+import { excluirContatosPessoais } from "@/lib/contacts/excluir-pessoais";
 
 export const dynamic = "force-dynamic";
 
@@ -121,10 +122,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // só volta ao desmarcar. A de bloqueado continua aparecendo como recusada
   // (`contact_blocked` → `canceled` em `mapStatusParaApi`) — por isso o filtro
   // é só de pessoal, pela mesma primitiva de ids da lista do inbox.
+  //
+  // A EXCLUSÃO é a régua única (`excluirContatosPessoais`): `not in` sozinho
+  // descartaria também a chamada sem contato (`NULL NOT IN (...)` = NULL), que
+  // é o caso de todo número que ainda não virou contato (#6013).
   const pessoais = await idsDeContatosPessoais(supabase, organizationId);
-  if (pessoais.length > 0) {
-    query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-  }
+  query = excluirContatosPessoais(query, pessoais);
 
   if (q.direction) query = query.eq("direction", q.direction);
 

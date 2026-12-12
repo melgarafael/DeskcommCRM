@@ -32,7 +32,7 @@
  *
  * ## As duas escritas, e por que NESTA ordem
  *
- * 1. `fn_conversation_return_to_routing` (9687) solta o dono e grava a marca na
+ * 1. `fn_conversation_return_to_routing` (9692) solta o dono e grava a marca na
  *    MESMA transação. Sob o lock da linha ela reconfere o que a varredura leu: o
  *    modo "IA com dono" desligado, o mesmo dono, a mesma entrega (`assigned_at`)
  *    e nenhuma resposta humana em `messages` depois dela (9683). Quem assumiu ou
