@@ -1,4 +1,10 @@
 export const TEXTOS_ASSISTENTES_CANVAS = {
+  "Reiniciar conversa do assistente": { es: "Reiniciar la conversación del asistente" },
+  "Abrir Assistente do CRM": { es: "Abrir asistente del CRM" },
+  "Fechar Assistente do CRM": { es: "Cerrar asistente del CRM" },
+  "Pergunte sobre esta tela...": { es: "Pregunta sobre esta pantalla..." },
+  "Registros da Inbox": { es: "Registros de la bandeja de entrada" },
+  "Manual do produto": { es: "Manual del producto" },
   "Não consegui atender esta solicitação.": { es: "No pude atender esta solicitud." },
   "Sua mensagem": { es: "Tu mensaje" },
   "Muitas solicitações. Tente novamente em instantes.": {

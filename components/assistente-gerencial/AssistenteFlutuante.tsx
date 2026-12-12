@@ -1,0 +1,295 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { useT } from "@/hooks/i18n/useT";
+import { apiClient } from "@/lib/api/client";
+import { ArrowSquareOut, ArrowsClockwise, PaperPlaneTilt, Robot, X } from "@/lib/ui/icons";
+import { AssistenteMensagem } from "./AssistenteMensagem";
+import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
+
+type Mensagem = {
+  role: "user" | "assistant";
+  content: string;
+  caminho: string;
+  conversa: string | null;
+  fontes?: string[];
+  tela?: string;
+};
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function AssistenteFlutuante({
+  organizacao,
+  usuario,
+}: {
+  organizacao: string;
+  usuario: string;
+}) {
+  const t = useT();
+  const pathname = usePathname();
+  const { aberta, alternar, painelRef, posicao, iniciarArraste } = useJanelaAssistenteCanvas();
+  const [ampliada, ampliar] = useState(false);
+  const [texto, escrever] = useState("");
+  const [historico, conversar] = useState<Mensagem[]>([]);
+  const [expiraEm, expirar] = useState<number | null>(null);
+  const [aviso, avisar] = useState("");
+  const [ocupado, aguardar] = useState(false);
+  const pedido = useRef<AbortController | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+  const devolverFoco = useRef(false);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => () => pedido.current?.abort(), []);
+  useEffect(() => {
+    if (aberta) campo.current?.focus({ preventScroll: true });
+    else if (devolverFoco.current) {
+      devolverFoco.current = false;
+      botao.current?.focus({ preventScroll: true });
+    }
+  }, [aberta]);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [historico, aberta]);
+  function fechar() {
+    devolverFoco.current = true;
+    ampliar(false);
+    alternar();
+  }
+  useEffect(() => {
+    if (expiraEm === null) return;
+    const timer = window.setTimeout(
+      () => {
+        conversar([]);
+        expirar(null);
+      },
+      Math.max(0, expiraEm - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expiraEm]);
+  async function enviar(event: FormEvent) {
+    event.preventDefault();
+    const pergunta = texto.trim();
+    if (!pergunta || pedido.current) return;
+    const caminho = pathname ?? "/app";
+    const selecionada =
+      caminho === "/app/inbox" ? new URLSearchParams(window.location.search).get("id") : null;
+    const conversa = selecionada && uuid.test(selecionada) ? selecionada : null;
+    const nova: Mensagem = { role: "user", content: pergunta, caminho, conversa };
+    const mensagens = [
+      ...historico.filter(
+        (m) =>
+          expiraEm !== null &&
+          expiraEm > Date.now() &&
+          m.caminho === caminho &&
+          m.conversa === conversa,
+      ),
+      nova,
+    ]
+      .slice(-12)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 2000) }));
+    const controller = new AbortController();
+    pedido.current = controller;
+    avisar("");
+    aguardar(true);
+    try {
+      const { data } = await apiClient.post<{
+        data: { resposta: string; fontes: string[]; tela: string };
+      }>(
+        "/api/v1/assistente-gerencial/conversa",
+        {
+          organizacao_da_aba: organizacao,
+          usuario_da_aba: usuario,
+          caminho,
+          conversa_id: conversa,
+          mensagens,
+        },
+        { signal: controller.signal, timeoutMs: 120_000 },
+      );
+      if (controller.signal.aborted) return;
+      const resposta: Mensagem = {
+        ...nova,
+        role: "assistant",
+        content: data.resposta,
+        fontes: data.fontes,
+        tela: data.tela,
+      };
+      const agora = Date.now();
+      const vigente = expiraEm !== null && expiraEm > agora;
+      conversar((anteriores) => [...(vigente ? anteriores : []), nova, resposta].slice(-12));
+      if (!vigente) expirar(agora + 86_400_000);
+      escrever("");
+    } catch (erro) {
+      if (!controller.signal.aborted)
+        avisar(erro instanceof Error ? erro.message : t("Não consegui atender esta solicitação."));
+    } finally {
+      pedido.current = null;
+      if (!controller.signal.aborted) aguardar(false);
+    }
+  }
+  return (
+    <div
+      className={`pointer-events-none fixed inset-0 z-50 [--base-assistente:6rem] ${pathname === "/app/inbox" ? "max-md:[--base-assistente:max(6rem,calc(var(--rodape-ocupado,0px)+env(safe-area-inset-bottom)+4.5rem))]" : ""}`}
+    >
+      {aberta && (
+        <section
+          id="conversa-global-operador"
+          ref={painelRef}
+          role="dialog"
+          aria-label={t("Assistente do CRM")}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") fechar();
+          }}
+          style={
+            ampliada
+              ? undefined
+              : posicao
+                ? {
+                    left: `clamp(8px,${posicao.x}px,calc(100vw - min(390px,100vw - 2rem) - 8px))`,
+                    top: `clamp(8px,${posicao.y}px,calc(100dvh - min(630px,100dvh - var(--base-assistente) - 5rem) - 8px))`,
+                  }
+                : { bottom: "calc(var(--base-assistente) + 3.5rem)", right: "1.5rem" }
+          }
+          className={`pointer-events-auto fixed flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl ${ampliada ? "inset-3 sm:inset-8" : "h-[min(630px,calc(100dvh-var(--base-assistente)-5rem))] w-[min(390px,calc(100vw-2rem))]"}`}
+        >
+          <div
+            onPointerDown={ampliada ? undefined : iniciarArraste}
+            className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 select-none"
+          >
+            <span className="min-w-0 truncate text-sm font-medium text-text">
+              {t("Assistente do CRM")}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("Reiniciar conversa do assistente")}
+                disabled={ocupado}
+                onClick={() => {
+                  conversar([]);
+                  expirar(null);
+                  escrever("");
+                  avisar("");
+                  campo.current?.focus();
+                }}
+              >
+                <ArrowsClockwise size={17} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={ampliada ? t("Recolher") : t("Expandir")}
+                aria-expanded={ampliada}
+                onClick={() => ampliar(!ampliada)}
+              >
+                <ArrowSquareOut size={17} />
+                <span className="hidden sm:inline">{ampliada ? t("Recolher") : t("Expandir")}</span>
+              </Button>
+              <Button variant="ghost" size="icon" aria-label={t("Fechar")} onClick={fechar}>
+                <X size={17} />
+              </Button>
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col bg-surface-elevated">
+            <div
+              ref={log}
+              role="log"
+              aria-live="polite"
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3 sm:px-4"
+            >
+              {historico.map((m, i) => (
+                <AssistenteMensagem
+                  key={i}
+                  {...m}
+                  emJanela
+                  rodape={
+                    m.role === "assistant" && (
+                      <small className="mt-1 block break-all text-text-muted">
+                        {t(m.tela ?? "CRM")}
+                        {m.conversa && (
+                          <Link href={`/app/inbox?id=${m.conversa}`} className="ml-1 underline">
+                            {t("Conversa")} · {m.conversa.slice(0, 8)}
+                          </Link>
+                        )}
+                        {m.fontes?.includes("atendimento_na_inbox") && (
+                          <> · {t("Registros da Inbox")}</>
+                        )}
+                        {m.fontes?.includes("manual_do_produto") && (
+                          <> · {t("Manual do produto")}</>
+                        )}
+                      </small>
+                    )
+                  }
+                />
+              ))}
+            </div>
+            <div className="shrink-0 px-2 pt-2 pb-3">
+              {ocupado && (
+                <p role="status" className="px-2 pb-2 text-sm">
+                  {t("Processando")}
+                </p>
+              )}
+              {aviso && (
+                <p role="alert" className="px-2 pb-2 text-sm">
+                  {aviso}
+                </p>
+              )}
+              <form
+                onSubmit={enviar}
+                className="rounded-2xl border border-border bg-card px-3 py-2 shadow-lg sm:px-4 sm:py-3"
+              >
+                <textarea
+                  ref={campo}
+                  aria-label={t("Pedido para a IA")}
+                  placeholder={t("Pergunte sobre esta tela...")}
+                  value={texto}
+                  maxLength={1500}
+                  rows={2}
+                  readOnly={ocupado}
+                  onChange={(e) => escrever(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  className="block min-h-[46px] w-full resize-none bg-transparent text-base text-text outline-hidden placeholder:text-text-muted md:text-sm"
+                />
+                <div className="mt-1 flex justify-end">
+                  <Button
+                    type="submit"
+                    size="icon"
+                    disabled={ocupado || !texto.trim()}
+                    aria-label={ocupado ? t("Processando") : t("Enviar")}
+                  >
+                    <PaperPlaneTilt size={18} />
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      )}
+      <Button
+        ref={botao}
+        type="button"
+        variant={aberta ? "secondary" : "primary"}
+        aria-expanded={aberta}
+        aria-controls="conversa-global-operador"
+        aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
+        onClick={aberta ? fechar : alternar}
+        className={`pointer-events-auto fixed right-4 bottom-[var(--base-assistente)] z-0 h-11 rounded-full shadow-md md:right-6 ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+      >
+        {aberta ? (
+          <X size={20} />
+        ) : (
+          <>
+            <Robot size={20} />
+            <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
+          </>
+        )}
+      </Button>
+    </div>
+  );
+}
