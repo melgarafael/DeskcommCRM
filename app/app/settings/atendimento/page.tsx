@@ -39,6 +39,7 @@ import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
 import {
   fecharPedidosVencidos,
   lerOpcaoDaSatisfacao,
+  perguntaDaPesquisa,
   resumoDaSatisfacao,
   type ResumoDaSatisfacao,
 } from "@/lib/atendimento/satisfacao";
@@ -59,7 +60,7 @@ export default async function AtendimentoSettingsPage() {
   const supabase = await createClient();
   const { data } = await supabase
     .from("organizations")
-    .select("settings")
+    .select("settings, locale")
     .eq("id", activeOrg.orgId)
     .maybeSingle();
 
@@ -158,7 +159,9 @@ export default async function AtendimentoSettingsPage() {
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
       />
       <PesquisaDeSatisfacao
+        key={activeOrg.orgId}
         ligada={satisfacao.ligado}
+        pergunta={perguntaDaPesquisa(satisfacao.pergunta, data?.locale ?? null)}
         janelaHoras={satisfacao.janela_horas}
         resumo={resumoDaPesquisa}
         idioma={idioma}
