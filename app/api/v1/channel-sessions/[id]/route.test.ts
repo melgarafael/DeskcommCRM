@@ -754,6 +754,57 @@ describe("GET /api/v1/channel-sessions/[id]", () => {
     expect(patch).not.toHaveProperty("warmup_started_at");
     expect(db.linhas("agent_inbox_items")).toHaveLength(0);
   });
+
+  /**
+   * A Central e a tela do QR pollam esta rota: duas requisições com a leitura
+   * velha do telefone. Quem chega depois não vira a linha (compare-and-set) e
+   * não pode anunciar a MESMA troca de novo.
+   */
+  it("troca já gravada por outra requisição → não reinicia de novo, não avisa, não audita", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canal({ phone_number: "5511966664444" })] });
+    const waha = wahaOk(db, "5511955553333@c.us");
+    // Entre a leitura da sessão e o UPDATE, a outra requisição já gravou o número novo.
+    waha.getVerifiedSession.mockImplementationOnce(async () => {
+      const linhas = db.linhas("channel_sessions");
+      linhas[0] = { ...linhas[0], phone_number: "5511955553333" };
+      return { name: "org_2222_abc", status: "WORKING", me: { id: "5511955553333@c.us" } };
+    });
+    const { GET } = await import("./route");
+    const res = await GET(reqGet(), ctx());
+
+    expect(res.status).toBe(200);
+    expect(db.linhas("agent_inbox_items")).toHaveLength(0);
+    expect(db.escritas.some((e) => e.table === "channel_knobs")).toBe(false);
+    expect(audit).not.toHaveBeenCalledWith(expect.objectContaining({ action: "channel.numero_trocado" }));
+  });
+
+  /**
+   * O número novo já está ligado em OUTRO canal ativo (23505 da trava 0106): a
+   * troca não foi gravada, então o banco segue com o número anterior e nada do
+   * aquecimento pode recomeçar — nem na linha, nem na idade, nem no aviso.
+   */
+  it("número novo em conflito com outro canal → não grava a troca nem recomeça o aquecimento", async () => {
+    authOk();
+    const db = makeDb({
+      sessions: [canal({ phone_number: "5511966664444" })],
+      writeError: (n) => (n === 1 ? { code: "23505", message: "duplicate key" } : null),
+    });
+    wahaOk(db, "5511955553333@c.us");
+    const { GET } = await import("./route");
+    const res = await GET(reqGet(), ctx());
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.phone_number_conflict).toBe(true);
+    const retry = db.escritas[1]?.patch as Linha;
+    expect(retry).not.toHaveProperty("phone_number");
+    expect(retry).not.toHaveProperty("warmup_started_at");
+    expect(retry).not.toHaveProperty("warmup_completed_at");
+    expect(db.linhas("agent_inbox_items")).toHaveLength(0);
+    expect(db.escritas.some((e) => e.table === "channel_knobs")).toBe(false);
+    expect(audit).not.toHaveBeenCalledWith(expect.objectContaining({ action: "channel.numero_trocado" }));
+  });
 });
 
 // ---------------------------------------------------------------------------
