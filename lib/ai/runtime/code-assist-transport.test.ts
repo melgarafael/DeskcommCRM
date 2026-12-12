@@ -238,3 +238,65 @@ describe("transporte", () => {
     });
   });
 });
+
+describe("projeto descoberto sob demanda", () => {
+  it("sem projeto declarado, pergunta ao loadCodeAssist uma vez e memoriza", async () => {
+    const chamadas: string[] = [];
+    const buscar = vi.fn(async (entrada: RequestInfo | URL) => {
+      const url = String(entrada);
+      chamadas.push(url);
+      if (url.endsWith(":loadCodeAssist")) {
+        return new Response(JSON.stringify({ cloudaicompanionProject: "proj-descoberto" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ response: { candidates: [] } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    const doCodeAssist = criarFetchDoCodeAssist({
+      token: "ya29.t",
+      buscar: buscar as unknown as typeof fetch,
+      gerarId: () => "id",
+    });
+
+    for (const modelo of ["gemini-3.6-flash", "gemini-3.1-pro-preview"]) {
+      await doCodeAssist(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`,
+        { method: "POST", body: JSON.stringify({ contents: [] }) },
+      );
+    }
+
+    const loadCodeAssist = chamadas.filter((c) => c.endsWith(":loadCodeAssist"));
+    expect(loadCodeAssist).toHaveLength(1);
+    // O segundo pedido já sai com o projeto memorizado.
+    const geracoes = buscar.mock.calls.filter((c) => String(c[0]).endsWith(":generateContent"));
+    expect(geracoes).toHaveLength(2);
+    for (const chamada of geracoes) {
+      const init = chamada[1] as RequestInit;
+      expect(JSON.parse(String(init.body)).project).toBe("proj-descoberto");
+    }
+  });
+
+  it("conta sem projeto falha com nome, em vez de mandar envelope vazio", async () => {
+    const buscar = vi.fn(async () =>
+      new Response(JSON.stringify({ currentTier: { id: "free-tier" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const doCodeAssist = criarFetchDoCodeAssist({
+      token: "t",
+      buscar: buscar as unknown as typeof fetch,
+    });
+    await expect(
+      doCodeAssist("https://x/v1beta/models/gemini-3.6-flash:generateContent", {
+        method: "POST",
+        body: "{}",
+      }),
+    ).rejects.toThrow("code_assist_sem_projeto");
+  });
+});

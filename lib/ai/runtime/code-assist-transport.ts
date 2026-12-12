@@ -26,6 +26,7 @@ import {
   desembrulharResposta,
   ENDPOINT_CODE_ASSIST,
   envelopeDeGeracao,
+  lerProjetoDeLoadCodeAssist,
   modeloDaUrl,
 } from "@/lib/ai/pontos/gemini-code-assist";
 
@@ -45,8 +46,14 @@ export class PedidoForaDoCodeAssistError extends Error {
 export interface OpcoesDoFetchDoCodeAssist {
   /** `access_token` OAuth da empresa (o `apiKey` que o SDK recebe). */
   token: string;
-  /** O projeto do Code Assist (`loadCodeAssist`). Sem ele o backend recusa. */
-  projeto: string;
+  /**
+   * O projeto do Code Assist. OPCIONAL de propósito (#6056): a fábrica de
+   * modelo recebe só `(apiKey, modelId)`, e o projeto não cabe ali sem virar
+   * string opaca atravessando log e erro. Ausente, ele é descoberto na primeira
+   * chamada por `loadCodeAssist` e memorizado — uma ida de rede por instância,
+   * não por requisição.
+   */
+  projeto?: string | null;
   /** Injeção para teste; em produção, o `fetch` global. */
   buscar?: typeof fetch;
   /** Id do pedido; injetado para o teste ser determinístico. */
@@ -92,6 +99,40 @@ export function criarFetchDoCodeAssist(opcoes: OpcoesDoFetchDoCodeAssist): typeo
   const buscar = opcoes.buscar ?? fetch;
   const gerarId = opcoes.gerarId ?? idAleatorio;
 
+  let projetoMemo: string | null = opcoes.projeto ?? null;
+  let projetoEmCurso: Promise<string> | null = null;
+
+  const descobrirProjeto = async (): Promise<string> => {
+    const resposta = await buscar(`${ENDPOINT_CODE_ASSIST}/v1internal:loadCodeAssist`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${opcoes.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ metadata: { pluginType: "GEMINI_CLI" } }),
+    });
+    if (!resposta.ok) {
+      throw new Error(
+        `code_assist_load_code_assist_recusado: ${resposta.status} — a conta não tem Code Assist provisionado ou o token não tem o escopo cloud-platform`,
+      );
+    }
+    const json = await resposta.json().catch(() => null);
+    const projeto = lerProjetoDeLoadCodeAssist(desembrulharResposta(json));
+    if (!projeto) {
+      throw new Error(
+        "code_assist_sem_projeto: o loadCodeAssist não devolveu projeto — ajuste o projeto no Google Cloud antes de usar a conta",
+      );
+    }
+    return projeto;
+  };
+
+  const projeto = async (): Promise<string> => {
+    if (projetoMemo !== null) return projetoMemo;
+    if (projetoEmCurso === null) projetoEmCurso = descobrirProjeto();
+    projetoMemo = await projetoEmCurso;
+    return projetoMemo;
+  };
+
   const doCodeAssist = async (entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof entrada === "string" ? entrada : entrada instanceof URL ? entrada.href : entrada.url;
     const alvo = modeloDaUrl(url);
@@ -113,7 +154,7 @@ export function criarFetchDoCodeAssist(opcoes: OpcoesDoFetchDoCodeAssist): typeo
 
     const envelope = envelopeDeGeracao({
       modelo: alvo.modelo,
-      projeto: opcoes.projeto,
+      projeto: await projeto(),
       corpo: JSON.parse(corpoBruto),
       idDoPedido: gerarId(),
     });

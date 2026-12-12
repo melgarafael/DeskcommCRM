@@ -11,7 +11,11 @@
 import { AIMLAPI_ENDPOINT } from "@/lib/agent-engine/edge/llm/providers";
 import { baseDaApiDoJev } from "@/lib/ai/decisao/cliente";
 import { caminhoDaProva, ORIGEM_PADRAO, type OrigemDoJev } from "@/lib/ai/decisao/origem";
-import { PROVEDOR_POR_ASSINATURA, type ProvedorComChave } from "@/lib/ai/pontos/provedores";
+import {
+  PROVEDOR_GEMINI_ASSINATURA,
+  PROVEDOR_POR_ASSINATURA,
+  type ProvedorComChave,
+} from "@/lib/ai/pontos/provedores";
 import { PROVEDORES_DE_SERVICO } from "@/lib/ai/pontos/provedores-de-servico";
 import { motivoDaRecusaDeDestino } from "@/lib/automation/destinos-internos-autorizados";
 import { env } from "@/lib/env";
@@ -504,6 +508,16 @@ export function validateProviderKey(
       return validateCustomKey(apiKey, baseUrl);
     case "typesafe":
       return validateTypeSafeKey(apiKey);
+    case PROVEDOR_GEMINI_ASSINATURA:
+      // Mesma recusa, outro caminho: a conta Google se conecta por OAuth no
+      // painel (o app OAuth é de cada instalação), e a cota de API continua
+      // sendo a chave do AI Studio. Aceitar "ok" aqui faria alguém colar o JSON
+      // dos tokens no campo de chave.
+      return Promise.resolve({
+        ok: false,
+        error:
+          "assinatura_pelo_login: esta credencial não é uma chave — conecte a conta Google no painel de Credenciais desta empresa.",
+      });
     case PROVEDOR_POR_ASSINATURA:
       // NÃO É CHAVE. Este provedor nasce do login por PKCE no painel de
       // Credenciais, e a linha que ele grava em `ai_provider_credentials` guarda

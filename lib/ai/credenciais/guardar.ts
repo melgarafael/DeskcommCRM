@@ -20,7 +20,12 @@
  */
 import { audit } from "@/lib/audit";
 import { bufToBytea, encryptKey } from "@/lib/crypto/aes_gcm";
-import { PROVEDOR_POR_ASSINATURA, type ProvedorComChave } from "@/lib/ai/pontos/provedores";
+import {
+  ehProvedorDeAssinatura,
+  PROVEDOR_POR_ASSINATURA,
+  type ProvedorComChave,
+  type ProvedorDeAssinatura,
+} from "@/lib/ai/pontos/provedores";
 import { validateProviderKey, type ServiceProvider } from "@/lib/ai/provider-validators";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -83,7 +88,7 @@ export interface PedidoDeGuardar {
  */
 function colunasCifradas(apiKey: string, provider: ProvedorComChave | ServiceProvider) {
   const encrypted = encryptKey(apiKey);
-  const last4 = provider === PROVEDOR_POR_ASSINATURA ? ultimo4DoLogin(apiKey) : encrypted.last4;
+  const last4 = ehProvedorDeAssinatura(provider) ? ultimo4DoLogin(apiKey) : encrypted.last4;
   return {
     api_key_encrypted: bufToBytea(encrypted.ciphertext),
     api_key_iv: bufToBytea(encrypted.iv),
@@ -135,9 +140,16 @@ export async function guardarCredencial(p: PedidoDeGuardar): Promise<ResultadoDe
  * (`./login-codex.ts`), depois de o login provar o par de tokens.
  */
 export async function guardarCredencialDoLogin(
-  p: Omit<PedidoDeGuardar, "provider" | "baseUrl">,
+  p: Omit<PedidoDeGuardar, "provider" | "baseUrl"> & { provider?: ProvedorDeAssinatura },
 ): Promise<ResultadoDeGuardar> {
-  return inserirCredencial({ ...p, provider: PROVEDOR_POR_ASSINATURA });
+  // O `provider` é opcional porque o primeiro login (ChatGPT) já nascia sem ele;
+  // o segundo (#6056) precisa dizer o seu. Recusa qualquer id que não seja de
+  // assinatura: esta porta grava PAR DE TOKENOS, e chave de API entra por
+  // `guardarCredencial`.
+  if (p.provider !== undefined && !ehProvedorDeAssinatura(p.provider)) {
+    return { ok: false, motivo: "cifragem", detalhe: "guardarCredencialDoLogin: provedor sem login" };
+  }
+  return inserirCredencial({ ...p, provider: p.provider ?? PROVEDOR_POR_ASSINATURA });
 }
 
 async function inserirCredencial(p: PedidoDeGuardar): Promise<ResultadoDeGuardar> {
@@ -164,7 +176,7 @@ async function inserirCredencial(p: PedidoDeGuardar): Promise<ResultadoDeGuardar
       // login é a troca do código colado, que acabou de acontecer aqui em
       // cima. `loadCredential` recusa credencial sem `validated_at`, então
       // gravar sem isto faria a fiação encontrar a credencial e recusá-la.
-      ...(p.provider === PROVEDOR_POR_ASSINATURA ? { validated_at: new Date().toISOString() } : {}),
+      ...(ehProvedorDeAssinatura(p.provider) ? { validated_at: new Date().toISOString() } : {}),
       is_active: true,
       created_by: p.userId,
     })
@@ -250,7 +262,7 @@ export async function rotacionarCredencial(
     patch.api_key_iv = cifrada.api_key_iv;
     patch.api_key_tag = cifrada.api_key_tag;
     patch.api_key_last4 = cifrada.api_key_last4;
-    if (p.provider === PROVEDOR_POR_ASSINATURA) {
+    if (ehProvedorDeAssinatura(p.provider)) {
       // O RAMO DO LOGIN (#1672, item 3): aqui não entra chave nova de API,
       // entra o par de tokens RENOVADO — e o refresh aceito PROVA o login.
       // Logo o `validated_at` passa a valer agora, em vez de zerar: zerar
@@ -347,7 +359,7 @@ async function validarEmSegundoPlano(
   // Chamar `validateProviderKey` aqui devolveria
   // `unknown_provider:openai-assinatura` e ZERARIA o `validated_at` que a
   // prova acabou de gravar — a fiação encontraria a credencial e a recusaria.
-  if (provider === PROVEDOR_POR_ASSINATURA) return;
+  if (ehProvedorDeAssinatura(provider)) return;
   try {
     // O endereço do provedor personalizado vem DA LINHA gravada, nunca do
     // chamador: cadastrar e revalidar testam exatamente o que o runtime vai

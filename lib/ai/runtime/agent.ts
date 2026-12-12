@@ -40,7 +40,8 @@ import {
 } from "@/lib/agent-engine/edge/llm/providers";
 import { CredentialUnavailableError, loadCredential } from "@/lib/ai/credentials";
 import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
-import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { PROVEDOR_GEMINI_ASSINATURA, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { criarFetchDoCodeAssist } from "@/lib/ai/runtime/code-assist-transport";
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from "@/lib/ai/pontos/reserva-da-assinatura";
 import { fetchParaDestinoDaOrganizacao } from "@/lib/automation/destinos-internos-autorizados";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
@@ -212,6 +213,13 @@ export function buildModel(
       return createOpenAI({ apiKey, baseURL: OPENAI_CODEX_ENDPOINT })(modelId);
     case "google":
       return createGoogleGenerativeAI({ apiKey })(modelId);
+    case PROVEDOR_GEMINI_ASSINATURA:
+      // A conta Google: `apiKey` é o par de tokenos resolvido por
+      // `login-gemini.ts`; o transporte descobre o projeto na primeira chamada.
+      return createGoogleGenerativeAI({
+        apiKey,
+        fetch: criarFetchDoCodeAssist({ token: apiKey }),
+      })(modelId);
     // O ensaio precisa alcançar o mesmo provedor que o turno real alcança.
     // Sem este caso, o dono que instalou pela opção [1] do instalador publica
     // o agente, clica em "Teste" para conferir antes de confiar, e recebe
