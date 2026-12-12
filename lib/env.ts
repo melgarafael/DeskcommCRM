@@ -224,6 +224,13 @@ const schema = z.object({
   // (WHATSAPP_HOOK_HMAC_KEY no compose) ou houver um proxy que assine — aí a
   // verificação passa a ser obrigatória.
   WAHA_WEBHOOK_REQUIRE_SIGNATURE: z.string().optional().default("false"),
+  // Contenção voluntária para UMA réplica do app. Inválido impede a partida:
+  // uma grafia errada não pode desligar silenciosamente a coordenação escolhida.
+  WAHA_INGESTAO_REPLICA_UNICA: z.enum(["true", "false"]).default("false"),
+  // Vazio conserva todo o acervo elegível. ISO 8601 com fuso é obrigatório
+  // quando preenchido: um corte ambíguo não pode excluir mensagens em silêncio.
+  // Validado aqui, antes de o cron chegar à consulta de replay.
+  WAHA_REPLAY_NOT_BEFORE: z.union([z.literal(""), z.iso.datetime({ offset: true })]).default(""),
 
   // ─── Chamada de voz WhatsApp (WaCalls, spec 18) ───
   //

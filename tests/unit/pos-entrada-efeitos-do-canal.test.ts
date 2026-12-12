@@ -64,6 +64,11 @@ vi.mock("@/lib/dev/kick-local-pipeline", () => ({
 let sequencia: string[] = [];
 let updateErro: { message: string } | null = null;
 let rpcErro: { message: string } | null = null;
+let falharDespachoWaha = false;
+let despachoWahaGravado = false;
+let mensagemWahaGravada: Record<string, unknown> | null = null;
+let simularArquivoWaha = false;
+const ARQUIVO_WAHA = "10000000-0000-4000-8000-000000000001";
 /**
  * O histórico de ENTRADA de quem escreveu, do ponto de vista da guarda de
  * "primeira mensagem". O padrão é o caso honesto e mais comum: a mensagem que
@@ -127,7 +132,8 @@ function cadeia(rotulo: string): Record<string, unknown> {
 const admin = {
   from(tabela: string) {
     return {
-      insert() {
+      insert(payload?: Record<string, unknown>) {
+        if (simularArquivoWaha && tabela === "messages" && payload && caminhoWaha !== "reentrega") mensagemWahaGravada = { ...payload, id: "msg-1" };
         return {
           select: () => ({
             async maybeSingle() {
@@ -200,10 +206,23 @@ const admin = {
           order(_coluna: string, _opcoes?: unknown) {
             return consulta;
           },
+          neq() { return consulta; },
           limit(_n: number) {
             return consulta;
           },
           async maybeSingle() {
+            if (simularArquivoWaha && tabela === "webhook_events_log") {
+              return { data: { id: ARQUIVO_WAHA, status: "error", error_message: "transitoria: timeout" }, error: null };
+            }
+            if (simularArquivoWaha && tabela === "event_log") {
+              return { data: despachoWahaGravado ? { id: "dispatch-1" } : null, error: null };
+            }
+            if (simularArquivoWaha && tabela === "messages" && _colunas.includes("channel_session_id")) {
+              return { data: mensagemWahaGravada, error: null };
+            }
+            if (simularArquivoWaha && tabela === "conversations" && _colunas === "last_inbound_at") {
+              return { data: { last_inbound_at: mensagemWahaGravada?.sent_at }, error: null };
+            }
             if (tabela === "contacts" && _colunas === "is_personal") {
               return { data: { is_personal: caminhoWaha === "pessoal" }, error: null };
             }
@@ -260,6 +279,10 @@ const admin = {
     if (nome === "fn_upsert_wa_conversation") {
       return { data: caminhoWaha === "sem conversa" ? null : "conversa-1", error: null };
     }
+    if (simularArquivoWaha && args.p_event_type === "ai_agent.dispatch_requested") {
+      if (falharDespachoWaha) return { error: { code: "57014", message: "timeout" } };
+      despachoWahaGravado = true;
+    }
     return { error: rpcErro };
   },
 } as never;
@@ -285,6 +308,10 @@ beforeEach(() => {
   sequencia = [];
   updateErro = null;
   rpcErro = null;
+  falharDespachoWaha = false;
+  despachoWahaGravado = false;
+  mensagemWahaGravada = null;
+  simularArquivoWaha = false;
   historicoDoContato = { id: "msg-1", count: 1 };
   historicoErro = null;
   ultimoUpdate = null;
@@ -663,9 +690,18 @@ describe("despacho do agente", () => {
     expect(sequencia).not.toContain("rpc:ai_agent.dispatch_requested");
   });
 
-  it("falha do emit não derruba a ingestão", async () => {
+  it("falha do emit não derruba a ingestão sem arquivo durável", async () => {
     rpcErro = { message: "rpc fora do ar" };
     await expect(rodar()).resolves.toBeUndefined();
+  });
+
+  it("ingestor com arquivo durável não esconde a falha do despacho", async () => {
+    rpcErro = { message: "rpc fora do ar" };
+    const aoFalharDespacho = vi.fn((erro: { message?: string | null }) => {
+      throw new Error("despacho recuperável: " + erro.message);
+    });
+    await expect(rodar({ aoFalharDespacho })).rejects.toThrow("despacho recuperável");
+    expect(aoFalharDespacho).toHaveBeenCalledOnce();
   });
 });
 
@@ -1246,5 +1282,31 @@ describe("sem código no texto, a origem pode vir do horário do clique", () => 
   it("com o `[dk1:]` no texto, também não", async () => {
     await rodar({ texto: `oi ${DK1}` });
     expect(casarOrigemPorHorario).not.toHaveBeenCalled();
+  });
+});
+
+describe("WAHA: falha real de despacho e reentrega pelo caminho de ingestao", () => {
+  it("retoma somente uma vez a mensagem duravel depois da falha de emit", async () => {
+    simularArquivoWaha = true;
+    falharDespachoWaha = true;
+    const { dispatchWahaEvent } = await import("@/lib/waha/ingest");
+    const { FalhaTransitoriaDeIngestao } = await import("@/lib/waha/falha-transitoria");
+    const sessao = { id: "sessao-1", organization_id: "org-1" } as never;
+    const receber = (arquivo = ARQUIVO_WAHA) => dispatchWahaEvent(admin, sessao, {
+      event: "message.any", session: "default",
+      payload: { id: "wamid-teste", from: "5511999999999@c.us", fromMe: false, body: "Bom dia" },
+    }, "req-1", arquivo);
+    await expect(receber()).rejects.toBeInstanceOf(FalhaTransitoriaDeIngestao);
+    expect(mensagemWahaGravada).toMatchObject({ metadata: { waha_ingress_archive_id: ARQUIVO_WAHA } });
+    expect(despachoWahaGravado).toBe(false);
+    caminhoWaha = "reentrega";
+    falharDespachoWaha = false;
+    await receber("10000000-0000-4000-8000-000000000002");
+    expect(despachoWahaGravado).toBe(true);
+    expect(mensagemWahaGravada).toMatchObject({ metadata: { waha_ingress_archive_id: ARQUIVO_WAHA } });
+    const pedidos = () => rpcChamadas.filter(r => r.args.p_event_type === "ai_agent.dispatch_requested");
+    expect(pedidos()).toHaveLength(2); // uma falha + um sucesso
+    await receber();
+    expect(pedidos()).toHaveLength(2); // nenhuma duplicacao
   });
 });
