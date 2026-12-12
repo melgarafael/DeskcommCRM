@@ -891,6 +891,32 @@ export const DICIONARIO: Traducoes = {
   "Escolha um canal de mensagem não arquivado desta organização.": { es: "Elige un canal de mensajes no archivado de esta organización." },
   // ── IA › Credenciais — o aviso de recurso desligado (#4438) ──────────────
   "Assinatura do ChatGPT": { es: "Suscripción de ChatGPT" },
+  // A assinatura que NÃO é chave (Gemini AI Pro / Claude Pro-Max). As frases
+  // são as mesmas da tabela `lib/ai/pontos/assinatura-do-consumidor` — a chave
+  // da tradução é o literal que a tela usa, inclusive quando ele vem da tabela.
+  "Assinatura do consumidor não é acesso de API": {
+    es: "La suscripción del consumidor no es acceso a la API",
+  },
+  "Só o plano que o fabricante autoriza a usar em outro produto conecta pelo login. Nos outros, o provedor pede chave de API: a assinatura do aplicativo continua valendo para conversar no site dele, não para o agente do CRM.":
+    {
+      es: "Solo el plan que el fabricante autoriza a usar en otro producto se conecta mediante el inicio de sesión. En los demás, el proveedor pide una clave de API: la suscripción de la aplicación sigue valiendo para conversar en su sitio, no para el agente del CRM.",
+    },
+  "ChatGPT Plus, Pro ou Business": { es: "ChatGPT Plus, Pro o Business" },
+  "A assinatura do ChatGPT conecta pelo login, em IA › Credenciais: é o único plano de consumidor que o fabricante autoriza a usar em outro produto.":
+    {
+      es: "La suscripción de ChatGPT se conecta mediante el inicio de sesión, en IA › Credenciales: es el único plan de consumidor que el fabricante autoriza a usar en otro producto.",
+    },
+  "Google AI Pro e Ultra (Gemini)": { es: "Google AI Pro y Ultra (Gemini)" },
+  "A assinatura do app Gemini não rende cota de API: para usar o Gemini aqui, cole a chave do Google AI Studio.":
+    {
+      es: "La suscripción de la app Gemini no incluye cuota de API: para usar Gemini aquí, pega la clave de Google AI Studio.",
+    },
+  "Claude Pro e Max": { es: "Claude Pro y Max" },
+  "A Anthropic não permite que outro produto use o login do plano Free, Pro ou Max: para usar o Claude aqui, cole a chave do Console (ou use Bedrock/Vertex).":
+    {
+      es: "Anthropic no permite que otro producto use el inicio de sesión del plan Free, Pro o Max: para usar Claude aquí, pega la clave de Console (o usa Bedrock/Vertex).",
+    },
+  "Documentação do fabricante": { es: "Documentación del fabricante" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
