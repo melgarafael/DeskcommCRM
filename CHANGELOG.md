@@ -8,6 +8,126 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.146.0] — 2026-12-12
+
+### Adicionado
+
+- **O agente enxerga e vincula as outras pessoas do negócio** O negócio guarda um contato principal, e as outras pessoas que participam dele
+  — o responsável financeiro, o passageiro, quem paga — viravam texto na
+  descrição. O schema já previa o vínculo (`crm_lead_links` com
+  `target_kind='contact'`), e a tela já o lia e escrevia; o contrato para agentes
+  era a última fatia da #1506.
+
+  Agora `crm_get_lead` devolve também `contatos_relacionados` (âncora, nome e
+  papel de cada pessoa), sempre **depois** das guardas que já existiam: a
+  organização conferida e, em conversa de atendimento, o contato do turno. E a
+  ferramenta nova `crm_link_contact_to_lead` vincula e desvincula participante com
+  papel, usando o mesmo módulo da rota — de modo que as três defesas valem nos
+  dois caminhos: contato de outra organização é recusado sem gravar, o contato
+  principal não vira participante de si mesmo e o anonimizado continua marcado.
+  A trilha é a mesma (`lead.participant_added` / `lead.participant_removed`), e o
+  papel vai só como "havia papel" — nunca o texto livre.
+
+  Contribuição de @webtecnica (#1506).
+
+- **Evento de etapa da Meta próprio para quem veio pela página do anúncio** Em **Configurações › Conversões › O que cada etapa do funil informa à Meta**, cada etapa ligada ganhou a opção **Para quem veio pela página do anúncio**, começando com **Lead**. Quando fica em **O mesmo evento** (o padrão), nada muda e os envios continuam exatamente como hoje.
+
+  Com **Lead** escolhido, o negócio de um contato que chegou pela página do anúncio (pelo link do anúncio ou pelo formulário do site) envia `Lead` (como evento do sistema, exigindo a conexão direta da Meta configurada), enquanto quem veio pelo clique-para-WhatsApp continua recebendo o evento principal da etapa. Vale a origem do primeiro contato do cliente com o anúncio, a mesma que o CRM já usa nos envios à Meta, em todos os eventos de etapa e na venda. A tela também avisa quando o evento fica mais raro e mais distante do clique em etapas mais adiante do funil, e quando falta a conexão direta para enviá-lo.
+
+  Reprocessar mantém o evento registrado para a tentativa. Trocar a escolha da etapa vale para os próximos movimentos e não destrava o que já ficou parado no Histórico de envios. A atualização não exige nenhuma ação de quem já opera o sistema.
+
+  Contribuição de @felipebarbosavasconcelos13-coder (#5190).
+
+- **A busca da lista de conversas ganhou X e Esc para limpar** Filtrar a lista por um nome e depois querer a lista inteira de volta exigia selecionar o termo e apagar à mão: a busca da lista não tinha botão de limpar nem Esc. Agora o campo mostra um X assim que há texto escrito, e Esc limpa o campo — os dois zeram também o termo aplicado, na hora, sem esperar o debounce de quem digita. É o mesmo par que a busca dentro da conversa já tinha. Com o campo vazio o X não aparece e o Esc segue adiante, sem ser consumido pelo campo.
+
+- **Ctrl+F abre a busca dentro da conversa** A lupa de "Buscar nesta conversa" existia desde a #1793 e passava despercebida — um membro da comunidade só a encontrou dois meses depois de usar o CRM. Agora Ctrl+F e Cmd+F, com uma conversa aberta, abrem essa mesma busca em vez do "localizar" do navegador, que só alcança o que está pintado na tela. O botão da lupa continua só com o ícone, e o atalho aparece no título dele ao passar o mouse. Com o cursor num campo de texto ou com um diálogo aberto o atalho não age, e Esc ou o X continuam fechando a busca como antes.
+
+- **A mensagem agendada pode levar um anexo, com o texto virando legenda** Ao agendar, agora dá para escolher um arquivo (PDF, imagem ou documento) junto do texto — ou no lugar dele: sem legenda, o anexo vai sozinho, como no Inbox. O arquivo sobe na hora, pela mesma rota de mídia da conversa, e sai no horário pelo caminho de envio que já existia, então o relatório mostra o mesmo desfecho de sempre (inclusive quando o arquivo sumiu do armazenamento antes da hora, que aparece como motivo em vez de sair só o texto). Editar e cancelar continuam funcionando e agora levam o anexo junto. O texto de um contato anonimizado sai como antes, e o arquivo dele também é apagado. Nada muda para quem agenda só texto.
+
+- **Duplicar automação — a cópia nasce pausada, pronta para ajustar** Em Webhooks › Automações, cada cartão ganhou o botão **Duplicar**, ao lado do lápis. A cópia nasce na mesma empresa, com o nome "<original> (cópia)", o mesmo gatilho, configuração, condições e ações, o contador de execuções zerado e **pausada** — ela só passa a rodar quando você revisar e ligar. Ao terminar, a cópia abre no editor para você trocar o funil, a mensagem ou o número de WhatsApp. As mesmas regras do cadastro valem para a cópia: etapa de perda pede o motivo, e a fonte de captação tem de ser desta empresa. Nas ações de webhook, o segredo vai junto sem nunca aparecer em texto claro. Para integrações, a rota `POST /api/v1/automation-rules/{id}/duplicate` faz o mesmo.
+
+- **A tela de Credenciais diz qual assinatura de consumidor se conecta pelo login** Quem assina o Google AI Pro ou um plano do Claude chegava em IA › Credenciais esperando conectar a conta como se conecta a do ChatGPT — e o login não existe para esses dois. Agora a tela mostra, por provedor, como a assinatura se conecta: a conta do ChatGPT pelo login (Sign in with ChatGPT, programa oficial do fabricante), quando o recurso está ligado na instalação; o Gemini e o Claude por chave de API, com o motivo de cada fabricante e o link do painel em que a chave é criada. O mesmo aviso aparece no diálogo de nova credencial, no provedor selecionado, antes de a pessoa colar a chave.
+
+  Contribuição de @webtecnica (#6053).
+
+- **Escolha quais empresas usam o assistente dos editores** Depois de instalar o módulo Assistente do CRM, cada empresa pode habilitá-lo em Configurações da organização. A ativação começa desligada. Em IA › Provedores, a empresa pode escolher o modelo de cada conversa do assistente e consultar o consumo dos últimos 30 dias. Nos editores de follow-up e automação, o gestor pode pedir uma mudança, revisar a proposta e aplicá-la ao rascunho. Salvar, publicar e ativar continuam nos controles do editor. Crédito: @micaelecamily8-cyber.
+
+### Corrigido
+
+- **Resposta de cadência não empilha mais "Re:" no assunto** No passo de e-mail marcado como "mesma conversa", o assunto da resposta era montado
+  acrescentando `Re:` ao assunto do passo anterior. Como quem escreve a cadência costuma
+  copiar o assunto da mensagem anterior — que já vem com `Re:` —, a resposta saía
+  `Re: Re: Proposta`, e cada passo seguinte acrescentava mais um prefixo. O assunto agora
+  é normalizado: sai sempre com **um** `Re:`, inclusive quando o passo anterior traz `ENC:`,
+  `RES:` ou `AW:` (marcas de resposta de clientes em português, alemão e outros).
+
+  Base para o e-mail como canal de atendimento (#1121): é a mesma regra que o título da
+  conversa vai usar quando o fio passar a ser reconhecido por `Message-ID`/`References`.
+
+- **Retomada do catálogo continua depois de o lease do turno vencer** A apresentação do catálogo envia uma mensagem por vez dentro do turno do agente. Se a execução caísse entre um item e o seguinte, com o lease da fila já vencido, o turno era fechado como concluído — porque ele já tinha respondido o primeiro item — e o restante do catálogo simplesmente não saía para o cliente. Agora a fila lê o plano congelado no próprio job e devolve o turno para a fila quando ainda há item por enviar: a retomada continua do ponto em que parou, sem repetir as mensagens já entregues. O turno que só respondeu continua sendo fechado como concluído, e nada muda no caminho sem apresentação.
+
+- **Excluir uma caixa de automação pelo toque, com o painel aberto no celular** No editor de automações, tocar numa caixa abre o painel dela. Abaixo de `lg` esse painel vira uma folha de baixo de `75vh` e cobre a barra de ações do editor, onde ficava o «Excluir caixa» (dentro de «Mais ações») — e fechar a folha desfaz a seleção. Resultado: a 375 px não havia como excluir uma caixa de automação pelo toque.
+
+  Agora o excluir da caixa também fica no rodapé do próprio painel, sempre visível e fora da área que rola — o mesmo lugar em que o excluir da ligação já ficava. A régua de quem pode sair é a mesma dos dois lugares: o gatilho nunca sai, e a caixa de condições que guarda um grupo preservado também não. O painel do gatilho continua sem excluir, e o botão da barra continua igual no desktop.
+
+- **Os contadores do menu e a bolinha de conexão param de divergir na hidratação** Os três contadores da barra (fila, casos e tarefas) e a bolinha de saúde das conexões são alimentados por react-query e, no servidor, valem zero — mas eram os únicos nós do shell que ainda pintavam dado antes de a hidratação terminar. Quando a resposta chegava durante a hidratação, o HTML do servidor não tinha o número (ou tinha outra cor) e o cliente tinha, e o React refazia a árvore com o erro #418 ("Hydration failed because the server rendered HTML didn't match the client"): a página recarregava a árvore inteira uma vez por carga, e o aviso aparecia no console de quem abria o Inbox. O #3736 já tinha fechado as abas do Inbox com a mesma marca (`useDepoisDeMontar`); estes quatro ficaram abertos. Agora o primeiro render do cliente é idêntico ao do servidor por construção, e o número (ou a cor da bolinha) entra na re-renderização seguinte. Nada muda para quem já estava com a página aberta.
+
+- **Chamadas sem contato vinculado continuam no histórico de voz quando a organização tem contatos pessoais** Quando a organização possuía ao menos um contato marcado como pessoal, a lista de chamadas (`GET /api/v1/calls`) e o histórico de voz (`GET /api/v1/voice/calls/history`) filtravam com `contact_id NOT IN (...)`. Em SQL, `NULL NOT IN (...)` avalia para `NULL`, então toda chamada de um número que ainda não virou contato (`contact_id IS NULL`) sumia do histórico a partir do primeiro contato pessoal — e não só a chamada do próprio contato pessoal.
+
+  A exclusão do pessoal agora é uma régua única (`lib/contacts/excluir-pessoais.ts`), que preserva as linhas sem contato (`contact_id.is.null OR contact_id.not.in.(...)`) e é usada pelos dois históricos e também pela lista e contagem de negócios. Chamada de contato pessoal continua escondida; chamada de contato normal e de número sem contato continuam aparecendo; organização sem nenhum contato pessoal não muda de comportamento.
+
+- **Cadastro de número recusado em Telefonia não deixa erro solto no navegador** Em Conexões › Telefonia, quando a rota recusava o cadastro de um número (por exemplo, sem tronco configurado), o aviso aparecia na tela, mas a recusa também escapava como erro não tratado no console do navegador. Agora a tela trata a recusa: o aviso continua o mesmo, o diálogo continua aberto com o que foi digitado, e o console fica limpo.
+
+  Crédito: @jay23606.
+
+- **Mensagem do cliente durante a distribuição não trava mais a conversa nem repete o aviso de prazo** No rodízio e na distribuição por carga, toda mensagem do cliente numa conversa sem dono pede a distribuição de novo. Quando essa mensagem chegava no instante em que o sistema já processava o pedido anterior da mesma conversa, o resultado do processamento não era gravado: a conversa ficava parada até passarem cinco minutos sem mensagem nova, e o aviso "A IA não passou a conversa no prazo" podia aparecer duas vezes na Central.
+
+  Agora o pedido que chega no meio é reconhecido: o processamento guarda o que já decidiu (inclusive que o aviso de prazo já foi dado) e a conversa volta para a fila na hora, para ser reavaliada com a mensagem nova. Nada muda para quem usa a distribuição manual.
+
+- **A aba Tarefas da ligação no Cold Call volta a abrir, com e sem tarefa** O painel de Tarefas da ligação lia a resposta de `/api/v1/tasks` como se o envelope fosse a lista: a rota devolve `{ data: { tasks } }` e o painel usava `data` direto, então a lista virava o objeto, o `.map` estourava e a aba quebrava mesmo quando o contato não tinha tarefa nenhuma. Agora o painel lê a lista pelo mesmo hook da tela de Tarefas, do painel da conversa e do dossiê do negócio — a forma da resposta é lida num lugar só. De quebra, o painel passa a mostrar uma mensagem quando a rota falha, em vez de derrubar a ligação, e entra na chave de cache que as mutações de tarefa já invalidam: criar ou concluir uma tarefa em outra tela do app reflete no painel, e voltar para a janela relê a lista.
+
+- **Juntar fichas no meio do envio de uma reunião não derruba mais a edição do compromisso** Quando duas fichas eram juntadas no mesmo instante em que o sistema fechava o envio de uma reunião para o cliente, o fechamento podia travar o compromisso usando a ficha que estava saindo. Se alguém editasse o mesmo compromisso nesse momento, uma das duas operações falhava com erro de banco (deadlock).
+
+  Agora o fechamento reserva as duas fichas envolvidas (a do envio e a do compromisso) antes de mexer em qualquer registro, na mesma ordem que a fusão usa, e confere se a ficha do compromisso ainda é a mesma. Se a fusão trocou a ficha no meio, ele recusa antes de mexer em qualquer registro, e a edição ou o cancelamento do compromisso segue normalmente.
+
+- **A devolução ao rodízio não tira mais a conversa de quem acabou de responder** Com o prazo de devolução ligado (`unanswered_return_minutes`), o cron lia a última resposta humana e, um instante depois, soltava o dono conferindo só quem ele era. Uma resposta enviada nesse intervalo, pela tela ou pelo celular, não era vista, e a conversa voltava à fila logo depois de a pessoa responder. Também passava a conversa transferida e devolvida à mesma pessoa nesse intervalo. Agora a resposta e a entrega são conferidas de novo no mesmo passo que solta o dono. Nada muda para quem não ligou o prazo. Crédito: @angelusbr.
+
+- **Anonimizar o contato apaga a transcrição das ligações dele** A transcrição das ligações (`voice_calls.transcript`) guarda, em texto, o nome e o endereço que a pessoa falou em voz. Ela deixava de ser apagada na anonimização do contato — a linha que a zerava entrou na 0348 e uma redefinição posterior da cascata, partida de uma cópia anterior, a desfez — e sobrevivia ligada ao contato, com a tela dizendo "anonimizado". Agora volta a ficar nula, junto do telefone, do dono e do autor da ligação, e um teste confere o corpo instalado da função para que a próxima redefinição não a perca de novo.
+
+  Contribuição de @webtecnica (#6031).
+
+- **Cobrança: "Dar prazo", "Tornar isenta" e o pagamento manual não deixam mais a empresa suspensa quando a régua roda no mesmo instante** A régua da cobrança decide sobre uma leitura da assinatura e suspende logo depois. Se o dono desse prazo nesse meio, a régua suspendia mesmo assim, e a empresa ficava parada com o prazo no futuro até pagar ou até o dono dar prazo de novo. E as três ações do dono liam a empresa antes de gravar: se a régua suspendesse nesse meio, a ação respondia com sucesso sem reativar. Depois de "Tornar isenta" a empresa ficava suspensa sem assinatura e não saía mais sozinha; depois do pagamento manual, só saía na rodada seguinte da régua. Agora a suspensão confere o prazo na mesma trava da assinatura, e a reativação confere a situação atual da empresa. Crédito: @angelusbr.
+
+- **A devolução ao rodízio não apaga mais o que outra parte do sistema gravou na conversa** Com o prazo de devolução ligado (`unanswered_return_minutes`), o cron marcava a conversa regravando todos os dados auxiliares dela a partir de uma cópia lida no começo da varredura. O que outra parte do sistema gravou depois daquela leitura (o andamento do menu, a origem do setor, o modo "IA com dono") era apagado, e o que a anonimização do contato tinha apagado voltava. Agora ele grava só a marca dele, no mesmo passo que solta a conversa, e respeita o modo "IA com dono" ligado no meio da varredura. Nada muda para quem não ligou o prazo. Crédito: @angelusbr.
+
+- **Juntar fichas volta a funcionar para contato que já recebeu follow-up** Juntar duas fichas dava erro quando a ficha absorvida já tinha passado por um retorno automático, mesmo que ele já tivesse terminado. Nada era juntado. Isso também acontecia com quem teve a conversa devolvida para a IA.
+
+  Agora a fusão conclui e leva esse histórico para a ficha que fica. Se havia um retorno ainda por sair, ele não é enviado com os dados da ficha antiga: é descartado, e a Central avisa, como já acontece quando o atendimento muda antes do envio.
+
+- **Endereço próprio de ponto de IA passa pela mesma conferência de destino em todos os provedores** Em Agente de IA › Provedores, o endereço próprio que uma empresa escolhe para um ponto de IA já era conferido antes de cada chamada no provedor personalizado. Agora a mesma conferência vale para todo provedor que aceita endereço próprio (OpenRouter, DeepSeek, Requesty) e para a base de conhecimento, em todos os caminhos que usam o ponto. O endereço configurado na instalação continua valendo como antes.
+
+- **Assistente de configuração, QR do pareamento e administração de agentes seguem a régua de administração** As ações do assistente de configuração, as duas rotas de QR do pareamento do WhatsApp e a administração de agentes passam a exigir papel de administrador e, de quem tem verificação em duas etapas cadastrada, a prova na sessão — a mesma régua das rotas e ações irmãs. As duas actions de agente e a rota de QR do assistente também recusam o acompanhamento somente leitura.
+
+  A leitura do passo do quadro do funil deixou de ser exposta como action: ela mora num módulo comum e é chamada pelo servidor no render, com a organização da sessão. A escrita continua onde estava.
+
+  Quem não cadastrou segundo fator segue igual — o dono de uma instalação nova não ganha nenhum passo a mais.
+
+  Contribuição de @webtecnica (#6052).
+
+- **Recusa do onboarding diz o motivo — papel ou segundo fator — em vez de "sessão expirou"** Duas actions do wizard respondem com texto para a tela, e o `catch` das duas
+  trocava **qualquer** recusa do contexto por "Sua sessão expirou. Entre de novo.".
+  Enquanto a única recusa possível era sessão vencida, a frase estava certa. Agora
+  o contexto também recusa por papel e por segundo fator — e aí ela manda a pessoa
+  fazer o que não resolve: entrar de novo devolve a mesma sessão `aal1` e a mesma
+  recusa, sem dizer por quê.
+
+  Passou a existir uma régua só (`recusaEmTexto`): motivo de **acesso** — papel ou
+  segundo fator — vai para a tela com a mensagem do próprio erro ("Confirme a
+  verificação em duas etapas", "Só um administrador da empresa segue neste passo");
+  o resto continua com o padrão que cada action escreve.
+
+  Contribuição de @webtecnica (#6054).
+
 ## [1.145.0] — 2026-12-11
 
 ### Adicionado
@@ -22316,7 +22436,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.145.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.146.0...HEAD
+[1.146.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.145.0...v1.146.0
 [1.145.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.144.0...v1.145.0
 [1.144.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.143.0...v1.144.0
 [1.143.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.142.0...v1.143.0
