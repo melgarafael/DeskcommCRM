@@ -367,6 +367,7 @@ export const DICIONARIO: Traducoes = {
   "o número estava desconectado": { es: "el número estaba desconectado" },
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
+  "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
   "cancela se o número estiver desconectado": { es: "se cancela si el número está desconectado" },
   "Título (opcional)": { es: "Título (opcional)" },
   "Insira aqui o título": { es: "Escriba aquí el título" },
