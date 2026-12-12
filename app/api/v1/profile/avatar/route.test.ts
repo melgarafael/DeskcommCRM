@@ -98,7 +98,11 @@ function usuario(avatarUrl: string | null = null): AuthUser {
 }
 
 function arquivo(bytes: Uint8Array, nome: string, tipo: string): File {
-  return new File([bytes], nome, { type: tipo });
+  // `Uint8Array<ArrayBufferLike>` não é `BlobPart` para o TS: o `File` recebe a
+  // CÓPIA com buffer próprio, que é `ArrayBuffer` de verdade.
+  const copia = new Uint8Array(bytes.byteLength);
+  copia.set(bytes);
+  return new File([copia], nome, { type: tipo });
 }
 
 async function postar(form: FormData, extra: Record<string, string> = {}): Promise<NextRequest> {
