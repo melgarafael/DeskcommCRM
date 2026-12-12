@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 async function pedir() {
-  fireEvent.click(screen.getByRole("button", { name: "Assistente da automação" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Assistente da automação: / }));
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Renomeie a regra" } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
   return screen.findByRole("button", { name: "Aplicar ao rascunho" });
@@ -65,7 +65,7 @@ it("preserva a edição manual feita entre a resposta e a revisão", async () =>
 it("move a conversa para a janela, encaixa e recolhe sem perder o texto digitado", () => {
   render(painel(antes));
   const abrir = () =>
-    fireEvent.click(screen.getByRole("button", { name: "Assistente da automação" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Assistente da automação: / }));
   abrir();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Meu pedido" } });
   fireEvent.click(screen.getByRole("button", { name: "Abrir assistente em janela flutuante" }));
@@ -79,11 +79,25 @@ it("move a conversa para a janela, encaixa e recolhe sem perder o texto digitado
   fireEvent.click(screen.getByRole("button", { name: "Trazer conversa para a página" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Recolher conversa" }));
-  expect(screen.getByRole("button", { name: "Assistente da automação" })).toHaveTextContent(
+  expect(screen.getByRole("button", { name: /^Assistente da automação: / })).toHaveTextContent(
     "Meu pedido",
   );
   abrir();
   expect(screen.getByRole("textbox")).toHaveValue("Meu pedido");
   expect(apiClient.get).not.toHaveBeenCalled();
   expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+it("a barra recolhida tem no nome acessível o texto que mostra (WCAG 2.5.3)", () => {
+  render(painel(antes));
+  const barra = screen.getByRole("button", { name: /^Assistente da automação: / });
+  const visivel = barra.textContent ?? "";
+  expect(visivel).toBe("Pergunte ou peça alterações na automação...");
+  expect(barra).toHaveAccessibleName(`Assistente da automação: ${visivel}`);
+  fireEvent.click(barra);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Meu pedido" } });
+  fireEvent.click(screen.getByRole("button", { name: "Recolher conversa" }));
+  expect(screen.getByRole("button", { name: /^Assistente da automação: / })).toHaveAccessibleName(
+    "Assistente da automação: Meu pedido",
+  );
 });

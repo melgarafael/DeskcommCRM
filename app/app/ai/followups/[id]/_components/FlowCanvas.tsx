@@ -446,7 +446,11 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
         </Button>
 
         {sessaoIA && surface === "followup" && (
-          <div className={`pointer-events-none absolute inset-0 ${selectedNode || selectedEdge ? "lg:left-60 lg:right-[clamp(19rem,30vw,26rem)] xl:left-64" : ""}`}>
+          // A barra mora à direita dos Controls do canto inferior esquerdo: o
+          // recuo é a borda do canvas (0, lg:15rem, xl:16rem) mais margem (15px),
+          // botão (26px; 44px ao toque) e folga, já descontado o px-11/sm:px-5
+          // da barra. Em janela baixa os Controls deitam em linha e a barra sobe.
+          <div className={`pointer-events-none absolute inset-y-0 right-0 left-7 sm:left-13 lg:left-[calc(15rem+3.25rem)] xl:left-[calc(16rem+3.25rem)] [@media(max-height:480px)]:bottom-12 ${selectedNode || selectedEdge ? "lg:right-[clamp(19rem,30vw,26rem)]" : ""}`}>
             <ChatDoEditor
               key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${flowId}`} sessao={sessaoIA}
               superficie="followup" id={flowId} rascunho={liveGraph} iguais={graphsEqual}

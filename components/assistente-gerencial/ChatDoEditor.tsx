@@ -206,7 +206,7 @@ export function ChatDoEditor<T>({
             type="button"
             variant="ghost"
             size="sm"
-            aria-label={titulo}
+            aria-label={`${titulo}: ${texto || placeholder}`}
             aria-expanded={false}
             onClick={() => abrir(true)}
             className="min-w-0 flex-1 justify-start px-1 text-left text-sm font-normal text-text-muted hover:text-text"
