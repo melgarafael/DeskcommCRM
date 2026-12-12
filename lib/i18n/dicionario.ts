@@ -9196,6 +9196,13 @@ export const DICIONARIO: Traducoes = {
   "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.": {
     es: "La liberación queda registrada en esta conexión: reconectar el número no vuelve a cerrar el filtro. Desactivar el último grupo activado deshace la liberación.",
   },
+  "Ligar grupos novos automaticamente": { es: "Activar grupos nuevos automáticamente" },
+  "Ligada, todo grupo novo deste número entra já ligado no chat e o que o WhatsApp já guardou da conversa é trazido junto. A IA continua calada até você ligar a chave dela em cada grupo. Desligada, todo grupo novo nasce fora do chat, como hoje.": {
+    es: "Activada, todo grupo nuevo de este número entra ya activado en el chat y lo que WhatsApp ya guardó de la conversación se trae junto. La IA sigue callada hasta que actives su interruptor en cada grupo. Desactivada, todo grupo nuevo nace fuera del chat, como hoy.",
+  },
+  "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.": {
+    es: "El interruptor no quedó guardado en el CRM: los grupos nuevos vuelven a entrar desactivados en la próxima lectura. Inténtalo de nuevo.",
+  },
   ligados: { es: "activados" },
   "Desligar todos": { es: "Desactivar todos" },
   Desligando: { es: "Desactivando" },
@@ -13595,6 +13602,9 @@ export const DICIONARIO: Traducoes = {
   "Atendimentos sem comanda": { es: "Atenciones sin orden de servicio" },
   "Já aconteceram e ninguém faturou. Marque o que quer cobrar.": {
     es: "Ya se realizaron y nadie las ha cerrado. Marca las que quieras cobrar.",
+  },
+  "Limite de {n} atendimentos por lote. Desmarque um para escolher outro.": {
+    es: "Máximo de {n} atenciones por lote. Desmarca una para elegir otra.",
   },
   "sem preço no serviço": { es: "sin precio en el servicio" },
   "Faturar": { es: "Cerrar y cobrar" },
@@ -25196,6 +25206,27 @@ export const DICIONARIO: Traducoes = {
   },
   "Contatos novos em excesso podem fazer o WhatsApp restringir o número. O envio continua liberado.": {
     es: "Demasiados contactos nuevos pueden hacer que WhatsApp restrinja el número. El envío sigue habilitado.",
+  },
+  // Conexões › número restrito pelo WhatsApp (#5892): o diálogo da reconexão e
+  // as três recusas de rota (reconnect, qr, pairing-code).
+  "Reconectar não desfaz a restrição": { es: "Reconectar no elimina la restricción" },
+  "O WhatsApp restringiu este número para contatos novos. Reconectar não tira a restrição: o número pode desconectar de novo, e o aparelho pode ser desvinculado.": {
+    es: "WhatsApp restringió este número para contactos nuevos. Reconectar no elimina la restricción: el número puede desconectarse otra vez y el dispositivo puede quedar desvinculado.",
+  },
+  "O prazo informado termina em": { es: "El plazo informado termina el" },
+  "O que faz a restrição passar é esperar: ela se desfaz sozinha no prazo.": {
+    es: "Lo que hace pasar la restricción es esperar: se deshace sola en el plazo.",
+  },
+  "Reconectar mesmo assim": { es: "Reconectar de todos modos" },
+  "Esperar": { es: "Esperar" },
+  "O WhatsApp restringiu este número para contatos novos: reconectar não desfaz a restrição e pode desconectar o aparelho de novo. Aguarde o prazo terminar.": {
+    es: "WhatsApp restringió este número para contactos nuevos: reconectar no elimina la restricción y puede desconectar el dispositivo otra vez. Espera a que termine el plazo.",
+  },
+  "O WhatsApp restringiu este número para contatos novos: parear de novo não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.": {
+    es: "WhatsApp restringió este número para contactos nuevos: volver a emparejar no elimina la restricción y puede desconectar el dispositivo. Espera a que termine el plazo.",
+  },
+  "O WhatsApp restringiu este número para contatos novos: pedir um novo código de pareamento não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.": {
+    es: "WhatsApp restringió este número para contactos nuevos: pedir un nuevo código de emparejamiento no elimina la restricción y puede desconectar el dispositivo. Espera a que termine el plazo.",
   },
 };
 

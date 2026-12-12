@@ -20,6 +20,7 @@ import { capabilitiesOf, getAdapter } from "@/lib/channels";
 import { resolveSessionRef, CHANNEL_SESSION_REF_COLUMNS, type ChannelSessionRef } from "@/lib/channels/session-ref";
 import type { ChannelGroup, ChannelProvider } from "@/lib/channels/types";
 import { metadataComLeituraLiberada } from "@/lib/grupos/leitura-de-grupos";
+import { lerLigarGruposNovos, metadataComLigarGruposNovos } from "@/lib/grupos/grupos-novos";
 import { logger } from "@/lib/logger";
 
 export class GrupoError extends Error {
@@ -82,7 +83,19 @@ export interface GruposDb {
   lerSessao(
     org: string,
     sessionId: string,
-  ): Promise<{ provider: ChannelProvider; sessionRef: string; groupsCapability: "full" | "limited" | "none" } | null>;
+  ): Promise<{
+    provider: ChannelProvider;
+    sessionRef: string;
+    groupsCapability: "full" | "limited" | "none";
+    /**
+     * #5849 — o `metadata` da conexão, onde moram as chaves de tela dela
+     * (a liberação da leitura, #5365, e a de grupos novos, #5849). Opcional
+     * porque as linhas falsas dos testes vizinhos não o trazem, e ausente lê
+     * como "nenhuma chave ligada" — o default de sempre.
+     */
+    metadata?: unknown;
+  } | null>;
+
   listarLinhas(org: string, sessionId: string): Promise<LinhaDeGrupo[]>;
   contarLigados(org: string, sessionId: string): Promise<number>;
   gravarLinha(org: string, sessionId: string, row: LinhaDeGravacao): Promise<{ id: string }>;
@@ -100,7 +113,14 @@ export interface GruposDb {
   registrarLeituraLiberada(org: string, sessionId: string): Promise<boolean>;
   /** #5365 — desfaz o registro: desligar o ÚLTIMO grupo devolve o número a "ignorar grupos". */
   limparLeituraLiberada(org: string, sessionId: string): Promise<boolean>;
+  /**
+   * #5849 — grava a chave "Ligar grupos novos automaticamente" no `metadata`
+   * da conexão. `false` = não deu para gravar (e a tela diz isso, em vez de
+   * mostrar a chave ligada sem estar).
+   */
+  registrarLigarGruposNovos(org: string, sessionId: string, ligado: boolean): Promise<boolean>;
 }
+
 
 export interface DepsDeGrupos {
   db: GruposDb;
@@ -121,6 +141,21 @@ export interface DepsDeGrupos {
    * sem estar confirmado.
    */
   setGroupIntake(provider: ChannelProvider, sessionRef: string, receive: boolean): Promise<boolean>;
+  /**
+   * #5849 — traz para a conversa do grupo o que o canal já guardou (a mesma
+   * janela do "Trazer conversas antigas"). Chamado ao LIGAR um grupo, manual
+   * ou pela chave do número. OPCIONAL, e a ausência é de propósito: a tela de
+   * grupos não pode depender do acervo para ligar nada — pior caso, o grupo
+   * entra na inbox e o histórico fica para a próxima ligação. Nunca lança:
+   * falha do acervo é resultado (`erro`), não exceção do gesto.
+   */
+  trazerAcervoDoGrupo?(e: {
+    organizationId: string;
+    channelSessionId: string;
+    sessionRef: string;
+    groupChatId: string;
+  }): Promise<{ gravadas: number; repetidas: number; truncado: boolean; erro: string | null }>;
+
   audit(entry: {
     action: string;
     organizationId: string;
@@ -253,14 +288,17 @@ export async function listarGruposDoNumero(
 export async function listarGruposComCausa(
   deps: DepsDeGrupos,
   e: { organizationId: string; channelSessionId: string },
-): Promise<{ grupos: GrupoDoNumero[]; causa: CausaDoVazioDeGrupos | null }> {
+): Promise<{ grupos: GrupoDoNumero[]; causa: CausaDoVazioDeGrupos | null; ligarGruposNovos: boolean }> {
   const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
   const grupos = await montarListaDeGrupos(deps, e, s);
+  // #5849 — a chave por NÚMERO vai junto na lista: é o que a tela precisa para
+  // desenhar a chave ligada ou desligada sem uma segunda leitura.
+  const ligarGruposNovos = lerLigarGruposNovos(s.metadata);
   const lerFiltro = deps.lerFiltroDeGrupos;
-  if (grupos.length > 0 || !lerFiltro) return { grupos, causa: null };
+  if (grupos.length > 0 || !lerFiltro) return { grupos, causa: null, ligarGruposNovos };
   const estado = await lerFiltro(s.provider, s.sessionRef).catch(() => null);
-  if (estado?.ignoreGroups !== true || estado.storeEnabled !== true) return { grupos, causa: null };
-  return { grupos, causa: { ...CAUSA_IGNORE_GROUPS, passos: [...CAUSA_IGNORE_GROUPS.passos] } };
+  if (estado?.ignoreGroups !== true || estado.storeEnabled !== true) return { grupos, causa: null, ligarGruposNovos };
+  return { grupos, causa: { ...CAUSA_IGNORE_GROUPS, passos: [...CAUSA_IGNORE_GROUPS.passos] }, ligarGruposNovos };
 }
 
 /**
@@ -396,6 +434,41 @@ async function ligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: AlternarInp
     requestId: e.requestId,
     metadata: { channel_session_id: e.channelSessionId, group_chat_id: e.groupChatId, filtro_confirmado: true },
   });
+  // ── #5849 — o acervo do canal, DEPOIS de o grupo estar ligado ────────────
+  //
+  // Depois, e não antes: o acervo grava pelo caminho da mensagem de grupo, que
+  // só escreve em grupo LIGADO (`grupoLigado`). Ligar e trazer o histórico são
+  // um gesto só para quem clica, mas o segundo não pode desfazer o primeiro —
+  // por isso a falha do acervo NÃO sobe: o grupo já está ligado, e devolver
+  // erro faria a tela dizer que não ligou. Repetição não entra duas vezes
+  // (`external_id`), então ligar de novo é seguro.
+  const acervoDoGrupo = deps.trazerAcervoDoGrupo;
+  if (acervoDoGrupo) {
+    try {
+      const acervo = await acervoDoGrupo({
+        organizationId: e.organizationId,
+        channelSessionId: e.channelSessionId,
+        sessionRef: s.sessionRef,
+        groupChatId: e.groupChatId,
+      });
+      if (acervo.erro) {
+        logger.warn("grupos: o grupo ligou, mas o acervo do canal não veio", {
+          organizationId: e.organizationId,
+          channelSessionId: e.channelSessionId,
+          groupChatId: e.groupChatId,
+          gravadas: acervo.gravadas,
+          causa: acervo.erro,
+        });
+      }
+    } catch (err) {
+      logger.warn("grupos: o grupo ligou, mas o acervo do canal falhou", {
+        organizationId: e.organizationId,
+        channelSessionId: e.channelSessionId,
+        groupChatId: e.groupChatId,
+        causa: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   return { enabled: true };
 }
 
@@ -429,7 +502,10 @@ async function desligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: Alternar
     enabled_by_user_id: null,
   });
   const restantes = await deps.db.contarLigados(e.organizationId, e.channelSessionId);
-  const precisaDesligarFiltro = restantes === 0;
+  // #5849 — com "Ligar grupos novos automaticamente" ligada, o filtro é o que
+  // deixa o grupo novo chegar: fechá-lo no último desligado deixaria a chave
+  // ligada na tela e muda até a próxima reconexão.
+  const precisaDesligarFiltro = restantes === 0 && !lerLigarGruposNovos(s.metadata);
   let filtroDesligado: boolean | null = null;
   let motivoFalhaDoFiltro: string | null = null;
   if (precisaDesligarFiltro) {
@@ -537,6 +613,95 @@ export async function definirIaDoGrupo(
 }
 
 /**
+ * #5849 — a chave por NÚMERO "Ligar grupos novos automaticamente".
+ *
+ * Três coisas, nesta ordem:
+ *
+ *  1. grava a decisão no `metadata` da conexão (`channel_sessions.metadata`,
+ *     a mesma casa da liberação da leitura da #5365) — é ela que a entrada lê
+ *     ao receber a primeira mensagem de um grupo sem linha;
+ *  2. LIGANDO, abre o filtro do canal e exige confirmação. Sem isto a chave
+ *     seria uma promessa vazia no caso mais comum: com zero grupos ligados o
+ *     número está com `ignore.groups` fechado e nenhuma mensagem de grupo
+ *     chegaria para a entrada abrir — o primeiro grupo novo só apareceria no
+ *     dia em que alguém ligasse um grupo à mão;
+ *  3. audita com ator HUMANO (a chave é uma decisão dele). A abertura de cada
+ *     grupo que ela causar é auditada à parte, como ação do sistema, na
+ *     entrada (`lib/grupos/ingest.ts`).
+ *
+ * DESLIGAR não mexe no filtro: os grupos que já entraram continuam ligados, e
+ * é o desligar do ÚLTIMO deles que devolve o número a "ignorar grupos" — a
+ * mesma regra de sempre (`desligarGrupo`).
+ */
+export async function definirLigarGruposNovos(
+  deps: DepsDeGrupos,
+  e: {
+    organizationId: string;
+    channelSessionId: string;
+    ligado: boolean;
+    actorUserId: string;
+    requestId: string;
+  },
+): Promise<{ ligar_grupos_novos: boolean; registrado: boolean }> {
+  const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
+
+  if (e.ligado) {
+    // Mesma régua de `ligarGrupo`: sem confirmação do canal, nada é gravado —
+    // a chave ligada com o filtro fechado não ligaria grupo nenhum.
+    let confirmou: boolean;
+    try {
+      confirmou = await deps.setGroupIntake(s.provider, s.sessionRef, true);
+    } catch {
+      confirmou = false;
+    }
+    if (!confirmou) throw new GrupoError("filtro_nao_confirmado");
+  }
+
+  const registrado = await deps.db.registrarLigarGruposNovos(e.organizationId, e.channelSessionId, e.ligado);
+  if (!registrado) {
+    logger.warn("grupos: a chave de grupos novos não ficou gravada no CRM", {
+      organizationId: e.organizationId,
+      channelSessionId: e.channelSessionId,
+      ligado: e.ligado,
+    });
+  }
+  // DESLIGANDO com zero grupos ligados, o número volta a "ignorar grupos" —
+  // a mesma direção de `desligarGrupo`. Falha aqui não sobe: a chave já está
+  // desligada no CRM, e o pior efeito de o filtro ficar aberto é barulho que a
+  // entrada descarta.
+  let filtroFechado: boolean | null = null;
+  if (!e.ligado) {
+    try {
+      if ((await deps.db.contarLigados(e.organizationId, e.channelSessionId)) === 0) {
+        filtroFechado = await deps.setGroupIntake(s.provider, s.sessionRef, false);
+      }
+    } catch (err) {
+      filtroFechado = false;
+      logger.warn("grupos: não deu para fechar o filtro ao desligar a chave de grupos novos", {
+        organizationId: e.organizationId,
+        channelSessionId: e.channelSessionId,
+        causa: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  await deps.audit({
+    action: e.ligado ? "channel.groups_auto_enabled" : "channel.groups_auto_disabled",
+    organizationId: e.organizationId,
+    actorUserId: e.actorUserId,
+    resourceId: e.channelSessionId,
+    requestId: e.requestId,
+    metadata: {
+      channel_session_id: e.channelSessionId,
+      ligar_grupos_novos: e.ligado,
+      filtro_confirmado: e.ligado,
+      filtro_fechado: filtroFechado,
+      registrado_no_crm: registrado,
+    },
+  });
+  return { ligar_grupos_novos: e.ligado, registrado };
+}
+
+/**
  * #5365 — a liberação mora em `channel_sessions.metadata` (jsonb, JÁ existente:
  * um booleano de tela não paga migration, mesma casa da opção da #999). A
  * escrita é de UMA chave, com as outras relidas e devolvidas como estavam; sem
@@ -550,6 +715,21 @@ async function trocarLiberacaoDaLeitura(
   sessionId: string,
   liberada: boolean,
 ): Promise<boolean> {
+  return gravarMetadataDaSessao(admin, org, sessionId, (metadata) => metadataComLeituraLiberada(metadata, liberada));
+}
+
+/**
+ * #5849 — leitura-modifica-escrita de UMA chave do `metadata` da conexão, sem
+ * RPC (não há escrita atômica de chave em jsonb). A chave que não foi pedida
+ * volta como estava: quem grava a chave de grupos novos não apaga a liberação
+ * da leitura, e vice-versa.
+ */
+async function gravarMetadataDaSessao(
+  admin: SupabaseClient,
+  org: string,
+  sessionId: string,
+  troca: (metadata: unknown) => Record<string, unknown>,
+): Promise<boolean> {
   const { data, error } = await admin
     .from("channel_sessions")
     .select("metadata")
@@ -557,7 +737,7 @@ async function trocarLiberacaoDaLeitura(
     .eq("id", sessionId)
     .maybeSingle();
   if (error || !data) return false;
-  const metadata = metadataComLeituraLiberada((data as { metadata?: unknown }).metadata, liberada);
+  const metadata = troca((data as { metadata?: unknown }).metadata);
   const { error: erroAoGravar } = await admin
     .from("channel_sessions")
     .update({ metadata })
@@ -568,6 +748,7 @@ async function trocarLiberacaoDaLeitura(
   return !erroAoGravar;
 }
 
+
 /** Dependências reais. `admin` é service role: TODA consulta filtra `organization_id`. */
 export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
   return {
@@ -575,13 +756,18 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
       async lerSessao(org, sessionId) {
         const { data } = await admin
           .from("channel_sessions")
-          .select(`id, ${CHANNEL_SESSION_REF_COLUMNS}`)
+          .select(`id, metadata, ${CHANNEL_SESSION_REF_COLUMNS}`)
           .eq("organization_id", org)
           .eq("id", sessionId)
           .maybeSingle();
         if (!data) return null;
-        const ref = data as unknown as ChannelSessionRef & { provider: ChannelProvider };
-        return { provider: ref.provider, sessionRef: resolveSessionRef(ref), groupsCapability: capabilitiesOf(ref.provider).groups };
+        const ref = data as unknown as ChannelSessionRef & { provider: ChannelProvider; metadata?: unknown };
+        return {
+          provider: ref.provider,
+          sessionRef: resolveSessionRef(ref),
+          groupsCapability: capabilitiesOf(ref.provider).groups,
+          metadata: ref.metadata,
+        };
       },
       async listarLinhas(org, sessionId) {
         const { data } = await admin
@@ -633,7 +819,13 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
       async limparLeituraLiberada(org, sessionId) {
         return trocarLiberacaoDaLeitura(admin, org, sessionId, false);
       },
+      async registrarLigarGruposNovos(org, sessionId, ligado) {
+        return gravarMetadataDaSessao(admin, org, sessionId, (metadata) =>
+          metadataComLigarGruposNovos(metadata, ligado),
+        );
+      },
     },
+
     async listGroups(provider, sessionRef) {
       const adapter = getAdapter(provider);
       if (!adapter.listGroups) throw new GrupoError("canal_sem_grupos");
@@ -646,6 +838,16 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
     async lerFiltroDeGrupos(provider, sessionRef) {
       const adapter = getAdapter(provider);
       return adapter.lerFiltroDeGrupos ? adapter.lerFiltroDeGrupos({ sessionRef }) : null;
+    },
+    async trazerAcervoDoGrupo(e) {
+      // #5849 — o acervo pelo caminho de sempre: o cliente do canal que já
+      // existe e a gravação pela entrada da mensagem de grupo. Import aqui
+      // dentro porque `lib/channels/historico/acervo-de-grupo.ts` importa os
+      // leitores de payload do ingresso do canal, que é caminho quente de
+      // webhook: este módulo não paga esse grafo no carregamento.
+      const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/channels/historico/acervo-de-grupo");
+      const r = await trazerAcervoDoGrupo(criarDepsDoAcervo(admin), e);
+      return { gravadas: r.gravadas, repetidas: r.repetidas, truncado: r.truncado, erro: r.erro };
     },
     async audit(entry) {
       await auditReal({

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { lerLeituraDeGruposLiberada } from "@/lib/grupos/leitura-de-grupos";
+import { lerLigarGruposNovos } from "@/lib/grupos/grupos-novos";
 import { logger } from "@/lib/logger";
 
 /**
@@ -51,7 +52,7 @@ export async function sincronizarRecebimentoDeGrupos(
     return "sem_leitura";
   }
   if (!receber) {
-    const liberada = await lerLiberacaoRegistrada(admin, e);
+    const liberada = await lerRecebimentoDeGruposRegistrado(admin, e);
     // "Não sei" não vira "fechado": fechar por palpite desfaria a liberação.
     if (liberada === null) return "sem_leitura";
     receber = liberada;
@@ -75,12 +76,18 @@ export async function sincronizarRecebimentoDeGrupos(
 }
 
 /**
- * A liberação registrada pela aba (`channel_sessions.metadata`).
+ * O RECEBIMENTO REGISTRADO NO CRM (`channel_sessions.metadata`): a liberação da
+ * aba (#5365) **ou** a chave "Ligar grupos novos automaticamente" (#5849).
+ *
+ * As duas querem a mesma coisa do transporte — o número recebendo mensagem de
+ * grupo com ZERO grupos ligados — e por isso são lidas juntas: com a chave
+ * ligada, fechar o filtro na (re)conexão mataria a promessa dela em silêncio
+ * (nenhuma mensagem de grupo chegaria para a entrada abrir o primeiro grupo).
  *
  * `null` = não deu para ler (banco fora do ar, conexão fora da organização).
  * Quem chama trata como "não sei" e NÃO toca no filtro.
  */
-async function lerLiberacaoRegistrada(
+async function lerRecebimentoDeGruposRegistrado(
   admin: SupabaseClient,
   e: { organizationId: string; channelSessionId: string },
 ): Promise<boolean | null> {
@@ -92,8 +99,10 @@ async function lerLiberacaoRegistrada(
       .eq("id", e.channelSessionId)
       .maybeSingle();
     if (error || !data) return null;
-    return lerLeituraDeGruposLiberada((data as { metadata?: unknown }).metadata);
+    const metadata = (data as { metadata?: unknown }).metadata;
+    return lerLeituraDeGruposLiberada(metadata) || lerLigarGruposNovos(metadata);
   } catch {
     return null;
   }
 }
+
