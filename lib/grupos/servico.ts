@@ -502,7 +502,10 @@ async function desligarGrupo(deps: DepsDeGrupos, s: SessaoComGrupos, e: Alternar
     enabled_by_user_id: null,
   });
   const restantes = await deps.db.contarLigados(e.organizationId, e.channelSessionId);
-  const precisaDesligarFiltro = restantes === 0;
+  // #5849 — com "Ligar grupos novos automaticamente" ligada, o filtro é o que
+  // deixa o grupo novo chegar: fechá-lo no último desligado deixaria a chave
+  // ligada na tela e muda até a próxima reconexão.
+  const precisaDesligarFiltro = restantes === 0 && !lerLigarGruposNovos(s.metadata);
   let filtroDesligado: boolean | null = null;
   let motivoFalhaDoFiltro: string | null = null;
   if (precisaDesligarFiltro) {

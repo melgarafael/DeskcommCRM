@@ -323,6 +323,15 @@ describe("alternarGrupo", () => {
     expect(d.setGroupIntake).toHaveBeenCalledWith(expect.anything(), "s1", true);
   });
 
+  it("#5849: com a chave de grupos novos ligada, desligar o último grupo NÃO fecha o filtro", async () => {
+    // Fechar o filtro aqui deixaria a chave ligada na tela e nenhum grupo novo
+    // chegando até a próxima reconexão — a promessa vazia que a chave evita.
+    const d = deps({ ligados: [G1], metadata: { ligar_grupos_novos: true } });
+    await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: false })).resolves.toEqual({ enabled: false });
+    expect(d.setGroupIntake).not.toHaveBeenCalledWith(expect.anything(), "s1", false);
+    expect(d.db.limparLeituraLiberada).not.toHaveBeenCalled();
+  });
+
   it("C1: desligar grupo já desligado, com outro grupo ligado, não mexe no filtro", async () => {
     // G1 nunca teve linha (nunca foi ligado); G2 está ligado. Desligar G1 tem
     // que ser um no-op para o filtro — antes do fix, a contagem TOTAL de
