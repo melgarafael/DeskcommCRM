@@ -1803,7 +1803,7 @@
   "LGPD em Risco": "LGPD 面临风险",
   "requisições próximas do prazo": "临近期限的请求",
   "Budgets IA": "AI 预算",
-  "tenants com gasto acumulado ≥80% do teto": "累计支出达到上限 ≥80% 的租户",
+  "tenants com gasto no mês ≥80% do teto": "本月支出达到上限 80% 或以上的租户",
   "Novo tenant": "新建租户",
   "Buscar por nome, slug ou CNPJ...": "按名称、slug 或 CNPJ 搜索...",
   "Buscar tenants": "搜索租户",
