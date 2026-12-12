@@ -8091,6 +8091,9 @@ export const DICIONARIO: Traducoes = {
   "Quando um horário for remarcado": { es: "Cuando se reagende una cita" },
   "Quando um horário for cancelado": { es: "Cuando se cancele una cita" },
   "No aniversário de um contato": { es: "En el cumpleaños de un contacto" },
+  "Quando a faixa da nota de chance de compra mudar": {
+    es: "Cuando cambie la banda de la nota de probabilidad de compra",
+  },
   "Quando faltarem N dias para uma data do funil": { es: "Cuando falten N días para una fecha del embudo" },
   "Iniciar fluxo de mensagem": { es: "Iniciar flujo de mensaje" },
   Sucesso: { es: "Éxito" },

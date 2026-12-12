@@ -77,6 +77,11 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // funil) ficam embaixo, na configuração da regra.
   "lead.silent_for": "Quando ficar N dias sem mensagem",
   "lead.stage_stale": "Quando um lead ficar N dias na mesma etapa",
+  // #5354 — a frase diz o FATO (a faixa mudou), e não "a nota foi recalculada":
+  // o recálculo acontece a cada turno e não é acontecimento; a mudança de faixa
+  // é. Quem quer filtrar a faixa de DESTINO usa a condição sobre a nota, na
+  // mesma régua do resto da tela.
+  "lead.score_band_changed": "Quando a faixa da nota de chance de compra mudar",
   // #1749 — "negócio alterado". A frase diz o FATO (a edição do negócio) e não
   // "negócio atualizado", que sugeriria qualquer escrita do sistema: o evento
   // nasce só do PATCH de edição do negócio, e o detalhe do que mudou vai na
