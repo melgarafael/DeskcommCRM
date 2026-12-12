@@ -92208,8 +92208,8 @@ end$$;
 
 revoke all on function public.fn_mensagens_agendadas_contato_anonimizado() from public, anon, authenticated;
 
--- ---- evento da etapa da Meta para quem veio pela página (migration 9693, #5190) ----
--- Espelho de supabase/migrations/20261212053642_9693_evento-da-pagina-por-etapa.sql.
+-- ---- evento da etapa da Meta para quem veio pela página (migration 9695, #5190) ----
+-- Espelho de supabase/migrations/20261212160003_9695_evento-da-pagina-por-etapa.sql.
 -- Coluna opcional `meta_event_da_pagina` com CHECK próprio, que só admite `null` ou
 -- `Lead` nela. Quem recusa `Lead` no evento principal é o CHECK de `meta_event`
 -- (`meta_ads_conversion_rules_evento_conhecido`), que este bloco não toca; que o
@@ -92218,7 +92218,7 @@ revoke all on function public.fn_mensagens_agendadas_contato_anonimizado() from 
 -- `do $...$`, para o `update.sh` sem `ON_ERROR_STOP` nunca deixar a tabela sem a
 -- guarda, mais a atualização do gatilho `fn_marcar_configuracao_regra_meta` para
 -- renovar `configured_at` na troca.
-do $eventoPagina9693$ begin
+do $eventoPagina9695$ begin
   alter table public.meta_ads_conversion_rules
     add column if not exists meta_event_da_pagina text;
 
@@ -92235,7 +92235,7 @@ do $eventoPagina9693$ begin
 
   comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
     'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK desta coluna (meta_ads_conversion_rules_evento_da_pagina_conhecido) só admite nulo ou Lead aqui. Quem impede Lead no evento principal é o CHECK de meta_event (meta_ads_conversion_rules_evento_conhecido), que esta coluna não altera. Que o clique-para-WhatsApp não receba Lead depende de duas proteções da aplicação: a seleção pela origem do contato e a trava do transporte.';
-end $eventoPagina9693$;
+end $eventoPagina9695$;
 
 create or replace function public.fn_marcar_configuracao_regra_meta()
 returns trigger language plpgsql set search_path = public as $$
