@@ -377,6 +377,38 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     return;
   }
 
+  // O idioma ATIVO da organização (#6030) — o mesmo `organizations.locale` que
+  // o agente de texto e os avisos já usam. Lido AQUI, em paralelo com o status
+  // da organização, o agente e o claim do `connected` que já acontecem abaixo:
+  // é uma ida ao banco que corre junto, não uma espera antes de abrir o
+  // WebSocket da OpenAI (o bridge abre o WS no construtor e só usa o locale no
+  // `session.update`). Só é aguardado ao montar o contexto, junto do resto.
+  // Falha de leitura não derruba a ligação: cai em português, como todas as
+  // outras leituras de locale do produto (`idiomaDaOrganizacaoDoTurno`).
+  const localeDaLigacao = (async (): Promise<string | null> => {
+    try {
+      const { data: orgDoIdioma, error: localeErr } = await supabaseAdmin
+        .from("organizations")
+        .select("locale")
+        .eq("id", callRow.organization_id)
+        .maybeSingle();
+      if (localeErr) {
+        console.warn(
+          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
+          localeErr.message,
+        );
+        return null;
+      }
+      return (orgDoIdioma?.locale as string | null | undefined) ?? null;
+    } catch (err) {
+      console.warn(
+        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    }
+  })();
+
   // Organização parada (suspensa, redigida, arquivada) não atende por voz: a
   // sessão em tempo real é o gasto mais caro por minuto do produto. Falha de
   // leitura também encerra — sem saber o status, não se abre a sessão paga.
@@ -443,6 +475,9 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     voice: agent.voice,
     voiceSpeed: agent.voiceSpeed,
     voiceModel: agent.voiceModel,
+    // Idioma da transcrição (#6030): o locale já lido em paralelo lá em cima.
+    // `null` quando a leitura falhou — o bridge cai em `pt`.
+    locale: await localeDaLigacao,
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
     onCallEnded: () => finalizeAudioSocketCall(uuid),

@@ -31,6 +31,7 @@ import type { Socket } from "node:net";
 import { pcm16ToUlaw, ulawToPcm16 } from "@/lib/voip/ulaw";
 import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao";
 import { esperaDaVez } from "./espera-da-vez";
+import { idiomaDaTranscricao } from "./idioma-da-transcricao";
 // Só TIPO: a ponte não importa o módulo da agenda em runtime. Quem monta as
 // cinco operações (com o handler de verdade) é o worker — ver
 // `agenda-da-voz.ts` e o comentário de `AudioSocketCallContext.agenda`.
@@ -228,6 +229,14 @@ export interface AudioSocketCallContext {
   voiceSpeed: number;
   /** Modelo Realtime (gpt-realtime, gpt-realtime-2.1, ...) -- ver guardrails-schema.ts. */
   voiceModel?: string;
+  /**
+   * `organizations.locale` da ligação (#6030) — o idioma ATIVO da organização,
+   * cru como veio do banco (`pt-BR`, `es-AR`, ...). Opcional de propósito: os
+   * testes que montam o contexto à mão continuam válidos, e ausência vale
+   * português, que é o comportamento de antes. Quem converte para o código do
+   * Whisper é `idiomaDaTranscricao` (./idioma-da-transcricao.ts).
+   */
+  locale?: string | null;
   /** Chave da OpenAI pra esta org -- ver resolverChaveOpenAiDaVoz em lib/ai/agents.ts. */
   apiKey?: string;
   onTranscriptTurn: (turn: { speaker: "agent" | "customer"; text: string }) => void;
@@ -501,8 +510,14 @@ export class AudioSocketCallBridge {
                 // Sem `language`, o Whisper detecta automaticamente a cada
                 // trecho -- e erra de vez em quando (ruído de linha, palavra
                 // ambígua), transcrevendo em outro idioma no meio da
-                // ligação. Forçar "pt" corta a detecção errada de vez.
-                transcription: { model: "whisper-1", language: "pt" },
+                // ligação. Fixar o idioma corta a detecção errada de vez — e
+                // o idioma fixado é o ATIVO da organização (#6030), com
+                // português como reserva quando o locale falta ou é
+                // desconhecido (ver ./idioma-da-transcricao.ts).
+                transcription: {
+                  model: "whisper-1",
+                  language: idiomaDaTranscricao(this.ctx.locale),
+                },
               },
               output: {
                 format: { type: "audio/pcmu" },
