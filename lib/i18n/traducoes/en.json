@@ -5518,6 +5518,8 @@
   "Cliente desde": "Client since",
   "Acompanhamento somente leitura ou encerrado.": "Read-only or closed follow-up.",
   "Confirme a verificação em duas etapas.": "Confirm two-step verification.",
+  "Só um administrador da empresa segue neste passo.": "Only a company administrator can continue at this step.",
+  "A organização desta aba não está mais entre os seus vínculos.": "The organization in this tab is no longer among your memberships.",
   "Outra mudança estava em andamento. Tente de novo.": "Another change was in progress. Try again.",
   "Clientes pela agenda": "Clients by calendar",
   "Quem tem horário marcado vira cliente": "Anyone with a scheduled appointment becomes a client",

@@ -934,7 +934,7 @@ export const crmSettingsSchema = z
      * A opção só age quando as DUAS condições valem: `visibility_mode = 'own'`
      * E a chave é `true`. Nos outros modos ela é inerte. A decisão de quem é o
      * "contato do vendedor" mora na RLS (`fn_contact_scope()`, migration
-     * 9661): criador da ficha, responsável por algum negócio do contato ou
+     * 9696): criador da ficha, responsável por algum negócio do contato ou
      * responsável por alguma conversa dele. Contato sem dono continua visível.
      *
      * Lida pela tela/rota de Distribuição de atendimento
@@ -1165,7 +1165,7 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
  * sendo a da organização inteira.
  *
  * A opção só AGE quando o `visibility_mode` é `'own'`; quem decide isso é a
- * policy (`fn_contact_scope()`, migration 9661), que lê a MESMA chave no
+ * policy (`fn_contact_scope()`, migration 9696), que lê a MESMA chave no
  * banco. Esta função serve à tela e à rota, para as duas mostrarem o estado que
  * a RLS pratica.
  */

@@ -35,6 +35,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { CredentialsList } from "./_components/CredentialsList";
 import { PainelDeLoginCodex } from "./_components/PainelDeLoginCodex";
+import { QuadroDeAssinaturaDoConsumidor } from "./_components/QuadroDeAssinaturaDoConsumidor";
 
 export const dynamic = "force-dynamic";
 
@@ -250,6 +251,12 @@ export default async function CredentialsPage() {
           )}
         </p>
       </header>
+      {/* A ASSINATURA QUE NÃO É CHAVE. O operador compra o Google AI
+          Pro ou o Claude Pro esperando conectá-los como conecta o ChatGPT, e o
+          prejuízo só aparece depois. O quadro fica ACIMA do painel de login de
+          propósito: é a primeira coisa a responder "então eu não tenho o que
+          já pago?" — antes de a pessoa procurar um botão que não existe. */}
+      <QuadroDeAssinaturaDoConsumidor idioma={idioma} />
       {/* O AVISO DE QUEM NÃO VÊ O PAINEL (#4438). O #1672 decidiu que,
           desligado, o login por assinatura não aparece — e a tela ficava muda:
           quem procurava a assinatura do ChatGPT concluía que o produto não tem

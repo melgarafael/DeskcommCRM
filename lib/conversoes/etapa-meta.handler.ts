@@ -22,7 +22,7 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarConversao } from "./envio.handler";
 import { lerRegistro } from "./registro-de-envio";
-import { ehEventoDeEtapaMeta, lerRegraMetaDaEtapa } from "./regras-meta";
+import { ehEventoDeEtapaMeta, lerRegraMetaDaEtapa, type EventoDaPagina } from "./regras-meta";
 
 const KEY = "conversoes.etapa_meta";
 const ignorar = (detail: string): HandlerResult => ({
@@ -38,11 +38,13 @@ async function enviar(
   eventoMeta: string,
   identificadores?: readonly string[],
   identificadoresExigidos?: string[],
+  eventoMetaDaPagina?: EventoDaPagina | null,
 ): Promise<HandlerResult> {
   const resultado = await processarConversao(row, {
     ocorridoEm,
     evento,
     eventoMeta,
+    ...(eventoMetaDaPagina !== undefined ? { eventoMetaDaPagina } : {}),
     // A ESCOLHA da etapa (#5391): o que o payload pode carregar.
     ...(identificadores ? { identificadores } : {}),
     // O MÍNIMO da etapa (#5391): vazio = sem mínimo = o payload de hoje.
@@ -130,6 +132,8 @@ async function handle(row: EventRow): Promise<HandlerResult> {
       // O mínimo É da regra de agora: sem ele o evento sairia marcado como
       // enviado carregando menos do que a etapa exige hoje.
       regra.identificadoresExigidos,
+      // Evento alternativo para quem veio pela página do anúncio (#5190).
+      regra.metaEventDaPagina,
     );
   } catch {
     return {

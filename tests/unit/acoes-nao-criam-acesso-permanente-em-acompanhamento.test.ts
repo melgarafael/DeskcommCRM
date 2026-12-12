@@ -64,6 +64,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: vi.fn(async () => false),
   loadAuthUser: async () => ({
     id: SUPORTE.actor_user_id,
     email: "dono@exemplo.invalid",

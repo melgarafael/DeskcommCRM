@@ -111,7 +111,7 @@ export const MODO_COPY: Record<RoutingMode, { titulo: string; corpo: string }> =
  * foi direcionado a ele" sem ressalva, e quem lia concluía que ver Contatos era
  * falha de permissão. O padrão continua sendo Contatos visíveis; a OPÇÃO que
  * recorta no modo "Só os seus" é a saída 2 da issue (#4381), entregue pela
- * migration 9661, e o texto estrito aponta para ela em vez de prometer
+ * migration 9696, e o texto estrito aponta para ela em vez de prometer
  * ocultação incondicional.
  */
 const VISIBILIDADE_COPY: Record<VisibilityMode, { titulo: string; corpo: string }> = {

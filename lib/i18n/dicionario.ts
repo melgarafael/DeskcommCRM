@@ -387,6 +387,13 @@ export const DICIONARIO: Traducoes = {
   "Não consegui cancelar o agendamento.": { es: "No pude cancelar la programación." },
   "Não consegui criar o agendamento. Confira os campos.": { es: "No pude crear la programación. Revise los campos." },
   "Não consegui salvar a edição. Confira os campos.": { es: "No pude guardar la edición. Revise los campos." },
+  // Anexo da mensagem agendada (#5980): o mesmo vocabulário da mídia do Inbox.
+  "Anexo (opcional)": { es: "Archivo adjunto (opcional)" },
+  "Remover o anexo": { es: "Quitar el archivo adjunto" },
+  "Arquivo anexado": { es: "Archivo adjunto" },
+  "PDF ou imagem. O texto acima vai como legenda.": { es: "PDF o imagen. El texto de arriba va como pie de foto." },
+  "Escreva a mensagem ou anexe um arquivo.": { es: "Escriba el mensaje o adjunte un archivo." },
+  "com anexo": { es: "con archivo adjunto" },
   // "Exibir todos" (segunda parte, #4431): a lista que cruza as conversas visíveis.
   "Exibir todos": { es: "Ver todos" },
   "Só desta conversa": { es: "Solo de esta conversación" },
@@ -891,6 +898,30 @@ export const DICIONARIO: Traducoes = {
   "Escolha um canal de mensagem não arquivado desta organização.": { es: "Elige un canal de mensajes no archivado de esta organización." },
   // ── IA › Credenciais — o aviso de recurso desligado (#4438) ──────────────
   "Assinatura do ChatGPT": { es: "Suscripción de ChatGPT" },
+  // A assinatura que NÃO é chave (Google AI Pro / planos do Claude). As frases
+  // são as mesmas da tabela `lib/ai/pontos/assinatura-do-consumidor` — a chave
+  // da tradução é o literal que a tela usa, inclusive quando ele vem da tabela.
+  "Assinatura do consumidor não é chave de API": { es: "La suscripción del consumidor no es una clave de API" },
+  "Conectar pelo login só vale com o fabricante que autoriza isso em outro produto. Nos demais, o agente do CRM usa uma chave de API, criada no painel do fabricante.":
+    {
+      es: "Conectarse mediante el inicio de sesión solo vale con el fabricante que lo autoriza en otro producto. En los demás, el agente del CRM usa una clave de API, creada en el panel del fabricante.",
+    },
+  "Planos do ChatGPT": { es: "Planes de ChatGPT" },
+  "A conta do ChatGPT pode ser conectada pelo login, nesta tela, quando o recurso estiver ligado na instalação. Quais planos valem, e com que limites, quem define é a OpenAI.":
+    {
+      es: "La cuenta de ChatGPT se puede conectar mediante el inicio de sesión, en esta pantalla, cuando el recurso esté activado en la instalación. Qué planes valen, y con qué límites, lo define OpenAI.",
+    },
+  "Google AI Pro e Ultra (Gemini)": { es: "Google AI Pro y Ultra (Gemini)" },
+  "A assinatura do app Gemini não se conecta por login: para usar o Gemini aqui, cole uma chave de API do Google AI Studio.":
+    {
+      es: "La suscripción de la app Gemini no se conecta mediante el inicio de sesión: para usar Gemini aquí, pega una clave de API de Google AI Studio.",
+    },
+  "Planos do Claude": { es: "Planes de Claude" },
+  "A Anthropic não permite que outro produto use o login de um plano do Claude: para usar o Claude aqui, cole uma chave de API do Console.":
+    {
+      es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
+    },
+  "Documentação do fabricante": { es: "Documentación del fabricante" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
@@ -1147,6 +1178,8 @@ export const DICIONARIO: Traducoes = {
   // ─── BUSCA DENTRO DA CONVERSA (extraída do PR #1793) ───
   "Resultados nas mensagens carregadas": { es: "Resultados en los mensajes cargados" },
   "Buscar nesta conversa": { es: "Buscar en esta conversación" },
+  // O atalho da busca na conversa (#5978): o `title` da lupa o anuncia.
+  "Buscar nesta conversa (Ctrl+F)": { es: "Buscar en esta conversación (Ctrl+F)" },
   "Buscar nas mensagens carregadas": { es: "Buscar en los mensajes cargados" },
   "Fechar busca": { es: "Cerrar búsqueda" },
   "Estado": { es: "Estado" },
@@ -6221,6 +6254,24 @@ export const DICIONARIO: Traducoes = {
   "Viu o conteúdo": {
     es: "Vio el contenido",
   },
+  "Lead (cadastro)": {
+    es: "Lead (registro)",
+  },
+  "Para quem veio pela página do anúncio": {
+    es: "Para quien vino por la página del anuncio",
+  },
+  "O mesmo evento": {
+    es: "El mismo evento",
+  },
+  "Em etapas mais adiante do funil, este evento acontece menos vezes e mais longe do clique no anúncio, e a campanha aprende mais devagar. Quem veio pelo clique-para-WhatsApp continua recebendo o evento escolhido acima.": {
+    es: "En etapas más avanzadas del embudo, este evento ocurre menos veces y más lejos del clic en el anuncio, y la campaña aprende más despacio. Quien vino por el clic a WhatsApp sigue recibiendo el evento elegido arriba.",
+  },
+  "Vale a origem do primeiro contato do cliente com o anúncio, mesmo que ele volte depois por outro caminho.": {
+    es: "Vale el origen del primer contacto del cliente con el anuncio, aunque luego vuelva por otro camino.",
+  },
+  "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. Voltar esta escolha para “O mesmo evento” vale só para os próximos movimentos. O que já ficou parado com este evento depende da conexão direta da Meta, configurada no formulário acima; com ela ligada, use o botão “Verificar ou tentar novamente”, no Histórico de envios, para pedir uma nova tentativa.": {
+    es: "El evento elegido para quien vino por la página del anuncio no sale por el canal de la conversación. Volver esta elección a “El mismo evento” vale solo para los próximos movimientos. Lo que ya quedó detenido con este evento depende de la conexión directa de Meta, configurada en el formulario de arriba; con ella activada, usa el botón “Verificar o volver a intentar”, en el Historial de envíos, para pedir un nuevo intento.",
+  },
   "Os eventos só saem quando o negócio muda de etapa — pela equipe, pela IA ou por automação — e só para quem veio de anúncio da Meta. Saem sem valor: o valor vai na compra. Movimentos anteriores a ligar a regra não são enviados.": {
     es: "Los eventos solo salen cuando el negocio cambia de etapa — por el equipo, por la IA o por automatización — y solo para quien vino de un anuncio de Meta. Salen sin valor: el valor va en la compra. Los movimientos anteriores a activar la regla no se envían.",
   },
@@ -8064,6 +8115,10 @@ export const DICIONARIO: Traducoes = {
     es: "A dónde enviar a la persona después de que complete tu formulario.",
   },
   "Automação atualizada.": { es: "Automatización actualizada." },
+  "Duplicar automação": { es: "Duplicar automatización" },
+  "Automação duplicada — a cópia nasceu pausada.": {
+    es: "Automatización duplicada: la copia nació en pausa.",
+  },
   "Automação criada — ligue quando estiver pronta.": {
     es: "Automatización creada. Actívala cuando esté lista.",
   },
@@ -12768,6 +12823,8 @@ export const DICIONARIO: Traducoes = {
   // Clientes pela agenda (migration 0262): o interruptor em Tipos de agendamento e a porta no rodapé de Funis.
   "Acompanhamento somente leitura ou encerrado.": { es: "Seguimiento de solo lectura o cerrado." },
   "Confirme a verificação em duas etapas.": { es: "Confirma la verificación en dos pasos." },
+  "Só um administrador da empresa segue neste passo.": { es: "Solo un administrador de la empresa puede seguir en este paso." },
+  "A organização desta aba não está mais entre os seus vínculos.": { es: "La organización de esta pestaña ya no está entre tus vínculos." },
   "Outra mudança estava em andamento. Tente de novo.": { es: "Otro cambio estaba en curso. Intenta de nuevo." },
   "Clientes pela agenda": { es: "Clientes por la agenda" },
   "Quem tem horário marcado vira cliente": { es: "Quien tiene una cita pasa a ser cliente" },

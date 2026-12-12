@@ -299,7 +299,7 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
   });
 
   it("⭐ 300 contatos não viram 300 idas ao banco: o escopo é resolvido UMA vez por consulta", () => {
-    // O custo que este caso existe para impedir: a primeira versão da 9661 pôs a
+    // O custo que este caso existe para impedir: a primeira versão da 9696 pôs a
     // regra numa função que recebia as colunas da ROW e a policy virou
     // `using (fn(organization_id, id, created_by))` — correta no alcance, cara no
     // caminho: 300 chamadas para 300 linhas, em TODO papel, inclusive na
