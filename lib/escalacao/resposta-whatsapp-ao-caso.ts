@@ -11,6 +11,7 @@ import {
   type ChatIdentidade,
 } from "./numero-interno-de-aviso";
 import { logger } from "@/lib/logger";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
 import { fraseDaConfirmacao, lerContextoDoCaso } from "./confirmacao-do-comando";
@@ -46,6 +47,33 @@ export function parseComandoDeRespostaDoSuporte(
     action: action === "PERGUNTAR" ? "need_lead_info" : "resolved",
     body,
     ...(ciclo ? { updateEventId: ciclo[1] } : {}),
+  };
+}
+
+/**
+ * O COMANDO SEM O ID (#5377). O aviso deixou de trazer o UUID — a equipe lia 36
+ * caracteres, errava um e a resposta não achava o caso. O comando escrito à mão
+ * fica `RESPONDER <orientação>` / `PERGUNTAR <pergunta>` e o CASO vem da
+ * entrega do aviso: quem responde é o destinatário, e o caso é o do último aviso
+ * entregue a ele. A resolução de verdade está em `comandoPeloUltimoAviso`; esta
+ * função só lê o que a pessoa digitou.
+ *
+ * `ATUALIZACAO` sem id é recusado de propósito: o ciclo do aviso de atualização
+ * é o da entrega, e aceitar a palavra solta faria a RPC procurar um evento que
+ * ninguém informou.
+ */
+export function parseComandoSemId(
+  texto: string | null | undefined,
+): { action: "resolved" | "need_lead_info"; body: string } | null {
+  if (!texto) return null;
+  const m = /^(RESPONDER|PERGUNTAR)\s+([\s\S]+)$/i.exec(texto.trim());
+  if (!m) return null;
+  const body = m[2]!.trim();
+  if (/^ATUALIZACAO(?:\s|$)/i.test(body)) return null;
+  if (body.length === 0 || body.length > 4000) return null;
+  return {
+    action: m[1]!.toUpperCase() === "PERGUNTAR" ? "need_lead_info" : "resolved",
+    body,
   };
 }
 
@@ -119,6 +147,45 @@ async function comandoPelaCitacao(
   };
 }
 
+/**
+ * O caso do ÚLTIMO aviso entregue a este número (#5377). É o que substitui o
+ * id no comando digitado: o aviso chegou porque o caso é daquele destinatário,
+ * e a entrega guarda `case_id` e, quando é aviso de atualização, o
+ * `update_event_id` que a RPC exige. Sem entrega, devolve `null` — nada de
+ * adivinhar o caso pelo texto.
+ */
+async function comandoPeloUltimoAviso(
+  admin: SupabaseClient,
+  entrada: {
+    organizationId: string;
+    channelSessionId: string;
+    texto: string | null;
+    phone: string | null;
+  },
+): Promise<ComandoDeRespostaDoSuporte | null> {
+  const semId = parseComandoSemId(entrada.texto);
+  if (!semId || !entrada.phone) return null;
+  const { data, error } = await admin
+    .from("entregas_de_aviso_de_caso")
+    .select("case_id, update_event_id")
+    .eq("organization_id", entrada.organizationId)
+    .eq("channel_session_id", entrada.channelSessionId)
+    .in("destino", phoneLookupVariants(entrada.phone))
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const linha = data as { case_id?: string; update_event_id?: string | null } | null;
+  if (error || !linha?.case_id || !CasoId.safeParse(linha.case_id).success) return null;
+  const updateEventId = linha.update_event_id ?? null;
+  if (updateEventId !== null && !CasoId.safeParse(updateEventId).success) return null;
+  return {
+    caseId: linha.case_id,
+    action: semId.action,
+    body: semId.body,
+    ...(updateEventId ? { updateEventId } : {}),
+  };
+}
+
 export async function consumirComResultado(
   admin: SupabaseClient,
   entrada: {
@@ -149,16 +216,24 @@ export async function consumirComResultado(
   const phone = entrada.identidade.phone ??
     (entrada.identidade.kind === "lid" ? config.destino : null);
 
-  // Ordem: o comando com UUID manda; sem ele, a citação do aviso. Só a entrada
-  // pode trazer citação, e só quando a conexão é a que envia os avisos — a
-  // checagem de sessão abaixo continua sendo quem decide se a mensagem conta.
+  // Ordem: o comando com id completo (quem ainda o tem) manda; depois a
+  // citação do aviso; por último o comando sem id, resolvido pela entrega.
+  // Só a entrada pode trazer citação, e só quando a conexão é a que envia os
+  // avisos — a checagem de sessão abaixo continua sendo quem decide se a
+  // mensagem conta.
   const comando = entrada.direction === "inbound"
     ? (parseComandoDeRespostaDoSuporte(entrada.texto) ??
        // Com a resposta pelo WhatsApp desligada a citação não é comando: sem
        // esta guarda, o membro da equipe que também é cliente (#3900) teria a
        // mensagem que cita o aviso cortada em vez de seguir como de cliente.
        (config.respostaWhatsappHabilitada && entrada.channelSessionId === config.sessaoId
-         ? await comandoPelaCitacao(admin, entrada)
+         ? ((await comandoPelaCitacao(admin, entrada)) ??
+            (await comandoPeloUltimoAviso(admin, {
+              organizationId: entrada.organizationId,
+              channelSessionId: entrada.channelSessionId,
+              texto: entrada.texto,
+              phone,
+            })))
          : null))
     : null;
 
@@ -328,12 +403,16 @@ async function enviarConfirmacao(
       : null;
     // `accepted` leva o contexto do caso (cliente e assunto) para a pessoa
     // reconhecer o que foi registrado; sem contexto legível, a frase genérica.
-    const body = fraseDaConfirmacao({
-      tipo,
-      pergunta: detalhe?.pergunta ?? false,
-      idioma,
-      contexto,
-    });
+    // O `malformed` fica FORA de `fraseDaConfirmacao`: a frase de lá ainda cita
+    // `<id>` na sintaxe, e desde o #5377 o comando escrito à mão não leva UUID.
+    const body = tipo === "malformed"
+      ? traduzir("Formato: RESPONDER e a orientação, ou PERGUNTAR e a pergunta ao cliente.", idioma)
+      : fraseDaConfirmacao({
+          tipo,
+          pergunta: detalhe?.pergunta ?? false,
+          idioma,
+          contexto,
+        });
     await transporte.envia(entrada.organizationId, canal, destino, body);
     await pacing.registraEnvio(entrada.organizationId, entrada.channelSessionId, agora);
   } catch (err) {
