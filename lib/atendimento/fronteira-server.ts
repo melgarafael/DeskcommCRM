@@ -128,7 +128,10 @@ export async function requireCurrentAutonomousTurn(
       and not exists (
         select 1 from conversations c
         where c.organization_id = j.organization_id
-          and c.id::text = j.payload->'service_boundary'->>'conversation_id'
+          -- uuid, não ::text: comparar o id como texto descarta o índice e a
+          -- guarda (que roda em todo efeito do turno) varria todas as conversas
+          -- da organização. A fronteira já foi lida por id uuid no início do job.
+          and c.id = (j.payload->'service_boundary'->>'conversation_id')::uuid
           and (c.metadata->'ia_retomada'->>'em') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}'
           and (c.metadata->'ia_retomada'->>'em')::timestamptz > j.locked_at
       )) as current`,
