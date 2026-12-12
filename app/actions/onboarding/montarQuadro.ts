@@ -30,7 +30,6 @@ import { requireOnboardingCtx, patchOnboardingState, OnboardingError } from "./_
  * chamado pelo SERVIDOR no render. Aqui fica só o que ESCREVE.
  */
 export type { DadosDoPasso, QuadroAtual } from "@/lib/onboarding/quadro-do-passo";
-import type { QuadroAtual } from "@/lib/onboarding/quadro-do-passo";
 
 export type ResultadoDoQuadro =
   | { ok: true }

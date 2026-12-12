@@ -108,6 +108,9 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFalso()
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => clienteFalso() }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: async () => USUARIO_DO_DUBLÊ,
+  // a régua das actions de administração cobra o segundo fator: sem fator
+  // cadastrado a resposta é "nada em dívida" e o caminho do convite não muda
+  mfaEmDivida: async () => false,
   resolveActiveOrg: async () => estado.orgDoOnboarding,
 }));
 vi.mock("@/lib/auth/require-role", () => ({
