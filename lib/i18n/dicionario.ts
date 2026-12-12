@@ -922,6 +922,12 @@ export const DICIONARIO: Traducoes = {
       es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
     },
   "Documentação do fabricante": { es: "Documentación del fabricante" },
+  "Conectar a conta Google (Gemini)": { es: "Conectar la cuenta de Google (Gemini)" },
+  "Usa a conta que já tem o Gemini no Code Assist. A cota de API continua sendo a chave do AI Studio: a assinatura do aplicativo serve para conversar no site do Gemini, não para o agente do CRM.":
+    {
+      es: "Usa la cuenta que ya tiene Gemini en Code Assist. La cuota de API sigue siendo la clave de AI Studio: la suscripción de la aplicación sirve para conversar en el sitio de Gemini, no para el agente del CRM.",
+    },
+  "Conectar conta Google": { es: "Conectar cuenta de Google" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
