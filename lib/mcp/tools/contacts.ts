@@ -792,6 +792,16 @@ export const crmCreateContact: McpToolDefinition<typeof criacaoShape> = {
               ctxDoHandler,
               { contactId: idExistente, decryptPurpose: null },
             );
+            // Mesma regra de `crm_get_contact`: ficha pessoal não sai pelo MCP.
+            if (ficha.is_personal === true) {
+              return {
+                criado: false,
+                motivo: "ja_existe",
+                mensagem:
+                  "já existe um contato com este telefone ou e-mail nesta empresa, marcado como " +
+                  "pessoal — ele está fora da operação; nada foi criado e a ficha não é sua para abrir.",
+              };
+            }
             existente = recorteDoContatoExistente(ficha);
           } catch {
             // A ficha não abriu (anonimizada, por exemplo): o id já basta para
