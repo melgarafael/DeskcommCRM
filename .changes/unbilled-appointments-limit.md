@@ -1,11 +1,13 @@
 ---
 impacto: nada_mudou
 secao: corrigido
-titulo: Unbilled appointments stay visible after a busy month
+titulo: Atendimentos sem comanda não somem depois de um mês movimentado
 ---
 
-The list now shows up to 100 appointments that still need a bill. Previously,
-appointments with an existing sale could use up the entire list and hide work
-still waiting for review. A canceled sale still allows the appointment to appear.
+A lista de atendimentos sem comanda volta a mostrar até 100 atendimentos que ainda
+precisam ser faturados. Antes, os atendimentos que já tinham comanda ocupavam a
+lista inteira: com 100 comandas no começo do período, a seção sumia da tela mesmo
+havendo trabalho esperando conferência. Uma comanda cancelada continua deixando o
+atendimento na lista.
 
-Credit: @samirhvbr.
+Crédito: @samirhvbr.
