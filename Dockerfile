@@ -3,7 +3,7 @@
 # Build: docker build --build-arg NEXT_PUBLIC_SUPABASE_URL=... -t deskcomm-app .
 
 # ---- deps: instala dependências (layer cacheável) ----
-FROM node:22-alpine AS deps
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS deps
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 COPY package.json pnpm-lock.yaml ./
@@ -11,7 +11,7 @@ COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 # ---- build: gera .next/standalone ----
-FROM node:22-alpine AS build
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 COPY --from=deps /app/node_modules ./node_modules
@@ -104,7 +104,7 @@ RUN PDFJS_DIR=$(basename node_modules/.pnpm/pdfjs-dist@*) && \
 RUN cp -a .next/static .next/standalone/.next/static
 
 # ---- runner: imagem slim de produção ----
-FROM node:22-alpine AS runner
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runner
 WORKDIR /app
 
 # Procedência (doutrina de packaging, invariante 2). O CI já injeta os labels
