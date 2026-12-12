@@ -82,6 +82,12 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   "crm_propose_lead_fields_from_document",
   // `app/api/v1/leads/[id]/move/` — exige `agent`. Mover card é o trabalho do dia.
   "crm_move_lead_stage",
+  // #1506 F3 — `app/api/v1/leads/[id]/contatos-relacionados/` (POST/DELETE)
+  // exige `agent` com `mcp:write` (`resolveAuthDual`): quem atende é quem sabe
+  // que o comprador tem um responsável financeiro. O poder concedido é o mesmo
+  // da rota, e menor que o de editar o card: a ferramenta mexe em UMA linha de
+  // `crm_lead_links` (com papel), não no negócio nem no contato principal.
+  "crm_link_contact_to_lead",
   // `app/api/v1/messages/` — exige `agent`. Responder cliente é o trabalho do dia.
   "crm_send_whatsapp_message",
   // #5836 — `app/api/v1/conversations/[id]/media/` (POST) exige `agent` com o

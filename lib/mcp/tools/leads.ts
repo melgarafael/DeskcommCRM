@@ -45,6 +45,13 @@ import type { McpContext, McpToolDefinition } from "../types";
 import { ApiError } from "@/lib/api/types";
 import { filtrarCamposLegiveisPelaIa } from "@/lib/leads/campos-do-funil";
 import { settingsDoFunil } from "@/lib/leads/campos-exigidos";
+import { logger } from "@/lib/logger";
+import {
+  desligarContatoDoNegocio,
+  ErroDeContatoRelacionado,
+  lerContatosRelacionados,
+  ligarContatoAoNegocio,
+} from "@/lib/leads/contatos-relacionados";
 
 /**
  * A recusa ÚNICA das leituras de negócio durante um turno: negócio de outro
@@ -373,7 +380,34 @@ export const crmGetLead: McpToolDefinition<typeof getInputShape> = {
       throw new Error("not_found");
     }
     const [enriched] = await enrichLeads(ctx, await recortarParaOTurno(ctx, [lead]));
-    return { lead: enriched };
+    // AS OUTRAS PESSOAS DO NEGÓCIO (#1506 F3) — SÓ DEPOIS das guardas acima:
+    // a organização já foi conferida e o contato do turno, quando existe, já
+    // provou que o negócio é dele. No caminho `NEGOCIO_FORA_DA_CONVERSA` a
+    // função retorna antes daqui, então nenhuma leitura nova acontece.
+    //
+    // A leitura falhar NÃO derruba o negócio: as pessoas são um complemento do
+    // dossiê, e o mesmo raciocínio da rota vale aqui (o log guarda o motivo).
+    // O payload é o mínimo que o agente precisa: âncora, nome e papel — o
+    // telefone e a conversa ficam na tela, onde há quem os use.
+    let contatos_relacionados: Array<{ contact_id: string; nome: string | null; papel: string | null }> = [];
+    try {
+      const relacionados = await lerContatosRelacionados(ctx.supabase, {
+        organizationId: ctx.organizationId,
+        leadId: input.lead_id,
+      });
+      contatos_relacionados = relacionados.map(({ contact_id, nome, papel }) => ({
+        contact_id,
+        nome,
+        papel,
+      }));
+    } catch (e: unknown) {
+      logger.warn("crm_get_lead: contatos relacionados não lidos", {
+        requestId: ctx.requestId,
+        leadId: input.lead_id,
+        error: e instanceof ErroDeContatoRelacionado ? e.message : String(e),
+      });
+    }
+    return { lead: enriched, contatos_relacionados };
   },
 };
 
@@ -1016,5 +1050,93 @@ export const crmGetLeadAttachment: McpToolDefinition<typeof lerAnexoInputShape> 
     if (!r.ok) return recusaDeAnexoComoResultado(r);
 
     return { anexo: r.anexo };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// crm_link_contact_to_lead — as outras pessoas do negócio (#1506 F3)
+// ---------------------------------------------------------------------------
+
+/**
+ * A ferramenta que faltava para o MCP ESCREVER o vínculo de pessoa: até aqui o
+ * agente lia o negócio e não enxergava (nem ligava) quem mais participa dele.
+ *
+ * Ela usa o MESMO módulo da rota (`lib/leads/contatos-relacionados`), e é isso
+ * que garante que as três defesas da F1/#3083 valham também por este caminho:
+ * contato de outra organização é recusado sem gravar, o contato principal não
+ * vira participante de si mesmo, e a lápide/anonimização continuam resolvidas
+ * na leitura que a ferramenta irmã devolve. A trilha é a mesma
+ * (`lead.participant_added` / `lead.participant_removed`, papel só como
+ * "havia papel").
+ *
+ * O `papel` é texto livre de 40 caracteres, como na tela: "responsável
+ * financeiro", "pagante", "passageiro". O contrato não valida o SIGNIFICADO —
+ * quem atende escreve o que faz sentido para o negócio dele.
+ */
+const vincularContatoInputShape = {
+  lead_id: z.string().uuid().describe("O negócio que recebe (ou perde) o participante."),
+  contact_id: z
+    .string()
+    .uuid()
+    .describe(
+      "A pessoa a vincular/desvincular. O contato principal do negócio é recusado: ele já é a pessoa do card.",
+    ),
+  acao: z
+    .enum(["vincular", "desligar"])
+    .optional()
+    .describe("vincular (padrão) adiciona ou atualiza o papel; desligar remove o vínculo."),
+  papel: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .describe(
+      "Texto livre e curto (até 40 caracteres) que diz o que a pessoa é no negócio. Só vale ao vincular; omitir ou mandar em branco limpa o papel.",
+    ),
+};
+
+export const crmLinkContactToLead: McpToolDefinition<typeof vincularContatoInputShape> = {
+  name: "crm_link_contact_to_lead",
+  description:
+    "Vincula OUTRA pessoa (contato) a um negócio, com um papel de texto livre — ou desvincula com acao=desligar. " +
+    "Use quando o cliente citar alguém que participa do negócio (o responsável financeiro, o passageiro, quem paga). " +
+    "Vincular de novo o mesmo contato ATUALIZA o papel, não duplica. O contato principal do negócio é recusado: ele já é a pessoa do card. " +
+    "Só alcança contato da mesma conta, e em conversa de atendimento o negócio precisa ser deste cliente. Nunca invente o contact_id: use um id que você já recebeu.",
+  inputSchema: vincularContatoInputShape,
+  category: "write",
+  requiresRole: "agent",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    // Contato pessoal está fora da operação, como em toda leitura/escrita de
+    // negócio — a mesma porta, antes de qualquer escrita.
+    const pessoal = await recusaSeLeadDePessoal(ctx, input.lead_id);
+    if (pessoal) return pessoal;
+
+    const acao = input.acao ?? "vincular";
+    const contexto = {
+      organizationId: ctx.organizationId,
+      leadId: input.lead_id,
+      contactId: input.contact_id,
+      papel: acao === "desligar" ? null : (input.papel ?? null),
+      requestId: ctx.requestId,
+      actorUserId: ctx.actor.type === "user" ? (ctx.actor.id as string) : null,
+      actorApiTokenId: ctx.apiTokenId ?? null,
+    };
+    const r =
+      acao === "desligar"
+        ? await desligarContatoDoNegocio(ctx.supabase, contexto)
+        : await ligarContatoAoNegocio(ctx.supabase, contexto);
+    if (!r.ok) {
+      // Recusa NOMEADA, nunca um 500 genérico: o agente precisa saber se errou
+      // o id, se o contato é de outra conta, se é o principal ou se já existia.
+      return { erro: { codigo: r.codigo, mensagem: r.mensagem } };
+    }
+
+    return {
+      lead_id: input.lead_id,
+      contact_id: r.contact_id,
+      papel: r.papel,
+      acao,
+    };
   },
 };
