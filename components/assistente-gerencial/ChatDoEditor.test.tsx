@@ -101,3 +101,24 @@ it("a barra recolhida tem no nome acessível o texto que mostra (WCAG 2.5.3)", (
     "Assistente da automação: Meu pedido",
   );
 });
+
+// O jsdom não avalia container query: a régua de largura (título com largura
+// >0, botões dentro da caixa a 1024px) é a prova de tela. Aqui fica a guarda
+// do contrato: o texto dos botões some pela largura da CAIXA (@container),
+// não da janela, e o nome acessível de cada um carrega o texto que some.
+it("o cabeçalho da conversa encolhe pela caixa e não perde o nome dos botões", () => {
+  render(painel(antes));
+  fireEvent.click(screen.getByRole("button", { name: /^Assistente da automação: / }));
+  const conversa = screen.getByRole("region", { name: "Assistente da automação" });
+  expect(conversa.querySelector(".\\@container")).not.toBeNull();
+  for (const nome of ["Abrir assistente em janela flutuante", "Recolher conversa"]) {
+    const botao = screen.getByRole("button", { name: nome });
+    const rotulo = botao.querySelector("span");
+    expect(rotulo?.className).toMatch(/(^| )hidden( |$)/);
+    expect(rotulo?.className).toContain("@min-[18rem]:inline");
+    expect(nome.toLowerCase()).toContain((rotulo?.textContent ?? "").toLowerCase());
+  }
+  const titulo = screen.getByText("Assistente da automação", { selector: "span" });
+  expect(titulo.className).toContain("truncate");
+  expect(titulo.className).toContain("min-w-0");
+});

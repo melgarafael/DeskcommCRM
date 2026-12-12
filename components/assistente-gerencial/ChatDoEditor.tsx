@@ -237,11 +237,15 @@ export function ChatDoEditor<T>({
           : posicaoDaBarra
       }
     >
+      {/* `@container`: o cabeçalho decide pela largura DESTA caixa, não da
+          janela. A 1024px com o menu e o painel do nó abertos a conversa fica
+          com ~145px, e um breakpoint de tela não enxerga isso: abaixo de 18rem
+          os botões viram só ícone (o aria-label leva o texto) e o título trunca. */}
       <div
         className={
           flutuante
-            ? "flex min-h-0 flex-1 flex-col bg-surface-elevated"
-            : "pointer-events-auto mx-auto flex max-h-[min(64dvh,34rem)] w-full max-w-[510px] flex-col"
+            ? "@container flex min-h-0 flex-1 flex-col bg-surface-elevated"
+            : "@container pointer-events-auto mx-auto flex max-h-[min(64dvh,34rem)] w-full max-w-[510px] flex-col"
         }
       >
         <div
@@ -255,9 +259,9 @@ export function ChatDoEditor<T>({
             onPointerDown={flutuante ? iniciarArraste : undefined}
             className={`flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 ${flutuante ? "cursor-grab touch-none py-2 select-none active:cursor-grabbing" : "py-1"}`}
           >
-            <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium text-text">
-              {!flutuante && <Robot size={18} className="shrink-0 text-text-muted" aria-hidden />}
-              {titulo}
+            <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text">
+              {!flutuante && <Robot size={18} className="hidden shrink-0 text-text-muted @min-[18rem]:block" aria-hidden />}
+              <span className="min-w-0 truncate">{titulo}</span>
             </span>
             <div className="flex shrink-0 items-center gap-1">
               <Button
@@ -273,7 +277,7 @@ export function ChatDoEditor<T>({
                 className="gap-1.5 px-2 text-text-muted"
               >
                 <ArrowSquareOut size={17} aria-hidden />
-                <span className="hidden sm:inline">{flutuante ? t("Expandir") : t("Janela")}</span>
+                <span className="hidden @min-[18rem]:inline">{flutuante ? t("Expandir") : t("Janela")}</span>
               </Button>
               <Button
                 type="button"
@@ -284,7 +288,7 @@ export function ChatDoEditor<T>({
                 className="gap-1 px-2 text-text-muted"
               >
                 <CaretDown size={16} aria-hidden />
-                {!flutuante && <span className="hidden sm:inline">{t("Recolher")}</span>}
+                {!flutuante && <span className="hidden @min-[18rem]:inline">{t("Recolher")}</span>}
               </Button>
             </div>
           </div>
