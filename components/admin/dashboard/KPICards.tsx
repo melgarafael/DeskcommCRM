@@ -94,7 +94,7 @@ export function KPICards({ kpis }: KPICardsProps) {
         value={kpis.ai_budget_warnings}
         subtitle={
           kpis.ai_budget_warnings === null
-            ? t("Indisponível")
+            ? t("indisponível")
             : t("tenants com gasto no mês ≥80% do teto")
         }
         Icon={ChartBar}

@@ -72,7 +72,17 @@ describe("platform dashboard AI budgets", () => {
           budget("d", "bloquear", "1000"),
         ],
       });
-    const data = await dashboard();
+    // Cross a millisecond boundary between alerts to exercise the final time sort.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const original = Date.prototype.toISOString;
+    const iso = vi.spyOn(Date.prototype, "toISOString").mockImplementation(function (this: Date) {
+      vi.setSystemTime(Date.now() + 1);
+      return original.call(this);
+    });
+    const data = await dashboard().finally(() => {
+      iso.mockRestore();
+      vi.useRealTimers();
+    });
     expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0]?.[0]).toMatch(/fn_gasto_de_ia_do_mes\(b\.organization_id\)/);
     expect(data.ai_budget_warnings).toBe(3);

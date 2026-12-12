@@ -207,6 +207,8 @@ export async function GET(_req: NextRequest) {
     }))
     .filter((r) => r.pct >= 0.8);
 
+  // One timestamp keeps the percentage ranking stable in the final time sort.
+  const budgetReadAt = new Date(now).toISOString();
   for (const row of perto
     .filter((r) => r.modo !== "off")
     .sort((a, b) => b.pct - a.pct)
@@ -222,10 +224,7 @@ export async function GET(_req: NextRequest) {
           ? `Budget IA ${Math.round(row.pct * 100)}% do teto mensal — este tenant escolheu parar a IA no limite`
           : `Budget IA ${Math.round(row.pct * 100)}% do teto mensal`,
       link: `/admin/tenants/${row.organization_id}/health`,
-      // Estado DERIVADO na hora, como o alerta de overflow logo abaixo: não há
-      // instante em que ele "nasceu" gravado em lugar nenhum, e `updated_at` da
-      // linha é o carimbo da última chamada de IA, não deste cruzamento.
-      created_at: new Date().toISOString(),
+      created_at: budgetReadAt,
     });
   }
 
