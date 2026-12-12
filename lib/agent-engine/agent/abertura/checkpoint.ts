@@ -148,9 +148,17 @@ export function instrucaoDeFechamentoNoIdioma<T extends object>(
   );
 }
 
+/**
+ * Grava a linha do checkpoint.
+ *
+ * `job_id` é `null` quando a linha nasce fora da fila — a varredura da conversa
+ * da equipe (#5348) grava pelo mesmo caminho, sem job, e a coluna é nula no
+ * banco. O que continua identificando a linha é `created_at` e o
+ * `conversation_id` da fronteira.
+ */
 export async function insertCheckpoint(
   db: Queryable,
-  input: { tenantId: string; leadId: string; jobId: string; content: CheckpointContent },
+  input: { tenantId: string; leadId: string; jobId: string | null; content: CheckpointContent },
 ): Promise<void> {
   await guardServiceEffect();
   const boundary = currentExecutionBoundary();
