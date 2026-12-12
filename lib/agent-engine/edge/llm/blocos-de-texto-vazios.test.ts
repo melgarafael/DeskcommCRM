@@ -14,7 +14,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { generateText, type ModelMessage } from "ai";
+import { generateText, streamText, type ModelMessage } from "ai";
 
 import { semBlocosDeTextoVazios } from "@/lib/agent-engine/edge/llm/blocos-de-texto-vazios";
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
@@ -29,7 +29,11 @@ vi.mock("ai", () => ({
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 vi.mock("@/lib/ai/credenciais/login-codex", () => ({
   renovarAssinaturaNoTurno: vi.fn(),
-  lerLoginCodexRenovandoSeProxima: vi.fn(async () => null),
+  lerLoginCodexRenovandoSeProxima: vi.fn(async () => ({
+    access_token: "token-de-assinatura-de-teste",
+    refresh_token: "refresh-de-teste",
+    expires_at: Date.now() + 60_000,
+  })),
 }));
 
 const ORG = "55555555-5555-4555-8555-555555555555";
@@ -182,5 +186,68 @@ describe("o seam não manda bloco de texto vazio ao provedor", () => {
     // A chamada de ferramenta e o resultado dela seguem no pedido: só o vazio saiu.
     expect(enviado.messages).toHaveLength(FITA_DA_OPENAI.length);
     expect(JSON.stringify(enviado.messages)).toContain('"toolCallId":"call-1"');
+  });
+
+  it("o ramo da assinatura (stream) recebe a mesma fita sem o texto vazio", async () => {
+    vi.mocked(streamText).mockReturnValue({
+      text: Promise.resolve("ok"),
+      usage: Promise.resolve({
+        inputTokens: 42,
+        outputTokens: 7,
+        totalTokens: 49,
+        inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+      }),
+      response: Promise.resolve({ id: "resp-2", modelId: "gpt-5.6-luna" }),
+      steps: Promise.resolve([]),
+      responseMessages: Promise.resolve([]),
+      toolCalls: Promise.resolve([]),
+    } as never);
+    const pool = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes("settings->'llm'")) {
+          return {
+            rows: [
+              {
+                llm: {
+                  provider: "openai-assinatura",
+                  default_model: "gpt-5.6-luna",
+                  params: {},
+                  enabled_models: [],
+                  monthly_budget_cents: null,
+                },
+              },
+            ],
+          };
+        }
+        if (sql.includes("insert into llm_calls")) return { rows: [{ id: "call-y" }] };
+        return { rows: [] };
+      }),
+    } as never;
+    const registryDaAssinatura = {
+      "openai-assinatura": () => ({
+        specificationVersion: "v3",
+        provider: "openai-assinatura",
+        modelId: "gpt-5.6-luna",
+        doGenerate: async () => {
+          throw new Error("SENTINELA: o ramo da assinatura usou generateText");
+        },
+        doStream: async () => {
+          throw new Error("SENTINELA: o stream foi consumido fora do dublê");
+        },
+      }),
+    } as never;
+
+    await runModelCall(
+      pool,
+      { anthropicApiKey: "chave-ant-de-teste", openaiApiKey: "chave-openai-de-teste", cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_preview", messages: FITA_DA_OPENAI },
+      { registry: registryDaAssinatura },
+    );
+
+    // A identidade do caminho: só prova alguma coisa se o stream respondeu.
+    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(1);
+    const enviado = vi.mocked(streamText).mock.calls[0]?.[0] as { messages: ModelMessage[] };
+    expect(textosVazios(enviado.messages)).toEqual([]);
+    expect(enviado.messages).toHaveLength(FITA_DA_OPENAI.length);
   });
 });
