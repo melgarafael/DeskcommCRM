@@ -636,7 +636,7 @@ const criacaoShape = {
     .string()
     .regex(/^\+\d{8,15}$/)
     .optional()
-    .describe("telefone principal em formato internacional (+551****8888)"),
+    .describe("telefone principal em formato internacional (+5511999998888)"),
   email: z.string().email().optional().describe("e-mail do cliente"),
   source: z
     .string()
