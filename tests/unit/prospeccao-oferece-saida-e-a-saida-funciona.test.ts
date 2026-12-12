@@ -92,15 +92,24 @@ describe("o caminho de envio usa o rodapé — e não o texto cru do modelo", ()
     const worker = fs.readFileSync(path.join(RAIZ, "lib/prospecting/worker.ts"), "utf8");
     expect(worker).toMatch(/splitForSend\(\s*generated\.texto/);
     // A saída continua entrando na 1ª bolha — mas CONDICIONADA à configuração da
-    // campanha (`exit_offer`, migration 0705): só no modo `first_message` ela é
-    // oferecida já na primeira mensagem. No modo `second_message` quem reserva e
-    // serve a saída é a 2ª mensagem (`saida-configuravel.ts`/`context.ts`), e um
-    // rodapé incondicional aqui a ofereceria duas vezes — e na mensagem errada.
+    // campanha: ao modo (`exit_offer`, migration 0705) e, desde a #5819, ao
+    // interruptor `incluir_frase_de_saida`. A decisão mora numa função só
+    // (`saida-da-abordagem.ts`), que o worker, a prévia e o contexto consultam —
+    // sem isso, desligar a frase num lugar a deixaria ligada no outro.
     expect(
       worker,
-      "o envio precisa mandar comSaida(...) na primeira bolha, e só quando exit_offer === \"first_message\"",
-    ).toMatch(/cfg\.exit_offer\s*===\s*"first_message"\)\s*baloes\[0\]\s*=\s*comSaida\(/);
+      "o envio precisa perguntar à decisão única se a saída vai na 1ª mensagem",
+    ).toMatch(/saidaVaiNaPrimeiraMensagem\(cfg\)\)\s*baloes\[0\]\s*=\s*corpoDaPrimeiraMensagem\(/);
     expect(worker).toMatch(/body:\s*baloes\[i\]/);
+    // E a decisão única tem de honrar o interruptor: com ele desligado, nada de
+    // rodapé — nem na primeira mensagem, nem na restrição de "só cumprimenta".
+    const decisao = fs.readFileSync(
+      path.join(RAIZ, "lib/prospecting/saida-da-abordagem.ts"),
+      "utf8",
+    );
+    expect(decisao).toContain("incluir_frase_de_saida");
+    expect(decisao).toContain("aberturaSoCumprimenta");
+    expect(decisao).toMatch(/incluiFraseDeSaida\(config\)\s*&&/);
     expect(
       worker.includes("body: generated.texto"),
       "o envio voltou a mandar o texto do modelo sem a saída",

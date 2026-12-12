@@ -86,6 +86,20 @@ export function usaFichaDigital(config: { usar_ficha_digital?: boolean | null })
 }
 
 /**
+ * A campanha inclui a frase de saída na abordagem? (#5819)
+ *
+ * Só `false` desliga. Ausente = LIGADA, o comportamento de sempre — é o ÚNICO
+ * lugar que decide isso: worker, prévia, contexto de turno e tela perguntam
+ * aqui, para os quatro não divergirem. Desligar NÃO afrouxa limite diário,
+ * intervalo nem anti-repetição, e a detecção de PARAR/SAIR continua valendo.
+ */
+export function incluiFraseDeSaida(config: {
+  incluir_frase_de_saida?: boolean | null;
+}): boolean {
+  return config.incluir_frase_de_saida !== false;
+}
+
+/**
  * Rótulos de tela de cada oferta. Fonte única: a tela da campanha (com `t()`), o
  * contexto que o agente lê em cada turno e a ferramenta de auditoria usam estes
  * mesmos textos, para os três lugares não divergirem.
@@ -178,14 +192,27 @@ export const campaignConfigSchema = z
     // vez de ser abordada. O padrão é `on_start` — configuração gravada antes desta chave
     // existir segue funcionando igual, sem ninguém editar nada.
     funnel_entry: z.enum(["on_start", "on_send"]).default("on_start"),
-    // QUANDO a saída ("responda PARAR") é oferecida — depende da estratégia de abordagem.
-    // `first_message`: na abertura (o padrão, o de sempre). `second_message`: a abertura
-    // não faz oferta e a saída vai na mensagem seguinte. Não há modo da 3ª (doc 170): só
-    // UMA mensagem sem saída, e é a única que a instrução ao modelo segura sem trava. Em
-    // TODOS os modos a palavra continua bloqueando (lib/channels/pos-entrada.ts).
+    // QUANDO a saída ("responda PARAR") é oferecida — depende da estratégia de abordagem
+    // e do interruptor `incluir_frase_de_saida` (#5819). Com a frase LIGADA (padrão):
+    // `first_message`: na abertura (o de sempre). `second_message`: a abertura não faz
+    // oferta e a saída vai na mensagem seguinte. Não há modo da 3ª (doc 170): só UMA
+    // mensagem sem saída, e é a única que a instrução ao modelo segura sem trava. Com a
+    // frase DESLIGADA este campo é ignorado: não há saída para oferecer. Em TODOS os
+    // modos a palavra continua bloqueando (lib/channels/pos-entrada.ts).
     // O padrão é `first_message`: configuração gravada antes desta chave existir segue
     // igual, sem ninguém editar nada.
     exit_offer: z.enum(["first_message", "second_message"]).default("first_message"),
+    // A FRASE DE SAÍDA É OPCIONAL POR CAMPANHA (#5819). `false` tira da abordagem a
+    // frase que ensina a pessoa a sair ("responda PARAR") e o texto próprio de
+    // `texto_da_saida`. O resto NÃO muda: a detecção de PARAR/SAIR continua bloqueando
+    // o contato em `lib/channels/pos-entrada.ts`, e teto diário, intervalo e
+    // anti-repetição seguem valendo.
+    //
+    // SEM `.default()`: ausente = LIGADA, o comportamento de sempre, e configuração
+    // gravada antes desta chave existir segue byte a byte igual (o mesmo raciocínio de
+    // `usar_ficha_digital` e `contact_tags`). Quem decide é `incluiFraseDeSaida`, para
+    // worker, prévia, contexto e tela não divergirem.
+    incluir_frase_de_saida: z.boolean().optional(),
     // DE ONDE VEM O ÂNGULO da primeira mensagem. `estrategia`: o bloco de estratégia e a
     // auditoria do site entram por cima do prompt do agente (o de sempre). `agente`: o
     // prompt do agente é a referência principal, sem ângulo de auditoria — as regras de

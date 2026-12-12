@@ -9,6 +9,10 @@
  *
  * Toda consulta filtra `organization_id`, resolvido da linha do job / da fonte
  * confiável, nunca do corpo de requisição.
+ *
+ * A frase DESLIGADA (#5819) tira a campanha desta contagem: sem frase para
+ * reservar, não há reserva, não há auditoria e não há saída na 2ª mensagem. O
+ * `exit_offer` continua gravado; quem manda é `incluir_frase_de_saida`.
  */
 import { audit } from "@/lib/audit";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
@@ -72,6 +76,7 @@ export const SQL_CONTAR_ENVIO_AUTOMATICO = `
        and c.organization_id = p.organization_id
        and c.id = p.campaign_id
        and c.config->>'exit_offer' = 'second_message'
+       and coalesce(c.config->>'incluir_frase_de_saida', 'true') <> 'false'
     returning p.id as candidato_id,
               p.campaign_id as campanha_id,
               p.exit_offered_at,
