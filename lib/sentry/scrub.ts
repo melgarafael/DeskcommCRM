@@ -166,6 +166,29 @@ export function scrubMessage(input: string, { perfisDePais = true }: OpcoesDoScr
     .join("");
 }
 
+/**
+ * Aplica a redação aos dados, antes de incluir o escape sintático do JSON.
+ * Quebras de linha seguidas por e-mail, por exemplo, precisam continuar
+ * quebras de linha após remover o endereço.
+ */
+export function redigirDadosJson(
+  dados: unknown,
+  ocultarReferencias?: (texto: string) => string,
+): unknown {
+  const redigir = (texto: string) => {
+    const semDadosPessoais = scrubMessage(texto);
+    return ocultarReferencias ? ocultarReferencias(semDadosPessoais) : semDadosPessoais;
+  };
+  const json = JSON.stringify(dados, (_, valor: unknown) => {
+    if (typeof valor === "string") return redigir(valor);
+    if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+    return Object.fromEntries(
+      Object.entries(valor).map(([chave, valorDaChave]) => [redigir(chave), valorDaChave]),
+    );
+  });
+  return json === undefined ? undefined : JSON.parse(json);
+}
+
 function apagarCpfETelefone(trecho: string, perfisDePais: boolean): string {
   // O IBAN (e o que mais o `PERFIL_VEM_ANTES` declarar) primeiro: a cadeia de
   // telefone comeria os blocos de 4 dígitos dele por dentro.

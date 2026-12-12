@@ -1,5 +1,5 @@
 /** Projeção factual local; não classifica respostas nem chama provedores de IA. */
-import { scrubMessage } from '@/lib/sentry/scrub';
+import { redigirDadosJson } from '@/lib/sentry/scrub';
 import type { ContextoDoAtendimento } from '../../agent/contexto-do-atendimento';
 import { projetarContextoDoAtendimento } from './projecao-atendimento';
 
@@ -17,5 +17,5 @@ export function pacoteFactualDaRevisao(p: PacoteFactual): Record<string, unknown
     pacote.contexto_atendimento = { versao: 1, cobertura: 'excluded_by_limit', perfil: [], decisoes: [], operacoes: [], continuidade: [] };
     pacote.limite_contexto = true;
   }
-  return JSON.parse(scrubMessage(JSON.stringify(pacote))) as Record<string, unknown>;
+  return redigirDadosJson(pacote) as Record<string, unknown>;
 }
