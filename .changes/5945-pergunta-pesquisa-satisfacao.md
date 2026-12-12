@@ -1,6 +1,6 @@
 ---
 impacto: capacidade_nova
 secao: adicionado
-titulo: Customize the satisfaction survey question and response deadline
+titulo: Pergunta e prazo da pesquisa de satisfação editáveis pela tela
 ---
-In the service distribution settings, administrators can now edit the question customers receive when a conversation closes and give them 1 to 168 hours to respond. You can prepare the survey while it is turned off. Ask customers to reply with just a number from 1 to 5 so their rating is recorded. Credit: @samirhvbr.
+Em Configurações › Distribuição de atendimento, quem administra agora edita a pergunta que o cliente recebe ao encerrar o atendimento e o prazo de resposta, de 1 a 168 horas. Dá para preparar a pesquisa com ela desligada. A pergunta deve pedir só um número de 1 a 5, que é o que vira nota. Crédito: @samirhvbr.
