@@ -206,6 +206,16 @@ No Google, preserve gclid/gbraid/wbraid via codificação automática; o sufixo 
 é complementar. UTM sem identificador de clique informa origem no CRM e não cria
 identificador pago. Falha ao persistir clique mantém o WhatsApp sem ref.
 
+Na Meta, o bloco **Parâmetros de URL da Meta Ads**, logo depois do sufixo do Google,
+traz o texto pronto para o campo **Parâmetros de URL** do anúncio, em
+**Rastreamento › Parâmetros de URL**. Copie com **Copiar parâmetros**. O
+`utm_source` usa `{{site_source_name}}` em vez do literal `meta`: isso preserva a
+rede (`fb`, `ig`, `an`, `th`, `msg`), e desde o #5416 todas contam como anúncio da
+Meta. Os parâmetros `utm_campaign`, `utm_adset`, `utm_ad` e `utm_placement` são os
+mesmos nomes que `origemDoContato` lê para preencher campanha, conjunto, anúncio e
+posicionamento na ficha. O anúncio que abre o WhatsApp direto não precisa desse
+bloco: a origem chega pelo próprio WhatsApp.
+
 As métricas são agregadas por organização e link sobre os refs **ainda retidos**.
 Cliques são acessos gravados (inclusive repetidos), contatos e negócios são distintos
 por link. A retenção reduz as contagens; não são totais vitalícios nem pessoas únicas.

@@ -75,6 +75,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     .from("calendar_appointments")
     .select("id, title, starts_at, contact_id, event_type_id, status, sales()")
     .eq("organization_id", org)
+    // O bloqueio de serviço publicado também é linha confirmada com preço de serviço (#6087).
+    .eq("service_block", false)
     .in("status", ["confirmed", "completed"])
     .gte("starts_at", de)
     .lt("starts_at", agora.toISOString())
