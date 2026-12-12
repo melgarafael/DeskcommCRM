@@ -1,6 +1,6 @@
 -- manifest: **Um aviso por EPISÓDIO de queda, não um por transição (#5895).** O episódio era o próprio `status` (`channel_session_health.escalated_status`): cada transição (`FAILED → WORKING → SCAN_QR_CODE → FAILED`) achava uma assinatura diferente e INSERIA um item novo, e o `qr_rescan` do mesmo tropeço contava como um segundo problema — medido numa instalação real: 18 avisos em 52 minutos, 68 em um mês, para a MESMA conexão. Três colunas na linha de saúde para o episódio ter onde morar (a linha só tinha `status`, `escalated_status` e `updated_at`): `episode_started_at` (quando a conexão saiu de `WORKING`; nula = nenhum episódio aberto), `episode_drops` (quedas contadas dentro dele) e `episode_origin` (`'varredura'`/`'empurrao'`, quem o abriu — é o que impede a varredura de fechar um episódio que o provedor abriu, já que a conta seguir listada não prova que o NÚMERO voltou). O fim do episódio passa a ser 10 minutos SEGUIDOS em `WORKING`, medidos pelo `last_status_change_at` da sessão, que desde a #5522 só anda quando o status muda de fato. Backfill: o episódio JÁ aberto por uma linha antiga (`escalated_status` não nulo) nasce com o começo no `updated_at` dela e uma queda contada, para o item não ficar órfão de episódio depois da atualização. Nenhuma coluna existente muda de significado e nenhuma linha é apagada.
 --
--- 5895 — UM AVISO POR EPISÓDIO DE QUEDA (#5895).
+-- 9699 — UM AVISO POR EPISÓDIO DE QUEDA (#5895).
 --
 -- ─── O defeito, medido ──────────────────────────────────────────────────────
 --
@@ -62,11 +62,18 @@ comment on column public.channel_session_health.episode_origin is
 
 -- Vocabulário FECHADO, com nome próprio para o `drop` achar a constraint na
 -- reaplicação. Nenhuma linha existente tem valor aqui (a coluna nasce nula).
-alter table public.channel_session_health
-  drop constraint if exists channel_session_health_episode_origin_check;
-alter table public.channel_session_health
-  add constraint channel_session_health_episode_origin_check
-  check (episode_origin is null or episode_origin in ('varredura', 'empurrao'));
+-- `drop` e `add` no MESMO bloco: o `update.sh` reaplica o baseline sem
+-- ON_ERROR_STOP e em autocommit, e soltos um `add` que falhasse deixaria a
+-- coluna sem a regra.
+do $episodio_origem$
+begin
+  alter table public.channel_session_health
+    drop constraint if exists channel_session_health_episode_origin_check;
+  alter table public.channel_session_health
+    add constraint channel_session_health_episode_origin_check
+    check (episode_origin is null or episode_origin in ('varredura', 'empurrao'));
+end
+$episodio_origem$;
 
 -- Backfill do episódio JÁ ABERTO. Sem ele, a linha que estava avisando antes
 -- desta migration ficaria com `escalated_status` preenchido e sem episódio: o

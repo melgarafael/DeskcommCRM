@@ -92439,6 +92439,50 @@ grant execute on function public.fn_conversation_return_to_ai(uuid, uuid, uuid, 
 
 notify pgrst, 'reload schema';
 
+-- ---- um aviso por EPISÓDIO de queda, não um por transição (migration 9699, #5895) ----
+--
+-- Espelho de supabase/migrations/20261212193432_9699_um_aviso_por_episodio_de_queda.sql;
+-- este bloco é o mesmo texto, para o self-host (que aplica só este arquivo)
+-- receber as colunas do episódio. Ver o cabeçalho da migration para o defeito
+-- medido (18 avisos em 52 minutos para a mesma conexão).
+
+alter table public.channel_session_health
+  add column if not exists episode_started_at timestamptz,
+  add column if not exists episode_drops integer not null default 0,
+  add column if not exists episode_origin text;
+
+comment on column public.channel_session_health.episode_started_at is
+  'Quando a conexão saiu de WORKING — o começo do episódio de queda. Nulo = nenhum episódio aberto (e é o estado de toda linha que nunca avisou).';
+
+comment on column public.channel_session_health.episode_drops is
+  'Quedas contadas dentro do episódio aberto; a primeira queda é 1. Zero fora de episódio e no aviso do número de pé com defeito, que não é queda.';
+
+comment on column public.channel_session_health.episode_origin is
+  'Quem abriu o episódio: varredura (o vigia que pergunta) ou empurrao (evento do provedor). A varredura não fecha o que o empurrão abriu.';
+
+do $episodio_origem$
+begin
+  alter table public.channel_session_health
+    drop constraint if exists channel_session_health_episode_origin_check;
+  alter table public.channel_session_health
+    add constraint channel_session_health_episode_origin_check
+    check (episode_origin is null or episode_origin in ('varredura', 'empurrao'));
+end
+$episodio_origem$;
+
+-- Backfill do episódio JÁ ABERTO (`escalated_status` não nulo): começo no
+-- `updated_at` da linha e uma queda contada. Idempotente — depois da primeira
+-- passada as três colunas estão preenchidas e o filtro não acha linha.
+update public.channel_session_health
+   set episode_started_at = coalesce(episode_started_at, updated_at),
+       episode_drops = greatest(episode_drops, 1),
+       episode_origin = coalesce(
+         episode_origin,
+         case when escalated_status like 'PUSH:%' then 'empurrao' else 'varredura' end
+       )
+ where escalated_status is not null
+   and (episode_started_at is null or episode_drops = 0 or episode_origin is null);
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -100412,46 +100456,6 @@ create policy tenant_isolation_contacts_read on public.contacts
       and public.fn_contact_visivel_por_dono(organization_id, id, created_by_user_id)
     )
   );
-
--- ---- um aviso por EPISÓDIO de queda, não um por transição (migration 5895) ----
---
--- A cadeia está em `supabase/migrations/20261212170000_5895_um_aviso_por_episodio_de_queda.sql`;
--- este bloco é o mesmo texto, para o self-host (que aplica só este arquivo)
--- receber as colunas do episódio. Ver o cabeçalho da migration para o defeito
--- medido (18 avisos em 52 minutos para a mesma conexão).
-
-alter table public.channel_session_health
-  add column if not exists episode_started_at timestamptz,
-  add column if not exists episode_drops integer not null default 0,
-  add column if not exists episode_origin text;
-
-comment on column public.channel_session_health.episode_started_at is
-  'Quando a conexão saiu de WORKING — o começo do episódio de queda. Nulo = nenhum episódio aberto (e é o estado de toda linha que nunca avisou).';
-
-comment on column public.channel_session_health.episode_drops is
-  'Quedas contadas dentro do episódio aberto; a primeira queda é 1. Zero fora de episódio e no aviso do número de pé com defeito, que não é queda.';
-
-comment on column public.channel_session_health.episode_origin is
-  'Quem abriu o episódio: varredura (o vigia que pergunta) ou empurrao (evento do provedor). A varredura não fecha o que o empurrão abriu.';
-
-alter table public.channel_session_health
-  drop constraint if exists channel_session_health_episode_origin_check;
-alter table public.channel_session_health
-  add constraint channel_session_health_episode_origin_check
-  check (episode_origin is null or episode_origin in ('varredura', 'empurrao'));
-
--- Backfill do episódio JÁ ABERTO (`escalated_status` não nulo): começo no
--- `updated_at` da linha e uma queda contada. Idempotente — depois da primeira
--- passada as três colunas estão preenchidas e o filtro não acha linha.
-update public.channel_session_health
-   set episode_started_at = coalesce(episode_started_at, updated_at),
-       episode_drops = greatest(episode_drops, 1),
-       episode_origin = coalesce(
-         episode_origin,
-         case when escalated_status like 'PUSH:%' then 'empurrao' else 'varredura' end
-       )
- where escalated_status is not null
-   and (episode_started_at is null or episode_drops = 0 or episode_origin is null);
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
