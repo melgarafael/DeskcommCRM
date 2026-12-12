@@ -186,6 +186,16 @@ export type ActivityType =
   | "task_created"
   | "task_completed"
   /**
+   * A SEGUNDA ORIGEM QUE NÃO VIROU SEGUNDA TAREFA (#5357): a regra pediu uma
+   * tarefa, o negócio já tinha uma pendente e a opção "anexar à pendente" estava
+   * ligada — o título e a origem foram acrescentados à linha existente.
+   *
+   * É tipo próprio e não `task_created` porque "nasceu uma tarefa" e "esta
+   * tarefa cresceu" são fatos diferentes para quem lê o card: no primeiro caso
+   * há uma linha nova na tela de Tarefas, no segundo não.
+   */
+  | "task_attached"
+  /**
    * O PLANO de tarefas (#1752) aplicado ao negócio — a sequência reutilizável
    * (`organizations.settings.task_plans`) que virou N tarefas de uma vez.
    *
@@ -396,6 +406,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   payment_confirmed: "Pagamento confirmado pelo aviso do provedor",
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
+  task_attached: "Tarefa anexada à pendente",
   task_plan_applied: "Plano de tarefas aplicado",
   task_checklist_item_added: "Item acrescentado ao checklist do card",
   // Rótulo com OBJETO e sem jargão de banco: "Mesclado" sozinho é palavra de
