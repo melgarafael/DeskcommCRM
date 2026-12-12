@@ -1,8 +1,9 @@
 import { loadOnboardingChannel } from "@/lib/channels/onboarding-session";
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
-import { loadAuthUser } from "@/lib/auth/server";
-import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { mfaEmDivida } from "@/lib/auth/server";
+import { requireRole } from "@/lib/auth/require-role";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 
 /**
@@ -10,14 +11,25 @@ import { comIdDaRequisicao } from "@/lib/api/wrappers";
  * exposing the API key.
  *
  * WAHA exposes: GET /api/{session}/auth/qr?format=image → image/png bytes.
+ *
+ * ─── Quem pode ler o QR ─────────────────────────────────────────────────────
+ * A imagem é o segredo do pareamento, e lê-la é ato de administração. Por isso
+ * esta rota segue a mesma régua das irmãs — `.../whatsapp/session` (POST),
+ * `.../pairing-code` e `.../reconnect`: acompanhamento com escrita, `admin` e,
+ * de quem tem segundo fator, a prova na sessão.
  */
 export async function GET(req: Request) {
-  const user = await loadAuthUser();
-  if (!user) return comIdDaRequisicao(new NextResponse(null, { status: 401 }), req);
-  const ativa = await orgAtivaDaApi(user);
-  if (!ativa.ok) return ativa.response;
-  const activeOrg = ativa.org;
-  if (!activeOrg) return comIdDaRequisicao(new NextResponse(null, { status: 404 }), req);
+  const semEscrita = await requireSupportWrite();
+  if (semEscrita) return semEscrita;
+  const auth = await requireRole("admin", { resource: "onboarding_whatsapp_qr" });
+  if (!auth.ok) return auth.response;
+  if (await mfaEmDivida()) {
+    return comIdDaRequisicao(
+      new NextResponse(null, { status: 403, headers: { "x-mfa": "required" } }),
+      req,
+    );
+  }
+  const activeOrg = auth.org;
 
   const baseUrl = process.env.WAHA_API_BASE_URL;
   const apiKey = process.env.WAHA_API_KEY;
