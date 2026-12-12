@@ -4916,10 +4916,10 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 
 | Caso | O quê | Prioridade | Prova | Onde |
 |---|---|---|---|---|
-| J78.1 | Editar nome, "quando enviar" e agentes de um material já cadastrado | P1 | O cartão mostra o texto novo; o agente desligado deixa de receber o material e o ligado passa a receber com o texto novo | `2-editando.png`; `app/api/v1/materiais/[id]/route.test.ts` |
-| J78.2 | Desativar | P1 | Vai para "Materiais desativados", continua lá ao recarregar, e nenhum agente o recebe | `3-desativado.png`; `tests/unit/materiais-da-empresa-na-tela.test.tsx` |
+| J78.1 | Editar nome, "quando enviar" e agentes de um material já cadastrado | P1 | O cartão mostra o texto novo; o agente desligado deixa de receber o material e o ligado passa a receber com o texto novo | `evidence/materiais-editar/1-cartao.png`, `evidence/materiais-editar/2-editando.png`; `app/api/v1/materiais/[id]/route.test.ts` |
+| J78.2 | Desativar | P1 | Vai para "Materiais desativados", continua lá ao recarregar, e nenhum agente o recebe | `evidence/materiais-editar/3-desativado.png`; `tests/unit/materiais-da-empresa-na-tela.test.tsx` |
 | J78.3 | Reativar | P1 | Volta para a lista com os mesmos agentes | os mesmos testes |
-| J78.4 | Editar no celular (375 px) | P1 | `scrollWidth - clientWidth` = 0 | `4-celular.png` |
+| J78.4 | Editar no celular (375 px) | P1 | `scrollWidth - clientWidth` = 0 | `evidence/materiais-editar/4-celular.png` |
 
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
