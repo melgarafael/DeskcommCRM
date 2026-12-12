@@ -209,14 +209,22 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                 />
               </div>
             );
-          case "number":
+          case "number": {
+            const valorNumerico =
+              typeof v === "number"
+                ? Number.isFinite(v)
+                  ? v
+                  : ""
+                : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v.trim()))
+                  ? Number(v.trim())
+                  : "";
             return (
               <div key={f.key} className="space-y-2">
                 {labelEl}
                 <Input
                   id={id}
                   type="number"
-                  value={typeof v === "number" ? v : ""}
+                  value={valorNumerico}
                   onChange={(e) =>
                     set(f.key, e.target.value === "" ? null : Number(e.target.value))
                   }
@@ -224,6 +232,7 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                 />
               </div>
             );
+          }
           case "currency": {
             const valorNumerico = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : null;
             const formatado =
