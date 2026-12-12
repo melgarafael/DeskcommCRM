@@ -592,7 +592,7 @@ describe("definirLigarGruposNovos", () => {
   it("LIGAR com o transporte LANÇANDO (timeout) é recusa, não chave ligada", async () => {
     const d = deps();
     d.setGroupIntake = vi.fn(async () => {
-      throw new Error("waha_timeout");
+      throw new Error("canal_timeout");
     });
     await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: true })).rejects.toMatchObject({
       code: "filtro_nao_confirmado",
@@ -689,7 +689,7 @@ describe("alternarGrupo — o acervo ao ligar (#5849)", () => {
   });
 
   it("acervo que falha NÃO desfaz o grupo ligado — a tela não pode dizer que não ligou", async () => {
-    const d = deps({ acervo: { gravadas: 0, repetidas: 0, truncado: false, erro: "waha_messages_500" } });
+    const d = deps({ acervo: { gravadas: 0, repetidas: 0, truncado: false, erro: "canal_messages_500" } });
     await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: true })).resolves.toEqual({ enabled: true });
     expect(d.db.gravarLinha).toHaveBeenCalled();
   });

@@ -839,10 +839,10 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
     async trazerAcervoDoGrupo(e) {
       // #5849 — o acervo pelo caminho de sempre: o cliente do canal que já
       // existe e a gravação pela entrada da mensagem de grupo. Import aqui
-      // dentro porque `lib/grupos/acervo.ts` importa os leitores de payload do
-      // ingresso do WAHA, que é caminho quente de webhook: este módulo não
-      // paga esse grafo no carregamento.
-      const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/grupos/acervo");
+      // dentro porque `lib/channels/historico/acervo-de-grupo.ts` importa os
+      // leitores de payload do ingresso do canal, que é caminho quente de
+      // webhook: este módulo não paga esse grafo no carregamento.
+      const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/channels/historico/acervo-de-grupo");
       const r = await trazerAcervoDoGrupo(criarDepsDoAcervo(admin), e);
       return { gravadas: r.gravadas, repetidas: r.repetidas, truncado: r.truncado, erro: r.erro };
     },

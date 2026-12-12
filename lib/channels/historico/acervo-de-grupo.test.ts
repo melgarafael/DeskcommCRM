@@ -11,7 +11,7 @@ import {
   type DepsDoAcervo,
   type PaginadorDeMensagens,
   type ResultadoDoAcervo,
-} from "./acervo";
+} from "./acervo-de-grupo";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const SESS = "22222222-2222-4222-8222-222222222222";
@@ -151,11 +151,11 @@ describe("trazerAcervoDoGrupo (#5849)", () => {
       paginaDeMensagens: vi
         .fn()
         .mockResolvedValueOnce({ mensagens: cheia, lidas: cheia.length })
-        .mockRejectedValueOnce(new Error("waha_messages_502")),
+        .mockRejectedValueOnce(new Error("canal_messages_502")),
     };
     const d = deps(canal);
     const r: ResultadoDoAcervo = await trazerAcervoDoGrupo(d, contexto);
-    expect(r).toMatchObject({ lidas: TAMANHO_DA_PAGINA_DO_ACERVO, erro: "waha_messages_502" });
+    expect(r).toMatchObject({ lidas: TAMANHO_DA_PAGINA_DO_ACERVO, erro: "canal_messages_502" });
     expect(r.gravadas).toBe(TAMANHO_DA_PAGINA_DO_ACERVO);
   });
 

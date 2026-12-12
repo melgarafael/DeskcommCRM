@@ -908,11 +908,11 @@ async function ingerirMensagemDeGrupo(
       {
         // #5849 — a chave do número abriu este grupo AGORA: o acervo que o
         // canal já guardou entra por baixo desta mensagem. O `import` é
-        // dinâmico de propósito — `lib/grupos/acervo.ts` importa os leitores
-        // de payload DAQUI, e um import estático fecharia o ciclo
-        // `waha/ingest → grupos/acervo → waha/ingest`.
+        // dinâmico de propósito — `lib/channels/historico/acervo-de-grupo.ts`
+        // importa os leitores de payload DAQUI, e um import estático fecharia o ciclo
+        // `waha/ingest → channels/historico/acervo-de-grupo → waha/ingest`.
         aoAbrirGrupoNovo: async () => {
-          const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/grupos/acervo");
+          const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/channels/historico/acervo-de-grupo");
           const sessionRef = session.waha_session_name;
           if (!sessionRef) return;
           const acervo = await trazerAcervoDoGrupo(criarDepsDoAcervo(admin as unknown as SupabaseClient), {

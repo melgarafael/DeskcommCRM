@@ -701,7 +701,7 @@ describe("gravarMensagemDeGrupo — a chave do número (#5849)", () => {
     await expect(
       gravarMensagemDeGrupo(d, entrada(), {
         aoAbrirGrupoNovo: async () => {
-          throw new Error("waha_messages_500");
+          throw new Error("canal_messages_500");
         },
       }),
     ).resolves.toBe("gravada");
