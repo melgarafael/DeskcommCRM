@@ -387,6 +387,13 @@ export const DICIONARIO: Traducoes = {
   "Não consegui cancelar o agendamento.": { es: "No pude cancelar la programación." },
   "Não consegui criar o agendamento. Confira os campos.": { es: "No pude crear la programación. Revise los campos." },
   "Não consegui salvar a edição. Confira os campos.": { es: "No pude guardar la edición. Revise los campos." },
+  // Anexo da mensagem agendada (#5980): o mesmo vocabulário da mídia do Inbox.
+  "Anexo (opcional)": { es: "Archivo adjunto (opcional)" },
+  "Remover o anexo": { es: "Quitar el archivo adjunto" },
+  "Arquivo anexado": { es: "Archivo adjunto" },
+  "PDF ou imagem. O texto acima vai como legenda.": { es: "PDF o imagen. El texto de arriba va como pie de foto." },
+  "Escreva a mensagem ou anexe um arquivo.": { es: "Escriba el mensaje o adjunte un archivo." },
+  "com anexo": { es: "con archivo adjunto" },
   // "Exibir todos" (segunda parte, #4431): a lista que cruza as conversas visíveis.
   "Exibir todos": { es: "Ver todos" },
   "Só desta conversa": { es: "Solo de esta conversación" },
@@ -1171,6 +1178,8 @@ export const DICIONARIO: Traducoes = {
   // ─── BUSCA DENTRO DA CONVERSA (extraída do PR #1793) ───
   "Resultados nas mensagens carregadas": { es: "Resultados en los mensajes cargados" },
   "Buscar nesta conversa": { es: "Buscar en esta conversación" },
+  // O atalho da busca na conversa (#5978): o `title` da lupa o anuncia.
+  "Buscar nesta conversa (Ctrl+F)": { es: "Buscar en esta conversación (Ctrl+F)" },
   "Buscar nas mensagens carregadas": { es: "Buscar en los mensajes cargados" },
   "Fechar busca": { es: "Cerrar búsqueda" },
   "Estado": { es: "Estado" },
@@ -8106,6 +8115,10 @@ export const DICIONARIO: Traducoes = {
     es: "A dónde enviar a la persona después de que complete tu formulario.",
   },
   "Automação atualizada.": { es: "Automatización actualizada." },
+  "Duplicar automação": { es: "Duplicar automatización" },
+  "Automação duplicada — a cópia nasceu pausada.": {
+    es: "Automatización duplicada: la copia nació en pausa.",
+  },
   "Automação criada — ligue quando estiver pronta.": {
     es: "Automatización creada. Actívala cuando esté lista.",
   },
