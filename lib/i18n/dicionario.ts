@@ -8064,6 +8064,10 @@ export const DICIONARIO: Traducoes = {
     es: "A dónde enviar a la persona después de que complete tu formulario.",
   },
   "Automação atualizada.": { es: "Automatización actualizada." },
+  "Duplicar automação": { es: "Duplicar automatización" },
+  "Automação duplicada — a cópia nasceu pausada.": {
+    es: "Automatización duplicada: la copia nació en pausa.",
+  },
   "Automação criada — ligue quando estiver pronta.": {
     es: "Automatización creada. Actívala cuando esté lista.",
   },
