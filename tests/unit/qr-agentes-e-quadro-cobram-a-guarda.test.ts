@@ -69,7 +69,7 @@ describe("o passo de leitura do quadro não é Server Action", () => {
 
   it("⭐ `dadosDoPasso` não é exportado do módulo `use server`", () => {
     const fonte = ler(acoes);
-    expect(fonte.split("\n")[0]).toBe('"use server";');
+    expect(fonte.split("\n")[0] ?? "").toBe('"use server";');
     // Comparação no fim da declaração: o nome só aparece em comentário.
     expect(fonte).not.toMatch(/export\s+async\s+function\s+dadosDoPasso\b/);
     expect(fonte).not.toMatch(/export\s+async\s+function\s+cerebroDoFuncionario\b/);
@@ -79,7 +79,7 @@ describe("o passo de leitura do quadro não é Server Action", () => {
     const fonte = ler(leitura);
     // A diretiva só vale como DIRETIVA na primeira linha do módulo; citá-la em
     // comentário (é o que este arquivo faz, para explicar o motivo) não conta.
-    expect(fonte.split("\n")[0].trim()).not.toBe('"use server";');
+    expect((fonte.split("\n")[0] ?? "").trim()).not.toBe('"use server";');
     expect(fonte).toMatch(/export\s+async\s+function\s+dadosDoPasso\b/);
   });
 
