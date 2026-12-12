@@ -13,7 +13,7 @@ import type { McpToolDefinition } from "../types";
 import { amigoTools } from "./amigo";
 import { hotelariaTools } from "./hotelaria";
 import { TOOL_CATALOG, VALID_TOOL_IDS } from "./catalog";
-import { crmSearchContacts, crmGetContact, crmProposeContactField, crmUpdateContact } from "./contacts";
+import { crmSearchContacts, crmGetContact, crmProposeContactField, crmUpdateContact, crmCreateContact } from "./contacts";
 import {
   crmPauseAi,
   crmResumeAi,
@@ -150,6 +150,8 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmListAppointments,
   crmSearchContacts,
   crmGetContact,
+  // #5900 — `crm_create_contact`: cadastro sem mensagem, sem card e sem conversa.
+  crmCreateContact,
   crmProposeContactField,
   crmUpdateContact,
   crmListConversations,
