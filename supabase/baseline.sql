@@ -92256,6 +92256,94 @@ $$;
 revoke execute on function public.fn_marcar_configuracao_regra_meta() from public, anon, authenticated;
 grant execute on function public.fn_marcar_configuracao_regra_meta() to service_role;
 
+-- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — FUNÇÃO (migration 9696) ----
+-- A FUNÇÃO desta migration mora AQUI, e não junto da policy dela no fim do
+-- apêndice, porque `create function` DEPOIS do bloco da VARREDURA anon (logo
+-- abaixo) nasceria com EXECUTE para anon em quem ATUALIZA: o ALTER DEFAULT
+-- PRIVILEGES do corpo do baseline grava isso em `pg_default_acl`, e a varredura
+-- só cura o que veio antes dela. Corpo idêntico ao de
+-- supabase/migrations/20261212160004_9696_contatos_so_os_do_vendedor_por_opcao.sql;
+-- a policy `tenant_isolation_contacts_read`, que chama esta função, fica no bloco
+-- da 9696 do apêndice, depois do drop da versão por organização.
+
+create or replace function public.fn_contact_scope()
+returns table (organization_id uuid, org_wide_read boolean)
+language sql stable security definer
+set search_path = public
+as $$
+  select o.organization_id,
+         public.fn_user_role_in_org(o.organization_id) in ('viewer','manager','admin')
+           or not (
+             coalesce((select z.settings->>'visibility_mode' from public.organizations z
+                        where z.id = o.organization_id), 'own_and_unassigned') = 'own'
+             and coalesce((select z.settings->'crm'->>'esconder_contatos_de_outros_vendedores' from public.organizations z
+                            where z.id = o.organization_id), 'false') = 'true'
+           )
+  from public.fn_user_org_ids() as o(organization_id);
+$$;
+
+revoke all on function public.fn_contact_scope() from public, anon;
+grant execute on function public.fn_contact_scope() to authenticated, service_role;
+
+-- A checagem POR CONTATO da leitura de `contacts`, em `security definer`.
+--
+-- Espelho de supabase/migrations/20261212160004_9696_contatos_so_os_do_vendedor_por_opcao.sql.
+-- Sem o `definer` a policy de `contacts` entra em recursão infinita: a
+-- `conversations_select` pergunta por `contacts.is_personal` e a leitura de
+-- `contacts` pergunta por `conversations.assigned_to_user_id` — o Postgres
+-- aborta com "infinite recursion detected in policy" e derruba agenda,
+-- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
+-- empresa com o recorte ligado, nunca na opção desligada.
+create or replace function public.fn_contact_visivel_por_dono(
+  p_organization_id uuid,
+  p_contact_id uuid,
+  p_created_by_user_id uuid
+)
+returns boolean
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  -- 0149: definer com a organização por argumento confere quem chamou.
+  if not exists (
+    select 1 from public.fn_user_org_ids() o where o = p_organization_id
+  ) then
+    raise exception 'caller_not_authorized_for_org';
+  end if;
+
+  return exists (
+           select 1 from public.crm_leads l
+            where l.organization_id = p_organization_id
+              and l.contact_id = p_contact_id
+              and l.owner_user_id = (select auth.uid())
+         )
+      or exists (
+           select 1 from public.conversations c
+            where c.organization_id = p_organization_id
+              and c.contact_id = p_contact_id
+              and c.assigned_to_user_id = (select auth.uid())
+         )
+      or (
+           p_created_by_user_id is null
+           and not exists (
+             select 1 from public.crm_leads l
+              where l.organization_id = p_organization_id
+                and l.contact_id = p_contact_id
+                and l.owner_user_id is not null
+           )
+           and not exists (
+             select 1 from public.conversations c
+              where c.organization_id = p_organization_id
+                and c.contact_id = p_contact_id
+                and c.assigned_to_user_id is not null
+           )
+         );
+end;
+$$;
+
+revoke all on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) from public, anon;
+grant execute on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) to authenticated, service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -93360,7 +93448,11 @@ create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocation
 
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
-create policy "tenant_isolation_contacts_read" on "public"."contacts" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+-- `tenant_isolation_contacts_read` NÃO nasce aqui: desde a 9696 a leitura de
+-- `contacts` é por `fn_contact_scope()` ("Só os seus"), no bloco da 9696 do
+-- apêndice, no fim do arquivo. A versão por organização criada neste ponto
+-- seria redefinição intermediária: rodaria a cada update e valeria para o
+-- Atendente até o bloco final chegar (o `drop` de lá cuida do clone antigo).
 -- A escrita de `contacts` é por comando desde a 9614 (apêndice, junto da 9613): não nasce nem é derrubada aqui.
 
 drop policy if exists "warmup_tenant_isolation_all" on "public"."channel_session_warmup";
@@ -100135,6 +100227,96 @@ create index if not exists idx_conversations_org_id
 -- (migration 0658), então nenhum `create or replace` posterior desfaz o SET.
 alter function public.fn_conversa_calcula_trava_do_contato()
   set plan_cache_mode = force_custom_plan;
+
+-- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — POLICY (migration 9696) ----
+-- Espelho de supabase/migrations/20261212160004_9696_contatos_so_os_do_vendedor_por_opcao.sql.
+-- A FUNÇÃO `fn_contact_scope()` está ACIMA, imediatamente antes do bloco da
+-- VARREDURA anon (0116): aqui, depois da varredura, ela nasceria com EXECUTE
+-- para anon em quem ATUALIZA. Só a policy que a chama fica neste ponto do
+-- apêndice — o `drop` logo abaixo cuida da versão por organização de qualquer
+-- banco antigo.
+--
+-- 9696_contatos_so_os_do_vendedor_por_opcao — #4381, saída 2: no modo
+-- "Só os seus" (`settings.visibility_mode = 'own'`), uma OPÇÃO que o admin liga
+-- passa a esconder do Atendente os contatos que já são de outro vendedor.
+--
+-- ─── O atrito medido ────────────────────────────────────────────────────────
+--
+-- Conversas e negócios já respeitam o modo (`fn_can_view_conversation` /
+-- `fn_can_view_lead`), mas a leitura de `contacts` era por ORGANIZAÇÃO
+-- (`tenant_isolation_contacts_read`): o Atendente em "Só os seus" continuava
+-- vendo a ficha do cliente que está na carteira do colega. O PR #4427 (saída 1)
+-- só corrigiu o texto da tela; esta migration entrega a opção da saída 2.
+--
+-- ─── A opção, e por que ela NASCE DESLIGADA ─────────────────────────────────
+--
+-- A chave é `organizations.settings.crm.esconder_contatos_de_outros_vendedores`,
+-- no MESMO bolso jsonb das outras regras de contato (`telefone_de_ficha_vazia`,
+-- `cliente_pela_venda`, `duplicados_por_nome`). A régua é a delas: só o booleano
+-- `true` EXPLÍCITO liga; ausente, `false`, a string `"true"` ou lixo é
+-- DESLIGADO — o estado de toda instalação que já existe. Quem atualiza o
+-- produto não vê a lista de contatos mudar sem alguém marcar a caixa.
+--
+-- A opção só age quando as DUAS condições valem: o modo é `'own'` E a chave é
+-- `true`. Nos modos `all` e `own_and_unassigned`, e com a opção desligada, a
+-- leitura segue exatamente a policy por organização de antes.
+--
+-- ─── O que é "contato do vendedor" (a decisão de produto da issue) ───────────
+--
+-- O contato é visível para o Atendente quando QUALQUER um vale:
+--   1. ele é o criador (`contacts.created_by_user_id`);
+--   2. ele é responsável por algum negócio do contato (`crm_leads.owner_user_id`);
+--   3. ele é responsável por alguma conversa do contato
+--      (`conversations.assigned_to_user_id`).
+--
+-- Contato SEM dono nenhum — criado por importação/serviço (`created_by` nulo),
+-- sem negócio com responsável e sem conversa atribuída — CONTINUA VISÍVEL: a
+-- opção esconde "os contatos de outros vendedores", não a fila que ainda não é
+-- de ninguém. É também o que impede o #3479 de voltar: o contato que o próprio
+-- Atendente cadastra nasce com `created_by_user_id` dele e segue visível mesmo
+-- antes de existir conversa.
+--
+-- Gestor, administrador, leitor e admin de plataforma continuam vendo a
+-- organização inteira, como em `fn_can_view_lead`/`fn_can_view_conversation`:
+-- a restrição é do papel `agent`. O `service_role` (ingestão, importação,
+-- exportação e workers) continua fora da RLS como sempre.
+--
+-- ─── Forma ──────────────────────────────────────────────────────────────────
+--
+-- `fn_contact_scope()` devolve o que depende só da SESSÃO (por organização de
+-- que o usuário é membro), uma vez por consulta, no molde de `fn_lead_scope()`
+-- (9313) e `fn_conversation_scope()` (0726). A checagem por linha — criador,
+-- dono de negócio, dono de conversa, ficha sem dono — mora no ramo do `agent`
+-- de empresa com o recorte ligado, e só nele: `organization_id in (select …
+-- where not org_wide_read)` é InitPlan, não custa em quem está fora do recorte.
+-- A função é STABLE, SECURITY DEFINER, `search_path` blindado; os EXISTS em
+-- `crm_leads`/`conversations` filtram a organização explicitamente — nenhuma
+-- leitura cross-tenant.
+--
+-- Idempotente: `create or replace` + `drop policy if exists` antes do `create`.
+-- Espelho no apêndice de `supabase/baseline.sql`.
+
+drop policy if exists tenant_isolation_contacts_read on public.contacts;
+create policy tenant_isolation_contacts_read on public.contacts
+  for select using (
+    -- 1. plataforma: a primeira disjunção, sem argumento (InitPlan).
+    (select public.fn_is_platform_admin())
+    -- 2. papel amplo, modo não estrito ou opção desligada: a empresa toda.
+    or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
+    -- 3. o criador da ficha, em organização de que é membro.
+    or (
+      created_by_user_id = (select auth.uid())
+      and organization_id in (select s.organization_id from public.fn_contact_scope() s)
+    )
+    -- 4. o ramo por CONTATO, e só ele: `agent` de empresa com o recorte ligado.
+    -- A checagem mora numa função `security definer` porque `conversations_select`
+    -- pergunta por `contacts.is_personal`: com os EXISTS aqui dentro, a policy
+    -- entra em recursão infinita e derruba tudo que toca contato por RLS.
+    or (
+      organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
+      and public.fn_contact_visivel_por_dono(organization_id, id, created_by_user_id)
+    )
+  );
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
