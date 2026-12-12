@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { CHAVES_DE_UTM } from "@/lib/leads/origem-do-site";
+
 import { SUFIXO_GOOGLE, SUFIXO_META } from "./contrato";
 
 /**
@@ -25,6 +27,13 @@ describe("SUFIXO_META", () => {
   it("carrega exatamente os parâmetros que a origem do contato lê", () => {
     expect(chaves(SUFIXO_META).sort()).toEqual([...PARAMETROS_DA_META].sort());
     expect(new Set(chaves(SUFIXO_META)).size).toBe(PARAMETROS_DA_META.length);
+  });
+
+  it("só usa chaves que a ingestão guarda (CHAVES_DE_UTM)", () => {
+    // A lista acima é escrita à mão; esta conferência acompanha o consumidor real.
+    for (const chave of new URLSearchParams(SUFIXO_META).keys()) {
+      expect(CHAVES_DE_UTM as readonly string[]).toContain(chave);
+    }
   });
 
   it("usa o macro de nome do site da Meta, e não o literal meta", () => {
