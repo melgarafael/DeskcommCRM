@@ -30,7 +30,7 @@
 -- sem a guarda em caso de falha intermediária. Num único bloco `do`, ou tudo
 -- aplica ou nada muda.
 
-do $eventoPagina9690$ begin
+do $eventoPagina9693$ begin
   alter table public.meta_ads_conversion_rules
     add column if not exists meta_event_da_pagina text;
 
@@ -47,7 +47,7 @@ do $eventoPagina9690$ begin
 
   comment on column public.meta_ads_conversion_rules.meta_event_da_pagina is
     'Evento padrão da Meta enviado nesta etapa somente para quem veio pela página do anúncio (#5190). Nulo mantém o evento de meta_event. O CHECK desta coluna (meta_ads_conversion_rules_evento_da_pagina_conhecido) só admite nulo ou Lead aqui. Quem impede Lead no evento principal é o CHECK de meta_event (meta_ads_conversion_rules_evento_conhecido), que esta coluna não altera. Que o clique-para-WhatsApp não receba Lead depende de duas proteções da aplicação: a seleção pela origem do contato e a trava do transporte.';
-end $eventoPagina9690$;
+end $eventoPagina9693$;
 
 create or replace function public.fn_marcar_configuracao_regra_meta()
 returns trigger language plpgsql set search_path = public as $$
