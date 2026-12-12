@@ -1,5 +1,7 @@
 "use client";
 
+import type { SessaoDoEditor } from "@/components/assistente-gerencial/ChatDoEditor";
+
 import dynamic from "next/dynamic";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,14 +22,15 @@ const FlowCanvas = dynamic(() => import("./FlowCanvas").then((m) => m.FlowCanvas
 });
 
 interface Props {
+  sessaoIA?: SessaoDoEditor;
   flowId: string;
   initialData: FollowupFlowDetailRow;
 }
 
-export function FlowBuilder({ flowId, initialData }: Props) {
+export function FlowBuilder({ flowId, initialData, sessaoIA }: Props) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col" data-testid="flow-builder-shell">
-      <FlowCanvas flowId={flowId} initialData={initialData} />
+      <FlowCanvas sessaoIA={sessaoIA} flowId={flowId} initialData={initialData} />
     </div>
   );
 }

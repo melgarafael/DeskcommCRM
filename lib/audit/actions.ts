@@ -506,6 +506,9 @@ export const AUDIT_ACTIONS = [
   "automation.rule_created",
   "automation.rule_updated",
   "automation.rule_deleted",
+  // A cópia é uma regra NOVA e nasce pausada: quem auditou a original precisa
+  // ver que ela foi clonada, e `metadata.source_rule_id` diz de qual (#6019).
+  "automation.rule_duplicated",
   "automation.rule_executed",
   "automation.run_resent",
   "ai.skill_imported",
@@ -1860,6 +1863,8 @@ export const AUDIT_ACTIONS = [
   // Rodadas dos robôs da hotelaria: só auditam quando houve efeito.
   "cron.hotelaria_sync",
   "cron.hotelaria_stay_date",
+  "assistant.enabled_changed",
+  "assistant.history_saved",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

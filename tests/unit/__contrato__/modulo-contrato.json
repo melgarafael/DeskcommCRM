@@ -246,6 +246,7 @@
       "GET /api/v1/team/assignable",
       "PATCH /api/v1/attendants/availability/[id]",
       "PATCH /api/v1/settings/agenda-apresentacao",
+      "PATCH /api/v1/settings/assistente-do-crm",
       "PATCH /api/v1/settings/atendimento",
       "PATCH /api/v1/settings/campanhas",
       "PATCH /api/v1/settings/catalogo",
@@ -1799,6 +1800,16 @@
           "nome": "tituloDaAgendaEntradaSchema",
           "origem": "@/lib/agenda/apresentacao",
           "hash": "178e609e81d957df"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/settings/assistente-do-crm": {
+      "corpo": [
+        {
+          "nome": "patchSchema",
+          "origem": "local",
+          "hash": "7993653c7dc65729"
         }
       ],
       "resposta": []

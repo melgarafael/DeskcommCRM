@@ -51,12 +51,36 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Consultar indicadores com assistente": { es: "Consultar indicadores con el asistente", en: "Consult indicators with the assistant" },
+  "Explica oportunidades e números consultados na organização, sem alterar registros.": { es: "Explica oportunidades y cifras de la organización sin modificar registros.", en: "Explains opportunities and figures from the company’s records." },
+  "O assistente avisa que não conseguiu consultar os indicadores da empresa.": { es: "El asistente avisa que no pudo consultar los indicadores de la empresa.", en: "The assistant reports that it could not consult company indicators." },
+  "Sugerir fluxo de follow-up com IA": { es: "Sugerir un flujo de seguimiento con IA", en: "Suggest a follow-up flow with AI" },
+  "Transforma uma descrição em rascunho de follow-up para revisão humana.": { es: "Convierte una descripción en un borrador de seguimiento para su revisión.", en: "Turns a description into a follow-up draft for review." },
+  "O editor não recebe a sugestão; o rascunho existente permanece intacto.": { es: "El editor conserva el borrador si no recibe la sugerencia.", en: "The editor keeps the draft if suggestions are unavailable." },
+  "Sugerir automação com IA": { es: "Sugerir una automatización con IA", en: "Suggest an automation with AI" },
+  "Transforma uma instrução em alterações no rascunho de uma automação, sempre sujeitas à revisão humana.": { es: "Convierte una instrucción en cambios del borrador de automatización para su revisión.", en: "Turns an instruction into draft automation changes for review." },
+  "O editor preserva o rascunho atual e informa que a sugestão não pôde ser preparada.": { es: "El editor conserva el borrador actual y avisa que no pudo preparar la sugerencia.", en: "The editor keeps the draft and reports that the suggestion could not be prepared." },
+  "O assistente usa a credencial da empresa. Em planos por assinatura, o custo exibido é o valor equivalente de API.": { es: "El asistente usa la credencial de la empresa. En los planes de suscripción, el coste mostrado es el equivalente de API.", en: "The assistant uses the company’s credential. For subscription plans, the displayed cost is the API equivalent." },
+  "Custo do assistente nos últimos 30 dias": { es: "Coste del asistente en los últimos 30 días", en: "Assistant cost over the last 30 days" },
+  "Não foi possível consultar o custo.": { es: "No se pudo consultar el coste.", en: "Cost is unavailable." },
+  "Nenhuma chamada no período.": { es: "Ninguna llamada en el período.", en: "No calls in this period." },
+  "Chamadas sem preço": { es: "Llamadas sin precio", en: "Unpriced calls" },
+  "O assistente está desligado nesta empresa.": { es: "El asistente está desactivado en esta empresa.", en: "The assistant is disabled for this company." },
+  "Assistente do CRM": { es: "Asistente del CRM", en: "CRM assistant" },
+  "Assistente do CRM nesta empresa": { es: "Asistente del CRM en esta empresa", en: "CRM assistant for this company" },
+  "Oferece a IA nos editores de follow-up e automação.": { es: "Ofrece IA en los editores de seguimiento y automatización.", en: "Makes AI available in the follow-up and automation editors." },
+  "Permite que cada empresa habilite a IA nos editores de follow-up e automação.": { es: "Permite que cada empresa habilite la IA en los editores de seguimiento y automatización.", en: "Lets each company enable AI in the follow-up and automation editors." },
+  "Usar o assistente do CRM nesta empresa": { es: "Usar el asistente del CRM en esta empresa", en: "Use the CRM assistant in this company" },
+  "Habilita a IA nos editores de follow-up e automação.": { es: "Habilita la IA en los editores de seguimiento y automatización.", en: "Enable AI in the follow-up and automation editors." },
+  "A organização mudou. Reabra a tela.": { es: "La organización ha cambiado. Vuelve a abrir la pantalla.", en: "The organization has changed. Reopen this screen." },
+  "O módulo não está instalado.": { es: "El módulo no está instalado.", en: "The module is not installed." },
   "Data;Origem;Conversas;Contatos;Contatos com negócio;Contatos com negócio ganho;Vendas;Valor vendido (centavos);Moeda": { es: "Fecha;Origen;Conversaciones;Contactos;Contactos con una oportunidad;Contactos con una oportunidad ganada;Ventas;Valor vendido (centavos);Moneda" },
   "Conversas e vendas": { es: "Conversaciones y ventas" },
   "Acompanhe da origem da conversa até o negócio ganho.": { es: "Sigue el recorrido desde el origen de la conversación hasta la venta ganada." },
@@ -211,6 +235,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_VETOS_DA_PREVIA,
   ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
   ...TEXTOS_PAREAMENTO_DE_VOZ,
+  ...TEXTOS_ASSISTENTES_CANVAS,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
@@ -873,6 +898,30 @@ export const DICIONARIO: Traducoes = {
   "Escolha um canal de mensagem não arquivado desta organização.": { es: "Elige un canal de mensajes no archivado de esta organización." },
   // ── IA › Credenciais — o aviso de recurso desligado (#4438) ──────────────
   "Assinatura do ChatGPT": { es: "Suscripción de ChatGPT" },
+  // A assinatura que NÃO é chave (Google AI Pro / planos do Claude). As frases
+  // são as mesmas da tabela `lib/ai/pontos/assinatura-do-consumidor` — a chave
+  // da tradução é o literal que a tela usa, inclusive quando ele vem da tabela.
+  "Assinatura do consumidor não é chave de API": { es: "La suscripción del consumidor no es una clave de API" },
+  "Conectar pelo login só vale com o fabricante que autoriza isso em outro produto. Nos demais, o agente do CRM usa uma chave de API, criada no painel do fabricante.":
+    {
+      es: "Conectarse mediante el inicio de sesión solo vale con el fabricante que lo autoriza en otro producto. En los demás, el agente del CRM usa una clave de API, creada en el panel del fabricante.",
+    },
+  "Planos do ChatGPT": { es: "Planes de ChatGPT" },
+  "A conta do ChatGPT pode ser conectada pelo login, nesta tela, quando o recurso estiver ligado na instalação. Quais planos valem, e com que limites, quem define é a OpenAI.":
+    {
+      es: "La cuenta de ChatGPT se puede conectar mediante el inicio de sesión, en esta pantalla, cuando el recurso esté activado en la instalación. Qué planes valen, y con qué límites, lo define OpenAI.",
+    },
+  "Google AI Pro e Ultra (Gemini)": { es: "Google AI Pro y Ultra (Gemini)" },
+  "A assinatura do app Gemini não se conecta por login: para usar o Gemini aqui, cole uma chave de API do Google AI Studio.":
+    {
+      es: "La suscripción de la app Gemini no se conecta mediante el inicio de sesión: para usar Gemini aquí, pega una clave de API de Google AI Studio.",
+    },
+  "Planos do Claude": { es: "Planes de Claude" },
+  "A Anthropic não permite que outro produto use o login de um plano do Claude: para usar o Claude aqui, cole uma chave de API do Console.":
+    {
+      es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
+    },
+  "Documentação do fabricante": { es: "Documentación del fabricante" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
@@ -1129,6 +1178,8 @@ export const DICIONARIO: Traducoes = {
   // ─── BUSCA DENTRO DA CONVERSA (extraída do PR #1793) ───
   "Resultados nas mensagens carregadas": { es: "Resultados en los mensajes cargados" },
   "Buscar nesta conversa": { es: "Buscar en esta conversación" },
+  // O atalho da busca na conversa (#5978): o `title` da lupa o anuncia.
+  "Buscar nesta conversa (Ctrl+F)": { es: "Buscar en esta conversación (Ctrl+F)" },
   "Buscar nas mensagens carregadas": { es: "Buscar en los mensajes cargados" },
   "Fechar busca": { es: "Cerrar búsqueda" },
   "Estado": { es: "Estado" },
@@ -7494,6 +7545,7 @@ export const DICIONARIO: Traducoes = {
   "Crítico (<24h)": { es: "Crítico (<24h)" },
   "Alerta (>50%)": { es: "Alerta (>50%)" },
   "Limpar filtros": { es: "Limpiar filtros" },
+  "Limpar busca": { es: "Limpiar búsqueda" },
   "Restaurar filtros": { es: "Restablecer filtros" },
   "Sem vendedor": { es: "Sin vendedor" },
   "Escolher o período": { es: "Elegir el período" },
@@ -8045,6 +8097,10 @@ export const DICIONARIO: Traducoes = {
     es: "A dónde enviar a la persona después de que complete tu formulario.",
   },
   "Automação atualizada.": { es: "Automatización actualizada." },
+  "Duplicar automação": { es: "Duplicar automatización" },
+  "Automação duplicada — a cópia nasceu pausada.": {
+    es: "Automatización duplicada: la copia nació en pausa.",
+  },
   "Automação criada — ligue quando estiver pronta.": {
     es: "Automatización creada. Actívala cuando esté lista.",
   },
@@ -12742,6 +12798,8 @@ export const DICIONARIO: Traducoes = {
   // Clientes pela agenda (migration 0262): o interruptor em Tipos de agendamento e a porta no rodapé de Funis.
   "Acompanhamento somente leitura ou encerrado.": { es: "Seguimiento de solo lectura o cerrado." },
   "Confirme a verificação em duas etapas.": { es: "Confirma la verificación en dos pasos." },
+  "Só um administrador da empresa segue neste passo.": { es: "Solo un administrador de la empresa puede seguir en este paso." },
+  "A organização desta aba não está mais entre os seus vínculos.": { es: "La organización de esta pestaña ya no está entre tus vínculos." },
   "Outra mudança estava em andamento. Tente de novo.": { es: "Otro cambio estaba en curso. Intenta de nuevo." },
   "Clientes pela agenda": { es: "Clientes por la agenda" },
   "Quem tem horário marcado vira cliente": { es: "Quien tiene una cita pasa a ser cliente" },

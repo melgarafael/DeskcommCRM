@@ -41,7 +41,8 @@ import { scrubMessage } from '@/lib/sentry/scrub';
 import { identificarConteudoBloqueado } from './conteudo-bloqueado';
 
 import type { Logger } from '../../obs/logger';
-import { decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
+import { ehPontoDoAssistente } from '@/lib/assistente-gerencial/pontos';
+import { carregarBinding, decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
 import type { DecisaoDeBinding } from '@/lib/ai/pontos/resolver';
 import {
   resolveOrgLlmConfig,
@@ -981,7 +982,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
 
   // A config da org é lida ANTES da decisão porque o resolvedor precisa dela
   // como último degrau da precedência (o padrão, quando ninguém mais opinou).
-  const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, input.llmOverride);
+  const doAssistente = ehPontoDoAssistente(purpose);
+  if (doAssistente && (input.llmOverride || input.model || input.reservaDeFormato)) {
+    throw new Error('Escolha o modelo do assistente no painel de provedores.');
+  }
+  // A empresa pode ter chave apenas no provedor do ponto. Leia a escolha antes
+  // de abrir a credencial. Nesta conversa, nem a reserva usa chave da instalação.
+  const bindingLido = doAssistente ? await carregarBinding(db, input.tenantId, purpose) : undefined;
+  if (doAssistente) cfg = { ...cfg, somenteCredencialDaEmpresa: true };
+  const credencialInicial = bindingLido
+    ? { provider: bindingLido.provider, credentialId: bindingLido.credential_id }
+    : input.llmOverride;
+  const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, credencialInicial);
 
   // O painel de provedores entra AQUI, e é o que faz `purpose` deixar de ser
   // só um rótulo de custo e virar decisão. Sem binding configurado, `decisao`
@@ -990,6 +1002,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const decisao = input.reservaDeFormato ? decisaoDaReservaDeFormato(input, purpose, padrao) : await decidirParaOSeam(db, {
     organizationId: input.tenantId,
     purpose,
+    ...(bindingLido !== undefined ? { bindingLido } : {}),
     modeloDoCallSite: input.model,
     overrideDoAgente:
       input.llmOverride === undefined
@@ -1014,7 +1027,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // silenciosamente, porque `factory` usa `config.provider` e não
   // `decisao.provider`. `padrao` foi resolvido com `input.llmOverride`, então
   // comparar contra ele é comparar contra o que de fato está carregado.
-  const credencialJaCarregada = input.llmOverride?.credentialId ?? null;
+  const credencialJaCarregada = credencialInicial?.credentialId ?? null;
   const precisaOutraCredencial =
     decisao.provider !== padrao.provider ||
     (decisao.credentialId !== null && decisao.credentialId !== credencialJaCarregada);
