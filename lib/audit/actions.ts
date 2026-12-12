@@ -1865,6 +1865,12 @@ export const AUDIT_ACTIONS = [
   "cron.hotelaria_stay_date",
   "assistant.enabled_changed",
   "assistant.history_saved",
+  // #5894 — outro celular foi pareado na MESMA conexão e o aquecimento do número
+  // anterior deixou de valer. Metadata leva os QUATRO últimos dígitos do número
+  // que saiu e do que entrou (o suficiente para reconhecer a linha) e se a idade
+  // do número novo chegou a voltar a zero: é a pergunta "por que este número
+  // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
+  "channel.numero_trocado",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
