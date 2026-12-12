@@ -13,7 +13,7 @@ import { AtendimentoForm, type AtendimentoConfig } from "./_form";
  * fábrica, oferecida no modo "Só os seus", que grava
  * `settings.crm.esconder_contatos_de_outros_vendedores` pelo PATCH de
  * Distribuição de atendimento. Quem aplica o recorte é a RLS de `contacts`
- * (`fn_can_view_contact`, migration 9661) — este arquivo prende a superfície:
+ * (`fn_contact_scope()`, migration 9661) — este arquivo prende a superfície:
  * a caixa aparece no modo certo, nasce desmarcada e o valor salvo é o que a
  * policy lê.
  */

@@ -93,7 +93,7 @@ export default async function AtendimentoSettingsPage() {
   // ligado o que a lista trata como desligado.
   const duplicadosPorNome = duplicadosPorNomeLigado({ crm: settings.crm });
   // #4381 — a opção de recortar Contatos no modo "Só os seus", lida pela MESMA
-  // régua que a policy aplica (`fn_can_view_contact`): a caixa não pode mostrar
+  // régua que a policy aplica (`fn_contact_scope()`): a caixa não pode mostrar
   // desmarcado o que a RLS trata como marcado.
   const contatosSoOsSeus = esconderContatosDeOutrosVendedoresLigado({ crm: settings.crm });
   // #4023 — a pesquisa lida pela MESMA régua do encerramento

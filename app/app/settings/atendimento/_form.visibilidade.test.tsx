@@ -24,7 +24,7 @@ import { AtendimentoForm, type AtendimentoConfig } from "./_form";
  *   1. os três textos, nos dois idiomas que a interface serve (pt-BR e es);
  *   2. a CONTRADIÇÃO: o texto afirma o padrão (Contatos visíveis) e aponta a
  *      OPÇÃO que recorta; a policy de leitura de `contacts` delega a
- *      `fn_can_view_contact`, que lê o MESMO modo e a MESMA chave — texto e
+ *      `fn_contact_scope()`, que lê o MESMO modo e a MESMA chave — texto e
  *      banco não podem divergir sem este teste pedir revisão;
  *   3. o controle positivo: os TÍTULOS e o valor salvo de cada opção não mudam.
  */
@@ -120,7 +120,7 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
     }
   });
 
-  it("a opção do texto casa com a policy: a leitura de contacts passa por fn_can_view_contact", () => {
+  it("a opção do texto casa com a policy: a leitura de contacts passa por fn_contact_scope", () => {
     const pasta = join(__dirname, "..", "..", "..", "..", "supabase", "migrations");
     const comAPolicy = readdirSync(pasta)
       .filter((arquivo) => arquivo.endsWith(".sql"))
@@ -141,16 +141,16 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
     // e a OPÇÃO. Se alguém voltar a leitura para org-wide sem tocar no texto
     // (ou o contrário), este teste pede a revisão dos DOIS lados.
     expect(policy, `${ultima}: a leitura de contacts não usa a régua de visibilidade`).toContain(
-      "fn_can_view_contact",
+      "fn_contact_scope",
     );
 
-    const funcao = corpo.slice(corpo.indexOf("create or replace function public.fn_can_view_contact"));
+    const funcao = corpo.slice(corpo.indexOf("create or replace function public.fn_contact_scope"));
     expect(funcao, `${ultima}: a função não olha o visibility_mode`).toContain("visibility_mode");
     expect(funcao, `${ultima}: a função não olha a opção de esconder contatos`).toContain(
       "esconder_contatos_de_outros_vendedores",
     );
     // A opção é opt-in: só o `true` explícito recorta.
-    expect(funcao).toContain("is distinct from 'true'");
+    expect(funcao).toContain("'false') = 'true'");
   });
 
   it("controle positivo: os títulos das opções não mudaram", () => {
