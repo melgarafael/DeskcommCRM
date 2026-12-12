@@ -91984,60 +91984,83 @@ $$;
 -- a policy `tenant_isolation_contacts_read`, que chama esta função, fica no bloco
 -- da 9661 do apêndice, depois do drop da versão por organização.
 
-create or replace function public.fn_can_view_contact(
-  p_org uuid,
-  p_contact_id uuid,
-  p_created_by_user_id uuid
-) returns boolean
+create or replace function public.fn_contact_scope()
+returns table (organization_id uuid, org_wide_read boolean)
 language sql stable security definer
 set search_path = public
 as $$
-  select case
-    when public.fn_is_platform_admin() then true
-    when public.fn_user_role_in_org(p_org) is null then false            -- não é membro
-    when public.fn_user_role_in_org(p_org) in ('viewer','manager','admin') then true
-    -- role = 'agent': a opção só recorta no modo "Só os seus".
-    when p_created_by_user_id = auth.uid() then true                     -- criou a ficha
-    -- UMA leitura da organização decide as DUAS condições: fora do modo "Só os
-    -- seus" OU com a opção desligada/ausente, a leitura segue por organização.
-    when (
-      select (settings->>'visibility_mode' is distinct from 'own')
-          or (settings->'crm'->>'esconder_contatos_de_outros_vendedores' is distinct from 'true')
-        from public.organizations
-       where id = p_org
-    ) then true
-    when exists (
-           select 1 from public.crm_leads l
-            where l.organization_id = p_org
-              and l.contact_id = p_contact_id
-              and l.owner_user_id = auth.uid()) then true                -- dono de negócio
-    when exists (
-           select 1 from public.conversations c
-            where c.organization_id = p_org
-              and c.contact_id = p_contact_id
-              and c.assigned_to_user_id = auth.uid()) then true          -- dono de conversa
-    -- Sobrou: não é criador, não é dono de negócio/conversa. Só continua
-    -- visível se a ficha ainda NÃO tem dono nenhum (fila/importação).
-    else (
-      p_created_by_user_id is null
-      and not exists (
-        select 1 from public.crm_leads l
-         where l.organization_id = p_org
-           and l.contact_id = p_contact_id
-           and l.owner_user_id is not null)
-      and not exists (
-        select 1 from public.conversations c
-         where c.organization_id = p_org
-           and c.contact_id = p_contact_id
-           and c.assigned_to_user_id is not null)
-    )
-  end;
+  select o.organization_id,
+         public.fn_user_role_in_org(o.organization_id) in ('viewer','manager','admin')
+           or not (
+             coalesce((select z.settings->>'visibility_mode' from public.organizations z
+                        where z.id = o.organization_id), 'own_and_unassigned') = 'own'
+             and coalesce((select z.settings->'crm'->>'esconder_contatos_de_outros_vendedores' from public.organizations z
+                            where z.id = o.organization_id), 'false') = 'true'
+           )
+  from public.fn_user_org_ids() as o(organization_id);
 $$;
 
-revoke all on function public.fn_can_view_contact(uuid, uuid, uuid) from public;
-revoke execute on function public.fn_can_view_contact(uuid, uuid, uuid) from anon;
-grant execute on function public.fn_can_view_contact(uuid, uuid, uuid)
-  to authenticated, service_role;
+revoke all on function public.fn_contact_scope() from public, anon;
+grant execute on function public.fn_contact_scope() to authenticated, service_role;
+
+-- A checagem POR CONTATO da leitura de `contacts`, em `security definer`.
+--
+-- Espelho de supabase/migrations/20261205213000_9661_contatos_so_os_do_vendedor_por_opcao.sql.
+-- Sem o `definer` a policy de `contacts` entra em recursão infinita: a
+-- `conversations_select` pergunta por `contacts.is_personal` e a leitura de
+-- `contacts` pergunta por `conversations.assigned_to_user_id` — o Postgres
+-- aborta com "infinite recursion detected in policy" e derruba agenda,
+-- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
+-- empresa com o recorte ligado, nunca na opção desligada.
+create or replace function public.fn_contact_visivel_por_dono(
+  p_organization_id uuid,
+  p_contact_id uuid,
+  p_created_by_user_id uuid
+)
+returns boolean
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  -- 0149: definer com a organização por argumento confere quem chamou.
+  if not exists (
+    select 1 from public.fn_user_org_ids() o where o = p_organization_id
+  ) then
+    raise exception 'caller_not_authorized_for_org';
+  end if;
+
+  return exists (
+           select 1 from public.crm_leads l
+            where l.organization_id = p_organization_id
+              and l.contact_id = p_contact_id
+              and l.owner_user_id = (select auth.uid())
+         )
+      or exists (
+           select 1 from public.conversations c
+            where c.organization_id = p_organization_id
+              and c.contact_id = p_contact_id
+              and c.assigned_to_user_id = (select auth.uid())
+         )
+      or (
+           p_created_by_user_id is null
+           and not exists (
+             select 1 from public.crm_leads l
+              where l.organization_id = p_organization_id
+                and l.contact_id = p_contact_id
+                and l.owner_user_id is not null
+           )
+           and not exists (
+             select 1 from public.conversations c
+              where c.organization_id = p_organization_id
+                and c.contact_id = p_contact_id
+                and c.assigned_to_user_id is not null
+           )
+         );
+end;
+$$;
+
+revoke all on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) from public, anon;
+grant execute on function public.fn_contact_visivel_por_dono(uuid, uuid, uuid) to authenticated, service_role;
 
 -- ---- a suspensão da régua da cobrança respeita o prazo do dono (migration 9691) ----
 -- Espelho de supabase/migrations/20261212140001_9691_suspensao_da_cobranca_respeita_o_prazo.sql.
@@ -93176,7 +93199,7 @@ create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocation
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
 -- `tenant_isolation_contacts_read` NÃO nasce aqui: desde a 9661 a leitura de
--- `contacts` é por `fn_can_view_contact` ("Só os seus"), no bloco da 9661 do
+-- `contacts` é por `fn_contact_scope()` ("Só os seus"), no bloco da 9661 do
 -- apêndice, no fim do arquivo. A versão por organização criada neste ponto
 -- seria redefinição intermediária: rodaria a cada update e valeria para o
 -- Atendente até o bloco final chegar (o `drop` de lá cuida do clone antigo).
@@ -99957,7 +99980,7 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 
 -- ---- no modo "Só os seus", opção esconde os contatos de outros vendedores — POLICY (migration 9661) ----
 -- Espelho de supabase/migrations/20261205213000_9661_contatos_so_os_do_vendedor_por_opcao.sql.
--- A FUNÇÃO `fn_can_view_contact` está ACIMA, imediatamente antes do bloco da
+-- A FUNÇÃO `fn_contact_scope()` está ACIMA, imediatamente antes do bloco da
 -- VARREDURA anon (0116): aqui, depois da varredura, ela nasceria com EXECUTE
 -- para anon em quem ATUALIZA. Só a policy que a chama fica neste ponto do
 -- apêndice — o `drop` logo abaixo cuida da versão por organização de qualquer
@@ -100010,12 +100033,15 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 --
 -- ─── Forma ──────────────────────────────────────────────────────────────────
 --
--- `fn_can_view_contact` recebe os campos da ROW (organization_id, id,
--- created_by_user_id) — sem lookup por linha na própria `contacts` —, é STABLE,
--- SECURITY DEFINER e com `search_path` blindado, a mesma moldura de
--- `fn_can_view_lead` (0036) e `fn_can_view_conversation` (0035). Os EXISTS em
--- `crm_leads`/`conversations` rodam como o dono da função e filtram a
--- organização explicitamente — nenhuma leitura cross-tenant.
+-- `fn_contact_scope()` devolve o que depende só da SESSÃO (por organização de
+-- que o usuário é membro), uma vez por consulta, no molde de `fn_lead_scope()`
+-- (9313) e `fn_conversation_scope()` (0726). A checagem por linha — criador,
+-- dono de negócio, dono de conversa, ficha sem dono — mora no ramo do `agent`
+-- de empresa com o recorte ligado, e só nele: `organization_id in (select …
+-- where not org_wide_read)` é InitPlan, não custa em quem está fora do recorte.
+-- A função é STABLE, SECURITY DEFINER, `search_path` blindado; os EXISTS em
+-- `crm_leads`/`conversations` filtram a organização explicitamente — nenhuma
+-- leitura cross-tenant.
 --
 -- Idempotente: `create or replace` + `drop policy if exists` antes do `create`.
 -- Espelho no apêndice de `supabase/baseline.sql`.
@@ -100023,7 +100049,23 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 drop policy if exists tenant_isolation_contacts_read on public.contacts;
 create policy tenant_isolation_contacts_read on public.contacts
   for select using (
-    public.fn_can_view_contact(organization_id, id, created_by_user_id)
+    -- 1. plataforma: a primeira disjunção, sem argumento (InitPlan).
+    (select public.fn_is_platform_admin())
+    -- 2. papel amplo, modo não estrito ou opção desligada: a empresa toda.
+    or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
+    -- 3. o criador da ficha, em organização de que é membro.
+    or (
+      created_by_user_id = (select auth.uid())
+      and organization_id in (select s.organization_id from public.fn_contact_scope() s)
+    )
+    -- 4. o ramo por CONTATO, e só ele: `agent` de empresa com o recorte ligado.
+    -- A checagem mora numa função `security definer` porque `conversations_select`
+    -- pergunta por `contacts.is_personal`: com os EXISTS aqui dentro, a policy
+    -- entra em recursão infinita e derruba tudo que toca contato por RLS.
+    or (
+      organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
+      and public.fn_contact_visivel_por_dono(organization_id, id, created_by_user_id)
+    )
   );
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----

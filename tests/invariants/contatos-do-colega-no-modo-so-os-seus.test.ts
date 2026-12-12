@@ -1,6 +1,32 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { countAs, sql } from "./gov-helpers";
+import { countAs, lastLine, sql } from "./gov-helpers";
+
+/**
+ * Chamadas a um helper, contadas pelo coletor (`track_functions`), sem relógio
+ * no meio — a mesma técnica de
+ * `contatos-leitura-nao-avalia-a-regra-de-escrita.test.ts`.
+ */
+function chamadasDe(userId: string, consulta: string, funcao: string): number {
+  sql(`
+    select pg_stat_reset_single_function_counters(p.oid)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where p.proname = '${funcao}' and n.nspname = 'public';
+    set track_functions = 'all';
+    set role authenticated;
+    select set_config('request.jwt.claims', '{"sub":"${userId}"}', false);
+    ${consulta}
+  `);
+  let maior = 0;
+  for (let i = 0; i < 10; i++) {
+    maior = Math.max(
+      maior,
+      Number(lastLine(sql(`select coalesce(sum(calls), 0) from pg_stat_user_functions where funcname = '${funcao}';`))),
+    );
+    if (maior > 0) break;
+  }
+  return maior;
+}
 
 /**
  * #4381 — a opção "esconder também os contatos de outros vendedores" no modo
@@ -270,5 +296,47 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
               set settings = jsonb_set(settings, '{crm,esconder_contatos_de_outros_vendedores}', 'true'::jsonb)
             where id = '${ORG}';`);
     }
+  });
+
+  it("⭐ 300 contatos não viram 300 idas ao banco: o escopo é resolvido UMA vez por consulta", () => {
+    // O custo que este caso existe para impedir: a primeira versão da 9661 pôs a
+    // regra numa função que recebia as colunas da ROW e a policy virou
+    // `using (fn(organization_id, id, created_by))` — correta no alcance, cara no
+    // caminho: 300 chamadas para 300 linhas, em TODO papel, inclusive na
+    // instalação que nunca vai marcar a caixa. Medido com o coletor de funções
+    // (sem relógio): é a mesma régua dos casos de "leitura não paga a escrita".
+    sql(`insert into public.contacts (organization_id, display_name)
+         select '${ORG_SEM_OPCAO}', 'fila ' || g from generate_series(1, 300) g;`);
+
+    const consulta = `select count(*) from public.contacts where organization_id = '${ORG_SEM_OPCAO}';`;
+    expect(countAs(AGENTE_A, consulta)).toBeGreaterThan(300);
+
+    // Opção DESLIGADA — o padrão de toda instalação que já existe: o escopo é
+    // consultado um punhado de vezes por DISJUNÇÃO da policy (quatro: plataforma,
+    // empresa toda, criador da ficha e o ramo do recorte), nunca uma vez por
+    // linha. A régua que importa é a INVARIÂNCIA: a mesma consulta sobre 1
+    // contato e sobre 300 custa exatamente o mesmo número de chamadas. O teto
+    // absoluto é 6 só para não virar consulta de graça; o defeito original
+    // (300 chamadas para 300 linhas) estoura qualquer teto por três ordens.
+    // A invariância é medida sobre a MESMA organização e o MESMO estado da
+    // opção: uma linha só, depois as 300.
+    const pequena = `select count(*) from public.contacts where organization_id = '${ORG_SEM_OPCAO}' and display_name = 'fila 1';`;
+    expect(countAs(AGENTE_A, pequena)).toBe(1);
+    const chamadasPequena = chamadasDe(AGENTE_A, pequena, "fn_user_role_in_org");
+    const chamadasGrande = chamadasDe(AGENTE_A, consulta, "fn_user_role_in_org");
+    expect(chamadasGrande).toBe(chamadasPequena);
+    expect(chamadasGrande).toBeLessThanOrEqual(6);
+    expect(chamadasDe(AGENTE_A, consulta, "fn_contact_scope")).toBeLessThanOrEqual(3);
+
+    // O ramo do recorte só paga quando ele está LIGADO: com a opção desligada a
+    // função por contato não é chamada nenhuma vez, nem uma para 300 linhas.
+    expect(
+      chamadasDe(AGENTE_A, consulta, "fn_contact_visivel_por_dono"),
+    ).toBe(0);
+
+    // A função por linha da primeira versão não sobrevive: nada a chamar 300 vezes.
+    expect(
+      lastLine(sql(`select coalesce(to_regprocedure('public.fn_can_view_contact(uuid,uuid,uuid)')::text, 'ausente');`)),
+    ).toBe("ausente");
   });
 });

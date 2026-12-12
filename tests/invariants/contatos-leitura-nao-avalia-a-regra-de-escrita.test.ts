@@ -208,7 +208,8 @@ function decisao(tabela: string, cmd: string): string {
  * organizações, então a igualdade vale para toda linha.
  *
  * `contacts` ganhou, na migration 9661 (#4381), uma leitura que depende também
- * de `id` e `created_by_user_id` (`fn_can_view_contact`). O universo dela é um
+ * de `id` e `created_by_user_id` (`fn_contact_scope`, que resolve o que é da
+ * SESSÃO uma vez e só chega na linha no ramo do recorte ligado). O universo dela é um
  * conjunto SINTÉTICO que cobre as combinações que importam — criador nulo, dono
  * da própria organização, colega e usuário de fora —, avaliado nas duas
  * organizações. Com os settings de fábrica (modo `own_and_unassigned` e opção
@@ -316,10 +317,11 @@ describe("9614 — a leitura dos contatos e da organização não paga a regra d
         MANAGER_A,
         `explain (costs off, verbose) select count(*) from public.${tabela} where ${tabela === "organizations" ? "id" : "organization_id"} = '${ORG_A}';`,
       ).join("\n");
-      // `contacts` passou a delegar a leitura a `fn_can_view_contact` na 9661
-      // (#4381); o marcador de "a RLS rodou" muda, o que se cobra não: nada do
-      // caminho de escrita (`_full`/`role_at_least`) pode aparecer.
-      const marcador = tabela === "contacts" ? "fn_can_view_contact" : "fn_user_org_ids";
+      // `contacts` delega a leitura a `fn_contact_scope()` desde a 9661
+      // (#4381, reformulada para o escopo por consulta); o marcador de "a RLS
+      // rodou" muda, o que se cobra não: nada do caminho de escrita
+      // (`_full`/`role_at_least`) pode aparecer.
+      const marcador = tabela === "contacts" ? "fn_contact_scope" : "fn_user_org_ids";
       expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toContain(marcador);
       expect(plano, `${tabela}: a leitura ainda paga o _full da escrita`).not.toContain("fn_is_platform_admin_full");
       if (tabela !== "team_invites") {
