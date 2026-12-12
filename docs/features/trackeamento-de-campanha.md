@@ -54,7 +54,7 @@ O que NÃO precisa nascer por visitante são as UTMs: elas podem estar fixas na 
 1. Em **Configurações → Conversões**, seção "Quem chegou pelo site", escolha o número de WhatsApp e o texto que a pessoa vai enviar. O texto precisa manter o campo do código.
 2. Copie o endereço que a tela mostra.
 3. Cole no botão de WhatsApp da sua página, no lugar do link `wa.me`.
-4. No anúncio, ponha as macros de URL nos parâmetros: `utm_campaign`, `utm_adset`, `utm_ad` e `utm_placement`.
+4. No anúncio, ponha as macros de URL nos parâmetros: `utm_campaign`, `utm_adset`, `utm_ad` e `utm_placement`. O texto pronto está em **Configurações → Conversões → Links rastreáveis**, no bloco **Parâmetros de URL da Meta Ads**, com o botão **Copiar parâmetros**.
 
 **Se a mesma página serve mais de uma campanha**, o botão precisa repassar os parâmetros que a página recebeu. Um `href` fixo não carrega UTM nenhuma: a conversa entra, e sem origem. A alternativa é o anúncio apontar direto para o endereço de captura, sem página no meio.
 

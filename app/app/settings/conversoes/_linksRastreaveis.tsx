@@ -15,6 +15,7 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import {
   mensagemComRef,
   SUFIXO_GOOGLE,
+  SUFIXO_META,
   type LinkInput,
   type LinkRastreavel,
   type MetricasLink,
@@ -351,6 +352,17 @@ export function LinksRastreaveis({
           </p>
           <p className="text-sm text-muted-foreground">
             {t("Para distinguir contas, acrescente google_customer_id ao sufixo de cada conta e use o ID de cliente de dez dígitos. Exemplo: &google_customer_id=1234567890.")}
+          </p>
+          <h3 className="font-medium">{t("Parâmetros de URL da Meta Ads")}</h3>
+          <code className="block text-xs break-all">{SUFIXO_META}</code>
+          <Button variant="outline" onClick={() => copy(SUFIXO_META)}>
+            {t("Copiar parâmetros")}
+          </Button>
+          <p className="text-sm">
+            {t("Cole no anúncio, em Rastreamento › Parâmetros de URL.")}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {t("O anúncio que abre o WhatsApp direto não precisa disso: a origem chega pelo próprio WhatsApp.")}
           </p>
         </div>
       )}
