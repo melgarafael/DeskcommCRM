@@ -311,6 +311,18 @@ export const wahaAdapter: ChannelAdapter = {
   },
 
   /**
+   * O restart que NÃO desloga (#5557): a credencial mora no volume do
+   * transporte, então a sessão sobe de novo sem novo pareamento. É o gesto do
+   * vigia para a sessão que diz `WORKING` e está muda; QUANDO fazê-lo é do
+   * vigia, não daqui — este método só sabe COMO.
+   */
+  async restartSession(input: { sessionRef: string }): Promise<void> {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    await client.restartSession(input.sessionRef);
+  },
+
+  /**
    * Pergunta ao transporte se a conexão está de pé.
    *
    * Três desfechos, e a diferença entre eles é o que o operador vai FAZER:

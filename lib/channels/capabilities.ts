@@ -44,6 +44,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     reportaConversao: false,
     // O visto azul por id de mensagem (#5015): o NOWEB sem store só marca assim.
     marcaLidasPorMensagem: true,
+    confirmaAckPorMensagem: true,
   },
   // Hetero-restrição: não me banem, mas a Meta me proíbe e me cobra.
   meta_cloud: {
@@ -72,6 +73,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
   },
   // Mesma hetero-restrição do canal oficial, por baixo: é um BSP: a WABA é da
   // Meta, os templates são aprovados pela Meta e a janela de 24h é da Meta. O
@@ -137,6 +139,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
   },
   zernio: {
     freeformOutsideWindow: false,
@@ -166,6 +169,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // conversa (`reportConversion` no adapter, `../zernio/conversoes.ts`).
     reportaConversao: true,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
   },
   // Parceiro homologado pela Meta que espelha a Cloud API (recorte do #1130):
   // a WABA, a janela de 24h e o custo são da Meta. O parceiro muda o TRANSPORTE
@@ -200,6 +204,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // (conjunto de dados + token). Declarar `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
   },
   /**
    * Bot do Telegram (Bot API, o robô do @BotFather — issue #3440).
@@ -256,6 +261,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     // Telegram não tem ponte, e `true` ofereceria uma chave que não envia nada.
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
   },
   /**
    * Chat no site (Spec 36, F1): o widget no próprio site da empresa.
@@ -283,6 +289,7 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
     statusUpdates: false,
     reportaConversao: false,
     marcaLidasPorMensagem: false,
+    confirmaAckPorMensagem: false,
   },
 };
 

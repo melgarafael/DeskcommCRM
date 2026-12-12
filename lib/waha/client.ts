@@ -260,7 +260,7 @@ const sessionSnapshotSchema = z.object({
 }).passthrough();
 
 export type WahaSessionSnapshot = z.infer<typeof sessionSnapshotSchema>;
-type SessionOperation = "create" | "start" | "stop" | "logout" | "delete";
+type SessionOperation = "create" | "start" | "restart" | "stop" | "logout" | "delete";
 
 /**
  * Um contato do aparelho, como o `GET /api/contacts/all` devolve (doc do WAHA,
@@ -573,6 +573,33 @@ export class WahaClient {
     // https://waha.devlike.pro/docs/how-to/sessions/#logout-session
     if (operation === "logout" && ["STOPPED", "STARTING", "SCAN_QR_CODE"].includes(session.status) && session.me === null) return;
     throw new WahaSessionError(operation, res.status);
+  }
+
+  /**
+   * Reinicia a sessão SEM deslogar e SEM pedir QR (#5557).
+   *
+   * `POST /api/sessions/{name}/restart` é a operação que a issue mediu como a
+   * que destrava a sessão que diz `WORKING` e está muda: as credenciais moram
+   * no volume, então o transporte sobe de novo sem novo pareamento. É diferente
+   * de `stopSession` (que a deixa parada) e de `logoutSession` (que descarta a
+   * credencial e exige o celular).
+   *
+   * Mesmo contrato dos vizinhos: mesma base, mesmos headers, mesma pós-condição
+   * verificada por GET. Não aceita parâmetro extra — o restart do WAHA não tem
+   * corpo além do vazio.
+   */
+  async restartSession(name: string): Promise<WahaSessionSnapshot> {
+    const res = await this.fetchComTeto(`${this.baseUrl}/api/sessions/${encodeURIComponent(name)}/restart`, {
+      method: "POST",
+      headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) throw new WahaSessionError("restart", res.status);
+    const session = await this.sessionAfter(name, "restart", res.status);
+    if (!session || !["STARTING", "WORKING", "SCAN_QR_CODE"].includes(session.status) || !(await this.compatibleSession(session))) {
+      throw new WahaSessionError("restart", res.status);
+    }
+    return session;
   }
 
   async stopSession(name: string): Promise<void> {

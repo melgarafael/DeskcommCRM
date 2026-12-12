@@ -17,10 +17,13 @@
  *
  * ─── O que ele NÃO faz ─────────────────────────────────────────────────────
  *
- * Não reinicia sessão. Religar sozinho uma conexão que caiu por bloqueio da
- * plataforma é a receita para transformar uma suspensão temporária em definitiva
- * — e reconectar exige, com frequência, um humano com o celular na mão. O vigia
- * informa; a decisão é de quem lê.
+ * Não reinicia sessão derrubada pela plataforma (`FAILED`/`SCAN_QR_CODE`);
+ * reinicia só a sessão que diz `WORKING` e está muda (#5557). Religar sozinho
+ * uma conexão que caiu por bloqueio da plataforma é a receita para transformar
+ * uma suspensão temporária em definitiva — e reconectar exige, com frequência,
+ * um humano com o celular na mão. A exceção é a sessão que AFIRMA estar
+ * conectada, tem envio sem ack e não recebe entrada: aí o transporte está vivo
+ * e o canal é que ficou mudo; o restart do transporte não desloga nem pede QR.
  *
  * ─── E o watchdog do worker, que RELIGA? ───────────────────────────────────
  *
@@ -46,6 +49,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
   DEFAULT_CHANNEL_PROVIDER,
+  capabilitiesOf,
   getAdapter,
   resolveSessionRef,
   canalConhecidoSemMensagem,
@@ -60,7 +64,9 @@ import {
   sincronizarSaudeDaConexao,
 } from "@/lib/channels/health";
 import { restartsEsgotados } from "@/lib/channels/starting-preso";
+import { sincronizarSessaoTravada } from "@/lib/channels/sessao-travada";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { ehNomeDeSessaoE2E } from "@/lib/channels/sessoes-e2e";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,6 +77,13 @@ export const dynamic = "force-dynamic";
 
 /** Teto por rodada. Cada sessão é uma chamada de rede ao transporte. */
 const LIMITE = 50;
+
+/**
+ * Teto de RESTARTS por rodada (#5557). Cada restart é uma chamada de escrita ao
+ * transporte e uma janela de segundos sem canal; uma varredura que reinicia
+ * todas as sessões de uma vez transformaria um problema local num apagão.
+ */
+const LIMITE_DE_REINICIOS_POR_RODADA = 2;
 
 /**
  * Linhas lidas por página — a varredura pagina, e isso não é otimização.
@@ -141,6 +154,13 @@ type LinhaDeSessao = ChannelSessionRef & {
   metadata: Record<string, unknown> | null;
 };
 
+/** Epoch ms do carimbo, ou `null` quando ele não veio/é ilegível. */
+function msDoCarimbo(carimbo: string | null | undefined): number | null {
+  if (!carimbo) return null;
+  const ms = Date.parse(carimbo);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /**
  * A sessão tem vez neste vigia?
  *
@@ -186,6 +206,30 @@ async function idiomaDaOrganizacao(
 ): Promise<Idioma> {
   const { data } = await admin.from("organizations").select("locale").eq("id", organizationId).maybeSingle();
   return normalizarIdioma((data as { locale?: string | null } | null)?.locale);
+}
+
+/**
+ * Idioma E fuso da organização, numa consulta só.
+ *
+ * O aviso da sessão travada é GRAVADO e lido depois por quem opera aquela
+ * organização: a hora tem de sair no relógio dela. O contêiner roda em UTC, e
+ * sem `organizations.timezone` o "não recebe desde 16:50" mostraria a hora do
+ * servidor — o defeito que o parecer do #5660 apontou.
+ */
+async function contextoDaOrganizacao(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+): Promise<{ idioma: Idioma; fuso: string }> {
+  const { data } = await admin
+    .from("organizations")
+    .select("locale, timezone")
+    .eq("id", organizationId)
+    .maybeSingle();
+  const linha = data as { locale?: string | null; timezone?: string | null } | null;
+  return {
+    idioma: normalizarIdioma(linha?.locale),
+    fuso: fusoUtilizavel(linha?.timezone),
+  };
 }
 
 /**
@@ -360,7 +404,8 @@ async function handle(req: NextRequest): Promise<Response> {
       // antes de puxar a imagem nova — abortava `handle()` no meio do laço:
       // TODOS os tenants seguintes daquela rodada ficavam sem vigia, e o
       // operador via 500 no cron sem nenhuma pista de qual linha o derrubou.
-      const adapter = getAdapter((s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider);
+      const providerDoCanal = (s.provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider;
+      const adapter = getAdapter(providerDoCanal);
       if (!adapter.checkHealth || !sessionRef) continue;
 
       const saude = await adapter.checkHealth({
@@ -471,6 +516,58 @@ async function handle(req: NextRequest): Promise<Response> {
         defeitoDoNumero(saude.detail) ? await idiomaDaOrganizacao(admin, s.organization_id) : "pt-BR",
       );
       desfechos[desfecho] = (desfechos[desfecho] ?? 0) + 1;
+
+      // ─── A SESSÃO QUE DIZ `WORKING` E ESTÁ MUDA (#5557) ──────────────────
+      //
+      // Roda DEPOIS de `sincronizarSaudeDaConexao`: a saúde já atualizou o
+      // status desta rodada, e é sobre ele que a regra decide.
+      //
+      // O restart é uma CAPACIDADE do canal, não do provider: quem sabe
+      // reiniciar sem exigir novo pareamento implementa `restartSession`, e
+      // quem não implementa (a sessão oficial, por exemplo) não entra aqui —
+      // mesmo idioma do `checkHealth` acima, e nenhum nome de transporte nesta
+      // rota (invariante 1 da doutrina de canal).
+      //
+      // `isConfigured()` é o mesmo portão que existia como `if (cliente)`: sem
+      // credencial no ambiente não há sessão para reiniciar, e tentar mesmo
+      // assim gravaria um `warn` por sessão a cada rodada — o ruído que a
+      // categoria de voz já evita.
+      // O sinal depende do `ack` POR MENSAGEM, que só a conexão com aparelho
+      // pareado grava. Perguntar isto — e não QUAL é o canal — é o invariante 1
+      // da doutrina; num canal sem `ack`, todo envio pareceria sem confirmação
+      // e o alarme dispararia em massa.
+      const confirmaAck = capabilitiesOf(providerDoCanal).confirmaAckPorMensagem;
+      if (
+        adapter.restartSession &&
+        adapter.isConfigured() &&
+        confirmaAck &&
+        (desfechos.reiniciada ?? 0) < LIMITE_DE_REINICIOS_POR_RODADA
+      ) {
+        const reiniciarSessao = adapter.restartSession.bind(adapter);
+        const desfechoTravada = await sincronizarSessaoTravada(
+          {
+            admin,
+            reiniciar: (nome) =>
+              reiniciarSessao({ organizationId: s.organization_id, sessionRef: nome }),
+            // O aviso é GRAVADO e lido depois por quem opera esta organização:
+            // idioma E fuso dela são resolvidos só no ramo que escreve o aviso.
+            contextoDaOrganizacao: () => contextoDaOrganizacao(admin, s.organization_id),
+          },
+          {
+            id: s.id,
+            organization_id: s.organization_id,
+            sessionRef,
+            status: statusFinal,
+            apelido,
+            // Uma reconexão abre EPISÓDIO novo: envio preso de antes dela não
+            // é evidência do estado de agora (ver o sinal compartilhado).
+            mudancaDeStatusEm: msDoCarimbo(s.last_status_change_at),
+          },
+        );
+        if (desfechoTravada !== "sem_mudanca") {
+          desfechos[desfechoTravada] = (desfechos[desfechoTravada] ?? 0) + 1;
+        }
+      }
     } catch (err) {
       // Uma sessão problemática não derruba o lote — as outras ainda precisam
       // ser vigiadas, e é justamente numa rodada assim que alguma pode ter caído.
