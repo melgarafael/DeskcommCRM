@@ -1,15 +1,18 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ModuloDoAdminPlataforma from "@/lib/auth/requirePlatformAdmin";
+import type * as ModuloDaConfiguracaoDeCobranca from "@/lib/cobranca/configuracao";
+
 const h = vi.hoisted(() => ({ escrita: vi.fn(), ligada: true, gravar: vi.fn(), audit: vi.fn() }));
 vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/auth/requirePlatformAdmin")>()),
+  ...(await importOriginal<typeof ModuloDoAdminPlataforma>()),
   requirePlatformAdminEscrita: h.escrita,
 }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligada }));
 vi.mock("@/lib/instalacao/config", () => ({ gravarPelaTela: h.gravar }));
 vi.mock("@/lib/cobranca/configuracao", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/cobranca/configuracao")>()),
+  ...(await importOriginal<typeof ModuloDaConfiguracaoDeCobranca>()),
   toleranciaDias: async () => 7,
 }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));

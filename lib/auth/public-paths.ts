@@ -85,6 +85,14 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/api\/v1\/agenda\/google\/callback$/,
   // Mesma volta, da Microsoft: `state` assinado + cookie de vínculo + nonce.
   /^\/api\/v1\/agenda\/microsoft\/callback$/,
+  // Volta do consentimento da CONTA GOOGLE do Gemini (#6056). Mesma mecânica
+  // das duas linhas acima — `state` assinado com organização e pessoa,
+  // conferido com o cookie de vínculo `Lax` (`lib/agenda/google/vinculo.ts`) e
+  // queimado em `calendar_oauth_nonces` antes da troca do código. Sem esta
+  // linha o `proxy` responde 401 na volta de `accounts.google.com` e a conexão
+  // nunca completa: o cookie de sessão é `sameSite: "strict"`. Ancorada com
+  // `$`: nenhum sub-path futuro nasce público de carona.
+  /^\/api\/v1\/ai\/credentials\/gemini\/callback$/,
   // OAuth POR CONTATO de servidor MCP externo (migration 9095). Quem chega é o
   // navegador do CLIENTE FINAL — nunca teve sessão nossa. A autoridade é o
   // `state` de `mcp_oauth_pedidos` (256 bits, uso único, prazo do cadastro do

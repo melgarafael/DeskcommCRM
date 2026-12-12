@@ -18,6 +18,10 @@ describe("createDefaultRegistry", () => {
       "custom",
       "deepseek",
       "google",
+      // A conta Google (#6056): mesma fábrica do `@ai-sdk/google`, com o
+      // `fetch` que leva o pedido ao Code Assist e o access_token do login no
+      // lugar da chave.
+      "google-assinatura",
       "openai",
       // A assinatura do ChatGPT (#1639/#1672): mesma fábrica da OpenAI, com o
       // endpoint do Codex e o access_token do login no lugar da chave.

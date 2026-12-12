@@ -200,7 +200,7 @@ export default async function PrivacyPage() {
           ao Google sem acrescentar a frase correspondente é descumprir a política
           de dados de usuário do Google. */}
       <section className="space-y-2" id="dados-do-google">
-        <h2 className="text-base font-semibold">{t("9. Dados do Google (Agenda, Meet e Google Ads)")}</h2>
+        <h2 className="text-base font-semibold">{t("9. Dados do Google (Agenda, Meet, Google Ads e Gemini)")}</h2>
         <p>
           {t(
             "Quando uma pessoa autorizada da organização conecta uma conta Google a este sistema, os dados recebidos do Google são usados somente para a função que ela pediu:",
@@ -223,6 +223,12 @@ export default async function PrivacyPage() {
             <strong>{t("Google Ads:")}</strong>{" "}
             {t(
               "enviar ao Google Ads as vendas que um anúncio trouxe, para que ele aprenda com elas, criar e listar ações de conversão e ler as métricas das campanhas da própria conta de anúncios.",
+            )}
+          </li>
+          <li>
+            <strong>{t("Gemini (conta Google):")}</strong>{" "}
+            {t(
+              "usar a cota do Gemini que a assinatura da própria conta Google já paga: o texto entregue ao agente é enviado ao Google para gerar a resposta, e a conta é consultada só para descobrir a qual projeto do Code Assist ela pertence. O sistema não abre arquivos, não altera nada e não guarda o histórico do site do Gemini. Esse acesso pede também o escopo cloud-platform, que é o que o serviço de assinatura exige — ele não abre ao sistema nenhum recurso do Google Cloud.",
             )}
           </li>
         </ul>
