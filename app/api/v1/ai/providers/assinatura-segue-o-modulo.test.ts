@@ -10,17 +10,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { pontosDoAssistente } from "@/lib/assistente-gerencial/pontos";
+import { custoDoAssistente } from "@/lib/assistente-gerencial/custo";
 import { requireRole } from "@/lib/auth/require-role";
 
 const banco = vi.hoisted(() => ({
   /** `ligado` / `desligado` / `erro` — o estado de `platform_config` visto pelo admin. */
   modulo: "desligado" as "ligado" | "desligado" | "erro",
+  studio: false,
+  optIn: false,
   credenciais: [] as Array<Record<string, unknown>>,
   gravacoes: [] as Array<{ tabela: string; payload: unknown }>,
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
+vi.mock("@/lib/assistente-gerencial/custo", () => ({ custoDoAssistente: vi.fn(async () => ({ chamadas: 1, custo_cents: 0.25, sem_preco: 0 })) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 function cadeia(tabela: string, dados: unknown, unico: unknown) {
@@ -48,9 +53,9 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (banco.modulo === "erro") throw new Error("banco fora do ar");
         return cadeia(tabela, [{ chave: "MODULO_LOGIN_CODEX", valor: banco.modulo }], null);
       }
-      if (tabela === "modulos_instalados") return cadeia(tabela, [], null);
+      if (tabela === "modulos_instalados") return cadeia(tabela, banco.studio ? [{ modulo: "studio" }] : [], null);
       // `organizations` — o PATCH do padrão.
-      return cadeia(tabela, [], { settings: {} });
+      return cadeia(tabela, [], { settings: { assistente_do_crm: { enabled: banco.optIn } } });
     },
   }),
 }));
@@ -58,6 +63,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (tabela: string) => {
+      if (tabela === "organizations") return cadeia(tabela, [], { settings: { assistente_do_crm: { enabled: banco.optIn } } });
       if (tabela === "ai_provider_credentials") return cadeia(tabela, banco.credenciais, null);
       if (tabela === "ai_models") {
         return cadeia(tabela, [], { model_id: "gpt-5.5", supports_tools: true, supports_vision: false });
@@ -106,6 +112,8 @@ const patchDaAssinatura = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  banco.studio = false;
+  banco.optIn = false;
   banco.gravacoes = [];
   banco.credenciais = [
     { id: "c1", provider: "anthropic", label: "a", api_key_last4: "c0de", validated_at: "2026-10-01T00:00:00Z", is_active: true },
@@ -171,3 +179,30 @@ describe("módulo login_codex ligado — igual a antes", () => {
     expect(banco.gravacoes.map((g) => g.tabela)).toEqual(["organizations"]);
   });
 });
+
+describe.each([[true, false], [false, true], [true, true]])(
+  "painel do assistente com módulo=%s e ativação da empresa=%s", (studio, optIn) => {
+    it("aplica a mesma permissão na leitura de custo, na listagem e na gravação", async () => {
+      banco.studio = studio;
+      banco.optIn = optIn;
+      const ativo = studio && optIn;
+      const res = await GET();
+      expect(res.status).toBe(200);
+      const { data } = await res.json();
+      const ids = data.pontos.map((p: { id: string }) => p.id);
+      for (const purpose of pontosDoAssistente) {
+        expect(ids.includes(purpose)).toBe(ativo);
+        const gravado = await PUT(requisicao("PUT", { purpose, provider: "openai", model_id: "gpt-5-mini" }));
+        expect(gravado.status).toBe(ativo ? 200 : 404);
+      }
+      expect(banco.gravacoes.length).toBe(ativo ? 3 : 0);
+      expect(custoDoAssistente).toHaveBeenCalledTimes(ativo ? 1 : 0);
+      if (ativo) {
+        expect(custoDoAssistente).toHaveBeenCalledWith("22222222-2222-4222-8222-222222222222");
+        expect(data.custo_assistente).toEqual({ chamadas: 1, custo_cents: 0.25, sem_preco: 0 });
+      } else {
+        expect(data).not.toHaveProperty("custo_assistente");
+      }
+    });
+  },
+);

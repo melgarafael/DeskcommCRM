@@ -14,7 +14,7 @@ export interface PublishFlowOk {
 
 export interface PublishFlowFail {
   ok: false;
-  code: "pointer_not_found" | "internal_error";
+  code: "pointer_not_found" | "draft_conflict" | "internal_error";
   message: string;
 }
 
@@ -22,9 +22,10 @@ export type PublishFlowResult = PublishFlowOk | PublishFlowFail;
 
 export async function publishFollowupFlowVersion(
   admin: SupabaseClient,
-  params: { orgId: string; pointerId: string; graph: FlowGraph; createdBy: string },
+  params: { orgId: string; pointerId: string; graph: FlowGraph; createdBy: string; versaoEsperada?: string },
 ): Promise<PublishFlowResult> {
-  const { data, error } = await admin.rpc("fn_publish_followup_flow_version", {
+  const { data, error } = await admin.rpc(params.versaoEsperada ? "fn_publicar_rascunho_conferido" : "fn_publish_followup_flow_version", {
+    ...(params.versaoEsperada ? { p_versao: params.versaoEsperada } : {}),
     p_org: params.orgId,
     p_pointer: params.pointerId,
     p_graph: params.graph,
@@ -33,6 +34,7 @@ export async function publishFollowupFlowVersion(
 
   if (error) {
     const raw = (error.message ?? "").trim();
+    if (raw === "draft_conflict") return { ok: false, code: "draft_conflict", message: raw };
     if (raw === "pointer_not_found") {
       return { ok: false, code: "pointer_not_found", message: raw };
     }

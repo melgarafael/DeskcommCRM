@@ -88,6 +88,11 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "na tela: o hóspede vira contato, a reserva entra no funil e a jornada de mensagens anda pelas " +
       "automações. Sem instalar, não existe tabela, tela, rota, ferramenta da IA nem robô de hotelaria.",
   },
+  {
+    slug: "studio",
+    nome: "Assistente do CRM",
+    descricao: "Permite que cada empresa habilite a IA nos editores de follow-up e automação.",
+  },
 ];
 
 export function moduloDoCatalogo(slug: string): ModuloCatalogo | undefined {
