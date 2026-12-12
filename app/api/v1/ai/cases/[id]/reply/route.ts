@@ -118,8 +118,8 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
        from agent_cases ac
        join conversations conv
          on conv.id = ac.conversation_id and conv.organization_id = ac.organization_id
-      where ac.organization_id = $1 and ac.id = $2`,
-    [org.orgId, caseId],
+      where ac.organization_id = $1 and ac.id = $2 and ($3 or not ac.somente_admin)`,
+    [org.orgId, caseId, org.role === "admin"],
   );
   const caseRow = rows[0];
   if (caseRow === undefined) {
