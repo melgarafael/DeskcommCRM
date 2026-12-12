@@ -22,6 +22,11 @@ import { irParaAConversa } from "@/lib/inbox/ir-para-a-conversa";
  * "Verificando o acesso à conversa…" que ela já usa, em vez de acusar um erro
  * que pode estar errado. Uma tentativa por conversa e por documento — o
  * `tentadas` existe para o efeito não repetir a pergunta a cada render.
+ *
+ * O efeito NÃO tem cleanup que descarte a resposta, de propósito: o id pode
+ * sumir e voltar com a action em voo (ex.: a busca refaz por um evento de
+ * participação do próprio usuário). Com o descarte, a resposta se perdia e o
+ * `tentadas` impedia a nova pergunta — a tela ficava presa em "Verificando…".
  */
 export function useTrocaDeOrganizacaoDaConversa(conversaId: string | null): boolean {
   const tentadas = useRef(new Set<string>());
@@ -30,10 +35,8 @@ export function useTrocaDeOrganizacaoDaConversa(conversaId: string | null): bool
   useEffect(() => {
     if (!conversaId || tentadas.current.has(conversaId)) return;
     tentadas.current.add(conversaId);
-    let vivo = true;
     void trocarDeOrganizacaoParaAConversa(conversaId)
       .then((resultado) => {
-        if (!vivo) return;
         if (resultado.trocou) {
           // Documento novo, como no seletor de organização: elimina o
           // QueryClient e as respostas em voo da empresa anterior, e abre a
@@ -46,11 +49,8 @@ export function useTrocaDeOrganizacaoDaConversa(conversaId: string | null): bool
       .catch(() => {
         // Falha de rede/servidor não pode virar uma tela em "verificando" para
         // sempre: cai no mesmo desfecho da recusa, a mensagem de acesso.
-        if (vivo) setNegada(conversaId);
+        setNegada(conversaId);
       });
-    return () => {
-      vivo = false;
-    };
   }, [conversaId]);
 
   return conversaId !== null && negada !== conversaId;

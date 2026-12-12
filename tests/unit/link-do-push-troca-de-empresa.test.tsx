@@ -93,6 +93,48 @@ describe("useTrocaDeOrganizacaoDaConversa", () => {
     expect(h.trocar).toHaveBeenCalledTimes(2);
   });
 
+  /**
+   * O caminho REAL da Inbox: o id chega nulo na montagem (`selectionNotFound`
+   * ainda falso), vira o id quando a busca responde 404, some com a action em
+   * voo (a busca refaz, ex.: evento de participação do próprio usuário) e
+   * volta. A resposta que chega nesse meio-tempo não pode ser descartada: o
+   * `tentadas` já impede a segunda pergunta, então descartá-la deixava a tela
+   * presa em "Verificando…".
+   */
+  function idQueSomeEVoltaComAActionEmVoo() {
+    let responder!: (r: { trocou: boolean; motivo: string }) => void;
+    h.trocar.mockReturnValue(new Promise((r) => (responder = r)));
+    const hook = renderHook(
+      ({ id }: { id: string | null }) => useTrocaDeOrganizacaoDaConversa(id),
+      { initialProps: { id: null as string | null } },
+    );
+    expect(h.trocar).not.toHaveBeenCalled();
+    hook.rerender({ id: CONVERSA });
+    expect(h.trocar).toHaveBeenCalledWith(CONVERSA);
+    hook.rerender({ id: null });
+    hook.rerender({ id: CONVERSA });
+    expect(h.trocar).toHaveBeenCalledTimes(1);
+    return { ...hook, responder };
+  }
+
+  it("id que some e volta com a action em voo: membro ainda navega para a conversa", async () => {
+    const { result, responder } = idQueSomeEVoltaComAActionEmVoo();
+    expect(result.current).toBe(true);
+
+    await act(async () => responder({ trocou: true, motivo: "trocou" }));
+
+    expect(h.irParaAConversa).toHaveBeenCalledWith(CONVERSA);
+  });
+
+  it("id que some e volta com a action em voo: recusa não deixa a tela presa em 'verificando'", async () => {
+    const { result, responder } = idQueSomeEVoltaComAActionEmVoo();
+
+    await act(async () => responder({ trocou: false, motivo: "fora_do_acesso" }));
+
+    expect(result.current).toBe(false);
+    expect(h.irParaAConversa).not.toHaveBeenCalled();
+  });
+
   it("sem conversa selecionada não pergunta nada", () => {
     const { result } = renderHook(() => useTrocaDeOrganizacaoDaConversa(null));
     expect(result.current).toBe(false);
