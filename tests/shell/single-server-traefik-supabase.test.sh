@@ -62,6 +62,16 @@ exit 0
 DUBLO
 chmod +x "$WORK/bin/docker"
 
+# Keep the proxy fixture independent of the host CPU. The ARM64 release
+# checks are covered by instalacao-plataforma-preflight.test.sh.
+UNAME_REAL="$(command -v uname)"
+cat > "$WORK/bin/uname" <<DUBLO
+#!/usr/bin/env bash
+[ "\$*" = "-m" ] && { printf 'x86_64\n'; exit 0; }
+exec "$UNAME_REAL" "\$@"
+DUBLO
+chmod +x "$WORK/bin/uname"
+
 # `install.sh`: o passo canônico é outro teste. Aqui ele só prova que foi
 # chamado — o que está sob prova é o que o instalador de single-server grava.
 instalador_canonico_dublo() {  # instalador_canonico_dublo <árvore>
