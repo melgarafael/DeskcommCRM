@@ -6,6 +6,10 @@ const migration = readFileSync(
   "supabase/migrations/20261002212525_0524_conversao_meta_por_etapa.sql",
   "utf8",
 );
+const migrationEventoDaPagina = readFileSync(
+  "supabase/migrations/20261212160003_9695_evento-da-pagina-por-etapa.sql",
+  "utf8",
+);
 describe("regras da Meta por etapa (0524)", () => {
   it("browser não lê nem altera regras; service role mantém acesso", () => {
     expect(
@@ -53,5 +57,78 @@ describe("regras da Meta por etapa (0524)", () => {
   select 'com_retrato=' || public.fn_solicitar_reenvio_conversao('${GOV_ORG}','${GOV_LEAD}','MetaEtapa:${GOV_STAGE}')::text; rollback;`);
     expect(output).toContain("sem_retrato=false");
     expect(output).toContain("com_retrato=true");
+  });
+});
+
+describe("evento da etapa para quem veio pela página (9695, #5190)", () => {
+  it("aceita Lead e null em meta_event_da_pagina e recusa qualquer outro valor", () => {
+    const output = sql(`begin;
+  delete from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  insert into public.meta_ads_conversion_rules(organization_id,stage_id,event_name,meta_event,meta_event_da_pagina)
+    values ('${GOV_ORG}','${GOV_STAGE}','MetaEtapa:${GOV_STAGE}','QualifiedLead',null);
+  select 'nulo=' || (meta_event_da_pagina is null)::text from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  update public.meta_ads_conversion_rules set meta_event_da_pagina='Lead' where organization_id='${GOV_ORG}';
+  select 'lead=' || coalesce(meta_event_da_pagina,'<null>') from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  update public.meta_ads_conversion_rules set meta_event_da_pagina=null where organization_id='${GOV_ORG}';
+  select 'limpo=' || (meta_event_da_pagina is null)::text from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  rollback;`);
+    expect(output).toContain("nulo=true");
+    expect(output).toContain("lead=Lead");
+    expect(output).toContain("limpo=true");
+
+    for (const invalido of ["Purchase", "LeadSubmitted", ""]) {
+      expect(() =>
+        sql(`begin;
+  delete from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  insert into public.meta_ads_conversion_rules(organization_id,stage_id,event_name,meta_event,meta_event_da_pagina)
+    values ('${GOV_ORG}','${GOV_STAGE}','MetaEtapa:${GOV_STAGE}','QualifiedLead','${invalido}');
+  rollback;`),
+      ).toThrow(/meta_ads_conversion_rules_evento_da_pagina_conhecido/);
+    }
+  });
+
+  it("meta_event = 'Lead' continua recusado pelo CHECK principal", () => {
+    expect(() =>
+      sql(`begin;
+  delete from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  insert into public.meta_ads_conversion_rules(organization_id,stage_id,event_name,meta_event)
+    values ('${GOV_ORG}','${GOV_STAGE}','MetaEtapa:${GOV_STAGE}','Lead');
+  rollback;`),
+    ).toThrow(/meta_ads_conversion_rules_evento_conhecido/);
+  });
+
+  it("trocar meta_event_da_pagina renova configured_at; mudar o resto não renova; reaplicar preserva", () => {
+    const output = sql(`begin;
+  delete from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  insert into public.meta_ads_conversion_rules(organization_id,stage_id,event_name,meta_event,meta_event_da_pagina,configured_at)
+    values ('${GOV_ORG}','${GOV_STAGE}','MetaEtapa:${GOV_STAGE}','QualifiedLead',null,'2020-01-01');
+  update public.meta_ads_conversion_rules set identificadores='["ph","em"]'::jsonb, configured_at='1999-01-01' where organization_id='${GOV_ORG}';
+  select 'manteve_ident=' || (configured_at='2020-01-01')::text from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  update public.meta_ads_conversion_rules set meta_event_da_pagina='Lead' where organization_id='${GOV_ORG}';
+  select 'reabriu_lead=' || (configured_at > '2020-01-02')::text from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  delete from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  insert into public.meta_ads_conversion_rules(organization_id,stage_id,event_name,meta_event,meta_event_da_pagina,configured_at)
+    values ('${GOV_ORG}','${GOV_STAGE}','MetaEtapa:${GOV_STAGE}','QualifiedLead','Lead','2020-01-01');
+  update public.meta_ads_conversion_rules set enabled=false where organization_id='${GOV_ORG}';
+  select 'manteve_desligar=' || (configured_at='2020-01-01')::text from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  update public.meta_ads_conversion_rules set meta_event_da_pagina=null where organization_id='${GOV_ORG}';
+  select 'reabriu_limpar=' || (configured_at > '2020-01-02')::text from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  update public.meta_ads_conversion_rules set meta_event_da_pagina='Lead' where organization_id='${GOV_ORG}';
+  ${migrationEventoDaPagina}
+  select 'sobreviveu=' || coalesce(meta_event_da_pagina,'<null>') from public.meta_ads_conversion_rules where organization_id='${GOV_ORG}';
+  rollback;`);
+    expect(output).toContain("manteve_ident=true");
+    expect(output).toContain("reabriu_lead=true");
+    expect(output).toContain("manteve_desligar=true");
+    expect(output).toContain("reabriu_limpar=true");
+    expect(output).toContain("sobreviveu=Lead");
+  });
+
+  it("fn_marcar_configuracao_regra_meta segue fechada para public, anon e authenticated", () => {
+    expect(
+      sql(
+        "select has_function_privilege('public','public.fn_marcar_configuracao_regra_meta()','execute'),has_function_privilege('anon','public.fn_marcar_configuracao_regra_meta()','execute'),has_function_privilege('authenticated','public.fn_marcar_configuracao_regra_meta()','execute'),has_function_privilege('service_role','public.fn_marcar_configuracao_regra_meta()','execute');",
+      ),
+    ).toBe("f|f|f|t");
   });
 });

@@ -11754,6 +11754,7 @@ export type Database = {
           identificadores: Json;
           identificadores_exigidos: Json;
           meta_event: string;
+          meta_event_da_pagina: string | null;
           organization_id: string;
           stage_id: string;
           updated_at: string;
@@ -11769,6 +11770,7 @@ export type Database = {
           identificadores?: Json;
           identificadores_exigidos?: Json;
           meta_event: string;
+          meta_event_da_pagina?: string | null;
           organization_id: string;
           stage_id: string;
           updated_at?: string;
@@ -11782,6 +11784,7 @@ export type Database = {
           id?: string;
           identificadores?: Json;
           meta_event?: string;
+          meta_event_da_pagina?: string | null;
           organization_id?: string;
           stage_id?: string;
           updated_at?: string;

@@ -6254,6 +6254,24 @@ export const DICIONARIO: Traducoes = {
   "Viu o conteúdo": {
     es: "Vio el contenido",
   },
+  "Lead (cadastro)": {
+    es: "Lead (registro)",
+  },
+  "Para quem veio pela página do anúncio": {
+    es: "Para quien vino por la página del anuncio",
+  },
+  "O mesmo evento": {
+    es: "El mismo evento",
+  },
+  "Em etapas mais adiante do funil, este evento acontece menos vezes e mais longe do clique no anúncio, e a campanha aprende mais devagar. Quem veio pelo clique-para-WhatsApp continua recebendo o evento escolhido acima.": {
+    es: "En etapas más avanzadas del embudo, este evento ocurre menos veces y más lejos del clic en el anuncio, y la campaña aprende más despacio. Quien vino por el clic a WhatsApp sigue recibiendo el evento elegido arriba.",
+  },
+  "Vale a origem do primeiro contato do cliente com o anúncio, mesmo que ele volte depois por outro caminho.": {
+    es: "Vale el origen del primer contacto del cliente con el anuncio, aunque luego vuelva por otro camino.",
+  },
+  "O evento escolhido para quem veio pela página do anúncio não sai pelo canal da conversa. Voltar esta escolha para “O mesmo evento” vale só para os próximos movimentos. O que já ficou parado com este evento depende da conexão direta da Meta, configurada no formulário acima; com ela ligada, use o botão “Verificar ou tentar novamente”, no Histórico de envios, para pedir uma nova tentativa.": {
+    es: "El evento elegido para quien vino por la página del anuncio no sale por el canal de la conversación. Volver esta elección a “El mismo evento” vale solo para los próximos movimientos. Lo que ya quedó detenido con este evento depende de la conexión directa de Meta, configurada en el formulario de arriba; con ella activada, usa el botón “Verificar o volver a intentar”, en el Historial de envíos, para pedir un nuevo intento.",
+  },
   "Os eventos só saem quando o negócio muda de etapa — pela equipe, pela IA ou por automação — e só para quem veio de anúncio da Meta. Saem sem valor: o valor vai na compra. Movimentos anteriores a ligar a regra não são enviados.": {
     es: "Los eventos solo salen cuando el negocio cambia de etapa — por el equipo, por la IA o por automatización — y solo para quien vino de un anuncio de Meta. Salen sin valor: el valor va en la compra. Los movimientos anteriores a activar la regla no se envían.",
   },
