@@ -45,8 +45,8 @@ export async function requestChannelPairingCode(
       .eq("id", channelId)
       .maybeSingle();
   const { data, error } = await queryTolerantToMissingArchived(
-    () => buscar(`waha_session_name, status_reason, metadata, ${ARCHIVED_AT}`),
-    () => buscar("waha_session_name, status_reason, metadata"),
+    () => buscar(`waha_session_name, status, status_reason, metadata, ${ARCHIVED_AT}`),
+    () => buscar("waha_session_name, status, status_reason, metadata"),
   );
   if (error)
     throw new PairingCodeError(
@@ -56,6 +56,7 @@ export async function requestChannelPairingCode(
     );
   const session = data as {
     waha_session_name: string | null;
+    status?: string | null;
     status_reason?: string | null;
     metadata?: Record<string, unknown> | null;
     archived_at?: string | null;
@@ -77,6 +78,7 @@ export async function requestChannelPairingCode(
   // transporte pede para não fazer — o número perde os dispositivos já
   // conectados e a restrição não se desfaz por isso. Recusa antes do WAHA.
   const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
+    status: session.status,
     confirmou: opcoes.confirmarRestrito === true,
     metadata: session.metadata,
   });

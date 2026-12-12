@@ -73,11 +73,12 @@ export async function GET(
   // arquivado, e exigir a coluna aqui apagaria o QR de quem está pareando agora
   // — o passo mais frágil da primeira instalação.
   const { data: sessionRaw } = await queryTolerantToMissingArchived(
-    () => buscar(`waha_session_name, status_reason, metadata, ${ARCHIVED_AT}`),
-    () => buscar("waha_session_name, status_reason, metadata"),
+    () => buscar(`waha_session_name, status, status_reason, metadata, ${ARCHIVED_AT}`),
+    () => buscar("waha_session_name, status, status_reason, metadata"),
   );
   const session = sessionRaw as {
     waha_session_name: string | null;
+    status?: string | null;
     status_reason?: string | null;
     metadata?: Record<string, unknown> | null;
     archived_at?: string | null;
@@ -107,6 +108,7 @@ export async function GET(
   // perde os dispositivos conectados, e cada pareamento atrasa a volta. A
   // recusa vem antes de qualquer chamada ao WAHA.
   const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
+    status: session.status,
     confirmou: new URL(_req.url).searchParams.get("confirmar_restrito") === "true",
     metadata: session.metadata,
   });

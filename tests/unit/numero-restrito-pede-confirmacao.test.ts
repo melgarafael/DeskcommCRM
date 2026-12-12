@@ -156,7 +156,15 @@ function makeDb(sessions: Linha[]): Registro {
 
     private executar(): { data: unknown; error: unknown } {
       if (this.op === "select") {
-        const achadas = this.casam();
+        // Projeta as colunas pedidas, como o PostgREST: coluna que a rota não
+        // selecionou chega `undefined` — senão o dublê esconderia um select
+        // que esqueceu `status` e a régua passaria por acaso.
+        const cols = this.colunas.split(",").map((c) => c.trim()).filter(Boolean);
+        const projetar = (l: Linha): Linha =>
+          cols.length === 0 || cols.includes("*")
+            ? l
+            : Object.fromEntries(cols.map((c) => [c, l[c]]));
+        const achadas = this.casam().map(projetar);
         return { data: this.unica ? (achadas[0] ?? null) : achadas, error: null };
       }
       registro.escritas.push({ table: this.table, patch: this.patch ?? {} });
@@ -337,6 +345,75 @@ describe("GET /channel-sessions/[id]/qr — número restrito", () => {
       expect.anything(),
     );
   });
+});
+
+describe("número restrito DESVINCULADO (sessão fora de WORKING, motivo velho)", () => {
+  // Ninguém limpa `envio_restrito_*` quando a sessão sai de WORKING. O número
+  // que caiu precisa parear de novo — e as três portas não podem travá-lo.
+  for (const status of ["SCAN_QR_CODE", "FAILED"]) {
+    it(`⭐ ${status}: o QR é pedido ao WAHA, sem 409`, async () => {
+      makeDb([canalRestrito({ status })]);
+      const buscar = vi.fn(
+        async (_url: string) =>
+          new Response(new Uint8Array([137, 80, 78, 71]), {
+            status: 200,
+            headers: { "content-type": "image/png" },
+          }),
+      );
+      vi.stubGlobal("fetch", buscar);
+      const { GET } = await import("@/app/api/v1/channel-sessions/[id]/qr/route");
+
+      const res = await GET(
+        new NextRequest(`http://localhost/api/v1/channel-sessions/${CANAL}/qr`),
+        ctx(),
+      );
+
+      expect(res.status).toBe(200);
+      expect(buscar).toHaveBeenCalledWith(expect.stringContaining("/auth/qr"), expect.anything());
+    });
+
+    it(`⭐ ${status}: o código de pareamento é pedido ao WAHA, sem 409`, async () => {
+      // Canal próprio por status: o balde de rate limit é por canal.
+      const id = status === "FAILED" ? "66666666-6666-4666-8666-666666666666" : "77777777-7777-4777-8777-777777777777";
+      makeDb([canalRestrito({ id, status })]);
+      transporte();
+      const buscar = vi.fn(
+        async (_url: string) =>
+          new Response(JSON.stringify({ code: "ABCD1234" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      );
+      vi.stubGlobal("fetch", buscar);
+      const { POST } = await import("@/app/api/v1/channel-sessions/[id]/pairing-code/route");
+
+      const res = await POST(
+        new Request(`http://localhost/api/v1/channel-sessions/${id}/pairing-code`, {
+          method: "POST",
+          body: JSON.stringify({ phone_number: "+55 31 99999-8888" }),
+          headers: { "content-type": "application/json" },
+        }),
+        ctx(id),
+      );
+
+      expect(res.status).toBe(200);
+      expect(buscar).toHaveBeenCalledWith(
+        expect.stringContaining("/auth/request-code"),
+        expect.anything(),
+      );
+    });
+
+    it(`⭐ ${status}: reconectar segue sem pedir confirmação`, async () => {
+      makeDb([canalRestrito({ status })]);
+      const waha = transporte();
+      const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
+
+      const res = await POST(requisicaoDeReconexao(), ctx());
+
+      expect(res.status).toBe(200);
+      expect(waha.startSession).toHaveBeenCalledWith(NOME_SESSAO);
+    });
+  }
 });
 
 describe("POST /channel-sessions/[id]/pairing-code — número restrito", () => {

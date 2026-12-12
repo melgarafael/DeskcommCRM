@@ -19,10 +19,14 @@
  * responde 409 `numero_restrito` sem tocar o transporte até alguém confirmar.
  *
  * A leitura do motivo é a de `./defeito-do-numero.ts` (o mesmo contrato do
- * #5891): `status_reason = envio_restrito_463` / `envio_restrito_475` só
- * aparece com a sessão `WORKING`, e é o que a sonda grava. Qualquer outro
- * motivo — inclusive `null` — não pede confirmação, e a reconexão segue como
- * sempre.
+ * #5891), e vale SÓ com a sessão `WORKING` — a mesma condição do selo da tela
+ * (`numeroComDefeito`). Ninguém limpa `status_reason = envio_restrito_*` quando
+ * a sessão sai de `WORKING`: o vigia de saúde só escreve o motivo com a sessão
+ * de pé, e a ingestão do status grava só o `status`. Sem o status na régua, o
+ * número restrito que foi desvinculado (`SCAN_QR_CODE` / `FAILED`, motivo
+ * velho) levava 409 no QR e no código de pareamento — justo quando parear de
+ * novo é a única saída. Qualquer outro motivo — inclusive `null` — não pede
+ * confirmação, e a reconexão segue como sempre.
  */
 import { defeitoDoNumero } from "./defeito-do-numero";
 
@@ -74,8 +78,9 @@ export function prazoDaRestricao(metadata: unknown): string | null {
  */
 export function restricaoQuePedeConfirmacao(
   motivo: string | null | undefined,
-  opcoes: { confirmou: boolean; metadata?: unknown },
+  opcoes: { status: string | null | undefined; confirmou: boolean; metadata?: unknown },
 ): RestricaoQuePedeConfirmacao | null {
+  if (opcoes.status !== "WORKING") return null;
   const defeito = defeitoDoNumero(motivo);
   if (defeito?.tipo !== "envio_restrito" || opcoes.confirmou) return null;
   return { codigo: defeito.codigo, ate: prazoDaRestricao(opcoes.metadata) };

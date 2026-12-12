@@ -168,6 +168,7 @@ export async function POST(
   // que piora o quadro. Recusa ANTES de tocar o transporte; quem confirmou na
   // tela (`confirmar_restrito: true`) segue o caminho de sempre.
   const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
+    status: session.status,
     confirmou: confirmouRestricao,
     metadata: session.metadata,
   });
