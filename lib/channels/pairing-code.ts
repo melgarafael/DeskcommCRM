@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getWahaClient } from "@/lib/waha/client";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "./archived";
+import { CODIGO_NUMERO_RESTRITO, restricaoQuePedeConfirmacao } from "./restricao-na-reconexao";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 
 export const pairingPhoneSchema = z
@@ -17,6 +18,11 @@ export class PairingCodeError extends Error {
     public code: string,
     message: string,
     public status: number,
+    /**
+     * O que a rota leva em `details` — hoje só o prazo do número restrito
+     * (#5892). Opcional para não mexer nas recusas que não têm o que detalhar.
+     */
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -28,6 +34,8 @@ export async function requestChannelPairingCode(
   organizationId: string,
   channelId: string,
   phoneNumber: string,
+  /** `confirmarRestrito` = o operador viu o aviso de restrição e escolheu seguir (#5892). */
+  opcoes: { confirmarRestrito?: boolean } = {},
 ): Promise<{ code: string }> {
   const buscar = (columns: string) =>
     db
@@ -37,8 +45,8 @@ export async function requestChannelPairingCode(
       .eq("id", channelId)
       .maybeSingle();
   const { data, error } = await queryTolerantToMissingArchived(
-    () => buscar(`waha_session_name, ${ARCHIVED_AT}`),
-    () => buscar("waha_session_name"),
+    () => buscar(`waha_session_name, status_reason, metadata, ${ARCHIVED_AT}`),
+    () => buscar("waha_session_name, status_reason, metadata"),
   );
   if (error)
     throw new PairingCodeError(
@@ -46,7 +54,12 @@ export async function requestChannelPairingCode(
       "Não foi possível consultar esta conexão. Tente novamente.",
       503,
     );
-  const session = data as { waha_session_name: string | null; archived_at?: string | null } | null;
+  const session = data as {
+    waha_session_name: string | null;
+    status_reason?: string | null;
+    metadata?: Record<string, unknown> | null;
+    archived_at?: string | null;
+  } | null;
   if (!session) throw new PairingCodeError("not_found", "Canal não encontrado.", 404);
   if (session.archived_at)
     throw new PairingCodeError(
@@ -59,6 +72,20 @@ export async function requestChannelPairingCode(
       "pairing_not_supported",
       "Este canal não conecta por código de pareamento.",
       422,
+    );
+  // Número RESTRITO (#5892): parear de novo durante o bloqueio é o que o
+  // transporte pede para não fazer — o número perde os dispositivos já
+  // conectados e a restrição não se desfaz por isso. Recusa antes do WAHA.
+  const restricao = restricaoQuePedeConfirmacao(session.status_reason, {
+    confirmou: opcoes.confirmarRestrito === true,
+    metadata: session.metadata,
+  });
+  if (restricao)
+    throw new PairingCodeError(
+      CODIGO_NUMERO_RESTRITO,
+      "O WhatsApp restringiu este número para contatos novos: pedir um novo código de pareamento não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.",
+      409,
+      { ate: restricao.ate, codigo: restricao.codigo },
     );
   const client = getWahaClient();
   if (!client)
