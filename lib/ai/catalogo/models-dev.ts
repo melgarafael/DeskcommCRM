@@ -23,13 +23,43 @@ const modelo = z.object({
     .optional(),
 });
 const provedor = z.object({ models: z.record(z.string(), modelo) });
-const catalogo = z.object({ openai: provedor, anthropic: provedor });
+/**
+ * OS FABRICANTES QUE O AGREGADOR PUBLICA NO MESMO FORMATO.
+ *
+ * A lista é fechada de propósito: o `models.dev` publica 330 provedores, a
+ * maioria gateways que revendem o mesmo modelo com outro id. Deixar o schema
+ * aberto encheria `ai_models` de `gemini-3.6-flash` de três gateways diferentes,
+ * e o seletor de agente passaria a oferecer o mesmo modelo três vezes, com
+ * preços diferentes e nenhum jeito de saber qual é o do fabricante.
+ *
+ * `google` entrou depois: o agregador publica 36 modelos Gemini com
+ * preço por milhão, `tool_call` e modalidades — medido em 2026-12-12 em
+ * `https://models.dev/api.json`. Sem ele, o self-hoster só via Gemini novo
+ * quando saísse uma release com migration, que é exatamente o problema que este
+ * módulo existe para resolver.
+ */
+const catalogo = z.object({
+  openai: provedor.optional(),
+  anthropic: provedor.optional(),
+  google: provedor.optional(),
+});
 
-/** IDs do endpoint NATIVO, sem converter os aliases de um gateway em nomes do fabricante. */
+/**
+ * IDs do endpoint NATIVO, sem converter os aliases de um gateway em nomes do fabricante.
+ *
+ * Cada fabricante é OPCIONAL: o agregador publica o que tem, e um payload sem
+ * `google` (ou sem `anthropic`) não pode derrubar a sincronização inteira — foi
+ * assim que a prova pela tela reprovou a primeira versão deste módulo, com um
+ * payload de dois fabricantes. A lista continua fechada: chave de gateway que
+ * não esteja no schema é descartada. Fabricante presente e vazio é problema do
+ * CHAMADOR (`sincronizarModelosNativos` reprova), não do tradutor: aqui `[]` é
+ * resposta legítima e o filtro de aposentadoria/ferramentas pode zerar tudo.
+ */
 export function traduzirCatalogoNativo(resposta: unknown): LinhaDeCatalogo[] {
   const validado = catalogo.parse(resposta);
-  return Object.entries(validado).flatMap(([provider, dados]) =>
-    Object.entries(dados.models).flatMap(([id, m]): LinhaDeCatalogo[] => {
+  return Object.entries(validado).flatMap(([provider, dados]) => {
+    if (dados === undefined) return [];
+    const linhas = Object.entries(dados.models).flatMap(([id, m]): LinhaDeCatalogo[] => {
       if (id !== m.id) throw new Error("catalogo_nativo_id_divergente");
       if (
         m.status === "deprecated" ||
@@ -55,8 +85,9 @@ export function traduzirCatalogoNativo(resposta: unknown): LinhaDeCatalogo[] {
           source: FONTE_MODELS_DEV,
         },
       ];
-    }),
-  );
+    });
+    return linhas;
+  });
 }
 
 /**
@@ -68,11 +99,17 @@ export async function sincronizarModelosNativos(
   admin: ReturnType<typeof createAdminClient>,
   buscar: () => Promise<unknown> = buscarCatalogoNativo,
 ) {
-  const linhas = traduzirCatalogoNativo(await buscar());
+  const resposta = await buscar();
+  const linhas = traduzirCatalogoNativo(resposta);
+  const bruto = (resposta ?? {}) as Record<string, unknown>;
+  const vieram = ["openai", "anthropic", "google"].filter((p) => bruto[p] !== undefined);
+  // Piso de sanidade: fabricante AUSENTE no agregador é ausência dele (a prova
+  // pela tela manda um payload de dois fabricantes e precisa passar); fabricante
+  // PRESENTE e sem nenhum modelo utilizável significa que o vocabulário mudou —
+  // aí gravar o resto seria publicar meia descoberta como sucesso.
   if (
-    !["openai", "anthropic"].every((provider) =>
-      linhas.some((linha) => linha.provider === provider),
-    )
+    linhas.length === 0 ||
+    vieram.some((provider) => !linhas.some((linha) => linha.provider === provider))
   ) {
     throw new Error("catalogo_nativo_vazio");
   }

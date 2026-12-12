@@ -30,6 +30,10 @@ const ESCOPOS_DECLARADOS: Record<string, string> = {
   "meetings.space.created": "Google Meet:",
   adwords: "Google Ads:",
   datamanager: "Google Ads:",
+  // O caminho por ASSINATURA (Google AI Pro/Ultra): `lib/ai/pontos/gemini-code-assist.ts`
+  // chama o Cloud Code Assist com este escopo, e a política precisa dizer o que
+  // esse acesso faz — o token só serve para gerar a resposta do agente.
+  "cloud-platform": "Gemini por assinatura:",
 };
 
 function escoposPedidosPeloCodigo(): Map<string, string[]> {

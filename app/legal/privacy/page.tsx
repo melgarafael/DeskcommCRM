@@ -225,6 +225,12 @@ export default async function PrivacyPage() {
               "enviar ao Google Ads as vendas que um anúncio trouxe, para que ele aprenda com elas, criar e listar ações de conversão e ler as métricas das campanhas da própria conta de anúncios.",
             )}
           </li>
+          <li>
+            <strong>{t("Gemini por assinatura:")}</strong>{" "}
+            {t(
+              "quando a organização escolhe usar a assinatura Google do próprio usuário para o modelo Gemini, o sistema envia o texto da conversa para a API do Cloud Code Assist — o caminho do Google para essa assinatura — e recebe a resposta gerada. Esse acesso serve só para isso: o sistema não lê nem altera nenhum outro dado da conta Google com ele.",
+            )}
+          </li>
         </ul>
         <p>
           {t(
