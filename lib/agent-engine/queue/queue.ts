@@ -558,12 +558,13 @@ export async function rescheduleJob(
  * `pending`, como antes desta mudança: a reexecução é a segunda chance de quem o
  * `redriveQueued` não alcança. Medição do @angelusbr no #5973 (10/12).
  *
- * Lacuna lida no código (não reproduzida), aberta pelo ramo 'done' e fora deste
- * conserto (#5982): a retomada da apresentação do catálogo
- * (`lib/catalogo/retomada-de-apresentacao.ts`, que roda dentro do
- * `inbound_turn`) chama `applySendOutcome` para `queued` e REAGENDA o job. Se
- * essa execução cai depois de um item `accepted`, este ramo fecha o job `done` e
- * os itens que faltavam do catálogo não saem.
+ * A exceção é a retomada da apresentação do catálogo (#5982). Ela roda dentro
+ * deste mesmo `inbound_turn`, uma bolha por vez, e o plano congelado no job
+ * (`catalog_presentation_snapshot`) continua válido depois de uma queda: o
+ * replay reconcilia o prefixo já entregue e segue do item seguinte. Por isso o
+ * ramo 'done' NÃO vale quando o plano ainda tem seq sem linha no `send_ledger` —
+ * fechar ali matava as bolhas que faltavam. O progresso vem do que já está
+ * gravado (snapshot + ledger), não de campo novo.
  */
 export async function reapExpiredJobs(
   db: Queryable,
@@ -581,9 +582,33 @@ export async function reapExpiredJobs(
          ) then 'pending'
          -- #5926: o turno que já falou não é reexecutado — vira 'done'.
          -- Só 'accepted': 'queued' é retido, nada saiu (ver o JSDoc).
+         --
+         -- #5982: exceto a retomada do catálogo A MEIO CAMINHO. O plano
+         -- congelado no próprio job diz quantas bolhas ele ocupa
+         -- (plan.physical_message_count) e onde o turno começou a contar
+         -- (sends_already_counted); o send_ledger diz o que já saiu. Faltando
+         -- seq do plano, o job volta para a fila e o replay reconcilia o prefixo
+         -- entregue (resumePersistedCatalogPresentation) — o cliente não recebe
+         -- bolha repetida. Snapshot ausente ou ilegível cai no else false: vale a
+         -- régua de cima, sem campo novo e sem derrubar o reaper (que roda no
+         -- BOOT do worker).
          when kind='inbound_turn' and exists(
            select 1 from send_ledger l where l.organization_id=job_queue.organization_id
            and l.job_id=job_queue.id and l.status = 'accepted'
+         ) and not coalesce(
+           case
+             when jsonb_typeof(catalog_presentation_snapshot->'plan'->'physical_message_count')='number'
+              and jsonb_typeof(catalog_presentation_snapshot->'sends_already_counted')='number'
+             then (
+               select count(*) < (catalog_presentation_snapshot->'plan'->>'physical_message_count')::numeric
+                 from send_ledger faltando
+                where faltando.organization_id=job_queue.organization_id
+                  and faltando.job_id=job_queue.id
+                  and faltando.seq > (catalog_presentation_snapshot->>'sends_already_counted')::numeric
+             )
+             else false
+           end,
+           false
          ) then 'done'
          when attempts >= max_attempts then 'dead' else 'pending' end,
            locked_by = null, locked_at = null,
