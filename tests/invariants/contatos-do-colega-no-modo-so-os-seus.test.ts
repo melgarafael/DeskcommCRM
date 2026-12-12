@@ -324,6 +324,9 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
     expect(countAs(AGENTE_A, pequena)).toBe(1);
     const chamadasPequena = chamadasDe(AGENTE_A, pequena, "fn_user_role_in_org");
     const chamadasGrande = chamadasDe(AGENTE_A, consulta, "fn_user_role_in_org");
+    // Controle positivo do coletor: com zero dos dois lados a igualdade abaixo
+    // passaria com o instrumento morto.
+    expect(chamadasPequena).toBeGreaterThan(0);
     expect(chamadasGrande).toBe(chamadasPequena);
     expect(chamadasGrande).toBeLessThanOrEqual(6);
     expect(chamadasDe(AGENTE_A, consulta, "fn_contact_scope")).toBeLessThanOrEqual(3);
@@ -333,6 +336,11 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
     expect(
       chamadasDe(AGENTE_A, consulta, "fn_contact_visivel_por_dono"),
     ).toBe(0);
+    // Controle positivo do zero acima: com a opção LIGADA a mesma função é
+    // chamada — o zero é do desenho, não de um coletor que não contou.
+    expect(
+      chamadasDe(AGENTE_A, `select count(*) from public.contacts where organization_id = '${ORG}';`, "fn_contact_visivel_por_dono"),
+    ).toBeGreaterThan(0);
 
     // A função por linha da primeira versão não sobrevive: nada a chamar 300 vezes.
     expect(
