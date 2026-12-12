@@ -220,7 +220,7 @@
         {
           "id": "p5",
           "titulo": "Empresas perto do teto de IA",
-          "texto": "Os alertas \"IA Budget\" aparecem quando o gasto de uma empresa no mês chega a 80% ou mais do teto. Aqui, a FisioMove está em 92% e a NutriVida em 87%, ambas com \"Atenção\". A FisioMove escolheu só acompanhar; a NutriVida escolheu parar a IA ao atingir o limite. Clique na linha da NutriVida para conferir o gasto do mês na página de saúde, no próximo passo.",
+          "texto": "Os alertas \"IA Budget\" aparecem quando o gasto de IA no mês chega a 80% ou mais do teto e a empresa escolheu receber um aviso ou parar a IA no limite. Aqui, a FisioMove está em 92% e a NutriVida em 87%, ambas com \"Atenção\". A FisioMove escolheu receber um aviso. A NutriVida escolheu parar a IA ao atingir o limite. Clique na linha da NutriVida para conferir o gasto do mês na página de saúde, no próximo passo.",
           "antes": [],
           "destaques": [
             {
