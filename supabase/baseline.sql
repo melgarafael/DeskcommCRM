@@ -89667,6 +89667,119 @@ update public.meta_ads_click_refs r
         or r.client_user_agent is not null
         or (jsonb_typeof(r.query_raw) = 'object' and r.query_raw ?| array['fbc','fbp']));
 
+-- ---- ativação da IA dos editores por empresa (migration 9688) ----
+-- manifest: Instalar a operação de ativação da IA dos editores no módulo studio, com opt-in por empresa e atualização atômica das configurações.
+
+create or replace function public.fn_studio_configurar_empresa(
+  p_organization_id uuid, p_enabled boolean
+) returns boolean
+language sql
+security invoker
+set search_path = public, pg_temp
+as $configurar$
+  update public.organizations o
+  set settings = jsonb_set(
+    coalesce(o.settings, '{}'::jsonb),
+    '{assistente_do_crm}',
+    (case when jsonb_typeof(o.settings->'assistente_do_crm') = 'object'
+          then o.settings->'assistente_do_crm' else '{}'::jsonb end)
+      || jsonb_build_object('enabled', p_enabled)
+  )
+  where o.id = p_organization_id and p_enabled is not null
+    and (o.settings is null or jsonb_typeof(o.settings) = 'object')
+    and exists (
+      select 1 from public.modulos_instalados where modulo = 'studio' and estado = 'ativo'
+    )
+  returning (o.settings #> '{assistente_do_crm,enabled}') = 'true'::jsonb;
+$configurar$;
+revoke execute on function public.fn_studio_configurar_empresa(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fn_studio_configurar_empresa(uuid, boolean) to service_role;
+
+-- ---- histórico temporário dos editores (migration 9689) ----
+-- manifest: Retém o chat de cada editor por 24 horas e confere a versão do rascunho na transação de publicação.
+
+create or replace function public.fn_studio_provisionar()
+returns void language plpgsql security definer set search_path = public, pg_temp
+as $f$
+begin
+  create table if not exists public.canvas_ai_histories (
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    user_id uuid not null references auth.users(id) on delete cascade,
+    surface text not null check (surface in ('followup','automation')),
+    resource_id uuid not null,
+    messages jsonb not null check (jsonb_typeof(messages) = 'array' and jsonb_array_length(messages) <= 12),
+    expires_at timestamptz not null,
+    primary key (organization_id, user_id, surface, resource_id)
+  );
+  alter table public.canvas_ai_histories enable row level security;
+  revoke all on public.canvas_ai_histories from public, anon, authenticated;
+  grant all on public.canvas_ai_histories to service_role;
+  create index if not exists canvas_ai_histories_expiry_idx on public.canvas_ai_histories(expires_at);
+  -- Mesmo que um grant futuro seja ampliado, o histórico continua privativo da rota.
+  drop policy if exists conversa_privada on public.canvas_ai_histories;
+  create policy conversa_privada
+    on public.canvas_ai_histories as restrictive for all to authenticated
+    using (false) with check (false);
+  perform public.fn_proteger_modulo_provisionado();
+end;
+$f$;
+revoke execute on function public.fn_studio_provisionar() from public, anon, authenticated;
+grant execute on function public.fn_studio_provisionar() to service_role;
+
+-- Somente as rotas autorizadas chamam esta operação. ON CONFLICT serializa duas abas
+-- e incorpora só o novo par de mensagens. Atualizar uma conversa não prorroga o prazo.
+create or replace function public.fn_anexar_conversa_editor(
+  p_org uuid, p_user uuid, p_surface text, p_id uuid, p_pergunta text, p_resposta text
+) returns timestamptz language plpgsql security invoker set search_path = public, pg_temp as $$
+declare
+  vencimento timestamptz;
+begin
+  insert into public.canvas_ai_histories as h (organization_id, user_id, surface, resource_id, messages, expires_at)
+  values (p_org, p_user, p_surface, p_id, jsonb_build_array(
+    jsonb_build_object('role','user','content',left(p_pergunta,1500)),
+    jsonb_build_object('role','assistant','content',left(p_resposta,2000))
+  ), now() + interval '24 hours')
+  on conflict (organization_id, user_id, surface, resource_id) do update set
+    messages = case when h.expires_at <= now() then excluded.messages else (
+      select jsonb_agg(m order by i) from (
+        select m,i from jsonb_array_elements(h.messages || excluded.messages) with ordinality as t(m,i)
+        order by i desc limit 12
+      ) ultimas
+    ) end,
+    expires_at = case when h.expires_at <= now() then excluded.expires_at else h.expires_at end
+  returning expires_at into vencimento;
+  return vencimento;
+end;
+$$;
+revoke execute on function public.fn_anexar_conversa_editor(uuid,uuid,text,uuid,text,text) from public, anon, authenticated;
+grant execute on function public.fn_anexar_conversa_editor(uuid,uuid,text,uuid,text,text) to service_role;
+
+-- A comparação acontece sob a mesma trava que protege a publicação nativa.
+create or replace function public.fn_publicar_rascunho_conferido(
+  p_org uuid, p_pointer uuid, p_graph jsonb, p_created_by uuid, p_versao timestamptz
+) returns uuid language plpgsql security invoker set search_path = public, pg_temp as $$
+declare
+  versao timestamptz;
+begin
+  select updated_at into versao from public.followup_flow_pointers
+    where organization_id = p_org and id = p_pointer for update;
+  if not found then raise exception 'pointer_not_found'; end if;
+  if versao is distinct from p_versao then raise exception 'draft_conflict'; end if;
+  return public.fn_publish_followup_flow_version(p_org, p_pointer, p_graph, p_created_by);
+end;
+$$;
+revoke execute on function public.fn_publicar_rascunho_conferido(uuid,uuid,jsonb,uuid,timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_publicar_rascunho_conferido(uuid,uuid,jsonb,uuid,timestamptz) to service_role;
+
+-- Atualização de instalações que já têm o módulo.
+do $atualizar$
+begin
+  if exists (select 1 from public.modulos_instalados where modulo = 'studio') then
+    perform public.fn_studio_provisionar();
+  end if;
+end;
+$atualizar$;
+
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
 -- O bloco de dados está no fim do arquivo: precisa de todos os gatilhos de anonimização criados.
@@ -91123,118 +91236,118 @@ $$;
 revoke execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
 
--- ---- 20261211153000_9683_ativacao_ia_dos_editores.sql ----
--- manifest: Instalar a operação de ativação da IA dos editores no módulo studio, com opt-in por empresa e atualização atômica das configurações.
+-- ---- a devolução ao rodízio reconfere a resposta humana sob o lock (migration 9683) ----
+-- Espelho de supabase/migrations/20261211203000_9683_rodizio_devolve_so_sem_resposta.sql.
+-- Irmã de fn_conversation_release_if_idle (9472); lê a resposta em `messages`,
+-- porque `last_outbound_at` só muda depois do envio ao provedor.
 
-create or replace function public.fn_studio_configurar_empresa(
-  p_organization_id uuid, p_enabled boolean
+create or replace function public.fn_conversation_release_if_unanswered(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_expected_assignee uuid,
+  p_entregue_em timestamptz
 ) returns boolean
-language sql
-security invoker
-set search_path = public, pg_temp
-as $configurar$
-  update public.organizations o
-  set settings = jsonb_set(
-    coalesce(o.settings, '{}'::jsonb),
-    '{assistente_do_crm}',
-    (case when jsonb_typeof(o.settings->'assistente_do_crm') = 'object'
-          then o.settings->'assistente_do_crm' else '{}'::jsonb end)
-      || jsonb_build_object('enabled', p_enabled)
-  )
-  where o.id = p_organization_id and p_enabled is not null
-    and (o.settings is null or jsonb_typeof(o.settings) = 'object')
-    and exists (
-      select 1 from public.modulos_instalados where modulo = 'studio' and estado = 'ativo'
-    )
-  returning (o.settings #> '{assistente_do_crm,enabled}') = 'true'::jsonb;
-$configurar$;
-revoke execute on function public.fn_studio_configurar_empresa(uuid, boolean) from public, anon, authenticated;
-grant execute on function public.fn_studio_configurar_empresa(uuid, boolean) to service_role;
-
--- ---- histórico temporário dos editores (migration 9684) ----
--- manifest: Retém o chat de cada editor por 24 horas e confere a versão do rascunho na transação de publicação.
-
-create or replace function public.fn_studio_provisionar()
-returns void language plpgsql security definer set search_path = public, pg_temp
-as $f$
+language plpgsql
+set search_path = public
+as $$
 begin
-  create table if not exists public.canvas_ai_histories (
-    organization_id uuid not null references public.organizations(id) on delete cascade,
-    user_id uuid not null references auth.users(id) on delete cascade,
-    surface text not null check (surface in ('followup','automation')),
-    resource_id uuid not null,
-    messages jsonb not null check (jsonb_typeof(messages) = 'array' and jsonb_array_length(messages) <= 12),
-    expires_at timestamptz not null,
-    primary key (organization_id, user_id, surface, resource_id)
-  );
-  alter table public.canvas_ai_histories enable row level security;
-  revoke all on public.canvas_ai_histories from public, anon, authenticated;
-  grant all on public.canvas_ai_histories to service_role;
-  create index if not exists canvas_ai_histories_expiry_idx on public.canvas_ai_histories(expires_at);
-  -- Mesmo que um grant futuro seja ampliado, o histórico continua privativo da rota.
-  drop policy if exists conversa_privada on public.canvas_ai_histories;
-  create policy conversa_privada
-    on public.canvas_ai_histories as restrictive for all to authenticated
-    using (false) with check (false);
-  perform public.fn_proteger_modulo_provisionado();
-end;
-$f$;
-revoke execute on function public.fn_studio_provisionar() from public, anon, authenticated;
-grant execute on function public.fn_studio_provisionar() to service_role;
-
--- Somente as rotas autorizadas chamam esta operação. ON CONFLICT serializa duas abas
--- e incorpora só o novo par de mensagens. Atualizar uma conversa não prorroga o prazo.
-create or replace function public.fn_anexar_conversa_editor(
-  p_org uuid, p_user uuid, p_surface text, p_id uuid, p_pergunta text, p_resposta text
-) returns timestamptz language plpgsql security invoker set search_path = public, pg_temp as $$
-declare
-  vencimento timestamptz;
-begin
-  insert into public.canvas_ai_histories as h (organization_id, user_id, surface, resource_id, messages, expires_at)
-  values (p_org, p_user, p_surface, p_id, jsonb_build_array(
-    jsonb_build_object('role','user','content',left(p_pergunta,1500)),
-    jsonb_build_object('role','assistant','content',left(p_resposta,2000))
-  ), now() + interval '24 hours')
-  on conflict (organization_id, user_id, surface, resource_id) do update set
-    messages = case when h.expires_at <= now() then excluded.messages else (
-      select jsonb_agg(m order by i) from (
-        select m,i from jsonb_array_elements(h.messages || excluded.messages) with ordinality as t(m,i)
-        order by i desc limit 12
-      ) ultimas
-    ) end,
-    expires_at = case when h.expires_at <= now() then excluded.expires_at else h.expires_at end
-  returning expires_at into vencimento;
-  return vencimento;
-end;
-$$;
-revoke execute on function public.fn_anexar_conversa_editor(uuid,uuid,text,uuid,text,text) from public, anon, authenticated;
-grant execute on function public.fn_anexar_conversa_editor(uuid,uuid,text,uuid,text,text) to service_role;
-
--- A comparação acontece sob a mesma trava que protege a publicação nativa.
-create or replace function public.fn_publicar_rascunho_conferido(
-  p_org uuid, p_pointer uuid, p_graph jsonb, p_created_by uuid, p_versao timestamptz
-) returns uuid language plpgsql security invoker set search_path = public, pg_temp as $$
-declare
-  versao timestamptz;
-begin
-  select updated_at into versao from public.followup_flow_pointers
-    where organization_id = p_org and id = p_pointer for update;
-  if not found then raise exception 'pointer_not_found'; end if;
-  if versao is distinct from p_versao then raise exception 'draft_conflict'; end if;
-  return public.fn_publish_followup_flow_version(p_org, p_pointer, p_graph, p_created_by);
-end;
-$$;
-revoke execute on function public.fn_publicar_rascunho_conferido(uuid,uuid,jsonb,uuid,timestamptz) from public, anon, authenticated;
-grant execute on function public.fn_publicar_rascunho_conferido(uuid,uuid,jsonb,uuid,timestamptz) to service_role;
-
--- Atualização de instalações que já têm o módulo.
-do $atualizar$
-begin
-  if exists (select 1 from public.modulos_instalados where modulo = 'studio') then
-    perform public.fn_studio_provisionar();
+  -- A MESMA entrega: o dono lido e nenhuma atribuição depois dela (uma troca e a
+  -- volta à mesma pessoa regravam `assigned_at`).
+  perform 1
+    from public.conversations
+   where id = p_conversation_id
+     and organization_id = p_organization_id
+     and assigned_to_user_id is not distinct from p_expected_assignee
+     and coalesce(assigned_at, '-infinity') <= p_entregue_em
+   for no key update;
+  if not found then
+    return false;
   end if;
+
+  -- A resposta é lida em `messages`, a mesma régua do cron: a linha nasce antes
+  -- do envio ao provedor, e `last_outbound_at` só muda depois dele.
+  if exists (
+    select 1
+      from public.messages
+     where organization_id = p_organization_id
+       and conversation_id = p_conversation_id
+       and direction = 'outbound'
+       and sent_via in ('user', 'external_device')
+       and created_at > p_entregue_em
+  ) then
+    return false;
+  end if;
+
+  return exists (
+    select 1
+      from public.fn_conversation_assign(
+        p_organization_id, p_conversation_id, null, 'release', p_expected_assignee, true)
+  );
 end;
-$atualizar$;
+$$;
+
+revoke execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.fn_conversation_release_if_unanswered(uuid, uuid, uuid, timestamptz)
+  to service_role;
+
+-- ---- o fechamento da entrega reconfere o contato depois da trava (migration 9684, #6025) ----
+-- Espelho de supabase/migrations/20261211205500_9684_settle_da_entrega_reconfere_o_contato.sql.
+create or replace function public.fn_meet_delivery_settle(p_org uuid,p_job uuid,p_worker text,p_acquired_at timestamptz,p_state text,p_retry_at timestamptz default null)
+returns boolean language plpgsql security definer set search_path=public as $$
+declare j public.job_queue; a public.calendar_appointments; contact uuid; appt_id text; appt_contact uuid; lock_contact uuid; current_intent boolean; reason text;
+begin
+ select contact_id,payload->>'appointment_id' into contact,appt_id from public.job_queue where organization_id=p_org and id=p_job;
+ if contact is null then return false;end if;
+ -- #6025: o update do compromisso, lá embaixo, dispara `trg_meet_delivery_enqueue`, que pede o
+ -- mutex do contato DO COMPROMISSO. Esse contato pode não ser o do job: a fusão de fichas deixa o
+ -- job `running` na ficha absorvida quando a que fica também tem um (índice de um running por
+ -- contato) e leva o compromisso para a que fica. Pedir esse mutex depois de travar a linha é a
+ -- ordem inversa (40P01 com quem edita o compromisso). Então os mutexes dos DOIS contatos vêm
+ -- antes das linhas, em ordem de id, como na fusão.
+ select contact_id into appt_contact from public.calendar_appointments where organization_id=p_org and id::text=appt_id;
+ for lock_contact in select distinct c from unnest(array[contact,appt_contact]) c where c is not null order by c loop
+  perform public.fn_service_lock(p_org,lock_contact);
+ end loop;
+ -- Os contatos foram lidos SEM trava. Uma fusão que commitou nesse meio leva o compromisso para a
+ -- ficha que fica (o job vai junto ou fica na absorvida); então basta reler o do compromisso. A
+ -- conferência vem ANTES de travar qualquer linha, e não depois do `for update` como nas irmãs:
+ -- esta função trava o job e depois o compromisso, e quem segura o mutex da ficha que fica pode
+ -- travar o compromisso e depois o job (cancelar o compromisso faz o gatilho de entrega falhar o
+ -- job). Conferir só depois da linha seria esperar por ela com o job na mão.
+ if (select x.contact_id from public.calendar_appointments x where x.organization_id=p_org and x.id::text=appt_id) is distinct from appt_contact
+ then raise exception 'service_contact_changed' using errcode='40001';end if;
+ select * into j from public.job_queue where organization_id=p_org and id=p_job for update;
+ if not found or j.kind<>'transactional_delivery' or j.status<>'running' or j.locked_by is distinct from p_worker or j.locked_at is distinct from p_acquired_at then return false;end if;
+ select * into a from public.calendar_appointments where organization_id=p_org and id::text=j.payload->>'appointment_id' for update;
+ -- E de novo depois da linha: um usuário logado pode trocar o contato de um compromisso comum direto
+ -- pela API, sem o mutex do contato antigo, e esperamos a linha dele. Se ela vier com outro contato,
+ -- o gatilho de entrega pediria o mutex desse contato depois da linha.
+ if found and a.contact_id is distinct from appt_contact then raise exception 'service_contact_changed' using errcode='40001';end if;
+ current_intent:=a.meeting_delivery_job_id=j.id and a.meeting_delivery->>'generation'=j.payload->>'delivery_generation';
+ if p_state like 'blocked:%' then
+  reason:=substring(p_state from 9);
+  if reason not in ('opt_out','lgpd','channel','access_or_stale','force_human','conversa_silenciada','conversa_de_humano','sem_autorizacao','autorizacao_expirada','ai_opt_out','fora_da_lista_de_teste','limits','guardrail') then raise exception 'meet_reason_invalid' using errcode='22023';end if;
+  p_state:='blocked';
+ end if;
+ if p_state not in ('sent','queued','retry','failed','blocked','stale') then raise exception 'meet_state_invalid' using errcode='22023';end if;
+ if p_state in ('sent','queued','retry') and not public.fn_meet_delivery_current(p_org,p_job,p_worker,p_acquired_at) then p_state:='stale';end if;
+ if p_state='sent' and not exists(select 1 from public.send_ledger where organization_id=p_org and job_id=p_job and seq=1 and status='accepted') then raise exception 'meet_delivery_not_accepted' using errcode='PT409';end if;
+ if p_state='retry' and j.attempts>=j.max_attempts then p_state:='failed';end if;
+ if p_state in ('queued','retry') then
+  update public.job_queue set status='pending',locked_by=null,locked_at=null,attempts=case when p_state='queued' then greatest(0,attempts-1) else attempts end,run_after=coalesce(p_retry_at,now()+interval '1 minute'),last_error='meet_delivery_waiting' where id=p_job and organization_id=p_org;
+ else
+  update public.job_queue set status=case when p_state='sent' then 'done' else 'failed' end,locked_by=null,locked_at=null,last_error=case when p_state='sent' then null else coalesce(reason,'meet_delivery_'||p_state) end where id=p_job and organization_id=p_org;
+  if current_intent then
+   update public.calendar_appointments set meeting_delivery=meeting_delivery||jsonb_build_object('state',p_state,'error',case when p_state='sent' then null else coalesce(reason,'meet_delivery_'||p_state) end,'settled_at',now()) where id=a.id and organization_id=p_org;
+   if p_state<>'sent' then perform public.fn_meet_notice(p_org,a.id,p_state);
+   else update public.agent_inbox_items set status='resolved',resolved_at=now() where organization_id=p_org and ref_kind='appointment' and ref_id=a.id and kind='other' and status='open';end if;
+  end if;
+ end if;
+ return true;
+end;$$;
+revoke all on function public.fn_meet_delivery_settle(uuid,uuid,text,timestamptz,text,timestamptz) from public,anon,authenticated;
+grant execute on function public.fn_meet_delivery_settle(uuid,uuid,text,timestamptz,text,timestamptz) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
