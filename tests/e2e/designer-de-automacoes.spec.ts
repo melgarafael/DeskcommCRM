@@ -414,6 +414,39 @@ test.describe("barra da automação no celular", () => {
     await page.setViewportSize({ width: 568, height: 320 });
     await conferirAlvoDoCanvas(page.getByTestId("caixa-gatilho"));
   });
+
+  /**
+   * #5995 — EXCLUIR A CAIXA COM A FOLHA ABERTA, A 375 px.
+   *
+   * Com uma caixa selecionada, o painel vira folha de baixo de `75vh` e cobre a
+   * barra de ações (que fica atrás, no `z-30`); fechar a folha desfaz a
+   * seleção. Antes, o único «Excluir caixa» morava na barra, dentro de «Mais
+   * ações» — inalcançável pelo toque. O caso mede o que a issue mede: o alvo
+   * precisa estar INTEIRO na vista (`toBeInViewport`) e o CENTRO dele precisa
+   * receber o toque (`elementFromPoint`), e então exclui de verdade.
+   */
+  test("a caixa selecionada traz o excluir no painel e ele remove a caixa", async ({ page }) => {
+    await login(page, creds.users.manager!.email);
+    await page.goto(`${APP_URL}/app/webhooks/automacoes/nova`);
+
+    // Uma caixa de ação: o gatilho não sai do desenho, então quem prova o
+    // caminho é a caixa que pode sair.
+    await page.getByRole("button", { name: "Adicionar caixa", exact: true }).click();
+    await page.getByTestId("paleta-add_tag").click();
+
+    const caixa = page.getByTestId("caixa-acao-1");
+    await expect(caixa).toBeVisible();
+
+    const excluir = page.getByTestId("designer-painel").getByTestId("designer-painel-excluir");
+    await conferirAlvoDoCanvas(excluir);
+    await excluir.click();
+
+    const confirmacao = page.getByRole("alertdialog");
+    await expect(confirmacao.getByText("Excluir esta caixa?", { exact: true })).toBeVisible();
+    await confirmacao.getByRole("button", { name: "Excluir", exact: true }).click();
+
+    await expect(caixa).toHaveCount(0);
+  });
 });
 
 test.describe("cartão e painel da automação no notebook", () => {

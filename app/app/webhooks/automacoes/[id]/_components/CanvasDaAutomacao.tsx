@@ -55,6 +55,7 @@ import {
   ID_DAS_CONDICOES,
   MAXIMO_DE_ACOES,
   PROBLEMAS,
+  caixaPodeSairDoDesenho,
   desenhoDaRegra,
   desenhoDaTela,
   excluirCaixa,
@@ -78,6 +79,7 @@ import { ACTION_LABELS, type ActionType } from "@/app/app/webhooks/_components/l
 import { CaixaDaAutomacao, type NoDaAutomacao } from "./CaixaDaAutomacao";
 import { DND_DA_AUTOMACAO, PaletaDaAutomacao, type ItemDaPaleta } from "./PaletaDaAutomacao";
 import {
+  ExcluirDaCaixa,
   PainelDaAcao,
   PainelDaLigacao,
   PainelDasCondicoes,
@@ -378,9 +380,20 @@ export function CanvasDaAutomacao({ regra }: Props) {
    * todo mundo. O desenho recusa editar e grava o grupo como está.
    */
   const preservadas = desenho.caixas.some((c) => c.data.kind === "condicoes" && Boolean(c.data.grupoPreservado));
-  const selecionadoGuardaGrupo =
-    selecionado?.data.kind === "condicoes" && Boolean(selecionado.data.grupoPreservado);
-  const podeExcluir = Boolean((selecionado && selecionado.data.kind !== "gatilho" && !selecionadoGuardaGrupo) || ligacao);
+  const podeExcluir = Boolean((selecionado && caixaPodeSairDoDesenho(selecionado.data)) || ligacao);
+
+  /**
+   * #5995 — a 375 px a folha de baixo (75vh) cobre a barra de ações do editor, e
+   * o «Excluir caixa» só existia lá (dentro de «Mais ações»). Fechar o painel
+   * desfaz a seleção, então não sobrava caminho por toque. O excluir da CAIXA
+   * passa a morar no rodapé do próprio painel — o mesmo lugar em que o excluir
+   * da LIGAÇÃO já morava (`PainelDaLigacao`), e o mesmo desenho do editor de
+   * follow-up, cujo formulário do nó carrega o `onDelete`.
+   */
+  const rodapeDoPainel =
+    selecionado && caixaPodeSairDoDesenho(selecionado.data) ? (
+      <ExcluirDaCaixa onExcluir={() => setConfirmarExclusao(true)} />
+    ) : null;
 
   const painel = selecionado ? (
     selecionado.data.kind === "gatilho" ? (
@@ -586,6 +599,7 @@ export function CanvasDaAutomacao({ regra }: Props) {
         {/* Painel sobre o canvas, como no editor de follow-up. O resumo continua
             disponível quando não há seleção, sem reduzir a área do fluxo. */}
         <PainelDoCanvas data-testid="designer-painel" lado="direita" aberto={Boolean(painel || resumoAberto)}
+          rodape={rodapeDoPainel}
           classeConteudo="flex-1 overflow-y-auto p-4 pt-0 lg:pt-4"
           aoFechar={() => { onPaneClick(); setResumoAberto(false); }}>
             {painel ?? (resumoAberto ? <ResumoDaAutomacao percurso={percurso} evento={evento}
