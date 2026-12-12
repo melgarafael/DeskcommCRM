@@ -109,6 +109,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => clienteFalso
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: async () => USUARIO_DO_DUBLÊ,
   resolveActiveOrg: async () => estado.orgDoOnboarding,
+  mfaEmDivida: async () => false,
 }));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, user: USUARIO_DO_DUBLÊ, org: estado.orgDaLeitura }),

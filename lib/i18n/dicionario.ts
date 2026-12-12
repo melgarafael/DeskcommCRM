@@ -12795,6 +12795,8 @@ export const DICIONARIO: Traducoes = {
   // Clientes pela agenda (migration 0262): o interruptor em Tipos de agendamento e a porta no rodapé de Funis.
   "Acompanhamento somente leitura ou encerrado.": { es: "Seguimiento de solo lectura o cerrado." },
   "Confirme a verificação em duas etapas.": { es: "Confirma la verificación en dos pasos." },
+  "Só um administrador da empresa segue neste passo.": { es: "Solo un administrador de la empresa puede seguir en este paso." },
+  "A organização desta aba não está mais entre os seus vínculos.": { es: "La organización de esta pestaña ya no está entre tus vínculos." },
   "Outra mudança estava em andamento. Tente de novo.": { es: "Otro cambio estaba en curso. Intenta de nuevo." },
   "Clientes pela agenda": { es: "Clientes por la agenda" },
   "Quem tem horário marcado vira cliente": { es: "Quien tiene una cita pasa a ser cliente" },
