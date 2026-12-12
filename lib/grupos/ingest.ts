@@ -119,6 +119,12 @@ export interface IngestDeGrupoDb {
     contactId: string | null;
     conversationId: string | null;
     iaResponde: boolean;
+    /**
+     * Esta chamada CRIOU a linha. Numa rajada de webhooks do mesmo grupo novo,
+     * as entregas seguintes caem no `23505` e relêem a linha: só a que a criou
+     * puxa o acervo.
+     */
+    criadaAgora: boolean;
   } | null>;
   /**
    * `service_started_at` vai junto (#2729): a conversa de grupo nasce ABERTA e,
@@ -223,8 +229,9 @@ export async function gravarMensagemDeGrupo(
   // decisão dele.
   let abertoAgora = false;
   if (!grupo) {
-    grupo = (await db.ligarGrupoNovo?.(e.organizationId, e.channelSessionId, e.groupChatId)) ?? null;
-    abertoAgora = grupo !== null;
+    const novo = (await db.ligarGrupoNovo?.(e.organizationId, e.channelSessionId, e.groupChatId)) ?? null;
+    grupo = novo;
+    abertoAgora = novo?.criadaAgora === true;
   }
   if (!grupo) return "grupo_desligado";
 
@@ -502,6 +509,7 @@ export function criarIngestDeGrupoDb(
         contactId: linha.contact_id,
         conversationId: linha.conversation_id,
         iaResponde: linha.ia_responde === true,
+        criadaAgora: !erroGravacao,
       };
     },
 

@@ -47,6 +47,8 @@ const ligado = (extra: Partial<NonNullable<Awaited<ReturnType<IngestDeGrupoDb["g
   iaResponde: false,
   ...extra,
 });
+/** #5849 — o grupo que a chave do número abriu NESTA entrega. */
+const aberto = (extra: Parameters<typeof ligado>[0] = {}) => ({ ...ligado(extra), criadaAgora: true });
 
 describe("gravarMensagemDeGrupo", () => {
   it("grupo desligado: descarta sem gravar nada", async () => {
@@ -661,7 +663,7 @@ describe("gravarMensagemDeGrupo — a chave do número (#5849)", () => {
   });
 
   it("LIGADA: o grupo novo entra já ligado, a mensagem entra e a IA continua calada", async () => {
-    const d = db(null, false, "m1", ligado({ id: "g-novo", subject: null, contactId: null, conversationId: null }));
+    const d = db(null, false, "m1", aberto({ id: "g-novo", subject: null, contactId: null, conversationId: null }));
     await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("gravada");
     expect(d.criarContatoDoGrupo).toHaveBeenCalledWith(ORG, "1@g.us", null);
     expect(d.criarConversaDoGrupo).toHaveBeenCalled();
@@ -672,11 +674,18 @@ describe("gravarMensagemDeGrupo — a chave do número (#5849)", () => {
   });
 
   it("LIGADA: o gancho do acervo é chamado UMA vez, com o grupo que a chave abriu", async () => {
-    const d = db(null, false, "m1", ligado({ id: "g-novo", contactId: "c", conversationId: "v" }));
+    const d = db(null, false, "m1", aberto({ id: "g-novo", contactId: "c", conversationId: "v" }));
     const aoAbrirGrupoNovo = vi.fn(async () => {});
     await gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo });
     expect(aoAbrirGrupoNovo).toHaveBeenCalledTimes(1);
     expect(aoAbrirGrupoNovo).toHaveBeenCalledWith("g-novo");
+  });
+
+  it("LIGADA: na rajada, a entrega que caiu no 23505 grava a mensagem mas NÃO repete o acervo", async () => {
+    const d = db(null, false, "m1", { ...aberto({ id: "g-novo", contactId: "c", conversationId: "v" }), criadaAgora: false });
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await expect(gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo })).resolves.toBe("gravada");
+    expect(aoAbrirGrupoNovo).not.toHaveBeenCalled();
   });
 
   it("LIGADA: grupo que o operador já tinha DESLIGADO não é religado pela chave", async () => {
@@ -697,7 +706,7 @@ describe("gravarMensagemDeGrupo — a chave do número (#5849)", () => {
   });
 
   it("gancho do acervo que falha NÃO derruba a mensagem que já entrou", async () => {
-    const d = db(null, false, "m1", ligado({ id: "g-novo", contactId: "c", conversationId: "v" }));
+    const d = db(null, false, "m1", aberto({ id: "g-novo", contactId: "c", conversationId: "v" }));
     await expect(
       gravarMensagemDeGrupo(d, entrada(), {
         aoAbrirGrupoNovo: async () => {
@@ -755,7 +764,7 @@ describe("criarIngestDeGrupoDb — ligarGrupoNovo (#5849)", () => {
     });
     const audit = vi.fn(async () => {});
     const r = await criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us");
-    expect(r).toEqual({ id: "g-novo", subject: null, contactId: null, conversationId: null, iaResponde: false });
+    expect(r).toEqual({ id: "g-novo", subject: null, contactId: null, conversationId: null, iaResponde: false, criadaAgora: true });
     const insercao = comandos.find((c) => c.tabela === "channel_session_groups" && c.op === "insert")!;
     expect(insercao.linha).toMatchObject({
       organization_id: ORG,
