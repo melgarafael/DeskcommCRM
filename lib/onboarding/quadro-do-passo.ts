@@ -4,17 +4,16 @@
  * ─── Por que isto mora em `lib/`, e não na action ───────────────────────────
  * A separação do passo é deliberada: `dadosDoPasso` só LÊ (chama a IA no render
  * e devolve a proposta para a tela mostrar) e `aplicarQuadro` só ESCREVE (grava
- * o que a pessoa aprovou). Mas o lado da leitura morava no mesmo módulo que tem
- * `"use server"` — e exportar de lá uma função chamava o público: no App Router,
- * todo export de um módulo `"use server"` vira Server Action com endpoint
- * próprio. Como `dadosDoPasso` recebia o `orgId` do CHAMADOR e o entregava ao
- * `createAdminClient()` (service-role, sem RLS), qualquer pessoa que soubesse o
- * UUID de uma organização lia o funil dela e disparava `generateText` na chave
- * BYOK da vítima — ou na chave da instalação, quando ela não tinha a própria.
+ * o que a pessoa aprovou).
  *
- * Aqui o `orgId` continua sendo parâmetro, mas quem chama é o SERVIDOR no render
+ * A regra: no App Router, todo export de um módulo `"use server"` é endpoint
+ * próprio. Função que recebe `orgId` do chamador e usa `createAdminClient()`
+ * (service-role, sem RLS) não mora num módulo desses — a organização de uma
+ * Server Action vem sempre da sessão.
+ *
+ * Aqui o `orgId` é parâmetro, e quem chama é o SERVIDOR no render
  * (`app/onboarding/funil/page.tsx`), com a organização tirada da sessão. Módulo
- * comum não tem endpoint: nada aqui é alcançável por POST de fora.
+ * comum não tem endpoint.
  */
 import { generateText } from "ai";
 

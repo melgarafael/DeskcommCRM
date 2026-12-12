@@ -59,8 +59,7 @@ export function recusaEmTexto(err: unknown, padrao: string): string {
  * Tudo o que este contexto habilita — convidar gente com papel, publicar o
  * agente padrão, trocar o quadro do funil, gravar a memória da empresa — é
  * escrita de DONO da empresa, e escrita de dono passa por `admin` e por
- * `mfaEmDivida()` em todas as outras actions (a chave da IA aqui do lado já
- * fazia a checagem de papel sozinha; o resto não fazia nenhuma).
+ * `mfaEmDivida()` em todas as outras actions.
  *
  * ⚠️ O layout do onboarding NÃO é guarda suficiente: ele só decide o que a TELA
  * mostra. Server Action é endpoint — quem forja o POST não passa por layout

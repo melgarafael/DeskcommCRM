@@ -23,14 +23,13 @@ import { carregarQuadroAtual } from "@/lib/onboarding/quadro-do-passo";
 import { requireOnboardingCtx, patchOnboardingState, recusaEmTexto, OnboardingError } from "./_shared";
 
 /**
- * ⚠️ O lado da LEITURA deste passo NÃO mora aqui. `dadosDoPasso` recebe o `orgId`
- * de quem chama e usa service-role: num módulo `"use server"` ele viraria Server
- * Action pública, e qualquer um com o UUID de uma organização leria o funil dela
- * e gastaria a chave de IA dela. Ele vive em `lib/onboarding/quadro-do-passo.ts`,
- * chamado pelo SERVIDOR no render. Aqui fica só o que ESCREVE.
+ * ⚠️ O lado da LEITURA deste passo NÃO mora aqui. Todo export de módulo
+ * `"use server"` é endpoint, e `dadosDoPasso` recebe o `orgId` do chamador e usa
+ * service-role — função assim não mora aqui. Ela vive em
+ * `lib/onboarding/quadro-do-passo.ts`, chamada pelo SERVIDOR no render com a
+ * organização da sessão. Aqui fica só o que ESCREVE.
  */
 export type { DadosDoPasso, QuadroAtual } from "@/lib/onboarding/quadro-do-passo";
-import type { QuadroAtual } from "@/lib/onboarding/quadro-do-passo";
 
 export type ResultadoDoQuadro =
   | { ok: true }

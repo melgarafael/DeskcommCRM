@@ -8,10 +8,9 @@
  * TELA mostra — e Server Action é endpoint, então quem forja o POST não passa
  * por layout nenhum.
  *
- * Por isso o contexto passou a cobrar as três coisas que as outras actions de
- * administração já cobravam: `admin`, `mfaEmDivida()` e uma organização que
- * ainda ESTÁ no wizard (`onboarded_at` nulo). O caso que mais importa é o
- * primeiro: sem ele, um `viewer` emitia convite de `admin` e virava dono.
+ * Por isso o contexto cobra o que as outras actions de administração já
+ * cobravam: `admin` e `mfaEmDivida()`. (`onboarded_at` NÃO é cobrado aqui —
+ * ver o comentário de `requireOnboardingCtx`.)
  *
  * O que NÃO é medido aqui: o layout real (mock de `redirect`), a emissão do
  * convite em si (coberta em `convites-*`) e a tela de MFA.
@@ -83,7 +82,7 @@ describe("requireOnboardingCtx — quem pode seguir", () => {
     expect(ctx).toMatchObject({ orgId: ORG, role: "admin" });
   });
 
-  it("⭐ viewer é RECUSADO — é o caminho do convite de admin para si mesmo", async () => {
+  it("⭐ viewer é RECUSADO — o passo é do dono", async () => {
     mundo.user = usuario("viewer");
     mundo.ativa = { orgId: ORG, name: "Org", role: "viewer", org_status: "active" };
     const { requireOnboardingCtx, OnboardingError } = await import("@/app/actions/onboarding/_shared");

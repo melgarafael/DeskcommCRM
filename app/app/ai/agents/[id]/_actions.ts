@@ -54,7 +54,7 @@ async function ensureAdmin() {
     return { ok: false as const, error: "forbidden_role" };
   }
   // Publicar versão de agente é escrita de dono: o segundo fator cadastrado vale
-  // aqui como vale nas settings. Sessão aal1 publicava sem provar o fator.
+  // aqui como vale nas settings.
   if (await mfaEmDivida()) {
     return { ok: false as const, error: "mfa_required" };
   }

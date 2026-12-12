@@ -15,3 +15,5 @@ Passou a existir uma régua só (`recusaEmTexto`): motivo de **acesso** — pape
 segundo fator — vai para a tela com a mensagem do próprio erro ("Confirme a
 verificação em duas etapas", "Só um administrador da empresa segue neste passo");
 o resto continua com o padrão que cada action escreve.
+
+Contribuição de @webtecnica (#6054).

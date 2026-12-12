@@ -7,17 +7,16 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 
 /**
- * Proxy WAHA's QR endpoint so the browser can <img src="... /> without
+ * Proxy WAHA's QR endpoint so the browser can <img src="..." /> without
  * exposing the API key.
  *
  * WAHA exposes: GET /api/{session}/auth/qr?format=image → image/png bytes.
  *
  * ─── Quem pode ler o QR ─────────────────────────────────────────────────────
- * Quem lê o QR pode PAREAR um telefone: a imagem é o segredo do pareamento, não
- * um enfeite de tela. Por isso as três guardas irmãs deste arquivo — as rotas
- * `.../whatsapp/session` (POST), `.../pairing-code` e `.../reconnect` — exigem
- * acompanhamento com escrita, `admin` e segundo fator. Esta ficou sem as três e
- * servia o QR vivo a qualquer membro da organização.
+ * A imagem é o segredo do pareamento, e lê-la é ato de administração. Por isso
+ * esta rota segue a mesma régua das irmãs — `.../whatsapp/session` (POST),
+ * `.../pairing-code` e `.../reconnect`: acompanhamento com escrita, `admin` e,
+ * de quem tem segundo fator, a prova na sessão.
  */
 export async function GET(req: Request) {
   const semEscrita = await requireSupportWrite();

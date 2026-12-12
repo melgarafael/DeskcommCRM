@@ -39,9 +39,9 @@ export async function GET(
   if (supportDenied) return supportDenied;
   const { id } = await params;
 
-  // O QR é o SEGREDO do pareamento: quem lê a imagem pode amarrar um telefone
-  // ao canal da empresa. As guardas irmãs (session, pairing-code, reconnect)
-  // pedem `admin` e segundo fator; esta pedia só sessão e org ativa.
+  // O QR é o segredo do pareamento, e lê-lo é ato de administração: a mesma
+  // régua das rotas irmãs (session, pairing-code, reconnect) — `admin` e, de
+  // quem tem segundo fator, a prova na sessão.
   const auth = await requireRole("admin", { resource: "channel_sessions_qr" });
   if (!auth.ok) return auth.response;
   if (await mfaEmDivida()) {

@@ -90,8 +90,7 @@ async function exigirAdminDoAgente(agentId: string, escrita: boolean) {
   if (!org) return { ok: false as const, error: "forbidden_tenant" as const };
   if (ROLE_RANK[org.role] < ROLE_RANK.admin) return { ok: false as const, error: "forbidden_role" as const };
   // Registrar servidor MCP externo é escrita de dono — e o segundo fator
-  // cadastrado vale aqui como vale na chave da IA e nas settings. Sem esta
-  // linha, sessão aal1 registrava servidor externo apontando para onde quisesse.
+  // cadastrado vale aqui como vale na chave da IA e nas settings.
   if (await mfaEmDivida()) return { ok: false as const, error: "mfa_required" as const };
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "mcp_por_agente"))) return { ok: false as const, error: "modulo_desligado" as const };

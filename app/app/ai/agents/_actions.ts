@@ -45,7 +45,7 @@ async function ensureAdmin(): Promise<AdminGuard> {
     return { kind: "fail", result: { ok: false, error: "forbidden_role" } };
   }
   // Administração de agente é escrita de dono: o segundo fator cadastrado vale
-  // aqui como vale na chave da IA e nas settings. Sessão aal1 publicava agente.
+  // aqui como vale na chave da IA e nas settings.
   if (await mfaEmDivida()) {
     return { kind: "fail", result: { ok: false, error: "mfa_required" } };
   }

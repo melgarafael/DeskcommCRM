@@ -9,13 +9,13 @@
  * baseline.
  *
  * As três regras:
- * 1. QR de pareamento é SEGREDO: quem lê a imagem pode amarrar um telefone ao
- *    canal. As duas rotas têm de exigir `admin` e segundo fator (a de
- *    onboarding também o acompanhamento com escrita).
+ * 1. QR de pareamento é SEGREDO, e lê-lo é ato de administração: as duas
+ *    rotas têm de exigir `admin` e segundo fator (a de onboarding também o
+ *    acompanhamento com escrita).
  * 2. Publicar agente e registrar servidor MCP externo é escrita de dono: os
  *    três guardas têm de cobrar o segundo fator.
  * 3. `dadosDoPasso` recebe `orgId` e usa service-role: NÃO pode morar num
- *    módulo `"use server"` — lá todo export vira Server Action pública.
+ *    módulo `"use server"` — lá todo export é endpoint.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
