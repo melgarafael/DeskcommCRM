@@ -25013,6 +25013,21 @@ export const DICIONARIO: Traducoes = {
   "Falha ao ligar o material aos agentes.": {
     es: "No se pudo vincular el material a los agentes.",
   },
+  // #6078 — alterar o material depois de cadastrado.
+  "Material atualizado": { es: "Material actualizado" },
+  "Material desativado": { es: "Material desactivado" },
+  "Material reativado": { es: "Material reactivado" },
+  "Materiais desativados": { es: "Materiales desactivados" },
+  "A IA não envia estes materiais. Eles ficam guardados até você reativar.": {
+    es: "La IA no envía estos materiales. Quedan guardados hasta que los reactives.",
+  },
+  "Nenhum material ativo. A IA não tem o que enviar.": {
+    es: "Ningún material activo. La IA no tiene qué enviar.",
+  },
+  "Não consegui salvar o material.": { es: "No pude guardar el material." },
+  "Não consegui salvar o material. Recarregue a página e confira antes de tentar de novo.": {
+    es: "No pude guardar el material. Recarga la página y compruébalo antes de volver a intentarlo.",
+  },
 
   // #4916 — proxy de saída por número e padrão por empresa.
   "Proxy salvo. Vale na próxima reconexão deste número.": { es: "Proxy guardado. Se aplica en la próxima reconexión de este número." },
