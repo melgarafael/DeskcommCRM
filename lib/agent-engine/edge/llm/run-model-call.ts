@@ -85,6 +85,7 @@ import { chaveDeOrcamentoDaInstalacao } from '../../../instalacao/comportamento'
 import { cobrancaLigadaComMemo } from '../../../instalacao/modulos';
 import { createDefaultRegistry, ehOpenRouterOficial, type ProviderRegistry } from './providers';
 import { buildStablePrefix } from './stable-prefix';
+import { semBlocosDeTextoVazios } from './blocos-de-texto-vazios';
 import { chamadaPeloNomeDoCatalogo } from './chamada-pelo-nome-do-catalogo';
 import { medirComposicao } from './composicao';
 import {
@@ -1340,7 +1341,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           .slice(0, 32),
       }),
       system: prefix.system,
-      messages: input.messages,
+      // A fita pode vir de outro provedor: o bloco de texto vazio que a OpenAI deixa ao
+      // lado de uma chamada de ferramenta derruba o pedido inteiro na Anthropic.
+      messages: semBlocosDeTextoVazios(input.messages),
       abortSignal: input.abortSignal,
       // #5019: o passo que TERMINA é uma requisição paga, mesmo quando um passo
       // seguinte lança. Sem este callback, o `usage` dele morre junto com o erro.
