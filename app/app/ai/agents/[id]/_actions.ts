@@ -20,7 +20,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { audit } from "@/lib/audit";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
+import { supportWriteError } from "@/lib/impersonate/support";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
@@ -46,10 +47,16 @@ type ActionResult<T = void> =
 async function ensureAdmin() {
   const authUser = await loadAuthUser();
   if (!authUser) return { ok: false as const, error: "unauthenticated" };
+  if (supportWriteError(authUser.support)) return { ok: false as const, error: "forbidden_role" };
   const activeOrg = await resolveActiveOrg(authUser);
   if (!activeOrg) return { ok: false as const, error: "forbidden_tenant" };
   if (ROLE_RANK[activeOrg.role] < ROLE_RANK.admin) {
     return { ok: false as const, error: "forbidden_role" };
+  }
+  // Publicar versão de agente é escrita de dono: o segundo fator cadastrado vale
+  // aqui como vale nas settings. Sessão aal1 publicava sem provar o fator.
+  if (await mfaEmDivida()) {
+    return { ok: false as const, error: "mfa_required" };
   }
   return { ok: true as const, authUser, activeOrg };
 }

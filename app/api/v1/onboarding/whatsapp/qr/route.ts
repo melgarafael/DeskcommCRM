@@ -1,23 +1,36 @@
 import { loadOnboardingChannel } from "@/lib/channels/onboarding-session";
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
-import { loadAuthUser } from "@/lib/auth/server";
-import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { mfaEmDivida } from "@/lib/auth/server";
+import { requireRole } from "@/lib/auth/require-role";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 
 /**
- * Proxy WAHA's QR endpoint so the browser can <img src="..." /> without
+ * Proxy WAHA's QR endpoint so the browser can <img src="... /> without
  * exposing the API key.
  *
  * WAHA exposes: GET /api/{session}/auth/qr?format=image → image/png bytes.
+ *
+ * ─── Quem pode ler o QR ─────────────────────────────────────────────────────
+ * Quem lê o QR pode PAREAR um telefone: a imagem é o segredo do pareamento, não
+ * um enfeite de tela. Por isso as três guardas irmãs deste arquivo — as rotas
+ * `.../whatsapp/session` (POST), `.../pairing-code` e `.../reconnect` — exigem
+ * acompanhamento com escrita, `admin` e segundo fator. Esta ficou sem as três e
+ * servia o QR vivo a qualquer membro da organização.
  */
 export async function GET(req: Request) {
-  const user = await loadAuthUser();
-  if (!user) return comIdDaRequisicao(new NextResponse(null, { status: 401 }), req);
-  const ativa = await orgAtivaDaApi(user);
-  if (!ativa.ok) return ativa.response;
-  const activeOrg = ativa.org;
-  if (!activeOrg) return comIdDaRequisicao(new NextResponse(null, { status: 404 }), req);
+  const semEscrita = await requireSupportWrite();
+  if (semEscrita) return semEscrita;
+  const auth = await requireRole("admin", { resource: "onboarding_whatsapp_qr" });
+  if (!auth.ok) return auth.response;
+  if (await mfaEmDivida()) {
+    return comIdDaRequisicao(
+      new NextResponse(null, { status: 403, headers: { "x-mfa": "required" } }),
+      req,
+    );
+  }
+  const activeOrg = auth.org;
 
   const baseUrl = process.env.WAHA_API_BASE_URL;
   const apiKey = process.env.WAHA_API_KEY;

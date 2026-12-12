@@ -8,7 +8,8 @@
  */
 import { invalidarOrg } from "@/lib/auth/cache-curto";
 import { permanentAccessError, supportWriteError } from "@/lib/impersonate/support";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
+import { ROLE_RANK, type Role } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ehOperante } from "@/lib/organizacao/operante";
 import { redirect } from "next/navigation";
@@ -22,11 +23,41 @@ export class OnboardingError extends Error {
       | "forbidden"
       | "not_found"
       | "db_error"
+      | "mfa_required"
       | "org_ja_configurada",
     message: string,
   ) {
     super(message);
     this.name = "OnboardingError";
+  }
+}
+
+/**
+ * Papel + segundo fator, porque o wizard escreve pelo CLIENT DE SERVIÇO.
+ *
+ * Tudo o que este contexto habilita — convidar gente com papel, publicar o
+ * agente padrão, trocar o quadro do funil, gravar a memória da empresa — é
+ * escrita de DONO da empresa, e escrita de dono passa por `admin` e por
+ * `mfaEmDivida()` em todas as outras actions (a chave da IA aqui do lado já
+ * fazia a checagem de papel sozinha; o resto não fazia nenhuma).
+ *
+ * ⚠️ O layout do onboarding NÃO é guarda suficiente: ele só decide o que a TELA
+ * mostra. Server Action é endpoint — quem forja o POST não passa por layout
+ * nenhum.
+ *
+ * ⚠️ E NÃO se cobra `onboarded_at` aqui: uma aba antiga do wizard, numa empresa
+ * que já terminou, tem de conseguir registrar o passo que ela executou (o
+ * efeito — agente publicado, convite emitido, quadro aplicado — já aconteceu;
+ * recusar aqui deixaria o efeito sem estado, auditoria nem evento). O caminho
+ * de "empresa recém-criada" quem cobra é o passo das boas-vindas, no
+ * `patchOnboardingState(... soNoWizard)`.
+ */
+async function exigirDonoComSegundoFator(role: string): Promise<void> {
+  if (ROLE_RANK[role as Role] < ROLE_RANK.admin) {
+    throw new OnboardingError("forbidden", "Só um administrador da empresa segue neste passo.");
+  }
+  if (await mfaEmDivida()) {
+    throw new OnboardingError("mfa_required", "Confirme a verificação em duas etapas.");
   }
 }
 
@@ -62,6 +93,9 @@ export async function requireOnboardingCtx(orgIdDaAba?: string): Promise<Onboard
       // A mesma régua do `resolveActiveOrg`: org não operante não recebe
       // escrita — este caminho não passa por ele, então repete o portão.
       if (!ehOperante(membro.org_status)) redirect("/account-suspended");
+      // Papel e segundo fator ANTES de qualquer escrita: este caminho não passa
+      // pelo `resolveActiveOrg`, então repete os dois portões dele.
+      await exigirDonoComSegundoFator(membro.role);
       return {
         userId: user.id,
         orgId: membro.organization_id,
@@ -80,6 +114,7 @@ export async function requireOnboardingCtx(orgIdDaAba?: string): Promise<Onboard
 
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) throw new OnboardingError("no_active_org", "Sem organização ativa.");
+  await exigirDonoComSegundoFator(activeOrg.role);
   return {
     userId: user.id,
     orgId: activeOrg.orgId,

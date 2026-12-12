@@ -23,8 +23,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  */
 import { NextResponse } from "next/server";
 
-import { loadAuthUser } from "@/lib/auth/server";
-import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { mfaEmDivida } from "@/lib/auth/server";
+import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { createClient } from "@/lib/supabase/server";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
@@ -39,12 +39,18 @@ export async function GET(
   if (supportDenied) return supportDenied;
   const { id } = await params;
 
-  const user = await loadAuthUser();
-  if (!user) return comIdDaRequisicao(new NextResponse(null, { status: 401 }), _req);
-  const ativa = await orgAtivaDaApi(user);
-  if (!ativa.ok) return ativa.response;
-  const activeOrg = ativa.org;
-  if (!activeOrg) return comIdDaRequisicao(new NextResponse(null, { status: 403 }), _req);
+  // O QR é o SEGREDO do pareamento: quem lê a imagem pode amarrar um telefone
+  // ao canal da empresa. As guardas irmãs (session, pairing-code, reconnect)
+  // pedem `admin` e segundo fator; esta pedia só sessão e org ativa.
+  const auth = await requireRole("admin", { resource: "channel_sessions_qr" });
+  if (!auth.ok) return auth.response;
+  if (await mfaEmDivida()) {
+    return comIdDaRequisicao(
+      new NextResponse(null, { status: 403, headers: { "x-mfa": "required" } }),
+      _req,
+    );
+  }
+  const activeOrg = auth.org;
 
   const supabase = await createClient();
   const buscar = (colunas: string) =>

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { dadosDoPasso } from "@/app/actions/onboarding/montarQuadro";
+import { dadosDoPasso } from "@/lib/onboarding/quadro-do-passo";
 import { QuadroClient } from "./_client";
 import { traduzir } from "@/lib/i18n/dicionario";
 

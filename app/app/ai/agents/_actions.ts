@@ -13,7 +13,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { audit } from "@/lib/audit";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
+import { supportWriteError } from "@/lib/impersonate/support";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Role } from "@/lib/auth/types";
@@ -35,10 +36,18 @@ type AdminGuard =
 async function ensureAdmin(): Promise<AdminGuard> {
   const authUser = await loadAuthUser();
   if (!authUser) return { kind: "fail", result: { ok: false, error: "unauthenticated" } };
+  if (supportWriteError(authUser.support)) {
+    return { kind: "fail", result: { ok: false, error: "forbidden_role" } };
+  }
   const activeOrg = await resolveActiveOrg(authUser);
   if (!activeOrg) return { kind: "fail", result: { ok: false, error: "forbidden_tenant" } };
   if (ROLE_RANK[activeOrg.role] < ROLE_RANK.admin) {
     return { kind: "fail", result: { ok: false, error: "forbidden_role" } };
+  }
+  // Administração de agente é escrita de dono: o segundo fator cadastrado vale
+  // aqui como vale na chave da IA e nas settings. Sessão aal1 publicava agente.
+  if (await mfaEmDivida()) {
+    return { kind: "fail", result: { ok: false, error: "mfa_required" } };
   }
   return { kind: "ok", authUser, activeOrg };
 }

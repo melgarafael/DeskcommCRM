@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { audit } from "@/lib/audit";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import type { Tables } from "@/lib/database.types";
@@ -60,6 +60,7 @@ export type ErroDaAcao =
   | "unauthenticated"
   | "forbidden_tenant"
   | "forbidden_role"
+  | "mfa_required"
   | "validation_failed"
   | "agente_inexistente"
   | "servidor_inexistente"
@@ -88,6 +89,10 @@ async function exigirAdminDoAgente(agentId: string, escrita: boolean) {
   const org = await resolveActiveOrg(user);
   if (!org) return { ok: false as const, error: "forbidden_tenant" as const };
   if (ROLE_RANK[org.role] < ROLE_RANK.admin) return { ok: false as const, error: "forbidden_role" as const };
+  // Registrar servidor MCP externo é escrita de dono — e o segundo fator
+  // cadastrado vale aqui como vale na chave da IA e nas settings. Sem esta
+  // linha, sessão aal1 registrava servidor externo apontando para onde quisesse.
+  if (await mfaEmDivida()) return { ok: false as const, error: "mfa_required" as const };
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "mcp_por_agente"))) return { ok: false as const, error: "modulo_desligado" as const };
   if (!UUID.test(agentId)) return { ok: false as const, error: "validation_failed" as const };
