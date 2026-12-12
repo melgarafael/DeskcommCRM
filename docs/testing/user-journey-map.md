@@ -4907,3 +4907,19 @@ Spec: `tests/e2e/hotelaria-reserva-chega-na-conversa.spec.ts` (CI `e2e`, `SPECS_
 
 **Não provado pela tela:** o envio real pelo WhatsApp (a spec não sobe WAHA), as mensagens da jornada pronta saindo
 nos dias certos (cron `hotelaria-data-da-estadia`) e a IA lendo a estadia numa conversa de verdade.
+
+## J78 — Materiais da empresa: editar, trocar os agentes, desativar e reativar `[P1]` (2026-12-12)
+
+Issue #6078, primeira fatia. Tela: Configurações › Materiais da empresa. Capturas em `evidence/materiais-editar/`.
+Percorrida com `next build` + `next start` sobre um Supabase local novo do `supabase/baseline.sql`, com dois agentes.
+A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarMateriaisDoAgente`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J78.1 | Editar nome, "quando enviar" e agentes de um material já cadastrado | P1 | O cartão mostra o texto novo; o agente desligado deixa de receber o material e o ligado passa a receber com o texto novo | `2-editando.png`; `app/api/v1/materiais/[id]/route.test.ts` |
+| J78.2 | Desativar | P1 | Vai para "Materiais desativados", continua lá ao recarregar, e nenhum agente o recebe | `3-desativado.png`; `tests/unit/materiais-da-empresa-na-tela.test.tsx` |
+| J78.3 | Reativar | P1 | Volta para a lista com os mesmos agentes | os mesmos testes |
+| J78.4 | Editar no celular (375 px) | P1 | `scrollWidth - clientWidth` = 0 | `4-celular.png` |
+
+**Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
+rodada não subiu WAHA nem chave de IA).

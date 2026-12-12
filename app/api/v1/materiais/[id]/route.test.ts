@@ -46,7 +46,7 @@ type Linha = Record<string, unknown>;
 
 let banco: Record<string, Linha[]>;
 /** Toda escrita que a rota pediu, na ordem. */
-let escritas: { tabela: string; operacao: string }[];
+let escritas: { tabela: string; operacao: string; empresa: unknown }[];
 /** `tabela:operacao` que o banco recusa, para os casos de falha. */
 let quebra: string | null;
 
@@ -54,12 +54,13 @@ function consulta(tabela: string) {
   const filtros: ((l: Linha) => boolean)[] = [];
   let operacao = "select";
   let valores: Linha | Linha[] = {};
+  let empresa: unknown;
 
   const executar = () => {
     if (quebra === `${tabela}:${operacao}`) return { data: null, error: { message: "quebrou" } };
     const linhas = banco[tabela] ?? [];
     const alvo = linhas.filter((l) => filtros.every((f) => f(l)));
-    if (operacao !== "select") escritas.push({ tabela, operacao });
+    if (operacao !== "select") escritas.push({ tabela, operacao, empresa });
     if (operacao === "update") alvo.forEach((l) => Object.assign(l, valores));
     if (operacao === "delete") banco[tabela] = linhas.filter((l) => !alvo.includes(l));
     if (operacao === "upsert") linhas.push(...(valores as Linha[]));
@@ -69,6 +70,7 @@ function consulta(tabela: string) {
   const no = {
     select: () => no,
     eq: (coluna: string, valor: unknown) => {
+      if (coluna === "organization_id") empresa = valor;
       filtros.push((l) => l[coluna] === valor);
       return no;
     },
@@ -84,6 +86,7 @@ function consulta(tabela: string) {
     upsert: (v: Linha[]) => {
       operacao = "upsert";
       valores = v;
+      empresa = v[0]?.organization_id;
       return no;
     },
     delete: () => {
@@ -221,6 +224,16 @@ describe("PATCH /api/v1/materiais/:id", () => {
     expect(escritas).toEqual([]);
     expect(linhaDe(MATERIAL_DE_FORA)).toMatchObject({ nome: "Segredo da outra" });
     expect(agentesDe(MATERIAL_DE_FORA)).toEqual([AGENTE_DE_FORA]);
+  });
+
+  it("cada escrita leva a empresa, sem contar com a leitura que veio antes (c)", async () => {
+    await pedir({ nome: "Tabela 2026", agentes: [BRUNO, CARLA] });
+
+    expect(escritas).toEqual([
+      { tabela: "crm_materiais_do_agente", operacao: "upsert", empresa: ORG },
+      { tabela: "crm_materiais_do_agente", operacao: "delete", empresa: ORG },
+      { tabela: "crm_materiais", operacao: "update", empresa: ORG },
+    ]);
   });
 
   it("id que não é uuid é 404, e não 500 do banco", async () => {
