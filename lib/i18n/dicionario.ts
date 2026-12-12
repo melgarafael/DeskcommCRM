@@ -891,30 +891,28 @@ export const DICIONARIO: Traducoes = {
   "Escolha um canal de mensagem não arquivado desta organização.": { es: "Elige un canal de mensajes no archivado de esta organización." },
   // ── IA › Credenciais — o aviso de recurso desligado (#4438) ──────────────
   "Assinatura do ChatGPT": { es: "Suscripción de ChatGPT" },
-  // A assinatura que NÃO é chave (Gemini AI Pro / Claude Pro-Max). As frases
+  // A assinatura que NÃO é chave (Google AI Pro / planos do Claude). As frases
   // são as mesmas da tabela `lib/ai/pontos/assinatura-do-consumidor` — a chave
   // da tradução é o literal que a tela usa, inclusive quando ele vem da tabela.
-  "Assinatura do consumidor não é acesso de API": {
-    es: "La suscripción del consumidor no es acceso a la API",
-  },
-  "Só o plano que o fabricante autoriza a usar em outro produto conecta pelo login. Nos outros, o provedor pede chave de API: a assinatura do aplicativo continua valendo para conversar no site dele, não para o agente do CRM.":
+  "Assinatura do consumidor não é chave de API": { es: "La suscripción del consumidor no es una clave de API" },
+  "Conectar pelo login só vale com o fabricante que autoriza isso em outro produto. Nos demais, o agente do CRM usa uma chave de API, criada no painel do fabricante.":
     {
-      es: "Solo el plan que el fabricante autoriza a usar en otro producto se conecta mediante el inicio de sesión. En los demás, el proveedor pide una clave de API: la suscripción de la aplicación sigue valiendo para conversar en su sitio, no para el agente del CRM.",
+      es: "Conectarse mediante el inicio de sesión solo vale con el fabricante que lo autoriza en otro producto. En los demás, el agente del CRM usa una clave de API, creada en el panel del fabricante.",
     },
-  "ChatGPT Plus, Pro ou Business": { es: "ChatGPT Plus, Pro o Business" },
-  "A assinatura do ChatGPT conecta pelo login, em IA › Credenciais: é o único plano de consumidor que o fabricante autoriza a usar em outro produto.":
+  "Planos do ChatGPT": { es: "Planes de ChatGPT" },
+  "A conta do ChatGPT pode ser conectada pelo login, nesta tela, quando o recurso estiver ligado na instalação. Quais planos valem, e com que limites, quem define é a OpenAI.":
     {
-      es: "La suscripción de ChatGPT se conecta mediante el inicio de sesión, en IA › Credenciales: es el único plan de consumidor que el fabricante autoriza a usar en otro producto.",
+      es: "La cuenta de ChatGPT se puede conectar mediante el inicio de sesión, en esta pantalla, cuando el recurso esté activado en la instalación. Qué planes valen, y con qué límites, lo define OpenAI.",
     },
   "Google AI Pro e Ultra (Gemini)": { es: "Google AI Pro y Ultra (Gemini)" },
-  "A assinatura do app Gemini não rende cota de API: para usar o Gemini aqui, cole a chave do Google AI Studio.":
+  "A assinatura do app Gemini não se conecta por login: para usar o Gemini aqui, cole uma chave de API do Google AI Studio.":
     {
-      es: "La suscripción de la app Gemini no incluye cuota de API: para usar Gemini aquí, pega la clave de Google AI Studio.",
+      es: "La suscripción de la app Gemini no se conecta mediante el inicio de sesión: para usar Gemini aquí, pega una clave de API de Google AI Studio.",
     },
-  "Claude Pro e Max": { es: "Claude Pro y Max" },
-  "A Anthropic não permite que outro produto use o login do plano Free, Pro ou Max: para usar o Claude aqui, cole a chave do Console (ou use Bedrock/Vertex).":
+  "Planos do Claude": { es: "Planes de Claude" },
+  "A Anthropic não permite que outro produto use o login de um plano do Claude: para usar o Claude aqui, cole uma chave de API do Console.":
     {
-      es: "Anthropic no permite que otro producto use el inicio de sesión del plan Free, Pro o Max: para usar Claude aquí, pega la clave de Console (o usa Bedrock/Vertex).",
+      es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
     },
   "Documentação do fabricante": { es: "Documentación del fabricante" },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {

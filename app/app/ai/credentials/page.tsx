@@ -251,7 +251,7 @@ export default async function CredentialsPage() {
           )}
         </p>
       </header>
-      {/* A ASSINATURA QUE NÃO É CHAVE. O operador compra o Gemini AI
+      {/* A ASSINATURA QUE NÃO É CHAVE. O operador compra o Google AI
           Pro ou o Claude Pro esperando conectá-los como conecta o ChatGPT, e o
           prejuízo só aparece depois. O quadro fica ACIMA do painel de login de
           propósito: é a primeira coisa a responder "então eu não tenho o que

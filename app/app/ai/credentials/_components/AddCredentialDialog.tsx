@@ -110,7 +110,7 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
   /**
    * O QUE A ASSINATURA DAQUELE FABRICANTE NÃO FAZ.
    *
-   * O diálogo é onde a confusão custa dinheiro: quem assina o Gemini AI Pro ou o
+   * O diálogo é onde a confusão custa dinheiro: quem assina o Google AI Pro ou o
    * Claude Pro chega aqui para "conectar a conta". Os dois casos em que o login
    * NÃO vale ganham a frase do motivo embaixo do campo da chave — e o caso do
    * ChatGPT não entra aqui, porque a frase dele já é a de baixo (`ehAssinatura`)

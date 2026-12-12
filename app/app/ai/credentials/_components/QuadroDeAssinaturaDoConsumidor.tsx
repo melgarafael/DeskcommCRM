@@ -9,8 +9,8 @@ import type { Idioma } from "@/lib/i18n/idiomas";
  *
  * A tela de Credenciais lista "Google (Gemini)" e "Anthropic (Claude)" ao lado
  * da conta do ChatGPT. Sem esta caixa, a leitura natural — "já assino o Gemini,
- * conecto pela conta" — termina em assinatura comprada sem uso, porque a cota
- * de API é outra coisa. O quadro diz isso ANTES do clique, e diz com o motivo
+ * conecto pela conta" — termina em assinatura comprada à espera de um login
+ * que não existe. O quadro diz isso ANTES do clique, e diz com o motivo
  * de cada fabricante, porque os três motivos são diferentes.
  *
  * Por que um componente, e não texto solto na página: a frase é a MESMA do
@@ -26,11 +26,11 @@ export function QuadroDeAssinaturaDoConsumidor({ idioma }: { idioma: Idioma }) {
     <Card data-testid="quadro-assinatura-do-consumidor">
       <CardHeader>
         <CardTitle>
-          {traduzir("Assinatura do consumidor não é acesso de API", idioma)}
+          {traduzir("Assinatura do consumidor não é chave de API", idioma)}
         </CardTitle>
         <CardDescription>
           {traduzir(
-            "Só o plano que o fabricante autoriza a usar em outro produto conecta pelo login. Nos outros, o provedor pede chave de API: a assinatura do aplicativo continua valendo para conversar no site dele, não para o agente do CRM.",
+            "Conectar pelo login só vale com o fabricante que autoriza isso em outro produto. Nos demais, o agente do CRM usa uma chave de API, criada no painel do fabricante.",
             idioma,
           )}
         </CardDescription>

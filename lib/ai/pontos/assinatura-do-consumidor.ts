@@ -1,5 +1,5 @@
 /**
- * A ASSINATURA DO CONSUMIDOR NÃO É ACESSO DE API — e cada fabricante trata isso
+ * A ASSINATURA DO CONSUMIDOR NÃO É CHAVE DE API — e cada fabricante trata isso
  * de um jeito diferente, medido um por um.
  *
  * ─── Por que este arquivo existe ───────────────────────────────────────────
@@ -12,30 +12,32 @@
  * comprada esperando que o CRM a usasse. O prejuízo é do operador e a culpa é
  * da tela, que oferecia os três lado a lado sem dizer que só um aceita login.
  *
- * ─── O que foi medido, e onde ──────────────────────────────────────────────
+ * ─── O que a fonte do fabricante sustenta (lido em 12/12/2026) ─────────────
  *
- * - **OpenAI — autorizada.** É o único fabricante com programa oficial para
- *   produto de terceiro: Sign in with ChatGPT (SIWC), com client_id emitido por
- *   conta. É por isso que o `login_codex` existe e é o único provedor por
- *   assinatura do catálogo (`PROVEDOR_POR_ASSINATURA`).
- *   platform.openai.com/docs — o programa oficial e as condições do plano
+ * - **OpenAI — conecta pelo login.** Dos três, é o único com programa oficial
+ *   para produto de terceiro: Sign in with ChatGPT (SIWC). A página do programa
+ *   fala em "eligible users" e não lista planos, por isso a tela também não
+ *   lista. É o `login_codex` (`PROVEDOR_POR_ASSINATURA`), e ele vem DESLIGADO
+ *   de fábrica: a frase da tela é condicional ao recurso estar ligado.
+ *   Fonte da política: developers.openai.com/siwc
  *
- * - **Google — a assinatura do app não rende cota de API.** Gemini AI Pro/Ultra
- *   é assinatura do aplicativo; acesso de API é Google AI Studio (chave) ou
- *   Vertex AI (faturamento de projeto Cloud). Não existe fluxo OAuth de
- *   consumidor publicado para a Developer API. A rota que alguns plugins usam
- *   (Cloud Code Assist, com o client_id do Gemini CLI) é credencial do CLI do
- *   Google, não do nosso produto — não se embarca aqui.
- *   aistudio.google.com/apikey — onde a chave que vale para API é gerada
+ * - **Google — a assinatura não se conecta por login.** Não existe fluxo de
+ *   login de consumidor publicado para a API do Gemini; aqui se usa chave do
+ *   Google AI Studio. A tela NÃO diz que a assinatura "não rende cota de API":
+ *   o Google AI Pro inclui crédito mensal usável no AI Studio, e essa frase foi
+ *   desmentida pela fonte. A rota que alguns plugins usam (o client_id do
+ *   Gemini CLI) é credencial do CLI do Google, não do nosso produto.
+ *   Fonte da política: developers.google.com/program/plans-and-pricing
  *
- * - **Anthropic — proibida a produto de terceiro.** A doc de compliance do
- *   Claude Code só permite rodar o CLI no seu produto se cada usuário final
- *   autenticar com credencial própria e ninguém intermediar consumo; e os
- *   termos passaram a vedar explicitamente token OAuth de plano Free/Pro/Max em
- *   outro produto, ferramenta ou serviço (atualização de 20/02/2026), com
- *   bloqueio técnico desde 09/01/2026. O caminho suportado é chave de API do
- *   Console, Amazon Bedrock ou Google Cloud.
- *   console.anthropic.com — a chave do Console; o plano do app não serve
+ * - **Anthropic — vedada a produto de terceiro.** A doc de compliance diz que a
+ *   Anthropic não permite a terceiros oferecer o login do Claude.ai nem rotear
+ *   requisições pela credencial de plano (a lista de planos lá já mudou uma vez,
+ *   por isso a tela não a repete). Aqui se usa chave de API do Console.
+ *   Fonte da política: code.claude.com/docs/en/legal-and-compliance
+ *
+ * As frases da tela dizem só o que não muda a cada anúncio de plano: a imagem
+ * que o self-hoster instala demora a ser atualizada. Releia as três fontes
+ * antes de mexer em qualquer `texto`.
  *
  * ─── O que este módulo NÃO é ───────────────────────────────────────────────
  *
@@ -57,6 +59,8 @@
  * no `lib/i18n/dicionario.ts`, senão o gate reprova — e é assim de propósito.
  */
 
+import { PROVEDOR_POR_ASSINATURA } from "./provedores";
+
 /**
  * Como a assinatura de consumidor daquele fabricante se comporta em relação ao
  * acesso de API que este produto precisa.
@@ -64,8 +68,8 @@
 export type SituacaoDaAssinatura =
   /** O fabricante autoriza o login do plano em produto de terceiro. */
   | "conecta_pelo_login"
-  /** A assinatura é do aplicativo e não inclui cota de API. */
-  | "sem_acesso_de_api"
+  /** A assinatura não se conecta por login: o acesso é por chave de API. */
+  | "pede_chave_de_api"
   /** O fabricante veda usar a credencial do plano em produto de terceiro. */
   | "proibida_a_terceiros";
 
@@ -95,27 +99,27 @@ export interface AssinaturaDoConsumidor {
  */
 export const ASSINATURA_DO_CONSUMIDOR = [
   {
-    provider: "openai",
-    planos: "ChatGPT Plus, Pro ou Business",
+    provider: PROVEDOR_POR_ASSINATURA,
+    planos: "Planos do ChatGPT",
     situacao: "conecta_pelo_login",
     texto:
-      "A assinatura do ChatGPT conecta pelo login, em IA › Credenciais: é o único plano de consumidor que o fabricante autoriza a usar em outro produto.",
+      "A conta do ChatGPT pode ser conectada pelo login, nesta tela, quando o recurso estiver ligado na instalação. Quais planos valem, e com que limites, quem define é a OpenAI.",
     fonte: "https://platform.openai.com/docs",
   },
   {
     provider: "google",
     planos: "Google AI Pro e Ultra (Gemini)",
-    situacao: "sem_acesso_de_api",
+    situacao: "pede_chave_de_api",
     texto:
-      "A assinatura do app Gemini não rende cota de API: para usar o Gemini aqui, cole a chave do Google AI Studio.",
+      "A assinatura do app Gemini não se conecta por login: para usar o Gemini aqui, cole uma chave de API do Google AI Studio.",
     fonte: "https://aistudio.google.com/apikey",
   },
   {
     provider: "anthropic",
-    planos: "Claude Pro e Max",
+    planos: "Planos do Claude",
     situacao: "proibida_a_terceiros",
     texto:
-      "A Anthropic não permite que outro produto use o login do plano Free, Pro ou Max: para usar o Claude aqui, cole a chave do Console (ou use Bedrock/Vertex).",
+      "A Anthropic não permite que outro produto use o login de um plano do Claude: para usar o Claude aqui, cole uma chave de API do Console.",
     fonte: "https://console.anthropic.com/settings/keys",
   },
 ] as const satisfies readonly AssinaturaDoConsumidor[];
@@ -138,17 +142,4 @@ export function assinaturaDoConsumidor(
       (linha) => linha.provider === provider,
     ) ?? null
   );
-}
-
-/**
- * O provedor se conecta pelo LOGIN da assinatura (e não por chave colada)?
- *
- * É a pergunta que o diálogo de credencial faz antes de cobrar uma chave: a
- * mesma que `PROVEDOR_POR_ASSINATURA` responde para o ChatGPT. Aqui ela vem da
- * tabela — se um dia outro fabricante autorizar login de terceiro, a frase da
- * tela e o comportamento andam juntos, em vez de a tela prometer um botão que
- * a rota recusa.
- */
-export function assinaturaConectaPeloLogin(provider: string | null | undefined): boolean {
-  return assinaturaDoConsumidor(provider)?.situacao === "conecta_pelo_login";
 }

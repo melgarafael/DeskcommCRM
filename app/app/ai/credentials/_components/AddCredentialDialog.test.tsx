@@ -174,12 +174,12 @@ describe("AddCredentialDialog — a chave no provedor da assinatura (#2952)", ()
   /**
    * A COMPRA ERRADA ACONTECE AQUI, NÃO NA TELA DE PREÇOS.
    *
-   * Quem assina o Gemini AI Pro ou o Claude Pro chega neste diálogo para
+   * Quem assina o Google AI Pro ou o Claude Pro chega neste diálogo para
    * "conectar a conta". O aviso tem de aparecer ANTES do campo da chave — é o
    * último instante em que a pessoa ainda pode usar a assinatura para o que ela
    * serve e comprar a chave certa.
    */
-  it("no Gemini, diz que a assinatura do app não rende cota de API", () => {
+  it("no Gemini, diz que a assinatura não se conecta por login e manda colar a chave do AI Studio", () => {
     montar("google");
     expect(screen.getByTestId("aviso-assinatura")).toHaveTextContent(/Google AI Studio/);
   });

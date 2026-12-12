@@ -2,7 +2,7 @@
  * A TELA NÃO PODE PROMETER O QUE O FABRICANTE PROÍBE.
  *
  * Três assinaturas aparecem como "o plano que a pessoa já paga": ChatGPT,
- * Gemini AI Pro e Claude Pro/Max. Só a primeira conecta pelo login — as outras
+ * Google AI Pro e os planos do Claude. Só a primeira conecta pelo login — as outras
  * duas só funcionam por chave de API, por motivos diferentes e nenhum deles
  * óbvio para quem lê a tela.
  *
@@ -20,10 +20,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { PROVEDORES } from "@/lib/ai/pontos/provedores";
+import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 import {
   ASSINATURA_DO_CONSUMIDOR,
-  assinaturaConectaPeloLogin,
   assinaturaDoConsumidor,
 } from "@/lib/ai/pontos/assinatura-do-consumidor";
 
@@ -36,17 +35,18 @@ describe("assinatura do consumidor × acesso de API", () => {
     // Sign in with ChatGPT é programa oficial (developers.openai.com/siwc).
     // Qualquer segundo nome aqui exige a mesma coisa: documentação do
     // fabricante permitindo login de plano em produto de terceiro.
-    expect(porLogin).toEqual(["openai"]);
+    // É o provedor por ASSINATURA do catálogo, não o `openai` (que é o de chave).
+    expect(porLogin).toEqual([PROVEDOR_POR_ASSINATURA]);
   });
 
-  it("o Gemini pela assinatura do app é recusado por falta de cota de API", () => {
-    expect(assinaturaDoConsumidor("google")?.situacao).toBe("sem_acesso_de_api");
+  it("o Gemini pela assinatura do app pede chave de API", () => {
+    expect(assinaturaDoConsumidor("google")?.situacao).toBe("pede_chave_de_api");
   });
 
   it("o Claude por assinatura é recusado porque a Anthropic veda a terceiros", () => {
-    // Doc de compliance: só roda em produto de terceiro quem autentica com
-    // credencial PRÓPRIA, sem intermediação; e o token OAuth de plano
-    // Free/Pro/Max em outro produto passou a ser vedado em 20/02/2026.
+    // code.claude.com/docs/en/legal-and-compliance (lido em 12/12/2026): a
+    // Anthropic não permite a terceiros o login do Claude.ai nem rotear
+    // requisições pela credencial de plano.
     expect(assinaturaDoConsumidor("anthropic")?.situacao).toBe("proibida_a_terceiros");
   });
 
@@ -75,12 +75,5 @@ describe("assinatura do consumidor × acesso de API", () => {
       // A fonte tem de ser o fabricante, não um atalho de busca.
       expect(new URL(linha.fonte).hostname).not.toBe("www.google.com");
     }
-  });
-
-  it("a pergunta 'conecta pelo login?' responde igual ao ChatGPT do catálogo", () => {
-    expect(assinaturaConectaPeloLogin("openai")).toBe(true);
-    expect(assinaturaConectaPeloLogin("google")).toBe(false);
-    expect(assinaturaConectaPeloLogin("anthropic")).toBe(false);
-    expect(assinaturaConectaPeloLogin("openrouter")).toBe(false);
   });
 });
