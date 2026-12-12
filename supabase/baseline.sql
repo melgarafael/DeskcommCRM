@@ -14724,7 +14724,13 @@ alter table public.webhook_events_log
     -- (migration 9342, #3486) o robô do Telegram. Sem ele aqui, todo update do
     -- robô logava "não consegui abrir a linha" e o corpo cru não era guardado
     -- (medido na prova de tela). O corpo do update não carrega o token.
-    'telegram'
+    'telegram',
+    -- (migration 5315, #5315) a Loja Integrada entra como provedor próprio. O
+    -- aviso recebido grava a trilha com provider = 'loja_integrada'; sem o valor
+    -- aqui o INSERT leva 23514 e o aviso entra sem registro. A fatia da 5315 no
+    -- fim do arquivo NÃO recria esta constraint: o vocabulário final mora neste
+    -- bloco único (regra da #159).
+    'loja_integrada'
   ));
 
 -- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
@@ -100215,6 +100221,24 @@ alter policy push_subscriptions_own on public.push_subscriptions
 
 alter policy user_orgs_select on public.user_organizations
   using (((user_id = (select auth.uid())) OR public.fn_role_at_least(organization_id, 'manager'::text) OR (select public.fn_is_platform_admin())));
+
+-- ---- a Loja Integrada entra como provedor próprio (migration 5315) ----
+-- Duas listas fechadas: a integração do tenant e a trilha do webhook recebido.
+-- `orders` fica de fora de propósito (doutrina da #2442): o pedido grava como
+-- 'external', com `payload.platform` e `external_id` prefixado.
+alter table public.tenant_integrations
+  drop constraint if exists tenant_integrations_provider_check;
+alter table public.tenant_integrations
+  add constraint tenant_integrations_provider_check check (provider in (
+    'nuvemshop', 'vtex', 'shopify', 'loja_integrada'
+  ));
+
+-- `webhook_events_log_provider_check` NÃO é recriada aqui: ela tem UM bloco só,
+-- o da 0151 (procurado por "o arquivo do webhook aceita os canais novos"), que
+-- já carrega 'loja_integrada'. Dois blocos com o mesmo `drop`+`add` fazem o
+-- `update.sh` de um clone com dados falhar no primeiro e deixar a tabela sem
+-- constraint entre o drop e o add que funciona (regra da #159). A fatia da 5315
+-- só alarga o vocabulário lá, no bloco único.
 
 -- ---- a vez da varredura de saúde mora em coluna própria (migration 9666) ----
 -- Espelho de supabase/migrations/20261206160000_9666_fila_da_varredura_de_saude.sql.
