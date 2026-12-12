@@ -1309,14 +1309,14 @@ async function handle(req: NextRequest): Promise<Response> {
     const podaCanvas = await admin
       .from("canvas_ai_histories")
       .delete({ count: "exact" })
-      .lte("expires_at", new Date().toISOString());
+      .lt("expires_at", new Date().toISOString());
     // O histórico só existe após a primeira instalação do módulo.
     if (podaCanvas.error && !["PGRST205", "42P01"].includes(podaCanvas.error.code)) {
-      resultado.falhas.push("Não foi possível remover o histórico vencido dos editores.");
+      resultado.falhas.push(`canvas_ai_histories: ${podaCanvas.error.message}`.slice(0, 300));
     }
     resultado.historicos_canvas_apagados = podaCanvas.count ?? 0;
-  } catch {
-    resultado.falhas.push("Não foi possível remover o histórico vencido dos editores.");
+  } catch (err) {
+    resultado.falhas.push(`canvas_ai_histories: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
   }
 
   // ── A cascata de anonimização que ficou pela metade ──────────────────
