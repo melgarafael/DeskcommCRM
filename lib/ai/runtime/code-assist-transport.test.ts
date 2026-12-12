@@ -242,7 +242,7 @@ describe("transporte", () => {
 describe("projeto descoberto sob demanda", () => {
   it("sem projeto declarado, pergunta ao loadCodeAssist uma vez e memoriza", async () => {
     const chamadas: string[] = [];
-    const buscar = vi.fn(async (entrada: RequestInfo | URL) => {
+    const buscar = vi.fn(async (entrada: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(entrada);
       chamadas.push(url);
       if (url.endsWith(":loadCodeAssist")) {
