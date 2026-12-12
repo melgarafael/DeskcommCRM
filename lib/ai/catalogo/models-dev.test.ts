@@ -134,7 +134,9 @@ describe("descoberta de modelos nativos", () => {
 
   it.each([
     {},
-    { ...resposta(), anthropic: undefined },
+    // chave presente com formato errado (`models` não é registro) continua
+    // reprovando; chave AUSENTE é tolerada (ver o caso do fabricante ausente).
+    { ...resposta(), anthropic: { models: [] } },
     { ...resposta(), openai: { models: { trocado: modelo("outro") } } },
     { ...resposta(), openai: { models: { novo: { ...modelo("novo"), cost: { input: -1 } } } } },
   ])("recusa resposta inválida inteira antes de gravar (%#)", async (r) => {
@@ -154,20 +156,26 @@ describe("descoberta de modelos nativos", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("fonte sem o Gemini falha fechado em vez de gravar meia descoberta", async () => {
-    const from = vi.fn();
+  it("fabricante ausente no agregador é tolerado; presente e vazio reprova", async () => {
+    const from = vi.fn().mockReturnValue({
+      upsert: () => ({ select: async () => ({ data: [], error: null }) }),
+    });
     const r = resposta();
-    // (a) chave ausente no agregador → o schema recusa o payload inteiro
+
+    // (a) chave ausente é ausência do AGREGADOR, não motivo para descartar os
+    // outros dois: a prova pela tela (`nova prova do painel de provedores`)
+    // manda um payload de dois fabricantes, e a primeira versão deste módulo
+    // reprovava ali. Grava o que veio.
     await expect(
       sincronizarModelosNativos({ from } as never, async () => ({
         openai: r.openai,
         anthropic: r.anthropic,
       })),
-    ).rejects.toThrow();
+    ).resolves.toMatchObject({ recebidos: expect.any(Number) });
 
-    // (b) chave presente, conteúdo todo descartado → o piso de sanidade recusa.
-    // Sem este caso, "0 modelos novos" passaria por sucesso e o Gemini
-    // desapareceria do seletor sem ninguém notar.
+    // (b) chave presente, conteúdo todo descartado → o vocabulário mudou e
+    // gravar o resto seria publicar meia descoberta como sucesso.
+    from.mockClear();
     await expect(
       sincronizarModelosNativos({ from } as never, async () => ({
         ...r,
