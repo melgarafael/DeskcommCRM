@@ -1,5 +1,10 @@
 export const TEXTOS_ASSISTENTES_CANVAS = {
   "Não consegui atender esta solicitação.": { es: "No pude atender esta solicitud." },
+  "Pergunte ou peça alterações no fluxo...": { es: "Pregunta o pide cambios en el flujo..." },
+  "Pergunte ou peça alterações na automação...": {
+    es: "Pregunta o pide cambios en la automatización...",
+  },
+  "Mais opções em breve": { es: "Más opciones próximamente" },
   "Sua mensagem": { es: "Tu mensaje" },
   "Muitas solicitações. Tente novamente em instantes.": {
     es: "Demasiadas solicitudes. Inténtalo de nuevo en unos instantes.",

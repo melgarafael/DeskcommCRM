@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
-import { ArrowSquareOut, CaretDown, Robot } from "@/lib/ui/icons";
+import { ArrowSquareOut, CaretDown, PaperPlaneTilt, Plus, Robot } from "@/lib/ui/icons";
 import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 
@@ -34,7 +34,13 @@ export function ChatDoEditor<T>({
   iguais?: (a: T, b: T) => boolean;
 }) {
   const t = useT();
-  const { aberta: flutuante, posicao, painelRef, iniciarArraste, alternar } = useJanelaAssistenteCanvas();
+  const {
+    aberta: flutuante,
+    posicao,
+    painelRef,
+    iniciarArraste,
+    alternar,
+  } = useJanelaAssistenteCanvas();
   const [aberto, abrir] = useState(false);
   const [texto, escrever] = useState("");
   const [mensagens, conversar] = useState<Mensagem[]>([]);
@@ -44,6 +50,7 @@ export function ChatDoEditor<T>({
   const [tentativa, tentar] = useState(0);
   const [expira, expirar] = useState<string | null>(null);
   const [alteracao, propor] = useState<{ antes: T; depois: T; aplicada: boolean } | null>(null);
+  const campo = useRef<HTMLTextAreaElement>(null);
   const pedido = useRef<AbortController | null>(null);
   const montado = useRef(false);
   const titulo =
@@ -93,6 +100,10 @@ export function ChatDoEditor<T>({
     );
     return () => window.clearTimeout(timer);
   }, [expira]);
+
+  useEffect(() => {
+    if (aberto && pronto) campo.current?.focus({ preventScroll: true });
+  }, [aberto, pronto]);
 
   async function enviar(event: FormEvent) {
     event.preventDefault();
@@ -159,100 +170,202 @@ export function ChatDoEditor<T>({
     avisar(aplicada ? t("Última edição da IA desfeita.") : t("Rascunho atualizado · não salvo"));
   }
 
-  if (!aberto)
+  const placeholder =
+    superficie === "followup"
+      ? t("Pergunte ou peça alterações no fluxo...")
+      : t("Pergunte ou peça alterações na automação...");
+  const barra =
+    "mx-auto w-full max-w-[510px] rounded-2xl border border-border bg-card py-2 pr-3 pl-1 shadow-lg sm:py-3 sm:pr-4 sm:pl-2";
+  const posicaoDaBarra =
+    "pointer-events-none absolute inset-x-0 bottom-16 z-20 px-11 sm:px-5 lg:bottom-5";
+
+  const mais = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      disabled
+      aria-label={t("Mais opções em breve")}
+      className="shrink-0 text-text-muted"
+    >
+      <Plus size={20} aria-hidden />
+    </Button>
+  );
+  const envio = (
+    <Button
+      type="submit"
+      variant="primary"
+      size="icon"
+      aria-label={ocupado ? t("Processando") : t("Enviar")}
+      disabled={ocupado || !pronto || !texto.trim()}
+      className="shrink-0"
+    >
+      <PaperPlaneTilt size={18} aria-hidden />
+    </Button>
+  );
+
+  if (!aberto) {
     return (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        onClick={() => abrir(true)}
-        aria-expanded={false}
-        className="absolute right-3 bottom-16 z-10 gap-2 shadow-xs lg:bottom-3"
-      >
-        <Robot size={18} aria-hidden />
-        {titulo}
-      </Button>
+      <div className={posicaoDaBarra}>
+        <form
+          onSubmit={(event) => {
+            abrir(true);
+            void enviar(event);
+          }}
+          className={`${barra} pointer-events-auto flex min-w-0 items-center gap-2`}
+        >
+          {mais}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={titulo}
+            aria-expanded={false}
+            onClick={() => abrir(true)}
+            className="min-w-0 flex-1 justify-start px-1 text-left text-sm font-normal text-text-muted hover:text-text"
+          >
+            <span className="truncate">{texto || placeholder}</span>
+          </Button>
+          {envio}
+        </form>
+      </div>
     );
+  }
+
   return (
     <section
       aria-label={titulo}
+      role={flutuante ? "dialog" : undefined}
       ref={painelRef}
       style={
-        flutuante ? { left: posicao?.x ?? 12, top: posicao?.y ?? 80 } : undefined
-      }
-      className={`flex max-h-[min(65dvh,30rem)] min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 text-sm shadow-lg ${
         flutuante
-          ? "fixed z-50 w-[min(24rem,calc(100vw-1.5rem))]"
-          : "absolute inset-x-2 bottom-16 z-20 mx-auto max-w-[28rem] lg:bottom-3"
-      }`}
+          ? posicao
+            ? { left: posicao.x, top: posicao.y }
+            : { bottom: "9.5rem", right: "1.5rem" }
+          : undefined
+      }
+      className={
+        flutuante
+          ? "pointer-events-auto fixed z-50 flex h-[min(630px,calc(100dvh-11rem))] min-h-0 w-[min(390px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+          : posicaoDaBarra
+      }
     >
-      <div className="flex items-center justify-between gap-2">
-        <strong
-          onPointerDown={flutuante ? iniciarArraste : undefined}
-          className={flutuante ? "grow cursor-grab touch-none select-none" : "grow"}
-        >
-          {titulo}
-        </strong>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={
+      <div
+        className={
+          flutuante
+            ? "flex min-h-0 flex-1 flex-col bg-surface-elevated"
+            : "pointer-events-auto mx-auto flex max-h-[min(64dvh,34rem)] w-full max-w-[510px] flex-col"
+        }
+      >
+        <div
+          className={
             flutuante
-              ? t("Trazer conversa para a página")
-              : t("Abrir assistente em janela flutuante")
+              ? "flex min-h-0 flex-1 flex-col"
+              : "mb-3 flex max-h-[38dvh] min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-sm shadow-lg"
           }
-          onClick={alternar}
         >
-          <ArrowSquareOut size={18} />
-        </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={t("Recolher conversa")}
-          onClick={() => abrir(false)}
-        >
-          <CaretDown size={18} />
-        </Button>
-      </div>
-      <div role="log" aria-live="polite" className="min-h-0 space-y-2 overflow-y-auto">
-        {mensagens.map((m, i) => (
-          <AssistenteMensagem key={i} {...m} />
-        ))}
-      </div>
-      {aviso && <p role="status">{aviso}</p>}
-      {!pronto && aviso && (
-        <Button type="button" onClick={() => tentar((n) => n + 1)}>
-          {t("Tentar de novo")}
-        </Button>
-      )}
-      {alteracao && (
-        <Button type="button" variant="secondary" disabled={ocupado} onClick={aplicarOuDesfazer}>
-          {alteracao.aplicada ? t("Desfazer última alteração da IA") : t("Aplicar ao rascunho")}
-        </Button>
-      )}
-      <form onSubmit={enviar} className="flex items-end gap-2">
-        <textarea
-          aria-label={t("Pedido para a IA")}
-          placeholder={t("Pergunte ou peça alterações no rascunho...")}
-          value={texto}
-          disabled={ocupado || !pronto}
-          onChange={(e) => escrever(e.target.value)}
-          maxLength={1500}
-          rows={2}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
+          <div
+            onPointerDown={flutuante ? iniciarArraste : undefined}
+            className={`flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 ${flutuante ? "cursor-grab touch-none py-2 select-none active:cursor-grabbing" : "py-1"}`}
+          >
+            <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium text-text">
+              {!flutuante && <Robot size={18} className="shrink-0 text-text-muted" aria-hidden />}
+              {titulo}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={alternar}
+                aria-label={
+                  flutuante
+                    ? t("Trazer conversa para a página")
+                    : t("Abrir assistente em janela flutuante")
+                }
+                className="gap-1.5 px-2 text-text-muted"
+              >
+                <ArrowSquareOut size={17} aria-hidden />
+                <span className="hidden sm:inline">{flutuante ? t("Expandir") : t("Janela")}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => abrir(false)}
+                aria-label={t("Recolher conversa")}
+                className="gap-1 px-2 text-text-muted"
+              >
+                <CaretDown size={16} aria-hidden />
+                {!flutuante && <span className="hidden sm:inline">{t("Recolher")}</span>}
+              </Button>
+            </div>
+          </div>
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            <div role="log" aria-live="polite" className="space-y-4 px-3 py-3 empty:hidden sm:px-4">
+              {mensagens.map((m, i) => (
+                <AssistenteMensagem key={i} {...m} emJanela={flutuante} />
+              ))}
+            </div>
+            {aviso && (
+              <p role="status" className="px-3 py-2 text-sm">
+                {aviso}
+              </p>
+            )}
+            {!pronto && aviso && (
+              <Button type="button" onClick={() => tentar((n) => n + 1)}>
+                {t("Tentar de novo")}
+              </Button>
+            )}
+            {alteracao && (
+              <div className="px-3 pb-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={ocupado}
+                  onClick={aplicarOuDesfazer}
+                >
+                  {alteracao.aplicada
+                    ? t("Desfazer última alteração da IA")
+                    : t("Aplicar ao rascunho")}
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className={flutuante ? "mt-auto shrink-0 px-2 pt-2 pb-3" : "shrink-0"}>
+          <form
+            onSubmit={enviar}
+            className={
+              flutuante
+                ? "w-full rounded-2xl border border-border bg-card px-3 py-2 shadow-lg sm:px-4 sm:py-3"
+                : barra
             }
-          }}
-          className="min-w-0 flex-1 resize-none rounded-md border bg-background p-2"
-        />
-        <Button type="submit" size="sm" disabled={ocupado || !pronto || !texto.trim()}>
-          {ocupado ? t("Processando") : t("Enviar")}
-        </Button>
-      </form>
+          >
+            <textarea
+              ref={campo}
+              aria-label={t("Pedido para a IA")}
+              placeholder={placeholder}
+              value={texto}
+              disabled={ocupado || !pronto}
+              onChange={(e) => escrever(e.target.value)}
+              maxLength={1500}
+              rows={2}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+              className="block max-h-32 min-h-[46px] w-full resize-none border-0 bg-transparent px-1 py-1 text-base leading-relaxed text-text outline-hidden placeholder:text-text-muted focus-visible:ring-0 disabled:opacity-55 md:text-sm"
+            />
+            <div className="mt-1 flex items-center justify-between gap-2">
+              {mais}
+              {envio}
+            </div>
+          </form>
+        </div>
+      </div>
     </section>
   );
 }

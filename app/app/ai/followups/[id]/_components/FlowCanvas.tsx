@@ -434,15 +434,6 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
             <Background />
             <Controls fitViewOptions={ENQUADRAMENTO} position="bottom-left" showInteractive className="[@media(max-height:480px)]:flex-row!" />
           </ReactFlow>
-          {sessaoIA && surface === "followup" && <ChatDoEditor
-            key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${flowId}`} sessao={sessaoIA}
-            superficie="followup" id={flowId} rascunho={liveGraph} iguais={graphsEqual}
-            aplicar={(graph) => {
-              const proximo = toReactFlow(graph);
-              setNodes(proximo.nodes); setEdges(proximo.edges); setSettings(graph.settings);
-              setSelectedNodeId(null); setSelectedEdgeId(null);
-            }}
-          />}
         </div>
         <Button
           type="button"
@@ -453,6 +444,20 @@ function FlowCanvasInner({ flowId, initialData, sessaoIA }: Props) {
         >
           <Plus size={14} aria-hidden /> {t("Adicionar nó")}
         </Button>
+
+        {sessaoIA && surface === "followup" && (
+          <div className={`pointer-events-none absolute inset-0 ${selectedNode || selectedEdge ? "lg:left-60 lg:right-[clamp(19rem,30vw,26rem)] xl:left-64" : ""}`}>
+            <ChatDoEditor
+              key={`${sessaoIA.organizacao}:${sessaoIA.usuario}:${flowId}`} sessao={sessaoIA}
+              superficie="followup" id={flowId} rascunho={liveGraph} iguais={graphsEqual}
+              aplicar={(graph) => {
+                const proximo = toReactFlow(graph);
+                setNodes(proximo.nodes); setEdges(proximo.edges); setSettings(graph.settings);
+                setSelectedNodeId(null); setSelectedEdgeId(null);
+              }}
+            />
+          </div>
+        )}
 
       {/* Com o canvas ocupando a página inteira, os formulários precisam
           flutuar SOBRE ele: como irmãos no fluxo normal ficariam fora da tela.

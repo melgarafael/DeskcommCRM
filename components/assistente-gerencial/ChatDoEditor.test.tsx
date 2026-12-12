@@ -61,3 +61,29 @@ it("preserva a edição manual feita entre a resposta e a revisão", async () =>
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("O rascunho mudou"));
   expect(aplicar).not.toHaveBeenCalled();
 });
+
+it("move a conversa para a janela, encaixa e recolhe sem perder o texto digitado", () => {
+  render(painel(antes));
+  const abrir = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Assistente da automação" }));
+  abrir();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Meu pedido" } });
+  fireEvent.click(screen.getByRole("button", { name: "Abrir assistente em janela flutuante" }));
+  expect(screen.getByRole("dialog", { name: "Assistente da automação" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox")).toHaveValue("Meu pedido");
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Recolher conversa" }));
+  abrir();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByRole("textbox")).toHaveValue("Meu pedido");
+  fireEvent.click(screen.getByRole("button", { name: "Trazer conversa para a página" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Recolher conversa" }));
+  expect(screen.getByRole("button", { name: "Assistente da automação" })).toHaveTextContent(
+    "Meu pedido",
+  );
+  abrir();
+  expect(screen.getByRole("textbox")).toHaveValue("Meu pedido");
+  expect(apiClient.get).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
