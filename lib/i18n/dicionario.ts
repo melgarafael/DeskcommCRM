@@ -14544,9 +14544,6 @@ export const DICIONARIO: Traducoes = {
   "Há perguntas ainda esperando resposta.": {
     es: "Hay preguntas que aún esperan respuesta.",
   },
-  "Prazo para o cliente responder:": {
-    es: "Plazo para que el cliente responda:",
-  },
   "Corpo não é JSON válido.": { es: "El cuerpo no es un JSON válido." },
   "Credential desativada.": { es: "Credencial desactivada." },
   "Credential não encontrada.": { es: "Credencial no encontrada." },
