@@ -42,7 +42,23 @@ describe("tokens de base cabem no piso de contraste", () => {
     it(`${tema}: o rótulo do botão destrutivo passa de ${PISOS.texto}:1 sobre o erro`, () => {
       expect(contrasteNoTema("destructive-foreground", "error", tema)).toBeGreaterThanOrEqual(PISOS.texto);
     });
+
+    // O botão ativo "Nota interna" do Composer é `bg-warning text-bg`: rótulo na
+    // cor do fundo da página em cima do preenchimento âmbar. Antes era
+    // `text-warning-fg`, tinta escura da MESMA família, e media 1,62:1 no claro.
+    it(`${tema}: o rótulo sobre o preenchimento de aviso (\`text-bg\`) passa de ${PISOS.texto}:1`, () => {
+      expect(contrasteNoTema("bg", "warning", tema)).toBeGreaterThanOrEqual(PISOS.texto);
+    });
   }
+
+  it("nenhum preenchimento cheio de estado leva a tinta `-fg` da própria família", () => {
+    // `-fg` é tinta para a superfície neutra ou o `-bg` claro; sobre a cor cheia
+    // as duas são vizinhas de luminosidade e o texto some (1,14:1 no claro).
+    const achados = ["app", "components"].flatMap((raiz) =>
+      arquivosComCasamento(path.join(process.cwd(), raiz), /\bbg-(success|warning|error|info) text-\1-fg\b/),
+    );
+    expect(achados, "arquivos com `bg-<estado> text-<estado>-fg`").toEqual([]);
+  });
 });
 
 // ── A cor CHEIA de estado também vira tinta de texto ────────────────────────
@@ -118,21 +134,26 @@ describe("a cor cheia de estado serve de texto e cabe no piso", () => {
     // Se um dia todo `text-warning` virar `text-warning-fg`, o piso da cor cheia
     // deixa de ser uma questão de leitura e passa a ser só de preenchimento:
     // aí este bloco sai inteiro, junto com a razão de o hex ter descido.
-    const arquivos = ["app", "components"].flatMap((raiz) => textosComCorCheia(path.join(process.cwd(), raiz)));
+    const arquivos = ["app", "components"].flatMap((raiz) =>
+      arquivosComCasamento(path.join(process.cwd(), raiz), TEXTO_COM_COR_CHEIA),
+    );
     expect(arquivos.length, "arquivos que pintam texto com a cor cheia de estado").toBeGreaterThan(0);
   });
 });
 
-/** Arquivos que usam `text-<estado>` sem o sufixo `-fg` (o `-fg` quebra o casamento). */
-function textosComCorCheia(dir: string): string[] {
+/** `text-<estado>` sem o sufixo `-fg` (o `-fg` quebra o casamento). */
+const TEXTO_COM_COR_CHEIA = /(?:^|[\s"'])(?:[a-z-]+:)*text-(?:success|warning|error|info)(?![\w-])/;
+
+/** Arquivos de `dir` (sem testes) cujo conteúdo casa com `padrao`. */
+function arquivosComCasamento(dir: string, padrao: RegExp): string[] {
   const achados: string[] = [];
   for (const entrada of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entrada.name === "node_modules" || entrada.name.startsWith(".")) continue;
     const caminho = path.join(dir, entrada.name);
-    if (entrada.isDirectory()) achados.push(...textosComCorCheia(caminho));
+    if (entrada.isDirectory()) achados.push(...arquivosComCasamento(caminho, padrao));
     else if (/\.tsx?$/.test(entrada.name) && !/\.(test|spec)\./.test(entrada.name)) {
       const texto = fs.readFileSync(caminho, "utf8");
-      if (/(?:^|[\s"'])(?:[a-z-]+:)*text-(?:success|warning|error|info)(?![\w-])/.test(texto)) {
+      if (padrao.test(texto)) {
         achados.push(path.relative(process.cwd(), caminho).replaceAll(path.sep, "/"));
       }
     }
