@@ -48,6 +48,16 @@ interface Grupo {
 }
 
 /**
+ * #5849 — o que vem em `meta`: a chave por NÚMERO e a causa do vazio (#5365).
+ * `ligar_grupos_novos` ausente (servidor que ainda não atualizou) é o mesmo
+ * que desligada — falha fechada, como a chave da IA.
+ */
+interface MetaDaLista {
+  ligar_grupos_novos?: boolean;
+  causa?: CausaDoVazio;
+}
+
+/**
  * #5365 — por que a lista pode vir vazia sem que o número esteja fora de grupo
  * nenhum. Vem do SERVIDOR (`meta.causa`), que leu o filtro da sessão no canal;
  * a tela não deduz causa nem inventa lista. Ausente = causa não medida.
@@ -130,12 +140,16 @@ export function GruposSheet({
   // #5365 — a ação "Liberar a leitura de grupos" e a confirmação de volume dela.
   const [confirmarLiberar, setConfirmarLiberar] = useState(false);
   const [liberando, setLiberando] = useState(false);
+  // #5849 — a chave por NÚMERO "Ligar grupos novos automaticamente".
+  const [ligarNovos, setLigarNovos] = useState(false);
+  const [salvandoLigarNovos, setSalvandoLigarNovos] = useState(false);
+  const [confirmarLigarNovos, setConfirmarLigarNovos] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
     const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`);
     const j = (await res.json().catch(() => null)) as
-      | { data?: Grupo[]; meta?: { causa?: CausaDoVazio } }
+      | { data?: Grupo[]; meta?: MetaDaLista }
       | null;
     if (!res.ok || !j?.data) {
       setErro(
@@ -147,7 +161,9 @@ export function GruposSheet({
     }
     setGrupos(j.data);
     setCausa(j.meta?.causa ?? null);
+    setLigarNovos(j.meta?.ligar_grupos_novos === true);
   }, [channelId, t]);
+
 
   useEffect(() => {
     void carregar();
@@ -258,6 +274,60 @@ export function GruposSheet({
   }
 
   /**
+   * #5849 — a chave por NÚMERO. Mesma rota da tela, corpo próprio (sem
+   * `group_chat_id`): é decisão da CONEXÃO, e o servidor abre o filtro do
+   * WhatsApp quando ela liga. Por isso o aviso de volume aparece ao ligar
+   * quando nenhum grupo está ligado ainda — o efeito no número é o mesmo de
+   * ligar o primeiro grupo.
+   *
+   * O estado local só muda depois de o servidor confirmar; a falha de
+   * GRAVAÇÃO no CRM (`registrado: false`) também não vira "ligado" na tela:
+   * a chave não está valendo, e dizer que está seria mentira.
+   */
+  async function gravarLigarNovos(valor: boolean) {
+    setConfirmarLigarNovos(false);
+    setSalvandoLigarNovos(true);
+    setErro(null);
+    try {
+      const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ligar_grupos_novos: valor }),
+      });
+      if (!res.ok) {
+        setErro(
+          res.status === 502
+            ? t("O WhatsApp não confirmou a mudança. Nada foi alterado; tente de novo.")
+            : t("Não foi possível salvar."),
+        );
+        return;
+      }
+      const j = (await res.json().catch(() => null)) as { data?: { registrado?: boolean } } | null;
+      if (j?.data?.registrado === false) {
+        setErro(
+          t(
+            "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.",
+          ),
+        );
+        return;
+      }
+      setLigarNovos(valor);
+    } finally {
+      setSalvandoLigarNovos(false);
+    }
+  }
+
+  function alternarLigarNovos(valor: boolean) {
+    if (valor && ligados === 0) {
+      // Com zero grupos ligados, ligar a chave abre o filtro do número: o
+      // mesmo aviso de volume de ligar o primeiro grupo.
+      setConfirmarLigarNovos(true);
+      return;
+    }
+    void gravarLigarNovos(valor);
+  }
+
+  /**
    * Desliga todos os grupos ligados. Sempre recarrega a lista do GET no fim,
    * sucesso ou não — a mensagem de falha (se houver) é só ARMADA antes do
    * reload e aplicada DEPOIS, senão o `carregar()` do `finally` (que limpa
@@ -339,6 +409,38 @@ export function GruposSheet({
         </SheetHeader>
 
         <div className="flex flex-col gap-2 pb-2 pt-3">
+          {/* #5849 — a chave por NÚMERO, acima das chaves de cada grupo: ela
+              decide o que acontece com grupo que ainda nem está na lista. */}
+          <div className="rounded-md border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm">{t("Ligar grupos novos automaticamente")}</span>
+              <Switch
+                aria-label={t("Ligar grupos novos automaticamente")}
+                checked={ligarNovos}
+                disabled={salvandoLigarNovos || progresso !== null}
+                onCheckedChange={(v) => alternarLigarNovos(v)}
+              />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                "Ligada, todo grupo novo deste número entra já ligado no chat e o que o WhatsApp já guardou da conversa é trazido junto. A IA continua calada até você ligar a chave dela em cada grupo. Desligada, todo grupo novo nasce fora do chat, como hoje.",
+              )}
+            </p>
+            {confirmarLigarNovos && (
+              <div role="alertdialog" className="mt-2 rounded-md border p-3 text-sm">
+                <p>{t(AVISO_DE_VOLUME)}</p>
+                <div className="mt-2 flex gap-2">
+                  <Button size="sm" onClick={() => void gravarLigarNovos(true)}>
+                    {t("Ligar mesmo assim")}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setConfirmarLigarNovos(false)}>
+                    {t("Cancelar")}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button variant="outline" size="sm" onClick={() => void carregar()}>
               {t("Atualizar lista")}

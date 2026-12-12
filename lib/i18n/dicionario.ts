@@ -9195,6 +9195,13 @@ export const DICIONARIO: Traducoes = {
   "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.": {
     es: "La liberación queda registrada en esta conexión: reconectar el número no vuelve a cerrar el filtro. Desactivar el último grupo activado deshace la liberación.",
   },
+  "Ligar grupos novos automaticamente": { es: "Activar grupos nuevos automáticamente" },
+  "Ligada, todo grupo novo deste número entra já ligado no chat e o que o WhatsApp já guardou da conversa é trazido junto. A IA continua calada até você ligar a chave dela em cada grupo. Desligada, todo grupo novo nasce fora do chat, como hoje.": {
+    es: "Activada, todo grupo nuevo de este número entra ya activado en el chat y lo que WhatsApp ya guardó de la conversación se trae junto. La IA sigue callada hasta que actives su interruptor en cada grupo. Desactivada, todo grupo nuevo nace fuera del chat, como hoy.",
+  },
+  "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.": {
+    es: "El interruptor no quedó guardado en el CRM: los grupos nuevos vuelven a entrar desactivados en la próxima lectura. Inténtalo de nuevo.",
+  },
   ligados: { es: "activados" },
   "Desligar todos": { es: "Desactivar todos" },
   Desligando: { es: "Desactivando" },

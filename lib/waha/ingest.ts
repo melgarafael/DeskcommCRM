@@ -880,29 +880,58 @@ async function ingerirMensagemDeGrupo(
   if (!p.id) return;
   const now = new Date().toISOString();
   try {
-    await gravarMensagemDeGrupo(criarIngestDeGrupoDb(admin as unknown as SupabaseClient), {
-      organizationId: session.organization_id,
-      channelSessionId: session.id,
-      groupChatId,
-      direction,
-      externalId: p.id,
-      type: resolveMessageType(p),
-      body: bodyOf(p),
-      mediaUrl: mediaUrlOf(p),
-      mediaMime: mediaMimeOf(p),
-      // O mesmo leitor da conversa individual: sem isto, documento de grupo
-      // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
-      nomeDoArquivo: mediaFilenameOf(p),
-      temMidia: p.hasMedia === true,
-      sentAt: dataDoTimestamp(p.timestamp, now),
-      // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
-      remetente: direction === "inbound" ? remetenteDoGrupo(p) : null,
-      // #3566 — quem foi mencionado vai junto, nas duas direções: a lista está
-      // no payload de qualquer mensagem de grupo, e o eco de um envio nosso
-      // também tem as menções que o celular escreveu.
-      mencoes: mencoesDoGrupo(p),
-      rawType: p.type ?? null,
-    });
+    await gravarMensagemDeGrupo(
+      criarIngestDeGrupoDb(admin as unknown as SupabaseClient),
+      {
+        organizationId: session.organization_id,
+        channelSessionId: session.id,
+        groupChatId,
+        direction,
+        externalId: p.id,
+        type: resolveMessageType(p),
+        body: bodyOf(p),
+        mediaUrl: mediaUrlOf(p),
+        mediaMime: mediaMimeOf(p),
+        // O mesmo leitor da conversa individual: sem isto, documento de grupo
+        // entrava sem `media_filename` e o "Baixar" saía com nome gerado.
+        nomeDoArquivo: mediaFilenameOf(p),
+        temMidia: p.hasMedia === true,
+        sentAt: dataDoTimestamp(p.timestamp, now),
+        // `fromMe`: quem escreveu é o dono do número — o `pushName` é o da loja.
+        remetente: direction === "inbound" ? remetenteDoGrupo(p) : null,
+        // #3566 — quem foi mencionado vai junto, nas duas direções: a lista está
+        // no payload de qualquer mensagem de grupo, e o eco de um envio nosso
+        // também tem as menções que o celular escreveu.
+        mencoes: mencoesDoGrupo(p),
+        rawType: p.type ?? null,
+      },
+      {
+        // #5849 — a chave do número abriu este grupo AGORA: o acervo que o
+        // canal já guardou entra por baixo desta mensagem. O `import` é
+        // dinâmico de propósito — `lib/grupos/acervo.ts` importa os leitores
+        // de payload DAQUI, e um import estático fecharia o ciclo
+        // `waha/ingest → grupos/acervo → waha/ingest`.
+        aoAbrirGrupoNovo: async () => {
+          const { criarDepsDoAcervo, trazerAcervoDoGrupo } = await import("@/lib/grupos/acervo");
+          const sessionRef = session.waha_session_name;
+          if (!sessionRef) return;
+          const acervo = await trazerAcervoDoGrupo(criarDepsDoAcervo(admin as unknown as SupabaseClient), {
+            organizationId: session.organization_id,
+            channelSessionId: session.id,
+            sessionRef,
+            groupChatId,
+          });
+          if (acervo.erro) {
+            logger.warn("waha.ingest: acervo do grupo novo não veio", {
+              organization_id: session.organization_id,
+              group_chat_id: groupChatId,
+              gravadas: acervo.gravadas,
+              causa: acervo.erro,
+            });
+          }
+        },
+      },
+    );
   } catch (err) {
     logger.error("waha.ingest: mensagem de grupo não gravada", {
       organization_id: session.organization_id,
