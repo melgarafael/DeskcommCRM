@@ -432,7 +432,10 @@ test.describe("barra da automação no celular", () => {
     // Uma caixa de ação: o gatilho não sai do desenho, então quem prova o
     // caminho é a caixa que pode sair.
     await page.getByRole("button", { name: "Adicionar caixa", exact: true }).click();
-    await page.getByTestId("paleta-add_tag").click();
+    // A paleta existe DUAS vezes no DOM: a do desktop (`hidden lg:block`) e a da
+    // folha de baixo (`lg:hidden`), com o mesmo `data-testid`. A 375 px a do
+    // desktop está `display:none`; o `:visible` escolhe a que o dedo alcança.
+    await page.locator('[data-testid="paleta-add_tag"]:visible').click();
 
     const caixa = page.getByTestId("caixa-acao-1");
     await expect(caixa).toBeVisible();
