@@ -14504,6 +14504,12 @@ export const DICIONARIO: Traducoes = {
   "Pesquisa de satisfação ao encerrar": {
     es: "Encuesta de satisfacción al cerrar",
   },
+  "Use de 10 a 300 caracteres. Peça ao cliente que responda apenas com um número de 1 a 5 para que a nota seja registrada.": {
+    es: "Usa de 10 a 300 caracteres. Pide al cliente que responda solo con un número del 1 al 5 para que se registre la calificación.",
+  },
+  "Prazo para responder (horas)": { es: "Plazo para responder (horas)" },
+  "Informe um número inteiro de 1 a 168.": { es: "Introduce un número entero del 1 al 168." },
+  "Salvar pesquisa": { es: "Guardar encuesta" },
   "Ligada, quem tem o atendimento encerrado recebe uma pergunta: de 1 a 5, como avalia o atendimento. A resposta vira nota só se vier logo em seguida: se a equipe ou a IA voltar a falar com o cliente, um número que ele mande é conversa normal. Não sai para contato bloqueado ou pessoal, nem fora do horário de envio do número.": {
     es: "Activada, quien tiene la atención cerrada recibe una pregunta: del 1 al 5, cómo califica la atención. La respuesta se vuelve nota solo si llega enseguida: si el equipo o la IA vuelve a hablar con el cliente, un número que él envíe es conversación normal. No se envía a contactos bloqueados o personales, ni fuera del horario de envío del número.",
   },
